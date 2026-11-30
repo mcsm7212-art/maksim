@@ -410,6 +410,13 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   if((await an.inputValue('input[name=qa]'))!=='Where is the faucet? Kitchen\nWhat is wrong? Leaks under the sink')throw new Error('quick answers are not in the request');
   await an.selectOption('select[name=svc]','__other');if(await an.locator('.svc-q').count())throw new Error('questions stay for a job that is not in the list');
   await an.close();step('search: four sort buttons and the rest under More, places are not sold; booking: quick questions for the service travel with the request');}
+ {const cv=sql("select c.id from conversations c join profiles p on p.id=c.client_id where p.full_name='Greg Guest' and c.pro_id=(select id from pros where slug='max') limit 1");
+  await s.goto(B+'/messages/'+cv);await s.click('.chat-safety summary');await s.click('.chat-safety button:has-text("Block")');await s.waitForSelector('.note:has-text("You blocked this person")');
+  if(sql("select count(*) from user_blocks")!=='1')throw new Error('block not saved');
+  await s.evaluate(()=>{document.querySelector('.chat-safety').open=true});await s.selectOption('.chat-safety select[name=kind]','spam');await s.fill('.chat-safety textarea[name=details]','Keeps sending ads');await s.click('.chat-safety button:has-text("Submit report")');await s.waitForSelector('text=Report sent');
+  if(sql("select kind||'|'||status from user_reports")!=='spam|open')throw new Error('report not saved');
+  await s.evaluate(()=>{document.querySelector('.chat-safety').open=true});await s.click('.chat-safety button:has-text("Unblock")');await s.waitForFunction(()=>!document.querySelector('.note')||!/You blocked/.test(document.body.innerText));if(sql("select count(*) from user_blocks")!=='0')throw new Error('unblock not saved');
+  step('chat: a pro blocks and unblocks a client and sends a report to the admin');}
  {const fk=await user(b,'fake@test.local','Fred Fake');await fk.goto(B+'/join/pro');await fk.fill('input[name=name]','Fred Fake');await fk.fill('input[name=license]','8246895');
   await fk.click('summary:has-text("Water Heaters")');await fk.waitForSelector('.lic-review input[name=license_review]:checked',{timeout:15000});await fk.check('input[name=svc_tank-water-heater-replacement]');await fk.check('input[name=svc_faucet-replacement]');await fk.check('input[name=agree]');
   if(!(await fk.locator('.sv-row.wait:has(input[name=svc_tank-water-heater-replacement])').count()))throw new Error('permit job not marked waiting');
