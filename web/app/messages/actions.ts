@@ -62,7 +62,7 @@ export async function reportUser(_p: { error?: string; ok?: string } | undefined
   const sb = await supabaseServer();
   const { data: other } = await sb.rpc('chat_other', { cid: conv, me: me.id });
   if (!other) return { error: 'Could not send. Please try again.' };
-  const { error } = await sb.from('user_reports').insert({ target_id: other, conversation_id: conv, kind, body: String(f.get('body') ?? '').trim().slice(0, 1000) });
+  const { error } = await sb.from('user_reports').insert({ target_id: other, conversation_id: conv, kind, body: String(f.get('details') ?? '').trim().slice(0, 1000) });
   if (error) return { error: 'Could not send the report. You may already have several open reports.' };
   return { ok: 'Report sent. A NovaFides moderator will look at the chat and answer within 3 business days.' };
 }
