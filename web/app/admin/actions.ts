@@ -102,3 +102,10 @@ export async function hideFlagged(f: FormData) {
   await sb.from('reviews').update({ hidden: true }).eq('id', s(f, 'review'));
   revalidatePath('/admin');
 }
+
+/** Close a report from a chat with a short note on what was decided. */
+export async function closeChatReport(f: FormData) {
+  const sb = await supabaseServer();
+  await sb.from('user_reports').update({ status: 'closed', resolution: String(f.get('resolution') ?? '').trim().slice(0, 500) || null }).eq('id', Number(f.get('id')));
+  revalidatePath('/admin');
+}

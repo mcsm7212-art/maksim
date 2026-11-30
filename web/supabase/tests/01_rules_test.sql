@@ -822,4 +822,29 @@ update public.bookings set done_at = now() - interval '6 days' where id = '00000
 select pg_temp.act('00000000-0000-0000-0000-0000000000b2');
 select public.auto_confirm_done();
 select pg_temp.ok((select client_confirmed_at is not null and auto_confirmed from public.bookings where id = '00000000-0000-0000-0000-00000000e045'), 'after 5 silent days the job is confirmed by itself');
+
+-- 0046 blocks and reports: a blocked person cannot write; a report is only about the other person of my chat
+select pg_temp.act('00000000-0000-0000-0000-0000000000b2');
+insert into public.user_blocks (blocked_id) values ('00000000-0000-0000-0000-0000000000c1');
+select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
+do $$ declare cv uuid; begin
+  select id into cv from public.conversations where pro_id = '00000000-0000-0000-0000-0000000000b2' and client_id = auth.uid();
+  insert into public.messages (conversation_id, sender_id, body) values (cv, auth.uid(), 'Hello again');
+  raise exception 'FAIL: a blocked client wrote to the pro';
+exception when others then if sqlerrm not like '%not accepting messages%' then raise; end if; end $$;
+select pg_temp.ok((select count(*) from public.user_blocks) = 0, 'the blocked person does not see the block');
+select pg_temp.act('00000000-0000-0000-0000-0000000000b2');
+do $$ declare cv uuid; begin
+  select id into cv from public.conversations where pro_id = auth.uid() and client_id = '00000000-0000-0000-0000-0000000000c1';
+  insert into public.user_reports (target_id, conversation_id, kind, body) values ('00000000-0000-0000-0000-0000000000c1', cv, 'rude', 'Insults in the chat');
+  begin insert into public.user_reports (target_id, conversation_id, kind) values ('00000000-0000-0000-0000-0000000000c2', cv, 'spam'); raise exception 'FAIL: report about a stranger';
+  exception when insufficient_privilege then null; end;
+end $$;
+delete from public.user_blocks where blocked_id = '00000000-0000-0000-0000-0000000000c1';
+select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
+select pg_temp.ok((select count(*) from public.user_reports) = 0, 'the reported person does not see the report');
+do $$ declare cv uuid; begin
+  select id into cv from public.conversations where pro_id = '00000000-0000-0000-0000-0000000000b2' and client_id = auth.uid();
+  insert into public.messages (conversation_id, sender_id, body) values (cv, auth.uid(), 'Thanks for unblocking');
+end $$;
 \echo ALL RULE TESTS PASSED

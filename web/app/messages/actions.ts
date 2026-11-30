@@ -40,6 +40,29 @@ export async function sendMessage(f: FormData) {
   const rows = photos.length ? photos.map((photo_url, i) => ({ conversation_id: id, sender_id: me.id, body: i === 0 ? body : '', photo_url })) : [{ conversation_id: id, sender_id: me.id, body }];
   const { error } = await sb.from('messages').insert(rows);
   revalidatePath(`/messages/${id}`);
-  if (error) return { error: error.message.startsWith('colleague chat closed') ? 'This pro does not take messages from colleagues right now.' : error.message.startsWith('neighbor chat closed') ? 'This neighbor is no longer available for chat.' : 'Could not send. Please try again.' };
+  if (error) return { error: error.message.startsWith('colleague chat closed') ? 'This pro does not take messages from colleagues right now.' : error.message.startsWith('neighbor chat closed') ? 'This neighbor is no longer available for chat.' : error.message.includes('not accepting messages') ? 'This person is not accepting messages right now.' : 'Could not send. Please try again.' };
   return {};
+}
+
+/** Block or unblock the other person of a chat. They are not told; their messages just stop being accepted. */
+export async function blockUser(f: FormData) {
+  const me = await getMe(); if (!me) redirect('/login?next=/messages');
+  const conv = String(f.get('conv') ?? ''); const sb = await supabaseServer();
+  const { data: other } = await sb.rpc('chat_other', { cid: conv, me: me.id });
+  if (!other) return;
+  if (f.get('on') === '1') await sb.from('user_blocks').upsert({ user_id: me.id, blocked_id: other }, { onConflict: 'user_id,blocked_id', ignoreDuplicates: true });
+  else await sb.from('user_blocks').delete().eq('user_id', me.id).eq('blocked_id', other);
+  revalidatePath(`/messages/${conv}`);
+}
+/** Report the other person of a chat to the NovaFides admin. */
+export async function reportUser(_p: { error?: string; ok?: string } | undefined, f: FormData): Promise<{ error?: string; ok?: string }> {
+  const me = await getMe(); if (!me) redirect('/login?next=/messages');
+  const conv = String(f.get('conv') ?? ''); const kind = String(f.get('kind') ?? '');
+  if (!['rude', 'spam', 'scam', 'unsafe', 'other'].includes(kind)) return { error: 'Choose what happened.' };
+  const sb = await supabaseServer();
+  const { data: other } = await sb.rpc('chat_other', { cid: conv, me: me.id });
+  if (!other) return { error: 'Could not send. Please try again.' };
+  const { error } = await sb.from('user_reports').insert({ target_id: other, conversation_id: conv, kind, body: String(f.get('body') ?? '').trim().slice(0, 1000) });
+  if (error) return { error: 'Could not send the report. You may already have several open reports.' };
+  return { ok: 'Report sent. A NovaFides moderator will look at the chat and answer within 3 business days.' };
 }

@@ -12,7 +12,7 @@ import { TRADES, type Trade } from '@/lib/catalog';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
-import { approveCompany, approvePro, countFlagged, hideFlagged, hideReview, keepFlagged, keepReview, rejectCompany, rejectPro, licenseFound, licenseNotFound, extOk, extRemove } from './actions';
+import { approveCompany, approvePro, countFlagged, hideFlagged, hideReview, keepFlagged, keepReview, rejectCompany, rejectPro, licenseFound, licenseNotFound, extOk, extRemove, closeChatReport } from './actions';
 
 export const metadata = { title: 'Admin' };
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -44,6 +44,7 @@ export default async function Admin() {
   const { data: history } = authors.length ? await sb.from('reviews').select('client_id, punctuality, workmanship, cleanliness, communication, pricing, weight, pro:pros(display_name, slug)').in('client_id', authors) : { data: [] as any[] };
   const sc = (r: any) => ((r.punctuality + r.workmanship + r.cleanliness + r.communication + r.pricing) / 5).toFixed(1);
   const WHY: Record<string, string> = { competitor: 'Praises one pro, very low marks to well-rated others', harsh: 'Much lower than other clients give the same pros', praise: 'Much higher than other clients give the same pros' };
+  const { data: chatReports } = await sb.from('user_reports').select('id, kind, body, created_at, reporter:profiles!user_reports_reporter_id_fkey(full_name), target:profiles!user_reports_target_id_fkey(full_name)').eq('status', 'open').order('created_at');
   return (
     <section className="sec pad"><div className="in">
       <div className="eyebrow">{tr("Moderation")}</div><h2>{tr("Admin")}</h2>
@@ -152,6 +153,16 @@ export default async function Admin() {
       <h3 style={{ marginTop: 28 }}>{tr('Trades pros asked for')} ({tradeCounts.length})</h3>
       {tradeCounts.length ? <div className="chips">{tradeCounts.map(([n, k]) => <span key={n} className="chip">{n} · {k}</span>)}</div> : <p className="mu sm">{tr('No requests yet.')}</p>}
 
+      <h3 style={{ marginTop: 28 }}>{tr('Reports from chats')} ({(chatReports ?? []).length})</h3>
+      <div className="list">
+        {(chatReports ?? []).map((r: any) => (
+          <div key={r.id} className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span><b>{r.kind}</b> · {r.reporter?.full_name ?? '—'} → <b>{r.target?.full_name ?? '—'}</b> <span className="mu xs">· {new Date(r.created_at).toLocaleDateString('en-US')}</span></span>
+            {r.body && <span className="sm">{r.body}</span>}
+            <form action={closeChatReport} className="chips"><input type="hidden" name="id" value={r.id} /><input className="inp" name="resolution" maxLength={500} placeholder={tr('What was decided (for the record)')} style={{ flex: '1 1 240px' }} /><button className="btn sm">{tr('Close report')}</button></form>
+          </div>))}
+        {!(chatReports ?? []).length && <div className="card empty">{tr('No open reports.')}</div>}
+      </div>
       <h3 style={{ marginTop: 28 }}>{tr('Problems on orders')} ({(problems ?? []).length})</h3>
       <div className="list">
         {(problems ?? []).map((p: any) => (

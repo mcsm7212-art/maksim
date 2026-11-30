@@ -1,3 +1,5 @@
+import ActionForm from '@/components/ActionForm';
+import { blockUser, reportUser } from '../actions';
 import NextSteps from '@/components/NextSteps';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
@@ -45,6 +47,8 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
       jobs={(open ?? []).map((b: any) => ({ id: b.id, label: `${svcName(SERVICES.find((s) => s.id === b.service_id), lang) || 'Job'}${b.starts_at ? ' · ' + new Date(b.starts_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}` }))} />;
   }
   const spx = await searchParams; const qErr = spx.q;
+  const otherId = ((await sb.rpc('chat_other', { cid: id, me: me.id })).data as string | null) ?? null;
+  const blocked = otherId ? Boolean((await sb.from('user_blocks').select('blocked_id').eq('blocked_id', otherId).maybeSingle()).data) : false;
   const iAmClient = cc.client_id === me.id; const tr = await getT();
   const peerName = cc.peer_id ? ((await sb.rpc('public_name', { uid: iAmClient ? cc.peer_id : cc.client_id })).data as string) : null;
   const other = peerName ? peerName : iAmClient ? (cc.pro?.display_name ?? tr('{name} office', { name: cc.company?.name })) : (cc.client?.full_name || tr('Client'));
@@ -55,6 +59,22 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
       <h2 style={{ marginBottom: 4 }}>{other}</h2>
       {link && <p className="sm" style={{ marginTop: 0 }}><Link href={link}>{tr('Profile')}</Link> · <Link href={`/book?${cc.pro ? `pro=${cc.pro.slug}` : `company=${cc.company.slug}`}`}>{tr('Book')}</Link></p>}
       {cc.peer_id && <p className="mu xs" style={{ marginTop: 0 }}>{tr('Neighbor chat.')} <Link href="/neighbors">{tr('Neighbors')}</Link></p>}
+      {otherId && <details className="notes-box chat-safety">
+        <summary className="xs mu">⋯ {tr('Block or report')}</summary>
+        <div className="list" style={{ gap: 10, marginTop: 8 }}>
+          <form action={blockUser} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="conv" value={id} /><input type="hidden" name="on" value={blocked ? '0' : '1'} />
+            <button className="btn ghost sm">{blocked ? `✓ ${tr('Unblock')}` : `🚫 ${tr('Block {name}', { name: other })}`}</button>
+            <span className="mu xs">{tr(blocked ? 'You blocked this person: their messages are not accepted.' : 'They will not be told. Their new messages will not be accepted.')}</span></form>
+          <ActionForm action={reportUser} className="list" style={{ gap: 8 }} okText>
+            <input type="hidden" name="conv" value={id} />
+            <label className="sm">{tr('Report to NovaFides')} <select className="inp" name="kind" defaultValue="" required style={{ width: 'auto', padding: '6px 8px' }}><option value="" disabled>{tr('What happened?')}</option>
+              {[['rude', 'Insults or threats'], ['spam', 'Advertising or spam'], ['scam', 'Asks for money, gift cards or codes'], ['unsafe', 'Unsafe behavior'], ['other', 'Something else']].map(([k, l]) => <option key={k} value={k}>{tr(l)}</option>)}</select></label>
+            <textarea className="inp" name="body" maxLength={1000} placeholder={tr('A few words about what happened (optional)')} style={{ minHeight: 56 }} />
+            <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Send report')}</button>
+          </ActionForm>
+        </div>
+      </details>}
+      {blocked && <div className="note">🚫 {tr('You blocked this person: their messages are not accepted.')}</div>}
       {qErr && <p className="err">{tr(qErr)}</p>}
       {spx.sent === 'estimate' && <><div className="note">✓ {tr('Sent to {name} only. They answer here or send a quote you can accept.', { name: other })}</div>
         <NextSteps tr={tr} now={1} steps={['Request sent', 'The pro answers with a price and how long it takes', 'You accept the price and pick a day']} /></>}
