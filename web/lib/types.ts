@@ -100,7 +100,7 @@ export interface Pro {
   responseMin: number | null;
   tripFee: number;
   /** Phone and call hours the pro chose to show (null = not shown) */
-  publicPhone?: string | null; callFrom?: 'all' | 'clients'; callDays?: Record<string, { start: string; end: string }> | null; callPause?: boolean; hidePaused?: boolean;
+  publicPhone?: string | null; callFrom?: 'all' | 'clients'; callDays?: Record<string, { start: string; end: string }> | null; callPause?: boolean; hidePaused?: boolean; minJob?: number | null;
   /** Links to the pro's profiles on other review sites, and when an admin checked them. */
   extLinks?: Record<string, string>;
   extCheckedAt?: string | null;

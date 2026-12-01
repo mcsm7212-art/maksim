@@ -855,4 +855,20 @@ select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
 select public.set_email_prefs(false, 'ru');
 select pg_temp.ok((select not email_notify and lang = 'ru' from public.profiles where id = auth.uid()), 'a person turns email off and sets the language');
 select pg_temp.ok((select count(*) from public.app_config) = 0, 'site settings are not readable through the site');
+
+-- 0048 pro terms: auto-reply once per quiet 12 hours; it does not count as the pro's reply time
+select pg_temp.act('00000000-0000-0000-0000-0000000000b2');
+select public.set_pro_terms('I am on a job. I will answer after 6pm.', 150);
+do $$ begin perform public.set_pro_terms('Отвечу вечером', null); raise exception 'FAIL: auto-reply not in English';
+  exception when others then if sqlerrm not like '%english only%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+delete from public.messages where conversation_id in (select id from public.conversations where pro_id = '00000000-0000-0000-0000-0000000000b2' and client_id = '00000000-0000-0000-0000-0000000000c1');
+select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
+do $$ declare cv uuid; begin
+  select id into cv from public.conversations where pro_id = '00000000-0000-0000-0000-0000000000b2' and client_id = auth.uid();
+  insert into public.messages (conversation_id, sender_id, body) values (cv, auth.uid(), 'Can you come this week?');
+  insert into public.messages (conversation_id, sender_id, body) values (cv, auth.uid(), 'It is a leaking valve.');
+end $$;
+select pg_temp.ok((select count(*) from public.messages m join public.conversations c on c.id = m.conversation_id where c.pro_id = '00000000-0000-0000-0000-0000000000b2' and c.client_id = auth.uid() and m.auto and m.body like 'I am on a job%') = 1, 'one auto-reply for two client messages in a row');
+select pg_temp.ok((select min_job from public.pros where id = '00000000-0000-0000-0000-0000000000b2') = 150, 'the smallest job is saved');
 \echo ALL RULE TESTS PASSED

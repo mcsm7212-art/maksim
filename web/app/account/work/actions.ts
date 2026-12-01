@@ -105,3 +105,18 @@ export async function saveExtLinks(_p: S, f: FormData): Promise<S> {
   refreshPro(me.pro!.slug);
   return { ok: 'Saved. NovaFides will check that these profiles are yours.' };
 }
+
+/** Auto-reply text and the smallest job the pro takes. */
+export async function saveTerms(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const { me, sb } = await pro();
+  const reply = String(f.get('auto_reply') ?? '').trim().slice(0, 300);
+  const { badText, notEnglish, ENGLISH_ONLY } = await import('@/lib/clean-words');
+  if (reply && badText(reply)) return { error: 'Please remove rude or offensive words. Clients see this text.' };
+  if (reply && notEnglish(reply)) return { error: ENGLISH_ONLY };
+  const n = Math.round(Number(String(f.get('min_job') ?? '').replace(/[^\d.]/g, '')) || 0);
+  const { error } = await sb.rpc('set_pro_terms', { reply, smallest: n >= 1 && n <= 100000 ? n : 0 });
+  if (error) return { error: error.message.includes('english only') ? ENGLISH_ONLY : 'Could not save. Try again.' };
+  refreshPro(me.pro!.slug);
+  return { ok: 'Saved.' };
+}

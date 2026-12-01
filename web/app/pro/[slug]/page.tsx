@@ -206,6 +206,7 @@ export default async function ProPage({ params, searchParams }: Props) {
             : fromPrice != null && fromPrice < 1e9 && <div><div className="mu">{tr('Starting at')}</div><div className="big num">{usd(fromPrice)}</div></div>}
           <div className="contact" style={{ flex: 1 }}>
             <h3>{tr('Contact {name}', { name: first })}</h3>
+            {pro.minJob ? <span className="mu sm">💵 {tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span> : null}
             <div className="cta2">
               {(pro.accepting || pro.isDemo) && <Link className="btn" href={bookHref()}>{tr('Pick a time')} <Icon name="arrow" /></Link>}
               {(pro.accepting || pro.isDemo) && <Link className="btn ghost" href={estHref}>{tr('Ask for estimate')}</Link>}
@@ -230,7 +231,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           <a className="btn ghost sm" href={`/api/vcard/${pro.slug}`}>{tr('Save to contacts')}</a>
           <a className="btn ghost sm" href={`/api/qr/${pro.slug}?format=png`}>{tr('QR code')}</a>
         </div>
-        {sp.chat === 'error' && <p className="note">{tr('This pro does not take messages from colleagues right now.')}</p>}
+        {sp.chat === 'error' && <p className="note">{tr('The chat could not be opened: this pro is not accepting messages right now, or you opened too many new chats today.')}</p>}
         {sp.chat === 'demo' && <p className="note">{tr('Demo mode: chat turns on when the database is connected.')}</p>}
 
         {(pro.bio || pro.experience) && <div className="blk">

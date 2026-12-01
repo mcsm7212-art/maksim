@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
-import { saveContact, saveExtLinks, saveSchedule, setAccepting } from './actions';
+import { saveContact, saveExtLinks, saveSchedule, saveTerms, setAccepting } from './actions';
 import CallSettings from '@/components/CallSettings';
 import { callHoursText } from '@/lib/calls';
 import { getMe } from '@/lib/auth';
@@ -21,7 +21,7 @@ export default async function Work() {
   if (!me.pro) redirect('/join/pro');
   const tr = await getT(); const lang = await getLang(); const sb = await supabaseServer();
   const [{ data: pRow }, { data: rules }, { data: priv }] = await Promise.all([
-    sb.from('pros').select('accepting, paused_until, slug, public_phone, call_from, call_days, call_pause, hide_paused, ext_links, ext_checked_at').eq('id', me.id).single(),
+    sb.from('pros').select('accepting, paused_until, slug, public_phone, call_from, call_days, call_pause, hide_paused, auto_reply, min_job, ext_links, ext_checked_at').eq('id', me.id).single(),
     sb.from('availability_rules').select('weekday, start_time, end_time').eq('pro_id', me.id),
     sb.from('pro_client_phone').select('phone').eq('pro_id', me.id).maybeSingle(),
   ]);
@@ -47,6 +47,16 @@ export default async function Work() {
         <p className="mu sm" style={{ margin: 0 }}>{tr('Already have reviews on Yelp, Google or Thumbtack? Add the links: clients see buttons to your profiles there and can read your history. We show only links, never copy ratings.')}</p>
         {EXT_SITES.map((x) => <label key={x.key} className="f">{x.name}<input className="inp" name={x.key} type="url" defaultValue={p.ext_links?.[x.key] ?? ''} placeholder={x.hint} /></label>)}
         <span className="mu xs">{p.ext_checked_at ? `✓ ${tr('NovaFides checked that these profiles belong to this pro.')}` : tr('After you save, a NovaFides admin checks that the profiles are yours.')}</span>
+        <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
+      </ActionForm>
+
+      <h3 id="terms" style={{ scrollMarginTop: 90 }}>{tr('My terms for clients')}</h3>
+      <ActionForm action={saveTerms} className="card formcard" style={{ marginBottom: 18 }} okText>
+        <label className="f">{tr('Auto-reply when a client writes (in English, optional)')}
+          <textarea className="inp" name="auto_reply" maxLength={300} defaultValue={p.auto_reply ?? ''} placeholder={tr('e.g. Thanks for your message! I am on a job and will answer after 6pm.')} style={{ minHeight: 64 }} /></label>
+        <span className="mu xs">{tr('Sent once when a client writes and you have not written in that chat for 12 hours. It is marked as an auto-reply and does not count as your reply time.')}</span>
+        <label className="f">{tr('Smallest job I take, $ (optional)')}<input className="inp" name="min_job" type="number" min={1} max={100000} defaultValue={p.min_job ?? ''} placeholder="150" style={{ maxWidth: 160 }} /></label>
+        <span className="mu xs">{tr('Clients see “Takes jobs from …” on your page, so nobody writes about a job that is too small for you.')}</span>
         <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
       </ActionForm>
 
