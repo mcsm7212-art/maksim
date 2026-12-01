@@ -425,6 +425,15 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await s.goto(B+'/account');await s.click('form:has-text("Email notifications") button');await s.waitForSelector('form:has-text("Email notifications") button:has-text("Turn on")');
   if(sql("select email_notify from profiles where full_name='Max Solo'")!=='f')throw new Error('email switch not saved');await s.click('form:has-text("Email notifications") button');await s.waitForSelector('form:has-text("Email notifications") button:has-text("Turn off")');
   step('email: only the shared secret is accepted, the letter is in the reader language with a link; the admin is told about a chat report; a person switches emails off and on');}
+ {await s.goto(B+'/account/work');await s.fill('textarea[name=auto_reply]','Привет, отвечу позже');await s.click('form:has(textarea[name=auto_reply]) button');await s.waitForSelector('form:has(textarea[name=auto_reply]) .err');
+  await s.fill('textarea[name=auto_reply]','Thanks! I am on a job and will answer after 6pm.');await s.fill('input[name=min_job]','150');await s.click('form:has(textarea[name=auto_reply]) button');await s.waitForSelector('form:has(textarea[name=auto_reply]) .okmsg');
+  const an=await b.newPage();await an.goto(B+'/pro/max');await an.waitForSelector('text=Takes jobs from $150');await an.close();
+  const gc=await b.newContext({viewport:{width:1200,height:900}});const g=await gc.newPage();await g.goto(B+'/callback?pro=max&msg=1');await g.fill('textarea[name=problem]','Do you fix outdoor spigots?');
+  await g.fill('input[data-guest=name]','Hana Guest');await g.fill('input[data-guest=email]','hana@test.dev');await g.check('input[data-guest=agree]');await g.click('.guest-go');await g.waitForSelector('.code-step input');await g.fill('.code-step input',await code('hana@test.dev'));await g.click('button:has-text("Confirm and send")');
+  await g.waitForURL(/\/messages\//);await g.reload();await g.waitForSelector('text=Auto-reply');if(!/after 6pm/.test(await g.textContent('main')))throw new Error('auto-reply text is not in the chat');
+  if(sql("select count(*) from messages where auto")!=='1')throw new Error('auto-reply count');await gc.close();
+  sql("update pros set auto_reply=null, min_job=null where slug='max'");
+  step('pro terms: auto-reply in English only, sent once and marked in the chat; the smallest job is shown on the pro page');}
  {const fk=await user(b,'fake@test.local','Fred Fake');await fk.goto(B+'/join/pro');await fk.fill('input[name=name]','Fred Fake');await fk.fill('input[name=license]','8246895');
   await fk.click('summary:has-text("Water Heaters")');await fk.waitForSelector('.lic-review input[name=license_review]:checked',{timeout:15000});await fk.check('input[name=svc_tank-water-heater-replacement]');await fk.check('input[name=svc_faucet-replacement]');await fk.check('input[name=agree]');
   if(!(await fk.locator('.sv-row.wait:has(input[name=svc_tank-water-heater-replacement])').count()))throw new Error('permit job not marked waiting');
