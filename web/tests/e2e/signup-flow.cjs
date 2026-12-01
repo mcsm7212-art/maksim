@@ -374,7 +374,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   const un=sql("select slug from pros where license_status<>'verified' and company_id is null and status='verified' and is_demo is not true limit 1");
   if(un){await an.goto(B+'/pro/'+un);await an.waitForSelector('.lic-tag.none:has-text("No contractor license")');}
   if(!/^\d{5,8}$/.test(sql("select pro_license from quotes where pro_id=(select id from pros where slug='max') order by created_at desc limit 1")))throw new Error('quote has no license number');
-  await an.goto(B+'/rules');await an.waitForSelector('#messages');await an.waitForSelector('#limits');await an.goto(B+'/privacy');if(!/Phone and location/.test(await an.textContent('main'))||/Resend/.test(await an.textContent('main')))throw new Error('privacy text not updated');
+  await an.goto(B+'/rules');await an.waitForSelector('#messages');await an.waitForSelector('#limits');await an.goto(B+'/privacy');if(!/Phone and location/.test(await an.textContent('main'))||!/Resend \(email notifications\)/.test(await an.textContent('main')))throw new Error('privacy text not updated');
   await an.close();step('license line: CSLB number with a link or “No contractor license”; quotes keep the license number; rules for messages, problems and appeals; privacy covers phone and location');}
  {const an=await b.newPage();an.on('pageerror',e=>errs.push('anon '+e.message));
   await an.goto(B+'/');const hm=await an.textContent('main');if(!/Pros do not pay us for your contact/.test(hm)||/Only they will call you/.test(hm))throw new Error('home does not state the one rule');
@@ -417,6 +417,14 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   if(sql("select kind||'|'||status from user_reports")!=='spam|open')throw new Error('report not saved');
   await s.evaluate(()=>{document.querySelector('.chat-safety').open=true});await s.click('.chat-safety button:has-text("Unblock")');await s.waitForFunction(()=>!document.querySelector('.note')||!/You blocked/.test(document.body.innerText));if(sql("select count(*) from user_blocks")!=='0')throw new Error('unblock not saved');
   step('chat: a pro blocks and unblocks a client and sends a report to the admin');}
+ {const post=(secret,body)=>fetch(B+'/api/notify',{method:'POST',headers:{'Content-Type':'application/json','x-notify-secret':secret},body:JSON.stringify(body)});
+  if((await post('wrong',{to:'a@test.dev',body:'New booking request.'})).status!==403)throw new Error('notify accepts a wrong secret');
+  const r=await (await post('e2e-secret',{to:'gina@test.dev',name:'Gina Guest',lang:'ru',body:'New quote from Max Solo: $370.00.',link:'/messages/abc'})).json();
+  if(!r.fake||!/Max Solo/.test(r.mail.subject)||!/[а-я]/.test(r.mail.subject)||!r.mail.text.includes('/messages/abc')||!/Gina/.test(r.mail.text))throw new Error('email is not composed in the reader language: '+JSON.stringify(r).slice(0,200));
+  if(sql("select count(*) from notifications where body='New report from a chat.'")==='0')throw new Error('admin got no note about the chat report');
+  await s.goto(B+'/account');await s.click('form:has-text("Email notifications") button');await s.waitForSelector('form:has-text("Email notifications") button:has-text("Turn on")');
+  if(sql("select email_notify from profiles where full_name='Max Solo'")!=='f')throw new Error('email switch not saved');await s.click('form:has-text("Email notifications") button');await s.waitForSelector('form:has-text("Email notifications") button:has-text("Turn off")');
+  step('email: only the shared secret is accepted, the letter is in the reader language with a link; the admin is told about a chat report; a person switches emails off and on');}
  {const fk=await user(b,'fake@test.local','Fred Fake');await fk.goto(B+'/join/pro');await fk.fill('input[name=name]','Fred Fake');await fk.fill('input[name=license]','8246895');
   await fk.click('summary:has-text("Water Heaters")');await fk.waitForSelector('.lic-review input[name=license_review]:checked',{timeout:15000});await fk.check('input[name=svc_tank-water-heater-replacement]');await fk.check('input[name=svc_faucet-replacement]');await fk.check('input[name=agree]');
   if(!(await fk.locator('.sv-row.wait:has(input[name=svc_tank-water-heater-replacement])').count()))throw new Error('permit job not marked waiting');
