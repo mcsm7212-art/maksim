@@ -29,7 +29,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   await sb.from('notifications').update({ read_at: new Date().toISOString() }).eq('user_id', me.id).eq('link', `/messages/${id}`).is('read_at', null);
   const cc = c as any;
   const [{ data: msgs }, { data: bk }, { data: qs }] = await Promise.all([
-    sb.from('messages').select('id, body, photo_url, sender_id, created_at, flagged').eq('conversation_id', id).order('created_at').limit(300),
+    sb.from('messages').select('id, body, photo_url, sender_id, created_at, flagged, auto').eq('conversation_id', id).order('created_at').limit(300),
     sb.from('bookings').select('id').eq('client_id', cc.client_id).in('status', ['confirmed', 'on_the_way', 'in_progress', 'done'])
       .or(cc.pro_id ? `pro_id.eq.${cc.pro_id}` : `company_id.eq.${cc.company_id}`).limit(1),
     sb.from('quotes').select('*').eq('conversation_id', id).order('created_at'),
