@@ -871,4 +871,20 @@ do $$ declare cv uuid; begin
 end $$;
 select pg_temp.ok((select count(*) from public.messages m join public.conversations c on c.id = m.conversation_id where c.pro_id = '00000000-0000-0000-0000-0000000000b2' and c.client_id = auth.uid() and m.auto and m.body like 'I am on a job%') = 1, 'one auto-reply for two client messages in a row');
 select pg_temp.ok((select min_job from public.pros where id = '00000000-0000-0000-0000-0000000000b2') = 150, 'the smallest job is saved');
+
+-- 0049 pro tools: my clients with a private note, ready replies, profile views, quiet hours
+select pg_temp.act('00000000-0000-0000-0000-0000000000b2');
+insert into public.pro_client_notes (client_id, note) values ('00000000-0000-0000-0000-0000000000c2', 'Gate code on file, friendly dog');
+select pg_temp.ok((select count(*) from public.pro_clients() where note like 'Gate code%' and jobs >= 1) = 1, 'my clients list shows the client with my note');
+insert into public.pro_snippets (body) values ('I can come tomorrow morning.');
+select public.count_pro_view('00000000-0000-0000-0000-0000000000b2');
+select pg_temp.ok((select (public.pro_stats()->>'views')::int) = 0, 'my own visits to my page do not count');
+select pg_temp.act('00000000-0000-0000-0000-0000000000c2');
+select public.count_pro_view('00000000-0000-0000-0000-0000000000b2');
+select pg_temp.ok((select count(*) from public.pro_client_notes) = 0 and (select count(*) from public.pro_snippets) = 0 and (select count(*) from public.pro_views) = 0, 'a client sees no notes, replies or view counts of a pro');
+select public.set_quiet_hours(22, 7);
+select pg_temp.ok((select quiet_from = 22 and quiet_to = 7 from public.profiles where id = auth.uid()), 'quiet hours are saved');
+select pg_temp.ok(public.in_quiet_hours(0::smallint, 23::smallint) or extract(hour from now() at time zone 'America/Los_Angeles') = 23, 'quiet hours cover the current hour');
+select pg_temp.act('00000000-0000-0000-0000-0000000000b2');
+select pg_temp.ok((select (public.pro_stats()->>'views')::int) = 1, 'a visitor adds one view');
 \echo ALL RULE TESTS PASSED

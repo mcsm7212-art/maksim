@@ -37,13 +37,16 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   const iAmPro = Boolean(cc.pro_id && cc.pro_id === me.id && !cc.peer_id);
   const quotes = (qs ?? []).map((q: any) => ({ id: q.id, conv: id, title: q.title, lines: q.lines ?? [], total: Number(q.total), includes: q.includes, notes: q.notes,
     validUntil: q.valid_until, duration: q.duration, license: q.pro_license, version: q.version, status: q.status, bookingId: q.booking_id, at: q.created_at }));
-  let quoteForm = null;
+  let quoteForm = null; let snippets: string[] = []; let prices: Record<string, number> = {};
   if (iAmPro) {
     const lang = await getLang();
     const { data: pr } = await sb.from('pros').select('trade').eq('id', me.id).single();
     const { data: open } = await sb.from('bookings').select('id, service_id, starts_at, status').eq('pro_id', me.id).eq('client_id', cc.client_id).not('status', 'in', '(done,cancelled)');
     const { data: lic } = await sb.rpc('pro_license_no', { p: me.id });
-    quoteForm = <QuoteForm conv={id} licensed={Boolean(lic)} services={SERVICES.filter((s) => s.trade === pr?.trade).map((s) => ({ id: s.id, label: svcName(s, lang) }))}
+    snippets = (((await sb.from('pro_snippets').select('body').order('id')).data ?? []) as { body: string }[]).map((x) => x.body);
+    const { data: myPrices } = await sb.from('pro_services').select('service_id, price').eq('pro_id', me.id);
+    prices = Object.fromEntries((myPrices ?? []).filter((x) => x.price != null).map((x) => [x.service_id, Number(x.price)]));
+    quoteForm = <QuoteForm conv={id} licensed={Boolean(lic)} services={SERVICES.filter((s) => s.trade === pr?.trade).map((s) => ({ id: s.id, label: svcName(s, lang), name: s.name, price: prices[s.id] ?? null }))}
       jobs={(open ?? []).map((b: any) => ({ id: b.id, label: `${svcName(SERVICES.find((s) => s.id === b.service_id), lang) || 'Job'}${b.starts_at ? ' · ' + new Date(b.starts_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}` }))} />;
   }
   const spx = await searchParams; const qErr = spx.q;
@@ -80,7 +83,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
         <NextSteps tr={tr} now={1} steps={['Request sent', 'The pro answers with a price and how long it takes', 'You accept the price and pick a day']} /></>}
       {spx.sent === 'callback' && <><div className="note">✓ {tr('{name} got your call-back request with your number and convenient time. You can also write here.', { name: other })}</div>
         <NextSteps tr={tr} now={1} steps={['Request sent', 'The pro calls you back', 'You agree on the price and the day']} /></>}
-      <Thread id={id} booked={(bk ?? []).length > 0 || Boolean(cc.peer_id)} quotes={quotes} role={iAmPro ? 'pro' : 'client'} quoteForm={quoteForm}
+      <Thread id={id} booked={(bk ?? []).length > 0 || Boolean(cc.peer_id)} quotes={quotes} role={iAmPro ? 'pro' : 'client'} quoteForm={quoteForm} snippets={snippets}
         messages={(msgs ?? []).map((m: any) => ({ id: m.id, body: m.body, photo: m.photo_url, mine: m.sender_id === me.id, at: m.created_at, flagged: m.flagged, who: other, auto: Boolean(m.auto) }))} />
     </div></section>
   );

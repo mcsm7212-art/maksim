@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
-import { saveContact, saveExtLinks, saveSchedule, saveTerms, setAccepting } from './actions';
+import { addSnippet, deleteSnippet, saveContact, saveExtLinks, saveSchedule, saveTerms, setAccepting } from './actions';
 import CallSettings from '@/components/CallSettings';
 import { callHoursText } from '@/lib/calls';
 import { getMe } from '@/lib/auth';
@@ -26,6 +26,7 @@ export default async function Work() {
     sb.from('pro_client_phone').select('phone').eq('pro_id', me.id).maybeSingle(),
   ]);
   const p: any = pRow ?? {};
+  const { data: snips } = await sb.from('pro_snippets').select('id, body').order('id');
   const workDays = Object.fromEntries((rules ?? []).map((r: any) => [r.weekday, { start: r.start_time.slice(0, 5), end: r.end_time.slice(0, 5) }]));
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
   const accepting = p.accepting || (p.paused_until && p.paused_until <= today);
@@ -59,6 +60,13 @@ export default async function Work() {
         <span className="mu xs">{tr('Clients see “Takes jobs from …” on your page, so nobody writes about a job that is too small for you.')}</span>
         <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
       </ActionForm>
+
+      <h3 id="replies" style={{ scrollMarginTop: 90 }}>{tr('Ready replies for the chat')} <span className="mu sm">({(snips ?? []).length}/10)</span></h3>
+      <div className="card formcard" style={{ marginBottom: 18 }}>
+        <span className="mu sm">{tr('Phrases you write often. In a chat with a client they are one tap away above the message box.')}</span>
+        {(snips ?? []).map((x: any) => <form key={x.id} action={deleteSnippet} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="id" value={x.id} /><span className="sm" style={{ flex: 1, minWidth: 0 }}>{x.body}</span><button className="btn ghost sm" aria-label={tr('Remove')}>✕</button></form>)}
+        {(snips ?? []).length < 10 && <ActionForm action={addSnippet} className="chips" okText><input className="inp" name="body" required minLength={2} maxLength={300} placeholder={tr('e.g. I can come tomorrow between 8 and 10 am.')} style={{ flex: '1 1 260px' }} /><button className="btn sm">+ {tr('Add')}</button></ActionForm>}
+      </div>
 
       <h3>{tr('New jobs')}</h3>
       <div className="card bk" style={{ marginBottom: 18 }}>

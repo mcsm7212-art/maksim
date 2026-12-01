@@ -1280,3 +1280,6 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 .guest-go{align-self:stretch}
 .sctl-sort{flex-wrap:wrap}.sctl-why{flex-basis:100%;margin-top:-4px}
 .svc-q{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px dashed var(--line);border-radius:12px}
+
+.desk-stats{gap:6px 16px}.desk-stats b{font-size:15px}
+.snips{margin-bottom:6px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}.snips .chip{white-space:nowrap;flex:none}

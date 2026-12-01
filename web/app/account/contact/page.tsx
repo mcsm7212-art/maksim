@@ -1,0 +1,69 @@
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { getMe } from '@/lib/auth';
+import { getT } from '@/lib/i18n';
+import { isLive } from '@/lib/supabase/config';
+import { supabaseServer } from '@/lib/supabase/server';
+import { setEmail, setQuiet, unblock } from './actions';
+
+export const metadata = { title: 'Who can contact me', robots: { index: false } };
+export const dynamic = 'force-dynamic';
+const H = (h: number) => `${h % 12 || 12}:00 ${h < 12 ? 'AM' : 'PM'}`;
+
+/** One place for "who can reach me and how": emails and quiet hours, blocked people, and for pros the links to calls, terms and colleague chat. */
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export default async function Contact() {
+  const tr = await getT();
+  if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('Who can contact me')}</h2><p className="mu">{tr('Demo mode.')}</p></div></section>;
+  const me = await getMe(); if (!me) redirect('/login?next=/account/contact');
+  const sb = await supabaseServer();
+  const [{ data: p }, { data: blocks }, { data: pro }] = await Promise.all([
+    sb.from('profiles').select('email_notify, quiet_from, quiet_to').eq('id', me.id).maybeSingle(),
+    sb.from('user_blocks').select('blocked_id, created_at').order('created_at', { ascending: false }),
+    me.pro ? sb.from('pros').select('accepting, public_phone, call_from, colleague_chat, auto_reply, min_job').eq('id', me.id).maybeSingle() : Promise.resolve({ data: null as any }),
+  ]);
+  const names = new Map<string, string>();
+  for (const b of blocks ?? []) names.set(b.blocked_id, (((await sb.rpc('public_name', { uid: b.blocked_id })).data as string) || tr('Person')));
+  const emailOn = p?.email_notify ?? true; const quiet = p?.quiet_from != null && p?.quiet_to != null;
+  const Row = ({ title, value, href }: { title: string; value: string; href: string }) => (
+    <Link className="card bk" href={href} style={{ textDecoration: 'none', color: 'var(--ink)' }}><span><b>{title}</b><br /><span className="mu sm">{value}</span></span><span className="btn ghost sm">{tr('Change')}</span></Link>);
+  return (
+    <section className="sec pad"><div className="in" style={{ maxWidth: 720 }}>
+      <div className="eyebrow"><Link href="/account">{tr('My account')}</Link></div>
+      <h2>{tr('Who can contact me')}</h2>
+      <p className="mu">{tr(me.pro ? 'Clients always write first: you never get messages from people you did not serve, unless they chose you. Here you decide the rest.' : 'Only pros you contacted yourself can write to you. Nobody else gets your email or phone.')}</p>
+
+      {me.pro && <div className="list" style={{ marginBottom: 18 }}>
+        <Row title={tr('New jobs')} value={tr(pro?.accepting === false ? 'Paused: clients can write, but cannot book' : 'Open: clients can book and write')} href="/account/work" />
+        <Row title={tr('Phone and calls')} value={tr(pro?.public_phone ? 'Everyone sees the Call button' : pro?.call_from === 'clients' ? 'Only my clients see my number' : 'No phone: clients write or ask for a call back')} href="/account/work#calls" />
+        <Row title={tr('My terms for clients')} value={[pro?.auto_reply ? tr('Auto-reply is on') : tr('No auto-reply'), pro?.min_job ? tr('Takes jobs from {sum}', { sum: `$${pro.min_job}` }) : tr('No smallest job')].join(' · ')} href="/account/work#terms" />
+        <Row title={tr('Messages from other pros')} value={tr(pro?.colleague_chat === 'off' ? 'Nobody: colleague chat is off' : pro?.colleague_chat === 'contacts' ? 'Only colleagues from my list' : 'Any verified pro can message me')} href="/friends?tab=friends" />
+      </div>}
+
+      <h3>{tr('Email notifications')}</h3>
+      <form action={setEmail} className="card bk" style={{ marginBottom: 10 }}>
+        <span><b>✉ {emailOn ? tr('on') : tr('off')}</b><br /><span className="mu sm">{tr('New messages, requests, quotes and order steps come to your email, in the language you chose on the site. Likes and comments stay on the site.')}</span></span>
+        <input type="hidden" name="on" value={emailOn ? '0' : '1'} /><button className={`btn sm${emailOn ? ' ghost' : ''}`}>{tr(emailOn ? 'Turn off' : 'Turn on')}</button>
+      </form>
+      <form action={setQuiet} className="card formcard" style={{ marginBottom: 18 }}>
+        <b>🌙 {tr('Quiet hours')}{quiet ? `: ${H(p!.quiet_from!)} – ${H(p!.quiet_to!)}` : `: ${tr('off')}`}</b>
+        <span className="mu sm">{tr('No emails between these hours (Bay Area time). The notification still waits for you on the site.')}</span>
+        <div className="chips" style={{ alignItems: 'center' }}>
+          <select className="inp" name="from" defaultValue={quiet ? String(p!.quiet_from) : '21'} aria-label={tr('From')} style={{ width: 'auto' }}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{H(h)}</option>)}</select>
+          <span className="mu">–</span>
+          <select className="inp" name="to" defaultValue={quiet ? String(p!.quiet_to) : '7'} aria-label={tr('To')} style={{ width: 'auto' }}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{H(h)}</option>)}</select>
+          <button className="btn sm">{tr('Save')}</button>
+          {quiet && <button className="btn ghost sm" name="off" value="1">{tr('Turn off')}</button>}
+        </div>
+      </form>
+
+      <h3>{tr('Blocked people')} <span className="mu sm">({(blocks ?? []).length})</span></h3>
+      <div className="list">
+        {(blocks ?? []).map((b: any) => (
+          <form key={b.blocked_id} action={unblock} className="card bk"><input type="hidden" name="id" value={b.blocked_id} />
+            <span><b>{names.get(b.blocked_id)}</b><br /><span className="mu xs">{tr('Cannot write to you or open a new chat with you.')}</span></span><button className="btn ghost sm">{tr('Unblock')}</button></form>))}
+        {!(blocks ?? []).length && <div className="card empty">{tr('Nobody is blocked. You can block a person in any chat: “⋯ Block or report”.')}</div>}
+      </div>
+    </div></section>
+  );
+}

@@ -120,3 +120,21 @@ export async function saveTerms(_p: S, f: FormData): Promise<S> {
   refreshPro(me.pro!.slug);
   return { ok: 'Saved.' };
 }
+
+/** Ready replies for the chat (up to 10). */
+export async function addSnippet(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const { sb } = await pro();
+  const body = String(f.get('body') ?? '').trim().slice(0, 300);
+  if (body.length < 2) return { error: 'Write a few words.' };
+  const { error } = await sb.from('pro_snippets').insert({ body });
+  if (error) return { error: error.message.includes('limit') ? 'You can keep up to 10 ready replies.' : error.message.includes('inappropriate') ? 'Please remove rude or offensive words. Clients see this text.' : 'Could not save. Try again.' };
+  revalidatePath('/account/work');
+  return { ok: 'Saved.' };
+}
+export async function deleteSnippet(f: FormData) {
+  if (!isLive()) return;
+  const { me, sb } = await pro();
+  await sb.from('pro_snippets').delete().eq('id', Number(f.get('id'))).eq('pro_id', me.id);
+  revalidatePath('/account/work');
+}

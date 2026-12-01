@@ -57,6 +57,8 @@ export default async function ProDesk({ me, row, tr, lang, find }: { me: { id: s
   const newCalls = calls.some((m: any) => unread.has(m.conversation_id));
   const field = (body: string, k: string) => body.split('\n').find((l) => l.startsWith(k + ':'))?.slice(k.length + 1).trim() ?? '';
   const nameOf = (c: any) => c?.client?.full_name || tr('Client');
+  const { data: st } = await sb.rpc('pro_stats');
+  const stats = (st ?? null) as { views: number; chats: number; jobs: number; done: number } | null;
   const friendIds = new Set((friends ?? []).map((f: any) => f.colleague?.id).filter(Boolean));
 
   return (
@@ -81,7 +83,9 @@ export default async function ProDesk({ me, row, tr, lang, find }: { me: { id: s
           <Link className="btn ghost sm" href={`/pro/${me.pro.slug}`}>👁 {tr('My page as clients see it')}</Link>
           <Link className="btn ghost sm" href="/account/profile">✎ {tr('Edit profile')}</Link>
           <Link className="btn ghost sm" href="/account/work">⚙ {tr('Settings')}</Link>
+          <Link className="btn ghost sm" href="/account/clients">👥 {tr('My clients')}</Link>
         </div>
+        {stats && <div className="desk-row desk-stats sm" title={tr('Last 30 days')}><span className="mu">{tr('Last 30 days')}:</span><span><b>{stats.views}</b> {tr('page views')}</span><span><b>{stats.chats}</b> {tr('new chats')}</span><span><b>{stats.jobs}</b> {tr('jobs booked')}</span><span><b>{stats.done}</b> {tr('jobs done')}</span></div>}
       </div>
 
       <div className="desk-grid">
@@ -114,8 +118,8 @@ export default async function ProDesk({ me, row, tr, lang, find }: { me: { id: s
 
         {/* 4) how clients reach me */}
         <div className="card desk-card">
-          <Link className="card-link" href="/account/work" aria-label={tr('How clients reach you')} />
-          <div className="desk-h"><b><Di n="profile" />{tr('How clients reach you')}</b><Link className="xs" href="/account/work">{tr('Change')} →</Link></div>
+          <Link className="card-link" href="/account/contact" aria-label={tr('How clients reach you')} />
+          <div className="desk-h"><b><Di n="profile" />{tr('How clients reach you')}</b><Link className="xs" href="/account/contact">{tr('Change')} →</Link></div>
           <span className="sm">{row?.public_phone ? <>📞 {tr('Phone on your page')}: <b>{row.public_phone}</b></> : row?.call_from === 'clients' ? <>🔒 {tr('Your phone is shown only to your clients.')}</> : <>📵 {tr('Your phone is not shown. Clients write to you or ask for a call back.')}</>}</span>
           <span className="sm">💬 {tr('Clients can always write to you in the chat.')}</span>
         </div>
