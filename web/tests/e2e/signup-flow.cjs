@@ -501,5 +501,27 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await c.goto(B+'/max');await c.waitForSelector('text=+$75 call-out');
  step('Max takes urgent calls (+$75) → home count, urgent map shows only Max, badge on his page');
  sql("update pros set online_until=null");await c.goto(B+'/');const hm=await c.textContent('main');if(!hm.includes('Popular now')||!hm.includes('Max Solo'))throw new Error('popular section missing');step('home page: Max in Popular now (offline pros with recent jobs)');
+ // pro tools: quiet hours, blocked list, ready replies, price in quote, client notes, numbers
+ 
+ await s.goto(B+'/account/contact');await s.waitForSelector('h2:has-text("Who can contact me")');
+ await s.selectOption('select[name=from]','22');await s.selectOption('select[name=to]','6');await s.click('form:has(select[name=from]) button:has-text("Save")');await s.waitForSelector('text=10:00 PM – 6:00 AM');
+ if(sql("select quiet_from||'-'||quiet_to from profiles where id='"+maxId+"'")!=='22-6')throw new Error('quiet hours not saved');
+ const cl=sql("select client_id from conversations where pro_id='"+maxId+"' and peer_id is null and client_id not in (select id from pros) limit 1");
+ sql("insert into user_blocks(user_id,blocked_id) values ('"+maxId+"','"+cl+"') on conflict do nothing");
+ await s.goto(B+'/account/contact');await s.click('button:has-text("Unblock")');await s.waitForSelector('text=Nobody is blocked');
+ if(sql("select count(*) from user_blocks where user_id='"+maxId+"'")!=='0')throw new Error('unblock failed');
+ await s.goto(B+'/account/work#replies');await s.fill('form:has(button:has-text("Add")) input[name=body]','I can come tomorrow between 8 and 10 am.');await s.click('form:has(input[name=body]) button:has-text("Add")');await s.waitForSelector('text=(1/10)');
+ const cv=sql("select id from conversations where pro_id='"+maxId+"' and client_id='"+cl+"' and peer_id is null limit 1");
+ await s.goto(B+'/messages/'+cv);await s.waitForSelector('.snips .chip');await s.click('.snips .chip');
+ if(!(await s.inputValue('textarea[name=body]')).includes('between 8 and 10'))throw new Error('ready reply not inserted');
+ const qo=await s.$$eval('select[name=service] option',o=>o.map(x=>x.textContent).join('|')).catch(()=>'');if(qo&&!qo.includes(' · $'))throw new Error('quote form has no prices from my list: '+qo.slice(0,120));
+ await s.goto(B+'/account/clients');await s.waitForSelector('h2:has-text("My clients")');
+ const nc=Number(sql("select count(distinct client_id) from bookings where pro_id='"+maxId+"' and status in ('confirmed','on_the_way','in_progress','done')"));
+ if(nc>0){await s.fill('input[name=note] >> nth=0','Gate code 1234, small dog');await s.click('form:has(input[name=note]) button:has-text("Save") >> nth=0');await s.waitForTimeout(1200);if(sql("select count(*) from pro_client_notes where pro_id='"+maxId+"' and note like 'Gate code%'")!=='1')throw new Error('client note not saved')}
+ sql("delete from pro_views where pro_id='"+maxId+"'");await c.evaluate(()=>sessionStorage.clear());await s.evaluate(()=>sessionStorage.clear());await c.goto(B+'/max');await c.waitForTimeout(2500);await c.reload();await c.waitForTimeout(1500);await s.goto(B+'/max');await s.waitForTimeout(2000);
+ const pv=sql("select count(*) from pro_views where pro_id='"+maxId+"'");if(pv!=='1')throw new Error('page views wrong (own visit must not count): '+pv);
+ await s.goto(B+'/account');const ds=await s.textContent('.desk-stats');if(!/1\s*page views/.test(ds))throw new Error('desk numbers wrong: '+ds);
+ await s.screenshot({path:D+'e_desk_stats.png',fullPage:true});
+ step('pro tools: quiet hours saved, unblock from one list, ready reply one tap in chat, prices in the quote form, private client note ('+nc+' clients), page views counted without own visits');
  await o.goto(B+'/business');await o.screenshot({path:D+'e_business.png',fullPage:true});
 }catch(e){console.log('FAIL',e.message)}console.log(errs.length?errs.join('\n'):'no page errors');await b.close()})();
