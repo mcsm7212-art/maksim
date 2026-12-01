@@ -12,7 +12,7 @@ import { noteText } from '@/lib/notes';
 import { getLang } from '@/lib/i18n';
 import { makeT, svcName, type T } from '@/lib/i18n-core';
 import { rateClient } from './reviews/actions';
-import { addJobPart, addPhotos, answerSwap, deleteJobPart, deletePhoto, hideJobPhotos, markRead, publishJobPhotos, setOnline, setStatus, setUrgent, submitReview } from './actions';
+import { addJobPart, addPhotos, answerSwap, deleteJobPart, deletePhoto, hideJobPhotos, markRead, publishJobPhotos, setEmailNotify, setOnline, setStatus, setUrgent, submitReview } from './actions';
 
 export const metadata = { title: 'My account' };
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -53,6 +53,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const unread = (notes ?? []).filter((n) => !n.read_at).length;
   const online = proRow?.online_until && new Date(proRow.online_until) > new Date();
 
+  const emailOn = ((await sb.from('profiles').select('email_notify').eq('id', me.id).maybeSingle()).data?.email_notify ?? true) as boolean;
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
@@ -212,6 +213,10 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         ))}
         {!(mine ?? []).length && <div className="card empty">{tr('No bookings yet.')} <Link href="/search">{tr('Find a pro')}</Link></div>}
       </div>
+      <form action={setEmailNotify} className="card bk" style={{ marginTop: 18 }}>
+        <span><b>✉ {tr('Email notifications')}: {emailOn ? tr('on') : tr('off')}</b><br /><span className="mu sm">{tr('New messages, requests, quotes and order steps come to your email, in the language you chose on the site. Likes and comments stay on the site.')}</span></span>
+        <input type="hidden" name="on" value={emailOn ? '0' : '1'} /><button className={`btn sm${emailOn ? ' ghost' : ''}`}>{tr(emailOn ? 'Turn off' : 'Turn on')}</button>
+      </form>
     </div></section>
   );
 }

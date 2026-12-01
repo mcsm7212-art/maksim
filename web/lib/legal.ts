@@ -225,7 +225,7 @@ const PRIVACY_EN: LegalDoc = {
     ] },
     { h: '3. Who receives it', p: [
       'The pro or company you choose receives your request, photos and messages; your full address is shared only after you book a visit. Your public review shows your first name and last initial. Pros see private client ratings from other pros only as described in our rules.',
-      'Service providers that work for us under contract: Supabase (database, storage, sign-in), Vercel (hosting), Anthropic (AI photo analysis and reply tone check), Google (fonts, and the background-removal model downloaded to your device). Authorities, when the law requires.',
+      'Service providers that work for us under contract: Supabase (database, storage, sign-in), Vercel (hosting), Resend (email notifications), Anthropic (AI photo analysis and reply tone check), Google (fonts, and the background-removal model downloaded to your device). Authorities, when the law requires.',
       'We do not sell your personal information and do not share it for cross-context behavioral advertising. When you click an Amazon or other store link, that store may collect information under its own policy.',
     ] },
     { h: '4. How long we keep it', p: [
@@ -260,7 +260,7 @@ const PRIVACY_ES: LegalDoc = {
     ] },
     { h: '3. Quién la recibe', p: [
       'El profesional o la empresa que usted elija recibe su solicitud, fotos y mensajes; su dirección completa se comparte solo después de reservar una visita. Su reseña pública muestra su nombre y la inicial del apellido.',
-      'Proveedores que trabajan para nosotros por contrato: Supabase (base de datos, almacenamiento, acceso), Vercel (alojamiento), Anthropic (análisis de fotos con IA y revisión del tono), Google (fuentes y el modelo para quitar el fondo, descargado a su dispositivo). Autoridades, cuando la ley lo exija.',
+      'Proveedores que trabajan para nosotros por contrato: Supabase (base de datos, almacenamiento, acceso), Vercel (alojamiento), Resend (notificaciones por correo), Anthropic (análisis de fotos con IA y revisión del tono), Google (fuentes y el modelo para quitar el fondo, descargado a su dispositivo). Autoridades, cuando la ley lo exija.',
       'No vendemos su información personal ni la compartimos para publicidad conductual entre contextos. Si hace clic en un enlace de Amazon u otra tienda, esa tienda puede recopilar información según su propia política.',
     ] },
     { h: '4. Cuánto tiempo la guardamos', p: [
@@ -295,7 +295,7 @@ const PRIVACY_RU: LegalDoc = {
     ] },
     { h: '3. Кто их получает', p: [
       'Выбранный вами мастер или компания получают ваш запрос, фото и сообщения; полный адрес передаётся только после бронирования визита. В публичном отзыве видны ваше имя и первая буква фамилии.',
-      'Сервисы, которые работают на нас по договору: Supabase (база данных, хранение файлов, вход), Vercel (хостинг), Anthropic (анализ фото с помощью ИИ и проверка тона ответа), Google (шрифты и модель для удаления фона, которая скачивается на ваше устройство). Государственные органы — когда этого требует закон.',
+      'Сервисы, которые работают на нас по договору: Supabase (база данных, хранение файлов, вход), Vercel (хостинг), Resend (письма-уведомления), Anthropic (анализ фото с помощью ИИ и проверка тона ответа), Google (шрифты и модель для удаления фона, которая скачивается на ваше устройство). Государственные органы — когда этого требует закон.',
       'Мы не продаём ваши личные данные и не передаём их для поведенческой рекламы. Если вы переходите по ссылке на Amazon или в другой магазин, этот магазин может собирать данные по своим правилам.',
     ] },
     { h: '4. Сколько мы их храним', p: [

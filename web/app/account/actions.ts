@@ -154,3 +154,10 @@ export async function sendLicense(_p: { error?: string; ok?: boolean } | undefin
   revalidatePath('/account'); revalidatePath('/account/profile');
   return { ok: true };
 }
+
+/** Email notifications on or off (the person's own choice). */
+export async function setEmailNotify(f: FormData) {
+  const { sb } = await need();
+  await sb.rpc('set_email_prefs', { notify: s(f, 'on') === '1' });
+  revalidatePath('/account');
+}

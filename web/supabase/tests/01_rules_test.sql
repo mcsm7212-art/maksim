@@ -847,4 +847,12 @@ do $$ declare cv uuid; begin
   select id into cv from public.conversations where pro_id = '00000000-0000-0000-0000-0000000000b2' and client_id = auth.uid();
   insert into public.messages (conversation_id, sender_id, body) values (cv, auth.uid(), 'Thanks for unblocking');
 end $$;
+
+-- 0047 email: the admin gets a note about a new chat report; email settings are the person's own
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select count(*) from public.notifications where body = 'New report from a chat.') = (select count(*) from public.profiles where role = 'admin'), 'each admin got a note about the chat report');
+select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
+select public.set_email_prefs(false, 'ru');
+select pg_temp.ok((select not email_notify and lang = 'ru' from public.profiles where id = auth.uid()), 'a person turns email off and sets the language');
+select pg_temp.ok((select count(*) from public.app_config) = 0, 'site settings are not readable through the site');
 \echo ALL RULE TESTS PASSED
