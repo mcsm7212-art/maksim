@@ -7,6 +7,7 @@ import { serviceById } from '@/lib/catalog';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
+import CopyLink from '@/components/CopyLink';
 import { ReplyForm, ReportForm } from './ReviewTools';
 
 export const metadata = { title: 'My reviews' };
@@ -18,11 +19,19 @@ export default async function MyReviews() {
   if (!me) redirect('/login?next=/account/reviews');
   if (!me.pro) redirect('/account');
   const sb = await supabaseServer();
+  const { data: outside } = await sb.from('outside_reviews').select('id, author_name, rating, job, body, job_year').eq('pro_id', me.id).order('created_at', { ascending: false });
   const { data: reviews } = await sb.from('reviews').select('*, review_replies(body, created_at)').eq('pro_id', me.id).order('created_at', { ascending: false });
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/account">{tr("My account")}</Link> {tr("· Reviews")}</div><h2>{tr("Reviews about you")}</h2>
       <p className="mu sm">{tr("A review appears after you rate the client too, or 14 days after the job. You can reply once, up to 600 characters. Honest negative reviews are never removed; a calm, short reply helps more than an argument.")}</p>
+      <div className="card formcard" style={{ marginBottom: 16 }}>
+        <b>📎 {tr('Worked for people before NovaFides? Ask them to confirm it')}</b>
+        <span className="mu sm">{tr('Send this link to your past clients. Each one signs in with an email code, confirms the job and leaves a review. These reviews stand on a separate shelf “Work outside NovaFides” and do not change the rating, so a new profile is not empty.')}</span>
+        <div className="chips" style={{ alignItems: 'center' }}><code className="sm" style={{ wordBreak: 'break-all' }}>novafides.pro/pro/{me.pro.slug}/confirm</code><CopyLink url={`/pro/${me.pro.slug}/confirm`} /></div>
+        {(outside ?? []).length > 0 && <span className="sm">{tr('Confirmed so far')}: <b>{(outside ?? []).length}</b> · <Link href={`/pro/${me.pro.slug}#outside`}>{tr('See on my page')} →</Link></span>}
+      </div>
+      <div className="chips" style={{ marginBottom: 12 }}><Link className="btn ghost sm" href={`/pro/${me.pro.slug}/passport`}>🪪 {tr('Pro passport')} →</Link></div>
       <div className="list">
         {(reviews ?? []).map((r: any) => {
           const avg = (r.punctuality + r.workmanship + r.cleanliness + r.communication + r.pricing) / 5;

@@ -6,7 +6,7 @@ import ActionForm from '@/components/ActionForm';
 import QuoteCard from '@/components/QuoteCard';
 import NextSteps from '@/components/NextSteps';
 import QuickReview from '@/components/QuickReview';
-import { confirmDone, orderStatus, pickTime, reportProblem, reschedule, setWarranty } from '../actions';
+import { confirmDone, orderStatus, pickTime, reportProblem, reschedule, setWarranty, updateReview } from '../actions';
 import { getMe } from '@/lib/auth';
 import { serviceById } from '@/lib/catalog';
 import AddressInput from '@/components/AddressInput';
@@ -39,7 +39,8 @@ export default async function Order({ params, searchParams }: { params: Promise<
     sb.from('pro_photos').select('id, url, kind').eq('booking_id', id),
   ]);
   const ph = orderPhrase(o, role); const step = stepIndex(o);
-  const reviewed = role === 'client' && o.status === 'done' ? Boolean((await sb.from('reviews').select('id').eq('booking_id', id).maybeSingle()).data) : false;
+  const myReview: any = role === 'client' && o.status === 'done' ? (await sb.from('reviews').select('id, punctuality, workmanship, cleanliness, communication, pricing, body, updated_once').eq('booking_id', id).maybeSingle()).data : null;
+  const reviewed = Boolean(myReview);
   const canMove = role === 'client' && ['requested', 'confirmed'].includes(o.status) && Boolean(o.pro?.slug) && Boolean(o.starts_at);
   const slots = role === 'client' && (o.status === 'needs_time' || canMove) && o.pro?.slug ? dayViews((await getPro(o.pro.slug))!, tr) : [];
   const WARRANTY: [number, string][] = [[0, 'No warranty'], [30, '30 days'], [90, '90 days'], [180, '6 months'], [365, '1 year'], [730, '2 years']];
@@ -93,6 +94,11 @@ export default async function Order({ params, searchParams }: { params: Promise<
           <button className="btn sm">✓ {tr('Confirm the job is complete')}</button><span className="mu xs">{tr('If something is wrong, report a problem below instead. Without an answer, the job counts as confirmed in 5 days.')}</span></form>}
         {role === 'client' && o.status === 'done' && o.pro && !reviewed && <QuickReview id={id} name={String(o.pro.display_name ?? '').split(' ')[0]} />}
         {role === 'client' && o.status === 'done' && reviewed && <span className="okmsg sm">★ {tr('Thank you: your review is saved.')}</span>}
+        {role === 'client' && myReview && !myReview.updated_once && (problems ?? []).some((p: any) => p.status === 'resolved') && <details className="card formcard"><summary style={{ cursor: 'pointer' }}><b>★ {tr('The problem was solved? Update your review')}</b> <span className="mu xs">{tr('Once. The review gets a note that the problem was solved.')}</span></summary>
+          <ActionForm action={updateReview} className="list" style={{ gap: 8, marginTop: 10 }} okText><input type="hidden" name="id" value={id} />
+            <div className="qr-each">{([['punctuality', 'Punctuality'], ['workmanship', 'Workmanship'], ['cleanliness', 'Cleanliness'], ['communication', 'Communication'], ['pricing', 'Pricing transparency']] as const).map(([k, l]) => <label key={k}>{tr(l)}<select className="inp" name={k} defaultValue={String(myReview[k])}>{[5, 4, 3, 2, 1].map((v) => <option key={v} value={v}>{v}</option>)}</select></label>)}</div>
+            <textarea className="inp" name="body" maxLength={2000} defaultValue={myReview.body ?? ''} style={{ minHeight: 60 }} />
+            <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Update review')}</button></ActionForm></details>}
         <div className="chips">
           {conv?.id && <Link className="btn ghost sm" href={`/messages/${conv.id}`}>💬 {tr('Chat')}</Link>}
           {['needs_time', 'requested', 'confirmed'].includes(o.status) && <form action={orderStatus}><input type="hidden" name="id" value={id} /><input type="hidden" name="status" value="cancelled" /><button className="btn ghost sm">{tr('Cancel order')}</button></form>}

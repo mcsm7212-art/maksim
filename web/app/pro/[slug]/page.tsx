@@ -69,6 +69,7 @@ export default async function ProPage({ params, searchParams }: Props) {
   const slots = openSlots(pro).slice(0, 14);
   const first = pro.name.split(' ')[0];
   const stats = showStats(pro);
+  const { data: outside } = isLive() && !pro.isDemo ? await (await supabaseServer()).from('outside_reviews').select('id, author_name, rating, job, body, job_year, created_at').eq('pro_id', pro.id).eq('hidden', false).order('created_at', { ascending: false }).limit(40) : { data: [] as any[] };
   const fromPrice = pro.services.length ? Math.min(...pro.services.map((x) => priceFor(pro, x.id) ?? 1e9)) : null;
   const [me, saves, saved, posts, colleagues, projects] = await Promise.all([getMe(), mySaves(), saveCount(pro.id), postsOf(pro.id), colleaguesOf(pro.id), listProjects({ proId: pro.id, limit: 6 })]);
   // Not taking jobs: a new client is asked before writing (clients the pro already knows are not asked).
@@ -324,7 +325,7 @@ export default async function ProPage({ params, searchParams }: Props) {
 
         <div className="blk">
           <h2 className="h-ic"><Ic3d name="reviews" size={40} />{tr('Reviews')} <small>{pro.reviewCount}</small></h2>
-          {!pro.isDemo && <Link className="btn ghost sm" href={`/pro/${pro.slug}/jobs`} style={{ alignSelf: 'flex-start', whiteSpace: 'normal', maxWidth: '100%' }}>📒 {tr('Job history')} →</Link>}
+          {!pro.isDemo && <div className="chips"><Link className="btn ghost sm" href={`/pro/${pro.slug}/jobs`}>📒 {tr('Job history')} →</Link><Link className="btn ghost sm" href={`/pro/${pro.slug}/passport`}>🪪 {tr('Pro passport')} →</Link></div>}
           <p className="mu xs" style={{ marginTop: -6 }}>{tr('Every review stays visible. A review counts less in the rating only when its author follows an unusual pattern, and a moderator checks it.')} <Link href="/rules#reviews">{tr('How the rating works')}</Link></p>
           <div className="list">
             {pro.reviews.filter((r) => (r.weight ?? 1) >= 1).map((r) => reviewCard(r))}
@@ -338,6 +339,13 @@ export default async function ProPage({ params, searchParams }: Props) {
           </div>
           {!stats && <p className="mu xs" style={{ marginTop: 14 }}>{tr('Level and detailed skill scores appear after {jobs} jobs and {reviews} reviews on NovaFides.', { jobs: STATS_MIN_JOBS, reviews: STATS_MIN_REVIEWS })}</p>}
         </div>
+        {(outside ?? []).length > 0 && <div className="blk" id="outside" style={{ scrollMarginTop: 90 }}>
+          <h2>{tr('Work outside NovaFides')} <small>{(outside ?? []).length}</small></h2>
+          <p className="mu xs" style={{ marginTop: -6 }}>{tr('Past clients of {name} confirmed these jobs themselves. They were not booked here, so they are kept apart and do not count in the rating.', { name: first })}</p>
+          <div className="list">{(outside ?? []).map((o: any) => (
+            <div key={o.id} className="card rv"><div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><b>{o.author_name}</b><span className="stars">{'★'.repeat(o.rating)}<span className="mu2">{'★'.repeat(5 - o.rating)}</span></span></div>
+              <div className="mu xs">{o.job}{o.job_year ? ` · ${o.job_year}` : ''}</div>{o.body && <div>{o.body}</div>}</div>))}</div>
+        </div>}
         {alsoPros.length > 0 && <div className="blk"><PeerPicks pros={alsoPros} counts={alsoMap} title={tr('Clients who chose {name} also choose', { name: first })} note={tr('Counted from finished jobs, saves and high ratings. Shown only when at least 3 clients agree.')} /></div>}
       </div></div>
       <div className="stick3"><span style={{ minWidth: 0 }}><span className="mu xs" style={{ display: 'block' }}>{pro.name}{selSvc ? ` · ${svcName(selSvc, lang)}` : ''}</span>{selPrice != null ? <b className="num" style={{ fontSize: 20 }}>≈ {usd(selPrice)}</b> : pro.rating != null && pro.reviewCount > 0 ? <span>★ {pro.rating.toFixed(1)}</span> : <span className="mu sm">{tr('Just joined')}</span>}</span>{pro.isDemo || pro.accepting ? <Link className="btn" href={bookHref()}>{tr('Pick a time')}</Link> : <form action={startChat}><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton ask={pausedAsk} className="btn">{tr('Message {name}', { name: first })}</ConfirmButton></form>}</div>

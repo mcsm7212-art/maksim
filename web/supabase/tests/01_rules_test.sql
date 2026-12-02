@@ -887,4 +887,21 @@ select pg_temp.ok((select quiet_from = 22 and quiet_to = 7 from public.profiles 
 select pg_temp.ok(public.in_quiet_hours(0::smallint, 23::smallint) or extract(hour from now() at time zone 'America/Los_Angeles') = 23, 'quiet hours cover the current hour');
 select pg_temp.act('00000000-0000-0000-0000-0000000000b2');
 select pg_temp.ok((select (public.pro_stats()->>'views')::int) = 1, 'a visitor adds one view');
+-- 0050 passports: pro passport numbers, past-client reviews on a separate shelf, home reminders, one update after a fix
+select pg_temp.act('00000000-0000-0000-0000-0000000000c2');
+select public.add_outside_review('00000000-0000-0000-0000-0000000000b2', 5, 'Replaced a kitchen faucet', 'Fast and clean.', 2024);
+select public.add_outside_review('00000000-0000-0000-0000-0000000000b2', 4, 'Replaced a kitchen faucet', null, 2024);
+select pg_temp.ok((select count(*) from public.outside_reviews where pro_id = '00000000-0000-0000-0000-0000000000b2' and rating = 4) = 1, 'one past-client review per person: a second one replaces the first');
+insert into public.home_reminders (title, due) values ('Flush the water heater', current_date - 1);
+select pg_temp.ok((public.pro_passport('00000000-0000-0000-0000-0000000000b2')->>'outside')::int = 1 and (public.pro_passport('00000000-0000-0000-0000-0000000000b2')->>'jobs')::int >= 1, 'the passport counts finished jobs and past-client reviews');
+do $$ begin perform public.update_review_after_fix(gen_random_uuid(), 5, 5, 5, 5, 5); raise exception 'FAIL: update without a review';
+  exception when others then if sqlerrm not like '%no review%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000000b2');
+do $$ begin perform public.add_outside_review('00000000-0000-0000-0000-0000000000a1', 5, 'Great colleague'); raise exception 'FAIL: a pro wrote a past-client review';
+  exception when others then if sqlerrm not like '%pros cannot review%' then raise; end if; end $$;
+select pg_temp.ok((select count(*) from public.home_reminders) = 0, 'a reminder is visible only to its owner');
+select pg_temp.act(null); reset role;
+select pg_temp.ok(public.send_due_reminders() = 1, 'a due reminder is picked up');
+select pg_temp.ok((select count(*) from public.notifications where body = 'Home reminder: Flush the water heater') = 1, 'a due reminder becomes one notification');
+select pg_temp.ok(public.send_due_reminders() = 0, 'a reminder is sent once');
 \echo ALL RULE TESTS PASSED

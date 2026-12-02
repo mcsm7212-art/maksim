@@ -1283,3 +1283,7 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 
 .desk-stats{gap:6px 16px}.desk-stats b{font-size:15px}
 .snips{margin-bottom:6px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}.snips .chip{white-space:nowrap;flex:none}
+.pp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px;padding:16px;margin-bottom:10px}.pp-grid div{display:flex;flex-direction:column;gap:2px}.pp-grid b{font-size:30px;line-height:1.1}.pp-grid small{color:var(--mu);font-size:12.5px}
+.pp-row{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line,rgba(127,127,127,.18))}.pp-row:last-child{border-bottom:0}
+.rem-due{border-color:#E0A84A!important}
+@media print{.bnav,.stick3,.noprint{display:none!important}.passport .card{break-inside:avoid}}
