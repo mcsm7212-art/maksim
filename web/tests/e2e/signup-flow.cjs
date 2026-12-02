@@ -523,5 +523,34 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.goto(B+'/account');const ds=await s.textContent('.desk-stats');if(!/1\s*page views/.test(ds))throw new Error('desk numbers wrong: '+ds);
  await s.screenshot({path:D+'e_desk_stats.png',fullPage:true});
  step('pro tools: quiet hours saved, unblock from one list, ready reply one tap in chat, prices in the quote form, private client note ('+nc+' clients), page views counted without own visits');
+ // stage 3: pro passport, past-client reviews on a separate shelf, home reminders, one review update after a fix
+ await c.goto(B+'/pro/max/passport');await c.waitForSelector('h3:has-text("Pro passport")');
+ const ppj=Number(sql("select count(*) from bookings where pro_id='"+maxId+"' and status='done'"));
+ if(ppj>0){const pg=await c.textContent('.pp-grid');if(!pg.includes(String(ppj)))throw new Error('passport job count wrong: '+pg)}
+ const ratBefore=sql("select count(*)||'/'||coalesce(sum(punctuality+workmanship+cleanliness+communication+pricing),0) from reviews where pro_id='"+maxId+"'");
+ const pz=await user(b,'past@test.local','Olga Petrova');
+ await pz.goto(B+'/pro/max/confirm');await pz.waitForSelector('h2:has-text("work for you")');
+ await pz.fill('input[name=job]','Replaced the water heater');await pz.selectOption('select[name=stars]','5');await pz.fill('textarea[name=body]','On time and clean work.');
+ await pz.check('input[name=truth]');await pz.click('button:has-text("Confirm and post")');await pz.waitForSelector('text=Your review is saved');
+ if(sql("select author_name||'|'||rating from outside_reviews where pro_id='"+maxId+"'")!=='Olga P.|5')throw new Error('outside review not saved');
+ if(sql("select count(*)||'/'||coalesce(sum(punctuality+workmanship+cleanliness+communication+pricing),0) from reviews where pro_id='"+maxId+"'")!==ratBefore)throw new Error('outside review changed the rating');
+ await pz.goto(B+'/max');await pz.waitForSelector('#outside:has-text("Replaced the water heater")');
+ await pz.goto(B+'/my-home');await pz.waitForSelector('text=Jobs before NovaFides');
+ await pz.fill('input[name=title]','Flush the water heater');await pz.selectOption('select[name=months]','6');await pz.click('button:has-text("Remind me")');await pz.waitForSelector('#reminders ~ .list b:has-text("Flush the water heater")');
+ sql("update home_reminders set due=current_date-1 where title='Flush the water heater'");
+ if(sql("select public.send_due_reminders()")!=='1')throw new Error('due reminder not sent');
+ await pz.goto(B+'/my-home');await pz.waitForSelector('.rem-due');await pz.click('.rem-due button:has-text("Done")');await pz.waitForFunction(()=>!document.querySelector('.rem-due'));
+ await pz.screenshot({path:D+'e_my_home.png',fullPage:true});await pz.context().close();
+ await s.goto(B+'/account/reviews');await s.waitForSelector('text=novafides.pro/pro/max/confirm');await s.waitForSelector('text=Confirmed so far');
+ await s.goto(B+'/pro/max/confirm');await s.waitForSelector('text=This is your own link');
+ const rvb=sql("select r.booking_id from reviews r where r.pro_id='"+maxId+"' and not r.updated_once limit 1");
+ if(rvb){const rcl=sql("select client_id from reviews where booking_id='"+rvb+"'");
+  sql("insert into problems(booking_id,reporter_id,kind,body,status,resolution,resolved_at) values ('"+rvb+"','"+rcl+"','quality','A small leak after the job.','resolved','The pro came back and fixed it.',now())");
+  const own=sql("select email from auth.users where id='"+rcl+"'");
+  {const op=await user(b,own,'');
+   await op.goto(B+'/orders/'+rvb);await op.click('summary:has-text("Update your review")');await op.selectOption('select[name=workmanship]','5');await op.click('button:has-text("Update review")');await op.waitForSelector('text=You updated your review after the problem was solved');
+   if(sql("select resolved::text||updated_once::text from reviews where booking_id='"+rvb+"'")!=='truetrue')throw new Error('review not updated after fix');
+   await op.reload();if(await op.$('summary:has-text("Update your review")'))throw new Error('review can be updated twice');await op.context().close()}}
+ step('stage 3: passport page from finished jobs ('+ppj+'), past client confirmed a job → separate shelf, rating untouched ('+ratBefore+'), shown in her My home; reminder added, became due, notified once, done; review updated once after a solved problem'+(rvb?'':' (no review to update in this run)'));
  await o.goto(B+'/business');await o.screenshot({path:D+'e_business.png',fullPage:true});
 }catch(e){console.log('FAIL',e.message)}console.log(errs.length?errs.join('\n'):'no page errors');await b.close()})();
