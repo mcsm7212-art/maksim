@@ -2225,6 +2225,7 @@ export const ES: Record<string, string> = {
 "This is possible after the problem is marked as solved.": "Esto es posible después de que el problema se marque como resuelto.",
 "Work outside NovaFides": "Trabajo fuera de NovaFides",
 "Past clients of {name} confirmed these jobs themselves. They were not booked here, so they are kept apart and do not count in the rating.": "Clientes anteriores de {name} confirmaron estos trabajos por sí mismos. No se reservaron aquí, por eso están aparte y no cuentan en la calificación.",
+"You updated your review after the problem was solved.": "Actualizó su reseña después de que se resolvió el problema.",
 };
 
 export const RU: Record<string, string> = {
@@ -4453,4 +4454,5 @@ export const RU: Record<string, string> = {
 "This is possible after the problem is marked as solved.": "Это можно сделать после того, как проблема отмечена решённой.",
 "Work outside NovaFides": "Работа вне NovaFides",
 "Past clients of {name} confirmed these jobs themselves. They were not booked here, so they are kept apart and do not count in the rating.": "Прежние клиенты мастера {name} сами подтвердили эти работы. Они заказаны не здесь, поэтому стоят отдельно и в рейтинг не входят.",
+"You updated your review after the problem was solved.": "Вы обновили отзыв после того, как проблему решили.",
 };
