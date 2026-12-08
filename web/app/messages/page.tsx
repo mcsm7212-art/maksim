@@ -10,14 +10,16 @@ import { makeT } from '@/lib/i18n-core';
 
 export const metadata = { title: 'Messages' };
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export default async function Messages({ searchParams }: { searchParams: Promise<{ sent?: string }> }) {
+const SHELVES = [['new', 'New'], ['mine', 'Client is waiting for me'], ['wait', 'Waiting for the client'], ['booked', 'Booked'], ['done', 'Finished'], ['other', 'Colleagues and neighbors']] as const;
+type Shelf = (typeof SHELVES)[number][0];
+export default async function Messages({ searchParams }: { searchParams: Promise<{ sent?: string; shelf?: string }> }) {
   const lang = await getLang(); const tr = makeT(lang);
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('Messages')}</h2><p className="mu">{tr('Demo mode: chat turns on when the database is connected.')}</p></div></section>;
   const me = await getMe();
   if (!me) redirect('/login?next=/messages');
   const sb = await supabaseServer();
   const { data } = await sb.from('conversations')
-    .select('id, client_id, peer_id, quiet, last_message_at, pro:pros(display_name, slug), company:companies(name, slug), client:profiles!conversations_client_id_fkey(full_name), messages(body, photo_url, sender_id, created_at)')
+    .select('id, client_id, pro_id, peer_id, quiet, last_message_at, pro:pros(display_name, slug), company:companies(name, slug), client:profiles!conversations_client_id_fkey(full_name), messages(body, photo_url, sender_id, created_at, auto)')
     .order('last_message_at', { ascending: false }).limit(50);
   // Chats started by another pro are colleague chats.
   const starters = [...new Set((data ?? []).map((c: any) => c.client_id as string))];
@@ -29,13 +31,36 @@ export default async function Messages({ searchParams }: { searchParams: Promise
     const other = c.client_id === me.id ? c.peer_id : c.client_id;
     peerNames.set(c.id, ((await sb.rpc('public_name', { uid: other })).data as string) ?? '');
   }));
+  // A pro's inbox by shelves: what needs an answer first, what waits for the client, what is booked and what is finished.
+  const sp = await searchParams;
+  const shelfOf = new Map<string, Shelf>();
+  if (me.pro) {
+    const mine = (data ?? []).filter((c: any) => c.pro_id === me.id && !c.peer_id && !colleague.has(c.client_id));
+    const cl = [...new Set(mine.map((c: any) => c.client_id as string))];
+    const { data: bs } = cl.length ? await sb.from('bookings').select('client_id, status').eq('pro_id', me.id).in('client_id', cl) : { data: [] as any[] };
+    const active = new Set((bs ?? []).filter((b: any) => ['confirmed', 'on_the_way', 'in_progress'].includes(b.status)).map((b: any) => b.client_id));
+    const finished = new Set((bs ?? []).filter((b: any) => b.status === 'done').map((b: any) => b.client_id));
+    for (const c of data ?? []) {
+      if (!mine.includes(c)) { shelfOf.set(c.id, 'other'); continue; }
+      const real = [...(c.messages ?? [])].filter((m: any) => !m.auto).sort((a: any, b: any) => b.created_at.localeCompare(a.created_at));
+      const answered = real.some((m: any) => m.sender_id === me.id);
+      shelfOf.set(c.id, !answered && real.length ? 'new' : real[0] && real[0].sender_id !== me.id ? 'mine' : active.has(c.client_id) ? 'booked' : finished.has(c.client_id) ? 'done' : 'wait');
+    }
+  }
+  const shelf = SHELVES.some(([k]) => k === sp.shelf) ? (sp.shelf as Shelf) : null;
+  const count = (k: Shelf) => [...shelfOf.values()].filter((v) => v === k).length;
+  const rows = (data ?? []).filter((c: any) => !shelf || shelfOf.get(c.id) === shelf);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow">{tr('Chat')}</div><h2>{tr('Messages')}</h2>
-      {(await searchParams).sent === 'ask' && <><div className="note">✓ {tr('Sent only to the pros you chose. Each answers in their own chat below.')}</div>
+      {sp.sent === 'ask' && <><div className="note">✓ {tr('Sent only to the pros you chose. Each answers in their own chat below.')}</div>
         <NextSteps tr={tr} now={1} steps={['Request sent', 'The pros answer with a price and how long it takes', 'You compare the answers and choose one']} /></>}
+      {me.pro && (data ?? []).length > 0 && <div className="chips shelves" style={{ marginBottom: 12 }}>
+        <Link className="chip" aria-pressed={!shelf} href="/messages">{tr('All')} <b>{(data ?? []).length}</b></Link>
+        {SHELVES.filter(([k]) => count(k) > 0 || k === shelf).map(([k, l]) => <Link key={k} className={`chip${(k === 'new' || k === 'mine') && count(k) > 0 ? ' hot' : ''}`} aria-pressed={shelf === k} href={`/messages?shelf=${k}`}>{tr(l)} <b>{count(k)}</b></Link>)}
+      </div>}
       <div className="list">
-        {(data ?? []).map((c: any) => {
+        {rows.map((c: any) => {
           const iAmClient = c.client_id === me.id;
           const title = c.peer_id ? peerNames.get(c.id) : iAmClient ? (c.pro?.display_name ?? c.company?.name) : `${c.client?.full_name || tr('Client')}${c.company ? ` · ${c.company.name}` : ''}`;
           const last = [...(c.messages ?? [])].sort((a: any, b: any) => b.created_at.localeCompare(a.created_at))[0];
@@ -46,6 +71,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
             </Link>
           );
         })}
+        {(data ?? []).length > 0 && !rows.length && <div className="card empty">{tr('Nothing on this shelf.')}</div>}
         {!(data ?? []).length && <div className="card empty">{tr('No conversations yet. Open a pro or company page and press “Message”.')}</div>}
       </div>
     </div></section>

@@ -2226,6 +2226,10 @@ export const ES: Record<string, string> = {
 "Work outside NovaFides": "Trabajo fuera de NovaFides",
 "Past clients of {name} confirmed these jobs themselves. They were not booked here, so they are kept apart and do not count in the rating.": "Clientes anteriores de {name} confirmaron estos trabajos por sí mismos. No se reservaron aquí, por eso están aparte y no cuentan en la calificación.",
 "You updated your review after the problem was solved.": "Actualizó su reseña después de que se resolvió el problema.",
+"Client is waiting for me": "El cliente me espera",
+"Booked": "Reservados",
+"Colleagues and neighbors": "Colegas y vecinos",
+"Nothing on this shelf.": "No hay nada en este apartado.",
 };
 
 export const RU: Record<string, string> = {
@@ -4455,4 +4459,8 @@ export const RU: Record<string, string> = {
 "Work outside NovaFides": "Работа вне NovaFides",
 "Past clients of {name} confirmed these jobs themselves. They were not booked here, so they are kept apart and do not count in the rating.": "Прежние клиенты мастера {name} сами подтвердили эти работы. Они заказаны не здесь, поэтому стоят отдельно и в рейтинг не входят.",
 "You updated your review after the problem was solved.": "Вы обновили отзыв после того, как проблему решили.",
+"Client is waiting for me": "Клиент ждёт меня",
+"Booked": "Записаны",
+"Colleagues and neighbors": "Коллеги и соседи",
+"Nothing on this shelf.": "На этой полке пусто.",
 };
