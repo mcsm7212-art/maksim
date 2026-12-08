@@ -552,5 +552,48 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
    if(sql("select resolved::text||updated_once::text from reviews where booking_id='"+rvb+"'")!=='truetrue')throw new Error('review not updated after fix');
    await op.reload();if(await op.$('summary:has-text("Update your review")'))throw new Error('review can be updated twice');await op.context().close()}}
  step('stage 3: passport page from finished jobs ('+ppj+'), past client confirmed a job → separate shelf, rating untouched ('+ratBefore+'), shown in her My home; reminder added, became due, notified once, done; review updated once after a solved problem'+(rvb?'':' (no review to update in this run)'));
+ // inbox shelves for a pro
+ await s.goto(B+'/messages');await s.waitForSelector('.shelves');const shAll=Number(await s.textContent('.shelves a[href="/messages"] b'));
+ const shSum=(await s.$$eval('.shelves a[href*="shelf="] b',e=>e.map(x=>Number(x.textContent)))).reduce((a,x)=>a+x,0);if(shAll<1||shSum!==shAll)throw new Error('shelves do not add up: '+shSum+' of '+shAll);
+ const shK=await s.$$eval('.shelves a[href*="shelf="]',e=>e.map(x=>x.getAttribute('href').split('=')[1]));
+ await s.click('.shelves a[href*="shelf='+shK[0]+'"]');await s.waitForURL(/shelf=/);const shN=Number(await s.textContent('.shelves a[aria-pressed="true"] b'));if((await s.$$('.list > a.card')).length!==shN)throw new Error('shelf list does not match its counter');
+ step('pro inbox by shelves ('+shK.join(', ')+'): every chat sits on exactly one shelf, '+shAll+' in total, the list matches the counter');
+ // ideas for the site in the Lounge
+ await s.goto(B+'/lounge?kind=idea');await s.waitForSelector('text=Tell us what to add or fix');if(!(await s.isChecked('input[name=kind][value=idea]')))throw new Error('idea kind is not preselected');
+ await s.fill('textarea[name=body]','Let me copy last week in the calendar with one tap.');await s.click('button:has-text("Post")');await s.waitForSelector('.lpost >> text=copy last week');
+ await t.goto(B+'/lounge?kind=idea');await t.click('.lpost:has-text("copy last week") button.vote');await t.waitForSelector('.lpost:has-text("copy last week") button.vote[aria-pressed="true"]');
+ if(sql("select count(*) from lounge_votes")!=='1')throw new Error('vote not saved');
+ await a.goto(B+'/admin');await a.waitForSelector('text=Ideas for the site from pros');await a.goto(B+'/lounge?kind=idea');await a.click('.lpost:has-text("copy last week") button:has-text("Planned")');await a.waitForSelector('.idea-st.planned');
+ if(sql("select idea_status from lounge_posts where kind='idea'")!=='planned')throw new Error('idea status not saved');
+ if(sql("select count(*) from notifications where body='Your idea for the site is planned.'")!=='1'||sql("select count(*) from notifications where body like 'New idea for the site from %'")!=='1')throw new Error('idea notifications missing');
+ await c.goto(B+'/lounge?kind=idea');if((await c.textContent('main')).includes('copy last week'))throw new Error('client saw an idea');
+ step('ideas for the site: Max suggests, Tom votes "I want this too", the owner is told, marks it Planned and Max is told; clients do not see it');
+ // pass the job to a colleague with the client's consent
+ const hConv=sql("select c.id from conversations c join auth.users u on u.id=c.client_id where u.email='client@test.local' and c.pro_id='"+maxId+"' and c.peer_id is null and c.company_id is null limit 1");
+ const tomId2=sql("select id from pros where display_name='Tom Tech'");sql("insert into pro_contacts (pro_id,colleague_id) values ('"+maxId+"','"+tomId2+"') on conflict do nothing");sql("delete from user_blocks");
+ await s.goto(B+'/messages/'+hConv);await s.click('.handoff-box summary');await s.selectOption('.handoff-box select[name=colleague]',tomId2);await s.fill('.handoff-box textarea[name=note]','Water heater swap, I am booked this week.');await s.click('.handoff-box button:has-text("Ask the client")');
+ await s.waitForSelector('text=Waiting for the client to answer');
+ await t.goto(B+'/messages');if((await t.textContent('main')).includes('Water heater swap, I am booked'))throw new Error('colleague saw the job before the client agreed');
+ await c.goto(B+'/messages/'+hConv);await c.waitForSelector('.card.handoff >> text=Tom Tech');await c.click('.card.handoff button:has-text("Yes, open a chat")');await c.waitForURL(u=>/messages\/[0-9a-f-]{36}/.test(u.pathname)&&!u.pathname.includes(hConv));
+ await c.waitForSelector('text=Passed on by Max Solo: Water heater swap');
+ if(sql("select status from handoffs")!=='agreed')throw new Error('handoff not agreed');
+ if(sql("select count(*) from notifications where body like '%passed you a job.%' and user_id='"+tomId2+"'")!=='1')throw new Error('colleague not told');
+ await s.goto(B+'/messages/'+hConv);await s.waitForSelector('text=The client agreed: the job went to Tom Tech.');
+ await t.goto(c.url());await t.waitForSelector('text=Passed on by Max Solo');
+ step('pass the job: Max suggests Tom, Tom sees nothing until Anna agrees; then a chat with Tom opens with the note, and both pros are told');
+ // "My pros" by link
+ sql("insert into pro_saves (user_id,pro_id,status) select u.id,'"+maxId+"','saved' from auth.users u where u.email='client@test.local' on conflict (user_id,pro_id) do update set status='saved'");
+ await c.goto(B+'/my-pros');await c.click('.share-list button:has-text("Create a link")');await c.waitForSelector('.share-list code');
+ const shTok=sql("select token from pro_lists");const guestCtx=await b.newContext();const g2=await guestCtx.newPage();
+ await g2.goto(B+'/my-pros/shared/'+shTok);await g2.waitForSelector('.shared-pro >> text=Max Solo');const g2t=await g2.textContent('main');
+ if(!g2t.includes('Pros Anna trusts')||!g2t.includes('Hired'))throw new Error('shared list lacks the owner name or the hired mark');
+ if(/client@test\.local|\$\d/.test(g2t))throw new Error('shared list leaks private details');
+ await c.click('.share-list button:has-text("Turn the link off")');await c.waitForSelector('.share-list button:has-text("Create a link")');
+ await g2.goto(B+'/my-pros/shared/'+shTok);await g2.waitForSelector('text=This link is switched off');await guestCtx.close();
+ step('my pros by link: Anna creates a link, a guest sees only her saved pros with the Hired mark, turning the link off closes it');
+ // moderation journal
+ await a.goto(B+'/admin');await a.waitForSelector('.admin-log');const jl=await a.textContent('.admin-log');
+ if(!jl.includes('Pro approved')||!jl.includes('Max Solo')||!jl.includes('Company approved')||!jl.includes('Peninsula Pipe Co'))throw new Error('journal lacks approvals: '+jl.slice(0,300));
+ step('moderation journal: approvals of the company and both pros are written down with names ('+sql("select count(*) from admin_log")+' entries)');
  await o.goto(B+'/business');await o.screenshot({path:D+'e_business.png',fullPage:true});
 }catch(e){console.log('FAIL',e.message)}console.log(errs.length?errs.join('\n'):'no page errors');await b.close()})();
