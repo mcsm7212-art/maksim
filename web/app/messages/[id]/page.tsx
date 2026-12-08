@@ -1,5 +1,5 @@
 import ActionForm from '@/components/ActionForm';
-import { blockUser, reportUser } from '../actions';
+import { answerHandoff, blockUser, offerHandoff, reportUser, withdrawHandoff } from '../actions';
 import NextSteps from '@/components/NextSteps';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
@@ -49,6 +49,10 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     quoteForm = <QuoteForm conv={id} licensed={Boolean(lic)} services={SERVICES.filter((s) => s.trade === pr?.trade).map((s) => ({ id: s.id, label: svcName(s, lang), name: s.name, price: prices[s.id] ?? null }))}
       jobs={(open ?? []).map((b: any) => ({ id: b.id, label: `${svcName(SERVICES.find((s) => s.id === b.service_id), lang) || 'Job'}${b.starts_at ? ' · ' + new Date(b.starts_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}` }))} />;
   }
+  // "Pass the job": the latest suggestion in this chat, and the pro's own colleagues to pick from
+  const isClientChat = Boolean(cc.pro_id && !cc.peer_id && !cc.company_id);
+  const ho = isClientChat ? ((await sb.from('handoffs').select('id, status, note, from_pro, to_pro, new_conversation_id, to:pros!handoffs_to_pro_fkey(display_name, slug)').eq('conversation_id', id).order('created_at', { ascending: false }).limit(1)).data?.[0] as any) ?? null : null;
+  const colleagues = iAmPro ? ((((await sb.from('pro_contacts').select('colleague:pros!pro_contacts_colleague_id_fkey(id, display_name, status)').eq('pro_id', me.id).order('created_at').limit(60)).data ?? []) as any[]).map((x) => x.colleague).filter((x) => x?.status === 'verified')) : [];
   const spx = await searchParams; const qErr = spx.q;
   const otherId = ((await sb.rpc('chat_other', { cid: id, me: me.id })).data as string | null) ?? null;
   const blocked = otherId ? Boolean((await sb.from('user_blocks').select('blocked_id').eq('blocked_id', otherId).maybeSingle()).data) : false;
@@ -76,6 +80,30 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
             <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Submit report')}</button>
           </ActionForm>
         </div>
+      </details>}
+      {ho && cc.client_id === me.id && ho.status === 'asked' && <div className="card handoff">
+        <b>🤝 {tr('{name} cannot take this job and suggests a colleague', { name: other })}</b>
+        <span><Link href={`/pro/${ho.to?.slug}`} target="_blank"><b>{ho.to?.display_name}</b></Link> · <Link href={`/pro/${ho.to?.slug}`} target="_blank">{tr('See the profile')}</Link></span>
+        {ho.note && <span className="mu sm" style={{ whiteSpace: 'pre-wrap' }}>“{ho.note}”</span>}
+        <span className="mu xs">{tr('If you agree, a chat with {name} opens and they see this note. Your phone and address are not passed on. If not, nothing changes.', { name: ho.to?.display_name ?? '' })}</span>
+        <div className="chips">
+          <form action={answerHandoff}><input type="hidden" name="id" value={ho.id} /><input type="hidden" name="conv" value={id} /><input type="hidden" name="yes" value="1" /><button className="btn sm">{tr('Yes, open a chat with {name}', { name: (ho.to?.display_name ?? '').split(' ')[0] })}</button></form>
+          <form action={answerHandoff}><input type="hidden" name="id" value={ho.id} /><input type="hidden" name="conv" value={id} /><button className="btn ghost sm">{tr('No, thanks')}</button></form>
+        </div>
+      </div>}
+      {ho && cc.client_id === me.id && ho.status === 'agreed' && <div className="note">🤝 {tr('This job was passed to {name}.', { name: ho.to?.display_name ?? '' })}{ho.new_conversation_id && <> <Link href={`/messages/${ho.new_conversation_id}`}>{tr('Open the chat')}</Link></>}</div>}
+      {ho && iAmPro && ho.status !== 'withdrawn' && <div className="note">🤝 {tr(ho.status === 'asked' ? 'You suggested {name}. Waiting for the client to answer.' : ho.status === 'agreed' ? 'The client agreed: the job went to {name}.' : 'The client preferred not to be passed to {name}.', { name: ho.to?.display_name ?? '' })}
+        {ho.status === 'asked' && <form action={withdrawHandoff} style={{ display: 'inline' }}><input type="hidden" name="id" value={ho.id} /><input type="hidden" name="conv" value={id} /> <button className="linkbtn">{tr('Take it back')}</button></form>}</div>}
+      {iAmPro && isClientChat && ho?.status !== 'asked' && <details className="notes-box handoff-box">
+        <summary className="xs mu">🤝 {tr('Cannot take it? Pass the job to a colleague')}</summary>
+        {colleagues.length ? <ActionForm action={offerHandoff} className="list" style={{ gap: 8, marginTop: 8 }} okText>
+          <input type="hidden" name="conv" value={id} />
+          <select className="inp" name="colleague" defaultValue="" required aria-label={tr('Colleague')}><option value="" disabled>{tr('Pick a colleague')}</option>
+            {colleagues.map((x: any) => <option key={x.id} value={x.id}>{x.display_name}</option>)}</select>
+          <textarea className="inp" name="note" maxLength={600} style={{ minHeight: 56 }} placeholder={tr('What the job is, in a few words. No client name, phone or address.')} />
+          <span className="mu xs">{tr('The client is asked first. Your colleague sees the job only after the client agrees.')}</span>
+          <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Ask the client')}</button>
+        </ActionForm> : <p className="mu sm">{tr('Add verified pros to your colleagues first: open a pro profile and press “Add to my colleagues”.')}</p>}
       </details>}
       {blocked && <div className="note">🚫 {tr('You blocked this person: their messages are not accepted.')}</div>}
       {qErr && <p className="err">{tr(qErr)}</p>}

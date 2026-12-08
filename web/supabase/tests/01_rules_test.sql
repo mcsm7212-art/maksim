@@ -904,4 +904,46 @@ select pg_temp.act(null); reset role;
 select pg_temp.ok(public.send_due_reminders() = 1, 'a due reminder is picked up');
 select pg_temp.ok((select count(*) from public.notifications where body = 'Home reminder: Flush the water heater') = 1, 'a due reminder becomes one notification');
 select pg_temp.ok(public.send_due_reminders() = 0, 'a reminder is sent once');
+-- site ideas in the Lounge
+select pg_temp.act('00000000-0000-0000-0000-0000000000a1');
+insert into public.lounge_posts (id, pro_id, kind, body) values ('80000000-0000-0000-0000-0000000000d1', auth.uid(), 'idea', 'Let me copy last week in the calendar.');
+select pg_temp.act('00000000-0000-0000-0000-0000000000a2');
+insert into public.lounge_votes (post_id, pro_id) values ('80000000-0000-0000-0000-0000000000d1', auth.uid());
+do $$ begin insert into public.lounge_votes (post_id, pro_id) values ('80000000-0000-0000-0000-000000000001', auth.uid()); raise exception 'FAIL: voted on a post that is not an idea';
+  exception when insufficient_privilege then null; end $$;
+do $$ begin perform public.set_idea_status('80000000-0000-0000-0000-0000000000d1', 'done'); raise exception 'FAIL: a pro set the idea status';
+  exception when others then if sqlerrm like 'FAIL%' then raise; end if; end $$;
+select pg_temp.ok((select count(*) from public.lounge_votes) = 1, 'a pro votes for an idea, only for ideas, and cannot set its status');
+select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
+do $$ begin insert into public.lounge_votes (post_id, pro_id) values ('80000000-0000-0000-0000-0000000000d1', auth.uid()); raise exception 'FAIL: a client voted';
+  exception when insufficient_privilege or foreign_key_violation then null; end $$;
+select pg_temp.ok((select count(*) from public.lounge_votes) = 0, 'clients neither vote nor see votes');
+select pg_temp.act('00000000-0000-0000-0000-0000000000ad');
+select pg_temp.ok((select count(*) from public.notifications where body like 'New idea for the site from %') = 1, 'the owner hears about a new idea');
+select public.set_idea_status('80000000-0000-0000-0000-0000000000d1', 'planned');
+select pg_temp.act('00000000-0000-0000-0000-0000000000a1');
+select pg_temp.ok((select idea_status from public.lounge_posts where id = '80000000-0000-0000-0000-0000000000d1') = 'planned' and (select count(*) from public.notifications where body = 'Your idea for the site is planned.') = 1, 'the owner marks an idea as planned and the author is told');
+-- passing a job to a colleague with the client's consent
+select pg_temp.act('00000000-0000-0000-0000-0000000000c2');
+create function pg_temp.hc() returns uuid language sql as $f$ select id from public.conversations where client_id = '00000000-0000-0000-0000-0000000000c2' and pro_id = '00000000-0000-0000-0000-0000000000a1' and peer_id is null and company_id is null limit 1 $f$;
+insert into public.messages (conversation_id, sender_id, body) values (pg_temp.hc(), auth.uid(), 'My water heater leaks.');
+select pg_temp.act('00000000-0000-0000-0000-0000000000a1');
+insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), '00000000-0000-0000-0000-0000000000a2') on conflict do nothing;
+do $$ begin perform public.offer_handoff(pg_temp.hc(), '00000000-0000-0000-0000-0000000000c1', 'x'); raise exception 'FAIL: passed a job to someone who is not a pro';
+  exception when others then if sqlerrm like 'FAIL%' then raise; end if; end $$;
+select public.offer_handoff(pg_temp.hc(), '00000000-0000-0000-0000-0000000000a2', 'Water heater leak, I am booked this week.');
+do $$ begin perform public.offer_handoff(pg_temp.hc(), '00000000-0000-0000-0000-0000000000a2', 'again'); raise exception 'FAIL: two open handoffs for one chat';
+  exception when others then if sqlerrm like 'FAIL%' then raise; end if; end $$;
+select pg_temp.ok((select count(*) from public.handoffs where status = 'asked') = 1, 'a pro suggests a colleague once per chat, and only a verified colleague from their list');
+select pg_temp.act('00000000-0000-0000-0000-0000000000a2');
+select pg_temp.ok((select count(*) from public.handoffs) = 0, 'the colleague sees nothing before the client agrees');
+do $$ begin perform public.answer_handoff((select id from public.handoffs limit 1), true); raise exception 'FAIL: the colleague answered for the client';
+  exception when others then if sqlerrm like 'FAIL%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000000c2');
+select pg_temp.ok((select count(*) from public.notifications where body like '% cannot take your job and suggests %') = 1, 'the client is asked');
+select public.answer_handoff((select id from public.handoffs where status = 'asked'), true);
+select pg_temp.ok((select count(*) from public.handoffs h join public.conversations c on c.id = h.new_conversation_id and c.pro_id = '00000000-0000-0000-0000-0000000000a2' where h.status = 'agreed') = 1
+  and (select count(*) from public.messages where body like 'Passed on by %Water heater leak%') = 1, 'after the client agrees a chat with the colleague opens and carries the note');
+select pg_temp.act('00000000-0000-0000-0000-0000000000a2');
+select pg_temp.ok((select count(*) from public.handoffs) = 1 and (select count(*) from public.notifications where body like '% passed you a job.%') = 1, 'now the colleague sees the job and is told');
 \echo ALL RULE TESTS PASSED

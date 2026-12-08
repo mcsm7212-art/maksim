@@ -494,7 +494,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .ans.best{border-color:rgba(60,203,127,.55);box-shadow:0 0 0 1px rgba(60,203,127,.25)}
 .ans .post-ava{width:52px;height:52px}
 .lpost .kind{font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:700}
-.lpost .kind.help{color:var(--warn)}.lpost .kind.handoff{color:var(--ok)}.lpost .kind.talk{color:var(--mu)}
+.lpost .kind.help{color:var(--warn)}.lpost .kind.handoff{color:var(--ok)}.card.handoff{padding:14px;display:flex;flex-direction:column;gap:8px;margin:10px 0;border-color:var(--ok)}.lpost .kind.talk{color:var(--mu)}.lpost .kind.idea{color:var(--acc,var(--ok))}.idea-st.done{color:var(--ok)}.idea-st.planned{color:var(--warn)}.idea-st.later{color:var(--mu)}.btn.vote[aria-pressed=true]{border-color:var(--ok);color:var(--ok)}
 .lreplies{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:10px}
 @media (min-width:861px){.grid4{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .sched{display:flex;flex-direction:column;gap:6px}

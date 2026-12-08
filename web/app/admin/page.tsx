@@ -45,10 +45,12 @@ export default async function Admin() {
   const sc = (r: any) => ((r.punctuality + r.workmanship + r.cleanliness + r.communication + r.pricing) / 5).toFixed(1);
   const WHY: Record<string, string> = { competitor: 'Praises one pro, very low marks to well-rated others', harsh: 'Much lower than other clients give the same pros', praise: 'Much higher than other clients give the same pros' };
   const { data: chatReports } = await sb.from('user_reports').select('id, kind, body, created_at, reporter:profiles!user_reports_reporter_id_fkey(full_name), target:profiles!user_reports_target_id_fkey(full_name)').eq('status', 'open').order('created_at');
+  const { count: ideasOpen } = await sb.from('lounge_posts').select('id', { count: 'exact', head: true }).eq('kind', 'idea').is('idea_status', null);
   return (
     <section className="sec pad"><div className="in">
       <div className="eyebrow">{tr("Moderation")}</div><h2>{tr("Admin")}</h2>
       <p className="mu sm">{tr('{n} verified pros live. Check each license on the CSLB site before approving.', { n: live ?? 0 })}</p>
+      <p className="sm"><a href="/lounge?kind=idea">{tr('Ideas for the site from pros')}</a>: {tr('{n} waiting for your answer', { n: ideasOpen ?? 0 })}</p>
 
       <h3>{tr('CSLB license list')}</h3>
       <p className="mu sm">{lastImport ? tr('Last upload: {n} licenses, list of {d}.', { n: Number(lastImport.rows).toLocaleString('en-US'), d: lastImport.data_date ?? '—' }) : tr('Not uploaded yet.')}</p>

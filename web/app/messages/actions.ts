@@ -66,3 +66,28 @@ export async function reportUser(_p: { error?: string; ok?: string } | undefined
   if (error) return { error: 'Could not send the report. You may already have several open reports.' };
   return { ok: 'Report sent. A NovaFides moderator will look at the chat and answer within 3 business days.' };
 }
+
+/** A pro who cannot take the job suggests a colleague; nothing moves until the client agrees. */
+export async function offerHandoff(_p: { error?: string; ok?: string } | undefined, f: FormData): Promise<{ error?: string; ok?: string }> {
+  const me = await getMe(); if (!me) return { error: 'Sign in first.' };
+  const conv = String(f.get('conv') ?? ''); const colleague = String(f.get('colleague') ?? '');
+  if (!colleague) return { error: 'Pick a colleague.' };
+  const { error } = await (await supabaseServer()).rpc('offer_handoff', { conv, colleague, words: String(f.get('note') ?? '').slice(0, 600) });
+  if (error) return { error: /polite/.test(error.message) ? 'Please keep it polite.' : /limit/.test(error.message) ? 'You can pass up to 10 jobs a day.' : /already/.test(error.message) ? 'The client has not answered your last suggestion yet.' : 'Could not send. Pick a verified colleague from your list.' };
+  revalidatePath(`/messages/${conv}`);
+  return { ok: 'Sent. The client decides.' };
+}
+
+export async function withdrawHandoff(f: FormData) {
+  const me = await getMe(); if (!me) return;
+  await (await supabaseServer()).rpc('withdraw_handoff', { h: String(f.get('id') ?? '') });
+  revalidatePath(`/messages/${String(f.get('conv') ?? '')}`);
+}
+
+export async function answerHandoff(f: FormData) {
+  const me = await getMe(); if (!me) redirect('/login?next=/messages');
+  const conv = String(f.get('conv') ?? '');
+  const { data } = await (await supabaseServer()).rpc('answer_handoff', { h: String(f.get('id') ?? ''), yes: f.get('yes') === '1' });
+  if (data) redirect(`/messages/${data}`);
+  revalidatePath(`/messages/${conv}`);
+}

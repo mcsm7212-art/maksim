@@ -71,7 +71,7 @@ export async function loungePost(_p: S, f: FormData): Promise<S> {
   if (!me.pro || me.pro.status !== 'verified') return { error: 'The Lounge is for verified pros.' };
   const body = str(f, 'body', 1500);
   if (body.length < 2) return { error: 'Write a few words first.' };
-  const kind = ['talk', 'help', 'handoff'].includes(str(f, 'kind')) ? str(f, 'kind') : 'talk';
+  const kind = ['talk', 'help', 'handoff', 'idea'].includes(str(f, 'kind')) ? str(f, 'kind') : 'talk';
   const photos = f.getAll('l_photo').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 4);
   const trade = TRADES.includes(str(f, 'trade')) ? str(f, 'trade') : null;
   const { error } = await (await supabaseServer()).from('lounge_posts').insert({ pro_id: me.id, kind, body, photos, trade, city: str(f, 'city', 60) || null });
@@ -97,4 +97,19 @@ export async function loungeDelete(f: FormData) {
   if (f.get('reply')) await sb.from('lounge_replies').delete().eq('id', Number(f.get('reply')));
   else await sb.from('lounge_posts').delete().eq('id', str(f, 'id'));
   revalidatePath('/lounge');
+}
+
+export async function ideaVote(f: FormData) {
+  const me = await who('/lounge'); if (!me?.pro) return;
+  const sb = await supabaseServer(); const post = str(f, 'id');
+  if (f.get('off')) await sb.from('lounge_votes').delete().eq('post_id', post).eq('pro_id', me.id);
+  else await sb.from('lounge_votes').insert({ post_id: post, pro_id: me.id });
+  revalidatePath('/lounge');
+}
+
+export async function ideaStatus(f: FormData) {
+  const me = await who('/lounge'); if (!me || me.role !== 'admin') return;
+  const s = str(f, 'status');
+  await (await supabaseServer()).rpc('set_idea_status', { p: str(f, 'id'), s: ['planned', 'done', 'later'].includes(s) ? s : null });
+  revalidatePath('/lounge'); revalidatePath('/admin');
 }

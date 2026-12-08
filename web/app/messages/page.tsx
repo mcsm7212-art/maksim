@@ -37,14 +37,21 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   if (me.pro) {
     const mine = (data ?? []).filter((c: any) => c.pro_id === me.id && !c.peer_id && !colleague.has(c.client_id));
     const cl = [...new Set(mine.map((c: any) => c.client_id as string))];
-    const { data: bs } = cl.length ? await sb.from('bookings').select('client_id, status').eq('pro_id', me.id).in('client_id', cl) : { data: [] as any[] };
+    const { data: bs } = cl.length ? await sb.from('bookings').select('client_id, status, created_at, done_at').eq('pro_id', me.id).in('client_id', cl) : { data: [] as any[] };
+    const { data: qs } = mine.length ? await sb.from('quotes').select('conversation_id, created_at').in('conversation_id', mine.map((c: any) => c.id)) : { data: [] as any[] };
+    const quoteAt = new Map<string, string[]>(); (qs ?? []).forEach((q: any) => quoteAt.set(q.conversation_id, [...(quoteAt.get(q.conversation_id) ?? []), q.created_at]));
     const active = new Set((bs ?? []).filter((b: any) => ['confirmed', 'on_the_way', 'in_progress'].includes(b.status)).map((b: any) => b.client_id));
     const finished = new Set((bs ?? []).filter((b: any) => b.status === 'done').map((b: any) => b.client_id));
     for (const c of data ?? []) {
       if (!mine.includes(c)) { shelfOf.set(c.id, 'other'); continue; }
-      const real = [...(c.messages ?? [])].filter((m: any) => !m.auto).sort((a: any, b: any) => b.created_at.localeCompare(a.created_at));
-      const answered = real.some((m: any) => m.sender_id === me.id);
-      shelfOf.set(c.id, !answered && real.length ? 'new' : real[0] && real[0].sender_id !== me.id ? 'mine' : active.has(c.client_id) ? 'booked' : finished.has(c.client_id) ? 'done' : 'wait');
+      const real = [...(c.messages ?? [])].filter((m: any) => !m.auto);
+      const latest = (xs: string[]) => xs.sort().at(-1) ?? '';
+      // A quote is an answer too: the pro replied even when no text message was written.
+      const myLast = latest([...real.filter((m: any) => m.sender_id === me.id).map((m: any) => m.created_at as string), ...(quoteAt.get(c.id) ?? []),
+        ...(bs ?? []).filter((b: any) => b.client_id === c.client_id && b.status !== 'cancelled').map((b: any) => String(b.status === 'done' ? b.done_at ?? b.created_at : ['confirmed', 'on_the_way', 'in_progress'].includes(b.status) ? b.created_at : ''))]);
+      const theirLast = latest(real.filter((m: any) => m.sender_id !== me.id).map((m: any) => m.created_at as string));
+      const known = active.has(c.client_id) || finished.has(c.client_id);
+      shelfOf.set(c.id, !myLast && !known && theirLast ? 'new' : theirLast > myLast ? 'mine' : active.has(c.client_id) ? 'booked' : finished.has(c.client_id) ? 'done' : 'wait');
     }
   }
   const shelf = SHELVES.some(([k]) => k === sp.shelf) ? (sp.shelf as Shelf) : null;

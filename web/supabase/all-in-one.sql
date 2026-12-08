@@ -1,4 +1,4 @@
--- NovaFides: the whole database in one file (migrations 0001-0050 + service catalog).
+-- NovaFides: the whole database in one file (migrations 0001-0052 + service catalog).
 -- Paste into Supabase → SQL Editor → New query → Run. Run it once, on an empty project.
 -- NovaFides marketplace: initial schema
 -- Roles: client, pro (independent or company technician), company (owner/manager accounts).
@@ -3841,6 +3841,137 @@ do $$ begin
   perform cron.schedule('home-reminders', '0 17 * * *', 'select public.send_due_reminders()');
 exception when others then raise notice 'pg_cron is not available here: reminders show on the page only';
 end $$;
+
+-- "Ideas for the site" in the Pro Lounge: verified pros suggest changes, colleagues vote, the owner answers with a status
+
+alter table public.lounge_posts drop constraint if exists lounge_posts_kind_check;
+alter table public.lounge_posts add constraint lounge_posts_kind_check check (kind in ('talk', 'help', 'handoff', 'idea'));
+alter table public.lounge_posts add column if not exists idea_status text check (idea_status in ('planned', 'done', 'later'));
+
+create table if not exists public.lounge_votes (
+  post_id uuid not null references public.lounge_posts (id) on delete cascade,
+  pro_id uuid not null references public.pros (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (post_id, pro_id)
+);
+alter table public.lounge_votes enable row level security;
+drop policy if exists lounge_votes_read on public.lounge_votes;
+create policy lounge_votes_read on public.lounge_votes for select using (public.is_verified_pro(auth.uid()) or public.is_admin());
+drop policy if exists lounge_votes_insert on public.lounge_votes;
+create policy lounge_votes_insert on public.lounge_votes for insert with check (
+  pro_id = auth.uid() and public.is_verified_pro(auth.uid())
+  and exists (select 1 from public.lounge_posts p where p.id = post_id and p.kind = 'idea'));
+drop policy if exists lounge_votes_delete on public.lounge_votes;
+create policy lounge_votes_delete on public.lounge_votes for delete using (pro_id = auth.uid());
+grant select, insert, delete on public.lounge_votes to authenticated;
+
+-- only the owner of the site marks an idea as planned / done / later
+create or replace function public.set_idea_status(p uuid, s text) returns void
+language plpgsql security definer set search_path = public as $$
+declare author uuid;
+begin
+  if not public.is_admin() then raise exception 'not allowed'; end if;
+  if s is not null and s not in ('planned', 'done', 'later') then raise exception 'bad status'; end if;
+  update public.lounge_posts set idea_status = s where id = p and kind = 'idea' returning pro_id into author;
+  if author is not null and s is not null then
+    insert into public.notifications (user_id, body, link)
+    values (author, case s when 'planned' then 'Your idea for the site is planned.' when 'done' then 'Your idea for the site is done.' else 'Your idea for the site is set aside for later.' end, '/lounge?kind=idea');
+  end if;
+end;
+$$;
+revoke all on function public.set_idea_status(uuid, text) from public, anon;
+grant execute on function public.set_idea_status(uuid, text) to authenticated;
+
+-- the owner hears about every new idea
+create or replace function public.idea_notify() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.kind = 'idea' then
+    insert into public.notifications (user_id, body, link) select id, 'New idea for the site from ' || new.author_name || '.', '/lounge?kind=idea' from public.profiles where role = 'admin';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists lounge_posts_idea on public.lounge_posts;
+create trigger lounge_posts_idea after insert on public.lounge_posts for each row execute function public.idea_notify();
+
+-- "Pass the job": a pro who cannot take a job suggests a colleague; nothing moves until the client agrees
+
+create table if not exists public.handoffs (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.conversations (id) on delete cascade,
+  client_id uuid not null references public.profiles (id) on delete cascade,
+  from_pro uuid not null references public.pros (id) on delete cascade,
+  to_pro uuid not null references public.pros (id) on delete cascade,
+  note text not null default '' check (char_length(note) <= 600),
+  status text not null default 'asked' check (status in ('asked', 'agreed', 'declined', 'withdrawn')),
+  new_conversation_id uuid references public.conversations (id) on delete set null,
+  created_at timestamptz not null default now(),
+  answered_at timestamptz,
+  check (from_pro <> to_pro)
+);
+create unique index if not exists handoffs_one_open on public.handoffs (conversation_id) where status = 'asked';
+create index if not exists handoffs_client_idx on public.handoffs (client_id);
+alter table public.handoffs enable row level security;
+drop policy if exists handoffs_read on public.handoffs;
+-- the colleague sees it only after the client said yes
+create policy handoffs_read on public.handoffs for select using (
+  client_id = auth.uid() or from_pro = auth.uid() or (to_pro = auth.uid() and status = 'agreed') or public.is_admin());
+grant select on public.handoffs to authenticated;
+
+create or replace function public.offer_handoff(conv uuid, colleague uuid, words text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare c public.conversations; h uuid; w text := left(btrim(coalesce(words, '')), 600);
+begin
+  select * into c from public.conversations where id = conv and pro_id = auth.uid() and company_id is null and peer_id is null;
+  if c.id is null then raise exception 'not your client chat'; end if;
+  if colleague = auth.uid() or not public.is_verified_pro(colleague) then raise exception 'pick a verified colleague'; end if;
+  if not exists (select 1 from public.pro_contacts where pro_id = auth.uid() and colleague_id = colleague) then raise exception 'add this pro to your colleagues first'; end if;
+  if colleague = c.client_id then raise exception 'pick a verified colleague'; end if;
+  if public.bad_text(w) then raise exception 'please keep it polite'; end if;
+  if (select count(*) from public.handoffs where from_pro = auth.uid() and created_at > now() - interval '1 day') >= 10 then raise exception 'handoff limit: 10 per day'; end if;
+  if exists (select 1 from public.handoffs where conversation_id = conv and status = 'asked') then raise exception 'already waiting for the client'; end if;
+  insert into public.handoffs (conversation_id, client_id, from_pro, to_pro, note) values (conv, c.client_id, auth.uid(), colleague, w) returning id into h;
+  insert into public.notifications (user_id, body, link)
+  values (c.client_id, public.public_name(auth.uid()) || ' cannot take your job and suggests ' || public.public_name(colleague) || '. Your answer is needed.', '/messages/' || conv);
+  return h;
+end;
+$$;
+
+create or replace function public.withdraw_handoff(h uuid) returns void
+language sql security definer set search_path = public as $$
+  update public.handoffs set status = 'withdrawn', answered_at = now() where id = h and from_pro = auth.uid() and status = 'asked';
+$$;
+
+-- the client answers; on "yes" a chat with the colleague opens and carries the note
+create or replace function public.answer_handoff(h uuid, yes boolean) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare r public.handoffs; nc uuid; me text := public.public_name(auth.uid());
+begin
+  select * into r from public.handoffs where id = h and client_id = auth.uid() and status = 'asked' for update;
+  if r.id is null then raise exception 'nothing to answer'; end if;
+  if not coalesce(yes, false) then
+    update public.handoffs set status = 'declined', answered_at = now() where id = h;
+    insert into public.notifications (user_id, body, link) values (r.from_pro, me || ' prefers not to be passed to a colleague.', '/messages/' || r.conversation_id);
+    return null;
+  end if;
+  if not public.is_verified_pro(r.to_pro) then raise exception 'this pro is not available any more'; end if;
+  select id into nc from public.conversations where client_id = auth.uid() and pro_id = r.to_pro and company_id is null and peer_id is null limit 1;
+  if nc is null then
+    insert into public.conversations (client_id, pro_id) values (auth.uid(), r.to_pro) returning id into nc;
+  end if;
+  insert into public.messages (conversation_id, sender_id, body)
+  values (nc, auth.uid(), 'Passed on by ' || public.public_name(r.from_pro) || case when r.note <> '' then ': ' || r.note else '.' end);
+  update public.handoffs set status = 'agreed', answered_at = now(), new_conversation_id = nc where id = h;
+  insert into public.notifications (user_id, body, link) values
+    (r.from_pro, me || ' agreed: the job goes to ' || public.public_name(r.to_pro) || '.', '/messages/' || r.conversation_id),
+    (r.to_pro, public.public_name(r.from_pro) || ' passed you a job. The client agreed and is waiting for your answer.', '/messages/' || nc);
+  return nc;
+end;
+$$;
+
+revoke all on function public.offer_handoff(uuid, uuid, text), public.withdraw_handoff(uuid), public.answer_handoff(uuid, boolean) from public, anon;
+grant execute on function public.offer_handoff(uuid, uuid, text), public.withdraw_handoff(uuid), public.answer_handoff(uuid, boolean) to authenticated;
 
 -- generated by scripts/gen-seed.mjs; do not edit by hand
 insert into public.services (id, trade, group_name, name, price_low, price_high, unit, needs_permit, emergency, handyman_ok) values
