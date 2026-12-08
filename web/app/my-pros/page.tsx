@@ -2,6 +2,8 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import Figure from '@/components/Figure';
 import SaveButton from '@/components/SaveButton';
+import CopyLink from '@/components/CopyLink';
+import { shareList } from './actions';
 import { getMe } from '@/lib/auth';
 import { serviceById, TRADES, type Trade } from '@/lib/catalog';
 import { getLang, getT } from '@/lib/i18n';
@@ -38,6 +40,7 @@ export default async function MyPros() {
     if (b.status === 'done') r.jobs++;
     if (!r.lastJob) r.lastJob = { service: svcName(serviceById(b.service_id ?? ''), lang) || null, date: b.starts_at ?? b.created_at, serviceId: b.service_id, tier: b.tier };
   }
+  const shareToken = ((await sb.from('pro_lists').select('token').eq('user_id', me.id).maybeSingle()).data?.token as string | undefined) ?? null;
   const all = [...rows.values()];
   const saved = all.filter((r) => r.status === 'saved').sort((a, b) => a.trade.localeCompare(b.trade));
   const history = all.filter((r) => !r.status);
@@ -65,6 +68,16 @@ export default async function MyPros() {
       <h3>{tr('Saved')} <span className="mu sm">({saved.length})</span></h3>
       <div className="list">{saved.map((r) => <Card key={r.id} r={r} />)}
         {!saved.length && <div className="card empty">{tr('Tap ♡ Save on a pro’s page: they appear here first, their new work shows in your feed, and they come first in your search.')}</div>}</div>
+      {saved.length > 0 && <div className="card share-list" style={{ padding: 14, marginTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <b>🔗 {tr('Share this list with neighbors')}</b>
+        <span className="mu sm">{tr('By your link people see only the pros you saved. Your address, orders, prices and chats are never shown.')}</span>
+        {shareToken ? <div className="chips" style={{ alignItems: 'center' }}>
+          <code className="sm" style={{ wordBreak: 'break-all' }}>novafides.pro/my-pros/shared/{shareToken}</code>
+          <CopyLink url={`/my-pros/shared/${shareToken}`} />
+          <Link className="btn ghost sm" href={`/my-pros/shared/${shareToken}`}>{tr('See how it looks')}</Link>
+          <form action={shareList}><button className="btn ghost sm">{tr('Turn the link off')}</button></form>
+        </div> : <form action={shareList}><input type="hidden" name="on" value="1" /><button className="btn sm">{tr('Create a link')}</button></form>}
+      </div>}
       <PeerPicks pros={simPros} counts={simMap} title={tr('You may also like')} note={tr('Pros that clients with picks like yours are happy with, in any trade. Shown only when at least 3 clients agree; nobody sees who.')} />
       {history.length > 0 && <><h3 style={{ marginTop: 26 }}>{tr('Pros you booked')}</h3><div className="list">{history.map((r) => <Card key={r.id} r={r} />)}</div></>}
       {hidden.length > 0 && <><h3 style={{ marginTop: 26 }}>{tr('Hidden')}</h3><p className="mu xs">{tr('These pros do not appear in your search.')}</p><div className="list">{hidden.map((r) => <Card key={r.id} r={r} />)}</div></>}

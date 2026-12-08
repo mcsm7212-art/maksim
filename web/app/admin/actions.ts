@@ -11,6 +11,12 @@ async function admin() {
   if (me?.role !== 'admin') redirect('/');
   return await supabaseServer();
 }
+type Sb = Awaited<ReturnType<typeof admin>>;
+/** Moderation journal: what was decided, about whom, and why. */
+async function log(sb: Sb, action: string, target: string, note?: string) {
+  await sb.from('admin_log').insert({ action, target: target.slice(0, 200), note: note?.trim().slice(0, 500) || null });
+}
+const proName = async (sb: Sb, id: string) => ((await sb.from('pros').select('display_name').eq('id', id).maybeSingle()).data?.display_name as string | undefined) ?? id;
 
 // The license number was not confirmed with CSLB: remove it and switch off what needs a license
 // (jobs with a permit or priced $1,000+ and own jobs of $1,000+). Small jobs stay.
@@ -35,12 +41,14 @@ export async function licenseFound(f: FormData) {
   await sb.from('pros').update({ license_status: 'verified', license_checked_at: new Date().toISOString() }).eq('id', id);
   await openLicenseJobs(sb, id);
   await sb.rpc('admin_notify', { uid: id, msg: 'Your CSLB license is confirmed. Jobs that need a license are open to you now.' });
+  await log(sb, 'License confirmed', await proName(sb, id));
   revalidatePath('/admin');
 }
 export async function licenseNotFound(f: FormData) {
   const sb = await admin(); const id = s(f, 'id');
   await dropLicense(sb, id);
   await sb.rpc('admin_notify', { uid: id, msg: NOT_FOUND });
+  await log(sb, 'License not confirmed, number removed', await proName(sb, id));
   revalidatePath('/admin');
 }
 
@@ -48,12 +56,14 @@ export async function licenseNotFound(f: FormData) {
 export async function extOk(f: FormData) {
   const sb = await admin(); const id = s(f, 'id');
   await sb.from('pros').update({ ext_checked_at: new Date().toISOString() }).eq('id', id);
+  await log(sb, 'Review-site links confirmed', await proName(sb, id));
   revalidatePath('/admin');
 }
 export async function extRemove(f: FormData) {
   const sb = await admin(); const id = s(f, 'id');
   await sb.from('pros').update({ ext_links: {}, ext_checked_at: null }).eq('id', id);
   await sb.rpc('admin_notify', { uid: id, msg: 'We could not confirm that the review-site links are your profiles, so they were removed. Add the right links in Settings.' });
+  await log(sb, 'Review-site links removed', await proName(sb, id));
   revalidatePath('/admin');
 }
 
@@ -70,18 +80,21 @@ async function reviewPro(f: FormData, ok: boolean) {
   await sb.rpc('admin_notify', { uid: id, msg: !ok ? `Your profile was not approved: ${s(f, 'reason') || 'please contact support'}.`
     : badLicense ? `Your profile is public. ${NOT_FOUND}`
     : 'Your profile is verified and now public on NovaFides.' });
+  await log(sb, ok ? (badLicense ? 'Pro approved, license not confirmed' : 'Pro approved') : 'Pro not approved', await proName(sb, id), ok ? undefined : s(f, 'reason'));
   revalidatePath('/admin');
 }
 async function reviewCompany(f: FormData, ok: boolean) {
   const sb = await admin();
   await sb.from('companies').update({ status: ok ? 'verified' : 'suspended' }).eq('id', s(f, 'id'));
   await sb.rpc('admin_notify', { uid: s(f, 'owner'), msg: ok ? 'Your company is verified and now public on NovaFides.' : `Your company was not approved: ${s(f, 'reason') || 'please contact support'}.` });
+  await log(sb, ok ? 'Company approved' : 'Company not approved', ((await sb.from('companies').select('name').eq('id', s(f, 'id')).maybeSingle()).data?.name as string | undefined) ?? s(f, 'id'), ok ? undefined : s(f, 'reason'));
   revalidatePath('/admin');
 }
 async function decideReport(f: FormData, uphold: boolean) {
   const sb = await admin();
   await sb.from('review_reports').update({ status: uphold ? 'upheld' : 'rejected' }).eq('id', s(f, 'id'));
   if (uphold) await sb.from('reviews').update({ hidden: true }).eq('id', s(f, 'review'));
+  await log(sb, uphold ? 'Review hidden after a report' : 'Review kept after a report', `review ${s(f, 'review')}`);
   revalidatePath('/admin');
 }
 
@@ -94,18 +107,20 @@ export async function hideReview(f: FormData) { await decideReport(f, true); }
 export async function keepReview(f: FormData) { await decideReport(f, false); }
 
 // Suspicious-pattern queue: count in full, keep the reduced weight, or hide (only when a rule is broken).
-export async function countFlagged(f: FormData) { const sb = await admin(); await sb.rpc('admin_review_decide', { rid: s(f, 'review'), decision: 'count' }); revalidatePath('/admin'); }
-export async function keepFlagged(f: FormData) { const sb = await admin(); await sb.rpc('admin_review_decide', { rid: s(f, 'review'), decision: 'keep' }); revalidatePath('/admin'); }
+export async function countFlagged(f: FormData) { const sb = await admin(); await sb.rpc('admin_review_decide', { rid: s(f, 'review'), decision: 'count' }); await log(sb, 'Flagged review counted in full', `review ${s(f, 'review')}`); revalidatePath('/admin'); }
+export async function keepFlagged(f: FormData) { const sb = await admin(); await sb.rpc('admin_review_decide', { rid: s(f, 'review'), decision: 'keep' }); await log(sb, 'Flagged review kept with reduced weight', `review ${s(f, 'review')}`); revalidatePath('/admin'); }
 export async function hideFlagged(f: FormData) {
   const sb = await admin();
   await sb.rpc('admin_review_decide', { rid: s(f, 'review'), decision: 'keep' });
   await sb.from('reviews').update({ hidden: true }).eq('id', s(f, 'review'));
+  await log(sb, 'Flagged review hidden', `review ${s(f, 'review')}`);
   revalidatePath('/admin');
 }
 
 /** Close a report from a chat with a short note on what was decided. */
 export async function closeChatReport(f: FormData) {
-  const sb = await supabaseServer();
+  const sb = await admin();
   await sb.from('user_reports').update({ status: 'closed', resolution: String(f.get('resolution') ?? '').trim().slice(0, 500) || null }).eq('id', Number(f.get('id')));
+  await log(sb, 'Chat report closed', `report ${Number(f.get('id'))}`, String(f.get('resolution') ?? ''));
   revalidatePath('/admin');
 }

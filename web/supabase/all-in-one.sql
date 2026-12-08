@@ -1,4 +1,4 @@
--- NovaFides: the whole database in one file (migrations 0001-0052 + service catalog).
+-- NovaFides: the whole database in one file (migrations 0001-0055 + service catalog).
 -- Paste into Supabase → SQL Editor → New query → Run. Run it once, on an empty project.
 -- NovaFides marketplace: initial schema
 -- Roles: client, pro (independent or company technician), company (owner/manager accounts).
@@ -3972,6 +3972,101 @@ $$;
 
 revoke all on function public.offer_handoff(uuid, uuid, text), public.withdraw_handoff(uuid), public.answer_handoff(uuid, boolean) from public, anon;
 grant execute on function public.offer_handoff(uuid, uuid, text), public.withdraw_handoff(uuid), public.answer_handoff(uuid, boolean) to authenticated;
+
+-- Block and report also work in chats with a company office
+
+create or replace function public.chat_other(cid uuid, me uuid) returns uuid
+language sql stable security definer set search_path = public as $$
+  select case when c.client_id = me then coalesce(c.peer_id, c.pro_id, (select owner_id from public.companies where id = c.company_id)) else c.client_id end
+  from public.conversations c
+  where c.id = cid and (c.client_id = me or c.pro_id = me or c.peer_id = me
+    or (c.company_id is not null and exists (select 1 from public.company_members m where m.company_id = c.company_id and m.profile_id = me and m.role in ('owner', 'manager'))));
+$$;
+
+create or replace function public.messages_block_guard() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare other uuid := public.chat_other(new.conversation_id, new.sender_id); c public.conversations;
+begin
+  if other is not null and exists (select 1 from public.user_blocks b where b.user_id = other and b.blocked_id = new.sender_id) then
+    raise exception 'not accepting messages';
+  end if;
+  select * into c from public.conversations where id = new.conversation_id;
+  if c.company_id is not null and c.pro_id is null then
+    if new.sender_id = c.client_id then
+      -- anyone in the office blocked this client
+      if exists (select 1 from public.user_blocks b join public.company_members m on m.profile_id = b.user_id and m.company_id = c.company_id and m.role in ('owner', 'manager') where b.blocked_id = new.sender_id) then
+        raise exception 'not accepting messages';
+      end if;
+    elsif exists (select 1 from public.user_blocks b where b.user_id = c.client_id and b.blocked_id = (select owner_id from public.companies where id = c.company_id)) then
+      -- the client blocked the office: nobody from it writes
+      raise exception 'not accepting messages';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.conversations_block_guard() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from public.user_blocks b where b.blocked_id = new.client_id and b.user_id in (new.pro_id, new.peer_id)) then
+    raise exception 'not accepting messages';
+  end if;
+  if new.company_id is not null and new.pro_id is null and exists (
+    select 1 from public.user_blocks b join public.company_members m on m.profile_id = b.user_id and m.company_id = new.company_id and m.role in ('owner', 'manager') where b.blocked_id = new.client_id) then
+    raise exception 'not accepting messages';
+  end if;
+  return new;
+end;
+$$;
+
+-- "My pros" by link: a client shares the pros they saved with neighbors and friends.
+-- Only the saved list is shown (never addresses, prices, orders or chats); the link can be switched off at any time.
+
+create table if not exists public.pro_lists (
+  user_id uuid primary key references public.profiles (id) on delete cascade,
+  token text not null unique default encode(gen_random_bytes(9), 'hex'),
+  created_at timestamptz not null default now()
+);
+alter table public.pro_lists enable row level security;
+drop policy if exists pro_lists_own on public.pro_lists;
+create policy pro_lists_own on public.pro_lists for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+grant select, insert, delete on public.pro_lists to authenticated;
+
+create or replace function public.shared_pros(t text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'owner', split_part(public.public_name(l.user_id), ' ', 1),
+    'pros', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'slug', p.slug, 'name', p.display_name, 'trade', p.trade, 'area', p.area, 'photo', p.photo_url, 'accent', p.accent,
+        'hired', exists (select 1 from public.bookings b where b.client_id = l.user_id and b.pro_id = p.id and b.status = 'done')
+      ) order by p.trade, p.display_name)
+      from public.pro_saves s join public.pros p on p.id = s.pro_id
+      where s.user_id = l.user_id and s.status = 'saved' and p.status = 'verified'), '[]'::jsonb))
+  from public.pro_lists l where l.token = t and char_length(t) >= 12;
+$$;
+revoke all on function public.shared_pros(text) from public;
+grant execute on function public.shared_pros(text) to anon, authenticated;
+
+-- Moderation journal: every decision made in the admin page is written down and cannot be edited or erased
+
+create table if not exists public.admin_log (
+  id bigint generated always as identity primary key,
+  admin_id uuid not null default auth.uid() references public.profiles (id),
+  action text not null check (char_length(action) between 2 and 80),
+  target text not null default '' check (char_length(target) <= 200),
+  note text check (char_length(note) <= 500),
+  created_at timestamptz not null default now()
+);
+create index if not exists admin_log_created_idx on public.admin_log (created_at desc);
+alter table public.admin_log enable row level security;
+drop policy if exists admin_log_read on public.admin_log;
+create policy admin_log_read on public.admin_log for select using (public.is_admin());
+drop policy if exists admin_log_insert on public.admin_log;
+create policy admin_log_insert on public.admin_log for insert with check (public.is_admin() and admin_id = auth.uid());
+-- no update and no delete policy: the journal only grows
+grant select, insert on public.admin_log to authenticated;
 
 -- generated by scripts/gen-seed.mjs; do not edit by hand
 insert into public.services (id, trade, group_name, name, price_low, price_high, unit, needs_permit, emergency, handyman_ok) values

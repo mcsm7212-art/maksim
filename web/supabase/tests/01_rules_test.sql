@@ -946,4 +946,51 @@ select pg_temp.ok((select count(*) from public.handoffs h join public.conversati
   and (select count(*) from public.messages where body like 'Passed on by %Water heater leak%') = 1, 'after the client agrees a chat with the colleague opens and carries the note');
 select pg_temp.act('00000000-0000-0000-0000-0000000000a2');
 select pg_temp.ok((select count(*) from public.handoffs) = 1 and (select count(*) from public.notifications where body like '% passed you a job.%') = 1, 'now the colleague sees the job and is told');
+-- 0053 block and report in a chat with a company office
+select pg_temp.act('00000000-0000-0000-0000-0000000000c2');
+insert into public.conversations (client_id, company_id) select auth.uid(), '10000000-0000-0000-0000-000000000001'
+  where not exists (select 1 from public.conversations where client_id = auth.uid() and company_id = '10000000-0000-0000-0000-000000000001' and pro_id is null);
+create function pg_temp.oc() returns uuid language sql as $f$ select id from public.conversations where client_id = '00000000-0000-0000-0000-0000000000c2' and company_id = '10000000-0000-0000-0000-000000000001' and pro_id is null limit 1 $f$;
+insert into public.messages (conversation_id, sender_id, body) values (pg_temp.oc(), auth.uid(), 'Do you install water heaters?');
+select pg_temp.ok(public.chat_other(pg_temp.oc(), auth.uid()) = '00000000-0000-0000-0000-0000000000a0', 'for a client the other side of an office chat is the company owner');
+select pg_temp.act('00000000-0000-0000-0000-0000000000a0');
+select pg_temp.ok(public.chat_other(pg_temp.oc(), auth.uid()) = '00000000-0000-0000-0000-0000000000c2', 'for the office the other side is the client');
+insert into public.user_blocks (blocked_id) values ('00000000-0000-0000-0000-0000000000c2');
+insert into public.user_reports (target_id, conversation_id, kind) values ('00000000-0000-0000-0000-0000000000c2', pg_temp.oc(), 'spam');
+select pg_temp.act('00000000-0000-0000-0000-0000000000c2');
+do $$ begin insert into public.messages (conversation_id, sender_id, body) values (pg_temp.oc(), auth.uid(), 'Hello?'); raise exception 'FAIL: a client blocked by the office wrote to it';
+  exception when others then if sqlerrm not like '%not accepting messages%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000000a0');
+delete from public.user_blocks where blocked_id = '00000000-0000-0000-0000-0000000000c2';
+select pg_temp.act('00000000-0000-0000-0000-0000000000c2');
+insert into public.user_blocks (blocked_id) values ('00000000-0000-0000-0000-0000000000a0');
+select pg_temp.act('00000000-0000-0000-0000-0000000000a0');
+do $$ begin insert into public.messages (conversation_id, sender_id, body) values (pg_temp.oc(), auth.uid(), 'We do.'); raise exception 'FAIL: an office blocked by the client wrote to them';
+  exception when others then if sqlerrm not like '%not accepting messages%' then raise; end if; end $$;
+select pg_temp.ok(true, 'block works both ways in an office chat, and the office can report the client');
+select pg_temp.act('00000000-0000-0000-0000-0000000000c2');
+delete from public.user_blocks where blocked_id = '00000000-0000-0000-0000-0000000000a0';
+-- 0054 "My pros" by link
+select pg_temp.act('00000000-0000-0000-0000-0000000000c2');
+insert into public.pro_saves (user_id, pro_id) values (auth.uid(), '00000000-0000-0000-0000-0000000000a1') on conflict (user_id, pro_id) do update set status = 'saved';
+insert into public.pro_lists (user_id) values (auth.uid());
+select pg_temp.ok(jsonb_array_length(public.shared_pros((select token from public.pro_lists)) -> 'pros') >= 1, 'the owner of the list sees it by the link');
+create temp table tk as select token from public.pro_lists; grant select on tk to public;
+select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
+select pg_temp.ok((select count(*) from public.pro_lists) = 0 and public.shared_pros((select token from tk)) -> 'pros' -> 0 ->> 'slug' is not null
+  and public.shared_pros('nope-nope-nope') is null, 'anyone with the link sees the saved pros; the list table itself and a wrong link give nothing');
+select pg_temp.act('00000000-0000-0000-0000-0000000000c2');
+delete from public.pro_lists where user_id = auth.uid();
+select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
+select pg_temp.ok(public.shared_pros((select token from tk)) is null, 'after the owner turns the link off it shows nothing');
+-- 0055 moderation journal
+select pg_temp.act('00000000-0000-0000-0000-0000000000ad');
+insert into public.admin_log (action, target) values ('Pro approved', 'Test Pro');
+update public.admin_log set action = 'changed';
+delete from public.admin_log;
+select pg_temp.ok((select count(*) from public.admin_log where action = 'Pro approved') = 1, 'the admin writes to the journal and cannot edit or erase it');
+select pg_temp.act('00000000-0000-0000-0000-0000000000a1');
+do $$ begin insert into public.admin_log (action, target) values ('Pro approved', 'me'); raise exception 'FAIL: a pro wrote to the journal';
+  exception when insufficient_privilege then null; end $$;
+select pg_temp.ok((select count(*) from public.admin_log) = 0, 'nobody but the admin reads or writes the journal');
 \echo ALL RULE TESTS PASSED

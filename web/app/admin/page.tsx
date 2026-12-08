@@ -45,6 +45,7 @@ export default async function Admin() {
   const sc = (r: any) => ((r.punctuality + r.workmanship + r.cleanliness + r.communication + r.pricing) / 5).toFixed(1);
   const WHY: Record<string, string> = { competitor: 'Praises one pro, very low marks to well-rated others', harsh: 'Much lower than other clients give the same pros', praise: 'Much higher than other clients give the same pros' };
   const { data: chatReports } = await sb.from('user_reports').select('id, kind, body, created_at, reporter:profiles!user_reports_reporter_id_fkey(full_name), target:profiles!user_reports_target_id_fkey(full_name)').eq('status', 'open').order('created_at');
+  const { data: journal } = await sb.from('admin_log').select('id, action, target, note, created_at').order('created_at', { ascending: false }).limit(50);
   const { count: ideasOpen } = await sb.from('lounge_posts').select('id', { count: 'exact', head: true }).eq('kind', 'idea').is('idea_status', null);
   return (
     <section className="sec pad"><div className="in">
@@ -175,6 +176,12 @@ export default async function Admin() {
             <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Mark answered')}</button>
           </form>))}
         {!(problems ?? []).length && <div className="card empty">{tr('No open problems.')}</div>}
+      </div>
+      <h3 style={{ marginTop: 28 }}>{tr('Journal')} ({(journal ?? []).length})</h3>
+      <p className="mu xs">{tr('The last 50 decisions made on this page. Entries cannot be edited or erased.')}</p>
+      <div className="list admin-log" style={{ gap: 4 }}>
+        {(journal ?? []).map((j: any) => <div key={j.id} className="sm"><span className="mu xs">{new Date(j.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span> · <b>{tr(j.action)}</b> · {j.target}{j.note ? <span className="mu"> — {j.note}</span> : null}</div>)}
+        {!(journal ?? []).length && <div className="mu sm">{tr('Nothing yet.')}</div>}
       </div>
     </div></section>
   );
