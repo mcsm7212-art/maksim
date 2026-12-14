@@ -621,7 +621,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await o.goto(B+'/business#team');const row=o.locator('#team ~ .list .card:has-text("Tom Tech")');await row.locator('.rm-member summary').click();await row.locator('button:has-text("Remove from team")').click();
   await o.waitForSelector('text=Their office access is closed');
   if(sql("select count(*) from company_members where profile_id='"+tid+"'")!=='0'||sql("select company_id is null from pros where id='"+tid+"'")!=='t')throw new Error('Tom still on the team');
-  if(sql("select status||'|'||(pro_id is null) from bookings where id='"+ob+"'")!=='assigning|t')throw new Error('open visit not back to the office');
+  if(sql("select status||'|'||(pro_id is null) from bookings where id='"+ob+"'")!=='assigning|true')throw new Error('open visit not back to the office');
   if(sql("select count(*) from notifications where user_id='"+aid+"' and body like 'Your technician is no longer with Peninsula Pipe Co%'")!=='1')throw new Error('client not told');
   if(!(await o.textContent('#jobs ~ *')).includes('12 Leave St')&&!(await o.textContent('main')).includes('12 Leave St'))throw new Error('visit not in Open jobs');
   await t.goto(B+'/account/profile');if((await t.textContent('main')).includes('You work with'))throw new Error('Tom still sees the company');

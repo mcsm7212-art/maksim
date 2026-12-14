@@ -17,5 +17,10 @@ Setup used (Docker, host network): `supabase/postgres` on 5432, `supabase/gotrue
 Apply the migrations (0002 as `supabase_admin`). Then build the site with `NEXT_PUBLIC_SUPABASE_URL=http://localhost:54321` and the anon key, start it on port 3100 and run
 `IMG_DIR=<folder with face.jpg, w1.jpg, w2.jpg> node signup-flow.cjs`. It also uploads an avatar, work photos and before/after job photos. The test wipes all users and data in that local database first. Never point it at the real project.
 
+Full-height photo step: set `ROOM_IMG` to a photo of a standing person (head to shoes), for example one of the 20 test
+photos from `Full_Body_20.pdf` (`pdfimages -j Full_Body_20.pdf person`). The browser downloads the cut-out model from
+storage.googleapis.com; to use a local copy set `MP_MODEL=<path to selfie_multiclass_256x256.tflite>`. Without `ROOM_IMG`
+the step is skipped and the run says so.
+
 Calendar import step: run `node fake-calendar.cjs` (serves a busy block tomorrow 8–12) and start the site with
 `NOVAFIDES_TEST_ICS_PREFIX=http://127.0.0.1:54398/` so the local calendar is accepted. Never set that variable in production.
