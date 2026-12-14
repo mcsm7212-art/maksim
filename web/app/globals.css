@@ -1402,3 +1402,6 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 }
 /* A long button label wraps on narrow phones instead of widening the page. */
 .btn.wrapbtn{white-space:normal;text-align:left;max-width:100%;height:auto;min-height:44px}
+
+/* Phone: the task card uses the whole left column (it was 64% of it, about 140px wide on a 360px phone). */
+@media (max-width:760px){.ph3 .yourtask{max-width:none;width:100%}}
