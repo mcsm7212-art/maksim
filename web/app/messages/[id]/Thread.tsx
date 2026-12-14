@@ -9,6 +9,12 @@ import { sendMessage } from '../actions';
 import { TZ } from '@/lib/time';
 import QuoteCard, { type QuoteView } from '@/components/QuoteCard';
 
+// Links to NovaFides pages (a pro sent by a friend) open here; any other text stays plain.
+const SITE_LINK = /(https:\/\/(?:www\.)?novafides\.pro(?:\/[^\s]*)?)(?=\s|$)/g;
+function Linked({ text }: { text: string }) {
+  const parts = text.split(SITE_LINK);
+  return <>{parts.map((x, i) => i % 2 ? <a key={i} href={x.replace(/^https:\/\/(www\.)?novafides\.pro/, '') || '/'} className="chat-link">{x.replace(/^https:\/\//, '')}</a> : x)}</>;
+}
 const CONTACT = /(\d{3}[\s.)-]*\d{3}[\s.-]*\d{4})|([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})|(https?:\/\/|www\.)/i;
 type Msg = { id: number; body: string; photo: string | null; mine: boolean; at: string; flagged: boolean; who: string; auto?: boolean };
 
@@ -51,7 +57,7 @@ export default function Thread({ id, messages, booked, quotes = [], role = 'clie
           <div key={m.id} style={{ alignSelf: m.mine ? 'flex-end' : 'flex-start', maxWidth: '82%' }}>
             <div className="card" style={{ padding: m.photo ? 6 : '10px 14px', borderRadius: 16, background: m.mine ? '#22170F' : undefined, borderColor: m.mine ? 'var(--cu)' : undefined, whiteSpace: 'pre-wrap' }}>
               {m.photo && <a href={m.photo} target="_blank" rel="noreferrer"><img src={m.photo} alt="Photo" style={{ display: 'block', maxWidth: '100%', width: 260, borderRadius: 12 }} /></a>}
-              {m.body && <div style={{ padding: m.photo ? '8px 8px 4px' : 0 }}>{m.body}</div>}
+              {m.body && <div style={{ padding: m.photo ? '8px 8px 4px' : 0 }}><Linked text={m.body} /></div>}
             </div>
             <div className="mu2 xs" style={{ textAlign: m.mine ? 'right' : 'left', marginTop: 2 }} suppressHydrationWarning>{m.auto ? `🤖 ${t('Auto-reply')} · ` : ''}{m.mine ? t('You') : m.who} · {new Date(m.at).toLocaleString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}{m.flagged && ` · ${t('contact details shared before booking')}`}</div>
           </div>

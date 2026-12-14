@@ -1,5 +1,7 @@
 import ActionForm from '@/components/ActionForm';
-import { answerHandoff, blockUser, offerHandoff, reportUser, withdrawHandoff } from '../actions';
+import { answerHandoff, askHelp, blockUser, offerHandoff, reportUser, withdrawHandoff } from '../actions';
+import { sendTargets } from '@/lib/social';
+import { SITE } from '@/lib/seo';
 import NextSteps from '@/components/NextSteps';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
@@ -16,7 +18,7 @@ import { TZ } from '@/lib/time';
 
 export const metadata = { title: 'Chat' };
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export default async function Chat({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string; sent?: string }> }) {
+export default async function Chat({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string; sent?: string; help?: string }> }) {
   if (!isLive()) redirect('/messages');
   const me = await getMe();
   const { id } = await params;
@@ -55,6 +57,9 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   const ho = isClientChat ? ((await sb.from('handoffs').select('id, status, note, from_pro, to_pro, new_conversation_id, to:pros!handoffs_to_pro_fkey(display_name, slug)').eq('conversation_id', id).order('created_at', { ascending: false }).limit(1)).data?.[0] as any) ?? null : null;
   const colleagues = iAmPro ? ((((await sb.from('pro_contacts').select('colleague:pros!pro_contacts_colleague_id_fkey(id, display_name, status)').eq('pro_id', me.id).order('created_at').limit(60)).data ?? []) as any[]).map((x) => x.colleague).filter((x) => x?.status === 'verified')) : [];
   const spx = await searchParams; const qErr = spx.q;
+  // "Ask a pro you know to help": friends and Pros I need, for a pro in a chat with a client
+  const people = iAmPro && isClientChat ? (await sendTargets()).filter((x) => x.group !== 'neighbors') : [];
+  const E: Record<string, string> = { short: 'Write what the job is, in a few words.', pick: 'Pick who gets it.', closed: 'This pro does not take messages from colleagues right now.', error: 'Could not send. Please try again.' };
   const otherId = ((await sb.rpc('chat_other', { cid: id, me: me.id })).data as string | null) ?? null;
   const blocked = otherId ? Boolean((await sb.from('user_blocks').select('blocked_id').eq('blocked_id', otherId).maybeSingle()).data) : false;
   const iAmClient = cc.client_id === me.id; const tr = await getT();
@@ -106,6 +111,20 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
           <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Ask the client')}</button>
         </ActionForm> : <p className="mu sm">{tr('Add verified pros to your colleagues first: open a pro profile and press “Add to my colleagues”.')}</p>}
       </details>}
+      {iAmPro && isClientChat && <details className="notes-box handoff-box" id="help" open={Boolean(spx.help)}>
+          <summary className="xs mu">🧰 {tr('Need a hand? Ask a pro you know to help on this job')}</summary>
+          {people.length ? <form action={askHelp} className="list" style={{ gap: 8, marginTop: 8 }}>
+            <input type="hidden" name="conv" value={id} />
+            <select className="inp" name="to" defaultValue="" required aria-label={tr('Who gets it')}><option value="" disabled>{tr('Who gets it')}</option>
+              {(['friends', 'helpers'] as const).map((g) => { const list = people.filter((x) => x.group === g); return list.length ? <optgroup key={g} label={tr(g === 'friends' ? 'Friends' : 'Pros I need')}>{list.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</optgroup> : null; })}
+            </select>
+            <textarea className="inp" name="note" required minLength={5} maxLength={600} style={{ minHeight: 56 }} placeholder={tr('What the job is, where and when, what help you need. No client name, phone or address.')} />
+            <span className="mu xs">{tr('It goes to your colleague in your own chat with them. The client is not told and stays your client. You can add photos in that chat.')}</span>
+            {spx.help && E[spx.help] && <p className="err sm">{tr(E[spx.help])}</p>}
+            <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Send to my colleague')}</button>
+          </form> : <p className="mu sm">{tr('Add pro friends or Pros I need first.')} <Link href="/friends?tab=helpers">{tr('Pros I need')} →</Link></p>}
+        </details>}
+      {spx.sent === 'help' && <div className="note">✓ {tr('Sent. Your colleague answers here.')}</div>}
       {blocked && <div className="note">🚫 {tr('You blocked this person: their messages are not accepted.')}</div>}
       {qErr && <p className="err">{tr(qErr)}</p>}
       {spx.sent === 'estimate' && <><div className="note">✓ {tr('Sent to {name} only. They answer here or send a quote you can accept.', { name: other })}</div>

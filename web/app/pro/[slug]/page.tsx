@@ -33,7 +33,9 @@ import PostCard from '@/components/PostCard';
 import { getMe } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import { isLive } from '@/lib/supabase/config';
-import { colleaguesOf, mySaves, postsOf, saveCount } from '@/lib/social';
+import { colleaguesOf, mySaves, postsOf, saveCount, sendTargets } from '@/lib/social';
+import { addHelper } from '@/app/friends/actions';
+import { sendProTo } from '@/app/messages/actions';
 import { recommendPro, unrecommendPro } from '@/app/social/actions';
 import { toggleColleague } from '@/app/account/work/actions';
 import { callHoursText, callsOpenNow } from '@/lib/calls';
@@ -117,6 +119,8 @@ export default async function ProPage({ params, searchParams }: Props) {
   };
   const isOwner = me?.id === pro.id;
   const isColleague = me?.pro && !isOwner ? Boolean((await (await supabaseServer()).from('pro_contacts').select('colleague_id').eq('pro_id', me.id).eq('colleague_id', pro.id).maybeSingle()).data) : false;
+  const inHelpers = me?.pro && !isOwner ? Boolean((await (await supabaseServer()).from('pro_helpers').select('helper_id').eq('pro_id', me.id).eq('helper_id', pro.id).maybeSingle()).data) : false;
+  const targets = me && !isOwner && !pro.isDemo ? await sendTargets(pro.id) : [];
   const myRec = me?.pro && !isOwner ? (await (await supabaseServer()).from('pro_recommendations').select('colleague_id').eq('pro_id', me.id).eq('colleague_id', pro.id).maybeSingle()).data : null;
   const bookHref = (t?: string) => `/book?pro=${pro.slug}${svcId ? `&svc=${svcId}` : ''}${t ? `&t=${encodeURIComponent(t)}` : ''}`;
   const estHref = `/book?pro=${pro.slug}&estimate=1${svcId ? `&svc=${svcId}` : ''}`;
@@ -273,9 +277,30 @@ export default async function ProPage({ params, searchParams }: Props) {
           {me?.pro?.status === 'verified' && !isOwner && <form action={toggleColleague}><input type="hidden" name="id" value={pro.id} /><input type="hidden" name="path" value={`/pro/${pro.slug}`} /><input type="hidden" name="on" value={isColleague ? '0' : '1'} />
             <button className={`btn sm ${isColleague ? '' : 'ghost'}`}>{isColleague ? `✓ ${tr('My colleague')}` : `+ ${tr('Add to my colleagues')}`}</button></form>}
           {isOwner && saved > 0 && <span className="badge cu">♥ {tr('{n} people saved you', { n: saved })}</span>}
+          {me?.pro?.status === 'verified' && !isOwner && (inHelpers
+            ? <Link className="btn sm" href="/friends?tab=helpers">✓ {tr('In my Pros I need')}</Link>
+            : <form action={addHelper}><input type="hidden" name="id" value={pro.id} /><input type="hidden" name="back" value={`/pro/${pro.slug}`} /><button className="btn ghost sm" title={tr('Your private list: keep this pro for future jobs without adding them as a friend.')}>🧰 {tr('Add to Pros I need')}</button></form>)}
           <a className="btn ghost sm" href={`/api/vcard/${pro.slug}`}>{tr('Save to contacts')}</a>
           <a className="btn ghost sm" href={`/api/qr/${pro.slug}?format=png`}>{tr('QR code')}</a>
         </div>
+        {sp.helper === '1' && <p className="okmsg sm" role="status" id="me-tools">✓ {tr('Saved in your Pros I need. Find them any time in My pro friends → Pros I need.')}</p>}
+        {me && !isOwner && !pro.isDemo && <details className="send-pro" id="send" open={Boolean(sp.sent)}>
+          <summary className="btn ghost sm">📨 {tr('Send to a friend')}</summary>
+          {targets.length
+            ? <form action={sendProTo} className="list" style={{ gap: 8, marginTop: 8 }}>
+                <input type="hidden" name="pro" value={pro.slug} />
+                <select className="inp" name="to" required defaultValue="" aria-label={tr('Who gets it')}>
+                  <option value="" disabled>{tr('Who gets it')}</option>
+                  {(['friends', 'helpers', 'neighbors'] as const).map((g) => { const list = targets.filter((x) => x.group === g); return list.length ? (
+                    <optgroup key={g} label={tr(g === 'friends' ? 'Friends' : g === 'helpers' ? 'Pros I need' : 'Neighbors')}>{list.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</optgroup>) : null; })}
+                </select>
+                <input className="inp" name="note" maxLength={300} placeholder={tr('A few words, e.g. “Did my panel, fair price.”')} aria-label={tr('Your note')} />
+                <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Send in a chat')}</button>
+                {sp.sent === 'closed' && <p className="err sm">{tr('This person does not take messages right now.')}</p>}
+                {(sp.sent === 'error' || sp.sent === 'pick') && <p className="err sm">{tr('Could not send. Pick who gets it and try again.')}</p>}
+              </form>
+            : <p className="mu sm" style={{ marginTop: 8 }}>{tr(me.pro ? 'Add pro friends or Pros I need first, then you can send them pages like this in a chat.' : 'Join your neighbors first: then you can send them pros you trust in a chat.')} <Link href={me.pro ? '/friends?tab=friends' : '/neighbors'}>{tr(me.pro ? 'My pro friends' : 'Neighbors')} →</Link></p>}
+        </details>}
         {sp.chat === 'error' && <p className="note">{tr('The chat could not be opened: this pro is not accepting messages right now, or you opened too many new chats today.')}</p>}
         {sp.chat === 'demo' && <p className="note">{tr('Demo mode: chat turns on when the database is connected.')}</p>}
 

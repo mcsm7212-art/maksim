@@ -91,3 +91,53 @@ export async function answerHandoff(f: FormData) {
   if (data) redirect(`/messages/${data}`);
   revalidatePath(`/messages/${conv}`);
 }
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/** The chat with a friend, a pro from my list (pro:slug) or a neighbor (conv:id); a pro chat is opened if there is none yet, in either direction. */
+async function chatWith(sb: any, meId: string, to: string): Promise<string | null> {
+  if (to.startsWith('conv:')) {
+    const { data } = await sb.from('conversations').select('id').eq('id', to.slice(5)).maybeSingle(); // only my own chats are visible
+    return data?.id ?? null;
+  }
+  if (!to.startsWith('pro:')) return null;
+  const { data: p } = await sb.from('pros').select('id').eq('slug', to.slice(4)).maybeSingle();
+  if (!p || p.id === meId) return null;
+  const { data: had } = await sb.from('conversations').select('id').is('company_id', null).is('peer_id', null)
+    .or(`and(client_id.eq.${meId},pro_id.eq.${p.id}),and(client_id.eq.${p.id},pro_id.eq.${meId})`).order('last_message_at', { ascending: false }).limit(1);
+  if (had?.[0]) return had[0].id;
+  const { data, error } = await sb.from('conversations').insert({ client_id: meId, pro_id: p.id }).select('id').single();
+  return error ? null : data.id;
+}
+const closed = (m: string) => m.startsWith('colleague chat closed') || m.startsWith('neighbor chat closed');
+
+/** "Send to a friend": a pro's page goes into a chat with a friend, a pro from my list or a neighbor. */
+export async function sendProTo(f: FormData) {
+  const slug = String(f.get('pro') ?? ''); const back = `/pro/${slug}`;
+  const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(back)}`);
+  if (!isLive()) redirect(back);
+  const sb = await supabaseServer();
+  const { data: p } = await sb.from('pros').select('display_name, slug').eq('slug', slug).maybeSingle();
+  if (!p) redirect('/search');
+  const conv = await chatWith(sb, me.id, String(f.get('to') ?? ''));
+  if (!conv) redirect(`${back}?sent=pick#send`);
+  const { getT } = await import('@/lib/i18n'); const { SITE } = await import('@/lib/seo'); const tr = await getT();
+  const note = String(f.get('note') ?? '').trim().slice(0, 300);
+  const { error } = await sb.from('messages').insert({ conversation_id: conv, sender_id: me.id, body: `👍 ${note || tr('Take a look at this pro: {name}', { name: p.display_name })}\n${SITE}/${p.slug}` });
+  if (error) redirect(`${back}?sent=${closed(error.message) ? 'closed' : 'error'}#send`);
+  redirect(`/messages/${conv}`);
+}
+
+/** A pro asks a friend or a pro from their list to help on a job. Only the pro's own words go: no client name, phone or address. */
+export async function askHelp(f: FormData) {
+  const me = await getMe(); if (!me?.pro) redirect('/account');
+  const conv = String(f.get('conv') ?? ''); const back = `/messages/${conv}`;
+  const note = String(f.get('note') ?? '').trim().slice(0, 600);
+  if (note.length < 5) redirect(`${back}?help=short#help`);
+  const sb = await supabaseServer();
+  const target = await chatWith(sb, me.id, String(f.get('to') ?? ''));
+  if (!target || target === conv) redirect(`${back}?help=pick#help`);
+  const { getT } = await import('@/lib/i18n'); const tr = await getT();
+  const { error } = await sb.from('messages').insert({ conversation_id: target, sender_id: me.id, body: `🧰 ${tr('Can you help me on a job?')}\n${note}` });
+  if (error) redirect(`${back}?help=${closed(error.message) ? 'closed' : 'error'}#help`);
+  redirect(`/messages/${target}?sent=help`);
+}

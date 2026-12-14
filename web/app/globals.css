@@ -1,6 +1,6 @@
 /* Layout: NovaFides marketplace prototype. Sticky top bar, hash-routed views (home, search, pro, company, booking, online map, join, bookings, ask). Black & copper base; company/pro pages take their own accent; trust elements stay NovaFides. */
 :root{
-  --bg:#0C0C0E; --bg2:#121215; --card:#16161A; --card2:#1C1C21; --line:#2A2622; --ink:#F3EDE7; --mu:#A89C91; --mu2:#7A7068;
+  --bg:#0C0C0E; --bg2:#121215; --card:#16161A; --card2:#1C1C21; --line:#2A2622; --ink:#F3EDE7; --mu:#A89C91; --mu2:#8F847A;
   --cu:#B57A50; --cu-l:#E2B48C; --ok:#3CCB7F; --warn:#F0A04B; --red:#E5604D; --acc:#B57A50;
   --foil:linear-gradient(100deg,#E9C3A0,#B57A50 40%,#7C4B2E 72%,#D4A27C);
   --fd:"Sora","Inter",system-ui,sans-serif; --fb:"Inter",system-ui,sans-serif; --fn:"Barlow Condensed","Oswald","Sora",sans-serif;
@@ -463,7 +463,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 
 /* ===== light theme ===== */
 [data-theme="light"]{
-  --bg:#F6F3EE; --bg2:#EFEAE3; --card:#FFFFFF; --card2:#F2ECE4; --line:#E3DBD0; --ink:#1A1714; --mu:#5F564D; --mu2:#82776C;
+  --bg:#F6F3EE; --bg2:#EFEAE3; --card:#FFFFFF; --card2:#F2ECE4; --line:#E3DBD0; --ink:#1A1714; --mu:#5F564D; --mu2:#70665C;
   --cu-l:#9A5A2E; --ok:#1E9E59; color-scheme:light;
 }
 [data-theme="light"] .bar{background:rgba(246,243,238,.92)}
@@ -733,7 +733,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .sctl-row>.mu{min-width:84px}
 .why{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;color:var(--mu)}
 .pc-wrap{position:relative}
-.cmp-t{position:absolute;right:12px;bottom:10px;display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--mu);background:var(--card);padding:3px 8px;border-radius:8px;border:1px solid var(--line);cursor:pointer;z-index:2}
+.cmp-t{position:absolute;right:12px;bottom:10px;display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--mu);background:var(--card);padding:3px 8px;min-height:34px;border-radius:8px;border:1px solid var(--line);cursor:pointer;z-index:2}
 .cmp-t.on{color:var(--ink);border-color:color-mix(in srgb,var(--cu-l,#C08A62) 60%,var(--line))}
 .cmp-t input{margin:0}
 .cmp-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:40;display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid color-mix(in srgb,var(--cu-l,#C08A62) 50%,var(--line));border-radius:14px;padding:8px 10px 8px 14px;box-shadow:0 12px 30px rgba(0,0,0,.35);max-width:calc(100% - 32px)}
@@ -1420,7 +1420,7 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 .acct-menu .acct-mode{display:grid;gap:2px;border-top:0;margin:0 0 4px;padding:4px 0 6px;border-bottom:1px solid var(--line)}
 .acct-mode>span{padding:2px 12px 0}
 .acct-menu .acct-mode button{color:var(--ink);font-weight:600}
-.mode-switch{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px;margin:4px 0 16px;max-width:100%;flex-wrap:wrap}
+.mode-switch{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:4px;gap:6px;margin:4px 0 16px;max-width:100%;flex-wrap:wrap}
 .mode-switch button{background:none;border:0;color:var(--mu);font:inherit;font-size:14px;padding:9px 14px;border-radius:8px;cursor:pointer}
 .mode-switch button[aria-pressed=true]{background:var(--card2);color:var(--ink);font-weight:600}
 /* Phone compare with three pros: two columns fit, the third is a swipe, an arrow or a name tap away */
@@ -1450,3 +1450,11 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 /* Bots, run 3 */
 .fr-name a{display:inline-block;padding:10px 0;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
 .inp[aria-invalid="true"]{border-color:#FF8A75;box-shadow:0 0 0 3px rgba(255,138,117,.25)}
+.send-pro{margin-top:8px}.send-pro>summary{list-style:none;display:inline-flex}.send-pro>summary::-webkit-details-marker{display:none}
+.send-pro[open]>summary{margin-bottom:2px}.send-pro form{max-width:420px}
+.chat-link{color:var(--cu);text-decoration:underline;overflow-wrap:anywhere}
+.social-strip{margin:-4px 0 12px}.social-strip .chip{text-decoration:none}
+/* Phone: the job name gets the whole line, price and arrow go under it (long words were cut: "Подклю… генерат…"). */
+@media (max-width:760px){.herojobs a,.herojobs .hj{flex-wrap:wrap;row-gap:2px;column-gap:8px}.herojobs a span,.herojobs .hj span{flex:1 1 100%;overflow-wrap:anywhere}.herojobs i{margin-left:auto}}
+/* Phone taps (inspector): footer links and the hero counters get a finger-sized area without changing their look. */
+@media (max-width:760px){footer.ft a{display:inline-block;padding:11px 0}.urg-stats a{display:inline-block;padding:9px 0}}

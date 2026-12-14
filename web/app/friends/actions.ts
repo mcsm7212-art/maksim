@@ -16,7 +16,9 @@ export async function addHelper(f: FormData) {
   if (!isLive()) return; const { me, sb } = await pro();
   const id = String(f.get('id')); if (id === me.id) return;
   await sb.from('pro_helpers').upsert({ pro_id: me.id, helper_id: id }, { onConflict: 'pro_id,helper_id', ignoreDuplicates: true });
-  revalidatePath('/friends'); redirect('/friends?tab=helpers');
+  revalidatePath('/friends');
+  const back = String(f.get('back') ?? ''); // added from the pro's own page: stay there
+  redirect(/^\/pro\/[\w-]+$/.test(back) ? `${back}?helper=1#me-tools` : '/friends?tab=helpers');
 }
 export async function removeHelper(f: FormData) {
   if (!isLive()) return; const { me, sb } = await pro();

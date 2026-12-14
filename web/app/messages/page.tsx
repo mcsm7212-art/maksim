@@ -7,6 +7,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
 import { getLang } from '@/lib/i18n';
 import { makeT } from '@/lib/i18n-core';
+import { siteState } from '@/lib/site-state';
 
 export const metadata = { title: 'Messages' };
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -54,12 +55,21 @@ export default async function Messages({ searchParams }: { searchParams: Promise
       shelfOf.set(c.id, !myLast && !known && theirLast ? 'new' : theirLast > myLast ? 'mine' : active.has(c.client_id) ? 'booked' : finished.has(c.client_id) ? 'done' : 'wait');
     }
   }
+  const { show } = await siteState();
   const shelf = SHELVES.some(([k]) => k === sp.shelf) ? (sp.shelf as Shelf) : null;
   const count = (k: Shelf) => [...shelfOf.values()].filter((v) => v === k).length;
   const rows = (data ?? []).filter((c: any) => !shelf || shelfOf.get(c.id) === shelf);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow">{tr('Chat')}</div><h2>{tr('Messages')}</h2>
+      {/* The social side, one tap from the Messages tab: pro friends and Pros I need, or neighbors for clients */}
+      <nav className="chips social-strip" aria-label={tr('People')}>
+        {me.pro
+          ? <><Link className="chip" href="/friends?tab=friends">🤝 {tr('Friends')}</Link><Link className="chip" href="/friends?tab=helpers">🧰 {tr('Pros I need')}</Link>
+              <Link className="chip" href="/friends">📰 {tr('Friends feed')}</Link><Link className="chip" href="/lounge">💬 {tr('All pros')}</Link></>
+          : <><Link className="chip" href="/neighbors">🏘 {tr('Neighbors')}</Link>{show.feed && <Link className="chip" href="/feed">📰 {tr('Work & tips')}</Link>}
+              {show.questions && <Link className="chip" href="/questions">❓ {tr('Questions')}</Link>}<Link className="chip" href="/my-pros">♥ {tr('My pros')}</Link></>}
+      </nav>
       {sp.sent === 'ask' && <><div className="note">✓ {tr('Sent only to the pros you chose. Each answers in their own chat below.')}</div>
         <NextSteps tr={tr} now={1} steps={['Request sent', 'The pros answer with a price and how long it takes', 'You compare the answers and choose one']} /></>}
       {me.pro && (data ?? []).length > 0 && <div className="chips shelves" style={{ marginBottom: 12 }}>

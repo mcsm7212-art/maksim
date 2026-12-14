@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 /* NovaFides bot swarm: 100 pros and 100 clients use the site through a real browser, the way people do,
  * and talk to each other: clients ask and book, pros answer, quote and do the jobs, clients confirm and review;
- * pros talk in the Lounge, add colleagues and friends, pass jobs; clients answer each other's questions and meet neighbors.
+ * pros talk in the Lounge, add friends and "Pros I need", send each other photos, pros and requests for help on a job, share
+ * photos for friends only and tips on stores and tools; clients answer each other's questions, meet neighbors and send them pros.
  * Every bot also wanders the site, presses buttons and fills forms with odd input. Everything that breaks,
  * does nothing, is slow, sticks out of a phone screen or is left untranslated is written down in a report.
+ * On every kind of page an inspector (inspect.cjs) also checks covered, small or crowded buttons, cut text, contrast and jumps.
  *
  * ONLY for the local copy (tests/e2e/local-stack.sh + `next start`): it refuses to run against the live site.
  *   node tests/bots/swarm.cjs seed     create the bot accounts (needs KEYS=<stack>/keys.env)
  *   node tests/bots/swarm.cjs run      play ROUNDS rounds (each bot takes a turn per round), then write the report
+ *   node tests/bots/swarm.cjs sweep    inspector bots only look: guest, busiest client and pro, phone and computer, 3 languages
  *   node tests/bots/swarm.cjs report   rebuild report.html from the saved findings
  * Env: BASE (http://localhost:3100), SB_URL (http://localhost:54321), PROS=100, CLIENTS=100, CONC=8, ROUNDS=6, OUT=tests/bots/out
  */
@@ -15,6 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const P = require('./people.cjs');
+const { INIT: INSPECT_INIT, inspectPage } = require('./inspect.cjs');
 const { nestErrors } = require('./nesting.cjs');
 let htmlN = 0;
 const { pick, chance } = P;
@@ -112,7 +116,7 @@ const tr = (lang, en) => (lang === 'en' ? en : dict()[lang][en] ?? en);
 const rx = (lang, ...ens) => new RegExp(ens.flatMap((en) => [...new Set([tr(lang, en), en])]).map((t) => esc(t).replace(/\\\{\w+\\\}/g, '.*')).join('|'), 'i');
 
 // ───────── findings ─────────
-const FINDINGS = new Map(); const STATS = {}; let shotN = 0;
+const FINDINGS = new Map(); const STATS = {}; let shotN = 0; const INSPECTED = new Set(); const PAGES = new Map();
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 let SLUGS = new Set();
 function normPath(u) {
@@ -128,7 +132,7 @@ function addFinding(f) {
   if (g.examples.length < 3) g.examples.push({ bot: f.bot, url: f.url, shot: f.shot || null, html: f.html || null, round: f.round, msg: String(f.msg).slice(0, 400), steps: f.steps || [] });
   FINDINGS.set(key, g);
 }
-const stat = (label, ok) => { const s = (STATS[label] ||= { ok: 0, fail: 0 }); ok ? s.ok++ : s.fail++; };
+const stat = (label, ok, ms = 0) => { const s = (STATS[label] ||= { ok: 0, fail: 0, ms: 0 }); ok ? s.ok++ : s.fail++; s.ms = (s.ms || 0) + ms; };
 
 const BOT_TEXT = [...Object.values(P.PRO_BIO).flat(), ...P.PRO_REPLY, ...Object.values(P.REVIEW).flat(), ...Object.values(P.LOUNGE).flat(), ...P.ANSWERS, ...P.QUESTIONS.flat(), ...P.EDGE.filter((x) => x.trim().length > 5),
   ...Object.values(P.PROBLEMS).flatMap((x) => Object.values(x).flat()), ...Object.values(P.CLIENT_FOLLOW).flat(), 'Short note from a bot', 'Kitchen faucet leaks under the handle', 'Works for me, thanks', 'Need it before Friday', 'Replaced a water heater', 'Finished a panel upgrade', 'TV mounted'];
@@ -150,7 +154,17 @@ class Bot {
     if (ms > SLOW_MS) this.find('slow_page', `${normPath(p)} took ${(ms / 1000).toFixed(1)}s`);
     if (resp && resp.status() >= 500) { this.find('server_error', `${resp.status()} on open ${normPath(p)}`, { shot: await this.shot() }); return false; }
     await this.page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {});
-    await this.check(); return true;
+    await this.check(); await this.inspect(); return true;
+  }
+  /** The inspector looks at each kind of page once per device and language: covered buttons, small or crowded taps, cut text, contrast. */
+  async inspect() {
+    if (process.env.INSPECT === '0') return;
+    const where = normPath(this.page.url()); const dev = this.b.mobile ? 'phone' : 'computer';
+    const key = `${where}|${dev}|${this.b.lang}|${this.b.role}`; if (INSPECTED.has(key)) return; INSPECTED.add(key);
+    let r; try { r = await inspectPage(this.page, { phone: this.b.mobile, shotPath: shotN < 400 ? path.join(OUT, `shots/${++shotN}.png`) : null }); } catch { return; }
+    const pg = PAGES.get(where) || { page: where, phone: 0, computer: 0, controls: 0, looks: 0, kinds: {} }; pg.looks++; pg.controls = Math.max(pg.controls, r.checked);
+    for (const f of r.found) { pg[dev]++; pg.kinds[f.kind] = (pg.kinds[f.kind] || 0) + 1; this.find(f.kind, f.msg, { shot: r.shot ? path.relative(OUT, r.shot) : null }); }
+    PAGES.set(where, pg);
   }
   /** Looks at the page the way a picky person would: errors on screen, things wider than the phone, broken pictures, English left in a Russian/Spanish page. */
   async check() {
@@ -192,11 +206,12 @@ class Bot {
   }
   /** One named step. A step that cannot be done is the most useful finding: a real person would be stuck there too. */
   async act(label, fn) {
-    try { await fn(); this.log(`✓ ${label}`); stat(label, true); return true; }
+    const t0 = Date.now();
+    try { await fn(); this.log(`✓ ${label}`); stat(label, true, Date.now() - t0); return true; }
     catch (e) {
       const lines = e.message.split('\n'); const why = lines.find((l) => /intercepts pointer events|not visible|not enabled|detached|outside of the viewport/.test(l)) || '';
       const msg = (lines[0] + (why ? ' — ' + why.trim() : '')).replace(/\s+/g, ' ').replace(/<[^>]{60,}>/g, (m) => m.slice(0, 60) + '…>').slice(0, 300);
-      this.log(`✗ ${label} — ${msg}`); stat(label, false);
+      this.log(`✗ ${label} — ${msg}`); stat(label, false, Date.now() - t0);
       if (!/Target page, context or browser has been closed/.test(msg)) this.find('stuck', `${label}: ${msg}`, { shot: await this.shot() });
       return false;
     }
@@ -224,8 +239,27 @@ async function sendInChat(t, body) {
   if (body.trim() && body.length < 400 && !t.edgeNow) {
     // Under load the refresh can take a few seconds: wait up to 6 s before calling it lost.
     const seen = await t.page.getByText(body.slice(0, 40), { exact: false }).first().waitFor({ state: 'attached', timeout: 6000 }).then(() => true, () => false);
-    if (!seen) throw new Error('my message did not appear in the chat within 6 s');
+    if (!seen && !(await refused(t))) throw new Error('my message did not appear in the chat within 6 s');
   }
+}
+// Work photos the bots send in chats and posts (the e2e test photos): IMG_DIR, or ../img next to OUT.
+const PHOTOS = (() => { const d = process.env.IMG_DIR || path.join(OUT, '..', 'img'); try { return fs.readdirSync(d).filter((f) => /^w\d*\.jpe?g$/i.test(f)).map((f) => path.join(d, f)); } catch { return []; } })();
+/** A chat that says no (colleague chat off, neighbor gone) is an answer, not a stuck step. */
+async function refused(t) {
+  const e = t.page.locator('form:has(textarea[name=body]) .err, main .err').filter({ visible: true });
+  if (!(await e.count())) return false; t.log(`chat said: ${(await e.first().innerText()).trim().slice(0, 120)}`); return true;
+}
+async function sendPhotoInChat(t, body) {
+  if (!PHOTOS.length) return sendInChat(t, body);
+  const form = t.page.locator('form:has(textarea[name=body])').last();
+  await form.locator('input[type=file]').setInputFiles(pick(PHOTOS));
+  await form.locator('input[type=hidden][name=photo_url]').first().waitFor({ state: 'attached', timeout: 20000 }).catch(() => { throw new Error('the photo did not upload within 20 s'); });
+  const before = await t.page.locator('img[alt="Photo"]').count();
+  await form.locator('textarea[name=body]').fill(body);
+  await t.click(form.locator('button:visible').filter({ hasText: t.L('Send') }).last(), { wait: 1500 });
+  if (await refused(t)) return;
+  const ok = await t.page.waitForFunction((n) => document.querySelectorAll('img[alt="Photo"]').length > n, before, { timeout: 8000 }).then(() => true, () => false);
+  if (!ok) throw new Error('my photo did not appear in the chat within 8 s');
 }
 async function openChatWith(t, slug) {
   if (!(await t.go(`/pro/${slug}`))) throw new Error('profile did not open');
@@ -316,7 +350,7 @@ async function clientContact(t, bots, found) {
   const target = found.length && chance(0.7) ? bots.find((x) => x.slug === pick(found)) : pick(fit.length ? fit : others(bots, t.b, 'pro'));
   if (!target) return;
   if (chance(0.55)) {
-    await t.act('message a pro', async () => { await openChatWith(t, target.slug); await sendInChat(t, t.text('problem')); });
+    await t.act('message a pro', async () => { await openChatWith(t, target.slug); await (chance(0.3) ? sendPhotoInChat(t, t.text('problem')) : sendInChat(t, t.text('problem'))); });
   } else {
     await t.act('send a booking request', async () => {
       if (!(await t.go(`/book?pro=${target.slug}`))) throw new Error('booking page did not open');
@@ -400,7 +434,7 @@ async function clientSocial(t, bots, round) {
       });
     } else {
       const msg = t.page.locator('.card.bk button:visible').filter({ hasText: t.L('Message') });
-      if (await msg.count()) await t.act('message a neighbor', async () => { await t.click(msg.nth(Math.floor(Math.random() * (await msg.count()))), { wait: 400 }); await t.page.waitForURL(/messages\//, { timeout: 15000 }); await sendInChat(t, t.text(pick(['Hi neighbor! Who fixed your water heater?', 'Привет, сосед! Кого посоветуете из сантехников?', 'Hola vecino, ¿a quién recomiendas?']))); });
+      if (await msg.count()) await t.act('message a neighbor', async () => { await t.click(msg.nth(Math.floor(Math.random() * (await msg.count()))), { wait: 400 }); await t.page.waitForURL(/messages\//, { timeout: 15000 }); const say = t.text(pick(['Hi neighbor! Who fixed your water heater?', 'Привет, сосед! Кого посоветуете из сантехников?', 'Hola vecino, ¿a quién recomiendas?', 'Look at this crack in my ceiling, who can fix it?'])); await (chance(0.35) ? sendPhotoInChat(t, say) : sendInChat(t, say)); });
     }
   }
   if (chance(0.25)) {
@@ -410,10 +444,31 @@ async function clientSocial(t, bots, round) {
     const cmt = t.page.locator('.post .cmt-form input[name=body]').filter({ visible: true });
     if (await cmt.count() && chance(0.5)) await t.act('comment a post', async () => { const k = Math.floor(Math.random() * Math.min(5, await cmt.count())); await cmt.nth(k).fill(t.text(pick(['Nice clean job!', 'Сколько это стоило?', 'Great work 👍']))); await t.click(t.page.locator('.post .cmt-form button').filter({ visible: true }).nth(k), { wait: 900 }); });
   }
+  if (chance(0.18)) await sendProTo(t, bots);
   if (chance(0.12)) await t.act('share my pros by link', async () => {
     await t.go('/my-pros'); const mk = t.btn(t.L('Create a link'));
     if (await mk.count()) { await t.click(mk, { wait: 1200 }); }
     const code = t.page.locator('.share-list code'); if (await code.count()) { const link = (await code.innerText()).trim(); t.b.shared = link; await t.go('/' + link.split('/').slice(1).join('/')); }
+  });
+}
+/** "Send to a friend" on a pro page: a pro goes to a friend, a pro I need or a neighbor, as a chat message with a link. */
+async function sendProTo(t, bots) {
+  const c = pick(others(bots, t.b, 'pro'));
+  await t.act('send a pro to a friend', async () => {
+    await t.go(`/pro/${c.slug}`);
+    const sum = t.page.locator('details.send-pro > summary');
+    if (!(await sum.count())) throw new Error('no “Send to a friend” on a pro page');
+    await t.click(sum, { wait: 300 });
+    const sel = t.page.locator('details.send-pro select[name=to]');
+    if (!(await sel.count())) { t.log('nobody to send to yet'); return; }
+    const opts = await sel.locator('option').evaluateAll((os) => os.map((o) => o.value).filter(Boolean));
+    if (!opts.length) throw new Error('the “Who gets it” list is empty');
+    await sel.selectOption(pick(opts));
+    await t.page.fill('details.send-pro input[name=note]', pick(['My go-to pro, fair price.', 'Did great work for me last month.', 'Рекомендую, работает аккуратно.', 'Muy recomendado, puntual.']));
+    await t.click(t.btn(t.L('Send in a chat'), 'details.send-pro'), { wait: 800 });
+    if (await t.has('details.send-pro .err')) { t.log(`send said: ${(await t.page.locator('details.send-pro .err').first().innerText()).trim()}`); return; }
+    await t.page.waitForURL(/\/messages\/[0-9a-f-]{36}/, { timeout: 15000 });
+    if (!(await t.has('a.chat-link'))) throw new Error('the pro link did not show in the chat');
   });
 }
 async function readQuestions(t) {
@@ -456,6 +511,7 @@ async function proTurn(t, bots, round) {
   }
   if (!t.b.lazy || chance(0.25)) { await proInbox(t); await proOrders(t); }
   await proSocial(t, bots, round);
+  await proNetwork(t, bots, round);
   await explore(t, 2 + Math.floor(Math.random() * 3));
 }
 async function proInbox(t) {
@@ -480,6 +536,17 @@ async function proInbox(t) {
         const dur = t.page.locator('.quoteform input[name=duration]'); if (await dur.count()) await dur.fill(pick(['About 2 hours', 'Half a day', '1 hour']));
         await t.click(t.btn(t.L('Send quote'), '.quoteform'), { wait: 1500 });
         if (!(await t.has('.quote'))) throw new Error('the quote did not appear in the chat after sending');
+      });
+    } else if (clientChat && chance(0.12) && (await t.has('#help'))) {
+      await t.act('ask a colleague to help on a job', async () => {
+        await t.click(t.page.locator('#help > summary'), { wait: 300 });
+        const sel = t.page.locator('#help select[name=to]');
+        if (!(await sel.count())) { t.log('no friends or Pros I need to ask yet'); return; }
+        await sel.selectOption({ index: 1 });
+        await t.page.fill('#help textarea[name=note]', pick([`Bathroom remodel in ${t.b.city} next Tuesday, need an electrician for 2 hours.`, `Water heater swap in ${t.b.city}, need a second pair of hands on Friday morning.`, 'Нужна помощь с плиткой в четверг, полдня работы.']));
+        await t.click(t.btn(t.L('Send to my colleague'), '#help'), { wait: 1000 });
+        if (await t.has('#help .err')) { t.log(`help said: ${(await t.page.locator('#help .err').first().innerText()).trim()}`); return; }
+        await t.page.waitForURL(/sent=help/, { timeout: 15000 });
       });
     } else if (clientChat && chance(0.06) && (await t.has('.handoff-box'))) {
       await t.act('pass the job to a colleague', async () => {
@@ -543,6 +610,82 @@ async function proSocial(t, bots, round) {
   });
 }
 
+/** Pro to pro: friends, "Pros I need" kept for later, photos for friends only, help on jobs, advice on stores and tools. */
+async function proNetwork(t, bots, round) {
+  if (chance(round === 1 ? 0.6 : 0.2)) {
+    const c = pick(others(bots, t.b, 'pro', (x) => x.trade !== t.b.trade));
+    await t.act('add to Pros I need', async () => {
+      await t.go(`/pro/${c.slug}`);
+      if (await t.btn(t.L('In my Pros I need'), 'body').count()) { t.log('already in my Pros I need'); return; }
+      const b = t.btn(t.L('Add to Pros I need'), 'body');
+      if (!(await b.count())) throw new Error('no “Add to Pros I need” button on another pro’s page');
+      await t.click(b, { wait: 900 });
+      if (!(await t.btn(t.L('In my Pros I need'), 'body').count())) throw new Error('after adding, the page does not say “In my Pros I need”');
+    });
+  }
+  if (chance(0.35)) {
+    await t.go('/friends?tab=helpers');
+    const notes = t.page.locator('.fr-note input[name=note]').filter({ visible: true }); const n = await notes.count();
+    if (n && chance(0.5)) await t.act('note on a pro I need', async () => {
+      const k = Math.floor(Math.random() * n); await notes.nth(k).fill(pick(['Good with panels, call after 5pm', 'Fast on tile, fair price', 'Roofer, ask for the crew lead', 'Хорош по щиткам, звонить после 17']));
+      await t.click(t.page.locator('.fr-note').filter({ visible: true }).nth(k).locator('button'), { wait: 1000 });
+      if (!(await t.has('.fr-note .okmsg'))) throw new Error('no “Saved” after saving a note');
+    });
+    const msg = t.page.locator('.fr-helper .fr-row button').filter({ visible: true, hasText: t.L('Message') });
+    if (await msg.count() && chance(0.6)) await t.act('ask a pro I need for help', async () => {
+      await t.click(msg.nth(Math.floor(Math.random() * (await msg.count()))), { wait: 400 }); await t.page.waitForURL(/\/messages\/[0-9a-f-]{36}/, { timeout: 15000 });
+      await sendPhotoInChat(t, pick(['Hi! Can you help me with a job next week? Photo attached.', 'Привет! Поможешь с проводкой на объекте? Фото прикрепил.', 'Hola, ¿me ayudas con un trabajo? Adjunto foto.']));
+    });
+  }
+  if (chance(0.35)) {
+    await t.go('/friends?tab=friends');
+    const chat = t.page.locator('.fr-box .fr-row button').filter({ visible: true, hasText: '💬' });
+    if (await chat.count()) await t.act('message a friend with a photo', async () => {
+      await t.click(chat.nth(Math.floor(Math.random() * (await chat.count()))), { wait: 400 }); await t.page.waitForURL(/\/messages\/[0-9a-f-]{36}/, { timeout: 15000 });
+      await sendPhotoInChat(t, pick(['Look how this panel came out!', 'Смотри, что сегодня сделали.', 'Mira este trabajo de hoy.', 'Have you seen a valve like this before?']));
+    });
+  }
+  if (chance(0.3)) {
+    // Colleague chats: answer what friends and colleagues wrote
+    await t.go('/messages?shelf=other');
+    const chats = await t.page.$$eval('a[href^="/messages/"]', (as) => as.map((a) => a.getAttribute('href').split('?')[0])).catch(() => []);
+    for (const c of shuffle(chats).slice(0, 2)) { await t.go(c); await t.act('answer a colleague', () => (chance(0.3) ? sendPhotoInChat(t, 'Here is how I did it.') : sendInChat(t, pick(['Sure, I can help on Friday.', 'Busy this week, try next Monday?', 'Да, смогу во вторник.', 'Thanks for the tip!'])))); }
+  }
+  if (chance(0.25)) await sendProTo(t, bots);
+  if (chance(0.2)) await t.act('post a photo for friends only', async () => {
+    await t.go('/friends');
+    const form = t.page.locator('form:has(input[name=audience])').first();
+    await form.locator('input[name=audience][value=friends]').check();
+    const body = pick(['Job site today, friends only.', 'Before and after, not for clients yet.', 'Фото с объекта, только для друзей.']) + ' #' + Math.floor(Math.random() * 1e4);
+    await form.locator('textarea[name=body]').fill(body);
+    if (PHOTOS.length) { await form.locator('input[type=file]').setInputFiles(pick(PHOTOS)); await form.locator('input[type=hidden][name=work_url]').first().waitFor({ state: 'attached', timeout: 20000 }).catch(() => { throw new Error('the photo did not upload within 20 s'); }); }
+    await t.click(form.locator('button:visible').filter({ hasText: t.L('Post') }).last(), { wait: 1500 });
+    const seen = await t.page.getByText(body.slice(-8)).first().waitFor({ state: 'attached', timeout: 8000 }).then(() => true, () => false);
+    if (!seen) throw new Error('my friends-only post did not appear in the feed');
+  });
+  if (chance(0.25)) {
+    await t.go('/friends');
+    const like = t.page.locator('.post button[aria-label=Like][aria-pressed=false]').filter({ visible: true });
+    if (await like.count()) await t.act('like a friend’s post', () => t.click(like.first(), { wait: 700 }));
+    const cmt = t.page.locator('.post .cmt-form input[name=body]').filter({ visible: true });
+    if (await cmt.count() && chance(0.5)) await t.act('comment a friend’s post', async () => { await cmt.first().fill(pick(['Clean work!', 'Где брал такой фитинг?', 'Nice, what brand?'])); await t.click(t.page.locator('.post .cmt-form button').filter({ visible: true }).first(), { wait: 900 }); });
+  }
+  if (chance(0.15)) {
+    const kind = pick(['stores', 'tools']);
+    await t.go(`/friends?tab=${kind}`);
+    const vote = t.page.locator('.fr-main button[aria-pressed=false]').filter({ visible: true, hasText: '👍' });
+    if (await vote.count() && chance(0.6)) await t.act('vote for a store or tool tip', () => t.click(vote.first(), { wait: 900 }));
+    else if (await t.has('summary.add-own')) await t.act(`share a ${kind === 'stores' ? 'store' : 'tool'} tip`, async () => {
+      await t.click(t.page.locator('summary.add-own'), { wait: 300 });
+      const f = t.page.locator('form:has(input[name=kind])');
+      await f.locator('input[name=name]').fill(kind === 'stores' ? pick(['Ferguson Plumbing Supply', 'Home Depot Pro Desk', 'City Electric Supply', 'Lowe’s Pro']) : pick(['Milwaukee M18 press tool', 'Klein multimeter', 'RIDGID drain snake', 'DeWalt oscillating tool']));
+      await f.locator('input[name=place]').fill(t.b.city);
+      await f.locator('textarea[name=note]').fill(pick(['Good stock, helpful counter staff.', 'Lasts for years, worth the price.', 'Open early, parking for trucks.']));
+      await t.click(f.locator('button:visible'), { wait: 1200 });
+    });
+  }
+}
+
 // ───────── run ─────────
 async function cookiesFor(b, K) {
   const r = await fetch(`${SB}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: K.ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: b.email, password: PW }) });
@@ -559,7 +702,7 @@ async function turn(browser, devices, b, bots, round, K) {
   const geo = b.n % 4 !== 0 && b.lat ? { geolocation: { latitude: b.lat + (Math.random() - 0.5) * 0.01, longitude: b.lon + (Math.random() - 0.5) * 0.01 }, permissions: ['geolocation'] } : {};
   const ctx = await browser.newContext({ ...(b.mobile ? { ...devices['iPhone 13'] } : { viewport: { width: 1280, height: 900 } }), ...geo });
   await ctx.addCookies([...(await cookiesFor(b, K)), { name: 'lang', value: b.lang, domain: 'localhost', path: '/', sameSite: 'Lax' }]);
-  ctx.setDefaultTimeout(10000); ctx.setDefaultNavigationTimeout(45000);
+  ctx.setDefaultTimeout(10000); ctx.setDefaultNavigationTimeout(45000); await ctx.addInitScript(INSPECT_INIT);
   // The local copy has no internet: map tiles and outside scripts would only time out and eat memory.
   await ctx.route((u) => !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(u.href), (r) => r.abort());
   const page = await ctx.newPage(); const t = new Bot(b, page, round);
@@ -594,7 +737,12 @@ function activity() {
     'reviews': 'select count(*) from reviews', 'problems reported': 'select count(*) from problems', 'saved pros': "select count(*) from pro_saves where status = 'saved'", 'colleague links': 'select count(*) from pro_contacts',
     'lounge posts': 'select count(*) from lounge_posts', 'lounge replies': 'select count(*) from lounge_replies', 'idea votes': 'select count(*) from lounge_votes', 'jobs passed to a colleague': 'select count(*) from handoffs',
     'questions': 'select count(*) from questions', 'answers': 'select count(*) from answers', 'neighbors open': 'select count(*) from neighbor_settings', 'feed posts': 'select count(*) from posts', 'likes': 'select count(*) from post_likes',
-    'comments': 'select count(*) from post_comments', 'shared pro lists': 'select count(*) from pro_lists', 'notifications': 'select count(*) from notifications' };
+    'comments': 'select count(*) from post_comments', 'shared pro lists': 'select count(*) from pro_lists', 'notifications': 'select count(*) from notifications',
+    'pro friends (both ways)': 'select count(*) from pro_contacts a where exists (select 1 from pro_contacts b where b.pro_id = a.colleague_id and b.colleague_id = a.pro_id) and a.pro_id < a.colleague_id',
+    'pros I need': 'select count(*) from pro_helpers', 'notes on pros I need': "select count(*) from pro_helpers where coalesce(note, '') <> ''", 'friends-only posts': "select count(*) from posts where audience = 'friends'",
+    'photos in chats': 'select count(*) from messages where photo_url is not null', 'pros sent to a friend': "select count(*) from messages where body like '👍 %novafides.pro/%'",
+    'help asked on a job': "select count(*) from messages where body like '🧰 %'", 'colleague chats': 'select count(*) from conversations c where c.pro_id is not null and c.peer_id is null and exists (select 1 from pros p where p.id = c.client_id)',
+    'neighbor chats': 'select count(*) from conversations where peer_id is not null', 'store and tool tips': 'select count(*) from pro_tips', 'tip votes': 'select count(*) from pro_tip_votes' };
   for (const [k, q] of Object.entries(Q)) { try { out[k] = Number(sql(q)); } catch { out[k] = '—'; } }
   return out;
 }
@@ -607,7 +755,7 @@ function funnel() {
 }
 function save(extra = {}) {
   const groups = [...FINDINGS.values()].map((g) => ({ ...g, bots: [...g.bots], langs: [...g.langs], devices: [...g.devices] }));
-  const data = { at: new Date().toISOString(), stats: STATS, groups, ...extra };
+  const data = { at: new Date().toISOString(), stats: STATS, groups, pages: [...PAGES.values()], ...extra };
   fs.writeFileSync(path.join(OUT, 'findings.json'), JSON.stringify(data, null, 1));
   report(data);
 }
@@ -635,7 +783,12 @@ const KIND = {
   stuck: ['A step could not be done', 2], no_effect: ['A button did nothing', 2], nav_fail: ['A page did not open', 2], not_found: ['Link to a missing page', 2], turn_timeout: ['Too slow to finish a visit', 2],
   empty_search: ['Search found nobody', 2], raw_value: ['Technical value shown to people', 2], error_shown: ['Error message shown', 3], phone_overflow: ['Wider than a phone screen', 3],
   broken_image: ['Broken picture', 3], slow_page: ['Slow page', 3], http_4xx: ['Request refused', 3], untranslated: ['Not translated', 4], console_error: ['Browser console error', 4], tiny_tap_target: ['Too small to tap on a phone', 4],
+  // inspector
+  covered: ['Inspector: button covered by something else', 1], overlap: ['Inspector: two buttons on top of each other', 2], layout_shift: ['Inspector: page jumps while loading', 3],
+  small_tap: ['Inspector: small to tap on a phone', 3], crowded: ['Inspector: buttons too close on a phone', 3], cut_text: ['Inspector: text cut off', 3],
+  low_contrast: ['Inspector: text hard to read (contrast)', 4], unnamed: ['Inspector: control without a name', 4], tiny_text: ['Inspector: tiny text on a phone', 4],
 };
+const RU = { 1: 'мешает работать', 2: 'заметная проблема', 3: 'неудобство', 4: 'мелочь' };
 const h = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 function report(data) {
   const groups = [...data.groups].sort((a, b) => (KIND[a.kind]?.[1] ?? 9) - (KIND[b.kind]?.[1] ?? 9) || b.count - a.count);
@@ -650,23 +803,74 @@ h1{font-size:24px}table{border-collapse:collapse;width:100%;font-size:13px}td,th
 <h1>Bot swarm report</h1><p class="mu">${h(data.at)} · ${N_PRO} pros and ${N_CLI} clients · ${(data.rounds || []).length} rounds · ${data.minutes ?? '?'} min</p>
 <h2>What the bots did together</h2><div class="grid">${Object.entries(last).map(([k, v]) => `<div class="tile"><b>${h(v)}</b>${h(k)}</div>`).join('')}</div>
 ${(data.rounds || []).at(-1)?.funnel?.length ? `<h2>Where client–pro talks stop</h2><table>${data.rounds.at(-1).funnel.map(([k, v]) => `<tr><td>${h(k)}</td><td>${h(v ?? '')}</td></tr>`).join('')}</table>` : ''}
+<h2>Сводка для владельца</h2><table>${[1, 2, 3, 4].map((lv) => { const gs = groups.filter((g) => (KIND[g.kind]?.[1] ?? 4) === lv); return `<tr><td class="k${lv}">${RU[lv]}</td><td>${gs.length} видов</td><td>${gs.reduce((s, g) => s + g.count, 0)} раз</td></tr>`; }).join('')}</table>
 <h2>Findings (${groups.length} kinds, ${groups.reduce((s, g) => s + g.count, 0)} times)</h2>
 <table><tr><th>Kind</th><th>Where</th><th>What</th><th>Times</th><th>Bots</th><th>Seen by</th></tr>
 ${groups.map((g) => `<tr><td class="k${KIND[g.kind]?.[1] ?? 4}">${h(KIND[g.kind]?.[0] ?? g.kind)}</td><td><code>${h(g.page)}</code></td><td>${h(g.msg)}
 <details><summary class="mu">examples</summary>${g.examples.map((e) => `<div class="mu">${h(e.bot)} · round ${e.round} · <code>${h(e.url)}</code>${e.shot ? ` · <a href="${h(e.shot)}">screenshot</a>` : ''}${e.html ? ` · <a href="${h(e.html)}">server HTML</a>` : ''}<br>${e.steps.map(h).join('<br>')}</div>`).join('<hr>')}</details></td>
 <td>${g.count}</td><td>${g.bots.length}</td><td class="mu">${h(g.langs.join(' '))} · ${h(g.devices.join(' '))}</td></tr>`).join('\n')}</table>
+${(data.pages || []).length ? `<h2>Inspector: pages with the most problems</h2><p class="mu">Each kind of page is looked at once per device and language: what is covered, too small or close to tap, cut off, pale or nameless. Screenshots outline the bad elements in red.</p>
+<table><tr><th>Page</th><th>Phone</th><th>Computer</th><th>Controls</th><th>What</th></tr>${[...data.pages].sort((a, b) => b.phone + b.computer - a.phone - a.computer).slice(0, 40).map((p) => `<tr><td><code>${h(p.page)}</code></td><td class="${p.phone ? 'k2' : ''}">${p.phone}</td><td class="${p.computer ? 'k2' : ''}">${p.computer}</td><td class="mu">${p.controls}</td><td class="mu">${h(Object.entries(p.kinds).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${(KIND[k] || [k])[0].replace('Inspector: ', '')} ${v}`).join(' · '))}</td></tr>`).join('')}</table>
+<p class="mu">${data.pages.length} kinds of pages looked at · ${data.pages.filter((p) => !p.phone && !p.computer).length} with nothing found</p>` : ''}
+<h2>Slowest steps</h2><table><tr><th>Step</th><th>Average</th><th>Times</th></tr>${Object.entries(data.stats).filter(([, v]) => v.ms).map(([k, v]) => [k, v.ms / (v.ok + v.fail), v.ok + v.fail]).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, a, n]) => `<tr><td>${h(k)}</td><td class="${a > 8000 ? 'k2' : ''}">${(a / 1000).toFixed(1)} s</td><td>${n}</td></tr>`).join('')}</table>
 <h2>Steps: how often they worked</h2><table><tr><th>Step</th><th>Worked</th><th>Failed</th></tr>${steps.map(([k, v]) => `<tr><td>${h(k)}</td><td>${v.ok}</td><td class="${v.fail ? 'k1' : ''}">${v.fail}</td></tr>`).join('')}</table>
 <h2>Rounds</h2><table><tr><th>Round</th><th>Seconds</th><th>Messages</th><th>Orders</th><th>Done</th><th>Reviews</th></tr>${(data.rounds || []).map((r) => `<tr><td>${r.round}</td><td>${r.seconds}</td><td>${r.activity.messages}</td><td>${r.activity.orders}</td><td>${r.activity['orders done']}</td><td>${r.activity.reviews}</td></tr>`).join('')}</table>
 </main></body></html>`;
   fs.writeFileSync(path.join(OUT, 'report.html'), html);
 }
 
+/**
+ * Inspector bots: they only look. A guest, the busiest client and the busiest pro open their main pages and the pages
+ * one or two clicks away, on a phone and a computer, in English, Russian and Spanish; every page goes through the inspector.
+ */
+async function sweep() {
+  guard();
+  const { chromium, devices } = require('playwright');
+  const K = keys(); const bots = JSON.parse(fs.readFileSync(path.join(OUT, 'bots.json'), 'utf8'));
+  SLUGS = new Set(bots.filter((b) => b.slug).map((b) => b.slug));
+  fs.mkdirSync(path.join(OUT, 'shots'), { recursive: true }); fs.mkdirSync(path.join(OUT, 'journal'), { recursive: true });
+  const busy = sql('select sender_id from messages group by sender_id order by count(*) desc limit 400').split('\n');
+  const top = (role) => bots.filter((b) => b.role === role).sort((a, b) => (busy.indexOf(a.id) + 1 || 1e4) - (busy.indexOf(b.id) + 1 || 1e4))[0];
+  const pro = top('pro'), client = top('client'); const LIMIT = Number(process.env.PAGES || 45);
+  const START = {
+    guest: ['/', `/search?q=${encodeURIComponent('leak')}`, `/pro/${pro.slug}`, `/${pro.slug}`, '/questions', '/feed', '/companies', '/join', '/login', '/rules', '/compare'],
+    client: ['/', '/my-pros', '/messages', '/orders', '/account', '/neighbors', '/my-home', '/feed', '/questions', '/account/contact', `/pro/${pro.slug}`, `/book?pro=${pro.slug}&estimate=1`, '/ask'],
+    pro: ['/account', '/orders', '/account/calendar', '/messages', '/messages?shelf=other', '/account/profile', '/friends', '/friends?tab=friends', '/friends?tab=helpers', '/friends?tab=stores', '/friends?tab=tools', '/lounge', '/account/work', '/account/reviews', '/account/clients', `/pro/${bots.find((x) => x.role === 'pro' && x.id !== pro.id && x.trade !== pro.trade).slug}`],
+  };
+  const combos = [['phone', 'en'], ['computer', 'en'], ['phone', 'ru'], ['phone', 'es'], ['computer', 'ru']];
+  const jobs = []; for (const who of ['guest', 'client', 'pro']) for (const [dev, lang] of combos) jobs.push({ who, dev, lang });
+  const browser = await chromium.launch(); const t0 = Date.now();
+  await pool(jobs, Number(process.env.CONC || 3), async ({ who, dev, lang }) => {
+    const base = who === 'pro' ? pro : who === 'client' ? client : { email: 'guest', role: 'guest', n: 0 };
+    const b = { ...base, lang, mobile: dev === 'phone', role: who };
+    const ctx = await browser.newContext(dev === 'phone' ? { ...devices['iPhone 13'] } : { viewport: { width: 1280, height: 900 } });
+    await ctx.addCookies([...(who === 'guest' ? [] : await cookiesFor(base, K)), { name: 'lang', value: lang, domain: 'localhost', path: '/', sameSite: 'Lax' }]);
+    ctx.setDefaultTimeout(10000); await ctx.addInitScript(INSPECT_INIT);
+    await ctx.route((u) => !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(u.href), (r) => r.abort());
+    const page = await ctx.newPage(); const t = new Bot(b, page, 0);
+    page.on('pageerror', (e) => t.find('js_error', e.message.split('\n')[0]));
+    const queue = [...START[who]]; const done = new Set();
+    while (queue.length && done.size < LIMIT) {
+      const u = queue.shift(); const k = normPath(u); if (done.has(k)) continue; done.add(k);
+      if (!(await t.go(u))) continue;
+      const links = await page.$$eval('a[href^="/"]', (as) => as.filter((a) => a.offsetParent).map((a) => a.getAttribute('href'))).catch(() => []);
+      for (const l of links) if (!DENY_LINK.test(l) && !done.has(normPath(l))) queue.push(l.split('#')[0]);
+    }
+    console.log(`${who} · ${dev} · ${lang}: ${done.size} pages`);
+    await ctx.close().catch(() => {});
+  });
+  await browser.close();
+  save({ rounds: [], minutes: Math.round((Date.now() - t0) / 60000), sweep: true });
+  console.log(`inspector report: ${path.join(OUT, 'report.html')} · ${PAGES.size} kinds of pages · ${FINDINGS.size} kinds of findings`);
+}
+
 const cmd = process.argv[2];
 if (cmd === 'seed') seed().catch((e) => { console.error(e); process.exit(1); });
 else if (cmd === 'run') run().catch((e) => { console.error(e); process.exit(1); });
 else if (cmd === 'report') { const d = JSON.parse(fs.readFileSync(path.join(OUT, 'findings.json'), 'utf8')); report(d); console.log(path.join(OUT, 'report.html')); }
+else if (cmd === 'sweep') sweep().catch((e) => { console.error(e); process.exit(1); });
 else if (cmd === 'probe') probe(...process.argv.slice(3)).catch((e) => { console.error(e); process.exit(1); });
-else console.log('usage: node tests/bots/swarm.cjs seed|run|report|probe <bot email> <path> [button text] [phone]');
+else console.log('usage: node tests/bots/swarm.cjs seed|run|sweep|report|probe <bot email> <path> [button text] [phone]');
 
 /** Look at one finding by hand: open a page as one bot, optionally press a button, print what changed and save a screenshot. */
 async function probe(email, url, press, phone) {

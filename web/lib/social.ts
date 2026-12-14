@@ -104,3 +104,26 @@ export async function friendsFeed(ids: string[], limit = 40): Promise<PostView[]
   const { data } = await (await supabaseServer()).from('posts').select(POST_SELECT).in('pro_id', ids).order('created_at', { ascending: false }).limit(limit);
   return mapPosts(data ?? [], me?.id ?? null);
 }
+
+/** People I can send something to in a chat: pro friends and my "Pros I need" (as pro:slug), and neighbors I already talk to (as conv:id). */
+export type SendTarget = { key: string; name: string; group: 'friends' | 'helpers' | 'neighbors' };
+export async function sendTargets(skipProId?: string): Promise<SendTarget[]> {
+  if (!isLive()) return [];
+  const me = await getMe(); if (!me) return [];
+  const sb = await supabaseServer();
+  const out: SendTarget[] = [];
+  if (me.pro) {
+    const friends = (await myFriends()).filter((f) => f.kind === 'friend' && f.id !== skipProId);
+    out.push(...friends.map((f) => ({ key: `pro:${f.slug}`, name: f.name, group: 'friends' as const })));
+    const { data: h } = await sb.from('pro_helpers').select('helper:pros!pro_helpers_helper_id_fkey(id, slug, display_name)').eq('pro_id', me.id).limit(80);
+    const seen = new Set(friends.map((f) => f.id));
+    for (const r of (h ?? []) as any[]) { const p = Array.isArray(r.helper) ? r.helper[0] : r.helper; if (p && !seen.has(p.id) && p.id !== skipProId) out.push({ key: `pro:${p.slug}`, name: p.display_name, group: 'helpers' }); }
+  }
+  const { data: nb } = await sb.from('conversations').select('id, client_id, peer_id').not('peer_id', 'is', null).order('last_message_at', { ascending: false }).limit(30);
+  await Promise.all((nb ?? []).map(async (c: any) => {
+    const other = c.client_id === me.id ? c.peer_id : c.client_id;
+    const name = ((await sb.rpc('public_name', { uid: other })).data as string) || '';
+    if (name) out.push({ key: `conv:${c.id}`, name, group: 'neighbors' });
+  }));
+  return out;
+}
