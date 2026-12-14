@@ -19,7 +19,7 @@ export default async function Rules() {
         <li>{tr("Search order uses a cautious score: a pro with one 5-star review does not jump ahead of a pro with forty 4.9 reviews.")}</li>
         <li>{tr("Readers can mark a review as helpful.")}</li>
       </ul>
-      <h3 id="license">{tr("License shown everywhere")}</h3><p className="mu">{tr("A pro with a checked CSLB license shows the number in the profile, in posts and in every quote, with a link to the state record. A pro without a license is marked “No contractor license” and cannot send a quote of ,000 or more.")}</p>
+      <h3 id="license">{tr("License shown everywhere")}</h3><p className="mu">{tr("A pro with a checked CSLB license shows the number in the profile, in posts and in every quote, with a link to the state record. A pro without a license is marked “No contractor license” and cannot send a quote of $1,000 or more.")}</p>
       <h3 id="messages">{tr("Messages")}</h3>
       <ul className="mu" style={{ lineHeight: 1.6 }}>
         <li>{tr("The client always writes first. A pro cannot write or call a client who did not contact them.")}</li>

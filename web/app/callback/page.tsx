@@ -47,7 +47,7 @@ export default async function Callback({ searchParams }: { searchParams: Promise
         {guest && !pro.isDemo && <GuestGate cta={msg ? tr('Send') : tr('Ask {name} to call me', { name: first })} loginNext={`/callback?pro=${pro.slug}${msg ? '&msg=1' : ''}`} />}
         <button className="btn" disabled={pro.isDemo}>{msg ? tr('Send') : tr('Ask {name} to call me', { name: first })}</button>
       </ActionForm>
-      <p className="mu xs" style={{ marginTop: 12 }}><Link href={`/book?pro=${pro.slug}&estimate=1`}>{tr('Ask for estimate')}</Link> · <Link href={`/book?pro=${pro.slug}`}>{tr('Pick a time')}</Link></p>
+      <p className="mu xs" style={{ marginTop: 12 }}><Link href={`/book?pro=${pro.slug}&estimate=1`}>{tr('Ask for estimate')}</Link> · <Link href={`/book?pro=${pro.slug}`}>{tr('Request a time')}</Link></p>
     </div></section>
   );
 }

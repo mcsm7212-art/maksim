@@ -72,6 +72,8 @@ export interface Pro {
   languages: string[];
   license: string | null;
   verified: { license: boolean; id: boolean; insured: boolean };
+  /** License number sent and waiting for the NovaFides check, or an old license that ran out */
+  licenseState: 'verified' | 'pending' | 'expired' | 'none';
   /** When NovaFides checked each item (ISO), if known */
   checkedAt: { license: string | null; id: string | null; insured: string | null };
   photoUrl: string | null;

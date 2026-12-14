@@ -39,7 +39,7 @@ export default async function PassportPage({ params }: { params: Promise<{ slug:
       <div className="eyebrow noprint"><Link href={`/pro/${pro.slug}`}>← {pro.name}</Link></div>
       <header className="card pc" style={{ marginBottom: 16 }}>
         <span className="fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>
-        <span><h2 style={{ margin: 0 }}>{pro.name}</h2><span className="mu sm">{tr(tradeLabel(pro))}{pro.area ? ` · ${pro.area}` : ''}</span><br /><LicenseTag license={pro.license} tr={tr} /></span>
+        <span><h2 style={{ margin: 0 }}>{pro.name}</h2><span className="mu sm">{tr(tradeLabel(pro))}{pro.area ? ` · ${pro.area}` : ''}</span><br /><LicenseTag license={pro.license} state={pro.licenseState} tr={tr} /></span>
       </header>
       <h3 style={{ marginTop: 0 }}>🪪 {tr('Pro passport')}</h3>
       <p className="mu sm">{tr('Built only from jobs finished through NovaFides. It belongs to the pro, not to a company: it stays with the person. Nothing here can be bought or edited by hand.')}</p>
@@ -71,11 +71,11 @@ export default async function PassportPage({ params }: { params: Promise<{ slug:
 
       {pp && pp.outside > 0 && <p className="sm">📎 {tr('Also: {n} reviews from past clients for work outside NovaFides. They are kept on a separate shelf and are not part of the numbers above.', { n: pp.outside })} <Link className="noprint" href={`/pro/${pro.slug}#outside`}>{tr('Read')} →</Link></p>}
 
-      <p className="mu xs">{tr('Checked on {date}', { date: dateLabel(new Date().toISOString(), lang) })} · novafides.pro/{pro.slug}</p>
+      <p className="mu xs">{tr('Summary made on {date} from {n} finished NovaFides jobs and {r} reviews.', { date: dateLabel(new Date().toISOString(), lang), n: pp?.jobs ?? 0, r: pp?.reviews ?? 0 })} {tr('Checked facts')}: {[pro.license && tr('CSLB license'), pro.verified.id && tr('Identity'), pro.verified.insured && tr('Insurance')].filter(Boolean).join(', ') || tr('none yet')}. · novafides.pro/{pro.slug}</p>
       <div className="chips noprint" style={{ marginTop: 14 }}>
         <PrintButton label={`⬇ ${tr('Print or save as PDF')}`} /><ShareLink url={`/pro/${pro.slug}/passport`} title={`${pro.name}: pro passport`} />
         <Link className="btn ghost sm" href={`/pro/${pro.slug}/jobs`}>📒 {tr('Job history')}</Link>
-        <Link className="btn sm" href={`/book?pro=${pro.slug}`}>{tr('Pick a time')}</Link>
+        <Link className="btn sm" href={`/book?pro=${pro.slug}`}>{tr('Request a time')}</Link>
       </div>
     </div></section>
   );

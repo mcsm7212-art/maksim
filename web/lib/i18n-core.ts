@@ -18,3 +18,9 @@ export function makeT(lang: Lang): T {
 /** Service name in the chosen language (Russian from the catalog, Spanish from data/services-es.json). */
 export const svcName = (s: Pick<Service, 'name' | 'ru' | 'es'> | undefined, lang: Lang) => (!s ? '' : lang === 'ru' && s.ru ? s.ru : lang === 'es' && s.es ? s.es : s.name);
 export const groupName = (s: Pick<Service, 'group' | 'groupRu' | 'groupEs'>, lang: Lang) => (lang === 'ru' ? s.groupRu : lang === 'es' ? s.groupEs : s.group);
+/** "2 years of experience" with the right word form: Russian has three (1 год, 2 года, 5 лет). */
+export function yearsWord(n: number, lang: Lang): string {
+  if (lang === 'ru') { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? 'год опыта' : a >= 2 && a <= 4 && (b < 12 || b > 14) ? 'года опыта' : 'лет опыта'; }
+  if (lang === 'es') return n === 1 ? 'año de experiencia' : 'años de experiencia';
+  return n === 1 ? 'year of experience' : 'years of experience';
+}

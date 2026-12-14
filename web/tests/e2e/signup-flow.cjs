@@ -153,7 +153,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  step('Lounge: Max passed a job, Tom replied and messaged him (colleague chat), client cannot see the Lounge');
  // taking jobs, schedule, colleague settings, neighbors, construction
  await s.goto(B+'/account/work');await s.click('button:has-text("Pause new jobs")');await s.waitForSelector('text=Not taking new jobs');
- await c.goto(B+'/max');await c.waitForSelector('text=is not taking new jobs right now');if(await c.locator('.pricebox2 a:has-text("Pick a time")').count())throw new Error('paused pro still bookable');
+ await c.goto(B+'/max');await c.waitForSelector('text=is not taking new jobs right now');if(await c.locator('.pricebox2 a:has-text("Request a time")').count())throw new Error('paused pro still bookable');
  {const nc=await user(b,'newc@test.local','Nora New');let asked='';nc.on('dialog',d=>{asked=d.message();d.accept();});await nc.goto(B+'/max');await nc.click('.pricebox2 button:has-text("Message")');await nc.waitForURL(/messages\//);
   if(!/not taking new jobs/.test(asked))throw new Error('new client not warned before writing');
   const n0=sql("select count(*) from notifications n join pros p on p.id=n.user_id where p.slug='max'");
@@ -473,7 +473,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.goto(B+'/feed');await s.waitForSelector('text=1 requests from this work');
  step('"I have the same" under Max\'s post → request with the example attached; Max sees 1 request from this work');
  const tomSlug=sql("select slug from pros where display_name='Tom Tech'");sql("update pros set is_demo=true where display_name='Tom Tech'");
- await c.goto(B+'/pro/'+tomSlug);await c.waitForSelector('text=Demo profile');await c.click('.stick3 a:has-text("Pick a time")');await c.waitForURL(/\/book\?pro=/);if(!(await c.locator('button.btn:has-text("Send booking request")').isDisabled()))throw new Error('demo profile bookable');sql("update pros set is_demo=false where display_name='Tom Tech'");
+ await c.goto(B+'/pro/'+tomSlug);await c.waitForSelector('text=Demo profile');await c.click('.stick3 a:has-text("Request a time")');await c.waitForURL(/\/book\?pro=/);if(!(await c.locator('button.btn:has-text("Send booking request")').isDisabled()))throw new Error('demo profile bookable');sql("update pros set is_demo=false where display_name='Tom Tech'");
  await c.goto(B+'/my-home');await c.waitForSelector('.homejob >> text=Grohe');await c.waitForSelector('.homejob a:has-text("Call again")');
  if(!(await c.locator('.more summary').isVisible())||(await c.locator('.bar .nav').isVisible()))throw new Error('phone header not compact');
  await c.screenshot({path:D+'e_home.png',fullPage:true});

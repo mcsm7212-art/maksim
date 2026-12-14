@@ -39,6 +39,7 @@ function mapPro(p: Row, stats?: Row): Pro {
     area: p.area ?? '', bio: p.bio ?? '', experience: p.experience ?? '', skillTags: p.skills ?? [],
     photos: (p.pro_photos ?? []).filter((x: Row) => x.kind === 'portfolio' || x.public).sort((a: Row, b: Row) => b.created_at.localeCompare(a.created_at)).map((x: Row) => ({ id: x.id, url: x.url, caption: x.caption })), languages: p.languages ?? [], license: company?.license ?? (p.license_status === 'verified' ? p.license_no : null), // a typed number counts only after NovaFides checked it with CSLB
     verified: { license: p.license_status === 'verified', id: p.id_verified, insured: p.insured },
+    licenseState: company?.license ? 'verified' : (['verified', 'pending', 'expired'].includes(p.license_status) ? p.license_status : 'none'),
     checkedAt: { license: p.license_checked_at ?? null, id: p.id_checked_at ?? null, insured: p.insurance_checked_at ?? null },
     photoUrl: p.photo_url, figureUrl: p.figure_url ?? null, uniform: p.uniform_color, accent, base: company ? company.base : baseFor(accent),
     online: Boolean(!p.is_demo && p.online_until && new Date(p.online_until) > new Date()), onlineArea: p.online_area ?? null,

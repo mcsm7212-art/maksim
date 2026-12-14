@@ -4,14 +4,15 @@ import { TRADES, type Trade } from '@/lib/catalog';
 import { colorWord } from '@/lib/colors';
 import Figure from './Figure';
 import HeroJobs from './HeroJobs';
-import { useT } from './I18n';
+import { useLang, useT } from './I18n';
+import { yearsWord } from '@/lib/i18n-core';
 
 export type PreviewData = { name: string; trade: Trade; area: string; years: number; languages: string; bio: string; experience: string; skills: string; photo: string | null; figure: string | null; accent: string; customTrade?: string; jobs?: { id: string; name: string; price: number }[] };
 const BIG: Record<Trade, string> = { plumbing: 'PLUMBING', electrical: 'ELECTRICAL', handyman: 'HANDYMAN', construction: 'CONSTRUCTION', other: '' };
 
 /** "This is how clients will see your page": the top of the pro page built from what is typed in the form, before saving. */
 export default function ProPreview({ d, onClose, onMirror, busy }: { d: PreviewData; onClose: () => void; onMirror?: () => void; busy?: boolean }) {
-  const t = useT();
+  const t = useT(); const lang = useLang();
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k); }, [onClose]);
   const skills = d.skills.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 12);
   return (
@@ -41,8 +42,8 @@ export default function ProPreview({ d, onClose, onMirror, busy }: { d: PreviewD
               </div>
             </div>
             <div className="kp3" style={{ marginTop: 10 }}>
-              <div><span className="num" style={{ fontSize: 'clamp(26px,5vw,36px)' }}>{t('Just joined')}</span><small>{t('on NovaFides, no reviews yet')}</small></div>
-              <div><span className="num">{d.years || 0}</span><small>{t('years of experience')}</small></div>
+              <div><span className="num" style={{ fontSize: 'clamp(20px,4.4vw,30px)' }}>{t('New to NovaFides')}</span><small>{t('No reviews yet')}</small></div>
+              <div><span className="num">{d.years || 0}</span><small>{yearsWord(d.years || 0, lang)}<br />{t('reported by the pro')}</small></div>
               {d.languages && <div><span className="num" style={{ fontSize: 22 }}>{d.languages}</span><small>{t('Languages')}</small></div>}
             </div>
             {(d.bio || d.experience) && <div className="blk"><h2>{t('About {name}', { name: (d.name || '').split(' ')[0] || t('Your name') })}</h2>

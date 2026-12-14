@@ -45,7 +45,7 @@ export default async function Jobs({ params }: { params: Promise<{ slug: string 
           </article>); })}
         {!jobs.length && <div className="card empty">{tr(pro.isDemo ? 'This is an example profile: it has no real jobs.' : 'No finished jobs yet. The first ones appear here right after they are done.')}</div>}
       </div>
-      <div className="chips" style={{ marginTop: 16 }}><Link className="btn" href={`/book?pro=${pro.slug}`}>{tr('Pick a time')}</Link><Link className="btn ghost" href={`/pro/${pro.slug}`}>{tr('Profile')}</Link></div>
+      <div className="chips" style={{ marginTop: 16 }}><Link className="btn" href={`/book?pro=${pro.slug}`}>{tr('Request a time')}</Link><Link className="btn ghost" href={`/pro/${pro.slug}`}>{tr('Profile')}</Link></div>
     </div></section>
   );
 }

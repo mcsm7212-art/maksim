@@ -40,7 +40,7 @@ export default async function Header() {
             <NavLink href="/search">{t('Find a pro')}</NavLink>
             {site.show.online && <NavLink href="/online">● {t('Online now')}</NavLink>}
             {site.show.questions && <NavLink href="/questions">{t('Questions')}</NavLink>}
-            {!me && <NavLink href="/join">{t('For pros')}</NavLink>}
+            {!me && <NavLink href="/join">{t('For pros & companies')}</NavLink>}
           </nav>
           <div className="hdr-me">
             {me && <Link href="/my-pros" className="ico" title={t('My pros')} aria-label={t('My pros')}>♥</Link>}
@@ -61,7 +61,7 @@ export default async function Header() {
               { href: '/neighbors', text: t('Neighbors') },
               ...(me.companies.some((c) => c.role !== 'technician') ? [{ href: '/business', text: t('Business') }] : []),
               ...(me.role === 'admin' ? [{ href: '/admin', text: 'Admin' }] : []),
-              ...(!me.pro && !me.companies.length ? [{ href: '/join', text: t('For pros') }] : []),
+              ...(!me.pro && !me.companies.length ? [{ href: '/join', text: t('For pros & companies') }] : []),
             ]} /> : <Link href="/login" className="btn sm">{t('Sign in')}</Link>}
             <UiFeel />
             <ThemeToggle initial={theme} />
@@ -72,7 +72,7 @@ export default async function Header() {
               {site.show.feed && <Link2 href="/feed" className="mm"><Ic3d name="handyman" size={38} /><span><b>{t('Work & tips')}</b><small>{t('Real jobs and advice from pros')}</small></span></Link2>}
               {site.show.questions && <Link2 href="/questions" className="mm in-nav"><Ic3d name="chat" size={38} /><span><b>{t('Questions')}</b><small>{t('Ask, verified pros answer')}</small></span></Link2>}
               <Link2 href="/photo" className="mm"><Ic3d name="photo-search" size={38} /><span><b>{t('Search by photo')}</b><small>{t('Snap the problem, find the job')}</small></span></Link2>
-              {!me?.pro && <Link2 href="/join" className="mm in-nav"><Ic3d name="verified" size={38} /><span><b>{t('For pros')}</b><small>{t('Free during the launch')}</small></span></Link2>}
+              {!me?.pro && <Link2 href="/join" className="mm in-nav"><Ic3d name="verified" size={38} /><span><b>{t('For pros & companies')}</b><small>{t('Free during the launch')}</small></span></Link2>}
               <span className="mm-sect phone-only">{t('Interface settings')}</span>
               <div className="more-row phone-only"><UiFeel engine={false} /><Suspense><LangSwitch /></Suspense></div>
               <div className="more-theme phone-only"><ThemeToggle initial={theme} inline /></div>

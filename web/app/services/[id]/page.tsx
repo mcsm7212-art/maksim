@@ -15,7 +15,7 @@ export async function generateMetadata({ params }: Props) {
   if (!s) return { title: 'Service not found', robots: { index: false } };
   return {
     title: `${s.name} in the Bay Area: typical price ${usd(s.lo)}–${usd(s.hi)}`,
-    description: `${s.name}: typical Bay Area total ${usd(s.lo)}–${usd(s.hi)}${s.permit ? ', permit usually required' : ''}. What changes the price, and verified pros who do this job. Compare pros and ask up to three; your request goes only to the ones you choose.`,
+    description: `${s.name}: typical Bay Area total ${usd(s.lo)}–${usd(s.hi)}${s.permit ? ', permit usually required' : ''}. What changes the price, and pros who do this job. Compare pros and ask up to three; your request goes only to the ones you choose.`,
     alternates: { canonical: `${SITE}/services/${s.id}` },
   };
 }
@@ -51,7 +51,7 @@ export default async function ServicePage({ params }: Props) {
       <ul className="mu" style={{ lineHeight: 1.7 }}>{PRICE_FACTORS[s.trade].map((f) => <li key={f}>{tr(f)}</li>)}</ul>
       <p className="note sm">⚖ {tr(TRADE_LICENSE_NOTE[s.trade])}</p>
 
-      <h3 style={{ marginTop: 24 }}>{tr('Verified pros who do this job')}</h3>
+      <h3 style={{ marginTop: 24 }}>{tr('Pros who do this job')}</h3>
       <div className="list">
         {pros.map((p) => <ProCard key={p.id} pro={p} serviceId={s.id} />)}
         {!pros.length && <div className="card empty">{tr('No verified pros for this job yet. Pros are joining now.')} <Link href={`/ask?q=${encodeURIComponent(s.name)}`}>{tr('Describe your job')}</Link></div>}

@@ -113,7 +113,7 @@ export default async function Home() {
       </div></section>
 
       {shown.length > 0 && <section className="sec pad"><div className="in">
-        <div className="eyebrow">{anyDemo ? t('Example profiles · real pros are joining now') : t('Verified pros')}</div>
+        <div className="eyebrow">{anyDemo ? t('Example profiles · real pros are joining now') : t('Pros near you')}</div>
         <div className="sec-head"><h2>{t('Pros on NovaFides')}</h2><Link href="/search" className="btn ghost sm">{t('See all pros')} →</Link></div>
         <div className="figrow">
           {shown.map((p) => (

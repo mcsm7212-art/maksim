@@ -239,6 +239,13 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu
 @media (min-width:761px){.ofit3.four{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .stick3{position:fixed;left:0;right:0;bottom:0;z-index:25;background:rgba(17,17,19,.96);backdrop-filter:blur(12px);border-top:1px solid var(--line);padding:12px max(16px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));display:none;justify-content:space-between;align-items:center;gap:12px}
 .stick3 .big{font-family:var(--fd);font-weight:700;font-size:28px}
+.stick3{flex-wrap:wrap;row-gap:6px}
+.stick3 .s3-line{flex-basis:100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stick3 .s3-line b{color:var(--ink);font-size:13px}
+.stick3 .s3-btns{display:flex;gap:10px;flex:1;min-width:0}
+.stick3 .s3-btns>*{flex:1;min-width:0;display:flex}
+.stick3 .s3-btns>*:last-child{flex:1.5}
+.stick3 .s3-btns .btn{width:100%;justify-content:center;min-height:46px}
 @media (max-width:760px){.stick3{display:flex}}
 /* company banner */
 .cban{border-radius:24px;overflow:hidden;position:relative;padding:28px;margin-top:22px;background:radial-gradient(90% 140% at 100% 0%,color-mix(in srgb,var(--acc) 45%,transparent),transparent 60%),var(--pcard);border:1px solid var(--pline)}
@@ -551,6 +558,9 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
   .bnav i{position:absolute;top:0;left:calc(50% + 6px);min-width:16px;height:16px;border-radius:99px;background:var(--cu);color:#1A110A;font-size:10px;font-style:normal;font-weight:700;display:grid;place-items:center;padding:0 4px}
   body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
   .stickybook,.stick3{bottom:calc(58px + env(safe-area-inset-bottom,0px))}
+  /* While looking at a pro or filling in a request, one bottom panel is enough: the page's own buttons replace the section tabs. */
+  body:has(.stick3) .bnav,body:has(.stickybook) .bnav{display:none}
+  body:has(.stick3) .stick3,body:has(.stickybook) .stickybook{bottom:0}
   .hdr-me .ico-chat{display:none}
   /* Small links (back to a section, 'Find a pro' in an empty list, 'Work & tips') get a finger-sized tap area without changing how they look. */
   .eyebrow a,.card.empty a,h2 small a{display:inline-block;padding:12px 6px;margin:-12px -6px}
@@ -1007,8 +1017,9 @@ details.grp:not([open]):has(.sv-row.lic input[type=checkbox]:checked){animation:
 .herojobs>small{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--mu)}
 .herojobs a,.herojobs .hj{display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;
   background:color-mix(in srgb,var(--card) 80%,transparent);color:var(--ink);text-decoration:none;font-size:14px;transition:border-color .15s ease,transform .15s ease}
-.herojobs a span,.herojobs .hj span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.herojobs b{color:var(--acc,var(--cu-l));font-weight:700;white-space:nowrap}
+.herojobs a span,.herojobs .hj span{flex:1;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.25}
+/* Prices in light copper: the pro's own accent can be too dark to read on the dark scene. */
+.herojobs b{color:var(--cu-l);font-weight:700;white-space:nowrap}
 .herojobs i{font-style:normal;color:var(--mu)}
 .herojobs a:hover{border-color:var(--acc,var(--cu-l));transform:translateX(2px)}
 @media (max-width:760px){.herojobs{max-width:64%;margin-top:14px}.herojobs a,.herojobs .hj{padding:8px 10px;font-size:13px}}
@@ -1280,6 +1291,7 @@ a.desk-msg:hover{border-color:var(--cu-l,#C08A62)}
 .lic-tag{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;text-decoration:none;white-space:nowrap}
 .lic-tag.ok{color:#3FB27F}.lic-tag.ok:hover{text-decoration:underline}
 .lic-tag.none{color:var(--mu)}
+.lic-tag.wait{color:var(--cu-l)}
 .lic-tag.xs{font-size:11.5px}
 .tchip.lic-tag{font-size:13px}
 /* guest gate: while it is open, the form's own send button is hidden and the gate's button is used */
@@ -1297,3 +1309,15 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 .shelves .chip b{margin-left:4px;opacity:.75}.shelves .chip.hot{border-color:#3FB27F}.shelves .chip.hot b{color:#3FB27F;opacity:1}
 /* "New message" button in a chat: floats above the message box while you read older messages. */
 .newmsg{align-self:center;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+/* Pro page: the job the client came for, in place of "Popular jobs" (price, visit fee and time together). */
+.yourtask{display:flex;flex-direction:column;gap:5px;margin-top:22px;max-width:380px;position:relative;z-index:2;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:rgba(12,12,14,.72);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.yourtask small{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mu)}
+.yourtask small a{color:var(--cu-l);letter-spacing:normal;text-transform:none;font-size:12.5px;display:inline-block;padding:8px 4px;margin:-8px -4px}
+.yourtask .yt-row{display:flex;justify-content:space-between;gap:10px;align-items:baseline;font-size:16px}
+.yourtask .yt-row .num{color:var(--cu-l);white-space:nowrap;font-size:20px}
+.yourtask a.xs{color:var(--cu-l);align-self:flex-start;padding:6px 0}
+@media (max-width:760px){.yourtask{max-width:64%;margin-top:14px;padding:10px 12px}.yourtask .yt-row{font-size:14px;flex-direction:column;gap:0}}
+.taskinfo{margin-top:16px;padding:12px 16px}
+.taskinfo summary{cursor:pointer;font-weight:600}
+.taskinfo ul{margin:10px 0 0;padding-left:18px;line-height:1.6}
+.taskinfo li+li{margin-top:6px}
