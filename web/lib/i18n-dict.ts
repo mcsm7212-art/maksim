@@ -462,7 +462,7 @@ export const ES: Record<string, string> = {
 "Work photos are on the": "Las fotos de trabajos están en la",
 "Work-clothes color": "Color de la ropa de trabajo",
 "Working": "Trabajando",
-"Working hours": "Horario de trabajo",
+"Working hours": "Horario",
 "Written by a competitor": "Escrita por un competidor",
 "Years of experience": "Años de experiencia",
 "You already replied to this review.": "Ya respondió a esta reseña.",
@@ -2434,6 +2434,13 @@ export const ES: Record<string, string> = {
 "Your technician is no longer with {a}. The office will assign another one and confirm the time with you. You can also cancel the visit.": "Tu técnico ya no trabaja con {a}. La oficina asignará otro y confirmará la hora contigo. También puedes cancelar la visita.",
 "{a} left the {b} team. Their open visits are back in Open jobs to reassign.": "{a} salió del equipo de {b}. Sus visitas abiertas volvieron a Trabajos abiertos para reasignarlas.",
 "You are no longer on the {a} team. Company jobs and office chats are closed to you. Your profile, reviews and job count stay yours.": "Ya no estás en el equipo de {a}. Los trabajos de la empresa y los chats de la oficina están cerrados para ti. Tu perfil, reseñas y número de trabajos siguen siendo tuyos.",
+"Not taking new jobs now": "Ahora no acepta trabajos nuevos",
+"Does not do this job": "No hace este trabajo",
+"Visits until {t}": "Visitas hasta las {t}",
+"No weekends": "No trabaja fines de semana",
+"No urgent visits right now": "Ahora no atiende urgencias",
+"Limits": "Límites",
+"None compared with the others": "Ninguno frente a los demás",
 };
 
 export const RU: Record<string, string> = {
@@ -2899,7 +2906,7 @@ export const RU: Record<string, string> = {
 "Work photos are on the": "Фото работ — на",
 "Work-clothes color": "Цвет рабочей одежды",
 "Working": "Работает",
-"Working hours": "Рабочие часы",
+"Working hours": "Часы работы",
 "Written by a competitor": "Написан конкурентом",
 "Years of experience": "Лет опыта",
 "You already replied to this review.": "Вы уже ответили на этот отзыв.",
@@ -4871,4 +4878,11 @@ export const RU: Record<string, string> = {
 "Your technician is no longer with {a}. The office will assign another one and confirm the time with you. You can also cancel the visit.": "Ваш мастер больше не работает в {a}. Офис назначит другого и согласует с вами время. Визит можно и отменить.",
 "{a} left the {b} team. Their open visits are back in Open jobs to reassign.": "{a} вышел из команды {b}. Его открытые визиты вернулись в «Открытые заказы» для переназначения.",
 "You are no longer on the {a} team. Company jobs and office chats are closed to you. Your profile, reviews and job count stay yours.": "Вы больше не в команде {a}. Заказы компании и чаты офиса для вас закрыты. Профиль, отзывы и число работ остаются вашими.",
+"Not taking new jobs now": "Сейчас не берёт новые заказы",
+"Does not do this job": "Не делает эту работу",
+"Visits until {t}": "Выезды до {t}",
+"No weekends": "Не работает в выходные",
+"No urgent visits right now": "Сейчас не берёт срочные вызовы",
+"Limits": "Ограничения",
+"None compared with the others": "Нет по сравнению с другими",
 };

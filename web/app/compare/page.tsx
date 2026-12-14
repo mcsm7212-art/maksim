@@ -37,6 +37,32 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
     rating: lead((p) => (p.reviewCount > 0 && p.rating != null ? p.rating * 1000 + p.reviewCount : null), false),
     reply: lead((p) => p.responseMin || null, true),
   };
+  // Hours and limits (audit p7: "visits until 5 PM", "does not do this job"): said plainly, before the client asks.
+  const loc = lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US';
+  const dayName = (wd: number) => new Date(Date.UTC(2024, 0, 7 + wd)).toLocaleDateString(loc, { weekday: 'short', timeZone: 'UTC' });
+  const clock = (hm: string) => { const [h, m] = hm.split(':').map(Number); return new Date(Date.UTC(2024, 0, 1, h, m)).toLocaleTimeString(loc, { hour: 'numeric', minute: m ? '2-digit' : undefined, timeZone: 'UTC' }); };
+  const days = (p: Pro) => [...new Set(p.availability.map((a) => a.weekday))];
+  const lastHour = (p: Pro) => p.availability.reduce((z, a) => (a.end > z ? a.end : z), '');
+  const daysText = (p: Pro) => {
+    const order = [1, 2, 3, 4, 5, 6, 0].filter((d) => days(p).includes(d));
+    const runs: number[][] = [];
+    for (const d of order) { const r = runs[runs.length - 1]; const prev = r ? [1, 2, 3, 4, 5, 6, 0].indexOf(r[r.length - 1]) : -2; if (r && [1, 2, 3, 4, 5, 6, 0].indexOf(d) === prev + 1) r.push(d); else runs.push([d]); }
+    return runs.map((r) => (r.length > 2 ? `${dayName(r[0])}–${dayName(r[r.length - 1])}` : r.map(dayName).join(', '))).join(', ');
+  };
+  const offers = (p: Pro) => !svc || p.services.some((x) => x.id === svc.id);
+  const latest = pros.reduce((z, p) => (lastHour(p) > z ? lastHour(p) : z), '');
+  const anyWeekend = pros.some((p) => days(p).some((d) => d === 0 || d === 6));
+  const anyUrgent = pros.some((p) => p.urgent);
+  const limits = (p: Pro) => {
+    if (p.isDemo) return [];
+    const out: string[] = [];
+    if (!p.accepting) out.push(tr('Not taking new jobs now'));
+    if (svc && !offers(p)) out.push(tr('Does not do this job'));
+    if (p.availability.length && lastHour(p) < latest) out.push(tr('Visits until {t}', { t: clock(lastHour(p)) }));
+    if (p.availability.length && anyWeekend && !days(p).some((d) => d === 0 || d === 6)) out.push(tr('No weekends'));
+    if (anyUrgent && !p.urgent) out.push(tr('No urgent visits right now'));
+    return out;
+  };
   const star = (on: boolean) => (on ? <span className="cmp-win">★ {tr('Best here')}</span> : null);
   const nameOf = (id: string | null) => pros.find((p) => p.id === id);
   // Jobs every compared pro does: comparing one job's price is fairer than "from" prices.
@@ -44,13 +70,15 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   const rows: [string, (p: Pro) => React.ReactNode][] = [
     [tr('Trade'), (p) => <>{tr(tradeLabel(p))}<br /><span className="mu xs">{p.company ? p.company.name : tr('Independent')}{p.area ? ` · ${p.area}` : ''}</span></>],
     [tr('Rating'), (p) => (p.reviewCount > 0 && p.rating != null ? <>★ {p.rating.toFixed(1)} <span className="mu xs">· {tr(p.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: p.reviewCount })}</span>{star(win.rating === p.id)}</> : <span className="mu">{tr('No reviews yet')}</span>)],
-    [svc ? svcName(svc, lang) : tr('Price'), (p) => { const v = priceOf(p); return v != null ? <><b className="num">{svc ? '≈ ' : `${tr('from')} `}{usd(v)}</b>{star(win.price === p.id)}</> : <span className="mu">{tr('In the quote')}</span>; }],
+    [svc ? svcName(svc, lang) : tr('Price'), (p) => { const v = priceOf(p); if (!offers(p)) return <span className="cmp-no">{tr('Does not do this job')}</span>; return v != null ? <><b className="num">{svc ? '≈ ' : `${tr('from')} `}{usd(v)}</b>{star(win.price === p.id)}</> : <span className="mu">{tr('In the quote')}</span>; }],
     [tr('Visit fee'), (p) => <>{usd(p.tripFee)}<br /><span className="mu xs">{tr('goes toward the job if you hire')}</span></>],
     [tr('Urgent visit'), (p) => (p.urgent ? (p.urgentFee ? `+${usd(p.urgentFee)}` : tr('No extra fee')) : <span className="mu">—</span>)],
     [tr('CSLB license'), (p) => (TRADES[p.trade].license ? yes(p.verified.license, p.checkedAt.license) : <span className="mu xs">{tr('Not required for small jobs')}</span>)],
     [tr('ID checked'), (p) => yes(p.verified.id, p.checkedAt.id)],
     [tr('Insured'), (p) => yes(p.verified.insured, p.checkedAt.insured)],
     [tr('Next free time'), (p) => { const s = slotOf(p); return s ? <>{slotLabel(s, tr).join(' ')}{star(win.soon === p.id)}</> : <span className="mu">—</span>; }],
+    [tr('Working hours'), (p) => (p.availability.length ? <>{daysText(p)}<br /><span className="mu xs">{`${clock(p.availability.reduce((z, a) => (a.start < z ? a.start : z), '99'))}–${clock(lastHour(p))}`}</span></> : <span className="mu">—</span>)],
+    [tr('Limits'), (p) => { const l = limits(p); return l.length ? <ul className="cmp-limits">{l.map((x) => <li key={x}>{x}</li>)}</ul> : <span className="mu xs">{tr('None compared with the others')}</span>; }],
     [tr('Usually replies'), (p) => (p.responseMin ? <>{tr('~{n} min', { n: p.responseMin })}{star(win.reply === p.id)}</> : <span className="mu">—</span>)],
     // A count that can be opened (audit p7): the jobs behind the number.
     [tr('Jobs on NovaFides'), (p) => { const n = svc ? (p.services.find((x) => x.id === svc.id)?.jobs ?? 0) : p.jobs; return n > 0 && !p.isDemo ? <Link href={`/pro/${p.slug}/jobs`}>{n} →</Link> : n; }],
@@ -81,7 +109,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
           </th>))}</tr></thead>
         <tbody>
           {rows.map(([label, cell]) => <tr key={label}><th scope="row" className="mu sm">{label}</th>{pros.map((p) => <td key={p.id}>{cell(p)}</td>)}</tr>)}
-          <tr><th />{pros.map((p) => <td key={p.id}>{p.isDemo ? <span className="mu xs">{tr('Demo profile')}</span> : p.accepting ? <Link className="btn sm" href={`/book?pro=${p.slug}${svc ? `&svc=${svc.id}` : ''}`}>{tr('Request a time')}</Link> : <Link className="btn ghost sm" href={`/${p.slug}`}>{tr('Open profile')}</Link>}</td>)}</tr>
+          <tr><th />{pros.map((p) => <td key={p.id}>{p.isDemo ? <span className="mu xs">{tr('Demo profile')}</span> : p.accepting ? <Link className="btn sm" href={`/book?pro=${p.slug}${svc && offers(p) ? `&svc=${svc.id}` : ''}`}>{tr('Request a time')}</Link> : <Link className="btn ghost sm" href={`/${p.slug}`}>{tr('Open profile')}</Link>}</td>)}</tr>
         </tbody>
       </table></div></>}
       <p className="mu xs" style={{ marginTop: 12 }}>{tr('Checks show what NovaFides looked at on the date shown; they are not a guarantee.')}</p>

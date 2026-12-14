@@ -1411,3 +1411,6 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 .rm-member>summary::-webkit-details-marker{display:none}
 .rm-member[open]>summary{color:var(--ink)}
 .rm-member form{margin-top:8px;display:grid;gap:8px;justify-items:start;max-width:52ch}
+.cmp-no{color:var(--warn,#C9654B);font-weight:600}
+.cmp-limits{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:.86em}
+.cmp-limits li::before{content:"⚠ ";color:var(--warn,#C9654B)}
