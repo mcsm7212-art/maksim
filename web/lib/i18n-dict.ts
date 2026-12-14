@@ -2451,6 +2451,7 @@ export const ES: Record<string, string> = {
 "Previous pro": "Profesional anterior",
 "Next pro": "Siguiente profesional",
 "Other pros for this job": "Otros profesionales para este trabajo",
+"Ask the pro": "Preguntar al profesional",
 };
 
 export const RU: Record<string, string> = {
@@ -4905,4 +4906,5 @@ export const RU: Record<string, string> = {
 "Previous pro": "Предыдущий мастер",
 "Next pro": "Следующий мастер",
 "Other pros for this job": "Другие мастера для этой работы",
+"Ask the pro": "Спросить мастера",
 };

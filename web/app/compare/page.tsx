@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import Figure from '@/components/Figure';
 import CompareNav from '@/components/CompareNav';
+import { startChat } from '@/app/messages/actions';
 import { priceFor } from '@/components/ProCard';
 import { serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
 import { getPro, openSlots } from '@/lib/data';
@@ -50,6 +51,8 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
     for (const d of order) { const r = runs[runs.length - 1]; const prev = r ? [1, 2, 3, 4, 5, 6, 0].indexOf(r[r.length - 1]) : -2; if (r && [1, 2, 3, 4, 5, 6, 0].indexOf(d) === prev + 1) r.push(d); else runs.push([d]); }
     return runs.map((r) => (r.length > 2 ? `${dayName(r[0])}–${dayName(r[r.length - 1])}` : r.map(dayName).join(', '))).join(', ');
   };
+  // No data → "Ask" (audit p6), not a silent dash.
+  const ask = (p: Pro) => (p.isDemo ? <span className="mu">—</span> : <form action={startChat}><input type="hidden" name="pro" value={p.slug} /><button className="linkbtn xs">{tr('Ask the pro')} →</button></form>);
   const offers = (p: Pro) => !svc || p.services.some((x) => x.id === svc.id);
   const latest = pros.reduce((z, p) => (lastHour(p) > z ? lastHour(p) : z), '');
   const anyWeekend = pros.some((p) => days(p).some((d) => d === 0 || d === 6));
@@ -78,7 +81,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
     [tr('ID checked'), (p) => yes(p.verified.id, p.checkedAt.id)],
     [tr('Insured'), (p) => yes(p.verified.insured, p.checkedAt.insured)],
     [tr('Next free time'), (p) => { const s = slotOf(p); return s ? <>{slotLabel(s, tr).join(' ')}{star(win.soon === p.id)}</> : <span className="mu">—</span>; }],
-    [tr('Working hours'), (p) => (p.availability.length ? <>{daysText(p)}<br /><span className="mu xs">{`${clock(p.availability.reduce((z, a) => (a.start < z ? a.start : z), '99'))}–${clock(lastHour(p))}`}</span></> : <span className="mu">—</span>)],
+    [tr('Working hours'), (p) => (p.availability.length ? <>{daysText(p)}<br /><span className="mu xs">{`${clock(p.availability.reduce((z, a) => (a.start < z ? a.start : z), '99'))}–${clock(lastHour(p))}`}</span></> : ask(p))],
     [tr('Limits'), (p) => { const l = limits(p); return l.length ? <ul className="cmp-limits">{l.map((x) => <li key={x}>{x}</li>)}</ul> : <span className="mu xs">{tr('None compared with the others')}</span>; }],
     [tr('Usually replies'), (p) => (p.responseMin ? <>{tr('~{n} min', { n: p.responseMin })}{star(win.reply === p.id)}</> : <span className="mu">—</span>)],
     // A count that can be opened (audit p7): the jobs behind the number.
