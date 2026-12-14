@@ -2448,6 +2448,9 @@ export const ES: Record<string, string> = {
 "Working as a pro": "Trabajando como profesional",
 "Switch to hiring a pro": "Cambiar a contratar a un profesional",
 "Mode": "Modo",
+"Previous pro": "Profesional anterior",
+"Next pro": "Siguiente profesional",
+"Other pros for this job": "Otros profesionales para este trabajo",
 };
 
 export const RU: Record<string, string> = {
@@ -4899,4 +4902,7 @@ export const RU: Record<string, string> = {
 "Working as a pro": "Работаю мастером",
 "Switch to hiring a pro": "Перейти к найму мастера",
 "Mode": "Режим",
+"Previous pro": "Предыдущий мастер",
+"Next pro": "Следующий мастер",
+"Other pros for this job": "Другие мастера для этой работы",
 };

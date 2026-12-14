@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import Figure from '@/components/Figure';
+import CompareNav from '@/components/CompareNav';
 import { priceFor } from '@/components/ProCard';
 import { serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
 import { getPro, openSlots } from '@/lib/data';
@@ -101,9 +102,10 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
         {win.rating && <span>★ {tr('Best rated')}: <b>{nameOf(win.rating)?.name}</b></span>}
         <span className="mu xs">{tr('No single winner: pick what matters to you. Ask up to three; your request goes only to the ones you choose.')}</span>
       </div>}
-      <div className="cmp-scroll"><table className="cmp-table">
-        <thead><tr><th />{pros.map((p) => (
-          <th key={p.id} style={{ ['--acc' as string]: p.accent }}>
+      <CompareNav names={pros.map((p) => p.name)} prev={tr('Previous pro')} next={tr('Next pro')} />
+      <div className="cmp-scroll" id="cmp-scroll"><table className={`cmp-table n${pros.length}`}>
+        <thead><tr><th />{pros.map((p, i) => (
+          <th key={p.id} data-col={i} style={{ ['--acc' as string]: p.accent }}>
             <Link href={`/${p.slug}`} className="cmp-head"><span className="cmp-fig"><Figure name={p.name} accent={p.accent} photo={p.photoUrl} /></span><b>{p.name}</b></Link>
             {p.isDemo && <span className="badge p">{tr('Demo profile')}</span>}
           </th>))}</tr></thead>

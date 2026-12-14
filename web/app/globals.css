@@ -1423,3 +1423,19 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 .mode-switch{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px;margin:4px 0 16px;max-width:100%;flex-wrap:wrap}
 .mode-switch button{background:none;border:0;color:var(--mu);font:inherit;font-size:14px;padding:9px 14px;border-radius:8px;cursor:pointer}
 .mode-switch button[aria-pressed=true]{background:var(--card2);color:var(--ink);font-weight:600}
+/* Phone compare with three pros: two columns fit, the third is a swipe, an arrow or a name tap away */
+.cmp-nav{display:flex;align-items:center;gap:6px;margin-top:12px;overflow-x:auto;scrollbar-width:none}
+.cmp-nav>button:not(.chip){flex:none;width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:22px;line-height:1;cursor:pointer}
+.cmp-nav>button:disabled{opacity:.35;cursor:default}
+.cmp-nav .chip{flex:none;min-height:44px}
+@media (min-width:761px){.cmp-nav{display:none}}
+@media (max-width:760px){
+  .cmp-scroll{container-type:inline-size;scroll-snap-type:x proximity;scroll-padding-left:110px}
+  .cmp-table.n3 thead th[data-col],.cmp-table.n3 td{min-width:calc((100vw - 150px) / 2);min-width:calc((100cqw - 112px) / 2);scroll-snap-align:start}
+}
+/* Switch pros with the task kept (audit p6): two arrows under "Your task"; the portrait changes softly */
+.yourtask .yt-switch{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin-top:4px;padding-top:8px;border-top:1px solid rgba(255,255,255,.12);font-size:13px}
+.yourtask .yt-switch a{color:var(--ink);text-decoration:none;padding:10px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.yourtask .yt-switch a:last-child{text-align:right}
+.yourtask .yt-switch .num{color:var(--cu-l);font-size:13px}
+@media (prefers-reduced-motion:no-preference){.ph3 .figcol>.fig-sil,.ph3 .figcol>*:last-child{animation:figin .18s ease-out}@keyframes figin{from{opacity:0;transform:translateX(10px)}}}

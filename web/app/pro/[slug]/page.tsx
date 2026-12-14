@@ -120,6 +120,15 @@ export default async function ProPage({ params, searchParams }: Props) {
   const estHref = `/book?pro=${pro.slug}&estimate=1${svcId ? `&svc=${svcId}` : ''}`;
   const q = (patch: Record<string, string>) => `/pro/${pro.slug}?${new URLSearchParams({ ...(svcId ? { svc: svcId } : {}), ...patch })}`;
   const selSvc = svcId ? serviceById(svcId) : undefined; const selPrice = svcId ? priceFor(pro, svcId) : null;
+  // Switch pros and keep the task (audit p6): others who do this job, in price order; the arrows keep the scroll place.
+  const peers = selSvc && selPrice != null && !isOwner
+    ? (await listPros()).filter((p) => p.isDemo === pro.isDemo && (p.id === pro.id || (p.accepting && p.trade === pro.trade && priceFor(p, selSvc.id) != null)))
+        .sort((a, b) => (priceFor(a, selSvc.id) ?? 0) - (priceFor(b, selSvc.id) ?? 0) || a.name.localeCompare(b.name))
+    : [];
+  const at = peers.findIndex((p) => p.id === pro.id);
+  const n = at >= 0 ? peers.length : 0;
+  const prevPeer = n > 2 ? peers[(at - 1 + n) % n] : null; // with two, one link is enough
+  const nextPeer = n > 1 ? peers[(at + 1) % n] : null;
   const sk = pro.skills;
   const rows: SkillRow[] = stats && sk ? [
     { key: 'p', name: tr('Punctuality'), icon: 'clock', score: sk.punctuality, desc: tr('Arrives within the agreed time window and warns in advance about any change.'), sample: tr('{n}% on-time score', { n: Math.round(sk.punctuality * 20) }) },
@@ -166,6 +175,11 @@ export default async function ProPage({ params, searchParams }: Props) {
                   <span className="xs">{tr('Visit fee {fee}: if you hire the pro, it goes toward this total.', { fee: usd(pro.tripFee) })}</span>
                   {slots[0] && (pro.accepting || pro.isDemo) && <span className="xs">🕑 {slotLabel(slots[0], tr).join(', ')} · {tr('the pro confirms the time')}</span>}
                   <a className="xs" href="#task">{tr('What is included')} →</a>
+                  {nextPeer && <span className="yt-switch" role="group" aria-label={tr('Other pros for this job')}>
+                    {prevPeer ? <Link scroll={false} href={`/pro/${prevPeer.slug}?svc=${selSvc.id}`}>‹ {prevPeer.name.split(' ')[0]} <span className="num">{usd(priceFor(prevPeer, selSvc.id) ?? 0)}</span></Link> : <span />}
+                    <span className="mu xs">{at + 1} / {n}</span>
+                    <Link scroll={false} href={`/pro/${nextPeer.slug}?svc=${selSvc.id}`}>{nextPeer.name.split(' ')[0]} <span className="num">{usd(priceFor(nextPeer, selSvc.id) ?? 0)}</span> ›</Link>
+                  </span>}
                 </div>
               : <HeroJobs title={tr('Popular jobs')} from={tr('from')} jobs={[...pro.services].sort((a, b) => (b.jobs ?? 0) - (a.jobs ?? 0)).slice(0, 3).flatMap((x) => {
               const sv = serviceById(x.id); const p = priceFor(pro, x.id); return sv && p ? [{ id: x.id, name: svcName(sv, lang), price: p, href: `/book?pro=${pro.slug}&svc=${x.id}` }] : [];
