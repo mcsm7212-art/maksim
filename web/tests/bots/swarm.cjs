@@ -213,7 +213,7 @@ class Bot {
     // A step may return SKIP when there was nothing to do (no friends yet, no free day): not counted either way.
     try { if ((await fn()) === SKIP) return false; this.log(`✓ ${label}`); stat(label, true, Date.now() - t0); return true; }
     catch (e) {
-      const lines = e.message.split('\n'); const why = lines.find((l) => /intercepts pointer events|not visible|not enabled|detached|outside of the viewport/.test(l)) || '';
+      const lines = e.message.split('\n'); const why = lines.find((l) => /intercepts pointer events|not visible|not enabled|not stable|detached|outside of the viewport/.test(l)) || (/Timeout/.test(lines[0]) ? (lines.filter((l) => /^\s+-/.test(l)).pop() || '') : '');
       const msg = (lines[0] + (why ? ' — ' + why.trim() : '')).replace(/\s+/g, ' ').replace(/<[^>]{60,}>/g, (m) => m.slice(0, 60) + '…>').slice(0, 300);
       this.log(`✗ ${label} — ${msg}`); stat(label, false, Date.now() - t0);
       if (!/Target page, context or browser has been closed/.test(msg)) this.find('stuck', `${label}: ${msg}`, { shot: await this.shot() });
@@ -894,6 +894,11 @@ async function probe(email, url, press, phone) {
   await page.goto(BASE + url, { waitUntil: 'networkidle' });
   const text = () => page.evaluate(() => document.querySelector('main')?.innerText ?? '');
   const before = await text();
+  // PROBE_FILL: {"selector": "value"} typed in before pressing (a select gets selectOption, a checkbox gets checked)
+  if (process.env.PROBE_FILL) for (const [sel, v] of Object.entries(JSON.parse(process.env.PROBE_FILL))) {
+    const el = page.locator(sel).first(); const tag = await el.evaluate((e) => e.tagName + ':' + (e.type || '')).catch(() => '?');
+    if (tag.startsWith('SELECT')) await el.selectOption(v); else if (/checkbox|radio/.test(tag)) await el.check(); else await el.fill(v);
+  }
   if (press) {
     const btn = page.locator(process.env.PROBE_SEL || 'main button:visible, main a:visible').filter({ hasText: press }).first(); // PROBE_SEL: the exact selector a bot used
     console.log('pressing:', await btn.count() ? (await btn.innerText()).trim() : '(not found)');

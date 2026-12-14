@@ -111,7 +111,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
           <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Ask the client')}</button>
         </ActionForm> : <p className="mu sm">{tr('Add verified pros to your colleagues first: open a pro profile and press “Add to my colleagues”.')}</p>}
       </details>}
-      {iAmPro && isClientChat && <details className="notes-box handoff-box" id="help" open={Boolean(spx.help)}>
+      {iAmPro && isClientChat && <details className="notes-box help-box" id="help" open={Boolean(spx.help)}>
           <summary className="xs mu">🧰 {tr('Need a hand? Ask a pro you know to help on this job')}</summary>
           {people.length ? <form action={askHelp} className="list" style={{ gap: 8, marginTop: 8 }}>
             <input type="hidden" name="conv" value={id} />

@@ -1463,13 +1463,14 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 .chat-link{color:var(--cu);text-decoration:underline;overflow-wrap:anywhere}
 /* Bot findings, run 5 (phones): chat tools under a chat were short and stacked edge to edge; a site link in a chat,
    a post author's name and the reply box under a "Delete" link were hard to hit without hitting the neighbor. */
-.chat-safety>summary,.handoff-box>summary{display:inline-block;padding:8px 0}
-.handoff-box{margin-top:6px}
+.chat-safety>summary,.handoff-box>summary,.help-box>summary{display:inline-block;padding:8px 0}
+.handoff-box,.help-box{margin-top:6px}
 @media (max-width:760px){
   .chat-link{display:inline-block;padding:7px 0}
   .post-head>span>a,.lpost>span>a,.cmt>span>a{display:inline-block;padding:7px 0;margin:-7px 0}
   .cmt+.cmt{margin-top:8px}
   .cmt-form{margin-top:14px}
+  .sctl-f>.linkbtn{margin-top:4px}
 }
 .social-strip{margin:-4px 0 12px}.social-strip .chip{text-decoration:none}
 /* Phone: the job name gets the whole line, price and arrow go under it (long words were cut: "Подклю… генерат…"). */
