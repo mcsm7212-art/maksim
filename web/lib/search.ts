@@ -61,7 +61,7 @@ const C: Concept[] = [
   { k: 'roof', t: ['roof', 'крыш', 'кровл', 'techo', 'tejado'], s: { 'roof-repair': 6 } },
   { k: 'smoke', t: ['smoke detector', 'detector', 'датчик дым', 'пищит', 'detector de humo', 'alarma'], s: { 'battery-smoke-detector-replacement': 4, 'hardwired-smoke-and-co-detectors': 3 } },
   // problems / symptoms
-  { k: 'leak', t: ['leak', 'drip', 'течет', 'теч', 'протек', 'протечк', 'капа', 'капл', 'подтека', 'fuga', 'gote', 'gotea', 'escap'], s: { 'leak-detection': 2, 'pipe-leak-repair': 2 } },
+  { k: 'leak', t: ['leak', 'drip', 'water under', 'water on the floor', 'puddle', 'wet floor', 'течет', 'теч', 'протек', 'протечк', 'капа', 'капл', 'подтека', 'вода под', 'лужа', 'мокро', 'fuga', 'gote', 'gotea', 'escap', 'agua debajo', 'agua bajo', 'charco', 'mojad'], s: { 'leak-detection': 2, 'pipe-leak-repair': 2 } },
   { k: 'clog', t: ['clog', 'block', 'засор', 'забил', 'забит', 'не уход', 'не слива', 'tapad', 'tapo', 'atascad', 'atasc'], s: { 'sink-tub-or-shower-drain-clearing': 5 } },
   { k: 'running', t: ['running', 'runs', 'не набира', 'постоянно теч', 'не перестает', 'no para'], s: { 'running-toilet-repair': 4 } },
   { k: 'nohot', t: ['no hot', 'нет горяч', 'не грее', 'холодн', 'no calienta', 'sin agua caliente', 'agua fria'], s: { 'water-heater-repair': 6 } },

@@ -19,6 +19,11 @@ import { getLang } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
 
 export const metadata = { title: 'Find a pro' };
+// A one-word problem (from the home page) first asks where: a clogged toilet and a clogged main line are different jobs.
+const ASK: Record<string, { q: string; hint?: string; opts: [string, string][] }> = {
+  clog: { q: 'Where is the water not draining?', hint: 'Several drains at once usually means the main sewer line.', opts: [['Sink', 'sink-tub-or-shower-drain-clearing'], ['Shower or tub', 'sink-tub-or-shower-drain-clearing'], ['Toilet', 'clogged-toilet'], ['Several places at once', 'main-sewer-line-clearing'], ['Not sure', 'plumbing-diagnostic-visit']] },
+  leak: { q: 'Where is the water coming from?', hint: 'If water is spreading fast, close the main water valve first.', opts: [['Under a sink', 'under-sink-leak-repair'], ['A pipe in a wall, ceiling or floor', 'pipe-leak-repair'], ['Around the toilet base', 'toilet-reseal-wax-ring'], ['Water heater', 'water-heater-repair'], ['Not sure where', 'leak-detection']] },
+};
 const DIAG: Record<string, string> = { plumbing: 'plumbing-diagnostic-visit', electrical: 'electrical-diagnostic-visit', handyman: 'small-repairs-hourly' };
 type SP = Promise<Record<string, string | undefined>>;
 
@@ -61,6 +66,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
       sim: sim.get(p.id) ?? 0, fav: Number(saves.get(p.id) === 'saved') };
   });
   const has = (f: string) => filters.includes(f);
+  const before = rows;
   rows = rows.filter((r) => { const { p, slots, price, fav } = r; return (
     (!has('today') || slots.some((x) => dayOff(x) === 0)) && (!has('tomorrow') || slots.some((x) => dayOff(x) === 1)) &&
     (!has('weekend') || slots.some((x) => [0, 6].includes(pacificParts(new Date(x)).weekday))) && (!has('urgent') || p.urgent) &&
@@ -81,7 +87,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // Why each pro is here: two short reasons, the chosen order first.
   const why = (r: Row) => {
     const out: string[] = [];
-    const near = r.cov ? tr('📍 Works in your area') : r.d != null && r.d <= 30 ? (r.d < 1 ? tr('📍 In your city') : tr('📍 {n} mi from you', { n: r.d })) : null;
+    const near = r.cov ? tr('📍 Works in your area') : r.cov === false ? tr('🚗 Outside their usual area: ask if they travel to you') : r.d != null && r.d <= 30 ? (r.d < 1 ? tr('📍 In your city') : tr('📍 {n} mi from you', { n: r.d })) : null;
     const simT = r.sim ? tr('👥 Liked by {n} clients with picks like yours', { n: r.sim }) : null;
     const soon = r.next ? `📅 ${tr('Free')} ${slotLabel(r.next, tr).join(' ')}` : null;
     const fast = r.p.responseMin ? tr('⏱ Usually replies in ~{n} min', { n: r.p.responseMin }) : null;
@@ -120,6 +126,11 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
       </div>
       {svc && <p className="mu sm" style={{ marginTop: 12 }}>{tr('Bay Area typical price: {lo}–{hi}.', { lo: usd(svc.lo), hi: usd(svc.hi) })} {svc.permit && tr('Permit usually required.')} <Link href={`/services/${svc.id}`}>{tr('What changes the price')} →</Link></p>}
 
+      {!svc && sp.ask && ASK[sp.ask] && <div className="card askwhere" style={{ marginTop: 18, padding: 16 }}>
+        <b>{tr(ASK[sp.ask].q)}</b>
+        <div className="chips" style={{ marginTop: 10 }}>{ASK[sp.ask].opts.filter(([, id]) => serviceById(id)).map(([l, id]) => <Link key={l} className="chip" href={link({ svc: id, ask: null, q: null, trade: null })}>{tr(l)}</Link>)}</div>
+        {ASK[sp.ask].hint && <p className="mu xs" style={{ margin: '10px 0 0' }}>{tr(ASK[sp.ask].hint!)}</p>}
+      </div>}
       {matches.length > 0 && <div className="card" style={{ marginTop: 18, padding: 16 }}>
         <b>{tr('What needs doing?')}</b>
         <div className="chips" style={{ marginTop: 10 }}>{matches.map((m) => <Link key={m.id} className="chip" href={link({ svc: m.id, q: null, trade: null })}>{svcName(m, lang)}</Link>)}
@@ -132,19 +143,21 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
         <div className="chips"><Link className="btn sm" href={`/ask?${new URLSearchParams({ ...(trade ? { trade } : {}), q: sp.q })}`}>{tr('Describe the problem')}</Link><Link className="btn ghost sm" href="/questions">{tr('Ask the pros')}</Link></div>
       </div>}
 
-      <SearchControls sort={sort} filters={filters} langs={langs} lang={pick.lang ?? ''} max={pick.max ?? ''} hasPrice={Boolean(svc)} />
+      <SearchControls sort={sort} filters={filters} langs={langs} lang={pick.lang ?? ''} max={pick.max ?? ''} hasPrice={Boolean(svc)} few={rows.length < 2} />
       <div className="list" style={{ marginTop: 14 }}>
         {rows.map((r) => (
           <div key={r.p.id} className="pc-wrap">
             <ProCard pro={r.p} serviceId={svc?.id} saved={r.fav === 1} reasons={why(r)} />
-            {!r.p.isDemo && <CompareToggle slug={r.p.slug} name={r.p.name} />}
+            {!r.p.isDemo && rows.length > 1 && <CompareToggle slug={r.p.slug} name={r.p.name} />}
           </div>))}
-        {!rows.length && <div className="card empty">{filters.length || pick.lang || max ? <>{tr('No pros match these filters.')} <Link href={link({ f: null, lang: null, max: null, sf: '1' })}>{tr('Clear filters')}</Link></> : <>{tr('No pros match yet.')} <Link href="/ask">{tr('Describe your job')}</Link> {tr('and we will find someone.')}</>}</div>}
+        {!rows.length && before.length > 0 && (has('today') || has('tomorrow')) && <div className="card empty">{tr(has('today') ? 'No openings today.' : 'No openings tomorrow.')} <Link href={link({ f: filters.filter((f) => f !== 'today' && f !== 'tomorrow').join(',') || null, today: null, sort: 'soon', sf: '1' })}>{tr('See the next available time')} →</Link>{svc?.trade === 'plumbing' || trade === 'plumbing' ? <span className="mu xs" style={{ display: 'block', marginTop: 6 }}>{tr('Water spreading? Close the main water valve now; it stops the damage while you wait for a pro.')}</span> : null}</div>}
+        {!rows.length && before.length > 0 && has('area') && !has('today') && !has('tomorrow') && <div className="card empty">{tr('No pro lists your area in their service area yet. {n} pros nearby may still travel to you: ask them.', { n: before.length })} <Link href={link({ f: filters.filter((f) => f !== 'area').join(',') || null, sf: '1' })}>{tr('Show them')} →</Link></div>}
+        {!rows.length && !(before.length > 0 && (has('today') || has('tomorrow') || has('area'))) && <div className="card empty">{filters.length || pick.lang || max ? <>{tr('No pros match these filters.')} <Link href={link({ f: null, lang: null, max: null, sf: '1' })}>{tr('Clear filters')}</Link></> : <>{tr('No pros match yet.')} <Link href="/ask">{tr('Describe your job')}</Link> {tr('and we will find someone.')}</>}</div>}
       </div>
       <p className="mu xs" style={{ marginTop: 14 }}>🤝 {tr('Pros never pay for a place in this list. The order depends only on what you choose above.')}</p>
       {isLive() && <form action={watching ? unsaveSearch : saveSearch} className="savesearch">
         <input type="hidden" name="trade" value={trade ?? guess ?? ''} /><input type="hidden" name="city" value={loc.city ?? ''} /><input type="hidden" name="back" value={link({})} />
-        <button className="btn ghost sm">{watching ? `🔕 ${tr('Stop alerts about new pros')}` : `🔔 ${tr('Tell me when a new verified pro joins')}`}</button>
+        <button className="btn ghost sm">{watching ? `🔕 ${tr('Stop alerts about new pros')}` : `🔔 ${tr('Tell me when a new pro joins here')}`}</button>
         <span className="mu xs">{[(trade ?? guess) ? tr(TRADES[(trade ?? guess) as Trade].name) : tr('All trades'), loc.city].filter(Boolean).join(' · ')}</span>
       </form>}
       <CompareBar label={tr('Compare')} />

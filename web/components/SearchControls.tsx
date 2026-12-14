@@ -16,7 +16,7 @@ const FILTER_GROUPS: [string, [string, string][]][] = [
 ];
 
 /** Sort and filters for the search results. The choice is remembered for next time. */
-export default function SearchControls({ sort, filters, langs, lang, max, hasPrice }: { sort: string; filters: string[]; langs: string[]; lang: string; max: string; hasPrice: boolean }) {
+export default function SearchControls({ sort, filters, langs, lang, max, hasPrice, few = false }: { sort: string; filters: string[]; langs: string[]; lang: string; max: string; hasPrice: boolean; few?: boolean }) {
   const t = useT(); const router = useRouter(); const path = usePathname(); const sp = useSearchParams();
   const go = (patch: Record<string, string | null>) => {
     const p = new URLSearchParams(sp.toString());
@@ -29,7 +29,8 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
   const toggle = (f: string) => { const s = new Set(filters); if (s.has(f)) s.delete(f); else s.add(f); go({ f: [...s].join(',') || null }); };
   return (
     <div className="sctl">
-      <div className="sctl-sort" role="group" aria-label={t('Show first')}>
+      {/* With one pro or none there is nothing to put first: only the filters stay. */}
+      {!few && <><div className="sctl-sort" role="group" aria-label={t('Show first')}>
         <span>{t('Show first')}</span>
         {MAIN.map((k) => <button type="button" key={k} className="chip" aria-pressed={sort === k} onClick={() => go({ sort: k === 'best' ? null : k })}>{t(SORT_LABEL[k])}</button>)}
         <select className="inp" value={MAIN.includes(sort) ? '' : sort} onChange={(e) => go({ sort: e.target.value || null })} aria-label={t('More ways to sort')}>
@@ -37,7 +38,7 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
           {Object.entries(SORT_LABEL).filter(([k]) => !MAIN.includes(k)).map(([k, v]) => <option key={k} value={k}>{t(v)}</option>)}
         </select>
       </div>
-      <span className="mu xs sctl-why">{t('“Best for you” puts first the pros who work in your area, your saved pros, those with open time and a steady rating. Places in the list are never sold.')}</span>
+      <span className="mu xs sctl-why">{t('“Best for you” puts first the pros who work in your area, your saved pros, those with open time and a steady rating. Places in the list are never sold.')}</span></>}
       <details className="sctl-f" open={filters.length > 0 || Boolean(lang) || Boolean(max)}>
         <summary>{t('Filters')}{filters.length + (lang ? 1 : 0) + (max ? 1 : 0) > 0 ? ` · ${filters.length + (lang ? 1 : 0) + (max ? 1 : 0)}` : ''}</summary>
         {FILTER_GROUPS.map(([g, items]) => (

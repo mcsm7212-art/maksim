@@ -19,6 +19,9 @@ const QUICK: [string, string, string][] = [
   ['⚡', 'troubleshooting-tripping-breaker-partial-outage', 'Breaker trips'], ['🔌', 'outlet-replacement', 'Outlet does not work'], ['📺', 'tv-wall-mounting', 'Mount a TV'], ['🚪', 'door-repair-and-adjustment', 'Door sticks'],
 ];
 
+// These two are too broad for one job: the search page first asks where the problem is.
+const ASK_FIRST: Record<string, string> = { 'pipe-leak-repair': 'leak', 'sink-tub-or-shower-drain-clearing': 'clog' };
+
 export default async function Home() {
   const pros = await listPros(); const t = await getT();
   const online = pros.filter((p) => p.online).sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)).slice(0, 4);
@@ -59,7 +62,7 @@ export default async function Home() {
           <p>{t('Type the problem in your own words or tap a common one. You see verified local pros with faces, prices and honest reviews, and choose one.')}</p>
           <SearchBox loc={loc.text} />
           <div className="quick" aria-label={t('Common problems')}>
-            {QUICK.filter(([, id]) => serviceById(id)).map(([icon, id, label]) => <Link key={id} href={`/search?svc=${id}`} className="quick-chip"><i aria-hidden>{icon}</i>{t(label)}</Link>)}
+            {QUICK.filter(([, id]) => serviceById(id)).map(([icon, id, label]) => <Link key={id} href={ASK_FIRST[id] ? `/search?ask=${ASK_FIRST[id]}&trade=plumbing` : `/search?svc=${id}`} className="quick-chip"><i aria-hidden>{icon}</i>{t(label)}</Link>)}
           </div>
           <p className="sbox-only">{t('Your request goes only to the pros you pick yourself. Pros do not pay us for your contact.')}</p>
         </div>
