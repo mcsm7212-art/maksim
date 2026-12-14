@@ -2441,6 +2441,13 @@ export const ES: Record<string, string> = {
 "No urgent visits right now": "Ahora no atiende urgencias",
 "Limits": "Límites",
 "None compared with the others": "Ninguno frente a los demás",
+"Hiring": "Contratando",
+"Switch to company office": "Cambiar a la oficina de la empresa",
+"Switch to pro work": "Cambiar a trabajo de profesional",
+"Company office": "Oficina de la empresa",
+"Working as a pro": "Trabajando como profesional",
+"Switch to hiring a pro": "Cambiar a contratar a un profesional",
+"Mode": "Modo",
 };
 
 export const RU: Record<string, string> = {
@@ -4885,4 +4892,11 @@ export const RU: Record<string, string> = {
 "No urgent visits right now": "Сейчас не берёт срочные вызовы",
 "Limits": "Ограничения",
 "None compared with the others": "Нет по сравнению с другими",
+"Hiring": "Нанимаю",
+"Switch to company office": "Перейти в офис компании",
+"Switch to pro work": "Перейти к работе мастера",
+"Company office": "Офис компании",
+"Working as a pro": "Работаю мастером",
+"Switch to hiring a pro": "Перейти к найму мастера",
+"Mode": "Режим",
 };

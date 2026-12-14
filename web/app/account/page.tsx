@@ -13,6 +13,7 @@ import { noteText } from '@/lib/notes';
 import { getLang } from '@/lib/i18n';
 import { makeT, svcName, type T } from '@/lib/i18n-core';
 import { rateClient } from './reviews/actions';
+import { navKind, workKind } from '@/lib/mode';
 import { addJobPart, addPhotos, answerSwap, deleteJobPart, deletePhoto, hideJobPhotos, markRead, publishJobPhotos, setEmailNotify, setOnline, setStatus, setUrgent, submitReview } from './actions';
 
 export const metadata = { title: 'My account' };
@@ -61,6 +62,17 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         <div><div className="eyebrow">{tr(me.role === 'client' ? 'Client' : me.role === 'pro' ? 'Pro' : me.role === 'company' ? 'Company' : 'Admin')}</div><h2 style={{ margin: '6px 0' }}>{me.name || me.email}</h2></div>
         <form action="/auth/signout" method="post"><button className="btn ghost sm">{tr('Sign out')}</button></form>
       </div>
+      {/* One account, two sides (audit p9): which one the bottom bar and menu lead with. */}
+      {await (async () => {
+        const work = workKind(me); if (!work) return null;
+        const hiring = (await navKind(me)) === 'client';
+        return (
+          <form action="/mode" method="post" className="mode-switch" role="group" aria-label={tr('Mode')}>
+            <button name="to" value="work" aria-pressed={!hiring}>{tr(work === 'company' ? 'Company office' : 'Working as a pro')}</button>
+            <button name="to" value="hire" aria-pressed={hiring}>{tr('Hiring')}</button>
+          </form>
+        );
+      })()}
       {sp.booked && <div className="note" style={{ marginBottom: 14 }}>{tr('Request sent. You will get a notification when it is confirmed.')}</div>}
       {sp.joined && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>{tr('Profile created. We will check your license and ID, then your profile goes public.')}</div>}
 

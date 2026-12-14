@@ -5,6 +5,7 @@ import { I18nProvider } from '@/components/I18n';
 import { getLang, getT } from '@/lib/i18n';
 import { getTheme } from '@/lib/theme';
 import BottomNav from '@/components/BottomNav';
+import { navKind } from '@/lib/mode';
 import { getMe } from '@/lib/auth';
 import { actionCount } from '@/lib/order-count';
 import { SITE } from '@/lib/seo';
@@ -49,7 +50,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <span>© {new Date().getFullYear()} NovaFides Marketplace · Bay Area</span>
           <span style={{ display: 'flex', gap: '6px 14px', flexWrap: 'wrap' }}><Link href="/join">{t('For pros & companies')}</Link><Link href="/services">{t('Services & prices')}</Link><Link href="/rules">{t('Rules & reviews policy')}</Link><Link href="/terms">{t('Terms')}</Link><Link href="/privacy">{t('Privacy')}</Link></span>
         </div></footer>
-        <BottomNav kind={!me ? 'guest' : me.companies.some((c) => c.role !== 'technician') ? 'company' : me.pro ? 'pro' : 'client'} act={act} />
+        <BottomNav kind={await navKind(me)} act={act} />
         </I18nProvider>
       </body>
     </html>

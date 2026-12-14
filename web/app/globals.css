@@ -1414,3 +1414,12 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 .cmp-no{color:var(--warn,#C9654B);font-weight:600}
 .cmp-limits{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:.86em}
 .cmp-limits li::before{content:"⚠ ";color:var(--warn,#C9654B)}
+/* Current role next to the account name, and the switch at the top of the menu (audit p9) */
+.acct-role{margin-left:6px;padding:1px 6px;border-radius:6px;border:1px solid var(--line,rgba(255,255,255,.14));font-size:.72em;color:var(--mu);font-weight:500}
+@media (max-width:760px){.acct-role{display:none}}
+.acct-menu .acct-mode{display:grid;gap:2px;border-top:0;margin:0 0 4px;padding:4px 0 6px;border-bottom:1px solid var(--line)}
+.acct-mode>span{padding:2px 12px 0}
+.acct-menu .acct-mode button{color:var(--ink);font-weight:600}
+.mode-switch{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px;margin:4px 0 16px;max-width:100%;flex-wrap:wrap}
+.mode-switch button{background:none;border:0;color:var(--mu);font:inherit;font-size:14px;padding:9px 14px;border-radius:8px;cursor:pointer}
+.mode-switch button[aria-pressed=true]{background:var(--card2);color:var(--ink);font-weight:600}
