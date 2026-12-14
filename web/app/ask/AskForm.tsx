@@ -11,15 +11,25 @@ export default function AskForm({ pros, cities, initial, guest, next, photoFirst
   const [state, action, pending] = useActionState(askEstimate, undefined);
   const [picked, setPicked] = useState<string[]>([]); const t = useT();
   const names = pros.filter((p) => picked.includes(p.slug)).map((p) => p.name);
+  const [miss, setMiss] = useState(false);
+  // No area yet: point at the city field right away instead of a round trip and an error under the button.
+  const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    const f = new FormData(e.currentTarget); const city = e.currentTarget.querySelector<HTMLSelectElement>('select[name="city"]');
+    if (!String(f.get('city') ?? '').trim() && !String(f.get('zip') ?? '').trim()) {
+      e.preventDefault(); setMiss(true); city?.scrollIntoView({ block: 'center', behavior: 'smooth' }); city?.focus({ preventScroll: true }); return;
+    }
+    setMiss(false);
+  };
   return (
-    <form action={action} className="list">
+    <form action={action} className="list" onSubmit={onSubmit}>
       {photoFirst && <PhotoPicker name="photo_url" prefix="request" max={6} label={t('Add a photo to your request')} lazy={guest} />}
       <label className="f">{t('What needs doing?')}<textarea className="inp" name="text" required defaultValue={initial} placeholder={t('E.g. water stain on the ceiling under the upstairs bathroom, appeared last week.')} /></label>
       {!photoFirst && <PhotoPicker name="photo_url" prefix="request" max={6} label={t('Add photos of the problem')} lazy={guest} />}
       <div className="chips">
-        <select className="inp" name="city" defaultValue="" style={{ width: 'auto' }} aria-label={t('City')}><option value="">{t('City')}…</option>{cities.map((c) => <option key={c} value={c}>{c}</option>)}</select>
-        <input className="inp" name="zip" inputMode="numeric" maxLength={5} placeholder="ZIP" aria-label="ZIP" style={{ width: 110 }} />
+        <select className="inp" name="city" defaultValue="" style={{ width: 'auto' }} aria-label={t('City')} aria-invalid={miss || undefined} onChange={() => setMiss(false)}><option value="">{t('City')}…</option>{cities.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+        <input className="inp" name="zip" inputMode="numeric" maxLength={5} placeholder="ZIP" aria-label="ZIP" style={{ width: 110 }} aria-invalid={miss || undefined} onInput={() => setMiss(false)} />
       </div>
+      {miss && <div className="err" role="alert">{t('Choose your city or enter a ZIP code.')}</div>}
       <b>{t('Choose who gets it (up to 3)')} ({picked.length}/3)</b>
       <div className="list">
         {pros.map((p) => (

@@ -1449,3 +1449,4 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 
 /* Bots, run 3 */
 .fr-name a{display:inline-block;padding:10px 0;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+.inp[aria-invalid="true"]{border-color:#FF8A75;box-shadow:0 0 0 3px rgba(255,138,117,.25)}

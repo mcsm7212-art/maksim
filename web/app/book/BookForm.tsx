@@ -21,7 +21,9 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const [state, action, pending] = useActionState(createBooking, undefined); const t = useT();
   const ref = useRef<HTMLFormElement>(null);
   const [v, setV] = useState<Record<string, string>>({});
-  const read = () => { if (!ref.current) return; const f = new FormData(ref.current); setV(Object.fromEntries([...f.entries()].filter(([, x]) => typeof x === 'string')) as Record<string, string>); };
+  const read = () => { if (!ref.current) return; const f = new FormData(ref.current);
+    if (f.get('city') || f.get('zip')) { ref.current.querySelectorAll('[aria-invalid="true"]').forEach((x) => x.removeAttribute('aria-invalid')); setMsg((m) => (m === t('Choose your city or enter a ZIP code.') ? null : m)); }
+    setV(Object.fromEntries([...f.entries()].filter(([, x]) => typeof x === 'string')) as Record<string, string>); };
   const other = (v.svc ?? summary.svc) === OTHER && summary.mode === 'book';
   const mode = other ? 'estimate' : summary.mode;
   const svc = summary.services[v.svc ?? summary.svc ?? ''];
@@ -37,7 +39,15 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const [step, setStep] = useState<'form' | 'code'>('form'); const [code, setCode] = useState(''); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
   const flush = async () => { const f = ref.current as (HTMLFormElement & { nfFlush?: () => Promise<void> }) | null; if (f?.nfFlush) await f.nfFlush(); };
   const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    if (signed || !live) return;
+    // An estimate needs an area: point at the city field instead of only printing an error below the button.
+    const f = ref.current; const city = f?.querySelector<HTMLSelectElement>('select[name="city"]');
+    if (mode === 'estimate' && f && city && !String(new FormData(f).get('city') ?? '').trim() && !String(new FormData(f).get('zip') ?? '').trim()) {
+      e.preventDefault(); setMsg(t('Choose your city or enter a ZIP code.'));
+      city.setAttribute('aria-invalid', 'true'); city.scrollIntoView({ block: 'center', behavior: 'smooth' }); city.focus({ preventScroll: true });
+      return;
+    }
+    f?.querySelectorAll('[aria-invalid="true"]').forEach((x) => x.removeAttribute('aria-invalid'));
+    if (signed || !live) { setMsg(null); return; }
     e.preventDefault(); setMsg(null);
     if (!v.g_agree) { setMsg(t('Please agree to the Terms of Use and Privacy Policy.')); return; }
     setBusy(true);
