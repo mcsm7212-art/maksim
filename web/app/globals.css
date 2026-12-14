@@ -8,6 +8,9 @@
 }
 *{box-sizing:border-box}
 html,body{background:var(--bg)}
+/* When the page scrolls to a field or button (keyboard, links to #part, errors), keep it clear of the sticky header and the phone's bottom bars. */
+html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 72px)}
+@media (max-width:760px){html{scroll-padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))}}
 body{margin:0;color:var(--ink);font-family:var(--fb);font-size:15px;line-height:1.5}
 /* People's own words (chats, questions, comments, reviews) may hold a very long word or link: break it instead of widening the page. */
 p,li,td,h1,h2,h3,blockquote,.cmt,[style*="pre-wrap"]{overflow-wrap:anywhere}

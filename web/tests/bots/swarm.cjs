@@ -200,7 +200,8 @@ class Bot {
   }
   btn(re, scope = 'main') { return this.page.locator(`${scope} button:visible, ${scope} a.btn:visible, ${scope} summary:visible`).filter({ hasText: re }).first(); }
   async has(sel) { return (await this.page.locator(sel).filter({ visible: true }).count()) > 0; }
-  async click(loc, { wait = 900 } = {}) { await loc.scrollIntoViewIfNeeded({ timeout: 6000 }).catch(() => {}); await loc.click({ timeout: 8000 }); await this.page.waitForTimeout(wait); await this.page.waitForLoadState('domcontentloaded').catch(() => {}); }
+  // People scroll a button to the middle of the screen before tapping it, clear of the bars fixed at the top and bottom of a phone.
+  async click(loc, { wait = 900 } = {}) { await loc.evaluate((e) => e.scrollIntoView({ block: 'center' }), null, { timeout: 6000 }).catch(() => {}); await this.page.waitForTimeout(150); await loc.click({ timeout: 8000 }); await this.page.waitForTimeout(wait); await this.page.waitForLoadState('domcontentloaded').catch(() => {}); }
   text(kind) {
     this.edgeNow = this.b.edgy && chance(0.3);
     if (this.edgeNow) return pick(P.EDGE);
@@ -279,10 +280,10 @@ async function explore(t, n) {
     if (!label || DENY_BTN.test(label) || BROWSER_UI.test(label) || (await btn.isDisabled().catch(() => true))) continue;
     const form = btn.locator('xpath=ancestor::form[1]');
     if (await form.count()) await fillForm(t, form);
-    const sig = () => t.page.evaluate(() => `${document.body.innerText.length}:${document.querySelectorAll('*').length}:${document.querySelectorAll('[open]').length}:${location.href}`).catch(() => 'x');
+    const sig = () => t.page.evaluate(() => { let h = 0; const x = document.body.innerText; for (let i = 0; i < x.length; i++) h = (h * 31 + x.charCodeAt(i)) | 0; return `${h}:${document.querySelectorAll('*').length}:${document.querySelectorAll('[open]').length}:${location.href}`; }).catch(() => 'x');
     const before = await sig();
     await t.act(`press “${label}”`, async () => {
-      await btn.click({ timeout: 6000 }); await t.page.waitForTimeout(600); await t.page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {}); await t.page.waitForTimeout(600);
+      await btn.evaluate((e) => e.scrollIntoView({ block: 'center' })).catch(() => {}); await btn.click({ timeout: 6000 }); await t.page.waitForTimeout(600); await t.page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {}); await t.page.waitForTimeout(600);
       const after = await sig();
       if (after === before && !(await btn.evaluate((e) => e.type === 'submit' && e.form && !e.form.checkValidity()).catch(() => false))) t.find('no_effect', `“${label}” changed nothing`);
     });
@@ -375,7 +376,8 @@ async function clientSocial(t, bots, round) {
     if (round <= 2 && chance(0.5)) {
       const [title, body, trade] = pick(P.QUESTIONS);
       await t.act('ask the pros a question', async () => {
-        await t.go('/questions'); await t.page.fill('input[name=title]', `${title} (${t.b.city})`); await t.page.fill('.askbox textarea[name=body], textarea[name=body]', body);
+        await t.go('/questions'); if (!(await t.has('input[name=title]'))) await t.click(t.page.locator('details.askbox > summary'), { wait: 300 });
+        await t.page.fill('input[name=title]', `${title} (${t.b.city})`); await t.page.fill('.askbox textarea[name=body], textarea[name=body]', body);
         const sel = t.page.locator('select[name=trade]:visible'); if (await sel.count()) await sel.selectOption(trade);
         await t.click(t.btn(t.L('Ask the pros')), { wait: 500 }); await t.page.waitForURL(/questions\/[0-9a-f-]{36}/, { timeout: 15000 });
       });
@@ -550,6 +552,8 @@ async function turn(browser, devices, b, bots, round, K) {
   const ctx = await browser.newContext(b.mobile ? { ...devices['iPhone 13'] } : { viewport: { width: 1280, height: 900 } });
   await ctx.addCookies([...(await cookiesFor(b, K)), { name: 'lang', value: b.lang, domain: 'localhost', path: '/', sameSite: 'Lax' }]);
   ctx.setDefaultTimeout(10000); ctx.setDefaultNavigationTimeout(45000);
+  // The local copy has no internet: map tiles and outside scripts would only time out and eat memory.
+  await ctx.route((u) => !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(u.href), (r) => r.abort());
   const page = await ctx.newPage(); const t = new Bot(b, page, round);
   page.on('pageerror', (e) => t.find('js_error', e.message.split('\n')[0]));
   page.on('console', (m) => { if (m.type() === 'error' && !IGNORE_CONSOLE.test(m.text())) t.find('console_error', m.text().slice(0, 300)); });
