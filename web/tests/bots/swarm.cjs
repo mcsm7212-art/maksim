@@ -619,7 +619,8 @@ async function proNetwork(t, bots, round) {
       if (await t.btn(t.L('In my Pros I need'), 'body').count()) { t.log('already in my Pros I need'); return; }
       const b = t.btn(t.L('Add to Pros I need'), 'body');
       if (!(await b.count())) throw new Error('no “Add to Pros I need” button on another pro’s page');
-      await t.click(b, { wait: 900 });
+      await t.click(b, { wait: 300 });
+      await t.page.waitForURL(/[?&]helper=1/, { timeout: 15000 }).catch(() => {});
       if (!(await t.btn(t.L('In my Pros I need'), 'body').count())) throw new Error('after adding, the page does not say “In my Pros I need”');
     });
   }

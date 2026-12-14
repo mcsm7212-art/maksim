@@ -116,7 +116,7 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu
 .themed.light .seg{background:#fff;border-color:var(--pline)} .themed.light .seg button[aria-pressed="true"],.seg a[aria-pressed="true"]{background:#F4EDE5;color:#17171A}
 .themed.light .btn.ghost{background:#fff;color:#17171A;border-color:var(--pline)}
 .themed.light .inp{background:#fff;color:#17171A;border-color:var(--pline)}
-.themed.light .badge.ok{color:#17803F;border-color:rgba(23,128,63,.35);background:rgba(23,128,63,.07)}.themed.light .badge.cu{color:#9A4F1F}.themed.light .badge.n{color:#5D574F}.themed.light .badge.p{color:#9A5A00}.themed.light .lvl{filter:brightness(.62) saturate(1.3)}.themed.light .stars{color:#B86A2E}.themed.light .xs.mu2,.themed.light .mu2{color:#7A7068}
+.themed.light .badge.ok{color:#17803F;border-color:rgba(23,128,63,.35);background:rgba(23,128,63,.07)}.themed.light .badge.cu{color:#9A4F1F}.themed.light .badge.n{color:#5D574F}.themed.light .badge.p{color:#9A5A00}.themed.light .lvl{filter:brightness(.62) saturate(1.3)}.themed.light .stars{color:#B86A2E}.themed.light .xs.mu2,.themed.light .mu2{color:#70665C}
 .phero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:20px;align-items:end;padding-block:26px 10px}
 @media (max-width:760px){.phero{grid-template-columns:1fr}}
 .phero .figbig{border-radius:24px;overflow:hidden;aspect-ratio:4/5;max-height:520px;width:100%;max-width:100%}
@@ -476,7 +476,12 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 [data-theme="light"] .badge.urg{color:#9A4F1F;background:rgba(192,138,98,.12)}
 [data-theme="light"] .live{color:#1E8A4F}
 [data-theme="light"] .stars{color:#B86A2E}
-[data-theme="light"] .tchip{color:#17803F}
+[data-theme="light"] .tchip{color:#136B35}
+/* Light-theme contrast (inspector bots): the small MARKETPLACE word, the pro-page eyebrow line in the pro's own color
+   (mixed with ink so any brand color stays readable) and the bottom booking bar, which was dark with dark text. */
+[data-theme="light"] .logo small{color:#8A5A36}
+[data-theme="light"] .eyerow,.themed.light .eyerow{color:color-mix(in srgb,var(--acc) 40%,#1A1714)}
+[data-theme="light"] .stick3{background:rgba(246,243,238,.96)}
 [data-theme="light"] .acct-menu{box-shadow:0 12px 30px rgba(60,40,20,.15)}
 [data-theme="light"] a.card:hover,[data-theme="light"] .card.pc:hover{box-shadow:0 10px 26px rgba(60,40,20,.12),0 0 0 1px rgba(192,138,98,.18)}
 [data-theme="light"] .fig-sil{background:radial-gradient(70% 60% at 50% 55%,color-mix(in srgb,var(--acc) 22%,transparent),transparent 70%),linear-gradient(#F1EBE3,#E4DBD0)}
@@ -1399,6 +1404,9 @@ form:has(.guest-wait) button:not([type=button]){display:none}
    without changing how they look. */
 @media (max-width:760px){
   .desk-h a,.fr-box a.xs,a.friend-news,b>a,.linkbtn{display:inline-block;padding:12px 6px;margin:-12px -6px}
+  /* Those zones stick out 6px on each side: keep 14px between the title and the right-hand link so they never meet
+     (long Russian and Spanish titles squeezed them together). */
+  .desk-h{gap:14px}.desk-h>a{white-space:nowrap;flex:none}
 }
 /* A long button label wraps on narrow phones instead of widening the page. */
 .btn.wrapbtn{white-space:normal;text-align:left;max-width:100%;height:auto;min-height:44px}

@@ -47,9 +47,12 @@ function inspectInPage({ phone }) {
     const b = e.getBoundingClientRect(); if (b.width < 2 || b.height < 2) continue;
     const x = b.left + b.width / 2, y = b.top + b.height / 2;
     if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue; // inside a scroll strip: not our question here
+    const mine = (h) => h && (h === e || e.contains(h) || h.contains(e) || (e.tagName === 'LABEL' && e.control === h) || (h.tagName === 'LABEL' && h.control === e) || (h.closest('label') && h.closest('label').control === e));
     const hit = document.elementFromPoint(x, y);
-    if (!hit || hit === e || e.contains(hit) || hit.contains(e)) continue;
-    if ((e.tagName === 'LABEL' && e.control === hit) || (hit.tagName === 'LABEL' && hit.control === e) || (hit.closest('label') && hit.closest('label').control === e)) continue;
+    if (!hit || mine(hit)) continue;
+    // A big card link with avatars or buttons on top is still pressable around them: try four more points.
+    const more = [[0.2, 0.25], [0.8, 0.25], [0.2, 0.75], [0.8, 0.75]].map(([fx, fy]) => [b.left + b.width * fx, b.top + b.height * fy]).filter(([px, py]) => px >= 0 && py >= 0 && px < innerWidth && py < innerHeight);
+    if (more.some(([px, py]) => mine(document.elementFromPoint(px, py)))) continue;
     out.covered.push(`${desc(e)} is under ${hit.tagName.toLowerCase()}${cls(hit)}${hit.closest('.bnav') ? ' (the bottom menu)' : hit.closest('header') ? ' (the top bar)' : ''}`); mark(e, 'covered');
   }
   scrollTo({ left: sx, top: sy, behavior: 'instant' });
@@ -88,6 +91,8 @@ function inspectInPage({ phone }) {
     const s = getComputedStyle(e);
     if (!(s.overflowX === 'hidden' || s.overflowX === 'clip' || s.textOverflow === 'ellipsis')) continue;
     if (e.scrollWidth <= e.clientWidth + 2 || !shown(e) || skip(e) || !clean(e.innerText)) continue;
+    // A chat preview or a long name ending in “…” is shortened on purpose; on a button or chip it is still a problem.
+    if (s.textOverflow === 'ellipsis' && !e.closest('button, .btn, .chip, summary, label, [role=button], .seg')) continue;
     // only when the part that sticks out is text, not a picture or a scroll strip
     const r = e.getBoundingClientRect(); let textOut = false;
     const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
