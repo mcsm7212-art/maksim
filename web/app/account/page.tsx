@@ -7,6 +7,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, slotLabel } from '@/lib/time';
 import PhotoPicker from '@/components/PhotoPicker';
 import ProDesk from '@/components/ProDesk';
+import ProToday from '@/components/ProToday';
 import { CITIES } from '@/lib/areas';
 import { noteText } from '@/lib/notes';
 import { getLang } from '@/lib/i18n';
@@ -72,6 +73,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
       </details>}
 
       {me.pro && <>
+        <ProToday uid={me.id} tr={tr} lang={lang} />
         <ProDesk me={{ id: me.id, pro: { slug: me.pro.slug } }} row={proRow} tr={tr} lang={lang} find={sp.find} />
         {(notes ?? []).length > 0 && <details className={`card formcard notes-box${unread > 0 ? ' lit' : ''}`} style={{ marginBottom: 18 }} open={!me.pro && unread > 0}>
         <summary>

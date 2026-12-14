@@ -45,7 +45,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
       <Link href="/business/board" className="btn" style={{ marginBottom: 18 }}>{tr("Open day board")}</Link>
       {sp.error && <div className="err" role="alert">{sp.error}</div>}
 
-      <h3>{tr("Open jobs")}</h3>
+      <h3 id="jobs">{tr("Open jobs")}</h3>
       <div className="list">
         {(bookings ?? []).map((b: any) => (
           <div key={b.id} className="card formcard">
@@ -73,7 +73,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
         {!(bookings ?? []).length && <div className="card empty">{tr("No open jobs.")}</div>}
       </div>
 
-      <h3 style={{ marginTop: 30 }}>{tr("Team")}</h3>
+      <h3 id="team" style={{ marginTop: 30 }}>{tr("Team")}</h3>
       <div className="list">
         {(team ?? []).map((t) => <div key={t.id} className="card bk"><span><b>{t.display_name}</b> <span className="mu sm">· {tr(t.status === 'verified' ? 'verified pro' : 'waiting for verification')}</span></span><Link className="btn ghost sm" href={`/pro/${t.slug}`}>{tr("Profile")}</Link></div>)}
         {(invites ?? []).map((i: any) => (

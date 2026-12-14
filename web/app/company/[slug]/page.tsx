@@ -39,14 +39,25 @@ export default async function CompanyPage({ params }: Props) {
             {c.warrantyMonths > 0 && <span className="tchip"><Icon name="shield" size={15} />{tr('{n}-month labor warranty', { n: c.warrantyMonths })}</span>}
             {c.rating != null && <span className="tchip">★ {c.rating.toFixed(2)} · {tr('{n} reviews', { n: c.reviewCount })}</span>}
           </div>
-          <div className="cta2" style={{ maxWidth: 520 }}>
-            <Link className="btn" href={`/book?company=${c.slug}`}>{tr('Request a visit')} <Icon name="arrow" /></Link>
-            <Link className="btn ghost" href={`/book?company=${c.slug}&estimate=1`}>{tr('Get an estimate')}</Link>
-            <form action={startChat} style={{ gridColumn: '1/-1' }}><input type="hidden" name="company" value={c.slug} /><button className="btn ghost" style={{ width: '100%' }}><Icon name="chat" /> {tr('Chat with the office')}</button></form>
+          {/* Two ways to book a company (audit p10): leave the choice to the office, or pick the person yourself. */}
+          <div className="choose2">
+            <div className="card">
+              <b>{tr('Let the office choose')}</b>
+              <span className="mu sm">{tr('The office sends a free technician. You see who is coming in your order before the visit.')}</span>
+              <div className="cta2">
+                <Link className="btn" href={`/book?company=${c.slug}`}>{tr('Request a visit')} <Icon name="arrow" /></Link>
+                <Link className="btn ghost" href={`/book?company=${c.slug}&estimate=1`}>{tr('Get an estimate')}</Link>
+              </div>
+            </div>
+            <div className="card">
+              <b>{tr('Choose a technician yourself')}</b>
+              <span className="mu sm">{team.length ? tr('{n} technicians with photos, ratings and prices. Your request goes to the one you pick.', { n: team.length }) : tr('Technicians appear here after verification.')}</span>
+              {team.length > 0 && <a className="btn ghost" href="#team">{tr('See the team')} ↓</a>}
+            </div>
           </div>
-          <p className="mu xs" style={{ marginBottom: 0 }}>{tr('“Request a visit”: the office picks a technician and you see who is coming in your account. Or choose a technician below.')}</p>
+          <form action={startChat} style={{ maxWidth: 520, marginTop: 10 }}><input type="hidden" name="company" value={c.slug} /><button className="btn ghost" style={{ width: '100%' }}><Icon name="chat" /> {tr('Chat with the office')}</button></form>
         </div>
-        <div className="sec" style={{ paddingBottom: 0 }}>
+        <div className="sec" id="team" style={{ paddingBottom: 0 }}>
           <div className="eyebrow" style={{ color: 'var(--acc)' }}>{tr('Team')}</div><h2>{tr('Choose a technician')}</h2>
           <div className="list">{team.map((p) => <ProCard key={p.id} pro={p} />)}</div>
           {!team.length && <p className="mu">{tr('Technicians appear here after verification.')}</p>}

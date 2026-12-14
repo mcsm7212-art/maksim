@@ -1326,3 +1326,28 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 /* The hint spans the row under the first pair of buttons; dense keeps the second button next to the first. */
 .cta2:has(.cta-hint){grid-auto-flow:row dense}
 .cta2 .cta-hint{grid-column:1/-1;margin:-4px 0 2px;text-align:center}
+
+/* Pro "Today": three counts and today's visits, first in the account. */
+.today-card{margin-bottom:14px;padding:14px 16px}
+.today-h{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}
+.today-h b{font-family:var(--fd);font-size:20px}
+.today-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.today-tiles a{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;color:var(--ink);text-decoration:none;min-height:64px}
+.today-tiles a b{font-size:24px;line-height:1}
+.today-tiles a span{font-size:12.5px;color:var(--mu);line-height:1.25}
+.today-tiles a.hot{border-color:var(--cu);background:color-mix(in srgb,var(--cu) 10%,transparent)}
+.today-tiles a.hot b{color:var(--cu-l)}
+.today-list{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.today-list a{display:flex;gap:10px;align-items:baseline;padding:10px 12px;border-radius:10px;background:var(--card2);color:var(--ink);text-decoration:none;min-height:44px}
+.today-list a .num{color:var(--cu-l);min-width:64px}
+.today-list a span:nth-child(2){flex:1;min-width:0}
+
+/* Company page: office picks / you pick. */
+.choose2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
+.choose2>.card{display:flex;flex-direction:column;gap:8px;padding:14px 16px}
+.choose2 .cta2{margin-top:auto}
+.choose2>.card>.btn{margin-top:auto;align-self:flex-start}
+@media (max-width:760px){.choose2{grid-template-columns:1fr}}
+
+/* Join page: what a pro gets from the first job. */
+.firstjob{margin:6px 0 0;padding-left:20px;max-width:70ch;display:flex;flex-direction:column;gap:6px}

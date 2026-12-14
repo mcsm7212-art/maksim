@@ -9,20 +9,29 @@ export default async function Join() {
     <section className="sec pad"><div className="in">
       <div className="eyebrow">{tr("For pros & companies")}</div>
       <h2>{tr("No lead fees. Free during the launch.")}</h2>
-      <p style={{ fontSize: 18, margin: '0 0 8px' }}><b>{tr('Not a lead auction.')}</b> {tr('A client’s request is never sold to pros who then race to call first. The client picks pros by name, at most three, and you see how many got the request.')}</p>
-      <p className="mu" style={{ maxWidth: '62ch' }}>{tr("Clients choose you by name. A request is never passed to anyone the client did not pick, and you never pay for it. Your reviews, job counts and skills stay with you.")}</p>
-      <div className="note" style={{ margin: '14px 0 4px', maxWidth: '70ch' }}>
-        <b>{tr("Free during the launch")}</b><br />
-        {tr("Right now NovaFides charges nothing: no subscription, no lead fees, no card needed. A subscription will start only later, and only after we notify every pro by email and in the account at least 30 days in advance, with the exact start date. Pros who join now keep special terms.")}
-      </div>
-      <div className="grid2" style={{ marginTop: 18 }}>
+      <div className="grid3 joinroles" style={{ marginTop: 14 }}>
         <Link href="/join/pro" className="card trade"><span className="ic"><Icon name="tool" size={24} /></span><h3>{tr("Independent pro")}</h3>
           <span className="mu sm">{tr("You work for yourself. Set your own prices, schedule and service levels. CSLB license required for plumbing and electrical.")}</span>
           <span className="btn sm" style={{ marginTop: 'auto', alignSelf: 'flex-start' }}>{tr("Create pro profile")}</span></Link>
         <Link href="/join/company" className="card trade"><span className="ic"><Icon name="shield" size={24} /></span><h3>{tr("Company")}</h3>
           <span className="mu sm">{tr("Your brand colors, your team. Clients chat with your office, book a technician or let you assign one.")}</span>
           <span className="btn sm" style={{ marginTop: 'auto', alignSelf: 'flex-start' }}>{tr("Register company")}</span></Link>
+        <div className="card trade"><span className="ic"><Icon name="build" size={24} /></span><h3>{tr("Technician at a company")}</h3>
+          <span className="mu sm">{tr("Your office adds you. Ask the office for an invite link: you open it, check the prepared profile, add a photo and join the team.")}</span></div>
       </div>
+      <p style={{ fontSize: 18, margin: '22px 0 8px' }}><b>{tr('Not a lead auction.')}</b> {tr('A client’s request is never sold to pros who then race to call first. The client picks pros by name, at most three, and you see how many got the request.')}</p>
+      <p className="mu" style={{ maxWidth: '62ch' }}>{tr("Clients choose you by name. A request is never passed to anyone the client did not pick, and you never pay for it. Your reviews, job counts and skills stay with you.")}</p>
+      <div className="note" style={{ margin: '14px 0 4px', maxWidth: '70ch' }}>
+        <b>{tr("Free during the launch")}</b><br />
+        {tr("Right now NovaFides charges nothing: no subscription, no lead fees, no card needed. A subscription will start only later, and only after we notify every pro by email and in the account at least 30 days in advance, with the exact start date and price. Pros who join during the launch will be offered better terms than later sign-ups; the details come in that same notice.")}
+      </div>
+      <h3 style={{ marginTop: 26 }}>{tr('What you get from the first job')}</h3>
+      <ul className="firstjob">
+        <li>{tr('A review from a real NovaFides job, tied to that job: it can only come from the client you worked for.')}</li>
+        <li>{tr('A job counter and a work passport on your page, built from finished jobs.')}</li>
+        <li>{tr('The client can save you and book you again in one tap.')}</li>
+        <li>{tr('Your calendar, quotes and invoices in one place, free during the launch.')}</li>
+      </ul>
       <h3 style={{ marginTop: 30 }}>{tr('How sign-up works')}</h3>
       <div className="steps-reg">
         <div className="card"><b>👤 {tr('Client')}</b><ol>
@@ -36,7 +45,6 @@ export default async function Join() {
           <li>{tr('Add technicians on the Business page: fill in a technician’s name and trade yourself, or just create an invite link.')}</li>
           <li>{tr('Send the link by text or email. The technician opens it, checks the prepared profile, adds a photo and joins your team.')}</li></ol></div>
       </div>
-      <p className="mu sm" style={{ marginTop: 18 }}>{tr("Technician at a company? Ask your office for an invite link.")}</p>
-    </div></section>
+          </div></section>
   );
 }
