@@ -594,6 +594,13 @@ function activity() {
   for (const [k, q] of Object.entries(Q)) { try { out[k] = Number(sql(q)); } catch { out[k] = '—'; } }
   return out;
 }
+/** Where client↔pro conversations stop: unanswered chats, quotes nobody accepted, finished jobs without a review. */
+function funnel() {
+  try {
+    return execFileSync('psql', ['-h', '127.0.0.1', '-U', 'postgres', '-tA', '-F', '\t', '-f', path.join(__dirname, 'funnel.sql')], { env: { ...process.env, PGPASSWORD: 'postgres' } })
+      .toString().trim().split('\n').map((l) => l.split('\t'));
+  } catch { return []; }
+}
 function save(extra = {}) {
   const groups = [...FINDINGS.values()].map((g) => ({ ...g, bots: [...g.bots], langs: [...g.langs], devices: [...g.devices] }));
   const data = { at: new Date().toISOString(), stats: STATS, groups, ...extra };
@@ -610,7 +617,7 @@ async function run() {
   for (let round = 1; round <= ROUNDS; round++) {
     const r0 = Date.now();
     await pool(shuffle(bots), CONC, (b) => turn(browser, devices, b, bots, round, K));
-    const act = activity(); rounds.push({ round, seconds: Math.round((Date.now() - r0) / 1000), activity: act });
+    const act = activity(); rounds.push({ round, seconds: Math.round((Date.now() - r0) / 1000), activity: act, funnel: funnel() });
     console.log(`round ${round}: ${Math.round((Date.now() - r0) / 1000)}s · ${FINDINGS.size} kinds of findings · ${Object.entries(act).map(([k, v]) => `${k} ${v}`).join(', ')}`);
     save({ rounds, minutes: Math.round((Date.now() - t0) / 60000) });
   }
@@ -638,6 +645,7 @@ h1{font-size:24px}table{border-collapse:collapse;width:100%;font-size:13px}td,th
 .tile{border:1px solid var(--line);border-radius:10px;padding:8px}.tile b{font-size:20px;display:block}details{margin:2px 0}code{font-size:12px;word-break:break-all}</style></head><body><main>
 <h1>Bot swarm report</h1><p class="mu">${h(data.at)} · ${N_PRO} pros and ${N_CLI} clients · ${(data.rounds || []).length} rounds · ${data.minutes ?? '?'} min</p>
 <h2>What the bots did together</h2><div class="grid">${Object.entries(last).map(([k, v]) => `<div class="tile"><b>${h(v)}</b>${h(k)}</div>`).join('')}</div>
+${(data.rounds || []).at(-1)?.funnel?.length ? `<h2>Where client–pro talks stop</h2><table>${data.rounds.at(-1).funnel.map(([k, v]) => `<tr><td>${h(k)}</td><td>${h(v ?? '')}</td></tr>`).join('')}</table>` : ''}
 <h2>Findings (${groups.length} kinds, ${groups.reduce((s, g) => s + g.count, 0)} times)</h2>
 <table><tr><th>Kind</th><th>Where</th><th>What</th><th>Times</th><th>Bots</th><th>Seen by</th></tr>
 ${groups.map((g) => `<tr><td class="k${KIND[g.kind]?.[1] ?? 4}">${h(KIND[g.kind]?.[0] ?? g.kind)}</td><td><code>${h(g.page)}</code></td><td>${h(g.msg)}
