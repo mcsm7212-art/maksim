@@ -171,7 +171,7 @@ class Bot {
         if (lang !== 'en') {
           const own = lang === 'ru' ? /[а-яё]/i : /[áéíóúñ¿¡]|\b(el|la|los|las|de|del|que|y|en|su|para|con|por|un|una|es|no|sus|mis|al)\b/i;
           const eng = /\b(the|your|you|and|with|for|this|from|to|of|is|are|not|on|in|my|now|here|what|how|will|can|be)\b/gi;
-          const skip = '.post, .msg, .bubble, .cmt, .lpost p, .review, .rv, .bio, .quote, code, .reply, .q-body, .ans, [data-user]';
+          const skip = '.post, .msg, .bubble, .cmt, .lpost p, .review, .rv, .bio, .quote, code, .reply, .q-body, .ans, [data-user], [lang="en"]:not(html)';
           o.untr = [...new Set([...document.querySelectorAll('button, label, summary, h1, h2, h3, .eyebrow, th, a.btn, .chip, .note, legend, .mu, p')]
             .filter((e) => vis(e) && !e.closest(skip)).map((e) => (e.innerText || '').trim().split('\n')[0])
             .filter((s) => s.length > 6 && s.length < 140 && !own.test(s) && (s.match(eng) || []).length >= 2))].slice(0, 4);

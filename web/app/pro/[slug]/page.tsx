@@ -265,8 +265,8 @@ export default async function ProPage({ params, searchParams }: Props) {
 
         {(pro.bio || pro.experience) && <div className="blk">
           <h2>{tr('About {name}', { name: first })}</h2>
-          {pro.bio && <p style={{ margin: '0 0 10px' }}>{pro.bio}</p>}
-          {pro.experience && <p className="mu" style={{ margin: 0 }}>{pro.experience}</p>}
+          {pro.bio && <p lang="en" style={{ margin: '0 0 10px' }}>{pro.bio}</p>}
+          {pro.experience && <p lang="en" className="mu" style={{ margin: 0 }}>{pro.experience}</p>}
         </div>}
 
         {pro.serviceArea && <div className="blk">
