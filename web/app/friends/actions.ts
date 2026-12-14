@@ -25,8 +25,10 @@ export async function removeHelper(f: FormData) {
 }
 export async function saveHelperNote(f: FormData) {
   if (!isLive()) return; const { me, sb } = await pro();
-  await sb.from('pro_helpers').update({ note: String(f.get('note') ?? '').trim().slice(0, 200) }).eq('pro_id', me.id).eq('helper_id', String(f.get('id')));
+  const id = String(f.get('id'));
+  await sb.from('pro_helpers').update({ note: String(f.get('note') ?? '').trim().slice(0, 200) }).eq('pro_id', me.id).eq('helper_id', id);
   revalidatePath('/friends');
+  redirect(`/friends?${new URLSearchParams({ tab: 'helpers', ok: id })}`); // show "Saved" on that row
 }
 
 // Useful stores and tools: advice for pros of my trade.

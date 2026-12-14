@@ -18,7 +18,7 @@ export const metadata = { title: 'My pro friends', robots: { index: false } };
 export const dynamic = 'force-dynamic';
 
 /** The pro's own corner: avatar, friends (who is online), friend requests, a feed and photos that only friends see. */
-export default async function Friends({ searchParams }: { searchParams: Promise<{ find?: string; tab?: string; v?: string; err?: string }> }) {
+export default async function Friends({ searchParams }: { searchParams: Promise<{ find?: string; tab?: string; v?: string; err?: string; ok?: string }> }) {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('My pro friends')}</h2><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/friends');
@@ -162,7 +162,8 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
             {([['all', 'Any verified pro can message me'], ['contacts', 'Only colleagues from my list'], ['off', 'Nobody: colleague chat is off']] as const).map(([v, l]) => (
               <label key={v} className="sm" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="radio" name="mode" value={v} defaultChecked={(row?.colleague_chat ?? 'all') === v} /> {tr(l)}</label>))}
             <span className="mu xs">{tr('Clients can always message you. Turning this off also stops replies in old chats with colleagues.')}</span>
-            <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
+            <input type="hidden" name="back" value="/friends?tab=friends&ok=chat" />
+            <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><button className="btn sm">{tr('Save')}</button>{sp.ok === 'chat' && <span className="okmsg xs" role="status">✓ {tr('Saved.')}</span>}</span>
           </form>
       </div>}
 
@@ -186,7 +187,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
                   <form action={startChat}><input type="hidden" name="pro" value={f.slug} /><button className="btn ghost sm" title={tr('Message')}>💬 {tr('Message')}</button></form>
                   <form action={removeHelper}><input type="hidden" name="id" value={f.id} /><button className="btn ghost sm" title={tr('Remove from my list')} aria-label={tr('Remove from my list')}>✕</button></form>
                 </Person>
-                <form action={saveHelperNote} className="fr-note"><input type="hidden" name="id" value={f.id} /><input className="inp" name="note" defaultValue={note} maxLength={200} placeholder={tr('My note: e.g. good with panels, call after 5pm')} aria-label={tr('My note')} /><button className="btn ghost sm">{tr('Save')}</button></form>
+                <form action={saveHelperNote} className="fr-note"><input type="hidden" name="id" value={f.id} /><input className="inp" name="note" defaultValue={note} maxLength={200} placeholder={tr('My note: e.g. good with panels, call after 5pm')} aria-label={tr('My note')} /><button className="btn ghost sm">{tr('Save')}</button>{sp.ok === f.id && <span className="okmsg xs" role="status">✓ {tr('Saved.')}</span>}</form>
               </div>))}
           </div>))}
         {!helpers.length && <div className="card empty">{tr('Your list is empty. Find a pro by name above and add them.')}</div>}

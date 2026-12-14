@@ -51,6 +51,9 @@ export async function setColleagueChat(f: FormData) {
   const v = String(f.get('mode'));
   if (['all', 'contacts', 'off'].includes(v)) await sb.from('pros').update({ colleague_chat: v }).eq('id', me.id);
   revalidatePath('/account/work'); revalidatePath('/friends');
+  // From the friends page: come back with a visible "Saved" (bots: the button seemed to do nothing).
+  const back = String(f.get('back') ?? '');
+  if (/^\/friends\?[\w=&]*$/.test(back)) redirect(back);
 }
 
 export async function toggleColleague(f: FormData) {

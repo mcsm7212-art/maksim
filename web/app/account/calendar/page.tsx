@@ -41,7 +41,7 @@ export default async function CalendarPage() {
           <div className="chips"><a className="btn sm" href={feed.replace(/^https?:/, 'webcal:')}>{tr('Open in Apple Calendar')}</a>
             <a className="btn ghost sm" href={`https://calendar.google.com/calendar/r?cid=${encodeURIComponent(feed.replace(/^https?:/, 'webcal:'))}`} target="_blank" rel="noreferrer">{tr('Add to Google Calendar')}</a></div>
           <span className="mu xs">{tr('Keep this link private: anyone with it can see your job times and addresses.')}</span>
-          <form action={makeFeedLink}><button className="btn ghost sm">{tr('Make a new link (the old one stops working)')}</button></form>
+          <form action={makeFeedLink}><button className="btn ghost sm wrapbtn">{tr('Make a new link (the old one stops working)')}</button></form>
         </> : <form action={makeFeedLink}><button className="btn">{tr('Create my calendar link')}</button></form>}
       </div>
 

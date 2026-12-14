@@ -45,6 +45,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const name = pro?.name ?? company!.name;
   const price = (id: string) => { const s = serviceById(id); return s ? (pro ? priceFor(pro, id) : roundPrice(marketMid(s))) : null; };
   const demo = pro?.isDemo;
+  const paused = Boolean(pro && !pro.isDemo && !pro.accepting && !estimate);
 
   const cityStep = (n: number) => (
     <div className="card step">
@@ -84,9 +85,17 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         <img src={refPost?.photos[0] ?? refPhoto?.url ?? ''} alt="" />
         <span><span className="mu xs">{tr('Like this job of {name}', { name: pro?.name.split(' ')[0] ?? name })}</span><br />{refPost?.body ? <span className="sm">{refPost.body.slice(0, 160)}</span> : svc && <b>{svcName(svc, lang)}</b>}</span>
       </div>}
+      {/* Paused pro (bots: "no free day to pick"): say why the calendar is empty and offer the ways that still work. */}
+      {paused && <div className="card formcard" role="status" style={{ marginBottom: 16 }}>
+        <b>⏸ {tr('{name} is not taking new jobs right now, so there are no free times to book.', { name: name.split(' ')[0] })}</b>
+        <div className="chips">
+          <Link className="btn sm" href={`/search?${new URLSearchParams(svc ? { svc: svc.id } : { trade: pro!.trade })}`}>{tr('Find another pro for this job')} →</Link>
+          <Link className="btn ghost sm" href={`/book?${new URLSearchParams({ pro: pro!.slug, estimate: '1', ...(svc ? { svc: svc.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}) })}`}>{tr('Ask for an estimate: they answer when they are back')}</Link>
+        </div>
+      </div>}
       {demo && <div className="note" style={{ marginBottom: 16 }}>🧪 {tr('This is an example profile: the form shows how it works, but sending is turned off. With a real pro, your request goes to them.')}</div>}
 
-      {<BookForm off={Boolean(demo)} cta={estimate ? tr('Send to {name}', { name: name.split(' ')[0] }) : pro ? tr('Send booking request') : tr('Request a visit')}
+      {<BookForm off={Boolean(demo) || paused} cta={estimate ? tr('Send to {name}', { name: name.split(' ')[0] }) : pro ? tr('Send booking request') : tr('Request a visit')}
         hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(sp.ref ? { ref: sp.ref } : {}) }}
         summary={{ mode, to: name, svc: svc?.id, t: sp.t, trip: pro ? tr('{fee}, credited if you hire', { fee: usd(pro.tripFee) }) : tr('Set by the company'),
           urgent: pro?.urgent && pro.urgentFee ? `+${usd(pro.urgentFee)}` : undefined,

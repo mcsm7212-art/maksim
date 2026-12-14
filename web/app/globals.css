@@ -1446,3 +1446,6 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 /* The big "INDEPENDENT / PLUMBING." lines: the longest word always fits the column (Spanish and Russian words are long) */
 .ph3>div:first-child{container-type:inline-size}
 .phero2 .pco{font-size:min(clamp(46px,6.2vw,80px),calc(100cqw / (var(--pl,10) * .62)))}
+
+/* Bots, run 3 */
+.fr-name a{display:inline-block;padding:10px 0;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}

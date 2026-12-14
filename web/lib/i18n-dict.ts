@@ -2452,6 +2452,9 @@ export const ES: Record<string, string> = {
 "Next pro": "Siguiente profesional",
 "Other pros for this job": "Otros profesionales para este trabajo",
 "Ask the pro": "Preguntar al profesional",
+"{name} is not taking new jobs right now, so there are no free times to book.": "{name} no acepta trabajos nuevos por ahora, así que no hay horarios libres para reservar.",
+"Find another pro for this job": "Buscar otro profesional para este trabajo",
+"Ask for an estimate: they answer when they are back": "Pedir un presupuesto: responderá cuando vuelva",
 };
 
 export const RU: Record<string, string> = {
@@ -4907,4 +4910,7 @@ export const RU: Record<string, string> = {
 "Next pro": "Следующий мастер",
 "Other pros for this job": "Другие мастера для этой работы",
 "Ask the pro": "Спросить мастера",
+"{name} is not taking new jobs right now, so there are no free times to book.": "{name} сейчас не берёт новые заказы, поэтому свободного времени для записи нет.",
+"Find another pro for this job": "Найти другого мастера на эту работу",
+"Ask for an estimate: they answer when they are back": "Запросить оценку: мастер ответит, когда вернётся",
 };
