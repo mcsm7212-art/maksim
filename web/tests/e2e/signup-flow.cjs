@@ -585,6 +585,30 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.goto(B+'/messages/'+hConv);await s.waitForSelector('text=The client agreed: the job went to Tom Tech.');
  await t.goto(c.url());await t.waitForSelector('text=Passed on by Max Solo');
  step('pass the job: Max suggests Tom, Tom sees nothing until Anna agrees; then a chat with Tom opens with the note, and both pros are told');
+ // pro network: "Pros I need" from a pro's own page, help on a job from a client chat, a pro sent to a neighbor
+ {sql("delete from pro_helpers");const tomSlug=sql("select slug from pros where id='"+tomId2+"'");
+  const anId=sql("select id from auth.users where email='client@test.local'"),giId=sql("select id from auth.users where email='gina@test.dev'");
+  await s.goto(B+'/pro/'+tomSlug);await s.click('button:has-text("Add to Pros I need")');await s.waitForSelector('a.btn:has-text("In my Pros I need")');
+  if(sql("select count(*) from pro_helpers where helper_id='"+tomId2+"'")!=='1')throw new Error('Pros I need not saved from the pro page');
+  await s.goto(B+'/messages/'+hConv);await s.click('#help summary');await s.selectOption('#help select[name=to]','pro:'+tomSlug);
+  await s.fill('#help textarea[name=note]','Panel swap in San Carlos on Friday, need a hand for 2 hours.');await s.click('#help button:has-text("Send to my colleague")');
+  await s.waitForURL(/sent=help/);const helpConv=new URL(s.url()).pathname.split('/').pop();
+  if(helpConv===hConv)throw new Error('the help request went into the client chat');
+  const hb=sql("select body||'|'||flagged::text from messages where conversation_id='"+helpConv+"' order by id desc limit 1");
+  if(!hb.startsWith('🧰 Can you help me on a job?')||!hb.includes('Panel swap')||/Anna|client@test/.test(hb))throw new Error('help message is wrong: '+hb);
+  await t.goto(B+'/messages/'+helpConv);await t.waitForSelector('text=Panel swap in San Carlos');
+  sql("insert into neighbor_settings (user_id,open,city,scope) values ('"+anId+"',true,'San Carlos','city'),('"+giId+"',true,'San Carlos','city') on conflict (user_id) do update set open=true, city='San Carlos', scope='city', interests='{}'");
+  const nConv=sql("insert into conversations (client_id,peer_id) values ('"+anId+"','"+giId+"') returning id").split('\n')[0];
+  await c.goto(B+'/pro/'+sql("select slug from pros where id='"+maxId+"'"));await c.click('details.send-pro > summary');
+  await c.selectOption('details.send-pro select[name=to]','conv:'+nConv);await c.fill('details.send-pro input[name=note]','Fixed my water heater, fair price.');await c.click('details.send-pro button:has-text("Send in a chat")');
+  await c.waitForURL(u=>u.pathname==='/messages/'+nConv);await c.waitForSelector('a.chat-link');
+  const lk=await c.getAttribute('a.chat-link','href');if(!/^\/[a-z0-9-]+$/.test(lk))throw new Error('the pro link in the chat is not a site path: '+lk);
+  if(sql("select flagged::text from messages where conversation_id='"+nConv+"' order by id desc limit 1")!=='false')throw new Error('a NovaFides link was flagged as contact details');
+  sql("insert into messages (conversation_id,sender_id,body) values ('"+nConv+"','"+anId+"','see https://novafides.pro.example.com/x')");
+  if(sql("select flagged::text from messages where conversation_id='"+nConv+"' order by id desc limit 1")!=='true')throw new Error('a look-alike link was not flagged');
+  await c.goto(B+'/messages');for(const x of ['Neighbors','My pros'])if(!(await c.textContent('.social-strip')).includes(x))throw new Error('Messages lacks the '+x+' shortcut');
+  await s.goto(B+'/messages');for(const x of ['Friends','Pros I need','All pros'])if(!(await s.textContent('.social-strip')).includes(x))throw new Error('pro Messages lacks the '+x+' shortcut');
+  step('pro network: Max keeps Tom in Pros I need from Tom\u2019s page and asks him to help on a job (no client details); Anna sends Max to her neighbor as a link that opens here and is not flagged; Messages has the social shortcuts');}
  // "My pros" by link
  sql("insert into pro_saves (user_id,pro_id,status) select u.id,'"+maxId+"','saved' from auth.users u where u.email='client@test.local' on conflict (user_id,pro_id) do update set status='saved'");
  await c.goto(B+'/my-pros');await c.click('.share-list button:has-text("Create a link")');await c.waitForSelector('.share-list code');

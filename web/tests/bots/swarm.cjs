@@ -837,14 +837,15 @@ async function sweep() {
     client: ['/', '/my-pros', '/messages', '/orders', '/account', '/neighbors', '/my-home', '/feed', '/questions', '/account/contact', `/pro/${pro.slug}`, `/book?pro=${pro.slug}&estimate=1`, '/ask'],
     pro: ['/account', '/orders', '/account/calendar', '/messages', '/messages?shelf=other', '/account/profile', '/friends', '/friends?tab=friends', '/friends?tab=helpers', '/friends?tab=stores', '/friends?tab=tools', '/lounge', '/account/work', '/account/reviews', '/account/clients', `/pro/${bots.find((x) => x.role === 'pro' && x.id !== pro.id && x.trade !== pro.trade).slug}`],
   };
-  const combos = [['phone', 'en'], ['computer', 'en'], ['phone', 'ru'], ['phone', 'es'], ['computer', 'ru']];
-  const jobs = []; for (const who of ['guest', 'client', 'pro']) for (const [dev, lang] of combos) jobs.push({ who, dev, lang });
+  const combos = [['phone', 'en'], ['computer', 'en'], ['phone', 'ru'], ['phone', 'es'], ['computer', 'ru'], ['phone', 'en', 'light'], ['computer', 'es', 'light']];
+  const jobs = []; for (const who of ['guest', 'client', 'pro']) for (const [dev, lang, theme] of combos) jobs.push({ who, dev, lang, theme });
   const browser = await chromium.launch(); const t0 = Date.now();
-  await pool(jobs, Number(process.env.CONC || 3), async ({ who, dev, lang }) => {
+  await pool(jobs, Number(process.env.CONC || 3), async ({ who, dev, lang, theme }) => {
     const base = who === 'pro' ? pro : who === 'client' ? client : { email: 'guest', role: 'guest', n: 0 };
-    const b = { ...base, lang, mobile: dev === 'phone', role: who };
+    const b = { ...base, lang, mobile: dev === 'phone', role: theme ? `${who} (light theme)` : who };
     const ctx = await browser.newContext(dev === 'phone' ? { ...devices['iPhone 13'] } : { viewport: { width: 1280, height: 900 } });
-    await ctx.addCookies([...(who === 'guest' ? [] : await cookiesFor(base, K)), { name: 'lang', value: lang, domain: 'localhost', path: '/', sameSite: 'Lax' }]);
+    await ctx.addCookies([...(who === 'guest' ? [] : await cookiesFor(base, K)), { name: 'lang', value: lang, domain: 'localhost', path: '/', sameSite: 'Lax' },
+      ...(theme ? [{ name: 'theme', value: theme, domain: 'localhost', path: '/', sameSite: 'Lax' }] : [])]);
     ctx.setDefaultTimeout(10000); await ctx.addInitScript(INSPECT_INIT);
     await ctx.route((u) => !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(u.href), (r) => r.abort());
     const page = await ctx.newPage(); const t = new Bot(b, page, 0);
@@ -856,7 +857,7 @@ async function sweep() {
       const links = await page.$$eval('a[href^="/"]', (as) => as.filter((a) => a.offsetParent).map((a) => a.getAttribute('href'))).catch(() => []);
       for (const l of links) if (!DENY_LINK.test(l) && !done.has(normPath(l))) queue.push(l.split('#')[0]);
     }
-    console.log(`${who} · ${dev} · ${lang}: ${done.size} pages`);
+    console.log(`${who} · ${dev} · ${lang}${theme ? ' · ' + theme : ''}: ${done.size} pages`);
     await ctx.close().catch(() => {});
   });
   await browser.close();
