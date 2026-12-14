@@ -1360,3 +1360,10 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 /* Business page: invite and team stages. */
 .inv-steps{display:inline-flex;flex-wrap:wrap;gap:4px 12px;margin:4px 0 6px;color:var(--mu2)}
 .inv-steps .on{color:var(--ok)}
+.today-next{display:block;margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--card2);color:var(--ink);text-decoration:none}
+.today-next b{color:var(--cu-l)}
+
+/* Pro page: back to the results list, or other pros when opened directly. */
+.backrow{padding-top:10px;position:relative;z-index:3}
+.backlink{display:inline-block;background:none;border:0;padding:12px 0;margin:-4px 0 -12px;color:var(--mu);font:inherit;font-size:14px;cursor:pointer;text-decoration:none}
+.backlink:hover{color:var(--ink)}

@@ -13,12 +13,14 @@ export default async function ProToday({ uid, tr, lang }: { uid: string; tr: T; 
   const sb = await supabaseServer();
   const n = pacificParts(new Date());
   const from = atPacific(n.y, n.m, n.d, 0).toISOString(); const to = atPacific(n.y, n.m, n.d + 1, 0).toISOString();
-  const [{ data: visits }, { count: toConfirm }, { data: convs }] = await Promise.all([
+  const [{ data: visits }, { count: toConfirm }, { data: convs }, { data: nextUp }] = await Promise.all([
     sb.from('bookings').select('id, service_id, starts_at, status, client:profiles!bookings_client_id_fkey(full_name)')
       .eq('pro_id', uid).in('status', ['confirmed', 'on_the_way', 'in_progress']).gte('starts_at', from).lt('starts_at', to).order('starts_at'),
     sb.from('bookings').select('id', { count: 'exact', head: true }).eq('pro_id', uid).eq('status', 'requested'),
     sb.from('conversations').select('id, messages(sender_id, created_at, auto), quotes(created_at)')
       .eq('pro_id', uid).is('peer_id', null).order('last_message_at', { ascending: false }).limit(50),
+    // With no visits today the card opens on the nearest one.
+    sb.from('bookings').select('id, service_id, starts_at').eq('pro_id', uid).in('status', ['confirmed', 'on_the_way']).gte('starts_at', to).order('starts_at').limit(1),
   ]);
   const waiting = (convs ?? []).filter((c: any) => {
     const real = (c.messages ?? []).filter((m: any) => !m.auto);
@@ -43,7 +45,8 @@ export default async function ProToday({ uid, tr, lang }: { uid: string; tr: T; 
         <li key={v.id}><Link href={`/orders/${v.id}`}><span className="num">{slotLabel(v.starts_at, tr)[1]}</span>
           <span>{svcName(serviceById(v.service_id ?? ''), lang) || tr('Estimate visit')}</span>
           <span className="mu">{String(v.client?.full_name ?? '').split(' ')[0]}</span></Link></li>))}</ul>}
-      {!list.length && !toConfirm && !waiting && <span className="mu sm">{tr('Nothing waits for you right now. New requests and messages show up here.')}</span>}
+      {!list.length && (nextUp ?? [])[0] && <Link className="today-next" href={`/orders/${(nextUp as any[])[0].id}`}>{tr('Next visit')}: <b>{slotLabel((nextUp as any[])[0].starts_at, tr).join(' ')}</b> · {svcName(serviceById((nextUp as any[])[0].service_id ?? ''), lang) || tr('Estimate visit')}</Link>}
+      {!list.length && !(nextUp ?? []).length && !toConfirm && !waiting && <span className="mu sm">{tr('Nothing waits for you right now. New requests and messages show up here.')}</span>}
     </div>
   );
 }

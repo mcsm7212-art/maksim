@@ -2401,6 +2401,12 @@ export const ES: Record<string, string> = {
 "Joined the team": "Se unió al equipo",
 "Verified": "Verificado",
 "Link works until {date}": "El enlace funciona hasta el {date}",
+"Only you see this: level and detailed skill scores appear after {jobs} jobs and {reviews} reviews on NovaFides.": "Solo usted ve esto: el nivel y las calificaciones detalladas aparecen después de {jobs} trabajos y {reviews} reseñas en NovaFides.",
+"Added by the pro": "Agregado por el profesional",
+"Next visit": "Próxima visita",
+"To confirm": "Por confirmar",
+"Back to results": "Volver a los resultados",
+"Find other pros": "Buscar otros profesionales",
 };
 
 export const RU: Record<string, string> = {
@@ -4805,4 +4811,10 @@ export const RU: Record<string, string> = {
 "Joined the team": "Вступил в команду",
 "Verified": "Проверен",
 "Link works until {date}": "Ссылка действует до {date}",
+"Only you see this: level and detailed skill scores appear after {jobs} jobs and {reviews} reviews on NovaFides.": "Это видите только вы: уровень и подробные оценки навыков появятся после {jobs} заказов и {reviews} отзывов на NovaFides.",
+"Added by the pro": "Добавил мастер",
+"Next visit": "Ближайший визит",
+"To confirm": "Ждут подтверждения",
+"Back to results": "К результатам",
+"Find other pros": "Найти других мастеров",
 };

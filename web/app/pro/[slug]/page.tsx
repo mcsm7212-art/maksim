@@ -3,6 +3,7 @@ import Ic3d from '@/components/Ic3d';
 import { notFound } from 'next/navigation';
 import Figure from '@/components/Figure';
 import Icon from '@/components/Icon';
+import BackToResults from '@/components/BackToResults';
 import { priceFor } from '@/components/ProCard';
 import SkillPassport, { type SkillRow } from '@/components/SkillPassport';
 import WorkPhotos from '@/components/WorkPhotos';
@@ -143,6 +144,7 @@ export default async function ProPage({ params, searchParams }: Props) {
       <div className="pad"><div className="in" style={{ maxWidth: 1040, paddingBottom: 40 }}>
 
         {pro.isDemo && <div className="note demo-note" style={{ marginTop: 12 }}>🧪 <b>{tr('Demo profile')}</b> · {tr('This is an example profile. It shows how NovaFides works; requests cannot be sent to it.')} <Link href="/search">{tr('Find a pro')}</Link></div>}
+        {!isOwner && <div className="backrow"><BackToResults fallback={`/search?trade=${pro.trade}${selSvc ? `&svc=${selSvc.id}` : ''}`} /></div>}
         <div className="ph3 phero2">
           <div style={{ minWidth: 0 }}>
             <div className="eyerow"><i />{tr('Your pro. Their reputation.')}</div>
@@ -361,7 +363,8 @@ export default async function ProPage({ params, searchParams }: Props) {
           <div className="list">
             {!pro.reviews.length && <p className="mu">{tr('No reviews yet. Reviews come only from clients who booked {name} here.', { name: first })}</p>}
           </div>
-          {!stats && <p className="mu xs" style={{ marginTop: 14 }}>{tr('Level and detailed skill scores appear after {jobs} jobs and {reviews} reviews on NovaFides.', { jobs: STATS_MIN_JOBS, reviews: STATS_MIN_REVIEWS })}</p>}
+          {/* Progress to detailed scores is the owner's business (audit p9): clients see the reviews and jobs that exist now. */}
+          {!stats && isOwner && <p className="mu xs" style={{ marginTop: 14 }}>{tr('Only you see this: level and detailed skill scores appear after {jobs} jobs and {reviews} reviews on NovaFides.', { jobs: STATS_MIN_JOBS, reviews: STATS_MIN_REVIEWS })}</p>}
         </div>
         {(outside ?? []).length > 0 && <div className="blk" id="outside" style={{ scrollMarginTop: 90 }}>
           <h2>{tr('Work outside NovaFides')} <small>{(outside ?? []).length}</small></h2>

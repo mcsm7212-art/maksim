@@ -46,8 +46,11 @@ export default async function Business({ searchParams }: { searchParams: Promise
       {sp.error && <div className="err" role="alert">{sp.error}</div>}
 
       <h3 id="jobs">{tr("Open jobs")}</h3>
+      {/* Unassigned first, then visits nobody confirmed yet (audit p10): what needs the office now is on top. */}
+      {(() => { const un = (bookings ?? []).filter((b: any) => !b.pro).length; const rq = (bookings ?? []).filter((b: any) => b.pro && b.status === 'requested').length;
+        return (un > 0 || rq > 0) && <p className="sm" style={{ margin: '-4px 0 10px' }}>{un > 0 && <span className="badge p">{tr('Unassigned')}: {un}</span>} {rq > 0 && <span className="badge cu">{tr('To confirm')}: {rq}</span>}</p>; })()}
       <div className="list">
-        {(bookings ?? []).map((b: any) => (
+        {[...(bookings ?? [])].sort((x: any, y: any) => (x.pro ? (x.status === 'requested' ? 1 : 2) : 0) - (y.pro ? (y.status === 'requested' ? 1 : 2) : 0)).map((b: any) => (
           <div key={b.id} className="card formcard">
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
               <span><span className="status">{tr(STATUS[b.status])}</span>
