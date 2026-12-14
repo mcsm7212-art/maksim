@@ -116,6 +116,7 @@ const tr = (lang, en) => (lang === 'en' ? en : dict()[lang][en] ?? en);
 const rx = (lang, ...ens) => new RegExp(ens.flatMap((en) => [...new Set([tr(lang, en), en])]).map((t) => esc(t).replace(/\\\{\w+\\\}/g, '.*')).join('|'), 'i');
 
 // ───────── findings ─────────
+const SKIP = Symbol('skip');
 const FINDINGS = new Map(); const STATS = {}; let shotN = 0; const INSPECTED = new Set(); const PAGES = new Map();
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 let SLUGS = new Set();
@@ -207,7 +208,8 @@ class Bot {
   /** One named step. A step that cannot be done is the most useful finding: a real person would be stuck there too. */
   async act(label, fn) {
     const t0 = Date.now();
-    try { await fn(); this.log(`✓ ${label}`); stat(label, true, Date.now() - t0); return true; }
+    // A step may return SKIP when there was nothing to do (no friends yet, no free day): not counted either way.
+    try { if ((await fn()) === SKIP) return false; this.log(`✓ ${label}`); stat(label, true, Date.now() - t0); return true; }
     catch (e) {
       const lines = e.message.split('\n'); const why = lines.find((l) => /intercepts pointer events|not visible|not enabled|detached|outside of the viewport/.test(l)) || '';
       const msg = (lines[0] + (why ? ' — ' + why.trim() : '')).replace(/\s+/g, ' ').replace(/<[^>]{60,}>/g, (m) => m.slice(0, 60) + '…>').slice(0, 300);
@@ -460,7 +462,7 @@ async function sendProTo(t, bots) {
     if (!(await sum.count())) throw new Error('no “Send to a friend” on a pro page');
     await t.click(sum, { wait: 300 });
     const sel = t.page.locator('details.send-pro select[name=to]');
-    if (!(await sel.count())) { t.log('nobody to send to yet'); return; }
+    if (!(await sel.count())) { t.log('nobody to send to yet'); return SKIP; }
     const opts = await sel.locator('option').evaluateAll((os) => os.map((o) => o.value).filter(Boolean));
     if (!opts.length) throw new Error('the “Who gets it” list is empty');
     await sel.selectOption(pick(opts));
@@ -541,7 +543,7 @@ async function proInbox(t) {
       await t.act('ask a colleague to help on a job', async () => {
         await t.click(t.page.locator('#help > summary'), { wait: 300 });
         const sel = t.page.locator('#help select[name=to]');
-        if (!(await sel.count())) { t.log('no friends or Pros I need to ask yet'); return; }
+        if (!(await sel.count())) { t.log('no friends or Pros I need to ask yet'); return SKIP; }
         await sel.selectOption({ index: 1 });
         await t.page.fill('#help textarea[name=note]', pick([`Bathroom remodel in ${t.b.city} next Tuesday, need an electrician for 2 hours.`, `Water heater swap in ${t.b.city}, need a second pair of hands on Friday morning.`, 'Нужна помощь с плиткой в четверг, полдня работы.']));
         await t.click(t.btn(t.L('Send to my colleague'), '#help'), { wait: 1000 });
@@ -616,7 +618,7 @@ async function proNetwork(t, bots, round) {
     const c = pick(others(bots, t.b, 'pro', (x) => x.trade !== t.b.trade));
     await t.act('add to Pros I need', async () => {
       await t.go(`/pro/${c.slug}`);
-      if (await t.btn(t.L('In my Pros I need'), 'body').count()) { t.log('already in my Pros I need'); return; }
+      if (await t.btn(t.L('In my Pros I need'), 'body').count()) { t.log('already in my Pros I need'); return SKIP; }
       const b = t.btn(t.L('Add to Pros I need'), 'body');
       if (!(await b.count())) throw new Error('no “Add to Pros I need” button on another pro’s page');
       await t.click(b, { wait: 300 });
