@@ -608,4 +608,22 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  if(!jl.includes('Pro approved')||!jl.includes('Max Solo')||!jl.includes('Company approved')||!jl.includes('Peninsula Pipe Co'))throw new Error('journal lacks approvals: '+jl.slice(0,300));
  step('moderation journal: approvals of the company and both pros are written down with names ('+sql("select count(*) from admin_log")+' entries)');
  await o.goto(B+'/business');await o.screenshot({path:D+'e_business.png',fullPage:true});
+ // one account, two sides: Max switches to hiring → client tabs; back to work → pro tabs
+ await s.goto(B+'/account');await s.click('.mode-switch button:has-text("Hiring")');await s.waitForURL(B+'/');
+ if(!(await s.locator('.bnav a[href="/my-pros"]').count()))throw new Error('hiring mode did not show client tabs');
+ if(!(await s.textContent('.acct summary')).includes('Hiring'))throw new Error('current role not shown next to the account name');
+ await s.goto(B+'/account');await s.click('.mode-switch button:has-text("Working as a pro")');await s.waitForURL(/\/account$/);
+ if(!(await s.locator('.bnav a[href="/account/calendar"]').count()))throw new Error('work mode did not bring back pro tabs');
+ step('one account, two sides: Max switches to Hiring (client tabs, role next to the name) and back to work');
+ // a technician leaves: the office removes Tom → office access closes, his open company visit goes back to the office, Anna is told
+ {const tid=sql("select id from pros where display_name='Tom Tech'"),cid=sql("select id from companies where name='Peninsula Pipe Co'"),aid=sql("select id from profiles where full_name='Anna Client'");
+  const ob=sql("insert into bookings (client_id, company_id, pro_id, status, chosen_by, starts_at, address) values ('"+aid+"','"+cid+"','"+tid+"','confirmed','client',now()+interval '9 days','12 Leave St') returning id").split('\n')[0];
+  await o.goto(B+'/business#team');const row=o.locator('#team ~ .list .card:has-text("Tom Tech")');await row.locator('.rm-member summary').click();await row.locator('button:has-text("Remove from team")').click();
+  await o.waitForSelector('text=Their office access is closed');
+  if(sql("select count(*) from company_members where profile_id='"+tid+"'")!=='0'||sql("select company_id is null from pros where id='"+tid+"'")!=='t')throw new Error('Tom still on the team');
+  if(sql("select status||'|'||(pro_id is null) from bookings where id='"+ob+"'")!=='assigning|t')throw new Error('open visit not back to the office');
+  if(sql("select count(*) from notifications where user_id='"+aid+"' and body like 'Your technician is no longer with Peninsula Pipe Co%'")!=='1')throw new Error('client not told');
+  if(!(await o.textContent('#jobs ~ *')).includes('12 Leave St')&&!(await o.textContent('main')).includes('12 Leave St'))throw new Error('visit not in Open jobs');
+  await t.goto(B+'/account/profile');if((await t.textContent('main')).includes('You work with'))throw new Error('Tom still sees the company');
+  step('the office removes Tom: team row and company link gone, his open visit is back in Open jobs, Anna is told');}
 }catch(e){console.log('FAIL',e.message)}console.log(errs.length?errs.join('\n'):'no page errors');await b.close()})();
