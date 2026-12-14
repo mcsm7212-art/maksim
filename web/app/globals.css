@@ -13,7 +13,7 @@ html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 72px)}
 @media (max-width:760px){html{scroll-padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))}}
 body{margin:0;color:var(--ink);font-family:var(--fb);font-size:15px;line-height:1.5}
 /* People's own words (chats, questions, comments, reviews) may hold a very long word or link: break it instead of widening the page. */
-p,li,td,h1,h2,h3,blockquote,.cmt,[style*="pre-wrap"]{overflow-wrap:anywhere}
+p,li,td,h1,h2,h3,blockquote,.cmt,[style*="pre-wrap"],.card span,.card small,.card b,.card a{overflow-wrap:anywhere}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:40;background:var(--bg)}
 a{color:inherit}
 button,input,select,textarea{font:inherit;color:inherit}

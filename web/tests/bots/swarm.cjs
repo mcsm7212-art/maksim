@@ -676,17 +676,18 @@ async function probe(email, url, press, phone) {
   const b = bots.find((x) => x.email === email || x.email.startsWith(email + '@')); if (!b) throw new Error('no such bot: ' + email);
   const browser = await chromium.launch();
   const ctx = await browser.newContext(phone ? { ...devices['iPhone 13'] } : { viewport: { width: 1280, height: 900 } });
-  await ctx.addCookies([...(await cookiesFor(b, K)), { name: 'lang', value: 'en', domain: 'localhost', path: '/', sameSite: 'Lax' }]);
+  await ctx.addCookies([...(await cookiesFor(b, K)), { name: 'lang', value: process.env.PROBE_LANG || 'en', domain: 'localhost', path: '/', sameSite: 'Lax' }]);
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   await page.goto(BASE + url, { waitUntil: 'networkidle' });
   const text = () => page.evaluate(() => document.querySelector('main')?.innerText ?? '');
   const before = await text();
   if (press) {
-    const btn = page.locator('main button:visible, main a:visible').filter({ hasText: press }).first();
+    const btn = page.locator(process.env.PROBE_SEL || 'main button:visible, main a:visible').filter({ hasText: press }).first(); // PROBE_SEL: the exact selector a bot used
     console.log('pressing:', await btn.count() ? (await btn.innerText()).trim() : '(not found)');
     if (await btn.count()) { await btn.click({ timeout: 8000 }).catch((e) => console.log('click failed:', e.message.split('\n')[0])); await page.waitForTimeout(1500); await page.waitForLoadState('networkidle').catch(() => {}); }
   }
   const after = await text();
+  console.log('width:', await page.evaluate(() => { const W = document.documentElement.clientWidth; const wide = [...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > W + 2 && !e.closest('[style*=overflow],.cmp-scroll,.snips')).slice(0, 4).map((e) => `${e.tagName.toLowerCase()}.${String(e.className).slice(0, 40)} right=${Math.round(e.getBoundingClientRect().right)} “${(e.innerText || '').slice(0, 50).replace(/\n/g, ' ')}”`); return { page: document.documentElement.scrollWidth, screen: W, wide }; }));
   const bl = new Set(before.split('\n')); console.log('url:', page.url()); console.log('new lines:', after.split('\n').filter((l) => l.trim() && !bl.has(l)).slice(0, 15));
   console.log('messages:', await page.$$eval('.err,.note,.okmsg,[role=status],[role=alert]', (es) => es.map((e) => e.textContent.trim()).filter(Boolean).slice(0, 8)));
   console.log('page errors:', errs.slice(0, 5));
