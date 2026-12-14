@@ -595,6 +595,14 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await c.click('.share-list button:has-text("Turn the link off")');await c.waitForSelector('.share-list button:has-text("Create a link")');
  await g2.goto(B+'/my-pros/shared/'+shTok);await g2.waitForSelector('text=This link is switched off');await guestCtx.close();
  step('my pros by link: Anna creates a link, a guest sees only her saved pros with the Hired mark, turning the link off closes it');
+ // company job: the office is rated apart from the technician
+ {const cb=sql("select id from bookings where company_id is not null and client_id=(select id from profiles where full_name='Anna Client') and pro_id is not null order by created_at limit 1");
+  sql("update bookings set status='done', done_at=now() where id='"+cb+"'");
+  await c.goto(B+'/orders/'+cb);await c.click('.quick-review .star-pick button >> nth=3');await c.click('.qr-office .star-pick button >> nth=4');await c.click('.quick-review button:has-text("Post review")');await c.waitForSelector('text=your review is saved');
+  if(sql("select office_score||'|'||punctuality from reviews where booking_id='"+cb+"'")!=='5|4')throw new Error('office score not saved apart from the technician');
+  sql("update reviews set publish_at=now()-interval '1 minute' where booking_id='"+cb+"'");
+  await c.goto(B+'/company/'+sql("select slug from companies where name='Peninsula Pipe Co'"));const ct2=await c.textContent('.tchips');if(!ct2.includes('Office ★ 5.0')||!ct2.includes('Technicians ★'))throw new Error('company page lacks separate office rating: '+ct2);
+  step('company job: Anna rates Tom 4★ and the office 5★ separately; the company page shows Office and Technicians apart');}
  // moderation journal
  await a.goto(B+'/admin');await a.waitForSelector('.admin-log');const jl=await a.textContent('.admin-log');
  if(!jl.includes('Pro approved')||!jl.includes('Max Solo')||!jl.includes('Company approved')||!jl.includes('Peninsula Pipe Co'))throw new Error('journal lacks approvals: '+jl.slice(0,300));
