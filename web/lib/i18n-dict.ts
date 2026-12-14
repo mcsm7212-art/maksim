@@ -2407,6 +2407,7 @@ export const ES: Record<string, string> = {
 "To confirm": "Por confirmar",
 "Back to results": "Volver a los resultados",
 "Find other pros": "Buscar otros profesionales",
+"finished jobs, installed parts and warranties": "trabajos terminados, piezas instaladas y garantías",
 };
 
 export const RU: Record<string, string> = {
@@ -4817,4 +4818,5 @@ export const RU: Record<string, string> = {
 "To confirm": "Ждут подтверждения",
 "Back to results": "К результатам",
 "Find other pros": "Найти других мастеров",
+"finished jobs, installed parts and warranties": "выполненные работы, установленные детали и гарантии",
 };

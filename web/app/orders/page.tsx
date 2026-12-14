@@ -31,6 +31,7 @@ export default async function Orders() {
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow">{tr('What was agreed, when, and what is next')}</div>
       <h2>{tr('Orders')}</h2>
+      {rows.some((b) => b.client_id === me.id && b.status === 'done') && <p className="sm" style={{ margin: '-6px 0 14px' }}><Link href="/my-home">🏠 {tr('My home')}</Link> <span className="mu xs">· {tr('finished jobs, installed parts and warranties')}</span></p>}
       {!rows.length && <div className="card empty">{tr('No orders yet.')} <Link href="/search">{tr('Find a pro')}</Link></div>}
       {groups.map((g) => g.list.length > 0 && (
         <div key={g.title} style={{ marginBottom: 20 }}>
