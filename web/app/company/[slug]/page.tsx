@@ -8,6 +8,8 @@ import { TRADES } from '@/lib/catalog';
 import { getCompany, listPros } from '@/lib/data';
 import { startChat } from '@/app/messages/actions';
 import { getT } from '@/lib/i18n';
+import { isLive } from '@/lib/supabase/config';
+import { supabaseServer } from '@/lib/supabase/server';
 
 type Props = { params: Promise<{ slug: string }> };
 export async function generateMetadata({ params }: Props) {
@@ -20,6 +22,9 @@ export default async function CompanyPage({ params }: Props) {
   const c = await getCompany(slug);
   if (!c) notFound();
   const team = await listPros({ companySlug: slug }); const tr = await getT();
+  // The office has its own score (how the visit was organized), apart from the technicians' work. Published reviews only (RLS).
+  const { data: os } = isLive() && c.id ? await (await supabaseServer()).from('reviews').select('office_score').eq('company_id', c.id).not('office_score', 'is', null).limit(500) : { data: [] as { office_score: number }[] };
+  const officeN = (os ?? []).length; const officeAvg = officeN ? (os ?? []).reduce((n, r) => n + Number(r.office_score), 0) / officeN : null;
   return (
     <div className={`themed ${(await getTheme()) === 'light' ? 'light' : c.base}`} style={{ ['--acc' as string]: c.accent, minHeight: '70vh' }}>
       <div className="pad"><div className="in" style={{ paddingBottom: 40 }}>
@@ -37,7 +42,8 @@ export default async function CompanyPage({ params }: Props) {
           <div className="tchips">
             {c.license && <span className="tchip"><Icon name="shield" size={15} />{tr('License verified')}</span>}
             {c.warrantyMonths > 0 && <span className="tchip"><Icon name="shield" size={15} />{tr('{n}-month labor warranty', { n: c.warrantyMonths })}</span>}
-            {c.rating != null && <span className="tchip">★ {c.rating.toFixed(2)} · {tr('{n} reviews', { n: c.reviewCount })}</span>}
+            {c.rating != null && <span className="tchip">{tr('Technicians')} ★ {c.rating.toFixed(2)} · {tr('{n} reviews', { n: c.reviewCount })}</span>}
+            {officeAvg != null && <span className="tchip" title={tr('How the office organized visits: calls, arrival windows, replacements')}>{tr('Office')} ★ {officeAvg.toFixed(1)} · {tr(officeN > 1 ? '{n} ratings' : '{n} rating', { n: officeN })}</span>}
           </div>
           {/* Two ways to book a company (audit p10): leave the choice to the office, or pick the person yourself. */}
           <div className="choose2">

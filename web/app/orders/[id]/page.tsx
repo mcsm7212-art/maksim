@@ -92,7 +92,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
         {o.auto_confirmed && <span className="mu xs">✓ {tr('Confirmed by itself: the client did not answer for 5 days and no problem was reported.')}</span>}
         {role === 'client' && o.status === 'done' && !o.client_confirmed_at && <form action={confirmDone} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="id" value={id} />
           <button className="btn sm">✓ {tr('Confirm the job is complete')}</button><span className="mu xs">{tr('If something is wrong, report a problem below instead. Without an answer, the job counts as confirmed in 5 days.')}</span></form>}
-        {role === 'client' && o.status === 'done' && o.pro && !reviewed && <QuickReview id={id} name={String(o.pro.display_name ?? '').split(' ')[0]} />}
+        {role === 'client' && o.status === 'done' && o.pro && !reviewed && <QuickReview id={id} name={String(o.pro.display_name ?? '').split(' ')[0]} office={o.company?.name ?? undefined} />}
         {role === 'client' && o.status === 'done' && reviewed && <span className="okmsg sm">★ {tr('Thank you: your review is saved.')}</span>}
         {role === 'client' && myReview?.updated_once && <span className="okmsg sm">✓ {tr('You updated your review after the problem was solved.')}</span>}
         {role === 'client' && myReview && !myReview.updated_once && (problems ?? []).some((p: any) => p.status === 'resolved') && <details className="card formcard"><summary style={{ cursor: 'pointer' }}><b>★ {tr('The problem was solved? Update your review')}</b> <span className="mu xs">{tr('Once. The review gets a note that the problem was solved.')}</span></summary>

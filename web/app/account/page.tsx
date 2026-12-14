@@ -205,6 +205,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
                 <input type="hidden" name="id" value={b.id} />
                 <b>{tr('Rate {name}', { name: b.pro.display_name })}</b>
                 {SKILLS.map(([k, l]) => <label key={k} className="f">{tr(l)}<select className="inp" name={k} defaultValue="5">{[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{'★'.repeat(n)} {n}</option>)}</select></label>)}
+                {b.company && <label className="f">{tr('How did the office of {name} organize the visit?', { name: b.company.name })}<select className="inp" name="office" defaultValue="5">{[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{'★'.repeat(n)} {n}</option>)}</select></label>}
                 <label className="f">{tr('What went well or wrong?')}<textarea className="inp" name="body" maxLength={2000} /></label>
                 <label className="f">{tr('Would you hire again? (private)')}<select className="inp" name="again"><option value="1">{tr('Yes')}</option><option value="0">{tr('No')}</option></select></label>
                 <button className="btn">{tr('Post review')}</button>

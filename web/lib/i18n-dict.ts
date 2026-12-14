@@ -2408,6 +2408,14 @@ export const ES: Record<string, string> = {
 "Back to results": "Volver a los resultados",
 "Find other pros": "Buscar otros profesionales",
 "finished jobs, installed parts and warranties": "trabajos terminados, piezas instaladas y garantías",
+"How did the office of {name} organize the visit?": "¿Cómo organizó la visita la oficina de {name}?",
+"And the office of {name}: calls, arrival window, replacements?": "¿Y la oficina de {name}: llamadas, horario de llegada, reemplazos?",
+"Office rating": "Calificación de la oficina",
+"Technicians": "Técnicos",
+"Office": "Oficina",
+"How the office organized visits: calls, arrival windows, replacements": "Cómo la oficina organizó las visitas: llamadas, horarios de llegada, reemplazos",
+"{n} ratings": "{n} calificaciones",
+"{n} rating": "{n} calificación",
 };
 
 export const RU: Record<string, string> = {
@@ -4819,4 +4827,12 @@ export const RU: Record<string, string> = {
 "Back to results": "К результатам",
 "Find other pros": "Найти других мастеров",
 "finished jobs, installed parts and warranties": "выполненные работы, установленные детали и гарантии",
+"How did the office of {name} organize the visit?": "Как офис {name} организовал визит?",
+"And the office of {name}: calls, arrival window, replacements?": "А офис {name}: звонки, окно приезда, замены?",
+"Office rating": "Оценка офиса",
+"Technicians": "Мастера",
+"Office": "Офис",
+"How the office organized visits: calls, arrival windows, replacements": "Как офис организовал визиты: звонки, окна приезда, замены",
+"{n} ratings": "оценок: {n}",
+"{n} rating": "оценок: {n}",
 };

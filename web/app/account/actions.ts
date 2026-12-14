@@ -71,6 +71,8 @@ export async function submitReview(f: FormData) {
     booking_id: b.id, client_id: me.id, pro_id: b.pro_id, company_id: b.company_id, service_id: b.service_id, tier: b.tier, author_name: author,
     punctuality: score('punctuality'), workmanship: score('workmanship'), cleanliness: score('cleanliness'), communication: score('communication'), pricing: score('pricing'),
     body: s(f, 'body').slice(0, 2000) || null,
+    // A company job: the office is rated on its own, apart from the technician's work.
+    office_score: b.company_id && s(f, 'office') ? score('office') : null,
   }).select('id').single();
   if (!error && r) await sb.from('review_private').insert({ review_id: r.id, would_hire_again: s(f, 'again') !== '0' });
   revalidatePath('/account'); revalidatePath(`/orders/${b.id}`);
