@@ -41,6 +41,8 @@ export async function cutOut(file: File, maxH = 1400): Promise<Cutout> {
   const img = sx.getImageData(0, 0, w, h); const px = img.data;
   let n = 0;
   const bins = new Map<number, [number, number, number, number]>();
+  // Shirts and jackets say more about a person than jeans: clothes in the upper part of the figure count three times.
+  let top = h; for (let y = 0, found = false; y < h && !found; y++) for (let x = 0; x < w; x += 4) { const mi = Math.min(mh - 1, Math.floor((y * mh) / h)) * mw + Math.min(mw - 1, Math.floor((x * mw) / w)); if (bg[mi] < 0.5) { top = y + (h - y) * 0.45; found = true; break; } }
   for (let y = 0; y < h; y++) {
     const my = Math.min(mh - 1, Math.floor((y * mh) / h));
     for (let x = 0; x < w; x++) {
@@ -53,7 +55,7 @@ export async function cutOut(file: File, maxH = 1400): Promise<Cutout> {
         const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
         if (mx < 0.12 || d / mx < 0.28) continue; // greys, blacks and whites don't decide the colour
         let hue = 0; if (d > 0) hue = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-        const key = Math.floor((((hue * 60) + 360) % 360) / 15); const sat = d / mx; const wgt = sat * sat * mx;
+        const key = Math.floor((((hue * 60) + 360) % 360) / 15); const sat = d / mx; const wgt = sat * sat * mx * (y < top ? 3 : 1);
         const cur = bins.get(key) ?? [0, 0, 0, 0]; cur[0] += wgt; cur[1] += px[i] * wgt; cur[2] += px[i + 1] * wgt; cur[3] += px[i + 2] * wgt; bins.set(key, cur);
       }
     }
