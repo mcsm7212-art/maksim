@@ -222,8 +222,9 @@ async function sendInChat(t, body) {
   await box.fill(body);
   await t.click(t.page.locator('form:has(textarea[name=body]) button:visible').filter({ hasText: t.L('Send') }).last(), { wait: 1200 });
   if (body.trim() && body.length < 400 && !t.edgeNow) {
-    const seen = await t.page.getByText(body.slice(0, 40), { exact: false }).count();
-    if (!seen) throw new Error('my message did not appear in the chat');
+    // Under load the refresh can take a few seconds: wait up to 6 s before calling it lost.
+    const seen = await t.page.getByText(body.slice(0, 40), { exact: false }).first().waitFor({ state: 'attached', timeout: 6000 }).then(() => true, () => false);
+    if (!seen) throw new Error('my message did not appear in the chat within 6 s');
   }
 }
 async function openChatWith(t, slug) {
@@ -283,6 +284,8 @@ async function explore(t, n) {
     if (!label || DENY_BTN.test(label) || BROWSER_UI.test(label) || (await btn.isDisabled().catch(() => true))) continue;
     const form = btn.locator('xpath=ancestor::form[1]');
     if (await form.count()) await fillForm(t, form);
+    // Filling the form can change the button (another job → that day is full): check it again before pressing.
+    if (!(await btn.isVisible().catch(() => false)) || (await btn.isDisabled().catch(() => true))) continue;
     const sig = () => t.page.evaluate(() => { let h = 0; const x = document.body.innerText; for (let i = 0; i < x.length; i++) h = (h * 31 + x.charCodeAt(i)) | 0; return `${h}:${document.querySelectorAll('*').length}:${document.querySelectorAll('[open]').length}:${location.href}`; }).catch(() => 'x');
     const before = await sig();
     await t.act(`press “${label}”`, async () => {
