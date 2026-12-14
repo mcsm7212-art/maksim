@@ -889,7 +889,8 @@ async function probe(email, url, press, phone) {
   const b = bots.find((x) => x.email === email || x.email.startsWith(email + '@')); if (!b) throw new Error('no such bot: ' + email);
   const browser = await chromium.launch();
   const ctx = await browser.newContext(phone ? { ...devices['iPhone 13'] } : { viewport: { width: 1280, height: 900 } });
-  await ctx.addCookies([...(await cookiesFor(b, K)), { name: 'lang', value: process.env.PROBE_LANG || 'en', domain: 'localhost', path: '/', sameSite: 'Lax' }]);
+  await ctx.addCookies([...(await cookiesFor(b, K)), { name: 'lang', value: process.env.PROBE_LANG || 'en', domain: 'localhost', path: '/', sameSite: 'Lax' },
+    ...(process.env.PROBE_THEME ? [{ name: 'theme', value: process.env.PROBE_THEME, domain: 'localhost', path: '/', sameSite: 'Lax' }] : [])]);
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   await page.goto(BASE + url, { waitUntil: 'networkidle' });
   const text = () => page.evaluate(() => document.querySelector('main')?.innerText ?? '');
