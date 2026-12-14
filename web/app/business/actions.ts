@@ -37,3 +37,23 @@ export async function addTechnician(f: FormData) {
   await sb.from('company_invites').insert({ company_id: s(f, 'company'), role: 'technician', prefill });
   revalidatePath('/business');
 }
+
+// Remove someone from the team: office access closes at once, their open visits come back to Open jobs.
+export async function removeMember(f: FormData) {
+  const sb = await need();
+  const { error } = await sb.rpc('company_remove_member', { cid: s(f, 'company'), member: s(f, 'member') });
+  if (error) redirect(`/business?error=${encodeURIComponent(error.message)}`);
+  revalidatePath('/business'); revalidatePath('/business/board');
+  redirect('/business?removed=1#team');
+}
+
+// A technician or manager leaves the company team themself.
+export async function leaveTeam(f: FormData) {
+  const me = await getMe();
+  if (!me) redirect('/login?next=/account/profile');
+  const sb = await supabaseServer();
+  const { error } = await sb.rpc('company_remove_member', { cid: s(f, 'company'), member: me.id });
+  if (error) redirect(`/account/profile?error=${encodeURIComponent(error.message)}`);
+  revalidatePath('/account'); revalidatePath('/business');
+  redirect('/account/profile?left=1');
+}

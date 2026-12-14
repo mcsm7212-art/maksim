@@ -6,14 +6,16 @@ import ProForm, { type ProInitial } from '@/app/join/pro/ProForm';
 import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { leaveTeam } from '@/app/business/actions';
 
 export const metadata = { title: 'Edit profile' };
-export default async function EditProfile() {
+export default async function EditProfile({ searchParams }: { searchParams: Promise<{ left?: string; error?: string }> }) {
   const tr = await getT();
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr("Edit profile")}</h2><p className="mu">{tr("Demo mode.")}</p></div></section>;
   const me = await getMe();
   if (!me) redirect('/login?next=/account/profile');
   if (!me.pro) redirect('/join/pro');
+  const sp = await searchParams;
   const sb = await supabaseServer();
   const [{ data: p }, { data: own }, { data: svcs }, { data: hours }] = await Promise.all([
     sb.from('pros').select('*').eq('id', me.id).single(),
@@ -32,6 +34,24 @@ export default async function EditProfile() {
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/account">{tr("My account")}</Link> {tr("· Profile")}</div><h2>{tr("Edit your profile")}</h2>
       <p className="mu sm">{tr("Work photos are on the")} <Link href="/account">{tr("account page")}</Link>. <Link href={`/pro/${p.slug}`}>{tr("View my public page")}</Link></p>
+      {sp.left && <div className="okmsg" role="status">{tr('You left the team. You now work on your own: add your own license and hours if needed.')}</div>}
+      {sp.error && <div className="err" role="alert">{sp.error}</div>}
+      {(() => {
+        const team = me.companies.find((c) => c.id === p.company_id && c.role !== 'owner');
+        return team && (
+          <div className="note" style={{ marginBottom: 18 }}>
+            {tr('You work with {company}.', { company: team.name })}{' '}
+            <details className="rm-member">
+              <summary className="linkbtn xs">{tr('Leave the team…')}</summary>
+              <form action={leaveTeam}>
+                <input type="hidden" name="company" value={team.id} />
+                <p className="xs mu">{tr('Company jobs and office chats close for you right away. Your open company visits go back to the office, and the clients are told. Your profile, reviews and job count stay yours.')}</p>
+                <button className="btn ghost sm">{tr('Leave the team')}</button>
+              </form>
+            </details>
+          </div>
+        );
+      })()}
       {!p.company_id && p.trade !== 'handyman' && <div id="license" style={{ scrollMarginTop: 90 }}><LicenseBox number={p.license_no ?? null} status={p.license_status ?? 'none'} auto={p.license_auto ?? null} proName={p.display_name} cslb="https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/CheckLicense.aspx" /></div>}
       <ProForm initial={initial} />
     </div></section>

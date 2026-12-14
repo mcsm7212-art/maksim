@@ -1405,3 +1405,9 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 
 /* Phone: the task card uses the whole left column (it was 64% of it, about 140px wide on a 360px phone). */
 @media (max-width:760px){.ph3 .yourtask{max-width:none;width:100%}}
+/* Remove someone from the team / leave the team: a second click opens the explanation and the real button */
+.rm-member{display:block;margin-top:6px}
+.rm-member>summary{cursor:pointer;list-style:none;color:var(--mu)}
+.rm-member>summary::-webkit-details-marker{display:none}
+.rm-member[open]>summary{color:var(--ink)}
+.rm-member form{margin-top:8px;display:grid;gap:8px;justify-items:start;max-width:52ch}

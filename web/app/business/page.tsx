@@ -10,7 +10,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, slotLabel } from '@/lib/time';
 import { setStatus } from '../account/actions';
 import AutoRefresh from '@/components/AutoRefresh';
-import { addTechnician, assign, inviteManager, inviteTechnician } from './actions';
+import { addTechnician, assign, inviteManager, inviteTechnician, removeMember } from './actions';
 import InviteShare from '@/components/InviteShare';
 import { TRADES, type Trade } from '@/lib/catalog';
 
@@ -18,7 +18,7 @@ export const metadata = { title: 'Business' };
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const STATUS: Record<string, string> = { assigning: 'Needs a technician', requested: 'Waiting for technician', confirmed: 'Confirmed', on_the_way: 'On the way', in_progress: 'In progress', done: 'Done', cancelled: 'Cancelled' };
 
-export default async function Business({ searchParams }: { searchParams: Promise<{ error?: string; joined?: string }> }) {
+export default async function Business({ searchParams }: { searchParams: Promise<{ error?: string; joined?: string; removed?: string }> }) {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr("Business")}</h2><p className="mu">{tr("Demo mode: the business office turns on when the database is connected.")}</p></div></section>;
   const me = await getMe();
@@ -29,12 +29,27 @@ export default async function Business({ searchParams }: { searchParams: Promise
   const sb = await supabaseServer();
   const h = await headers();
   const origin = `${h.get('x-forwarded-proto') ?? 'https'}://${h.get('host')}`;
-  const [{ data: bookings }, { data: team }, { data: invites }] = await Promise.all([
+  const [{ data: bookings }, { data: team }, { data: invites }, { data: staff }] = await Promise.all([
     sb.from('bookings').select('*, pro:pros!bookings_pro_id_fkey(id, display_name, slug), proposed:pros!bookings_swap_proposed_pro_fkey(display_name), client:profiles!bookings_client_id_fkey(full_name, phone)')
       .eq('company_id', co.id).not('status', 'in', '(done,cancelled)').order('created_at', { ascending: false }).limit(50),
     sb.from('pros').select('id, display_name, slug, status, online_until').eq('company_id', co.id),
     sb.from('company_invites').select('code, role, expires_at, prefill, created_at, opened_at').eq('company_id', co.id).is('used_by', null).gt('expires_at', new Date().toISOString()),
+    sb.rpc('company_staff_list', { cid: co.id }),
   ]);
+  const roleOf = new Map<string, string>(((staff ?? []) as any[]).map((m) => [m.profile_id, m.role]));
+  // Owner removes anyone but themself; a manager removes technicians.
+  const canRemove = (id: string) => id !== me.id && roleOf.has(id) && roleOf.get(id) !== 'owner' && (co.role === 'owner' || roleOf.get(id) === 'technician');
+  const removeBox = (id: string) => canRemove(id) && (
+    <details className="rm-member">
+      <summary className="linkbtn xs">{tr('Remove from team…')}</summary>
+      <form action={removeMember}>
+        <input type="hidden" name="company" value={co.id} /><input type="hidden" name="member" value={id} />
+        <p className="xs mu">{tr('They lose access to company jobs and office chats right away. Their open visits come back to Open jobs to reassign, and the clients are told. Their reviews and job count stay with them.')}</p>
+        <button className="btn ghost sm">{tr('Remove from team')}</button>
+      </form>
+    </details>
+  );
+  const officeOnly = ((staff ?? []) as any[]).filter((m) => m.role !== 'technician' && !(team ?? []).some((t) => t.id === m.profile_id));
   const techs = (team ?? []).filter((t) => t.status === 'verified');
 
   return (
@@ -78,7 +93,9 @@ export default async function Business({ searchParams }: { searchParams: Promise
 
       <h3 id="team" style={{ marginTop: 30 }}>{tr("Team")}</h3>
       <div className="list">
-        {(team ?? []).map((t) => <div key={t.id} className="card bk"><span><b>{t.display_name}</b> <br /><span className="inv-steps xs"><span className="on">✓ {tr('Joined the team')}</span><span className={t.status === 'verified' ? 'on' : ''}>{t.status === 'verified' ? '✓' : '○'} {tr(t.status === 'verified' ? 'Verified' : 'waiting for verification')}</span></span></span><Link className="btn ghost sm" href={`/pro/${t.slug}`}>{tr("Profile")}</Link></div>)}
+        {sp.removed && <div className="okmsg" role="status">{tr('Removed from the team. Their office access is closed.')}</div>}
+        {officeOnly.map((m: any) => <div key={m.profile_id} className="card bk"><span><b>{m.name}</b> <span className="badge">{tr(m.role === 'owner' ? 'Owner' : 'Manager')}</span><br /><span className="mu xs">{tr('Office access: jobs, day board and office chats')}</span>{removeBox(m.profile_id)}</span></div>)}
+        {(team ?? []).map((t) => <div key={t.id} className="card bk"><span><b>{t.display_name}</b> {roleOf.get(t.id) && roleOf.get(t.id) !== 'technician' && <span className="badge">{tr(roleOf.get(t.id) === 'owner' ? 'Owner' : 'Manager')}</span>}<br /><span className="inv-steps xs"><span className="on">✓ {tr('Joined the team')}</span><span className={t.status === 'verified' ? 'on' : ''}>{t.status === 'verified' ? '✓' : '○'} {tr(t.status === 'verified' ? 'Verified' : 'waiting for verification')}</span></span>{removeBox(t.id)}</span><Link className="btn ghost sm" href={`/pro/${t.slug}`}>{tr("Profile")}</Link></div>)}
         {(invites ?? []).map((i: any) => (
           <div key={i.code} className="card formcard">
             <span className="sm"><b>{i.prefill?.name || tr(i.role === 'manager' ? 'Invite link (manager):' : 'Invite link (technician):')}</b>
