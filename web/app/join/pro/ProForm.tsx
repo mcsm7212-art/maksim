@@ -199,10 +199,11 @@ export default function ProForm({ invite, companyName, initial, prefill }: { inv
             <summary>{groupName(list[0], lang)} <span className="mu xs">({list.length})</span><GroupAll /></summary>
             {list.map((s) => (
               <div key={s.id} className={`sv-row${!licensed && needsLic(s) ? (licWait ? ' wait' : ' lic') : ''}`}>
-                <input type="checkbox" name={`svc_${s.id}`} defaultChecked={Boolean(I && s.id in I.services)} aria-label={svcName(s, lang)} style={{ accentColor: 'var(--cu)', width: 18, height: 18 }} />
+                {/* The whole name is the tap target, not just the 18px box (bots: too small on a phone). */}
+                <label className="sv-pick"><input type="checkbox" name={`svc_${s.id}`} defaultChecked={Boolean(I && s.id in I.services)} aria-label={svcName(s, lang)} style={{ accentColor: 'var(--cu)', width: 18, height: 18 }} />
                 <span>{svcName(s, lang)}<br /><small>{tt('Avg')} {usd(marketMid(s))} · {tt('recommended')} {usd(roundPrice(marketMid(s) * 0.95))}{s.permit ? ` · ${tt('permit')}` : ''}</small>
                   {!licensed && licWait && needsLic(s) && <small className="wait-msg">⏳ {tt('Waiting for the admin to approve your license')}</small>}
-                  {!licensed && !licWait && needsLic(s) && <small className="lic-msg">🔒 {tt(s.permit ? 'Needs a CSLB license: this job needs a permit' : 'Needs a CSLB license: your price is $1,000 or more')}</small>}</span>
+                  {!licensed && !licWait && needsLic(s) && <small className="lic-msg">🔒 {tt(s.permit ? 'Needs a CSLB license: this job needs a permit' : 'Needs a CSLB license: your price is $1,000 or more')}</small>}</span></label>
                 <input className="inp" type="number" name={`price_${s.id}`} min={1} defaultValue={I?.services[s.id] ?? undefined} placeholder={String(Math.round(marketMid(s)))} onInput={(e) => { const v = e.currentTarget.value; setPrices((c) => ({ ...c, [s.id]: v })); }} aria-label={`${svcName(s, lang)} ${tt('price')}`} />
               </div>
             ))}

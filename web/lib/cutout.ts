@@ -61,10 +61,45 @@ export async function cutOut(file: File, maxH = 1400): Promise<Cutout> {
   masks.forEach((m) => m.close());
   const personShare = n / (w * h);
   if (personShare < 0.02) throw new Error('Could not find a person in this photo.');
+  defringe(px, w, h);
   sx.putImageData(img, 0, 0);
   keepMainBody(src);
   const blob = await trimmed(src, Math.round(h * 0.015));
   return { blob, preview: URL.createObjectURL(blob), accent: glowFrom(bins), personShare };
+}
+
+/**
+ * Edge clean-up. Soft edge pixels still carry the wall or the trees behind the person, which shows as a light rim
+ * on our dark pages. Colours from the solid inside of the person are spread outward a few pixels, and the more
+ * transparent an edge pixel is, the more of that inside colour it takes. The edge is also pulled in by a hair.
+ */
+export function defringe(px: Uint8ClampedArray, w: number, h: number, reach = 6) {
+  const N = w * h; const known = new Uint8Array(N); const col = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) if (px[i * 4 + 3] >= 250) { known[i] = 1; col[i * 3] = px[i * 4]; col[i * 3 + 1] = px[i * 4 + 1]; col[i * 3 + 2] = px[i * 4 + 2]; }
+  let front: number[] = [];
+  for (let i = 0; i < N; i++) if (!known[i] && px[i * 4 + 3] > 0) front.push(i);
+  for (let pass = 0; pass < reach && front.length; pass++) {
+    const done: number[] = []; const rest: number[] = [];
+    for (const i of front) {
+      const x = i % w, y = (i - x) / w; let r = 0, g = 0, b = 0, c = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const q = ny * w + nx; if (known[q] === 1) { r += col[q * 3]; g += col[q * 3 + 1]; b += col[q * 3 + 2]; c++; }
+      }
+      if (c) { col[i * 3] = r / c; col[i * 3 + 1] = g / c; col[i * 3 + 2] = b / c; done.push(i); } else rest.push(i);
+    }
+    for (const i of done) known[i] = 1; // mark after the pass so colour moves one pixel per pass
+    front = rest;
+  }
+  for (let i = 0; i < N; i++) {
+    const a = px[i * 4 + 3]; if (a === 0 || a >= 250) continue;
+    const na = Math.max(0, (a - 40) * 255 / 215); px[i * 4 + 3] = na; // pull the edge in a little
+    if (!known[i]) continue;
+    const t = smooth(0.35, 1, na / 255); // 0 → inside colour, 1 → the pixel's own colour
+    px[i * 4] = col[i * 3] * (1 - t) + px[i * 4] * t;
+    px[i * 4 + 1] = col[i * 3 + 1] * (1 - t) + px[i * 4 + 1] * t;
+    px[i * 4 + 2] = col[i * 3 + 2] * (1 - t) + px[i * 4 + 2] * t;
+  }
 }
 
 /** Strongest clothing hue, made bright enough to glow on a dark page. Neutral clothes → NovaFides copper. */

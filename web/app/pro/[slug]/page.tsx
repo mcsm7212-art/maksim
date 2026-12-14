@@ -40,6 +40,8 @@ import { callHoursText, callsOpenNow } from '@/lib/calls';
 import LicenseTag from '@/components/LicenseTag';
 import ViewPing from '@/components/ViewPing';
 
+/** Letters in the longest word of the big heading (+1 for the dot), so the font can shrink to fit a phone. */
+const longWord = (...lines: string[]) => Math.max(8, ...lines.join(' ').split(/\s+/).map((w) => w.length)) + 1;
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | undefined>> };
 
 export async function generateMetadata({ params }: Props) {
@@ -159,8 +161,8 @@ export default async function ProPage({ params, searchParams }: Props) {
             <div className="eyerow"><i />{tr('Your pro. Their reputation.')}</div>
             <h1 className="pname">{pro.name}</h1>
             {pro.company
-              ? <Link className="pco" href={`/company/${pro.company.slug}`}>{pro.company.name.toUpperCase()}<br />{tr(tradeLabel(pro)).toUpperCase()}<b>.</b></Link>
-              : <span className="pco">{tr('INDEPENDENT')}<br />{pro.trade === 'other' ? (pro.customTrade ?? '').toUpperCase() : tr(({ plumbing: 'PLUMBING', electrical: 'ELECTRICAL', handyman: 'HANDYMAN', construction: 'CONSTRUCTION' } as const)[pro.trade])}<b>.</b></span>}
+              ? <Link className="pco" style={{ ['--pl' as string]: longWord(pro.company.name, tr(tradeLabel(pro))) }} href={`/company/${pro.company.slug}`}>{pro.company.name.toUpperCase()}<br />{tr(tradeLabel(pro)).toUpperCase()}<b>.</b></Link>
+              : (() => { const l2 = pro.trade === 'other' ? (pro.customTrade ?? '').toUpperCase() : tr(({ plumbing: 'PLUMBING', electrical: 'ELECTRICAL', handyman: 'HANDYMAN', construction: 'CONSTRUCTION' } as const)[pro.trade]); return <span className="pco" style={{ ['--pl' as string]: longWord(tr('INDEPENDENT'), l2) }}>{tr('INDEPENDENT')}<br />{l2}<b>.</b></span>; })()}
             <p className="ptag">{tr('Behind every rating is a job.')}<br />{tr('Behind every job is a person.')}</p>
             {pro.area && <div className="locline"><Icon name="pin" size={18} /> {pro.area} · San Francisco Bay Area</div>}
             {pro.online && <div className="onl"><span className="dot" />{pro.onlineArea ? tr('Online in {city}', { city: pro.onlineArea }) : tr('Online now')}{pro.onlineSpot ? ` · ${tr('takes jobs within {n} mi', { n: pro.onlineSpot.radius })}` : ''}</div>}

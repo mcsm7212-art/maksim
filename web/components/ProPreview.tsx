@@ -31,7 +31,7 @@ export default function ProPreview({ d, onClose, onMirror, busy }: { d: PreviewD
               <div style={{ minWidth: 0 }}>
                 <div className="eyerow"><i />{t('Your pro. Their reputation.')}</div>
                 <h1 className="pname">{d.name || t('Your name')}</h1>
-                <span className="pco">{t('INDEPENDENT')}<br />{d.trade === 'other' ? (d.customTrade ?? '').toUpperCase() : t(BIG[d.trade])}<b>.</b></span>
+                <span className="pco" style={{ ['--pl' as string]: Math.max(8, ...[t('INDEPENDENT'), d.trade === 'other' ? d.customTrade ?? '' : t(BIG[d.trade])].join(' ').split(/\s+/).map((w) => w.length)) + 1 }}>{t('INDEPENDENT')}<br />{d.trade === 'other' ? (d.customTrade ?? '').toUpperCase() : t(BIG[d.trade])}<b>.</b></span>
                 <p className="ptag">{t('Behind every rating is a job.')}<br />{t('Behind every job is a person.')}</p>
                 {d.area && <div className="locline">📍 {d.area} · San Francisco Bay Area</div>}
                 <HeroJobs title={t('Popular jobs')} from={t('from')} jobs={d.jobs ?? []} />
