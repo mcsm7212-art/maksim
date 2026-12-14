@@ -629,7 +629,8 @@ async function proNetwork(t, bots, round) {
     const notes = t.page.locator('.fr-note input[name=note]').filter({ visible: true }); const n = await notes.count();
     if (n && chance(0.5)) await t.act('note on a pro I need', async () => {
       const k = Math.floor(Math.random() * n); await notes.nth(k).fill(pick(['Good with panels, call after 5pm', 'Fast on tile, fair price', 'Roofer, ask for the crew lead', 'Хорош по щиткам, звонить после 17']));
-      await t.click(t.page.locator('.fr-note').filter({ visible: true }).nth(k).locator('button'), { wait: 1000 });
+      await t.click(t.page.locator('.fr-note').filter({ visible: true }).nth(k).locator('button'), { wait: 300 });
+      await t.page.waitForSelector('.fr-note .okmsg', { timeout: 15000 }).catch(() => {});
       if (!(await t.has('.fr-note .okmsg'))) throw new Error('no “Saved” after saving a note');
     });
     const msg = t.page.locator('.fr-helper .fr-row button').filter({ visible: true, hasText: t.L('Message') });
