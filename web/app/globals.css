@@ -1376,3 +1376,14 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 .post-head>span:not(.chips){min-width:0;flex:1 1 auto}
 .qr-office{display:flex;flex-direction:column;gap:4px;margin:4px 0}
 .star-pick.sm button{font-size:22px}
+
+/* Compare on a phone (audit p7): names stay on top and row labels on the left while the table scrolls. */
+@media (max-width:760px){
+  .cmp-scroll{max-height:calc(100dvh - 170px);overflow:auto;border:1px solid var(--line);border-radius:14px}
+  .cmp-table{min-width:0}
+  .cmp-table thead th{position:sticky;top:0;z-index:2;background:var(--bg)}
+  .cmp-table tbody th{position:sticky;left:0;z-index:1;background:var(--bg);width:110px;min-width:110px;font-size:12.5px}
+  .cmp-table thead th:first-child{left:0;z-index:3}
+  .cmp-table td{min-width:132px}
+  .cmp-fig{width:52px;height:60px}
+}
