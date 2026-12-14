@@ -21,7 +21,7 @@ export async function generateMetadata(): Promise<Metadata> {
     title: { default: title, template: '%s · NovaFides' },
     description,
     applicationName: 'NovaFides',
-    icons: { icon: [{ url: '/emblem.png' }, { url: '/icon-192.png', sizes: '192x192' }], apple: '/apple-touch-icon.png' },
+    icons: { icon: [{ url: '/favicon.svg', type: 'image/svg+xml' }, { url: '/favicon.ico', sizes: '32x32' }, { url: '/icon-192.png', sizes: '192x192' }], apple: '/apple-touch-icon.png' },
     appleWebApp: { capable: true, title: 'NovaFides', statusBarStyle: 'black-translucent' },
     openGraph: { type: 'website', siteName: 'NovaFides Marketplace', title, description, images: [{ url: '/og.png', width: 1200, height: 630, alt: title }] },
     twitter: { card: 'summary_large_image', images: ['/og.png'] },

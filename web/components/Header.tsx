@@ -37,7 +37,7 @@ export default async function Header() {
       <header className="bar pad">
         <div className="in">
           <Link href="/" className="logo" aria-label="NovaFides Marketplace home">
-            <img src="/emblem.png" width={38} height={38} alt="" />
+            <img src="/emblem-128.png" width={38} height={38} alt="" />
             <span><b>Nova<span>Fides</span></b><small>MARKETPLACE</small></span>
           </Link>
           <nav className="nav" aria-label="Main">
