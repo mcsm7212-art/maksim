@@ -1,3 +1,4 @@
+import ActionForm from '@/components/ActionForm';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
@@ -32,9 +33,9 @@ export default async function Clients() {
                 <span className="mu xs">{tr(r.jobs === 1 ? '{n} job' : '{n} jobs', { n: r.jobs })}{r.done > 0 ? ` · ${tr('{n} done', { n: r.done })}` : ''}{r.total > 0 ? ` · $${Number(r.total).toLocaleString('en-US')}` : ''}{r.last_day ? ` · ${tr('last')}: ${dateLabel(r.last_day + 'T12:00:00', lang)}` : ''}</span></span>
               {r.conv && <Link className="btn ghost sm" href={`/messages/${r.conv}`}>💬 {tr('Message')}</Link>}
             </div>
-            <form action={saveClientNote} className="chips"><input type="hidden" name="client" value={r.client_id} />
+            <ActionForm action={saveClientNote} className="chips" okText keep><input type="hidden" name="client" value={r.client_id} />
               <input className="inp" name="note" defaultValue={r.note} maxLength={500} placeholder={tr('My note: gate code, pets, what was installed…')} aria-label={tr('My note')} style={{ flex: '1 1 260px' }} />
-              <button className="btn ghost sm">{tr('Save')}</button></form>
+              <button className="btn ghost sm">{tr('Save')}</button></ActionForm>
           </div>))}
         {!rows.length && <div className="card empty">{tr('No clients yet. A client appears here when you confirm their first visit.')}</div>}
       </div>

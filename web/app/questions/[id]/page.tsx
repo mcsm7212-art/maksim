@@ -64,6 +64,7 @@ export default async function Question({ params }: { params: Promise<{ id: strin
         <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Post answer')}</button>
       </ActionForm>}
       {me?.pro && me.pro.status !== 'verified' && <p className="mu sm">{tr('You can answer once your profile is verified.')}</p>}
+      {me && !me.pro && !mineQ && <p className="mu sm qa-who">{tr('Only verified pros answer here, so every answer comes from someone who does this work. Have the same problem? Vote ▲ for the answer that helped, or ask your own question.')} <Link href="/questions">{tr('Ask a question')}</Link></p>}
       {!me && <p className="mu sm"><Link href={`/login?next=/questions/${q.id}`}>{tr('Sign in')}</Link> {tr('to vote for helpful answers.')}</p>}
     </div></section>
   );

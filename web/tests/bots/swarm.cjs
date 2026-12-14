@@ -1,0 +1,640 @@
+#!/usr/bin/env node
+/* NovaFides bot swarm: 100 pros and 100 clients use the site through a real browser, the way people do,
+ * and talk to each other: clients ask and book, pros answer, quote and do the jobs, clients confirm and review;
+ * pros talk in the Lounge, add colleagues and friends, pass jobs; clients answer each other's questions and meet neighbors.
+ * Every bot also wanders the site, presses buttons and fills forms with odd input. Everything that breaks,
+ * does nothing, is slow, sticks out of a phone screen or is left untranslated is written down in a report.
+ *
+ * ONLY for the local copy (tests/e2e/local-stack.sh + `next start`): it refuses to run against the live site.
+ *   node tests/bots/swarm.cjs seed     create the bot accounts (needs KEYS=<stack>/keys.env)
+ *   node tests/bots/swarm.cjs run      play ROUNDS rounds (each bot takes a turn per round), then write the report
+ *   node tests/bots/swarm.cjs report   rebuild report.html from the saved findings
+ * Env: BASE (http://localhost:3100), SB_URL (http://localhost:54321), PROS=100, CLIENTS=100, CONC=8, ROUNDS=6, OUT=tests/bots/out
+ */
+const fs = require('fs');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const P = require('./people.cjs');
+const { pick, chance } = P;
+
+const WEB = path.resolve(__dirname, '../..');
+const BASE = (process.env.BASE || 'http://localhost:3100').replace(/\/$/, '');
+const SB = (process.env.SB_URL || 'http://localhost:54321').replace(/\/$/, '');
+const OUT = path.resolve(process.env.OUT || path.join(__dirname, 'out'));
+const N_PRO = Number(process.env.PROS || 100), N_CLI = Number(process.env.CLIENTS || 100);
+const CONC = Number(process.env.CONC || 8), ROUNDS = Number(process.env.ROUNDS || 6);
+const TURN_MS = Number(process.env.TURN_MS || 240000), SLOW_MS = Number(process.env.SLOW_MS || 6000);
+const PW = 'bot-swarm-Pass-2026';
+
+// ───────── safety: never touch the live site or the live database ─────────
+const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+function guard() {
+  const envFile = path.join(WEB, '.env.local');
+  const built = fs.existsSync(envFile) ? (fs.readFileSync(envFile, 'utf8').match(/^NEXT_PUBLIC_SUPABASE_URL=(.*)$/m) || [])[1] : '';
+  for (const [k, v] of [['BASE', BASE], ['SB_URL', SB], ['NEXT_PUBLIC_SUPABASE_URL in .env.local', (built || '').trim()]]) {
+    if (!LOCAL.test(v)) { console.error(`Refusing to run: ${k} is ${v || 'empty'}. The bots work only with the local copy, never with the live site.`); process.exit(1); }
+  }
+}
+
+const sql = (q) => execFileSync('psql', ['-h', '127.0.0.1', '-U', 'postgres', '-tA', '-v', 'ON_ERROR_STOP=1', '-c', q], { env: { ...process.env, PGPASSWORD: 'postgres' } }).toString().trim();
+const sqlFile = (f) => execFileSync('psql', ['-h', '127.0.0.1', '-U', 'postgres', '-q', '-v', 'ON_ERROR_STOP=1', '-f', f], { env: { ...process.env, PGPASSWORD: 'postgres' } });
+const q$ = (s) => (s == null ? 'null' : `'${String(s).replace(/'/g, "''")}'`);
+function keys() {
+  const f = process.env.KEYS || path.join(OUT, 'keys.env');
+  if (!fs.existsSync(f)) { console.error('Set KEYS to the keys.env written by tests/e2e/local-stack.sh'); process.exit(1); }
+  return Object.fromEntries(fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+}
+async function pool(items, n, fn) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const it = items[i++]; try { await fn(it); } catch (e) { console.log('  worker:', e.message.split('\n')[0]); } } }));
+}
+const shuffle = (a) => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ───────── seed: accounts, pro profiles, prices, hours ─────────
+function cities() {
+  const s = fs.readFileSync(path.join(WEB, 'lib/areas.ts'), 'utf8'); const out = [];
+  for (const m of s.matchAll(/\{ name: '([^']+)', lat: ([\d.-]+), lon: ([\d.-]+) \}/g)) out.push({ name: m[1], lat: +m[2], lon: +m[3] });
+  return out;
+}
+async function seed() {
+  guard(); fs.mkdirSync(OUT, { recursive: true });
+  const { SERVICE } = keys();
+  const legal = (fs.readFileSync(path.join(WEB, 'lib/legal-short.ts'), 'utf8').match(/LEGAL_VERSION = '([^']+)'/) || [])[1];
+  const C = cities(); const used = new Set(); const bots = [];
+  const TRADES = [...Array(35).fill('plumbing'), ...Array(25).fill('electrical'), ...Array(30).fill('handyman'), ...Array(10).fill('construction')];
+  for (let i = 0; i < N_PRO + N_CLI; i++) {
+    const role = i < N_PRO ? 'pro' : 'client';
+    let name; do { name = `${pick(P.FIRST)} ${pick(P.LAST)}`; } while (used.has(name)); used.add(name);
+    const city = pick(C.slice(0, 30));
+    bots.push({ n: i, role, name, email: `${role}${i}@bots.local`, city: city.name, lat: city.lat, lon: city.lon,
+      lang: chance(role === 'pro' ? 0.2 : 0.3) ? 'ru' : chance(0.25) ? 'es' : 'en', mobile: chance(0.55),
+      trade: role === 'pro' ? TRADES[Math.floor((i / N_PRO) * TRADES.length)] : pick(['plumbing', 'plumbing', 'electrical', 'handyman', 'handyman', 'construction']),
+      lazy: chance(0.12), edgy: chance(0.15), licensed: role === 'pro' && chance(0.35),
+      slug: role === 'pro' ? `${name.toLowerCase().replace(/[^a-z]+/g, '-')}-${i}` : null });
+  }
+  await pool(bots, 10, async (b) => {
+    const r = await fetch(`${SB}/auth/v1/admin/users`, { method: 'POST', headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: b.email, password: PW, email_confirm: true, user_metadata: { full_name: b.name, role: b.role, terms_version: legal } }) });
+    const j = await r.json();
+    b.id = j.id || sql(`select id from auth.users where email = ${q$(b.email)}`);
+    if (!b.id) throw new Error(`could not create ${b.email}: ${JSON.stringify(j).slice(0, 200)}`);
+  });
+  let s = 'begin;\n';
+  for (const b of bots.filter((x) => x.role === 'pro')) {
+    const langs = ['English', ...(b.lang === 'ru' ? ['Russian'] : b.lang === 'es' ? ['Spanish'] : [])];
+    s += `insert into public.pros (id, slug, display_name, trade, years_exp, area, bio, languages, status, id_verified, insured, base_lat, base_lng, service_radius_mi, license_no, license_status, license_checked_at, urgent_ok, urgent_fee, response_minutes)
+values (${q$(b.id)}, ${q$(b.slug)}, ${q$(b.name)}, ${q$(b.trade)}, ${3 + (b.n % 25)}, ${q$(b.city)}, ${q$(pick(P.PRO_BIO[b.trade]))}, array[${langs.map(q$).join(',')}], 'verified', true, ${chance(0.6)},
+  ${b.lat}, ${b.lon}, ${15 + (b.n % 4) * 10}, ${b.licensed ? q$(String(100000 + b.n * 7919 % 899999)) : 'null'}, ${b.licensed ? "'verified', now()" : "'none', null"}, ${chance(0.3)}, 75, ${pick([15, 30, 60, 120])});
+insert into public.pro_services (pro_id, service_id, price, active) select ${q$(b.id)}, id, round((price_low + random() * (coalesce(price_high, price_low) - price_low)) / 5) * 5, true
+  from public.services where trade = ${q$(b.trade)} and not is_custom ${b.licensed ? '' : 'and not needs_permit and coalesce(price_high, price_low) < 1000'} order by random() limit ${4 + (b.n % 5)};
+insert into public.availability_rules (pro_id, weekday, start_time, end_time) select ${q$(b.id)}, d, '08:00', '18:00' from generate_series(1, 6) d;\n`;
+  }
+  s += 'commit;\n';
+  fs.writeFileSync(path.join(OUT, 'seed.sql'), s); sqlFile(path.join(OUT, 'seed.sql'));
+  fs.writeFileSync(path.join(OUT, 'bots.json'), JSON.stringify(bots, null, 1));
+  console.log(`seeded ${bots.filter((b) => b.role === 'pro').length} pros and ${bots.filter((b) => b.role === 'client').length} clients; ${sql("select count(*) from pro_services")} prices`);
+}
+
+// ───────── translations: bots that use the site in Russian or Spanish look for the translated button ─────────
+let DICT = null;
+function dict() {
+  if (DICT) return DICT;
+  const s = fs.readFileSync(path.join(WEB, 'lib/i18n-dict.ts'), 'utf8'); const i = s.indexOf('export const RU');
+  const parse = (t) => { const m = {}; for (const l of t.split('\n')) { const x = l.match(/^("(?:[^"\\]|\\.)*"):\s*("(?:[^"\\]|\\.)*"),?\s*$/); if (x) try { m[JSON.parse(x[1])] = JSON.parse(x[2]); } catch { /* skip */ } } return m; };
+  return (DICT = { es: parse(s.slice(0, i)), ru: parse(s.slice(i)) });
+}
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const tr = (lang, en) => (lang === 'en' ? en : dict()[lang][en] ?? en);
+/** A regex that matches the label in the bot's language (and in English, in case the text was never translated). */
+const rx = (lang, ...ens) => new RegExp(ens.flatMap((en) => [...new Set([tr(lang, en), en])]).map((t) => esc(t).replace(/\\\{\w+\\\}/g, '.*')).join('|'), 'i');
+
+// ───────── findings ─────────
+const FINDINGS = new Map(); const STATS = {}; let shotN = 0;
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+let SLUGS = new Set();
+function normPath(u) {
+  let p = u.startsWith('http') ? (() => { try { const x = new URL(u); return x.pathname + x.search; } catch { return u; } })() : u;
+  p = p.replace(UUID, ':id').replace(/=[^&]*/g, '=…');
+  return p.split('/').map((seg) => (SLUGS.has(seg) ? ':pro' : seg)).join('/');
+}
+const normMsg = (m) => String(m).replace(UUID, ':id').replace(/\d+(\.\d+)?/g, '#').replace(/\s+/g, ' ').slice(0, 300);
+function addFinding(f) {
+  const key = `${f.kind}|${normPath(f.url || '')}|${normMsg(f.msg)}`;
+  const g = FINDINGS.get(key) || { kind: f.kind, page: normPath(f.url || ''), msg: normMsg(f.msg), count: 0, bots: new Set(), langs: new Set(), devices: new Set(), examples: [] };
+  g.count++; g.bots.add(f.bot); g.langs.add(f.lang); g.devices.add(f.mobile ? 'phone' : 'computer');
+  if (g.examples.length < 3) g.examples.push({ bot: f.bot, url: f.url, shot: f.shot || null, round: f.round, msg: String(f.msg).slice(0, 400), steps: f.steps || [] });
+  FINDINGS.set(key, g);
+}
+const stat = (label, ok) => { const s = (STATS[label] ||= { ok: 0, fail: 0 }); ok ? s.ok++ : s.fail++; };
+
+const BOT_TEXT = [...Object.values(P.PRO_BIO).flat(), ...P.PRO_REPLY, ...Object.values(P.REVIEW).flat(), ...Object.values(P.LOUNGE).flat(), ...P.ANSWERS, ...P.QUESTIONS.flat(), ...P.EDGE.filter((x) => x.trim().length > 5),
+  ...Object.values(P.PROBLEMS).flatMap((x) => Object.values(x).flat()), ...Object.values(P.CLIENT_FOLLOW).flat(), 'Short note from a bot', 'Kitchen faucet leaks under the handle', 'Works for me, thanks', 'Need it before Friday', 'Replaced a water heater', 'Finished a panel upgrade', 'TV mounted'];
+const IGNORE_CONSOLE = /ERR_TUNNEL|ERR_NAME_NOT_RESOLVED|ERR_INTERNET|ERR_PROXY|Failed to load resource|tile\.openstreetmap|openstreetmap|photon\.komoot|unpkg|cdn\.jsdelivr/i;
+
+class Bot {
+  constructor(b, page, round) { this.b = b; this.page = page; this.round = round; this.steps = []; this.L = (...en) => rx(b.lang, ...en); }
+  log(s) { this.steps.push(s); fs.appendFileSync(path.join(OUT, 'journal', `${this.b.email}.txt`), `[r${this.round}] ${s}\n`); }
+  find(kind, msg, extra = {}) { addFinding({ kind, msg, bot: this.b.email, lang: this.b.lang, mobile: this.b.mobile, url: this.page.url(), round: this.round, steps: this.steps.slice(-6), ...extra }); }
+  async shot() {
+    if (shotN > 400) return null; const f = `shots/${++shotN}.png`;
+    try { await this.page.screenshot({ path: path.join(OUT, f), timeout: 8000 }); return f; } catch { return null; }
+  }
+  async go(p) {
+    const t0 = Date.now(); let resp;
+    try { resp = await this.page.goto(BASE + p, { waitUntil: 'domcontentloaded', timeout: 45000 }); }
+    catch (e) { this.find('nav_fail', `${normPath(p)}: ${e.message.split('\n')[0]}`); return false; }
+    const ms = Date.now() - t0; this.log(`open ${p} (${ms} ms)`);
+    if (ms > SLOW_MS) this.find('slow_page', `${normPath(p)} took ${(ms / 1000).toFixed(1)}s`);
+    if (resp && resp.status() >= 500) { this.find('server_error', `${resp.status()} on open ${normPath(p)}`, { shot: await this.shot() }); return false; }
+    await this.page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {});
+    await this.check(); return true;
+  }
+  /** Looks at the page the way a picky person would: errors on screen, things wider than the phone, broken pictures, English left in a Russian/Spanish page. */
+  async check() {
+    let r;
+    try {
+      r = await this.page.evaluate((lang) => {
+        const o = {}; const W = window.innerWidth; const vis = (e) => e.offsetParent !== null || getComputedStyle(e).position === 'fixed';
+        o.overflow = document.documentElement.scrollWidth - W;
+        if (o.overflow > 4) { const el = [...document.querySelectorAll('main *, section *')].find((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.right > W + 4 && getComputedStyle(e).position !== 'fixed'; });
+          o.overEl = el ? el.tagName.toLowerCase() + (typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\s+/).slice(0, 3).join('.') : '') + ' “' + (el.innerText || '').trim().slice(0, 40) + '”' : ''; }
+        o.errs = [...document.querySelectorAll('.err')].filter((e) => vis(e) && e.textContent.trim()).map((e) => e.textContent.trim().slice(0, 200));
+        o.broken = [...document.images].filter((i) => i.complete && i.naturalWidth === 0 && i.src && i.src.startsWith(location.origin)).map((i) => i.getAttribute('src').slice(0, 120));
+        const txt = document.body ? document.body.innerText : '';
+        o.crash = /Application error|Unhandled Runtime Error|Internal Server Error|server-side exception/.test(txt) ? txt.slice(0, 200) : '';
+        o.raw = (txt.match(/\b(undefined|NaN|null|\[object Object\]|Invalid Date)\b/g) || []).slice(0, 3);
+        o.rawKey = (txt.match(/\{(name|n|count|price|fee|date)\}/g) || []).slice(0, 3);
+        if (lang !== 'en') {
+          const own = lang === 'ru' ? /[а-яё]/i : /[áéíóúñ¿¡]|\b(el|la|los|las|de|del|que|y|en|su|para|con|por|un|una|es|no|sus|mis|al)\b/i;
+          const eng = /\b(the|your|you|and|with|for|this|from|to|of|is|are|not|on|in|my|now|here|what|how|will|can|be)\b/gi;
+          const skip = '.post, .msg, .bubble, .cmt, .lpost p, .review, .rv, .bio, .quote, code, .reply, .q-body, .ans, [data-user]';
+          o.untr = [...new Set([...document.querySelectorAll('button, label, summary, h1, h2, h3, .eyebrow, th, a.btn, .chip, .note, legend, .mu, p')]
+            .filter((e) => vis(e) && !e.closest(skip)).map((e) => (e.innerText || '').trim().split('\n')[0])
+            .filter((s) => s.length > 6 && s.length < 140 && !own.test(s) && (s.match(eng) || []).length >= 2))].slice(0, 4);
+        }
+        if (W < 500) o.tiny = [...document.querySelectorAll('main a, main button, main select, main input[type=checkbox], main input[type=radio]')].map((e) => (e.matches('input') && e.closest('label') ? e.closest('label') : e)).filter((e) => { const b = e.getBoundingClientRect(); return e.offsetParent && b.width > 0 && b.height > 0 && b.height < 22 && !e.closest('p, li, .mu, .xs, .sm, span, .leaflet-control-container'); })
+          .slice(0, 2).map((e) => `${e.tagName.toLowerCase()} “${(e.innerText || e.getAttribute('aria-label') || e.name || '').trim().slice(0, 30)}”`);
+        return o;
+      }, this.b.lang);
+    } catch { return; }
+    if (r.crash) this.find('crash_page', r.crash, { shot: await this.shot() });
+    if (r.overflow > 4) this.find('phone_overflow', `page is ${r.overflow}px wider than the screen; first wide element: ${r.overEl}`, { shot: await this.shot() });
+    for (const e of r.errs) this.find('error_shown', e, { edge: this.edgeNow });
+    for (const i of r.broken) this.find('broken_image', i);
+    for (const x of r.raw) this.find('raw_value', `“${x}” shown on the page`, { shot: await this.shot() });
+    for (const x of r.rawKey) this.find('raw_value', `template key ${x} shown on the page`);
+    for (const x of r.untr || []) if (!BOT_TEXT.some((s) => x.includes(s.slice(0, 30)))) this.find('untranslated', x);
+    for (const x of r.tiny || []) this.find('tiny_tap_target', x);
+  }
+  /** One named step. A step that cannot be done is the most useful finding: a real person would be stuck there too. */
+  async act(label, fn) {
+    try { await fn(); this.log(`✓ ${label}`); stat(label, true); return true; }
+    catch (e) {
+      const lines = e.message.split('\n'); const why = lines.find((l) => /intercepts pointer events|not visible|not enabled|detached|outside of the viewport/.test(l)) || '';
+      const msg = (lines[0] + (why ? ' — ' + why.trim() : '')).replace(/\s+/g, ' ').replace(/<[^>]{60,}>/g, (m) => m.slice(0, 60) + '…>').slice(0, 300);
+      this.log(`✗ ${label} — ${msg}`); stat(label, false);
+      if (!/Target page, context or browser has been closed/.test(msg)) this.find('stuck', `${label}: ${msg}`, { shot: await this.shot() });
+      return false;
+    }
+  }
+  btn(re, scope = 'main') { return this.page.locator(`${scope} button:visible, ${scope} a.btn:visible, ${scope} summary:visible`).filter({ hasText: re }).first(); }
+  async has(sel) { return (await this.page.locator(sel).filter({ visible: true }).count()) > 0; }
+  async click(loc, { wait = 900 } = {}) { await loc.scrollIntoViewIfNeeded({ timeout: 6000 }).catch(() => {}); await loc.click({ timeout: 8000 }); await this.page.waitForTimeout(wait); await this.page.waitForLoadState('domcontentloaded').catch(() => {}); }
+  text(kind) {
+    this.edgeNow = this.b.edgy && chance(0.3);
+    if (this.edgeNow) return pick(P.EDGE);
+    if (kind === 'problem') return pick(P.PROBLEMS[this.b.trade][this.b.lang] || P.PROBLEMS[this.b.trade].en);
+    if (kind === 'follow') return pick(P.CLIENT_FOLLOW[this.b.lang] || P.CLIENT_FOLLOW.en);
+    if (kind === 'pro') return pick(P.PRO_REPLY);
+    return kind;
+  }
+}
+
+// ───────── shared steps ─────────
+function others(bots, me, role, f = () => true) { return bots.filter((x) => x.role === role && x.id !== me.id && f(x)); }
+async function sendInChat(t, body) {
+  const box = t.page.locator('textarea[name=body]:visible').last();
+  await box.fill(body);
+  await t.click(t.page.locator('form:has(textarea[name=body]) button:visible').filter({ hasText: t.L('Send') }).last(), { wait: 1200 });
+  if (body.trim() && body.length < 400 && !t.edgeNow) {
+    const seen = await t.page.getByText(body.slice(0, 40), { exact: false }).count();
+    if (!seen) throw new Error('my message did not appear in the chat');
+  }
+}
+async function openChatWith(t, slug) {
+  if (!(await t.go(`/pro/${slug}`))) throw new Error('profile did not open');
+  const b = t.btn(t.L('Message {name}', 'Message', 'Write'), 'body');
+  await t.click(b, { wait: 400 }); await t.page.waitForURL(/\/messages\/[0-9a-f-]{36}/, { timeout: 15000 });
+}
+async function pickTime(t) {
+  const day = t.page.locator('.daypick .day:not(:disabled)').filter({ visible: true });
+  if (!(await day.count())) return false;
+  await t.click(day.nth(Math.floor(Math.random() * Math.min(5, await day.count()))), { wait: 500 });
+  const slot = t.page.locator('.daypick .tbtn label').filter({ visible: true });
+  if (!(await slot.count())) throw new Error('a day has no times to pick');
+  await t.click(slot.nth(Math.floor(Math.random() * (await slot.count()))), { wait: 300 });
+  const addr = t.page.locator('input[name=address]:visible');
+  if (await addr.count()) {
+    await addr.fill(`${10 + Math.floor(Math.random() * 900)} ${pick(['Oak', 'Elm', 'Main', 'Pine', 'Cedar'])} St, ${t.b.city}`);
+    const opt = t.page.locator('.addr-list li').first();
+    await opt.waitFor({ timeout: 8000 }).then(() => opt.click()).catch(() => { throw new Error('no address suggestions after typing a street'); });
+  }
+  return true;
+}
+async function fillForm(t, form) {
+  const fields = form.locator('input:visible, textarea:visible, select:visible');
+  const n = Math.min(await fields.count(), 15);
+  for (let i = 0; i < n; i++) {
+    const f = fields.nth(i);
+    const [tag, type, name, val] = await f.evaluate((e) => [e.tagName.toLowerCase(), (e.getAttribute('type') || '').toLowerCase(), e.getAttribute('name') || '', e.value]).catch(() => ['', '', '', 'x']);
+    if (['hidden', 'submit', 'button', 'file', 'image'].includes(type)) continue;
+    try {
+      if (tag === 'select') { const opts = await f.locator('option').evaluateAll((os) => os.map((o) => o.value).filter(Boolean)); if (opts.length) await f.selectOption(pick(opts)); continue; }
+      if (type === 'checkbox') { if (chance(0.5)) await f.check(); continue; }
+      if (type === 'radio') { if (chance(0.4)) await f.check(); continue; }
+      if (val) continue;
+      const v = type === 'email' || /email/.test(name) ? 'someone@example.com' : type === 'tel' || /phone/.test(name) ? '6505550142' : type === 'number' || /price|amount|fee|min|years/.test(name) ? String(20 + Math.floor(Math.random() * 400))
+        : type === 'url' || /yelp|google|thumbtack|link|url/.test(name) ? 'https://www.yelp.com/biz/bot-test' : type === 'date' ? new Date(Date.now() + 864e5 * 3).toISOString().slice(0, 10)
+        : type === 'time' ? '10:00' : type === 'datetime-local' ? new Date(Date.now() + 864e5 * 3).toISOString().slice(0, 16) : /zip/.test(name) ? '94401'
+        : t.text(pick(['Short note from a bot.', 'Kitchen faucet leaks under the handle.', 'Works for me, thanks!', 'Need it before Friday.']));
+      await f.fill(v);
+    } catch { /* a field that cannot be filled is not a finding by itself */ }
+  }
+}
+const DENY_BTN = /delete|remove|sign ?out|log ?out|block|report|cancel|withdraw|turn .*off|pause|unpublish|hide|leave|reset|become|switch|english|español|русский|удал|выйти|заблок|отмен|пожал|скры|elimin|bloque|salir|reportar|ocultar|take it back|отозвать|retirar|no, thanks|нет, спасибо/i;
+const BROWSER_UI = /print|pdf|share|поделиться|печат|compartir|imprimir|copy|скопир|copiar|qr/i;
+const DENY_LINK = /^\/(login|auth|lang|admin|join|invite|api|callback|demo)\b|logout|sign-?out|\.(pdf|ics|csv|xlsx)$/i;
+/** Wandering: open a random link, sometimes press a random button (after filling its form). A button that changes nothing is written down. */
+async function explore(t, n) {
+  for (let i = 0; i < n; i++) {
+    const links = await t.page.$$eval('a[href^="/"]', (as) => as.filter((a) => a.offsetParent).map((a) => a.getAttribute('href'))).catch(() => []);
+    const ok = links.filter((h) => !DENY_LINK.test(h));
+    if (ok.length) await t.go(pick(ok));
+    if (!chance(0.6)) continue;
+    const btns = t.page.locator('main button:visible, main summary:visible');
+    const c = await btns.count(); if (!c) continue;
+    const k = Math.floor(Math.random() * c); const btn = btns.nth(k);
+    const label = ((await btn.innerText().catch(() => '')) || (await btn.getAttribute('aria-label').catch(() => '')) || '').trim().slice(0, 50);
+    if (!label || DENY_BTN.test(label) || BROWSER_UI.test(label) || (await btn.isDisabled().catch(() => true))) continue;
+    const form = btn.locator('xpath=ancestor::form[1]');
+    if (await form.count()) await fillForm(t, form);
+    const sig = () => t.page.evaluate(() => `${document.body.innerText.length}:${document.querySelectorAll('*').length}:${document.querySelectorAll('[open]').length}:${location.href}`).catch(() => 'x');
+    const before = await sig();
+    await t.act(`press “${label}”`, async () => {
+      await btn.click({ timeout: 6000 }); await t.page.waitForTimeout(600); await t.page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {}); await t.page.waitForTimeout(600);
+      const after = await sig();
+      if (after === before && !(await btn.evaluate((e) => e.type === 'submit' && e.form && !e.form.checkValidity()).catch(() => false))) t.find('no_effect', `“${label}” changed nothing`);
+    });
+    await t.check();
+  }
+}
+
+// ───────── clients ─────────
+async function findPros(t) {
+  const q = pick(P.SEARCH[t.b.trade]);
+  await t.go(`/search?q=${encodeURIComponent(q)}`);
+  const hrefs = await t.page.$$eval('a[href]', (as) => as.map((a) => a.getAttribute('href'))).catch(() => []);
+  const found = [...new Set(hrefs.map((h) => h.split('?')[0].split('/').filter(Boolean)).map((s) => (s[0] === 'pro' ? s[1] : s.length === 1 ? s[0] : '')).filter((s) => SLUGS.has(s)))];
+  t.log(`search “${q}” → ${found.length} bot pros`);
+  if (!found.length) t.find('empty_search', `search “${q}” showed none of the ${SLUGS.size} pros`, { shot: await t.shot() });
+  for (const slug of found.slice(0, 1 + Math.floor(Math.random() * 3))) {
+    await t.go(`/pro/${slug}`);
+    if (chance(0.35)) await t.act('save a pro', async () => { await t.click(t.page.locator('button[aria-pressed=false]:visible').filter({ hasText: t.L('Save') }).first()); });
+  }
+  return found;
+}
+async function clientContact(t, bots, found) {
+  const fit = others(bots, t.b, 'pro', (x) => x.trade === t.b.trade);
+  const target = found.length && chance(0.7) ? bots.find((x) => x.slug === pick(found)) : pick(fit.length ? fit : others(bots, t.b, 'pro'));
+  if (!target) return;
+  if (chance(0.55)) {
+    await t.act('message a pro', async () => { await openChatWith(t, target.slug); await sendInChat(t, t.text('problem')); });
+  } else {
+    await t.act('send a booking request', async () => {
+      if (!(await t.go(`/book?pro=${target.slug}`))) throw new Error('booking page did not open');
+      const svc = t.page.locator('select[name=svc]:visible');
+      if (await svc.count()) { const opts = await svc.locator('option').evaluateAll((os) => os.map((o) => o.value).filter((v) => v && v !== '__other')); if (opts.length) await svc.selectOption(pick(opts)); await t.page.waitForTimeout(400); }
+      if (!(await pickTime(t))) throw new Error('no free day to pick');
+      const notes = t.page.locator('textarea[name=notes]:visible'); if (await notes.count()) await notes.fill(t.text('problem'));
+      const send = t.btn(t.L('Send booking request'));
+      if (await send.isDisabled()) throw new Error('“Send booking request” stays disabled after day, time and address are chosen');
+      await t.click(send, { wait: 500 }); await t.page.waitForURL(/\/orders\/[0-9a-f-]{36}/, { timeout: 20000 });
+    });
+  }
+}
+async function clientInbox(t) {
+  await t.go('/messages');
+  const chats = await t.page.$$eval('a[href^="/messages/"]', (as) => [...new Set(as.map((a) => a.getAttribute('href').split('?')[0]))]).catch(() => []);
+  for (const c of shuffle(chats).slice(0, 3)) {
+    await t.go(c);
+    if (await t.has('.card.handoff')) {
+      const yes = chance(0.7);
+      await t.act(yes ? 'agree to be passed to a colleague' : 'say no to a colleague', async () => { await t.click(t.btn(yes ? t.L('Yes, open a chat with {name}') : t.L('No, thanks'))); });
+      continue;
+    }
+    const accept = t.btn(t.L('Accept quote'));
+    if (await accept.count() && chance(0.7)) {
+      await t.act('accept a quote and pick a time', async () => {
+        await t.click(accept, { wait: 500 }); await t.page.waitForURL(/\/orders\//, { timeout: 15000 });
+        if (await pickTime(t)) await t.click(t.btn(t.L('Send time to the pro', 'Pick a time', 'Send booking request')), { wait: 1200 });
+      });
+      continue;
+    }
+    if (chance(0.5)) await t.act('reply in a chat', () => sendInChat(t, t.text('follow')));
+  }
+}
+async function clientOrders(t) {
+  await t.go('/orders');
+  const orders = await t.page.$$eval('a[href^="/orders/"]', (as) => [...new Set(as.map((a) => a.getAttribute('href').split('?')[0]))]).catch(() => []);
+  for (const o of shuffle(orders).slice(0, 4)) {
+    await t.go(o);
+    if (await t.has('.daypick .day')) await t.act('pick a time for an accepted quote', async () => { if (await pickTime(t)) await t.click(t.btn(t.L('Send time to the pro', 'Pick a time')), { wait: 1200 }); });
+    const done = t.btn(t.L('Confirm the job is complete'));
+    if (await done.count()) {
+      if (chance(0.88)) await t.act('confirm the job is complete', () => t.click(done, { wait: 1200 }));
+      else await t.act('report a problem', async () => {
+        await t.click(t.btn(t.L('Report a problem')), { wait: 300 });
+        const kind = t.page.locator('details[open] select[name=kind], select[name=kind]').filter({ visible: true }).first(); if (await kind.count()) await kind.selectOption({ index: 1 });
+        await t.page.locator('details[open] textarea[name=body]:visible').first().fill('The leak came back the next day.');
+        await t.click(t.btn(t.L('Send to NovaFides')), { wait: 1200 });
+      });
+    }
+    if (await t.has('.star-pick button')) {
+      const mood = chance(0.7) ? 'good' : chance(0.6) ? 'mid' : 'bad';
+      await t.act('leave a review', async () => {
+        await t.click(t.page.locator('.star-pick button').filter({ visible: true }).nth(mood === 'good' ? 4 : mood === 'mid' ? 2 : 0), { wait: 300 });
+        const body = t.page.locator('.quick-review textarea:visible'); if (await body.count()) await body.fill(pick(P.REVIEW[mood]));
+        await t.click(t.btn(t.L('Post review')), { wait: 1200 });
+      });
+    }
+  }
+}
+async function clientSocial(t, bots, round) {
+  if (chance(0.25)) {
+    if (round <= 2 && chance(0.5)) {
+      const [title, body, trade] = pick(P.QUESTIONS);
+      await t.act('ask the pros a question', async () => {
+        await t.go('/questions'); await t.page.fill('input[name=title]', `${title} (${t.b.city})`); await t.page.fill('.askbox textarea[name=body], textarea[name=body]', body);
+        const sel = t.page.locator('select[name=trade]:visible'); if (await sel.count()) await sel.selectOption(trade);
+        await t.click(t.btn(t.L('Ask the pros')), { wait: 500 }); await t.page.waitForURL(/questions\/[0-9a-f-]{36}/, { timeout: 15000 });
+      });
+    } else await readQuestions(t);
+  }
+  if (chance(0.25)) {
+    await t.go('/neighbors');
+    const open = t.page.locator('input[name=open]:visible');
+    if (await open.count() && !(await open.isChecked())) {
+      await t.act('join neighbors', async () => {
+        await open.check(); const city = t.page.locator('select[name=city]:visible'); if (await city.count()) await city.selectOption(t.b.city).catch(() => city.selectOption({ index: 1 }));
+        const scope = t.page.locator('input[name=scope]:visible'); if (await scope.count()) await scope.nth(Math.floor(Math.random() * (await scope.count()))).check();
+        await t.click(t.btn(t.L('Save')), { wait: 1200 });
+      });
+    } else {
+      const msg = t.page.locator('.card.bk button:visible').filter({ hasText: t.L('Message') });
+      if (await msg.count()) await t.act('message a neighbor', async () => { await t.click(msg.nth(Math.floor(Math.random() * (await msg.count()))), { wait: 400 }); await t.page.waitForURL(/messages\//, { timeout: 15000 }); await sendInChat(t, t.text(pick(['Hi neighbor! Who fixed your water heater?', 'Привет, сосед! Кого посоветуете из сантехников?', 'Hola vecino, ¿a quién recomiendas?']))); });
+    }
+  }
+  if (chance(0.25)) {
+    await t.go('/feed');
+    const like = t.page.locator('.post button[aria-label=Like][aria-pressed=false]').filter({ visible: true });
+    const nl = await like.count(); if (nl) await t.act('like a post', () => t.click(like.nth(Math.floor(Math.random() * Math.min(5, nl))), { wait: 700 }));
+    const cmt = t.page.locator('.post .cmt-form input[name=body]').filter({ visible: true });
+    if (await cmt.count() && chance(0.5)) await t.act('comment a post', async () => { const k = Math.floor(Math.random() * Math.min(5, await cmt.count())); await cmt.nth(k).fill(t.text(pick(['Nice clean job!', 'Сколько это стоило?', 'Great work 👍']))); await t.click(t.page.locator('.post .cmt-form button').filter({ visible: true }).nth(k), { wait: 900 }); });
+  }
+  if (chance(0.12)) await t.act('share my pros by link', async () => {
+    await t.go('/my-pros'); const mk = t.btn(t.L('Create a link'));
+    if (await mk.count()) { await t.click(mk, { wait: 1200 }); }
+    const code = t.page.locator('.share-list code'); if (await code.count()) { const link = (await code.innerText()).trim(); t.b.shared = link; await t.go('/' + link.split('/').slice(1).join('/')); }
+  });
+}
+async function readQuestions(t) {
+  await t.go('/questions');
+  const qs = await t.page.$$eval('a[href^="/questions/"]', (as) => [...new Set(as.map((a) => a.getAttribute('href')))]).catch(() => []);
+  if (qs.length) await t.go(pick(qs.slice(0, 8)));
+}
+async function answerQuestion(t) {
+  await t.go('/questions');
+  const qs = await t.page.$$eval('a[href^="/questions/"]', (as) => [...new Set(as.map((a) => a.getAttribute('href')))]).catch(() => []);
+  if (!qs.length) return;
+  await t.act('answer a question', async () => {
+    await t.go(pick(qs.slice(0, 8)));
+    const box = t.page.locator('textarea[name=body]:visible').last();
+    if (!(await box.count())) throw new Error('no answer box on a question page');
+    await box.fill(t.text(pick(P.ANSWERS)));
+    await t.click(t.page.locator('form:has(textarea[name=body]) button:visible').last(), { wait: 1200 });
+  });
+}
+async function clientTurn(t, bots, round) {
+  await t.go('/');
+  const found = round === 1 || chance(0.25) ? await findPros(t) : [];
+  if (round === 1 || chance(0.2)) await clientContact(t, bots, found);
+  if (round > 1) { await clientInbox(t); await clientOrders(t); }
+  await clientSocial(t, bots, round);
+  await explore(t, 2 + Math.floor(Math.random() * 3));
+}
+
+// ───────── pros ─────────
+async function proTurn(t, bots, round) {
+  await t.go('/account');
+  if (round === 1) {
+    for (const c of shuffle(others(bots, t.b, 'pro', (x) => x.city === t.b.city || x.trade === t.b.trade)).slice(0, 2)) {
+      await t.act('add a colleague', async () => { await t.go(`/pro/${c.slug}`); await t.click(t.btn(t.L('Add to my colleagues'), 'body'), { wait: 900 }); });
+    }
+    if (chance(0.3)) {
+      const f = pick(others(bots, t.b, 'pro'));
+      await t.act('send a friend request', async () => { await t.go(`/friends?tab=friends&find=${encodeURIComponent(f.name.split(' ')[0])}`); await t.click(t.page.locator('.fr-row:visible button').filter({ hasText: t.L('Add') }).first()); });
+    }
+  }
+  if (!t.b.lazy || chance(0.25)) { await proInbox(t); await proOrders(t); }
+  await proSocial(t, bots, round);
+  await explore(t, 2 + Math.floor(Math.random() * 3));
+}
+async function proInbox(t) {
+  const chats = [];
+  for (const shelf of ['new', 'mine']) {
+    await t.go(`/messages?shelf=${shelf}`);
+    chats.push(...(await t.page.$$eval('a[href^="/messages/"]', (as) => as.map((a) => a.getAttribute('href').split('?')[0])).catch(() => [])));
+  }
+  for (const c of [...new Set(chats)].slice(0, 5)) {
+    await t.go(c);
+    const clientChat = await t.btn(t.L('Send a quote')).count();
+    await t.act('answer a message', () => sendInChat(t, t.text('pro')));
+    if (clientChat && !(await t.has('.quote')) && chance(0.65)) {
+      await t.act('send a quote', async () => {
+        await t.click(t.btn(t.L('Send a quote')), { wait: 300 });
+        const svc = t.page.locator('.quoteform select[name=service]');
+        const opts = await svc.locator('option').evaluateAll((os) => os.map((o) => o.value).filter(Boolean)).catch(() => []);
+        if (opts.length && chance(0.7)) await svc.selectOption(pick(opts));
+        const title = t.page.locator('.quoteform input[name=title]'); if (!(await title.inputValue())) await title.fill('Repair visit');
+        const lab = t.page.locator('.quoteform input[name=label]').first(); if (!(await lab.inputValue())) await lab.fill('Labor');
+        const amt = t.page.locator('.quoteform input[name=amount]').first(); if (!(await amt.inputValue())) await amt.fill(String(120 + Math.floor(Math.random() * 500)));
+        const dur = t.page.locator('.quoteform input[name=duration]'); if (await dur.count()) await dur.fill(pick(['About 2 hours', 'Half a day', '1 hour']));
+        await t.click(t.btn(t.L('Send quote'), '.quoteform'), { wait: 1500 });
+        if (!(await t.has('.quote'))) throw new Error('the quote did not appear in the chat after sending');
+      });
+    } else if (clientChat && chance(0.06) && (await t.has('.handoff-box'))) {
+      await t.act('pass the job to a colleague', async () => {
+        await t.click(t.page.locator('.handoff-box summary'), { wait: 300 });
+        const sel = t.page.locator('.handoff-box select[name=colleague]');
+        if (!(await sel.count())) throw new Error('no colleagues to pick from');
+        await sel.selectOption({ index: 1 }); await t.page.fill('.handoff-box textarea[name=note]', 'Booked this week, my colleague is great with this.');
+        await t.click(t.btn(t.L('Ask the client'), '.handoff-box'), { wait: 1200 });
+      });
+    }
+  }
+}
+async function proOrders(t) {
+  await t.go('/orders');
+  const orders = await t.page.$$eval('a[href^="/orders/"]', (as) => [...new Set(as.map((a) => a.getAttribute('href').split('?')[0]))]).catch(() => []);
+  for (const o of shuffle(orders).slice(0, 4)) {
+    await t.go(o);
+    for (let k = 0; k < 2; k++) {
+      const next = t.btn(t.L('Confirm visit', 'On my way', 'Start work', 'Job done'));
+      if (!(await next.count())) break;
+      const label = (await next.innerText()).trim();
+      await t.act(`order: ${label}`, () => t.click(next, { wait: 1200 }));
+    }
+    if (await t.has('select[name=stars], .rate-client')) await t.act('rate the client', async () => { const s = t.page.locator('select:visible').first(); await s.selectOption({ index: 4 }).catch(() => {}); await t.click(t.btn(t.L('Rate this client', 'Save', 'Post')), { wait: 1000 }); });
+  }
+  if (chance(0.4)) {
+    await t.go('/account/reviews');
+    const box = t.page.locator('textarea[name=body]:visible');
+    if (await box.count()) await t.act('reply to a review', async () => { await box.first().fill('Thank you! Glad I could help.'); await t.click(t.btn(t.L('Post reply')), { wait: 1200 }); });
+  }
+}
+async function proSocial(t, bots, round) {
+  if (chance(0.35)) {
+    const kind = pick(['talk', 'talk', 'help', 'handoff', 'idea']);
+    await t.act(`lounge post (${kind})`, async () => {
+      await t.go(`/lounge${kind === 'idea' ? '?kind=idea' : ''}`);
+      await t.page.locator(`input[name=kind][value=${kind}]`).check();
+      await t.page.fill('.formcard textarea[name=body]', t.text(pick(P.LOUNGE[kind])));
+      await t.click(t.btn(t.L('Post'), '.formcard'), { wait: 1500 });
+    });
+  }
+  if (chance(0.35)) {
+    await t.go('/lounge');
+    const r = t.page.locator('.lpost .cmt-form input[name=body]').filter({ visible: true });
+    if (await r.count()) await t.act('reply in the lounge', async () => { const k = Math.floor(Math.random() * Math.min(6, await r.count())); await r.nth(k).fill(t.text(pick(['I can help, sending you a message.', 'Same here, prices went up 20%.', 'Try the supply house on El Camino.']))); await t.click(t.page.locator('.lpost .cmt-form button').filter({ visible: true }).nth(k), { wait: 1200 }); });
+  }
+  if (chance(0.3)) {
+    await t.go('/lounge?kind=idea');
+    const v = t.page.locator('button.vote[aria-pressed=false]').filter({ visible: true });
+    const nv = await v.count(); if (nv) await t.act('vote for an idea', () => t.click(v.nth(Math.floor(Math.random() * Math.min(4, nv))), { wait: 1000 }));
+  }
+  if (chance(0.35)) await answerQuestion(t);
+  if (chance(0.3)) {
+    await t.go('/friends?tab=friends');
+    const acc = t.page.locator('.fr-box').filter({ hasText: t.L('Friend requests') }).locator('.fr-row button:visible');
+    if (await acc.count()) await t.act('accept a friend request', () => t.click(acc.first(), { wait: 1000 }));
+  }
+  if (chance(0.12)) await t.act('post in the feed', async () => {
+    await t.go('/feed'); await t.page.fill('textarea[name=body]', t.text(pick(['Replaced a water heater in ' + t.b.city + ' today.', 'Finished a panel upgrade, clean labels on every breaker.', 'TV mounted, cables hidden in the wall.'])));
+    await t.click(t.page.locator('form:has(textarea[name=body]) button:visible').filter({ hasText: t.L('Post', 'Publish') }).first(), { wait: 1500 });
+  });
+}
+
+// ───────── run ─────────
+async function cookiesFor(b, K) {
+  const r = await fetch(`${SB}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: K.ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: b.email, password: PW }) });
+  const s = await r.json(); if (!s.access_token) throw new Error(`sign-in failed for ${b.email}: ${JSON.stringify(s).slice(0, 160)}`);
+  const { createServerClient } = require(path.join(WEB, 'node_modules/@supabase/ssr'));
+  let jar = [];
+  const c = createServerClient(SB, K.ANON, { cookies: { getAll: () => jar.map(({ name, value }) => ({ name, value })), setAll: (l) => { for (const x of l) { jar = jar.filter((y) => y.name !== x.name); if (x.value) jar.push(x); } } } });
+  await c.auth.setSession({ access_token: s.access_token, refresh_token: s.refresh_token }); await sleep(30);
+  if (!jar.length) throw new Error('no session cookie was made');
+  return jar.map(({ name, value }) => ({ name, value, domain: 'localhost', path: '/', sameSite: 'Lax' }));
+}
+async function turn(browser, devices, b, bots, round, K) {
+  const ctx = await browser.newContext(b.mobile ? { ...devices['iPhone 13'] } : { viewport: { width: 1280, height: 900 } });
+  await ctx.addCookies([...(await cookiesFor(b, K)), { name: 'lang', value: b.lang, domain: 'localhost', path: '/', sameSite: 'Lax' }]);
+  ctx.setDefaultTimeout(10000); ctx.setDefaultNavigationTimeout(45000);
+  const page = await ctx.newPage(); const t = new Bot(b, page, round);
+  page.on('pageerror', (e) => t.find('js_error', e.message.split('\n')[0]));
+  page.on('console', (m) => { if (m.type() === 'error' && !IGNORE_CONSOLE.test(m.text())) t.find('console_error', m.text().slice(0, 300)); });
+  page.on('response', (r) => {
+    const u = r.url(); if (!u.startsWith(BASE)) return; const st = r.status(); const ty = r.request().resourceType();
+    if (st >= 500) t.find('server_error', `${st} ${r.request().method()} ${normPath(u)}`);
+    else if (st === 404 && ty === 'document') t.find('not_found', normPath(u));
+    else if (st >= 400 && st !== 404 && ['fetch', 'xhr'].includes(ty)) t.find('http_4xx', `${st} ${r.request().method()} ${normPath(u)}`);
+  });
+  page.on('dialog', (d) => { t.log(`dialog: ${d.message()}`); d.accept().catch(() => {}); });
+  const timer = new Promise((res) => setTimeout(() => res('timeout'), TURN_MS));
+  try {
+    const r = await Promise.race([(b.role === 'pro' ? proTurn : clientTurn)(t, bots, round).then(() => 'ok'), timer]);
+    if (r === 'timeout') t.find('turn_timeout', `a ${b.role} turn took longer than ${TURN_MS / 1000}s`);
+  } catch (e) { t.find('bot_crash', e.message.split('\n')[0]); }
+  finally { await ctx.close().catch(() => {}); }
+}
+function activity() {
+  const out = {};
+  const Q = { 'chats': 'select count(*) from conversations', 'messages': 'select count(*) from messages', 'quotes sent': 'select count(*) from quotes', 'quotes accepted': "select count(*) from quotes where status = 'accepted'",
+    'orders': 'select count(*) from bookings', 'orders done': "select count(*) from bookings where status = 'done'", 'orders confirmed by client': 'select count(*) from bookings where client_confirmed_at is not null',
+    'reviews': 'select count(*) from reviews', 'problems reported': 'select count(*) from problems', 'saved pros': "select count(*) from pro_saves where status = 'saved'", 'colleague links': 'select count(*) from pro_contacts',
+    'lounge posts': 'select count(*) from lounge_posts', 'lounge replies': 'select count(*) from lounge_replies', 'idea votes': 'select count(*) from lounge_votes', 'jobs passed to a colleague': 'select count(*) from handoffs',
+    'questions': 'select count(*) from questions', 'answers': 'select count(*) from answers', 'neighbors open': 'select count(*) from neighbor_settings', 'feed posts': 'select count(*) from posts', 'likes': 'select count(*) from post_likes',
+    'comments': 'select count(*) from post_comments', 'shared pro lists': 'select count(*) from pro_lists', 'notifications': 'select count(*) from notifications' };
+  for (const [k, q] of Object.entries(Q)) { try { out[k] = Number(sql(q)); } catch { out[k] = '—'; } }
+  return out;
+}
+function save(extra = {}) {
+  const groups = [...FINDINGS.values()].map((g) => ({ ...g, bots: [...g.bots], langs: [...g.langs], devices: [...g.devices] }));
+  const data = { at: new Date().toISOString(), stats: STATS, groups, ...extra };
+  fs.writeFileSync(path.join(OUT, 'findings.json'), JSON.stringify(data, null, 1));
+  report(data);
+}
+async function run() {
+  guard();
+  const { chromium, devices } = require('playwright');
+  const K = keys(); const bots = JSON.parse(fs.readFileSync(path.join(OUT, 'bots.json'), 'utf8'));
+  SLUGS = new Set(bots.filter((b) => b.slug).map((b) => b.slug));
+  fs.mkdirSync(path.join(OUT, 'shots'), { recursive: true }); fs.mkdirSync(path.join(OUT, 'journal'), { recursive: true });
+  const browser = await chromium.launch(); const rounds = []; const t0 = Date.now();
+  for (let round = 1; round <= ROUNDS; round++) {
+    const r0 = Date.now();
+    await pool(shuffle(bots), CONC, (b) => turn(browser, devices, b, bots, round, K));
+    const act = activity(); rounds.push({ round, seconds: Math.round((Date.now() - r0) / 1000), activity: act });
+    console.log(`round ${round}: ${Math.round((Date.now() - r0) / 1000)}s · ${FINDINGS.size} kinds of findings · ${Object.entries(act).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+    save({ rounds, minutes: Math.round((Date.now() - t0) / 60000) });
+  }
+  await browser.close();
+  console.log(`report: ${path.join(OUT, 'report.html')}`);
+}
+
+// ───────── report ─────────
+const KIND = {
+  server_error: ['Server error (500)', 1], crash_page: ['Error page instead of content', 1], js_error: ['Script error in the browser', 1], bot_crash: ['Bot crashed', 1],
+  stuck: ['A step could not be done', 2], no_effect: ['A button did nothing', 2], nav_fail: ['A page did not open', 2], not_found: ['Link to a missing page', 2], turn_timeout: ['Too slow to finish a visit', 2],
+  empty_search: ['Search found nobody', 2], raw_value: ['Technical value shown to people', 2], error_shown: ['Error message shown', 3], phone_overflow: ['Wider than a phone screen', 3],
+  broken_image: ['Broken picture', 3], slow_page: ['Slow page', 3], http_4xx: ['Request refused', 3], untranslated: ['Not translated', 4], console_error: ['Browser console error', 4], tiny_tap_target: ['Too small to tap on a phone', 4],
+};
+const h = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+function report(data) {
+  const groups = [...data.groups].sort((a, b) => (KIND[a.kind]?.[1] ?? 9) - (KIND[b.kind]?.[1] ?? 9) || b.count - a.count);
+  const steps = Object.entries(data.stats).sort((a, b) => b[1].fail / (b[1].ok + b[1].fail) - a[1].fail / (a[1].ok + a[1].fail));
+  const last = (data.rounds || []).at(-1)?.activity || {};
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bot swarm report</title>
+<style>:root{--bg:#fbfaf7;--fg:#1d1b17;--mu:#6b655a;--line:#e5e0d6;--bad:#b3261e;--warn:#9a6700;--ok:#1f7a3a}
+body{font:15px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--fg);margin:0;padding:16px}main{max-width:1100px;margin:auto}
+h1{font-size:24px}table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:6px;text-align:left;vertical-align:top}
+.k1{color:var(--bad)}.k2{color:var(--warn)}.mu{color:var(--mu)}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+.tile{border:1px solid var(--line);border-radius:10px;padding:8px}.tile b{font-size:20px;display:block}details{margin:2px 0}code{font-size:12px;word-break:break-all}</style></head><body><main>
+<h1>Bot swarm report</h1><p class="mu">${h(data.at)} · ${N_PRO} pros and ${N_CLI} clients · ${(data.rounds || []).length} rounds · ${data.minutes ?? '?'} min</p>
+<h2>What the bots did together</h2><div class="grid">${Object.entries(last).map(([k, v]) => `<div class="tile"><b>${h(v)}</b>${h(k)}</div>`).join('')}</div>
+<h2>Findings (${groups.length} kinds, ${groups.reduce((s, g) => s + g.count, 0)} times)</h2>
+<table><tr><th>Kind</th><th>Where</th><th>What</th><th>Times</th><th>Bots</th><th>Seen by</th></tr>
+${groups.map((g) => `<tr><td class="k${KIND[g.kind]?.[1] ?? 4}">${h(KIND[g.kind]?.[0] ?? g.kind)}</td><td><code>${h(g.page)}</code></td><td>${h(g.msg)}
+<details><summary class="mu">examples</summary>${g.examples.map((e) => `<div class="mu">${h(e.bot)} · round ${e.round} · <code>${h(e.url)}</code>${e.shot ? ` · <a href="${h(e.shot)}">screenshot</a>` : ''}<br>${e.steps.map(h).join('<br>')}</div>`).join('<hr>')}</details></td>
+<td>${g.count}</td><td>${g.bots.length}</td><td class="mu">${h(g.langs.join(' '))} · ${h(g.devices.join(' '))}</td></tr>`).join('\n')}</table>
+<h2>Steps: how often they worked</h2><table><tr><th>Step</th><th>Worked</th><th>Failed</th></tr>${steps.map(([k, v]) => `<tr><td>${h(k)}</td><td>${v.ok}</td><td class="${v.fail ? 'k1' : ''}">${v.fail}</td></tr>`).join('')}</table>
+<h2>Rounds</h2><table><tr><th>Round</th><th>Seconds</th><th>Messages</th><th>Orders</th><th>Done</th><th>Reviews</th></tr>${(data.rounds || []).map((r) => `<tr><td>${r.round}</td><td>${r.seconds}</td><td>${r.activity.messages}</td><td>${r.activity.orders}</td><td>${r.activity['orders done']}</td><td>${r.activity.reviews}</td></tr>`).join('')}</table>
+</main></body></html>`;
+  fs.writeFileSync(path.join(OUT, 'report.html'), html);
+}
+
+const cmd = process.argv[2];
+if (cmd === 'seed') seed().catch((e) => { console.error(e); process.exit(1); });
+else if (cmd === 'run') run().catch((e) => { console.error(e); process.exit(1); });
+else if (cmd === 'report') { const d = JSON.parse(fs.readFileSync(path.join(OUT, 'findings.json'), 'utf8')); report(d); console.log(path.join(OUT, 'report.html')); }
+else console.log('usage: node tests/bots/swarm.cjs seed|run|report');

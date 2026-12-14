@@ -7,3 +7,6 @@ next-env.d.ts
 lib/services.json
 lib/services-es.json
 public/mediapipe
+
+# bot swarm output (reports, screenshots, journals)
+/tests/bots/out/

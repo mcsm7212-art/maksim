@@ -1729,7 +1729,7 @@ export const ES: Record<string, string> = {
 "Write in English (Latin letters), please.": "Escribe en inglés (letras latinas), por favor.",
 "The link looks wrong. Copy it from the address bar.": "El enlace parece incorrecto. Cópialo de la barra de direcciones.",
 "You have reached the limit of 40 tips.": "Has llegado al límite de 40 consejos.",
-"Could not save. Try again.": "No se pudo guardar. Inténtalo de nuevo.",
+"Could not save. Try again.": "No se pudo guardar. Inténtelo de nuevo.",
 "Choose a day": "Elige un día",
 "Free day": "Día libre",
 "Partly booked": "Parcialmente ocupado",
@@ -2294,6 +2294,9 @@ export const ES: Record<string, string> = {
 "Flagged review hidden": "Reseña marcada ocultada",
 "Chat report closed": "Reporte de chat cerrado",
 "Nothing yet.": "Nada todavía.",
+"Note saved.": "Nota guardada.",
+"Note cleared.": "Nota borrada.",
+"Only verified pros answer here, so every answer comes from someone who does this work. Have the same problem? Vote ▲ for the answer that helped, or ask your own question.": "Aquí solo responden profesionales verificados, así que cada respuesta viene de alguien que hace este trabajo. ¿Tiene el mismo problema? Vote ▲ por la respuesta que le ayudó o haga su propia pregunta.",
 };
 
 export const RU: Record<string, string> = {
@@ -4591,4 +4594,7 @@ export const RU: Record<string, string> = {
 "Flagged review hidden": "Подозрительный отзыв скрыт",
 "Chat report closed": "Жалоба из чата закрыта",
 "Nothing yet.": "Пока ничего.",
+"Note saved.": "Заметка сохранена.",
+"Note cleared.": "Заметка очищена.",
+"Only verified pros answer here, so every answer comes from someone who does this work. Have the same problem? Vote ▲ for the answer that helped, or ask your own question.": "Здесь отвечают только проверенные мастера, поэтому каждый ответ — от человека, который делает эту работу. Та же проблема? Голосуйте ▲ за ответ, который помог, или задайте свой вопрос.",
 };
