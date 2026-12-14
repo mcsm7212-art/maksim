@@ -20,7 +20,7 @@ export default async function Companies() {
             {c.rating != null && <span className="badge cu" style={{ alignSelf: 'flex-start' }}>★ {c.rating.toFixed(2)} · {tr('{n} reviews', { n: c.reviewCount })}</span>}
           </Link>
         ))}
-        {!list.length && <div className="card empty">{tr('No companies yet.')}</div>}
+        {!list.length && <div className="card empty">{tr('No companies yet.')} <Link href="/join/company">{tr('Run a company? Add it free')} →</Link></div>}
       </div>
     </div></section>
   );

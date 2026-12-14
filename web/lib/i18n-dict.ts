@@ -2416,6 +2416,7 @@ export const ES: Record<string, string> = {
 "How the office organized visits: calls, arrival windows, replacements": "Cómo la oficina organizó las visitas: llamadas, horarios de llegada, reemplazos",
 "{n} ratings": "{n} calificaciones",
 "{n} rating": "{n} calificación",
+"Run a company? Add it free": "¿Tiene una empresa? Agréguela gratis",
 };
 
 export const RU: Record<string, string> = {
@@ -4835,4 +4836,5 @@ export const RU: Record<string, string> = {
 "How the office organized visits: calls, arrival windows, replacements": "Как офис организовал визиты: звонки, окна приезда, замены",
 "{n} ratings": "оценок: {n}",
 "{n} rating": "оценок: {n}",
+"Run a company? Add it free": "У вас компания? Добавьте её бесплатно",
 };
