@@ -1400,3 +1400,5 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 @media (max-width:760px){
   .desk-h a,.fr-box a.xs,a.friend-news,b>a,.linkbtn{display:inline-block;padding:12px 6px;margin:-12px -6px}
 }
+/* A long button label wraps on narrow phones instead of widening the page. */
+.btn.wrapbtn{white-space:normal;text-align:left;max-width:100%;height:auto;min-height:44px}
