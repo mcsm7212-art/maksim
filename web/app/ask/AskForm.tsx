@@ -7,14 +7,15 @@ import PhotoPicker from '@/components/PhotoPicker';
 import GuestGate from '@/components/GuestGate';
 
 /** "Compare offers": the client describes the job once and picks up to 3 pros by name. Nobody else gets it. */
-export default function AskForm({ pros, cities, initial, guest, next }: { pros: { slug: string; name: string; sub: string }[]; cities: string[]; initial?: string; guest?: boolean; next?: string }) {
+export default function AskForm({ pros, cities, initial, guest, next, photoFirst = false }: { pros: { slug: string; name: string; sub: string }[]; cities: string[]; initial?: string; guest?: boolean; next?: string; photoFirst?: boolean }) {
   const [state, action, pending] = useActionState(askEstimate, undefined);
   const [picked, setPicked] = useState<string[]>([]); const t = useT();
   const names = pros.filter((p) => picked.includes(p.slug)).map((p) => p.name);
   return (
     <form action={action} className="list">
+      {photoFirst && <PhotoPicker name="photo_url" prefix="request" max={6} label={t('Add a photo to your request')} lazy={guest} />}
       <label className="f">{t('What needs doing?')}<textarea className="inp" name="text" required defaultValue={initial} placeholder={t('E.g. water stain on the ceiling under the upstairs bathroom, appeared last week.')} /></label>
-      <PhotoPicker name="photo_url" prefix="request" max={6} label={t('Add photos of the problem')} lazy={guest} />
+      {!photoFirst && <PhotoPicker name="photo_url" prefix="request" max={6} label={t('Add photos of the problem')} lazy={guest} />}
       <div className="chips">
         <select className="inp" name="city" defaultValue="" style={{ width: 'auto' }} aria-label={t('City')}><option value="">{t('City')}…</option>{cities.map((c) => <option key={c} value={c}>{c}</option>)}</select>
         <input className="inp" name="zip" inputMode="numeric" maxLength={5} placeholder="ZIP" aria-label="ZIP" style={{ width: 110 }} />

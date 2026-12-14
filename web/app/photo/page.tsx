@@ -11,12 +11,15 @@ import { svcName } from '@/lib/i18n-core';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { visionEnabled } from '@/lib/vision';
+import { redirect } from 'next/navigation';
 
 export const metadata = { title: 'Search by photo' };
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60; // part search may run a few web searches
 
 export default async function Photo({ searchParams }: { searchParams: Promise<{ svc?: string; s?: string; u?: string; tip?: string; mode?: string }> }) {
+  // Without automatic recognition, the photo goes straight into a request to the pros the client picks.
+  if (!visionEnabled()) redirect('/ask?photo=1');
   const sp = await searchParams; const tr = await getT(); const lang = await getLang();
   const ids = (sp.svc ?? '').split(',').filter((id) => serviceById(id)).slice(0, 3);
   // Pros who offer these jobs; those with photos of this kind of job come first.

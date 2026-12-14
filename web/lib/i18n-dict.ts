@@ -2346,6 +2346,8 @@ export const ES: Record<string, string> = {
 "Not sure where": "No sé dónde",
 "No openings today.": "Hoy no hay horas libres.",
 "No openings tomorrow.": "Mañana no hay horas libres.",
+"Add a photo to your request": "Agregue una foto a su solicitud",
+"Pros look and tell you what it is and what it costs": "Los profesionales la miran y le dicen qué es y cuánto cuesta",
 };
 
 export const RU: Record<string, string> = {
@@ -4695,4 +4697,6 @@ export const RU: Record<string, string> = {
 "Not sure where": "Не знаю, откуда",
 "No openings today.": "На сегодня мест нет.",
 "No openings tomorrow.": "На завтра мест нет.",
+"Add a photo to your request": "Добавить фото к заявке",
+"Pros look and tell you what it is and what it costs": "Мастера посмотрят и скажут, что это и сколько стоит",
 };
