@@ -19,16 +19,39 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   const svc = sp.svc ? serviceById(sp.svc) : undefined;
   const yes = (v: boolean, date?: string | null) => (v ? <span className="tchip">✓ {date ? new Date(date).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', year: 'numeric' }) : ''}</span> : <span className="mu">—</span>);
   const from = (p: Pro) => { const v = p.services.map((x) => priceFor(p, x.id) ?? 1e9); const m = v.length ? Math.min(...v) : 1e9; return m < 1e9 ? m : null; };
+  // Who leads on what (audit p7). A mark only where the pros differ, so a tie gives nobody a star.
+  const priceOf = (p: Pro) => (svc ? priceFor(p, svc.id) ?? null : from(p));
+  const slotOf = (p: Pro) => (p.isDemo ? null : openSlots(p, 7)[0] ?? null);
+  // alone: the only pro with a value still leads (the only one with free time this week is the soonest).
+  const lead = (val: (p: Pro) => number | null, low: boolean, alone = false) => {
+    const vs = pros.map((p) => ({ p, v: val(p) })).filter((x): x is { p: Pro; v: number } => x.v != null);
+    if (alone && vs.length === 1 && pros.length > 1) return vs[0].p.id;
+    if (vs.length < 2) return null;
+    const best = low ? Math.min(...vs.map((x) => x.v)) : Math.max(...vs.map((x) => x.v));
+    const top = vs.filter((x) => x.v === best);
+    return top.length === 1 ? top[0].p.id : null;
+  };
+  const win = {
+    price: lead(priceOf, true),
+    soon: lead((p) => { const x = slotOf(p); return x ? new Date(x).getTime() : null; }, true, true),
+    rating: lead((p) => (p.reviewCount > 0 && p.rating != null ? p.rating * 1000 + p.reviewCount : null), false),
+    reply: lead((p) => p.responseMin || null, true),
+  };
+  const star = (on: boolean) => (on ? <span className="cmp-win">★ {tr('Best here')}</span> : null);
+  const nameOf = (id: string | null) => pros.find((p) => p.id === id);
+  // Jobs every compared pro does: comparing one job's price is fairer than "from" prices.
+  const common = pros.length > 1 ? pros[0].services.map((x) => x.id).filter((id) => pros.every((p) => p.services.some((x) => x.id === id))).slice(0, 10) : [];
   const rows: [string, (p: Pro) => React.ReactNode][] = [
     [tr('Trade'), (p) => <>{tr(tradeLabel(p))}<br /><span className="mu xs">{p.company ? p.company.name : tr('Independent')}{p.area ? ` · ${p.area}` : ''}</span></>],
-    [tr('Rating'), (p) => (p.reviewCount > 0 && p.rating != null ? <>★ {p.rating.toFixed(1)} <span className="mu xs">· {tr(p.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: p.reviewCount })}</span></> : <span className="mu">{tr('Just joined')}</span>)],
-    [svc ? svcName(svc, lang) : tr('Price'), (p) => { const v = svc ? priceFor(p, svc.id) : from(p); return v != null ? <b className="num">{svc ? '≈ ' : `${tr('from')} `}{usd(v)}</b> : <span className="mu">{tr('In the quote')}</span>; }],
-    [tr('Trip fee'), (p) => usd(p.tripFee)],
+    [tr('Rating'), (p) => (p.reviewCount > 0 && p.rating != null ? <>★ {p.rating.toFixed(1)} <span className="mu xs">· {tr(p.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: p.reviewCount })}</span>{star(win.rating === p.id)}</> : <span className="mu">{tr('No reviews yet')}</span>)],
+    [svc ? svcName(svc, lang) : tr('Price'), (p) => { const v = priceOf(p); return v != null ? <><b className="num">{svc ? '≈ ' : `${tr('from')} `}{usd(v)}</b>{star(win.price === p.id)}</> : <span className="mu">{tr('In the quote')}</span>; }],
+    [tr('Visit fee'), (p) => <>{usd(p.tripFee)}<br /><span className="mu xs">{tr('goes toward the job if you hire')}</span></>],
+    [tr('Urgent visit'), (p) => (p.urgent ? (p.urgentFee ? `+${usd(p.urgentFee)}` : tr('No extra fee')) : <span className="mu">—</span>)],
     [tr('CSLB license'), (p) => (TRADES[p.trade].license ? yes(p.verified.license, p.checkedAt.license) : <span className="mu xs">{tr('Not required for small jobs')}</span>)],
     [tr('ID checked'), (p) => yes(p.verified.id, p.checkedAt.id)],
     [tr('Insured'), (p) => yes(p.verified.insured, p.checkedAt.insured)],
-    [tr('Next free time'), (p) => { const s = p.isDemo ? null : openSlots(p, 7)[0]; return s ? slotLabel(s, tr).join(' ') : <span className="mu">—</span>; }],
-    [tr('Usually replies'), (p) => (p.responseMin ? tr('~{n} min', { n: p.responseMin }) : <span className="mu">—</span>)],
+    [tr('Next free time'), (p) => { const s = slotOf(p); return s ? <>{slotLabel(s, tr).join(' ')}{star(win.soon === p.id)}</> : <span className="mu">—</span>; }],
+    [tr('Usually replies'), (p) => (p.responseMin ? <>{tr('~{n} min', { n: p.responseMin })}{star(win.reply === p.id)}</> : <span className="mu">—</span>)],
     [tr('Jobs on NovaFides'), (p) => (svc ? (p.services.find((x) => x.id === svc.id)?.jobs ?? 0) : p.jobs)],
     [tr('Experience'), (p) => (p.years ? tr('{n} yrs', { n: p.years }) : '—')],
     [tr('Languages'), (p) => p.languages.join(', ') || '—'],
@@ -38,6 +61,17 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
     <section className="sec pad"><div className="in">
       <div className="eyebrow">{tr('Side by side')}</div><h2>{tr('Compare pros')}</h2>
       {pros.length < 2 ? <div className="card empty">{tr('Pick 2 or 3 pros in the search with “Compare”.')} <Link href="/search">{tr('Find a pro')}</Link></div> :
+      <>
+      {common.length > 0 && <div className="chips cmp-svc" role="group" aria-label={tr('Compare the price for one job')}>
+        <span className="mu xs">{tr('Compare the price for one job')}:</span>
+        {common.map((id) => <Link key={id} className="chip" aria-pressed={svc?.id === id} href={`/compare?p=${pros.map((p) => p.slug).join(',')}&svc=${id}`}>{svcName(serviceById(id), lang)}</Link>)}
+      </div>}
+      {(win.price || win.soon || win.rating) && <div className="card cmp-sum">
+        {win.price && <span>💵 {tr(svc ? 'Lowest price for this job' : 'Lowest starting price')}: <b>{nameOf(win.price)?.name}</b></span>}
+        {win.soon && <span>🕑 {tr('Free soonest')}: <b>{nameOf(win.soon)?.name}</b></span>}
+        {win.rating && <span>★ {tr('Best rated')}: <b>{nameOf(win.rating)?.name}</b></span>}
+        <span className="mu xs">{tr('No single winner: pick what matters to you. Ask up to three; your request goes only to the ones you choose.')}</span>
+      </div>}
       <div className="cmp-scroll"><table className="cmp-table">
         <thead><tr><th />{pros.map((p) => (
           <th key={p.id} style={{ ['--acc' as string]: p.accent }}>
@@ -46,9 +80,9 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
           </th>))}</tr></thead>
         <tbody>
           {rows.map(([label, cell]) => <tr key={label}><th scope="row" className="mu sm">{label}</th>{pros.map((p) => <td key={p.id}>{cell(p)}</td>)}</tr>)}
-          <tr><th />{pros.map((p) => <td key={p.id}>{p.isDemo ? <span className="mu xs">{tr('Demo profile')}</span> : p.accepting ? <Link className="btn sm" href={`/book?pro=${p.slug}${svc ? `&svc=${svc.id}` : ''}`}>{tr('Pick a time')}</Link> : <Link className="btn ghost sm" href={`/${p.slug}`}>{tr('Open profile')}</Link>}</td>)}</tr>
+          <tr><th />{pros.map((p) => <td key={p.id}>{p.isDemo ? <span className="mu xs">{tr('Demo profile')}</span> : p.accepting ? <Link className="btn sm" href={`/book?pro=${p.slug}${svc ? `&svc=${svc.id}` : ''}`}>{tr('Request a time')}</Link> : <Link className="btn ghost sm" href={`/${p.slug}`}>{tr('Open profile')}</Link>}</td>)}</tr>
         </tbody>
-      </table></div>}
+      </table></div></>}
       <p className="mu xs" style={{ marginTop: 12 }}>{tr('Checks show what NovaFides looked at on the date shown; they are not a guarantee.')}</p>
     </div></section>
   );

@@ -9,7 +9,7 @@ export default function ProjectCard({ p, tr, lang, children }: { p: Project; tr:
   return (
     <article className="card post proj" style={{ ['--acc' as string]: p.pro.accent }}>
       <div className="mu xs proj-head">
-        <span className="badge cu">📸 {tr('Client project')}</span>
+        <span className="badge cu" title={tr('Shared by the client from their home. The pro confirms it was their job.')}>📸 {tr('Client project')}</span>
         <Link href={`/client/${p.clientId}`}><b>{p.author}</b></Link> · {dateLabel(p.createdAt, lang)}
       </div>
       {p.photos.length > 0 && <div className="jobstrip">{p.photos.slice(0, 4).map((u) => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" loading="lazy" /></a>)}</div>}

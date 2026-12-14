@@ -20,10 +20,13 @@ export default async function PostCard({ p, tr, lang, mine, meId = null, path = 
       <header className="post-head">
         <Link href={`/${p.pro.slug}`} className="post-ava"><Figure name={p.pro.name} accent={p.pro.accent} photo={p.pro.photoUrl} /></Link>
         <span><Link href={`/${p.pro.slug}`}><b>{p.pro.name}</b></Link><br /><span className="mu xs">{tr(TRADES[p.pro.trade as Trade]?.name ?? '')} · {dateLabel(p.createdAt, lang)}</span><br /><LicenseTag license={p.pro.license} tr={tr} className="lic-tag xs" /></span>
-        <span className="chips" style={{ marginLeft: 'auto', alignSelf: 'flex-start' }}>{p.audience === 'friends' && <span className="badge n" title={tr('Only your pro friends see this')}>🔒 {tr('Friends only')}</span>}{p.pinned && <span className="badge cu">📌 {tr('Pinned')}</span>}<span className={`badge ${p.tag === 'partner' ? 'p' : 'n'}`}>{tr(POST_TAGS[p.tag])}</span></span>
+        <span className="chips" style={{ marginLeft: 'auto', alignSelf: 'flex-start' }}>{p.tag === 'work' && <span className="badge n" title={tr('Posted by the pro. Not a review and not tied to a NovaFides order.')}>{tr('Pro portfolio')}</span>}{p.audience === 'friends' && <span className="badge n" title={tr('Only your pro friends see this')}>🔒 {tr('Friends only')}</span>}{p.pinned && <span className="badge cu">📌 {tr('Pinned')}</span>}<span className={`badge ${p.tag === 'partner' ? 'p' : 'n'}`}>{tr(POST_TAGS[p.tag])}</span></span>
       </header>
       {p.body && <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{p.body}</p>}
-      {p.photos.length > 0 && <div className={`post-photos n${Math.min(p.photos.length, 4)}`}>{p.photos.slice(0, 4).map((u) => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" loading="lazy" /></a>)}</div>}
+      {p.photos.length > 0 && <div className={`post-photos n${Math.min(p.photos.length, 4)}`}>{p.photos.slice(0, 4).map((u) => full
+        ? <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" loading="lazy" /></a>
+        // In the feed a photo opens this work's own page (comments, "I have the same"), not the bare image file.
+        : <Link key={u} href={`/feed/${p.id}`} aria-label={tr('Open this work')}><img src={u} alt="" loading="lazy" /></Link>)}</div>}
       <footer className="chips" style={{ alignItems: 'center' }}>
         <LikeButton postId={p.id} liked={p.liked} count={p.likes} />
         <Link className="btn ghost sm" href={`/feed/${p.id}`}>💬 {p.comments.length}</Link>
