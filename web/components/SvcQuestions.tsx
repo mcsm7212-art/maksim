@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { SVC_QUESTIONS } from '@/lib/svc-questions';
+import { BIGGER, SVC_QUESTIONS } from '@/lib/svc-questions';
 import { useT } from './I18n';
 
 /** Quick questions for the chosen service. The answers travel with the request, so the pro does not ask them again. */
@@ -13,6 +13,7 @@ export default function SvcQuestions({ initial }: { initial?: string }) {
     on(); f.addEventListener('change', on); return () => f.removeEventListener('change', on);
   }, []);
   const qs = SVC_QUESTIONS[svc] ?? [];
+  const notes = [...new Set(qs.map(([q]) => (ans[q] ? BIGGER[`${q}|${ans[q]}`] ?? BIGGER[ans[q]] : undefined)).filter((x): x is string => Boolean(x)))];
   return (
     <span ref={box} style={{ display: 'contents' }}>
       {qs.length > 0 && <div className="svc-q">
@@ -21,6 +22,7 @@ export default function SvcQuestions({ initial }: { initial?: string }) {
           <div key={q} className="sctl-row"><span className="sm">{t(q)}</span>
             {opts.map((o) => <button type="button" key={o} className="chip" aria-pressed={ans[q] === o} onClick={() => setAns((a) => ({ ...a, [q]: a[q] === o ? '' : o }))}>{t(o)}</button>)}
           </div>))}
+        {notes.map((n) => <div key={n} className="note" role="status" style={{ margin: 0, fontSize: 13 }}>⚠ {t(n)}</div>)}
       </div>}
       <input type="hidden" name="qa" value={qs.filter(([q]) => ans[q]).map(([q]) => `${q} ${ans[q]}`).join('\n')} />
     </span>

@@ -2348,6 +2348,17 @@ export const ES: Record<string, string> = {
 "No openings tomorrow.": "Mañana no hay horas libres.",
 "Add a photo to your request": "Agregue una foto a su solicitud",
 "Pros look and tell you what it is and what it costs": "Los profesionales la miran y le dicen qué es y cuánto cuesta",
+"Get a code by email": "Recibir un código por correo",
+"Nothing is sent yet: after you type the code from the email, the request goes to the pro.": "Todavía no se envía nada: cuando escriba el código del correo, la solicitud llega al profesional.",
+"Several drains at once often means the main sewer line, which is a different job. The price above may change: the pro confirms it in the quote before work.": "Varios desagües tapados a la vez suelen indicar la línea principal, que es otro trabajo. El precio de arriba puede cambiar: el profesional lo confirma en el presupuesto antes de empezar.",
+"A fully blocked drain can take longer than a slow one. The pro confirms the price in the quote before work.": "Un desagüe totalmente tapado puede tardar más que uno lento. El profesional confirma el precio en el presupuesto antes de empezar.",
+"Sewage coming back into the house is urgent: stop using water and drains until the pro comes.": "Si las aguas negras regresan a la casa, es urgente: deje de usar agua y desagües hasta que llegue el profesional.",
+"A leak inside the wall usually means opening the wall, so the price may be higher.": "Una fuga dentro de la pared suele requerir abrir la pared, así que el precio puede ser mayor.",
+"A water heater in an attic or crawl space is harder to reach, so the price may be higher.": "Un calentador en el ático o en el sótano bajo es más difícil de alcanzar, así que el precio puede ser mayor.",
+"Work on a high ceiling takes more time and a tall ladder, so the price may be higher.": "El trabajo en un techo alto lleva más tiempo y una escalera alta, así que el precio puede ser mayor.",
+"Brick or concrete takes more time than drywall, so the price may be higher.": "El ladrillo o el concreto llevan más tiempo que el panel de yeso, así que el precio puede ser mayor.",
+"A large job usually costs more than the typical price above. The pro confirms it in the quote.": "Un trabajo grande suele costar más que el precio típico de arriba. El profesional lo confirma en el presupuesto.",
+"The price above is for one. The pro gives the total for all of them in the quote.": "El precio de arriba es por uno. El profesional da el total de todos en el presupuesto.",
 };
 
 export const RU: Record<string, string> = {
@@ -4699,4 +4710,15 @@ export const RU: Record<string, string> = {
 "No openings tomorrow.": "На завтра мест нет.",
 "Add a photo to your request": "Добавить фото к заявке",
 "Pros look and tell you what it is and what it costs": "Мастера посмотрят и скажут, что это и сколько стоит",
+"Get a code by email": "Получить код на почту",
+"Nothing is sent yet: after you type the code from the email, the request goes to the pro.": "Пока ничего не отправлено: после ввода кода из письма заявка уйдёт мастеру.",
+"Several drains at once often means the main sewer line, which is a different job. The price above may change: the pro confirms it in the quote before work.": "Если не уходит в нескольких местах сразу, часто дело в главной канализационной линии — это другая работа. Цена выше может измениться: мастер подтвердит её в смете до начала работ.",
+"A fully blocked drain can take longer than a slow one. The pro confirms the price in the quote before work.": "Полный засор может занять больше времени, чем медленный слив. Мастер подтвердит цену в смете до начала работ.",
+"Sewage coming back into the house is urgent: stop using water and drains until the pro comes.": "Если канализация идёт обратно в дом, это срочно: не пользуйтесь водой и сливами, пока не приедет мастер.",
+"A leak inside the wall usually means opening the wall, so the price may be higher.": "Течь внутри стены обычно требует вскрыть стену, поэтому цена может быть выше.",
+"A water heater in an attic or crawl space is harder to reach, so the price may be higher.": "До водонагревателя на чердаке или в подполье сложнее добраться, поэтому цена может быть выше.",
+"Work on a high ceiling takes more time and a tall ladder, so the price may be higher.": "Работа на высоком потолке занимает больше времени и нужна высокая лестница, поэтому цена может быть выше.",
+"Brick or concrete takes more time than drywall, so the price may be higher.": "Кирпич или бетон требуют больше времени, чем гипсокартон, поэтому цена может быть выше.",
+"A large job usually costs more than the typical price above. The pro confirms it in the quote.": "Большая работа обычно стоит больше обычной цены выше. Мастер подтвердит цену в смете.",
+"The price above is for one. The pro gives the total for all of them in the quote.": "Цена выше — за одну штуку. Мастер укажет общую сумму в смете.",
 };

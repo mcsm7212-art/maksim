@@ -106,7 +106,10 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
             <div className="chips"><button type="button" className="btn" disabled={busy || code.trim().length < 6} onClick={verify}>{busy ? t('Checking…') : t('Confirm and send')}</button>
               <button type="button" className="btn ghost sm" onClick={() => { setStep('form'); setCode(''); }}>{t('Use a different email')}</button></div>
           </div>
-        : <button className="btn" disabled={pending || busy || off}>{pending || busy ? t('Sending…') : other ? ctaOther ?? cta : cta}</button>}
+        : !signed && live
+          ? <><button className="btn" disabled={busy || off}>{busy ? t('Sending…') : t('Get a code by email')}</button>
+              <span className="mu xs">{t('Nothing is sent yet: after you type the code from the email, the request goes to the pro.')}</span></>
+          : <button className="btn" disabled={pending || busy || off}>{pending || busy ? t('Sending…') : other ? ctaOther ?? cta : cta}</button>}
     </form>
   );
 }

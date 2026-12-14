@@ -334,7 +334,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await g.click('.day:not(:disabled) >> nth=0');await g.click('.daypick .tbtn label >> nth=0');
   await g.fill('input[name=address]','1399 El Camino');await g.click('.addr-list li >> nth=0');if(!/San Mateo, CA 94401/.test(await g.inputValue('input[name=address]')))throw new Error('address suggestion not used');
   await g.fill('input[name=g_name]','Gina Guest');await g.fill('input[name=g_email]','gina@test.dev');await g.fill('input[name=phone]','(650) 555-0199');await g.check('input[name=g_agree]');
-  await g.click('button:has-text("Send booking request")');await g.waitForSelector('.code-step input');await g.fill('.code-step input',await code('gina@test.dev'));await g.click('button:has-text("Confirm and send")');
+  await g.click('button:has-text("Get a code by email")');await g.waitForSelector('.code-step input');await g.fill('.code-step input',await code('gina@test.dev'));await g.click('button:has-text("Confirm and send")');
   await g.waitForURL(/orders\/[0-9a-f-]{36}/);if(!/650/.test(sql("select notes from bookings where client_id=(select id from profiles where full_name='Gina Guest')")))throw new Error('guest phone not saved');
   await g.goto(B+'/book?pro=max');await g.selectOption('select[name=svc]','__other');await g.waitForSelector('.other-note');if(await g.locator('.daypick').count())throw new Error('calendar shown for a job that is not in the list');
   await g.fill('textarea[name=notes]','Need a custom copper rain chain installed on the porch.');await g.selectOption('select[name=city]','San Mateo');await g.click('button:has-text("Send to Max")');await g.waitForURL(/messages\/[0-9a-f-]{36}/);
