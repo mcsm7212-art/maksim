@@ -202,7 +202,7 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu
 .kp3 small{display:block;color:var(--pmu);font-size:13px;margin-top:6px}
 .tchips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
 .tchip{display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(60,203,127,.3);background:rgba(60,203,127,.05);color:#CFEFDA;border-radius:99px;padding:7px 12px;font-size:13px}
-.themed.light .tchip{color:#17803F}
+.themed.light .tchip{color:#136B35}
 .pricebox{display:flex;justify-content:space-between;align-items:flex-end;margin-top:18px}
 .pricebox .big{font-family:var(--fd);font-weight:700;font-size:clamp(36px,8vw,48px);line-height:1;font-variant-numeric:tabular-nums}
 .heart{width:52px;height:52px;border-radius:12px;border:1px solid var(--pline);background:var(--pcard);display:grid;place-items:center;color:var(--pink)}
@@ -482,6 +482,17 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 [data-theme="light"] .logo small{color:#8A5A36}
 [data-theme="light"] .eyerow,.themed.light .eyerow{color:color-mix(in srgb,var(--acc) 40%,#1A1714)}
 [data-theme="light"] .stick3{background:rgba(246,243,238,.96)}
+/* Light theme, inspector sweep 2: your own chat bubbles were dark brown with dark text; pressed day buttons the same;
+   text in the pro's own color (the chosen price row and similar) mixed with ink; license and lounge labels darker;
+   the glass "Your task" card a bit denser so its small text stays readable on a light page. */
+.bub-mine{background:#22170F;border-color:var(--cu)}
+[data-theme="light"] .bub-mine{background:#F7E8DA;border-color:#C08A62}
+[data-theme="light"] .week button[aria-pressed="true"]{background:#FBEBDD;color:#1A1714;border-color:#C08A62}
+:is([data-theme="light"],.themed.light) :is(.prow[aria-current="true"],.pco b,.svc .cnt,.h2big b,.sk3 .ic,.sk3 .sample,.sk3 button[aria-expanded="true"] .r1 .num){color:color-mix(in srgb,var(--acc) 50%,#1A1714)}
+[data-theme="light"] .lic-tag.ok,.themed.light .lic-tag.ok{color:#136B35}
+.themed.light .tchip{color:#136B35}
+[data-theme="light"] .lpost .kind{color:#6B5E52}[data-theme="light"] .lpost .kind.help{color:#8A4B00}[data-theme="light"] .lpost .kind.handoff{color:#136B35}[data-theme="light"] .lpost .kind.idea{color:#8A5A36}
+[data-theme="light"] .yourtask{background:rgba(20,18,16,.88)}
 [data-theme="light"] .acct-menu{box-shadow:0 12px 30px rgba(60,40,20,.15)}
 [data-theme="light"] a.card:hover,[data-theme="light"] .card.pc:hover{box-shadow:0 10px 26px rgba(60,40,20,.12),0 0 0 1px rgba(192,138,98,.18)}
 [data-theme="light"] .fig-sil{background:radial-gradient(70% 60% at 50% 55%,color-mix(in srgb,var(--acc) 22%,transparent),transparent 70%),linear-gradient(#F1EBE3,#E4DBD0)}
@@ -1471,6 +1482,8 @@ form:has(.guest-wait) button:not([type=button]){display:none}
   .cmt+.cmt{margin-top:8px}
   .cmt-form{margin-top:14px}
   .sctl-f>.linkbtn{margin-top:4px}
+  .cmt{gap:8px}
+  .login-pro{display:inline-block;padding:8px 0}
 }
 .social-strip{margin:-4px 0 12px}.social-strip .chip{text-decoration:none}
 /* Phone: the job name gets the whole line, price and arrow go under it (long words were cut: "Подклю… генерат…"). */

@@ -44,6 +44,7 @@ function inspectInPage({ phone }) {
   // 1. Covered: scroll each control to the middle and ask what is really under its center.
   for (const e of targets.slice(0, 160)) {
     const st = getComputedStyle(e); if (st.position === 'fixed' || st.position === 'sticky' || st.pointerEvents === 'none') continue;
+    if (st.position === 'absolute' && !e.innerText.trim() && e.tagName === 'A') continue; // an empty overlay link under a whole card: its content sits on top by design
     e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
     const b = e.getBoundingClientRect(); if (b.width < 2 || b.height < 2) continue;
     const x = b.left + b.width / 2, y = b.top + b.height / 2;
@@ -61,7 +62,7 @@ function inspectInPage({ phone }) {
   // 2–3. Size and spacing, in page coordinates.
   // Fixed bars (top bar, bottom menu) move with the scroll: their distance to page content means nothing.
   const pinned = (e) => { for (let a = e; a && a !== document.body; a = a.parentElement) { const p = getComputedStyle(a).position; if (p === 'fixed' || p === 'sticky') return true; } return false; };
-  const R = targets.filter((e) => !(e.tagName === 'A' && getComputedStyle(e).display === 'inline' && e.closest('p, li, small, .mu, .xs, .sm, .note, td')) && !pinned(e))
+  const R = targets.filter((e) => !(e.tagName === 'A' && getComputedStyle(e).display === 'inline' && e.closest('p, li, small, label, .mu, .xs, .sm, .note, td')) && !pinned(e))
     .map((e) => { const b = e.getBoundingClientRect(); return { e, l: b.left + scrollX, t: b.top + scrollY, r: b.right + scrollX, b: b.bottom + scrollY, w: b.width, h: b.height }; });
   if (phone) {
     for (const x of R) if (x.h < 32 || x.w < 32) {
@@ -81,7 +82,8 @@ function inspectInPage({ phone }) {
     }
     if (!phone) continue;
     const gap = Math.max(dx, dy);
-    if (gap >= 0 && gap < 4 && (dx < 0 || dy < 0) && Math.min(a.h, b.h) < 40) { out.crowded.push(`${desc(a.e)} and ${desc(b.e)} are ${Math.round(gap)}px apart`); mark(a.e, 'crowded'); }
+    const same = a.e.tagName === 'A' && b.e.tagName === 'A' && a.e.href && a.e.href === b.e.href; // a photo and a name that open the same page
+    if (!same && gap >= 0 && gap < 4 && (dx < 0 || dy < 0) && Math.min(a.h, b.h) < 40) { out.crowded.push(`${desc(a.e)} and ${desc(b.e)} are ${Math.round(gap)}px apart`); mark(a.e, 'crowded'); }
   }
 
   // 3b. Sticks out of its card: a control wider than the card it sits in (seen: a long Spanish button label on a phone).
@@ -112,14 +114,18 @@ function inspectInPage({ phone }) {
   const rgb = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; };
   const lum = ({ r, g, b }) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
   const hex = ({ r, g, b }) => '#' + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+  // Semi-transparent layers (glass cards) are mixed over what lies under them, the way the eye sees them.
+  const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
   const bgOf = (e) => {
+    const layers = [];
     for (let a = e; a; a = a.parentElement) {
       const s = getComputedStyle(a);
       if (s.backgroundImage && s.backgroundImage !== 'none') return null; // a picture or gradient: cannot judge
       if (Number(s.opacity) < 0.95 && a !== document.documentElement) return null;
-      const c = rgb(s.backgroundColor); if (c && c.a > 0.9) return c;
+      const c = rgb(s.backgroundColor); if (c && c.a > 0.9) return layers.reduceRight((acc, l) => over(l, acc), c);
+      if (c && c.a > 0.02) layers.push(c);
     }
-    return rgb(getComputedStyle(document.body).backgroundColor) || { r: 255, g: 255, b: 255, a: 1 };
+    return layers.reduceRight((acc, l) => over(l, acc), rgb(getComputedStyle(document.body).backgroundColor) || { r: 255, g: 255, b: 255, a: 1 });
   };
   const seen = new Set(); let n = 0;
   for (const e of document.querySelectorAll('body *')) {
