@@ -157,9 +157,10 @@ class Bot {
     let r;
     try {
       r = await this.page.evaluate((lang) => {
-        const o = {}; const W = window.innerWidth; const vis = (e) => e.offsetParent !== null || getComputedStyle(e).position === 'fixed';
+        // On a phone a too-wide page grows the layout viewport, so innerWidth grows with it: compare with the screen.
+        const o = {}; const W = Math.min(window.innerWidth, document.documentElement.clientWidth, screen.width || 1e9); const vis = (e) => e.offsetParent !== null || getComputedStyle(e).position === 'fixed';
         o.overflow = document.documentElement.scrollWidth - W;
-        if (o.overflow > 4) { const el = [...document.querySelectorAll('main *, section *')].find((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.right > W + 4 && getComputedStyle(e).position !== 'fixed'; });
+        if (o.overflow > 4) { const el = [...document.querySelectorAll('body *')].find((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.right > W + 4 && getComputedStyle(e).position !== 'fixed' && !(() => { for (let a = e.parentElement; a; a = a.parentElement) if (/hidden|auto|scroll|clip/.test(getComputedStyle(a).overflowX)) return true; return false; })(); });
           o.overEl = el ? el.tagName.toLowerCase() + (typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\s+/).slice(0, 3).join('.') : '') + ' “' + (el.innerText || '').trim().slice(0, 40) + '”' : ''; }
         o.errs = [...document.querySelectorAll('.err')].filter((e) => vis(e) && e.textContent.trim()).map((e) => e.textContent.trim().slice(0, 200));
         o.broken = [...document.images].filter((i) => i.complete && i.naturalWidth === 0 && i.src && i.src.startsWith(location.origin)).map((i) => i.getAttribute('src').slice(0, 120));
