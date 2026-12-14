@@ -5,7 +5,7 @@ import { serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
 import { getPro, openSlots } from '@/lib/data';
 import { getLang } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
-import { slotLabel } from '@/lib/time';
+import { slotLabel, TZ } from '@/lib/time';
 import type { Pro } from '@/lib/types';
 
 export const metadata = { title: 'Compare pros' };
@@ -17,7 +17,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   const slugs = (sp.p ?? '').split(',').map((s) => s.trim()).filter((s) => /^[a-z0-9-]{2,60}$/.test(s)).slice(0, 3);
   const pros = (await Promise.all(slugs.map((s) => getPro(s)))).filter((p): p is Pro => Boolean(p));
   const svc = sp.svc ? serviceById(sp.svc) : undefined;
-  const yes = (v: boolean, date?: string | null) => (v ? <span className="tchip">✓ {date ? new Date(date).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { month: 'short', year: 'numeric' }) : ''}</span> : <span className="mu">—</span>);
+  const yes = (v: boolean, date?: string | null) => (v ? <span className="tchip">✓ {date ? new Date(date).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', year: 'numeric' }) : ''}</span> : <span className="mu">—</span>);
   const from = (p: Pro) => { const v = p.services.map((x) => priceFor(p, x.id) ?? 1e9); const m = v.length ? Math.min(...v) : 1e9; return m < 1e9 ? m : null; };
   const rows: [string, (p: Pro) => React.ReactNode][] = [
     [tr('Trade'), (p) => <>{tr(tradeLabel(p))}<br /><span className="mu xs">{p.company ? p.company.name : tr('Independent')}{p.area ? ` · ${p.area}` : ''}</span></>],

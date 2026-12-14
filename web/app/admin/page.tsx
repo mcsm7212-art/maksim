@@ -11,7 +11,7 @@ import { getMe } from '@/lib/auth';
 import { TRADES, type Trade } from '@/lib/catalog';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { dateLabel } from '@/lib/time';
+import { dateLabel, TZ } from '@/lib/time';
 import { approveCompany, approvePro, countFlagged, hideFlagged, hideReview, keepFlagged, keepReview, rejectCompany, rejectPro, licenseFound, licenseNotFound, extOk, extRemove, closeChatReport } from './actions';
 
 export const metadata = { title: 'Admin' };
@@ -160,7 +160,7 @@ export default async function Admin() {
       <div className="list">
         {(chatReports ?? []).map((r: any) => (
           <div key={r.id} className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span><b>{r.kind}</b> · {r.reporter?.full_name ?? '—'} → <b>{r.target?.full_name ?? '—'}</b> <span className="mu xs">· {new Date(r.created_at).toLocaleDateString('en-US')}</span></span>
+            <span><b>{r.kind}</b> · {r.reporter?.full_name ?? '—'} → <b>{r.target?.full_name ?? '—'}</b> <span className="mu xs">· {new Date(r.created_at).toLocaleDateString('en-US', { timeZone: TZ })}</span></span>
             {r.body && <span className="sm">{r.body}</span>}
             <form action={closeChatReport} className="chips"><input type="hidden" name="id" value={r.id} /><input className="inp" name="resolution" maxLength={500} placeholder={tr('What was decided (for the record)')} style={{ flex: '1 1 240px' }} /><button className="btn sm">{tr('Close report')}</button></form>
           </div>))}
@@ -170,7 +170,7 @@ export default async function Admin() {
       <div className="list">
         {(problems ?? []).map((p: any) => (
           <form key={p.id} action={resolveProblem} className="card formcard"><input type="hidden" name="id" value={p.id} />
-            <span><b>{tr(PROBLEM_KINDS[p.kind as keyof typeof PROBLEM_KINDS] ?? p.kind)}</b> · <Link href={`/orders/${p.booking_id}`}>{tr('Open order')}</Link> <span className="mu xs">· {new Date(p.created_at).toLocaleString('en-US')}</span></span>
+            <span><b>{tr(PROBLEM_KINDS[p.kind as keyof typeof PROBLEM_KINDS] ?? p.kind)}</b> · <Link href={`/orders/${p.booking_id}`}>{tr('Open order')}</Link> <span className="mu xs">· {new Date(p.created_at).toLocaleString('en-US', { timeZone: TZ })}</span></span>
             <span className="sm" style={{ whiteSpace: 'pre-wrap' }}>{p.body}</span>
             <textarea className="inp" name="resolution" maxLength={1000} placeholder={tr('Answer to both sides (they will see it on the order)')} style={{ minHeight: 60 }} />
             <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Mark answered')}</button>
@@ -180,7 +180,7 @@ export default async function Admin() {
       <h3 style={{ marginTop: 28 }}>{tr('Journal')} ({(journal ?? []).length})</h3>
       <p className="mu xs">{tr('The last 50 decisions made on this page. Entries cannot be edited or erased.')}</p>
       <div className="list admin-log" style={{ gap: 4 }}>
-        {(journal ?? []).map((j: any) => <div key={j.id} className="sm"><span className="mu xs">{new Date(j.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span> · <b>{tr(j.action)}</b> · {j.target}{j.note ? <span className="mu"> — {j.note}</span> : null}</div>)}
+        {(journal ?? []).map((j: any) => <div key={j.id} className="sm"><span className="mu xs">{new Date(j.created_at).toLocaleString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span> · <b>{tr(j.action)}</b> · {j.target}{j.note ? <span className="mu"> — {j.note}</span> : null}</div>)}
         {!(journal ?? []).length && <div className="mu sm">{tr('Nothing yet.')}</div>}
       </div>
     </div></section>

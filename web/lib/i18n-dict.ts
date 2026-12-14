@@ -2297,6 +2297,8 @@ export const ES: Record<string, string> = {
 "Note saved.": "Nota guardada.",
 "Note cleared.": "Nota borrada.",
 "Only verified pros answer here, so every answer comes from someone who does this work. Have the same problem? Vote ▲ for the answer that helped, or ask your own question.": "Aquí solo responden profesionales verificados, así que cada respuesta viene de alguien que hace este trabajo. ¿Tiene el mismo problema? Vote ▲ por la respuesta que le ayudó o haga su propia pregunta.",
+"New message": "Mensaje nuevo",
+"{n} new messages": "{n} mensajes nuevos",
 };
 
 export const RU: Record<string, string> = {
@@ -4597,4 +4599,6 @@ export const RU: Record<string, string> = {
 "Note saved.": "Заметка сохранена.",
 "Note cleared.": "Заметка очищена.",
 "Only verified pros answer here, so every answer comes from someone who does this work. Have the same problem? Vote ▲ for the answer that helped, or ask your own question.": "Здесь отвечают только проверенные мастера, поэтому каждый ответ — от человека, который делает эту работу. Та же проблема? Голосуйте ▲ за ответ, который помог, или задайте свой вопрос.",
+"New message": "Новое сообщение",
+"{n} new messages": "Новых сообщений: {n}",
 };

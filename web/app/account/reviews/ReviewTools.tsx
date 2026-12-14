@@ -3,13 +3,14 @@ import { useActionState, useState } from 'react';
 import { toneCheck } from '@/lib/tone';
 import { reportReview, replyToReview } from './actions';
 import { useLang, useT } from '@/components/I18n';
+import { TZ } from '@/lib/time';
 
 export function ReplyForm({ review, waitUntil }: { review: string; waitUntil: string | null }) {
   const [state, action, pending] = useActionState(replyToReview, undefined); const tt = useT(); const lang = useLang();
   const [text, setText] = useState('');
   const hint = text.length > 15 ? toneCheck(text) : null;
   if (state?.ok) return <div className="okmsg">{tt(state.ok)}</div>;
-  if (waitUntil && new Date(waitUntil) > new Date()) return <div className="note">{tt('Low rating. You can reply after {time}. A calm reply an hour later reads much better to future clients.', { time: new Date(waitUntil).toLocaleTimeString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit' }) })}</div>;
+  if (waitUntil && new Date(waitUntil) > new Date()) return <div className="note">{tt('Low rating. You can reply after {time}. A calm reply an hour later reads much better to future clients.', { time: new Date(waitUntil).toLocaleTimeString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }) })}</div>;
   return (
     <form action={action} className="list" style={{ gap: 8 }}>
       <input type="hidden" name="review" value={review} />

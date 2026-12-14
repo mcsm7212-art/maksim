@@ -12,6 +12,7 @@ import { SERVICES } from '@/lib/catalog';
 import { getLang } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import { getT } from '@/lib/i18n';
+import { TZ } from '@/lib/time';
 
 export const metadata = { title: 'Chat' };
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -47,7 +48,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     const { data: myPrices } = await sb.from('pro_services').select('service_id, price').eq('pro_id', me.id);
     prices = Object.fromEntries((myPrices ?? []).filter((x) => x.price != null).map((x) => [x.service_id, Number(x.price)]));
     quoteForm = <QuoteForm conv={id} licensed={Boolean(lic)} services={SERVICES.filter((s) => s.trade === pr?.trade).map((s) => ({ id: s.id, label: svcName(s, lang), name: s.name, price: prices[s.id] ?? null }))}
-      jobs={(open ?? []).map((b: any) => ({ id: b.id, label: `${svcName(SERVICES.find((s) => s.id === b.service_id), lang) || 'Job'}${b.starts_at ? ' · ' + new Date(b.starts_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}` }))} />;
+      jobs={(open ?? []).map((b: any) => ({ id: b.id, label: `${svcName(SERVICES.find((s) => s.id === b.service_id), lang) || 'Job'}${b.starts_at ? ' · ' + new Date(b.starts_at).toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric' }) : ''}` }))} />;
   }
   // "Pass the job": the latest suggestion in this chat, and the pro's own colleagues to pick from
   const isClientChat = Boolean(cc.pro_id && !cc.peer_id && !cc.company_id);

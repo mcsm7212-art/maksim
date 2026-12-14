@@ -6,6 +6,7 @@ import { uploadPhotos } from '@/lib/upload';
 import Icon from '@/components/Icon';
 import { useLang, useT } from '@/components/I18n';
 import { sendMessage } from '../actions';
+import { TZ } from '@/lib/time';
 import QuoteCard, { type QuoteView } from '@/components/QuoteCard';
 
 const CONTACT = /(\d{3}[\s.)-]*\d{3}[\s.-]*\d{4})|([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})|(https?:\/\/|www\.)/i;
@@ -29,7 +30,19 @@ export default function Thread({ id, messages, booked, quotes = [], role = 'clie
   }
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { const t = setInterval(() => router.refresh(), 5000); return () => clearInterval(t); }, [router]);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [messages.length, quotes.length]);
+  // Jump to the newest message only when the person is already at the bottom or just wrote it; otherwise
+  // (reading older messages, filling in a quote) keep the page still and offer a button instead.
+  const atEnd = useRef(true); const first = useRef(true); const total = messages.length + quotes.length; const seen = useRef(total);
+  const [fresh, setFresh] = useState(0); const lastMine = messages.at(-1)?.mine ?? false;
+  useEffect(() => {
+    const on = () => { atEnd.current = innerHeight + scrollY >= document.documentElement.scrollHeight - 240; if (atEnd.current) setFresh(0); };
+    addEventListener('scroll', on, { passive: true }); return () => removeEventListener('scroll', on);
+  }, []);
+  useEffect(() => {
+    const added = total - seen.current; seen.current = total;
+    if (first.current || atEnd.current || (added > 0 && lastMine)) { first.current = false; end.current?.scrollIntoView({ block: 'end' }); setFresh(0); }
+    else if (added > 0) setFresh((n) => n + added);
+  }, [total, lastMine]);
   const warn = !booked && CONTACT.test(text);
   return (
     <>
@@ -40,7 +53,7 @@ export default function Thread({ id, messages, booked, quotes = [], role = 'clie
               {m.photo && <a href={m.photo} target="_blank" rel="noreferrer"><img src={m.photo} alt="Photo" style={{ display: 'block', maxWidth: '100%', width: 260, borderRadius: 12 }} /></a>}
               {m.body && <div style={{ padding: m.photo ? '8px 8px 4px' : 0 }}>{m.body}</div>}
             </div>
-            <div className="mu2 xs" style={{ textAlign: m.mine ? 'right' : 'left', marginTop: 2 }}>{m.auto ? `🤖 ${t('Auto-reply')} · ` : ''}{m.mine ? t('You') : m.who} · {new Date(m.at).toLocaleString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}{m.flagged && ` · ${t('contact details shared before booking')}`}</div>
+            <div className="mu2 xs" style={{ textAlign: m.mine ? 'right' : 'left', marginTop: 2 }} suppressHydrationWarning>{m.auto ? `🤖 ${t('Auto-reply')} · ` : ''}{m.mine ? t('You') : m.who} · {new Date(m.at).toLocaleString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}{m.flagged && ` · ${t('contact details shared before booking')}`}</div>
           </div>
         ))}
         {!messages.length && !quotes.length && <p className="mu">{t('Describe the job, ask about price or time. You can send photos.')}</p>}
@@ -48,6 +61,7 @@ export default function Thread({ id, messages, booked, quotes = [], role = 'clie
       </div>
       {quoteForm && <div style={{ marginBottom: 10 }}>{quoteForm}</div>}
       <form action={async (f) => { const r = await sendMessage(f); if (r?.error) { setErr(t(r.error)); return; } setText(''); setPhotos([]); router.refresh(); }} className="list" style={{ gap: 8, position: 'sticky', bottom: 0, background: 'var(--bg)', paddingBlock: 10 }}>
+        {fresh > 0 && <button type="button" className="btn sm newmsg" onClick={() => end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' })}>↓ {fresh === 1 ? t('New message') : t('{n} new messages', { n: fresh })}</button>}
         <input type="hidden" name="id" value={id} />
         {photos.map((p) => <input key={p.url} type="hidden" name="photo_url" value={p.url} />)}
         {photos.length > 0 && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{photos.map((p, i) => (

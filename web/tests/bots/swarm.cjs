@@ -15,6 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const P = require('./people.cjs');
+const { nestErrors } = require('./nesting.cjs');
+let htmlN = 0;
 const { pick, chance } = P;
 
 const WEB = path.resolve(__dirname, '../..');
@@ -123,7 +125,7 @@ function addFinding(f) {
   const key = `${f.kind}|${normPath(f.url || '')}|${normMsg(f.msg)}`;
   const g = FINDINGS.get(key) || { kind: f.kind, page: normPath(f.url || ''), msg: normMsg(f.msg), count: 0, bots: new Set(), langs: new Set(), devices: new Set(), examples: [] };
   g.count++; g.bots.add(f.bot); g.langs.add(f.lang); g.devices.add(f.mobile ? 'phone' : 'computer');
-  if (g.examples.length < 3) g.examples.push({ bot: f.bot, url: f.url, shot: f.shot || null, round: f.round, msg: String(f.msg).slice(0, 400), steps: f.steps || [] });
+  if (g.examples.length < 3) g.examples.push({ bot: f.bot, url: f.url, shot: f.shot || null, html: f.html || null, round: f.round, msg: String(f.msg).slice(0, 400), steps: f.steps || [] });
   FINDINGS.set(key, g);
 }
 const stat = (label, ok) => { const s = (STATS[label] ||= { ok: 0, fail: 0 }); ok ? s.ok++ : s.fail++; };
@@ -549,18 +551,28 @@ async function cookiesFor(b, K) {
   return jar.map(({ name, value }) => ({ name, value, domain: 'localhost', path: '/', sameSite: 'Lax' }));
 }
 async function turn(browser, devices, b, bots, round, K) {
-  const ctx = await browser.newContext(b.mobile ? { ...devices['iPhone 13'] } : { viewport: { width: 1280, height: 900 } });
+  // Most people allow location on a phone; some say no. Bots near their own city, with a few hundred meters of drift.
+  const geo = b.n % 4 !== 0 && b.lat ? { geolocation: { latitude: b.lat + (Math.random() - 0.5) * 0.01, longitude: b.lon + (Math.random() - 0.5) * 0.01 }, permissions: ['geolocation'] } : {};
+  const ctx = await browser.newContext({ ...(b.mobile ? { ...devices['iPhone 13'] } : { viewport: { width: 1280, height: 900 } }), ...geo });
   await ctx.addCookies([...(await cookiesFor(b, K)), { name: 'lang', value: b.lang, domain: 'localhost', path: '/', sameSite: 'Lax' }]);
   ctx.setDefaultTimeout(10000); ctx.setDefaultNavigationTimeout(45000);
   // The local copy has no internet: map tiles and outside scripts would only time out and eat memory.
   await ctx.route((u) => !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(u.href), (r) => r.abort());
   const page = await ctx.newPage(); const t = new Bot(b, page, round);
-  page.on('pageerror', (e) => t.find('js_error', e.message.split('\n')[0]));
+  page.on('pageerror', (e) => {
+    const extra = {};
+    // A hydration error: keep the server HTML of that page so the cause can be found without the minified message.
+    if (/#41[89]|#42[35]/.test(e.message) && t.lastHtml && htmlN < 30) { const f = `shots/hydration-${++htmlN}.html`; try { fs.writeFileSync(path.join(OUT, f), t.lastHtml); extra.html = f; } catch {} }
+    t.find('js_error', e.message.split('\n')[0], extra);
+  });
   page.on('console', (m) => { if (m.type() === 'error' && !IGNORE_CONSOLE.test(m.text())) t.find('console_error', m.text().slice(0, 300)); });
   page.on('response', (r) => {
     const u = r.url(); if (!u.startsWith(BASE)) return; const st = r.status(); const ty = r.request().resourceType();
     if (st >= 500) t.find('server_error', `${st} ${r.request().method()} ${normPath(u)}`);
     else if (st === 404 && ty === 'document') t.find('not_found', normPath(u));
+    if (ty === 'document' && st === 200 && (r.headers()['content-type'] || '').includes('text/html')) {
+      r.text().then((html) => { t.lastHtml = html; for (const e of nestErrors(html)) t.find('bad_html', e); }).catch(() => {});
+    }
     else if (st >= 400 && st !== 404 && ['fetch', 'xhr'].includes(ty)) t.find('http_4xx', `${st} ${r.request().method()} ${normPath(u)}`);
   });
   page.on('dialog', (d) => { t.log(`dialog: ${d.message()}`); d.accept().catch(() => {}); });
@@ -608,7 +620,7 @@ async function run() {
 
 // ───────── report ─────────
 const KIND = {
-  server_error: ['Server error (500)', 1], crash_page: ['Error page instead of content', 1], js_error: ['Script error in the browser', 1], bot_crash: ['Bot crashed', 1],
+  server_error: ['Server error (500)', 1], crash_page: ['Error page instead of content', 1], js_error: ['Script error in the browser', 1], bad_html: ['Page HTML the browser has to rebuild', 1], bot_crash: ['Bot crashed', 1],
   stuck: ['A step could not be done', 2], no_effect: ['A button did nothing', 2], nav_fail: ['A page did not open', 2], not_found: ['Link to a missing page', 2], turn_timeout: ['Too slow to finish a visit', 2],
   empty_search: ['Search found nobody', 2], raw_value: ['Technical value shown to people', 2], error_shown: ['Error message shown', 3], phone_overflow: ['Wider than a phone screen', 3],
   broken_image: ['Broken picture', 3], slow_page: ['Slow page', 3], http_4xx: ['Request refused', 3], untranslated: ['Not translated', 4], console_error: ['Browser console error', 4], tiny_tap_target: ['Too small to tap on a phone', 4],
@@ -629,7 +641,7 @@ h1{font-size:24px}table{border-collapse:collapse;width:100%;font-size:13px}td,th
 <h2>Findings (${groups.length} kinds, ${groups.reduce((s, g) => s + g.count, 0)} times)</h2>
 <table><tr><th>Kind</th><th>Where</th><th>What</th><th>Times</th><th>Bots</th><th>Seen by</th></tr>
 ${groups.map((g) => `<tr><td class="k${KIND[g.kind]?.[1] ?? 4}">${h(KIND[g.kind]?.[0] ?? g.kind)}</td><td><code>${h(g.page)}</code></td><td>${h(g.msg)}
-<details><summary class="mu">examples</summary>${g.examples.map((e) => `<div class="mu">${h(e.bot)} · round ${e.round} · <code>${h(e.url)}</code>${e.shot ? ` · <a href="${h(e.shot)}">screenshot</a>` : ''}<br>${e.steps.map(h).join('<br>')}</div>`).join('<hr>')}</details></td>
+<details><summary class="mu">examples</summary>${g.examples.map((e) => `<div class="mu">${h(e.bot)} · round ${e.round} · <code>${h(e.url)}</code>${e.shot ? ` · <a href="${h(e.shot)}">screenshot</a>` : ''}${e.html ? ` · <a href="${h(e.html)}">server HTML</a>` : ''}<br>${e.steps.map(h).join('<br>')}</div>`).join('<hr>')}</details></td>
 <td>${g.count}</td><td>${g.bots.length}</td><td class="mu">${h(g.langs.join(' '))} · ${h(g.devices.join(' '))}</td></tr>`).join('\n')}</table>
 <h2>Steps: how often they worked</h2><table><tr><th>Step</th><th>Worked</th><th>Failed</th></tr>${steps.map(([k, v]) => `<tr><td>${h(k)}</td><td>${v.ok}</td><td class="${v.fail ? 'k1' : ''}">${v.fail}</td></tr>`).join('')}</table>
 <h2>Rounds</h2><table><tr><th>Round</th><th>Seconds</th><th>Messages</th><th>Orders</th><th>Done</th><th>Reviews</th></tr>${(data.rounds || []).map((r) => `<tr><td>${r.round}</td><td>${r.seconds}</td><td>${r.activity.messages}</td><td>${r.activity.orders}</td><td>${r.activity['orders done']}</td><td>${r.activity.reviews}</td></tr>`).join('')}</table>

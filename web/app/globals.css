@@ -552,6 +552,8 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
   body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
   .stickybook,.stick3{bottom:calc(58px + env(safe-area-inset-bottom,0px))}
   .hdr-me .ico-chat{display:none}
+  /* Small links (back to a section, 'Find a pro' in an empty list, 'Work & tips') get a finger-sized tap area without changing how they look. */
+  .eyebrow a,.card.empty a,h2 small a{display:inline-block;padding:12px 6px;margin:-12px -6px}
 }
 [data-theme="light"] .bnav{background:rgba(246,243,238,.96)}
 .trustinfo{padding:12px 16px;margin-top:14px}
@@ -1293,3 +1295,5 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 .rem-due{border-color:#E0A84A!important}
 @media print{.bnav,.stick3,.noprint{display:none!important}.passport .card{break-inside:avoid}}
 .shelves .chip b{margin-left:4px;opacity:.75}.shelves .chip.hot{border-color:#3FB27F}.shelves .chip.hot b{color:#3FB27F;opacity:1}
+/* "New message" button in a chat: floats above the message box while you read older messages. */
+.newmsg{align-self:center;box-shadow:0 6px 18px rgba(0,0,0,.35)}
