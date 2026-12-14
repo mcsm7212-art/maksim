@@ -665,4 +665,32 @@ const cmd = process.argv[2];
 if (cmd === 'seed') seed().catch((e) => { console.error(e); process.exit(1); });
 else if (cmd === 'run') run().catch((e) => { console.error(e); process.exit(1); });
 else if (cmd === 'report') { const d = JSON.parse(fs.readFileSync(path.join(OUT, 'findings.json'), 'utf8')); report(d); console.log(path.join(OUT, 'report.html')); }
-else console.log('usage: node tests/bots/swarm.cjs seed|run|report');
+else if (cmd === 'probe') probe(...process.argv.slice(3)).catch((e) => { console.error(e); process.exit(1); });
+else console.log('usage: node tests/bots/swarm.cjs seed|run|report|probe <bot email> <path> [button text] [phone]');
+
+/** Look at one finding by hand: open a page as one bot, optionally press a button, print what changed and save a screenshot. */
+async function probe(email, url, press, phone) {
+  guard();
+  const { chromium, devices } = require('playwright');
+  const K = keys(); const bots = JSON.parse(fs.readFileSync(path.join(OUT, 'bots.json'), 'utf8'));
+  const b = bots.find((x) => x.email === email || x.email.startsWith(email + '@')); if (!b) throw new Error('no such bot: ' + email);
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext(phone ? { ...devices['iPhone 13'] } : { viewport: { width: 1280, height: 900 } });
+  await ctx.addCookies([...(await cookiesFor(b, K)), { name: 'lang', value: 'en', domain: 'localhost', path: '/', sameSite: 'Lax' }]);
+  const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+  await page.goto(BASE + url, { waitUntil: 'networkidle' });
+  const text = () => page.evaluate(() => document.querySelector('main')?.innerText ?? '');
+  const before = await text();
+  if (press) {
+    const btn = page.locator('main button:visible, main a:visible').filter({ hasText: press }).first();
+    console.log('pressing:', await btn.count() ? (await btn.innerText()).trim() : '(not found)');
+    if (await btn.count()) { await btn.click({ timeout: 8000 }).catch((e) => console.log('click failed:', e.message.split('\n')[0])); await page.waitForTimeout(1500); await page.waitForLoadState('networkidle').catch(() => {}); }
+  }
+  const after = await text();
+  const bl = new Set(before.split('\n')); console.log('url:', page.url()); console.log('new lines:', after.split('\n').filter((l) => l.trim() && !bl.has(l)).slice(0, 15));
+  console.log('messages:', await page.$$eval('.err,.note,.okmsg,[role=status],[role=alert]', (es) => es.map((e) => e.textContent.trim()).filter(Boolean).slice(0, 8)));
+  console.log('page errors:', errs.slice(0, 5));
+  console.log('small tap targets:', await page.evaluate(() => [...document.querySelectorAll('main a, main button')].filter((e) => { const r = e.getBoundingClientRect(); return e.offsetParent && r.height > 0 && r.height < 22; }).map((e) => `${e.tagName.toLowerCase()}.${e.className} “${e.innerText.trim().slice(0, 30)}” ${Math.round(e.getBoundingClientRect().height)}px in ${e.parentElement.tagName.toLowerCase()}.${e.parentElement.className}`).slice(0, 12)));
+  const shot = path.join(OUT, 'probe.png'); await page.screenshot({ path: shot, fullPage: false }); console.log('screenshot:', shot);
+  await browser.close();
+}

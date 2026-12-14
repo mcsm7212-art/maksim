@@ -1387,3 +1387,16 @@ form:has(.guest-wait) button:not([type=button]){display:none}
   .cmp-table td{min-width:132px}
   .cmp-fig{width:52px;height:60px}
 }
+
+/* A wide (not cut-out) photo made the home lineup and the pro figure wider than the window on a computer:
+   keep each figure inside its own column. overflow-x:clip does not create a scroll box, so sticky bars keep working. */
+.lineup{overflow-x:clip}
+.lu-fig{max-width:64%}
+.lu-fig img{max-width:100%;object-fit:cover;object-position:top center}
+@media (min-width:761px){.ph3,.pv .figcol{overflow-x:clip}}
+
+/* Phone tap zones (bot finding): small header links in the pro desk, friend counters and text buttons get a 44px zone
+   without changing how they look. */
+@media (max-width:760px){
+  .desk-h a,.fr-box a.xs,a.friend-news,b>a,.linkbtn{display:inline-block;padding:12px 6px;margin:-12px -6px}
+}
