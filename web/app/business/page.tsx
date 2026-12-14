@@ -7,7 +7,7 @@ import { getMe } from '@/lib/auth';
 import { serviceById, TRADE_KEYS } from '@/lib/catalog';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { slotLabel } from '@/lib/time';
+import { dateLabel, slotLabel } from '@/lib/time';
 import { setStatus } from '../account/actions';
 import AutoRefresh from '@/components/AutoRefresh';
 import { addTechnician, assign, inviteManager, inviteTechnician } from './actions';
@@ -33,7 +33,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
     sb.from('bookings').select('*, pro:pros!bookings_pro_id_fkey(id, display_name, slug), proposed:pros!bookings_swap_proposed_pro_fkey(display_name), client:profiles!bookings_client_id_fkey(full_name, phone)')
       .eq('company_id', co.id).not('status', 'in', '(done,cancelled)').order('created_at', { ascending: false }).limit(50),
     sb.from('pros').select('id, display_name, slug, status, online_until').eq('company_id', co.id),
-    sb.from('company_invites').select('code, role, expires_at, prefill').eq('company_id', co.id).is('used_by', null).gt('expires_at', new Date().toISOString()),
+    sb.from('company_invites').select('code, role, expires_at, prefill, created_at, opened_at').eq('company_id', co.id).is('used_by', null).gt('expires_at', new Date().toISOString()),
   ]);
   const techs = (team ?? []).filter((t) => t.status === 'verified');
 
@@ -75,12 +75,19 @@ export default async function Business({ searchParams }: { searchParams: Promise
 
       <h3 id="team" style={{ marginTop: 30 }}>{tr("Team")}</h3>
       <div className="list">
-        {(team ?? []).map((t) => <div key={t.id} className="card bk"><span><b>{t.display_name}</b> <span className="mu sm">· {tr(t.status === 'verified' ? 'verified pro' : 'waiting for verification')}</span></span><Link className="btn ghost sm" href={`/pro/${t.slug}`}>{tr("Profile")}</Link></div>)}
+        {(team ?? []).map((t) => <div key={t.id} className="card bk"><span><b>{t.display_name}</b> <br /><span className="inv-steps xs"><span className="on">✓ {tr('Joined the team')}</span><span className={t.status === 'verified' ? 'on' : ''}>{t.status === 'verified' ? '✓' : '○'} {tr(t.status === 'verified' ? 'Verified' : 'waiting for verification')}</span></span></span><Link className="btn ghost sm" href={`/pro/${t.slug}`}>{tr("Profile")}</Link></div>)}
         {(invites ?? []).map((i: any) => (
           <div key={i.code} className="card formcard">
             <span className="sm"><b>{i.prefill?.name || tr(i.role === 'manager' ? 'Invite link (manager):' : 'Invite link (technician):')}</b>
               {i.prefill?.trade && <span className="mu"> · {tr(TRADES[i.prefill.trade as Trade]?.name ?? '')}{i.prefill.area ? ` · ${i.prefill.area}` : ''}</span>}
-              <span className="mu xs"> · {tr('waiting to join')}</span><br /><code style={{ wordBreak: 'break-all' }} className="xs">{origin}/invite/{i.code}</code></span>
+              <br /><span className="inv-steps xs">
+                <span className="on">✓ {tr('Link created')}</span>
+                <span className={i.opened_at ? 'on' : ''}>{i.opened_at ? '✓' : '○'} {tr('Signed in with the link')}</span>
+                <span>○ {tr('Joined the team')}</span>
+                <span>○ {tr('Verified')}</span>
+                <span className="mu">{tr('Link works until {date}', { date: dateLabel(i.expires_at, lang) })}</span>
+              </span>
+              <code style={{ wordBreak: 'break-all' }} className="xs">{origin}/invite/{i.code}</code></span>
             <InviteShare url={`${origin}/invite/${i.code}`} company={co.name} who={i.prefill?.name?.split(' ')[0]} />
           </div>))}
         <details className="card formcard">

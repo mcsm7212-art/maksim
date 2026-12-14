@@ -18,6 +18,8 @@ export default async function Invite({ params, searchParams }: { params: Promise
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr("Team invite")}</h2><p className="mu">{tr("Demo mode.")}</p></div></section>;
   const me = await getMe();
   if (!me) redirect(`/login?next=/invite/${code}`);
+  // The office sees this stage ("signed in with the link"); a failure here must not block joining.
+  try { await (await supabaseServer()).rpc('invite_opened', { invite_code: code }); } catch { /* ignore */ }
   if (!me.pro) redirect(`/join/pro?invite=${code}`);
   const { data } = await (await supabaseServer()).rpc('invite_info', { invite_code: code });
   const info = data?.[0];

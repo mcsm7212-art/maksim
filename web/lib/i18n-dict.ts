@@ -2396,6 +2396,11 @@ export const ES: Record<string, string> = {
 "Free soonest": "Libre más pronto",
 "Best rated": "Mejor calificado",
 "No single winner: pick what matters to you. Ask up to three; your request goes only to the ones you choose.": "No hay un solo ganador: elija lo que le importa. Pregunte a hasta tres; su solicitud va solo a quienes usted elija.",
+"Link created": "Enlace creado",
+"Signed in with the link": "Entró con el enlace",
+"Joined the team": "Se unió al equipo",
+"Verified": "Verificado",
+"Link works until {date}": "El enlace funciona hasta el {date}",
 };
 
 export const RU: Record<string, string> = {
@@ -4795,4 +4800,9 @@ export const RU: Record<string, string> = {
 "Free soonest": "Раньше всех свободен",
 "Best rated": "Лучший рейтинг",
 "No single winner: pick what matters to you. Ask up to three; your request goes only to the ones you choose.": "Единого победителя нет: выбирайте по тому, что важно вам. Спросите до трёх мастеров; заявка уйдёт только тем, кого вы выберете.",
+"Link created": "Ссылка создана",
+"Signed in with the link": "Вошёл по ссылке",
+"Joined the team": "Вступил в команду",
+"Verified": "Проверен",
+"Link works until {date}": "Ссылка действует до {date}",
 };

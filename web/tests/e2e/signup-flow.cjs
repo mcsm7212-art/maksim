@@ -21,7 +21,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await o.reload();await o.click('button:has-text("New technician invite")');await o.waitForSelector('code');const inv=(await o.textContent('code')).trim();step('invite link '+inv);
  // technician
  const t=await user(b,'tech@test.local','Tom Tech',true);await t.goto(inv);await t.waitForURL(/join\/pro\?invite/);
- await t.fill('input[name=name]','Tom Tech');await avatar(t);await t.check('input[name=svc_faucet-replacement]');await t.check('input[name=agree]');await t.click('button:has-text("Create my profile")');await t.waitForURL(/account/);step('technician joined through invite');
+ await t.fill('input[name=name]','Tom Tech');await avatar(t);await t.check('input[name=svc_faucet-replacement]');await t.check('input[name=agree]');await t.click('button:has-text("Create my profile")');await t.waitForURL(/account/);if(sql("select count(*) from company_invites where opened_at is not null and used_by is not null")!=='1')throw new Error('invite stage "signed in with the link" not recorded');step('technician joined through invite (the office sees: signed in with the link → joined)');
  // solo pro
  const s=await user(b,'solo@test.local','Max Solo');await s.goto(B+'/join/pro');await s.fill('input[name=name]','Max Solo');await s.fill('input[name=license]','1121547');await avatar(s);
  await s.fill('textarea[name=experience]','Nine years as a plumber, four on my own.');await s.fill('input[name=skills]','Water heaters, Repipes, Leak detection');

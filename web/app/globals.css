@@ -1356,3 +1356,7 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 .cmp-win{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:11.5px;font-weight:600;color:var(--cu-l);border:1px solid color-mix(in srgb,var(--cu) 55%,transparent);white-space:nowrap}
 .cmp-svc{margin-top:10px;align-items:center}
 .cmp-sum{display:flex;flex-direction:column;gap:4px;margin-top:12px;padding:12px 14px}
+
+/* Business page: invite and team stages. */
+.inv-steps{display:inline-flex;flex-wrap:wrap;gap:4px 12px;margin:4px 0 6px;color:var(--mu2)}
+.inv-steps .on{color:var(--ok)}
