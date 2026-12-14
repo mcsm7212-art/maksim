@@ -8,7 +8,7 @@ async function user(b,email,name,mobile){const c=await b.newContext(mobile?{...d
   await p.goto(B+'/login');await p.fill('input[type=email]',email);if(name)await p.fill('input[autocomplete=name]',name);await p.check('input[name=agree]');await p.click('text=Email me a sign-in code');
   await p.waitForSelector('input[autocomplete=one-time-code]');await p.fill('input[autocomplete=one-time-code]',await code(email));await p.click('button:has-text("Sign in")');await p.waitForURL(/account/);return p}
 const step=s=>console.log('✓',s);
-const IMG=n=>__dirname+'/'+n+'.jpg';
+const IMG=n=>(process.env.IMG_DIR||__dirname)+'/'+n+'.jpg';
 async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG('face'));await p.waitForFunction(()=>(document.querySelector('input[name=photo_override]')?.value||'').length>5,null,{timeout:90000})}
 (async()=>{sql('truncate auth.users, public.companies, public.notifications cascade');sql("insert into storage.buckets (id, name, public) values ('photos','photos',true) on conflict do nothing");await fetch('http://127.0.0.1:54324/api/v1/messages',{method:'DELETE'});const b=await chromium.launch();try{
  // company owner
@@ -31,7 +31,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  if(sql("select count(*) from availability_rules a join pros p on p.id=a.pro_id where p.display_name='Max Solo'")!=='7')throw new Error('7 working days expected');step('solo pro registered (own hours per day: Thursday 13:00–18:00)');
  for(const n of ['Tom Tech','Max Solo']){await a.goto(B+'/admin');const f=a.locator(`form:has-text("${n}")`);await f.locator('input[name=id_ok]').check();await f.locator('input[name=license_ok]').check();await f.locator('button:has-text("Approve")').click();await a.waitForTimeout(800)}
  if(sql("select count(*) from pros where status='verified' and id_verified")!=='2')throw new Error('admin approve pros failed');step('admin approved both pros (license + ID)');
- await s.goto(B+'/account/profile');await s.fill('textarea[name=experience]','Ten years now. Tankless heaters are my favorite.');await s.click('button:has-text("Save changes")');await s.waitForSelector('text=Saved');
+ await s.goto(B+'/account/profile');await s.fill('textarea[name=experience]','Ten years now. Tankless heaters are my favorite.');await s.click('button:has-text("Save changes")');await s.waitForSelector('.okmsg');
  if(!sql("select experience from pros where display_name='Max Solo'").startsWith('Ten years'))throw new Error('profile edit not saved');step('pro edited profile');
  if(sql("select count(*) from pro_services p join pros x on x.id=p.pro_id where x.display_name='Max Solo' and active")!=='1')throw new Error('services lost on edit');
  await s.goto(B+'/account');await s.click('button:has-text("Go online")');await s.check('input[name=go_mode] >> nth=1');await s.selectOption('.go-online select','Redwood City');await s.click('.go-online .chip:has-text("15 mi")');await s.click('.go-online button.btn:has-text("Go online")');await s.waitForSelector('text=Online in Redwood City');if(sql("select online_lat||'|'||online_radius_mi from pros where display_name='Max Solo'")!=='37.49|15')throw new Error('online place not saved rounded');
@@ -232,9 +232,10 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await c.goto(B+'/');await c.waitForSelector('.qa2-card');await c.goto(B+'/questions');await c.waitForSelector('a[href^="/questions/"] .qcount, a[href^="/questions/"]');
  step('search with a ZIP: pros near Redwood City first, the place is remembered; open-hours-today filter');
  // sort + filters are remembered; compare; saved search; client project confirmed by the pro
- await c.goto(B+'/search?sf=1');await c.selectOption('.sctl-sort select','rating');await c.waitForURL(/sort=rating/);
- await c.click('.sctl-f > summary');await c.click('.sctl-f .chip:has-text("License checked")');await c.waitForURL(/f=lic/);
- await c.goto(B+'/search');if((await c.inputValue('.sctl-sort select'))!=='rating')throw new Error('sort not remembered');
+ // The client hid Tom and may see one result, where the sort row is hidden (nothing to put first). The admin sees both pros.
+ await a.goto(B+'/search?sf=1');await a.selectOption('.sctl-sort select','rating');await a.waitForURL(/sort=rating/);
+ await a.click('.sctl-f > summary');await a.click('.sctl-f .chip:has-text("License checked")');await a.waitForURL(/f=lic/);
+ {const k=(await a.context().cookies()).find(x=>x.name==='nf_sf');const v=decodeURIComponent(k?.value||'');if(!/sort=rating/.test(v)||!/f=lic/.test(v))throw new Error('sort and filter not remembered: '+v);}
  await a.goto(B+'/search?sf=1');await a.waitForSelector('.cmp-t');if(await a.locator('.cmp-t input').count()<2)throw new Error('need 2 pros to compare');
  await a.check('.cmp-t input >> nth=0');await a.check('.cmp-t input >> nth=1');await a.click('.cmp-bar a.btn');await a.waitForURL(/\/compare\?p=/);await a.waitForSelector('.cmp-table');
  await a.evaluate(()=>localStorage.removeItem('nf_cmp'));
@@ -354,7 +355,9 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   sql("update pros set accepting="+(acc==='t'?'true':'false')+", hide_paused=false where display_name='Max Solo'");await an.close();
   step('calls: clients-only phone is kept apart and hidden from visitors; call hours follow the schedule; no calls and no search while not taking jobs');}
  {const an=await b.newPage();an.on('pageerror',e=>errs.push('anon '+e.message));
-  await an.goto(B+'/');if((await an.locator('.quick-chip').count())!==8)throw new Error('common problems are not on the home page');await an.click('.quick-chip >> nth=0');await an.waitForURL(/search\?svc=/);
+  await an.goto(B+'/');if((await an.locator('.quick-chip').count())!==8)throw new Error('common problems are not on the home page');await an.click('.quick-chip >> nth=0');await an.waitForURL(/search\?ask=leak/);
+  await an.click('.askwhere .chip:has-text("Under a sink")');await an.waitForURL(/svc=under-sink-leak-repair/);
+  await an.goto(B+'/search?q=water+under+my+kitchen+sink');await an.waitForSelector('text=What needs doing?');if(!/leak/i.test(await an.textContent('.card:has-text("What needs doing?") .chip >> nth=0')))throw new Error('water under the sink does not suggest a leak repair first');
   await an.goto(B+'/pro/max/jobs');await an.waitForSelector('.jh');if(!/★/.test(await an.textContent('.jh-stats')))throw new Error('job history has no rating');
   const open=sql("select b.id from bookings b where b.status='done' and b.pro_id is not null and b.client_id=(select id from profiles where full_name='Gina Guest') limit 1");
   const gid=sql("select id from bookings where client_id=(select id from profiles where full_name='Gina Guest') and pro_id is not null and status<>'cancelled' limit 1");
@@ -479,6 +482,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await c.screenshot({path:D+'e_home.png',fullPage:true});
  step('demo profile cannot be booked; My home lists the finished job with the installed Grohe part; phone header is one row with ⋯');
  // full-height photo: background removed in the browser, glow colour from clothes
+ if(!process.env.ROOM_IMG)console.log('  SKIPPED full-height photo: set ROOM_IMG to a photo of a standing person');else{
  if(process.env.MP_MODEL)await s.route(/storage\.googleapis\.com/,r=>r.fulfill({path:process.env.MP_MODEL,contentType:'application/octet-stream'}));
  await s.goto(B+'/account/profile');await s.setInputFiles('.figfield input[type=file]',process.env.ROOM_IMG);await s.waitForSelector('.figfield .fig-sil.cut img',{timeout:120000});
  await s.waitForFunction(()=>(document.querySelector('input[name=figure_url]')?.value||'').includes('/figure-'),null,{timeout:60000});
@@ -490,7 +494,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.click('button:has-text("Save changes")');await s.waitForTimeout(1500);
  const fa=sql("select coalesce(figure_url,'')||' '||accent from pros where display_name='Max Solo'");if(!fa.includes('/figure-')||!sql("select photo_url from pros where display_name='Max Solo'").includes('/avatar-')||!/#[0-9A-F]{6}$/.test(fa))throw new Error('figure not saved: '+fa);
  await s.goto(B+'/max');await s.waitForSelector('.figcol .fig-sil.cut img');
- step('pro added a full-height photo in the profile form → background removed in the browser, mirrored, cropped with the frame (shadow under the shoes), kept after a language switch, previewed, saved; glow colour '+fa.slice(-7)+' from clothes, shown on the page');
+ step('pro added a full-height photo in the profile form → background removed in the browser, mirrored, cropped with the frame (shadow under the shoes), kept after a language switch, previewed, saved; glow colour '+fa.slice(-7)+' from clothes, shown on the page');}
  // urgent calls
  await s.goto(B+'/account');if(!(await s.textContent('main')).includes('go offline')){await s.click('button:has-text("Go online")');await s.check('input[name=go_mode] >> nth=1');await s.click('.go-online button.btn:has-text("Go online")');await s.waitForSelector('text=go offline')}
  await s.fill('input[name=fee]','75');await s.click('button:has-text("I take urgent calls")');await s.waitForSelector('text=Urgent call-out: +$75');
