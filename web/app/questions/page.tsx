@@ -31,6 +31,8 @@ export default async function Questions({ searchParams }: { searchParams: Promis
 
       {me ? <details className="card formcard askbox" open={!list.length}>
         <summary><b>{tr('Ask a question')}</b></summary>
+        {/* Public vs private (audit p8): say who reads this, and offer the private way. */}
+        <p className="mu xs" style={{ margin: '8px 0 10px' }}>👁 {tr('Everyone on NovaFides can read this question and the answers. Do not write your address or phone.')} <Link href="/ask">{tr('Need a private answer? Send a request to pros you choose')} →</Link></p>
         <ActionForm action={askQuestion} className="list" style={{ gap: 10 }}>
           <input className="inp" name="title" maxLength={140} required placeholder={tr('E.g. “Why does my water heater make popping sounds?”')} aria-label={tr('Your question')} />
           <textarea className="inp" name="body" maxLength={2000} style={{ minHeight: 80 }} placeholder={tr('Details: what happens, since when, how old is the house or the appliance.')} aria-label={tr('Details')} />

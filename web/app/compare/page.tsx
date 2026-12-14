@@ -52,7 +52,8 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
     [tr('Insured'), (p) => yes(p.verified.insured, p.checkedAt.insured)],
     [tr('Next free time'), (p) => { const s = slotOf(p); return s ? <>{slotLabel(s, tr).join(' ')}{star(win.soon === p.id)}</> : <span className="mu">—</span>; }],
     [tr('Usually replies'), (p) => (p.responseMin ? <>{tr('~{n} min', { n: p.responseMin })}{star(win.reply === p.id)}</> : <span className="mu">—</span>)],
-    [tr('Jobs on NovaFides'), (p) => (svc ? (p.services.find((x) => x.id === svc.id)?.jobs ?? 0) : p.jobs)],
+    // A count that can be opened (audit p7): the jobs behind the number.
+    [tr('Jobs on NovaFides'), (p) => { const n = svc ? (p.services.find((x) => x.id === svc.id)?.jobs ?? 0) : p.jobs; return n > 0 && !p.isDemo ? <Link href={`/pro/${p.slug}/jobs`}>{n} →</Link> : n; }],
     [tr('Experience'), (p) => (p.years ? tr('{n} yrs', { n: p.years }) : '—')],
     [tr('Languages'), (p) => p.languages.join(', ') || '—'],
     [tr('Work photos'), (p) => p.photos.length],

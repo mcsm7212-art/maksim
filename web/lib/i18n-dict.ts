@@ -2417,6 +2417,8 @@ export const ES: Record<string, string> = {
 "{n} ratings": "{n} calificaciones",
 "{n} rating": "{n} calificación",
 "Run a company? Add it free": "¿Tiene una empresa? Agréguela gratis",
+"Everyone on NovaFides can read this question and the answers. Do not write your address or phone.": "Todos en NovaFides pueden leer esta pregunta y las respuestas. No escriba su dirección ni su teléfono.",
+"Need a private answer? Send a request to pros you choose": "¿Necesita una respuesta privada? Envíe una solicitud a los profesionales que elija",
 };
 
 export const RU: Record<string, string> = {
@@ -4837,4 +4839,6 @@ export const RU: Record<string, string> = {
 "{n} ratings": "оценок: {n}",
 "{n} rating": "оценок: {n}",
 "Run a company? Add it free": "У вас компания? Добавьте её бесплатно",
+"Everyone on NovaFides can read this question and the answers. Do not write your address or phone.": "Этот вопрос и ответы видят все на NovaFides. Не пишите адрес и телефон.",
+"Need a private answer? Send a request to pros you choose": "Нужен личный ответ? Отправьте заявку выбранным мастерам",
 };
