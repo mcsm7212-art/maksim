@@ -1310,7 +1310,8 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 /* "New message" button in a chat: floats above the message box while you read older messages. */
 .newmsg{align-self:center;box-shadow:0 6px 18px rgba(0,0,0,.35)}
 /* Pro page: the job the client came for, in place of "Popular jobs" (price, visit fee and time together). */
-.yourtask{display:flex;flex-direction:column;gap:5px;margin-top:22px;max-width:380px;position:relative;z-index:2;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:rgba(12,12,14,.72);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+/* Dark glass in both themes, so its own light tokens: light-theme copper (#9A5A2E) on this panel is ~3:1. */
+.yourtask{--ink:#F3EEE8;--mu:#BDB4AA;--cu-l:#E2B48C;color:var(--ink);display:flex;flex-direction:column;gap:5px;margin-top:22px;max-width:380px;position:relative;z-index:2;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:rgba(12,12,14,.72);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 .yourtask small{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mu)}
 .yourtask small a{color:var(--cu-l);letter-spacing:normal;text-transform:none;font-size:12.5px;display:inline-block;padding:8px 4px;margin:-8px -4px}
 .yourtask .yt-row{display:flex;justify-content:space-between;gap:10px;align-items:baseline;font-size:16px}
@@ -1321,3 +1322,7 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 .taskinfo summary{cursor:pointer;font-weight:600}
 .taskinfo ul{margin:10px 0 0;padding-left:18px;line-height:1.6}
 .taskinfo li+li{margin-top:6px}
+
+/* The hint spans the row under the first pair of buttons; dense keeps the second button next to the first. */
+.cta2:has(.cta-hint){grid-auto-flow:row dense}
+.cta2 .cta-hint{grid-column:1/-1;margin:-4px 0 2px;text-align:center}

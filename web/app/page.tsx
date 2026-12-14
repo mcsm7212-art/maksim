@@ -58,8 +58,8 @@ export default async function Home() {
       <section className="hero pad"><div className={`in hero-grid${lineup.length ? '' : ' solo'}`}>
         <div>
           <div className="eyebrow">{t('Bay Area · San Francisco to San Jose')}</div>
-          <h1>{t('What happened at home?')}<br /><span>{t('See every pro, compare and ask. You choose one.')}</span></h1>
-          <p>{t('Type the problem in your own words or tap a common one. You see verified local pros with faces, prices and honest reviews, and choose one.')}</p>
+          <h1>{t('What happened at home?')}</h1>
+          <p>{t('Compare prices and visit times. You decide who to write to.')}</p>
           <SearchBox loc={loc.text} />
           <div className="quick" aria-label={t('Common problems')}>
             {QUICK.filter(([, id]) => serviceById(id)).map(([icon, id, label]) => <Link key={id} href={ASK_FIRST[id] ? `/search?ask=${ASK_FIRST[id]}&trade=plumbing` : `/search?svc=${id}`} className="quick-chip"><i aria-hidden>{icon}</i>{t(label)}</Link>)}

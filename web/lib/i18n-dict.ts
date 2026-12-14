@@ -2359,6 +2359,8 @@ export const ES: Record<string, string> = {
 "Brick or concrete takes more time than drywall, so the price may be higher.": "El ladrillo o el concreto llevan más tiempo que el panel de yeso, así que el precio puede ser mayor.",
 "A large job usually costs more than the typical price above. The pro confirms it in the quote.": "Un trabajo grande suele costar más que el precio típico de arriba. El profesional lo confirma en el presupuesto.",
 "The price above is for one. The pro gives the total for all of them in the quote.": "El precio de arriba es por uno. El profesional da el total de todos en el presupuesto.",
+"Compare prices and visit times. You decide who to write to.": "Compare precios y horarios de visita. Usted decide a quién escribir.",
+"The pro confirms the visit. Nothing is booked until then.": "El profesional confirma la visita. Hasta entonces no hay nada reservado.",
 };
 
 export const RU: Record<string, string> = {
@@ -4721,4 +4723,6 @@ export const RU: Record<string, string> = {
 "Brick or concrete takes more time than drywall, so the price may be higher.": "Кирпич или бетон требуют больше времени, чем гипсокартон, поэтому цена может быть выше.",
 "A large job usually costs more than the typical price above. The pro confirms it in the quote.": "Большая работа обычно стоит больше обычной цены выше. Мастер подтвердит цену в смете.",
 "The price above is for one. The pro gives the total for all of them in the quote.": "Цена выше — за одну штуку. Мастер укажет общую сумму в смете.",
+"Compare prices and visit times. You decide who to write to.": "Сравните цены и время выезда. Вы сами решаете, кому написать.",
+"The pro confirms the visit. Nothing is booked until then.": "Мастер подтвердит визит. До этого ничего не забронировано.",
 };
