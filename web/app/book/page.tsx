@@ -63,7 +63,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         <div className="tbtn">
           {[['today', 'Today'], ['tomorrow', 'Tomorrow'], ['week', 'This week']].map(([v, l], i) => <label key={v}><input type="radio" name="day" value={v} defaultChecked={i === 0} />{tr(l)}</label>)}
         </div>)}
-      {pro && <Link className="xs" href={`/book?${new URLSearchParams({ pro: pro.slug, estimate: '1', ...(svc ? { svc: svc.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}) })}`}>{tr('Need to discuss first? Ask for an estimate instead')} →</Link>}
+      {pro && <Link className="xs tap" href={`/book?${new URLSearchParams({ pro: pro.slug, estimate: '1', ...(svc ? { svc: svc.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}) })}`}>{tr('Need to discuss first? Ask for an estimate instead')} →</Link>}
     </div>);
   const whereStep = mode === 'estimate' ? cityStep(2) : (
     <div className="card step">

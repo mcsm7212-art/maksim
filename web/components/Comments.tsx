@@ -12,7 +12,7 @@ export default function Comments({ postId, items, meId, isPostOwner, tr, lang, p
   const shown = limit ? items.slice(-limit) : items;
   return (
     <div className="comments">
-      {limit && items.length > limit && <Link className="xs mu" href={`/feed/${postId}`}>{tr('All {n} comments', { n: items.length })}</Link>}
+      {limit && items.length > limit && <Link className="xs mu tap" href={`/feed/${postId}`}>{tr('All {n} comments', { n: items.length })}</Link>}
       {shown.map((c) => (
         <div key={c.id} className="cmt">
           <span>{c.slug ? <Link href={`/${c.slug}`}><b>{c.name}</b></Link> : <b>{c.name}</b>} {c.slug && <span className="badge cu" style={{ fontSize: 10, padding: '0 6px' }}>{tr('Pro')}</span>} <span style={{ whiteSpace: 'pre-wrap' }}>{c.body}</span></span>
@@ -25,7 +25,7 @@ export default function Comments({ postId, items, meId, isPostOwner, tr, lang, p
         ? <ActionForm action={addComment} className="cmt-form"><input type="hidden" name="post" value={postId} /><input type="hidden" name="path" value={path} />
             <input className="inp" name="body" maxLength={500} placeholder={tr('Write a comment…')} aria-label={tr('Write a comment…')} required />
             <button className="btn ghost sm">{tr('Send')}</button></ActionForm>
-        : <Link className="xs mu" href={`/login?next=${encodeURIComponent(path)}`}>{tr('Sign in to comment')}</Link>}
+        : <Link className="xs mu tap" href={`/login?next=${encodeURIComponent(path)}`}>{tr('Sign in to comment')}</Link>}
     </div>
   );
 }

@@ -1484,7 +1484,13 @@ form:has(.guest-wait) button:not([type=button]){display:none}
   .sctl-f>.linkbtn{margin-top:4px}
   .cmt{gap:8px}
   .login-pro{display:inline-block;padding:8px 0}
+  /* Inspector sweep 2: small text links and checkbox labels get a finger-sized zone; summaries a little taller. */
+  .tap{display:inline-block;padding:8px 0}
+  a.lic-tag{padding-block:5px}
+  label.sm:has(>input[type=checkbox]),label.sm:has(>input[type=radio]),label:not([class]):has(>input[type=checkbox]){padding-block:6px}
+  summary:not(.btn){padding-block:6px}
 }
+.yourtask .mu{color:#BDB4AA}
 .social-strip{margin:-4px 0 12px}.social-strip .chip{text-decoration:none}
 /* Phone: the job name gets the whole line, price and arrow go under it (long words were cut: "Подклю… генерат…"). */
 @media (max-width:760px){.herojobs a,.herojobs .hj{flex-wrap:wrap;row-gap:2px;column-gap:8px}.herojobs a span,.herojobs .hj span{flex:1 1 100%;overflow-wrap:anywhere}.herojobs i{margin-left:auto}}

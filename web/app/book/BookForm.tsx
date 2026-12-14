@@ -87,7 +87,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
         <label className="f">{t('Phone (optional): the pro can call you back')}<input className="inp" name="phone" type="tel" inputMode="tel" maxLength={30} autoComplete="tel" placeholder="(650) 555-0123" /></label>
         <label className="agree"><input type="checkbox" name="g_agree" value="1" />
           <span>{t('I am 18 or older and agree to the')} <a href="/terms" target="_blank">{t('Terms of Use')}</a> {t('and the')} <a href="/privacy" target="_blank">{t('Privacy Policy')}</a>.</span></label>
-        <a className="xs" href={`/login?next=${encodeURIComponent(`/book?${new URLSearchParams(hidden)}`)}`}>{t('Already have an account? Sign in')} →</a>
+        <a className="xs tap" href={`/login?next=${encodeURIComponent(`/book?${new URLSearchParams(hidden)}`)}`}>{t('Already have an account? Sign in')} →</a>
       </div>}
 
       <div className="card summary">

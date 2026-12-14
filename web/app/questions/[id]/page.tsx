@@ -35,7 +35,7 @@ export default async function Question({ params }: { params: Promise<{ id: strin
           <article key={a.id} className={`card ans${a.id === q.bestId ? ' best' : ''}`} style={{ ['--acc' as string]: a.accent }}>
             {a.slug ? <Link href={`/${a.slug}`} className="post-ava"><Figure name={a.name} accent={a.accent} photo={a.photoUrl} /></Link> : <span className="post-ava" />}
             <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <span>{a.slug ? <Link href={`/${a.slug}`}><b>{a.name}</b></Link> : <b>{a.name}</b>} <span className="badge ok" style={{ fontSize: 11 }}>✓ {tr('Verified pro')}</span>
+              <span>{a.slug ? <Link className="tap" href={`/${a.slug}`}><b>{a.name}</b></Link> : <b>{a.name}</b>} <span className="badge ok" style={{ fontSize: 11 }}>✓ {tr('Verified pro')}</span>
                 {a.id === q.bestId && <span className="badge ok" style={{ marginLeft: 6 }}>★ {tr('Best answer')}</span>}
                 <br /><span className="mu xs">{a.trade ? tr(TRADES[a.trade as Trade].name) + ' · ' : ''}{dateLabel(a.createdAt, lang)}</span></span>
               <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{a.body}</p>

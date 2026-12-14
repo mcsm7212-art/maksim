@@ -846,7 +846,9 @@ async function sweep() {
     pro: ['/account', '/orders', '/account/calendar', '/messages', '/messages?shelf=other', '/account/profile', '/friends', '/friends?tab=friends', '/friends?tab=helpers', '/friends?tab=stores', '/friends?tab=tools', '/lounge', '/account/work', '/account/reviews', '/account/clients', `/pro/${bots.find((x) => x.role === 'pro' && x.id !== pro.id && x.trade !== pro.trade).slug}`],
   };
   const combos = [['phone', 'en'], ['computer', 'en'], ['phone', 'ru'], ['phone', 'es'], ['computer', 'ru'], ['phone', 'en', 'light'], ['computer', 'es', 'light']];
-  const jobs = []; for (const who of ['guest', 'client', 'pro']) for (const [dev, lang, theme] of combos) jobs.push({ who, dev, lang, theme });
+  // COMBOS=phone-en,phone-en-light limits the sweep to those device-language(-theme) mixes
+  const only = process.env.COMBOS ? process.env.COMBOS.split(',') : null;
+  const jobs = []; for (const who of ['guest', 'client', 'pro']) for (const [dev, lang, theme] of combos) if (!only || only.includes([dev, lang, theme].filter(Boolean).join('-'))) jobs.push({ who, dev, lang, theme });
   const browser = await chromium.launch(); const t0 = Date.now();
   await pool(jobs, Number(process.env.CONC || 3), async ({ who, dev, lang, theme }) => {
     const base = who === 'pro' ? pro : who === 'client' ? client : { email: 'guest', role: 'guest', n: 0 };
