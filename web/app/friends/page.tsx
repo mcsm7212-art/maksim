@@ -123,7 +123,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
           </nav>
           {view === 'photos'
             ? (privatePhotos.length
-                ? <div className="fr-photos">{privatePhotos.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" loading="lazy" /></a>)}</div>
+                ? <div className="fr-photos">{privatePhotos.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" loading="lazy" /></a>)}</div>
                 : <div className="card empty">{tr('No photos for friends yet. Post a photo above and choose “Friends only”: clients will not see it.')}</div>)
             : <div className="list">
                 {shown.map((p) => <PostCard key={p.id} p={p} tr={tr} lang={lang} mine={p.pro.id === me.id} meId={me.id} path="/friends" />)}

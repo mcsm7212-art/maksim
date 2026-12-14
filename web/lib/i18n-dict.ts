@@ -2481,6 +2481,7 @@ export const ES: Record<string, string> = {
 "People": "Personas",
 "Friends feed": "Noticias de amigos",
 "Next": "Siguiente",
+"Open the photo full size": "Abrir la foto en tamaño completo",
 };
 
 export const RU: Record<string, string> = {
@@ -4965,4 +4966,5 @@ export const RU: Record<string, string> = {
 "People": "Люди",
 "Friends feed": "Лента друзей",
 "Next": "Далее",
+"Open the photo full size": "Открыть фото целиком",
 };

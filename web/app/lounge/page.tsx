@@ -57,7 +57,7 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
               <span className={`kind ${p.kind}`}>{tr(KINDS[p.kind])}{p.trade ? ` · ${tr(TRADES[p.trade as Trade].name)}` : ''}{p.city ? ` · ${p.city}` : ''}{p.ideaStatus && <b className={`idea-st ${p.ideaStatus}`}> · {tr(STATUS[p.ideaStatus])}</b>}</span>
               <span>{p.slug ? <Link href={`/${p.slug}`}><b>{p.name}</b></Link> : <b>{p.name}</b>} <span className="mu xs">· {dateLabel(p.createdAt, lang)}</span></span>
               <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{p.body}</p>
-              {p.photos.length > 0 && <div className={`post-photos n${Math.min(p.photos.length, 4)}`}>{p.photos.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" /></a>)}</div>}
+              {p.photos.length > 0 && <div className={`post-photos n${Math.min(p.photos.length, 4)}`}>{p.photos.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" /></a>)}</div>}
               <div className="chips">
                 {p.kind === 'idea' && (me?.pro
                   ? <form action={ideaVote}><input type="hidden" name="id" value={p.id} />{p.voted && <input type="hidden" name="off" value="1" />}<button className="btn ghost sm vote" aria-pressed={p.voted}>▲ {tr('I want this too')} · <b>{p.votes}</b></button></form>

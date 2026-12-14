@@ -557,7 +557,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .bnav{display:none}
 @media (max-width:760px){
   .bnav{position:fixed;left:0;right:0;bottom:0;z-index:35;display:grid;grid-template-columns:repeat(5,1fr);background:rgba(12,12,14,.96);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px))}
-  .bnav a{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;color:var(--mu);text-decoration:none;padding:4px 0;border-radius:10px}
+  .bnav a{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--mu);text-decoration:none;padding:4px 0;border-radius:10px}
   .bnav a[aria-current="page"]{color:var(--cu-l)}
   .bnav a:active{transform:scale(.94)}
   .bnav i{position:absolute;top:0;left:calc(50% + 6px);min-width:16px;height:16px;border-radius:99px;background:var(--cu);color:#1A110A;font-size:10px;font-style:normal;font-weight:700;display:grid;place-items:center;padding:0 4px}
@@ -1461,6 +1461,16 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 .send-pro{margin-top:8px}.send-pro>summary{list-style:none;display:inline-flex}.send-pro>summary::-webkit-details-marker{display:none}
 .send-pro[open]>summary{margin-bottom:2px}.send-pro form{max-width:420px}
 .chat-link{color:var(--cu);text-decoration:underline;overflow-wrap:anywhere}
+/* Bot findings, run 5 (phones): chat tools under a chat were short and stacked edge to edge; a site link in a chat,
+   a post author's name and the reply box under a "Delete" link were hard to hit without hitting the neighbor. */
+.chat-safety>summary,.handoff-box>summary{display:inline-block;padding:8px 0}
+.handoff-box{margin-top:6px}
+@media (max-width:760px){
+  .chat-link{display:inline-block;padding:7px 0}
+  .post-head>span>a,.lpost>span>a,.cmt>span>a{display:inline-block;padding:7px 0;margin:-7px 0}
+  .cmt+.cmt{margin-top:8px}
+  .cmt-form{margin-top:14px}
+}
 .social-strip{margin:-4px 0 12px}.social-strip .chip{text-decoration:none}
 /* Phone: the job name gets the whole line, price and arrow go under it (long words were cut: "Подклю… генерат…"). */
 @media (max-width:760px){.herojobs a,.herojobs .hj{flex-wrap:wrap;row-gap:2px;column-gap:8px}.herojobs a span,.herojobs .hj span{flex:1 1 100%;overflow-wrap:anywhere}.herojobs i{margin-left:auto}}

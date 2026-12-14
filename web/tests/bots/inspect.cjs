@@ -7,6 +7,7 @@
  *  - small_tap:    on a phone, a control smaller than 32 px (hard to hit with a finger; under 24 px fails WCAG 2.2)
  *  - crowded:      on a phone, two small controls closer than 4 px to each other
  *  - cut_text:     a button, chip or label whose text is cut off
+ *  - sticks_out:   a button or field that pokes out of its card (a long label that does not wrap)
  *  - low_contrast: text too pale for its background (WCAG AA: 4.5:1, large text 3:1)
  *  - unnamed:      a button, link or field with no name (screen readers and voice control cannot use it)
  *  - tiny_text:    on a phone, text smaller than 11 px
@@ -21,7 +22,7 @@ const INIT = () => {
 };
 
 function inspectInPage({ phone }) {
-  const out = { covered: [], overlap: [], small: [], crowded: [], cut: [], contrast: [], unnamed: [], tinyText: [], cls: Math.round((window.__cls || 0) * 1000) / 1000, checked: 0 };
+  const out = { covered: [], overlap: [], small: [], crowded: [], cut: [], out: [], contrast: [], unnamed: [], tinyText: [], cls: Math.round((window.__cls || 0) * 1000) / 1000, checked: 0 };
   const clean = (s) => (s || '').trim().replace(/\s+/g, ' ').slice(0, 40);
   const nameOf = (e) => clean(e.getAttribute('aria-label') || e.innerText || e.getAttribute('title') || e.getAttribute('placeholder') || e.getAttribute('name') || e.value || (e.querySelector('img[alt]') || {}).alt);
   const cls = (e) => (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : '');
@@ -83,6 +84,13 @@ function inspectInPage({ phone }) {
     if (gap >= 0 && gap < 4 && (dx < 0 || dy < 0) && Math.min(a.h, b.h) < 40) { out.crowded.push(`${desc(a.e)} and ${desc(b.e)} are ${Math.round(gap)}px apart`); mark(a.e, 'crowded'); }
   }
 
+  // 3b. Sticks out of its card: a control wider than the card it sits in (seen: a long Spanish button label on a phone).
+  for (const e of targets) {
+    const card = e.parentElement && e.parentElement.closest('.card, .formcard, .notes-box'); if (!card || !shown(card)) continue;
+    const b = e.getBoundingClientRect(), c = card.getBoundingClientRect(); if (b.width < 2) continue;
+    if (b.right > c.right + 2 || b.left < c.left - 2) { out.out.push(`${desc(e)} pokes ${Math.round(Math.max(b.right - c.right, c.left - b.left))}px out of its card`); mark(e, 'out'); }
+  }
+
   // 4. Cut text.
   // Any box that hides what sticks out, with text wider than the box (a long word cut in the middle, a button label cut).
   let cutN = 0;
@@ -140,7 +148,7 @@ function inspectInPage({ phone }) {
   return out;
 }
 
-const KINDS = { covered: 'covered', overlap: 'overlap', small: 'small_tap', crowded: 'crowded', cut: 'cut_text', contrast: 'low_contrast', unnamed: 'unnamed', tinyText: 'tiny_text' };
+const KINDS = { covered: 'covered', overlap: 'overlap', small: 'small_tap', crowded: 'crowded', cut: 'cut_text', out: 'sticks_out', contrast: 'low_contrast', unnamed: 'unnamed', tinyText: 'tiny_text' };
 
 /** Runs the inspector on an open page. Returns [{ kind, msg }] and a screenshot with bad elements outlined (when asked). */
 async function inspectPage(page, { phone, shotPath } = {}) {

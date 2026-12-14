@@ -86,11 +86,11 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         <span><span className="mu xs">{tr('Like this job of {name}', { name: pro?.name.split(' ')[0] ?? name })}</span><br />{refPost?.body ? <span className="sm">{refPost.body.slice(0, 160)}</span> : svc && <b>{svcName(svc, lang)}</b>}</span>
       </div>}
       {/* Paused pro (bots: "no free day to pick"): say why the calendar is empty and offer the ways that still work. */}
-      {paused && <div className="card formcard" role="status" style={{ marginBottom: 16 }}>
+      {paused && <div className="card formcard paused-book" role="status" style={{ marginBottom: 16 }}>
         <b>⏸ {tr('{name} is not taking new jobs right now, so there are no free times to book.', { name: name.split(' ')[0] })}</b>
         <div className="chips">
-          <Link className="btn sm" href={`/search?${new URLSearchParams(svc ? { svc: svc.id } : { trade: pro!.trade })}`}>{tr('Find another pro for this job')} →</Link>
-          <Link className="btn ghost sm" href={`/book?${new URLSearchParams({ pro: pro!.slug, estimate: '1', ...(svc ? { svc: svc.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}) })}`}>{tr('Ask for an estimate: they answer when they are back')}</Link>
+          <Link className="btn sm wrapbtn" href={`/search?${new URLSearchParams(svc ? { svc: svc.id } : { trade: pro!.trade })}`}>{tr('Find another pro for this job')} →</Link>
+          <Link className="btn ghost sm wrapbtn" href={`/book?${new URLSearchParams({ pro: pro!.slug, estimate: '1', ...(svc ? { svc: svc.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}) })}`}>{tr('Ask for an estimate: they answer when they are back')}</Link>
         </div>
       </div>}
       {demo && <div className="note" style={{ marginBottom: 16 }}>🧪 {tr('This is an example profile: the form shows how it works, but sending is turned off. With a real pro, your request goes to them.')}</div>}

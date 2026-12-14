@@ -12,7 +12,7 @@ export default function ProjectCard({ p, tr, lang, children }: { p: Project; tr:
         <span className="badge cu" title={tr('Shared by the client from their home. The pro confirms it was their job.')}>📸 {tr('Client project')}</span>
         <Link href={`/client/${p.clientId}`}><b>{p.author}</b></Link> · {dateLabel(p.createdAt, lang)}
       </div>
-      {p.photos.length > 0 && <div className="jobstrip">{p.photos.slice(0, 4).map((u) => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" loading="lazy" /></a>)}</div>}
+      {p.photos.length > 0 && <div className="jobstrip">{p.photos.slice(0, 4).map((u) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" loading="lazy" /></a>)}</div>}
       {p.body && <div>{p.body}</div>}
       <div className="sm">{tr('Work by')} <Link href={`/${p.pro.slug}`}><b>{p.pro.name}</b></Link> · {tr(TRADES[p.pro.trade as Trade]?.name ?? '')}
         {p.status === 'confirmed' && <span className="tchip" style={{ marginLeft: 8 }}>✓ {tr('Confirmed by the pro')}</span>}</div>

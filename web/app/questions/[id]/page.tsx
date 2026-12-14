@@ -26,7 +26,7 @@ export default async function Question({ params }: { params: Promise<{ id: strin
       <h2 style={{ marginBottom: 6 }}>{q.title}</h2>
       <div className="mu xs">{q.name} · {q.trade ? tr(TRADES[q.trade as Trade].name) + ' · ' : ''}{q.city ? q.city + ' · ' : ''}{dateLabel(q.createdAt, lang)}</div>
       {q.body && <p style={{ whiteSpace: 'pre-wrap' }}>{q.body}</p>}
-      {q.photos.length > 0 && <div className={`post-photos n${Math.min(q.photos.length, 4)}`} style={{ marginBottom: 12 }}>{q.photos.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" /></a>)}</div>}
+      {q.photos.length > 0 && <div className={`post-photos n${Math.min(q.photos.length, 4)}`} style={{ marginBottom: 12 }}>{q.photos.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" /></a>)}</div>}
       {mineQ && <form action={deleteQuestion}><input type="hidden" name="id" value={q.id} /><button className="btn ghost sm">{tr('Delete question')}</button></form>}
 
       <h3 style={{ marginTop: 26 }}>{tr(answers.length === 1 ? '{n} answer' : '{n} answers', { n: answers.length })}</h3>

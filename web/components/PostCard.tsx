@@ -24,7 +24,7 @@ export default async function PostCard({ p, tr, lang, mine, meId = null, path = 
       </header>
       {p.body && <p lang="en" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{p.body}</p>}
       {p.photos.length > 0 && <div className={`post-photos n${Math.min(p.photos.length, 4)}`}>{p.photos.slice(0, 4).map((u) => full
-        ? <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" loading="lazy" /></a>
+        ? <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" loading="lazy" /></a>
         // In the feed a photo opens this work's own page (comments, "I have the same"), not the bare image file.
         : <Link key={u} href={`/feed/${p.id}`} aria-label={tr('Open this work')}><img src={u} alt="" loading="lazy" /></Link>)}</div>}
       <footer className="chips" style={{ alignItems: 'center' }}>

@@ -322,7 +322,8 @@ async function explore(t, n) {
     if (await form.count()) await fillForm(t, form);
     // Filling the form can change the button (another job → that day is full): check it again before pressing.
     if (!(await btn.isVisible().catch(() => false)) || (await btn.isDisabled().catch(() => true))) continue;
-    const sig = () => t.page.evaluate(() => { let h = 0; const x = document.body.innerText; for (let i = 0; i < x.length; i++) h = (h * 31 + x.charCodeAt(i)) | 0; return `${h}:${document.querySelectorAll('*').length}:${document.querySelectorAll('[open]').length}:${location.href}`; }).catch(() => 'x');
+    const sig = () => t.page.evaluate(() => { let h = 0; const x = document.body.innerText; for (let i = 0; i < x.length; i++) h = (h * 31 + x.charCodeAt(i)) | 0; const on = [...document.querySelectorAll('[aria-pressed="true"], [aria-selected="true"], [aria-checked="true"], [aria-expanded="true"], :checked')].map((e) => e.name || e.id || e.textContent.slice(0, 20)).join('|');
+      return `${h}:${document.querySelectorAll('*').length}:${document.querySelectorAll('[open]').length}:${on}:${scrollY > 0 ? Math.round(scrollY / 50) : 0}:${location.href}`; }).catch(() => 'x');
     const before = await sig();
     await t.act(`press “${label}”`, async () => {
       await btn.evaluate((e) => e.scrollIntoView({ block: 'center' })).catch(() => {}); await btn.click({ timeout: 6000 }); await t.page.waitForTimeout(600); await t.page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {}); await t.page.waitForTimeout(600);
@@ -358,6 +359,7 @@ async function clientContact(t, bots, found) {
       if (!(await t.go(`/book?pro=${target.slug}`))) throw new Error('booking page did not open');
       const svc = t.page.locator('select[name=svc]:visible');
       if (await svc.count()) { const opts = await svc.locator('option').evaluateAll((os) => os.map((o) => o.value).filter((v) => v && v !== '__other')); if (opts.length) await svc.selectOption(pick(opts)); await t.page.waitForTimeout(400); }
+      if (await t.has('.paused-book')) { t.log('this pro is not taking new jobs: the page says so and offers another pro'); return SKIP; }
       if (!(await pickTime(t))) throw new Error('no free day to pick');
       const notes = t.page.locator('textarea[name=notes]:visible'); if (await notes.count()) await notes.fill(t.text('problem'));
       const send = t.btn(t.L('Send booking request'));
@@ -789,7 +791,7 @@ const KIND = {
   broken_image: ['Broken picture', 3], slow_page: ['Slow page', 3], http_4xx: ['Request refused', 3], untranslated: ['Not translated', 4], console_error: ['Browser console error', 4], tiny_tap_target: ['Too small to tap on a phone', 4],
   // inspector
   covered: ['Inspector: button covered by something else', 1], overlap: ['Inspector: two buttons on top of each other', 2], layout_shift: ['Inspector: page jumps while loading', 3],
-  small_tap: ['Inspector: small to tap on a phone', 3], crowded: ['Inspector: buttons too close on a phone', 3], cut_text: ['Inspector: text cut off', 3],
+  small_tap: ['Inspector: small to tap on a phone', 3], crowded: ['Inspector: buttons too close on a phone', 3], cut_text: ['Inspector: text cut off', 3], sticks_out: ['Inspector: button pokes out of its card', 2],
   low_contrast: ['Inspector: text hard to read (contrast)', 4], unnamed: ['Inspector: control without a name', 4], tiny_text: ['Inspector: tiny text on a phone', 4],
 };
 const RU = { 1: 'мешает работать', 2: 'заметная проблема', 3: 'неудобство', 4: 'мелочь' };
