@@ -1367,3 +1367,10 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 .backrow{padding-top:10px;position:relative;z-index:3}
 .backlink{display:inline-block;background:none;border:0;padding:12px 0;margin:-4px 0 -12px;color:var(--mu);font:inherit;font-size:14px;cursor:pointer;text-decoration:none}
 .backlink:hover{color:var(--ink)}
+
+/* Narrow phones (360px): long badges such as "No contractor license · jobs under $1,000" wrap inside the pill instead of
+   widening the page; post headers wrap their chips under the name. */
+.badge,.tchip,.lic-tag{max-width:100%}
+@media (max-width:760px){.badge,.lic-tag,.tchip{white-space:normal;text-align:left;line-height:1.3}}
+.post-head{flex-wrap:wrap}
+.post-head>span:not(.chips){min-width:0;flex:1 1 auto}
