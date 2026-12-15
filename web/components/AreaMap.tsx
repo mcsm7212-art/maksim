@@ -26,7 +26,7 @@ export default function AreaMap({ counts, selected, hrefFor }: { counts: Record<
               {n > 0 && <circle cx={x} cy={y} r={20 + Math.min(n, 6) * 3} fill="rgba(60,203,127,.14)" className="pulse" />}
               <circle cx={x} cy={y} r={n ? 11 : 5} fill={n ? '#3CCB7F' : '#4A4440'} stroke={on ? '#E2B48C' : 'none'} strokeWidth={3} />
               {n > 0 && <text x={x} y={y + 3.5} textAnchor="middle" fontSize="13" fontWeight="700" fill="#0C0C0E">{n}</text>}
-              <text x={LEFT.has(c.name) ? x - 15 : x + 15} y={y + 5} textAnchor={LEFT.has(c.name) ? 'end' : 'start'} fontSize={n || on ? 19 : 14.5} fill={on ? '#E2B48C' : n ? '#F3EDE7' : '#7A7068'} fontFamily="Inter, sans-serif">{c.name}</text>
+              <text x={LEFT.has(c.name) ? x - 15 : x + 15} y={y + 5} textAnchor={LEFT.has(c.name) ? 'end' : 'start'} fontSize={n || on ? 19 : 14.5} fill={on ? '#E2B48C' : n ? '#F3EDE7' : '#7A7068'} style={{ fontFamily: 'var(--fb)' }}>{c.name}</text>
             </Link>
           );
         })}

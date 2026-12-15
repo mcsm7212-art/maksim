@@ -22,7 +22,7 @@ import { namesMatch } from '@/lib/names';
 import { EXT_SITES } from '@/lib/ext-sites';
 import { badText, ENGLISH_ONLY, nonLatin, notEnglish } from '@/lib/clean-words';
 import { useLang, useT } from '@/components/I18n';
-import { groupName, svcName } from '@/lib/i18n-core';
+import { groupName, svcName } from '@/lib/i18n-base';
 
 export interface ProInitial {
   name: string; trade: Trade; customTrade?: string | null; years: number; area: string; languages: string; bio: string; experience: string; skills: string;

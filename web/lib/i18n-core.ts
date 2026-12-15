@@ -1,26 +1,11 @@
-// Translations. The English text is the key; missing translations fall back to English.
+// Translations for server code: both dictionaries are loaded. The English text is the key;
+// missing translations fall back to English. Client components use components/I18n.tsx instead.
 import { ES, RU } from './i18n-dict';
-import type { Service } from './catalog';
+import { tFrom, type Lang, type T } from './i18n-base';
 
-export type Lang = 'en' | 'es' | 'ru';
-export const LANGS: { code: Lang; label: string }[] = [{ code: 'en', label: 'EN' }, { code: 'es', label: 'ES' }, { code: 'ru', label: 'RU' }];
-export const isLang = (x: unknown): x is Lang => x === 'en' || x === 'es' || x === 'ru';
-export type T = (s: string, v?: Record<string, string | number>) => string;
+export * from './i18n-base';
 
+const EN: Record<string, string> = {};
 export function makeT(lang: Lang): T {
-  const d: Record<string, string> = lang === 'es' ? ES : lang === 'ru' ? RU : {};
-  return (s, v) => {
-    let r = d[s] ?? s;
-    if (v) for (const [k, x] of Object.entries(v)) r = r.split(`{${k}}`).join(String(x));
-    return r;
-  };
-}
-/** Service name in the chosen language (Russian from the catalog, Spanish from data/services-es.json). */
-export const svcName = (s: Pick<Service, 'name' | 'ru' | 'es'> | undefined, lang: Lang) => (!s ? '' : lang === 'ru' && s.ru ? s.ru : lang === 'es' && s.es ? s.es : s.name);
-export const groupName = (s: Pick<Service, 'group' | 'groupRu' | 'groupEs'>, lang: Lang) => (lang === 'ru' ? s.groupRu : lang === 'es' ? s.groupEs : s.group);
-/** "2 years of experience" with the right word form: Russian has three (1 год, 2 года, 5 лет). */
-export function yearsWord(n: number, lang: Lang): string {
-  if (lang === 'ru') { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? 'год опыта' : a >= 2 && a <= 4 && (b < 12 || b > 14) ? 'года опыта' : 'лет опыта'; }
-  if (lang === 'es') return n === 1 ? 'año de experiencia' : 'años de experiencia';
-  return n === 1 ? 'year of experience' : 'years of experience';
+  return tFrom(lang === 'es' ? ES : lang === 'ru' ? RU : EN);
 }

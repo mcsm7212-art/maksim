@@ -3,7 +3,7 @@
   --bg:#0C0C0E; --bg2:#121215; --card:#16161A; --card2:#1C1C21; --line:#2A2622; --ink:#F3EDE7; --mu:#A89C91; --mu2:#8F847A;
   --cu:#B57A50; --cu-l:#E2B48C; --ok:#3CCB7F; --warn:#F0A04B; --red:#E5604D; --acc:#B57A50;
   --foil:linear-gradient(100deg,#E9C3A0,#B57A50 40%,#7C4B2E 72%,#D4A27C);
-  --fd:"Sora","Inter",system-ui,sans-serif; --fb:"Inter",system-ui,sans-serif; --fn:"Barlow Condensed","Oswald","Sora",sans-serif;
+  --fd:var(--f-sora,"Sora"),var(--f-inter,"Inter"),system-ui,sans-serif; --fb:var(--f-inter,"Inter"),system-ui,sans-serif; --fn:var(--f-barlow,"Barlow Condensed"),var(--f-oswald,"Oswald"),var(--f-sora,"Sora"),sans-serif;
   color-scheme:dark;
 }
 *{box-sizing:border-box}

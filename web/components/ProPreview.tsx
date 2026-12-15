@@ -5,7 +5,7 @@ import { colorWord } from '@/lib/colors';
 import Figure from './Figure';
 import HeroJobs from './HeroJobs';
 import { useLang, useT } from './I18n';
-import { yearsWord } from '@/lib/i18n-core';
+import { yearsWord } from '@/lib/i18n-base';
 
 export type PreviewData = { name: string; trade: Trade; area: string; years: number; languages: string; bio: string; experience: string; skills: string; photo: string | null; figure: string | null; accent: string; customTrade?: string; jobs?: { id: string; name: string; price: number }[] };
 const BIG: Record<Trade, string> = { plumbing: 'PLUMBING', electrical: 'ELECTRICAL', handyman: 'HANDYMAN', construction: 'CONSTRUCTION', other: '' };

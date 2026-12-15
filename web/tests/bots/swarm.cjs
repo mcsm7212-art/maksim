@@ -106,9 +106,9 @@ insert into public.availability_rules (pro_id, weekday, start_time, end_time) se
 let DICT = null;
 function dict() {
   if (DICT) return DICT;
-  const s = fs.readFileSync(path.join(WEB, 'lib/i18n-dict.ts'), 'utf8'); const i = s.indexOf('export const RU');
+  const read = (lang) => fs.readFileSync(path.join(WEB, `lib/i18n-${lang}.ts`), 'utf8');
   const parse = (t) => { const m = {}; for (const l of t.split('\n')) { const x = l.match(/^("(?:[^"\\]|\\.)*"):\s*("(?:[^"\\]|\\.)*"),?\s*$/); if (x) try { m[JSON.parse(x[1])] = JSON.parse(x[2]); } catch { /* skip */ } } return m; };
-  return (DICT = { es: parse(s.slice(0, i)), ru: parse(s.slice(i)) });
+  return (DICT = { es: parse(read('es')), ru: parse(read('ru')) });
 }
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const tr = (lang, en) => (lang === 'en' ? en : dict()[lang][en] ?? en);

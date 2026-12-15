@@ -1,6 +1,6 @@
 'use client';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { LANGS } from '@/lib/i18n-core';
+import { LANGS } from '@/lib/i18n-base';
 import { useLang } from './I18n';
 
 export default function LangSwitch() {

@@ -9,7 +9,17 @@ import { navKind } from '@/lib/mode';
 import { getMe } from '@/lib/auth';
 import { actionCount } from '@/lib/order-count';
 import { SITE } from '@/lib/seo';
+import { Inter, Sora, Oswald, Barlow_Condensed } from 'next/font/google';
 import './globals.css';
+
+// Fonts are served from our own site (no request to Google from the visitor's phone).
+// Sora, Oswald and Barlow have no Cyrillic or only part of it, so they get no stand-in
+// font of their own: missing letters fall through to the next font in the CSS stack.
+const inter = Inter({ subsets: ['latin'], display: 'swap', variable: '--f-inter' });
+const sora = Sora({ subsets: ['latin'], display: 'swap', variable: '--f-sora', adjustFontFallback: false });
+const oswald = Oswald({ subsets: ['latin'], display: 'swap', variable: '--f-oswald', adjustFontFallback: false, preload: false });
+const barlow = Barlow_Condensed({ subsets: ['latin'], weight: ['600', '700', '800'], style: ['normal', 'italic'], display: 'swap', variable: '--f-barlow', adjustFontFallback: false, preload: false });
+const FONTS = `${inter.variable} ${sora.variable} ${oswald.variable} ${barlow.variable}`;
 
 // The tab title and description follow the visitor's language.
 export async function generateMetadata(): Promise<Metadata> {
@@ -33,14 +43,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const lang = await getLang(); const t = await getT(); const theme = await getTheme();
   const me = await getMe(); const act = me ? await actionCount(me.id) : 0;
   return (
-    <html lang={lang} data-theme={theme}>
+    <html lang={lang} data-theme={theme} className={FONTS}>
       <head>
         {/* "System" theme: follow the device before the page paints, and remember what the device uses. */}
         <script dangerouslySetInnerHTML={{ __html: `(function(){try{var c=document.cookie;if(!/(^|; )theme=system/.test(c))return;var s=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';var o=(c.match(/(^|; )theme_sys=(\\w+)/)||[])[2];document.documentElement.dataset.theme=s;if(o!==s){document.cookie='theme_sys='+s+'; path=/; max-age=31536000; samesite=lax';location.reload();}}catch(e){}})();` }} />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
-        <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,800&family=Oswald:wght@600;700&family=Inter:wght@400;500;600&family=Sora:wght@600;700;800&display=swap" rel="stylesheet" />
       </head>
       <body>
         <I18nProvider lang={lang}>

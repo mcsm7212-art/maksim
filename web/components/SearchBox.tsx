@@ -5,7 +5,7 @@ import { searchRanked, TRADES, type Trade } from '@/lib/catalog';
 import { confident } from '@/lib/search';
 import Icon from './Icon';
 import { useLang, useT } from './I18n';
-import { svcName } from '@/lib/i18n-core';
+import { svcName } from '@/lib/i18n-base';
 import { CITIES } from '@/lib/areas';
 
 export default function SearchBox({ initial = '', trade, loc: loc0 = '' }: { initial?: string; trade?: Trade | null; loc?: string }) {

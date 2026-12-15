@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add or update UI translations in lib/i18n-dict.ts.
+"""Add or update UI translations in lib/i18n-es.ts and lib/i18n-ru.ts.
 
     python3 scripts/tr.py add new.json      # [["English", "Español", "Русский"], ...] — new keys added, existing ones replaced
     python3 scripts/tr.py missing FILE...   # English strings in tr('…') / t('…') calls that have no translation yet
@@ -8,52 +8,50 @@ One "key": "value" line each; new keys go at the end, so diffs stay small.
 """
 import json, re, sys
 
-DICT = 'lib/i18n-dict.ts'
+FILES = {'es': 'lib/i18n-es.ts', 'ru': 'lib/i18n-ru.ts'}
 LINE = re.compile(r'^(".*?(?<!\\)"): (".*")\s*,?\s*$')
 
 
+def load_one(path):
+    """(text before the entries, {english: translation}, text after the entries)"""
+    src = open(path, encoding='utf-8').read()
+    head, rest = src.split('= {\n', 1)
+    body, tail = rest.split('\n};', 1)
+    out = {}
+    for ln in body.split('\n'):
+        m = LINE.match(ln)
+        if m:
+            out[json.loads(m.group(1))] = json.loads(m.group(2))
+        elif ln.strip():
+            raise SystemExit(f'cannot read line in {path}: {ln[:80]}')
+    return head + '= {\n', out, '\n};' + tail
+
+
+def save_one(path, head, d, tail):
+    body = '\n'.join(f'{json.dumps(k, ensure_ascii=False)}: {json.dumps(v, ensure_ascii=False)},' for k, v in d.items())
+    open(path, 'w', encoding='utf-8').write(head + body + tail)
+
+
 def load():
-    src = open(DICT, encoding='utf-8').read()
-    head, rest = src.split('export const ES: Record<string, string> = {\n', 1)
-    es_body, rest = rest.split('\n};\n', 1)
-    mid, rest = rest.split('export const RU: Record<string, string> = {\n', 1)
-    ru_body, tail = rest.split('\n};', 1)
-
-    def parse(body):
-        out = {}
-        for ln in body.split('\n'):
-            m = LINE.match(ln)
-            if m:
-                out[json.loads(m.group(1))] = json.loads(m.group(2))
-            elif ln.strip():
-                raise SystemExit(f'cannot read line: {ln[:80]}')
-        return out
-    return head, parse(es_body), mid, parse(ru_body), tail
-
-
-def save(head, es, mid, ru, tail):
-    def body(d):
-        return '\n'.join(f'{json.dumps(k, ensure_ascii=False)}: {json.dumps(v, ensure_ascii=False)},' for k, v in d.items())
-    open(DICT, 'w', encoding='utf-8').write(
-        head + 'export const ES: Record<string, string> = {\n' + body(es) + '\n};\n' + mid
-        + 'export const RU: Record<string, string> = {\n' + body(ru) + '\n};' + tail)
+    return {lang: load_one(path) for lang, path in FILES.items()}
 
 
 def add(path):
-    head, es, mid, ru, tail = load()
+    files = load()
     rows = json.load(open(path, encoding='utf-8'))
     for en, e, r in rows:
-        es[en] = e
-        ru[en] = r
-    save(head, es, mid, ru, tail)
-    print(f'{len(rows)} strings; ES {len(es)}, RU {len(ru)}')
+        files['es'][1][en] = e
+        files['ru'][1][en] = r
+    for lang, (head, d, tail) in files.items():
+        save_one(FILES[lang], head, d, tail)
+    print(f"{len(rows)} strings; ES {len(files['es'][1])}, RU {len(files['ru'][1])}")
 
 
 CALL = re.compile(r"""\b(?:tr|t|tt)\(\s*(['"])((?:(?!\1)[^\\]|\\.)+)\1""")
 
 
 def missing(files):
-    _, es, _, ru, _ = load()
+    d = load(); es = d['es'][1]; ru = d['ru'][1]
     seen = []
     for f in files:
         for m in CALL.finditer(open(f, encoding='utf-8').read()):
