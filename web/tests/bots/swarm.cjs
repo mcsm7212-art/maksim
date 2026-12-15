@@ -881,7 +881,75 @@ else if (cmd === 'run') run().catch((e) => { console.error(e); process.exit(1); 
 else if (cmd === 'report') { const d = JSON.parse(fs.readFileSync(path.join(OUT, 'findings.json'), 'utf8')); report(d); console.log(path.join(OUT, 'report.html')); }
 else if (cmd === 'sweep') sweep().catch((e) => { console.error(e); process.exit(1); });
 else if (cmd === 'probe') probe(...process.argv.slice(3)).catch((e) => { console.error(e); process.exit(1); });
-else console.log('usage: node tests/bots/swarm.cjs seed|run|sweep|report|probe <bot email> <path> [button text] [phone]');
+else if (cmd === 'links') links().catch((e) => { console.error(e); process.exit(1); });
+else console.log('usage: node tests/bots/swarm.cjs seed|run|sweep|links|report|probe <bot email> <path> [button text] [phone]');
+
+/**
+ * Link checker: no browser, plain requests. As a guest, a client and a pro it follows every link it finds on the site
+ * (up to LINKS addresses each, at most 6 of one kind, e.g. 6 pro pages) and writes down pages that answer with an error
+ * (404, 500), slow pages, pages without a title, and pictures that do not load. Results: OUT/links.json.
+ */
+async function links() {
+  guard();
+  const K = keys(); const bots = JSON.parse(fs.readFileSync(path.join(OUT, 'bots.json'), 'utf8'));
+  const LIMIT = Number(process.env.LINKS || 400);
+  const kindOf = (u) => { const [p, q = ''] = u.split('?'); return p.split('/').map((x) => (/\d|^[0-9a-f-]{20,}$/.test(x) ? ':x' : x)).join('/') + (q ? '?' + q.split('&').map((kv) => kv.split('=')[0]).sort().join('&') : ''); };
+  const SKIP = /^\/(_next|auth\/(signout|logout)|logout|signout)|\/unsubscribe/;
+  const START = ['/', '/search', '/search?trade=plumbing', '/feed', '/questions', '/lounge', '/neighbors', '/friends', '/friends?tab=helpers', '/messages', '/account', '/account/profile', '/account/work', '/account/calendar', '/orders', '/my-pros', '/my-home', '/companies', '/join', '/login', '/rules', '/terms', '/privacy', '/photo'];
+  const out = { at: new Date().toISOString(), bad: [], slow: [], noTitle: [], badImages: [], nesting: [], checked: {} };
+  const pick = (r) => bots.filter((b) => b.role === r).sort((a, b) => a.n - b.n)[1];
+  for (const [role, b] of [['guest', null], ['client', pick('client')], ['pro', pick('pro')]]) {
+    const cookie = b ? (await cookiesFor(b, K)).map((c) => `${c.name}=${c.value}`).join('; ') : '';
+    const q = [...START]; const from = new Map(); const done = new Set(); const perKind = new Map(); const imgs = new Map();
+    const add = (u, src) => { u = u.replace(/&amp;/g, '&'); if (SKIP.test(u) || done.has(u)) return; const k = kindOf(u); if ((perKind.get(k) || 0) >= 6) return; perKind.set(k, (perKind.get(k) || 0) + 1); if (!from.has(u)) from.set(u, src); q.push(u); };
+    while (q.length && done.size < LIMIT) {
+      const u = q.shift(); if (done.has(u)) continue; done.add(u);
+      const t0 = Date.now(); let r; let html = '';
+      try {
+        r = await fetch(BASE + u, { headers: { cookie: `lang=en${cookie ? '; ' + cookie : ''}` }, redirect: 'manual', signal: AbortSignal.timeout(20000) });
+        if ((r.headers.get('content-type') || '').includes('text/html')) html = await r.text(); else await r.arrayBuffer();
+      } catch (e) { out.bad.push({ role, url: u, status: 'no answer: ' + e.message.slice(0, 60), from: from.get(u) }); continue; }
+      const ms = Date.now() - t0;
+      if (r.status >= 400) { out.bad.push({ role, url: u, status: r.status, from: from.get(u) }); continue; }
+      if (r.status >= 300) { const loc = r.headers.get('location') || ''; const l = loc.startsWith(BASE) ? loc.slice(BASE.length) : loc; if (l.startsWith('/')) add(l, u); continue; }
+      if (ms > 1500) out.slow.push({ role, url: u, ms });
+      if (html && !/<title>[^<]{3,}<\/title>/.test(html)) out.noTitle.push({ role, url: u });
+      for (const n of badNesting(html)) if (!out.nesting.some((x) => x.what === n.what && kindOf(x.url) === kindOf(u))) out.nesting.push({ role, url: u, ...n });
+      for (const m of html.matchAll(/href="(\/[^"#]*)/g)) add(m[1], u);
+      for (const m of html.matchAll(/src="((?:\/|https?:\/\/(?:localhost|127\.0\.0\.1):54321\/)[^"]+)"/g)) { const s = m[1].replace(/&amp;/g, '&'); if (!s.startsWith('/_next') && !imgs.has(s) && imgs.size < 80) imgs.set(s, u); }
+    }
+    for (const [src, page] of imgs) {
+      try { const r = await fetch(src.startsWith('/') ? BASE + src : src, { signal: AbortSignal.timeout(15000) }); await r.arrayBuffer(); if (r.status >= 400) out.badImages.push({ role, src, status: r.status, page }); }
+      catch (e) { out.badImages.push({ role, src, status: 'no answer', page }); }
+    }
+    out.checked[role] = { pages: done.size, images: imgs.size };
+    console.log(`${role}: ${done.size} addresses, ${imgs.size} pictures checked`);
+  }
+  fs.writeFileSync(path.join(OUT, 'links.json'), JSON.stringify(out, null, 1));
+  console.log(`errors ${out.bad.length} · slow ${out.slow.length} · no title ${out.noTitle.length} · broken pictures ${out.badImages.length} · bad nesting ${out.nesting.length} → ${path.join(OUT, 'links.json')}`);
+}
+
+/**
+ * Markup the browser rebuilds on its own: a link inside a link, a form inside a form, a button inside a button, a block
+ * inside a paragraph. The browser's page then differs from what React expects ("hydration failed", React error 418),
+ * and the page is redrawn or a control ends up outside its card.
+ */
+function badNesting(html) {
+  const found = []; const open = { a: [], form: [], button: [], p: [] };
+  const BLOCK = /^(div|p|ul|ol|li|section|h[1-6]|table|form|figure|details|header|footer|nav|article|aside|blockquote|pre|hr|dl|fieldset|address|main)$/;
+  const body = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<!--[\s\S]*?-->|<template[\s\S]*?<\/template>/g, '');
+  for (const m of body.matchAll(/<(\/?)([a-zA-Z][a-zA-Z0-9-]*)([^>]*)>/g)) {
+    const [, close, tag0, attrs] = m; const tag = tag0.toLowerCase();
+    const label = () => `${tag}${(attrs.match(/class="([^"]{0,40})/) || [])[1] ? '.' + attrs.match(/class="([^"]{0,40})/)[1].split(' ')[0] : ''}${(attrs.match(/href="([^"]{0,50})/) || [])[1] ? ' → ' + attrs.match(/href="([^"]{0,50})/)[1] : ''}`;
+    if (close) { if (open[tag] && open[tag].length) open[tag].pop(); continue; }
+    if (tag === 'a' && open.a.length) found.push({ what: 'link inside a link', inner: label(), outer: open.a[open.a.length - 1] });
+    if (tag === 'form' && open.form.length) found.push({ what: 'form inside a form', inner: label(), outer: open.form[open.form.length - 1] });
+    if (tag === 'button' && open.button.length) found.push({ what: 'button inside a button', inner: label(), outer: open.button[open.button.length - 1] });
+    if (BLOCK.test(tag) && open.p.length) found.push({ what: `${tag} inside a paragraph`, inner: label(), outer: open.p[open.p.length - 1] });
+    if (open[tag] && !/\/\s*$/.test(attrs)) open[tag].push(label());
+  }
+  return found;
+}
 
 /** Look at one finding by hand: open a page as one bot, optionally press a button, print what changed and save a screenshot. */
 async function probe(email, url, press, phone) {

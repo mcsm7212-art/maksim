@@ -4,10 +4,10 @@ const sql=q=>execSync(`PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -tAc "$
 async function code(email){for(let i=0;i<20;i++){const r=await (await fetch('http://127.0.0.1:54324/api/v1/search?query=to:'+encodeURIComponent(email))).json();
   if(r.messages&&r.messages.length){const m=await (await fetch('http://127.0.0.1:54324/api/v1/message/'+r.messages[0].ID)).json();const c=(m.Text||m.HTML).match(/\b(\d{6})\b/);if(c)return c[1]}await new Promise(r=>setTimeout(r,500))}throw new Error('no mail for '+email)}
 async function user(b,email,name,mobile){const c=await b.newContext(mobile?{...devices['iPhone 13']}:{viewport:{width:1200,height:900}});const p=await c.newPage();
-  p.on('pageerror',e=>errs.push(email+' '+p.url()+' '+e.message));p.on('console',m=>{if(m.type()==='error'&&!/ERR_TUNNEL_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED/.test(m.text()))errs.push(email+' console '+m.text().slice(0,200))}); // map tiles cannot load without internet in the test box
+  p.on('pageerror',e=>errs.push(email+' '+p.url()+' '+e.message.slice(0,160)+' [after: '+lastStep+']'));p.on('console',m=>{if(m.type()==='error'&&!/ERR_TUNNEL_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED/.test(m.text()))errs.push(email+' console '+m.text().slice(0,200))}); // map tiles cannot load without internet in the test box
   await p.goto(B+'/login');await p.fill('input[type=email]',email);if(name)await p.fill('input[autocomplete=name]',name);await p.check('input[name=agree]');await p.click('text=Email me a sign-in code');
   await p.waitForSelector('input[autocomplete=one-time-code]');await p.fill('input[autocomplete=one-time-code]',await code(email));await p.click('button:has-text("Sign in")');await p.waitForURL(/account/);return p}
-const step=s=>console.log('✓',s);
+let lastStep='start';const step=s=>{lastStep=s.slice(0,60);console.log('✓',s)};
 const IMG=n=>(process.env.IMG_DIR||__dirname)+'/'+n+'.jpg';
 async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG('face'));await p.waitForFunction(()=>(document.querySelector('input[name=photo_override]')?.value||'').length>5,null,{timeout:90000})}
 (async()=>{sql('truncate auth.users, public.companies, public.notifications cascade');sql("insert into storage.buckets (id, name, public) values ('photos','photos',true) on conflict do nothing");await fetch('http://127.0.0.1:54324/api/v1/messages',{method:'DELETE'});const b=await chromium.launch();try{
