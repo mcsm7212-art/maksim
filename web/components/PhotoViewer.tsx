@@ -101,7 +101,7 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
       document.body.style.overflow = ov; document.documentElement.style.overscrollBehavior = ob; if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
       for (const e of inerted.current) e.inert = false; // first, so the photo you opened can take the focus back
       inerted.current = [];
-      before?.focus?.();
+      before?.focus?.({ preventScroll: true }); // no jump: Safari may have left the focus on something far down the page
     };
   }, []);
   useEffect(() => {

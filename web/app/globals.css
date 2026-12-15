@@ -1552,7 +1552,7 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 .phv-nav:hover{background:rgba(10,10,12,.85)}
 .phv-nav.prev{left:14px}.phv-nav.next{right:14px}
 .phv-hint{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);font-size:12px;color:#CFC6BC;background:rgba(10,10,12,.86);padding:4px 10px;border-radius:999px;pointer-events:none;white-space:nowrap}
-.phv-info{width:100%;max-width:980px;margin:0 auto;padding:10px 16px 4px;max-height:34vh;display:flex;flex-direction:column;overflow:hidden;border-top:1px solid rgba(255,255,255,.1)}
+.phv-info{width:100%;max-width:980px;margin:0 auto;padding:10px 16px 4px;max-height:34vh;display:flex;flex-direction:column;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;border-top:1px solid rgba(255,255,255,.1)}
 .phv-head,.phv-ask{flex:0 0 auto}
 .phv-body{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
 .phv-head{display:flex;gap:14px;align-items:flex-start;justify-content:space-between}
@@ -1610,8 +1610,9 @@ form:has(.guest-wait) button:not([type=button]){display:none}
   .phv-mini-t{flex-basis:100%}
   .phv-mini .phv-ask,.phv-mini-lic{flex:1 1 100%;text-align:center}
 }
-/* A low screen (a phone on its side): the whole details panel scrolls, so the license note and its link can always be reached. */
-@media (max-height:500px){.phv-info{overflow-y:auto;overscroll-behavior:contain}.phv-body{flex:0 0 auto;overflow:visible}}
+/* The details panel itself scrolls when even the title, price and license note do not fit (a small screen, a long note),
+   so the note's link can always be reached. On a low screen (a phone on its side) the whole panel scrolls as one. */
+@media (max-height:500px){.phv-body{flex:0 0 auto;overflow:visible}}
 
 /* ---- The pro's own work photos with job details (account) ---- */
 .pd-list{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
