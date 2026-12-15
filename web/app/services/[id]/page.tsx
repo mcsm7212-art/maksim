@@ -7,6 +7,8 @@ import { getLang } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
 import { SITE } from '@/lib/seo';
 import { PRICE_FACTORS, TRADE_LICENSE_NOTE } from '@/lib/service-info';
+import { GAS_SERVICES } from '@/lib/danger';
+import GasAlert from '@/components/GasAlert';
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -28,14 +30,19 @@ export default async function ServicePage({ params }: Props) {
   pros = pros.filter((p) => (p.trade !== 'handyman' && Boolean(p.license)) || !licenseNeeded(s, priceFor(p, s.id))); // $1,000+ (pro's price) or a permit needs a CSLB license
   pros = [...pros].sort((a, b) => Number(b.accepting) - Number(a.accepting) || (b.rankScore ?? 0) - (a.rankScore ?? 0)).slice(0, 6);
   const related = SERVICES.filter((x) => x.group === s.group && x.trade === s.trade && x.id !== s.id).slice(0, 8);
-  const ld = { '@context': 'https://schema.org', '@type': 'Service', name: s.name, serviceType: TRADES[s.trade].name, areaServed: 'San Francisco Bay Area', url: `${SITE}/services/${s.id}`,
-    provider: { '@type': 'Organization', name: 'NovaFides Marketplace', url: SITE },
-    offers: { '@type': 'AggregateOffer', priceCurrency: 'USD', lowPrice: s.lo, highPrice: s.hi } };
+  // The site publishes the page; the work is done by independent pros, so NovaFides is the publisher, not the provider.
+  // Offers are listed only when real pros on the page take this job, priced from their own prices.
+  const prices = pros.map((p) => priceFor(p, s.id)).filter((n): n is number => n != null);
+  const ld = { '@context': 'https://schema.org', '@type': 'WebPage', name: `${s.name} in the Bay Area`, url: `${SITE}/services/${s.id}`,
+    publisher: { '@type': 'Organization', name: 'NovaFides Marketplace', url: SITE },
+    about: { '@type': 'Service', name: s.name, serviceType: TRADES[s.trade].name, areaServed: 'San Francisco Bay Area',
+      ...(prices.length ? { offers: { '@type': 'AggregateOffer', priceCurrency: 'USD', lowPrice: Math.min(...prices), highPrice: Math.max(...prices), offerCount: prices.length } } : {}) } };
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 900 }}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, '\\u003c') }} />
       <div className="eyebrow"><Link href="/services">{tr('Services and typical prices')}</Link> · {tr(TRADES[s.trade].name)}</div>
       <h2>{svcName(s, lang)}</h2>
+      {GAS_SERVICES.has(s.id) && <GasAlert t={tr} more />}
       <div className="card svc-price">
         <div><span className="mu sm">{tr('Typical total in the Bay Area')}</span><br /><b className="num" style={{ fontSize: 'clamp(30px,6vw,44px)' }}>{usd(s.lo)}–{usd(s.hi)}</b>{s.unit !== 'job' && <span className="mu"> {tr(s.unit)}</span>}</div>
         <div className="chips">
@@ -54,7 +61,7 @@ export default async function ServicePage({ params }: Props) {
       <h3 style={{ marginTop: 24 }}>{tr('Pros who do this job')}</h3>
       <div className="list">
         {pros.map((p) => <ProCard key={p.id} pro={p} serviceId={s.id} />)}
-        {!pros.length && <div className="card empty">{tr('No verified pros for this job yet. Pros are joining now.')} <Link href={`/ask?q=${encodeURIComponent(s.name)}`}>{tr('Describe your job')}</Link></div>}
+        {!pros.length && <div className="card empty">{tr('No pros on the site take this job yet.')} <Link href={`/ask?trade=${s.trade}&q=${encodeURIComponent(s.name)}`}>{tr('Describe your job')}</Link></div>}
       </div>
       {pros.length > 0 && <p><Link href={`/search?svc=${s.id}`}>{tr('See all pros for this job')} →</Link></p>}
 

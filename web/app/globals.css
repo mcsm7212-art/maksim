@@ -1509,3 +1509,19 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 @media (max-width:760px){.herojobs a,.herojobs .hj{flex-wrap:wrap;row-gap:2px;column-gap:8px}.herojobs a span,.herojobs .hj span{flex:1 1 100%;overflow-wrap:anywhere}.herojobs i{margin-left:auto}}
 /* Phone taps (inspector): footer links and the hero counters get a finger-sized area without changing their look. */
 @media (max-width:760px){footer.ft a{display:inline-block;padding:11px 0}.urg-stats a{display:inline-block;padding:9px 0}}
+
+/* Gas leak warning: before any price or pro. Red frame, large first line, two call buttons. */
+.gas-alert{margin:14px 0 18px;padding:16px 18px;border-radius:14px;border:2px solid #E0564F;background:#2A1212;color:#FBEDEC}
+.gas-alert .gas-k{font-size:12px;letter-spacing:.16em;text-transform:uppercase;font-weight:700;color:#FF9A92}
+.gas-alert .gas-h{display:block;font-family:var(--fd);font-size:clamp(20px,4.6vw,26px);line-height:1.2;margin:6px 0 8px;color:#fff}
+.gas-alert p{margin:0 0 10px;line-height:1.5}
+.gas-alert .gas-calls{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0 0}
+.gas-alert .gas-calls .btn{background:#C6362D;color:#fff;border-color:#E0564F}
+.gas-alert .gas-calls .btn.ghost{background:transparent;color:#FBEDEC;border:1px solid #E58F89}
+.gas-alert .gas-after{margin:12px 0 0;color:#E9CFCC}
+.gas-alert.compact{margin:10px 0 0;padding:12px 14px}.gas-alert.compact .gas-h{font-size:19px}
+[data-theme="light"] .gas-alert,.themed.light .gas-alert{background:#FDECEA;color:#3D0F0B;border-color:#C2382F}
+[data-theme="light"] .gas-alert .gas-k{color:#A3261E}[data-theme="light"] .gas-alert .gas-h{color:#2A0906}
+[data-theme="light"] .gas-alert .gas-calls .btn{background:#B3261E;border-color:#B3261E}
+[data-theme="light"] .gas-alert .gas-calls .btn.ghost{background:transparent;color:#7A1B15;border-color:#C2382F}
+[data-theme="light"] .gas-alert .gas-after{color:#5C1F1A}

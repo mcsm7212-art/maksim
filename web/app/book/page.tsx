@@ -7,6 +7,8 @@ import PhotoPicker from '@/components/PhotoPicker';
 import { priceFor } from '@/components/ProCard';
 import { CITIES } from '@/lib/areas';
 import { marketMid, roundPrice, SERVICES, serviceById, usd } from '@/lib/catalog';
+import { GAS_SERVICES } from '@/lib/danger';
+import GasAlert from '@/components/GasAlert';
 import AddressInput from '@/components/AddressInput';
 import SlotPicker from '@/components/SlotPicker';
 import SvcQuestions from '@/components/SvcQuestions';
@@ -19,6 +21,7 @@ import { makeT, svcName } from '@/lib/i18n-core';
 import { postById } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { getLoc } from '@/lib/loc';
 
 export const metadata = { title: 'Book' };
 type SP = Promise<Record<string, string | undefined>>;
@@ -47,13 +50,17 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const demo = pro?.isDemo;
   const paused = Boolean(pro && !pro.isDemo && !pro.accepting && !estimate);
 
+  // The city or ZIP typed in the search comes along; a town outside the short list is added to it.
+  const loc = await getLoc();
+  const cityNames = [...(loc.city && !CITIES.some((c) => c.name === loc.city) ? [loc.city] : []), ...CITIES.map((c) => c.name)];
   const cityStep = (n: number) => (
     <div className="card step">
       <h3><i>{n}</i>{tr('Where')}</h3>
       <div className="chips">
-        <select className="inp" name="city" defaultValue="" style={{ width: 'auto' }} aria-label={tr('City')}><option value="">{tr('City')}…</option>{CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}</select>
-        <input className="inp" name="zip" inputMode="numeric" maxLength={5} placeholder="ZIP" aria-label="ZIP" style={{ width: 110 }} />
+        <select className="inp" name="city" defaultValue={loc.city ?? ''} style={{ width: 'auto' }} aria-label={tr('City')}><option value="">{tr('City')}…</option>{cityNames.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+        <input className="inp" name="zip" inputMode="numeric" maxLength={5} placeholder="ZIP" aria-label="ZIP" style={{ width: 110 }} defaultValue={loc.zip ?? ''} />
         <span className="mu xs" style={{ flexBasis: '100%' }}>{tr('City or ZIP is enough for an estimate. The full address is needed only when you pick a visit time.')}</span>
+        {loc.zip && !loc.city && <span className="note xs" role="status" style={{ flexBasis: '100%' }}>{tr('ZIP {zip} is not in our city list yet, so the area needs confirming: pick the city by hand.', { zip: loc.zip })}</span>}
       </div>
     </div>);
   const whenStep = mode === 'estimate' ? null : (
@@ -76,6 +83,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
     <section className="sec pad" style={{ ['--acc' as string]: accent }}><div className="in" style={{ maxWidth: 720 }}>
       <div className="eyebrow">{estimate ? tr('Estimate request') : pro ? tr('Booking') : tr('Request a visit')}</div>
       <h2>{estimate ? tr('Ask {name} for an estimate', { name }) : pro ? tr('Book {name}', { name }) : tr('{name}: the office assigns a technician', { name })}</h2>
+      {svc && GAS_SERVICES.has(svc.id) && <GasAlert t={tr} more />}
       {pro && <div className="card pc" style={{ marginBottom: 16 }}>
         <span className="fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>
         <span><b>{pro.name}</b><br /><span className="mu sm">{pro.company?.name ?? tr('Independent pro')}{pro.rating != null && pro.reviewCount > 0 ? ` · ★ ${pro.rating.toFixed(1)}` : ''}</span></span>

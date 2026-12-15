@@ -1,8 +1,9 @@
 import { getT } from '@/lib/i18n';
 import Link from 'next/link';
 import Icon from '@/components/Icon';
+import { joinMeta } from './meta';
 
-export const metadata = { title: 'Join as a pro or company' };
+export const generateMetadata = () => joinMeta('Join as a pro or company', '/join');
 export default async function Join() {
   const tr = await getT();
   return (

@@ -39,6 +39,4 @@ for f in ('favicon.ico', 'favicon.svg'):
     shutil.copy(f'brand/nf-02/{f}', f'public/{f}'); print('public/' + f)
 
 # Share picture: the same layout, new medal over the old one.
-og = Image.open('brand/og-base-old.png').convert('RGBA')
-m = medal(296); og.alpha_composite(m, (879 - 148, 315 - 148))
-save_png(og.convert('RGB'), 'public/og.png')
+# The link-preview pictures (public/og.png, public/og-join.png) are made by scripts/og-cards.cjs.

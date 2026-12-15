@@ -17,8 +17,10 @@ import { covers, miles, proPoint } from '@/lib/geo';
 import { mySaves } from '@/lib/social';
 import { getLang } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
+import { gasDanger, GAS_SERVICES } from '@/lib/danger';
+import GasAlert from '@/components/GasAlert';
 
-export const metadata = { title: 'Find a pro' };
+export async function generateMetadata() { return { title: makeT(await getLang())('Find a pro') }; }
 // A one-word problem (from the home page) first asks where: a clogged toilet and a clogged main line are different jobs.
 const ASK: Record<string, { q: string; hint?: string; opts: [string, string][] }> = {
   clog: { q: 'Where is the water not draining?', hint: 'Several drains at once usually means the main sewer line.', opts: [['Sink', 'sink-tub-or-shower-drain-clearing'], ['Shower or tub', 'sink-tub-or-shower-drain-clearing'], ['Toilet', 'clogged-toilet'], ['Several places at once', 'main-sewer-line-clearing'], ['Not sure', 'plumbing-diagnostic-visit']] },
@@ -114,6 +116,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
     <section className="sec pad"><div className="in">
       <div className="eyebrow">{trade ? tr(TRADES[trade].name) : tr('All trades')}</div>
       <h2>{svc ? svcName(svc, lang) : sp.online ? tr('Online now') : tr('Find a pro')}</h2>
+      {(gasDanger(sp.q) || (svc && GAS_SERVICES.has(svc.id))) && <GasAlert t={tr} more />}
       <div className="search-wide"><SearchBox initial={svc ? svcName(svc, lang) : sp.q ?? ''} trade={trade} loc={loc.text} /></div>
       {loc.city && <p className="mu xs" style={{ marginTop: 8 }}>📍 {tr('Pros near {city} come first', { city: loc.city })}</p>}
       {loc.text && !loc.city && <p className="mu xs" style={{ marginTop: 8 }}>📍 {tr('We could not find “{loc}”. Try a Bay Area city or a ZIP code.', { loc: loc.text })}</p>}
@@ -152,7 +155,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
           </div>))}
         {!rows.length && before.length > 0 && (has('today') || has('tomorrow')) && <div className="card empty">{tr(has('today') ? 'No openings today.' : 'No openings tomorrow.')} <Link href={link({ f: filters.filter((f) => f !== 'today' && f !== 'tomorrow').join(',') || null, today: null, sort: 'soon', sf: '1' })}>{tr('See the next available time')} →</Link>{svc?.trade === 'plumbing' || trade === 'plumbing' ? <span className="mu xs" style={{ display: 'block', marginTop: 6 }}>{tr('Water spreading? Close the main water valve now; it stops the damage while you wait for a pro.')}</span> : null}</div>}
         {!rows.length && before.length > 0 && has('area') && !has('today') && !has('tomorrow') && <div className="card empty">{tr('No pro lists your area in their service area yet. {n} pros nearby may still travel to you: ask them.', { n: before.length })} <Link href={link({ f: filters.filter((f) => f !== 'area').join(',') || null, sf: '1' })}>{tr('Show them')} →</Link></div>}
-        {!rows.length && !(before.length > 0 && (has('today') || has('tomorrow') || has('area'))) && <div className="card empty">{filters.length || pick.lang || max ? <>{tr('No pros match these filters.')} <Link href={link({ f: null, lang: null, max: null, sf: '1' })}>{tr('Clear filters')}</Link></> : <>{tr('No pros match yet.')} <Link href="/ask">{tr('Describe your job')}</Link> {tr('and we will find someone.')}</>}</div>}
+        {!rows.length && !(before.length > 0 && (has('today') || has('tomorrow') || has('area'))) && <div className="card empty">{filters.length || pick.lang || max ? <>{tr('No pros match these filters.')} <Link href={link({ f: null, lang: null, max: null, sf: '1' })}>{tr('Clear filters')}</Link></> : <>{tr('No pros on the site take this job yet.')} <Link href={`/ask?${new URLSearchParams({ ...((trade ?? guess) ? { trade: (trade ?? guess) as string } : {}), ...(svc ? { q: svcName(svc, lang) } : sp.q ? { q: sp.q } : {}) })}`}>{tr('Describe your job')}</Link> {tr('to the pros of this trade, or turn on an alert below for when one joins.')}</>}</div>}
       </div>
       <p className="mu xs" style={{ marginTop: 14 }}>🤝 {tr('Pros never pay for a place in this list. The order depends only on what you choose above.')}</p>
       {isLive() && <form action={watching ? unsaveSearch : saveSearch} className="savesearch">

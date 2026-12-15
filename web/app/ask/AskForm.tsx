@@ -5,13 +5,16 @@ import { askEstimate } from './actions';
 import { useT } from '@/components/I18n';
 import PhotoPicker from '@/components/PhotoPicker';
 import GuestGate from '@/components/GuestGate';
+import GasAlert from '@/components/GasAlert';
+import { gasDanger } from '@/lib/danger';
 
 /** "Compare offers": the client describes the job once and picks up to 3 pros by name. Nobody else gets it. */
-export default function AskForm({ pros, cities, initial, guest, next, photoFirst = false }: { pros: { slug: string; name: string; sub: string }[]; cities: string[]; initial?: string; guest?: boolean; next?: string; photoFirst?: boolean }) {
+export default function AskForm({ pros, cities, initial, guest, next, photoFirst = false, city = '', zip = '', none }: { pros: { slug: string; name: string; sub: string }[]; cities: string[]; initial?: string; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; none?: string }) {
   const [state, action, pending] = useActionState(askEstimate, undefined);
   const [picked, setPicked] = useState<string[]>([]); const t = useT();
   const names = pros.filter((p) => picked.includes(p.slug)).map((p) => p.name);
   const [miss, setMiss] = useState(false);
+  const [gas, setGas] = useState(() => gasDanger(initial));
   // No area yet: point at the city field right away instead of a round trip and an error under the button.
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     const f = new FormData(e.currentTarget); const city = e.currentTarget.querySelector<HTMLSelectElement>('select[name="city"]');
@@ -23,13 +26,15 @@ export default function AskForm({ pros, cities, initial, guest, next, photoFirst
   return (
     <form action={action} className="list" onSubmit={onSubmit}>
       {photoFirst && <PhotoPicker name="photo_url" prefix="request" max={6} label={t('Add a photo to your request')} lazy={guest} />}
-      <label className="f">{t('What needs doing?')}<textarea className="inp" name="text" required defaultValue={initial} placeholder={t('E.g. water stain on the ceiling under the upstairs bathroom, appeared last week.')} /></label>
+      <label className="f">{t('What needs doing?')}<textarea className="inp" name="text" required defaultValue={initial} onInput={(e) => setGas(gasDanger(e.currentTarget.value))} placeholder={t('E.g. water stain on the ceiling under the upstairs bathroom, appeared last week.')} /></label>
+      {gas && <GasAlert t={t} more />}
       {!photoFirst && <PhotoPicker name="photo_url" prefix="request" max={6} label={t('Add photos of the problem')} lazy={guest} />}
       <div className="chips">
-        <select className="inp" name="city" defaultValue="" style={{ width: 'auto' }} aria-label={t('City')} aria-invalid={miss || undefined} onChange={() => setMiss(false)}><option value="">{t('City')}…</option>{cities.map((c) => <option key={c} value={c}>{c}</option>)}</select>
-        <input className="inp" name="zip" inputMode="numeric" maxLength={5} placeholder="ZIP" aria-label="ZIP" style={{ width: 110 }} aria-invalid={miss || undefined} onInput={() => setMiss(false)} />
+        <select className="inp" name="city" defaultValue={cities.includes(city) ? city : ''} style={{ width: 'auto' }} aria-label={t('City')} aria-invalid={miss || undefined} onChange={() => setMiss(false)}><option value="">{t('City')}…</option>{cities.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+        <input className="inp" name="zip" inputMode="numeric" maxLength={5} placeholder="ZIP" aria-label="ZIP" style={{ width: 110 }} defaultValue={zip} aria-invalid={miss || undefined} onInput={() => setMiss(false)} />
       </div>
       {miss && <div className="err" role="alert">{t('Choose your city or enter a ZIP code.')}</div>}
+      {!pros.length ? <div className="note" role="status">{none ?? t('Nobody chosen yet. We never send your request to anyone you did not choose.')}</div> : <>
       <b>{t('Choose who gets it (up to 3)')} ({picked.length}/3)</b>
       <div className="list">
         {pros.map((p) => (
@@ -47,6 +52,7 @@ export default function AskForm({ pros, cities, initial, guest, next, photoFirst
       {guest && <GuestGate cta={t('Send to the chosen pros')} loginNext={next ?? '/ask'} />}
       <button className="btn" disabled={pending}>{pending ? t('Sending…') : t('Send to the chosen pros')}</button>
       <span className="mu xs">{t('Each pro gets it in a separate chat and can answer or send a quote. City or ZIP is enough for now.')}</span>
+      </>}
     </form>
   );
 }

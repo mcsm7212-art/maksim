@@ -4,7 +4,9 @@ import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import CompanyForm from './CompanyForm';
 
-export const metadata = { title: 'Register company' };
+import { joinMeta } from '../meta';
+
+export const generateMetadata = () => joinMeta('Register company', '/join/company');
 export default async function JoinCompany() {
   const tr = await getT();
   if (isLive()) {

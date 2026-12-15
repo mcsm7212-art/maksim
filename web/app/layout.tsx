@@ -25,7 +25,7 @@ const FONTS = `${inter.variable} ${sora.variable} ${oswald.variable} ${barlow.va
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
   const title = `NovaFides · ${t('Compare local pros. You choose who gets your request.')}`;
-  const description = t('Find a verified plumber, electrician, handyman or builder in the Bay Area. Real photos, real work, honest reviews. Compare pros and ask up to three; your request goes only to the ones you choose. Free for clients.');
+  const description = t('Find a plumber, electrician, handyman or builder in the Bay Area. Each profile shows its license check, real work photos and honest reviews. Compare pros and ask up to three; your request goes only to the ones you choose. Free for clients.');
   return {
     metadataBase: new URL(SITE),
     title: { default: title, template: '%s · NovaFides' },

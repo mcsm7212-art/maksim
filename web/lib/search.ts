@@ -62,7 +62,19 @@ const C: Concept[] = [
   { k: 'smoke', t: ['smoke detector', 'detector', 'датчик дым', 'пищит', 'detector de humo', 'alarma'], s: { 'battery-smoke-detector-replacement': 4, 'hardwired-smoke-and-co-detectors': 3 } },
   // problems / symptoms
   { k: 'leak', t: ['leak', 'drip', 'water under', 'water on the floor', 'puddle', 'wet floor', 'течет', 'теч', 'протек', 'протечк', 'капа', 'капл', 'подтека', 'вода под', 'лужа', 'мокро', 'fuga', 'gote', 'gotea', 'escap', 'agua debajo', 'agua bajo', 'charco', 'mojad'], s: { 'leak-detection': 2, 'pipe-leak-repair': 2 } },
-  { k: 'clog', t: ['clog', 'block', 'засор', 'забил', 'забит', 'не уход', 'не слива', 'tapad', 'tapo', 'atascad', 'atasc'], s: { 'sink-tub-or-shower-drain-clearing': 5 } },
+  { k: 'clog', t: ['clog', 'block', 'засор', 'забил', 'забит', 'не уход', 'не слива', 'tapad', 'tapo', 'atascad', 'atasc',
+    // backed up, slow or overflowing is a clog too ("my kitchen sink is backed up", "slow bathroom sink", "toilet overflowing")
+    'backed up', 'backing up', 'overflow', 'slow', 'sluggish', 'медленно', 'плохо уход', 'плохо слива', 'переполн', 'выливается', 'lento', 'despacio', 'desbord', 'rebals'],
+    s: { 'sink-tub-or-shower-drain-clearing': 5 } },
+  // several drains at once, or water coming up in the tub when the toilet flushes: the main sewer line
+  { k: 'mainsewer', t: ['all drains', 'all the drains', 'every drain', 'several drains', 'multiple drains', 'when i flush', 'when we flush', 'when flushing', 'when the toilet flushes',
+    'все слив', 'несколько слив', 'когда смыва', 'при смыве', 'todos los desagues', 'varios desagues', 'cuando jalo', 'cuando le jalo', 'al jalar'], s: { 'main-sewer-line-clearing': 14, 'sewer-camera-inspection': 3 } },
+  { k: 'pwash', t: ['pressure wash', 'power wash', 'высокого давления', 'мойка давлен', 'мойк керхер', 'керхер', 'lavado a presion', 'hidrolavad'], s: { 'pressure-washing': 12 } },
+  { k: 'generator', t: ['generator', 'генератор', 'generador'], s: { 'generator-transfer-switch-or-interlock': 6 } },
+  { k: 'descale', t: ['flush', 'descal', 'промыв', 'накип', 'descalcific', 'sarro'], s: {} },
+  // low water pressure: first find out why (one tap or the whole house), then maybe the pressure regulator
+  { k: 'pressure', t: ['water pressure', 'pressure is low', 'low pressure', 'weak pressure', 'напор', 'давление вод', 'presion de agua', 'presion del agua', 'poca presion', 'baja presion'],
+    s: { 'plumbing-diagnostic-visit': 8, 'pressure-regulator-prv-replacement': 6 } },
   { k: 'running', t: ['running', 'runs', 'не набира', 'постоянно теч', 'не перестает', 'no para'], s: { 'running-toilet-repair': 4 } },
   { k: 'nohot', t: ['no hot', 'нет горяч', 'не грее', 'холодн', 'no calienta', 'sin agua caliente', 'agua fria'], s: { 'water-heater-repair': 6 } },
   { k: 'spark', t: ['spark', 'burn', 'smell', 'искрит', 'искр', 'гар', 'горит', 'дым', 'chispa', 'quemad', 'olor'], s: { 'sparking-outlet-or-burning-smell': 6 } },
@@ -81,6 +93,9 @@ const COMBO: { need: string[]; s: Record<string, number> }[] = [
   { need: ['leak', 'shower'], s: { 'shower-valve-cartridge-replacement': 10 } },
   { need: ['leak', 'roof'], s: { 'roof-repair': 8 } },
   { need: ['clog', 'toilet'], s: { 'clogged-toilet': 14 } },
+  { need: ['descale', 'heater'], s: { 'tankless-flush-and-descaling': 10 } },
+  // a leaking dishwasher: the hookup under the sink or a leak search, not a new dishwasher
+  { need: ['dishwasher', 'leak'], s: { 'under-sink-leak-repair': 12, 'leak-detection': 6, 'plumbing-diagnostic-visit': 4 } },
   { need: ['clog', 'sink'], s: { 'sink-tub-or-shower-drain-clearing': 8 } },
   { need: ['clog', 'shower'], s: { 'sink-tub-or-shower-drain-clearing': 8 } },
   { need: ['clog', 'tub'], s: { 'sink-tub-or-shower-drain-clearing': 8 } },

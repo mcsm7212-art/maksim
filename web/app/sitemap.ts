@@ -9,23 +9,42 @@ export const revalidate = 3600;
 
 /** Every public page for Google: main pages, services, cities, verified pros (not demo), questions. */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const now = new Date();
+  // A date is given only where we know when the page really changed. The same "now" on every page
+  // teaches Google to ignore the dates, so fixed pages (services, cities, rules) carry none.
   const out: MetadataRoute.Sitemap = [
-    { url: SITE, lastModified: now, changeFrequency: 'daily', priority: 1 },
-    ...['/search', '/services', '/questions', '/feed', '/companies', '/online', '/rules', '/join', '/terms', '/privacy'].map((p) => ({ url: SITE + p, lastModified: now, changeFrequency: 'weekly' as const, priority: 0.6 })),
-    ...SERVICES.map((s) => ({ url: `${SITE}/services/${s.id}`, lastModified: now, changeFrequency: 'weekly' as const, priority: 0.7 })),
-    ...CITIES.map((c) => ({ url: `${SITE}/near/${citySlug(c.name)}`, lastModified: now, changeFrequency: 'weekly' as const, priority: 0.7 })),
+    { url: SITE, changeFrequency: 'daily', priority: 1 },
+    ...['/search', '/services', '/feed', '/companies', '/online', '/rules', '/join', '/terms', '/privacy'].map((p) => ({ url: SITE + p, changeFrequency: 'weekly' as const, priority: 0.6 })),
+    ...SERVICES.map((s) => ({ url: `${SITE}/services/${s.id}`, changeFrequency: 'weekly' as const, priority: 0.7 })),
+    ...CITIES.map((c) => ({ url: `${SITE}/near/${citySlug(c.name)}`, changeFrequency: 'weekly' as const, priority: 0.7 })),
   ];
+  const questions: MetadataRoute.Sitemap[number] = { url: `${SITE}/questions`, changeFrequency: 'daily', priority: 0.6 };
+  out.push(questions);
   if (isLive()) {
     // Public data only, read as an anonymous visitor (no cookies at build time).
     const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+    type Row = { id?: string; slug?: string; pro_id?: string; question_id?: string; created_at: string; publish_at?: string | null; license_checked_at?: string | null };
     // If the database cannot be reached (e.g. a build without it), the sitemap still lists the main pages.
-    const [{ data: pros }, { data: qs }] = await Promise.all([
-      sb.from('pros').select('slug, created_at').eq('status', 'verified').eq('is_demo', false).limit(5000),
+    const [{ data: pros }, { data: qs }, { data: revs }, { data: ans }] = await Promise.all([
+      sb.from('pros').select('id, slug, created_at, license_checked_at').eq('status', 'verified').eq('is_demo', false).limit(5000),
       sb.from('questions').select('id, created_at').order('created_at', { ascending: false }).limit(1000),
-    ]).catch(() => [{ data: [] }, { data: [] }] as { data: { slug?: string; id?: string; created_at: string }[] }[]);
-    for (const p of pros ?? []) out.push({ url: `${SITE}/${p.slug}`, lastModified: new Date(p.created_at), changeFrequency: 'weekly', priority: 0.8 });
-    for (const q of qs ?? []) out.push({ url: `${SITE}/questions/${q.id}`, lastModified: new Date(q.created_at), changeFrequency: 'monthly', priority: 0.5 });
+      sb.from('reviews').select('pro_id, created_at, publish_at').order('created_at', { ascending: false }).limit(5000),
+      sb.from('answers').select('question_id, created_at').order('created_at', { ascending: false }).limit(5000),
+    ]).catch(() => [{ data: [] }, { data: [] }, { data: [] }, { data: [] }]) as { data: Row[] | null }[];
+    const now = Date.now();
+    const latest = new Map<string, number>(); // page key → when it last changed
+    const bump = (key: string | undefined, at: string | null | undefined) => {
+      const ms = at ? Date.parse(at) : NaN;
+      if (key && ms <= now && ms > (latest.get(key) ?? 0)) latest.set(key, ms);
+    };
+    for (const p of pros ?? []) { bump(p.id, p.created_at); bump(p.id, p.license_checked_at); }
+    for (const r of revs ?? []) bump(r.pro_id, r.publish_at ?? r.created_at); // a review shows on the pro page once published
+    for (const q of qs ?? []) bump(q.id, q.created_at);
+    for (const a of ans ?? []) bump(a.question_id, a.created_at);
+    const when = (key?: string) => (key && latest.has(key) ? new Date(latest.get(key)!) : undefined);
+    for (const p of pros ?? []) out.push({ url: `${SITE}/${p.slug}`, lastModified: when(p.id), changeFrequency: 'weekly', priority: 0.8 });
+    for (const q of qs ?? []) out.push({ url: `${SITE}/questions/${q.id}`, lastModified: when(q.id), changeFrequency: 'monthly', priority: 0.5 });
+    const newest = Math.max(0, ...(qs ?? []).map((q) => latest.get(q.id!) ?? 0));
+    if (newest) questions.lastModified = new Date(newest);
   }
   return out;
 }

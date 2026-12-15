@@ -110,7 +110,7 @@ export default async function Home() {
         <div className="eyebrow">{t('How it works')}</div><h2>{t('Three simple steps')}</h2>
         <ol className="steps3">
           <li className="card"><img className="ic3d sm" src="/icons/3d/photo-search.webp" alt="" width={60} height={60} loading="lazy" /><b>{t('Describe or take a photo')}</b><span className="mu sm">{t('Type it in your own words or snap the problem. We suggest the job and the typical price.')}</span></li>
-          <li className="card"><img className="ic3d sm" src="/icons/3d/verified.webp" alt="" width={60} height={60} loading="lazy" /><b>{t('Compare and choose')}</b><span className="mu sm">{t('See everyone: faces, checked licenses, real work photos, prices and honest reviews. Ask up to 3 pros at once. The job goes to the one you choose.')}</span></li>
+          <li className="card"><img className="ic3d sm" src="/icons/3d/verified.webp" alt="" width={60} height={60} loading="lazy" /><b>{t('Compare and choose')}</b><span className="mu sm">{t('See everyone: faces, real work photos, prices, honest reviews, and which checks each pro has passed. Ask up to 3 pros at once. The job goes to the one you choose.')}</span></li>
           <li className="card"><img className="ic3d sm" src="/icons/3d/chat.webp" alt="" width={60} height={60} loading="lazy" /><b>{t('Agree in the chat')}</b><span className="mu sm">{t('The pro sends a clear quote. You accept, pick a time, and everything stays in your order and in My home.')}</span></li>
         </ol>
       </div></section>
@@ -132,12 +132,16 @@ export default async function Home() {
 
       {works.length > 0 && <section className="sec pad"><div className="in">
         <div className="eyebrow">{t('Real jobs, real authors')}</div><h2>{t('Recent work')}</h2>
-        <div className="works2">{works.map((w) => (
+        <div className="works2">{works.map((w, i) => {
+          // A photo without a caption still gets a description of its own: kind, author, trade and its place in the row.
+          const kind = w.kind === 'before' ? t('Before') : w.kind === 'after' ? t('After') : '';
+          const alt = [kind, w.caption, w.pro.display_name, t(TRADES[w.pro.trade as Trade]?.name ?? ''), w.caption ? '' : t('work photo {n} of {m}', { n: i + 1, m: works.length })].filter(Boolean).join(' · ');
+          return (
           <Link key={w.id} href={`/${w.pro.slug}`} className="card work2" style={{ ['--acc' as string]: w.pro.accent ?? '#B57A50' }}>
-            <img src={w.url} alt={w.caption ?? ''} loading="lazy" />
-            <span className="xs">{w.kind === 'before' ? t('Before') : w.kind === 'after' ? t('After') : ''}{w.kind !== 'portfolio' && w.caption ? ' · ' : ''}{w.caption}</span>
+            <img src={w.url} alt={alt} loading="lazy" />
+            {(kind || w.caption) && <span className="xs">{kind}{kind && w.caption ? ' · ' : ''}{w.caption}</span>}
             <span className="xs mu">{w.pro.display_name} · {t(TRADES[w.pro.trade as Trade]?.name ?? '')}</span>
-          </Link>))}</div>
+          </Link>); })}</div>
       </div></section>}
 
       <section className="sec pad"><div className="in">
@@ -169,7 +173,7 @@ export default async function Home() {
         <div className="eyebrow">{t('Why NovaFides')}</div><h2>{t('Fair for clients. Fair for pros.')}</h2>
         <div className="trust">
           <div className="card"><span className="ic"><Icon name="pin" size={20} /></span><b>{t('Only the pros you pick')}</b><span className="mu">{t('Your request is never sold or passed to anyone you did not choose. Pros do not pay us for your contact.')}</span></div>
-          <div className="card"><span className="ic"><Icon name="shield" size={20} /></span><b>{t('Verified licenses')}</b><span className="mu">{t('CSLB license and ID checked. One person, one profile.')}</span></div>
+          <div className="card"><span className="ic"><Icon name="shield" size={20} /></span><b>{t('Checks you can see')}</b><span className="mu">{t('Each profile shows which checks the pro has passed and when: CSLB license, ID, insurance. A missing check is shown as missing. One person, one profile.')}</span></div>
           <div className="card"><span className="ic"><Icon name="camera" size={20} /></span><b>{t('Real work photos')}</b><span className="mu">{t('Pros show their own work, with before and after photos from every job.')}</span></div>
           <div className="card"><span className="ic"><Icon name="spark" size={20} /></span><b>{t('Honest reviews')}</b><span className="mu">{t('Five skills rated after every job. A review is never removed for being negative; fake, threatening or abusive ones are hidden by published rules.')}</span></div>
         </div>

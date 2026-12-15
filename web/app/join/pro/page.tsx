@@ -5,7 +5,9 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import ProForm from './ProForm';
 
-export const metadata = { title: 'Create pro profile' };
+import { joinMeta } from '../meta';
+
+export const generateMetadata = () => joinMeta('Create pro profile', '/join/pro');
 export default async function JoinPro({ searchParams }: { searchParams: Promise<{ invite?: string }> }) {
   const tr = await getT();
   const { invite } = await searchParams;
