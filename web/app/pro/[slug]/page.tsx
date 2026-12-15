@@ -370,7 +370,8 @@ export default async function ProPage({ params, searchParams }: Props) {
 
         <div className="blk">
           <h2>{tr('Work photos')} <small>{tr(pro.photos.length === 1 ? '{n} photo' : '{n} photos', { n: pro.photos.length })}</small></h2>
-          {pro.photos.length ? <WorkPhotos photos={pro.photos} askSlug={!pro.isDemo && pro.accepting && me?.id !== pro.id ? pro.slug : null} licensed={pro.trade !== 'handyman' && Boolean(pro.license)} /> : <p className="mu">{tr('No work photos yet.')}</p>}
+          {pro.photos.length ? <WorkPhotos photos={pro.photos} askSlug={!pro.isDemo && pro.accepting && me?.id !== pro.id ? pro.slug : null} licensed={pro.trade !== 'handyman' && Boolean(pro.license)}
+            ownPrices={Object.fromEntries(pro.services.map((s) => [s.id, priceFor(pro, s.id)]).filter((e) => e[1] != null))} paused={!pro.isDemo && !pro.accepting && me?.id !== pro.id} /> : <p className="mu">{tr('No work photos yet.')}</p>}
         </div>
 
         {(posts.length > 0 || isOwner) && <div className="blk">
