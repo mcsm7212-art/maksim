@@ -2575,5 +2575,13 @@ const RU: Record<string, string> = {
 "Find a licensed pro for this job": "Найти мастера с лицензией для такой работы",
 "This job needs a CSLB contractor license ($1,000 or more, or a permit). {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.": "Для такой работы нужна лицензия подрядчика CSLB (от $1,000 или с разрешением). У {name} лицензии нет, поэтому заказать её у него нельзя. Небольшую работу у него заказать можно.",
 "You have no CSLB license: a job of $1,000 or more, or one with a permit, needs one in California. Clients will see this photo, but they cannot book a job like it with you.": "У вас нет лицензии CSLB: в Калифорнии она нужна для работ от $1,000 или с разрешением. Клиенты увидят это фото, но заказать у вас такую работу не смогут.",
+"Click: bigger photo · double-click or scroll: zoom": "Клик — фото крупнее · двойной клик или колёсико — приблизить",
+"Click: show the details · double-click or scroll: zoom": "Клик — показать описание · двойной клик или колёсико — приблизить",
+"Needs a CSLB license": "Нужна лицензия CSLB",
+"Why?": "Почему?",
+"This job needs a city permit, and with a permit California requires a CSLB contractor license. This pro has no license, so it cannot be booked with them.": "Для этой работы нужно разрешение города (permit), а с разрешением в Калифорнии нужна лицензия подрядчика CSLB. У этого мастера лицензии нет, поэтому заказать её у него нельзя.",
+"This job costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. This pro has no license, so it cannot be booked with them.": "Эта работа стоит от $1,000 (работа и материалы вместе), а в Калифорнии для этого нужна лицензия подрядчика CSLB. У этого мастера лицензии нет, поэтому заказать её у него нельзя.",
+"This job needs a city permit, and with a permit California requires a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.": "Для этой работы нужно разрешение города (permit), а с разрешением в Калифорнии нужна лицензия подрядчика CSLB. У {name} лицензии нет, поэтому заказать её у него нельзя. Небольшую работу у него заказать можно.",
+"This job costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.": "Эта работа стоит от $1,000 (работа и материалы вместе), а в Калифорнии для этого нужна лицензия подрядчика CSLB. У {name} лицензии нет, поэтому заказать её у него нельзя. Небольшую работу у него заказать можно.",
 };
 export default RU;

@@ -2575,5 +2575,13 @@ const ES: Record<string, string> = {
 "Find a licensed pro for this job": "Buscar un profesional con licencia para este trabajo",
 "This job needs a CSLB contractor license ($1,000 or more, or a permit). {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.": "Este trabajo requiere una licencia de contratista CSLB ($1,000 o más, o un permiso). {name} no tiene licencia, así que no se le puede reservar. Puede pedirle un trabajo más pequeño.",
 "You have no CSLB license: a job of $1,000 or more, or one with a permit, needs one in California. Clients will see this photo, but they cannot book a job like it with you.": "No tiene licencia CSLB: en California un trabajo de $1,000 o más, o con permiso, la requiere. Los clientes verán esta foto, pero no podrán reservarle un trabajo así.",
+"Click: bigger photo · double-click or scroll: zoom": "Clic: foto más grande · doble clic o rueda: acercar",
+"Click: show the details · double-click or scroll: zoom": "Clic: ver los detalles · doble clic o rueda: acercar",
+"Needs a CSLB license": "Requiere licencia CSLB",
+"Why?": "¿Por qué?",
+"This job needs a city permit, and with a permit California requires a CSLB contractor license. This pro has no license, so it cannot be booked with them.": "Este trabajo requiere un permiso de la ciudad, y con permiso California exige una licencia de contratista CSLB. Este profesional no tiene licencia, así que no se le puede reservar.",
+"This job costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. This pro has no license, so it cannot be booked with them.": "Este trabajo cuesta $1,000 o más (mano de obra y materiales), y en California eso requiere una licencia de contratista CSLB. Este profesional no tiene licencia, así que no se le puede reservar.",
+"This job needs a city permit, and with a permit California requires a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.": "Este trabajo requiere un permiso de la ciudad, y con permiso California exige una licencia de contratista CSLB. {name} no tiene licencia, así que no se le puede reservar. Puede pedirle un trabajo más pequeño.",
+"This job costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.": "Este trabajo cuesta $1,000 o más (mano de obra y materiales), y en California eso requiere una licencia de contratista CSLB. {name} no tiene licencia, así que no se le puede reservar. Puede pedirle un trabajo más pequeño.",
 };
 export default ES;

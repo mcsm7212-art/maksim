@@ -52,6 +52,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const blocked = photoLic || wantedLic;
   const svc = blocked ? undefined : wanted;
   const lookFor = wanted ?? refSvc;
+  const blockWhy = blocked ? (refPhoto?.permit || lookFor?.permit ? 'permit' : 'price') : null;
   const proSvcs = pro ? pro.services.map((s) => serviceById(s.id)!).filter(Boolean) : tradeSvcs;
   // A job from the pro's own photo is offered even if it is missing from the pro's price list.
   // The job from the photo is shown the way the pro named and priced it, first in the list and already chosen.
@@ -111,7 +112,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         <span><span className="mu xs">{tr('Like this job of {name}', { name: pro?.name.split(' ')[0] ?? name })}</span><br />{refPost?.body ? <span className="sm">{refPost.body.slice(0, 160)}</span> : refPhoto?.title ? <b>{refPhoto.title}</b> : svc && <b>{svcName(svc, lang)}</b>}
           {refPhoto?.price != null && <><br /><b className="num refprice">{usd(refPhoto.price)}</b> <span className="mu xs">{tr('job price')}</span></>}</span>
       </div>}
-      {blocked && <div className="note lic-block" role="note" style={{ marginBottom: 16 }}>⚠ {tr('This job needs a CSLB contractor license ($1,000 or more, or a permit). {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.', { name: name.split(' ')[0] })}
+      {blocked && <div className="note lic-block" role="note" style={{ marginBottom: 16 }}>⚠ {tr(blockWhy === 'permit' ? 'This job needs a city permit, and with a permit California requires a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.' : 'This job costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.', { name: name.split(' ')[0] })}
         {lookFor && <> <Link href={`/search?svc=${lookFor.id}`}>{tr('Find a licensed pro for this job')} →</Link></>}</div>}
       {/* Paused pro (bots: "no free day to pick"): say why the calendar is empty and offer the ways that still work. */}
       {paused && <div className="card formcard paused-book" role="status" style={{ marginBottom: 16 }}>
