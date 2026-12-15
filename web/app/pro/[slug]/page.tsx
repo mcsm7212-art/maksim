@@ -11,7 +11,7 @@ import { startChat } from '@/app/messages/actions';
 import { serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
 import { getPro, listPros, openSlots } from '@/lib/data';
 import { colorWord } from '@/lib/colors';
-import { levelOf, showStats, STATS_MIN_JOBS, STATS_MIN_REVIEWS } from '@/lib/levels';
+import { JOBS_COUNTER_MIN, levelOf, showStats, STATS_MIN_JOBS, STATS_MIN_REVIEWS } from '@/lib/levels';
 import { dateLabel, slotLabel } from '@/lib/time';
 import { getLang } from '@/lib/i18n';
 import { getTheme } from '@/lib/theme';
@@ -24,6 +24,7 @@ import HelpfulButton from '@/components/HelpfulButton';
 import PeerPicks from '@/components/PeerPicks';
 import ServiceAreaMap from '@/components/ServiceAreaMap';
 import ProjectCard from '@/components/ProjectCard';
+import FlipCounter from '@/components/FlipCounter';
 import HeroJobs from '@/components/HeroJobs';
 import { listProjects } from '@/lib/projects';
 import { SITE } from '@/lib/seo';
@@ -63,6 +64,14 @@ export async function generateMetadata({ params }: Props) {
 }
 const LD_TYPE: Record<string, string> = { plumbing: 'Plumber', electrical: 'Electrician', handyman: 'HomeAndConstructionBusiness', construction: 'GeneralContractor' };
 
+const siteMarks = {
+  yelp: <path fill="#e00707" d="M10 12 4 3Q8 0 12 1v10Zm-2 2-6-2-1 6 7-2Zm2 4-4 5h7l-1-5Zm5-2 2 6 5-4-6-4Zm0-4 7-2-3-5-5 5Z" />,
+  google: <path fill="#4285f4" d="M22 10H12v4h6a6.5 6.5 0 1 1-1.7-7L19 4a10.5 10.5 0 1 0 3 6Z" />,
+  thumbtack: <path fill="#009fd9" d="M6 2h12v3h-2v6l4 4v1h-7l-1 7-1-7H4v-1l4-4V5H6Z" />,
+  nextdoor: <path fill="none" stroke="#149647" strokeWidth="4" d="M4 21V10l8-6 8 6v11M12 21v-8" />,
+  angi: <path fill="none" stroke="#ff6153" strokeWidth="4" strokeLinejoin="round" d="M3 21 12 3l9 18M6 15h12" />,
+};
+
 const stars = (n: number) => <span className="stars">{'★'.repeat(Math.round(n))}<span className="mu2">{'★'.repeat(5 - Math.round(n))}</span></span>;
 
 export default async function ProPage({ params, searchParams }: Props) {
@@ -74,6 +83,11 @@ export default async function ProPage({ params, searchParams }: Props) {
   const svcId = sp.svc && pro.services.some((s) => s.id === sp.svc) ? sp.svc : undefined;
   const slots = openSlots(pro).slice(0, 14);
   const first = pro.name.split(' ')[0];
+  const showJobs = pro.jobs >= JOBS_COUNTER_MIN;
+  const sites = extList(pro.extLinks);
+  const serviceArea = pro.serviceArea && !pro.serviceArea.polygon
+    ? tr('Travels up to {n} mi{from}', { n: pro.serviceArea.radius, from: pro.area ? ` · ${pro.area}` : '' })
+    : pro.area;
   const stats = showStats(pro);
   const { data: outside } = isLive() && !pro.isDemo ? await (await supabaseServer()).from('outside_reviews').select('id, author_name, rating, job, body, job_year, created_at').eq('pro_id', pro.id).eq('hidden', false).order('created_at', { ascending: false }).limit(40) : { data: [] as any[] };
   const fromPrice = pro.services.length ? Math.min(...pro.services.map((x) => priceFor(pro, x.id) ?? 1e9)) : null;
@@ -138,7 +152,7 @@ export default async function ProPage({ params, searchParams }: Props) {
   const sk = pro.skills;
   const rows: SkillRow[] = stats && sk ? [
     { key: 'p', name: tr('Punctuality'), icon: 'clock', score: sk.punctuality, desc: tr('Arrives within the agreed time window and warns in advance about any change.'), sample: tr('{n}% on-time score', { n: Math.round(sk.punctuality * 20) }) },
-    { key: 'q', name: tr('Workmanship'), icon: 'tool', score: sk.workmanship, desc: tr('Work done right the first time, to code, and explained clearly.'), sample: tr('{n} verified jobs on NovaFides', { n: pro.jobs }) },
+    { key: 'q', name: tr('Workmanship'), icon: 'tool', score: sk.workmanship, desc: tr('Work done right the first time, to code, and explained clearly.'), sample: showJobs ? tr('{n} verified jobs on NovaFides', { n: pro.jobs }) : '' },
     { key: 'c', name: tr('Cleanliness'), icon: 'spark', score: sk.cleanliness, desc: tr('Protects floors and furniture and leaves the space cleaner than before.'), sample: tr('Rated {n} of 5', { n: sk.cleanliness.toFixed(1) }) },
     { key: 'r', name: tr('Communication'), icon: 'chat', score: sk.communication, desc: tr('Clear updates before, during and after the visit.'), sample: pro.responseMin ? tr('Replies in about {n} minutes', { n: pro.responseMin }) : '' },
     { key: 't', name: tr('Pricing transparency'), icon: 'tag', score: sk.pricing, desc: tr('The final bill matches the quote. No surprise fees.'), sample: tr('Rated {n} of 5', { n: sk.pricing.toFixed(1) }) },
@@ -160,7 +174,7 @@ export default async function ProPage({ params, searchParams }: Props) {
 
         {pro.isDemo && <div className="note demo-note" style={{ marginTop: 12 }}>🧪 <b>{tr('Demo profile')}</b> · {tr('This is an example profile. It shows how NovaFides works; requests cannot be sent to it.')} <Link href="/search">{tr('Find a pro')}</Link></div>}
         {!isOwner && <div className="backrow"><BackToResults fallback={`/search?trade=${pro.trade}${selSvc ? `&svc=${selSvc.id}` : ''}`} /></div>}
-        <div className="ph3 phero2">
+        <div className="ph3 phero2 pf-hero">
           <div style={{ minWidth: 0 }}>
             <div className="eyerow"><i />{tr('Your pro. Their reputation.')}</div>
             <h1 className="pname">{pro.name}</h1>
@@ -169,6 +183,28 @@ export default async function ProPage({ params, searchParams }: Props) {
               : (() => { const l2 = pro.trade === 'other' ? (pro.customTrade ?? '').toUpperCase() : tr(({ plumbing: 'PLUMBING', electrical: 'ELECTRICAL', handyman: 'HANDYMAN', construction: 'CONSTRUCTION' } as const)[pro.trade]); return <span className="pco" style={{ ['--pl' as string]: longWord(tr('INDEPENDENT'), l2) }}>{tr('INDEPENDENT')}<br />{l2}<b>.</b></span>; })()}
             <p className="ptag">{tr('Behind every rating is a job.')}<br />{tr('Behind every job is a person.')}</p>
             {pro.area && <div className="locline"><Icon name="pin" size={18} /> {pro.area} · San Francisco Bay Area</div>}
+          </div>
+          <div className="pf-details">
+            {sites.length > 0 ? (
+              <div className="card ext-box pf-sites">
+                <b>{tr('Reviews on other sites')}</b>
+                <div className="pf-links">
+                  {sites.map(({ key, name, url }) => (
+                    <a key={key} href={url} target="_blank" rel="noopener noreferrer nofollow">
+                      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">{siteMarks[key]}</svg>
+                      {name} <span aria-hidden="true">↗</span>
+                    </a>
+                  ))}
+                </div>
+                <span className="mu xs">
+                  {pro.extCheckedAt ? `✓ ${tr('NovaFides checked that these profiles belong to this pro.')}` : tr('Links added by the pro; NovaFides has not checked them yet.')}
+                  {' '}{tr('Ratings there are not ours: open the site to see them.')}
+                </span>
+              </div>
+            ) : isOwner && (
+              <Link className="pf-add" href="/account/work">{tr('Add your Yelp, Google or Thumbtack links so clients can read your reviews')}</Link>
+            )}
+            {showJobs && <FlipCounter jobs={pro.jobs} />}
             {pro.online && <div className="onl"><span className="dot" />{pro.onlineArea ? tr('Online in {city}', { city: pro.onlineArea }) : tr('Online now')}{pro.onlineSpot ? ` · ${tr('takes jobs within {n} mi', { n: pro.onlineSpot.radius })}` : ''}</div>}
             {pro.urgent && <div className="badge urg" style={{ marginTop: 8 }}>⚡ {pro.urgentFee ? tr('Takes urgent calls · +${fee} call-out', { fee: pro.urgentFee }) : tr('Takes urgent calls')}</div>}
             {stats
@@ -201,18 +237,10 @@ export default async function ProPage({ params, searchParams }: Props) {
           <div>{pro.reviewCount > 0 && pro.rating != null
             ? <><span className="num">{pro.rating.toFixed(1)}</span><small><span className="stars">★★★★★</span><br />{tr(pro.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: pro.reviewCount })}</small></>
             : <><span className="num" style={{ fontSize: 'clamp(20px,4.4vw,30px)' }}>{tr('New to NovaFides')}</span><small>{tr('No reviews yet')}</small></>}</div>
-          <div>{stats
-            ? <><span className="num">{pro.jobs}</span><small>{tr('jobs on NovaFides')}</small></>
-            : <><span className="num">{pro.years || '—'}</span><small>{yearsWord(pro.years || 5, lang)}<br />{tr('reported by the pro')}</small></>}</div>
+          <div><span className="num">{pro.years || '—'}</span><small>{yearsWord(pro.years || 5, lang)}<br />{tr('reported by the pro')}</small></div>
           <div><span className="num">{pro.responseMin ?? '—'}{pro.responseMin != null && <span style={{ fontSize: '.45em' }}> {tr('min')}</span>}</span><small>{tr('typical response')}</small></div>
         </div>
 
-        {extList(pro.extLinks).length > 0 && <div className="card ext-box">
-          <b>{tr('Reviews on other sites')}</b>
-          <span className="mu xs">{pro.reviewCount > 0 ? tr('See what clients say about {name} elsewhere too.', { name: first }) : tr('{name} is new on NovaFides. Open their profiles on other sites to read their history there.', { name: first })}</span>
-          <div className="chips">{extList(pro.extLinks).map((x) => <a key={x.key} className="btn ghost sm" href={x.url} target="_blank" rel="noopener noreferrer nofollow">{x.name} ↗</a>)}</div>
-          <span className="mu2 xs">{pro.extCheckedAt ? `✓ ${tr('NovaFides checked that these profiles belong to this pro.')}` : tr('Links added by the pro; NovaFides has not checked them yet.')} {tr('Ratings there are not ours: open the site to see them.')}</span>
-        </div>}
         <div className="tchips">
           {!pro.isDemo && <LicenseTag license={pro.license} state={pro.licenseState} tr={tr} className="tchip lic-tag" />}
           {pro.verified.id && <span className="tchip">{tr('ID checked')}</span>}
@@ -304,15 +332,33 @@ export default async function ProPage({ params, searchParams }: Props) {
         {sp.chat === 'error' && <p className="note">{tr('The chat could not be opened: this pro is not accepting messages right now, or you opened too many new chats today.')}</p>}
         {sp.chat === 'demo' && <p className="note">{tr('Demo mode: chat turns on when the database is connected.')}</p>}
 
-        {(pro.bio || pro.experience) && <div className="blk">
-          <h2>{tr('About {name}', { name: first })}</h2>
-          {pro.bio && <p lang="en" style={{ margin: '0 0 10px' }}>{pro.bio}</p>}
-          {pro.experience && <p lang="en" className="mu" style={{ margin: 0 }}>{pro.experience}</p>}
-        </div>}
+        <section className="blk card pf-about">
+          <div className="pf-intro">
+            {pro.photoUrl && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={pro.photoUrl} alt={pro.name} width="112" height="112" loading="lazy" />
+            )}
+            <div>
+              <h2>{tr('About {name}', { name: first })}</h2>
+              {pro.bio && <p lang="en">{pro.bio}</p>}
+              {pro.experience && <p lang="en" className="mu">{pro.experience}</p>}
+            </div>
+          </div>
+          <ul className="pf-facts sm">
+            {pro.years > 0 && <li><Ic3d name="handyman" size={30} /><span>{pro.years} {yearsWord(pro.years, lang)} <small className="mu">({tr('reported by the pro')})</small></span></li>}
+            {pro.languages.length > 0 && <li><Ic3d name="chat" size={30} /><span>{tr('Languages')}: {pro.languages.join(', ')}</span></li>}
+            {serviceArea && <li><Ic3d name="location" size={30} /><span>{tr('Service area')}: {serviceArea}</span></li>}
+            {!pro.isDemo && <li><Ic3d name="verified" size={30} /><LicenseTag license={pro.license} state={pro.licenseState} tr={tr} /></li>}
+            {pro.verified.insured && <li><Ic3d name="verified" size={30} />{tr('Insured')}</li>}
+            {pro.responseMin != null && <li><Ic3d name="chat" size={30} />{tr('Replies in about {n} minutes', { n: pro.responseMin })}</li>}
+            {pro.memberSince && !pro.isDemo && <li><Ic3d name="calendar" size={30} />{tr('On NovaFides since {date}', { date: dateLabel(pro.memberSince, lang) })}</li>}
+            {pro.photos.length > 0 && <li><Ic3d name="photo-search" size={30} /><span>{tr('Work photos')}: {pro.photos.length}</span></li>}
+          </ul>
+        </section>
 
         {pro.serviceArea && <div className="blk">
           <h2 className="h-ic"><Ic3d name="location" size={40} />{tr('Service area')}</h2>
-          <p className="mu sm" style={{ margin: '0 0 10px' }}>{pro.serviceArea.polygon ? (pro.area || '') : tr('Travels up to {n} mi{from}', { n: pro.serviceArea.radius, from: pro.area ? ` · ${pro.area}` : '' })}</p>
+          <p className="mu sm" style={{ margin: '0 0 10px' }}>{serviceArea}</p>
           {/* The area the pro drew (or a circle around a rounded center): never the pro's exact address. */}
           <ServiceAreaMap readOnly polygon={pro.serviceArea.polygon} lat={+pro.serviceArea.lat.toFixed(2)} lng={+pro.serviceArea.lng.toFixed(2)} radius={pro.serviceArea.radius} />
         </div>}
@@ -363,7 +409,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           <p className="mu xs" style={{ margin: '4px 0 6px' }}>{tr('Typical price for the job. The exact price is in the quote before work starts.')} {tr('Trip fee {fee}, credited if you hire.', { fee: usd(pro.tripFee) })}</p>
           {pro.services.map((s) => {
             const sv = serviceById(s.id); if (!sv) return null;
-            return <Link key={s.id} className="prow" href={q({ svc: s.id })} scroll={false} aria-current={s.id === svcId}><span>{svcName(sv, lang)}</span><b>{usd(priceFor(pro, s.id) ?? 0)}</b></Link>;
+            return <Link key={s.id} className="prow" href={q({ svc: s.id })} scroll={false} aria-current={s.id === svcId}><span>{svcName(sv, lang)}{showJobs && s.jobs > 0 && <small className="mu"> · {tr('{n} done', { n: s.jobs })}</small>}</span><b>{usd(priceFor(pro, s.id) ?? 0)}</b></Link>;
           })}
           {/* the pro's own jobs, in their own categories (a pro with their own trade has only these) */}
           {[...new Set(own.map((c) => c.category ?? ''))].map((cat) => <div key={cat || '-'}>
@@ -382,9 +428,9 @@ export default async function ProPage({ params, searchParams }: Props) {
 
         {stats && <div className="blk">
           <h2>{tr('NovaFides record')}</h2>
-          <div className="kp3" style={{ marginTop: 0 }}>
+          <div className={showJobs ? "kp3" : "kp3 pf-pair"} style={{ marginTop: 0 }}>
             <div><span className="num">{pro.rating?.toFixed(2)}</span><small>{tr('Rating')} · {tr('{n} reviews', { n: pro.reviewCount })}</small></div>
-            <div><span className="num">{pro.jobs}</span><small>{tr('Jobs on NovaFides')}</small></div>
+            {showJobs && <div><span className="num">{pro.jobs}</span><small>{tr('Jobs on NovaFides')}</small></div>}
             <div><span className="num" style={{ fontSize: 'clamp(22px,5vw,32px)' }}>{tr(levelOf(pro.jobs, pro.rating).n)}</span><small>{tr('Level')}</small></div>
           </div>
           <SkillPassport rows={rows} />

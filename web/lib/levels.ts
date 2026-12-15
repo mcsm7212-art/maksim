@@ -1,5 +1,6 @@
 // Launch rule: a profile looks like a simple listing (photo, experience, skills, work photos, reviews).
-// Levels, job counters and the 5-skill passport appear only once a pro has enough real NovaFides history.
+// Levels and the 5-skill passport appear only once a pro has enough real NovaFides history.
+export const JOBS_COUNTER_MIN = 100;
 export const STATS_MIN_JOBS = 20;
 export const STATS_MIN_REVIEWS = 10;
 export const showStats = (p: { jobs: number; reviewCount: number }) => p.jobs >= STATS_MIN_JOBS && p.reviewCount >= STATS_MIN_REVIEWS;

@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-img-element, @typescript-eslint/no-explicit-any */
+import { JOBS_COUNTER_MIN } from '@/lib/levels';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import Figure from '@/components/Figure';
@@ -29,7 +30,7 @@ export default async function Jobs({ params }: { params: Promise<{ slug: string 
       <header className="card pc" style={{ marginBottom: 16 }}>
         <span className="fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>
         <span><h2 style={{ margin: 0 }}>{tr('Job history')}</h2><span className="mu sm">{pro.name} · {tr(tradeLabel(pro))}</span></span>
-        <span className="side jh-stats"><span><b className="num">{jobs.length}</b> {tr('finished jobs')}</span>{rated.length > 0 && <span><b className="num">★ {(rated.reduce((s, j) => s + Number(j.rating), 0) / rated.length).toFixed(1)}</b> {tr('from {n} reviews', { n: rated.length })}</span>}</span>
+        <span className="side jh-stats">{pro.jobs >= JOBS_COUNTER_MIN && <span><b className="num">{pro.jobs}</b> {tr('finished jobs')}</span>}{rated.length > 0 && <span><b className="num">★ {(rated.reduce((s, j) => s + Number(j.rating), 0) / rated.length).toFixed(1)}</b> {tr('from {n} reviews', { n: rated.length })}</span>}</span>
       </header>
       <p className="mu sm">{tr('Every job finished through NovaFides, newest first. Photos are shown only when the client agreed. Reviews are honest: a negative one is not removed.')}</p>
       <div className="list">

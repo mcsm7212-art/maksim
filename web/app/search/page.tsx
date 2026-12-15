@@ -1,3 +1,4 @@
+import { JOBS_COUNTER_MIN } from '@/lib/levels';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import ProCard, { priceFor } from '@/components/ProCard';
@@ -93,7 +94,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
     const simT = r.sim ? tr('👥 Liked by {n} clients with picks like yours', { n: r.sim }) : null;
     const soon = r.next ? `📅 ${tr('Free')} ${slotLabel(r.next, tr).join(' ')}` : null;
     const fast = r.p.responseMin ? tr('⏱ Usually replies in ~{n} min', { n: r.p.responseMin }) : null;
-    const jobs = r.jobs > 0 ? tr(svc ? '🔧 {n} such jobs on NovaFides' : '🔧 {n} jobs on NovaFides', { n: r.jobs }) : null;
+    const jobs = r.p.jobs >= JOBS_COUNTER_MIN && r.jobs > 0 ? tr(svc ? '🔧 {n} such jobs on NovaFides' : '🔧 {n} jobs on NovaFides', { n: r.jobs }) : null;
     const first = { near, similar: simT, soon, fast, jobs, best: null, rating: null, price: null }[sort];
     for (const x of [first, simT, near, soon, jobs, fast]) if (x && !out.includes(x) && out.length < 2) out.push(x);
     return out;

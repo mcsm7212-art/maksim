@@ -2568,5 +2568,8 @@ const ES: Record<string, string> = {
 "A client who taps “Ask for a job like this” gets this job already chosen, and sees its typical price.": "El cliente que toca «Pedir un trabajo así» ya tendrá este trabajo elegido y verá su precio habitual.",
 "The client wants a job like this one from your photos": "El cliente quiere un trabajo como este de sus fotos",
 "You asked for a job like this one": "Usted pidió un trabajo como este",
+"Add your Yelp, Google or Thumbtack links so clients can read your reviews": "Añade tus enlaces de Yelp, Google o Thumbtack para que los clientes puedan leer tus reseñas",
+"Jobs done on NovaFides": "Trabajos realizados en NovaFides",
+"{n} jobs done on NovaFides": "{n} trabajos realizados en NovaFides",
 };
 export default ES;

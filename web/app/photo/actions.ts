@@ -1,4 +1,5 @@
 'use server';
+import { JOBS_COUNTER_MIN } from '@/lib/levels';
 import { createHash } from 'node:crypto';
 import { headers } from 'next/headers';
 import { getLang } from '@/lib/i18n';
@@ -54,12 +55,13 @@ export async function findPart(jpegBase64: string): Promise<PartSearchState> {
   if (isLive()) {
     const { data } = await (await supabaseServer()).rpc('parts_lookup', { part_nos: [...r.candidates.map((c) => c.partNo), ...r.markings], brand: r.brand || null, words: r.part_type });
     installers = (data ?? []).flatMap((x: { pro_id: string; times: number; part_no: string | null; name: string; photo_url: string | null; exact: boolean }) => {
-      const p = pros.find((q) => q.id === x.pro_id); return p ? [{ ...lite(p), times: Number(x.times), partNo: x.part_no, partName: x.name, photo: x.photo_url, exact: x.exact }] : [];
+      const p = pros.find((q) => q.id === x.pro_id); return p ? [{ ...lite(p), times: p.jobs >= JOBS_COUNTER_MIN ? Number(x.times) : 0, partNo: x.part_no, partName: x.name, photo: x.photo_url, exact: x.exact }] : [];
     });
   }
   const servicePros = pros.filter((p) => p.accepting && !installers!.some((i) => i.slug === p.slug) && p.services.some((s) => r.services.includes(s.id)))
-    .map((p) => ({ ...lite(p), jobs: p.services.filter((s) => r.services.includes(s.id)).reduce((n, s) => n + s.jobs, 0) }))
-    .sort((a, b) => b.jobs - a.jobs).slice(0, 8);
+    .map((p) => ({ pro: p, jobs: p.services.filter((s) => r.services.includes(s.id)).reduce((n, s) => n + s.jobs, 0) }))
+    .sort((a, b) => b.jobs - a.jobs).slice(0, 8)
+    .map(({ pro, jobs }) => ({ ...lite(pro), jobs: pro.jobs >= JOBS_COUNTER_MIN ? jobs : 0 }));
   return { summary: r.summary, partType: r.part_type, brand: r.brand, markings: r.markings, tip: r.tip, candidates: r.candidates,
     links: queries.map((q) => ({ query: q, shops: shopLinks(q) })), affiliate: affiliateOn(), installers, servicePros };
 }

@@ -9,7 +9,7 @@ import { serviceById, tradeLabel } from '@/lib/catalog';
 import { getPro } from '@/lib/data';
 import { getLang, getT } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
-import { STATS_MIN_JOBS } from '@/lib/levels';
+import { JOBS_COUNTER_MIN } from '@/lib/levels';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
@@ -32,7 +32,8 @@ export default async function PassportPage({ params }: { params: Promise<{ slug:
   const tr = await getT(); const lang = await getLang();
   const { data } = isLive() && !pro.isDemo ? await (await supabaseServer()).rpc('pro_passport', { p: pro.id }) : { data: null };
   const pp = (data ?? null) as Passport | null;
-  const small = !pp || pp.jobs < STATS_MIN_JOBS;
+  const showJobs = pro.jobs >= JOBS_COUNTER_MIN && pp != null && pp.jobs >= JOBS_COUNTER_MIN;
+  const since = pro.memberSince ?? (pp?.first_day ? pp.first_day + 'T12:00:00' : null);
   const cell = (n: number | string, label: string) => <div><b className="num">{n}</b><small>{label}</small></div>;
   return (
     <section className="sec pad passport" style={{ ['--acc' as string]: pro.accent }}><div className="in" style={{ maxWidth: 760 }}>
@@ -48,30 +49,29 @@ export default async function PassportPage({ params }: { params: Promise<{ slug:
         ? <div className="card empty">{tr(pro.isDemo ? 'This is an example profile: it has no real jobs.' : 'No finished jobs yet. The passport starts with the first finished job.')}</div>
         : <>
           <div className="card pp-grid">
-            {cell(pp.jobs, tr(pp.jobs === 1 ? 'finished job' : 'finished jobs'))}
+            {showJobs && cell(pp.jobs, tr('finished jobs'))}
             {cell(pp.reviews, tr(pp.reviews === 1 ? 'review' : 'reviews'))}
             {cell(pp.repeat_clients, tr('clients who came back'))}
             {cell(pp.colleagues, tr('pros who added this pro as a colleague'))}
-            {pp.warranty_jobs > 0 && cell(pp.warranty_jobs, tr('jobs with a warranty from the pro'))}
+            {showJobs && pp.warranty_jobs > 0 && cell(pp.warranty_jobs, tr('jobs with a warranty from the pro'))}
           </div>
-          {pp.first_day && <p className="mu sm">{tr('On NovaFides since {date}', { date: dateLabel(pp.first_day + 'T12:00:00', lang) })}{pp.last_day ? ` · ${tr('last job')}: ${dateLabel(pp.last_day + 'T12:00:00', lang)}` : ''}</p>}
+          {since && <p className="mu sm">{tr('On NovaFides since {date}', { date: dateLabel(since, lang) })}{pp.last_day ? ` · ${tr('last job')}: ${dateLabel(pp.last_day + 'T12:00:00', lang)}` : ''}</p>}
 
           <h3>{tr('What was done')}</h3>
           <div className="card" style={{ padding: 14 }}>
             {pp.by_service.map((s) => { const sv = s.service_id ? serviceById(s.service_id) : undefined; return (
-              <div key={s.service_id ?? 'x'} className="pp-row"><span>{sv ? svcName(sv, lang) : tr('Job by agreement')}</span><b>{s.n}</b></div>); })}
+              <div key={s.service_id ?? 'x'} className="pp-row"><span>{sv ? svcName(sv, lang) : tr('Job by agreement')}</span>{showJobs && s.n > 0 && <b>{s.n}</b>}</div>); })}
           </div>
 
           <h3>{tr('Skills from client reviews')}</h3>
           {pp.reviews > 0 && pp.skills
             ? <div className="card" style={{ padding: 14 }}>{SKILLS.map(([k, l]) => <div key={k} className="pp-row"><span>{tr(l)}</span><b>{pp.skills?.[k] != null ? `★ ${Number(pp.skills[k]).toFixed(1)}` : '—'}</b></div>)}</div>
             : <div className="card empty">{tr('No reviews yet.')}</div>}
-          {small && <p className="mu xs">{tr('Fewer than {n} jobs so far: simple counters are shown instead of a level.', { n: STATS_MIN_JOBS })}</p>}
         </>}
 
       {pp && pp.outside > 0 && <p className="sm">📎 {tr('Also: {n} reviews from past clients for work outside NovaFides. They are kept on a separate shelf and are not part of the numbers above.', { n: pp.outside })} <Link className="noprint" href={`/pro/${pro.slug}#outside`}>{tr('Read')} →</Link></p>}
 
-      <p className="mu xs">{tr('Summary made on {date} from {n} finished NovaFides jobs and {r} reviews.', { date: dateLabel(new Date().toISOString(), lang), n: pp?.jobs ?? 0, r: pp?.reviews ?? 0 })} {tr('Checked facts')}: {[pro.license && tr('CSLB license'), pro.verified.id && tr('Identity'), pro.verified.insured && tr('Insurance')].filter(Boolean).join(', ') || tr('none yet')}. · novafides.pro/{pro.slug}</p>
+      <p className="mu xs">{showJobs && tr('Summary made on {date} from {n} finished NovaFides jobs and {r} reviews.', { date: dateLabel(new Date().toISOString(), lang), n: pp.jobs, r: pp.reviews })} {tr('Checked facts')}: {[pro.license && tr('CSLB license'), pro.verified.id && tr('Identity'), pro.verified.insured && tr('Insurance')].filter(Boolean).join(', ') || tr('none yet')}. · novafides.pro/{pro.slug}</p>
       <div className="chips noprint" style={{ marginTop: 14 }}>
         <PrintButton label={`⬇ ${tr('Print or save as PDF')}`} /><ShareLink url={`/pro/${pro.slug}/passport`} title={`${pro.name}: pro passport`} />
         <Link className="btn ghost sm" href={`/pro/${pro.slug}/jobs`}>📒 {tr('Job history')}</Link>

@@ -1,3 +1,4 @@
+import { JOBS_COUNTER_MIN } from '@/lib/levels';
 import Link from 'next/link';
 import Figure from '@/components/Figure';
 import CompareNav from '@/components/CompareNav';
@@ -85,7 +86,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
     [tr('Limits'), (p) => { const l = limits(p); return l.length ? <ul className="cmp-limits">{l.map((x) => <li key={x}>{x}</li>)}</ul> : <span className="mu xs">{tr('None compared with the others')}</span>; }],
     [tr('Usually replies'), (p) => (p.responseMin ? <>{tr('~{n} min', { n: p.responseMin })}{star(win.reply === p.id)}</> : <span className="mu">—</span>)],
     // A count that can be opened (audit p7): the jobs behind the number.
-    [tr('Jobs on NovaFides'), (p) => { const n = svc ? (p.services.find((x) => x.id === svc.id)?.jobs ?? 0) : p.jobs; return n > 0 && !p.isDemo ? <Link href={`/pro/${p.slug}/jobs`}>{n} →</Link> : n; }],
+    [tr('Jobs on NovaFides'), (p) => { const n = svc ? (p.services.find((x) => x.id === svc.id)?.jobs ?? 0) : p.jobs; if (p.jobs < JOBS_COUNTER_MIN || n < 1) return '—'; return !p.isDemo ? <Link href={`/pro/${p.slug}/jobs`}>{n} →</Link> : n; }],
     [tr('Experience'), (p) => (p.years ? tr('{n} yrs', { n: p.years }) : '—')],
     [tr('Languages'), (p) => p.languages.join(', ') || '—'],
     [tr('Work photos'), (p) => p.photos.length],
