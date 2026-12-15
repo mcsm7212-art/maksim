@@ -6,7 +6,7 @@ import Figure from '@/components/Figure';
 import PhotoPicker from '@/components/PhotoPicker';
 import { priceFor } from '@/components/ProCard';
 import { CITIES } from '@/lib/areas';
-import { marketMid, roundPrice, SERVICES, serviceById, usd } from '@/lib/catalog';
+import { marketMid, roundPrice, SERVICES, serviceById, usd, type Service } from '@/lib/catalog';
 import { GAS_SERVICES } from '@/lib/danger';
 import GasAlert from '@/components/GasAlert';
 import AddressInput from '@/components/AddressInput';
@@ -37,20 +37,25 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   // "I have the same problem": the work example the client started from.
   const [refKind, refId] = (sp.ref ?? '').split(':');
   const refPost = refKind === 'post' && refId ? await postById(refId) : null;
-  const refPhoto = refKind === 'photo' && refId && isLive() ? (await (await supabaseServer()).from('pro_photos').select('id, url, kind, service_id, title').eq('id', refId).maybeSingle()).data : null;
+  const refRow = refKind === 'photo' && refId && isLive() ? (await (await supabaseServer()).from('pro_photos').select('id, url, kind, service_id, title, price, pro_id').eq('id', refId).maybeSingle()).data : null;
+  // Only a photo of this same pro counts.
+  const refPhoto = refRow && pro && refRow.pro_id === pro.id ? refRow : null;
   // The job is picked for the client: from the link, or from the job type the pro set on the photo.
   const tradeSvcs = SERVICES.filter((s) => s.trade === trade);
   const svcId = sp.svc ?? refPhoto?.service_id ?? undefined;
   const svc = svcId ? serviceById(svcId) : undefined;
   const proSvcs = pro ? pro.services.map((s) => serviceById(s.id)!).filter(Boolean) : tradeSvcs;
   // A job from the pro's own photo is offered even if it is missing from the pro's price list.
-  const svcOptions = svc && pro && !proSvcs.some((s) => s.id === svc.id) ? [svc, ...proSvcs] : proSvcs;
+  // The job from the photo is shown the way the pro named and priced it, first in the list and already chosen.
+  const photoJob = refPhoto && svc && refPhoto.service_id === svc.id && (refPhoto.title || refPhoto.price != null) ? { id: svc.id, title: refPhoto.title || svcName(svc, lang), price: refPhoto.price as number | null } : null;
+  const svcOptions = svc && pro && (photoJob || !proSvcs.some((s) => s.id === svc.id)) ? [svc, ...proSvcs.filter((s) => s.id !== svc.id)] : proSvcs;
   const days = pro ? dayViews(pro, tr) : [];
   const slots = days.flatMap((d) => d.slots.map((x) => x.iso));
   const guest = isLive() && !(await getMe());
   const accent = pro?.accent ?? company!.accent;
   const name = pro?.name ?? company!.name;
-  const price = (id: string) => { const s = serviceById(id); return s ? (pro ? priceFor(pro, id) : roundPrice(marketMid(s))) : null; };
+  const price = (id: string) => { if (photoJob?.id === id && photoJob.price != null) return photoJob.price; const s = serviceById(id); return s ? (pro ? priceFor(pro, id) : roundPrice(marketMid(s))) : null; };
+  const optName = (s: Service) => photoJob?.id === s.id ? `📷 ${photoJob.title}` : svcName(s, lang);
   const demo = pro?.isDemo;
   const paused = Boolean(pro && !pro.isDemo && !pro.accepting && !estimate);
 
@@ -95,7 +100,8 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       </div>}
       {(refPost || refPhoto) && <div className="card refwork" style={{ marginBottom: 16 }}>
         <img src={refPost?.photos[0] ?? refPhoto?.url ?? ''} alt="" />
-        <span><span className="mu xs">{tr('Like this job of {name}', { name: pro?.name.split(' ')[0] ?? name })}</span><br />{refPost?.body ? <span className="sm">{refPost.body.slice(0, 160)}</span> : refPhoto?.title ? <b>{refPhoto.title}</b> : svc && <b>{svcName(svc, lang)}</b>}</span>
+        <span><span className="mu xs">{tr('Like this job of {name}', { name: pro?.name.split(' ')[0] ?? name })}</span><br />{refPost?.body ? <span className="sm">{refPost.body.slice(0, 160)}</span> : refPhoto?.title ? <b>{refPhoto.title}</b> : svc && <b>{svcName(svc, lang)}</b>}
+          {refPhoto?.price != null && <><br /><b className="num refprice">{usd(refPhoto.price)}</b> <span className="mu xs">{tr('job price')}</span></>}</span>
       </div>}
       {/* Paused pro (bots: "no free day to pick"): say why the calendar is empty and offer the ways that still work. */}
       {paused && <div className="card formcard paused-book" role="status" style={{ marginBottom: 16 }}>
@@ -111,7 +117,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(sp.ref ? { ref: sp.ref } : {}) }}
         summary={{ mode, to: name, svc: svc?.id, t: sp.t, trip: pro ? tr('{fee}, credited if you hire', { fee: usd(pro.tripFee) }) : tr('Set by the company'),
           urgent: pro?.urgent && pro.urgentFee ? `+${usd(pro.urgentFee)}` : undefined,
-          services: Object.fromEntries(svcOptions.map((s) => [s.id, { name: svcName(s, lang), price: price(s.id) }])),
+          services: Object.fromEntries(svcOptions.map((s) => [s.id, { name: optName(s), price: price(s.id) }])),
           slots: Object.fromEntries(slots.map((x) => [x, slotLabel(x, tr).join(' · ')])) }}
         guest={guest} live={isLive()} ctaOther={tr('Send to {name}', { name: name.split(' ')[0] })}
         when={whenStep} where={whereStep} whereOther={cityStep(2)}>
@@ -119,7 +125,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
           <h3><i>1</i>{tr('What needs doing')}</h3>
           <select className="inp" name="svc" defaultValue={svc?.id ?? ''}>
             <option value="">{estimate ? tr('Not sure / not in the list') : tr('Choose a service')}</option>
-            {svcOptions.map((s) => <option key={s.id} value={s.id}>{svcName(s, lang)}{price(s.id) != null ? ` · ≈ ${usd(price(s.id)!)}` : ''}</option>)}
+            {svcOptions.map((s) => <option key={s.id} value={s.id}>{optName(s)}{price(s.id) != null ? ` · ${photoJob?.id === s.id ? '' : '≈ '}${usd(price(s.id)!)}` : ''}</option>)}
             {mode === 'book' && <option value={OTHER}>✍ {tr('My job is not in the list: I will describe it')}</option>}
           </select>
           <SvcQuestions initial={svc?.id} />

@@ -2566,5 +2566,7 @@ const RU: Record<string, string> = {
 "The month cannot be in the future.": "Месяц не может быть в будущем.",
 "Picked from what you wrote above. Change it if it is wrong.": "Выбрано по тому, что вы написали выше. Поменяйте, если не так.",
 "A client who taps “Ask for a job like this” gets this job already chosen, and sees its typical price.": "Когда клиент нажмёт «Хочу такую же работу», в заявке уже будет выбрана эта работа, и он увидит её обычную цену.",
+"The client wants a job like this one from your photos": "Клиент хочет такую же работу, как на вашем фото",
+"You asked for a job like this one": "Вы попросили такую же работу",
 };
 export default RU;

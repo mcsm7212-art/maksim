@@ -207,14 +207,17 @@ export default function PhotoViewer({ photos, start, onClose, askSlug }: Props) 
             </div>
             {p.price != null && <div className="phv-price"><b>{usd(p.price)}</b><span>{t('job price')}</span></div>}
           </div>
-          {facts.length > 0 && <div className="phv-facts">{facts.map((f) => <span key={f}>{f}</span>)}</div>}
-          {p.materials && <p className="phv-mat"><span>{t('Materials')}:</span> {p.materials}</p>}
-          {p.caption && <p className={`phv-desc${more ? ' open' : ''}`}>{p.caption}</p>}
-          {p.caption && p.caption.length > 180 && <button type="button" className="phv-more" onClick={() => setMore((x) => !x)}>{t(more ? 'Show less' : 'Show more')}</button>}
-          {(svc || askSlug) && <div className="phv-links">
-            {svc && <Link href={`/services/${svc.id}`} onClick={() => closeRef.current()}>{t('Typical Bay Area price for this job')}: {usd(svc.lo)}–{usd(svc.hi)} →</Link>}
-            {askSlug && <Link className="phv-ask" href={`/book?pro=${encodeURIComponent(askSlug)}&ref=photo:${p.id}${svc ? `&svc=${svc.id}` : ''}`} onClick={() => closeRef.current()}>{t('Ask for a job like this')}</Link>}
-          </div>}
+          {/* Title, price and the ask button stay in view; only the details in between scroll. */}
+          <div className="phv-body">
+            {facts.length > 0 && <div className="phv-facts">{facts.map((f) => <span key={f}>{f}</span>)}</div>}
+            {p.materials && <p className="phv-mat"><span>{t('Materials')}:</span> {p.materials}</p>}
+            {p.caption && <p className={`phv-desc${more ? ' open' : ''}`}>{p.caption}</p>}
+            {p.caption && p.caption.length > 180 && <button type="button" className="phv-more" onClick={() => setMore((x) => !x)}>{t(more ? 'Show less' : 'Show more')}</button>}
+            {svc && <div className="phv-links">
+              <Link href={`/services/${svc.id}`} onClick={() => closeRef.current()}>{t('Typical Bay Area price for this job')}: {usd(svc.lo)}–{usd(svc.hi)} →</Link>
+            </div>}
+          </div>
+          {askSlug && <Link className="phv-ask" href={`/book?pro=${encodeURIComponent(askSlug)}&ref=photo:${p.id}${svc ? `&svc=${svc.id}` : ''}`} onClick={() => closeRef.current()}>{t('Ask for a job like this')}</Link>}
         </div>
       )}
 

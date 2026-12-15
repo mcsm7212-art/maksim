@@ -38,6 +38,8 @@ export default async function Order({ params, searchParams }: { params: Promise<
     o.pro_id ? sb.from('conversations').select('id').eq('client_id', o.client_id).eq('pro_id', o.pro_id).is('peer_id', null).maybeSingle() : Promise.resolve({ data: null }),
     sb.from('pro_photos').select('id, url, kind').eq('booking_id', id),
   ]);
+  // The work photo the client started from ("Ask for a job like this").
+  const refPhoto: any = o.ref_photo_id ? (await sb.from('pro_photos').select('id, url, title, price').eq('id', o.ref_photo_id).maybeSingle()).data : null;
   const ph = orderPhrase(o, role); const step = stepIndex(o);
   const myReview: any = role === 'client' && o.status === 'done' ? (await sb.from('reviews').select('id, punctuality, workmanship, cleanliness, communication, pricing, body, updated_once').eq('booking_id', id).maybeSingle()).data : null;
   const reviewed = Boolean(myReview);
@@ -46,7 +48,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
   const WARRANTY: [number, string][] = [[0, 'No warranty'], [30, '30 days'], [90, '90 days'], [180, '6 months'], [365, '1 year'], [730, '2 years']];
   const warUntil = o.warranty_days && o.done_at ? new Date(new Date(o.done_at).getTime() + o.warranty_days * 864e5).toISOString() : null;
   const accepted = (qs ?? []).filter((q: any) => q.status === 'accepted').pop() as any;
-  const svc = accepted?.title || svcName(serviceById(o.service_id ?? ''), lang) || tr('Estimate visit');
+  const svc = accepted?.title || refPhoto?.title || svcName(serviceById(o.service_id ?? ''), lang) || tr('Estimate visit');
   const next: Record<string, [string, string]> = { requested: ['confirmed', 'Confirm visit'], confirmed: ['on_the_way', 'On my way'], on_the_way: ['in_progress', 'Start work'], in_progress: ['done', 'Job done'] };
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
@@ -110,7 +112,13 @@ export default async function Order({ params, searchParams }: { params: Promise<
         <div className="list">{(qs ?? []).slice().reverse().map((q: any) => <QuoteCard key={q.id} role={role} inOrder q={{ id: q.id, conv: q.conversation_id, title: q.title, lines: q.lines ?? [], total: Number(q.total), includes: q.includes, notes: q.notes, validUntil: q.valid_until, duration: q.duration, license: q.pro_license, version: q.version, status: q.status, bookingId: q.booking_id, at: q.created_at }} />)}</div>
         {role === 'pro' && conv?.id && !['done', 'cancelled'].includes(o.status) && <p className="mu xs">{tr('Scope changed? Send a new version of the quote in the chat: the client accepts it and the agreed price updates.')}</p>}</>}
 
-      {(o.notes || (o.photos ?? []).length > 0) && <><h3 style={{ marginTop: 22 }}>{tr('Request')}</h3>
+      {(o.notes || (o.photos ?? []).length > 0 || refPhoto) && <><h3 style={{ marginTop: 22 }}>{tr('Request')}</h3>
+        {refPhoto && <div className="card refwork" style={{ marginBottom: 12 }}>
+          <a href={refPhoto.url} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={refPhoto.url} alt="" /></a>
+          <span><span className="mu xs">{tr(role === 'pro' ? 'The client wants a job like this one from your photos' : 'You asked for a job like this one')}</span>
+            {refPhoto.title && <><br /><b>{refPhoto.title}</b></>}
+            {refPhoto.price != null && <><br /><b className="num refprice">${Number(refPhoto.price).toLocaleString('en-US')}</b> <span className="mu xs">{tr('job price')}</span></>}</span>
+        </div>}
         {o.notes && <p className="sm" style={{ whiteSpace: 'pre-wrap', marginTop: 0 }}>{o.notes}</p>}
         {(o.photos ?? []).length > 0 && <div className="jobstrip">{o.photos.map((u: string) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" /></a>)}</div>}</>}
       {(photos ?? []).length > 0 && <><h3 style={{ marginTop: 22 }}>{tr('Photos')}</h3>

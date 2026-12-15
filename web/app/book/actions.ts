@@ -50,13 +50,16 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
       if (!conv) return { error: 'This pro does not take messages right now.' };
       redirect(`/messages/${conv}?sent=estimate`);
     }
+    // "Ask for a job like this": the pro's own photo of this job, if the client started from one.
+    const refPhoto = ref?.photo ? (await sb.from('pro_photos').select('id, service_id, price').eq('id', ref.photo).eq('pro_id', pro.id).maybeSingle()).data : null;
     let price: number | null = null;
-    if (svc) {
+    if (svc && refPhoto?.service_id === svc.id && refPhoto.price != null) price = Number(refPhoto.price); // the price the pro showed for that job
+    else if (svc) {
       const { data: ps } = await sb.from('pro_services').select('price').eq('pro_id', pro.id).eq('service_id', svc.id).maybeSingle();
       price = roundPrice(Number(ps?.price ?? marketMid(svc)));
     }
     const { data, error } = await sb.from('bookings').insert({ client_id: me.id, service_id: svc?.id ?? null, address, notes: notes || null, photos,
-      pro_id: pro.id, chosen_by: 'client', status: 'requested', starts_at: t || null, price_estimate: price }).select('id').single();
+      pro_id: pro.id, chosen_by: 'client', status: 'requested', starts_at: t || null, price_estimate: price, ...(refPhoto ? { ref_photo_id: refPhoto.id } : {}) }).select('id').single();
     if (error) return { error: nice(error.message) };
     if (ref) await sb.from('work_requests').insert({ client_id: me.id, pro_id: pro.id, post_id: ref.post, photo_id: ref.photo });
     redirect(`/orders/${data.id}?sent=1`);
