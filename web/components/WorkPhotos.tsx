@@ -19,7 +19,7 @@ export default function WorkPhotos({ photos, askSlug, licensed = true, ownPrices
   const [open, setOpen] = useState<{ k: number; adopt: boolean } | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   // After closing: the last photo looked at (not the one the viewer was opened on) is in view and has the focus.
-  const after = useRef<{ k: number; leave: boolean } | null>(null);
+  const after = useRef<{ k: number; leave: boolean; back?: boolean } | null>(null);
   useEffect(() => {
     const id = linkedPhoto(); if (!id) return;
     const k = real.findIndex((p) => p.id === id); if (k < 0) return;
@@ -42,14 +42,20 @@ export default function WorkPhotos({ photos, askSlug, licensed = true, ownPrices
     if (el) {
       // In view = not off the screen and not under the sticky top bar or the phone's booking bar.
       const hidden = (x: number, y: number) => { if (y < 0 || y >= window.innerHeight) return true; const e = document.elementFromPoint(x, y); return !e || !el.contains(e); };
-      const show = () => { const r = el.getBoundingClientRect(); const x = r.left + r.width / 2; if (hidden(x, r.top + 4) || hidden(x, r.bottom - 4)) el.scrollIntoView({ block: 'center' }); };
+      // A tile taller than the clear part of a low window: its top (the photo) goes just under the top bar.
+      const show = () => { const r = el.getBoundingClientRect(); const x = r.left + r.width / 2;
+        if (hidden(x, r.top + 4) || hidden(x, r.bottom - 4)) el.scrollIntoView({ block: r.height > window.innerHeight * 0.5 ? 'start' : 'center' }); };
       show(); el.focus({ preventScroll: true });
+      const ts = [window.setTimeout(show, 150)]; // a browser that puts the scroll back a little later
       // Close and Esc step back in the history a moment later, and the browser then puts the page back where it was
-      // when the viewer opened: bring the tile into view once more after that step.
-      const ts: number[] = [];
+      // when the viewer opened: bring the tile into view once more after that step (only that one).
       const again = () => { window.removeEventListener('popstate', again); ts.push(window.setTimeout(show, 0), window.setTimeout(show, 150)); };
-      window.addEventListener('popstate', again); ts.push(window.setTimeout(() => window.removeEventListener('popstate', again), 1500));
-      done = () => { window.removeEventListener('popstate', again); ts.forEach((x) => window.clearTimeout(x)); };
+      if (a?.back) { window.addEventListener('popstate', again); ts.push(window.setTimeout(() => window.removeEventListener('popstate', again), 1500)); }
+      // The person scrolls, taps or presses a key after closing: the page stays where they put it (no late jump back).
+      const t0 = performance.now(); const yours = (e: Event) => { if (e.timeStamp >= t0) done(); };
+      const kinds = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+      kinds.forEach((k) => window.addEventListener(k, yours, { capture: true, passive: true }));
+      done = () => { kinds.forEach((k) => window.removeEventListener(k, yours, { capture: true })); window.removeEventListener('popstate', again); ts.forEach((x) => window.clearTimeout(x)); };
     }
     return () => { window.removeEventListener('popstate', onPop); done(); };
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -74,7 +80,7 @@ export default function WorkPhotos({ photos, askSlug, licensed = true, ownPrices
         })}
       </div>
       {open != null && real.length > 0 && <PhotoViewer photos={real} start={open.k} adopt={open.adopt}
-        onClose={(last, leave) => { after.current = { k: last, leave }; setOpen(null); }}
+        onClose={(last, leave, back) => { after.current = { k: last, leave, back }; setOpen(null); }}
         askSlug={askSlug} licensed={licensed} ownPrices={ownPrices} paused={paused} proName={proName} />}
     </>
   );

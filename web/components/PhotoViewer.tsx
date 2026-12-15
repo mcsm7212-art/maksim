@@ -11,8 +11,9 @@ import { useLang, useT } from './I18n';
 type Props = {
   photos: WorkPhoto[];
   start: number;
-  /** Closed. `last`: the photo looked at last; `leave`: a link in the viewer took the visitor to another page. */
-  onClose: (last: number, leave: boolean) => void;
+  /** Closed. `last`: the photo looked at last; `leave`: a link in the viewer took the visitor to another page;
+   *  `back`: the viewer itself stepped back in the history (Close, Esc), and the browser will now restore the page's scroll. */
+  onClose: (last: number, leave: boolean, back?: boolean) => void;
   /** The pro's page slug: adds "Ask for a job like this" */
   askSlug?: string | null;
   /** false: the pro has no CSLB license, so a job of $1,000+ or with a permit cannot be asked for */
@@ -40,7 +41,11 @@ const detailsOf = (q: WorkPhoto) => {
 type View = { s: number; x: number; y: number };
 const FIT: View = { s: 1, x: 0, y: 0 };
 const DOUBLE = 300; // ms between two taps or clicks that make a double tap (zoom)
-const SVG = (d: string, size = 20) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden dangerouslySetInnerHTML={{ __html: d }} />;
+// One html object per icon, kept: React compares it by identity, and a new one on every render rewrote the icon's
+// insides each time, so a press that started on the old drawing lost its click (the first tap while the hint showed).
+const html = new Map<string, { __html: string }>();
+const SVG = (d: string, size = 20) => { let h = html.get(d); if (!h) html.set(d, (h = { __html: d }));
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden dangerouslySetInnerHTML={h} />; };
 const I = {
   prev: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
@@ -119,7 +124,7 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
 
   // ---- open/close: page scroll locked, phone "back" closes the viewer, focus goes to the last photo looked at.
   const pushed = useRef(false); const closeRef = useRef(onClose); closeRef.current = onClose;
-  const shut = useCallback((leave: boolean) => closeRef.current(Math.min(iRef.current, n - 1), leave), [n]);
+  const shut = useCallback((leave: boolean, back = false) => closeRef.current(Math.min(iRef.current, n - 1), leave, back), [n]);
   // While the viewer is open the page behind it is "inert": Tab, clicks and screen readers stay in the viewer.
   const inerted = useRef<HTMLElement[]>([]);
   useEffect(() => {
@@ -152,7 +157,7 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
     for (const e of inerted.current) e.inert = true;
     host.focus();
   }, [mounted]);
-  const close = useCallback(() => { if (pushed.current) { pushed.current = false; window.history.back(); } shut(false); }, [shut]);
+  const close = useCallback(() => { const back = pushed.current; if (back) { pushed.current = false; window.history.back(); } shut(false, back); }, [shut]);
   // A link in the viewer opens another page: the viewer's own step stays, so Back from that page shows this photo again.
   const leave = () => shut(true);
   // Each photo has its own address while it is shown.
@@ -196,7 +201,8 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
   useEffect(() => {
     const st = stage.current; if (!st) return;
     const onWheel = (e: WheelEvent) => {
-      e.preventDefault(); if (endRef.current) return; const r = st.getBoundingClientRect();
+      if (endRef.current) return; // the end card scrolls as usual
+      e.preventDefault(); const r = st.getBoundingClientRect();
       const k = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0022));
       zoomAt(vRef.current.s * k, e.clientX - r.left, e.clientY - r.top);
     };
@@ -240,14 +246,23 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
   useEffect(() => { if (!focus && toLicNote.current) { toLicNote.current = false; licNote.current?.focus(); } }, [focus]);
   const [panning, setPanning] = useState(false);
   const local = (e: { clientX: number; clientY: number }) => { const r = stage.current!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-  // A swipe that ends a moment ago: the click that may follow it (a mouse let go over a button) does nothing.
+  // The click that may follow a swipe (a mouse let go over a button) does nothing; the next press of a button works as usual.
   const swiped = useRef(0);
   const onDown = (e: React.PointerEvent) => {
+    swiped.current = 0;
     // Buttons and links work as usual. On the end card they fill the middle of the screen, so a swipe may also start on them.
     const ctl = (e.target as HTMLElement).closest('button,a'); if (ctl && !(endRef.current && ctl.closest('.phv-endcard'))) return;
     setTouchHint(false); // the first touch: the hint has done its job
     cancelTap(); // a new touch: the tap before it does not hide the details in the middle of a pinch or drag
     if (!ctl) stage.current?.setPointerCapture(e.pointerId);
+    else { // no capture here (it would take the click from the button): the gesture still ends if the mouse is let go elsewhere
+      const id = e.pointerId;
+      const end = (ev: PointerEvent) => {
+        if (ev.pointerId !== id) return; window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
+        if (ptrs.current.delete(id) && ptrs.current.size === 0) { gesture.current = null; setPanning(false); }
+      };
+      window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
+    }
     ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (ptrs.current.size === 2) lastTap.current = null;
     if (ptrs.current.size === 1) gesture.current = { x0: e.clientX, y0: e.clientY, moved: false, t0: Date.now() };
@@ -343,7 +358,7 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
 
       <div ref={stage} className={`phv-stage${v.s > 1 ? ' zoomed' : ''}${panning ? ' panning' : ''}${end ? ' at-end' : ''}`}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}
-        onClickCapture={(e) => { if (Date.now() - swiped.current < 400) { e.preventDefault(); e.stopPropagation(); } }}
+        onClickCapture={(e) => { if (swiped.current && Date.now() - swiped.current < 400) { swiped.current = 0; e.preventDefault(); e.stopPropagation(); } }}
         onDoubleClick={(e) => { if ((e.target as HTMLElement).closest('button,a')) return; cancelTap(); if (Date.now() - tapZoomed.current > 700) { undoTap(); toggleZoom(local(e)); } }}>
         {end ? (
           // After the last photo: the end, with the main button. Paging does not wrap round to the first photo.
@@ -362,7 +377,7 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
             style={{ transform: `translate(${v.x}px, ${v.y}px) scale(${v.s})`, opacity: loaded ? 1 : 0 }}
             ref={(el) => { if (el && el.complete && el.naturalWidth && ld?.id !== p.id) setLd({ id: p.id, w: el.naturalWidth, h: el.naturalHeight }); }}
             onLoad={(e) => setLd({ id: p.id, w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
-            onError={() => setFailed(`${p.id}:${tries}`)} />
+            onError={() => { setFailed(`${p.id}:${tries}`); setLd((cur) => (cur?.id === p.id ? null : cur)); }} />
           {broke && !loaded && <div className="phv-fail" role="alert"><span>{t('This photo did not load.')}</span>
             <button type="button" className="phv-b" onClick={() => setRetry({ id: p.id, n: tries + 1 })}>{t('Try again')}</button></div>}
         </>}
@@ -428,11 +443,21 @@ function Strip({ photos, i, go, t }: { photos: WorkPhoto[]; i: number; go: (n: n
   const skipClick = useRef(false);
 
   // Keep the current photo's thumbnail in the middle of the strip.
-  useEffect(() => {
-    const s = sc.current; const el = s?.querySelector<HTMLElement>(`[data-i="${i}"]`); if (!s || !el) return;
+  const iNow = useRef(i); iNow.current = i;
+  const center = (k: number, smooth: boolean) => {
+    const s = sc.current; const el = s?.querySelector<HTMLElement>(`[data-i="${k}"]`); if (!s || !el) return;
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    s.scrollTo({ left: el.offsetLeft - (s.clientWidth - el.clientWidth) / 2, behavior: reduce ? 'auto' : 'smooth' });
-  }, [i]);
+    s.scrollTo({ left: el.offsetLeft - (s.clientWidth - el.clientWidth) / 2, behavior: smooth && !reduce ? 'smooth' : 'auto' });
+  };
+  useEffect(() => center(i, true), [i]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The strip changes width (it was hidden in a very low window and shows again, or the phone turned):
+  // the current thumbnail goes back to the middle at once.
+  useEffect(() => {
+    const s = sc.current; if (!s || typeof ResizeObserver === 'undefined') return;
+    let w = -1;
+    const ro = new ResizeObserver(() => { const nw = s.clientWidth; if (nw !== w) { w = nw; if (nw > 0) center(iNow.current, false); } });
+    ro.observe(s); return () => ro.disconnect();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // The wheel scrolls the strip sideways.
   useEffect(() => {
     const s = sc.current; if (!s) return;

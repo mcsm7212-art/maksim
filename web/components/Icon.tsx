@@ -16,6 +16,10 @@ const P: Record<string, string> = {
   build: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
   siren: '<path d="M6 18v-5a6 6 0 0 1 12 0v5M4 18h16M12 3v2M4.5 6l1.4 1.4M19.5 6l-1.4 1.4"/>',
 };
+// The same html object every time: React compares it by identity, and a new one on each render rewrote the icon,
+// which can swallow a tap that started on it.
+const H: Record<string, { __html: string }> = Object.fromEntries(Object.entries(P).map(([k, v]) => [k, { __html: v }]));
+const NONE = { __html: '' };
 export default function Icon({ name, size = 20, className }: { name: keyof typeof P | string; size?: number; className?: string }) {
-  return <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden dangerouslySetInnerHTML={{ __html: P[name] ?? '' }} />;
+  return <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden dangerouslySetInnerHTML={H[name] ?? NONE} />;
 }
