@@ -38,5 +38,5 @@ save_png(on_bg(512, .74), 'public/icon-maskable-512.png')   # Android may cut a 
 for f in ('favicon.ico', 'favicon.svg'):
     shutil.copy(f'brand/nf-02/{f}', f'public/{f}'); print('public/' + f)
 
-# Share picture: the same layout, new medal over the old one.
+
 # The link-preview pictures (public/og.png, public/og-join.png) are made by scripts/og-cards.cjs.
