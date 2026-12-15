@@ -86,6 +86,11 @@ async function reviewPro(f: FormData, ok: boolean) {
 async function reviewCompany(f: FormData, ok: boolean) {
   const sb = await admin();
   await sb.from('companies').update({ status: ok ? 'verified' : 'suspended' }).eq('id', s(f, 'id'));
+  // A verified company's license covers its technicians: the license jobs they added while it was checked are switched on.
+  if (ok && (await sb.from('companies').select('license_no').eq('id', s(f, 'id')).maybeSingle()).data?.license_no) {
+    const { data: techs } = await sb.from('pros').select('id').eq('company_id', s(f, 'id'));
+    for (const t of techs ?? []) await openLicenseJobs(sb, t.id);
+  }
   await sb.rpc('admin_notify', { uid: s(f, 'owner'), msg: ok ? 'Your company is verified and now public on NovaFides.' : `Your company was not approved: ${s(f, 'reason') || 'please contact support'}.` });
   await log(sb, ok ? 'Company approved' : 'Company not approved', ((await sb.from('companies').select('name').eq('id', s(f, 'id')).maybeSingle()).data?.name as string | undefined) ?? s(f, 'id'), ok ? undefined : s(f, 'reason'));
   revalidatePath('/admin');

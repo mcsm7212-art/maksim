@@ -69,10 +69,11 @@ create policy invites_create on public.company_invites for insert with check (
 
 -- 5-7. What a link means for the person who opened it.
 --   state: missing | expired | used | member (already on this team) | waiting (manager, owner not answered yet)
+--          | other_office (owner or manager of another company)
 --          | other_email (a manager invite for someone else) | valid
 create or replace function public.invite_status(invite_code text) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
-declare inv public.company_invites; uid uuid := auth.uid(); cname text; mine text; other text; myemail text; st text;
+declare inv public.company_invites; uid uuid := auth.uid(); cname text; mine text; other text; myemail text; st text; office boolean;
 begin
   select * into inv from public.company_invites where code = invite_code;
   if inv.code is null then return jsonb_build_object('state', 'missing'); end if;
@@ -81,11 +82,14 @@ begin
   select c.name into other from public.pros p join public.companies c on c.id = p.company_id
    where p.id = uid and p.company_id <> inv.company_id;
   select email into myemail from auth.users where id = uid;
+  -- One account works in one company office: the owner or a manager of another company cannot join this one.
+  select exists (select 1 from public.company_members where profile_id = uid and role in ('owner', 'manager') and company_id <> inv.company_id) into office;
   st := case
     when inv.waiting and inv.used_by = uid then 'waiting'
     when mine is not null then 'member'
     when inv.used_by is not null then 'used'
     when inv.expires_at < now() then 'expired'
+    when office then 'other_office'
     when inv.role = 'manager' and lower(coalesce(inv.email, '')) <> lower(coalesce(myemail, '')) then 'other_email'
     else 'valid' end;
   return jsonb_build_object('state', st, 'company', cname, 'role', inv.role, 'my_role', mine, 'other_company', other,
@@ -121,7 +125,6 @@ begin
   -- Lock the profile first: two links accepted at the same moment are handled one after the other.
   perform 1 from public.pros where id = uid for update;
   if not found then raise exception 'invite needs a pro profile'; end if;
-  if exists (select 1 from public.company_members where profile_id = uid and role = 'owner') then raise exception 'invite owner of a company'; end if;
   -- One team at a time for a technician: leave the old one the usual way (open jobs back to its office, office told).
   for old in select company_id from public.company_members where profile_id = uid and role = 'technician' and company_id <> inv.company_id loop
     perform public.company_remove_member(old, uid);
@@ -178,15 +181,16 @@ grant execute on function public.company_waiting_managers(uuid) to authenticated
 -- Own jobs of $1,000+: a company counts only with its verified license (pro_license_no), not any team membership.
 create or replace function public.pro_custom_service_rules() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare lic text;
+declare lic text; co uuid;
 begin
   if (select count(*) from public.pro_custom_services where pro_id = new.pro_id and id is distinct from new.id) >= 60 then
     raise exception 'custom service limit: 60';
   end if;
-  select license_no into lic from public.pros where id = new.pro_id;
+  select license_no, company_id into lic, co from public.pros where id = new.pro_id;
   new.category := nullif(btrim(new.category), '');
+  -- Without a license that counts: an own number or a company still being checked makes the job wait; nothing at all refuses it.
   if coalesce(new.price, 0) >= 1000 and public.pro_license_no(new.pro_id) is null then
-    if coalesce(lic, '') = '' then raise exception 'license needed: jobs of $1,000 or more need a CSLB license'; end if;
+    if coalesce(lic, '') = '' and co is null then raise exception 'license needed: jobs of $1,000 or more need a CSLB license'; end if;
     new.needs_approval := true;
   elsif not public.is_admin() then
     new.needs_approval := false;

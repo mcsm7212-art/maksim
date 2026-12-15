@@ -169,8 +169,10 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
   if (hoursOf(f, null).some((h) => h.end_time <= h.start_time)) return { error: 'Set your working days and hours.' };
   const wp2 = wordsProblem(f); if (wp2) return { error: wp2 };
   const custom = customOf(f);
-  const licOk = cur!.license_status === 'verified' || Boolean(cur!.company_id);
-  const lp = licenseProblem(services, custom, licOk || Boolean(cur!.license_no)); if (lp) return { error: lp };
+  // The license the pro works under now: their own checked one, or their company's once the company is verified.
+  // An own number being checked, or a company being checked, lets license jobs be added; they wait until then.
+  const licOk = Boolean((await sb.rpc('pro_license_no', { p: me.id })).data);
+  const lp = licenseProblem(services, custom, licOk || Boolean(cur!.license_no) || Boolean(cur!.company_id)); if (lp) return { error: lp };
   const newPhoto = str(f, 'photo_override', 500) || str(f, 'photo_url', 500);
   const fg = figureOf(f, me.id, cur!.figure_url);
   const uniform = isHex(f.get('uniform')) ? String(f.get('uniform')) : null;

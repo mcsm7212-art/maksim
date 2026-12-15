@@ -2651,5 +2651,8 @@ const RU: Record<string, string> = {
 "Leave the company": "Выйти из компании",
 "Could not leave the company. Reload the page and try again.": "Не удалось выйти из компании. Обновите страницу и попробуйте ещё раз.",
 "You left the company office. Your account stays; the office is closed to you.": "Вы вышли из офиса компании. Аккаунт остался, офис для вас закрыт.",
+"You are the owner or a manager of another company on NovaFides. One account works in one company office, so this link cannot be used with this account.": "Вы владелец или менеджер другой компании на NovaFides. Один аккаунт работает только в одном офисе компании, поэтому эту ссылку с этим аккаунтом использовать нельзя.",
+"You are already in another company office": "Вы уже в офисе другой компании",
+"you are in another company office": "вы в офисе другой компании",
 };
 export default RU;

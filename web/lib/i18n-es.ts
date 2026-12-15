@@ -2651,5 +2651,8 @@ const ES: Record<string, string> = {
 "Leave the company": "Salir de la empresa",
 "Could not leave the company. Reload the page and try again.": "No se pudo salir de la empresa. Recarga la página e inténtalo otra vez.",
 "You left the company office. Your account stays; the office is closed to you.": "Saliste de la oficina de la empresa. Tu cuenta sigue; la oficina ya no está abierta para ti.",
+"You are the owner or a manager of another company on NovaFides. One account works in one company office, so this link cannot be used with this account.": "Eres dueño o gerente de otra empresa en NovaFides. Una cuenta trabaja en una sola oficina de empresa, así que este enlace no se puede usar con esta cuenta.",
+"You are already in another company office": "Ya estás en la oficina de otra empresa",
+"you are in another company office": "estás en la oficina de otra empresa",
 };
 export default ES;

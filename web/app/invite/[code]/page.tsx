@@ -21,9 +21,9 @@ const ERRORS: Record<string, string> = {
   expired: INVITE_PROBLEM.expired,
   missing: INVITE_PROBLEM.missing,
   other_email: INVITE_PROBLEM.other_email,
+  other_office: INVITE_PROBLEM.other_office,
   member: 'You are already on this team.',
   'needs a pro profile': 'Create your pro profile first, then open the link again.',
-  'owner of a company': 'You own a company on NovaFides, so you cannot join another team as a technician.',
 };
 
 export default async function Invite({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ error?: string }> }) {
@@ -61,7 +61,7 @@ export default async function Invite({ params, searchParams }: { params: Promise
   }
   if (st.state === 'waiting') return box(tr('Waiting for the owner of {company}', { company }), <>
     <p className="mu">{tr('You accepted the manager invite. The owner approves it, then the office opens to you. You get a notification.')}</p>{back}</>);
-  if (st.state !== 'valid') return box(tr(st.state === 'expired' ? 'This invite link has expired' : st.state === 'used' ? 'This invite link was already used' : st.state === 'other_email' ? 'This invite is for another email' : 'This invite link is not valid'), <>
+  if (st.state !== 'valid') return box(tr(st.state === 'expired' ? 'This invite link has expired' : st.state === 'used' ? 'This invite link was already used' : st.state === 'other_email' ? 'This invite is for another email' : st.state === 'other_office' ? 'You are already in another company office' : 'This invite link is not valid'), <>
     <p className="mu">{tr(INVITE_PROBLEM[st.state] ?? INVITE_PROBLEM.missing, { company })}</p>{back}</>);
 
   if (st.role === 'manager') return box(tr('Join {company} as an office manager', { company }), <>

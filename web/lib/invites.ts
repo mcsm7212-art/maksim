@@ -1,6 +1,6 @@
 /** What invite_status() says about a team invite link, for the person who opened it. */
 export type InviteStatus = {
-  state: 'missing' | 'expired' | 'used' | 'member' | 'waiting' | 'other_email' | 'valid';
+  state: 'missing' | 'expired' | 'used' | 'member' | 'waiting' | 'other_email' | 'other_office' | 'valid';
   company?: string;
   role?: 'technician' | 'manager';
   my_role?: 'owner' | 'manager' | 'technician' | null;
@@ -16,6 +16,7 @@ export const INVITE_PROBLEM: Record<string, string> = {
   used: 'This invite link was already used by someone else: each link works once. Ask {company} for a new one.',
   other_email: 'This manager invite was made for another email address. Sign in with the email the owner of {company} invited, or ask the owner for a new invite.',
   member: 'You are already on the {company} team.',
+  other_office: 'You are the owner or a manager of another company on NovaFides. One account works in one company office, so this link cannot be used with this account.',
   waiting: 'You already accepted this invite. The owner of {company} has to approve it.',
   manager: 'This is an office manager invite: you do not need a pro profile. Open the invite link and accept it.',
 };

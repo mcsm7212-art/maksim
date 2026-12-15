@@ -90,6 +90,9 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     // the owner opens their own link
     await olga.goto(B + '/invite/' + a2); t = await main(olga);
     chk(/your own team/.test(t) && /Send it to the person/.test(t), 'owner opens own link: "send it to the person"', t);
+    // one account works in one company office: the owner of Alpha cannot join Bravo
+    const bo = inv(Bc, 'technician'); await olga.goto(B + '/invite/' + bo); t = await main(olga);
+    chk(/already in another company office/.test(t) && await olga.locator('button:has-text("Join")').count() === 0, 'owner of Alpha opens a Bravo link: "already in another company office", no button', t);
 
     // 4. Moving to Bravo: warned, the old team is left the usual way (its office told, open visits back to it).
     const bk = sql(`insert into bookings (client_id, pro_id, company_id, service_id, starts_at, status, address) values ('${uid('cara')}','${uid('ivan')}','${A}','faucet-replacement', now() + interval '3 days', 'confirmed', '1 Test St') returning id`).split('\n')[0];
