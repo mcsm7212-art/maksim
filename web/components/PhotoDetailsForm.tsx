@@ -1,0 +1,67 @@
+'use client';
+import { useActionState } from 'react';
+import { savePhotoDetails } from '@/app/account/actions';
+import { DURATIONS, WARRANTIES } from '@/lib/photo-info';
+import { useT } from './I18n';
+
+export type PhotoRow = {
+  id: string; title: string | null; price: number | null; city: string | null; done_month: string | null; duration: string | null;
+  warranty: string | null; permit: boolean | null; materials: string | null; caption: string | null; service_id: string | null;
+};
+
+/** The pro fills in what the client will read under one work photo. Every field is optional. */
+export default function PhotoDetailsForm({ p, services, cities }: { p: PhotoRow; services: { id: string; name: string }[]; cities: string[] }) {
+  const t = useT();
+  const [st, act, busy] = useActionState(savePhotoDetails, {});
+  const thisMonth = new Date().toISOString().slice(0, 7);
+  const id = (k: string) => `pd-${p.id}-${k}`;
+  return (
+    <form action={act} className="pd-form">
+      <input type="hidden" name="id" value={p.id} />
+      <p className="mu xs" style={{ margin: 0 }}>✎ {t('Write in English: clients read your profile in English. Everything here is optional.')}</p>
+      <label className="f" htmlFor={id('title')}>{t('What was done')}
+        <input id={id('title')} className="inp" name="title" maxLength={80} defaultValue={p.title ?? ''} placeholder={t('e.g. 50-gallon water heater replacement')} /></label>
+      <div className="pd-two">
+        <label className="f" htmlFor={id('price')}>{t('Price of the job, $')}
+          <input id={id('price')} className="inp" name="price" inputMode="numeric" maxLength={9} defaultValue={p.price ?? ''} placeholder="2400" />
+          <span className="mu xs">{t('Total the client paid for labor and parts. Leave empty to not show it.')}</span></label>
+        <label className="f" htmlFor={id('service')}>{t('Job type')}
+          <select id={id('service')} className="inp" name="service" defaultValue={p.service_id ?? ''}>
+            <option value="">{t('Not chosen')}</option>
+            {services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+          <span className="mu xs">{t('Clients then see the typical price of this job next to yours.')}</span></label>
+      </div>
+      <div className="pd-two">
+        <label className="f" htmlFor={id('city')}>{t('City')}
+          <input id={id('city')} className="inp" name="city" maxLength={40} list={id('cities')} defaultValue={p.city ?? ''} placeholder="San Jose" />
+          <datalist id={id('cities')}>{cities.map((c) => <option key={c} value={c} />)}</datalist></label>
+        <label className="f" htmlFor={id('month')}>{t('When it was done')}
+          <input id={id('month')} className="inp" name="done_month" type="month" max={thisMonth} min="2000-01" defaultValue={p.done_month ?? ''} placeholder="2026-03" /></label>
+      </div>
+      <div className="pd-two">
+        <label className="f" htmlFor={id('duration')}>{t('How long it took')}
+          <select id={id('duration')} className="inp" name="duration" defaultValue={p.duration ?? ''}>
+            <option value="">{t('Not chosen')}</option>
+            {Object.entries(DURATIONS).map(([k, v]) => <option key={k} value={k}>{t(v)}</option>)}
+          </select></label>
+        <label className="f" htmlFor={id('warranty')}>{t('Warranty you gave')}
+          <select id={id('warranty')} className="inp" name="warranty" defaultValue={p.warranty ?? ''}>
+            <option value="">{t('Not chosen')}</option>
+            {Object.entries(WARRANTIES).map(([k, v]) => <option key={k} value={k}>{t(v)}</option>)}
+          </select></label>
+      </div>
+      <label className="pd-check"><input type="checkbox" name="permit" value="1" defaultChecked={Boolean(p.permit)} /> {t('A city permit was pulled for this job')}</label>
+      <label className="f" htmlFor={id('materials')}>{t('Materials and brands')}
+        <input id={id('materials')} className="inp" name="materials" maxLength={120} defaultValue={p.materials ?? ''} placeholder={t('e.g. Bradford White 50 gal, PEX-A, new shut-off valves')} /></label>
+      <label className="f" htmlFor={id('caption')}>{t('Description')}
+        <textarea id={id('caption')} className="inp" name="caption" rows={4} maxLength={600} defaultValue={p.caption ?? ''}
+          placeholder={t('What was wrong, what you did, and anything a client should know.')} /></label>
+      <div className="chips" style={{ alignItems: 'center' }}>
+        <button className="btn sm" disabled={busy}>{t(busy ? 'Saving…' : 'Save details')}</button>
+        {st.ok && <span className="ok xs" role="status">✓ {t(st.ok)}</span>}
+        {st.error && <span className="err xs" role="alert">{t(st.error)}</span>}
+      </div>
+    </form>
+  );
+}

@@ -21,7 +21,7 @@ function mapCompany(c: Row): Company {
   };
 }
 
-const PRO_SELECT = `*, company:companies(*), pro_photos(id, url, caption, kind, created_at, public), pro_services(service_id, price, jobs_count, active), availability_rules(weekday, start_time, end_time),
+const PRO_SELECT = `*, company:companies(*), pro_photos(id, url, caption, kind, created_at, public, title, price, city, done_month, duration, warranty, permit, materials, service_id), pro_services(service_id, price, jobs_count, active), availability_rules(weekday, start_time, end_time),
   reviews(id, author_name, created_at, service_id, tier, punctuality, workmanship, cleanliness, communication, pricing, body, resolved, weight, weight_reason, helpful_count, review_replies(body))`;
 
 function mapPro(p: Row, stats?: Row): Pro {
@@ -37,7 +37,8 @@ function mapPro(p: Row, stats?: Row): Pro {
   return {
     id: p.id, slug: p.slug, name: p.display_name, company, trade: p.trade as Trade, customTrade: p.custom_trade ?? null, tiers: p.tiers, years: p.years_exp ?? 0,
     area: p.area ?? '', bio: p.bio ?? '', experience: p.experience ?? '', skillTags: p.skills ?? [],
-    photos: (p.pro_photos ?? []).filter((x: Row) => x.kind === 'portfolio' || x.public).sort((a: Row, b: Row) => b.created_at.localeCompare(a.created_at)).map((x: Row) => ({ id: x.id, url: x.url, caption: x.caption })), languages: p.languages ?? [], license: company?.license ?? (p.license_status === 'verified' ? p.license_no : null), // a typed number counts only after NovaFides checked it with CSLB
+    photos: (p.pro_photos ?? []).filter((x: Row) => x.kind === 'portfolio' || x.public).sort((a: Row, b: Row) => b.created_at.localeCompare(a.created_at)).map((x: Row) => ({ id: x.id, url: x.url, caption: x.caption, kind: x.kind, title: x.title ?? null, price: x.price ?? null, city: x.city ?? null,
+      doneMonth: x.done_month ?? null, duration: x.duration ?? null, warranty: x.warranty ?? null, permit: x.permit ?? null, materials: x.materials ?? null, serviceId: x.service_id ?? null })), languages: p.languages ?? [], license: company?.license ?? (p.license_status === 'verified' ? p.license_no : null), // a typed number counts only after NovaFides checked it with CSLB
     verified: { license: p.license_status === 'verified', id: p.id_verified, insured: p.insured },
     licenseState: company?.license ? 'verified' : (['verified', 'pending', 'expired'].includes(p.license_status) ? p.license_status : 'none'),
     checkedAt: { license: p.license_checked_at ?? null, id: p.id_checked_at ?? null, insured: p.insurance_checked_at ?? null },

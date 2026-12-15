@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
 import Link from 'next/link';
+import { thumbOf } from '@/lib/photo-info';
 import Icon from '@/components/Icon';
 import ProCard from '@/components/ProCard';
 import SearchBox from '@/components/SearchBox';
@@ -137,8 +138,8 @@ export default async function Home() {
           const kind = w.kind === 'before' ? t('Before') : w.kind === 'after' ? t('After') : '';
           const alt = [kind, w.caption, w.pro.display_name, t(TRADES[w.pro.trade as Trade]?.name ?? ''), w.caption ? '' : t('work photo {n} of {m}', { n: i + 1, m: works.length })].filter(Boolean).join(' · ');
           return (
-          <Link key={w.id} href={`/${w.pro.slug}`} className="card work2" style={{ ['--acc' as string]: w.pro.accent ?? '#B57A50' }}>
-            <img src={w.url} alt={alt} loading="lazy" />
+          <Link key={w.id} href={`/${w.pro.slug}#photo-${w.id}`} className="card work2" style={{ ['--acc' as string]: w.pro.accent ?? '#B57A50' }}>
+            <img src={thumbOf(w.url)} alt={alt} loading="lazy" />
             {(kind || w.caption) && <span className="xs">{kind}{kind && w.caption ? ' · ' : ''}{w.caption}</span>}
             <span className="xs mu">{w.pro.display_name} · {t(TRADES[w.pro.trade as Trade]?.name ?? '')}</span>
           </Link>); })}</div>

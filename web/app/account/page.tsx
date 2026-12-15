@@ -6,6 +6,8 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, slotLabel } from '@/lib/time';
 import PhotoPicker from '@/components/PhotoPicker';
+import PhotoDetailsForm from '@/components/PhotoDetailsForm';
+import { monthLabel, thumbOf } from '@/lib/photo-info';
 import ProDesk from '@/components/ProDesk';
 import ProToday from '@/components/ProToday';
 import { CITIES } from '@/lib/areas';
@@ -41,7 +43,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   // Photos: my portfolio (if pro) and before/after photos on my jobs and my bookings
   const bookingIds = [...(mine ?? []), ...(jobs ?? [])].map((b: any) => b.id);
   const [{ data: portfolio }, { data: jobPhotos }] = await Promise.all([
-    me.pro ? sb.from('pro_photos').select('id, url, caption').eq('pro_id', me.id).eq('kind', 'portfolio').order('created_at', { ascending: false }) : Promise.resolve({ data: [] as any[] }),
+    me.pro ? sb.from('pro_photos').select('id, url, caption, title, price, city, done_month, duration, warranty, permit, materials, service_id').eq('pro_id', me.id).eq('kind', 'portfolio').order('created_at', { ascending: false }) : Promise.resolve({ data: [] as any[] }),
     bookingIds.length ? sb.from('pro_photos').select('id, url, kind, booking_id, public, client_hidden').in('booking_id', bookingIds) : Promise.resolve({ data: [] as any[] }),
   ]);
   const { data: myRatings } = me.pro ? await sb.from('client_ratings').select('booking_id').eq('pro_id', me.id) : { data: [] as any[] };
@@ -53,6 +55,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const partsOf = (id: string) => (parts ?? []).filter((p: any) => p.booking_id === id);
   const done = new Set((reviewed ?? []).map((r) => r.booking_id));
   const unread = (notes ?? []).filter((n) => !n.read_at).length;
+  const tradeSvcs = SERVICES.filter((x) => x.trade === proRow?.trade).map((x) => ({ id: x.id, name: svcName(x, lang) }));
   const online = proRow?.online_until && new Date(proRow.online_until) > new Date();
 
   const emailOn = ((await sb.from('profiles').select('email_notify').eq('id', me.id).maybeSingle()).data?.email_notify ?? true) as boolean;
@@ -176,12 +179,26 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         </div>
         <details className="card desk-photos"><summary className="di-h"><img className="di" src="/icons/desk/photos.webp" alt="" width={44} height={30} /><b>{tr('My work photos')}</b> <span className="mu sm">({(portfolio ?? []).length})</span></summary>
         <div className="formcard" style={{ marginTop: 10 }}>
-          {(portfolio ?? []).length > 0 && <div className="works" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(96px,1fr))' }}>
-            {(portfolio ?? []).map((p: any) => (
-              <form key={p.id} action={deletePhoto} className="work"><input type="hidden" name="id" value={p.id} />
+          {(portfolio ?? []).length > 0 && <>
+            {(portfolio ?? []).some((p: any) => !p.title && !p.caption && p.price == null) && <p className="note sm" style={{ margin: '0 0 10px' }}>{tr('Add what was done and the price under your photos: clients look for this first.')}</p>}
+            <div className="pd-list">
+            {(portfolio ?? []).map((p: any) => {
+              const sv = p.service_id ? serviceById(p.service_id) : null;
+              const head = p.title || (sv ? svcName(sv, lang) : '');
+              const bits = [p.price != null ? usd(p.price) : '', p.city ?? '', monthLabel(p.done_month, lang)].filter(Boolean);
+              return (
+              <div key={p.id} className="pd-row">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.url} alt="" style={{ aspectRatio: '1', objectFit: 'cover', display: 'block', width: '100%' }} /><button className="btn ghost sm" style={{ width: '100%', borderRadius: 0 }}>{tr('Delete')}</button></form>
-            ))}</div>}
+                <a href={`/${me.pro!.slug}#photo-${p.id}`} className="pd-thumb" aria-label={tr('See it as clients do')}><img src={thumbOf(p.url)} alt="" loading="lazy" /></a>
+                <div className="pd-sum">
+                  <b>{head || <span className="mu">{tr('No details yet')}</span>}</b>
+                  {bits.length > 0 && <span className="mu sm">{bits.join(' · ')}</span>}
+                  <details className="pd-edit"><summary className="btn ghost sm">{tr(head || p.caption || p.price != null ? 'Edit details' : 'Add details')}</summary>
+                    <PhotoDetailsForm p={p} services={tradeSvcs} cities={CITIES.map((c) => c.name)} /></details>
+                  <form action={deletePhoto}><input type="hidden" name="id" value={p.id} /><button className="btn ghost sm pd-del">{tr('Delete photo')}</button></form>
+                </div>
+              </div>);
+            })}</div></>}
           <form action={addPhotos} className="list"><PhotoPicker name="work_url" prefix="work" max={24} label={tr('Add work photos')} />
             <select className="inp" name="service" defaultValue="" style={{ width: 'auto' }} aria-label={tr('What job is this?')}><option value="">{tr('What job is this? (helps photo search)')}</option>
               {SERVICES.filter((s) => s.trade === proRow?.trade).map((s) => <option key={s.id} value={s.id}>{svcName(s, lang)}</option>)}</select>

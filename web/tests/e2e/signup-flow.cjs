@@ -61,8 +61,19 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await col.locator('button:has-text("On the way")').click();await o.waitForTimeout(800);await o.reload();
  if(!(await o.locator('.bcol:has-text("Tom Tech")').textContent()).includes('Start'))throw new Error('status not updated on board');
  await o.screenshot({path:D+'e_board.png',fullPage:true});step('day board: office assigned today job to Tom, marked him on the way');
+ // the pro adds job details under a work photo: what was done, the price, where, when
+ await s.goto(B+'/account');await s.locator('details.desk-photos > summary').click();await s.locator('.pd-edit > summary').first().click();const pf=s.locator('.pd-form').first();
+ await pf.locator('input[name=title]').fill('50-gallon water heater replacement');await pf.locator('input[name=price]').fill('2,400');await pf.locator('input[name=city]').fill('San Jose');
+ await pf.locator('input[name=done_month]').fill('2026-03');await pf.locator('select[name=duration]').selectOption('day');await pf.locator('select[name=warranty]').selectOption('1y');await pf.locator('input[name=permit]').check();
+ await pf.locator('textarea[name=caption]').fill('Old tank leaked from the bottom. Replaced it, added an expansion tank and a new gas flex line.');await pf.locator('button:has-text("Save details")').click();await pf.locator('text=Clients see this under the photo').waitFor();
+ if(sql("select count(*) from pro_photos w join pros p on p.id=w.pro_id where p.display_name='Max Solo' and w.title='50-gallon water heater replacement' and w.price=2400 and w.done_month='2026-03' and w.permit")!=='1')throw new Error('photo details not saved');
+ await pf.locator('input[name=title]').fill('Заменил бойлер');await pf.locator('button:has-text("Save details")').click();await pf.locator('[role=alert]:has-text("Write in English")').waitFor();
+ step('pro adds what was done, the price, city, month, warranty and a permit under a work photo; non-English text is refused');
  // client books solo pro by slot
  await c.goto(B+'/search?svc=faucet-replacement');await c.click('text=Max Solo');await c.waitForURL(/pro\//);if((await c.locator('.works img').count())!==2)throw new Error('work photos not on public page');step('public page shows real photo + 2 work photos');await c.screenshot({path:D+'e_pro.png',fullPage:true});
+ await c.locator('.works .work').first().click();await c.waitForSelector('.pv');if((await c.locator('.pv-title').textContent())!=='50-gallon water heater replacement'||(await c.locator('.pv-price b').textContent())!=='$2,400')throw new Error('viewer does not show the job details');
+ await c.keyboard.press('ArrowRight');if(!/2/.test(await c.locator('.pv-count').textContent()))throw new Error('arrow does not change photo');await c.keyboard.press('Escape');await c.waitForSelector('.pv',{state:'detached'});
+ step('client opens a work photo full screen: job details and price under it, arrows flip, Esc closes');
  await c.locator('button:has-text("Message Max")').first().evaluate(e=>e.click());await c.waitForURL(/messages\//);await c.fill('textarea[name=body]','Hi Max, can you replace a kitchen faucet this week?');await c.click('button:has-text("Send")');await c.waitForTimeout(800);
  await s.goto(B+'/messages');await s.click('text=Anna Client');await s.waitForSelector('text=kitchen faucet');await s.fill('textarea[name=body]','Yes, pick any open time on my page.');await s.click('button:text-is("Send")');await s.waitForTimeout(800);
  await c.reload();await c.waitForSelector('text=pick any open time');

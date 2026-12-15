@@ -89,6 +89,35 @@ export async function addPhotos(f: FormData) {
   if (urls.length) await sb.from('pro_photos').insert(urls.map((url) => ({ pro_id: me.id, url, kind, booking_id: kind === 'portfolio' ? null : booking, ...(service ? { service_id: service } : {}) })));
   revalidatePath('/account');
 }
+/** The pro adds job details to one of their work photos: what was done, the price, where, when, and so on. */
+export async function savePhotoDetails(_: unknown, f: FormData): Promise<{ ok?: string; error?: string }> {
+  const { me, sb } = await need();
+  if (!me.pro) return { error: 'Only pros can do this.' };
+  const { badText, ENGLISH_ONLY, nonLatin, notEnglish } = await import('@/lib/clean-words');
+  const { DURATIONS, WARRANTIES } = await import('@/lib/photo-info');
+  const { serviceById } = await import('@/lib/catalog');
+  const txt = (k: string, max: number) => s(f, k).replace(/\s+\n/g, '\n').trim().slice(0, max) || null;
+  const title = txt('title', 80), city = txt('city', 40), materials = txt('materials', 120), caption = txt('caption', 600);
+  const words = [title, city, materials, caption].filter(Boolean).join(' ');
+  if (badText(words)) return { error: 'Please remove rude or offensive words. Clients see this text.' };
+  if ([title, materials, caption].some((x) => notEnglish(x)) || nonLatin(city)) return { error: ENGLISH_ONLY };
+  const priceRaw = s(f, 'price').replace(/[$,\s]/g, '');
+  const price = priceRaw ? Math.round(Number(priceRaw)) : null;
+  if (price != null && (!Number.isFinite(price) || price < 0 || price > 1000000)) return { error: 'Write the price as a number of dollars, for example 2400.' };
+  const month = s(f, 'done_month');
+  if (month && !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) return { error: 'Pick the month from the list.' };
+  if (month && month > new Date().toISOString().slice(0, 7)) return { error: 'The month cannot be in the future.' };
+  const duration = DURATIONS[s(f, 'duration')] ? s(f, 'duration') : null;
+  const warranty = WARRANTIES[s(f, 'warranty')] ? s(f, 'warranty') : null;
+  const svc = serviceById(s(f, 'service'));
+  const { error } = await sb.from('pro_photos').update({
+    title, price, city, done_month: month || null, duration, warranty, permit: f.get('permit') === '1' ? true : null, materials, caption,
+    ...(svc ? { service_id: svc.id } : s(f, 'service') === '' ? { service_id: null } : {}),
+  }).eq('id', s(f, 'id')).eq('pro_id', me.id);
+  if (error) return { error: error.message };
+  revalidatePath('/account'); revalidatePath(`/pro/${me.pro.slug}`); revalidatePath(`/${me.pro.slug}`);
+  return { ok: 'Saved. Clients see this under the photo.' };
+}
 export async function deletePhoto(f: FormData) {
   const { sb } = await need();
   await sb.from('pro_photos').delete().eq('id', s(f, 'id'));

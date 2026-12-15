@@ -324,7 +324,7 @@ export default async function ProPage({ params, searchParams }: Props) {
 
         <div className="blk">
           <h2>{tr('Work photos')} <small>{tr(pro.photos.length === 1 ? '{n} photo' : '{n} photos', { n: pro.photos.length })}</small></h2>
-          {pro.photos.length ? <WorkPhotos photos={pro.photos} /> : <p className="mu">{tr('No work photos yet.')}</p>}
+          {pro.photos.length ? <WorkPhotos photos={pro.photos} askSlug={!pro.isDemo && pro.accepting && me?.id !== pro.id ? pro.slug : null} /> : <p className="mu">{tr('No work photos yet.')}</p>}
         </div>
 
         {(posts.length > 0 || isOwner) && <div className="blk">
