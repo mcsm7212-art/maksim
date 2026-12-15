@@ -1,6 +1,6 @@
 /* Layout: NovaFides marketplace prototype. Sticky top bar, hash-routed views (home, search, pro, company, booking, online map, join, bookings, ask). Black & copper base; company/pro pages take their own accent; trust elements stay NovaFides. */
 :root{
-  --bg:#0C0C0E; --bg2:#121215; --card:#16161A; --card2:#1C1C21; --line:#2A2622; --ink:#F3EDE7; --mu:#A89C91; --mu2:#8F847A;
+  --bg:#0C0C0E; --bg2:#121215; --card:#16161A; --card2:#1C1C21; --line:#2A2622; --ink:#F3EDE7; --mu:#A89C91; --mu2:#998E84;
   --cu:#B57A50; --cu-l:#E2B48C; --ok:#3CCB7F; --warn:#F0A04B; --red:#E5604D; --acc:#B57A50;
   --foil:linear-gradient(100deg,#E9C3A0,#B57A50 40%,#7C4B2E 72%,#D4A27C);
   --fd:var(--f-sora,"Sora"),var(--f-inter,"Inter"),system-ui,sans-serif; --fb:var(--f-inter,"Inter"),system-ui,sans-serif; --fn:var(--f-barlow,"Barlow Condensed"),var(--f-oswald,"Oswald"),var(--f-sora,"Sora"),sans-serif;
@@ -124,6 +124,9 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu
 .accline{height:3px;width:56px;background:var(--acc);border-radius:2px}
 .eyerow{display:flex;align-items:center;gap:14px;font-size:12px;letter-spacing:.26em;text-transform:uppercase;color:var(--acc)}
 .eyerow i{width:44px;height:3px;background:var(--acc);border-radius:2px}
+.acc-t{color:var(--acc)}
+/* A pro may pick a dark brand colour (navy, wine). On a dark page its text is lifted to a readable lightness; the hue stays. */
+:root:not([data-theme="light"]) :is(.eyerow,.pco b,.svc .cnt,.h2big b,.sk3 .ic,.sk3 .sample,.prow[aria-current="true"],.sk3 button[aria-expanded="true"] .r1 .num,.acc-t):not(.themed.light *){color:oklch(from var(--acc) max(l,.7) c h)}
 .pname{font-family:var(--fn);font-weight:800;font-size:clamp(34px,6vw,52px);letter-spacing:.02em;text-transform:uppercase;margin:16px 0 0;line-height:1}
 .pco{font-family:var(--fn);font-style:italic;font-weight:800;font-size:clamp(52px,10vw,92px);text-transform:uppercase;line-height:.88;margin:8px 0 14px;letter-spacing:-.01em;text-decoration:none;display:block;color:var(--pink)}
 .pco b{color:var(--acc)}
@@ -481,6 +484,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
    (mixed with ink so any brand color stays readable) and the bottom booking bar, which was dark with dark text. */
 [data-theme="light"] .logo small{color:#8A5A36}
 [data-theme="light"] .eyerow,.themed.light .eyerow{color:color-mix(in srgb,var(--acc) 40%,#1A1714)}
+[data-theme="light"] .acc-t,.themed.light .acc-t{color:color-mix(in srgb,var(--acc) 50%,#1A1714)}
 [data-theme="light"] .stick3{background:rgba(246,243,238,.96)}
 /* Light theme, inspector sweep 2: your own chat bubbles were dark brown with dark text; pressed day buttons the same;
    text in the pro's own color (the chosen price row and similar) mixed with ink; license and lounge labels darker;
@@ -1489,6 +1493,14 @@ form:has(.guest-wait) button:not([type=button]){display:none}
   a.lic-tag{padding-block:5px}
   label.sm:has(>input[type=checkbox]),label.sm:has(>input[type=radio]),label:not([class]):has(>input[type=checkbox]){padding-block:6px}
   summary:not(.btn){padding-block:6px}
+  /* Inspector run 6: names on project cards, colleague cards and saved-pro cards (18-19 px tall), the radio label
+     for own call hours, and the 28-30 px chips and links that were just above the minimum. */
+  .proj-head a,.coll span>a,.bk span>a:not([style]){display:inline-block;padding:7px 0;margin:-7px 0}
+  label:not([class]):has(>input[type=radio]){padding-block:6px}
+  a.lic-tag{padding-block:7px}
+  summary.xs:not(.btn){padding-block:8px}
+  label.grp-all{padding-block:7px}
+  .clear-btn{min-width:32px;min-height:32px}
 }
 .yourtask .mu{color:#BDB4AA}
 .social-strip{margin:-4px 0 12px}.social-strip .chip{text-decoration:none}

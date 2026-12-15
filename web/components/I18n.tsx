@@ -1,5 +1,5 @@
 'use client';
-import { createContext, use, useContext, useMemo } from 'react';
+import { createContext, use, useContext } from 'react';
 import { tFrom, type Lang, type T } from '@/lib/i18n-base';
 
 type Dict = Record<string, string>;
@@ -12,11 +12,15 @@ function load(lang: Lang): Promise<Dict> {
   return (wait[lang] ??= (lang === 'es' ? import('@/lib/i18n-es') : import('@/lib/i18n-ru')).then((m) => (got[lang] = m.default)));
 }
 
-const Ctx = createContext<{ lang: Lang; t: T }>({ lang: 'en', t: tFrom(EN) });
+type Value = { lang: Lang; t: T };
+const Ctx = createContext<Value>({ lang: 'en', t: tFrom(EN) });
+// One value per language, made once: the provider uses no other hooks, so waiting for the
+// dictionary (use) can never change the order of hooks between the first and later draws.
+const values: Partial<Record<Lang, Value>> = {};
 export function I18nProvider({ lang, children }: { lang: Lang; children: React.ReactNode }) {
   // Wait for the dictionary before drawing, so the text matches what the server sent.
   const dict = got[lang] ?? use(load(lang));
-  const value = useMemo(() => ({ lang, t: tFrom(dict) }), [lang, dict]);
+  const value = (values[lang] ??= { lang, t: tFrom(dict) });
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 export function useLang() { return useContext(Ctx).lang; }

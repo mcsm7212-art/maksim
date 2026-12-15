@@ -112,7 +112,7 @@ export default async function ProPage({ params, searchParams }: Props) {
         <div className="mu xs">{svcLabel(r.service)} · {dateLabel(r.date, lang)}{r.resolved && <span className="badge ok" style={{ marginLeft: 8 }}>{tr('Resolved with the pro')}</span>}</div>
         {r.why && WHY[r.why] && <div className="rv-why">{tr(WHY[r.why])}</div>}
         <div>{r.text}</div>
-        {r.reply && <div className="reply"><b className="xs" style={{ display: 'block', color: 'var(--acc)' }}>{tr('Reply from {name}', { name: first })}</b>{r.reply}</div>}
+        {r.reply && <div className="reply"><b className="xs acc-t" style={{ display: 'block' }}>{tr('Reply from {name}', { name: first })}</b>{r.reply}</div>}
         <div style={{ marginTop: 8 }}><HelpfulButton reviewId={r.id} count={r.helpful ?? 0} voted={voted.has(r.id)} back={`/${pro.slug}`} disabled={me?.id === pro.id} /></div>
       </div>
     );

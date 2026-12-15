@@ -64,7 +64,7 @@ export default async function CompanyPage({ params }: Props) {
           <form action={startChat} style={{ maxWidth: 520, marginTop: 10 }}><input type="hidden" name="company" value={c.slug} /><button className="btn ghost" style={{ width: '100%' }}><Icon name="chat" /> {tr('Chat with the office')}</button></form>
         </div>
         <div className="sec" id="team" style={{ paddingBottom: 0 }}>
-          <div className="eyebrow" style={{ color: 'var(--acc)' }}>{tr('Team')}</div><h2>{tr('Choose a technician')}</h2>
+          <div className="eyebrow acc-t">{tr('Team')}</div><h2>{tr('Choose a technician')}</h2>
           <div className="list">{team.map((p) => <ProCard key={p.id} pro={p} />)}</div>
           {!team.length && <p className="mu">{tr('Technicians appear here after verification.')}</p>}
         </div>
