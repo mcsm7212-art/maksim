@@ -37,7 +37,7 @@ export async function answerManager(f: FormData) {
   const sb = await need();
   const yes = s(f, 'answer') === 'yes';
   const { error } = await sb.rpc('answer_manager', { invite_code: s(f, 'code'), yes });
-  if (error) redirect('/business?error=' + encodeURIComponent('Could not save the answer. Reload the page and try again.') + '#team');
+  if (error) redirect('/business?error=' + encodeURIComponent(/another office/.test(error.message) ? 'This person already works in another company office, so they cannot be your manager. Decline the request.' : 'Could not save the answer. Reload the page and try again.') + '#team');
   revalidatePath('/business');
   redirect(`/business?manager=${yes ? 'yes' : 'no'}#team`);
 }

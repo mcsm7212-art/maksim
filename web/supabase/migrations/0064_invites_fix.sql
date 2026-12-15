@@ -99,8 +99,18 @@ $$;
 revoke execute on function public.invite_status(text) from public, anon;
 grant execute on function public.invite_status(text) to authenticated;
 
--- A technician is on one team at a time (also guards two links accepted at once).
+-- A technician is on one team at a time (also guards two links accepted at once), and a person runs one office.
 create unique index if not exists company_members_one_tech on public.company_members (profile_id) where role = 'technician';
+create unique index if not exists company_members_one_office on public.company_members (profile_id) where role in ('owner', 'manager');
+
+-- Team members read their own company even while it is being checked (technicians are not office staff).
+drop policy if exists companies_member_read on public.companies;
+create policy companies_member_read on public.companies for select
+  using (exists (select 1 from public.company_members m where m.company_id = companies.id and m.profile_id = auth.uid()));
+
+-- The admin switches on own jobs that waited for a license (the pro's own rule allowed only the pro to change them).
+drop policy if exists pcs_admin on public.pro_custom_services;
+create policy pcs_admin on public.pro_custom_services for update using (public.is_admin()) with check (public.is_admin());
 
 -- Accept a link. Technician: joins at once (leaving another team first). Manager: waits for the owner.
 create or replace function public.accept_invite(invite_code text) returns uuid
@@ -132,6 +142,11 @@ begin
   insert into public.company_members (company_id, profile_id, role) values (inv.company_id, uid, 'technician');
   update public.company_invites set used_by = uid where code = invite_code;
   update public.pros set company_id = inv.company_id where id = uid;
+  -- Joining a verified company with a license: jobs that waited for a license are switched on now.
+  if public.pro_license_no(uid) is not null then
+    update public.pro_services set active = true, needs_approval = false where pro_id = uid and needs_approval;
+    update public.pro_custom_services set needs_approval = false where pro_id = uid and needs_approval;
+  end if;
   perform public.notify(m.profile_id, format('%s joined the %s team as a technician.', who, cname), '/business#team')
     from public.company_members m where m.company_id = inv.company_id and m.role in ('owner', 'manager');
   return inv.company_id;
@@ -151,6 +166,10 @@ begin
   update public.company_invites set waiting = false where code = invite_code;
   select name into cname from public.companies where id = inv.company_id;
   if yes then
+    -- One office per person: they may have been approved by another company in the meantime.
+    if exists (select 1 from public.company_members where profile_id = inv.used_by and role in ('owner', 'manager') and company_id <> inv.company_id) then
+      raise exception 'already in another office';
+    end if;
     -- If they joined as a technician meanwhile, they become the manager (the owner's row is never touched).
     insert into public.company_members (company_id, profile_id, role) values (inv.company_id, inv.used_by, 'manager')
       on conflict (company_id, profile_id) do update set role = 'manager' where public.company_members.role = 'technician';
