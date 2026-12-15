@@ -71,7 +71,7 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     await cara.fill('input[name=name]', 'Cara Client'); await cara.setInputFiles('.figfield input[type=file]', IMG('face'));
     await cara.waitForFunction(() => (document.querySelector('input[name=photo_override]')?.value || '').length > 5, null, { timeout: 90000 });
     await cara.check('input[name=agree]');
-    await cara.evaluate((c) => { const i = document.createElement('input'); i.type = 'hidden'; i.name = 'invite'; i.value = c; document.querySelector('form').appendChild(i); }, used);
+    await cara.evaluate((c) => { const i = document.createElement('input'); i.type = 'hidden'; i.name = 'invite'; i.value = c; document.querySelector('input[name=agree]').closest('form').appendChild(i); }, used);
     await cara.click('button:has-text("Create my profile")'); await cara.waitForSelector('.err', { timeout: 20000 });
     chk(/cannot be used any more/.test(await cara.locator('.err').first().textContent()) && sql(`select count(*) from pros where id='${uid('cara')}'`) === '0', 'forged used link in the sign-up form: refused, no profile saved');
 
