@@ -116,7 +116,7 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu
 .themed.light .seg{background:#fff;border-color:var(--pline)} .themed.light .seg button[aria-pressed="true"],.seg a[aria-pressed="true"]{background:#F4EDE5;color:#17171A}
 .themed.light .btn.ghost{background:#fff;color:#17171A;border-color:var(--pline)}
 .themed.light .inp{background:#fff;color:#17171A;border-color:var(--pline)}
-.themed.light .badge.ok{color:#17803F;border-color:rgba(23,128,63,.35);background:rgba(23,128,63,.07)}.themed.light .badge.cu{color:#9A4F1F}.themed.light .badge.n{color:#5D574F}.themed.light .badge.p{color:#9A5A00}.themed.light .lvl{filter:brightness(.62) saturate(1.3)}.themed.light .stars{color:#B86A2E}.themed.light .xs.mu2,.themed.light .mu2{color:#70665C}
+.themed.light .badge.ok{color:#17803F;border-color:rgba(23,128,63,.35);background:rgba(23,128,63,.07)}.themed.light .badge.cu{color:#9A4F1F}.themed.light .badge.n{color:#5D574F}.themed.light .badge.p{color:#9A5A00}.themed.light .lvl{filter:brightness(.62) saturate(1.3)}.themed.light .stars{color:#94501E}.themed.light .xs.mu2,.themed.light .mu2{color:#70665C}
 .phero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:20px;align-items:end;padding-block:26px 10px}
 @media (max-width:760px){.phero{grid-template-columns:1fr}}
 .phero .figbig{border-radius:24px;overflow:hidden;aspect-ratio:4/5;max-height:520px;width:100%;max-width:100%}
@@ -478,7 +478,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 [data-theme="light"] .badge.p{color:#9A5A00}
 [data-theme="light"] .badge.urg{color:#9A4F1F;background:rgba(192,138,98,.12)}
 [data-theme="light"] .live{color:#1E8A4F}
-[data-theme="light"] .stars{color:#B86A2E}
+[data-theme="light"] .stars{color:#94501E}
 [data-theme="light"] .tchip{color:#136B35}
 /* Light-theme contrast (inspector bots): the small MARKETPLACE word, the pro-page eyebrow line in the pro's own color
    (mixed with ink so any brand color stays readable) and the bottom booking bar, which was dark with dark text. */
@@ -1498,6 +1498,7 @@ form:has(.guest-wait) button:not([type=button]){display:none}
   .proj-head a,.coll span>a,.bk span>a:not([style]){display:inline-block;padding:7px 0;margin:-7px 0}
   label:not([class]):has(>input[type=radio]){padding-block:6px}
   a.lic-tag{padding-block:7px}
+  a.lic-tag.xs{padding-block:9px}
   summary.xs:not(.btn){padding-block:8px}
   label.grp-all{padding-block:7px}
   .clear-btn{min-width:32px;min-height:32px}
