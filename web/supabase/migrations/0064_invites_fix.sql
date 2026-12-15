@@ -50,8 +50,8 @@ create or replace function public.is_company_owner(cid uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.company_members where company_id = cid and profile_id = auth.uid() and role = 'owner');
 $$;
-revoke execute on function public.is_company_owner(uuid) from public, anon;
-grant execute on function public.is_company_owner(uuid) to authenticated;
+-- Used inside policies, which also run for visitors; false without a sign-in.
+grant execute on function public.is_company_owner(uuid) to anon, authenticated;
 
 drop policy if exists invites_staff on public.company_invites;
 drop policy if exists invites_read on public.company_invites;
@@ -104,9 +104,15 @@ create unique index if not exists company_members_one_tech on public.company_mem
 create unique index if not exists company_members_one_office on public.company_members (profile_id) where role in ('owner', 'manager');
 
 -- Team members read their own company even while it is being checked (technicians are not office staff).
+-- Checked through a function: a plain subquery on company_members would loop back through members_read into companies.
+create or replace function public.is_company_member(cid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.company_members where company_id = cid and profile_id = auth.uid());
+$$;
+-- Policies run for visitors too (public company pages), so anon may call it; it is false without a sign-in.
+grant execute on function public.is_company_member(uuid) to anon, authenticated;
 drop policy if exists companies_member_read on public.companies;
-create policy companies_member_read on public.companies for select
-  using (exists (select 1 from public.company_members m where m.company_id = companies.id and m.profile_id = auth.uid()));
+create policy companies_member_read on public.companies for select using (public.is_company_member(id));
 
 -- The admin switches on own jobs that waited for a license (the pro's own rule allowed only the pro to change them).
 drop policy if exists pcs_admin on public.pro_custom_services;

@@ -57,6 +57,8 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     chk(!sqlAs(uid('ivan'), `insert into company_members (company_id, profile_id, role) values ('${A}','${uid('ivan')}','technician')`).ok, 'a pro cannot add themself to a team');
     chk(!sqlAs(uid('cara'), `insert into pros (id, slug, display_name, trade, status, company_id) values ('${uid('cara')}','cara-${R}','Cara Client','plumbing','pending','${A}')`).ok, 'a new profile cannot start inside a company');
     chk(sql(`select count(*) from company_members where profile_id in ('${uid('ivan')}','${uid('cara')}')`) === '0', 'no team rows were made');
+    // reading companies and teams still works for everyone (no policy loops)
+    chk(['ivan', 'cara', 'olga'].every((n) => sqlAs(uid(n), 'select count(*) from companies c left join company_members m on m.company_id = c.id').ok), 'companies and teams can be read');
 
     // 2. Links that cannot be used say why, and the sign-up form does not join (or borrow a license) with them.
     const old = inv(A, 'technician'); sql(`update company_invites set expires_at = now() - interval '1 day' where code='${old}'`);
