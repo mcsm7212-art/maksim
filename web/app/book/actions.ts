@@ -56,7 +56,7 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
     if (svc && refPhoto?.service_id === svc.id && refPhoto.price != null) price = Number(refPhoto.price); // the price the pro showed for that job
     else if (svc) {
       const { data: ps } = await sb.from('pro_services').select('price').eq('pro_id', pro.id).eq('service_id', svc.id).maybeSingle();
-      price = roundPrice(Number(ps?.price ?? marketMid(svc)));
+      price = Number(ps?.price) > 0 ? Math.round(Number(ps!.price)) : roundPrice(marketMid(svc)); // the pro's own price exactly; the typical price only when none is set
     }
     // California: without a CSLB license only jobs under $1,000 with no permit (the same rule as search and the booking page).
     const co = (Array.isArray(pro.company) ? pro.company[0] : pro.company) as { license_no?: string | null } | null;

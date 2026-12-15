@@ -64,7 +64,9 @@ export async function submitReview(f: FormData) {
   const { me, sb } = await need();
   const { data: b } = await sb.from('bookings').select('id, pro_id, company_id, service_id, tier').eq('id', s(f, 'id')).maybeSingle();
   if (!b?.pro_id) return;
-  const score = (k: string) => Math.min(5, Math.max(1, Number(s(f, k)) || 5));
+  // A skipped rating is never saved as five stars: every skill needs a real 1–5 answer.
+  const score = (k: string) => { const v = Math.round(Number(s(f, k))); return v >= 1 && v <= 5 ? v : 0; };
+  if (!['punctuality', 'workmanship', 'cleanliness', 'communication', 'pricing'].every((k) => score(k))) return;
   const parts = (me.name || 'Client').trim().split(/\s+/);
   const author = parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0];
   const { data: r, error } = await sb.from('reviews').insert({
@@ -72,7 +74,7 @@ export async function submitReview(f: FormData) {
     punctuality: score('punctuality'), workmanship: score('workmanship'), cleanliness: score('cleanliness'), communication: score('communication'), pricing: score('pricing'),
     body: s(f, 'body').slice(0, 2000) || null,
     // A company job: the office is rated on its own, apart from the technician's work.
-    office_score: b.company_id && s(f, 'office') ? score('office') : null,
+    office_score: b.company_id && score('office') ? score('office') : null,
   }).select('id').single();
   if (!error && r) await sb.from('review_private').insert({ review_id: r.id, would_hire_again: s(f, 'again') !== '0' });
   revalidatePath('/account'); revalidatePath(`/orders/${b.id}`);

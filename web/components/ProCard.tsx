@@ -7,11 +7,13 @@ import Figure from './Figure';
 import { getLang } from '@/lib/i18n';
 import { makeT } from '@/lib/i18n-core';
 
-/** The pro's own price for a job, or the Bay Area typical price when the pro has not set one. One price, no levels. */
+/** True when the pro set their own price for this job (otherwise clients see the Bay Area typical price). */
+export const hasOwnPrice = (pro: Pro, serviceId: string) => Number(pro.services.find((x) => x.id === serviceId)?.price) > 0;
+/** The pro's own price for a job, exactly as the pro set it, or the rounded Bay Area typical price when the pro has not set one. One price, no levels. */
 export function priceFor(pro: Pro, serviceId: string, _tier?: unknown): number | null {
   const s = serviceById(serviceId); if (!s) return null;
-  const own = pro.services.find((x) => x.id === serviceId)?.price;
-  return roundPrice(own ?? marketMid(s));
+  const own = Number(pro.services.find((x) => x.id === serviceId)?.price);
+  return own > 0 ? Math.round(own) : roundPrice(marketMid(s));
 }
 
 export default async function ProCard({ pro, serviceId, saved, reasons }: { pro: Pro; serviceId?: string | null; tier?: unknown; saved?: boolean; reasons?: string[] }) {

@@ -148,7 +148,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
               {b.status === 'done' && !rated.has(b.id) && <form action={rateClient} className="list" style={{ gridColumn: '1/-1', gap: 8 }}>
                 <input type="hidden" name="booking" value={b.id} /><input type="hidden" name="client" value={b.client_id} />
                 <b className="sm">{tr('Rate this client (private, only pros see it)')}</b>
-                <div className="row2">{[['agreements', 'Kept agreements'], ['access', 'Access to the job'], ['payment', 'Paid on time']].map(([k, l]) => <label key={k} className="f">{tr(l)}<select className="inp" name={k} defaultValue="5">{[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>)}</div>
+                <div className="row2">{[['agreements', 'Kept agreements'], ['access', 'Access to the job'], ['payment', 'Paid on time']].map(([k, l]) => <label key={k} className="f">{tr(l)}<select className="inp" name={k} defaultValue="" required><option value="" disabled>{tr('Your rating')}</option>{[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>)}</div>
                 <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Save rating')}</button>
                 <span className="mu xs">{tr('The client’s review of you is published once you both have rated.')}</span>
               </form>}
@@ -237,8 +237,8 @@ export default async function Account({ searchParams }: { searchParams: Promise<
               <form action={submitReview} className="list">
                 <input type="hidden" name="id" value={b.id} />
                 <b>{tr('Rate {name}', { name: b.pro.display_name })}</b>
-                {SKILLS.map(([k, l]) => <label key={k} className="f">{tr(l)}<select className="inp" name={k} defaultValue="5">{[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{'★'.repeat(n)} {n}</option>)}</select></label>)}
-                {b.company && <label className="f">{tr('How did the office of {name} organize the visit?', { name: b.company.name })}<select className="inp" name="office" defaultValue="5">{[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{'★'.repeat(n)} {n}</option>)}</select></label>}
+                {SKILLS.map(([k, l]) => <label key={k} className="f">{tr(l)}<select className="inp" name={k} defaultValue="" required><option value="" disabled>{tr('Your rating')}</option>{[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{'★'.repeat(n)} {n}</option>)}</select></label>)}
+                {b.company && <label className="f">{tr('How did the office of {name} organize the visit?', { name: b.company.name })}<select className="inp" name="office" defaultValue=""><option value="">{tr('Your rating')}</option>{[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{'★'.repeat(n)} {n}</option>)}</select></label>}
                 <label className="f">{tr('What went well or wrong?')}<textarea className="inp" name="body" maxLength={2000} /></label>
                 <label className="f">{tr('Would you hire again? (private)')}<select className="inp" name="again"><option value="1">{tr('Yes')}</option><option value="0">{tr('No')}</option></select></label>
                 <button className="btn">{tr('Post review')}</button>
