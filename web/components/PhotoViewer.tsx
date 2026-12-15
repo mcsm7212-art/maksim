@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { photoNeedsLicense, serviceById, usd } from '@/lib/catalog';
+import { LICENSE_WHY, licenseReason, serviceById, usd } from '@/lib/catalog';
 import { svcName } from '@/lib/i18n-base';
 import { DURATIONS, monthLabel, thumbOf, WARRANTIES, type WorkPhoto } from '@/lib/photo-info';
 import { useLang, useT } from './I18n';
@@ -19,6 +19,7 @@ type Props = {
 };
 type View = { s: number; x: number; y: number };
 const FIT: View = { s: 1, x: 0, y: 0 };
+const DOUBLE = 300; // ms between two taps or clicks that make a double tap (zoom)
 const SVG = (d: string, size = 20) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden dangerouslySetInnerHTML={{ __html: d }} />;
 const I = {
   prev: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -34,7 +35,10 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
   const [v, setV] = useState<View>(FIT);
   // Size of the photo once it has loaded, remembered with its id: a new photo is "not loaded" at once, with no reset step.
   const [ld, setLd] = useState<{ id: string; w: number; h: number } | null>(null);
-  const [info, setInfo] = useState(true);
+  // One tap on the photo: details and thumbnails hide, the photo gets the whole screen (zoom still works);
+  // the price and "Ask for a job like this" stay in a slim bar. Another tap brings the details back.
+  const [focus, setFocus] = useState(false);
+  const info = !focus;
   const [more, setMore] = useState(false);
   const [fs, setFs] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -121,11 +125,32 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
   const gesture = useRef<{ x0: number; y0: number; moved: boolean; pinch?: { d: number; s: number }; t0: number } | null>(null);
   const lastTap = useRef<{ t: number; x: number; y: number } | null>(null);
   const tapZoomed = useRef(0); // some phones also send a double-click after a double tap: don't zoom back out
+  // A single tap waits a moment: a second tap within DOUBLE ms makes it a double tap (zoom) instead.
+  // The wait is a little longer than the double-tap window, so a double tap never also hides the details.
+  const tapTimer = useRef<number | null>(null);
+  const focusRef = useRef(focus); focusRef.current = focus;
+  const tapFired = useRef<{ t: number; prev: boolean } | null>(null); // a slow double-click: undo the single click it started with
+  const cancelTap = () => { if (tapTimer.current) { window.clearTimeout(tapTimer.current); tapTimer.current = null; } };
+  const singleTap = () => {
+    cancelTap(); const at = Date.now();
+    tapTimer.current = window.setTimeout(() => { tapTimer.current = null; const prev = focusRef.current; tapFired.current = { t: at, prev }; setFocus(!prev); }, DOUBLE + 40);
+  };
+  // a double-click slower than DOUBLE (the computer's own setting can be up to ~500 ms): put the details back as they were
+  const undoTap = () => { const f = tapFired.current; tapFired.current = null; if (f && Date.now() - f.t < 550) setFocus(f.prev); };
+  useEffect(() => () => cancelTap(), []);
+  useEffect(() => { cancelTap(); lastTap.current = null; tapFired.current = null; }, [i]); // another photo: no tap carries over
+  // the stage changes size when the details hide or show: keep the zoomed photo inside it
+  useEffect(() => { setV((cur) => clamp(cur)); }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
+  // "Why?" in the big-photo bar shows the details: move keyboard focus to the license note
+  const licNote = useRef<HTMLDivElement>(null); const toLicNote = useRef(false);
+  useEffect(() => { if (!focus && toLicNote.current) { toLicNote.current = false; licNote.current?.focus(); } }, [focus]);
   const [panning, setPanning] = useState(false);
   const local = (e: { clientX: number; clientY: number }) => { const r = stage.current!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const onDown = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest('button')) return;
+    cancelTap(); // a new touch: the tap before it does not hide the details in the middle of a pinch or drag
     stage.current?.setPointerCapture(e.pointerId); ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.current.size === 2) lastTap.current = null;
     if (ptrs.current.size === 1) gesture.current = { x0: e.clientX, y0: e.clientY, moved: false, t0: Date.now() };
     if (ptrs.current.size === 2) { const [a, b] = [...ptrs.current.values()]; gesture.current = { ...(gesture.current ?? { x0: 0, y0: 0, t0: 0 }), moved: true, pinch: { d: Math.hypot(a.x - b.x, a.y - b.y), s: vRef.current.s } }; }
     if (vRef.current.s > 1) setPanning(true);
@@ -139,7 +164,7 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
       zoomAt(g.pinch.s * (Math.hypot(a.x - b.x, a.y - b.y) / g.pinch.d), (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
       return;
     }
-    if (Math.hypot(e.clientX - g.x0, e.clientY - g.y0) > 6) g.moved = true;
+    if (Math.hypot(e.clientX - g.x0, e.clientY - g.y0) > 6) { g.moved = true; lastTap.current = null; }
     if (vRef.current.s > 1) setV((cur) => clamp({ ...cur, x: cur.x + e.clientX - prev.x, y: cur.y + e.clientY - prev.y }));
   };
   const onUp = (e: React.PointerEvent) => {
@@ -148,11 +173,17 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
     setPanning(false); gesture.current = null; if (!g) return;
     const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
     if (!g.pinch && vRef.current.s <= 1.02 && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) { go(i + (dx < 0 ? 1 : -1)); return; }
-    if (!g.moved && e.pointerType !== 'mouse') { // double tap
+    if (g.moved || g.pinch) { lastTap.current = null; return; }
+    if (e.pointerType !== 'mouse') { // double tap zooms, a single tap makes the photo big
       const now = Date.now(); const lt = lastTap.current;
-      if (lt && now - lt.t < 320 && Math.hypot(lt.x - e.clientX, lt.y - e.clientY) < 30) { lastTap.current = null; tapZoomed.current = now; toggleZoom(local(e)); }
-      else lastTap.current = { t: now, x: e.clientX, y: e.clientY };
-    }
+      if (lt && now - lt.t < DOUBLE && Math.hypot(lt.x - e.clientX, lt.y - e.clientY) < 30) { lastTap.current = null; tapZoomed.current = now; cancelTap(); toggleZoom(local(e)); }
+      else { lastTap.current = { t: now, x: e.clientX, y: e.clientY }; singleTap(); }
+    } else if (e.button === 0) singleTap(); // a double-click cancels it and zooms instead
+  };
+  // The system took the touch away (a call, a system gesture): forget it, it is not a tap.
+  const onCancel = (e: React.PointerEvent) => {
+    ptrs.current.delete(e.pointerId); lastTap.current = null;
+    if (ptrs.current.size === 0) { setPanning(false); gesture.current = null; }
   };
   const toggleZoom = (pt?: { x: number; y: number }) => { if (vRef.current.s > 1.05) setV(FIT); else zoomAt(Math.max(2.5, Math.min(maxS(), 1 / fitK())), pt?.x, pt?.y); };
 
@@ -170,7 +201,9 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
   ].filter(Boolean) as string[];
   const zoomPct = Math.round(v.s * 100);
   const alt = [kind, title, p.caption].filter(Boolean).join(' · ') || t('Work photo {n} of {m}', { n: i + 1, m: n });
-  const noLicense = Boolean(askSlug) && !licensed && photoNeedsLicense(p, svc);
+  const why = askSlug && !licensed ? licenseReason(p, svc) : null; // the job needs a CSLB license this pro does not have
+  const noLicense = Boolean(why);
+  const askHref = askSlug ? `/book?pro=${encodeURIComponent(askSlug)}&ref=photo:${p.id}${svc ? `&svc=${svc.id}` : ''}` : '';
   const hasInfo = Boolean(title || kind || p.price != null || facts.length || p.materials || p.caption || svc || askSlug);
 
   return createPortal(
@@ -182,13 +215,13 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
         <button type="button" className="phv-b" onClick={() => zoomAt(v.s * 1.5)} disabled={v.s >= maxS() - 0.01} aria-label={t('Zoom in')} title={t('Zoom in')}>{SVG(I.plus)}</button>
         <button type="button" className="phv-b phv-wide" onClick={oneToOne} aria-label={t('Actual size')} title={t('Actual size')}>1:1</button>
         {canFs && <button type="button" className="phv-b phv-wide" onClick={toggleFs} aria-label={t(fs ? 'Exit full screen' : 'Full screen')} title={t(fs ? 'Exit full screen' : 'Full screen')}>{SVG(fs ? I.unfull : I.full)}</button>}
-        {hasInfo && <button type="button" className="phv-b" onClick={() => setInfo((x) => !x)} aria-pressed={info} aria-label={t('Job details')} title={t('Job details')}>{SVG(I.info)}</button>}
+        {hasInfo && <button type="button" className="phv-b" onClick={() => setFocus((x) => !x)} aria-pressed={info} aria-label={t('Job details')} title={t('Job details')}>{SVG(I.info)}</button>}
         <button type="button" className="phv-b" onClick={close} aria-label={t('Close')} title={t('Close')}>{SVG(I.close)}</button>
       </div>
 
       <div ref={stage} className={`phv-stage${v.s > 1 ? ' zoomed' : ''}${panning ? ' panning' : ''}`}
-        onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
-        onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest('button') && Date.now() - tapZoomed.current > 700) toggleZoom(local(e)); }}>
+        onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}
+        onDoubleClick={(e) => { if ((e.target as HTMLElement).closest('button')) return; cancelTap(); if (Date.now() - tapZoomed.current > 700) { undoTap(); toggleZoom(local(e)); } }}>
         {!loaded && <img className="phv-img phv-ph" src={thumbOf(p.url)} alt="" aria-hidden />}
         <img key={p.id} className="phv-img" src={p.url} alt={alt} draggable={false}
           style={{ transform: `translate(${v.x}px, ${v.y}px) scale(${v.s})`, opacity: loaded ? 1 : 0 }}
@@ -198,7 +231,7 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
           <button type="button" className="phv-nav prev" onClick={() => go(i - 1)} aria-label={t('Previous photo')}>{SVG(I.prev, 26)}</button>
           <button type="button" className="phv-nav next" onClick={() => go(i + 1)} aria-label={t('Next photo')}>{SVG(I.next, 26)}</button>
         </>}
-        {v.s <= 1 && <span className="phv-hint" aria-hidden>{t('Double-click or scroll to zoom')}</span>}
+        {v.s <= 1 && <span className="phv-hint" aria-hidden>{t(focus ? 'Click: show the details · double-click or scroll: zoom' : 'Click: bigger photo · double-click or scroll: zoom')}</span>}
       </div>
 
       {info && hasInfo && (
@@ -222,13 +255,22 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
           </div>
           {/* California: a job of $1,000+ or with a permit needs a CSLB license; such a photo of an unlicensed pro cannot be booked from here. */}
           {askSlug && (noLicense
-            ? <div className="phv-lic" role="note"><span>{t('This job needs a CSLB contractor license ($1,000 or more, or a permit). This pro has no license, so it cannot be booked with them.')}</span>
+            ? <div className="phv-lic" role="note" ref={licNote} tabIndex={-1}><span>{t(LICENSE_WHY[why!])}</span>
                 {svc && <Link href={`/search?svc=${svc.id}`} onClick={() => closeRef.current()}>{t('Find a licensed pro for this job')} →</Link>}</div>
-            : <Link className="phv-ask" href={`/book?pro=${encodeURIComponent(askSlug)}&ref=photo:${p.id}${svc ? `&svc=${svc.id}` : ''}`} onClick={() => closeRef.current()}>{t('Ask for a job like this')}</Link>)}
+            : <Link className="phv-ask" href={askHref} onClick={() => closeRef.current()}>{t('Ask for a job like this')}</Link>)}
+        </div>
+      )}
+      {/* Big-photo mode: only what the client needs to decide stays on screen. */}
+      {focus && hasInfo && (title || p.price != null || askSlug) && (
+        <div className="phv-mini">
+          <div className="phv-mini-t">{title && <b>{title}</b>}{p.price != null && <span className="phv-mini-p">{usd(p.price)}</span>}</div>
+          {askSlug && (noLicense
+            ? <button type="button" className="phv-mini-lic" onClick={() => { toLicNote.current = true; setFocus(false); }}>⚠ {t('Needs a CSLB license')} · {t('Why?')}</button>
+            : <Link className="phv-ask" href={askHref} onClick={() => closeRef.current()}>{t('Ask for a job like this')}</Link>)}
         </div>
       )}
 
-      {n > 1 && <Strip photos={photos} i={i} go={go} t={t} />}
+      {n > 1 && !focus && <Strip photos={photos} i={i} go={go} t={t} />}
     </div>,
     document.body,
   );

@@ -72,6 +72,12 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  // client books solo pro by slot
  await c.goto(B+'/search?svc=faucet-replacement');await c.click('text=Max Solo');await c.waitForURL(/pro\//);if((await c.locator('.works img').count())!==2)throw new Error('work photos not on public page');step('public page shows real photo + 2 work photos');await c.screenshot({path:D+'e_pro.png',fullPage:true});
  await c.locator('.works .work').first().click();await c.waitForSelector('.phv');if((await c.locator('.phv-title').textContent())!=='50-gallon water heater replacement'||(await c.locator('.phv-price b').textContent())!=='$2,400')throw new Error('viewer does not show the job details');
+ // one tap: details and thumbnails hide, the photo gets the screen; the price and the ask button stay; another tap brings the details back
+ {const h0=(await c.locator('.phv-stage').boundingBox()).height;await c.locator('.phv-stage').tap();await c.waitForSelector('.phv-mini');
+  if(await c.locator('.phv-info').count()||await c.locator('.phv-strip').count())throw new Error('one tap did not hide the details');
+  if(!(await c.locator('.phv-mini').textContent()).includes('$2,400')||await c.locator('.phv-mini .phv-ask').count()!==1)throw new Error('big photo lost the price or the ask button');
+  if((await c.locator('.phv-stage').boundingBox()).height<h0+80)throw new Error('photo did not get bigger');
+  await c.locator('.phv-stage').tap();await c.waitForSelector('.phv-info');if(await c.locator('.phv-mini').count())throw new Error('second tap did not bring the details back')}
  await c.keyboard.press('ArrowRight');if(!/2/.test(await c.locator('.phv-count').textContent()))throw new Error('arrow does not change photo');await c.keyboard.press('Escape');await c.waitForSelector('.phv',{state:'detached'});
  // "Ask for a job like this": the request starts with the job type of the photo, even one missing from the pro's price list
  const proUrl=c.url();await c.locator('.works .work').first().click();await c.waitForSelector('.phv');
