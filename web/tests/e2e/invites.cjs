@@ -161,7 +161,7 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     const pat = await user(b, em('pat'), 'Pat Office');
     for (const c of [pa, pb]) { await pat.goto(B + '/invite/' + c); await pat.click('button:has-text("Accept and send to the owner")'); await pat.waitForURL(/joined=wait/); }
     await olga.goto(B + '/business'); await olga.click('.wait-mgr:has-text("Pat Office") button:has-text("Approve")'); await olga.waitForURL(/manager=yes/);
-    await bob.goto(B + '/business'); await bob.click('.wait-mgr:has-text("Pat Office") button:has-text("Approve")'); await bob.waitForURL(/error=/);
+    await bob.goto(B + '/business'); await bob.click('.wait-mgr:has-text("Pat Office") button:has-text("Approve")'); await bob.waitForURL(/error=/); await bob.waitForSelector('.err');
     chk(/already works in another company office/.test(await main(bob)) && sql(`select string_agg(role, ',') from company_members where profile_id='${uid('pat')}'`) === 'manager', 'second approval refused: Pat manages one office only', await main(bob));
 
     // 6. A person without a pro profile with a technician link goes to the sign-up form and joins at the end.
