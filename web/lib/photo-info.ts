@@ -38,3 +38,9 @@ export function monthLabel(ym: string | null | undefined, lang: string): string 
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 15));
   return new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(d);
 }
+
+/** Upload time in ms from the file name (work-1795396089127-xghql.jpg); 0 when the name has none. */
+export const photoStamp = (url: string) => Number(url.match(/-(\d{12,14})-[a-z0-9]+(?:\.t)?\.jpg/)?.[1] ?? 0);
+/** Newest upload first; photos sent together keep the order the pro picked them in (they share one created_at). */
+export const byUpload = (a: { created_at: string; url: string; id: string }, b: { created_at: string; url: string; id: string }) =>
+  b.created_at.localeCompare(a.created_at) || photoStamp(a.url) - photoStamp(b.url) || a.id.localeCompare(b.id);

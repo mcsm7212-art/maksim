@@ -34,13 +34,17 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const estimate = Boolean(sp.estimate) && Boolean(pro);
   const mode = estimate ? 'estimate' : pro ? 'book' : 'company';
   const trade = (pro ?? company)!.trade;
-  const svcOptions = pro ? pro.services.map((s) => serviceById(s.id)!).filter(Boolean) : SERVICES.filter((s) => s.trade === trade);
   // "I have the same problem": the work example the client started from.
   const [refKind, refId] = (sp.ref ?? '').split(':');
   const refPost = refKind === 'post' && refId ? await postById(refId) : null;
-  const refPhoto = refKind === 'photo' && refId && isLive() ? (await (await supabaseServer()).from('pro_photos').select('id, url, kind, service_id').eq('id', refId).maybeSingle()).data : null;
+  const refPhoto = refKind === 'photo' && refId && isLive() ? (await (await supabaseServer()).from('pro_photos').select('id, url, kind, service_id, title').eq('id', refId).maybeSingle()).data : null;
+  // The job is picked for the client: from the link, or from the job type the pro set on the photo.
+  const tradeSvcs = SERVICES.filter((s) => s.trade === trade);
   const svcId = sp.svc ?? refPhoto?.service_id ?? undefined;
   const svc = svcId ? serviceById(svcId) : undefined;
+  const proSvcs = pro ? pro.services.map((s) => serviceById(s.id)!).filter(Boolean) : tradeSvcs;
+  // A job from the pro's own photo is offered even if it is missing from the pro's price list.
+  const svcOptions = svc && pro && !proSvcs.some((s) => s.id === svc.id) ? [svc, ...proSvcs] : proSvcs;
   const days = pro ? dayViews(pro, tr) : [];
   const slots = days.flatMap((d) => d.slots.map((x) => x.iso));
   const guest = isLive() && !(await getMe());
@@ -91,7 +95,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       </div>}
       {(refPost || refPhoto) && <div className="card refwork" style={{ marginBottom: 16 }}>
         <img src={refPost?.photos[0] ?? refPhoto?.url ?? ''} alt="" />
-        <span><span className="mu xs">{tr('Like this job of {name}', { name: pro?.name.split(' ')[0] ?? name })}</span><br />{refPost?.body ? <span className="sm">{refPost.body.slice(0, 160)}</span> : svc && <b>{svcName(svc, lang)}</b>}</span>
+        <span><span className="mu xs">{tr('Like this job of {name}', { name: pro?.name.split(' ')[0] ?? name })}</span><br />{refPost?.body ? <span className="sm">{refPost.body.slice(0, 160)}</span> : refPhoto?.title ? <b>{refPhoto.title}</b> : svc && <b>{svcName(svc, lang)}</b>}</span>
       </div>}
       {/* Paused pro (bots: "no free day to pick"): say why the calendar is empty and offer the ways that still work. */}
       {paused && <div className="card formcard paused-book" role="status" style={{ marginBottom: 16 }}>

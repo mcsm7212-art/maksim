@@ -2564,5 +2564,7 @@ const ES: Record<string, string> = {
 "Write the price as a number of dollars, for example 2400.": "Escribe el precio como un número de dólares, por ejemplo 2400.",
 "Pick the month from the list.": "Elige el mes de la lista.",
 "The month cannot be in the future.": "El mes no puede ser futuro.",
+"Picked from what you wrote above. Change it if it is wrong.": "Elegido según lo que escribió arriba. Cámbielo si no es correcto.",
+"A client who taps “Ask for a job like this” gets this job already chosen, and sees its typical price.": "El cliente que toca «Pedir un trabajo así» ya tendrá este trabajo elegido y verá su precio habitual.",
 };
 export default ES;

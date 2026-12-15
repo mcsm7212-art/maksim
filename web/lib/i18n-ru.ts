@@ -2564,5 +2564,7 @@ const RU: Record<string, string> = {
 "Write the price as a number of dollars, for example 2400.": "Напишите цену числом в долларах, например 2400.",
 "Pick the month from the list.": "Выберите месяц из списка.",
 "The month cannot be in the future.": "Месяц не может быть в будущем.",
+"Picked from what you wrote above. Change it if it is wrong.": "Выбрано по тому, что вы написали выше. Поменяйте, если не так.",
+"A client who taps “Ask for a job like this” gets this job already chosen, and sees its typical price.": "Когда клиент нажмёт «Хочу такую же работу», в заявке уже будет выбрана эта работа, и он увидит её обычную цену.",
 };
 export default RU;

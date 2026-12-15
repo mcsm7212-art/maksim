@@ -1,7 +1,9 @@
 'use client';
-import { useActionState } from 'react';
+import { useActionState, useMemo, useState } from 'react';
 import { savePhotoDetails } from '@/app/account/actions';
+import { SERVICES } from '@/lib/catalog';
 import { DURATIONS, WARRANTIES } from '@/lib/photo-info';
+import { rank } from '@/lib/search';
 import { useT } from './I18n';
 
 export type PhotoRow = {
@@ -15,22 +17,34 @@ export default function PhotoDetailsForm({ p, services, cities }: { p: PhotoRow;
   const [st, act, busy] = useActionState(savePhotoDetails, {});
   const thisMonth = new Date().toISOString().slice(0, 7);
   const id = (k: string) => `pd-${p.id}-${k}`;
+  // The job type is what a client's request starts with ("Ask for a job like this"). While the pro has not picked one,
+  // it follows the title: "Water softener installation" picks that job. The pro sees it and can change it.
+  const pool = useMemo(() => { const ids = new Set(services.map((s) => s.id)); return SERVICES.filter((s) => ids.has(s.id)); }, [services]);
+  const [svc, setSvc] = useState(p.service_id ?? '');
+  const [auto, setAuto] = useState(!p.service_id);
+  const [guessed, setGuessed] = useState(false);
+  const fromTitle = (title: string) => {
+    if (!auto) return;
+    const h = rank(pool, title); const best = h[0] && (h.length === 1 || h[0].score > h[1].score) ? h[0].s.id : '';
+    setSvc(best); setGuessed(Boolean(best));
+  };
   return (
     <form action={act} className="pd-form">
       <input type="hidden" name="id" value={p.id} />
       <p className="mu xs" style={{ margin: 0 }}>✎ {t('Write in English: clients read your profile in English. Everything here is optional.')}</p>
       <label className="f" htmlFor={id('title')}>{t('What was done')}
-        <input id={id('title')} className="inp" name="title" maxLength={80} defaultValue={p.title ?? ''} placeholder={t('e.g. 50-gallon water heater replacement')} /></label>
+        <input id={id('title')} className="inp" name="title" maxLength={80} defaultValue={p.title ?? ''} placeholder={t('e.g. 50-gallon water heater replacement')}
+          onChange={(e) => fromTitle(e.target.value)} /></label>
       <div className="pd-two">
-        <label className="f" htmlFor={id('price')}>{t('Price of the job, $')}
-          <input id={id('price')} className="inp" name="price" inputMode="numeric" maxLength={9} defaultValue={p.price ?? ''} placeholder="2400" />
-          <span className="mu xs">{t('Total the client paid for labor and parts. Leave empty to not show it.')}</span></label>
         <label className="f" htmlFor={id('service')}>{t('Job type')}
-          <select id={id('service')} className="inp" name="service" defaultValue={p.service_id ?? ''}>
+          <select id={id('service')} className="inp" name="service" value={svc} onChange={(e) => { setSvc(e.target.value); setAuto(false); setGuessed(false); }}>
             <option value="">{t('Not chosen')}</option>
             {services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
-          <span className="mu xs">{t('Clients then see the typical price of this job next to yours.')}</span></label>
+          <span className="mu xs">{guessed ? `✓ ${t('Picked from what you wrote above. Change it if it is wrong.')} ` : ''}{t('A client who taps “Ask for a job like this” gets this job already chosen, and sees its typical price.')}</span></label>
+        <label className="f" htmlFor={id('price')}>{t('Price of the job, $')}
+          <input id={id('price')} className="inp" name="price" inputMode="numeric" maxLength={9} defaultValue={p.price ?? ''} placeholder="2400" />
+          <span className="mu xs">{t('Total the client paid for labor and parts. Leave empty to not show it.')}</span></label>
       </div>
       <div className="pd-two">
         <label className="f" htmlFor={id('city')}>{t('City')}

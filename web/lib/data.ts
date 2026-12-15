@@ -6,6 +6,7 @@ import { serviceById, type Tier, type Trade } from './catalog';
 import { atPacific, pacificParts } from './time';
 import { accentFromUniform, baseFor } from './colors';
 import { DEMO_COMPANIES, DEMO_PROS } from './demo';
+import { byUpload } from './photo-info';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
 import type { Base, Company, Pro, Review } from './types';
@@ -37,7 +38,7 @@ function mapPro(p: Row, stats?: Row): Pro {
   return {
     id: p.id, slug: p.slug, name: p.display_name, company, trade: p.trade as Trade, customTrade: p.custom_trade ?? null, tiers: p.tiers, years: p.years_exp ?? 0,
     area: p.area ?? '', bio: p.bio ?? '', experience: p.experience ?? '', skillTags: p.skills ?? [],
-    photos: (p.pro_photos ?? []).filter((x: Row) => x.kind === 'portfolio' || x.public).sort((a: Row, b: Row) => b.created_at.localeCompare(a.created_at)).map((x: Row) => ({ id: x.id, url: x.url, caption: x.caption, kind: x.kind, title: x.title ?? null, price: x.price ?? null, city: x.city ?? null,
+    photos: (p.pro_photos ?? []).filter((x: Row) => x.kind === 'portfolio' || x.public).sort(byUpload).map((x: Row) => ({ id: x.id, url: x.url, caption: x.caption, kind: x.kind, title: x.title ?? null, price: x.price ?? null, city: x.city ?? null,
       doneMonth: x.done_month ?? null, duration: x.duration ?? null, warranty: x.warranty ?? null, permit: x.permit ?? null, materials: x.materials ?? null, serviceId: x.service_id ?? null })), languages: p.languages ?? [], license: company?.license ?? (p.license_status === 'verified' ? p.license_no : null), // a typed number counts only after NovaFides checked it with CSLB
     verified: { license: p.license_status === 'verified', id: p.id_verified, insured: p.insured },
     licenseState: company?.license ? 'verified' : (['verified', 'pending', 'expired'].includes(p.license_status) ? p.license_status : 'none'),
