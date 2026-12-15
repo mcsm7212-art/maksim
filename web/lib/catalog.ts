@@ -61,9 +61,17 @@ export const marketMid = (s: Service) => (s.lo + s.hi) / 2;
 export const licenseNeeded = (s: Service, price?: number | null) => s.permit || (price && price > 0 ? price : marketMid(s)) >= 1000;
 /** Can this pro take the job? A CSLB license in a licensed trade (not handyman) covers it; without one only jobs under $1,000 with no permit. Same rule as search. */
 export const canTakeJob = (p: { trade: Trade; license?: string | null }, s: Service, price?: number | null) => (p.trade !== 'handyman' && Boolean(p.license)) || !licenseNeeded(s, price);
-/** Why a work photo's job needs a CSLB license: a permit (the photo says one was pulled, or the job type always needs one), or the price ($1,000+). */
-export const licenseReason = (ph: { permit?: boolean | null; price?: number | null }, s?: Service | null): 'permit' | 'price' | null =>
-  ph.permit || s?.permit ? 'permit' : photoNeedsLicense(ph, s) ? 'price' : null;
+/** Why a work photo's job needs a CSLB license: a permit (the photo says one was pulled, or the job type always needs one),
+ *  its price ($1,000+), or — when the photo has no price — the usual price of that kind of job. */
+export type LicenseWhy = 'permit' | 'price' | 'usual';
+export const licenseReason = (ph: { permit?: boolean | null; price?: number | null }, s?: Service | null): LicenseWhy | null =>
+  ph.permit || s?.permit ? 'permit' : !photoNeedsLicense(ph, s) ? null : ph.price && ph.price > 0 ? 'price' : 'usual';
+/** The license note for a client, by reason ({name} = the pro, or "This pro"). */
+export const LICENSE_WHY: Record<LicenseWhy, string> = {
+  permit: 'This job needs a city permit, and with a permit California requires a CSLB contractor license. This pro has no license, so it cannot be booked with them.',
+  price: 'This job costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. This pro has no license, so it cannot be booked with them.',
+  usual: 'This kind of job usually costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. This pro has no license, so it cannot be booked with them.',
+};
 /** A work photo shows a job that needs a CSLB license: a permit was pulled, or the job (its own price, else the typical one) is $1,000 or more. */
 export const photoNeedsLicense = (ph: { permit?: boolean | null; price?: number | null }, s?: Service | null) =>
   Boolean(ph.permit) || (s ? licenseNeeded(s, ph.price) : (ph.price ?? 0) >= 1000);
