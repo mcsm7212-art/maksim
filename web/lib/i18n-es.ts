@@ -2487,5 +2487,6 @@ const ES: Record<string, string> = {
 "This page did not load.": "Esta página no cargó.",
 "Check your connection and try again. Your data is safe.": "Revise su conexión e inténtelo de nuevo. Sus datos están a salvo.",
 "Try again": "Intentar de nuevo",
+"Does not take messages from colleagues right now": "Ahora no acepta mensajes de colegas",
 };
 export default ES;

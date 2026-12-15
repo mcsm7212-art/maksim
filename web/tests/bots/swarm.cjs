@@ -476,8 +476,10 @@ async function sendProTo(t, bots) {
     await sel.selectOption(pick(opts));
     await t.page.fill('details.send-pro input[name=note]', pick(['My go-to pro, fair price.', 'Did great work for me last month.', 'Рекомендую, работает аккуратно.', 'Muy recomendado, puntual.']));
     await t.click(t.btn(t.L('Send in a chat'), 'details.send-pro'), { wait: 800 });
+    // Either the chat opens or the form says why not (a refusal with a clear reason is the site working).
+    await Promise.race([t.page.waitForURL(/\/messages\/[0-9a-f-]{36}/, { timeout: 15000 }), t.page.locator('details.send-pro .err').first().waitFor({ timeout: 15000 })]).catch(() => {});
     if (await t.has('details.send-pro .err')) { t.log(`send said: ${(await t.page.locator('details.send-pro .err').first().innerText()).trim()}`); return; }
-    await t.page.waitForURL(/\/messages\/[0-9a-f-]{36}/, { timeout: 15000 });
+    await t.page.waitForURL(/\/messages\/[0-9a-f-]{36}/, { timeout: 3000 });
     if (!(await t.has('a.chat-link'))) throw new Error('the pro link did not show in the chat');
   });
 }

@@ -10,7 +10,7 @@ import { setColleagueChat, toggleColleague } from '@/app/account/work/actions';
 import { getMe } from '@/lib/auth';
 import { tradeLabel, type Trade } from '@/lib/catalog';
 import { getLang, getT } from '@/lib/i18n';
-import { friendsFeed, myFriends, type Friend } from '@/lib/social';
+import { closedToMe, friendsFeed, myFriends, type Friend } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
@@ -51,6 +51,11 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   const { data: hPros } = hIds.length ? await sb.from('pros').select('id, slug, display_name, trade, custom_trade, photo_url, accent, area, online_until').in('id', hIds) : { data: [] as any[] };
   const helpers = (hRows ?? []).flatMap((h) => { const p = (hPros ?? []).find((x: any) => x.id === h.helper_id); return p ? [{ note: h.note as string, f: { id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: p.custom_trade, photoUrl: p.photo_url, accent: p.accent ?? '#B57A50', area: p.area, online: Boolean(p.online_until && new Date(p.online_until) > new Date()), kind: 'outgoing' } as Friend }] : []; });
   const helperSet = new Set(hIds);
+  // Pros who switched off messages from colleagues: show that instead of a 💬 button that leads nowhere.
+  const noChat = await closedToMe([...friends.map((f) => f.id), ...hIds]);
+  const ChatBtn = ({ f, wide }: { f: { id: string; slug: string }; wide?: boolean }) => noChat.has(f.id)
+    ? <span className="mu xs" title={tr('Does not take messages from colleagues right now')} aria-label={tr('Does not take messages from colleagues right now')}>🔕</span>
+    : <form action={startChat}><input type="hidden" name="pro" value={f.slug} /><button className="btn ghost sm" title={tr('Message')}>💬{wide ? ` ${tr('Message')}` : ''}</button></form>;
   const byTrade = new Map<string, typeof helpers>();
   for (const h of helpers) { const k = label(h.f); byTrade.set(k, [...(byTrade.get(k) ?? []), h]); }
 
@@ -107,7 +112,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
           <div className="card fr-box">
             <b><Link href="/friends?tab=friends">{tr('Friends')}</Link> <span className="mu sm">({friends.length})</span></b>
             {friends.slice(0, 8).map((f) => <Person key={f.id} f={f}>
-              <form action={startChat}><input type="hidden" name="pro" value={f.slug} /><button className="btn ghost sm" title={tr('Message')}>💬</button></form>
+              <ChatBtn f={f} />
             </Person>)}
             {!friends.length && <span className="mu sm">{tr('No friends yet.')}</span>}
             <Link className="xs" href="/friends?tab=friends">{tr(friends.length > 8 ? 'All friends' : 'Find and add friends')} →</Link>
@@ -141,7 +146,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
           <div className="card fr-box">
             <b>{tr('Friends')} <span className="mu sm">({friends.length})</span></b>
             {friends.map((f) => <Person key={f.id} f={f}>
-              <form action={startChat}><input type="hidden" name="pro" value={f.slug} /><button className="btn ghost sm" title={tr('Message')}>💬</button></form>
+              <ChatBtn f={f} />
               <Toggle id={f.id} on={false} text="✕" ghost />
             </Person>)}
             {!friends.length && <span className="mu sm">{tr('No friends yet. Find a pro below and add them: when they add you back, you are friends.')}</span>}
@@ -184,7 +189,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
             {list.map(({ f, note }) => (
               <div key={f.id} className="fr-helper">
                 <Person f={f}>
-                  <form action={startChat}><input type="hidden" name="pro" value={f.slug} /><button className="btn ghost sm" title={tr('Message')}>💬 {tr('Message')}</button></form>
+                  <ChatBtn f={f} wide />
                   <form action={removeHelper}><input type="hidden" name="id" value={f.id} /><button className="btn ghost sm" title={tr('Remove from my list')} aria-label={tr('Remove from my list')}>✕</button></form>
                 </Person>
                 <form action={saveHelperNote} className="fr-note"><input type="hidden" name="id" value={f.id} /><input className="inp" name="note" defaultValue={note} maxLength={200} placeholder={tr('My note: e.g. good with panels, call after 5pm')} aria-label={tr('My note')} /><button className="btn ghost sm">{tr('Save')}</button>{sp.ok === f.id && <span className="okmsg xs" role="status">✓ {tr('Saved.')}</span>}</form>

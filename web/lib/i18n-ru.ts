@@ -2487,5 +2487,6 @@ const RU: Record<string, string> = {
 "This page did not load.": "Страница не загрузилась.",
 "Check your connection and try again. Your data is safe.": "Проверьте интернет и попробуйте ещё раз. Ваши данные в сохранности.",
 "Try again": "Попробовать ещё раз",
+"Does not take messages from colleagues right now": "Сейчас не принимает сообщения от коллег",
 };
 export default RU;

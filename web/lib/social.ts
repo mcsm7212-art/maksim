@@ -105,6 +105,23 @@ export async function friendsFeed(ids: string[], limit = 40): Promise<PostView[]
   return mapPosts(data ?? [], me?.id ?? null);
 }
 
+/** Of these pros, the ones who do NOT take messages from me as a colleague (their "Messages from colleagues" setting).
+ *  Only verified pros talk "as colleagues"; for anyone else the setting does not apply. */
+export async function closedToMe(ids: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (!isLive() || !ids.length) return out;
+  const me = await getMe(); if (me?.pro?.status !== 'verified') return out;
+  const sb = await supabaseServer();
+  const { data } = await sb.from('pros').select('id, colleague_chat, status').in('id', ids);
+  await Promise.all(((data ?? []) as any[]).map(async (p) => {
+    if (p.status !== 'verified' || !p.colleague_chat || p.colleague_chat === 'all') return;
+    if (p.colleague_chat === 'off') { out.add(p.id); return; }
+    const { data: ok } = await sb.rpc('pro_chat_allowed', { sender: me.id, target: p.id });
+    if (ok === false) out.add(p.id);
+  }));
+  return out;
+}
+
 /** People I can send something to in a chat: pro friends and my "Pros I need" (as pro:slug), and neighbors I already talk to (as conv:id). */
 export type SendTarget = { key: string; name: string; group: 'friends' | 'helpers' | 'neighbors' };
 export async function sendTargets(skipProId?: string): Promise<SendTarget[]> {
@@ -114,10 +131,13 @@ export async function sendTargets(skipProId?: string): Promise<SendTarget[]> {
   const out: SendTarget[] = [];
   if (me.pro) {
     const friends = (await myFriends()).filter((f) => f.kind === 'friend' && f.id !== skipProId);
-    out.push(...friends.map((f) => ({ key: `pro:${f.slug}`, name: f.name, group: 'friends' as const })));
     const { data: h } = await sb.from('pro_helpers').select('helper:pros!pro_helpers_helper_id_fkey(id, slug, display_name)').eq('pro_id', me.id).limit(80);
+    const helpers = ((h ?? []) as any[]).map((r) => (Array.isArray(r.helper) ? r.helper[0] : r.helper)).filter((p) => p && p.id !== skipProId);
+    // Leave out pros who would refuse the message, so the list never offers a dead end.
+    const closed = await closedToMe([...friends.map((f) => f.id), ...helpers.map((p) => p.id)]);
+    out.push(...friends.filter((f) => !closed.has(f.id)).map((f) => ({ key: `pro:${f.slug}`, name: f.name, group: 'friends' as const })));
     const seen = new Set(friends.map((f) => f.id));
-    for (const r of (h ?? []) as any[]) { const p = Array.isArray(r.helper) ? r.helper[0] : r.helper; if (p && !seen.has(p.id) && p.id !== skipProId) out.push({ key: `pro:${p.slug}`, name: p.display_name, group: 'helpers' }); }
+    for (const p of helpers) if (!seen.has(p.id) && !closed.has(p.id)) out.push({ key: `pro:${p.slug}`, name: p.display_name, group: 'helpers' });
   }
   const { data: nb } = await sb.from('conversations').select('id, client_id, peer_id').not('peer_id', 'is', null).order('last_message_at', { ascending: false }).limit(30);
   await Promise.all((nb ?? []).map(async (c: any) => {
