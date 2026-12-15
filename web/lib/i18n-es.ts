@@ -2654,5 +2654,11 @@ const ES: Record<string, string> = {
 "You are the owner or a manager of another company on NovaFides. One account works in one company office, so this link cannot be used with this account.": "Eres dueño o gerente de otra empresa en NovaFides. Una cuenta trabaja en una sola oficina de empresa, así que este enlace no se puede usar con esta cuenta.",
 "You are already in another company office": "Ya estás en la oficina de otra empresa",
 "you are in another company office": "estás en la oficina de otra empresa",
+"Share this photo": "Compartir esta foto",
+"Back to the first photo": "Volver a la primera foto",
+"This photo did not load.": "Esta foto no se cargó.",
+"Tap: bigger photo · double tap or two fingers: zoom · swipe: next photo": "Toca: foto más grande · doble toque o dos dedos: zoom · desliza: siguiente foto",
+"That's all {n} photos": "Estas son las {n} fotos",
+"No job details for this photo yet.": "Esta foto aún no tiene detalles del trabajo.",
 };
 export default ES;

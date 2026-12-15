@@ -5,34 +5,63 @@ import { serviceById, usd } from '@/lib/catalog';
 import { svcName } from '@/lib/i18n-base';
 import { thumbOf, type WorkPhoto } from '@/lib/photo-info';
 import Icon from './Icon';
-import PhotoViewer from './PhotoViewer';
+import PhotoViewer, { photoUrl } from './PhotoViewer';
 import { useLang, useT } from './I18n';
 
+/** The photo a link points at: "/<pro>?photo=<id>" (each photo's own link), or the older "/<pro>#photo-<id>". */
+const linkedPhoto = () => new URLSearchParams(window.location.search).get('photo') ?? window.location.hash.match(/^#photo-([\w-]+)$/)?.[1] ?? null;
+
 // Grid of work photos; a tap opens the full-screen viewer. "demo:<trade>" urls draw a sample tile.
-// A link to "/<pro>#photo-<id>" opens the viewer on that photo.
-export default function WorkPhotos({ photos, askSlug, licensed = true, ownPrices, paused = false }: { photos: WorkPhoto[]; askSlug?: string | null; licensed?: boolean; ownPrices?: Record<string, number>; paused?: boolean }) {
+// A link to one photo opens the viewer on that photo.
+export default function WorkPhotos({ photos, askSlug, licensed = true, ownPrices, paused = false, proName }: { photos: WorkPhoto[]; askSlug?: string | null; licensed?: boolean; ownPrices?: Record<string, number>; paused?: boolean; proName?: string }) {
   const t = useT(); const lang = useLang();
   const real = photos.filter((p) => !p.url.startsWith('demo:'));
-  const [open, setOpen] = useState<number | null>(null);
-  // The tile that opened the viewer gets the focus back on close (Safari does not focus a button on a click).
-  const opener = useRef<HTMLButtonElement | null>(null);
+  const [open, setOpen] = useState<{ k: number; adopt: boolean } | null>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  // After closing: the last photo looked at (not the one the viewer was opened on) is in view and has the focus.
+  const after = useRef<{ k: number; leave: boolean } | null>(null);
   useEffect(() => {
-    const m = window.location.hash.match(/^#photo-([\w-]+)$/); if (!m) return;
-    const k = real.findIndex((p) => p.id === m[1]); if (k < 0) return;
-    // The link has done its job: without it, Back to this page or a reload does not open the photo again.
-    try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch { /* old browser */ }
-    setOpen(k);
+    const id = linkedPhoto(); if (!id) return;
+    const k = real.findIndex((p) => p.id === id); if (k < 0) return;
+    // The viewer's own step in the history (Back from a page opened from the viewer, or a reload): open it right there.
+    const adopt = Boolean(window.history.state?.nfViewer);
+    // A link from outside has done its job: Back to this page or a reload does not open the photo again.
+    if (!adopt) try { window.history.replaceState(null, '', photoUrl(null)); } catch { /* old browser */ }
+    setOpen({ k, adopt });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (open == null && opener.current) { opener.current.focus({ preventScroll: true }); opener.current = null; } }, [open]);
+  useEffect(() => {
+    if (open) return;
+    // Forward into the viewer's step after closing it: the photo opens again.
+    const onPop = () => {
+      if (!window.history.state?.nfViewer) return; const id = linkedPhoto();
+      const k = real.findIndex((p) => p.id === id); if (k >= 0) setOpen({ k, adopt: true });
+    };
+    window.addEventListener('popstate', onPop);
+    const a = after.current; after.current = null; let done = () => {};
+    const el = a && !a.leave ? grid.current?.querySelector<HTMLElement>(`[data-k="${a.k}"]`) : null;
+    if (el) {
+      // In view = not off the screen and not under the sticky top bar or the phone's booking bar.
+      const hidden = (x: number, y: number) => { if (y < 0 || y >= window.innerHeight) return true; const e = document.elementFromPoint(x, y); return !e || !el.contains(e); };
+      const show = () => { const r = el.getBoundingClientRect(); const x = r.left + r.width / 2; if (hidden(x, r.top + 4) || hidden(x, r.bottom - 4)) el.scrollIntoView({ block: 'center' }); };
+      show(); el.focus({ preventScroll: true });
+      // Close and Esc step back in the history a moment later, and the browser then puts the page back where it was
+      // when the viewer opened: bring the tile into view once more after that step.
+      const ts: number[] = [];
+      const again = () => { window.removeEventListener('popstate', again); ts.push(window.setTimeout(show, 0), window.setTimeout(show, 150)); };
+      window.addEventListener('popstate', again); ts.push(window.setTimeout(() => window.removeEventListener('popstate', again), 1500));
+      done = () => { window.removeEventListener('popstate', again); ts.forEach((x) => window.clearTimeout(x)); };
+    }
+    return () => { window.removeEventListener('popstate', onPop); done(); };
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
-      <div className="works">
+      <div className="works" ref={grid}>
         {photos.map((p) => {
           const svc = p.serviceId ? serviceById(p.serviceId) : null;
           const label = p.title || p.caption || (svc ? svcName(svc, lang) : '');
           const k = real.indexOf(p);
           return (
-            <button key={p.id} type="button" className="work" onClick={(e) => { if (k >= 0) { opener.current = e.currentTarget; setOpen(k); } }}
+            <button key={p.id} type="button" className="work" data-k={k >= 0 ? k : undefined} onClick={() => { if (k >= 0) setOpen({ k, adopt: false }); }}
               aria-label={k >= 0 ? `${label || t('Work photo {n} of {m}', { n: k + 1, m: real.length })} · ${t('Open the photo full size')}` : undefined}>
               {p.url.startsWith('demo:')
                 ? <span className="wph"><Icon name={p.url === 'demo:electrical' ? 'bolt' : p.url === 'demo:handyman' ? 'tool' : 'drop'} size={28} /><small>{t('Sample photo')}</small></span>
@@ -44,7 +73,9 @@ export default function WorkPhotos({ photos, askSlug, licensed = true, ownPrices
           );
         })}
       </div>
-      {open != null && real.length > 0 && <PhotoViewer photos={real} start={open} onClose={() => setOpen(null)} askSlug={askSlug} licensed={licensed} ownPrices={ownPrices} paused={paused} />}
+      {open != null && real.length > 0 && <PhotoViewer photos={real} start={open.k} adopt={open.adopt}
+        onClose={(last, leave) => { after.current = { k: last, leave }; setOpen(null); }}
+        askSlug={askSlug} licensed={licensed} ownPrices={ownPrices} paused={paused} proName={proName} />}
     </>
   );
 }

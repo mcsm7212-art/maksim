@@ -47,19 +47,35 @@ import ViewPing from '@/components/ViewPing';
 const longWord = (...lines: string[]) => Math.max(8, ...lines.join(' ').split(/\s+/).map((w) => w.length)) + 1;
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | undefined>> };
 
-export async function generateMetadata({ params }: Props) {
-  const pro = await getPro((await params).slug);
+export async function generateMetadata({ params, searchParams }: Props) {
+  const [{ slug }, sp] = await Promise.all([params, searchParams]);
+  const pro = await getPro(slug);
   if (!pro) return { title: 'Pro not found', robots: { index: false } };
   const trade = tradeLabel(pro);
   const rating = pro.reviewCount > 0 && pro.rating != null ? ` ★ ${pro.rating.toFixed(1)} (${pro.reviewCount} reviews).` : '';
   const description = `${pro.name}: ${trade.toLowerCase()} pro${pro.area ? ` in ${pro.area}` : ''}, Bay Area.${rating} ${pro.bio.replace(/^TEST PROFILE[^.]*\.\s*/, '')}`.slice(0, 300);
   const image = pro.figureUrl ?? pro.photoUrl;
-  return {
+  const meta = {
     title: `${pro.name} · ${trade}${pro.area ? ` in ${pro.area}` : ''}`, description,
     alternates: { canonical: `${SITE}/${pro.slug}` },
     // Demo profiles are examples: never in Google.
     robots: pro.isDemo ? { index: false, follow: false } : undefined,
     openGraph: { type: 'profile', title: `${pro.name} · ${trade}`, description, url: `${SITE}/${pro.slug}`, images: image ? [{ url: image }] : undefined },
+  };
+  // A link to one work photo (?photo=…, the viewer's Share button): the preview in a chat shows that photo, its job and price.
+  // The page's own title and its address for Google stay the pro's.
+  const want = ([] as (string | undefined)[]).concat(sp.photo)[0]; // ?photo=a&photo=b: the first, as the viewer does
+  const ph = want ? pro.photos.find((x) => x.id === want && !x.url.startsWith('demo:')) : undefined;
+  if (!ph) return meta;
+  const svc = ph.serviceId ? serviceById(ph.serviceId) : null;
+  const what = ph.title || ph.caption?.split('\n')[0].slice(0, 90) || svc?.name || `${trade} work photo`;
+  const title = [what, ph.price != null ? usd(ph.price) : null, pro.name].filter(Boolean).join(' · ');
+  const text = (ph.caption ? `${ph.caption} — ${pro.name}, ${trade.toLowerCase()}${pro.area ? `, ${pro.area}` : ''}.` : description).slice(0, 300);
+  const url = `${SITE}/${pro.slug}?photo=${encodeURIComponent(ph.id)}`;
+  return {
+    ...meta,
+    openGraph: { type: 'website', title, description: text, url, images: [{ url: ph.url, alt: what }] },
+    twitter: { card: 'summary_large_image', title, description: text, images: [ph.url] },
   };
 }
 const LD_TYPE: Record<string, string> = { plumbing: 'Plumber', electrical: 'Electrician', handyman: 'HomeAndConstructionBusiness', construction: 'GeneralContractor' };
@@ -370,7 +386,7 @@ export default async function ProPage({ params, searchParams }: Props) {
 
         <div className="blk">
           <h2>{tr('Work photos')} <small>{tr(pro.photos.length === 1 ? '{n} photo' : '{n} photos', { n: pro.photos.length })}</small></h2>
-          {pro.photos.length ? <WorkPhotos photos={pro.photos} askSlug={!pro.isDemo && pro.accepting && me?.id !== pro.id ? pro.slug : null} licensed={pro.trade !== 'handyman' && Boolean(pro.license)}
+          {pro.photos.length ? <WorkPhotos photos={pro.photos} proName={pro.name} askSlug={!pro.isDemo && pro.accepting && me?.id !== pro.id ? pro.slug : null} licensed={pro.trade !== 'handyman' && Boolean(pro.license)}
             ownPrices={Object.fromEntries(pro.services.map((s) => [s.id, priceFor(pro, s.id)]).filter((e) => e[1] != null))} paused={!pro.isDemo && !pro.accepting && me?.id !== pro.id} /> : <p className="mu">{tr('No work photos yet.')}</p>}
         </div>
 

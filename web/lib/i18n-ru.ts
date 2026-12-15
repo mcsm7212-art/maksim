@@ -2654,5 +2654,11 @@ const RU: Record<string, string> = {
 "You are the owner or a manager of another company on NovaFides. One account works in one company office, so this link cannot be used with this account.": "Вы владелец или менеджер другой компании на NovaFides. Один аккаунт работает только в одном офисе компании, поэтому эту ссылку с этим аккаунтом использовать нельзя.",
 "You are already in another company office": "Вы уже в офисе другой компании",
 "you are in another company office": "вы в офисе другой компании",
+"Share this photo": "Поделиться этим фото",
+"Back to the first photo": "К первому фото",
+"This photo did not load.": "Фото не загрузилось.",
+"Tap: bigger photo · double tap or two fingers: zoom · swipe: next photo": "Касание: фото крупнее · двойное касание или два пальца: увеличить · свайп: следующее фото",
+"That's all {n} photos": "Это все {n} фото",
+"No job details for this photo yet.": "У этого фото пока нет описания работы.",
 };
 export default RU;

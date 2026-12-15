@@ -193,7 +193,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
               return (
               <div key={p.id} className="pd-row">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <a href={`/${me.pro!.slug}#photo-${p.id}`} className="pd-thumb" aria-label={tr('See it as clients do')}><img src={thumbOf(p.url)} alt="" loading="lazy" /></a>
+                <a href={`/${me.pro!.slug}?photo=${p.id}`} className="pd-thumb" aria-label={tr('See it as clients do')}><img src={thumbOf(p.url)} alt="" loading="lazy" /></a>
                 <div className="pd-sum">
                   <b>{head || <span className="mu">{tr('No details yet')}</span>}</b>
                   {bits.length > 0 && <span className="mu sm">{bits.join(' · ')}</span>}

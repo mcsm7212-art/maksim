@@ -11,7 +11,8 @@ import { useLang, useT } from './I18n';
 type Props = {
   photos: WorkPhoto[];
   start: number;
-  onClose: () => void;
+  /** Closed. `last`: the photo looked at last; `leave`: a link in the viewer took the visitor to another page. */
+  onClose: (last: number, leave: boolean) => void;
   /** The pro's page slug: adds "Ask for a job like this" */
   askSlug?: string | null;
   /** false: the pro has no CSLB license, so a job of $1,000+ or with a permit cannot be asked for */
@@ -20,6 +21,21 @@ type Props = {
   ownPrices?: Record<string, number>;
   /** The pro is not taking new jobs right now: a note stands in place of the ask button */
   paused?: boolean;
+  /** The pro's name: the end card's button and the text that goes with a shared link */
+  proName?: string;
+  /** The current step in the browser history is already this viewer's (Back from a page opened from it, or a reload) */
+  adopt?: boolean;
+};
+/** This page's address with ?photo=<id>, or without it: each photo has its own link. */
+export const photoUrl = (id: string | null) => {
+  const u = new URL(window.location.href); u.hash = '';
+  if (id) u.searchParams.set('photo', id); else u.searchParams.delete('photo');
+  return u.pathname + u.search;
+};
+/** What a photo has to show: `head` = a title, kind or price (the big-photo bar); `any` = anything for the details panel. */
+const detailsOf = (q: WorkPhoto) => {
+  const head = Boolean(q.title || q.serviceId || q.kind === 'before' || q.kind === 'after' || q.price != null);
+  return { head, any: head || Boolean(q.city || q.doneMonth || (q.duration && DURATIONS[q.duration]) || (q.warranty && WARRANTIES[q.warranty]) || q.permit || q.materials || q.caption) };
 };
 type View = { s: number; x: number; y: number };
 const FIT: View = { s: 1, x: 0, y: 0 };
@@ -29,13 +45,17 @@ const I = {
   prev: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   unfull: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+  share: '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/>',
 };
 
 /** Full-screen photo viewer: the photo as big as the screen allows, zoom (wheel, double-click, +/−, two fingers),
  *  drag to look around, arrows and swipe between photos, a strip of thumbnails, and the job details under the photo. */
-export default function PhotoViewer({ photos, start, onClose, askSlug, licensed = true, ownPrices, paused = false }: Props) {
+export default function PhotoViewer({ photos, start, onClose, askSlug, licensed = true, ownPrices, paused = false, proName, adopt = false }: Props) {
   const t = useT(); const lang = useLang();
-  const [i, setI] = useState(Math.min(Math.max(start, 0), photos.length - 1));
+  const n = photos.length;
+  // Paging stops at the ends (no wrap-around). After the last photo comes an end card: "you have seen all the photos".
+  const [i, setI] = useState(Math.min(Math.max(start, 0), n - 1));
+  const end = n > 1 && i >= n;
   const [v, setV] = useState<View>(FIT);
   // Size of the photo once it has loaded, remembered with its id: a new photo is "not loaded" at once, with no reset step.
   const [ld, setLd] = useState<{ id: string; w: number; h: number } | null>(null);
@@ -50,8 +70,11 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
   const [mounted, setMounted] = useState(false);
   const box = useRef<HTMLDivElement>(null); const stage = useRef<HTMLDivElement>(null);
   const vRef = useRef(v); vRef.current = v;
-  const p = photos[i]; const n = photos.length;
+  const p = photos[Math.min(i, n - 1)];
   const loaded = Boolean(p && ld?.id === p.id); const nat = loaded ? ld : null;
+  // A photo that did not load: a message and "Try again" (a fresh request), not an endless blur.
+  const [retry, setRetry] = useState({ id: '', n: 0 }); const tries = p && retry.id === p.id ? retry.n : 0;
+  const [failed, setFailed] = useState(''); const broke = Boolean(p) && failed === `${p.id}:${tries}`;
 
   // ---- geometry: the photo is drawn "contain" inside the stage; zoom 1 = the whole photo fits.
   const fitK = useCallback(() => {
@@ -67,21 +90,36 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
     const mx = Math.max(0, (w * s - st.clientWidth) / 2), my = Math.max(0, (h * s - st.clientHeight) / 2);
     return { s, x: Math.min(mx, Math.max(-mx, nv.x)), y: Math.min(my, Math.max(-my, nv.y)) };
   }, [nat, fitK, maxS]);
-  /** Zoom to `s` keeping the screen point (px, py) (relative to the stage's top-left) in place. */
+  const iRef = useRef(i); iRef.current = i; const endRef = useRef(end); endRef.current = end;
+  /** Zoom to `s` keeping the screen point (px, py) (relative to the stage's top-left) in place. Not on the end card. */
   const zoomAt = useCallback((s: number, px?: number, py?: number) => {
-    const st = stage.current; if (!st) return;
+    const st = stage.current; if (!st || endRef.current) return;
     const cur = vRef.current; const cx = (px ?? st.clientWidth / 2) - st.clientWidth / 2, cy = (py ?? st.clientHeight / 2) - st.clientHeight / 2;
     const s2 = Math.min(Math.max(s, 1), maxS()); const r = s2 / cur.s;
     setV(clamp({ s: s2, x: cx - r * (cx - cur.x), y: cy - r * (cy - cur.y) }));
   }, [clamp, maxS]);
 
-  const go = useCallback((to: number) => { if (n < 2) return; setI(((to % n) + n) % n); setV(FIT); setMore(false); }, [n]);
+  // Share: the phone's share menu, or the link copied on a computer. A short note says what happened.
+  const [toast, setToast] = useState('');
+  useEffect(() => { if (!toast) return; const id = window.setTimeout(() => setToast(''), 2600); return () => window.clearTimeout(id); }, [toast]);
+  // Phones: a one-time hint about the gestures, the first time the viewer opens on this device.
+  const [touchHint, setTouchHint] = useState(false); const hinted = useRef(false);
+  useEffect(() => {
+    if (!hinted.current) {
+      hinted.current = true; let show = false;
+      try { show = Boolean(window.matchMedia?.('(hover: none)').matches) && !localStorage.getItem('nf-pv-hint'); if (show) localStorage.setItem('nf-pv-hint', '1'); } catch { /* storage blocked: no hint */ }
+      if (show) setTouchHint(true);
+    }
+    const id = window.setTimeout(() => setTouchHint(false), 6000); return () => window.clearTimeout(id);
+  }, []);
+  const go = useCallback((to: number) => {
+    if (n < 2) return; const k = Math.min(Math.max(to, 0), n); // n = the end card
+    if (k === iRef.current) return; setI(k); setV(FIT); setMore(false);
+  }, [n]);
 
-  // ---- open/close: page scroll locked, phone "back" closes the viewer, focus returns to the photo you opened.
+  // ---- open/close: page scroll locked, phone "back" closes the viewer, focus goes to the last photo looked at.
   const pushed = useRef(false); const closeRef = useRef(onClose); closeRef.current = onClose;
-  // The viewer has its own step in the browser history. A link that leaves the viewer takes that step's place,
-  // so Back from the next page lands on the profile and one more Back leaves it (no extra, empty Back).
-  const [inHistory, setInHistory] = useState(false);
+  const shut = useCallback((leave: boolean) => closeRef.current(Math.min(iRef.current, n - 1), leave), [n]);
   // While the viewer is open the page behind it is "inert": Tab, clicks and screen readers stay in the viewer.
   const inerted = useRef<HTMLElement[]>([]);
   useEffect(() => {
@@ -89,10 +127,14 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
     const before = document.activeElement as HTMLElement | null; const ov = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const ob = document.documentElement.style.overscrollBehavior; document.documentElement.style.overscrollBehavior = 'none'; // no pull-to-refresh under the viewer
-    // One step per viewer, even when React runs this twice while developing (Strict Mode).
-    if (!pushed.current) try { window.history.pushState({ ...(window.history.state ?? {}), nfViewer: 1 }, ''); pushed.current = true; } catch { /* old browser */ }
-    if (pushed.current) setInHistory(true);
-    const onPop = () => { pushed.current = false; closeRef.current(); };
+    // The viewer has its own step in the browser history, at this photo's own address (?photo=…): Back closes the viewer,
+    // and Back from a page opened from the viewer comes back to the same photo. The step is pushed the way Next.js
+    // documents (our own state object), so the router keeps its address in step. Once per viewer, even in Strict Mode.
+    if (!pushed.current) {
+      if (adopt) pushed.current = true;
+      else try { window.history.pushState({ nfViewer: 1 }, '', photoUrl(photos[Math.min(Math.max(start, 0), n - 1)].id)); pushed.current = true; } catch { /* old browser */ }
+    }
+    const onPop = () => { pushed.current = false; shut(false); };
     window.addEventListener('popstate', onPop);
     const onFs = () => setFs(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', onFs);
@@ -103,14 +145,21 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
       inerted.current = [];
       before?.focus?.({ preventScroll: true }); // no jump: Safari may have left the focus on something far down the page
     };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once per viewer
   useEffect(() => {
     if (!mounted) return; const host = box.current; if (!host) return;
     inerted.current = [...document.body.children].filter((e): e is HTMLElement => e instanceof HTMLElement && e !== host && !e.inert);
     for (const e of inerted.current) e.inert = true;
     host.focus();
   }, [mounted]);
-  const close = useCallback(() => { if (pushed.current) { pushed.current = false; window.history.back(); } closeRef.current(); }, []);
+  const close = useCallback(() => { if (pushed.current) { pushed.current = false; window.history.back(); } shut(false); }, [shut]);
+  // A link in the viewer opens another page: the viewer's own step stays, so Back from that page shows this photo again.
+  const leave = () => shut(true);
+  // Each photo has its own address while it is shown.
+  useEffect(() => {
+    if (!pushed.current || end || !p) return; const url = photoUrl(p.id);
+    if (url !== window.location.pathname + window.location.search) try { window.history.replaceState({ nfViewer: 1 }, '', url); } catch { /* old browser */ }
+  }, [p?.id, end]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- keys
   useEffect(() => {
@@ -123,23 +172,31 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
         if (e.shiftKey && (at === first || at === box.current || !box.current.contains(at))) { e.preventDefault(); last.focus(); }
         else if (!e.shiftKey && (at === last || !box.current.contains(at))) { e.preventDefault(); first.focus(); }
       }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); go(i + 1); }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); go(i - 1); }
+      else if (e.key.startsWith('Arrow') && vRef.current.s > 1.02 && !end) { // zoomed in: the arrows move around the photo (Shift: further)
+        e.preventDefault(); const step = e.shiftKey ? 240 : 60;
+        const dx = e.key === 'ArrowLeft' ? step : e.key === 'ArrowRight' ? -step : 0, dy = e.key === 'ArrowUp' ? step : e.key === 'ArrowDown' ? -step : 0;
+        setV((cur) => clamp({ ...cur, x: cur.x + dx, y: cur.y + dy }));
+      }
+      else if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); go(i + 1); }
+      else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(i - 1); }
+      else if (e.key === 'Home') { e.preventDefault(); go(0); }
+      else if (e.key === 'End') { e.preventDefault(); go(n - 1); }
+      else if (end) return;
       else if (e.key === '+' || e.key === '=') zoomAt(vRef.current.s * 1.5);
       else if (e.key === '-' || e.key === '_') zoomAt(vRef.current.s / 1.5);
       else if (e.key === '0') setV(FIT);
     };
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
-  }, [i, go, zoomAt, close]);
+  }, [i, n, end, go, zoomAt, close, clamp]);
 
   // ---- neighbours load in the background, so flipping is instant
-  useEffect(() => { for (const d of [1, -1, 2]) { const q = photos[(i + d + n) % n]; if (q) { const im = new Image(); im.src = q.url; } } }, [i, n, photos]);
+  useEffect(() => { for (const d of [1, -1, 2]) { const q = photos[i + d]; if (q) { const im = new Image(); im.src = q.url; } } }, [i, photos]);
 
   // ---- wheel zoom (the page itself does not scroll under the viewer)
   useEffect(() => {
     const st = stage.current; if (!st) return;
     const onWheel = (e: WheelEvent) => {
-      e.preventDefault(); const r = st.getBoundingClientRect();
+      e.preventDefault(); if (endRef.current) return; const r = st.getBoundingClientRect();
       const k = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0022));
       zoomAt(vRef.current.s * k, e.clientX - r.left, e.clientY - r.top);
     };
@@ -161,7 +218,7 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
   const tapFired = useRef<{ t: number; prev: boolean } | null>(null); // a slow double-click: undo the single click it started with
   const cancelTap = () => { if (tapTimer.current) { window.clearTimeout(tapTimer.current); tapTimer.current = null; } };
   const singleTap = () => {
-    cancelTap(); const at = Date.now();
+    cancelTap(); if (endRef.current) return; const at = Date.now();
     tapTimer.current = window.setTimeout(() => { tapTimer.current = null; const prev = focusRef.current; tapFired.current = { t: at, prev }; setFocus(!prev); }, DOUBLE + 40);
   };
   // a double-click slower than DOUBLE (the computer's own setting can be up to ~500 ms): put the details back as they were
@@ -175,15 +232,23 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
     const check = () => setCut(d.scrollHeight > d.clientHeight + 1); check();
     window.addEventListener('resize', check); return () => window.removeEventListener('resize', check);
   }, [i, more, focus, mounted]);
+  // Another photo: its details start at the top, not where the last photo's were scrolled to.
+  const infoBox = useRef<HTMLDivElement>(null); const bodyBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (infoBox.current) infoBox.current.scrollTop = 0; if (bodyBox.current) bodyBox.current.scrollTop = 0; }, [i]);
   // "Why?" in the big-photo bar shows the details: move keyboard focus to the license note
   const licNote = useRef<HTMLDivElement>(null); const toLicNote = useRef(false);
   useEffect(() => { if (!focus && toLicNote.current) { toLicNote.current = false; licNote.current?.focus(); } }, [focus]);
   const [panning, setPanning] = useState(false);
   const local = (e: { clientX: number; clientY: number }) => { const r = stage.current!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  // A swipe that ends a moment ago: the click that may follow it (a mouse let go over a button) does nothing.
+  const swiped = useRef(0);
   const onDown = (e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).closest('button')) return;
+    // Buttons and links work as usual. On the end card they fill the middle of the screen, so a swipe may also start on them.
+    const ctl = (e.target as HTMLElement).closest('button,a'); if (ctl && !(endRef.current && ctl.closest('.phv-endcard'))) return;
+    setTouchHint(false); // the first touch: the hint has done its job
     cancelTap(); // a new touch: the tap before it does not hide the details in the middle of a pinch or drag
-    stage.current?.setPointerCapture(e.pointerId); ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!ctl) stage.current?.setPointerCapture(e.pointerId);
+    ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (ptrs.current.size === 2) lastTap.current = null;
     if (ptrs.current.size === 1) gesture.current = { x0: e.clientX, y0: e.clientY, moved: false, t0: Date.now() };
     if (ptrs.current.size === 2) { const [a, b] = [...ptrs.current.values()]; gesture.current = { ...(gesture.current ?? { x0: 0, y0: 0, t0: 0 }), moved: true, pinch: { d: Math.hypot(a.x - b.x, a.y - b.y), s: vRef.current.s } }; }
@@ -207,7 +272,7 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
     setPanning(false); gesture.current = null; if (!g) return;
     if (vRef.current.s > 1 && vRef.current.s <= 1.02) setV(FIT); // just above "whole photo": snap back, so a drag is clearly a swipe
     const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
-    if (!g.pinch && vRef.current.s <= 1.02 && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) { go(i + (dx < 0 ? 1 : -1)); return; }
+    if (!g.pinch && vRef.current.s <= 1.02 && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) { swiped.current = Date.now(); go(i + (dx < 0 ? 1 : -1)); return; }
     if (g.moved || g.pinch) { lastTap.current = null; return; }
     if (e.pointerType !== 'mouse') { // double tap zooms, a single tap makes the photo big
       const now = Date.now(); const lt = lastTap.current;
@@ -220,7 +285,7 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
     ptrs.current.delete(e.pointerId); lastTap.current = null;
     if (ptrs.current.size === 0) { setPanning(false); gesture.current = null; }
   };
-  const toggleZoom = (pt?: { x: number; y: number }) => { if (vRef.current.s > 1.05) setV(FIT); else zoomAt(Math.max(2.5, Math.min(maxS(), 1 / fitK())), pt?.x, pt?.y); };
+  const toggleZoom = (pt?: { x: number; y: number }) => { if (endRef.current) return; if (vRef.current.s > 1.05) setV(FIT); else zoomAt(Math.max(2.5, Math.min(maxS(), 1 / fitK())), pt?.x, pt?.y); };
 
   const toggleFs = () => { if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); else box.current?.requestFullscreen?.().catch(() => {}); };
   const canFs = typeof document !== 'undefined' && Boolean(document.fullscreenEnabled);
@@ -235,45 +300,82 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
     p.warranty && WARRANTIES[p.warranty] && `🛡 ${t(WARRANTIES[p.warranty])}`, p.permit && `✓ ${t('Permit pulled')}`,
   ].filter(Boolean) as string[];
   const zoomPct = Math.round(v.s * 100);
-  const alt = [kind, title, p.caption].filter(Boolean).join(' · ') || t('Work photo {n} of {m}', { n: i + 1, m: n });
+  const at = Math.min(i, n - 1);
+  const alt = [kind, title, p.caption].filter(Boolean).join(' · ') || t('Work photo {n} of {m}', { n: at + 1, m: n });
   // The job needs a CSLB license this pro does not have. A photo with no price is judged like the request form judges it:
   // by the usual price of that kind of job and by the pro's own price for it.
-  const own = svc && p.price == null ? ownPrices?.[svc.id] ?? roundPrice(marketMid(svc)) : null;
-  const why = askSlug && !licensed ? licenseReason(p, svc) ?? (svc && own != null && licenseNeeded(svc, own) ? 'price' : null) : null;
+  const ownPrice = svc && p.price == null ? ownPrices?.[svc.id] ?? roundPrice(marketMid(svc)) : null;
+  const why = askSlug && !licensed ? licenseReason(p, svc) ?? (svc && ownPrice != null && licenseNeeded(svc, ownPrice) ? 'price' : null) : null;
   const noLicense = Boolean(why);
   const askHref = askSlug ? `/book?pro=${encodeURIComponent(askSlug)}&ref=photo:${p.id}${svc ? `&svc=${svc.id}` : ''}` : '';
-  const hasInfo = Boolean(title || kind || p.price != null || facts.length || p.materials || p.caption || svc || askSlug || paused);
+  // The details panel and the big-photo bar stay for every photo when any photo has them, so the photo keeps its size.
+  const own = detailsOf(p); const ask = Boolean(askSlug || paused);
+  const hasInfo = ask || photos.some((q) => detailsOf(q).any);
+  const hasMini = ask || photos.some((q) => detailsOf(q).head);
+  const panel = info && hasInfo && !end; // the details panel is on screen (beside the photo on a wide screen)
+  // A screen reader says the number and the job on every move.
+  const said = end ? t("That's all {n} photos", { n }) : [t('Photo {n} of {m}', { n: at + 1, m: n }), [kind, title].filter(Boolean).join(' · ')].filter(Boolean).join(': ');
+  const src = tries ? `${p.url}${p.url.includes('?') ? '&' : '?'}try=${tries}` : p.url;
+  const share = async () => {
+    const url = `${window.location.origin}${window.location.pathname}?photo=${encodeURIComponent(p.id)}`;
+    const text = [title, p.price != null ? usd(p.price) : '', proName].filter(Boolean).join(' · ');
+    if (navigator.share) { try { await navigator.share({ title: text || t('Work photos'), url }); return; } catch (e) { if ((e as Error)?.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(url); setToast(t('Link copied')); } catch { setToast(url); }
+  };
 
   return createPortal(
-    <div ref={box} className="phv" role="dialog" aria-modal="true" aria-label={t('Work photos')} tabIndex={-1}>
+    <div ref={box} className={`phv${focus ? ' big' : ''}${panel ? ' panel' : ''}`} role="dialog" aria-modal="true" aria-label={t('Work photos')} tabIndex={-1}
+      onPointerDownCapture={() => { if (touchHint) setTouchHint(false); }}>
+      <span className="phv-sr" aria-live="polite">{said}</span>
       <div className="phv-top">
-        <span className="phv-count" aria-live="polite">{t('Photo {n} of {m}', { n: i + 1, m: n })}</span>
-        <button type="button" className="phv-b" onClick={() => zoomAt(v.s / 1.5)} disabled={v.s <= 1} aria-label={t('Zoom out')} title={t('Zoom out')}>{SVG(I.minus)}</button>
-        <button type="button" className="phv-b phv-zoom" onClick={() => setV(FIT)} aria-label={t('Fit the photo to the screen')} title={t('Fit the photo to the screen')}>{zoomPct}%</button>
-        <button type="button" className="phv-b" onClick={() => zoomAt(v.s * 1.5)} disabled={v.s >= maxS() - 0.01} aria-label={t('Zoom in')} title={t('Zoom in')}>{SVG(I.plus)}</button>
-        <button type="button" className="phv-b phv-wide" onClick={oneToOne} aria-label={t('Actual size')} title={t('Actual size')}>1:1</button>
+        <span className="phv-count" aria-hidden>{!end && <><span className="phv-c-long">{t('Photo {n} of {m}', { n: at + 1, m: n })}</span><span className="phv-c-short">{at + 1} / {n}</span></>}</span>
+        {!end && <>
+          <button type="button" className="phv-b" onClick={() => zoomAt(v.s / 1.5)} disabled={v.s <= 1} aria-label={t('Zoom out')} title={t('Zoom out')}>{SVG(I.minus)}</button>
+          <button type="button" className="phv-b phv-zoom" onClick={() => setV(FIT)} aria-label={t('Fit the photo to the screen')} title={t('Fit the photo to the screen')}>{zoomPct}%</button>
+          <button type="button" className="phv-b" onClick={() => zoomAt(v.s * 1.5)} disabled={v.s >= maxS() - 0.01} aria-label={t('Zoom in')} title={t('Zoom in')}>{SVG(I.plus)}</button>
+          <button type="button" className="phv-b phv-wide" onClick={oneToOne} aria-label={t('Actual size')} title={t('Actual size')}>1:1</button>
+        </>}
         {canFs && <button type="button" className="phv-b phv-wide" onClick={toggleFs} aria-label={t(fs ? 'Exit full screen' : 'Full screen')} title={t(fs ? 'Exit full screen' : 'Full screen')}>{SVG(fs ? I.unfull : I.full)}</button>}
-        {hasInfo && <button type="button" className="phv-b" onClick={() => setFocus((x) => !x)} aria-pressed={info} aria-label={t('Job details')} title={t('Job details')}>{SVG(I.info)}</button>}
+        {!end && <button type="button" className="phv-b" onClick={share} aria-label={t('Share this photo')} title={t('Share this photo')}>{SVG(I.share)}</button>}
+        {hasInfo && !end && <button type="button" className="phv-b" onClick={() => setFocus((x) => !x)} aria-pressed={info} aria-label={t('Job details')} title={t('Job details')}>{SVG(I.info)}</button>}
         <button type="button" className="phv-b" onClick={close} aria-label={t('Close')} title={t('Close')}>{SVG(I.close)}</button>
       </div>
 
-      <div ref={stage} className={`phv-stage${v.s > 1 ? ' zoomed' : ''}${panning ? ' panning' : ''}`}
+      <div ref={stage} className={`phv-stage${v.s > 1 ? ' zoomed' : ''}${panning ? ' panning' : ''}${end ? ' at-end' : ''}`}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}
-        onDoubleClick={(e) => { if ((e.target as HTMLElement).closest('button')) return; cancelTap(); if (Date.now() - tapZoomed.current > 700) { undoTap(); toggleZoom(local(e)); } }}>
-        {!loaded && <img className="phv-img phv-ph" src={thumbOf(p.url)} alt="" aria-hidden />}
-        <img key={p.id} className="phv-img" src={p.url} alt={alt} draggable={false}
-          style={{ transform: `translate(${v.x}px, ${v.y}px) scale(${v.s})`, opacity: loaded ? 1 : 0 }}
-          ref={(el) => { if (el && el.complete && el.naturalWidth && ld?.id !== p.id) setLd({ id: p.id, w: el.naturalWidth, h: el.naturalHeight }); }}
-          onLoad={(e) => setLd({ id: p.id, w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
-        {n > 1 && <>
-          <button type="button" className="phv-nav prev" onClick={() => go(i - 1)} aria-label={t('Previous photo')}>{SVG(I.prev, 26)}</button>
-          <button type="button" className="phv-nav next" onClick={() => go(i + 1)} aria-label={t('Next photo')}>{SVG(I.next, 26)}</button>
+        onClickCapture={(e) => { if (Date.now() - swiped.current < 400) { e.preventDefault(); e.stopPropagation(); } }}
+        onDoubleClick={(e) => { if ((e.target as HTMLElement).closest('button,a')) return; cancelTap(); if (Date.now() - tapZoomed.current > 700) { undoTap(); toggleZoom(local(e)); } }}>
+        {end ? (
+          // After the last photo: the end, with the main button. Paging does not wrap round to the first photo.
+          <div className="phv-endcard">
+            <b>{t("That's all {n} photos", { n })}</b>
+            {askSlug ? <Link className="phv-ask" href={`/book?pro=${encodeURIComponent(askSlug)}`} onNavigate={leave} draggable={false}>{proName ? t('Book {name}', { name: proName }) : t('Ask for a job like this')}</Link>
+              : paused ? <p className="phv-off" role="note">{t('This pro is not taking new jobs right now.')}</p> : null}
+            <div className="phv-endcard-row">
+              <button type="button" className="phv-b" onClick={() => go(0)}>{t('Back to the first photo')}</button>
+              <button type="button" className="phv-b" onClick={close}>{t('Close')}</button>
+            </div>
+          </div>
+        ) : <>
+          {!loaded && <img className="phv-img phv-ph" src={thumbOf(p.url)} alt="" aria-hidden />}
+          <img key={`${p.id}:${tries}`} className="phv-img" src={src} alt={alt} draggable={false}
+            style={{ transform: `translate(${v.x}px, ${v.y}px) scale(${v.s})`, opacity: loaded ? 1 : 0 }}
+            ref={(el) => { if (el && el.complete && el.naturalWidth && ld?.id !== p.id) setLd({ id: p.id, w: el.naturalWidth, h: el.naturalHeight }); }}
+            onLoad={(e) => setLd({ id: p.id, w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+            onError={() => setFailed(`${p.id}:${tries}`)} />
+          {broke && !loaded && <div className="phv-fail" role="alert"><span>{t('This photo did not load.')}</span>
+            <button type="button" className="phv-b" onClick={() => setRetry({ id: p.id, n: tries + 1 })}>{t('Try again')}</button></div>}
         </>}
-        {v.s <= 1 && <span className="phv-hint" aria-hidden>{t(focus ? 'Click: show the details · double-click or scroll: zoom' : 'Click: bigger photo · double-click or scroll: zoom')}</span>}
+        {n > 1 && i > 0 && <button type="button" className="phv-nav prev" onClick={() => go(i - 1)} aria-label={t('Previous photo')}>{SVG(I.prev, 26)}</button>}
+        {n > 1 && !end && <button type="button" className="phv-nav next" onClick={() => go(i + 1)} aria-label={t('Next photo')}>{SVG(I.next, 26)}</button>}
+        {v.s <= 1 && !end && !broke && (touchHint
+          ? <span className="phv-hint touch" aria-hidden>{t('Tap: bigger photo · double tap or two fingers: zoom · swipe: next photo')}</span>
+          : <span className="phv-hint" aria-hidden>{t(focus ? 'Click: show the details · double-click or scroll: zoom' : 'Click: bigger photo · double-click or scroll: zoom')}</span>)}
+        {toast && <div className="phv-toast" role="status">{toast}</div>}
       </div>
 
-      {info && hasInfo && (
-        <div className="phv-info">
+      {panel && (
+        <div className="phv-info" ref={infoBox}>
           <div className="phv-head">
             <div>
               {kind && <span className="phv-kind">{kind}</span>}
@@ -282,30 +384,31 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
             {p.price != null && <div className="phv-price"><b>{usd(p.price)}</b><span>{t('job price')}</span></div>}
           </div>
           {/* Title, price and the ask button stay in view; only the details in between scroll. */}
-          <div className="phv-body">
+          <div className="phv-body" ref={bodyBox}>
+            {!own.any && !ask && <p className="phv-none">{t('No job details for this photo yet.')}</p>}
             {facts.length > 0 && <div className="phv-facts">{facts.map((f) => <span key={f}>{f}</span>)}</div>}
             {p.materials && <p className="phv-mat"><span>{t('Materials')}:</span> {p.materials}</p>}
             {p.caption && <p ref={descRef} className={`phv-desc${more ? ' open' : ''}`}>{p.caption}</p>}
             {p.caption && (cut || more) && <button type="button" className="phv-more" onClick={() => setMore((x) => !x)}>{t(more ? 'Show less' : 'Show more')}</button>}
             {svc && <div className="phv-links">
-              <Link href={`/services/${svc.id}`} replace={inHistory} onNavigate={() => closeRef.current()}>{t('Typical Bay Area price for this job')}: {usd(svc.lo)}–{usd(svc.hi)} →</Link>
+              <Link href={`/services/${svc.id}`} onNavigate={leave}>{t('Typical Bay Area price for this job')}: {usd(svc.lo)}–{usd(svc.hi)} →</Link>
             </div>}
           </div>
           {/* California: a job of $1,000+ or with a permit needs a CSLB license; such a photo of an unlicensed pro cannot be booked from here. */}
           {askSlug && (noLicense
             ? <div className="phv-lic" role="note" ref={licNote} tabIndex={-1}><span>{t(LICENSE_WHY[why!])}</span>
-                {svc && <Link href={`/search?svc=${svc.id}&f=lic`} replace={inHistory} onNavigate={() => closeRef.current()}>{t('Find a licensed pro for this job')} →</Link>}</div>
-            : <Link className="phv-ask" href={askHref} replace={inHistory} onNavigate={() => closeRef.current()}>{t('Ask for a job like this')}</Link>)}
+                {svc && <Link href={`/search?svc=${svc.id}&f=lic`} onNavigate={leave}>{t('Find a licensed pro for this job')} →</Link>}</div>
+            : <Link className="phv-ask" href={askHref} onNavigate={leave}>{t('Ask for a job like this')}</Link>)}
           {!askSlug && paused && <p className="phv-off" role="note">{t('This pro is not taking new jobs right now.')}</p>}
         </div>
       )}
       {/* Big-photo mode: only what the client needs to decide stays on screen. */}
-      {focus && hasInfo && (title || kind || p.price != null || askSlug || paused) && (
+      {focus && hasMini && !end && (
         <div className="phv-mini">
           <div className="phv-mini-t">{kind && <span className="phv-kind">{kind}</span>}{title && <b>{title}</b>}{p.price != null && <span className="phv-mini-p">{usd(p.price)}</span>}</div>
           {askSlug && (noLicense
             ? <button type="button" className="phv-mini-lic" onClick={() => { toLicNote.current = true; setFocus(false); }}>⚠ {t('Needs a CSLB license')} · {t('Why?')}</button>
-            : <Link className="phv-ask" href={askHref} replace={inHistory} onNavigate={() => closeRef.current()}>{t('Ask for a job like this')}</Link>)}
+            : <Link className="phv-ask" href={askHref} onNavigate={leave}>{t('Ask for a job like this')}</Link>)}
           {!askSlug && paused && <span className="phv-off">{t('This pro is not taking new jobs right now.')}</span>}
         </div>
       )}
