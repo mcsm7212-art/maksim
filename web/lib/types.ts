@@ -53,6 +53,7 @@ export interface Review {
 }
 
 export interface Pro {
+  memberSince?: string | null;
   id: string;
   slug: string;
   name: string;

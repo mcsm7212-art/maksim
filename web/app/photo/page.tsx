@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-img-element */
+import { JOBS_COUNTER_MIN } from '@/lib/levels';
 import Link from 'next/link';
 import Ic3d from '@/components/Ic3d';
 import PhotoSearch from '@/components/PhotoSearch';
@@ -64,7 +65,7 @@ export default async function Photo({ searchParams }: { searchParams: Promise<{ 
                 <a key={ph.url} href={ph.url} target="_blank" rel="noreferrer" title={tr(ph.kind === 'before' ? 'Before' : ph.kind === 'after' ? 'After' : 'Work photo')}><img src={ph.url} alt="" loading="lazy" /></a>))}</div>}
               <div className="chips" style={{ margin: '6px 0 0 4px', alignItems: 'center' }}>
                 {!p.isDemo && <Link className="btn sm same" href={`/book?${new URLSearchParams({ pro: p.slug, estimate: '1', svc: ids.find((id) => p.services.some((s) => s.id === id)) ?? ids[0], ...(photos.get(p.id)?.[0] ? { ref: `photo:${photos.get(p.id)![0].id}` } : {}) })}`}>🙋 {tr('I have the same')}</Link>}
-                {jobs(p) > 0 && <span className="mu xs">{tr('{n} such jobs on NovaFides', { n: jobs(p) })}</span>}</div>
+                {p.jobs >= JOBS_COUNTER_MIN && jobs(p) > 0 && <span className="mu xs">{tr('{n} such jobs on NovaFides', { n: jobs(p) })}</span>}</div>
             </div>))}
           {!sorted.length && <div className="card empty">{tr('No pros for this job yet.')} <Link href="/ask">{tr('Describe your job')}</Link> · <Link href="/questions">{tr('Ask the pros')}</Link></div>}
         </div>

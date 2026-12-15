@@ -1608,3 +1608,51 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 .pd-del{color:var(--mu)}
 @media (max-width:620px){.pd-row{grid-template-columns:72px minmax(0,1fr)}.pd-two{grid-template-columns:minmax(0,1fr)}
   .pd-edit .pd-form{margin-left:-84px;width:calc(100% + 84px)} /* on a phone the open form uses the whole card width, not the column next to the photo */}
+
+/* Public pro profile */
+.pf-hero{grid-template-rows:auto 1fr;row-gap:0}
+.pf-hero .pname,.pf-hero .locline{overflow-wrap:anywhere}
+.pf-hero .figcol{grid-column:2;grid-row:1 / 3}
+.pf-details,.pf-intro>div{min-width:0}
+.pf-sites.ext-box{padding:14px;gap:10px}
+.pf-links{display:flex;flex-wrap:wrap;gap:8px}
+.pf-links a,.pf-add{display:flex;align-items:center;min-height:44px;gap:7px;padding:8px 12px;border-radius:12px;text-decoration:none;font-weight:700;font-size:14px}
+.pf-links a{background:#fff;color:#18181c;border:1px solid #dedad5;box-shadow:0 2px 4px #0001}
+.pf-links a span{color:#625951}
+.pf-add{margin:14px 0;border:1px dashed var(--cu);color:var(--pink)}
+.pf-links a:hover,.pf-add:hover{box-shadow:0 0 0 2px var(--cu)}
+.pf-counter{margin:18px 0;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.pf-counter small{max-width:16ch;font-weight:600;line-height:1.35}
+.pf-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.pf-digits{display:flex;gap:.08em;font:bold clamp(24px,9vw,40px)/1.3 ui-monospace,monospace;color:var(--cu-l);--cu-l:#e2b48c;max-width:100%}
+.pf-tile{position:relative;overflow:hidden;width:.95em;height:1.3em;text-align:center;border-radius:.15em;background:linear-gradient(#353236,#242226 50%,#171619 50%,#282629);box-shadow:inset 0 1px #ffffff36,0 2px 3px #0005}
+.pf-tile::after{content:"";position:absolute;inset:50% 0 auto;height:1px;background:#080709;box-shadow:0 1px #ffffff29}
+.pf-tile span{display:block}
+.pf-roll{transform:translateY(calc(1.3em - 100%))}
+@media (prefers-reduced-motion:no-preference){
+  .pf-roll{animation:pf-roll-up .95s cubic-bezier(.16,.62,.3,1) backwards}
+}
+@keyframes pf-roll-up{from{transform:translateY(0)}to{transform:translateY(calc(1.3em - 100%))}}
+.kp3.pf-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pf-hero~.kp3>div,.pf-pair>div{overflow-wrap:anywhere}
+.pf-about{padding:clamp(16px,3vw,28px);overflow-wrap:anywhere}
+.pf-intro{display:flex;align-items:flex-start;gap:20px}
+.pf-intro img{border-radius:22%;object-fit:cover;flex:none}
+.pf-intro h2{margin:0}
+.pf-intro p{margin:10px 0 0;white-space:pre-line}
+.pf-facts{list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;padding:0;margin:18px 0 0}
+.pf-facts li{display:flex;align-items:center;gap:10px;border-top:1px solid var(--pline);min-height:54px;padding:5px 0}
+.pf-facts .lic-tag{white-space:normal}
+.pf-facts a,.pf-hero .herojobs a,.pf-hero~.blk .prow{min-height:44px}
+@media(max-width:760px){
+  .pf-hero.ph3{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);min-height:0}
+  .pf-hero.ph3>div:first-child{max-width:none}
+  .pf-hero.ph3 .figcol{grid-row:1;position:relative;inset:auto;width:150%;margin-left:-50%}
+  .pf-hero .figcol .fig-sil{position:absolute;inset:0;width:100%}
+  .pf-details{grid-column:1 / -1}
+  .pf-hero .herojobs{max-width:none}
+  .pf-links a{flex:1 0 auto;justify-content:center}
+  .pf-intro{display:flow-root}
+  .pf-intro img{float:left;width:76px;height:76px;margin:0 14px 8px 0}
+  .pf-facts{clear:both;grid-template-columns:minmax(0,1fr)}
+}

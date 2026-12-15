@@ -2566,5 +2566,8 @@ const RU: Record<string, string> = {
 "The month cannot be in the future.": "Месяц не может быть в будущем.",
 "Picked from what you wrote above. Change it if it is wrong.": "Выбрано по тому, что вы написали выше. Поменяйте, если не так.",
 "A client who taps “Ask for a job like this” gets this job already chosen, and sees its typical price.": "Когда клиент нажмёт «Хочу такую же работу», в заявке уже будет выбрана эта работа, и он увидит её обычную цену.",
+"Add your Yelp, Google or Thumbtack links so clients can read your reviews": "Добавьте ссылки на Yelp, Google или Thumbtack, чтобы клиенты могли прочитать отзывы о вас",
+"Jobs done on NovaFides": "Заказы, выполненные на NovaFides",
+"{n} jobs done on NovaFides": "Выполнено заказов на NovaFides: {n}",
 };
 export default RU;

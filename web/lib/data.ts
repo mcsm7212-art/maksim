@@ -36,6 +36,7 @@ function mapPro(p: Row, stats?: Row): Pro {
   })).sort((a: Review, b: Review) => b.date.localeCompare(a.date));
   const s = stats;
   return {
+    memberSince: p.created_at ?? null,
     id: p.id, slug: p.slug, name: p.display_name, company, trade: p.trade as Trade, customTrade: p.custom_trade ?? null, tiers: p.tiers, years: p.years_exp ?? 0,
     area: p.area ?? '', bio: p.bio ?? '', experience: p.experience ?? '', skillTags: p.skills ?? [],
     photos: (p.pro_photos ?? []).filter((x: Row) => x.kind === 'portfolio' || x.public).sort(byUpload).map((x: Row) => ({ id: x.id, url: x.url, caption: x.caption, kind: x.kind, title: x.title ?? null, price: x.price ?? null, city: x.city ?? null,

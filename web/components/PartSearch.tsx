@@ -59,7 +59,7 @@ export default function PartSearch() {
             <Link key={p.slug} href={`/${p.slug}`} className="card coll" style={{ ['--acc' as string]: p.accent, textDecoration: 'none' }}>
               <span className="post-ava"><Figure name={p.name} accent={p.accent} photo={p.photoUrl} /></span>
               <span style={{ minWidth: 0, flex: 1 }}><b>{p.name}</b> {p.exact && <span className="badge ok">✓ {t('Same part number')}</span>}<br />
-                <span className="mu xs">{t(TRADES[p.trade as Trade]?.name ?? '')} · {t('Installed {n} times', { n: p.times })}: {p.partNo ? `${p.partNo} · ` : ''}{p.partName}</span></span>
+                <span className="mu xs">{t(TRADES[p.trade as Trade]?.name ?? '')}{p.times > 0 && <> · {t('Installed {n} times', { n: p.times })}</>}: {p.partNo ? `${p.partNo} · ` : ''}{p.partName}</span></span>
               {p.photo && <img src={p.photo} alt="" style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 10 }} />}
             </Link>))}
           {!(r.installers ?? []).length && <div className="card empty">{t('No pro has recorded this exact part yet. These pros do this kind of job:')}</div>}

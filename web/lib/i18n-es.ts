@@ -2566,5 +2566,8 @@ const ES: Record<string, string> = {
 "The month cannot be in the future.": "El mes no puede ser futuro.",
 "Picked from what you wrote above. Change it if it is wrong.": "Elegido según lo que escribió arriba. Cámbielo si no es correcto.",
 "A client who taps “Ask for a job like this” gets this job already chosen, and sees its typical price.": "El cliente que toca «Pedir un trabajo así» ya tendrá este trabajo elegido y verá su precio habitual.",
+"Add your Yelp, Google or Thumbtack links so clients can read your reviews": "Añade tus enlaces de Yelp, Google o Thumbtack para que los clientes puedan leer tus reseñas",
+"Jobs done on NovaFides": "Trabajos realizados en NovaFides",
+"{n} jobs done on NovaFides": "{n} trabajos realizados en NovaFides",
 };
 export default ES;
