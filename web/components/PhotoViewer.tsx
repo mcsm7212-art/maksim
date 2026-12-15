@@ -48,9 +48,11 @@ export default function PhotoViewer({ photos, start, onClose, askSlug }: Props) 
   }, [nat]);
   const maxS = useCallback(() => Math.max(5, 2.5 / fitK()), [fitK]);
   const clamp = useCallback((nv: View): View => {
-    const st = stage.current; if (!st || !nat) return FIT;
+    const st = stage.current; if (!st) return FIT;
+    // Before the photo has loaded its size is unknown: treat it as filling the stage, so a quick double tap still zooms.
     const s = Math.min(Math.max(nv.s, 1), maxS()); const k = fitK();
-    const mx = Math.max(0, (nat.w * k * s - st.clientWidth) / 2), my = Math.max(0, (nat.h * k * s - st.clientHeight) / 2);
+    const w = nat ? nat.w * k : st.clientWidth, h = nat ? nat.h * k : st.clientHeight;
+    const mx = Math.max(0, (w * s - st.clientWidth) / 2), my = Math.max(0, (h * s - st.clientHeight) / 2);
     return { s, x: Math.min(mx, Math.max(-mx, nv.x)), y: Math.min(my, Math.max(-my, nv.y)) };
   }, [nat, fitK, maxS]);
   /** Zoom to `s` keeping the screen point (px, py) (relative to the stage's top-left) in place. */
@@ -116,6 +118,7 @@ export default function PhotoViewer({ photos, start, onClose, askSlug }: Props) 
   const ptrs = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<{ x0: number; y0: number; moved: boolean; pinch?: { d: number; s: number }; t0: number } | null>(null);
   const lastTap = useRef<{ t: number; x: number; y: number } | null>(null);
+  const tapZoomed = useRef(0); // some phones also send a double-click after a double tap: don't zoom back out
   const [panning, setPanning] = useState(false);
   const local = (e: { clientX: number; clientY: number }) => { const r = stage.current!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const onDown = (e: React.PointerEvent) => {
@@ -145,7 +148,7 @@ export default function PhotoViewer({ photos, start, onClose, askSlug }: Props) 
     if (!g.pinch && vRef.current.s <= 1.02 && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) { go(i + (dx < 0 ? 1 : -1)); return; }
     if (!g.moved && e.pointerType !== 'mouse') { // double tap
       const now = Date.now(); const lt = lastTap.current;
-      if (lt && now - lt.t < 320 && Math.hypot(lt.x - e.clientX, lt.y - e.clientY) < 30) { lastTap.current = null; toggleZoom(local(e)); }
+      if (lt && now - lt.t < 320 && Math.hypot(lt.x - e.clientX, lt.y - e.clientY) < 30) { lastTap.current = null; tapZoomed.current = now; toggleZoom(local(e)); }
       else lastTap.current = { t: now, x: e.clientX, y: e.clientY };
     }
   };
@@ -168,49 +171,49 @@ export default function PhotoViewer({ photos, start, onClose, askSlug }: Props) 
   const hasInfo = Boolean(title || kind || p.price != null || facts.length || p.materials || p.caption || svc || askSlug);
 
   return createPortal(
-    <div ref={box} className="pv" role="dialog" aria-modal="true" aria-label={t('Work photos')} tabIndex={-1}>
-      <div className="pv-top">
-        <span className="pv-count" aria-live="polite">{t('Photo {n} of {m}', { n: i + 1, m: n })}</span>
-        <button type="button" className="pv-b" onClick={() => zoomAt(v.s / 1.5)} disabled={v.s <= 1} aria-label={t('Zoom out')} title={t('Zoom out')}>{SVG(I.minus)}</button>
-        <button type="button" className="pv-b pv-zoom" onClick={() => setV(FIT)} aria-label={t('Fit the photo to the screen')} title={t('Fit the photo to the screen')}>{zoomPct}%</button>
-        <button type="button" className="pv-b" onClick={() => zoomAt(v.s * 1.5)} disabled={v.s >= maxS() - 0.01} aria-label={t('Zoom in')} title={t('Zoom in')}>{SVG(I.plus)}</button>
-        <button type="button" className="pv-b pv-wide" onClick={oneToOne} aria-label={t('Actual size')} title={t('Actual size')}>1:1</button>
-        {canFs && <button type="button" className="pv-b pv-wide" onClick={toggleFs} aria-label={t(fs ? 'Exit full screen' : 'Full screen')} title={t(fs ? 'Exit full screen' : 'Full screen')}>{SVG(fs ? I.unfull : I.full)}</button>}
-        {hasInfo && <button type="button" className="pv-b" onClick={() => setInfo((x) => !x)} aria-pressed={info} aria-label={t('Job details')} title={t('Job details')}>{SVG(I.info)}</button>}
-        <button type="button" className="pv-b" onClick={close} aria-label={t('Close')} title={t('Close')}>{SVG(I.close)}</button>
+    <div ref={box} className="phv" role="dialog" aria-modal="true" aria-label={t('Work photos')} tabIndex={-1}>
+      <div className="phv-top">
+        <span className="phv-count" aria-live="polite">{t('Photo {n} of {m}', { n: i + 1, m: n })}</span>
+        <button type="button" className="phv-b" onClick={() => zoomAt(v.s / 1.5)} disabled={v.s <= 1} aria-label={t('Zoom out')} title={t('Zoom out')}>{SVG(I.minus)}</button>
+        <button type="button" className="phv-b phv-zoom" onClick={() => setV(FIT)} aria-label={t('Fit the photo to the screen')} title={t('Fit the photo to the screen')}>{zoomPct}%</button>
+        <button type="button" className="phv-b" onClick={() => zoomAt(v.s * 1.5)} disabled={v.s >= maxS() - 0.01} aria-label={t('Zoom in')} title={t('Zoom in')}>{SVG(I.plus)}</button>
+        <button type="button" className="phv-b phv-wide" onClick={oneToOne} aria-label={t('Actual size')} title={t('Actual size')}>1:1</button>
+        {canFs && <button type="button" className="phv-b phv-wide" onClick={toggleFs} aria-label={t(fs ? 'Exit full screen' : 'Full screen')} title={t(fs ? 'Exit full screen' : 'Full screen')}>{SVG(fs ? I.unfull : I.full)}</button>}
+        {hasInfo && <button type="button" className="phv-b" onClick={() => setInfo((x) => !x)} aria-pressed={info} aria-label={t('Job details')} title={t('Job details')}>{SVG(I.info)}</button>}
+        <button type="button" className="phv-b" onClick={close} aria-label={t('Close')} title={t('Close')}>{SVG(I.close)}</button>
       </div>
 
-      <div ref={stage} className={`pv-stage${v.s > 1 ? ' zoomed' : ''}${panning ? ' panning' : ''}`}
+      <div ref={stage} className={`phv-stage${v.s > 1 ? ' zoomed' : ''}${panning ? ' panning' : ''}`}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
-        onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest('button')) toggleZoom(local(e)); }}>
-        {!loaded && <img className="pv-img pv-ph" src={thumbOf(p.url)} alt="" aria-hidden />}
-        <img key={p.id} className="pv-img" src={p.url} alt={alt} draggable={false}
+        onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest('button') && Date.now() - tapZoomed.current > 700) toggleZoom(local(e)); }}>
+        {!loaded && <img className="phv-img phv-ph" src={thumbOf(p.url)} alt="" aria-hidden />}
+        <img key={p.id} className="phv-img" src={p.url} alt={alt} draggable={false}
           style={{ transform: `translate(${v.x}px, ${v.y}px) scale(${v.s})`, opacity: loaded ? 1 : 0 }}
           ref={(el) => { if (el && el.complete && el.naturalWidth && ld?.id !== p.id) setLd({ id: p.id, w: el.naturalWidth, h: el.naturalHeight }); }}
           onLoad={(e) => setLd({ id: p.id, w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
         {n > 1 && <>
-          <button type="button" className="pv-nav prev" onClick={() => go(i - 1)} aria-label={t('Previous photo')}>{SVG(I.prev, 26)}</button>
-          <button type="button" className="pv-nav next" onClick={() => go(i + 1)} aria-label={t('Next photo')}>{SVG(I.next, 26)}</button>
+          <button type="button" className="phv-nav prev" onClick={() => go(i - 1)} aria-label={t('Previous photo')}>{SVG(I.prev, 26)}</button>
+          <button type="button" className="phv-nav next" onClick={() => go(i + 1)} aria-label={t('Next photo')}>{SVG(I.next, 26)}</button>
         </>}
-        {v.s <= 1 && <span className="pv-hint" aria-hidden>{t('Double-click or scroll to zoom')}</span>}
+        {v.s <= 1 && <span className="phv-hint" aria-hidden>{t('Double-click or scroll to zoom')}</span>}
       </div>
 
       {info && hasInfo && (
-        <div className="pv-info">
-          <div className="pv-head">
+        <div className="phv-info">
+          <div className="phv-head">
             <div>
-              {kind && <span className="pv-kind">{kind}</span>}
-              {title && <b className="pv-title">{title}</b>}
+              {kind && <span className="phv-kind">{kind}</span>}
+              {title && <b className="phv-title">{title}</b>}
             </div>
-            {p.price != null && <div className="pv-price"><b>{usd(p.price)}</b><span>{t('job price')}</span></div>}
+            {p.price != null && <div className="phv-price"><b>{usd(p.price)}</b><span>{t('job price')}</span></div>}
           </div>
-          {facts.length > 0 && <div className="pv-facts">{facts.map((f) => <span key={f}>{f}</span>)}</div>}
-          {p.materials && <p className="pv-mat"><span>{t('Materials')}:</span> {p.materials}</p>}
-          {p.caption && <p className={`pv-desc${more ? ' open' : ''}`}>{p.caption}</p>}
-          {p.caption && p.caption.length > 180 && <button type="button" className="pv-more" onClick={() => setMore((x) => !x)}>{t(more ? 'Show less' : 'Show more')}</button>}
-          {(svc || askSlug) && <div className="pv-links">
+          {facts.length > 0 && <div className="phv-facts">{facts.map((f) => <span key={f}>{f}</span>)}</div>}
+          {p.materials && <p className="phv-mat"><span>{t('Materials')}:</span> {p.materials}</p>}
+          {p.caption && <p className={`phv-desc${more ? ' open' : ''}`}>{p.caption}</p>}
+          {p.caption && p.caption.length > 180 && <button type="button" className="phv-more" onClick={() => setMore((x) => !x)}>{t(more ? 'Show less' : 'Show more')}</button>}
+          {(svc || askSlug) && <div className="phv-links">
             {svc && <Link href={`/services/${svc.id}`} onClick={() => closeRef.current()}>{t('Typical Bay Area price for this job')}: {usd(svc.lo)}–{usd(svc.hi)} →</Link>}
-            {askSlug && <Link className="pv-ask" href={`/book?pro=${encodeURIComponent(askSlug)}&ref=photo:${p.id}${svc ? `&svc=${svc.id}` : ''}`} onClick={() => closeRef.current()}>{t('Ask for a job like this')}</Link>}
+            {askSlug && <Link className="phv-ask" href={`/book?pro=${encodeURIComponent(askSlug)}&ref=photo:${p.id}${svc ? `&svc=${svc.id}` : ''}`} onClick={() => closeRef.current()}>{t('Ask for a job like this')}</Link>}
           </div>}
         </div>
       )}
@@ -289,29 +292,29 @@ function Strip({ photos, i, go, t }: { photos: WorkPhoto[]; i: number; go: (n: n
   const page = (dir: number) => { const s = sc.current; if (s) s.scrollBy({ left: dir * s.clientWidth * 0.8, behavior: 'smooth' }); };
 
   return (
-    <div className="pv-strip-wrap">
+    <div className="phv-strip-wrap">
       <EndBtn dir={-1} label={t('Scroll thumbnails left')} start={holdStart} stop={holdStop} page={page} />
-      <div className="pv-strip-in">
-        <div ref={sc} className={`pv-strip${pull ? ' pulling' : ''}`} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => stop()}
+      <div className="phv-strip-in">
+        <div ref={sc} className={`phv-strip${pull ? ' pulling' : ''}`} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => stop()}
           title={t('Hold and pull left or right: the further you pull, the faster it scrolls')}>
           {photos.map((q, k) => (
-            <button key={q.id} type="button" data-i={k} className="pv-th" aria-current={k === i} aria-label={t('Photo {n} of {m}', { n: k + 1, m: photos.length })}
+            <button key={q.id} type="button" data-i={k} className="phv-th" aria-current={k === i} aria-label={t('Photo {n} of {m}', { n: k + 1, m: photos.length })}
               onClick={() => { if (!skipClick.current) go(k); }}>
               <img src={thumbOf(q.url)} alt="" loading="lazy" draggable={false} onError={(e) => { if (e.currentTarget.src !== q.url) e.currentTarget.src = q.url; }} />
             </button>
           ))}
         </div>
-        {pull && pull.level > 0 && <span className="pv-pull" style={{ left: pull.x }} aria-hidden>{(pull.dir > 0 ? '›' : '‹').repeat(pull.level)}</span>}
+        {pull && pull.level > 0 && <span className="phv-pull" style={{ left: pull.x }} aria-hidden>{(pull.dir > 0 ? '›' : '‹').repeat(pull.level)}</span>}
       </div>
       <EndBtn dir={1} label={t('Scroll thumbnails right')} start={holdStart} stop={holdStop} page={page} />
-      <span className="pv-tip">{t('Hold and pull left or right: the further you pull, the faster it scrolls')}</span>
+      <span className="phv-tip">{t('Hold and pull left or right: the further you pull, the faster it scrolls')}</span>
     </div>
   );
 }
 
 function EndBtn({ dir, label, start, stop, page }: { dir: number; label: string; start: (d: number) => void; stop: () => boolean; page: (d: number) => void }) {
   return (
-    <button type="button" className="pv-b pv-end" aria-label={label} title={label}
+    <button type="button" className="phv-b phv-end" aria-label={label} title={label}
       onPointerDown={(e) => { if (e.button === 0) start(dir); }}
       onPointerUp={() => { if (!stop()) page(dir); }}
       onPointerLeave={() => { stop(); }} onPointerCancel={() => { stop(); }}
