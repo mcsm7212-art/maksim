@@ -1,5 +1,6 @@
 'use server';
 import { redirect } from 'next/navigation';
+import { isTeamInvite, type InviteStatus } from '@/lib/invites';
 import { getMe } from '@/lib/auth';
 import { namesMatch } from '@/lib/names';
 import { badText, cleanWordsError, ENGLISH_ONLY, nonLatin, notEnglish } from '@/lib/clean-words';
@@ -73,7 +74,12 @@ async function saveCustom(sb: Awaited<ReturnType<typeof supabaseServer>>, uid: s
 
 export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState> {
   const name = str(f, 'name', 60), trade = str(f, 'trade') as Trade; let license = str(f, 'license', 12).replace(/\D/g, '');
-  const invite = str(f, 'invite', 40);
+  // A team invite counts only while it still works for this person (checked before anything else, so a
+  // made-up or used link cannot lend the company's license to a new profile).
+  const asked = str(f, 'invite', 40);
+  const st = asked && isLive() ? ((await (await supabaseServer()).rpc('invite_status', { invite_code: asked })).data ?? null) as InviteStatus | null : null;
+  if (asked && isLive() && !isTeamInvite(st)) return { error: 'This team invite link cannot be used any more. Open the link again to see why, or remove it and sign up as an independent pro.' };
+  const invite = asked;
   const tiers = ['standard'] as Tier[]; // one price per job; levels are no longer used
   // Only name, trade and the agreement are needed to sign up; the rest can be filled in later in the account.
   const services = [...f.keys()].filter((k) => k.startsWith('svc_')).map((k) => k.slice(4))
@@ -122,14 +128,17 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
     photo_url: photo || null, uniform_color: uniform, ...((fg) => ({ figure_url: fg.url, accent: fg.url && fg.accent ? fg.accent : accentFromUniform(uniform) }))(figureOf(f, me.id, null)),
   });
   if (error) return { error: cleanWordsError(error.message) ?? error.message };
+  // Join the team first: only a technician who really joined works under the company's license.
+  const joinErr = invite ? (await sb.rpc('accept_invite', { invite_code: invite })).error : null;
+  const joined = Boolean(invite) && !joinErr;
   // Until the license is confirmed, jobs that need it wait for approval (hidden from clients). Company technicians work under the company's license.
-  if (services.length) await sb.from('pro_services').insert(services.map((s) => { const wait = !invite && needsLicense(s); return { ...s, pro_id: me.id, active: !wait, needs_approval: wait }; }));
+  if (services.length) await sb.from('pro_services').insert(services.map((s) => { const wait = !joined && needsLicense(s); return { ...s, pro_id: me.id, active: !wait, needs_approval: wait }; }));
   await saveCustom(sb, me.id, custom);
   if (work.length) await sb.from('pro_photos').insert(work.map((url) => ({ pro_id: me.id, url })));
   await sb.from('availability_rules').insert(hoursOf(f, [1, 2, 3, 4, 5]).map((h) => ({ ...h, pro_id: me.id })));
   if (me.role === 'client') await sb.rpc('become', { new_role: 'pro' });
-  if (invite) { const { error: e } = await sb.rpc('accept_invite', { invite_code: invite }); if (e) return { error: `Profile saved, but the invite failed: ${e.message}` }; }
-  redirect('/account?joined=pro');
+  if (joinErr) redirect(`/account?joined=pro&team=${encodeURIComponent(joinErr.message.replace(/^invite /, ''))}`);
+  redirect(joined ? '/account?joined=team' : '/account?joined=pro');
 }
 
 // Working hours from the form: each day may have its own hours (start_N / end_N), else the common start / end.

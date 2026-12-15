@@ -19,13 +19,28 @@ export async function assign(f: FormData) {
   if (error) redirect(`/business?error=${encodeURIComponent(error.message)}`);
   revalidatePath('/business'); revalidatePath('/business/board');
 }
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 async function createInvite(f: FormData, role: 'technician' | 'manager') {
   const sb = await need();
-  await sb.from('company_invites').insert({ company_id: s(f, 'company'), role });
+  // A manager invite works only for the one email the owner names (office access is a lot of trust).
+  const email = role === 'manager' ? s(f, 'email').trim().toLowerCase().slice(0, 120) : null;
+  if (role === 'manager' && !EMAIL.test(email ?? '')) redirect('/business?error=' + encodeURIComponent('Enter the email the new manager signs in with.') + '#team');
+  const { error } = await sb.from('company_invites').insert({ company_id: s(f, 'company'), role, email });
+  if (error) redirect('/business?error=' + encodeURIComponent(role === 'manager' ? 'Only the owner can invite a manager.' : 'Could not create the invite link.') + '#team');
   revalidatePath('/business');
 }
 export async function inviteTechnician(f: FormData) { await createInvite(f, 'technician'); }
 export async function inviteManager(f: FormData) { await createInvite(f, 'manager'); }
+
+// The owner approves or declines a manager who accepted an invite.
+export async function answerManager(f: FormData) {
+  const sb = await need();
+  const yes = s(f, 'answer') === 'yes';
+  const { error } = await sb.rpc('answer_manager', { invite_code: s(f, 'code'), yes });
+  if (error) redirect('/business?error=' + encodeURIComponent('Could not save the answer. Reload the page and try again.') + '#team');
+  revalidatePath('/business');
+  redirect(`/business?manager=${yes ? 'yes' : 'no'}#team`);
+}
 
 // The office fills in a technician's profile; the technician gets a link, checks it, adds a photo and joins.
 export async function addTechnician(f: FormData) {
@@ -34,7 +49,8 @@ export async function addTechnician(f: FormData) {
   const prefill = { name: s(f, 'name').trim().slice(0, 60), trade, area: s(f, 'area').trim().slice(0, 60), years: Math.max(0, Math.min(60, Number(s(f, 'years')) || 0)) };
   if (prefill.name.length < 3) redirect('/business?error=' + encodeURIComponent('Enter the technician’s name.'));
   if (nonLatin(prefill.name + ' ' + prefill.area)) redirect('/business?error=' + encodeURIComponent(ENGLISH_ONLY));
-  await sb.from('company_invites').insert({ company_id: s(f, 'company'), role: 'technician', prefill });
+  const { error } = await sb.from('company_invites').insert({ company_id: s(f, 'company'), role: 'technician', prefill });
+  if (error) redirect('/business?error=' + encodeURIComponent('Could not create the invite link.') + '#team');
   revalidatePath('/business');
 }
 

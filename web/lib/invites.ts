@@ -1,0 +1,24 @@
+/** What invite_status() says about a team invite link, for the person who opened it. */
+export type InviteStatus = {
+  state: 'missing' | 'expired' | 'used' | 'member' | 'waiting' | 'other_email' | 'valid';
+  company?: string;
+  role?: 'technician' | 'manager';
+  my_role?: 'owner' | 'manager' | 'technician' | null;
+  other_company?: string | null;
+  expires?: string;
+  has_pro?: boolean;
+};
+
+/** Why a link cannot be used, said plainly ({company} is filled in). */
+export const INVITE_PROBLEM: Record<string, string> = {
+  missing: 'This invite link does not exist. Check that the whole link was copied, or ask the office for a new one.',
+  expired: 'This invite link has expired: links work for 14 days. Ask {company} for a new one.',
+  used: 'This invite link was already used by someone else: each link works once. Ask {company} for a new one.',
+  other_email: 'This manager invite was made for another email address. Sign in with the email the owner of {company} invited, or ask the owner for a new invite.',
+  member: 'You are already on the {company} team.',
+  waiting: 'You already accepted this invite. The owner of {company} has to approve it.',
+  manager: 'This is an office manager invite: you do not need a pro profile. Open the invite link and accept it.',
+};
+
+/** A technician invite that can still be used by this person. */
+export const isTeamInvite = (s: InviteStatus | null | undefined) => s?.state === 'valid' && s.role === 'technician';

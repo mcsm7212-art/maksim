@@ -10,7 +10,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, slotLabel } from '@/lib/time';
 import { setStatus } from '../account/actions';
 import AutoRefresh from '@/components/AutoRefresh';
-import { addTechnician, assign, inviteManager, inviteTechnician, removeMember } from './actions';
+import { addTechnician, answerManager, assign, inviteManager, inviteTechnician, removeMember } from './actions';
 import InviteShare from '@/components/InviteShare';
 import { TRADES, type Trade } from '@/lib/catalog';
 
@@ -18,7 +18,7 @@ export const metadata = { title: 'Business' };
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const STATUS: Record<string, string> = { assigning: 'Needs a technician', requested: 'Waiting for technician', confirmed: 'Confirmed', on_the_way: 'On the way', in_progress: 'In progress', done: 'Done', cancelled: 'Cancelled' };
 
-export default async function Business({ searchParams }: { searchParams: Promise<{ error?: string; joined?: string; removed?: string }> }) {
+export default async function Business({ searchParams }: { searchParams: Promise<{ error?: string; joined?: string; removed?: string; manager?: string }> }) {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr("Business")}</h2><p className="mu">{tr("Demo mode: the business office turns on when the database is connected.")}</p></div></section>;
   const me = await getMe();
@@ -29,12 +29,14 @@ export default async function Business({ searchParams }: { searchParams: Promise
   const sb = await supabaseServer();
   const h = await headers();
   const origin = `${h.get('x-forwarded-proto') ?? 'https'}://${h.get('host')}`;
-  const [{ data: bookings }, { data: team }, { data: invites }, { data: staff }] = await Promise.all([
+  const owner = co.role === 'owner';
+  const [{ data: bookings }, { data: team }, { data: invites }, { data: staff }, { data: waiting }] = await Promise.all([
     sb.from('bookings').select('*, pro:pros!bookings_pro_id_fkey(id, display_name, slug), proposed:pros!bookings_swap_proposed_pro_fkey(display_name), client:profiles!bookings_client_id_fkey(full_name, phone)')
       .eq('company_id', co.id).not('status', 'in', '(done,cancelled)').order('created_at', { ascending: false }).limit(50),
     sb.from('pros').select('id, display_name, slug, status, online_until').eq('company_id', co.id),
-    sb.from('company_invites').select('code, role, expires_at, prefill, created_at, opened_at').eq('company_id', co.id).is('used_by', null).gt('expires_at', new Date().toISOString()),
+    sb.from('company_invites').select('code, role, email, expires_at, prefill, created_at, opened_at').eq('company_id', co.id).is('used_by', null).gt('expires_at', new Date().toISOString()),
     sb.rpc('company_staff_list', { cid: co.id }),
+    owner ? sb.rpc('company_waiting_managers', { cid: co.id }) : Promise.resolve({ data: [] }),
   ]);
   const roleOf = new Map<string, string>(((staff ?? []) as any[]).map((m) => [m.profile_id, m.role]));
   // Owner removes anyone but themself; a manager removes technicians.
@@ -58,7 +60,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
       <div className="eyebrow">{tr("Business office")}</div><h2 style={{ marginBottom: 4 }}>{co.name}</h2>
       <p className="mu sm" style={{ marginTop: 0 }}>{co.status === 'verified' ? <>{tr('Public page:')} <Link href={`/company/${co.slug}`}>/company/{co.slug}</Link></> : tr('Waiting for license verification. Your page goes public after the check.')} · <Link href="/business/profile">{tr("Edit company page")}</Link></p>
       <Link href="/business/board" className="btn" style={{ marginBottom: 18 }}>{tr("Open day board")}</Link>
-      {sp.error && <div className="err" role="alert">{sp.error}</div>}
+      {sp.error && <div className="err" role="alert">{tr(sp.error)}</div>}
 
       <h3 id="jobs">{tr("Open jobs")}</h3>
       {/* Unassigned first, then visits nobody confirmed yet (audit p10): what needs the office now is on top. */}
@@ -93,12 +95,24 @@ export default async function Business({ searchParams }: { searchParams: Promise
 
       <h3 id="team" style={{ marginTop: 30 }}>{tr("Team")}</h3>
       <div className="list">
+        {sp.error && <div className="err" role="alert">{tr(sp.error)}</div>}
         {sp.removed && <div className="okmsg" role="status">{tr('Removed from the team. Their office access is closed.')}</div>}
+        {sp.manager && <div className="okmsg" role="status">{tr(sp.manager === 'yes' ? 'Approved: the new manager has office access now.' : 'Declined: the person gets no office access.')}</div>}
+        {((waiting ?? []) as { code: string; name: string; email: string | null }[]).map((w) => (
+          <div key={w.code} className="card formcard wait-mgr">
+            <span className="sm"><b>{w.name}</b> {w.email && <span className="mu">· {w.email}</span>}<br />
+              {tr('Accepted your manager invite and waits for your answer. A manager sees all jobs, the day board and the office chats, and assigns technicians.')}</span>
+            <form action={answerManager} className="chips">
+              <input type="hidden" name="code" value={w.code} />
+              <button className="btn sm" name="answer" value="yes">{tr('Approve')}</button>
+              <button className="btn ghost sm" name="answer" value="no">{tr('Decline')}</button>
+            </form>
+          </div>))}
         {officeOnly.map((m: any) => <div key={m.profile_id} className="card bk"><span><b>{m.name}</b> <span className="badge">{tr(m.role === 'owner' ? 'Owner' : 'Manager')}</span><br /><span className="mu xs">{tr('Office access: jobs, day board and office chats')}</span>{removeBox(m.profile_id)}</span></div>)}
         {(team ?? []).map((t) => <div key={t.id} className="card bk"><span><b>{t.display_name}</b> {roleOf.get(t.id) && roleOf.get(t.id) !== 'technician' && <span className="badge">{tr(roleOf.get(t.id) === 'owner' ? 'Owner' : 'Manager')}</span>}<br /><span className="inv-steps xs"><span className="on">✓ {tr('Joined the team')}</span><span className={t.status === 'verified' ? 'on' : ''}>{t.status === 'verified' ? '✓' : '○'} {tr(t.status === 'verified' ? 'Verified' : 'waiting for verification')}</span></span>{removeBox(t.id)}</span><Link className="btn ghost sm" href={`/pro/${t.slug}`}>{tr("Profile")}</Link></div>)}
         {(invites ?? []).map((i: any) => (
           <div key={i.code} className="card formcard">
-            <span className="sm"><b>{i.prefill?.name || tr(i.role === 'manager' ? 'Invite link (manager):' : 'Invite link (technician):')}</b>
+            <span className="sm"><b>{i.prefill?.name || tr(i.role === 'manager' ? 'Invite link (manager):' : 'Invite link (technician):')}</b>{i.email && <span className="mu"> {tr('only for {email}', { email: i.email })}</span>}
               {i.prefill?.trade && <span className="mu"> · {tr(TRADES[i.prefill.trade as Trade]?.name ?? '')}{i.prefill.area ? ` · ${i.prefill.area}` : ''}</span>}
               <br /><span className="inv-steps xs">
                 <span className="on">✓ {tr('Link created')}</span>
@@ -129,8 +143,16 @@ export default async function Business({ searchParams }: { searchParams: Promise
         <form action={inviteTechnician} className="chips">
           <input type="hidden" name="company" value={co.id} />
           <button className="btn ghost sm">{tr("New technician invite")}</button>
-          <button className="btn ghost sm" formAction={inviteManager}>{tr("New manager invite")}</button>
         </form>
+        {owner && <details className="card formcard">
+          <summary style={{ cursor: 'pointer' }}><b>+ {tr('Invite an office manager')}</b> <span className="mu xs">{tr('only the owner can do this')}</span></summary>
+          <form action={inviteManager} className="list" style={{ marginTop: 10 }}>
+            <input type="hidden" name="company" value={co.id} />
+            <label className="f">{tr('The email the manager signs in with')}<input className="inp" name="email" type="email" required maxLength={120} placeholder="office@example.com" autoComplete="off" /></label>
+            <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Create the manager invite')}</button>
+            <span className="mu xs">{tr('The link works only for this email. The manager does not need a pro profile. After they accept, you approve them here, and only then the office opens to them.')}</span>
+          </form>
+        </details>}
       </div>
     </div></section>
   );

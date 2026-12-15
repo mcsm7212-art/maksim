@@ -4,34 +4,74 @@ import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { INVITE_PROBLEM, type InviteStatus } from '@/lib/invites';
 
 async function accept(form: FormData) {
   'use server';
+  const code = String(form.get('code'));
   const sb = await supabaseServer();
-  const { error } = await sb.rpc('accept_invite', { invite_code: String(form.get('code')) });
-  redirect(error ? `/invite/${form.get('code')}?error=1` : '/account?joined=team');
+  const { data: st } = await sb.rpc('invite_status', { invite_code: code });
+  const { error } = await sb.rpc('accept_invite', { invite_code: code });
+  if (error) redirect(`/invite/${code}?error=${encodeURIComponent(error.message.replace(/^invite /, ''))}`);
+  redirect((st as InviteStatus | null)?.role === 'manager' ? '/account?joined=wait' : '/account?joined=team');
 }
+
+const ERRORS: Record<string, string> = {
+  used: INVITE_PROBLEM.used,
+  expired: INVITE_PROBLEM.expired,
+  missing: INVITE_PROBLEM.missing,
+  other_email: INVITE_PROBLEM.other_email,
+  member: 'You are already on this team.',
+  'needs a pro profile': 'Create your pro profile first, then open the link again.',
+  'owner of a company': 'You own a company on NovaFides, so you cannot join another team as a technician.',
+};
 
 export default async function Invite({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ error?: string }> }) {
   const tr = await getT();
   const { code } = await params; const { error } = await searchParams;
-  if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr("Team invite")}</h2><p className="mu">{tr("Demo mode.")}</p></div></section>;
+  if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('Team invite')}</h2><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe();
   if (!me) redirect(`/login?next=/invite/${code}`);
+  const sb = await supabaseServer();
   // The office sees this stage ("signed in with the link"); a failure here must not block joining.
-  try { await (await supabaseServer()).rpc('invite_opened', { invite_code: code }); } catch { /* ignore */ }
-  if (!me.pro) redirect(`/join/pro?invite=${code}`);
-  const { data } = await (await supabaseServer()).rpc('invite_info', { invite_code: code });
-  const info = data?.[0];
-  return (
-    <section className="sec pad"><div className="in" style={{ maxWidth: 520 }}>
-      <div className="eyebrow">{tr("Team invite")}</div>
-      {info?.valid ? <>
-        <h2>Join {info.company_name}</h2>
-        <p className="mu">{tr("Your reviews and job counts stay yours. The company sees and assigns your jobs.")}</p>
-        <form action={accept}><input type="hidden" name="code" value={code} /><button className="btn">{tr("Join the team")}</button></form>
-      </> : <><h2>{tr("This invite is not valid")}</h2><p className="mu">{tr("It was used or expired. Ask the office for a new link.")} <Link href="/account">{tr("My account")}</Link></p></>}
-      {error && <p className="err">{tr("Could not join. Ask the office for a new link.")}</p>}
+  try { await sb.rpc('invite_opened', { invite_code: code }); } catch { /* ignore */ }
+  const st = ((await sb.rpc('invite_status', { invite_code: code })).data ?? { state: 'missing' }) as InviteStatus;
+  const company = st.company ?? '';
+  // A technician without a pro profile makes one first; the sign-up form joins the team at the end.
+  if (st.state === 'valid' && st.role === 'technician' && !st.has_pro) redirect(`/join/pro?invite=${code}`);
+
+  const box = (title: string, body: React.ReactNode) => (
+    <section className="sec pad"><div className="in" style={{ maxWidth: 560 }}>
+      <div className="eyebrow">{tr('Team invite')}</div>
+      <h2>{title}</h2>
+      {body}
+      {error && <p className="err" role="alert">{tr(ERRORS[error] ?? 'Could not join. Ask the office for a new link.', { company })}</p>}
     </div></section>
   );
+  const back = <p><Link className="btn ghost sm" href="/account">{tr('My account')}</Link></p>;
+
+  if (st.state === 'member') {
+    const office = st.my_role === 'owner' || st.my_role === 'manager';
+    return box(office ? tr('This is your own team’s invite link') : tr('You are already on the {company} team', { company }), <>
+      <p className="mu">{office
+        ? tr('Send it to the person you are inviting: they open it and sign in with their own email. You do not need to open it yourself.')
+        : tr('Nothing else to do: the office of {company} can already assign you jobs.', { company })}</p>
+      {office ? <p><Link className="btn ghost sm" href="/business#team">{tr('Back to the office')}</Link></p> : back}
+    </>);
+  }
+  if (st.state === 'waiting') return box(tr('Waiting for the owner of {company}', { company }), <>
+    <p className="mu">{tr('You accepted the manager invite. The owner approves it, then the office opens to you. You get a notification.')}</p>{back}</>);
+  if (st.state !== 'valid') return box(tr(st.state === 'expired' ? 'This invite link has expired' : st.state === 'used' ? 'This invite link was already used' : st.state === 'other_email' ? 'This invite is for another email' : 'This invite link is not valid'), <>
+    <p className="mu">{tr(INVITE_PROBLEM[st.state] ?? INVITE_PROBLEM.missing, { company })}</p>{back}</>);
+
+  if (st.role === 'manager') return box(tr('Join {company} as an office manager', { company }), <>
+    <p className="mu">{tr('Office access: open jobs, the day board, assigning technicians and the office chat. You do not need a pro profile for this.')}</p>
+    <p className="mu">{tr('The owner of {company} confirms you after you accept. Until then the office stays closed.', { company })}</p>
+    <form action={accept}><input type="hidden" name="code" value={code} /><button className="btn">{tr('Accept and send to the owner')}</button></form>
+  </>);
+  return box(tr('Join {company} as a technician', { company }), <>
+    <p className="mu">{tr('The office of {company} sees your schedule and assigns you jobs. Your reviews and job counts stay yours.', { company })}</p>
+    {st.other_company && <div className="note" role="note" style={{ margin: '10px 0' }}>⚠ {tr('You are on the {old} team now. Joining {company} takes you off the {old} team: its office is told, and your open visits for {old} go back to its office to reassign.', { old: st.other_company, company })}</div>}
+    <form action={accept}><input type="hidden" name="code" value={code} /><button className="btn">{st.other_company ? tr('Leave {old} and join {company}', { old: st.other_company, company }) : tr('Join the team')}</button></form>
+  </>);
 }
