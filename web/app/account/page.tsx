@@ -194,7 +194,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
                   <b>{head || <span className="mu">{tr('No details yet')}</span>}</b>
                   {bits.length > 0 && <span className="mu sm">{bits.join(' · ')}</span>}
                   <details className="pd-edit"><summary className="btn ghost sm">{tr(head || p.caption || p.price != null ? 'Edit details' : 'Add details')}</summary>
-                    <PhotoDetailsForm p={p} services={tradeSvcs} cities={CITIES.map((c) => c.name)} /></details>
+                    <PhotoDetailsForm p={p} services={tradeSvcs} cities={CITIES.map((c) => c.name)} licensed={proRow?.trade !== 'handyman' && (Boolean(proRow?.company_id) || proRow?.license_status === 'verified')} /></details>
                   <form action={deletePhoto}><input type="hidden" name="id" value={p.id} /><button className="btn ghost sm pd-del">{tr('Delete photo')}</button></form>
                 </div>
               </div>);

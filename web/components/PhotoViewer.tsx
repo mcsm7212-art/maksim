@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { serviceById, usd } from '@/lib/catalog';
+import { photoNeedsLicense, serviceById, usd } from '@/lib/catalog';
 import { svcName } from '@/lib/i18n-base';
 import { DURATIONS, monthLabel, thumbOf, WARRANTIES, type WorkPhoto } from '@/lib/photo-info';
 import { useLang, useT } from './I18n';
@@ -14,6 +14,8 @@ type Props = {
   onClose: () => void;
   /** The pro's page slug: adds "Ask for a job like this" */
   askSlug?: string | null;
+  /** false: the pro has no CSLB license, so a job of $1,000+ or with a permit cannot be asked for */
+  licensed?: boolean;
 };
 type View = { s: number; x: number; y: number };
 const FIT: View = { s: 1, x: 0, y: 0 };
@@ -26,7 +28,7 @@ const I = {
 
 /** Full-screen photo viewer: the photo as big as the screen allows, zoom (wheel, double-click, +/−, two fingers),
  *  drag to look around, arrows and swipe between photos, a strip of thumbnails, and the job details under the photo. */
-export default function PhotoViewer({ photos, start, onClose, askSlug }: Props) {
+export default function PhotoViewer({ photos, start, onClose, askSlug, licensed = true }: Props) {
   const t = useT(); const lang = useLang();
   const [i, setI] = useState(Math.min(Math.max(start, 0), photos.length - 1));
   const [v, setV] = useState<View>(FIT);
@@ -168,6 +170,7 @@ export default function PhotoViewer({ photos, start, onClose, askSlug }: Props) 
   ].filter(Boolean) as string[];
   const zoomPct = Math.round(v.s * 100);
   const alt = [kind, title, p.caption].filter(Boolean).join(' · ') || t('Work photo {n} of {m}', { n: i + 1, m: n });
+  const noLicense = Boolean(askSlug) && !licensed && photoNeedsLicense(p, svc);
   const hasInfo = Boolean(title || kind || p.price != null || facts.length || p.materials || p.caption || svc || askSlug);
 
   return createPortal(
@@ -217,7 +220,11 @@ export default function PhotoViewer({ photos, start, onClose, askSlug }: Props) 
               <Link href={`/services/${svc.id}`} onClick={() => closeRef.current()}>{t('Typical Bay Area price for this job')}: {usd(svc.lo)}–{usd(svc.hi)} →</Link>
             </div>}
           </div>
-          {askSlug && <Link className="phv-ask" href={`/book?pro=${encodeURIComponent(askSlug)}&ref=photo:${p.id}${svc ? `&svc=${svc.id}` : ''}`} onClick={() => closeRef.current()}>{t('Ask for a job like this')}</Link>}
+          {/* California: a job of $1,000+ or with a permit needs a CSLB license; such a photo of an unlicensed pro cannot be booked from here. */}
+          {askSlug && (noLicense
+            ? <div className="phv-lic" role="note"><span>{t('This job needs a CSLB contractor license ($1,000 or more, or a permit). This pro has no license, so it cannot be booked with them.')}</span>
+                {svc && <Link href={`/search?svc=${svc.id}`} onClick={() => closeRef.current()}>{t('Find a licensed pro for this job')} →</Link>}</div>
+            : <Link className="phv-ask" href={`/book?pro=${encodeURIComponent(askSlug)}&ref=photo:${p.id}${svc ? `&svc=${svc.id}` : ''}`} onClick={() => closeRef.current()}>{t('Ask for a job like this')}</Link>)}
         </div>
       )}
 

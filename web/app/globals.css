@@ -1570,6 +1570,8 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 .phv-links a{color:var(--phv-acc);padding:6px 0}
 .phv-ask{align-self:flex-start;margin:8px 0 6px;background:var(--phv-acc);color:#1A120B;font:700 15px/1.2 var(--fb);padding:11px 18px;border-radius:12px;text-decoration:none;box-shadow:0 4px 16px rgba(0,0,0,.35)}
 .phv-ask:hover{filter:brightness(1.08)}
+.phv-lic{flex:0 0 auto;margin:8px 0 6px;padding:10px 12px;border-radius:12px;background:rgba(240,160,75,.12);border:1px solid rgba(240,160,75,.4);font-size:13.5px;line-height:1.45;color:#F3E6D8;display:flex;flex-direction:column;gap:6px}
+.phv-lic a{color:var(--phv-acc);font-weight:700;padding:4px 0}
 .phv-strip-wrap{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px;padding:6px 8px;padding-bottom:max(8px,env(safe-area-inset-bottom));border-top:1px solid rgba(255,255,255,.08)}
 .phv-strip-in{position:relative;min-width:0}
 .phv-strip{display:flex;gap:6px;overflow-x:auto;padding:4px 2px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.3) transparent;cursor:ew-resize;overscroll-behavior:contain}

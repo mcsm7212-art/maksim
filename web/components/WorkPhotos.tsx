@@ -10,7 +10,7 @@ import { useLang, useT } from './I18n';
 
 // Grid of work photos; a tap opens the full-screen viewer. "demo:<trade>" urls draw a sample tile.
 // A link to "/<pro>#photo-<id>" opens the viewer on that photo.
-export default function WorkPhotos({ photos, askSlug }: { photos: WorkPhoto[]; askSlug?: string | null }) {
+export default function WorkPhotos({ photos, askSlug, licensed = true }: { photos: WorkPhoto[]; askSlug?: string | null; licensed?: boolean }) {
   const t = useT(); const lang = useLang();
   const real = photos.filter((p) => !p.url.startsWith('demo:'));
   const [open, setOpen] = useState<number | null>(null);
@@ -38,7 +38,7 @@ export default function WorkPhotos({ photos, askSlug }: { photos: WorkPhoto[]; a
           );
         })}
       </div>
-      {open != null && real.length > 0 && <PhotoViewer photos={real} start={open} onClose={() => setOpen(null)} askSlug={askSlug} />}
+      {open != null && real.length > 0 && <PhotoViewer photos={real} start={open} onClose={() => setOpen(null)} askSlug={askSlug} licensed={licensed} />}
     </>
   );
 }

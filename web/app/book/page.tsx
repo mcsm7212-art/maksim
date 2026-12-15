@@ -6,7 +6,7 @@ import Figure from '@/components/Figure';
 import PhotoPicker from '@/components/PhotoPicker';
 import { priceFor } from '@/components/ProCard';
 import { CITIES } from '@/lib/areas';
-import { marketMid, roundPrice, SERVICES, serviceById, usd, type Service } from '@/lib/catalog';
+import { licenseNeeded, marketMid, photoNeedsLicense, roundPrice, SERVICES, serviceById, usd, type Service } from '@/lib/catalog';
 import { GAS_SERVICES } from '@/lib/danger';
 import GasAlert from '@/components/GasAlert';
 import AddressInput from '@/components/AddressInput';
@@ -37,13 +37,21 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   // "I have the same problem": the work example the client started from.
   const [refKind, refId] = (sp.ref ?? '').split(':');
   const refPost = refKind === 'post' && refId ? await postById(refId) : null;
-  const refRow = refKind === 'photo' && refId && isLive() ? (await (await supabaseServer()).from('pro_photos').select('id, url, kind, service_id, title, price, pro_id').eq('id', refId).maybeSingle()).data : null;
+  const refRow = refKind === 'photo' && refId && isLive() ? (await (await supabaseServer()).from('pro_photos').select('id, url, kind, service_id, title, price, permit, pro_id').eq('id', refId).maybeSingle()).data : null;
   // Only a photo of this same pro counts.
   const refPhoto = refRow && pro && refRow.pro_id === pro.id ? refRow : null;
   // The job is picked for the client: from the link, or from the job type the pro set on the photo.
   const tradeSvcs = SERVICES.filter((s) => s.trade === trade);
   const svcId = sp.svc ?? refPhoto?.service_id ?? undefined;
-  const svc = svcId ? serviceById(svcId) : undefined;
+  const wanted = svcId ? serviceById(svcId) : undefined;
+  // California: without a CSLB license a pro takes only jobs under $1,000 with no permit (the same rule as search).
+  const licensed = !pro || (pro.trade !== 'handyman' && Boolean(pro.license));
+  const refSvc = refPhoto?.service_id ? serviceById(refPhoto.service_id) : undefined;
+  const photoLic = Boolean(refPhoto && !licensed && photoNeedsLicense(refPhoto, refSvc));
+  const wantedLic = Boolean(wanted && pro && !licensed && licenseNeeded(wanted, refPhoto?.service_id === wanted.id && refPhoto.price != null ? refPhoto.price : priceFor(pro, wanted.id)));
+  const blocked = photoLic || wantedLic;
+  const svc = blocked ? undefined : wanted;
+  const lookFor = wanted ?? refSvc;
   const proSvcs = pro ? pro.services.map((s) => serviceById(s.id)!).filter(Boolean) : tradeSvcs;
   // A job from the pro's own photo is offered even if it is missing from the pro's price list.
   // The job from the photo is shown the way the pro named and priced it, first in the list and already chosen.
@@ -103,6 +111,8 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         <span><span className="mu xs">{tr('Like this job of {name}', { name: pro?.name.split(' ')[0] ?? name })}</span><br />{refPost?.body ? <span className="sm">{refPost.body.slice(0, 160)}</span> : refPhoto?.title ? <b>{refPhoto.title}</b> : svc && <b>{svcName(svc, lang)}</b>}
           {refPhoto?.price != null && <><br /><b className="num refprice">{usd(refPhoto.price)}</b> <span className="mu xs">{tr('job price')}</span></>}</span>
       </div>}
+      {blocked && <div className="note lic-block" role="note" style={{ marginBottom: 16 }}>⚠ {tr('This job needs a CSLB contractor license ($1,000 or more, or a permit). {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.', { name: name.split(' ')[0] })}
+        {lookFor && <> <Link href={`/search?svc=${lookFor.id}`}>{tr('Find a licensed pro for this job')} →</Link></>}</div>}
       {/* Paused pro (bots: "no free day to pick"): say why the calendar is empty and offer the ways that still work. */}
       {paused && <div className="card formcard paused-book" role="status" style={{ marginBottom: 16 }}>
         <b>⏸ {tr('{name} is not taking new jobs right now, so there are no free times to book.', { name: name.split(' ')[0] })}</b>
@@ -114,7 +124,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       {demo && <div className="note" style={{ marginBottom: 16 }}>🧪 {tr('This is an example profile: the form shows how it works, but sending is turned off. With a real pro, your request goes to them.')}</div>}
 
       {<BookForm off={Boolean(demo) || paused} cta={estimate ? tr('Send to {name}', { name: name.split(' ')[0] }) : pro ? tr('Send booking request') : tr('Request a visit')}
-        hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(sp.ref ? { ref: sp.ref } : {}) }}
+        hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(sp.ref && !blocked ? { ref: sp.ref } : {}) }}
         summary={{ mode, to: name, svc: svc?.id, t: sp.t, trip: pro ? tr('{fee}, credited if you hire', { fee: usd(pro.tripFee) }) : tr('Set by the company'),
           urgent: pro?.urgent && pro.urgentFee ? `+${usd(pro.urgentFee)}` : undefined,
           services: Object.fromEntries(svcOptions.map((s) => [s.id, { name: optName(s), price: price(s.id) }])),

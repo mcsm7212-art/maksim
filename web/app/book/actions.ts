@@ -2,7 +2,7 @@
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
-import { marketMid, roundPrice, serviceById } from '@/lib/catalog';
+import { licenseNeeded, marketMid, roundPrice, serviceById } from '@/lib/catalog';
 import { getLang } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
 import { ownPhotoUrl } from '@/lib/photos';
@@ -40,7 +40,7 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   const ref = /^[0-9a-f-]{36}$/.test(refId ?? '') ? { post: refKind === 'post' ? refId : null, photo: refKind === 'photo' ? refId : null } : undefined;
 
   if (proSlug) {
-    const { data: pro } = await sb.from('pros').select('id').eq('slug', proSlug).maybeSingle();
+    const { data: pro } = await sb.from('pros').select('id, trade, license_no, license_status, company:companies(license_no)').eq('slug', proSlug).maybeSingle();
     if (!pro) return { error: 'This pro is not available.' };
     if (estimate) {
       // An estimate is a conversation first: the pro answers or sends a quote in the chat.
@@ -51,13 +51,18 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
       redirect(`/messages/${conv}?sent=estimate`);
     }
     // "Ask for a job like this": the pro's own photo of this job, if the client started from one.
-    const refPhoto = ref?.photo ? (await sb.from('pro_photos').select('id, service_id, price').eq('id', ref.photo).eq('pro_id', pro.id).maybeSingle()).data : null;
+    const refPhoto = ref?.photo ? (await sb.from('pro_photos').select('id, service_id, price, permit').eq('id', ref.photo).eq('pro_id', pro.id).maybeSingle()).data : null;
     let price: number | null = null;
     if (svc && refPhoto?.service_id === svc.id && refPhoto.price != null) price = Number(refPhoto.price); // the price the pro showed for that job
     else if (svc) {
       const { data: ps } = await sb.from('pro_services').select('price').eq('pro_id', pro.id).eq('service_id', svc.id).maybeSingle();
       price = roundPrice(Number(ps?.price ?? marketMid(svc)));
     }
+    // California: without a CSLB license only jobs under $1,000 with no permit (the same rule as search and the booking page).
+    const co = (Array.isArray(pro.company) ? pro.company[0] : pro.company) as { license_no?: string | null } | null;
+    const licensed = pro.trade !== 'handyman' && Boolean(co?.license_no || (pro.license_status === 'verified' && pro.license_no));
+    if (svc && !licensed && (licenseNeeded(svc, price) || (refPhoto?.service_id === svc.id && refPhoto.permit)))
+      return { error: 'This job needs a CSLB contractor license ($1,000 or more, or a permit). This pro has no license, so it cannot be booked with them.' };
     const { data, error } = await sb.from('bookings').insert({ client_id: me.id, service_id: svc?.id ?? null, address, notes: notes || null, photos,
       pro_id: pro.id, chosen_by: 'client', status: 'requested', starts_at: t || null, price_estimate: price, ...(refPhoto ? { ref_photo_id: refPhoto.id } : {}) }).select('id').single();
     if (error) return { error: nice(error.message) };

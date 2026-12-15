@@ -2571,5 +2571,9 @@ const RU: Record<string, string> = {
 "Add your Yelp, Google or Thumbtack links so clients can read your reviews": "Добавьте ссылки на Yelp, Google или Thumbtack, чтобы клиенты могли прочитать отзывы о вас",
 "Jobs done on NovaFides": "Выполнено заказов на NovaFides",
 "{n} jobs done on NovaFides": "Выполнено заказов на NovaFides: {n}",
+"This job needs a CSLB contractor license ($1,000 or more, or a permit). This pro has no license, so it cannot be booked with them.": "Для такой работы нужна лицензия подрядчика CSLB (от $1,000 или с разрешением). У этого мастера лицензии нет, поэтому заказать её у него нельзя.",
+"Find a licensed pro for this job": "Найти мастера с лицензией для такой работы",
+"This job needs a CSLB contractor license ($1,000 or more, or a permit). {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.": "Для такой работы нужна лицензия подрядчика CSLB (от $1,000 или с разрешением). У {name} лицензии нет, поэтому заказать её у него нельзя. Небольшую работу у него заказать можно.",
+"You have no CSLB license: a job of $1,000 or more, or one with a permit, needs one in California. Clients will see this photo, but they cannot book a job like it with you.": "У вас нет лицензии CSLB: в Калифорнии она нужна для работ от $1,000 или с разрешением. Клиенты увидят это фото, но заказать у вас такую работу не смогут.",
 };
 export default RU;
