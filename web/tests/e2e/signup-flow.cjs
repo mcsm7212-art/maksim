@@ -74,7 +74,11 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await c.locator('.works .work').first().click();await c.waitForSelector('.phv');if((await c.locator('.phv-title').textContent())!=='50-gallon water heater replacement'||(await c.locator('.phv-price b').textContent())!=='$2,400')throw new Error('viewer does not show the job details');
  await c.keyboard.press('ArrowRight');if(!/2/.test(await c.locator('.phv-count').textContent()))throw new Error('arrow does not change photo');await c.keyboard.press('Escape');await c.waitForSelector('.phv',{state:'detached'});
  // "Ask for a job like this": the request starts with the job type of the photo, even one missing from the pro's price list
- const proUrl=c.url();await c.locator('.works .work').first().click();await c.waitForSelector('.phv');await c.locator('.phv-ask').click();await c.waitForURL(/\/book\?/);
+ const proUrl=c.url();await c.locator('.works .work').first().click();await c.waitForSelector('.phv');
+ // on a phone the title, the price and the ask button are all on screen together, without scrolling the details
+ {const vh=c.viewportSize().height;for(const sel of ['.phv-title','.phv-price b','.phv-ask']){const bb=await c.locator(sel).boundingBox();if(!bb||bb.y<0||bb.y+bb.height>vh)throw new Error(sel+' is not on screen in the viewer')}}
+ await c.locator('.phv-ask').click();await c.waitForURL(/\/book\?/);
+ {const opt=await c.locator('select[name=svc] option:checked').textContent();if(!opt.includes('📷 50-gallon water heater replacement')||!opt.includes('$2,400'))throw new Error('chosen job is not the photo job: '+opt);if(!(await c.locator('.refwork').textContent()).includes('$2,400'))throw new Error('photo price missing on the request')}
  if(await c.locator('select[name=svc]').inputValue()!=='tank-water-heater-replacement')throw new Error('request does not start with the job of the photo');
  if(!(await c.locator('.refwork').textContent()).includes('50-gallon water heater replacement'))throw new Error('request does not show the photo title');
  step('client opens a work photo full screen: job details and price under it, arrows flip, Esc closes; "Ask for a job like this" opens a request with that job already chosen');await c.goto(proUrl);
@@ -545,7 +549,11 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  // stage 3: pro passport, past-client reviews on a separate shelf, home reminders, one review update after a fix
  await c.goto(B+'/pro/max/passport');await c.waitForSelector('h3:has-text("Pro passport")');
  const ppj=Number(sql("select count(*) from bookings where pro_id='"+maxId+"' and status='done'"));
- if(ppj>0){const pg=await c.textContent('.pp-grid');if(!pg.includes(String(ppj)))throw new Error('passport job count wrong: '+pg)}
+ // the number of finished jobs stays hidden until 100 (JOBS_COUNTER_MIN); reviews and returning clients still show
+ if(ppj>0){const pg=await c.textContent('.pp-grid');if(ppj<100&&/finished job/i.test(pg))throw new Error('passport shows a job count under 100: '+pg);if(!/review/i.test(pg))throw new Error('passport lost the review count: '+pg)}
+ // public profile: no job counter under 100, the owner-only invite to add review-site links is not shown to visitors
+ await c.goto(B+'/pro/max');if(await c.locator('.pf-counter').count())throw new Error('job counter shown under 100 jobs');if(await c.locator('.pf-add').count())throw new Error('owner hint shown to a visitor');if(!(await c.locator('.pf-about').count()))throw new Error('About card missing');
+ await c.goto(B+'/pro/max/passport');await c.waitForSelector('h3:has-text("Pro passport")');
  const ratBefore=sql("select count(*)||'/'||coalesce(sum(punctuality+workmanship+cleanliness+communication+pricing),0) from reviews where pro_id='"+maxId+"'");
  const pz=await user(b,'past@test.local','Olga Petrova');
  await pz.goto(B+'/pro/max/confirm');await pz.waitForSelector('h2:has-text("work for you")');

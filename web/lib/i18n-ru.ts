@@ -2569,7 +2569,7 @@ const RU: Record<string, string> = {
 "The client wants a job like this one from your photos": "Клиент хочет такую же работу, как на вашем фото",
 "You asked for a job like this one": "Вы попросили такую же работу",
 "Add your Yelp, Google or Thumbtack links so clients can read your reviews": "Добавьте ссылки на Yelp, Google или Thumbtack, чтобы клиенты могли прочитать отзывы о вас",
-"Jobs done on NovaFides": "Заказы, выполненные на NovaFides",
+"Jobs done on NovaFides": "Выполнено заказов на NovaFides",
 "{n} jobs done on NovaFides": "Выполнено заказов на NovaFides: {n}",
 };
 export default RU;
