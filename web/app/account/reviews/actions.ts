@@ -35,7 +35,8 @@ export async function reportReview(_p: ReplyState, f: FormData): Promise<ReplySt
 
 export async function rateClient(f: FormData) {
   const me = await getMe(); if (!me) redirect('/login?next=/account');
-  const n = (k: string) => Math.min(5, Math.max(1, Number(s(f, k)) || 5));
+  const n = (k: string) => { const v = Math.round(Number(s(f, k))); return v >= 1 && v <= 5 ? v : 0; };
+  if (!n('agreements') || !n('access') || !n('payment')) return; // a skipped answer is not saved as 5
   const sb = await supabaseServer();
   await sb.from('client_ratings').insert({ booking_id: s(f, 'booking'), pro_id: me.id, client_id: s(f, 'client'), agreements: n('agreements'), access: n('access'), payment: n('payment') });
   revalidatePath('/account');

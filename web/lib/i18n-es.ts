@@ -2654,5 +2654,8 @@ const ES: Record<string, string> = {
 "You are the owner or a manager of another company on NovaFides. One account works in one company office, so this link cannot be used with this account.": "Eres dueño o gerente de otra empresa en NovaFides. Una cuenta trabaja en una sola oficina de empresa, así que este enlace no se puede usar con esta cuenta.",
 "You are already in another company office": "Ya estás en la oficina de otra empresa",
 "you are in another company office": "estás en la oficina de otra empresa",
+"Choose a rating for every skill.": "Elige una calificación para cada habilidad.",
+"Not delivered to:": "No se entregó a:",
+"Open the profile and send the request again.": "Abre el perfil y envía la solicitud otra vez.",
 };
 export default ES;

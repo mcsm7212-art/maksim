@@ -127,7 +127,8 @@ export async function resolveProblem(f: FormData) {
 export async function updateReview(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`);
-  const n = (k: string) => Math.min(5, Math.max(1, Number(f.get(k)) || 5));
+  const n = (k: string) => { const v = Math.round(Number(f.get(k))); return v >= 1 && v <= 5 ? v : 0; };
+  if (!['punctuality', 'workmanship', 'cleanliness', 'communication', 'pricing'].every((k) => n(k))) return { error: 'Choose a rating for every skill.' };
   const { error } = await sb.rpc('update_review_after_fix', { b_id: id, s1: n('punctuality'), s2: n('workmanship'), s3: n('cleanliness'), s4: n('communication'), s5: n('pricing'), words: str(f, 'body', 2000) || null });
   if (error) return { error: error.message.includes('already') ? 'The review was already updated once.' : error.message.includes('solved') ? 'This is possible after the problem is marked as solved.' : 'Could not save. Try again.' };
   revalidatePath(`/orders/${id}`);

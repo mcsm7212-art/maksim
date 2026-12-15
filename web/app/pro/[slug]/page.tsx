@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import Figure from '@/components/Figure';
 import Icon from '@/components/Icon';
 import BackToResults from '@/components/BackToResults';
-import { priceFor } from '@/components/ProCard';
+import { hasOwnPrice, priceFor } from '@/components/ProCard';
 import SkillPassport, { type SkillRow } from '@/components/SkillPassport';
 import WorkPhotos from '@/components/WorkPhotos';
 import { startChat } from '@/app/messages/actions';
@@ -409,7 +409,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           <p className="mu xs" style={{ margin: '4px 0 6px' }}>{tr('Typical price for the job. The exact price is in the quote before work starts.')} {tr('Trip fee {fee}, credited if you hire.', { fee: usd(pro.tripFee) })}</p>
           {pro.services.map((s) => {
             const sv = serviceById(s.id); if (!sv) return null;
-            return <Link key={s.id} className="prow" href={q({ svc: s.id })} scroll={false} aria-current={s.id === svcId}><span>{svcName(sv, lang)}{showJobs && s.jobs > 0 && <small className="mu"> · {tr('{n} done', { n: s.jobs })}</small>}</span><b>{usd(priceFor(pro, s.id) ?? 0)}</b></Link>;
+            return <Link key={s.id} className="prow" href={q({ svc: s.id })} scroll={false} aria-current={s.id === svcId}><span>{svcName(sv, lang)}{showJobs && s.jobs > 0 && <small className="mu"> · {tr('{n} done', { n: s.jobs })}</small>}</span><b>{usd(priceFor(pro, s.id) ?? 0)}{!hasOwnPrice(pro, s.id) && <small className="mu xs" style={{ display: 'block', fontWeight: 400 }}>{tr('typical for this job')}</small>}</b></Link>;
           })}
           {/* the pro's own jobs, in their own categories (a pro with their own trade has only these) */}
           {[...new Set(own.map((c) => c.category ?? ''))].map((cat) => <div key={cat || '-'}>
