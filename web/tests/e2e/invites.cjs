@@ -9,8 +9,8 @@ const sql = (q) => execSync(`${PG} -tAc "${q.replace(/"/g, '\\"')}"`).toString()
 // Run a query as a signed-in user (row security on), like a request through the public API would.
 const sqlAs = (id, q) => {
   try {
-    execSync(`${PG} -v ON_ERROR_STOP=1 -tAq`, { input: `begin; set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${id}","role":"authenticated"}', true); ${q}; commit;`, stdio: ['pipe', 'pipe', 'pipe'] });
-    return { ok: true };
+    const out = execSync(`${PG} -v ON_ERROR_STOP=1 -tAq`, { input: `begin; set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${id}","role":"authenticated"}', true) is null; ${q}; commit;`, stdio: ['pipe', 'pipe', 'pipe'] }).toString().trim().split('\n');
+    return { ok: true, out: out[out.length - 1] };
   } catch (e) { return { ok: false, err: String(e.stderr) }; }
 };
 const IMG = (n) => (process.env.IMG_DIR || __dirname) + '/' + n + '.jpg';
@@ -139,6 +139,15 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     await cara.goto(B + '/invite/' + m2); await cara.click('button:has-text("Accept and send to the owner")'); await cara.waitForURL(/joined=wait/);
     await bob.goto(B + '/business'); await bob.click('.wait-mgr button:has-text("Decline")'); await bob.waitForURL(/manager=no/);
     chk(sql(`select count(*) from company_members where profile_id='${uid('cara')}'`) === '0' && sql(`select count(*) from notifications where user_id='${uid('cara')}' and body like 'The owner of Bravo Rooter declined%'`) === '1', 'declined: no access, Cara is told');
+    // after Codex's review: staff cannot hand the company to someone else; managers do not see manager invites
+    chk(!sqlAs(uid('mia'), `update companies set owner_id='${uid('mia')}' where id='${A}'`).ok && sql(`select owner_id from companies where id='${A}'`) === uid('olga'), 'a manager cannot change who owns the company');
+    chk(sqlAs(uid('mia'), `select count(*) from company_invites where company_id='${A}' and role='manager'`).out === '0' && sqlAs(uid('olga'), `select count(*) from company_invites where company_id='${A}' and role='manager'`).out === '1', 'manager invites (with emails) are seen by the owner only');
+    let twoTeams = true; try { sql(`insert into company_members (company_id, profile_id, role) values ('${A}','${uid('ivan')}','technician')`); } catch { twoTeams = false; }
+    chk(!twoTeams, 'the database keeps a technician on one team only');
+    // a manager leaves the office (no pro profile needed)
+    await mia.goto(B + '/business'); await mia.click('summary:has-text("Leave Alpha Plumbing")'); await mia.click('button:has-text("Leave the company")');
+    await mia.waitForURL(/left=office/);
+    chk(sql(`select count(*) from company_members where profile_id='${uid('mia')}'`) === '0' && sql(`select count(*) from notifications where user_id='${uid('olga')}' and body like 'Mia Manager left the Alpha Plumbing team%'`) === '1', 'a manager leaves the office; the owner is told');
 
     // 6. A person without a pro profile with a technician link goes to the sign-up form and joins at the end.
     const a3 = inv(A, 'technician');

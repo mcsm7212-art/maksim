@@ -63,6 +63,17 @@ export async function removeMember(f: FormData) {
   redirect('/business?removed=1#team');
 }
 
+// A manager leaves the company office (a manager may have no pro profile, so this lives in the office).
+export async function leaveOffice(f: FormData) {
+  const me = await getMe();
+  if (!me) redirect('/login?next=/business');
+  const sb = await supabaseServer();
+  const { error } = await sb.rpc('company_remove_member', { cid: s(f, 'company'), member: me.id });
+  if (error) redirect('/business?error=' + encodeURIComponent('Could not leave the company. Reload the page and try again.') + '#team');
+  revalidatePath('/account'); revalidatePath('/business');
+  redirect('/account?left=office');
+}
+
 // A technician or manager leaves the company team themself.
 export async function leaveTeam(f: FormData) {
   const me = await getMe();

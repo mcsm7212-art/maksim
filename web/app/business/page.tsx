@@ -10,7 +10,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, slotLabel } from '@/lib/time';
 import { setStatus } from '../account/actions';
 import AutoRefresh from '@/components/AutoRefresh';
-import { addTechnician, answerManager, assign, inviteManager, inviteTechnician, removeMember } from './actions';
+import { addTechnician, answerManager, assign, inviteManager, inviteTechnician, leaveOffice, removeMember } from './actions';
 import InviteShare from '@/components/InviteShare';
 import { TRADES, type Trade } from '@/lib/catalog';
 
@@ -144,6 +144,14 @@ export default async function Business({ searchParams }: { searchParams: Promise
           <input type="hidden" name="company" value={co.id} />
           <button className="btn ghost sm">{tr("New technician invite")}</button>
         </form>
+        {co.role === 'manager' && <details className="card formcard leave-office">
+          <summary className="linkbtn xs">{tr('Leave {company}…', { company: co.name })}</summary>
+          <form action={leaveOffice}>
+            <input type="hidden" name="company" value={co.id} />
+            <p className="xs mu">{tr('Your office access closes right away and the owner is told. Your own account stays.')}</p>
+            <button className="btn ghost sm">{tr('Leave the company')}</button>
+          </form>
+        </details>}
         {owner && <details className="card formcard">
           <summary style={{ cursor: 'pointer' }}><b>+ {tr('Invite an office manager')}</b> <span className="mu xs">{tr('only the owner can do this')}</span></summary>
           <form action={inviteManager} className="list" style={{ marginTop: 10 }}>

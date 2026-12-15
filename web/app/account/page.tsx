@@ -25,7 +25,7 @@ const SKILLS = [['punctuality', 'Punctuality'], ['workmanship', 'Workmanship'], 
 const when = (b: any, tr: T) => b.starts_at ? slotLabel(b.starts_at, tr).join(' · ') : b.day_pref ? `${tr('Preferred')}: ${tr(b.day_pref === 'week' ? 'this week' : b.day_pref === 'today' ? 'today' : 'tomorrow')}` : tr('Time to be agreed');
 const PRO_FIELDS = 'id, slug, display_name, accent, photo_url';
 
-export default async function Account({ searchParams }: { searchParams: Promise<{ booked?: string; joined?: string; find?: string; team?: string }> }) {
+export default async function Account({ searchParams }: { searchParams: Promise<{ booked?: string; joined?: string; find?: string; team?: string; left?: string }> }) {
   const lang = await getLang(); const tr = makeT(lang);
   const svc = (id: string | null) => svcName(serviceById(id ?? ''), lang) || tr('Estimate visit');
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('My account')}</h2><p className="mu">{tr('Demo mode: accounts turn on when the database is connected.')}</p></div></section>;
@@ -80,6 +80,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
       {sp.joined === 'pro' && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>{tr('Profile created. We will check your license and ID, then your profile goes public.')}</div>}
       {sp.joined === 'pro' && sp.team && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr('Your profile is saved, but you did not join the team: the invite link stopped working ({why}). Ask the office for a new link and open it while signed in.', { why: tr(({ used: 'someone else already used it', expired: 'it expired', missing: 'it does not exist', member: 'you are already on this team', 'owner of a company': 'you own a company' } as Record<string, string>)[sp.team] ?? 'it could not be used') })}</div>}
       {sp.joined === 'team' && (() => { const team = me.companies.find((c) => c.role === 'technician'); return team && <div className="note" style={{ marginBottom: 14 }}>✅ {tr('You joined {company} as a technician. Its office can now see your schedule and assign you jobs; you work under the company’s license.', { company: team.name })}{me.pro?.status !== 'verified' ? ` ${tr('We still check your ID before your profile goes public.')}` : ''}</div>; })()}
+      {sp.left === 'office' && <div className="okmsg" role="status" style={{ marginBottom: 14 }}>{tr('You left the company office. Your account stays; the office is closed to you.')}</div>}
       {sp.joined === 'wait' && <div className="note" style={{ marginBottom: 14 }}>⏳ {tr('Invite accepted. The owner approves it, then the office opens to you. You get a notification.')}</div>}
 
 

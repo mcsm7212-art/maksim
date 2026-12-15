@@ -2646,5 +2646,10 @@ const ES: Record<string, string> = {
 "This job costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.": "Este trabajo cuesta $1,000 o más (mano de obra y materiales), y en California eso requiere una licencia de contratista CSLB. {name} no tiene licencia, así que no se le puede reservar. Puede pedirle un trabajo más pequeño.",
 "This kind of job usually costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. This pro has no license, so it cannot be booked with them.": "Este tipo de trabajo suele costar $1,000 o más (mano de obra y materiales), y en California eso requiere una licencia de contratista CSLB. Este profesional no tiene licencia, así que no se puede reservar con él.",
 "This kind of job usually costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.": "Este tipo de trabajo suele costar $1,000 o más (mano de obra y materiales), y en California eso requiere una licencia de contratista CSLB. {name} no tiene licencia, así que no se puede reservar con él. Aun así puedes pedirle un trabajo más pequeño.",
+"Leave {company}…": "Salir de {company}…",
+"Your office access closes right away and the owner is told. Your own account stays.": "Tu acceso a la oficina se cierra en el acto y se avisa al dueño. Tu cuenta sigue.",
+"Leave the company": "Salir de la empresa",
+"Could not leave the company. Reload the page and try again.": "No se pudo salir de la empresa. Recarga la página e inténtalo otra vez.",
+"You left the company office. Your account stays; the office is closed to you.": "Saliste de la oficina de la empresa. Tu cuenta sigue; la oficina ya no está abierta para ti.",
 };
 export default ES;

@@ -131,8 +131,10 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   // Join the team first: only a technician who really joined works under the company's license.
   const joinErr = invite ? (await sb.rpc('accept_invite', { invite_code: invite })).error : null;
   const joined = Boolean(invite) && !joinErr;
-  // Until the license is confirmed, jobs that need it wait for approval (hidden from clients). Company technicians work under the company's license.
-  if (services.length) await sb.from('pro_services').insert(services.map((s) => { const wait = !joined && needsLicense(s); return { ...s, pro_id: me.id, active: !wait, needs_approval: wait }; }));
+  // Until the license is confirmed, jobs that need it wait for approval (hidden from clients). A technician works under
+  // the company's license, but only once the company itself is verified (the database says which license counts).
+  const worksUnder = joined ? ((await sb.rpc('pro_license_no', { p: me.id })).data as string | null) : null;
+  if (services.length) await sb.from('pro_services').insert(services.map((s) => { const wait = !worksUnder && needsLicense(s); return { ...s, pro_id: me.id, active: !wait, needs_approval: wait }; }));
   await saveCustom(sb, me.id, custom);
   if (work.length) await sb.from('pro_photos').insert(work.map((url) => ({ pro_id: me.id, url })));
   await sb.from('availability_rules').insert(hoursOf(f, [1, 2, 3, 4, 5]).map((h) => ({ ...h, pro_id: me.id })));

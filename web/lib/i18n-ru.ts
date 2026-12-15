@@ -2646,5 +2646,10 @@ const RU: Record<string, string> = {
 "This job costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.": "Эта работа стоит от $1,000 (работа и материалы вместе), а в Калифорнии для этого нужна лицензия подрядчика CSLB. У {name} лицензии нет, поэтому заказать её у него нельзя. Небольшую работу у него заказать можно.",
 "This kind of job usually costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. This pro has no license, so it cannot be booked with them.": "Такая работа обычно стоит $1,000 и больше (работа и материалы), а в Калифорнии для этого нужна лицензия подрядчика CSLB. У этого мастера лицензии нет, поэтому заказать её у него нельзя.",
 "This kind of job usually costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.": "Такая работа обычно стоит $1,000 и больше (работа и материалы), а в Калифорнии для этого нужна лицензия подрядчика CSLB. У {name} лицензии нет, поэтому заказать её нельзя. Работу поменьше у него заказать можно.",
+"Leave {company}…": "Выйти из {company}…",
+"Your office access closes right away and the owner is told. Your own account stays.": "Доступ к офису закроется сразу, владелец получит уведомление. Ваш аккаунт останется.",
+"Leave the company": "Выйти из компании",
+"Could not leave the company. Reload the page and try again.": "Не удалось выйти из компании. Обновите страницу и попробуйте ещё раз.",
+"You left the company office. Your account stays; the office is closed to you.": "Вы вышли из офиса компании. Аккаунт остался, офис для вас закрыт.",
 };
 export default RU;
