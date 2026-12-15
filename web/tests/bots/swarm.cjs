@@ -346,7 +346,11 @@ async function findPros(t) {
   if (!found.length) t.find('empty_search', `search “${q}” showed none of the ${SLUGS.size} pros`, { shot: await t.shot() });
   for (const slug of found.slice(0, 1 + Math.floor(Math.random() * 3))) {
     await t.go(`/pro/${slug}`);
-    if (chance(0.35)) await t.act('save a pro', async () => { await t.click(t.page.locator('button[aria-pressed=false]:visible').filter({ hasText: t.L('Save') }).first()); });
+    if (chance(0.35)) await t.act('save a pro', async () => {
+      const btn = t.page.locator('button[aria-pressed=false]:visible').filter({ hasText: t.L('Save') }).first();
+      if (!(await btn.count())) return SKIP; // saved in an earlier round
+      await t.click(btn);
+    });
   }
   return found;
 }
