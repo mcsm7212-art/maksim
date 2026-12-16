@@ -1,7 +1,8 @@
 // Two new pros (and two companies) with the same name, both still waiting for the admin check.
 // Waiting profiles are hidden from other people, so the page address check could not see the first one and the
 // second sign-up failed with "duplicate key value violates unique constraint pros_slug_key". Also: accents in a
-// name are dropped from the address ("José Peña" -> /pro/jose-pena). Local test database only.
+// name are dropped from the address ("José Peña" -> /pro/jose-pena). The pro's dashboard tells the truth about
+// who can see the page: waiting, not approved, verified. Local test database only.
 const { chromium } = require('playwright');
 const { execSync } = require('child_process');
 const B = 'http://localhost:3100';
@@ -23,10 +24,11 @@ async function signIn(b, email, name, next) {
   await p.fill('input[autocomplete=one-time-code]', await code(email, t0)); await p.click('button:has-text("Sign in")'); await p.waitForURL((u) => u.pathname.startsWith(next));
   return p;
 }
-async function newPro(b, name, tag) {
+async function newPro(b, name, tag, keep) {
   const p = await signIn(b, `same-${tag}-${RUN}@test.local`, name, '/join/pro');
   await p.waitForSelector('.submit-wrap button'); await p.check('input[name=agree]'); await p.click('.submit-wrap button');
   await p.waitForURL(/\/account/, { timeout: 30000 }).catch(async () => { throw new Error('pro ' + tag + ' stayed on the form: ' + (await p.$$eval('[role=alert]', (x) => x.map((e) => e.innerText).join(' | ')))); });
+  if (keep) return p;
   await p.context().close();
 }
 async function newCompany(b, name, tag) {
@@ -43,8 +45,18 @@ async function newCompany(b, name, tag) {
     await newPro(b, name, 'a'); await newPro(b, name, 'b');
     const slugs = sql(`select slug from pros where display_name='${name}' order by created_at`).split('\n').filter(Boolean);
     chk(slugs.length === 2 && slugs[0] !== slugs[1], `two waiting pros named "${name}" both signed up (${slugs.join(', ')})`);
-    await newPro(b, `José Peña ${RUN}`, 'c');
+    const p = await newPro(b, `José Peña ${RUN}`, 'c', true);
     chk(sql(`select slug from pros where display_name='José Peña ${RUN}'`) === `jose-pena-${RUN}`, 'accents are dropped from the page address (jose-pena-…)');
+    // Only a verified profile is shown to clients, so only then may the dashboard say that clients can book.
+    const desk = async (st, take = true) => { sql(`update pros set status='${st}', accepting=${take} where display_name='José Peña ${RUN}'`); await p.goto(B + '/account'); return (await p.locator('.desk-acc-t .mu').first().innerText()).trim(); };
+    chk(/after our check/.test(await desk('pending')), 'waiting pro: "Clients will see your page after our check"');
+    chk(/after our check/.test(await desk('pending', false)), 'waiting pro who paused jobs: still "after our check"');
+    chk(/hidden from clients: it was not approved/.test(await desk('suspended')), 'not approved pro: "Your page is hidden from clients"');
+    chk(/^Clients can book you/.test(await desk('verified')), 'verified pro: "Clients can book you"');
+    chk(/^New clients see a warning/.test(await desk('verified', false)), 'verified pro who paused jobs: "New clients see a warning"');
+    await p.goto(B + '/join');
+    chk(await p.locator('text=its full price is under $1,000').count() === 1, '/join states the $1,000 rule with all costs, no permit, no bigger job, no workers');
+    await p.context().close();
     const co = `Bay Same Plumbing ${RUN}`;
     await newCompany(b, co, 'a'); await newCompany(b, co, 'b');
     chk(sql(`select count(distinct slug) from companies where name='${co}'`) === '2', 'two waiting companies with the same name both registered');

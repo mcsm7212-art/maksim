@@ -27,4 +27,5 @@ Calendar import step: run `node fake-calendar.cjs` (serves a busy block tomorrow
 
 Same-name sign-up: `node same-name.cjs` registers two waiting pros and two waiting companies with the same name
 (they must get different page addresses) and checks that accents are dropped from the address (José Peña → jose-pena).
-It does not wipe the database and can run after `signup-flow.cjs`.
+It also checks what the pro dashboard says about who can see the page (waiting, not approved, verified; taking jobs or
+paused) and the $1,000 rule on /join. It does not wipe the database and can run after `signup-flow.cjs`.
