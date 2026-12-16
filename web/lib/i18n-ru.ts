@@ -1628,7 +1628,7 @@ const RU: Record<string, string> = {
 "I do not take new jobs": "Не принимаю заказы",
 "Clients can book you and write to you.": "Клиенты могут записаться и написать вам.",
 "Clients will see your page after our check. Until then they cannot find or book you.": "Клиенты увидят вашу страницу после нашей проверки. До этого они не могут найти вас и записаться.",
-"Your page is hidden from clients: it was not approved. The reason is in Notifications.": "Ваша страница скрыта от клиентов: её не одобрили. Причина — в разделе «Уведомления».",
+"Your page is hidden from clients: it was not approved. Our message about it is in Notifications.": "Ваша страница скрыта от клиентов: её не одобрили. Наше сообщение об этом — в разделе «Уведомления».",
 "Until {date}. New clients see a warning and their messages come without a notification; your clients write as usual.": "До {date}. Новые клиенты видят предупреждение, их сообщения приходят без уведомления; ваши клиенты пишут как обычно.",
 "New clients see a warning and their messages come without a notification; your clients write as usual.": "Новые клиенты видят предупреждение, их сообщения приходят без уведомления; ваши клиенты пишут как обычно.",
 "Stop taking jobs": "Не принимать заказы",

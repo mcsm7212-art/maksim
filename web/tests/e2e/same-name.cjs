@@ -55,7 +55,7 @@ async function newCompany(b, name, tag) {
     chk(/^Clients can book you/.test(await desk('verified')), 'verified pro: "Clients can book you"');
     chk(/^New clients see a warning/.test(await desk('verified', false)), 'verified pro who paused jobs: "New clients see a warning"');
     await p.goto(B + '/join');
-    chk(await p.locator('text=its full price is under $1,000').count() === 1, '/join states the $1,000 rule with all costs, no permit, no bigger job, no workers');
+    chk(/No CSLB license yet\? You can take a job if its full price is under \$1,000 \(labor, materials and everything else\), it needs no permit, it is not part of a bigger job, and you hire no workers\./.test(await p.locator('main').innerText()), '/join states the $1,000 rule with all costs, no permit, no bigger job, no workers');
     await p.context().close();
     const co = `Bay Same Plumbing ${RUN}`;
     await newCompany(b, co, 'a'); await newCompany(b, co, 'b');

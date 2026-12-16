@@ -1628,7 +1628,7 @@ const ES: Record<string, string> = {
 "I do not take new jobs": "No acepto trabajos nuevos",
 "Clients can book you and write to you.": "Los clientes pueden reservarle y escribirle.",
 "Clients will see your page after our check. Until then they cannot find or book you.": "Los clientes verán su página después de nuestra revisión. Hasta entonces no pueden encontrarle ni reservarle.",
-"Your page is hidden from clients: it was not approved. The reason is in Notifications.": "Su página está oculta para los clientes: no fue aprobada. El motivo está en Avisos.",
+"Your page is hidden from clients: it was not approved. Our message about it is in Notifications.": "Su página está oculta para los clientes: no fue aprobada. Nuestro mensaje al respecto está en Avisos.",
 "Until {date}. New clients see a warning and their messages come without a notification; your clients write as usual.": "Hasta el {date}. Los clientes nuevos ven un aviso y sus mensajes llegan sin notificación; sus clientes escriben como siempre.",
 "New clients see a warning and their messages come without a notification; your clients write as usual.": "Los clientes nuevos ven un aviso y sus mensajes llegan sin notificación; sus clientes escriben como siempre.",
 "Stop taking jobs": "Dejar de aceptar trabajos",
