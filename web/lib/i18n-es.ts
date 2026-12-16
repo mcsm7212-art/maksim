@@ -2658,7 +2658,7 @@ const ES: Record<string, string> = {
 "Share this photo": "Compartir esta foto",
 "Back to the first photo": "Volver a la primera foto",
 "This photo did not load.": "Esta foto no se cargó.",
-"Tap: bigger photo · double tap or two fingers: zoom · swipe: next photo": "Toca: foto más grande · doble toque o dos dedos: zoom · desliza: siguiente foto",
+"Tap: bigger photo · double tap or two fingers: zoom · swipe: next photo · pull down: close": "Toca: foto más grande · doble toque o dos dedos: zoom · desliza: siguiente foto · hacia abajo: cerrar",
 "That's all {n} photos": "Estas son las {n} fotos",
 "No job details for this photo yet.": "Esta foto aún no tiene detalles del trabajo.",
 };

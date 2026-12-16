@@ -2658,7 +2658,7 @@ const RU: Record<string, string> = {
 "Share this photo": "Поделиться этим фото",
 "Back to the first photo": "К первому фото",
 "This photo did not load.": "Фото не загрузилось.",
-"Tap: bigger photo · double tap or two fingers: zoom · swipe: next photo": "Касание: фото крупнее · двойное касание или два пальца: увеличить · свайп: следующее фото",
+"Tap: bigger photo · double tap or two fingers: zoom · swipe: next photo · pull down: close": "Касание: фото крупнее · двойное касание или два пальца: увеличить · свайп: следующее фото · вниз: закрыть",
 "That's all {n} photos": "Это все {n} фото",
 "No job details for this photo yet.": "У этого фото пока нет описания работы.",
 };

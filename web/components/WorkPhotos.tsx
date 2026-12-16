@@ -16,7 +16,8 @@ const linkedPhoto = () => new URLSearchParams(window.location.search).get('photo
 export default function WorkPhotos({ photos, askSlug, licensed = true, ownPrices, paused = false, proName }: { photos: WorkPhoto[]; askSlug?: string | null; licensed?: boolean; ownPrices?: Record<string, number>; paused?: boolean; proName?: string }) {
   const t = useT(); const lang = useLang();
   const real = photos.filter((p) => !p.url.startsWith('demo:'));
-  const [open, setOpen] = useState<{ k: number; adopt: boolean } | null>(null);
+  // `grow`: opened by a tap on the tile, so the photo grows out of it
+  const [open, setOpen] = useState<{ k: number; adopt: boolean; grow?: boolean } | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   // After closing: the last photo looked at (not the one the viewer was opened on) is in view and has the focus.
   const after = useRef<{ k: number; leave: boolean; back?: boolean } | null>(null);
@@ -67,7 +68,7 @@ export default function WorkPhotos({ photos, askSlug, licensed = true, ownPrices
           const label = p.title || p.caption || (svc ? svcName(svc, lang) : '');
           const k = real.indexOf(p);
           return (
-            <button key={p.id} type="button" className="work" data-k={k >= 0 ? k : undefined} onClick={() => { if (k >= 0) setOpen({ k, adopt: false }); }}
+            <button key={p.id} type="button" className="work" data-k={k >= 0 ? k : undefined} onClick={() => { if (k >= 0) setOpen({ k, adopt: false, grow: true }); }}
               aria-label={k >= 0 ? `${label || t('Work photo {n} of {m}', { n: k + 1, m: real.length })} · ${t('Open the photo full size')}` : undefined}>
               {p.url.startsWith('demo:')
                 ? <span className="wph"><Icon name={p.url === 'demo:electrical' ? 'bolt' : p.url === 'demo:handyman' ? 'tool' : 'drop'} size={28} /><small>{t('Sample photo')}</small></span>
@@ -79,7 +80,8 @@ export default function WorkPhotos({ photos, askSlug, licensed = true, ownPrices
           );
         })}
       </div>
-      {open != null && real.length > 0 && <PhotoViewer photos={real} start={open.k} adopt={open.adopt}
+      {open != null && real.length > 0 && <PhotoViewer photos={real} start={open.k} adopt={open.adopt} grow={open.grow}
+        tile={(k) => grid.current?.querySelector<HTMLImageElement>(`[data-k="${k}"] img`) ?? null}
         onClose={(last, leave, back) => { after.current = { k: last, leave, back }; setOpen(null); }}
         askSlug={askSlug} licensed={licensed} ownPrices={ownPrices} paused={paused} proName={proName} />}
     </>
