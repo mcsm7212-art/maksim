@@ -2483,6 +2483,7 @@ const ES: Record<string, string> = {
 "Friends feed": "Noticias de amigos",
 "Next": "Siguiente",
 "Open the photo full size": "Abrir la foto en tamaño completo",
+"The full-size photo did not load.": "La foto en tamaño completo no se cargó.",
 "Error": "Error",
 "This page did not load.": "Esta página no cargó.",
 "Check your connection and try again. Your data is safe.": "Revise su conexión e inténtelo de nuevo. Sus datos están a salvo.",

@@ -17,6 +17,7 @@ import { getLang } from '@/lib/i18n';
 import { getTheme } from '@/lib/theme';
 import { makeT, svcName, yearsWord } from '@/lib/i18n-core';
 import { SERVICES } from '@/lib/catalog';
+import { mediumOf } from '@/lib/photo-info';
 import SaveButton from '@/components/SaveButton';
 import ConfirmButton from '@/components/ConfirmButton';
 import { extList } from '@/lib/ext-sites';
@@ -72,10 +73,11 @@ export async function generateMetadata({ params, searchParams }: Props) {
   const title = [what, ph.price != null ? usd(ph.price) : null, pro.name].filter(Boolean).join(' · ');
   const text = (ph.caption ? `${ph.caption} — ${pro.name}, ${trade.toLowerCase()}${pro.area ? `, ${pro.area}` : ''}.` : description).slice(0, 300);
   const url = `${SITE}/${pro.slug}?photo=${encodeURIComponent(ph.id)}`;
+  const shareImg = mediumOf(ph.url) ?? ph.url; // chat previews: the screen-size copy is plenty (and much lighter)
   return {
     ...meta,
-    openGraph: { type: 'website', title, description: text, url, images: [{ url: ph.url, alt: what }] },
-    twitter: { card: 'summary_large_image', title, description: text, images: [ph.url] },
+    openGraph: { type: 'website', title, description: text, url, images: [{ url: shareImg, alt: what }] },
+    twitter: { card: 'summary_large_image', title, description: text, images: [shareImg] },
   };
 }
 const LD_TYPE: Record<string, string> = { plumbing: 'Plumber', electrical: 'Electrician', handyman: 'HomeAndConstructionBusiness', construction: 'GeneralContractor' };

@@ -7,7 +7,9 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, slotLabel } from '@/lib/time';
 import PhotoPicker from '@/components/PhotoPicker';
 import PhotoDetailsForm from '@/components/PhotoDetailsForm';
-import { byUpload, monthLabel, thumbOf } from '@/lib/photo-info';
+import { byUpload, dimsOf, monthLabel, thumbOf } from '@/lib/photo-info';
+import PhotoCopies from '@/components/PhotoCopies';
+import { ownPhotoUrl } from '@/lib/photos';
 import ProDesk from '@/components/ProDesk';
 import ProToday from '@/components/ProToday';
 import { CITIES } from '@/lib/areas';
@@ -42,25 +44,30 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   ]);
   // Photos: my portfolio (if pro) and before/after photos on my jobs and my bookings
   const bookingIds = [...(mine ?? []), ...(jobs ?? [])].map((b: any) => b.id);
-  const [{ data: portfolio }, { data: jobPhotos }] = await Promise.all([
+  const [{ data: portfolio }, { data: jobPhotos }, { data: olderRows }] = await Promise.all([
     me.pro ? sb.from('pro_photos').select('id, url, caption, title, price, city, done_month, duration, warranty, permit, materials, service_id, created_at').eq('pro_id', me.id).eq('kind', 'portfolio').order('created_at', { ascending: false }) : Promise.resolve({ data: [] as any[] }),
     bookingIds.length ? sb.from('pro_photos').select('id, url, kind, booking_id, public, client_hidden').in('booking_id', bookingIds) : Promise.resolve({ data: [] as any[] }),
+    // my photos saved before the small and screen-size copies existed (all of them, not only the ones on recent jobs)
+    me.pro ? sb.from('pro_photos').select('id, url').eq('pro_id', me.id).not('url', 'like', '%-hdm-%').limit(300) : Promise.resolve({ data: [] as any[] }),
   ]);
   const { data: myRatings } = me.pro ? await sb.from('client_ratings').select('booking_id').eq('pro_id', me.id) : { data: [] as any[] };
   const rated = new Set((myRatings ?? []).map((r: any) => r.booking_id));
   const { data: invs } = bookingIds.length ? await sb.from('invoices').select('id, number, status, total, booking_id').in('booking_id', bookingIds).neq('status', 'void') : { data: [] as any[] };
   const invOf = (id: string) => (invs ?? []).find((x: any) => x.booking_id === id);
   const photosOf = (id: string) => (jobPhotos ?? []).filter((p: any) => p.booking_id === id);
-  const { data: parts } = me.pro && bookingIds.length ? await sb.from('job_parts').select('id, booking_id, brand, part_no, name').eq('pro_id', me.id).in('booking_id', bookingIds) : { data: [] as any[] };
+  const { data: parts } = me.pro && bookingIds.length ? await sb.from('job_parts').select('id, booking_id, brand, part_no, name, photo_url').eq('pro_id', me.id).in('booking_id', bookingIds) : { data: [] as any[] };
   const partsOf = (id: string) => (parts ?? []).filter((p: any) => p.booking_id === id);
   const done = new Set((reviewed ?? []).map((r) => r.booking_id));
   const unread = (notes ?? []).filter((n) => !n.read_at).length;
   const tradeSvcs = SERVICES.filter((x) => x.trade === proRow?.trade).map((x) => ({ id: x.id, name: svcName(x, lang) }));
   const online = proRow?.online_until && new Date(proRow.online_until) > new Date();
+  // My older work photos (saved before the small and screen-size copies existed): the page makes the copies once.
+  const oldPhotos = (olderRows ?? []).filter((p: any) => ownPhotoUrl(p.url, me.id) && !dimsOf(p.url) && /\/[a-z]+(?:-hd)?-\d{12,14}-[a-z0-9]+\.jpg$/.test(p.url)).map((p: any) => ({ id: p.id as string, url: p.url as string }));
 
   const emailOn = ((await sb.from('profiles').select('email_notify').eq('id', me.id).maybeSingle()).data?.email_notify ?? true) as boolean;
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
+      {oldPhotos.length > 0 && <PhotoCopies photos={oldPhotos} />}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div><div className="eyebrow">{tr(me.role === 'client' ? 'Client' : me.role === 'pro' ? 'Pro' : me.role === 'company' ? 'Company' : 'Admin')}</div><h2 style={{ margin: '6px 0' }}>{me.name || me.email}</h2></div>
         <form action="/auth/signout" method="post"><button className="btn ghost sm">{tr('Sign out')}</button></form>
@@ -167,13 +174,14 @@ export default async function Account({ searchParams }: { searchParams: Promise<
                     <input className="inp" name="brand" maxLength={40} placeholder={tr('Brand (e.g. Grohe)')} aria-label={tr('Brand')} />
                     <input className="inp" name="part_no" maxLength={40} placeholder={tr('Part number (e.g. 47678000)')} aria-label={tr('Part number')} />
                     <input className="inp" name="name" maxLength={120} required placeholder={tr('What part (e.g. shower cartridge)')} aria-label={tr('Part')} />
-                    <PhotoPicker name="part_photo" prefix="part" max={1} label={tr('Photo of the old part (optional)')} />
+                    <PhotoPicker saved={partsOf(b.id).map((x: any) => x.photo_url).filter(Boolean)} name="part_photo" prefix="part" max={1} label={tr('Photo of the old part (optional)')} />
                     <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Add part')}</button>
                     <span className="mu xs">{tr('Clients who photograph the same part will find you.')}</span></form>
                 </div>}
                 <form action={addPhotos} className="list">
                   <input type="hidden" name="booking" value={b.id} /><input type="hidden" name="kind" value={b.status === 'done' || b.status === 'in_progress' ? 'after' : 'before'} />
-                  <PhotoPicker name="work_url" prefix="job" max={8} label={tr(b.status === 'done' || b.status === 'in_progress' ? 'Add AFTER photos' : 'Add BEFORE photos')} />
+                  {/* saved photos leave the picker, so BEFORE photos are not sent again as AFTER */}
+                  <PhotoPicker saved={photosOf(b.id).map((x: any) => x.url)} name="work_url" prefix="job" max={8} label={tr(b.status === 'done' || b.status === 'in_progress' ? 'Add AFTER photos' : 'Add BEFORE photos')} />
                   <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Save job photos')}</button>
                 </form>
               </div>}
@@ -203,7 +211,8 @@ export default async function Account({ searchParams }: { searchParams: Promise<
                 </div>
               </div>);
             })}</div></>}
-          <form action={addPhotos} className="list"><PhotoPicker name="work_url" prefix="work" max={24} label={tr('Add work photos')} />
+          {/* saved photos leave the picker, so they are not sent again with the next ones */}
+          <form action={addPhotos} className="list"><PhotoPicker saved={(portfolio ?? []).map((x: any) => x.url)} name="work_url" prefix="work" max={24} label={tr('Add work photos')} />
             <select className="inp" name="service" defaultValue="" style={{ width: 'auto' }} aria-label={tr('What job is this?')}><option value="">{tr('What job is this? (helps photo search)')}</option>
               {SERVICES.filter((s) => s.trade === proRow?.trade).map((s) => <option key={s.id} value={s.id}>{svcName(s, lang)}</option>)}</select>
             <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save photos')}</button></form>

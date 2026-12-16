@@ -118,6 +118,21 @@ export async function savePhotoDetails(_: unknown, f: FormData): Promise<{ ok?: 
   revalidatePath('/account'); revalidatePath(`/pro/${me.pro.slug}`); revalidatePath(`/${me.pro.slug}`);
   return { ok: 'Saved. Clients see this under the photo.' };
 }
+/** A work photo got its small and screen-size copies in the pro's browser (lib/upload addCopies): point the photo at
+ *  the new file, the same upload under its new name. Only the pro's own files, and only if nobody changed it meanwhile. */
+export async function switchToCopies(id: string, from: string, to: string) {
+  const { sb, me } = await need();
+  const a = from.match(/\/([a-z]+)(?:-hd)?-(\d{12,14}-[a-z0-9]+)\.jpg$/), b = to.match(/\/([a-z]+)-hdm-(\d{12,14}-[a-z0-9]+)-\d{2,5}x\d{2,5}\.jpg$/);
+  const dir = (u: string) => u.slice(0, u.lastIndexOf('/'));
+  if (!me.pro || !ownPhotoUrl(from, me.id) || !ownPhotoUrl(to, me.id) || !a || !b || a[1] !== b[1] || a[2] !== b[2] || dir(from) !== dir(to)) return { error: 'Not this photo.' };
+  const there = await fetch(to, { method: 'HEAD', cache: 'no-store' }).then((r) => r.ok, () => false);
+  if (!there) return { error: 'The new file is not there yet.' };
+  const { data, error } = await sb.from('pro_photos').update({ url: to }).eq('id', id).eq('pro_id', me.id).eq('url', from).select('id');
+  if (error) return { error: error.message };
+  if (!data?.length) return { error: 'Not this photo.' };
+  revalidatePath('/account'); revalidatePath(`/pro/${me.pro.slug}`); revalidatePath(`/${me.pro.slug}`); revalidatePath('/');
+  return { ok: true };
+}
 export async function deletePhoto(f: FormData) {
   const { sb } = await need();
   await sb.from('pro_photos').delete().eq('id', s(f, 'id'));

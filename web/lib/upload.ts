@@ -1,6 +1,18 @@
 'use client';
 import { supabaseBrowser } from './supabase/client';
 import { isLive } from './supabase/config';
+import { FULL_PX, MEDIUM_PX, THUMB_PX, fitSize, needsMedium } from './photo-info';
+
+// A saved photo file never changes (each upload gets its own name), so browsers may keep it for a year.
+const KEEP = '31536000';
+type Sb = ReturnType<typeof supabaseBrowser>;
+/** The photo as it shows on screen (turned the way the camera's note says); older browsers: as they read it. */
+const bitmap = (src: Blob) => createImageBitmap(src, { imageOrientation: 'from-image' }).catch(() => createImageBitmap(src));
+/** Saves one JPEG into the photos bucket; true when it is there (also when an earlier try already saved it). */
+async function put(sb: Sb, path: string, blob: Blob) {
+  const r = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg', cacheControl: KEEP }).catch((e: unknown) => ({ error: e as Error }));
+  return !r.error || /exist|duplicate/i.test(String(r.error.message ?? ''));
+}
 
 /** Shrinks a photo to at most `max` px on the long side and re-encodes it as JPEG (phone photos are 3–8 MB). */
 export async function shrink(file: File | ImageBitmap, max = 1600, quality = 0.85): Promise<Blob> {
@@ -18,21 +30,46 @@ export async function uploadPhotos(files: File[], prefix: string): Promise<strin
   const { data: { user } } = await sb.auth.getUser();
   if (!user) throw new Error('Please sign in again.');
   const urls: string[] = [];
-  // Work and job photos are kept bigger (2400 px) so clients can zoom in on the details,
-  // with a small copy (".t.jpg", 480 px) for grids and the strip of thumbnails.
+  // Work and job photos are kept bigger (2400 px) so clients can zoom in on the details, with a screen-size copy
+  // (".m.jpg", 1280 px) that phones show first and a small copy (".t.jpg", 720 px) for grids and the strip.
   const hd = prefix === 'work' || prefix === 'job';
   for (const f of files) {
     if (!f.type.startsWith('image/')) continue;
     const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const img = hd ? await createImageBitmap(f) : null;
-    // The small copy goes first: the "-hd-" name (which promises it exists) is used only if it was saved.
-    const small = img ? await sb.storage.from('photos').upload(`${user.id}/${prefix}-hd-${stamp}.t.jpg`, await shrink(img, 480, 0.8), { contentType: 'image/jpeg' }).catch(() => ({ error: true })) : null;
-    const path = `${user.id}/${prefix}${small && !small.error ? '-hd' : ''}-${stamp}.jpg`;
-    const { error } = await sb.storage.from('photos').upload(path, img ? await shrink(img, 2400, 0.86) : await shrink(f), { contentType: 'image/jpeg' });
+    let path = `${user.id}/${prefix}-${stamp}.jpg`; let body: Blob;
+    if (hd) {
+      const img = await bitmap(f);
+      const { w, h } = fitSize(img.width, img.height, FULL_PX);
+      // The copies go first: the "-hdm-" name (it promises them, and carries the photo's size) is used only if they were saved.
+      const base = `${user.id}/${prefix}-hdm-${stamp}-${w}x${h}`;
+      const copies = await put(sb, `${base}.t.jpg`, await shrink(img, THUMB_PX, 0.8))
+        && (!needsMedium(w, h) || await put(sb, `${base}.m.jpg`, await shrink(img, MEDIUM_PX, 0.82)));
+      if (copies) path = `${base}.jpg`;
+      body = await shrink(img, FULL_PX, 0.86);
+    } else body = await shrink(f);
+    const { error } = await sb.storage.from('photos').upload(path, body, { contentType: 'image/jpeg', ...(hd ? { cacheControl: KEEP } : {}) });
     if (error) throw new Error(`Upload failed: ${error.message}`);
     urls.push(sb.storage.from('photos').getPublicUrl(path).data.publicUrl);
   }
   return urls;
+}
+
+/** A work photo saved before the copies existed gets them once, in the pro's own browser: the small and the
+ *  screen-size copy, and the photo itself copied byte for byte under the new "-hdm-" name (same upload stamp).
+ *  The old file stays where it is. Returns the new address, or null when it can't be done now (tried next time). */
+export async function addCopies(url: string): Promise<string | null> {
+  const sb = supabaseBrowser();
+  const { data: { user } } = await sb.auth.getUser(); if (!user) return null;
+  const own = sb.storage.from('photos').getPublicUrl(`${user.id}/x`).data.publicUrl.slice(0, -1);
+  if (!url.startsWith(own)) return null; // only photos in the pro's own folder
+  const m = url.slice(own.length).match(/^([a-z]+)(?:-hd)?-(\d{12,14}-[a-z0-9]+)\.jpg$/); if (!m) return null;
+  const res = await fetch(url); if (!res.ok) return null;
+  const blob = await res.blob(); const img = await bitmap(blob);
+  const base = `${user.id}/${m[1]}-hdm-${m[2]}-${img.width}x${img.height}`;
+  const ok = await put(sb, `${base}.t.jpg`, await shrink(img, THUMB_PX, 0.8))
+    && (!needsMedium(img.width, img.height) || await put(sb, `${base}.m.jpg`, await shrink(img, MEDIUM_PX, 0.82)))
+    && await put(sb, `${base}.jpg`, blob);
+  return ok ? sb.storage.from('photos').getPublicUrl(`${base}.jpg`).data.publicUrl : null;
 }
 
 /** Uploads one ready-made image (e.g. a transparent WebP cutout) without re-encoding. Returns its public URL. */

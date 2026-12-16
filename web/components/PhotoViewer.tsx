@@ -1,11 +1,11 @@
 /* eslint-disable @next/next/no-img-element */
 'use client';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LICENSE_WHY, licenseNeeded, licenseReason, marketMid, roundPrice, serviceById, usd } from '@/lib/catalog';
 import { svcName } from '@/lib/i18n-base';
-import { DURATIONS, monthLabel, thumbOf, WARRANTIES, type WorkPhoto } from '@/lib/photo-info';
+import { dimsOf, DURATIONS, MEDIUM_PX, mediumOf, monthLabel, thumbOf, WARRANTIES, type WorkPhoto } from '@/lib/photo-info';
 import { useLang, useT } from './I18n';
 
 type Props = {
@@ -76,10 +76,41 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
   const box = useRef<HTMLDivElement>(null); const stage = useRef<HTMLDivElement>(null);
   const vRef = useRef(v); vRef.current = v;
   const p = photos[Math.min(i, n - 1)];
-  const loaded = Boolean(p && ld?.id === p.id); const nat = loaded ? ld : null;
+  // Which copy shows. Newer uploads have a screen-size copy (".m.jpg", 1280 px): it shows while it is sharp enough for
+  // the screen. The full photo loads only when it would look sharper (zoomed in, or a big sharp screen) and then stays
+  // for that photo. Older photos have only the full one.
+  const med = p ? mediumOf(p.url) : null;
+  // The stage's size, measured before the first paint: the copy is picked before any photo starts loading.
+  const [area, setArea] = useState<{ w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const st = stage.current; if (!mounted || !st) return;
+    const read = () => { const w = st.clientWidth, h = st.clientHeight; setArea((b) => (b && b.w === w && b.h === h ? b : { w, h })); };
+    read();
+    if (typeof ResizeObserver === 'undefined') { window.addEventListener('resize', read); return () => window.removeEventListener('resize', read); }
+    const ro = new ResizeObserver(read); ro.observe(st); return () => ro.disconnect();
+  }, [mounted]);
+  /** The photo at zoom `s` is bigger on screen than the screen-size copy can show sharply (device pixels, counted up
+   *  to 2 per CSS pixel; a little enlarging is fine). */
+  const sharpFull = useCallback((q: WorkPhoto, s: number) => {
+    const d = dimsOf(q.url); if (!d || !area) return false;
+    const k = Math.min(area.w / d.w, area.h / d.h);
+    return Math.max(d.w, d.h) * k * s * Math.min(window.devicePixelRatio || 1, 2) > MEDIUM_PX * 1.25;
+  }, [area]);
+  const [fullFor, setFullFor] = useState('');
+  const wantFull = Boolean(p) && (!med || fullFor === p.id || sharpFull(p, v.s));
+  useEffect(() => { if (p && med && wantFull && fullFor !== p.id) setFullFor(p.id); }, [p, med, wantFull, fullFor]); // once wanted, it stays
+  const pick = Boolean(area) || !med; // the copy is known
+  const [ldM, setLdM] = useState(''); // the photo whose screen-size copy has loaded
+  const loadedFull = Boolean(p && ld?.id === p.id);
+  const loaded = loadedFull || Boolean(p && med && ldM === p.id);
+  // The photo's size: the loaded full photo's own; before that, the size in its file name (newer uploads: known at once).
+  const dims = useMemo(() => (p ? dimsOf(p.url) : null), [p?.url]); // eslint-disable-line react-hooks/exhaustive-deps
+  const nat = loadedFull ? ld : dims;
   // A photo that did not load: a message and "Try again" (a fresh request), not an endless blur.
   const [retry, setRetry] = useState({ id: '', n: 0 }); const tries = p && retry.id === p.id ? retry.n : 0;
-  const [failed, setFailed] = useState(''); const broke = Boolean(p) && failed === `${p.id}:${tries}`;
+  // The full photo alone can be tried again (the screen copy stays): its own count, in its address and key.
+  const [fullRetry, setFullRetry] = useState({ id: '', n: 0 }); const fTries = p && fullRetry.id === p.id ? fullRetry.n : 0;
+  const [failed, setFailed] = useState(''); const broke = Boolean(p) && failed === `${p.id}:${tries}:${fTries}`;
 
   // ---- geometry: the photo is drawn "contain" inside the stage; zoom 1 = the whole photo fits.
   const fitK = useCallback(() => {
@@ -120,6 +151,7 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
   const go = useCallback((to: number) => {
     if (n < 2) return; const k = Math.min(Math.max(to, 0), n); // n = the end card
     if (k === iRef.current) return; setI(k); setV(FIT); setMore(false);
+    setFailed(''); setFullRetry({ id: '', n: 0 }); // a photo that failed is tried afresh when it comes back
   }, [n]);
 
   // ---- open/close: page scroll locked, phone "back" closes the viewer, focus goes to the last photo looked at.
@@ -194,8 +226,17 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
   }, [i, n, end, go, zoomAt, close, clamp]);
 
-  // ---- neighbours load in the background, so flipping is instant
-  useEffect(() => { for (const d of [1, -1, 2]) { const q = photos[i + d]; if (q) { const im = new Image(); im.src = q.url; } } }, [i, photos]);
+  // the full photo did not load while the screen copy shows: try it again quietly (twice, two seconds apart)
+  useEffect(() => {
+    if (!p || !broke || !wantFull || !loaded || loadedFull || fTries >= 2) return;
+    const id = window.setTimeout(() => setFullRetry({ id: p.id, n: fTries + 1 }), 2000); return () => window.clearTimeout(id);
+  }, [p, broke, wantFull, loaded, loadedFull, fTries]);
+
+  // ---- neighbours load in the background, so flipping is instant (in the copy they will be shown in)
+  useEffect(() => {
+    if (!area) return;
+    for (const d of [1, -1, 2]) { const q = photos[i + d]; if (q) { const m = mediumOf(q.url); const im = new Image(); im.src = m && !sharpFull(q, 1) ? m : q.url; } }
+  }, [i, photos, area, sharpFull]);
 
   // ---- wheel zoom (the page itself does not scroll under the viewer)
   useEffect(() => {
@@ -304,7 +345,7 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
 
   const toggleFs = () => { if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); else box.current?.requestFullscreen?.().catch(() => {}); };
   const canFs = typeof document !== 'undefined' && Boolean(document.fullscreenEnabled);
-  const oneToOne = () => { const k = fitK(); setV((cur) => (Math.abs(cur.s - 1 / k) < 0.05 ? FIT : clamp({ s: Math.max(1, 1 / k), x: 0, y: 0 }))); };
+  const oneToOne = () => { const k = fitK(); if (p) setFullFor(p.id); setV((cur) => (Math.abs(cur.s - 1 / k) < 0.05 ? FIT : clamp({ s: Math.max(1, 1 / k), x: 0, y: 0 }))); };
 
   if (!mounted || !p) return null;
   const svc = p.serviceId ? serviceById(p.serviceId) : null;
@@ -330,7 +371,8 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
   const panel = info && hasInfo && !end; // the details panel is on screen (beside the photo on a wide screen)
   // A screen reader says the number and the job on every move.
   const said = end ? t("That's all {n} photos", { n }) : [t('Photo {n} of {m}', { n: at + 1, m: n }), [kind, title].filter(Boolean).join(' · ')].filter(Boolean).join(': ');
-  const src = tries ? `${p.url}${p.url.includes('?') ? '&' : '?'}try=${tries}` : p.url;
+  const withTry = (u: string, k = tries) => (k ? `${u}${u.includes('?') ? '&' : '?'}try=${k}` : u);
+  const tf = `translate(${v.x}px, ${v.y}px) scale(${v.s})`;
   const share = async () => {
     const url = `${window.location.origin}${window.location.pathname}?photo=${encodeURIComponent(p.id)}`;
     const text = [title, p.price != null ? usd(p.price) : '', proName].filter(Boolean).join(' · ');
@@ -373,13 +415,21 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
           </div>
         ) : <>
           {!loaded && <img className="phv-img phv-ph" src={thumbOf(p.url)} alt="" aria-hidden />}
-          <img key={`${p.id}:${tries}`} className="phv-img" src={src} alt={alt} draggable={false}
-            style={{ transform: `translate(${v.x}px, ${v.y}px) scale(${v.s})`, opacity: loaded ? 1 : 0 }}
+          {/* the screen-size copy; once the full photo is wanted, a loaded copy stays underneath until the full one is in */}
+          {pick && med && (!wantFull || ldM === p.id) && <img key={`m:${p.id}:${tries}`} className="phv-img" src={withTry(med)} alt={wantFull ? '' : alt} aria-hidden={wantFull || undefined} draggable={false}
+            style={{ transform: tf, opacity: ldM === p.id ? 1 : 0 }}
+            ref={(el) => { if (el && el.complete && el.naturalWidth && ldM !== p.id) setLdM(p.id); }}
+            onLoad={() => setLdM(p.id)}
+            onError={() => { setLdM((cur) => (cur === p.id ? '' : cur)); setFullFor(p.id); }} />}
+          {pick && wantFull && <img key={`${p.id}:${tries}:${fTries}`} className="phv-img" src={withTry(p.url, tries + fTries)} alt={alt} draggable={false}
+            style={{ transform: tf, opacity: loadedFull ? 1 : 0 }}
             ref={(el) => { if (el && el.complete && el.naturalWidth && ld?.id !== p.id) setLd({ id: p.id, w: el.naturalWidth, h: el.naturalHeight }); }}
-            onLoad={(e) => setLd({ id: p.id, w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
-            onError={() => { setFailed(`${p.id}:${tries}`); setLd((cur) => (cur?.id === p.id ? null : cur)); }} />
+            onLoad={(e) => { setLd({ id: p.id, w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight }); setFailed((f) => (f.startsWith(`${p.id}:`) ? '' : f)); }}
+            onError={() => { setFailed(`${p.id}:${tries}:${fTries}`); setLd((cur) => (cur?.id === p.id ? null : cur)); }} />}
+          {broke && wantFull && loaded && !loadedFull && fTries >= 2 && <div className="phv-fail low" role="status"><span>{t('The full-size photo did not load.')}</span>
+            <button type="button" className="phv-b" onClick={() => setFullRetry({ id: p.id, n: fTries + 1 })}>{t('Try again')}</button></div>}
           {broke && !loaded && <div className="phv-fail" role="alert"><span>{t('This photo did not load.')}</span>
-            <button type="button" className="phv-b" onClick={() => setRetry({ id: p.id, n: tries + 1 })}>{t('Try again')}</button></div>}
+            <button type="button" className="phv-b" onClick={() => { setFullFor(''); setRetry({ id: p.id, n: tries + 1 }); }}>{t('Try again')}</button></div>}
         </>}
         {n > 1 && i > 0 && <button type="button" className="phv-nav prev" onClick={() => go(i - 1)} aria-label={t('Previous photo')}>{SVG(I.prev, 26)}</button>}
         {n > 1 && !end && <button type="button" className="phv-nav next" onClick={() => go(i + 1)} aria-label={t('Next photo')}>{SVG(I.next, 26)}</button>}

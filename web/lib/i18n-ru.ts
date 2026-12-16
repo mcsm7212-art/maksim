@@ -2483,6 +2483,7 @@ const RU: Record<string, string> = {
 "Friends feed": "Лента друзей",
 "Next": "Далее",
 "Open the photo full size": "Открыть фото целиком",
+"The full-size photo did not load.": "Фото в полном размере не загрузилось.",
 "Error": "Ошибка",
 "This page did not load.": "Страница не загрузилась.",
 "Check your connection and try again. Your data is safe.": "Проверьте интернет и попробуйте ещё раз. Ваши данные в сохранности.",

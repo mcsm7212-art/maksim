@@ -6,14 +6,17 @@ import { uploadPhotos } from '@/lib/upload';
 import { useT } from './I18n';
 
 /** Picks photos, uploads them right away, and puts their URLs into hidden inputs named `name`. */
-export default function PhotoPicker({ name, max = 1, prefix, label, onChange, required, draftKey, lazy }: {
+export default function PhotoPicker({ name, max = 1, prefix, label, onChange, required, draftKey, lazy, saved }: {
   name: string; max?: number; prefix: string; label: string; onChange?: (previews: string[]) => void; required?: boolean; draftKey?: string; lazy?: boolean;
+  /** Addresses the page already has saved (a form that stays on the page): those leave the picker, so they are not sent twice. */
+  saved?: string[];
 }) {
   const [items, setItems] = useState<{ url: string; preview: string; file?: File }[]>([]);
   const root = useRef<HTMLDivElement>(null); const itemsRef = useRef(items); itemsRef.current = items;
   const [busy, setBusy] = useState(false); const t = useT();
   const [err, setErr] = useState<string | null>(null);
-  const set = (next: typeof items) => { setItems(next); onChange?.(next.map((i) => i.preview)); };
+  // the ref holds the newest list at once (an upload that ends before the next render must not bring back a saved photo)
+  const set = (next: typeof items) => { itemsRef.current = next; setItems(next); onChange?.(next.map((i) => i.preview)); };
   // Uploaded photos stay in the draft: they come back after a reload or a language switch (until the form is saved).
   const loaded = useRef(false);
   useEffect(() => {
@@ -27,6 +30,13 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
     try { const urls = items.map((i) => i.url).filter(Boolean); if (urls.length) localStorage.setItem(draftKey, JSON.stringify(urls)); else localStorage.removeItem(draftKey); } catch { /* storage off */ }
   }, [items, draftKey]);
 
+  const savedKey = (saved ?? []).join('\n');
+  useEffect(() => {
+    if (!savedKey) return; const done = new Set(savedKey.split('\n'));
+    if (itemsRef.current.some((i) => i.url && done.has(i.url))) set(itemsRef.current.filter((i) => !(i.url && done.has(i.url))));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedKey]);
+
   async function pick(list: FileList | null) {
     if (!list?.length) return;
     const files = [...list].slice(0, max - (max === 1 ? 0 : items.length));
@@ -34,7 +44,8 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
     try {
       const urls = isLive() && !lazy ? await uploadPhotos(files, prefix) : files.map(() => '');
       const added = files.map((f, i) => ({ url: urls[i] ?? '', preview: URL.createObjectURL(f), file: lazy ? f : undefined }));
-      set(max === 1 ? added.slice(0, 1) : [...items, ...added].slice(0, max));
+      // the list as it is now (photos saved while this one was uploading have left it), not as it was when picked
+      set(max === 1 ? added.slice(0, 1) : [...itemsRef.current, ...added].slice(0, max));
     } catch (e) { setErr((e as Error).message); }
     setBusy(false);
   }

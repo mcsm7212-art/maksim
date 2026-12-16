@@ -1568,6 +1568,7 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 /* A photo that did not load: say so, with "Try again". */
 .phv-fail{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px 72px;text-align:center;font-size:15px;color:#F2ECE4;z-index:1}
 .phv-fail .phv-b{padding:0 18px}
+.phv-fail.low{inset:auto 12px 12px;flex-direction:row;flex-wrap:wrap;gap:8px 12px;padding:10px 14px;border-radius:14px;background:rgba(12,10,9,.82);font-size:14px}
 .phv-toast{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:3;max-width:calc(100% - 24px);width:max-content;overflow-wrap:anywhere;text-align:center;
   background:rgba(10,10,12,.92);border:1px solid rgba(255,255,255,.22);color:#F2ECE4;padding:8px 14px;border-radius:14px;font-size:13.5px;pointer-events:none}
 /* The details panel keeps one height from photo to photo, so the photo above it does not jump in size;
