@@ -68,7 +68,8 @@ export default async function ProDesk({ me, row, tr, lang, find }: { me: { id: s
         <div className="desk-acc"><Di n="accepting" size={64} />
           <span className="desk-acc-t"><b className="desk-state">{accepting ? `● ${tr('I take new jobs')}` : `⏸ ${tr('I do not take new jobs')}`}</b>
           <span className="mu xs">{accepting
-            ? tr('Clients can book you and write to you.')
+            // A profile that waits for the check is hidden from clients: do not tell the pro that clients can book them.
+            ? tr(row?.status === 'pending' ? 'Clients will see your page after our check. Until then they cannot find or book you.' : 'Clients can book you and write to you.')
             : row?.paused_until ? tr('Until {date}. New clients see a warning and their messages come without a notification; your clients write as usual.', { date: dateLabel(row.paused_until + 'T12:00:00', lang) })
               : tr('New clients see a warning and their messages come without a notification; your clients write as usual.')}</span></span>
         </div>

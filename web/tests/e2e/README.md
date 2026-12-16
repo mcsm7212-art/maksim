@@ -24,3 +24,7 @@ the step is skipped and the run says so.
 
 Calendar import step: run `node fake-calendar.cjs` (serves a busy block tomorrow 8–12) and start the site with
 `NOVAFIDES_TEST_ICS_PREFIX=http://127.0.0.1:54398/` so the local calendar is accepted. Never set that variable in production.
+
+Same-name sign-up: `node same-name.cjs` registers two waiting pros and two waiting companies with the same name
+(they must get different page addresses) and checks that accents are dropped from the address (José Peña → jose-pena).
+It does not wipe the database and can run after `signup-flow.cjs`.

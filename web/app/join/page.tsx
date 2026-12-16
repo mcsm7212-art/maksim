@@ -12,7 +12,7 @@ export default async function Join() {
       <h2>{tr("No lead fees. Free during the launch.")}</h2>
       <div className="grid3 joinroles" style={{ marginTop: 14 }}>
         <Link href="/join/pro" className="card trade"><span className="ic"><Icon name="tool" size={24} /></span><h3>{tr("Independent pro")}</h3>
-          <span className="mu sm">{tr("You work for yourself. Set your own prices, schedule and service levels. CSLB license required for plumbing and electrical.")}</span>
+          <span className="mu sm">{tr("You work for yourself. Set your own prices, schedule and service levels. No CSLB license yet? You can take jobs under $1,000 (labor and materials) with no permit and no hired workers.")}</span>
           <span className="btn sm" style={{ marginTop: 'auto', alignSelf: 'flex-start' }}>{tr("Create pro profile")}</span></Link>
         <Link href="/join/company" className="card trade"><span className="ic"><Icon name="shield" size={24} /></span><h3>{tr("Company")}</h3>
           <span className="mu sm">{tr("Your brand colors, your team. Clients chat with your office, book a technician or let you assign one.")}</span>

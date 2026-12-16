@@ -14,15 +14,30 @@ import { readExtLinks } from '@/lib/ext-sites';
 export type JoinState = { error?: string; errorVars?: Record<string, string>; demo?: boolean; saved?: boolean } | undefined;
 const str = (f: FormData, k: string, max = 200) => String(f.get(k) ?? '').trim().slice(0, max);
 
+// Page address from a name. Accents are dropped first, so "José Peña" becomes "jose-pena", not "jos-pe-a".
+const nameSlug = (s: string) => slugify(s.normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+
 async function uniqueSlug(table: 'pros' | 'companies', base: string) {
   const sb = await supabaseServer();
-  const root = slugify(base) || 'pro';
+  const root = nameSlug(base) || 'pro';
   for (let i = 0; i < 6; i++) {
     const s = i ? `${root}-${Math.random().toString(36).slice(2, 6)}` : root;
     const { data } = await sb.from(table).select('slug').eq('slug', s).maybeSingle();
     if (!data) return s;
   }
   return `${root}-${Date.now().toString(36)}`;
+}
+
+// Pros and companies that are still waiting for the check are hidden from other people (row-level security), so
+// uniqueSlug cannot see their addresses: a second "Jose Garcia" got the database error "duplicate key ... pros_slug_key".
+// When the database says the address is taken, try again with a short random ending.
+async function insertWithSlug<R extends { error: { code?: string; message: string } | null }>(table: 'pros' | 'companies', name: string, insert: (slug: string) => PromiseLike<R>): Promise<R> {
+  let slug = await uniqueSlug(table, name);
+  for (let i = 0; ; i++) {
+    const r = await insert(slug);
+    if (i >= 4 || !(r.error?.code === '23505' && /slug/.test(r.error.message))) return r;
+    slug = `${nameSlug(name) || (table === 'pros' ? 'pro' : 'company')}-${Math.random().toString(36).slice(2, 6)}`;
+  }
 }
 
 // Service area from the map: a polygon of [lat, lng] points (anywhere in the US), plus its center and reach for sorting.
@@ -118,15 +133,15 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   if (photo && !ownPhotoUrl(photo, me.id)) return { error: 'Add a real photo of yourself. Clients choose pros by face.' };
   const work = f.getAll('work_url').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 24);
   const uniform = isHex(f.get('uniform')) ? String(f.get('uniform')) : null;
-  const { error } = await sb.from('pros').insert({
-    id: me.id, slug: await uniqueSlug('pros', name), display_name: name, trade, custom_trade: ownTrade || null, tiers,
+  const { error } = await insertWithSlug('pros', name, (slug) => sb.from('pros').insert({
+    id: me.id, slug, display_name: name, trade, custom_trade: ownTrade || null, tiers,
     years_exp: Number(str(f, 'years')) || 0, area: str(f, 'area', 60), ...serviceArea(f), bio: str(f, 'bio', 300),
     experience: str(f, 'experience', 2000) || null,
     skills: str(f, 'skills', 300).split(',').map((x) => x.trim()).filter(Boolean).slice(0, 12),
     languages: str(f, 'languages', 120).split(',').map((s) => s.trim()).filter(Boolean),
     license_no: license || null, license_status: license ? 'pending' : 'none', insured: Boolean(f.get('insured')), ext_links: ext.links,
     photo_url: photo || null, uniform_color: uniform, ...((fg) => ({ figure_url: fg.url, accent: fg.url && fg.accent ? fg.accent : accentFromUniform(uniform) }))(figureOf(f, me.id, null)),
-  });
+  }));
   if (error) return { error: cleanWordsError(error.message) ?? error.message };
   // Join the team first: only a technician who really joined works under the company's license.
   const joinErr = invite ? (await sb.rpc('accept_invite', { invite_code: invite })).error : null;
@@ -218,11 +233,11 @@ export async function registerCompany(_p: JoinState, f: FormData): Promise<JoinS
   const sb = await supabaseServer();
   const logoUrl = str(f, 'logo_url', 500);
   const logo = logoUrl && ownPhotoUrl(logoUrl, me.id) ? logoUrl : null;
-  const { data, error } = await sb.from('companies').insert({
-    slug: await uniqueSlug('companies', name), name, trade, accent, base_theme: base, logo_url: logo,
+  const { data, error } = await insertWithSlug('companies', name, (slug) => sb.from('companies').insert({
+    slug, name, trade, accent, base_theme: base, logo_url: logo,
     city: str(f, 'city', 60), license_no: license || null, since_year: Number(str(f, 'since')) || null,
     warranty_months: Number(str(f, 'warranty')) || 0, about: str(f, 'about', 800), owner_id: me.id,
-  }).select('id').single();
+  }).select('id').single());
   if (error) return { error: cleanWordsError(error.message) ?? error.message };
   await sb.from('company_members').insert({ company_id: data.id, profile_id: me.id, role: 'owner' });
   if (me.role === 'client') await sb.rpc('become', { new_role: 'company' });
