@@ -18,7 +18,7 @@ function Linked({ text }: { text: string }) {
 const CONTACT = /(\d{3}[\s.)-]*\d{3}[\s.-]*\d{4})|([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})|(https?:\/\/|www\.)/i;
 type Msg = { id: number; body: string; photo: string | null; mine: boolean; at: string; flagged: boolean; who: string; auto?: boolean };
 
-export default function Thread({ id, messages, booked, quotes = [], role = 'client', quoteForm, snippets = [] }: { id: string; messages: Msg[]; booked: boolean; quotes?: QuoteView[]; role?: 'client' | 'pro'; quoteForm?: React.ReactNode; snippets?: string[] }) {
+export default function Thread({ id, messages, booked, quotes = [], role = 'client', quoteForm, snippets = [], askName = false }: { id: string; messages: Msg[]; booked: boolean; quotes?: QuoteView[]; role?: 'client' | 'pro'; quoteForm?: React.ReactNode; askName?: boolean; snippets?: string[] }) {
   const router = useRouter(); const t = useT(); const lang = useLang();
   const [text, setText] = useState('');
   const [photos, setPhotos] = useState<{ url: string; preview: string }[]>([]);
@@ -74,6 +74,8 @@ export default function Thread({ id, messages, booked, quotes = [], role = 'clie
           <button type="button" key={p.preview} onClick={() => setPhotos(photos.filter((_, k) => k !== i))} title="Remove" style={{ padding: 0, border: '1px solid var(--line)', borderRadius: 10, overflow: 'hidden', background: 'none' }}>
             <img src={p.preview} alt="" style={{ width: 64, height: 64, objectFit: 'cover', display: 'block' }} /></button>))}</div>}
         {snippets.length > 0 && <div className="chips snips" aria-label={t('Ready replies')}>{snippets.map((sn) => <button type="button" key={sn} className="chip" title={sn} onClick={() => setText((cur) => (cur.trim() ? `${cur.trimEnd()} ${sn}` : sn))}>{sn.length > 42 ? `${sn.slice(0, 40)}…` : sn}</button>)}</div>}
+        {/* Sign-in asks no name: a client without one gives it with the first message, so the pro knows whom they answer. */}
+        {askName && <label className="f sm">{t('Your name for the pro')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" /></label>}
         <textarea className="inp" name="body" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} placeholder={photos.length ? t('Add a note (optional)') : t('Write a message')} style={{ minHeight: 60 }} required={!photos.length} />
         {err && <span className="err">{err}</span>}
         {warn && <div className="note" style={{ fontSize: 13 }}>{t('For your safety, keep talking here until the booking is confirmed. Deals made outside NovaFides have no reviews, no record and no help if something goes wrong.')}</div>}

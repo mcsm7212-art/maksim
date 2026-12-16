@@ -42,6 +42,7 @@ import { recommendPro, unrecommendPro } from '@/app/social/actions';
 import { toggleColleague } from '@/app/account/work/actions';
 import { callHoursText, callsOpenNow } from '@/lib/calls';
 import LicenseTag from '@/components/LicenseTag';
+import CheckChip from '@/components/CheckChip';
 import ViewPing from '@/components/ViewPing';
 
 /** Letters in the longest word of the big heading (+1 for the dot), so the font can shrink to fit a phone. */
@@ -54,13 +55,16 @@ export async function generateMetadata({ params, searchParams }: Props) {
   if (!pro) return { title: 'Pro not found', robots: { index: false } };
   const trade = tradeLabel(pro);
   const rating = pro.reviewCount > 0 && pro.rating != null ? ` ★ ${pro.rating.toFixed(1)} (${pro.reviewCount} reviews).` : '';
-  const description = `${pro.name}: ${trade.toLowerCase()} pro${pro.area ? ` in ${pro.area}` : ''}, Bay Area.${rating} ${pro.bio.replace(/^TEST PROFILE[^.]*\.\s*/, '')}`.slice(0, 300);
+  // California: a pro without a checked license says so in every listing, link previews included.
+  const lic = pro.isDemo ? '' : pro.license ? ` CSLB #${pro.license}.` : pro.licenseState === 'pending' ? ' License not checked yet: jobs under $1,000.'
+    : pro.licenseState === 'expired' ? ' License expired: jobs under $1,000.' : ' No contractor license: jobs under $1,000.';
+  const description = `${pro.name}: ${trade.toLowerCase()} pro${pro.area ? ` in ${pro.area}` : ''}, Bay Area.${pro.unchecked ? ' New on NovaFides, not checked yet.' : ''}${lic}${rating} ${pro.bio.replace(/^TEST PROFILE[^.]*\.\s*/, '')}`.slice(0, 300);
   const image = pro.figureUrl ?? pro.photoUrl;
   const meta = {
     title: `${pro.name} · ${trade}${pro.area ? ` in ${pro.area}` : ''}`, description,
     alternates: { canonical: `${SITE}/${pro.slug}` },
-    // Demo profiles are examples: never in Google.
-    robots: pro.isDemo ? { index: false, follow: false } : undefined,
+    // Demo profiles are examples: never in Google. A new profile goes to Google only after NovaFides checked it.
+    robots: pro.isDemo ? { index: false, follow: false } : pro.unchecked ? { index: false, follow: true } : undefined,
     openGraph: { type: 'profile', title: `${pro.name} · ${trade}`, description, url: `${SITE}/${pro.slug}`, images: image ? [{ url: image }] : undefined },
   };
   // A link to one work photo (?photo=…, the viewer's Share button): the preview in a chat shows that photo, its job and price.
@@ -260,19 +264,21 @@ export default async function ProPage({ params, searchParams }: Props) {
         </div>
 
         <div className="tchips">
+          {pro.unchecked && <CheckChip target="checked" className="tchip unchk">{tr('New · not checked yet')}</CheckChip>}
           {!pro.isDemo && <LicenseTag license={pro.license} state={pro.licenseState} tr={tr} className="tchip lic-tag" />}
           {pro.verified.id && <span className="tchip">{tr('ID checked')}</span>}
-          {pro.verified.insured && <span className="tchip">{tr('Insured')}</span>}
+          {pro.verified.insured && <span className="tchip">{tr('Insurance checked')}</span>}
           {pro.languages.length > 0 && <span className="tchip">{pro.languages.join(', ')}</span>}
           {pro.company && <span className="tchip">{tr('Technician at')} {pro.company.name}</span>}
         </div>
 
-        <details className="card trustinfo">
+        <details className="card trustinfo" id="checked">
           <summary className="sum-ic"><Ic3d name="verified" size={30} />{tr('What NovaFides checked')}</summary>
           <ul>
+            {pro.unchecked && <li className="n"><b>{tr('New profile')}</b>: {tr('{name} joined NovaFides recently, and NovaFides has not checked the profile yet. What is checked appears here with the date.', { name: first })}</li>}
             {(pro.trade !== 'handyman' || pro.license || pro.licenseState !== 'none') && <li className={pro.license ? 'y' : pro.licenseState === 'pending' ? 'i' : 'n'}><b>{tr('CSLB license')}</b>: {pro.license
               ? <>{tr('license #{n} is active in the official CSLB database', { n: pro.license })}{licInfo?.name ? ` · ${tr('holder: {name}', { name: licInfo.name })}` : ''}{licInfo?.classes?.length ? ` · ${tr('classes: {list}', { list: licInfo.classes.join(', ') })}` : ''}{licInfo?.expires ? ` · ${tr('valid until {date}', { date: dateLabel(licInfo.expires + 'T12:00:00', lang) })}` : ''}{pro.checkedAt.license && ` · ${tr('checked {date}', { date: dateLabel(pro.checkedAt.license, lang) })}`} · <a href={`https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/LicenseDetail.aspx?LicNum=${pro.license}`} target="_blank" rel="noreferrer">{tr('check on cslb.ca.gov')}</a></>
-              : pro.licenseState === 'pending' ? tr('the pro sent a license number; NovaFides is checking it with CSLB')
+              : pro.licenseState === 'pending' ? tr('the pro sent a license number; NovaFides has not checked it with CSLB yet. Until then: only jobs under $1,000 total (labor and materials), with no permit')
               : pro.licenseState === 'expired' ? tr('the license is no longer active in the CSLB database')
               : tr('no contractor license: only jobs under $1,000 total (labor and materials), with no permit')}</li>}
             <li className={pro.verified.id ? 'y' : 'n'}><b>{tr('Identity')}</b>: {pro.verified.id ? <>{tr('a NovaFides admin compared the photo with a government ID')}{pro.checkedAt.id && ` · ${dateLabel(pro.checkedAt.id, lang)}`}</> : tr('not checked yet')}</li>
@@ -367,7 +373,7 @@ export default async function ProPage({ params, searchParams }: Props) {
             {pro.languages.length > 0 && <li><Ic3d name="chat" size={30} /><span>{tr('Languages')}: {pro.languages.join(', ')}</span></li>}
             {serviceArea && <li><Ic3d name="location" size={30} /><span>{tr('Service area')}: {serviceArea}</span></li>}
             {!pro.isDemo && <li><Ic3d name="verified" size={30} /><LicenseTag license={pro.license} state={pro.licenseState} tr={tr} /></li>}
-            {pro.verified.insured && <li><Ic3d name="verified" size={30} />{tr('Insured')}</li>}
+            {pro.verified.insured && <li><Ic3d name="verified" size={30} />{tr('Insurance checked')}</li>}
             {pro.responseMin != null && <li><Ic3d name="chat" size={30} />{tr('Replies in about {n} minutes', { n: pro.responseMin })}</li>}
             {pro.memberSince && !pro.isDemo && <li><Ic3d name="calendar" size={30} />{tr('On NovaFides since {date}', { date: dateLabel(pro.memberSince, lang) })}</li>}
             {pro.photos.length > 0 && <li><Ic3d name="photo-search" size={30} /><span>{tr('Work photos')}: {pro.photos.length}</span></li>}

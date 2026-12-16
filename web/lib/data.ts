@@ -27,6 +27,7 @@ const PRO_SELECT = `*, company:companies(*), pro_photos(id, url, caption, kind, 
 
 function mapPro(p: Row, stats?: Row): Pro {
   const company = p.company ? mapCompany(p.company) : null;
+  if (company && p.company.status !== 'verified') company.license = null; // a company license counts only after NovaFides checked the company
   const accent = company ? company.accent : p.accent || accentFromUniform(p.uniform_color);
   const reviews: Review[] = (p.reviews ?? []).map((r: Row) => ({
     id: r.id, who: r.author_name, date: r.created_at, service: serviceById(r.service_id)?.name ?? 'Service', tier: r.tier as Tier,
@@ -44,6 +45,7 @@ function mapPro(p: Row, stats?: Row): Pro {
     verified: { license: p.license_status === 'verified', id: p.id_verified, insured: p.insured },
     licenseState: company?.license ? 'verified' : (['verified', 'pending', 'expired'].includes(p.license_status) ? p.license_status : 'none'),
     checkedAt: { license: p.license_checked_at ?? null, id: p.id_checked_at ?? null, insured: p.insurance_checked_at ?? null },
+    unchecked: p.status === 'pending' && !p.is_demo,
     photoUrl: p.photo_url, figureUrl: p.figure_url ?? null, uniform: p.uniform_color, accent, base: company ? company.base : baseFor(accent),
     online: Boolean(!p.is_demo && p.online_until && new Date(p.online_until) > new Date()), onlineArea: p.online_area ?? null,
     onlineSpot: !p.is_demo && p.online_until && new Date(p.online_until) > new Date() && p.online_lat != null && p.online_lng != null ? { lat: Number(p.online_lat), lng: Number(p.online_lng), radius: Number(p.online_radius_mi ?? 10) } : null,
@@ -75,7 +77,8 @@ export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: s
   if (!isLive()) pros = DEMO_PROS;
   else {
     const sb = await supabaseServer();
-    let q = sb.from('pros').select(PRO_SELECT).eq('status', 'verified');
+    // New pros are shown right away with a "not checked yet" label; profiles that were not approved stay hidden.
+    let q = sb.from('pros').select(PRO_SELECT).in('status', ['verified', 'pending']);
     if (opts.trade) q = q.eq('trade', opts.trade);
     const { data, error } = await q.limit(200);
     if (error) throw error;

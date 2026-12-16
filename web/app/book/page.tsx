@@ -61,7 +61,10 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const svcOptions = svc && pro && (photoJob || !proSvcs.some((s) => s.id === svc.id)) ? [svc, ...proSvcs.filter((s) => s.id !== svc.id)] : proSvcs;
   const days = pro ? dayViews(pro, tr) : [];
   const slots = days.flatMap((d) => d.slots.map((x) => x.iso));
-  const guest = isLive() && !(await getMe());
+  const meNow = isLive() ? await getMe() : null;
+  const guest = isLive() && !meNow;
+  // Sign-in asks only for the email: a signed-in client without a name gives it with the first request.
+  const askName = Boolean(meNow && !meNow.pro && !meNow.name.trim());
   const accent = pro?.accent ?? company!.accent;
   const name = pro?.name ?? company!.name;
   const price = (id: string) => { if (photoJob?.id === id && photoJob.price != null) return photoJob.price; const s = serviceById(id); return s ? (pro ? priceFor(pro, id) : roundPrice(marketMid(s))) : null; };
@@ -108,6 +111,10 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         <span><b>{pro.name}</b><br /><span className="mu sm">{pro.company?.name ?? tr('Independent pro')}{pro.rating != null && pro.reviewCount > 0 ? ` · ★ ${pro.rating.toFixed(1)}` : ''}</span></span>
         <Link href={`/pro/${pro.slug}`} className="btn ghost sm side">{tr('Profile')}</Link>
       </div>}
+      {/* California: before a client books a pro without a checked license, say plainly what that pro may take. */}
+      {pro && !pro.license && !blocked && !pro.isDemo && <div className="note lic-note" role="note" style={{ marginBottom: 16 }}>{pro.unchecked ? `${tr('New on NovaFides, not checked yet.')} ` : ''}{tr(pro.licenseState === 'pending'
+        ? '{name} sent a CSLB license number that NovaFides has not checked yet. Until then: only jobs under $1,000 total (labor and materials), with no permit, done by {name} alone.'
+        : '{name} has no contractor license: only jobs under $1,000 total (labor and materials), with no permit, done by {name} alone.', { name: name.split(' ')[0] })}</div>}
       {(refPost || refPhoto) && <div className="card refwork" style={{ marginBottom: 16 }}>
         <img src={refPost?.photos[0] ?? refPhoto?.url ?? ''} alt="" />
         <span><span className="mu xs">{tr('Like this job of {name}', { name: pro?.name.split(' ')[0] ?? name })}</span><br />{refPost?.body ? <span className="sm">{refPost.body.slice(0, 160)}</span> : refPhoto?.title ? <b>{refPhoto.title}</b> : svc && <b>{svcName(svc, lang)}</b>}
@@ -131,7 +138,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
           urgent: pro?.urgent && pro.urgentFee ? `+${usd(pro.urgentFee)}` : undefined,
           services: Object.fromEntries(svcOptions.map((s) => [s.id, { name: optName(s), price: price(s.id) }])),
           slots: Object.fromEntries(slots.map((x) => [x, slotLabel(x, tr).join(' · ')])) }}
-        guest={guest} live={isLive()} ctaOther={tr('Send to {name}', { name: name.split(' ')[0] })}
+        guest={guest} askName={askName} live={isLive()} ctaOther={tr('Send to {name}', { name: name.split(' ')[0] })}
         when={whenStep} where={whereStep} whereOther={cityStep(2)}>
         <div className="card step">
           <h3><i>1</i>{tr('What needs doing')}</h3>

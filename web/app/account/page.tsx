@@ -12,6 +12,7 @@ import PhotoCopies from '@/components/PhotoCopies';
 import { ownPhotoUrl } from '@/lib/photos';
 import ProDesk from '@/components/ProDesk';
 import ProToday from '@/components/ProToday';
+import ProChecks from '@/components/ProChecks';
 import { CITIES } from '@/lib/areas';
 import { noteText } from '@/lib/notes';
 import { getLang } from '@/lib/i18n';
@@ -40,7 +41,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
     sb.from('bookings').select(`*, pro:pros!bookings_pro_id_fkey(${PRO_FIELDS}), proposed:pros!bookings_swap_proposed_pro_fkey(${PRO_FIELDS}), company:companies(slug, name)`).eq('client_id', me.id).order('created_at', { ascending: false }).limit(30),
     me.pro ? sb.from('bookings').select('*, client:profiles!bookings_client_id_fkey(full_name, phone)').eq('pro_id', me.id).neq('status', 'cancelled').order('starts_at', { ascending: true }).limit(30) : Promise.resolve({ data: [] as any[] }),
     sb.from('reviews').select('booking_id').eq('client_id', me.id),
-    me.pro ? sb.from('pros').select('ext_links, accepting, paused_until, public_phone, call_from, online_until, online_area, online_radius_mi, online_live, service_radius_mi, area, status, license_status, urgent_ok, urgent_fee, trade, display_name, photo_url, bio, service_polygon, base_lat, license_no, license_auto, company_id, pro_services(count)').eq('id', me.id).maybeSingle() : Promise.resolve({ data: null as any }),
+    me.pro ? sb.from('pros').select('ext_links, accepting, paused_until, public_phone, call_from, online_until, online_area, online_radius_mi, online_live, service_radius_mi, area, status, license_status, urgent_ok, urgent_fee, trade, display_name, photo_url, bio, service_polygon, base_lat, license_no, license_auto, company_id, id_verified, id_checked_at, license_checked_at, pro_services(count)').eq('id', me.id).maybeSingle() : Promise.resolve({ data: null as any }),
   ]);
   // Photos: my portfolio (if pro) and before/after photos on my jobs and my bookings
   const bookingIds = [...(mine ?? []), ...(jobs ?? [])].map((b: any) => b.id);
@@ -84,9 +85,9 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         );
       })()}
       {sp.booked && <div className="note" style={{ marginBottom: 14 }}>{tr('Request sent. You will get a notification when it is confirmed.')}</div>}
-      {sp.joined === 'pro' && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>{tr('Profile created. We will check your license and ID, then your profile goes public.')}</div>}
+      {sp.joined === 'pro' && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>{tr('Profile created. Clients can already find you: your page is marked “New · not checked yet” until we check your ID and license.')}</div>}
       {sp.joined === 'pro' && sp.team && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr('Your profile is saved, but you did not join the team: the invite link stopped working ({why}). Ask the office for a new link and open it while signed in.', { why: tr(({ used: 'someone else already used it', expired: 'it expired', missing: 'it does not exist', member: 'you are already on this team', other_office: 'you are in another company office' } as Record<string, string>)[sp.team] ?? 'it could not be used') })}</div>}
-      {sp.joined === 'team' && (() => { const team = me.companies.find((c) => c.role === 'technician'); return team && <div className="note" style={{ marginBottom: 14 }}>✅ {tr('You joined {company} as a technician. Its office can now see your schedule and assign you jobs; you work under the company’s license.', { company: team.name })}{me.pro?.status !== 'verified' ? ` ${tr('We still check your ID before your profile goes public.')}` : ''}</div>; })()}
+      {sp.joined === 'team' && (() => { const team = me.companies.find((c) => c.role === 'technician'); return team && <div className="note" style={{ marginBottom: 14 }}>✅ {tr('You joined {company} as a technician. Its office can now see your schedule and assign you jobs; you work under the company’s license.', { company: team.name })}{me.pro?.status !== 'verified' ? ` ${tr('Clients already see your page, marked “New · not checked yet” until we check your ID.')}` : ''}</div>; })()}
       {sp.left === 'office' && <div className="okmsg" role="status" style={{ marginBottom: 14 }}>{tr('You left the company office. Your account stays; the office is closed to you.')}</div>}
       {sp.joined === 'wait' && <div className="note" style={{ marginBottom: 14 }}>⏳ {tr('Invite accepted. The owner approves it, then the office opens to you. You get a notification.')}</div>}
 
@@ -107,22 +108,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
           {unread > 0 && <form action={markRead}><button className="btn ghost sm">{tr('Mark read')}</button></form>}</div></summary>
         {(notes ?? []).map((n) => <div key={n.id} className={n.read_at ? 'mu sm' : 'sm'}>{noteText(n.body, tr)} <span className="mu2 xs">· {dateLabel(n.created_at, lang)}</span></div>)}
       </details>}
-        {(() => {
-          // What a client still cannot see: filled in later, after sign-up.
-          const todo = [
-            !proRow?.photo_url && 'Your photo (full height, in work clothes)',
-            !(proRow?.pro_services?.[0]?.count > 0) && 'Services and your prices',
-            !(proRow?.service_polygon || proRow?.base_lat != null) && 'Service area on the map',
-            !(portfolio ?? []).length && 'Photos of your work',
-            !proRow?.bio && 'Short intro (shown in search)',
-            !Object.keys(proRow?.ext_links ?? {}).length && 'Links to your reviews on Yelp, Google or Thumbtack (Settings)',
-          ].filter(Boolean) as string[];
-          return todo.length > 0 && <div className="card todo-card" style={{ marginBottom: 12 }}>
-            <b>{tr('Finish your profile')}</b> <span className="mu xs">{tr('Clients choose pros with a photo, prices and work photos. Add these when you have a minute:')}</span>
-            <ul>{todo.map((x) => <li key={x}>{tr(x)}</li>)}</ul>
-            <Link className="btn sm" href="/account/profile">{tr('Fill in now')}</Link>
-          </div>;
-        })()}
+        <ProChecks row={proRow} slug={me.pro.slug} photos={(portfolio ?? []).length} doneJobs={(jobs ?? []).filter((j: any) => j.status === 'done').length} tr={tr} lang={lang} />
         <div className="desk-links mu sm">
           {!proRow?.company_id && proRow?.trade !== 'handyman' && <span>{tr('CSLB license')}: <b>{tr(proRow?.license_status === 'verified' ? 'checked' : proRow?.license_status === 'pending' ? 'being checked' : 'none')}</b> · <Link href="/account/profile#license">{tr('Change')}</Link></span>}
           <Link className="di-link" href="/account/reviews"><img className="di" src="/icons/desk/reviews.webp" alt="" width={40} height={28} />{tr('My reviews')}</Link><Link className="di-link" href="/account/calendar"><img className="di" src="/icons/desk/calendar.webp" alt="" width={40} height={28} />{tr('Calendar')}</Link><Link className="di-link" href="/account/work"><img className="di" src="/icons/desk/settings.webp" alt="" width={40} height={28} />{tr('Settings')}</Link>
@@ -189,7 +175,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
           ))}
           {!(jobs ?? []).length && <div className="card empty">{tr('No jobs yet.')}</div>}
         </div>
-        <details className="card desk-photos"><summary className="di-h"><img className="di" src="/icons/desk/photos.webp" alt="" width={44} height={30} /><b>{tr('My work photos')}</b> <span className="mu sm">({(portfolio ?? []).length})</span></summary>
+        <details className="card desk-photos" id="work-photos"><summary className="di-h"><img className="di" src="/icons/desk/photos.webp" alt="" width={44} height={30} /><b>{tr('My work photos')}</b> <span className="mu sm">({(portfolio ?? []).length})</span></summary>
         <div className="formcard" style={{ marginTop: 10 }}>
           {(portfolio ?? []).length > 0 && <>
             {(portfolio ?? []).some((p: any) => !p.title && !p.caption && p.price == null) && <p className="note sm" style={{ margin: '0 0 10px' }}>{tr('Add what was done and the price under your photos: clients look for this first.')}</p>}

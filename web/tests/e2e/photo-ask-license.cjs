@@ -6,8 +6,9 @@ const sql = (q) => execSync(`PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -
 async function code(email){for(let i=0;i<30;i++){const r=await (await fetch('http://127.0.0.1:54324/api/v1/search?query=to:'+encodeURIComponent(email))).json();
   if(r.messages&&r.messages.length){const m=await (await fetch('http://127.0.0.1:54324/api/v1/message/'+r.messages[0].ID)).json();const c=(m.Text||m.HTML).match(/\b(\d{6})\b/);if(c)return c[1]}await new Promise(r=>setTimeout(r,500))}throw new Error('no mail for '+email)}
 async function user(b,email,name,mobile){const c=await b.newContext(mobile?{...devices['iPhone 13']}:{viewport:{width:1200,height:900}});const p=await c.newPage();
-  await p.goto(B+'/login');await p.fill('input[type=email]',email);if(name)await p.fill('input[autocomplete=name]',name);await p.check('input[name=agree]');await p.click('text=Email me a sign-in code');
-  await p.waitForSelector('input[autocomplete=one-time-code]');await p.fill('input[autocomplete=one-time-code]',await code(email));await p.click('button:has-text("Sign in")');await p.waitForURL(/account/);return p}
+  await p.goto(B+'/login');await p.fill('input[type=email]',email);await p.click('button:has-text("Send code")');
+  await p.waitForSelector('input[autocomplete=one-time-code]');await p.fill('input[autocomplete=one-time-code]',await code(email));await p.waitForURL(/account/);
+  if(name){sql(`update profiles set full_name='${name}' where id=(select id from auth.users where email='${email}')`);await p.reload()}return p}
 (async () => {
   const b = await chromium.launch(); let ok = 0; const chk = (c, m) => { if (!c) throw new Error(m); ok++; console.log('✓', m); };
   const maxId = sql("select id from pros where slug='max'");

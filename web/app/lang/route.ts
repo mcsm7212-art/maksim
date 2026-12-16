@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { isLang } from '@/lib/i18n-core';
 import { isLive } from '@/lib/supabase/config';
+import { safePath } from '@/lib/safe-path';
 import { supabaseServer } from '@/lib/supabase/server';
 
 // Language switcher: /lang?to=es → sets the cookie and returns to the page the visitor was on.
@@ -8,8 +9,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 export async function GET(req: NextRequest) {
   const url = new URL(req.url);
   const to = url.searchParams.get('to');
-  const back = url.searchParams.get('back') ?? '/';
-  const res = NextResponse.redirect(new URL(back.startsWith('/') && !back.startsWith('//') ? back : '/', url.origin));
+  const res = NextResponse.redirect(new URL(safePath(url.searchParams.get('back'), '/'), url.origin));
   if (isLang(to)) {
     res.cookies.set('lang', to, { path: '/', maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' });
     if (isLive()) { try { await (await supabaseServer()).rpc('set_email_prefs', { language: to }); } catch { /* not signed in */ } }

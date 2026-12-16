@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { loginHref } from './SignInLink';
 import { useT } from './I18n';
 
 const I = {
@@ -35,7 +36,7 @@ export default function BottomNav({ kind, act }: { kind: Kind; act: number }) {
   return (
     <nav className="bnav" aria-label={t('Sections')}>
       {list.map(([h, ic, label, n, also]) => (
-        <Link key={h} href={h} aria-current={best >= 0 && match(h, also) === best && !h.includes('#') ? 'page' : undefined}>
+        <Link key={h} href={h === '/login' ? loginHref(path) : h} aria-current={best >= 0 && match(h, also) === best && !h.includes('#') ? 'page' : undefined}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{I[ic]}</svg>
           <span>{t(label)}</span>{n ? <i>{n}</i> : null}
         </Link>))}

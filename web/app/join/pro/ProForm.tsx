@@ -145,7 +145,7 @@ export default function ProForm({ invite, companyName, initial, prefill }: { inv
               <span className="xs mu">{tt(review ? 'Until the admin approves it, jobs under $1,000 work right away; bigger jobs and jobs with a permit can be added now and are shown to clients after the approval.' : 'The number will not be saved: you take only jobs under $1,000 without a permit.')}</span>
             </span>}
             {licText && !licValid && <span className="err xs">{tt('A CSLB license number has 5 to 8 digits.')}</span>}
-            <span className="mu xs">{tt(licValid && (autoOk || review) ? 'We check this number with CSLB before your profile goes public: the name on the license must match your ID. A wrong number is removed, and then you take only jobs under $1,000.' : 'No license? You can still join: you take jobs under $1,000 with materials, without a permit. Jobs that need a license are marked red below.')}</span></label>}
+            <span className="mu xs">{tt(licValid && (autoOk || review) ? 'Your page is public right away, marked “License not checked yet”. We check this number with CSLB: the name on the license must match your ID. Until then, and if the number is wrong, you take only jobs under $1,000 without a permit.' : 'No license? You can still join: you take jobs under $1,000 with materials, without a permit. Jobs that need a license are marked red below.')}</span></label>}
           <label className="f">{tt("Years of experience")}<span className="fieldwrap"><input className="inp" name="years" type="number" min={0} max={60} defaultValue={I?.years ?? prefill?.years ?? 5} /><ClearBtn /></span></label>
           <label className="f">{tt("Languages")}<span className="fieldwrap"><input className="inp" name="languages" defaultValue={I?.languages ?? "English"} placeholder="English, Spanish" /><ClearBtn /></span></label>
         </div>
@@ -236,7 +236,7 @@ export default function ProForm({ invite, companyName, initial, prefill }: { inv
         if (mirrorFig.current) await mirrorFig.current();
         setFlipBusy(false); setTimeout(openPreview, 50);
       }} />}
-      <span className="mu xs">{tt(edit ? 'To change your trade or license number, contact NovaFides support: they need a new check.' : licensed || licWait ? 'We check your license with CSLB and your ID before your profile goes public. One person, one profile.' : 'We check your ID before your profile goes public. One person, one profile.')}</span>
+      <span className="mu xs">{tt(edit ? 'To change your trade or license number, contact NovaFides support: they need a new check.' : licensed || licWait ? 'Clients see your page right away, marked “New · not checked yet”, until we check your ID and your license with CSLB. One person, one profile.' : 'Clients see your page right away, marked “New · not checked yet”, until we check your ID. One person, one profile.')}</span>
     </form>
   );
 }

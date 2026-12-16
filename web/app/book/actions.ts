@@ -32,6 +32,9 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
 
   const back = `/book?${new URLSearchParams({ ...(proSlug ? { pro: proSlug } : { company: companySlug }), ...(estimate ? { estimate: '1' } : {}), ...(svcId ? { svc: svcId } : {}) })}`;
   const me = await getMe();
+  // A client who signed in with only an email gives a name with the first request (the pro sees it).
+  const myName = get('my_name').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (me && !me.name.trim() && myName.length >= 2) await (await supabaseServer()).from('profiles').update({ full_name: myName }).eq('id', me.id);
   if (!me) redirect(`/login?next=${encodeURIComponent(back)}`);
   const sb = await supabaseServer();
   const svc = svcId ? serviceById(svcId) : undefined;

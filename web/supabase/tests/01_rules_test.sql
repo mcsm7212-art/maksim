@@ -8,6 +8,9 @@ insert into auth.users (id, email, raw_user_meta_data) values
  ('00000000-0000-0000-0000-0000000000a1','t1@x','{"role":"pro"}'),
  ('00000000-0000-0000-0000-0000000000a2','t2@x','{"role":"pro"}'),
  ('00000000-0000-0000-0000-0000000000ad','admin@x','{"role":"client"}');
+-- New accounts are always clients (0066): roles are given by the site or by hand, never by the sign-up request.
+update public.profiles set role = 'company' where id = '00000000-0000-0000-0000-0000000000a0';
+update public.profiles set role = 'pro' where id in ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a2');
 update public.profiles set role = 'admin' where id = '00000000-0000-0000-0000-0000000000ad';
 
 create or replace function pg_temp.act(uid text) returns void language plpgsql as $$

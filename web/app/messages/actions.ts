@@ -36,6 +36,9 @@ export async function sendMessage(f: FormData) {
   const photos = f.getAll('photo_url').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 6);
   if (!body && !photos.length) return {};
   const sb = await supabaseServer();
+  // A client without a name (sign-in asks none) gives it with the first message.
+  const myName = String(f.get('my_name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!me.name.trim() && myName.length >= 2) await sb.from('profiles').update({ full_name: myName }).eq('id', me.id);
   // Each photo is its own message; the text goes with the first one.
   const rows = photos.length ? photos.map((photo_url, i) => ({ conversation_id: id, sender_id: me.id, body: i === 0 ? body : '', photo_url })) : [{ conversation_id: id, sender_id: me.id, body }];
   const { error } = await sb.from('messages').insert(rows);

@@ -78,8 +78,8 @@ async function reviewPro(f: FormData, ok: boolean) {
   if (badLicense) await dropLicense(sb, id);
   if (ok && licOk && cur?.license_no) await openLicenseJobs(sb, id);
   await sb.rpc('admin_notify', { uid: id, msg: !ok ? `Your profile was not approved: ${s(f, 'reason') || 'please contact support'}.`
-    : badLicense ? `Your profile is public. ${NOT_FOUND}`
-    : 'Your profile is verified and now public on NovaFides.' });
+    : badLicense ? `We checked your profile. ${NOT_FOUND}`
+    : 'We checked your profile: the “not checked yet” label is gone from your page.' });
   await log(sb, ok ? (badLicense ? 'Pro approved, license not confirmed' : 'Pro approved') : 'Pro not approved', await proName(sb, id), ok ? undefined : s(f, 'reason'));
   revalidatePath('/admin');
 }

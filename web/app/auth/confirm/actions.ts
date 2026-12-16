@@ -1,0 +1,18 @@
+'use server';
+import { redirect } from 'next/navigation';
+import { supabaseServer } from '@/lib/supabase/server';
+import { LEGAL_VERSION } from '@/lib/legal-short';
+import { safePath } from '@/lib/safe-path';
+
+/** The person tapped "Sign in" on the page the email link opened: now the one-time link is used. */
+export async function confirmSignIn(f: FormData) {
+  const tokenHash = String(f.get('token_hash') ?? '');
+  const type = String(f.get('type') ?? '');
+  const next = safePath(String(f.get('next') ?? ''));
+  if (!tokenHash || !(type === 'magiclink' || type === 'email' || type === 'signup')) redirect('/login?error=link');
+  const sb = await supabaseServer();
+  const { error } = await sb.auth.verifyOtp({ token_hash: tokenHash, type });
+  if (error) redirect('/login?error=link');
+  await sb.rpc('accept_terms', { v: LEGAL_VERSION });
+  redirect(next);
+}

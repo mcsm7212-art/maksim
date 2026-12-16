@@ -80,7 +80,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
     [tr('Urgent visit'), (p) => (p.urgent ? (p.urgentFee ? `+${usd(p.urgentFee)}` : tr('No extra fee')) : <span className="mu">—</span>)],
     [tr('CSLB license'), (p) => (TRADES[p.trade].license ? yes(p.verified.license, p.checkedAt.license) : <span className="mu xs">{tr('Not required for small jobs')}</span>)],
     [tr('ID checked'), (p) => yes(p.verified.id, p.checkedAt.id)],
-    [tr('Insured'), (p) => yes(p.verified.insured, p.checkedAt.insured)],
+    [tr('Insurance checked'), (p) => yes(p.verified.insured, p.checkedAt.insured)],
     [tr('Next free time'), (p) => { const s = slotOf(p); return s ? <>{slotLabel(s, tr).join(' ')}{star(win.soon === p.id)}</> : <span className="mu">—</span>; }],
     [tr('Working hours'), (p) => (p.availability.length ? <>{daysText(p)}<br /><span className="mu xs">{`${clock(p.availability.reduce((z, a) => (a.start < z ? a.start : z), '99'))}–${clock(lastHour(p))}`}</span></> : ask(p))],
     [tr('Limits'), (p) => { const l = limits(p); return l.length ? <ul className="cmp-limits">{l.map((x) => <li key={x}>{x}</li>)}</ul> : <span className="mu xs">{tr('None compared with the others')}</span>; }],

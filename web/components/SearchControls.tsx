@@ -10,7 +10,7 @@ const MAIN = ['best', 'near', 'soon', 'price']; // always on screen; the rest ar
 const FILTER_GROUPS: [string, [string, string][]][] = [
   ['When', [['today', 'Today'], ['tomorrow', 'Tomorrow'], ['weekend', 'Weekend'], ['urgent', '⚡ Urgent calls']]],
   ['Where', [['area', '📍 Works in my area']]],
-  ['Checks', [['lic', 'License checked'], ['id', 'ID checked'], ['ins', 'Insured']]],
+  ['Checks', [['lic', 'License checked'], ['id', 'ID checked'], ['ins', 'Insurance checked']]],
   ['Who', [['solo', 'Independent pro'], ['co', 'Company']]],
   ['Quality', [['r45', '★ 4.5+'], ['photos', 'Has work photos'], ['mine', '♥ My pros']]],
 ];

@@ -19,9 +19,11 @@ async function code(email, after) {
 }
 async function signIn(b, email, name, next) {
   const c = await b.newContext({ viewport: { width: 1200, height: 900 } }); const p = await c.newPage();
-  await p.goto(B + '/login?next=' + next); await p.fill('input[type=email]', email); await p.fill('input[autocomplete=name]', name); await p.check('input[name=agree]');
-  const t0 = Date.now(); await p.click('text=Email me a sign-in code'); await p.waitForSelector('input[autocomplete=one-time-code]');
-  await p.fill('input[autocomplete=one-time-code]', await code(email, t0)); await p.click('button:has-text("Sign in")'); await p.waitForURL((u) => u.pathname.startsWith(next));
+  await p.goto(B + '/login?next=' + next); await p.fill('input[type=email]', email);
+  const t0 = Date.now(); await p.click('button:has-text("Send code")'); await p.waitForSelector('input[autocomplete=one-time-code]');
+  await p.fill('input[autocomplete=one-time-code]', await code(email, t0)); await p.waitForURL((u) => u.pathname.startsWith(next)); // 6 digits sign in by themselves
+  // Sign-in no longer asks a name: the pro form asks it, so the test types it there.
+  if (await p.locator('input[name=name]').count()) await p.fill('input[name=name]', name);
   return p;
 }
 async function newPro(b, name, tag, keep) {
@@ -47,10 +49,10 @@ async function newCompany(b, name, tag) {
     chk(slugs.length === 2 && slugs[0] !== slugs[1], `two waiting pros named "${name}" both signed up (${slugs.join(', ')})`);
     const p = await newPro(b, `José Peña ${RUN}`, 'c', true);
     chk(sql(`select slug from pros where display_name='José Peña ${RUN}'`) === `jose-pena-${RUN}`, 'accents are dropped from the page address (jose-pena-…)');
-    // Only a verified profile is shown to clients, so only then may the dashboard say that clients can book.
+    // A new profile is shown to clients right away with a "New · not checked yet" label; a not approved one is hidden.
     const desk = async (st, take = true) => { sql(`update pros set status='${st}', accepting=${take} where display_name='José Peña ${RUN}'`); await p.goto(B + '/account'); return (await p.locator('.desk-acc-t .mu').first().innerText()).trim(); };
-    chk(/after our check/.test(await desk('pending')), 'waiting pro: "Clients will see your page after our check"');
-    chk(/after our check/.test(await desk('pending', false)), 'waiting pro who paused jobs: still "after our check"');
+    chk(/^Clients can book you.*shows “New · not checked yet” until our check/.test(await desk('pending')), 'new pro: "Clients can book you… your page shows New · not checked yet"');
+    chk(/^New clients see a warning/.test(await desk('pending', false)), 'new pro who paused jobs: "New clients see a warning"');
     chk(/hidden from clients: it was not approved/.test(await desk('suspended')), 'not approved pro: "Your page is hidden from clients"');
     chk(/^Clients can book you/.test(await desk('verified')), 'verified pro: "Clients can book you"');
     chk(/^New clients see a warning/.test(await desk('verified', false)), 'verified pro who paused jobs: "New clients see a warning"');

@@ -14,9 +14,9 @@ export const OTHER = '__other';
  * "My job is not in the list": no calendar yet; the pro first answers with a price and how long it takes.
  * A guest stays on the page: name + email, a 6-digit code from the email, and the request is sent.
  */
-export default function BookForm({ hidden, children, when, where, whereOther, cta, ctaOther, summary, off, guest, live }: {
+export default function BookForm({ hidden, children, when, where, whereOther, cta, ctaOther, summary, off, guest, askName, live }: {
   hidden: Record<string, string>; children: React.ReactNode; when?: React.ReactNode; where: React.ReactNode; whereOther?: React.ReactNode;
-  cta: string; ctaOther?: string; summary: Summary; off?: boolean; guest?: boolean; live?: boolean;
+  cta: string; ctaOther?: string; summary: Summary; off?: boolean; guest?: boolean; askName?: boolean; live?: boolean;
 }) {
   const [state, action, pending] = useActionState(createBooking, undefined); const t = useT();
   const ref = useRef<HTMLFormElement>(null);
@@ -77,6 +77,10 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
         : when}
       {other ? whereOther : where}
 
+      {askName && !guest && <div className="card step">
+        <h3><i>✉</i>{t('Your name for the pro')}</h3>
+        <label className="f">{t('Your name')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} /></label>
+      </div>}
       {guest && <div className="card step guest-step" hidden={signed}>
         <h3><i>✉</i>{t('How to reach you')}</h3>
         <span className="mu sm">{t('No password and no separate sign-up page: we email you a 6-digit code, you type it here and the request is sent. The answer of the pro comes to this email.')}</span>

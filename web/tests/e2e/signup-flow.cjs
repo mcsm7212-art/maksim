@@ -5,8 +5,9 @@ async function code(email){for(let i=0;i<20;i++){const r=await (await fetch('htt
   if(r.messages&&r.messages.length){const m=await (await fetch('http://127.0.0.1:54324/api/v1/message/'+r.messages[0].ID)).json();const c=(m.Text||m.HTML).match(/\b(\d{6})\b/);if(c)return c[1]}await new Promise(r=>setTimeout(r,500))}throw new Error('no mail for '+email)}
 async function user(b,email,name,mobile){const c=await b.newContext(mobile?{...devices['iPhone 13']}:{viewport:{width:1200,height:900}});const p=await c.newPage();
   p.on('pageerror',e=>errs.push(email+' '+p.url()+' '+e.message.slice(0,160)+' [after: '+lastStep+']'));p.on('console',m=>{if(m.type()==='error'&&!/ERR_TUNNEL_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED/.test(m.text()))errs.push(email+' console '+m.text().slice(0,200))}); // map tiles cannot load without internet in the test box
-  await p.goto(B+'/login');await p.fill('input[type=email]',email);if(name)await p.fill('input[autocomplete=name]',name);await p.check('input[name=agree]');await p.click('text=Email me a sign-in code');
-  await p.waitForSelector('input[autocomplete=one-time-code]');await p.fill('input[autocomplete=one-time-code]',await code(email));await p.click('button:has-text("Sign in")');await p.waitForURL(/account/);return p}
+  await p.goto(B+'/login');await p.fill('input[type=email]',email);await p.click('button:has-text("Send code")');
+  await p.waitForSelector('input[autocomplete=one-time-code]');await p.fill('input[autocomplete=one-time-code]',await code(email));await p.waitForURL(/account/);
+  if(name){sql(`update profiles set full_name='${name}' where id=(select id from auth.users where email='${email}')`);await p.reload()}return p}
 let lastStep='start';const step=s=>{lastStep=s.slice(0,60);console.log('✓',s)};
 const IMG=n=>(process.env.IMG_DIR||__dirname)+'/'+n+'.jpg';
 async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG('face'));await p.waitForFunction(()=>(document.querySelector('input[name=photo_override]')?.value||'').length>5,null,{timeout:90000})}
@@ -388,12 +389,12 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   const gid=sql("select id from bookings where client_id=(select id from profiles where full_name='Gina Guest') and pro_id is not null and status<>'cancelled' limit 1");
   sql("update bookings set status='confirmed' where id='"+gid+"'");sql("update bookings set status='done' where id='"+gid+"'");
   if(sql("select count(*) from notifications where link='/orders/"+gid+"#rate'")!=='1')throw new Error('no rate note after the job is done');
-  const gc=await b.newContext({viewport:{width:1200,height:900}});const g=await gc.newPage();await g.goto(B+'/login');await g.fill('input[type=email]','gina@test.dev');await g.check('input[name=agree]');await fetch('http://127.0.0.1:54324/api/v1/messages',{method:'DELETE'});await g.click('text=Email me a sign-in code');
-  await g.waitForSelector('input[autocomplete=one-time-code]');await g.fill('input[autocomplete=one-time-code]',await code('gina@test.dev'));await g.click('button:has-text("Sign in")');await g.waitForURL(/account/);
+  const gc=await b.newContext({viewport:{width:1200,height:900}});const g=await gc.newPage();await g.goto(B+'/login');await g.fill('input[type=email]','gina@test.dev');await fetch('http://127.0.0.1:54324/api/v1/messages',{method:'DELETE'});await g.click('button:has-text("Send code")');
+  await g.waitForSelector('input[autocomplete=one-time-code]');await g.fill('input[autocomplete=one-time-code]',await code('gina@test.dev'));await g.waitForURL(/account/);
   await g.goto(B+'/orders/'+gid);await g.click('.star-pick button >> nth=3');await g.click('.quick-review button:has-text("Post review")');await g.waitForSelector('text=your review is saved');
   if(sql("select punctuality||'-'||pricing from reviews where booking_id='"+gid+"'")!=='4-4')throw new Error('one-tap review not saved');
-  const np=await b.newContext({viewport:{width:1200,height:900}});const n2=await np.newPage();await n2.goto(B+'/login');await n2.fill('input[type=email]','steps@test.dev');await n2.fill('input[autocomplete=name]','Sam Steps');await n2.check('input[name=agree]');await n2.click('text=Email me a sign-in code');
-  await n2.waitForSelector('input[autocomplete=one-time-code]');await n2.fill('input[autocomplete=one-time-code]',await code('steps@test.dev'));await n2.click('button:has-text("Sign in")');await n2.waitForURL(/account/);
+  const np=await b.newContext({viewport:{width:1200,height:900}});const n2=await np.newPage();await n2.goto(B+'/login');await n2.fill('input[type=email]','steps@test.dev');await n2.click('button:has-text("Send code")');
+  await n2.waitForSelector('input[autocomplete=one-time-code]');await n2.fill('input[autocomplete=one-time-code]',await code('steps@test.dev'));await n2.waitForURL(/account/);
   await n2.goto(B+'/join/pro');await n2.waitForSelector('.fsteps:has-text("Step 1 of")');await n2.click('.fsteps button:has-text("Next")');await n2.waitForSelector('.fsteps:has-text("Step 2 of")');
   await an.close();await gc.close();await np.close();
   step('home starts with common problems; job history page; a done job sends a rate note and one tap on a star posts the review; pro form shows steps');}
@@ -419,8 +420,8 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await gc.close();const an=await b.newPage();await an.goto(B+'/ask');await an.waitForSelector('.guest-wait');await an.goto(B+'/services');const soon=an.locator('a.chip:has-text("soon")');if(!(await soon.count()))throw new Error('no city is marked soon');await soon.first().click();await an.waitForSelector('text=Coming soon to');await an.close();
   step('guest asks for a call back without leaving the form (email code); the ask form has the same gate; a city with no pros says “coming soon”');}
  {const gc=await b.newContext({viewport:{width:1200,height:900}});const g=await gc.newPage();g.on('pageerror',e=>errs.push('greg '+e.message));
-  await g.goto(B+'/login');await g.fill('input[type=email]','greg@test.dev');await g.check('input[name=agree]');await fetch('http://127.0.0.1:54324/api/v1/messages',{method:'DELETE'});await g.click('text=Email me a sign-in code');
-  await g.waitForSelector('input[autocomplete=one-time-code]');await g.fill('input[autocomplete=one-time-code]',await code('greg@test.dev'));await g.click('button:has-text("Sign in")');await g.waitForURL(/account/);
+  await g.goto(B+'/login');await g.fill('input[type=email]','greg@test.dev');await fetch('http://127.0.0.1:54324/api/v1/messages',{method:'DELETE'});await g.click('button:has-text("Send code")');
+  await g.waitForSelector('input[autocomplete=one-time-code]');await g.fill('input[autocomplete=one-time-code]',await code('greg@test.dev'));await g.waitForURL(/account/);
   await g.goto(B+'/book?pro=max');await g.click('.day:not(:disabled) >> nth=0');await g.click('.daypick .tbtn label >> nth=0');await g.fill('input[name=address]','55 Oak St');await g.click('.addr-list li >> nth=0');await g.click('button:has-text("Send booking request")');await g.waitForURL(/orders\/[0-9a-f-]{36}/);
   const oid=g.url().match(/orders\/([0-9a-f-]{36})/)[1];const t0=sql("select starts_at from bookings where id='"+oid+"'");
   await g.click('summary:has-text("Move the visit")');await g.click('details .day:not(:disabled) >> nth=1');await g.click('details .daypick .tbtn label >> nth=0');await g.click('button:has-text("Send the new time")');await g.waitForSelector('text=New time sent to the pro');

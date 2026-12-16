@@ -26,10 +26,12 @@ async function code(email) {
 async function user(b, email, name) {
   const c = await b.newContext({ viewport: { width: 1200, height: 900 } }); const p = await c.newPage();
   p.on('pageerror', (e) => errs.push(email + ' ' + p.url() + ' ' + e.message.slice(0, 160)));
-  await p.goto(B + '/login'); await p.fill('input[type=email]', email); if (name) await p.fill('input[autocomplete=name]', name);
-  await p.check('input[name=agree]'); await p.click('text=Email me a sign-in code');
-  await p.waitForSelector('input[autocomplete=one-time-code]'); await p.fill('input[autocomplete=one-time-code]', await code(email));
-  await p.click('button:has-text("Sign in")'); await p.waitForURL(/account/); return p;
+  await p.goto(B + '/login'); await p.fill('input[type=email]', email); await p.click('button:has-text("Send code")');
+  await p.waitForSelector('input[autocomplete=one-time-code]'); await p.fill('input[autocomplete=one-time-code]', await code(email)); // 6 digits sign in by themselves
+  await p.waitForURL(/account/);
+  // Sign-in no longer asks a name (it is asked where needed): give the test person one, like they would later.
+  if (name) { sql(`update profiles set full_name='${name}' where id=(select id from auth.users where email='${email}')`); await p.reload(); }
+  return p;
 }
 const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, ' ');
 

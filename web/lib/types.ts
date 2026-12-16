@@ -78,6 +78,8 @@ export interface Pro {
   licenseState: 'verified' | 'pending' | 'expired' | 'none';
   /** When NovaFides checked each item (ISO), if known */
   checkedAt: { license: string | null; id: string | null; insured: string | null };
+  /** New profile that NovaFides has not checked yet: shown to clients with a "New · not checked yet" label. */
+  unchecked?: boolean;
   photoUrl: string | null;
   /** Full-height cutout (transparent background) for the big figure on the pro page */
   figureUrl: string | null;

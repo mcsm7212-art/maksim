@@ -1,57 +1,106 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { useT } from '@/components/I18n';
 import { LEGAL_VERSION } from '@/lib/legal-short';
 
-// Email sign-in with a 6-digit code (also works by clicking the link in the email). No passwords.
+const LAST = 'nf_last_email'; // this device remembers who signed in last, for "Continue as …"
+const WAIT = 60;              // seconds before a new code can be sent (the mail server allows one a minute)
+const LIFE = 60;              // minutes a code works (as the email says)
+const mask = (e: string) => { const [u, d] = e.split('@'); return d ? `${u.slice(0, 1)}•••@${d}` : e; };
+
+// Email sign-in with a 6-digit code (the link in the email works too). No passwords, no other fields:
+// a name is asked later, only where it is needed (a request to a pro, a pro profile).
 export default function LoginForm({ next, live }: { next: string; live: boolean }) {
   const [email, setEmail] = useState('');
-  const [name, setName] = useState('');
-  const [agree, setAgree] = useState(false);
+  const [last, setLast] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [msg, setMsg] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sentAt, setSentAt] = useState(0);
+  const [sends, setSends] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
   const router = useRouter(); const t = useT();
+  const codeRef = useRef<HTMLInputElement>(null);
+  const tried = useRef('');
 
-  async function send(e: React.FormEvent) {
-    e.preventDefault(); setMsg(null);
-    if (!agree) { setMsg(t('Please agree to the Terms of Use and Privacy Policy.')); return; }
+  useEffect(() => { try { const e = localStorage.getItem(LAST); if (e && e.includes('@')) setLast(e); } catch { /* private mode */ } }, []);
+  // The "Send a new code" countdown.
+  useEffect(() => {
+    if (step !== 'code') return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [step]);
+  useEffect(() => { if (step === 'code') codeRef.current?.focus(); }, [step]);
+
+  async function sendTo(addr: string, again = false) {
+    setMsg(null); setInfo(null);
     if (!live) { setMsg(t('Demo mode: sign-in turns on when the database is connected.')); return; }
     setBusy(true);
     const { error } = await supabaseBrowser().auth.signInWithOtp({
-      email, options: { emailRedirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(next)}`, data: name ? { full_name: name, terms_version: LEGAL_VERSION } : { terms_version: LEGAL_VERSION } },
+      email: addr, options: { emailRedirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(next)}`, data: { terms_version: LEGAL_VERSION } },
     });
     setBusy(false);
-    if (error) setMsg(/rate limit/i.test(error.message) ? t('Too many sign-in emails were sent in the last hour. Please try again in an hour.') : error.message); else setStep('code');
+    if (error) {
+      // The mail server allows one code a minute and a few an hour for each email address.
+      setMsg(/security purposes|after \d+ seconds/i.test(error.message) ? t('A code was sent less than a minute ago. Wait a minute, then send a new one.')
+        : /rate limit/i.test(error.message) ? t('Too many codes were sent to this email. Please wait an hour and try again, or use the last code you got.') : error.message);
+      return;
+    }
+    setEmail(addr); setSentAt(Date.now()); setNow(Date.now()); setSends((n) => n + 1); setStep('code'); tried.current = '';
+    if (again) { setCode(''); setInfo(t('We sent a new code. Use the code from the newest email: the old one no longer works.')); }
   }
-  async function verify(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setMsg(null);
-    const { error } = await supabaseBrowser().auth.verifyOtp({ email, token: code.trim(), type: 'email' });
+  async function verify(token: string) {
+    if (busy || token.length !== 6) return;
+    tried.current = token; setBusy(true); setMsg(null);
+    const { error } = await supabaseBrowser().auth.verifyOtp({ email, token, type: 'email' });
     setBusy(false);
-    if (error) setMsg(t('That code did not work. Check the latest email or send a new code.'));
-    else { await supabaseBrowser().rpc('accept_terms', { v: LEGAL_VERSION }); router.replace(next); router.refresh(); }
+    if (error) {
+      // The server says only "expired or invalid", so tell the two apart by the time the code was sent.
+      setMsg(Date.now() - sentAt > LIFE * 60_000 ? t('This code has expired. Send a new code below.')
+        : /too many|rate/i.test(error.message) ? t('Too many tries. Wait a few minutes, then try again or send a new code.')
+        : sends > 1 ? t('That code is not right. Use the code from the newest email.')
+        : t('That code is not right. Check the 6 digits and try again.'));
+      return;
+    }
+    try { localStorage.setItem(LAST, email); } catch { /* private mode */ }
+    await supabaseBrowser().rpc('accept_terms', { v: LEGAL_VERSION });
+    router.replace(next); router.refresh();
   }
+  const left = Math.max(0, WAIT - Math.floor((now - sentAt) / 1000));
 
-  return step === 'email' ? (
-    <form className="card formcard" onSubmit={send}>
-      <label className="f">{t('Email')}<input className="inp" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" placeholder="you@example.com" /></label>
-      <label className="f">{t('Your name (new accounts)')}<input className="inp" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder={t('First and last name')} /></label>
-      <label className="agree"><input type="checkbox" name="agree" required checked={agree} onChange={(e) => setAgree(e.target.checked)} />
-        <span>{t('I am 18 or older and agree to the')} <a href="/terms" target="_blank">{t('Terms of Use')}</a> {t('and the')} <a href="/privacy" target="_blank">{t('Privacy Policy')}</a>. {t('NovaFides is an information platform: prices, payment and the work are agreed between the client and the pro.')}</span></label>
-      {msg && <div className="err" role="alert">{msg}</div>}
-      <button className="btn" disabled={busy}>{busy ? t('Sending…') : t('Email me a sign-in code')}</button>
-      <span className="mu xs">{t('No password needed. New here? This creates your account.')}</span>
+  if (step === 'email') return (
+    <form className="card formcard login-card" onSubmit={(e) => { e.preventDefault(); sendTo(email.trim()); }}>
+      {last && !email && <div className="login-last">
+        <button type="button" className="btn" disabled={busy} onClick={() => sendTo(last)}>{t('Continue as {email}', { email: mask(last) })}</button>
+        <button type="button" className="btn ghost sm" onClick={() => { setLast(null); try { localStorage.removeItem(LAST); } catch { /* */ } }}>{t('Use another email')}</button>
+      </div>}
+      {!(last && !email) && <>
+        <label className="f">{t('Email')}<input className="inp login-inp" type="email" inputMode="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus placeholder="you@example.com" /></label>
+        {msg && <div className="err" role="alert">{msg}</div>}
+        <button className="btn" disabled={busy}>{busy ? t('Sending…') : t('Send code')}</button>
+      </>}
+      {last && !email && msg && <div className="err" role="alert">{msg}</div>}
+      <span className="mu xs">{t('We email you a 6-digit code. No password. New here? This creates your account.')}</span>
+      <span className="mu xs">{t('By continuing you confirm you are 18 or older and agree to the')} <a href="/terms" target="_blank">{t('Terms of Use')}</a> {t('and the')} <a href="/privacy" target="_blank">{t('Privacy Policy')}</a>. {t('NovaFides is an information platform: prices, payment and the work are agreed between the client and the pro.')}</span>
     </form>
-  ) : (
-    <form className="card formcard" onSubmit={verify}>
-      <p style={{ margin: 0 }}>{t('We sent a code to')} <b>{email}</b>. {t('Enter it below, or tap the link in the email.')}</p>
-      <label className="f">{t('Code')}<input className="inp" inputMode="numeric" autoComplete="one-time-code" required value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" style={{ fontSize: 22, letterSpacing: '.3em' }} /></label>
+  );
+  return (
+    <form className="card formcard login-card" onSubmit={(e) => { e.preventDefault(); verify(code); }}>
+      <p style={{ margin: 0 }}>{t('We sent a 6-digit code to')} <b className="login-addr">{email}</b>.</p>
+      <label className="f">{t('Code from the email')}<input ref={codeRef} className="inp login-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]*" required value={code}
+        onChange={(e) => { const d = e.target.value.replace(/\D/g, '').slice(0, 6); setCode(d); if (d.length === 6 && d !== tried.current) verify(d); }} placeholder="123456" aria-describedby="code-help" /></label>
+      {info && <div className="okmsg sm" role="status">{info}</div>}
       {msg && <div className="err" role="alert">{msg}</div>}
-      <button className="btn" disabled={busy}>{busy ? t('Checking…') : t('Sign in')}</button>
-      <button type="button" className="btn ghost sm" onClick={() => setStep('email')}>{t('Use a different email')}</button>
+      <button className="btn" disabled={busy || code.length !== 6}>{busy ? t('Checking…') : t('Sign in')}</button>
+      <span className="mu xs" id="code-help">{t('The code works for 1 hour. No email after a minute? Check Spam or Promotions.')}</span>
+      <div className="chips login-again">
+        <button type="button" className="btn ghost sm" disabled={busy || left > 0} onClick={() => sendTo(email, true)}>{left > 0 ? t('Send a new code in {s} s', { s: left }) : t('Send a new code')}</button>
+        <button type="button" className="btn ghost sm" onClick={() => { setStep('email'); setMsg(null); setInfo(null); setCode(''); }}>{t('Change email')}</button>
+      </div>
     </form>
   );
 }

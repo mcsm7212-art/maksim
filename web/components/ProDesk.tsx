@@ -67,11 +67,11 @@ export default async function ProDesk({ me, row, tr, lang, find }: { me: { id: s
       <div className={`card desk-top ${accepting ? 'on' : 'off'}`}>
         <div className="desk-acc"><Di n="accepting" size={64} />
           <span className="desk-acc-t"><b className="desk-state">{accepting ? `● ${tr('I take new jobs')}` : `⏸ ${tr('I do not take new jobs')}`}</b>
-          <span className="mu xs">{row && row.status !== 'verified'
-            // Only a verified profile is shown to clients: a profile that waits for the check, or was not approved, is hidden,
-            // whether or not the pro takes jobs. Say that instead of what clients would see.
-            ? tr(row.status === 'suspended' ? 'Your page is hidden from clients: it was not approved. Our message about it is in Notifications.' : 'Clients will see your page after our check. Until then they cannot find or book you.')
-            : accepting ? tr('Clients can book you and write to you.')
+          <span className="mu xs">{row?.status === 'suspended'
+            // A profile that was not approved is hidden whether or not the pro takes jobs: say that instead of what clients would see.
+            // A new profile is shown right away with a "New · not checked yet" label until the NovaFides check.
+            ? tr('Your page is hidden from clients: it was not approved. Our message about it is in Notifications.')
+            : accepting ? tr(row?.status === 'pending' ? 'Clients can book you and write to you. Your page shows “New · not checked yet” until our check.' : 'Clients can book you and write to you.')
             : row?.paused_until ? tr('Until {date}. New clients see a warning and their messages come without a notification; your clients write as usual.', { date: dateLabel(row.paused_until + 'T12:00:00', lang) })
               : tr('New clients see a warning and their messages come without a notification; your clients write as usual.')}</span></span>
         </div>

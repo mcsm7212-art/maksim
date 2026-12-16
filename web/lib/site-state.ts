@@ -21,7 +21,7 @@ const load = unstable_cache(async (): Promise<Omit<SiteState, 'show'>> => {
   const [a, b, c] = await Promise.all([
     sb.from('pros').select('id', head).eq('status', 'verified').eq('is_demo', false),
     sb.from('posts').select('id', head).eq('audience', 'public'),
-    sb.from('pros').select('id', head).eq('status', 'verified').eq('is_demo', false).gt('online_until', new Date().toISOString()),
+    sb.from('pros').select('id', head).in('status', ['verified', 'pending']).eq('is_demo', false).gt('online_until', new Date().toISOString()), // new pros are listed too
   ]);
   return { pros: a.count ?? 0, posts: b.count ?? 0, online: c.count ?? 0 };
 }, ['site-state'], { revalidate: 60 });

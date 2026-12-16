@@ -69,7 +69,7 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
       </>}
       {names.length > 0 && <><h3 style={{ marginTop: 22 }}>{tr('Blocked')}</h3>
         <div className="list">{names.map((b) => <div key={b.id} className="card bk"><span>{b.name}</span><form action={unblockNeighbor}><input type="hidden" name="id" value={b.id} /><button className="btn ghost sm">{tr('Unblock')}</button></form></div>)}</div></>}
-      <p className="mu xs" style={{ marginTop: 18 }}>{tr('Never share your house number or send money to people you have not met. Pros on NovaFides are verified; neighbors are not.')} <Link href="/rules">{tr('Rules & reviews policy')}</Link></p>
+      <p className="mu xs" style={{ marginTop: 18 }}>{tr('Never share your house number or send money to people you have not met. Each pro page shows what NovaFides checked; neighbors are not checked.')} <Link href="/rules">{tr('Rules & reviews policy')}</Link></p>
     </div></section>
   );
 }

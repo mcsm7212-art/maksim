@@ -13,6 +13,7 @@ import ThemeToggle from './ThemeToggle';
 import UiFeel from './UiFeel';
 import { getThemeChoice } from '@/lib/theme';
 import NavLink from './NavLink';
+import SignInLink from './SignInLink';
 import MoreMenu from './MoreMenu';
 import Link2 from 'next/link';
 import NavProgress from './NavProgress';
@@ -66,7 +67,7 @@ export default async function Header() {
               ...(me.companies.some((c) => c.role !== 'technician') ? [{ href: '/business', text: t('Business') }] : []),
               ...(me.role === 'admin' ? [{ href: '/admin', text: 'Admin' }] : []),
               ...(!me.pro && !me.companies.length ? [{ href: '/join', text: t('For pros & companies') }] : []),
-            ]} /> : <Link href="/login" className="btn sm">{t('Sign in')}</Link>}
+            ]} /> : <SignInLink className="btn sm">{t('Sign in')}</SignInLink>}
             <UiFeel />
             <ThemeToggle initial={theme} />
             <Suspense><LangSwitch /></Suspense>
