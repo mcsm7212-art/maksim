@@ -25,7 +25,7 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
   const ready = useRef(false);
   const check = () => {
     const f = form.current; if (!f) return;
-    setForeign(fields(f).filter((el) => isText(el) && (['name', 'area', 'languages'].includes(el.name) ? nonLatin(el.value) : notEnglish(el.value))).map((el) => (el.closest('label')?.childNodes[0]?.textContent ?? el.name).trim()));
+    setForeign(fields(f).filter((el) => isText(el) && (['name', 'business_name', 'area', 'languages'].includes(el.name) ? nonLatin(el.value) : notEnglish(el.value))).map((el) => (el.closest('label')?.childNodes[0]?.textContent ?? el.name).trim()));
   };
   const restore = () => {
     const f = form.current; if (!f) return false;

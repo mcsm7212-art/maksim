@@ -29,15 +29,16 @@ select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
 do $$ begin update public.profiles set role = 'admin' where id = auth.uid(); raise exception 'FAIL: self-promotion'; exception when insufficient_privilege or check_violation then null; when others then if sqlerrm like 'FAIL%' then raise; end if; end $$;
 select pg_temp.ok((select role from public.profiles where id = auth.uid()) = 'client', 'client cannot make self admin');
 
--- company signup (pending)
+-- company signup (pending), with its CSLB number (0071)
 select pg_temp.act('00000000-0000-0000-0000-0000000000a0');
-insert into public.companies (id, slug, name, trade, owner_id) values ('10000000-0000-0000-0000-000000000001','bayline','Bayline Plumbing','plumbing', auth.uid());
+insert into public.companies (id, slug, name, trade, owner_id, license_no) values ('10000000-0000-0000-0000-000000000001','bayline','Bayline Plumbing','plumbing', auth.uid(), '1040001');
 insert into public.company_members values ('10000000-0000-0000-0000-000000000001', auth.uid(), 'owner');
 do $$ begin update public.companies set status = 'verified' where slug = 'bayline'; raise exception 'FAIL: self-verify'; exception when insufficient_privilege then null; end $$;
 select pg_temp.act(null);
 select pg_temp.ok((select count(*) from public.companies) = 0, 'pending company hidden from public, owner cannot self-verify');
 
--- technicians join by invite
+-- technicians join by invite, once NovaFides has checked the company's license (0071)
+reset role; update public.companies set status = 'verified' where slug = 'bayline';
 select pg_temp.act('00000000-0000-0000-0000-0000000000a0');
 insert into public.company_invites (code, company_id) values ('inv1','10000000-0000-0000-0000-000000000001'), ('inv2','10000000-0000-0000-0000-000000000001');
 select pg_temp.act('00000000-0000-0000-0000-0000000000a1');
@@ -50,6 +51,10 @@ select pg_temp.ok(true, 'invite cannot be reused');
 select pg_temp.act('00000000-0000-0000-0000-0000000000a2');
 insert into public.pros (id, slug, display_name, trade) values (auth.uid(), 'tom', 'Tom K.', 'plumbing');
 select public.accept_invite('inv2');
+-- the admin's check below starts from a waiting Bayline (with its number), so the approval itself is tested
+select pg_temp.act(null); reset role; update public.companies set status = 'pending' where slug = 'bayline';
+select pg_temp.act(null);
+select pg_temp.ok((select count(*) from public.companies) = 0, 'a company waiting for the check is hidden again');
 
 -- admin verifies
 select pg_temp.act('00000000-0000-0000-0000-0000000000ad');
@@ -57,6 +62,8 @@ update public.companies set status = 'verified';
 update public.pros set status = 'verified', license_status = 'verified', id_verified = true;
 select pg_temp.act(null);
 select pg_temp.ok((select count(*) from public.companies) = 1 and (select count(*) from public.pros) = 2, 'public sees verified company and pros');
+-- the checks below were written for a Bayline without a license of its own: keep them that way
+reset role; update public.companies set license_no = null where slug = 'bayline';
 
 -- 1) Request a visit: office assigns, then swaps freely, client notified
 select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
@@ -1652,4 +1659,217 @@ select public.office_assign('60000000-0000-0000-0000-000000000209', '00000000-00
 select pg_temp.act(null); reset role;
 select pg_temp.ok((select status = 'needs_time' and starts_at is null and pro_id = '00000000-0000-0000-0000-0000000001f4' from public.bookings where id = '60000000-0000-0000-0000-000000000209'),
   'a quoted job without the client''s time waits for the client: the office''s time is not kept (0069)');
+-- 0071: a one-person business without a license shows its business name; a name cannot claim a license without one
+insert into auth.users (id, email, raw_user_meta_data) values
+ ('00000000-0000-0000-0000-0000000002b1','b1n@x','{}'), ('00000000-0000-0000-0000-0000000002b2','b2n@x','{}');
+update public.profiles set role = 'pro' where id in ('00000000-0000-0000-0000-0000000002b1','00000000-0000-0000-0000-0000000002b2');
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ begin insert into public.pros (id, slug, display_name, trade, business_name) values (auth.uid(), 'solo-b1', 'Sam Solo', 'handyman', 'Bay Licensed Handyman');
+  raise exception 'FAIL: claim at sign-up'; exception when others then if sqlerrm not like '%license claim%' then raise; end if; end $$;
+do $$ begin insert into public.pros (id, slug, display_name, trade) values (auth.uid(), 'solo-b1', 'Sam the Contractor', 'handyman');
+  raise exception 'FAIL: claim in the name'; exception when others then if sqlerrm not like '%license claim%' then raise; end if; end $$;
+select pg_temp.ok(true, 'a new pro cannot say licensed or contractor in the business name or the name (0071)');
+do $$ begin insert into public.pros (id, slug, display_name, trade, custom_trade) values (auth.uid(), 'solo-b1', 'Sam Solo', 'other', 'Licensed Roofing');
+  raise exception 'FAIL: claim in the own trade'; exception when others then if sqlerrm not like '%license claim: trade%' then raise; end if; end $$;
+do $$ begin insert into public.pros (id, slug, display_name, trade, custom_trade) values (auth.uid(), 'solo-b1', 'Sam Solo', 'other', U&'\A4E1\A4F2\A4DA Roofing');
+  raise exception 'FAIL: look-alike letters in the own trade'; exception when others then if sqlerrm not like '%odd letters%' then raise; end if; end $$;
+select pg_temp.ok(true, 'an own trade cannot say licensed or use letters that only look Latin (0071)');
+insert into public.pros (id, slug, display_name, trade, business_name) values (auth.uid(), 'solo-b1', 'Sam Solo', 'handyman', 'Bay Handy Services');
+select pg_temp.ok((select business_name = 'Bay Handy Services' from public.pros where id = auth.uid()), 'a pro without a license can work under a business name (0071)');
+do $$ begin update public.pros set business_name = 'Bay Contracting' where id = auth.uid();
+  raise exception 'FAIL: claim later'; exception when others then if sqlerrm not like '%license claim%' then raise; end if; end $$;
+do $$ begin update public.pros set business_name = 'Lic 1045001 Handy' where id = auth.uid();
+  raise exception 'FAIL: lic'; exception when others then if sqlerrm not like '%license claim%' then raise; end if; end $$;
+do $$ begin update public.pros set display_name = 'Sam CSLB' where id = auth.uid();
+  raise exception 'FAIL: cslb'; exception when others then if sqlerrm not like '%license claim%' then raise; end if; end $$;
+update public.pros set business_name = 'Public Plumbing Fixers' where id = auth.uid();
+select pg_temp.ok((select business_name = 'Public Plumbing Fixers' and display_name = 'Sam Solo' from public.pros where id = auth.uid()),
+  'without a license a changed name cannot claim one ("lic", "contracting", "CSLB"), and "Public" is not a claim (0071)');
+do $$ begin update public.pros set business_name = 'Сантехник Плюс' where id = auth.uid();
+  raise exception 'FAIL: english'; exception when others then if sqlerrm not like '%english only%' then raise; end if; end $$;
+do $$ begin update public.pros set business_name = 'Shit Handy' where id = auth.uid();
+  raise exception 'FAIL: rude'; exception when others then if sqlerrm not like '%inappropriate words%' then raise; end if; end $$;
+do $$ begin update public.pros set business_name = 'AB' where id = auth.uid();
+  raise exception 'FAIL: short'; exception when check_violation then null; end $$;
+select pg_temp.ok(true, 'a business name is English, polite and 3 to 60 letters (0071)');
+-- a name saved before (or by the admin) does not block editing the rest of the profile
+select pg_temp.act(null); reset role;
+update public.pros set display_name = 'Sam Licensed' where id = '00000000-0000-0000-0000-0000000002b1';
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+update public.pros set display_name = 'Sam Licensed', bio = 'Small repairs, done by me alone.' where id = auth.uid();
+select pg_temp.ok((select bio = 'Small repairs, done by me alone.' from public.pros where id = auth.uid()), 'an older name does not block editing the rest of the profile (0071)');
+-- a pro whose license NovaFides checked may say so; once it expired, a new claim is refused again
+select pg_temp.act('00000000-0000-0000-0000-0000000002b2');
+insert into public.pros (id, slug, display_name, trade, license_no) values (auth.uid(), 'lee-b2', 'Lee Pro', 'plumbing', '1045002');
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'verified' where id = '00000000-0000-0000-0000-0000000002b2';
+select pg_temp.act('00000000-0000-0000-0000-0000000002b2');
+update public.pros set business_name = 'Lee Licensed Plumbing' where id = auth.uid();
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'expired' where id = '00000000-0000-0000-0000-0000000002b2';
+select pg_temp.act('00000000-0000-0000-0000-0000000002b2');
+do $$ begin update public.pros set business_name = 'Lee Bonded Plumbing' where id = auth.uid();
+  raise exception 'FAIL: expired claim'; exception when others then if sqlerrm not like '%license claim%' then raise; end if; end $$;
+select pg_temp.ok((select business_name = 'Lee Licensed Plumbing' from public.pros where id = auth.uid()),
+  'a checked license allows "Licensed" in the business name; after it expired a new claim is refused (0071)');
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'verified' where id = '00000000-0000-0000-0000-0000000002b2';
+select pg_temp.act('00000000-0000-0000-0000-0000000002b2');
+do $$ begin update public.pros set display_name = 'Lee Licensed' where id = auth.uid();
+  raise exception 'FAIL: name claim with license'; exception when others then if sqlerrm not like '%license claim: name%' then raise; end if; end $$;
+select pg_temp.ok((select display_name = 'Lee Pro' from public.pros where id = auth.uid()),
+  'a person''s name never says "licensed", even with a checked license (the license is its own badge) (0071)');
+-- look-alike tricks: digits after "lic", hidden characters, accents, wide letters, digit swaps; a name over 60 letters
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare t text; begin
+  foreach t in array array['Bay Lic1045001', 'Bay Lic_1045001', U&'Bay Licen\200Bsed', U&'Lic\00E9nsed Handy',
+                           U&'\FF2C\FF49\FF43\FF45\FF4E\FF53\FF45\FF44 Handy', 'L1censed Handy', 'B0nded Handy', 'Bay C0ntracting'] loop
+    begin update public.pros set business_name = t where id = auth.uid();
+      raise exception 'FAIL: trick % passed', t;
+    -- a hidden character is refused already as an odd letter in a name
+    exception when others then if sqlerrm not like '%license claim: business%' and sqlerrm not like '%odd letters%' then raise; end if; end;
+  end loop;
+  begin update public.pros set business_name = repeat('a', 61) where id = auth.uid();
+    raise exception 'FAIL: 61 letters'; exception when check_violation then null; end;
+end $$;
+update public.pros set business_name = repeat('a', 60) where id = auth.uid();
+update public.pros set business_name = 'Slick Fixes by Alicia' where id = auth.uid();
+select pg_temp.ok((select business_name = 'Slick Fixes by Alicia' from public.pros where id = auth.uid()),
+  'look-alike claims are refused (Lic1045001, hidden characters, accents, wide letters, L1censed, B0nded); 60 letters fit, 61 do not; "Slick", "Alicia" pass (0071)');
+select pg_temp.act(null); reset role;
+
+-- 0071: a company needs a CSLB number from the start; technicians join only once NovaFides has checked it
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000002b3','b3n@x','{}');
+select pg_temp.act('00000000-0000-0000-0000-0000000002b3');
+do $$ begin insert into public.companies (slug, name, trade, status, owner_id) values ('team-b3', 'Bay Team Repairs', 'handyman', 'pending', auth.uid());
+  raise exception 'FAIL: company without license'; exception when others then if sqlerrm not like '%company license required%' then raise; end if; end $$;
+do $$ begin insert into public.companies (slug, name, trade, status, owner_id, license_no) values ('team-b3', 'Bay Team Repairs', 'handyman', 'pending', auth.uid(), '12-34');
+  raise exception 'FAIL: odd license'; exception when others then if sqlerrm not like '%company license required%' then raise; end if; end $$;
+do $$ declare n text; begin
+  foreach n in array array['1234', '123456789'] loop
+    begin insert into public.companies (slug, name, trade, status, owner_id, license_no) values ('team-b3', 'Bay Team Repairs', 'handyman', 'pending', auth.uid(), n);
+      raise exception 'FAIL: company license % passed', n;
+    exception when others then if sqlerrm not like '%company license required%' then raise; end if; end;
+  end loop;
+  -- 5 and 8 digits are taken (then undone)
+  begin
+    insert into public.companies (slug, name, trade, status, owner_id, license_no) values ('team-b3-5', 'Bay Team Five', 'handyman', 'pending', auth.uid(), '12345');
+    insert into public.companies (slug, name, trade, status, owner_id, license_no) values ('team-b3-8', 'Bay Team Eight', 'handyman', 'pending', auth.uid(), '12345678');
+    raise exception 'undo';
+  exception when others then if sqlerrm <> 'undo' then raise; end if; end;
+end $$;
+select pg_temp.ok(not exists (select 1 from public.companies where slug like 'team-b3%'), 'a company license has 5 to 8 digits: 4 and 9 are refused, 5 and 8 are taken (0071)');
+insert into public.companies (slug, name, trade, status, owner_id, license_no) values ('team-b3', 'Bay Team Repairs', 'handyman', 'pending', auth.uid(), '1045003');
+insert into public.company_members (company_id, profile_id, role) select id, auth.uid(), 'owner' from public.companies where slug = 'team-b3';
+do $$ begin update public.companies set license_no = null where slug = 'team-b3';
+  raise exception 'FAIL: license dropped'; exception when others then if sqlerrm not like '%company license required%' then raise; end if; end $$;
+select pg_temp.ok((select license_no = '1045003' from public.companies where slug = 'team-b3'),
+  'a company is made with a CSLB number of 5 to 8 digits and cannot drop it, also through the API (0071)');
+do $$ begin insert into public.company_invites (company_id, role) select id, 'technician' from public.companies where slug = 'team-b3';
+  raise exception 'FAIL: technician link before the check'; exception when others then if sqlerrm not like '%row-level security%' then raise; end if; end $$;
+insert into public.company_invites (company_id, role, email) select id, 'manager', 'm-b3@example.com' from public.companies where slug = 'team-b3';
+select pg_temp.ok((select count(*) = 1 from public.company_invites i join public.companies c on c.id = i.company_id where c.slug = 'team-b3' and i.role = 'manager'),
+  'before the license is checked there are no technician links; an office manager may be invited (0071)');
+select pg_temp.act(null); reset role;
+update public.companies set status = 'verified' where slug = 'team-b3';
+select pg_temp.act('00000000-0000-0000-0000-0000000002b3');
+insert into public.company_invites (company_id, role, code) select id, 'technician', 'b3-tech-code' from public.companies where slug = 'team-b3';
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+select pg_temp.ok((public.invite_status('b3-tech-code')->>'state') = 'valid', 'once the license is checked the office makes technician links (0071)');
+select pg_temp.act(null); reset role;
+update public.companies set status = 'pending' where slug = 'team-b3';
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ begin perform public.accept_invite('b3-tech-code');
+  raise exception 'FAIL: joined an unchecked company'; exception when others then if sqlerrm not like '%invite unchecked%' then raise; end if; end $$;
+select pg_temp.ok((public.invite_status('b3-tech-code')->>'state') = 'unchecked' and (select company_id from public.pros where id = auth.uid()) is null
+  and not exists (select 1 from public.company_members m join public.companies c on c.id = m.company_id where c.slug = 'team-b3' and m.profile_id = auth.uid()),
+  'a link made earlier cannot be used while the company is not checked: "unchecked", nobody joins (0071)');
+select pg_temp.act(null); reset role;
+-- 0071: the rest of the profile text and the short address; letters that only look Latin; spelled-out claims
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare t text; begin
+  foreach t in array array['bio', 'experience', 'skills', 'area'] loop
+    begin
+      execute format('update public.pros set %I = %s where id = auth.uid()', t,
+        case t when 'skills' then quote_literal('{Repipes,"CSLB licensed"}') else quote_literal('Licensed and bonded, 20 years') end);
+      raise exception 'FAIL: claim in % passed', t;
+    exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end;
+  end loop;
+  begin update public.pros set bio = U&'Lice\+0E0100nsed and insured' where id = auth.uid();
+    raise exception 'FAIL: hidden selector in the bio'; exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end;
+  foreach t in array array['L1c1045001 Handy', U&'L\0131CENSED Handy', 'C.S.L.B. #1045001', 'L.I.C. #1045001', 'Sam C S L B',
+                           'CALic#1045001', 'calic1045001 Handy', 'Licen-sed Plumbing', 'Contract-or Services', 'Bond-ed Repairs'] loop
+    begin update public.pros set business_name = t where id = auth.uid();
+      raise exception 'FAIL: trick % passed', t;
+    exception when others then if sqlerrm not like '%license claim: business%' then raise; end if; end;
+  end loop;
+  foreach t in array array[U&'\A4E1\A4F2\A4DAENSED Handy', U&'Sam \+01F527 Fixes', U&'Sam\200BFixes'] loop
+    begin update public.pros set business_name = t where id = auth.uid();
+      raise exception 'FAIL: look-alike or hidden letters % passed', t;
+    exception when others then if sqlerrm not like '%odd letters%' then raise; end if; end;
+  end loop;
+  begin update public.pros set display_name = U&'\13DE\0069\0063 Sam' where id = auth.uid();
+    raise exception 'FAIL: a look-alike letter in the name passed'; exception when others then if sqlerrm not like '%odd letters%' then raise; end if; end;
+  begin perform public.set_handle('licensed-sam');
+    raise exception 'FAIL: handle'; exception when others then if sqlerrm not like '%license claim: handle%' then raise; end if; end;
+end $$;
+do $$ declare t text; begin
+  foreach t in array array[U&'\A731ink repairs', U&'Drain \1D04leaning', U&'\0261as lines'] loop
+    begin update public.pros set bio = t where id = auth.uid();
+      raise exception 'FAIL: look-alike text % passed', t;
+    exception when others then if sqlerrm not like '%look-alike letters%' then raise; end if; end;
+  end loop;
+  begin update public.pros set skills = array['Repipes', U&'\A731ewer lines'] where id = auth.uid();
+    raise exception 'FAIL: a look-alike skill passed'; exception when others then if sqlerrm not like '%look-alike letters%' then raise; end if; end;
+end $$;
+-- honest text: not licensed, worked for a contractor, contractor-grade parts; emoji; a name with an initial or an ʻokina
+update public.pros set bio = 'I worked for a licensed contractor for 8 years. I am not licensed.',
+  experience = U&'Not licensed or bonded; contractor-grade fixtures. Small jobs only \+01F527', skills = array['Repipes', 'Leak detection'],
+  display_name = 'Li C. Wang' where id = auth.uid();
+update public.pros set display_name = U&'Keali\02BBi Kahale' where id = auth.uid();
+select pg_temp.ok((select bio like 'I worked for a licensed contractor%' and experience like 'Not licensed or bonded%' and display_name = U&'Keali\02BBi Kahale'
+  from public.pros where id = auth.uid()),
+  'honest text passes: "I worked for a licensed contractor… I am not licensed", "Not licensed or bonded; contractor-grade"; names "Li C. Wang" and "Kealiʻi" pass; letters that only look Latin are refused in the text (0071)');
+update public.pros set bio = 'Not a contract job: small repairs, done by me alone.', area = 'Redwood City', business_name = U&'S\00F8ren & \0141ukasz Repairs' where id = auth.uid();
+select public.set_handle('sam-fixes');
+select pg_temp.ok((select bio like 'Not a contract job%' and business_name = U&'S\00F8ren & \0141ukasz Repairs' and slug = 'sam-fixes' from public.pros where id = auth.uid()),
+  'without a license the trade, description, experience, skills, area and short address cannot claim one, also spelled L1c, LıCENSED, C.S.L.B., L.I.C. or with a hidden selector; look-alike letters, emoji and invisible characters are refused in names; accents, "contract" alone and a plain address pass (0071)');
+-- a checked license allows the words in the profile text; after it expired, only a new claim is refused
+select pg_temp.act('00000000-0000-0000-0000-0000000002b2');
+update public.pros set bio = 'Licensed and bonded plumber.' where id = auth.uid();
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'expired' where id = '00000000-0000-0000-0000-0000000002b2';
+select pg_temp.act('00000000-0000-0000-0000-0000000002b2');
+update public.pros set bio = 'Licensed and bonded plumber.', area = 'San Mateo' where id = auth.uid();
+do $$ begin update public.pros set experience = 'CSLB licensed since 2010' where id = auth.uid();
+  raise exception 'FAIL: new claim after expiry'; exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end $$;
+select pg_temp.ok((select bio = 'Licensed and bonded plumber.' and area = 'San Mateo' from public.pros where id = auth.uid()),
+  'with a checked license the description may say "licensed"; after it expired the older text does not block edits, a new claim is refused (0071)');
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'verified' where id = '00000000-0000-0000-0000-0000000002b2';
+select pg_temp.act('00000000-0000-0000-0000-0000000002b2');
+update public.pros set skills = array['Licensed repipes', 'Water heaters'] where id = auth.uid();
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'expired' where id = '00000000-0000-0000-0000-0000000002b2';
+select pg_temp.act('00000000-0000-0000-0000-0000000002b2');
+update public.pros set skills = array['Licensed repipes', 'Water heaters', 'Leak detection'] where id = auth.uid();
+do $$ begin update public.pros set skills = array['Licensed repipes', 'Water heaters', 'Bonded drains'] where id = auth.uid();
+  raise exception 'FAIL: new claim skill after expiry'; exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end $$;
+select pg_temp.ok((select skills = array['Licensed repipes', 'Water heaters', 'Leak detection'] from public.pros where id = auth.uid()),
+  'after the license expired an older skill that says "licensed" stays when a new skill is added; a new skill that claims one is refused (0071)');
+select pg_temp.act(null); reset role;
+
+-- 0071: the admin cannot approve a company without a CSLB number, and a checked company keeps one
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000002b4','b4n@x','{}');
+insert into public.companies (slug, name, trade, status, owner_id) values ('old-b4', 'Old Team Repairs', 'handyman', 'pending', '00000000-0000-0000-0000-0000000002b4');
+select pg_temp.act('00000000-0000-0000-0000-0000000000ad');
+do $$ begin update public.companies set status = 'verified' where slug = 'old-b4';
+  raise exception 'FAIL: approved without a license'; exception when others then if sqlerrm not like '%company license required%' then raise; end if; end $$;
+update public.companies set license_no = '1045004' where slug = 'old-b4';
+update public.companies set status = 'verified' where slug = 'old-b4';
+do $$ begin update public.companies set license_no = null where slug = 'old-b4';
+  raise exception 'FAIL: checked company without a license'; exception when others then if sqlerrm not like '%company license required%' then raise; end if; end $$;
+select pg_temp.ok((select status = 'verified' and license_no = '1045004' from public.companies where slug = 'old-b4'),
+  'the admin approves a company only with a CSLB number of 5 to 8 digits, and a checked company keeps it (0071)');
+select pg_temp.act(null); reset role;
 \echo ALL RULE TESTS PASSED

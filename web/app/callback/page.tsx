@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import Figure from '@/components/Figure';
+import LicenseTag from '@/components/LicenseTag';
 import { getPro } from '@/lib/data';
 import { getT } from '@/lib/i18n';
 import { requestCallback, sendFirstMessage } from './actions';
@@ -24,7 +25,8 @@ export default async function Callback({ searchParams }: { searchParams: Promise
       <h2>{msg ? tr('Write to {name}', { name: first }) : tr('{name} will call you back', { name: first })}</h2>
       <div className="card pc" style={{ marginBottom: 14 }}>
         <span className="fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>
-        <span><b>{pro.name}</b><br /><span className="mu sm">{pro.company?.name ?? tr('Independent pro')}{pro.callHours ? ` · ${tr('Calls')}: ${pro.callHours}` : ''}</span></span>
+        <span><b>{pro.name}</b><br /><span className="mu sm">{pro.company?.name ?? pro.businessName ?? tr('Independent pro')}{pro.callHours ? ` · ${tr('Calls')}: ${pro.callHours}` : ''}</span>
+          {!pro.isDemo && <><br /><LicenseTag license={pro.license} state={pro.licenseState} tr={tr} /></>}</span>
         <Link href={`/${pro.slug}`} className="btn ghost sm side">{tr('Profile')}</Link>
       </div>
       {!pro.accepting && !pro.isDemo && <div className="note" style={{ marginBottom: 14 }}>⏸ {tr('{name} is not taking new jobs right now and may not answer soon. You can still write.', { name: first })}</div>}

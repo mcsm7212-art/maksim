@@ -61,7 +61,7 @@ export async function generateMetadata({ params, searchParams }: Props) {
   const description = `${pro.name}: ${trade.toLowerCase()} pro${pro.area ? ` in ${pro.area}` : ''}, Bay Area.${pro.unchecked ? ' New on NovaFides, not checked yet.' : ''}${lic}${rating} ${pro.bio.replace(/^TEST PROFILE[^.]*\.\s*/, '')}`.slice(0, 300);
   const image = pro.figureUrl ?? pro.photoUrl;
   const meta = {
-    title: `${pro.name} · ${trade}${pro.area ? ` in ${pro.area}` : ''}`, description,
+    title: `${pro.name}${pro.businessName ? ` (${pro.businessName})` : ''} · ${trade}${pro.area ? ` in ${pro.area}` : ''}`, description,
     alternates: { canonical: `${SITE}/${pro.slug}` },
     // Demo profiles are examples: never in Google. A new profile goes to Google only after NovaFides checked it.
     robots: pro.isDemo ? { index: false, follow: false } : pro.unchecked ? { index: false, follow: true } : undefined,
@@ -182,7 +182,8 @@ export default async function ProPage({ params, searchParams }: Props) {
 
   // Structured data for Google (not for demo profiles). Ratings only from counted reviews of finished jobs.
   const ld = pro.isDemo ? null : {
-    '@context': 'https://schema.org', '@type': LD_TYPE[pro.trade] ?? 'HomeAndConstructionBusiness', name: pro.name, url: `${SITE}/${pro.slug}`,
+    '@context': 'https://schema.org', '@type': LD_TYPE[pro.trade] ?? 'HomeAndConstructionBusiness', name: pro.businessName ?? pro.name, url: `${SITE}/${pro.slug}`,
+    founder: pro.businessName ? { '@type': 'Person', name: pro.name } : undefined,
     image: pro.photoUrl ? new URL(pro.photoUrl, SITE).toString() : undefined, description: pro.bio || undefined,
     areaServed: pro.area ? { '@type': 'City', name: pro.area } : 'San Francisco Bay Area', knowsLanguage: pro.languages.length ? pro.languages : undefined,
     aggregateRating: pro.reviewCount > 0 && pro.rating != null ? { '@type': 'AggregateRating', ratingValue: pro.rating.toFixed(1), reviewCount: pro.reviewCount, bestRating: 5, worstRating: 1 } : undefined,
@@ -202,6 +203,8 @@ export default async function ProPage({ params, searchParams }: Props) {
             <h1 className="pname">{pro.name}</h1>
             {pro.company
               ? <Link className="pco" style={{ ['--pl' as string]: longWord(pro.company.name, tr(tradeLabel(pro))) }} href={`/company/${pro.company.slug}`}>{pro.company.name.toUpperCase()}<br />{tr(tradeLabel(pro)).toUpperCase()}<b>.</b></Link>
+              : pro.businessName
+                ? <span className="pco" style={{ ['--pl' as string]: longWord(pro.businessName, tr(tradeLabel(pro))) }}>{pro.businessName.toUpperCase()}<br />{tr(tradeLabel(pro)).toUpperCase()}<b>.</b></span>
               : (() => { const l2 = pro.trade === 'other' ? (pro.customTrade ?? '').toUpperCase() : tr(({ plumbing: 'PLUMBING', electrical: 'ELECTRICAL', handyman: 'HANDYMAN', construction: 'CONSTRUCTION' } as const)[pro.trade]); return <span className="pco" style={{ ['--pl' as string]: longWord(tr('INDEPENDENT'), l2) }}>{tr('INDEPENDENT')}<br />{l2}<b>.</b></span>; })()}
             <p className="ptag">{tr('Behind every rating is a job.')}<br />{tr('Behind every job is a person.')}</p>
             {/* The owner's rule: a new pro is shown at once, and the label is seen at once (first screen, phone and desktop). */}
@@ -277,11 +280,12 @@ export default async function ProPage({ params, searchParams }: Props) {
           <summary className="sum-ic"><Ic3d name="verified" size={30} />{tr('What NovaFides checked')}</summary>
           <ul>
             {pro.unchecked && <li className="n"><b>{tr('New profile')}</b>: {tr('{name} joined NovaFides recently, and NovaFides has not checked the profile yet. What is checked appears here with the date.', { name: first })}</li>}
-            {(pro.trade !== 'handyman' || pro.license || pro.licenseState !== 'none') && <li className={pro.license ? 'y' : pro.licenseState === 'pending' ? 'i' : 'n'}><b>{tr('CSLB license')}</b>: {pro.license
+            {(pro.trade !== 'handyman' || pro.license || pro.licenseState !== 'none' || !pro.company) && <li className={pro.license ? 'y' : pro.licenseState === 'pending' ? 'i' : 'n'}><b>{tr('CSLB license')}</b>: {pro.license
               ? <>{tr('license #{n} is active in the official CSLB database', { n: pro.license })}{licInfo?.name ? ` · ${tr('holder: {name}', { name: licInfo.name })}` : ''}{licInfo?.classes?.length ? ` · ${tr('classes: {list}', { list: licInfo.classes.join(', ') })}` : ''}{licInfo?.expires ? ` · ${tr('valid until {date}', { date: dateLabel(licInfo.expires + 'T12:00:00', lang) })}` : ''}{pro.checkedAt.license && ` · ${tr('checked {date}', { date: dateLabel(pro.checkedAt.license, lang) })}`} · <a href={`https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/LicenseDetail.aspx?LicNum=${pro.license}`} target="_blank" rel="noreferrer">{tr('check on cslb.ca.gov')}</a></>
               : pro.licenseState === 'pending' ? tr('the pro sent a license number; NovaFides has not checked it with CSLB yet. Until then: only jobs under $1,000 total (labor and materials), with no permit')
               : pro.licenseState === 'expired' ? tr('the license is no longer active in the CSLB database')
-              : tr('no contractor license: only jobs under $1,000 total (labor and materials), with no permit')}</li>}
+              : pro.company ? tr('no contractor license: only jobs under $1,000 total (labor and materials), with no permit')
+              : tr('no contractor license: only jobs under $1,000 total (labor and materials), with no permit, done by {name} alone', { name: first })}</li>}
             <li className={pro.verified.id ? 'y' : 'n'}><b>{tr('Identity')}</b>: {pro.verified.id ? <>{tr('a NovaFides admin compared the photo with a government ID')}{pro.checkedAt.id && ` · ${dateLabel(pro.checkedAt.id, lang)}`}</> : tr('not checked yet')}</li>
             <li className={pro.verified.insured ? 'y' : 'n'}><b>{tr('Insurance')}</b>: {pro.verified.insured ? <>{tr('a NovaFides admin saw the insurance document')}{pro.checkedAt.insured && ` · ${dateLabel(pro.checkedAt.insured, lang)}`}</> : tr('not confirmed')}</li>
             <li className="i"><b>{tr('Reviews')}</b>: {tr('only from clients with a finished NovaFides job; a review is never removed for being negative')}</li>

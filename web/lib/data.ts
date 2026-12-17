@@ -1,5 +1,6 @@
 // Read model for public pages. Uses Supabase when keys are set, otherwise the demo data.
 import 'server-only';
+import { claimsLicense, cslbNo, textClaimsLicense } from './claims';
 import { cache } from 'react';
 import { showDemo } from './demo-view';
 import { serviceById, type Tier, type Trade } from './catalog';
@@ -17,7 +18,7 @@ type Row = Record<string, any>;
 function mapCompany(c: Row): Company {
   return {
     id: c.id, slug: c.slug, name: c.name, trade: c.trade, accent: c.accent, base: c.base_theme as Base,
-    city: c.city ?? '', license: c.license_no, since: c.since_year, warrantyMonths: c.warranty_months ?? 0,
+    city: c.city ?? '', license: cslbNo(c.license_no), since: c.since_year, warrantyMonths: c.warranty_months ?? 0,
     about: c.about ?? '', logoUrl: c.logo_url, rating: null, reviewCount: 0,
   };
 }
@@ -36,13 +37,21 @@ function mapPro(p: Row, stats?: Row): Pro {
     weight: r.weight != null ? Number(r.weight) : 1, why: r.weight_reason ?? null, helpful: Number(r.helpful_count ?? 0),
   })).sort((a: Review, b: Review) => b.date.localeCompare(a.date));
   const s = stats;
+  // A typed number counts only after NovaFides checked it with CSLB, and only with 5 to 8 digits (as in the database).
+  const license: string | null = company?.license ?? (p.license_status === 'verified' ? cslbNo(p.license_no) : null);
+  // Text written while the pro had a checked license (or a company's) that claims one: clients do not see it once there is
+  // none (the license expired, or the pro left the company). The pro sees a note under the field in the profile form.
+  const shown = (x: string | null | undefined) => (x && (license || !textClaimsLicense(x)) ? x : '');
   return {
     memberSince: p.created_at ?? null,
-    id: p.id, slug: p.slug, name: p.display_name, company, trade: p.trade as Trade, customTrade: p.custom_trade ?? null, tiers: p.tiers, years: p.years_exp ?? 0,
-    area: p.area ?? '', bio: p.bio ?? '', experience: p.experience ?? '', skillTags: p.skills ?? [],
+    id: p.id, slug: p.slug, name: p.display_name, company,
+    // A technician works under the company's name, also while a client cannot see that company (it is being checked).
+    businessName: !p.company_id && p.business_name && (license || !claimsLicense(p.business_name)) ? p.business_name : null, trade: p.trade as Trade,
+    customTrade: p.custom_trade && (license || !claimsLicense(p.custom_trade)) ? p.custom_trade : null, tiers: p.tiers, years: p.years_exp ?? 0,
+    area: shown(p.area), bio: shown(p.bio), experience: shown(p.experience), skillTags: ((p.skills ?? []) as string[]).filter((x) => shown(x)),
     photos: (p.pro_photos ?? []).filter((x: Row) => x.kind === 'portfolio' || x.public).sort(byUpload).map((x: Row) => ({ id: x.id, url: x.url, caption: x.caption, kind: x.kind, title: x.title ?? null, price: x.price ?? null, city: x.city ?? null,
-      doneMonth: x.done_month ?? null, duration: x.duration ?? null, warranty: x.warranty ?? null, permit: x.permit ?? null, materials: x.materials ?? null, serviceId: x.service_id ?? null })), languages: p.languages ?? [], license: company?.license ?? (p.license_status === 'verified' ? p.license_no : null), // a typed number counts only after NovaFides checked it with CSLB
-    verified: { license: p.license_status === 'verified', id: p.id_verified, insured: p.insured },
+      doneMonth: x.done_month ?? null, duration: x.duration ?? null, warranty: x.warranty ?? null, permit: x.permit ?? null, materials: x.materials ?? null, serviceId: x.service_id ?? null })), languages: p.languages ?? [], license,
+    verified: { license: p.license_status === 'verified' && Boolean(cslbNo(p.license_no)), id: p.id_verified, insured: p.insured },
     licenseState: company?.license ? 'verified' : (['verified', 'pending', 'expired'].includes(p.license_status) ? p.license_status : 'none'),
     checkedAt: { license: p.license_checked_at ?? null, id: p.id_checked_at ?? null, insured: p.insurance_checked_at ?? null },
     unchecked: p.status === 'pending' && !p.is_demo,

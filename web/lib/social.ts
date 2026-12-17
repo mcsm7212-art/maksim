@@ -1,6 +1,7 @@
 import 'server-only';
 import { cache } from 'react';
 import { getMe } from './auth';
+import { cslbNo } from './claims';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
 
@@ -33,7 +34,7 @@ function mapPosts(rows: any[], meId: string | null): PostView[] {
     likes: (r.post_likes ?? []).length, liked: Boolean(meId && (r.post_likes ?? []).some((l: any) => l.user_id === meId)),
     comments: (r.post_comments ?? []).sort((a: any, b: any) => a.created_at.localeCompare(b.created_at)).map((c: any) => ({ id: c.id, userId: c.user_id, name: c.author_name, slug: c.author_slug, body: c.body, createdAt: c.created_at })),
     pro: { id: r.pro.id, slug: r.pro.slug, name: r.pro.display_name, photoUrl: r.pro.photo_url, accent: r.pro.accent ?? '#B57A50', trade: r.pro.trade,
-      license: r.pro.license_status === 'verified' && r.pro.license_no ? r.pro.license_no : r.pro.company?.status === 'verified' ? r.pro.company.license_no ?? null : null },
+      license: (r.pro.license_status === 'verified' ? cslbNo(r.pro.license_no) : null) ?? (r.pro.company?.status === 'verified' ? cslbNo(r.pro.company.license_no) : null) },
   }));
 }
 

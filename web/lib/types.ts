@@ -58,6 +58,9 @@ export interface Pro {
   slug: string;
   name: string;
   company: Company | null;
+  /** The name a one-person business works under, shown instead of "Independent" (never for a company technician,
+   *  and hidden while a name that claims a license has no checked license behind it). */
+  businessName?: string | null;
   trade: Trade;
   /** The pro's own trade name when trade = 'other'. */
   customTrade: string | null;

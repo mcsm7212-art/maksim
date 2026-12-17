@@ -12,6 +12,7 @@ import { dateLabel, slotLabel } from '@/lib/time';
 import { setStatus } from '../account/actions';
 import AutoRefresh from '@/components/AutoRefresh';
 import { addTechnician, answerManager, assign, inviteManager, inviteTechnician, leaveOffice, removeMember } from './actions';
+import { TEAM_WAITS } from '@/lib/invites';
 import InviteShare from '@/components/InviteShare';
 import { TRADES, type Trade } from '@/lib/catalog';
 
@@ -19,12 +20,21 @@ export const metadata = { title: 'Business' };
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const STATUS: Record<string, string> = { assigning: 'Needs a technician', needs_time: 'Price agreed: waiting for the client to pick a time', requested: 'Waiting for technician', confirmed: 'Confirmed', on_the_way: 'On the way', in_progress: 'In progress', done: 'Done', cancelled: 'Cancelled' };
 
+/** What the office filled in for an invite, as plain text (anything else in the saved data is left out). */
+const prefillOf = (v: unknown) => {
+  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  const txt = (x: unknown) => (typeof x === 'string' ? x.trim().slice(0, 60) : '');
+  return { name: txt(o.name), trade: TRADE_KEYS.find((t) => t === o.trade) ?? '', area: txt(o.area) };
+};
+
 export default async function Business({ searchParams }: { searchParams: Promise<{ error?: string; joined?: string; removed?: string; manager?: string }> }) {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr("Business")}</h2><p className="mu">{tr("Demo mode: the business office turns on when the database is connected.")}</p></div></section>;
   const me = await getMe();
   if (!me) redirect('/login?next=/business');
   const co = me.companies.find((c) => c.role !== 'technician');
+  // Technicians join only once NovaFides has checked the company's CSLB license (the same rule as in the database).
+  const teamOk = co?.status === 'verified' && /^[0-9]{5,8}$/.test((co.license_no ?? '').replace(/\s/g, ''));
   if (!co) redirect('/join/company');
   const sp = await searchParams;
   const sb = await supabaseServer();
@@ -113,10 +123,11 @@ export default async function Business({ searchParams }: { searchParams: Promise
           </div>))}
         {officeOnly.map((m: any) => <div key={m.profile_id} className="card bk"><span><b>{m.name}</b> <span className="badge">{tr(m.role === 'owner' ? 'Owner' : 'Manager')}</span><br /><span className="mu xs">{tr('Office access: jobs, day board and office chats')}</span>{removeBox(m.profile_id)}</span></div>)}
         {(team ?? []).map((t) => <div key={t.id} className="card bk"><span><b>{t.display_name}</b> {roleOf.get(t.id) && roleOf.get(t.id) !== 'technician' && <span className="badge">{tr(roleOf.get(t.id) === 'owner' ? 'Owner' : 'Manager')}</span>}<br /><span className="inv-steps xs"><span className="on">✓ {tr('Joined the team')}</span><span className={t.status === 'verified' ? 'on' : ''}>{t.status === 'verified' ? '✓' : '○'} {tr(t.status === 'verified' ? 'Verified' : 'waiting for verification')}</span></span>{removeBox(t.id)}</span><Link className="btn ghost sm" href={`/pro/${t.slug}`}>{tr("Profile")}</Link></div>)}
-        {(invites ?? []).map((i: any) => (
+        {/* A technician link works only once the license is checked (the database refuses it before): until then it is not offered. */}
+        {(invites ?? []).filter((i: any) => teamOk || i.role !== 'technician').map((i: any) => ({ ...i, pf: prefillOf(i.prefill) })).map((i: any) => (
           <div key={i.code} className="card formcard">
-            <span className="sm"><b>{i.prefill?.name || tr(i.role === 'manager' ? 'Invite link (manager):' : 'Invite link (technician):')}</b>{i.email && <span className="mu"> {tr('only for {email}', { email: i.email })}</span>}
-              {i.prefill?.trade && <span className="mu"> · {tr(TRADES[i.prefill.trade as Trade]?.name ?? '')}{i.prefill.area ? ` · ${i.prefill.area}` : ''}</span>}
+            <span className="sm"><b>{i.pf.name || tr(i.role === 'manager' ? 'Invite link (manager):' : 'Invite link (technician):')}</b>{i.email && <span className="mu"> {tr('only for {email}', { email: i.email })}</span>}
+              {i.pf.trade && <span className="mu"> · {tr(TRADES[i.pf.trade as Trade].name)}{i.pf.area ? ` · ${i.pf.area}` : ''}</span>}
               <br /><span className="inv-steps xs">
                 <span className="on">✓ {tr('Link created')}</span>
                 <span className={i.opened_at ? 'on' : ''}>{i.opened_at ? '✓' : '○'} {tr('Signed in with the link')}</span>
@@ -125,9 +136,10 @@ export default async function Business({ searchParams }: { searchParams: Promise
                 <span className="mu">{tr('Link works until {date}', { date: dateLabel(i.expires_at, lang) })}</span>
               </span>
               <code style={{ wordBreak: 'break-all' }} className="xs">{origin}/invite/{i.code}</code></span>
-            <InviteShare url={`${origin}/invite/${i.code}`} company={co.name} who={i.prefill?.name?.split(' ')[0]} />
+            <InviteShare url={`${origin}/invite/${i.code}`} company={co.name} who={i.pf.name.split(' ')[0] || undefined} />
           </div>))}
-        <details className="card formcard">
+        {!teamOk && <div className="note team-waits">{tr(TEAM_WAITS)}</div>}
+        {teamOk && <details className="card formcard">
           <summary style={{ cursor: 'pointer' }}><b>+ {tr('Add a technician')}</b> <span className="mu xs">{tr('fill in the basics, the technician finishes the profile')}</span></summary>
           <form action={addTechnician} className="list" style={{ marginTop: 10 }}>
             <input type="hidden" name="company" value={co.id} />
@@ -142,11 +154,11 @@ export default async function Business({ searchParams }: { searchParams: Promise
             <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Create the invite link')}</button>
             <span className="mu xs">{tr('Then send the link by SMS or email. The technician signs in with their own email, adds a real photo and their services, and joins your team. Reviews and job counts always belong to the technician.')}</span>
           </form>
-        </details>
-        <form action={inviteTechnician} className="chips">
+        </details>}
+        {teamOk && <form action={inviteTechnician} className="chips">
           <input type="hidden" name="company" value={co.id} />
           <button className="btn ghost sm">{tr("New technician invite")}</button>
-        </form>
+        </form>}
         {co.role === 'manager' && <details className="card formcard leave-office">
           <summary className="linkbtn xs">{tr('Leave {company}…', { company: co.name })}</summary>
           <form action={leaveOffice}>

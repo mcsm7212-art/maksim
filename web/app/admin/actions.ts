@@ -3,6 +3,7 @@ import { licenseNeeded, serviceById } from '@/lib/catalog';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
+import { cslbNo } from '@/lib/claims';
 import { supabaseServer } from '@/lib/supabase/server';
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? '');
@@ -54,6 +55,8 @@ const CHANGED = '/admin?lic=changed';
 export async function licenseFound(f: FormData) {
   const sb = await admin(); const id = s(f, 'id'); const lic = s(f, 'lic');
   if (!lic) redirect(CHANGED);
+  // Only a number of 5 to 8 digits is a CSLB license (the database counts no other): such a number is not confirmed.
+  if (!cslbNo(lic)) redirect('/admin?lic=format-pro');
   const { data: hit } = await sb.from('pros').update({ license_status: 'verified', license_checked_at: new Date().toISOString() }).eq('id', id).eq('license_no', lic).eq('license_status', 'pending').select('id');
   if (!hit?.length) {
     // a second click on the same decision changes nothing and needs no notice
@@ -95,6 +98,7 @@ async function reviewPro(f: FormData, ok: boolean) {
   const { data: cur } = await sb.from('pros').select('license_no, company_id').eq('id', id).single();
   // the number the admin saw is the one decided on; another number sent meanwhile waits for its own check
   if (ok && (cur?.license_no ?? '') !== lic) redirect(CHANGED);
+  if (ok && licOk && lic && !cslbNo(lic)) redirect('/admin?lic=format-pro');
   const badLicense = ok && !licOk && Boolean(lic) && !cur?.company_id;
   if (ok) {
     const row = { status: 'verified', license_status: licOk && lic ? 'verified' : 'none', id_verified: Boolean(f.get('id_ok')), insured: Boolean(f.get('insured_ok')), license_checked_at: new Date().toISOString() };
@@ -110,8 +114,9 @@ async function reviewPro(f: FormData, ok: boolean) {
 }
 async function reviewCompany(f: FormData, ok: boolean) {
   const sb = await admin(); const lic = s(f, 'lic');
-  // Only a number of 5 to 8 digits is a CSLB license (the database counts no other), so such a company is not approved.
-  if (ok && lic && !/^\d{5,8}$/.test(lic)) redirect('/admin?lic=format');
+  // Only a number of 5 to 8 digits is a CSLB license (the database counts no other), so a company without one is not
+  // approved (the database refuses a checked company without it too).
+  if (ok && !cslbNo(lic)) redirect('/admin?lic=format');
   if (ok) {
     // approved with the license number the admin checked; a company that changed it meanwhile stays waiting
     if (!(await ifLicense(() => sb.from('companies').update({ status: 'verified' }).eq('id', s(f, 'id')).eq('status', 'pending'), lic))) {

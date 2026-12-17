@@ -27,7 +27,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
   if (me.role !== 'admin') redirect('/');
   const sb = await supabaseServer();
   const [{ data: pros }, { data: cos }, { data: reports }, { count: live }, { data: problems }, { data: flagged }] = await Promise.all([
-    sb.from('pros').select('id, slug, display_name, trade, license_no, license_auto, photo_url, area, years_exp, insured, insurance_claimed, created_at, company:companies(name, license_no)').eq('status', 'pending').order('created_at'),
+    sb.from('pros').select('id, slug, display_name, business_name, trade, license_no, license_auto, photo_url, area, years_exp, insured, insurance_claimed, created_at, company:companies(name, license_no)').eq('status', 'pending').order('created_at'),
     sb.from('companies').select('id, slug, name, trade, license_no, city, owner_id, created_at').eq('status', 'pending').order('created_at'),
     sb.from('review_reports').select('id, reason, details, created_at, review:reviews(id, body, punctuality, workmanship, cleanliness, communication, pricing, author_name, pro:pros(display_name, slug))').eq('status', 'open').order('created_at'),
     sb.from('pros').select('id', { count: 'exact', head: true }).eq('status', 'verified'),
@@ -52,6 +52,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <div className="eyebrow">{tr("Moderation")}</div><h2>{tr("Admin")}</h2>
       {licChanged && <p className="card sm" role="alert">{tr('The license number changed while you were checking it, so nothing was confirmed. Check the new number on the CSLB site and decide again.')}</p>}
       {licNote === 'format' && <p className="card sm" role="alert">{tr('This is not a CSLB license number (it has 5 to 8 digits), so the company was not approved. Ask the company for its license number.')}</p>}
+      {licNote === 'format-pro' && <p className="card sm" role="alert">{tr('This is not a CSLB license number (it has 5 to 8 digits), so the license was not confirmed. Ask the pro for the license number.')}</p>}
       <p className="mu sm">{tr('{n} verified pros live. Check each license on the CSLB site before approving.', { n: live ?? 0 })}</p>
       <p className="sm"><a href="/lounge?kind=idea">{tr('Ideas for the site from pros')}</a>: {tr('{n} waiting for your answer', { n: ideasOpen ?? 0 })}</p>
 
@@ -94,7 +95,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
                 {p.photo_url ? <img src={p.photo_url} alt="" style={{ width: 84, height: 104, objectFit: 'cover', borderRadius: 12 }} /> : <span className="badge e">{tr("No photo")}</span>}
                 <div>
                   <b>{p.display_name}</b> <span className="mu sm">· {tr(TRADES[p.trade as Trade].name)} · {p.area} · {tr('{n} yrs', { n: p.years_exp })} · {tr('signed up')} {dateLabel(p.created_at, lang)}</span><br />
-                  <span className="sm">{p.company ? `${tr('Technician at')} ${p.company.name}` : tr('Independent')} · {tr('License')}: {lic ? <a href={cslb(lic)} target="_blank" rel="noreferrer">#{lic} ({tr('check on CSLB')})</a> : tr('none (handyman)')}</span><br />
+                  <span className="sm">{p.company ? `${tr('Technician at')} ${p.company.name}` : p.business_name ? `${tr('Business name')}: ${p.business_name}` : tr('Independent')} · {tr('License')}: {lic ? <a href={cslb(lic)} target="_blank" rel="noreferrer">#{lic} ({tr('check on CSLB')})</a> : tr('none (handyman)')}</span><br />
                   <Link className="xs" href={`/pro/${p.slug}`}>{tr("Open profile")}</Link>
                 </div>
               </div>

@@ -1,6 +1,8 @@
 'use server';
 import { revalidatePath } from 'next/cache';
 import { ENGLISH_ONLY, nonLatin } from '@/lib/clean-words';
+import { LETTERS_ERROR, NAME_CLAIM_ERROR, claimsLicense, oddLetters } from '@/lib/claims';
+import { TEAM_WAITS } from '@/lib/invites';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -28,8 +30,13 @@ async function createInvite(f: FormData, role: 'technician' | 'manager') {
   const email = role === 'manager' ? s(f, 'email').trim().toLowerCase().slice(0, 120) : null;
   if (role === 'manager' && !EMAIL.test(email ?? '')) redirect('/business?error=' + encodeURIComponent('Enter the email the new manager signs in with.') + '#team');
   const { error } = await sb.from('company_invites').insert({ company_id: s(f, 'company'), role, email });
-  if (error) redirect('/business?error=' + encodeURIComponent(role === 'manager' ? 'Only the owner can invite a manager.' : 'Could not create the invite link.') + '#team');
+  if (error) redirect('/business?error=' + encodeURIComponent(role === 'manager' ? 'Only the owner can invite a manager.' : await techInviteError(sb, s(f, 'company'))) + '#team');
   revalidatePath('/business');
+}
+// Technicians join only once NovaFides has checked the company's CSLB license (the database refuses the link before).
+async function techInviteError(sb: Awaited<ReturnType<typeof supabaseServer>>, company: string) {
+  const { data } = await sb.rpc('company_license_ok', { cid: company });
+  return data === false ? TEAM_WAITS : 'Could not create the invite link.';
 }
 export async function inviteTechnician(f: FormData) { await createInvite(f, 'technician'); }
 export async function inviteManager(f: FormData) { await createInvite(f, 'manager'); }
@@ -51,8 +58,11 @@ export async function addTechnician(f: FormData) {
   const prefill = { name: s(f, 'name').trim().slice(0, 60), trade, area: s(f, 'area').trim().slice(0, 60), years: Math.max(0, Math.min(60, Number(s(f, 'years')) || 0)) };
   if (prefill.name.length < 3) redirect('/business?error=' + encodeURIComponent('Enter the technician’s name.'));
   if (nonLatin(prefill.name + ' ' + prefill.area)) redirect('/business?error=' + encodeURIComponent(ENGLISH_ONLY));
+  // The technician's name is a person's name: it never says "licensed" (the company's checked license shows instead).
+  if (oddLetters(prefill.name)) redirect('/business?error=' + encodeURIComponent(LETTERS_ERROR) + '#team');
+  if (claimsLicense(prefill.name)) redirect('/business?error=' + encodeURIComponent(NAME_CLAIM_ERROR) + '#team');
   const { error } = await sb.from('company_invites').insert({ company_id: s(f, 'company'), role: 'technician', prefill });
-  if (error) redirect('/business?error=' + encodeURIComponent('Could not create the invite link.') + '#team');
+  if (error) redirect('/business?error=' + encodeURIComponent(await techInviteError(sb, s(f, 'company'))) + '#team');
   revalidatePath('/business');
 }
 

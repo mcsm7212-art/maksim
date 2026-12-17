@@ -1,6 +1,6 @@
 /** What invite_status() says about a team invite link, for the person who opened it. */
 export type InviteStatus = {
-  state: 'missing' | 'expired' | 'used' | 'member' | 'waiting' | 'other_email' | 'other_office' | 'valid';
+  state: 'missing' | 'expired' | 'used' | 'member' | 'waiting' | 'other_email' | 'other_office' | 'unchecked' | 'valid';
   company?: string;
   role?: 'technician' | 'manager';
   my_role?: 'owner' | 'manager' | 'technician' | null;
@@ -19,7 +19,11 @@ export const INVITE_PROBLEM: Record<string, string> = {
   other_office: 'You are the owner or a manager of another company on NovaFides. One account works in one company office, so this link cannot be used with this account.',
   waiting: 'You already accepted this invite. The owner of {company} has to approve it.',
   manager: 'This is an office manager invite: you do not need a pro profile. Open the invite link and accept it.',
+  unchecked: 'Technicians join {company} after NovaFides checks its CSLB license: in California a company with workers needs one, even for small jobs. Open this link again later, or ask the office.',
 };
+
+/** For the office: technician links only once the company's license is checked (the database refuses them before). */
+export const TEAM_WAITS = 'You can invite technicians after NovaFides checks your CSLB license: in California a company with workers needs one, even for small jobs.';
 
 /** A technician invite that can still be used by this person. */
 export const isTeamInvite = (s: InviteStatus | null | undefined) => s?.state === 'valid' && s.role === 'technician';

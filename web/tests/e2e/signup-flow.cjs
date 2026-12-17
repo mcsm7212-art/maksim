@@ -14,8 +14,10 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
 (async()=>{sql('truncate auth.users, public.companies, public.notifications cascade');sql("insert into storage.buckets (id, name, public) values ('photos','photos',true) on conflict do nothing");await fetch('http://127.0.0.1:54324/api/v1/messages',{method:'DELETE'});const b=await chromium.launch();try{
  // company owner
  const o=await user(b,'owner@test.local','Dana Owner');step('owner signed in by email code');
- await o.goto(B+'/join/company');await o.fill('input[name=name]','Peninsula Pipe Co');await o.fill('input[name=license]','123456789');await o.fill('input[name=city]','Redwood City');await o.fill('textarea[name=about]','Plumbing company for test.');
+ await o.goto(B+'/join/company');await o.waitForSelector('.note a[href="/join/pro?biz=1"]:has-text("Join as a one-person business")');await o.fill('input[name=name]','Peninsula Pipe Co');await o.fill('input[name=license]','123456789');await o.fill('input[name=city]','Redwood City');await o.fill('textarea[name=about]','Plumbing company for test.');
  await o.check('input[name=agree]');await o.click('button:has-text("Register company")');await o.waitForSelector('text=A CSLB license number has 5 to 8 digits.');
+ await o.evaluate(()=>document.querySelector('input[name=license]').removeAttribute('required'));await o.fill('input[name=license]','');await o.selectOption('select[name=trade]','handyman');await o.check('input[name=agree]');await o.click('button:has-text("Register company")');await o.waitForSelector('text=A CSLB license number is required.');await o.selectOption('select[name=trade]','plumbing');
+ if(sql("select count(*) from companies")!=='0')throw new Error('a company without a license was saved');step('a handyman company without a license is refused too (a team needs a license); the page offers the one-person business');
  await o.fill('input[name=license]','1045001');await o.check('input[name=agree]');await o.click('button:has-text("Register company")');await o.waitForURL(/business/);step('a 9-digit license number is refused (a CSLB license has 5 to 8 digits); company registered → business page');
  const a=await user(b,'admin@test.local','Ada Admin');sql("update profiles set role='admin' where id=(select id from auth.users where email='admin@test.local')");
  await a.goto(B+'/admin');await a.click('form:has-text("Peninsula Pipe Co") button:has-text("Approve")');await a.waitForTimeout(800);
@@ -317,11 +319,54 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  for(const u of ['/robots.txt','/sitemap.xml','/manifest.webmanifest','/services','/services/faucet-replacement','/near/redwood-city']){const r=await c.goto(B+u);if(r.status()!==200)throw new Error('page '+u+' '+r.status())}
  await c.goto(B+'/max');if(!(await c.content()).includes('application/ld+json'))throw new Error('no structured data on pro page');
  step('Google: robots, sitemap, app manifest, service and city pages, structured data on the pro page');
- const nl=await user(b,'nolic@test.local','Nick Nolicense');await nl.goto(B+'/join/pro');await nl.fill('input[name=name]','Nick Nolicense');await avatar(nl);
+ const nl=await user(b,'nolic@test.local','Nick Solo');await nl.goto(B+'/join/pro?biz=1');await nl.waitForSelector('.note:has-text("One-person business without a CSLB license")');await nl.fill('input[name=name]','Nick Solo');await avatar(nl);
  await nl.click('details.grp >> nth=0');await nl.check('input[name=svc_faucet-replacement]');await nl.click('summary:has-text("Water Heaters")');await nl.check('input[name=svc_tank-water-heater-replacement]');
  if(!(await nl.locator('.sv-row.lic').count()))throw new Error('no red rows without license');const ks=nl.locator('.sv-row:has(input[name=svc_kitchen-sink-installation])');if(await ks.evaluate(e=>e.classList.contains('lic')))throw new Error('kitchen sink $775 red without license');await nl.fill('input[name=price_kitchen-sink-installation]','1200');if(!(await ks.evaluate(e=>e.classList.contains('lic'))))throw new Error('$1200 not red');await nl.fill('input[name=price_kitchen-sink-installation]','775');if(await ks.evaluate(e=>e.classList.contains('lic')))throw new Error('$775 still red');await nl.check('input[name=agree]');if(!(await nl.locator('.submit-wrap.blocked').count()))throw new Error('create not blocked with red jobs');await nl.hover('.submit-wrap');await nl.waitForSelector('.submit-tip:visible:has-text("CSLB license")');
- await nl.uncheck('input[name=svc_tank-water-heater-replacement]');await nl.click('button:has-text("Create my profile")');await nl.waitForURL(/account/);
- if(sql("select coalesce(license_no,'none') from pros where display_name='Nick Nolicense'")!=='none')throw new Error('unlicensed pro not created');
+ await nl.uncheck('input[name=svc_tank-water-heater-replacement]');
+ // the name and the business name each say what is wrong, right under the field; the button says it too
+ const bizErr='label:has(input[name=business_name]) .err',nameErr='label:has(input[name=name]) .err';
+ await nl.fill('input[name=name]','Nick Licensed');await nl.waitForSelector(nameErr+':has-text("Your name cannot say")');await nl.fill('input[name=name]','Nick Solo');await nl.waitForSelector(nameErr,{state:'detached'});
+ await nl.fill('input[name=business_name]','Nick Licensed Plumbing');await nl.waitForSelector(bizErr+':has-text("only licensed contractors may say that")');
+ if(await nl.locator(nameErr).count())throw new Error('the name field warns about the business name');
+ await nl.hover('.submit-wrap');await nl.waitForSelector('.submit-tip:visible:has-text("only licensed contractors may say that")');
+ // the server refuses it as well (the form is sent past the dimmed button), and nothing is saved
+ await nl.evaluate(()=>document.querySelector('input[name=agree]').closest('form').requestSubmit());
+ await nl.waitForSelector('div.err[role=alert]:has-text("only licensed contractors may say that")',{timeout:30000});
+ const nid=sql("select id from auth.users where email='nolic@test.local'");
+ if(sql(`select count(*) from pros where id='${nid}'`)!=='0')throw new Error('a business name that claims a license was saved');
+ // look-alike tricks are caught too
+ for(const t of ['Nick L1c 1045001','Nick L1c1045001','Nick C.S.L.B. Repairs','Nick Licen\u200Bsed Plumbing','Nick B0nded Repairs']){await nl.fill('input[name=business_name]','Nick Repairs');await nl.waitForSelector(bizErr,{state:'detached'});await nl.fill('input[name=business_name]',t);await nl.waitForSelector(bizErr+':has-text("only licensed contractors")');}
+ // letters that only look Latin and a two-letter name stop the button and say why
+ const tip=async(re)=>{await nl.hover('.submit-wrap');await nl.waitForFunction((r)=>new RegExp(r).test(document.querySelector('.submit-tip')?.textContent||''),re.source);};
+ const off=async(why)=>{if(!(await nl.locator('button:has-text("Create my profile")').isDisabled()))throw new Error('the button is not stopped: '+why);};
+ await nl.fill('input[name=business_name]','Nick \uA4E1\uA4F2\uA4DA Repairs');await tip(/Latin letters, digits and common signs/);await off('look-alike letters');
+ await nl.fill('input[name=business_name]','NR');await tip(/at least 3 letters/);await off('two-letter business name');
+ // the description cannot say it either: under the field, on the button and by the server
+ const bioErr='label:has(textarea[name=bio]) .err';
+ await nl.fill('input[name=business_name]',"Nick's Fix-It Shop");await nl.waitForSelector(bizErr,{state:'detached'});
+ await nl.fill('textarea[name=bio]','\uA731ink and drain repairs');await nl.waitForSelector(bioErr+':has-text("only look Latin")');await off('look-alike letters in the description');
+ await nl.fill('textarea[name=bio]','Licensed and bonded handyman, 20 years');await nl.waitForSelector(bioErr+':has-text("your description, experience, skills and area cannot claim a license")');await tip(/description, experience, skills and area cannot claim/);
+ await nl.evaluate(()=>document.querySelector('input[name=agree]').closest('form').requestSubmit());
+ await nl.waitForSelector('div.err[role=alert]:has-text("your description, experience, skills and area cannot claim a license")',{timeout:30000});
+ if(sql(`select count(*) from pros where id='${nid}'`)!=='0')throw new Error('a description that claims a license was saved');
+ // honest words pass: not licensed, worked for a licensed contractor, "contract" alone
+ await nl.fill('textarea[name=bio]','Not licensed. I worked for a licensed contractor for 8 years. Small repairs, no contract needed, done by me alone.');await nl.waitForSelector(bioErr,{state:'detached'});
+ await nl.click('button:has-text("Create my profile")');await nl.waitForURL(/account/);
+ if(sql(`select business_name from pros where id='${nid}'`)!=="Nick's Fix-It Shop")throw new Error('business name not saved');
+ {const sl=sql(`select slug from pros where id='${nid}'`);await nl.goto(B+'/pro/'+sl);if(!/NICK'S FIX-IT SHOP/.test(await nl.textContent('.pco')))throw new Error('business name not in the page header');
+  const tx=await nl.textContent('body');if(!/I worked for a licensed contractor for 8 years/.test(tx))throw new Error('the honest description is not on the page');if(!/done by Nick alone/.test(tx))throw new Error('no "done by Nick alone" line');if(!/No contractor license/.test(tx))throw new Error('no license label');
+  const ld=JSON.parse(await nl.locator('script[type="application/ld+json"]').first().textContent());if(ld.name!=="Nick's Fix-It Shop"||ld.founder?.name!=='Nick Solo')throw new Error('structured data: '+ld.name+' / '+JSON.stringify(ld.founder));
+  const vc=await (await nl.request.get(B+'/api/vcard/'+sl)).text();if(!vc.includes("ORG:Nick's Fix-It Shop"))throw new Error('vCard has no business name');
+  await nl.goto(B+'/search?trade=plumbing');const card=nl.locator('a.card.pc:has-text("Nick\'s Fix-It Shop")').first();if(!(await card.count()))throw new Error('business name not on the search card');
+  if(!/No contractor license/.test(await card.textContent()))throw new Error('no license label on the search card');
+  await nl.goto(B+'/callback?pro='+sl);await nl.waitForSelector('.lic-tag.none:has-text("No contractor license")');
+  await nl.goto(B+'/account/card');await nl.waitForSelector('.bc-who:has-text("Nick\'s Fix-It Shop")');await nl.waitForSelector('.bc-nolic:has-text("Not a licensed contractor")');
+  await nl.screenshot({path:__dirname+'/out-solo-card.png'});
+  // the short address is printed on the card: it never says "licensed" (the old one stays)
+  await nl.fill('input[name=handle]','nick-licensed');await nl.click('button:has-text("Save address")');await nl.waitForSelector('.err:has-text("Your short address cannot say")');
+  if(sql(`select slug from pros where id='${nid}'`)!==sl)throw new Error('a short address that claims a license was saved');}
+ step('a one-person business without a license: "Licensed" in its business name is refused under the field, on the button and by the server; the form also catches L1c, L1c1045001, C.S.L.B., hidden characters and B0nded (the database test covers the server for them); a person\'s name never says it (form); look-alike letters and a two-letter name stop the button; the description cannot say it (form and server) and cannot use letters that only look Latin, while honest words pass ("Not licensed", "worked for a licensed contractor", "no contract"); the short address cannot say it; the business name shows on its page with "done by Nick alone", on the search card, in Google data and the vCard and on the card preview, and the page, search card, call-back page and card say there is no license');
+ if(sql(`select coalesce(license_no,'none') from pros where id='${nid}'`)!=='none')throw new Error('unlicensed pro not created');
  step('a plumber without a license can join for jobs under $1,000; a kitchen sink at $775 is fine, $1,200 turns red; with a water heater replacement ticked the button is dimmed and says why');
  {const mn=await user(b,'mini@test.local','Mia Minimal');await mn.goto(B+'/join/pro');await mn.fill('input[name=name]','Mia Minimal');
   await mn.waitForSelector('.submit-wrap.blocked',{timeout:10000});if(await mn.locator('.draft-note').count())throw new Error('fresh form says a draft was kept');
@@ -416,6 +461,25 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await an.goto(B+'/pro/max');await an.waitForSelector('a.lic-tag.ok[href*="cslb.ca.gov"]');
   const un=sql("select slug from pros where license_status<>'verified' and company_id is null and status='verified' and is_demo is not true limit 1");
   if(un){await an.goto(B+'/pro/'+un);await an.waitForSelector('.lic-tag.none:has-text("No contractor license")');}
+  await s.goto(B+'/account/profile');await s.fill('input[name=business_name]','Max Licensed Plumbing');if(await s.locator('label .err:has-text("only licensed contractors")').count())throw new Error('claim warning for a checked license');
+  await s.click('button:has-text("Save changes")');await s.waitForSelector('.okmsg');if(sql("select business_name from pros where slug='max'")!=='Max Licensed Plumbing')throw new Error('licensed pro business name not saved');
+  await an.goto(B+'/pro/max');if(!/MAX LICENSED PLUMBING/.test(await an.textContent('.pco')))throw new Error('business name not on the licensed pro page');
+  // a person's name never says it, even with a checked license (the license is its own badge)
+  await s.goto(B+'/account/profile');const mxName=await s.inputValue('input[name=name]');await s.fill('input[name=name]','Max Licensed');await s.waitForSelector('label:has(input[name=name]) .err:has-text("Your name cannot say")');
+  await s.fill('input[name=name]',mxName);await s.waitForSelector('label:has(input[name=name]) .err',{state:'detached'});
+  // when the license is no longer checked, clients do not see a business name that says "Licensed", and the form says why
+  // the same for a description written while licensed
+  const mxLic=sql("select license_status from pros where slug='max'"),mxBio=sql("select coalesce(bio,'') from pros where slug='max'");
+  sql("update pros set bio='Licensed and bonded plumber, 20 years.' where slug='max'");sql("update pros set license_status='expired' where slug='max'");
+  try{await an.goto(B+'/pro/max');const pc=await an.textContent('.pco');if(/LICENSED/.test(pc)||!/INDEPENDENT/.test(pc))throw new Error('expired license still shows "Licensed": '+pc);
+   if((await an.content()).includes('Licensed and bonded plumber'))throw new Error('expired license: the page (or its Google data) still shows the "Licensed" description');
+   await s.goto(B+'/account/profile');await s.waitForSelector('label:has(input[name=business_name]) .err:has-text("Clients do not see this business name now")');
+   await s.waitForSelector('label:has(textarea[name=bio]) .err:has-text("Clients do not see this text now")');}
+  finally{sql(`update pros set license_status='${mxLic}' where slug='max'`);sql(`update pros set bio='${mxBio.replace(/'/g,"''")}' where slug='max'`);}
+  await s.goto(B+'/account/profile');await s.fill('input[name=business_name]','');await s.click('button:has-text("Save changes")');for(let i=0;i<30&&sql("select coalesce(business_name,'') from pros where slug='max'")!=='';i++)await s.waitForTimeout(300);
+  if(sql("select coalesce(business_name,'') from pros where slug='max'")!=='')throw new Error('business name not cleared');
+  await an.goto(B+'/pro/max');if(!/INDEPENDENT/.test(await an.textContent('.pco')))throw new Error('"Independent" not back after clearing the business name');
+  step('a pro with a checked license may write "Licensed" in the business name (never in a person\'s name); after the license lapses clients do not see it (nor a "Licensed" description, also in Google data) and the form says why under each field; clearing it brings back "Independent"');
   if(!/^\d{5,8}$/.test(sql("select pro_license from quotes where pro_id=(select id from pros where slug='max') order by created_at desc limit 1")))throw new Error('quote has no license number');
   await an.goto(B+'/rules');await an.waitForSelector('#messages');await an.waitForSelector('#limits');await an.goto(B+'/privacy');if(!/Phone and location/.test(await an.textContent('main'))||!/Resend \(email notifications\)/.test(await an.textContent('main')))throw new Error('privacy text not updated');
   await an.close();step('license line: CSLB number with a link or “No contractor license”; quotes keep the license number; rules for messages, problems and appeals; privacy covers phone and location');}

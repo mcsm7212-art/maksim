@@ -5,6 +5,7 @@ import { getMe } from '@/lib/auth';
 import { namesMatch } from '@/lib/names';
 import { badText, cleanWordsError, ENGLISH_ONLY, nonLatin, notEnglish } from '@/lib/clean-words';
 import { licenseNeeded, serviceById, slugify, TRADES, type Tier, type Trade } from '@/lib/catalog';
+import { CLAIM_ERROR, LETTERS_ERROR, NAME_CLAIM_ERROR, TEXT_CLAIM_ERROR, TEXT_LETTERS_ERROR, TRADE_CLAIM_ERROR, claimsLicense, lookAlikeLetters, oddLetters, textClaimsLicense } from '@/lib/claims';
 import { accentFromUniform, isHex } from '@/lib/colors';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -70,10 +71,11 @@ function customOf(f: FormData) {
     .filter((x) => x.name.length >= 3).slice(0, 60);
 }
 // Rude words anywhere clients can see, or non-Latin own trade / jobs: refused before saving (the database refuses them too).
+const skillsOf = (f: FormData) => str(f, 'skills', 300).split(',').map((x) => x.trim()).filter(Boolean).slice(0, 12);
 function wordsProblem(f: FormData): string | null {
   const g = (k: string) => f.getAll(k).map(String).join(' ');
-  if (badText([g('name'), g('custom_trade'), g('bio'), g('experience'), g('skills'), g('custom_name'), g('custom_cat')].join(' '))) return 'Please remove rude or offensive words. Clients see this text.';
-  if (nonLatin([g('name'), g('area'), g('languages')].join(' ')) || ['custom_trade', 'bio', 'experience', 'skills'].some((k) => notEnglish(g(k)))
+  if (badText([g('name'), g('business_name'), g('custom_trade'), g('bio'), g('experience'), g('skills'), g('custom_name'), g('custom_cat')].join(' '))) return 'Please remove rude or offensive words. Clients see this text.';
+  if (nonLatin([g('name'), g('business_name'), g('area'), g('languages')].join(' ')) || ['custom_trade', 'bio', 'experience', 'skills'].some((k) => notEnglish(g(k)))
     || [...f.getAll('custom_name'), ...f.getAll('custom_cat')].map(String).some((x) => notEnglish(x))) return ENGLISH_ONLY;
   return null;
 }
@@ -108,6 +110,18 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   if (!f.get('agree')) return { error: 'Tick the box to agree to the Terms of Use' };
   if (hoursOf(f, null).some((h) => h.end_time <= h.start_time)) return { error: 'Set your working days and hours.' };
   const wp = wordsProblem(f); if (wp) return { error: wp };
+  // A one-person business shows its name instead of "Independent" (a technician works under the company's name).
+  const biz = invite ? '' : str(f, 'business_name', 60);
+  if (biz && biz.length < 3) return { error: 'A business name has at least 3 letters.' };
+  if ([name, biz, ownTrade].some((x) => oddLetters(x))) return { error: LETTERS_ERROR };
+  // The description, experience, skills and area: no letters of other scripts that only look Latin.
+  const texts = [str(f, 'bio', 300), str(f, 'experience', 2000), str(f, 'area', 60), ...skillsOf(f)];
+  if (texts.some((x) => lookAlikeLetters(x))) return { error: TEXT_LETTERS_ERROR };
+  // A new profile has no checked license yet, so neither the name nor the rest may claim one (the database refuses it too).
+  if (claimsLicense(name)) return { error: NAME_CLAIM_ERROR };
+  if (claimsLicense(biz)) return { error: CLAIM_ERROR };
+  if (claimsLicense(ownTrade)) return { error: TRADE_CLAIM_ERROR };
+  if (texts.some((x) => textClaimsLicense(x))) return { error: TEXT_CLAIM_ERROR };
   if (license && !/^\d{5,8}$/.test(license)) return { error: 'A CSLB license number has 5 to 8 digits.' };
   // The pro chose not to send the number for the check: it is not saved, the profile works as unlicensed.
   if (license && !f.get('license_review')) license = '';
@@ -134,10 +148,10 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   const work = f.getAll('work_url').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 24);
   const uniform = isHex(f.get('uniform')) ? String(f.get('uniform')) : null;
   const { error } = await insertWithSlug('pros', name, (slug) => sb.from('pros').insert({
-    id: me.id, slug, display_name: name, trade, custom_trade: ownTrade || null, tiers,
+    id: me.id, slug, display_name: name, business_name: biz || null, trade, custom_trade: ownTrade || null, tiers,
     years_exp: Number(str(f, 'years')) || 0, area: str(f, 'area', 60), ...serviceArea(f), bio: str(f, 'bio', 300),
     experience: str(f, 'experience', 2000) || null,
-    skills: str(f, 'skills', 300).split(',').map((x) => x.trim()).filter(Boolean).slice(0, 12),
+    skills: skillsOf(f),
     languages: str(f, 'languages', 120).split(',').map((s) => s.trim()).filter(Boolean),
     license_no: license || null, license_status: license ? 'pending' : 'none', insured: Boolean(f.get('insured')), ext_links: ext.links,
     photo_url: photo || null, uniform_color: uniform, ...((fg) => ({ figure_url: fg.url, accent: fg.url && fg.accent ? fg.accent : accentFromUniform(uniform) }))(figureOf(f, me.id, null)),
@@ -173,7 +187,7 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
   if (!me) redirect('/login?next=/account/profile');
   if (!me.pro) redirect('/join/pro');
   const sb = await supabaseServer();
-  const { data: cur } = await sb.from('pros').select('trade, photo_url, figure_url, accent, license_no, license_status, company_id').eq('id', me.id).single();
+  const { data: cur } = await sb.from('pros').select('display_name, business_name, trade, photo_url, figure_url, accent, license_no, license_status, company_id, bio, experience, skills, area').eq('id', me.id).single();
   const trade = cur!.trade as Trade;
   const name = str(f, 'name', 60);
   const tiers = ['standard'] as Tier[]; // one price per job; levels are no longer used
@@ -187,14 +201,31 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
   // The license the pro works under now: their own checked one, or their company's once the company is verified.
   // An own number being checked, or a company being checked, lets license jobs be added; they wait until then.
   const licOk = Boolean((await sb.rpc('pro_license_no', { p: me.id })).data);
+  // A technician works under the company's name: the field is not in the form, and a saved business name stays.
+  const biz = cur!.company_id ? (cur!.business_name ?? null) : (str(f, 'business_name', 60) || null);
+  if (biz && biz.length < 3) return { error: 'A business name has at least 3 letters.' };
+  // Only a changed text is checked, like in the database: an older text never blocks editing the rest.
+  if ((name !== cur!.display_name && oddLetters(name)) || (biz !== (cur!.business_name ?? null) && oddLetters(biz))) return { error: LETTERS_ERROR };
+  if (name !== cur!.display_name && claimsLicense(name)) return { error: NAME_CLAIM_ERROR };
+  if (!licOk && biz !== (cur!.business_name ?? null) && claimsLicense(biz)) return { error: CLAIM_ERROR };
+  // The description, experience, skills and area are saved only when changed, so an older text stays exactly as it was
+  // (also when the form would cut it or split its skills differently); only new text is checked, and only new skills.
+  const same = (k: string, was: string | null) => String(f.get(k) ?? '').trim() === (was ?? '').trim();
+  const wasSkills = (cur!.skills ?? []) as string[];
+  const keep = { bio: same('bio', cur!.bio), experience: same('experience', cur!.experience), area: same('area', cur!.area), skills: same('skills', wasSkills.join(', ')) };
+  const fresh = [keep.bio ? '' : str(f, 'bio', 300), keep.experience ? '' : str(f, 'experience', 2000), keep.area ? '' : str(f, 'area', 60),
+    ...(keep.skills ? [] : skillsOf(f).filter((x) => !wasSkills.includes(x)))];
+  if (fresh.some((x) => lookAlikeLetters(x))) return { error: TEXT_LETTERS_ERROR };
+  if (!licOk && fresh.some((x) => textClaimsLicense(x))) return { error: TEXT_CLAIM_ERROR };
   const lp = licenseProblem(services, custom, licOk || Boolean(cur!.license_no) || Boolean(cur!.company_id)); if (lp) return { error: lp };
   const newPhoto = str(f, 'photo_override', 500) || str(f, 'photo_url', 500);
   const fg = figureOf(f, me.id, cur!.figure_url);
   const uniform = isHex(f.get('uniform')) ? String(f.get('uniform')) : null;
   const { error } = await sb.from('pros').update({
-    display_name: name, tiers, years_exp: Number(str(f, 'years')) || 0, area: str(f, 'area', 60), ...serviceArea(f), bio: str(f, 'bio', 300),
-    experience: str(f, 'experience', 2000) || null,
-    skills: str(f, 'skills', 300).split(',').map((x) => x.trim()).filter(Boolean).slice(0, 12),
+    display_name: name, business_name: biz, tiers, years_exp: Number(str(f, 'years')) || 0, ...serviceArea(f),
+    ...(keep.bio ? {} : { bio: str(f, 'bio', 300) }), ...(keep.area ? {} : { area: str(f, 'area', 60) }),
+    ...(keep.experience ? {} : { experience: str(f, 'experience', 2000) || null }),
+    ...(keep.skills ? {} : { skills: skillsOf(f) }),
     languages: str(f, 'languages', 120).split(',').map((x) => x.trim()).filter(Boolean),
     insured: Boolean(f.get('insured')), uniform_color: uniform, figure_url: fg.url,
     // the full-height photo sets its own glow colour; without it the page uses the work-clothes colour
@@ -224,7 +255,9 @@ export async function registerCompany(_p: JoinState, f: FormData): Promise<JoinS
   if (badText([name, str(f, 'about', 2000), str(f, 'city', 60)].join(' '))) return { error: 'Please remove rude or offensive words. Clients see this text.' };
   if (nonLatin([name, str(f, 'city', 60)].join(' ')) || notEnglish(str(f, 'about', 2000))) return { error: ENGLISH_ONLY };
   if (!(trade in TRADES)) return { error: 'Choose the main trade.' };
-  if (trade !== 'handyman' && !license) return { error: 'A CSLB license number is required.' };
+  // A company is a team, and a team needs a CSLB license even for small jobs (CSLB bulletin 24-07), whatever the trade.
+  // Without a license one person joins as a pro with a business name (see the note on the company sign-up page).
+  if (!license) return { error: 'A CSLB license number is required.' };
   if (license && !/^\d{5,8}$/.test(license)) return { error: 'A CSLB license number has 5 to 8 digits.' };
   if (!isLive()) return { demo: true };
 

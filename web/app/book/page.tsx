@@ -108,7 +108,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       {svc && GAS_SERVICES.has(svc.id) && <GasAlert t={tr} more />}
       {pro && <div className="card pc" style={{ marginBottom: 16 }}>
         <span className="fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>
-        <span><b>{pro.name}</b><br /><span className="mu sm">{pro.company?.name ?? tr('Independent pro')}{pro.rating != null && pro.reviewCount > 0 ? ` · ★ ${pro.rating.toFixed(1)}` : ''}</span></span>
+        <span><b>{pro.name}</b><br /><span className="mu sm">{pro.company?.name ?? pro.businessName ?? tr('Independent pro')}{pro.rating != null && pro.reviewCount > 0 ? ` · ★ ${pro.rating.toFixed(1)}` : ''}</span></span>
         <Link href={`/pro/${pro.slug}`} className="btn ghost sm side">{tr('Profile')}</Link>
       </div>}
       {/* California: before a client books a pro without a checked license, say plainly what that pro may take. */}

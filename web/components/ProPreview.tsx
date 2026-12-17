@@ -7,7 +7,7 @@ import HeroJobs from './HeroJobs';
 import { useLang, useT } from './I18n';
 import { yearsWord } from '@/lib/i18n-base';
 
-export type PreviewData = { name: string; trade: Trade; area: string; years: number; languages: string; bio: string; experience: string; skills: string; photo: string | null; figure: string | null; accent: string; customTrade?: string; jobs?: { id: string; name: string; price: number }[] };
+export type PreviewData = { name: string; businessName?: string; trade: Trade; area: string; years: number; languages: string; bio: string; experience: string; skills: string; photo: string | null; figure: string | null; accent: string; customTrade?: string; jobs?: { id: string; name: string; price: number }[] };
 const BIG: Record<Trade, string> = { plumbing: 'PLUMBING', electrical: 'ELECTRICAL', handyman: 'HANDYMAN', construction: 'CONSTRUCTION', other: '' };
 
 /** "This is how clients will see your page": the top of the pro page built from what is typed in the form, before saving. */
@@ -31,7 +31,7 @@ export default function ProPreview({ d, onClose, onMirror, busy }: { d: PreviewD
               <div style={{ minWidth: 0 }}>
                 <div className="eyerow"><i />{t('Your pro. Their reputation.')}</div>
                 <h1 className="pname">{d.name || t('Your name')}</h1>
-                <span className="pco" style={{ ['--pl' as string]: Math.max(8, ...[t('INDEPENDENT'), d.trade === 'other' ? d.customTrade ?? '' : t(BIG[d.trade])].join(' ').split(/\s+/).map((w) => w.length)) + 1 }}>{t('INDEPENDENT')}<br />{d.trade === 'other' ? (d.customTrade ?? '').toUpperCase() : t(BIG[d.trade])}<b>.</b></span>
+                <span className="pco" style={{ ['--pl' as string]: Math.max(8, ...[d.businessName ? d.businessName.toUpperCase() : t('INDEPENDENT'), d.trade === 'other' ? d.customTrade ?? '' : t(BIG[d.trade])].join(' ').split(/\s+/).map((w) => w.length)) + 1 }}>{d.businessName ? d.businessName.toUpperCase() : t('INDEPENDENT')}<br />{d.trade === 'other' ? (d.customTrade ?? '').toUpperCase() : t(BIG[d.trade])}<b>.</b></span>
                 <p className="ptag">{t('Behind every rating is a job.')}<br />{t('Behind every job is a person.')}</p>
                 {d.area && <div className="locline">📍 {d.area} · San Francisco Bay Area</div>}
                 <HeroJobs title={t('Popular jobs')} from={t('from')} jobs={d.jobs ?? []} />

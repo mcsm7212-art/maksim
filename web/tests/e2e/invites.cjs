@@ -45,7 +45,8 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     const olga = await user(b, em('olga'), 'Olga Owner'); const bob = await user(b, em('bob'), 'Bob Owner');
     sql(`insert into companies (slug, name, trade, accent, base_theme, status, owner_id) values ('alpha-${R}','Alpha Plumbing','plumbing','#2F6FDB','dark','verified','${uid('olga')}'),('bravo-${R}','Bravo Rooter','plumbing','#C6362D','dark','verified','${uid('bob')}')`);
     const A = sql(`select id from companies where slug='alpha-${R}'`), Bc = sql(`select id from companies where slug='bravo-${R}'`);
-    sql(`update companies set license_no='1000001' where id='${Bc}'`); // Bravo is verified and licensed, Alpha has no license
+    // both are verified with a license NovaFides checked: technicians join only such a company (0071)
+    sql(`update companies set license_no='1000001' where id='${Bc}'`); sql(`update companies set license_no='1000002' where id='${A}'`);
     sql(`insert into company_members (company_id, profile_id, role) values ('${A}','${uid('olga')}','owner'),('${Bc}','${uid('bob')}','owner')`);
     sql(`update profiles set role='company' where id in ('${uid('olga')}','${uid('bob')}')`);
     const inv = (co, role, extra = '') => sql(`insert into company_invites (company_id, role${extra ? ', email' : ''}) values ('${co}', '${role}'${extra ? `, '${extra}'` : ''}) returning code`).split('\n')[0];
@@ -100,8 +101,13 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     chk(/already in another company office/.test(t) && await olga.locator('button:has-text("Join")').count() === 0, 'owner of Alpha opens a Bravo link: "already in another company office", no button', t);
 
     // 4. Moving to Bravo: warned, the old team is left the usual way (its office told, open visits back to it).
+    //    His Alpha visit was booked while Alpha was checked. Then Alpha's license is being checked again, so Ivan has no
+    //    license to work under: his water heater job waits for one, and joining Bravo (license checked) switches it on.
     const bk = sql(`insert into bookings (client_id, pro_id, company_id, service_id, starts_at, status, address) values ('${uid('cara')}','${uid('ivan')}','${A}','faucet-replacement', now() + interval '3 days', 'confirmed', '1 Test St') returning id`).split('\n')[0];
     sql(`insert into pro_services (pro_id, service_id, price, active, needs_approval) values ('${uid('ivan')}','tank-water-heater-replacement',2400,false,true)`);
+    chk(sql(`select company_id from bookings where id='${bk}'`) === A, 'his visit was booked as an Alpha job');
+    sql(`update companies set status='pending' where id='${A}'`);
+    chk(sql(`select coalesce(pro_license_no('${uid('ivan')}'),'none')`) === 'none', 'while Alpha is being checked again, Ivan has no license to work under');
     const b1 = inv(Bc, 'technician');
     await ivan.goto(B + '/invite/' + b1); t = await main(ivan);
     chk(/You are on the Alpha Plumbing team now/.test(t) && await ivan.locator('button:has-text("Leave Alpha Plumbing and join Bravo Rooter")').count() === 1, 'Bravo link: warns about leaving Alpha, button says so', t);
@@ -111,6 +117,7 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     chk(sql(`select coalesce(pro_id::text,'none')||'|'||status from bookings where id='${bk}'`) === 'none|assigning', 'his open Alpha visit went back to the Alpha office');
     chk(sql(`select active||'|'||needs_approval from pro_services where pro_id='${uid('ivan')}' and service_id='tank-water-heater-replacement'`) === 'true|false', 'joining licensed Bravo switched on his job that waited for a license');
     chk(sql(`select count(*) from notifications where user_id='${uid('olga')}' and body like 'Ivan Solo left the Alpha Plumbing team%'`) === '1', 'Alpha owner is told he left');
+    sql(`update companies set status='verified' where id='${A}'`);
 
     // 5. Manager invites: owner only, for one email, the owner approves.
     await olga.goto(B + '/business');
@@ -166,10 +173,24 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     await bob.goto(B + '/business'); await bob.click('.wait-mgr:has-text("Pat Office") button:has-text("Approve")'); await bob.waitForURL(/error=/); await bob.waitForSelector('.err');
     chk(/already works in another company office/.test(await main(bob)) && sql(`select string_agg(role, ',') from company_members where profile_id='${uid('pat')}'`) === 'manager', 'second approval refused: Pat manages one office only', await main(bob));
 
-    // 6. A person without a pro profile with a technician link goes to the sign-up form and joins at the end.
-    sql(`update companies set status='pending' where id='${A}'`); // Alpha is still being checked when Nina joins
+    // 6. Technicians join only once NovaFides has checked the company's license: while Alpha is being checked again,
+    //    the office makes no technician links and a link made before says why (nobody joins, no sign-up with it).
     const a3 = inv(A, 'technician');
+    sql(`update companies set status='pending' where id='${A}'`);
+    chk(!sqlAs(uid('olga'), `insert into company_invites (company_id, role) values ('${A}','technician')`).ok, 'while the license is being checked, the office cannot make a technician link');
+    await olga.goto(B + '/business'); t = await main(olga);
+    chk(/You can invite technicians after NovaFides checks your CSLB license/.test(t) && await olga.locator('button:has-text("New technician invite")').count() === 0
+      && await olga.locator('summary:has-text("Add a technician")').count() === 0, 'the office page says technicians come after the license check: no link button, no "Add a technician"', t);
+    chk(!t.includes('/invite/' + a3) && !t.includes('/invite/' + a2), 'technician links made before are not offered while the license is being checked', t);
     const nina = await user(b, em('nina'), 'Nina Newtech');
+    await nina.goto(B + '/invite/' + a3); t = await main(nina);
+    chk(/This company is still being checked/.test(t) && /after NovaFides checks its CSLB license/.test(t) && !/join\/pro/.test(nina.url()), 'a link from a company being checked: "still being checked", no sign-up form', t);
+    await nina.goto(B + '/join/pro?invite=' + a3); t = await main(nina);
+    chk(/Technicians join Alpha Plumbing after NovaFides checks its CSLB license/.test(t) && await nina.locator('input[name=invite]').count() === 0, 'sign-up with that link: the exact reason ("after NovaFides checks its CSLB license") is shown, the form signs up alone', t);
+    sql(`update companies set status='verified' where id='${A}'`);
+    await olga.goto(B + '/business'); t = await main(olga);
+    chk(t.includes('/invite/' + a3) && await olga.locator('summary:has-text("Add a technician")').count() === 1, 'once checked again the office sees its technician links and "Add a technician" again', t);
+    // 7. Once checked again: a person without a pro profile with a technician link goes to the sign-up form and joins at the end.
     await nina.goto(B + '/invite/' + a3); await nina.waitForURL(/join\/pro\?invite/); t = await main(nina);
     chk(/You are joining/.test(t) && /Alpha Plumbing/.test(t) && await nina.locator('input[name=invite]').count() === 1, 'new technician: sign-up form says "You are joining Alpha Plumbing"', t);
     await nina.fill('input[name=name]', 'Nina Newtech'); await nina.setInputFiles('.figfield input[type=file]', IMG('face'));
@@ -178,7 +199,6 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     await nina.waitForURL(/joined=team/, { timeout: 30000 }); t = await main(nina);
     chk(/You joined Alpha Plumbing as a technician/.test(t), 'after sign-up: "You joined Alpha Plumbing as a technician"', t);
     chk(sql(`select c.slug from pros p join companies c on c.id=p.company_id where p.id='${uid('nina')}'`) === `alpha-${R}`, 'Nina is on Alpha');
-    sql(`update companies set status='verified' where id='${A}'`);
     await nina.screenshot({ path: __dirname + '/out-invite-joined.png' });
   } finally { await b.close(); }
   if (errs.length) { console.log('page errors:\n' + errs.join('\n')); process.exit(1); }

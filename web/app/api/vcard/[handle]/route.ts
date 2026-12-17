@@ -11,7 +11,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ handle:
   const url = `${await siteUrl()}/${pro.slug}`;
   const [first, ...rest] = pro.name.split(' ');
   const title = `${tradeLabel(pro)}${pro.license ? ` · CSLB #${pro.license}` : ''}`;
-  const lines = ['BEGIN:VCARD', 'VERSION:3.0', `N:${esc(rest.join(' '))};${esc(first)};;;`, `FN:${esc(pro.name)}`, `ORG:${esc(pro.company?.name ?? 'NovaFides Marketplace')}`,
+  const lines = ['BEGIN:VCARD', 'VERSION:3.0', `N:${esc(rest.join(' '))};${esc(first)};;;`, `FN:${esc(pro.name)}`, `ORG:${esc(pro.company?.name ?? pro.businessName ?? 'NovaFides Marketplace')}`,
     `TITLE:${esc(title)}`, `URL:${url}`, `NOTE:${esc(`Book online, see work photos and reviews: ${url}`)}`];
   if (pro.photoUrl && pro.photoUrl.startsWith('https://')) lines.push(`PHOTO;VALUE=URI:${pro.photoUrl}`);
   if (pro.area) lines.push(`ADR;TYPE=WORK:;;;${esc(pro.area)};CA;;USA`);

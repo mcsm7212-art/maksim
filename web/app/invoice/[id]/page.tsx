@@ -6,6 +6,7 @@ import { getLang, getT } from '@/lib/i18n';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
+import { claimsLicense, cslbNo } from '@/lib/claims';
 import PrintButton from '@/components/PrintButton';
 import { markPaid, sendInvoice, voidInvoice } from '../actions';
 
@@ -20,14 +21,19 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const me = await getMe(); if (!me) redirect(`/login?next=/invoice/${id}`);
   const sb = await supabaseServer();
   const { data: inv } = await sb.from('invoices')
-    .select('*, pro:pros(display_name, license_no, slug), company:companies(name, license_no, city, status), client:profiles!invoices_client_id_fkey(full_name), booking:bookings(address, starts_at)')
+    .select('*, pro:pros(display_name, business_name, company_id, license_no, license_status, slug), company:companies(name, license_no, city, status), client:profiles!invoices_client_id_fkey(full_name), booking:bookings(address, starts_at)')
     .eq('id', id).maybeSingle();
   if (!inv) notFound();
   const i = inv as any;
   const isClient = i.client_id === me.id;
-  const from = i.company?.name ?? i.pro?.display_name ?? 'NovaFides pro';
-  // Only a license NovaFides checked: the pro's own or the checked company's (a typed, unchecked number is not printed).
-  const license = i.pro_id ? ((await sb.rpc('pro_license_no', { p: i.pro_id })).data as string | null) : i.company?.status === 'verified' ? i.company.license_no : null;
+  // Only a license NovaFides checked, of whoever bills: the invoice's company, or the pro's own when the invoice is the pro's
+  // (not the company the pro works for today). A typed, unchecked number is not printed.
+  const license: string | null = i.company_id ? (i.company?.status === 'verified' ? cslbNo(i.company.license_no) : null)
+    : i.pro?.license_status === 'verified' ? cslbNo(i.pro.license_no) : null;
+  // A one-person business bills under its name (as on its page); a name that says "licensed" only with a checked license.
+  // An invoice made for a company keeps that company (also when a client can no longer see it), never the pro's own name.
+  const biz: string | null = !i.company_id && !i.pro?.company_id && i.pro?.business_name && (license || !claimsLicense(i.pro.business_name)) ? i.pro.business_name : null;
+  const from = i.company?.name ?? biz ?? i.pro?.display_name ?? 'NovaFides pro';
   const kindLabel = (k: string) => tr(k === 'labor' ? 'Labor' : k === 'material' ? 'Material' : k === 'fee' ? 'Fee' : 'Discount / credit');
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
@@ -40,7 +46,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
             <span className={`badge ${STATUS_COLOR[i.status]}`}>{tr(i.status === 'draft' ? 'Draft' : i.status === 'sent' ? 'Awaiting payment' : i.status === 'paid' ? 'Paid' : 'Void')}</span>
           </div>
           <div className="sm" style={{ textAlign: 'right' }}>
-            <b>{from}</b>{i.company && i.pro && <><br />{tr('Technician')}: {i.pro.display_name}</>}
+            <b>{from}</b>{i.company && i.pro && <><br />{tr('Technician')}: {i.pro.display_name}</>}{biz && <><br />{i.pro.display_name}</>}
             {license && <><br />CSLB #{license}</>}
             <br /><span className="mu">{tr('Issued')}: {dateLabel(i.issued_at ?? i.created_at, lang)}</span>
             {i.paid_at && <><br /><span className="mu">{tr('Paid')}: {dateLabel(i.paid_at, lang)}</span></>}
