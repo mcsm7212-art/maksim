@@ -39,12 +39,16 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
   if (!co) redirect('/join/company');
   const r = dayRange((await searchParams).day);
   const sb = await supabaseServer();
-  const [{ data: team }, { data: day }, { data: queue }] = await Promise.all([
+  const [{ data: team }, { data: day }, { data: queue }, { data: waiting }] = await Promise.all([
     sb.from('pros').select('id, display_name, slug, online_until, online_area, status').eq('company_id', co.id).eq('status', 'verified').order('display_name'),
     sb.from('bookings').select('*, client:profiles!bookings_client_id_fkey(full_name, phone)').eq('company_id', co.id)
       .gte('starts_at', r.start.toISOString()).lt('starts_at', r.end.toISOString()).neq('status', 'cancelled').order('starts_at'),
     sb.from('bookings').select('*, client:profiles!bookings_client_id_fkey(full_name)').eq('company_id', co.id).in('status', ['assigning', 'requested']).is('pro_id', null).order('created_at'),
+    // A job from an accepted quote waits for the client to pick the time and address: it has no time, so no day shows it.
+    sb.from('bookings').select('id, service_id, pro:pros!bookings_pro_id_fkey(display_name), client:profiles!bookings_client_id_fkey(full_name)').eq('company_id', co.id).eq('status', 'needs_time').order('created_at'),
   ]);
+  // The client picks the time of a job from an accepted quote that has no address yet; an office time would not be kept.
+  const clientPicks = (b: any) => Boolean(b.quote_id) && !String(b.address ?? '').trim();
   const unscheduled = (queue ?? []).filter((b: any) => !b.starts_at || (new Date(b.starts_at) >= r.start && new Date(b.starts_at) < r.end));
   const cols = (team ?? []).map((t: any) => ({ t, jobs: (day ?? []).filter((b: any) => b.pro_id === t.id) }));
   const online = (t: any) => t.online_until && new Date(t.online_until) > new Date();
@@ -78,13 +82,21 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
         {unscheduled.map((b: any) => (
           <form key={b.id} action={assign} className="row2" style={{ alignItems: 'end', borderTop: '1px solid var(--line)', paddingTop: 10 }}>
             <input type="hidden" name="id" value={b.id} />
-            <span className="sm">{svc(b.service_id)} · {b.address}<br /><span className="mu xs">{b.client?.full_name || tr('Client')} · {tr('Preferred')}: {tr(b.day_pref === 'week' ? 'this week' : b.day_pref ?? 'any day')}</span></span>
+            <span className="sm">{svc(b.service_id)}{b.address ? ` · ${b.address}` : ''}<br /><span className="mu xs">{b.client?.full_name || tr('Client')} · {tr('Preferred')}: {tr(b.day_pref === 'week' ? 'this week' : b.day_pref ?? 'any day')}</span></span>
             <span className="chips">
               <select className="inp" name="pro" required defaultValue="" style={{ width: 'auto' }}><option value="" disabled>{tr("Technician…")}</option>{(team ?? []).map((t: any) => <option key={t.id} value={t.id}>{t.display_name}{online(t) ? ` · ${tr('online')}` : ''}</option>)}</select>
-              <input className="inp" type="datetime-local" name="time" required style={{ width: 'auto' }} />
+              {clientPicks(b) ? <span className="mu xs">{tr('The client picks the time and address')}</span> : <input className="inp" type="datetime-local" name="time" required style={{ width: 'auto' }} />}
               <button className="btn sm">{tr("Assign")}</button>
             </span>
           </form>
+        ))}
+      </div>}
+
+      {(waiting ?? []).length > 0 && <div className="card formcard" style={{ marginBottom: 16 }}>
+        <b>{tr('Waiting for the client to pick a time')} ({(waiting ?? []).length})</b>
+        {(waiting ?? []).map((b: any) => (
+          <span key={b.id} className="sm" style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }}>{svc(b.service_id)} · {b.pro?.display_name ?? tr('Unassigned')}<br />
+            <span className="mu xs">{b.client?.full_name || tr('Client')}</span></span>
         ))}
       </div>}
 

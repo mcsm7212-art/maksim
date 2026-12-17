@@ -2735,5 +2735,8 @@ const ES: Record<string, string> = {
 "The license number changed while you were checking it, so nothing was confirmed. Check the new number on the CSLB site and decide again.": "El número de licencia cambió mientras usted lo revisaba, así que no se confirmó nada. Revise el número nuevo en el sitio de CSLB y decida de nuevo.",
 "Client picks time": "El cliente elige la hora",
 "Assign a technician to this job first.": "Primero asigne un técnico a este trabajo.",
+"The client picks the time and address": "El cliente elige la hora y la dirección",
+"Waiting for the client to pick a time": "Esperando a que el cliente elija la hora",
+"This is not a CSLB license number (it has 5 to 8 digits), so the company was not approved. Ask the company for its license number.": "Esto no es un número de licencia CSLB (tiene de 5 a 8 dígitos), así que la empresa no fue aprobada. Pida a la empresa su número de licencia.",
 };
 export default ES;

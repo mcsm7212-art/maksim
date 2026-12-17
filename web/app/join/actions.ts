@@ -224,7 +224,8 @@ export async function registerCompany(_p: JoinState, f: FormData): Promise<JoinS
   if (badText([name, str(f, 'about', 2000), str(f, 'city', 60)].join(' '))) return { error: 'Please remove rude or offensive words. Clients see this text.' };
   if (nonLatin([name, str(f, 'city', 60)].join(' ')) || notEnglish(str(f, 'about', 2000))) return { error: ENGLISH_ONLY };
   if (!(trade in TRADES)) return { error: 'Choose the main trade.' };
-  if (trade !== 'handyman' && license.length < 6) return { error: 'A CSLB license number is required.' };
+  if (trade !== 'handyman' && !license) return { error: 'A CSLB license number is required.' };
+  if (license && !/^\d{5,8}$/.test(license)) return { error: 'A CSLB license number has 5 to 8 digits.' };
   if (!isLive()) return { demo: true };
 
   const me = await getMe();

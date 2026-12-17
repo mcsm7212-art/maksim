@@ -20,7 +20,7 @@ const cslb = (n: string) => `https://www.cslb.ca.gov/OnlineServices/CheckLicense
 const REASON: Record<string, string> = { not_a_customer: 'Not a real customer', extortion: 'Threat or demand', abuse: 'Abuse or hate', personal_data: 'Personal data', competitor: 'Competitor', other: 'Other' };
 
 export default async function Admin({ searchParams }: { searchParams: Promise<{ lic?: string }> }) {
-  const tr = await getT(); const lang = await getLang(); const licChanged = (await searchParams).lic === 'changed';
+  const tr = await getT(); const lang = await getLang(); const licNote = (await searchParams).lic; const licChanged = licNote === 'changed';
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr("Admin")}</h2><p className="mu">{tr("Demo mode.")}</p></div></section>;
   const me = await getMe();
   if (!me) redirect('/login?next=/admin');
@@ -51,6 +51,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     <section className="sec pad"><div className="in">
       <div className="eyebrow">{tr("Moderation")}</div><h2>{tr("Admin")}</h2>
       {licChanged && <p className="card sm" role="alert">{tr('The license number changed while you were checking it, so nothing was confirmed. Check the new number on the CSLB site and decide again.')}</p>}
+      {licNote === 'format' && <p className="card sm" role="alert">{tr('This is not a CSLB license number (it has 5 to 8 digits), so the company was not approved. Ask the company for its license number.')}</p>}
       <p className="mu sm">{tr('{n} verified pros live. Check each license on the CSLB site before approving.', { n: live ?? 0 })}</p>
       <p className="sm"><a href="/lounge?kind=idea">{tr('Ideas for the site from pros')}</a>: {tr('{n} waiting for your answer', { n: ideasOpen ?? 0 })}</p>
 

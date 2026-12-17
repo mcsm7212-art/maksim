@@ -2735,5 +2735,8 @@ const RU: Record<string, string> = {
 "The license number changed while you were checking it, so nothing was confirmed. Check the new number on the CSLB site and decide again.": "Номер лицензии изменился, пока вы его проверяли, поэтому ничего не подтверждено. Проверьте новый номер на сайте CSLB и решите заново.",
 "Client picks time": "Клиент выбирает время",
 "Assign a technician to this job first.": "Сначала назначьте техника на этот заказ.",
+"The client picks the time and address": "Время и адрес выбирает клиент",
+"Waiting for the client to pick a time": "Ждём, когда клиент выберет время",
+"This is not a CSLB license number (it has 5 to 8 digits), so the company was not approved. Ask the company for its license number.": "Это не номер лицензии CSLB (в нём от 5 до 8 цифр), поэтому компания не подтверждена. Попросите у компании номер её лицензии.",
 };
 export default RU;

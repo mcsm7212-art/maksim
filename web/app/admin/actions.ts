@@ -110,6 +110,8 @@ async function reviewPro(f: FormData, ok: boolean) {
 }
 async function reviewCompany(f: FormData, ok: boolean) {
   const sb = await admin(); const lic = s(f, 'lic');
+  // Only a number of 5 to 8 digits is a CSLB license (the database counts no other), so such a company is not approved.
+  if (ok && lic && !/^\d{5,8}$/.test(lic)) redirect('/admin?lic=format');
   if (ok) {
     // approved with the license number the admin checked; a company that changed it meanwhile stays waiting
     if (!(await ifLicense(() => sb.from('companies').update({ status: 'verified' }).eq('id', s(f, 'id')).eq('status', 'pending'), lic))) {

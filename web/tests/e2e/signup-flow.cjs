@@ -14,8 +14,9 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
 (async()=>{sql('truncate auth.users, public.companies, public.notifications cascade');sql("insert into storage.buckets (id, name, public) values ('photos','photos',true) on conflict do nothing");await fetch('http://127.0.0.1:54324/api/v1/messages',{method:'DELETE'});const b=await chromium.launch();try{
  // company owner
  const o=await user(b,'owner@test.local','Dana Owner');step('owner signed in by email code');
- await o.goto(B+'/join/company');await o.fill('input[name=name]','Peninsula Pipe Co');await o.fill('input[name=license]','1045001');await o.fill('input[name=city]','Redwood City');await o.fill('textarea[name=about]','Plumbing company for test.');
- await o.check('input[name=agree]');await o.click('button:has-text("Register company")');await o.waitForURL(/business/);step('company registered → business page');
+ await o.goto(B+'/join/company');await o.fill('input[name=name]','Peninsula Pipe Co');await o.fill('input[name=license]','123456789');await o.fill('input[name=city]','Redwood City');await o.fill('textarea[name=about]','Plumbing company for test.');
+ await o.check('input[name=agree]');await o.click('button:has-text("Register company")');await o.waitForSelector('text=A CSLB license number has 5 to 8 digits.');
+ await o.fill('input[name=license]','1045001');await o.check('input[name=agree]');await o.click('button:has-text("Register company")');await o.waitForURL(/business/);step('a 9-digit license number is refused (a CSLB license has 5 to 8 digits); company registered → business page');
  const a=await user(b,'admin@test.local','Ada Admin');sql("update profiles set role='admin' where id=(select id from auth.users where email='admin@test.local')");
  await a.goto(B+'/admin');await a.click('form:has-text("Peninsula Pipe Co") button:has-text("Approve")');await a.waitForTimeout(800);
  if(sql("select status from companies")!=='verified')throw new Error('admin approve company failed');step('admin approved the company with a button');
@@ -62,6 +63,19 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await col.locator('button:has-text("On the way")').click();await o.waitForTimeout(800);await o.reload();
  if(!(await o.locator('.bcol:has-text("Tom Tech")').textContent()).includes('Start'))throw new Error('status not updated on board');
  await o.screenshot({path:D+'e_board.png',fullPage:true});step('day board: office assigned today job to Tom, marked him on the way');
+ // a job from an accepted quote whose technician left before the client picked the time: the board asks the office no time,
+ // and after the office gives it to Tom it stays on the board, waiting for the client
+ {const co=sql("select id from companies where slug='peninsula-pipe-co'"),cl=sql("select id from auth.users where email='client@test.local'"),tom=sql("select id from pros where display_name='Tom Tech'");
+  const cv=sql(`select id from conversations where client_id='${cl}' limit 1`)||sql(`with x as (insert into conversations (client_id, pro_id) values ('${cl}','${tom}') returning id) select id from x`);
+  const q=sql(`with x as (insert into quotes (conversation_id, pro_id, client_id, service_id, title, total, status) values ('${cv}','${tom}','${cl}','faucet-replacement','Faucet swap',350,'accepted') returning id) select id from x`);
+  sql(`select set_config('nf.accepting_quote','${q}',false); insert into bookings (client_id, company_id, service_id, status, chosen_by, price_estimate, quote_id) values ('${cl}','${co}','faucet-replacement','assigning','office',350,'${q}')`);
+  await o.goto(B+'/business/board');const qf=o.locator('.formcard form:has-text("The client picks the time and address")');await qf.waitFor();
+  if(await qf.locator('input[name=time]').count())throw new Error('board asks for a time the client picks');
+  await qf.locator('select[name=pro]').selectOption({label:'Tom Tech'});await qf.locator('button:has-text("Assign")').click();await o.waitForTimeout(900);await o.reload();
+  await o.waitForSelector('text=Waiting for the client to pick a time (1)');if(!(await o.locator('.formcard:has-text("Waiting for the client to pick a time")').textContent()).includes('Tom Tech'))throw new Error('waiting job shows no technician');
+  if(sql(`select status||'/'||coalesce(starts_at::text,'none') from bookings where quote_id='${q}'`)!=='needs_time/none')throw new Error('quoted job is not waiting for the client');
+  sql(`update bookings set status='cancelled' where quote_id='${q}'`);
+  step('a quoted job whose tech left: the board asks no time, the office gives it to Tom, it waits for the client to pick a time and stays on the board');}
  // the pro adds job details under a work photo: what was done, the price, where, when
  await s.goto(B+'/account');await s.locator('details.desk-photos > summary').click();await s.locator('.pd-edit > summary').first().click();const pf=s.locator('.pd-form').first();
  await pf.locator('input[name=title]').fill('50-gallon water heater replacement');if(await pf.locator('select[name=service]').inputValue()!=='tank-water-heater-replacement')throw new Error('job type not picked from the title');await pf.locator('input[name=price]').fill('2,400');await pf.locator('input[name=city]').fill('San Jose');

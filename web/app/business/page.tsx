@@ -85,7 +85,9 @@ export default async function Business({ searchParams }: { searchParams: Promise
                   <option value="" disabled>{tr("Choose…")}</option>
                   {techs.filter((t) => t.id !== b.pro?.id).map((t) => <option key={t.id} value={t.id}>{t.display_name}{t.online_until && new Date(t.online_until) > new Date() ? ` · ${tr('online')}` : ''}</option>)}
                 </select></label>
-              {!b.starts_at && <label className="f">{tr("Arrival time")}<input className="inp" type="datetime-local" name="time" /></label>}
+              {!b.starts_at && (b.quote_id && !String(b.address ?? '').trim()
+                ? <span className="mu xs">{tr('The client picks the time and address')}</span>
+                : <label className="f">{tr("Arrival time")}<input className="inp" type="datetime-local" name="time" /></label>)}
               <button className="btn">{tr(b.pro && b.chosen_by === 'client' ? 'Send proposal' : 'Save')}</button>
             </form>
             {b.status === 'requested' && b.pro && <ActionForm action={setStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value="confirmed" /><button className="btn ghost sm">{tr("Confirm for the technician")}</button></ActionForm>}
