@@ -13,15 +13,29 @@ language sql stable security definer set search_path = public as $$
 $$;
 grant execute on function public.pro_works_licensed(uuid) to anon, authenticated;
 
--- Does this job need a CSLB license? A permit (the service always needs one, or the pro's photo of this job
--- says one was pulled), or $1,000 or more: the given price, else the pro's own price, else the usual price.
+-- Was the job on a work photo a permit job? The pro says a permit was pulled, or that kind of job always
+-- needs one. (A booking "like this photo" is the same kind of job.)
+create or replace function public.photo_needs_permit(p_photo uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select ph.permit is true or coalesce(s.needs_permit, false)
+                   from public.pro_photos ph left join public.services s on s.id = ph.service_id
+                   where ph.id = p_photo), false);
+$$;
+grant execute on function public.photo_needs_permit(uuid) to anon, authenticated;
+
+-- Does this job need a CSLB license? A permit (the service always needs one, or the job on the photo it
+-- started from was a permit job), or $1,000 or more: the given price, else the pro's own price, else the
+-- usual price, else (a job asked only from a photo) the price on the photo, else the usual price of the
+-- photo's job. The same rule as the booking page (photoNeedsLicense, licenseNeeded).
 create or replace function public.job_needs_license(p_pro uuid, p_service text, p_price numeric, p_photo uuid default null) returns boolean
 language sql stable security definer set search_path = public as $$
   select coalesce((select s.needs_permit from public.services s where s.id = p_service), false)
-      or coalesce((select ph.permit from public.pro_photos ph where ph.id = p_photo and ph.pro_id = p_pro), false)
+      or public.photo_needs_permit(p_photo)
       or coalesce(nullif(p_price, 0),
                   (select ps.price from public.pro_services ps where ps.pro_id = p_pro and ps.service_id = p_service),
                   (select (s.price_low + s.price_high) / 2 from public.services s where s.id = p_service),
+                  (select nullif(ph.price, 0) from public.pro_photos ph where ph.id = p_photo),
+                  (select (s.price_low + s.price_high) / 2 from public.pro_photos ph join public.services s on s.id = ph.service_id where ph.id = p_photo),
                   0) >= 1000;
 $$;
 grant execute on function public.job_needs_license(uuid, text, numeric, uuid) to anon, authenticated;
@@ -30,6 +44,8 @@ create or replace function public.booking_before_insert() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare co uuid;
 begin
+  -- Only an office proposes another technician (office_assign); a new request never carries one.
+  new.swap_proposed_pro := null;
   if new.pro_id is not null then
     select company_id into co from public.pros where id = new.pro_id and status in ('verified', 'pending');
     if not found then raise exception 'this pro is not available'; end if;
@@ -57,7 +73,7 @@ begin
     if coalesce((select s.needs_permit from public.services s where s.id = new.service_id), false)
        or exists (select 1 from public.bookings b where b.id = new.booking_id
                     and (coalesce((select s.needs_permit from public.services s where s.id = b.service_id), false)
-                         or coalesce((select ph.permit from public.pro_photos ph where ph.id = b.ref_photo_id), false))) then
+                         or public.photo_needs_permit(b.ref_photo_id))) then
       raise exception 'license needed: this job needs a permit, so it needs a CSLB license';
     end if;
   end if;
@@ -73,11 +89,6 @@ begin
   if q.id is null or auth.uid() is null or q.client_id is distinct from auth.uid() then raise exception 'not your quote'; end if;
   if q.status <> 'sent' then raise exception 'quote is no longer open'; end if;
   if q.valid_until is not null and q.valid_until < (now() at time zone 'America/Los_Angeles')::date then raise exception 'quote expired'; end if;
-  -- The license may have lapsed since the quote was sent.
-  if not public.pro_works_licensed(q.pro_id)
-     and (q.total >= 1000 or coalesce((select s.needs_permit from public.services s where s.id = q.service_id), false)) then
-    raise exception 'license needed: this pro has no valid CSLB license for this job now';
-  end if;
   if q.booking_id is not null then
     -- The job may have changed since the quote was sent (another technician, finished, cancelled).
     select * into b from public.bookings where id = q.booking_id for update;
@@ -85,6 +96,14 @@ begin
        or b.status in ('done', 'cancelled') then
       raise exception 'quote is no longer open';
     end if;
+  end if;
+  -- The license may have lapsed since the quote was sent. The quote's total and job type count, and so does
+  -- the job it belongs to (a permit job stays a permit job under another service name).
+  if not public.pro_works_licensed(q.pro_id)
+     and (q.total >= 1000 or coalesce((select s.needs_permit from public.services s where s.id = q.service_id), false)
+          or coalesce((select s.needs_permit from public.services s where s.id = b.service_id), false)
+          or public.photo_needs_permit(b.ref_photo_id)) then
+    raise exception 'license needed: this pro has no valid CSLB license for this job now';
   end if;
   if q.booking_id is null then
     insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, price_estimate, quote_id)
@@ -105,24 +124,27 @@ $$;
 -- to the client, or a new quote changes the price. (The pro of a checked company works under its license.)
 create or replace function public.booking_license_on_change() returns trigger
 language plpgsql security definer set search_path = public as $$
+declare
+  -- the quote the client accepted for this job: a permit job there is a permit job here
+  quote_permit boolean := coalesce((select s.needs_permit from public.quotes q join public.services s on s.id = q.service_id
+                                    where q.id = new.quote_id), false);
 begin
   if new.pro_id is not null
      and (new.pro_id is distinct from old.pro_id or new.price_estimate is distinct from old.price_estimate
-          or new.service_id is distinct from old.service_id or new.ref_photo_id is distinct from old.ref_photo_id)
+          or new.service_id is distinct from old.service_id or new.ref_photo_id is distinct from old.ref_photo_id
+          or new.quote_id is distinct from old.quote_id)
      and not public.pro_works_licensed(new.pro_id)
-     and (public.job_needs_license(new.pro_id, new.service_id, new.price_estimate, null)
-          or coalesce((select ph.permit from public.pro_photos ph where ph.id = new.ref_photo_id), false)) then
+     and (quote_permit or public.job_needs_license(new.pro_id, new.service_id, new.price_estimate, new.ref_photo_id)) then
     raise exception 'license needed: this job needs a CSLB license ($1,000 or more, or a permit)';
   end if;
   if new.swap_proposed_pro is not null and new.swap_proposed_pro is distinct from old.swap_proposed_pro
      and not public.pro_works_licensed(new.swap_proposed_pro)
-     and (public.job_needs_license(new.swap_proposed_pro, new.service_id, new.price_estimate, null)
-          or coalesce((select ph.permit from public.pro_photos ph where ph.id = new.ref_photo_id), false)) then
+     and (quote_permit or public.job_needs_license(new.swap_proposed_pro, new.service_id, new.price_estimate, new.ref_photo_id)) then
     raise exception 'license needed: this job needs a CSLB license ($1,000 or more, or a permit)';
   end if;
   return new;
 end;
 $$;
 drop trigger if exists bookings_license_on_change on public.bookings;
-create trigger bookings_license_on_change before update of pro_id, price_estimate, service_id, ref_photo_id, swap_proposed_pro
+create trigger bookings_license_on_change before update of pro_id, price_estimate, service_id, ref_photo_id, swap_proposed_pro, quote_id
   on public.bookings for each row execute function public.booking_license_on_change();

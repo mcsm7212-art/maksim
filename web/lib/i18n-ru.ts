@@ -2725,5 +2725,7 @@ const RU: Record<string, string> = {
 "Already open to you: your page is in search with the label “New · not checked yet”. New jobs are paused: turn them on at the top when you are ready.": "Уже доступно: ваша страница есть в поиске с меткой «Новый · ещё не проверен». Новые заказы на паузе: включите их вверху, когда будете готовы.",
 "You joined {company} as a technician. Its office can now see your schedule. Jobs come through the office and you work under the company’s license once NovaFides has checked the company.": "Вы вошли в {company} как техник. Офис уже видит ваше расписание. Заказы приходят через офис, а работать под лицензией компании вы сможете, когда NovaFides проверит компанию.",
 "This job needs a CSLB license ($1,000 or more, or a permit), and this technician cannot take licensed work. Choose another technician.": "Для этой работы нужна лицензия CSLB ($1,000 и больше или разрешение), а этот работник не может брать такие работы. Выберите другого работника.",
+"The technician was not changed: this job needs a CSLB license ($1,000 or more, or a permit), and the proposed technician cannot take licensed work now. Your pro stays the same.": "Мастер не заменён: для этой работы нужна лицензия CSLB ($1,000 и больше или разрешение), а предложенный мастер сейчас не может брать такие работы. Ваш мастер остаётся прежним.",
+"The technician was not changed: the request is no longer open. Your pro stays the same.": "Мастер не заменён: запрос на замену уже закрыт. Ваш мастер остаётся прежним.",
 };
 export default RU;

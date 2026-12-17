@@ -15,8 +15,10 @@ async function need() { const me = await getMe(); if (!me) redirect('/login?next
 
 export async function answerSwap(f: FormData) {
   const { sb } = await need();
-  await sb.rpc('answer_swap', { b_id: s(f, 'id'), accept: s(f, 'accept') === '1' });
+  const { error } = await sb.rpc('answer_swap', { b_id: s(f, 'id'), accept: s(f, 'accept') === '1' });
   revalidatePath('/account');
+  // The client sees why the technician did not change (the database checks the license again).
+  if (error) redirect(`/account?swap=${/license needed/i.test(error.message) ? 'license' : 'closed'}`);
 }
 export async function setStatus(f: FormData) {
   const { sb } = await need();

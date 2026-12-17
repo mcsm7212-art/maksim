@@ -5,6 +5,9 @@
 -- technician swap. Now "is distinct from" is used (accept_quote is fixed in 0067), and visitors who are
 -- not signed in cannot call these functions at all. The bodies are otherwise unchanged copies of the
 -- versions that run on the live database (checked by fingerprint on 17 Dec 2026).
+-- The third review found the same hole with "if not (... = auth.uid() ...)" in set_booking_status (a
+-- visitor could cancel or finish anyone's job) and set_warranty. Those two are fixed below, and every other
+-- function that changes data and only makes sense for a signed-in person is closed to visitors as well.
 
 CREATE OR REPLACE FUNCTION public.answer_swap(b_id uuid, accept boolean)
  RETURNS void
@@ -125,20 +128,80 @@ begin
 end;
 $function$;
 
-revoke execute on function public.accept_quote(uuid) from public, anon;
-revoke execute on function public.answer_swap(uuid, boolean) from public, anon;
-revoke execute on function public.confirm_done(uuid) from public, anon;
-revoke execute on function public.decide_project(uuid, boolean) from public, anon;
-revoke execute on function public.decline_quote(uuid) from public, anon;
-revoke execute on function public.reschedule_booking(uuid, timestamp with time zone) from public, anon;
-revoke execute on function public.set_booking_time(uuid, timestamp with time zone, text) from public, anon;
-grant execute on function public.accept_quote(uuid) to authenticated;
-grant execute on function public.answer_swap(uuid, boolean) to authenticated;
-grant execute on function public.confirm_done(uuid) to authenticated;
-grant execute on function public.decide_project(uuid, boolean) to authenticated;
-grant execute on function public.decline_quote(uuid) to authenticated;
-grant execute on function public.reschedule_booking(uuid, timestamp with time zone) to authenticated;
-grant execute on function public.set_booking_time(uuid, timestamp with time zone, text) to authenticated;
+-- The pro (or the office) moves the job along; the client can only cancel. A visitor is never allowed.
+CREATE OR REPLACE FUNCTION public.set_booking_status(b_id uuid, new_status text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare b public.bookings;
+begin
+  select * into b from public.bookings where id = b_id for update;
+  if b.id is null or auth.uid() is null
+     or not coalesce(b.pro_id = auth.uid() or (b.company_id is not null and public.is_company_staff(b.company_id))
+          or (b.client_id = auth.uid() and new_status = 'cancelled'), false) then
+    raise exception 'not allowed';
+  end if;
+  if new_status not in ('confirmed', 'on_the_way', 'in_progress', 'done', 'cancelled') then raise exception 'bad status'; end if;
+  if b.status = 'needs_time' and new_status <> 'cancelled' then raise exception 'the client has not picked a time yet'; end if;
+  update public.bookings set status = new_status, done_at = case when new_status = 'done' then now() else done_at end where id = b_id;
+  insert into public.booking_events (booking_id, actor_id, type, payload) values (b_id, auth.uid(), 'status', jsonb_build_object('status', new_status));
+  if new_status = 'done' and b.service_id is not null and b.pro_id is not null then
+    perform set_config('nf.trusted', '1', true);
+    insert into public.pro_services (pro_id, service_id, jobs_count) values (b.pro_id, b.service_id, 1)
+      on conflict (pro_id, service_id) do update set jobs_count = public.pro_services.jobs_count + 1;
+    perform set_config('nf.trusted', '', true);
+  end if;
+  if new_status = 'on_the_way' then perform public.notify(b.client_id, 'Your pro is on the way.', '/orders/' || b_id); end if;
+  if new_status = 'done' and b.pro_id is null then perform public.notify(b.client_id, 'The job is marked done. Please confirm.', '/orders/' || b_id); end if;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.set_warranty(b_id uuid, days integer)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare b public.bookings;
+begin
+  select * into b from public.bookings where id = b_id for update;
+  if b.id is null or auth.uid() is null
+     or not coalesce(b.pro_id = auth.uid() or (b.company_id is not null and public.is_company_staff(b.company_id)), false) then raise exception 'not your job'; end if;
+  if b.status not in ('in_progress', 'done') then raise exception 'the job has not started'; end if;
+  if days is null or days < 0 or days > 3650 then raise exception 'bad warranty'; end if;
+  update public.bookings set warranty_days = days where id = b_id;
+  insert into public.booking_events (booking_id, actor_id, type, payload) values (b_id, auth.uid(), 'warranty', jsonb_build_object('days', days));
+end;
+$function$;
+
+
+-- Every other function that changes data and only works for a signed-in person: closed to visitors too, so
+-- a mistake in one of them later cannot be used without signing in. Visitors keep only what they need:
+-- counting a page view (count_pro_view) and the daily limit of the photo search (photo_search_quota).
+do $$
+declare f text;
+begin
+  foreach f in array array[
+    'public.accept_quote(uuid)', 'public.answer_swap(uuid, boolean)', 'public.confirm_done(uuid)',
+    'public.decide_project(uuid, boolean)', 'public.decline_quote(uuid)',
+    'public.reschedule_booking(uuid, timestamp with time zone)', 'public.set_booking_time(uuid, timestamp with time zone, text)',
+    'public.set_booking_status(uuid, text)', 'public.set_warranty(uuid, integer)', 'public.auto_confirm_done()',
+    'public.add_outside_review(uuid, integer, text, text, integer)', 'public.admin_notify(uuid, text)',
+    'public.admin_review_decide(uuid, text)', 'public.become(text)', 'public.cslb_recheck_all()',
+    'public.hide_job_photos(uuid)', 'public.invite_opened(text)', 'public.mark_best(uuid, bigint)',
+    'public.move_online_spot(numeric, numeric, text)', 'public.office_assign(uuid, uuid, timestamp with time zone)',
+    'public.send_quote(uuid, text, jsonb, text, text, date, text, uuid)', 'public.set_email_prefs(boolean, text)',
+    'public.set_handle(text)', 'public.set_online(integer, text)',
+    'public.set_online_spot(integer, numeric, numeric, integer, boolean, text)', 'public.set_pro_terms(text, integer)',
+    'public.set_quiet_hours(integer, integer)', 'public.set_quote_duration(uuid, text)',
+    'public.update_review_after_fix(uuid, integer, integer, integer, integer, integer, text)', 'public.withdraw_quote(uuid)'
+  ] loop
+    execute format('revoke execute on function %s from public, anon', f);
+    execute format('grant execute on function %s to authenticated, service_role', f);
+  end loop;
+end $$;
 
 -- A checked company cannot swap its CSLB number by itself: its technicians show the company's license,
 -- so a new number goes through the NovaFides check again (the same rule as for a pro, 0030).
