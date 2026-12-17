@@ -9,7 +9,7 @@ import GasAlert from '@/components/GasAlert';
 import { gasDanger } from '@/lib/danger';
 
 /** "Compare offers": the client describes the job once and picks up to 3 pros by name. Nobody else gets it. */
-export default function AskForm({ pros, cities, initial, guest, next, photoFirst = false, city = '', zip = '', none }: { pros: { slug: string; name: string; sub: string }[]; cities: string[]; initial?: string; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; none?: string }) {
+export default function AskForm({ pros, cities, initial, guest, askName = false, next, photoFirst = false, city = '', zip = '', none }: { askName?: boolean; pros: { slug: string; name: string; sub: string }[]; cities: string[]; initial?: string; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; none?: string }) {
   const [state, action, pending] = useActionState(askEstimate, undefined);
   const [picked, setPicked] = useState<string[]>([]); const t = useT();
   const names = pros.filter((p) => picked.includes(p.slug)).map((p) => p.name);
@@ -49,6 +49,7 @@ export default function AskForm({ pros, cities, initial, guest, next, photoFirst
       {state?.error && <div className="err" role="alert">{t(state.error)}</div>}
       {state?.demo && <div className="note">{t('Demo mode: nothing was sent.')}</div>}
       <Disclaimer style={{ margin: 0 }} />
+      {askName && !guest && <label className="f">{t('Your name for the pros')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} /></label>}
       {guest && <GuestGate cta={t('Send to the chosen pros')} loginNext={next ?? '/ask'} />}
       <button className="btn" disabled={pending}>{pending ? t('Sending…') : t('Send to the chosen pros')}</button>
       <span className="mu xs">{t('Each pro gets it in a separate chat and can answer or send a quote. City or ZIP is enough for now.')}</span>

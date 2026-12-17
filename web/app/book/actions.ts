@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
 import { licenseNeeded, marketMid, roundPrice, serviceById } from '@/lib/catalog';
+import { saveFirstName } from '@/lib/first-name';
 import { getLang } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
 import { ownPhotoUrl } from '@/lib/photos';
@@ -32,10 +33,9 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
 
   const back = `/book?${new URLSearchParams({ ...(proSlug ? { pro: proSlug } : { company: companySlug }), ...(estimate ? { estimate: '1' } : {}), ...(svcId ? { svc: svcId } : {}) })}`;
   const me = await getMe();
-  // A client who signed in with only an email gives a name with the first request (the pro sees it).
-  const myName = get('my_name').replace(/\s+/g, ' ').trim().slice(0, 60);
-  if (me && !me.name.trim() && myName.length >= 2) await (await supabaseServer()).from('profiles').update({ full_name: myName }).eq('id', me.id);
   if (!me) redirect(`/login?next=${encodeURIComponent(back)}`);
+  // A client who signed in with only an email gives a name with the first request (the pro sees it).
+  const nameErr = await saveFirstName(await supabaseServer(), me, form); if (nameErr) return { error: nameErr };
   const sb = await supabaseServer();
   const svc = svcId ? serviceById(svcId) : undefined;
   const photos = form.getAll('photo_url').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 6);
@@ -43,7 +43,7 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   const ref = /^[0-9a-f-]{36}$/.test(refId ?? '') ? { post: refKind === 'post' ? refId : null, photo: refKind === 'photo' ? refId : null } : undefined;
 
   if (proSlug) {
-    const { data: pro } = await sb.from('pros').select('id, trade, license_no, license_status, company:companies(license_no)').eq('slug', proSlug).maybeSingle();
+    const { data: pro } = await sb.from('pros').select('id, trade').eq('slug', proSlug).maybeSingle();
     if (!pro) return { error: 'This pro is not available.' };
     if (estimate) {
       // An estimate is a conversation first: the pro answers or sends a quote in the chat.
@@ -62,8 +62,8 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
       price = roundPrice(Number(ps?.price ?? marketMid(svc)));
     }
     // California: without a CSLB license only jobs under $1,000 with no permit (the same rule as search and the booking page).
-    const co = (Array.isArray(pro.company) ? pro.company[0] : pro.company) as { license_no?: string | null } | null;
-    const licensed = pro.trade !== 'handyman' && Boolean(co?.license_no || (pro.license_status === 'verified' && pro.license_no));
+    // A license NovaFides checked: the pro's own, or the company's once the company is checked (same function as the database rule).
+    const licensed = Boolean((await sb.rpc('pro_works_licensed', { p: pro.id })).data);
     if (svc && !licensed && (licenseNeeded(svc, price) || (refPhoto?.service_id === svc.id && refPhoto.permit)))
       return { error: 'This job needs a CSLB contractor license ($1,000 or more, or a permit). This pro has no license, so it cannot be booked with them.' };
     const { data, error } = await sb.from('bookings').insert({ client_id: me.id, service_id: svc?.id ?? null, address, notes: notes || null, photos,
@@ -82,5 +82,6 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
 }
 
 const nice = (m: string) => m.includes('bookings_no_double') ? 'That time was just taken. Please pick another.'
+  : m.includes('license needed') ? 'This job needs a CSLB contractor license ($1,000 or more, or a permit). This pro has no license, so it cannot be booked with them.'
   : m.includes('pro not accepting') ? 'This pro is not taking new jobs right now.'
   : m.includes('demo profile') ? 'This is an example profile. It shows how NovaFides works; requests cannot be sent to it.' : 'Something went wrong. Please try again.';

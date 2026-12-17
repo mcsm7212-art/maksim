@@ -420,7 +420,7 @@ export default async function ProPage({ params, searchParams }: Props) {
             </div>))}</div>
         </div>}
 
-        {me?.pro && me.pro.status === 'verified' && !isOwner && !myRec && <div className="blk">
+        {me?.pro && me.pro.status === 'verified' && !isOwner && !myRec && !pro.unchecked && <div className="blk">
           <form action={recommendPro} className="card formcard">
             <b>{tr('Do you trust {name}? Recommend them on your page.', { name: first })}</b>
             <input type="hidden" name="colleague" value={pro.id} /><input type="hidden" name="path" value={`/${pro.slug}`} />

@@ -5,6 +5,7 @@ import { getPro } from '@/lib/data';
 import { requestToPro } from '@/lib/requests';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { saveFirstName } from '@/lib/first-name';
 
 type St = { error?: string; ok?: string } | undefined;
 const WHEN: Record<string, string> = { today: 'today', tomorrow: 'tomorrow', week: 'this week', weekend: 'on the weekend' };
@@ -24,7 +25,9 @@ export async function requestCallback(_p: St, f: FormData): Promise<St> {
   const part = PART[String(f.get('part') ?? 'any')] ?? PART.any;
   const problem = String(f.get('problem') ?? '').trim().slice(0, 600);
   const msg = `📞 Call-back request\nPhone: ${phone}\nWhen: ${days.length ? days.join(', ') : 'any day'}, ${part}${problem ? `\nProblem: ${problem}` : ''}`;
-  const conv = await requestToPro(await supabaseServer(), me.id, pro.id, msg, []);
+  const sb = await supabaseServer();
+  const nameErr = await saveFirstName(sb, me, f); if (nameErr) return { error: nameErr };
+  const conv = await requestToPro(sb, me.id, pro.id, msg, []);
   if (!conv) return { error: 'Could not send. Please try again.' };
   redirect(`/messages/${conv}?sent=callback`);
 }
@@ -38,7 +41,9 @@ export async function sendFirstMessage(_p: St, f: FormData): Promise<St> {
   if (!pro || pro.isDemo) return { error: 'This is an example profile. It shows how NovaFides works; requests cannot be sent to it.' };
   const text = String(f.get('problem') ?? '').trim().slice(0, 1000);
   if (text.length < 3) return { error: 'Write a few words.' };
-  const conv = await requestToPro(await supabaseServer(), me.id, pro.id, text, []);
+  const sb = await supabaseServer();
+  const nameErr = await saveFirstName(sb, me, f); if (nameErr) return { error: nameErr };
+  const conv = await requestToPro(sb, me.id, pro.id, text, []);
   if (!conv) return { error: 'Could not send. Please try again.' };
   redirect(`/messages/${conv}`);
 }

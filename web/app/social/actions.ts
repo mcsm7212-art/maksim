@@ -61,7 +61,8 @@ export async function deletePost(f: FormData) {
 }
 
 export async function recommendPro(f: FormData) {
-  const me = await signedIn('/'); if (!me?.pro) return;
+  // Only a checked pro vouches, and only for a checked colleague (the database checks the colleague too).
+  const me = await signedIn('/'); if (!me?.pro || me.pro.status !== 'verified') return;
   const sb = await supabaseServer();
   await sb.from('pro_recommendations').insert({ pro_id: me.id, colleague_id: String(f.get('colleague')), note: String(f.get('note') ?? '').trim().slice(0, 140) || null });
   refresh(String(f.get('path') ?? '/'), `/pro/${me.pro.slug}`, `/${me.pro.slug}`);

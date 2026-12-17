@@ -36,7 +36,8 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
     setSigned(true); setBusy(false);
     setTimeout(() => form()?.requestSubmit(), 150);
   };
-  if (signed) return <div ref={box} hidden />;
+  // Signed in: the name typed here goes with the form (kept if the account had no name yet).
+  if (signed) return <div ref={box} hidden><input type="hidden" name="g_name" value={name} /></div>;
   return (
     <div ref={box} className="card step guest-step guest-wait">
       <h3><i>✉</i>{t('How to reach you')}</h3>

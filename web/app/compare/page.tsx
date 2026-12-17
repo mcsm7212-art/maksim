@@ -73,7 +73,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   // Jobs every compared pro does: comparing one job's price is fairer than "from" prices.
   const common = pros.length > 1 ? pros[0].services.map((x) => x.id).filter((id) => pros.every((p) => p.services.some((x) => x.id === id))).slice(0, 10) : [];
   const rows: [string, (p: Pro) => React.ReactNode][] = [
-    [tr('Trade'), (p) => <>{tr(tradeLabel(p))}<br /><span className="mu xs">{p.company ? p.company.name : tr('Independent')}{p.area ? ` · ${p.area}` : ''}</span></>],
+    [tr('Trade'), (p) => <>{tr(tradeLabel(p))}<br /><span className="mu xs">{p.company ? p.company.name : tr('Independent')}{p.area ? ` · ${p.area}` : ''}</span>{p.unchecked && <><br /><span className="badge p">{tr('New · not checked yet')}</span></>}</>],
     [tr('Rating'), (p) => (p.reviewCount > 0 && p.rating != null ? <>★ {p.rating.toFixed(1)} <span className="mu xs">· {tr(p.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: p.reviewCount })}</span>{star(win.rating === p.id)}</> : <span className="mu">{tr('No reviews yet')}</span>)],
     [svc ? svcName(svc, lang) : tr('Price'), (p) => { const v = priceOf(p); if (!offers(p)) return <span className="cmp-no">{tr('Does not do this job')}</span>; return v != null ? <><b className="num">{svc ? '≈ ' : `${tr('from')} `}{usd(v)}</b>{star(win.price === p.id)}</> : <span className="mu">{tr('In the quote')}</span>; }],
     [tr('Visit fee'), (p) => <>{usd(p.tripFee)}<br /><span className="mu xs">{tr('goes toward the job if you hire')}</span></>],

@@ -20,13 +20,14 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const me = await getMe(); if (!me) redirect(`/login?next=/invoice/${id}`);
   const sb = await supabaseServer();
   const { data: inv } = await sb.from('invoices')
-    .select('*, pro:pros(display_name, license_no, slug), company:companies(name, license_no, city), client:profiles!invoices_client_id_fkey(full_name), booking:bookings(address, starts_at)')
+    .select('*, pro:pros(display_name, license_no, slug), company:companies(name, license_no, city, status), client:profiles!invoices_client_id_fkey(full_name), booking:bookings(address, starts_at)')
     .eq('id', id).maybeSingle();
   if (!inv) notFound();
   const i = inv as any;
   const isClient = i.client_id === me.id;
   const from = i.company?.name ?? i.pro?.display_name ?? 'NovaFides pro';
-  const license = i.company?.license_no ?? i.pro?.license_no;
+  // Only a license NovaFides checked: the pro's own or the checked company's (a typed, unchecked number is not printed).
+  const license = i.pro_id ? ((await sb.rpc('pro_license_no', { p: i.pro_id })).data as string | null) : i.company?.status === 'verified' ? i.company.license_no : null;
   const kindLabel = (k: string) => tr(k === 'labor' ? 'Labor' : k === 'material' ? 'Material' : k === 'fee' ? 'Fee' : 'Discount / credit');
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>

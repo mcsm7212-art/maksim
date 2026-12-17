@@ -26,6 +26,8 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
   const router = useRouter(); const t = useT();
   const codeRef = useRef<HTMLInputElement>(null);
   const tried = useRef('');
+  const lock = useRef(false); // one send or check at a time, also between fast taps
+  const offline = (m: string) => /failed to fetch|load failed|network|fetch/i.test(m);
 
   useEffect(() => { try { const e = localStorage.getItem(LAST); if (e && e.includes('@')) setLast(e); } catch { /* private mode */ } }, []);
   // The "Send a new code" countdown.
@@ -39,33 +41,39 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
   async function sendTo(addr: string, again = false) {
     setMsg(null); setInfo(null);
     if (!live) { setMsg(t('Demo mode: sign-in turns on when the database is connected.')); return; }
-    setBusy(true);
+    if (lock.current) return;
+    lock.current = true; setBusy(true);
     const { error } = await supabaseBrowser().auth.signInWithOtp({
       email: addr, options: { emailRedirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(next)}`, data: { terms_version: LEGAL_VERSION } },
     });
-    setBusy(false);
+    lock.current = false; setBusy(false);
     if (error) {
       // The mail server allows one code a minute and a few an hour for each email address.
       setMsg(/security purposes|after \d+ seconds/i.test(error.message) ? t('A code was sent less than a minute ago. Wait a minute, then send a new one.')
-        : /rate limit/i.test(error.message) ? t('Too many codes were sent to this email. Please wait an hour and try again, or use the last code you got.') : error.message);
+        : /rate limit/i.test(error.message) ? t('Too many codes were sent to this email. Please wait an hour and try again, or use the last code you got.')
+        : offline(error.message) ? t('No connection. Check the internet and try again.') : error.message);
       return;
     }
-    setEmail(addr); setSentAt(Date.now()); setNow(Date.now()); setSends((n) => n + 1); setStep('code'); tried.current = '';
+    // Count the codes sent to this address only (another address starts again).
+    setSends((n) => (addr === email ? n + 1 : 1));
+    setEmail(addr); setSentAt(Date.now()); setNow(Date.now()); setStep('code'); tried.current = '';
     if (again) { setCode(''); setInfo(t('We sent a new code. Use the code from the newest email: the old one no longer works.')); }
   }
   async function verify(token: string) {
-    if (busy || token.length !== 6) return;
-    tried.current = token; setBusy(true); setMsg(null);
+    if (lock.current || token.length !== 6) return;
+    lock.current = true; tried.current = token; setBusy(true); setMsg(null);
     const { error } = await supabaseBrowser().auth.verifyOtp({ email, token, type: 'email' });
-    setBusy(false);
     if (error) {
+      lock.current = false; setBusy(false);
       // The server says only "expired or invalid", so tell the two apart by the time the code was sent.
-      setMsg(Date.now() - sentAt > LIFE * 60_000 ? t('This code has expired. Send a new code below.')
+      setMsg(offline(error.message) ? t('No connection. Check the internet and try again.')
+        : Date.now() - sentAt > LIFE * 60_000 ? t('This code has expired. Send a new code below.')
         : /too many|rate/i.test(error.message) ? t('Too many tries. Wait a few minutes, then try again or send a new code.')
         : sends > 1 ? t('That code is not right. Use the code from the newest email.')
         : t('That code is not right. Check the 6 digits and try again.'));
       return;
     }
+    // Signed in: the form stays locked until the next page opens.
     try { localStorage.setItem(LAST, email); } catch { /* private mode */ }
     await supabaseBrowser().rpc('accept_terms', { v: LEGAL_VERSION });
     router.replace(next); router.refresh();
@@ -99,7 +107,7 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
       <span className="mu xs" id="code-help">{t('The code works for 1 hour. No email after a minute? Check Spam or Promotions.')}</span>
       <div className="chips login-again">
         <button type="button" className="btn ghost sm" disabled={busy || left > 0} onClick={() => sendTo(email, true)}>{left > 0 ? t('Send a new code in {s} s', { s: left }) : t('Send a new code')}</button>
-        <button type="button" className="btn ghost sm" onClick={() => { setStep('email'); setMsg(null); setInfo(null); setCode(''); }}>{t('Change email')}</button>
+        <button type="button" className="btn ghost sm" disabled={busy} onClick={() => { setStep('email'); setMsg(null); setInfo(null); setCode(''); setSends(0); }}>{t('Change email')}</button>
       </div>
     </form>
   );

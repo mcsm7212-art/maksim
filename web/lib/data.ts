@@ -90,7 +90,8 @@ export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: s
     (!opts.trade || p.trade === opts.trade) &&
     (!opts.serviceId || p.services.some((s) => s.id === opts.serviceId)) &&
     (!opts.tier || p.tiers.includes(opts.tier)) &&
-    (!opts.companySlug || p.company?.slug === opts.companySlug) &&
+    // A company page shows (and rates by) only the technicians NovaFides checked, like the office board.
+    (!opts.companySlug || (p.company?.slug === opts.companySlug && !p.unchecked)) &&
     (Boolean(opts.companySlug) || p.accepting || !p.hidePaused)); // paused pros who asked for it are not shown to new clients
 });
 

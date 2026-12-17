@@ -159,8 +159,17 @@ do $$ begin insert into public.review_replies (review_id, author_id, body) value
   exception when others then if sqlerrm not like 'cool-off%' then raise; end if; end $$;
 select pg_temp.ok(true, 'pro waits 1 hour before replying to a low rating');
 select pg_temp.ok((select count(*) from public.reviews where id = '30000000-0000-0000-0000-000000000002') = 0, 'pro does not see the review before rating the client');
+do $$ begin insert into public.client_ratings (booking_id, pro_id, client_id, agreements, access, payment) values ('20000000-0000-0000-0000-000000000001', auth.uid(), '00000000-0000-0000-0000-0000000000c2', 1, 1, 1); raise exception 'FAIL: rated another client';
+  exception when insufficient_privilege then null; end $$;
+select pg_temp.ok(true, 'a pro rates only the client of that job (0068)');
 insert into public.client_ratings (booking_id, pro_id, client_id, agreements, access, payment) values ('20000000-0000-0000-0000-000000000001', auth.uid(), '00000000-0000-0000-0000-0000000000c1', 4, 5, 5);
 select pg_temp.ok((select count(*) from public.reviews where id = '30000000-0000-0000-0000-000000000002') = 1, 'review published once both sides rated');
+reset role;
+update public.pros set status = 'pending' where id = '00000000-0000-0000-0000-0000000000a2';
+select pg_temp.act('00000000-0000-0000-0000-0000000000a2');
+select pg_temp.ok((select count(*) from public.client_ratings) = 1, 'a new, not yet checked pro still sees the rating they wrote (0068)');
+reset role;
+update public.pros set status = 'verified' where id = '00000000-0000-0000-0000-0000000000a2';
 select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
 select pg_temp.ok((select count(*) from public.client_ratings) = 0, 'client cannot see how pro rated them');
 -- 7) chat
@@ -996,4 +1005,77 @@ select pg_temp.act('00000000-0000-0000-0000-0000000000a1');
 do $$ begin insert into public.admin_log (action, target) values ('Pro approved', 'me'); raise exception 'FAIL: a pro wrote to the journal';
   exception when insufficient_privilege then null; end $$;
 select pg_temp.ok((select count(*) from public.admin_log) = 0, 'nobody but the admin reads or writes the journal');
+-- 0065 and 0067: a new pro is public and bookable at once, but without a checked CSLB license only for jobs
+-- under $1,000 with no permit; a handyman never takes licensed work; an unchecked company office gets no jobs
+select pg_temp.act(null); reset role;
+insert into auth.users (id, email) values
+ ('00000000-0000-0000-0000-0000000001f0','lg0@x'), ('00000000-0000-0000-0000-0000000001f1','lg1@x'), ('00000000-0000-0000-0000-0000000001f2','lg2@x'),
+ ('00000000-0000-0000-0000-0000000001f3','lg3@x'), ('00000000-0000-0000-0000-0000000001f4','lg4@x'), ('00000000-0000-0000-0000-0000000001f5','lg5@x'),
+ ('00000000-0000-0000-0000-0000000001f6','lg6@x');
+insert into public.companies (id, slug, name, trade, owner_id, status, license_no) values
+ ('10000000-0000-0000-0000-0000000000f3', 'lg-co', 'LG Plumbing', 'plumbing', '00000000-0000-0000-0000-0000000001f3', 'pending', '1046999');
+insert into public.pros (id, slug, display_name, trade, status, license_status, license_no, company_id) values
+ ('00000000-0000-0000-0000-0000000001f1', 'lg-new', 'New Pro', 'plumbing', 'pending', 'none', null, null),
+ ('00000000-0000-0000-0000-0000000001f2', 'lg-lic', 'Lic Pro', 'plumbing', 'verified', 'verified', '1046001', null),
+ ('00000000-0000-0000-0000-0000000001f4', 'lg-tech', 'Team Tech', 'plumbing', 'pending', 'none', null, '10000000-0000-0000-0000-0000000000f3'),
+ ('00000000-0000-0000-0000-0000000001f5', 'lg-handy', 'Handy Pro', 'handyman', 'verified', 'verified', '1046002', null),
+ ('00000000-0000-0000-0000-0000000001f6', 'lg-off', 'Not Approved', 'plumbing', 'suspended', 'none', null, null);
+insert into public.conversations (id, client_id, pro_id) values
+ ('40000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f1'),
+ ('40000000-0000-0000-0000-0000000000f2', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f2');
+select pg_temp.act(null);
+select pg_temp.ok((select count(*) from public.pros where slug in ('lg-new', 'lg-off')) = 1 and exists (select 1 from public.pros where slug = 'lg-new'),
+  'a new pro waiting for the check is public; a pro who was not approved stays hidden (0065)');
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, price_estimate, address)
+  values (auth.uid(), '00000000-0000-0000-0000-0000000001f1', 'faucet-replacement', 'requested', 'client', 350, '1 Main St');
+select pg_temp.ok(true, 'a new pro without a license can be booked for a $350 faucet job (0067)');
+do $$ begin insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, price_estimate, address)
+  values (auth.uid(), '00000000-0000-0000-0000-0000000001f1', 'tank-water-heater-replacement', 'requested', 'client', 900, '1 Main St');
+  raise exception 'FAIL: unlicensed pro booked for a permit job';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.ok(true, 'a permit job (water heater) is refused for a pro without a license, even at a low typed price (0067)');
+do $$ begin insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, price_estimate, address)
+  values (auth.uid(), '00000000-0000-0000-0000-0000000001f1', 'faucet-replacement', 'requested', 'client', 1200, '1 Main St');
+  raise exception 'FAIL: unlicensed pro booked for $1,200';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.ok(true, 'a $1,200 job is refused for a pro without a license (0067)');
+insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, price_estimate, address)
+  values (auth.uid(), '00000000-0000-0000-0000-0000000001f2', 'tank-water-heater-replacement', 'requested', 'client', 3000, '1 Main St');
+select pg_temp.ok(true, 'a pro with a checked license can be booked for a water heater (0067)');
+do $$ begin insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, price_estimate, address)
+  values (auth.uid(), '00000000-0000-0000-0000-0000000001f5', 'tank-water-heater-replacement', 'requested', 'client', 3000, '1 Main St');
+  raise exception 'FAIL: handyman booked for a permit job';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.ok(true, 'a handyman is not booked for licensed work, even with a license number (0067)');
+insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, price_estimate, address)
+  values (auth.uid(), '00000000-0000-0000-0000-0000000001f4', 'faucet-replacement', 'requested', 'client', 350, '2 Main St');
+select pg_temp.ok((select company_id is null from public.bookings where pro_id = '00000000-0000-0000-0000-0000000001f4'),
+  'a technician of an unchecked company takes a small job; the unchecked office does not get it (0067)');
+do $$ begin insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, price_estimate, address)
+  values (auth.uid(), '00000000-0000-0000-0000-0000000001f6', 'faucet-replacement', 'requested', 'client', 350, '3 Main St');
+  raise exception 'FAIL: booked a pro who was not approved';
+exception when others then if sqlerrm not like '%not available%' then raise; end if; end $$;
+select pg_temp.ok(true, 'a pro who was not approved cannot be booked (0065)');
+select pg_temp.act('00000000-0000-0000-0000-0000000001f1');
+select public.send_quote('40000000-0000-0000-0000-0000000000f1', 'Faucet', '[{"kind":"labor","label":"Replace","amount":240}]'::jsonb);
+select pg_temp.ok(true, 'a new pro sends a $240 quote');
+do $$ begin perform public.send_quote('40000000-0000-0000-0000-0000000000f1', 'Heater', '[{"kind":"labor","label":"Install","amount":800}]'::jsonb, null, null, null, 'tank-water-heater-replacement');
+  raise exception 'FAIL: unlicensed pro quoted a permit job';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.ok(true, 'an $800 quote for a permit job is refused without a license (0067)');
+select pg_temp.act('00000000-0000-0000-0000-0000000001f2');
+select public.send_quote('40000000-0000-0000-0000-0000000000f2', 'Heater', '[{"kind":"labor","label":"Install","amount":2400}]'::jsonb, null, null, null, 'tank-water-heater-replacement');
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'expired' where id = '00000000-0000-0000-0000-0000000001f2';
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+do $$ begin perform public.accept_quote((select id from public.quotes where pro_id = '00000000-0000-0000-0000-0000000001f2' and status = 'sent' limit 1));
+  raise exception 'FAIL: accepted a quote after the license lapsed';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.ok(true, 'the license lapsed after the quote: the client cannot accept the $2,400 quote (0067)');
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'verified' where id = '00000000-0000-0000-0000-0000000001f2';
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+select public.accept_quote((select id from public.quotes where pro_id = '00000000-0000-0000-0000-0000000001f2' and status = 'sent' limit 1));
+select pg_temp.ok((select count(*) from public.quotes where pro_id = '00000000-0000-0000-0000-0000000001f2' and status = 'accepted') = 1, 'with the license valid again the quote is accepted (0067)');
 \echo ALL RULE TESTS PASSED

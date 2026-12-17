@@ -16,7 +16,8 @@ export default async function Callback({ searchParams }: { searchParams: Promise
   const sp = await searchParams; const tr = await getT();
   const pro = sp.pro ? await getPro(sp.pro) : null; if (!pro) notFound();
   const first = pro.name.split(' ')[0]; const msg = Boolean(sp.msg);
-  const guest = isLive() && !(await getMe());
+  const meNow = isLive() ? await getMe() : null; const guest = isLive() && !meNow;
+  const askName = Boolean(meNow && !meNow.pro && !meNow.name.trim()); // sign-in asks no name: ask it with the first request
   return (
     <section className="sec pad" style={{ ['--acc' as string]: pro.accent }}><div className="in" style={{ maxWidth: 620 }}>
       <div className="eyebrow">{msg ? tr('Message') : tr('Request a call back')}</div>
@@ -30,6 +31,7 @@ export default async function Callback({ searchParams }: { searchParams: Promise
       {pro.isDemo && <div className="note" style={{ marginBottom: 14 }}>🧪 {tr('This is an example profile: the form shows how it works, but sending is turned off. With a real pro, your request goes to them.')}</div>}
       <ActionForm action={msg ? sendFirstMessage : requestCallback} className="card formcard">
         <input type="hidden" name="pro" value={pro.slug} />
+        {askName && <label className="f">{tr('Your name for the pro')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" placeholder={tr('First and last name')} /></label>}
         {!msg && <>
           <label className="f">{tr('Your phone')}<input className="inp" name="phone" type="tel" inputMode="tel" autoComplete="tel" required placeholder="(650) 555-0123" /></label>
           <div className="f">{tr('When is it convenient?')}

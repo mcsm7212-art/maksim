@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { loginHref } from './SignInLink';
+import { usePathname, useRouter } from 'next/navigation';
+import { loginHref, withQuery } from './SignInLink';
 import { useT } from './I18n';
 
 const I = {
@@ -28,7 +28,7 @@ function items(kind: Kind, act: number): Item[] {
     [kind === 'guest' ? '/login' : '/account', 'me', kind === 'guest' ? 'Sign in' : 'Profile']];
 }
 export default function BottomNav({ kind, act }: { kind: Kind; act: number }) {
-  const t = useT(); const path = usePathname();
+  const t = useT(); const path = usePathname(); const router = useRouter();
   const list = items(kind, act);
   // The most specific tab wins: /account/calendar lights Calendar, not Today.
   const match = (h: string, also: string[] = []) => { const base = h.split('#')[0]; return [base, ...also].filter((x) => (x === '/' ? path === '/' : path === x || path.startsWith(x + '/'))).reduce((m, x) => Math.max(m, x.length), -1); };
@@ -36,7 +36,7 @@ export default function BottomNav({ kind, act }: { kind: Kind; act: number }) {
   return (
     <nav className="bnav" aria-label={t('Sections')}>
       {list.map(([h, ic, label, n, also]) => (
-        <Link key={h} href={h === '/login' ? loginHref(path) : h} aria-current={best >= 0 && match(h, also) === best && !h.includes('#') ? 'page' : undefined}>
+        <Link key={h} href={h === '/login' ? loginHref(path) : h} onClick={h === '/login' ? (e) => withQuery(e, path, router.push) : undefined} aria-current={best >= 0 && match(h, also) === best && !h.includes('#') ? 'page' : undefined}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{I[ic]}</svg>
           <span>{t(label)}</span>{n ? <i>{n}</i> : null}
         </Link>))}

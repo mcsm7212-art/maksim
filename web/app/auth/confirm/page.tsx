@@ -1,21 +1,27 @@
+import { getMe } from '@/lib/auth';
 import { getT } from '@/lib/i18n';
 import { safePath } from '@/lib/safe-path';
+import { isLive } from '@/lib/supabase/config';
 import { confirmSignIn } from './actions';
 
 export const metadata = { title: 'Sign in', robots: { index: false } };
+const mask = (e: string) => { const [u, d] = e.split('@'); return d ? `${u.slice(0, 1)}•••@${d}` : e; };
 
 /** Opened from the link in the sign-in email. Nothing happens until the person taps the button (see the callback). */
 export default async function Confirm({ searchParams }: { searchParams: Promise<{ token_hash?: string; type?: string; next?: string }> }) {
   const sp = await searchParams; const tr = await getT();
+  const me = isLive() ? await getMe() : null;
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 480 }}>
       <h2>{tr('Sign in to NovaFides')}</h2>
+      {/* A forwarded link signs in the account it was sent to: say so when someone is already signed in here. */}
+      {me?.email && <div className="note" style={{ marginBottom: 12 }}>{tr('You are signed in as {email}. This link signs in the account it was sent to: tap the button only if the email with the link is yours.', { email: mask(me.email) })}</div>}
       <form action={confirmSignIn} className="card formcard">
         <input type="hidden" name="token_hash" value={sp.token_hash ?? ''} />
         <input type="hidden" name="type" value={sp.type ?? ''} />
         <input type="hidden" name="next" value={safePath(sp.next)} />
         <button className="btn">{tr('Sign in')}</button>
-        <span className="mu xs">{tr('By continuing you confirm you are 18 or older and agree to the Terms of Use and the Privacy Policy.')}</span>
+        <span className="mu xs">{tr('Use only a link from your own email.')} {tr('By continuing you confirm you are 18 or older and agree to the Terms of Use and the Privacy Policy.')}</span>
       </form>
     </div></section>
   );

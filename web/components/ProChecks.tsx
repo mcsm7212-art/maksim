@@ -14,7 +14,8 @@ type Row = Record<string, any>;
  *  3) "Your first jobs": the link to share and a few habits that bring the first clients.
  */
 export default function ProChecks({ row, slug, photos, doneJobs, tr, lang }: { row: Row | null; slug: string; photos: number; doneJobs: number; tr: T; lang: Lang }) {
-  if (!row) return null;
+  // A profile that was not approved is hidden: the dashboard says so, and nothing here applies.
+  if (!row || row.status === 'suspended') return null;
   const pending = row.status === 'pending';
   const team = Boolean(row.company_id); // a technician works under the company's license
   const lic: string = row.license_status ?? 'none';
@@ -36,7 +37,7 @@ export default function ProChecks({ row, slug, photos, doneJobs, tr, lang }: { r
     {showChecks && <div className="card todo-card pro-checks" style={{ marginBottom: 12 }}>
       <b>{tr('Your checks')}</b> <span className="mu xs">{tr('NovaFides checks by hand, in the order profiles arrive. Any news about it comes to Notifications.')}</span>
       <ul className="chk-steps">
-        <li className="y">{tr('Email: confirmed with the code')}</li>
+        <li className="y">{tr('Email: confirmed')}</li>
         <li className={row.id_verified ? 'y' : 'w'}>{row.id_verified ? <>{tr('ID: checked')}{date(row.id_checked_at)}</> : tr('ID: not checked yet. Next step: NovaFides.')}</li>
         {showLicense && (lic === 'verified'
           ? <li className="y">{tr('CSLB license #{n}: checked', { n: row.license_no ?? '' })}{date(row.license_checked_at)}</li>
@@ -44,7 +45,9 @@ export default function ProChecks({ row, slug, photos, doneJobs, tr, lang }: { r
             ? <li className="w">{tr('CSLB license #{n}: not checked yet. Next step: NovaFides looks it up on cslb.ca.gov; the name on the license must match your ID. Until then: jobs under $1,000 without a permit.', { n: row.license_no ?? '' })}</li>
             : <li className="n">{tr(lic === 'expired' ? 'CSLB license: expired. Until it is renewed: jobs under $1,000 total (labor and materials), with no permit, working alone.' : 'No CSLB license: you take jobs under $1,000 total (labor and materials), with no permit, working alone.')} <Link href="/account/profile#license">{tr('Add a license number')}</Link></li>)}
       </ul>
-      {pending && <p className="sm" style={{ margin: '0 0 4px' }}>{tr('Already open to you: your page is in search with the label “New · not checked yet”, and clients can book jobs under $1,000 and write to you.')}</p>}
+      {pending && <p className="sm" style={{ margin: '0 0 4px' }}>{tr(row.accepting === false
+        ? 'Already open to you: your page is in search with the label “New · not checked yet”. New jobs are paused: turn them on at the top when you are ready.'
+        : 'Already open to you: your page is in search with the label “New · not checked yet”, and clients can book jobs under $1,000 and write to you.')}</p>}
     </div>}
 
     {done < steps.length && <div className="card todo-card" style={{ marginBottom: 12 }}>

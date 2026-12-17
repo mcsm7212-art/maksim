@@ -8,6 +8,7 @@ import { ownPhotoUrl } from '@/lib/photos';
 import { requestToPro } from '@/lib/requests';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { saveFirstName } from '@/lib/first-name';
 
 export type AskState = { error?: string; demo?: boolean } | undefined;
 // "Compare offers": the same request to each pro the client chose by name (max 3), each in its own chat. Never broadcast.
@@ -23,6 +24,7 @@ export async function askEstimate(_p: AskState, f: FormData): Promise<AskState> 
   const me = await getMe();
   if (!me) redirect('/login?next=/ask');
   const sb = await supabaseServer(); const tr = makeT(await getLang());
+  const nameErr = await saveFirstName(sb, me, f); if (nameErr) return { error: nameErr };
   const photos = f.getAll('photo_url').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 6);
   const { data: ids } = await sb.from('pros').select('id').in('slug', pros).eq('is_demo', false);
   let sent = 0; const n = (ids ?? []).length;

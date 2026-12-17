@@ -18,6 +18,7 @@ const nice = (m: string) => {
   if (m.includes('pro not accepting')) return 'This pro is not taking new jobs right now.';
   if (m.includes('address')) return 'Please enter the job address.';
   if (m.includes('problem limit')) return 'You reached today’s limit. Try again tomorrow.';
+  if (m.includes('license needed')) return 'This pro has no valid CSLB license for this job now ($1,000 or more, or a permit), so the quote cannot be accepted. Write to the pro, or choose a licensed pro.';
   return 'Something went wrong. Please try again.';
 };
 
@@ -35,7 +36,7 @@ export async function sendQuote(_p: S, f: FormData): Promise<S> {
   const until = str(f, 'valid_until');
   const { data: qid, error } = await sb.rpc('send_quote', { conv, title, lines, includes: str(f, 'includes') || null, notes: str(f, 'notes') || null,
     valid_until: /^\d{4}-\d{2}-\d{2}$/.test(until) ? until : null, service: str(f, 'service') || null, booking: str(f, 'booking') || null });
-  if (error) return { error: error.message.includes('total below zero') ? 'The discount is bigger than the total.' : error.message.includes('license needed') ? 'Without a CSLB license you can only quote jobs under $1,000 in total (labor and materials). Lower the total or add your license in “Edit profile”.' : nice(error.message) };
+  if (error) return { error: error.message.includes('total below zero') ? 'The discount is bigger than the total.' : error.message.includes('needs a permit') ? 'This job needs a permit, so it needs a CSLB license. Without one you can only quote jobs under $1,000 with no permit. Add your license in “Edit profile”.' : error.message.includes('license needed') ? 'Without a CSLB license you can only quote jobs under $1,000 in total (labor and materials). Lower the total or add your license in “Edit profile”.' : nice(error.message) };
   const dur = str(f, 'duration', 60);
   if (qid && dur) { const { error: e2 } = await sb.rpc('set_quote_duration', { q_id: qid, d: dur }); if (e2) return { error: 'Quote sent, but the time was not saved: write it in English, please.' }; }
   revalidatePath(`/messages/${conv}`); if (str(f, 'booking')) revalidatePath(`/orders/${str(f, 'booking')}`);
