@@ -89,9 +89,19 @@ function licenseProblem(services: { service_id: string; price?: number | null }[
   const bad = [...services.filter(needsLicense).map((x) => serviceById(x.service_id)!.name), ...custom.filter((c) => (c.price ?? 0) >= 1000).map((c) => c.name)];
   return bad.length ? 'Some chosen jobs need a CSLB license (your price is $1,000 or more, or a permit is needed). They are marked red. Add your license number, lower the price or remove them.' : null;
 }
-async function saveCustom(sb: Awaited<ReturnType<typeof supabaseServer>>, uid: string, custom: { name: string; price: number | null }[]) {
-  await sb.from('pro_custom_services').delete().eq('pro_id', uid);
-  if (custom.length) await sb.from('pro_custom_services').insert(custom.map((c) => ({ ...c, pro_id: uid })));
+// A price the database keeps (under $1,000,000): checked before anything is saved, so a typo never loses the services.
+const customPriceProblem = (custom: { price: number | null }[]) =>
+  custom.some((c) => (c.price ?? 0) >= 1000000) ? 'A price must be under $1,000,000. Check the prices of your own services.' : null;
+/** Replaces the pro's own services. If the new ones are refused, the old ones are put back and the error is returned. */
+async function saveCustom(sb: Awaited<ReturnType<typeof supabaseServer>>, uid: string, custom: { name: string; price: number | null }[]): Promise<string | null> {
+  const { data: old } = await sb.from('pro_custom_services').select('name, price, category').eq('pro_id', uid).order('id');
+  const { error: e1 } = await sb.from('pro_custom_services').delete().eq('pro_id', uid);
+  if (e1) return e1.message;
+  if (!custom.length) return null;
+  const { error: e2 } = await sb.from('pro_custom_services').insert(custom.map((c) => ({ ...c, pro_id: uid })));
+  if (!e2) return null;
+  if (old?.length) await sb.from('pro_custom_services').insert(old.map((c) => ({ ...c, pro_id: uid })));
+  return e2.message;
 }
 
 export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState> {
@@ -140,7 +150,7 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   }
   // No license is fine: such pros take only jobs under $1,000 without a permit (checked below with the chosen services).
   const custom = customOf(f);
-  const lp = licenseProblem(services, custom, Boolean(invite) || license.length >= 6); if (lp) return { error: lp };
+  const lp = licenseProblem(services, custom, Boolean(invite) || license.length >= 6) ?? customPriceProblem(custom); if (lp) return { error: lp };
   const ext = readExtLinks(f, 'ext_');
   if (ext.bad) return { error: `This does not look like a ${ext.bad} profile link. Open your profile on ${ext.bad} and copy the address from the browser.` };
   if (!isLive()) return { demo: true };
@@ -228,7 +238,7 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
   const wasLangs = (Array.isArray(cur!.languages) ? (cur!.languages as unknown[]).flat(9) : []).filter((x): x is string => typeof x === 'string');
   const keepLangs = same('languages', wasLangs.join(', '));
   if (!keepLangs && langsOf(f).some((x) => !wasLangs.includes(x) && badLang(x))) return { error: LANG_CLAIM_ERROR };
-  const lp = licenseProblem(services, custom, licOk || Boolean(cur!.license_no) || Boolean(cur!.company_id)); if (lp) return { error: lp };
+  const lp = licenseProblem(services, custom, licOk || Boolean(cur!.license_no) || Boolean(cur!.company_id)) ?? customPriceProblem(custom); if (lp) return { error: lp };
   const newPhoto = str(f, 'photo_override', 500) || str(f, 'photo_url', 500);
   const fg = figureOf(f, me.id, cur!.figure_url);
   const uniform = isHex(f.get('uniform')) ? String(f.get('uniform')) : null;
@@ -251,7 +261,8 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
     const { error: e2 } = await sb.from('pro_services').upsert(services.map((x) => { const wait = !licOk && needsLicense(x); return { ...x, pro_id: me.id, active: !wait, needs_approval: wait }; }), { onConflict: 'pro_id,service_id' });
     if (e2) return { error: e2.message };
   }
-  await saveCustom(sb, me.id, custom);
+  const ce = await saveCustom(sb, me.id, custom);
+  if (ce) return { error: cleanWordsError(ce) ?? 'Your own services were not saved. The ones saved before are kept. Check their names and prices.' };
   await sb.from('availability_rules').delete().eq('pro_id', me.id);
   const hrs = hoursOf(f, null); if (hrs.length) await sb.from('availability_rules').insert(hrs.map((h) => ({ ...h, pro_id: me.id })));
   return { saved: true };

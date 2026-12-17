@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useT } from './I18n';
 import { badText, ENGLISH_ONLY, notEnglish } from '@/lib/clean-words';
 
@@ -27,24 +27,29 @@ export default function CustomServices({ initial, licensed, draftKey, grouped, w
   }, [draftKey]);
   const save = (r: Row[], c: string[]) => { setRows(r); setCats(c); try { localStorage.setItem(draftKey, JSON.stringify({ rows: r, cats: c })); } catch { /* storage off */ } };
   const set = (r: Row[]) => save(r, cats);
+  // A row or a category added or removed changes no field the form listens to: once it is on screen, tell the form, so
+  // its warnings (text not in English, a job that needs a license) and the Save button look at the rows again.
+  const box = useRef<HTMLDivElement>(null); const told = useRef(false);
+  useEffect(() => { if (told.current) { told.current = false; box.current?.dispatchEvent(new Event('input', { bubbles: true })); } }, [rows, cats]);
+  const tell = () => { told.current = true; };
 
   const row = (r: Row, i: number) => {
     const big = !licensed && Number(r.price) >= 1000;
     return (
       <div key={i} className={`sv-row cs-row${big ? ' lic' : ''}`}>
         <input className="inp" name="custom_name" value={r.name} maxLength={80} placeholder={t(grouped ? 'Job name, e.g. Shingle repair' : 'e.g. Water softener service')} onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} aria-label={t('Service name')} />
-        <input className="inp" type="number" name="custom_price" min={1} value={r.price} placeholder="$" onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, price: e.target.value } : x)))} aria-label={t('price')} />
+        <input className="inp" type="number" name="custom_price" min={1} max={999999} value={r.price} placeholder="$" onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, price: e.target.value } : x)))} aria-label={t('price')} />
         <input type="hidden" name="custom_cat" value={grouped ? r.cat : ''} />
-        <button type="button" className="clear-btn cs-del" onClick={() => set(rows.filter((_, j) => j !== i))} title={t('Remove')} aria-label={t('Remove')}>✕</button>
+        <button type="button" className="clear-btn cs-del" onClick={() => { tell(); set(rows.filter((_, j) => j !== i)); }} title={t('Remove')} aria-label={t('Remove')}>✕</button>
         {(badText(r.name) || notEnglish(r.name)) && <small className="lic-msg">⚠ {t(badText(r.name) ? 'Please remove rude or offensive words. Clients see this text.' : ENGLISH_ONLY)}</small>}
         {big && <small className="lic-msg">⚠ {t('$1,000 or more needs a CSLB license. Add your license number above or lower the price.')}</small>}
         {waiting && Number(r.price) >= 1000 && <small className="wait-msg">⏳ {t('Waiting for the admin to approve your license')}</small>}
       </div>);
   };
-  const addJob = (cat: string) => { if (rows.length < MAX) set([...rows, { name: '', price: '', cat }]); };
+  const addJob = (cat: string) => { if (rows.length < MAX) { tell(); set([...rows, { name: '', price: '', cat }]); } };
 
   if (!grouped) return (
-    <div className="custom-svcs" data-own-draft="">
+    <div className="custom-svcs" data-own-draft="" ref={box}>
       <h4 className="cs-h">{t('Your own services')}</h4>
       <span className="mu sm">{t('Jobs that are not in the list. Clients see them on your page and ask for an estimate.')}</span>
       {rows.map(row)}
@@ -55,9 +60,9 @@ export default function CustomServices({ initial, licensed, draftKey, grouped, w
   // Own trade: categories, each with its jobs. Renaming a category moves its jobs with it.
   const loose = rows.map((r, i) => [r, i] as const).filter(([r]) => !cats.includes(r.cat));
   const rename = (k: number, v: string) => { const old = cats[k]; save(rows.map((r) => (r.cat === old ? { ...r, cat: v } : r)), cats.map((c, j) => (j === k ? v : c))); };
-  const dropCat = (k: number) => { const old = cats[k]; save(rows.filter((r) => r.cat !== old), cats.filter((_, j) => j !== k)); };
+  const dropCat = (k: number) => { const old = cats[k]; tell(); save(rows.filter((r) => r.cat !== old), cats.filter((_, j) => j !== k)); };
   return (
-    <div className="custom-svcs" data-own-draft="">
+    <div className="custom-svcs" data-own-draft="" ref={box}>
       <h4 className="cs-h">{t('Your jobs and prices')}</h4>
       <span className="mu sm">{t('Your trade has no ready list, so make your own: add categories (e.g. Repairs, Installation) and the jobs in each, with your prices.')}</span>
       {cats.map((c, k) => (
@@ -72,7 +77,7 @@ export default function CustomServices({ initial, licensed, draftKey, grouped, w
         </div>
       ))}
       {loose.length > 0 && <div className="cs-cat">{loose.map(([r, i]) => row(r, i))}</div>}
-      <button type="button" className="add-own" onClick={() => save(rows, [...cats, ''])}><i aria-hidden>+</i><b>{t('Add a category')}</b></button>
+      <button type="button" className="add-own" onClick={() => { tell(); save(rows, [...cats, '']); }}><i aria-hidden>+</i><b>{t('Add a category')}</b></button>
     </div>
   );
 }

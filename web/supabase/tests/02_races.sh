@@ -1,40 +1,124 @@
 #!/usr/bin/env bash
-# Run by run.sh after 01_rules_test.sql, on the database it leaves: two sessions at the same moment (Codex review 16).
+# Run by run.sh after 01_rules_test.sql, on the database it leaves: two sessions at the same moment (Codex reviews 16, 17).
 # 1) A pro changes the short address and has not finished yet; a new profile asks for the address being left. It waits
 #    and is refused: the old address stays with the pro (it is printed on cards and QR codes).
 # 2) A pro changes the address in two tabs at once: both addresses the pro left keep working.
+# 3) A pro's profile is written again through the API (an upsert) while the pro changes the address: one waits for the
+#    other, neither is stopped as a deadlock.
+# 4) The admin changes a pro's address directly and has not finished yet; a new profile asks for the address being left:
+#    it waits and is refused, like in case 1.
+# 5) The admin deletes a profile and has not finished yet; the same person writes the profile again through the API
+#    with another pro's old address: it waits, and once the row is gone it is checked as a new profile (refused).
+# Each case proves that the two really overlapped: the second session checks, right before its own statement, that the
+# first one still holds its change open, and a third session sees the second one wait for the first one (the first one
+# is among the sessions that block it, pg_blocking_pids). Without that, on a
+# slow machine the second one could start after the first had finished, and the case would pass without testing anything.
 # Usage: bash tests/02_races.sh "<psql command for the test database>"
 set -euo pipefail
 P="$1 -tA"
 U1=00000000-0000-0000-0000-0000000002b1; U2=00000000-0000-0000-0000-0000000002b2; U5=00000000-0000-0000-0000-0000000002b5
+U6=00000000-0000-0000-0000-0000000002b6
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 as() { echo "select set_config('role', 'authenticated', false); select set_config('request.jwt.claim.sub', '$1', false);"; }
 q() { $P -c "$1"; }
 fail() { echo "FAIL: $1"; exit 1; }
-# waits until the first session holds its change open (it is in pg_sleep), so the second one really comes in the middle
+# A session writes its own process number to a file first (to know exactly which session to watch).
+me() { echo "select pg_backend_pid() \\g $T/$1.pid"; }
+pid() { for _ in $(seq 1 100); do [ -s "$T/$1.pid" ] && { cat "$T/$1.pid"; return 0; }; sleep 0.05; done; fail "session $1 did not start"; }
+# waits until session $1 holds its change open (that very session is in pg_sleep)
 held() {
+  local p; p=$(pid "$1")
   for _ in $(seq 1 100); do
-    [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and state = 'active' and query like 'select pg_sleep(3)%'")" = 1 ] && return 0
-    sleep 0.1
+    [ "$(q "select count(*) from pg_stat_activity where pid = $p and state = 'active' and query like 'select pg_sleep(%'")" = 1 ] && return 0
+    sleep 0.05
   done
-  fail "the first session did not start"
+  fail "session $1 did not hold its change open"
+}
+# run in the second session right before its statement (still as the test's own user: a signed-in user does not see
+# other sessions in pg_stat_activity): the first session ($1) must still hold its change open
+mid() { echo "do \$\$ begin if not exists (select 1 from pg_stat_activity where pid = $(pid "$1") and state = 'active' and query like 'select pg_sleep(%') then raise exception 'NO OVERLAP: the first session had already finished'; end if; end \$\$;"; }
+# a third session sees session $2 wait for session $1 ($4: the second session's error output); a failed check (an empty
+# answer) never counts as waiting
+waited() {
+  local a b; a=$(pid "$1"); b=$(pid "$2")
+  for _ in $(seq 1 80); do
+    [ "$(q "select ($a = any (pg_blocking_pids($b)))::int" 2>/dev/null || true)" = 1 ] && return 0
+    grep -q 'NO OVERLAP' "$4" 2>/dev/null && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+    sleep 0.05
+  done
+  fail "session $2 never waited for session $1: $3 $(cat "$4")"
 }
 
-{ as $U1; echo "begin; select public.set_handle('sam-race'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/a" &
-held
-{ as $U5; echo "insert into public.pros (id, slug, display_name, trade) values ('$U5', 'sam-fixes', 'Pat Five', 'handyman');"; } | $P >/dev/null 2>"$T/b" || true
+# 1) a new profile asks for the address a pro is just leaving
+{ me a; as $U1; echo "begin; select public.set_handle('sam-race'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/a" &
+held a
+{ me b; mid a; as $U5; echo "insert into public.pros (id, slug, display_name, trade) values ('$U5', 'sam-fixes', 'Pat Five', 'handyman');"; } | $P >/dev/null 2>"$T/b" &
+waited a b "a new profile took an address without waiting for the pro who was leaving it" "$T/b"
 wait || true
+grep -q 'NO OVERLAP' "$T/b" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
 [ "$(q "select slug from public.pros where id = '$U1'")" = sam-race ] || fail "the address change did not go through: $(cat "$T/a")"
 grep -q 'an old short address of another pro' "$T/b" || fail "a new profile took an address another pro was just leaving: $(cat "$T/b")"
 [ "$(q "select count(*) from public.pros where slug = 'sam-fixes'")" = 0 ] && [ "$(q "select pro_id from public.pro_handles where handle = 'sam-fixes'")" = $U1 ] \
   || fail "the address left by a pro went to someone else"
 echo "ok  a new profile made while a pro is leaving an address waits and is refused: the old address stays with the pro (0071)"
 
-{ as $U2; echo "begin; select public.set_handle('lee-one'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/c" &
-held
-{ as $U2; echo "select public.set_handle('lee-two');"; } | $P >/dev/null 2>"$T/d" || fail "the second change failed: $(cat "$T/d")"
+# 2) the same pro changes the address in two tabs at once
+rm -f "$T"/*.pid
+{ me a; as $U2; echo "begin; select public.set_handle('lee-one'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/c" &
+held a
+{ me b; mid a; as $U2; echo "select public.set_handle('lee-two');"; } | $P >/dev/null 2>"$T/d" &
+waited a b "the second address change did not wait for the first one" "$T/d"
 wait || true
+grep -q 'NO OVERLAP' "$T/d" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/d" && fail "the second change failed: $(cat "$T/d")"
 [ "$(q "select slug from public.pros where id = '$U2'")" = lee-two ] || fail "the second change did not win: $(cat "$T/c")"
 [ "$(q "select string_agg(handle, ',' order by handle) from public.pro_handles where pro_id = '$U2' and handle in ('lee-fixes-b2', 'lee-one')")" = lee-fixes-b2,lee-one ] \
   || fail "an address changed in two tabs at once lost an old address: $(q "select string_agg(handle, ',' order by handle) from public.pro_handles where pro_id = '$U2'")"
 echo "ok  two address changes at once (two tabs): the second waits for the first, and both old addresses keep working (0071)"
+
+# 3) a profile written again through the API (insert ... on conflict do update) while the address changes: the first
+#    session holds the pro's row and then changes the address; the upsert waits for the row and must not hold the
+#    address lock meanwhile (the two would wait for each other and one would be stopped as a deadlock)
+rm -f "$T"/*.pid
+{ me a; as $U1; echo "begin; select 1 from public.pros where id = '$U1' for update; select pg_sleep(3); select public.set_handle('sam-dead'); commit;"; } | $P >/dev/null 2>"$T/e" &
+held a
+{ me b; mid a; as $U1; echo "insert into public.pros (id, slug, display_name, trade) values ('$U1', 'sam-race', 'Sam Solo', 'handyman') on conflict (id) do update set bio = 'Written again through the API.';"; } | $P >/dev/null 2>"$T/f" &
+waited a b "the upsert did not wait for the pro's row" "$T/f"
+wait || true
+grep -q 'NO OVERLAP' "$T/f" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/e" "$T/f" && fail "an upsert and an address change waited for each other (deadlock): $(cat "$T/e" "$T/f")"
+grep -q 'ERROR' "$T/e" "$T/f" && fail "an upsert or an address change failed: $(cat "$T/e" "$T/f")"
+[ "$(q "select slug || '|' || bio from public.pros where id = '$U1'")" = 'sam-dead|Written again through the API.' ] \
+  || fail "the address change or the upsert was lost: $(q "select slug || '|' || coalesce(bio, '') from public.pros where id = '$U1'")"
+echo "ok  an upsert of a profile while its address changes: one waits for the other, no deadlock (0071)"
+
+# 4) the admin changes a pro's address directly (not with set_handle); a new profile asks for the address being left
+rm -f "$T"/*.pid
+{ me a; echo "begin; update public.pros set slug = 'sam-admin' where id = '$U1'; select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/g" &
+held a
+{ me b; mid a; as $U5; echo "insert into public.pros (id, slug, display_name, trade) values ('$U5', 'sam-dead', 'Pat Five', 'handyman');"; } | $P >/dev/null 2>"$T/h" &
+waited a b "a new profile took an address without waiting for the admin's change" "$T/h"
+wait || true
+grep -q 'NO OVERLAP' "$T/h" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+[ "$(q "select slug from public.pros where id = '$U1'")" = sam-admin ] || fail "the admin's change did not go through: $(cat "$T/g")"
+grep -q 'an old short address of another pro' "$T/h" || fail "a new profile took the address the admin was moving a pro away from: $(cat "$T/h")"
+[ "$(q "select count(*) from public.pros where slug = 'sam-dead'")" = 0 ] && [ "$(q "select pro_id from public.pro_handles where handle = 'sam-dead'")" = $U1 ] \
+  || fail "the address the admin moved a pro away from went to someone else"
+echo "ok  the admin changes an address while a new profile asks for the old one: it waits and is refused (0071)"
+
+# 5) the admin deletes a profile; the same person writes it again through the API with another pro's old address
+rm -f "$T"/*.pid
+q "insert into auth.users (id, email, raw_user_meta_data) values ('$U6', 'b6n@x', '{}'); update public.profiles set role = 'pro' where id = '$U6';" >/dev/null
+{ as $U6; echo "insert into public.pros (id, slug, display_name, trade) values ('$U6', 'kim-six', 'Kim Six', 'handyman');"; } | $P >/dev/null
+[ "$(q "select slug from public.pros where id = '$U6'")" = kim-six ] || fail "could not make the profile for case 5"
+{ me a; echo "begin; delete from public.pros where id = '$U6'; select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/i" &
+held a
+{ me b; mid a; as $U6; echo "insert into public.pros (id, slug, display_name, trade) values ('$U6', 'lee-one', 'Kim Six', 'handyman') on conflict (id) do update set bio = 'Back again.';"; } | $P >/dev/null 2>"$T/j" &
+waited a b "the profile written again did not wait for the deletion" "$T/j"
+wait || true
+grep -q 'NO OVERLAP' "$T/j" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/i" && fail "the deletion failed: $(cat "$T/i")"
+grep -q 'an old short address of another pro' "$T/j" || fail "a profile written again while it was deleted took another pro's old address: $(cat "$T/j")"
+[ "$(q "select count(*) from public.pros where id = '$U6' or slug = 'lee-one'")" = 0 ] && [ "$(q "select pro_id from public.pro_handles where handle = 'lee-one'")" = $U2 ] \
+  || fail "another pro's old address went to a profile written again during its deletion"
+echo "ok  a profile written again while the admin deletes it waits, then is checked as a new profile: another pro's old address is refused (0071)"

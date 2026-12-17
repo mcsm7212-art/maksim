@@ -2764,5 +2764,7 @@ const ES: Record<string, string> = {
 "Your description, experience, skills and area have letters of another alphabet that only look Latin. Please type them with ordinary letters.": "Su descripción, experiencia, habilidades y zona tienen letras de otro alfabeto que solo parecen latinas. Escríbalas con letras normales.",
 "Clients do not see this text now: it claims a license, and NovaFides has no checked license for you at the moment. Change the text, or have your license checked again.": "Los clientes no ven este texto ahora: dice que usted tiene licencia, y NovaFides no tiene ahora una licencia suya verificada. Cambie el texto o pida que se verifique su licencia de nuevo.",
 "Languages: list only the languages you speak, in ordinary letters (for example: English, Spanish). This field cannot say “licensed”, “contractor”, “bonded” or “CSLB”.": "Idiomas: escriba solo los idiomas que habla, con letras normales (por ejemplo: English, Spanish). Este campo no puede decir “licensed”, “contractor”, “bonded” ni “CSLB”.",
+"A price must be under $1,000,000. Check the prices of your own services.": "El precio debe ser menor de $1,000,000. Revise los precios de sus servicios propios.",
+"Your own services were not saved. The ones saved before are kept. Check their names and prices.": "Sus servicios propios no se guardaron. Los guardados antes se mantienen. Revise sus nombres y precios.",
 };
 export default ES;

@@ -2764,5 +2764,7 @@ const RU: Record<string, string> = {
 "Your description, experience, skills and area have letters of another alphabet that only look Latin. Please type them with ordinary letters.": "В описании, опыте, навыках и районе есть буквы другого алфавита, которые только похожи на латинские. Напишите их обычными буквами.",
 "Clients do not see this text now: it claims a license, and NovaFides has no checked license for you at the moment. Change the text, or have your license checked again.": "Клиенты сейчас не видят этот текст: в нём сказано о лицензии, а проверенной лицензии у вас сейчас нет. Измените текст или отправьте лицензию на проверку снова.",
 "Languages: list only the languages you speak, in ordinary letters (for example: English, Spanish). This field cannot say “licensed”, “contractor”, “bonded” or “CSLB”.": "Языки: укажите только языки, на которых вы говорите, обычными буквами (например: English, Spanish). В этом поле нельзя писать «licensed», «contractor», «bonded» или «CSLB».",
+"A price must be under $1,000,000. Check the prices of your own services.": "Цена должна быть меньше $1 000 000. Проверьте цены своих услуг.",
+"Your own services were not saved. The ones saved before are kept. Check their names and prices.": "Ваши услуги не сохранились. Прежние остались как были. Проверьте их названия и цены.",
 };
 export default RU;

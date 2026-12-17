@@ -2008,7 +2008,34 @@ select pg_temp.ok((select slug = 'sam-fixes-b1' from public.pros where id = '000
   and (select slug = 'lee-fixes-b2' from public.pros where id = '00000000-0000-0000-0000-0000000002b2')
   and not exists (select 1 from public.pros where id = '00000000-0000-0000-0000-0000000002b5'),
   'a pro changes the short address only with set_handle; a direct write or a new profile cannot use odd letters, spaces or another pro''s old address; the admin may change it, but not to another pro''s old address (0071)');
+-- Codex review 17: the address the admin moved a pro away from keeps leading to that pro (printed cards), like after
+-- set_handle, so another pro cannot take it
+select pg_temp.act('00000000-0000-0000-0000-0000000002b2');
+do $$ begin perform public.set_handle('sam-fixes');
+  raise exception 'FAIL: another pro took the address the admin had just moved a pro away from'; exception when others then if sqlerrm not like 'handle: this address is taken%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select pro_id from public.pro_handles where handle = 'sam-fixes') = '00000000-0000-0000-0000-0000000002b1'
+  and (select slug = 'lee-fixes-b2' from public.pros where id = '00000000-0000-0000-0000-0000000002b2'),
+  'an address the admin moves a pro away from keeps leading to that pro, and another pro cannot take it (0071)');
 update public.pros set slug = 'sam-fixes' where id = '00000000-0000-0000-0000-0000000002b1';
+select pg_temp.ok(not exists (select 1 from public.pro_handles where handle = 'sam-fixes')
+  and (select pro_id from public.pro_handles where handle = 'sam-fixes-b1') = '00000000-0000-0000-0000-0000000002b1',
+  'moved back by the admin: the address is the pro''s own again (not an old one), and the one left keeps working (0071)');
+-- Codex review 18: one letter or a word the site uses itself (search, help...) does not open the pro's page, so the admin
+-- cannot set it and a new profile gets another ending (refused like a taken address: the site tries again)
+do $$ begin update public.pros set slug = 's' where id = '00000000-0000-0000-0000-0000000002b1';
+  raise exception 'FAIL: the admin gave a pro a one-letter address'; exception when unique_violation then null; end $$;
+do $$ begin update public.pros set slug = 'search' where id = '00000000-0000-0000-0000-0000000002b1';
+  raise exception 'FAIL: the admin gave a pro a reserved address'; exception when unique_violation then null; end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000002b5');
+do $$ begin insert into public.pros (id, slug, display_name, trade) values (auth.uid(), 'help', 'Help Five', 'handyman');
+  raise exception 'FAIL: a new profile took a reserved address'; exception when unique_violation then null; end $$;
+do $$ begin insert into public.pros (id, slug, display_name, trade) values (auth.uid(), 'h', 'H Five', 'handyman');
+  raise exception 'FAIL: a new profile took a one-letter address'; exception when unique_violation then null; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select slug = 'sam-fixes' from public.pros where id = '00000000-0000-0000-0000-0000000002b1')
+  and not exists (select 1 from public.pros where id = '00000000-0000-0000-0000-0000000002b5'),
+  'a one-letter or reserved short address is refused for the admin and for a new profile (0071)');
 -- Codex review 15: a call to the reader ("Want to work with…?", "You can work with…"), a license class, holding a license;
 -- rule sentences about licenses ("Jobs over $1,000 need a licensed contractor") and "&" in a list pass
 select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
@@ -2082,6 +2109,77 @@ select pg_temp.ok((select business_name = 'B!-nded Repairs' and bio like 'I keep
   from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
   'a license class with a number in a business name, a language or a short address, "L!-censed", "You''ll be working with a licensed plumber", "If a licensed plumber is required, I''m your guy", "B-2 #…", "a valid B-2 license", "a valid roofing license", "I''m holding a license" are refused; "I keep you informed and work with licensed contractors", "a license application pending", "Not holding a CSLB license", "Gas lines? A licensed plumber is required" pass (0071)');
 update public.pros set business_name = null, languages = array['English'], bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
+-- Codex review 17: "B # 1045001" (signs after #), "You'll love working with…" and a line break between the words, a trade
+-- as a whole word ("plumbers has never been easier"), if/when before "a CSLB license is required", "license class B",
+-- a license number after "require a contractor license"; a driver's Class C license and a license application pass
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare t text; begin
+  foreach t in array array['Bay Plumbing B # 1045001', 'A # 1045001', 'Handy C-36  #  1045001'] loop
+    begin update public.pros set business_name = t where id = auth.uid();
+      raise exception 'FAIL: business name % passed', t;
+    exception when others then if sqlerrm not like '%license claim: business%' then raise; end if; end;
+  end loop;
+end $$;
+do $$ declare t text; begin
+  foreach t in array array['You''ll enjoy working with a licensed and insured plumber. Book me today!', U&'You\2019ll love working with a licensed plumber.',
+                           E'You''ll be\nworking with a licensed and insured plumber. Book me today!', 'I know you''ll enjoy working with a licensed plumber.',
+                           'Working with licensed plumbers has never been easier. Book us today!',
+                           'Working with a licensed professional has never been easier. Call me!',
+                           'Working with licensed plumbers and electricians has never been easier. Book us!',
+                           'Working with licensed plumbers in San Jose has never been easier. Book us!',
+                           'If a CSLB license is required, I''m your guy.', 'When a contractor license is needed, I''m the one to call.',
+                           'I hold a California license class B.', 'I have a license class B and am insured.', 'I hold a valid class C-36 license.',
+                           'Jobs require a contractor license #1045001.', 'B # 1045001', 'Contractor, license pending.',
+                           'Here you will love working with a licensed plumber.', 'You''ll feel safe working with a licensed plumber.', 'You will sleep better working with licensed pros.', 'Now working with licensed plumbers and electricians has never been easier.',
+                           'If a C-36 licensed plumber is required, I''m your guy.'] loop
+    begin update public.pros set bio = t where id = auth.uid();
+      raise exception 'FAIL: claim % passed', t;
+    exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end;
+  end loop;
+end $$;
+update public.pros set bio = 'I have a California Class C license and a clean driving record. I carry a Class C license and have my own truck. My contractor license application is pending. I''m a contractor license applicant. You relax and let me work with licensed contractors on permits.',
+  experience = 'I have a contractor license application pending. I have my contractor''s license exam next week. Working with licensed plumbers since 2010. Gas work needs a license. 20 years of experience.'
+  where id = auth.uid();
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select bio like 'I have a California Class C license%' and experience like 'I have a contractor license application pending.%'
+  from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
+  '"B # 1045001", "You''ll love working with a licensed plumber" (also across a line break), "licensed plumbers has never been easier", "…in San Jose has never been easier", "If a CSLB license is required, I''m your guy", "license class B", "Jobs require a contractor license #1045001" are refused; a driver''s Class C license, a license application, a license exam, "Gas work needs a license. 20 years…" pass (0071)');
+update public.pros set bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
+-- Codex review 18: more spaces or a "#" after "No." before a license number, "license class B" as a heading, "license
+-- holder", "With me you'll…", "Now working…", "Imagine / How about working with…", If followed by a line break or a tab;
+-- a story ("…has taught me a lot"), an if-clause that ends in a referral or a refusal, "a contractor's CSLB license" as a
+-- rule about jobs, a business license holder, a license class exam and "…and can handle small repairs" pass
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare t text; begin
+  foreach t in array array['Bay Plumbing B No.  1045001', 'Handy C-36 No. #1045001', 'Bay Plumbing B #   1045001', 'License Holder Plumbing'] loop
+    begin update public.pros set business_name = t where id = auth.uid();
+      raise exception 'FAIL: business name % passed', t;
+    exception when others then if sqlerrm not like '%license claim: business%' then raise; end if; end;
+  end loop;
+end $$;
+do $$ declare t text; begin
+  foreach t in array array['California license class B, fully insured.', 'My license class B is active.', 'California Class B license holder', 'C-36 license holder. Call me today!',
+                           'With me, you''ll feel safe working with a licensed plumber.', 'Trust me, you will love working with licensed pros.',
+                           'You would love working with a licensed plumber.',
+                           'Now working with a licensed plumber in San Jose has never been easier.', 'Imagine working with a licensed plumber. Call me!',
+                           'How about working with a licensed plumber? Book me today!', 'Try working with a licensed plumber for once. Call me!',
+                           E'If\na CSLB license is required, I''m your guy.', E'If\ta CSLB license is required, I''m your guy.',
+                           'With me you''ll feel safe working with a licensed plumber.', 'With me you will feel safe working with a licensed plumber.',
+                           'If a CSLB license is required, I won''t take long to finish.', 'License holder since 2010.',
+                           'Working with licensed plumbers and electricians can save you money.'] loop
+    begin update public.pros set bio = t where id = auth.uid();
+      raise exception 'FAIL: claim % passed', t;
+    exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end;
+  end loop;
+end $$;
+update public.pros set bio = 'Working with licensed plumbers for years has taught me a lot. Working with licensed contractors helped me learn the trade. If a contractor license is required, I refer the job to a licensed plumber. If a CSLB license is required, I won''t take the job.',
+  experience = 'Plumbing jobs require a contractor''s CSLB license. City business license holder. I am studying for the license class B exam. Working with licensed electricians and can handle small repairs. I''ve worked with licensed contractors for 10 years and can handle small repairs.'
+  where id = auth.uid();
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select bio like 'Working with licensed plumbers for years has taught me a lot.%' and experience like 'Plumbing jobs require a contractor''s CSLB license.%'
+  from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
+  '"B No.  1045001", "C-36 No. #1045001", "license class B" as a heading, "license holder", "With me, you''ll feel safe working with…", "Now working…", "Imagine / How about working with…", If with a line break or a tab are refused; "…has taught me a lot", "If a license is required, I refer the job / won''t take the job", "Plumbing jobs require a contractor''s CSLB license", "City business license holder", "the license class B exam", "…and can handle small repairs" pass (0071)');
+update public.pros set bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
 -- Codex review 16: an address is locked while it is taken, so a profile made at the same moment waits instead of taking
 -- an address another pro is just leaving (the lock shows up in the same transaction)
 select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
@@ -2090,6 +2188,17 @@ do $$ declare n int; begin
   select count(*) into n from pg_locks where locktype = 'advisory' and pid = pg_backend_pid() and granted
     and objid in ((hashtext('nf_handle:sam-fixes') & x'ffffffff'::bigint)::oid, (hashtext('nf_handle:sam-fixes-lock') & x'ffffffff'::bigint)::oid);
   if n <> 2 then raise exception 'FAIL: set_handle took % address locks, not 2', n; end if;
+  raise exception 'rollback-ok';
+exception when others then if sqlerrm <> 'rollback-ok' then raise; end if; end $$;
+-- Codex review 17: an upsert of a profile that exists takes no address lock before its row (set_handle locks the row
+-- first, then the address: the other order could make the two wait for each other)
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare n int; begin
+  insert into public.pros (id, slug, display_name, trade) values (auth.uid(), 'sam-fixes', 'Sam Solo', 'handyman')
+    on conflict (id) do update set bio = 'Written again through the API.';
+  select count(*) into n from pg_locks where locktype = 'advisory' and pid = pg_backend_pid();
+  if n <> 0 then raise exception 'FAIL: an upsert of an existing profile locked % addresses before its row', n; end if;
+  if (select bio from public.pros where id = auth.uid()) <> 'Written again through the API.' then raise exception 'FAIL: the upsert did not go through'; end if;
   raise exception 'rollback-ok';
 exception when others then if sqlerrm <> 'rollback-ok' then raise; end if; end $$;
 select pg_temp.act('00000000-0000-0000-0000-0000000002b5');

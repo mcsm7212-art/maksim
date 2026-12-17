@@ -9,8 +9,10 @@ const setVal = (el: HTMLInputElement | HTMLTextAreaElement, v: string) => {
   Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, v);
   el.dispatchEvent(new Event('input', { bubbles: true }));
 };
+const PARTS = ['_photo', '_custom', '_map', '_work', '_trade'];
 /** Deletes a draft and its parts (photo, own services, map, work photos). */
-const clearDraft = (key: string) => { try { for (const k of ['', '_photo', '_custom', '_map', '_work', '_trade']) localStorage.removeItem(key + k); } catch { /* storage off */ } };
+const clearDraft = (key: string) => { try { for (const k of ['', ...PARTS]) localStorage.removeItem(key + k); } catch { /* storage off */ } };
+const readParts = (key: string) => Object.fromEntries(PARTS.map((p) => { try { return [p, localStorage.getItem(key + p)]; } catch { return [p, null]; } }));
 const fields = (f: HTMLFormElement) => [...f.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[name], textarea[name]')]
   .filter((el) => !['hidden', 'file', 'password', 'submit'].includes((el as HTMLInputElement).type));
 const isTick = (el: HTMLInputElement | HTMLTextAreaElement): el is HTMLInputElement => el.type === 'checkbox' || el.type === 'radio';
@@ -28,6 +30,8 @@ const keyed = (f: HTMLFormElement) => {
   return els.flatMap((el) => (el.type === 'radio' || (el.type === 'checkbox' && n[el.name] > 1) ? [[`${el.name}=${el.value}`, el] as const]
     : n[el.name] === 1 ? [[el.name, el] as const] : []));
 };
+/** Draft keys of the fields on screen now (with the bare name of a group: a radio or ticks that share a name). */
+const onScreen = (f: HTMLFormElement) => { const on = new Set(keyed(f).flatMap(([k]) => [k, k.split('=')[0]])); return (k: string) => on.has(k) || on.has(k.split('=')[0]); };
 /** The form as it is now: text, ticks as true/false, the chosen radio as true. */
 const snap = (f: HTMLFormElement) => {
   const out: Saved = {};
@@ -42,7 +46,13 @@ const snap = (f: HTMLFormElement) => {
  * Keeps what a person typed in a form: saved in this browser as they type, put back after a reload, a language switch
  * or a failed save. Only the fields they changed are kept, so a field they did not touch shows what is saved on the
  * site now (for example after an edit on another device). Also warns when text is not in English.
- * `done` = the form was saved (a new value for each save), so the draft is deleted.
+ * `done` = the form was saved (a new value for each save): the draft keeps only what was changed after Save was pressed
+ * (typed while the save was on its way), the rest is on the site now.
+ * A field that shows up only later (the box "Send it to the admin for a manual check" appears after the license number
+ * is checked) gets its draft value when it appears, and the draft keeps that value until then; so does a field that is
+ * hidden for a while (the box goes away while a new number is checked and comes back).
+ * Two tabs of the same form share one draft (the last change wins), but a save in one tab does not delete a part (own
+ * services, photo, map...) that another tab changed.
  */
 export default function FormDraft({ form, id, done, again }: { form: RefObject<HTMLFormElement | null>; id: string; done?: unknown; again?: unknown }) {
   const t = useT(); const key = `nf_draft_${id}`;
@@ -51,6 +61,14 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
   // While a draft is put back the form is only half restored, so nothing is saved until it is done; fields the person
   // changes meanwhile are kept as they are. `own` marks the changes made by putting the draft back.
   const busy = useRef(false); const own = useRef(false); const touched = useRef(new Set<unknown>()); const run = useRef(0);
+  // Draft fields not on screen yet when the draft was put back, and what was sent when Save was pressed.
+  const late = useRef<Saved>({}); const sent = useRef<{ fields: Saved; parts: Record<string, string | null> } | null>(null);
+  // The parts of the draft as another tab of this form last wrote them (that tab may not have saved them yet).
+  const other = useRef<Record<string, string | null>>({});
+  useEffect(() => {
+    const seen = (e: StorageEvent) => { if (e.key?.startsWith(key + '_')) other.current[e.key.slice(key.length)] = e.newValue; };
+    window.addEventListener('storage', seen); return () => window.removeEventListener('storage', seen);
+  }, [key]);
   const check = () => {
     const f = form.current; if (!f) return;
     setForeign(fields(f).filter((el) => isText(el) && (['name', 'business_name', 'area', 'languages'].includes(el.name) ? nonLatin(el.value) : notEnglish(el.value)))
@@ -79,6 +97,9 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
       setTimeout(() => {
         if (me !== run.current) return;
         put('tick'); put('text');
+        // Fields still missing (their whole group): put back when they appear, kept in the draft until then.
+        const on = onScreen(f);
+        late.current = Object.fromEntries(Object.entries(data).filter(([k]) => !on(k)));
         busy.current = false; f.dispatchEvent(new Event('change')); // now save the draft once, as the form shows it
         check();
       }, 80);
@@ -91,10 +112,26 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
     if (id === 'pro-edit') clearDraft('nf_draft_pro-new'); // the new-profile draft is no longer needed
     // What the draft is compared with: the form as the page opened it (before a draft is put back), and again after a
     // save went through (the form now shows what is saved). Not after a failed save: the form still holds unsaved text.
-    if (!opened.current || done) base.current = snap(f);
+    if (!opened.current) base.current = snap(f);
     opened.current = true;
-    if (done) { run.current++; busy.current = false; clearDraft(key); } // a draft still being put back stops here
-    else if (restore()) setRestored(true);
+    if (done) {
+      run.current++; busy.current = false; late.current = {}; // a draft still being put back stops here
+      const s = sent.current; sent.current = null;
+      if (!s) { base.current = snap(f); clearDraft(key); }
+      else {
+        // The site now has what was sent. Kept: what changed after Save was pressed (typed while the save was on its way),
+        // and a part (photo, own services, map...) changed since then.
+        base.current = s.fields; const out: Saved = {};
+        for (const [k, v] of Object.entries(snap(f))) if (s.fields[k] !== v) out[k] = v;
+        try {
+          if (Object.keys(out).length) localStorage.setItem(key, JSON.stringify(out)); else localStorage.removeItem(key);
+          for (const p of PARTS) {
+            const v = localStorage.getItem(key + p);
+            if (v === s.parts[p] && !(p in other.current && other.current[p] === v)) localStorage.removeItem(key + p); // not another tab's
+          }
+        } catch { /* storage off */ }
+      }
+    } else if (restore()) setRestored(true);
     ready.current = true;
     const save = (e: Event) => {
       if (!ready.current) return;
@@ -103,13 +140,33 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
         if (!own.current && e.target !== f) { touched.current.add(el); if (el.type === 'radio') touched.current.add(`radio:${el.name}`); }
         return;
       }
-      const out: Saved = {};
+      // A field not on screen now (not yet, or hidden for a while) keeps its draft value.
+      let prev: Saved = {}; try { prev = JSON.parse(localStorage.getItem(key) ?? '{}'); } catch { /* a broken draft is replaced */ }
+      const on = onScreen(f); const out: Saved = {};
+      for (const [k, v] of Object.entries({ ...prev, ...late.current })) if (!on(k)) out[k] = v;
       for (const [k, v] of Object.entries(snap(f))) if (base.current[k] !== v) out[k] = v; // only what the person changed
       try { if (Object.keys(out).length) localStorage.setItem(key, JSON.stringify(out)); else localStorage.removeItem(key); } catch { /* storage full or off */ }
       check();
     };
-    f.addEventListener('input', save); f.addEventListener('change', save); check();
-    return () => { f.removeEventListener('input', save); f.removeEventListener('change', save); };
+    // A late field appeared: put its draft value in (once), unless the person already changed it.
+    const appear = new MutationObserver(() => {
+      if (busy.current || !Object.keys(late.current).length) return;
+      for (const [k, el] of keyed(f)) {
+        if (!(k in late.current)) continue;
+        const v = late.current[k]; delete late.current[k];
+        if (touched.current.has(el)) continue;
+        own.current = true;
+        try {
+          if (isTick(el)) { if (el.type === 'radio' ? v === true && !el.checked : typeof v === 'boolean' && el.checked !== v) el.click(); }
+          else if (typeof v === 'string' && el.value !== v) setVal(el, v);
+        } finally { own.current = false; }
+      }
+    });
+    appear.observe(f, { childList: true, subtree: true });
+    // What Save sends: after the save went through, only what changed since then stays in the draft.
+    const sending = () => { sent.current = { fields: snap(f), parts: readParts(key) }; };
+    f.addEventListener('input', save); f.addEventListener('change', save); f.addEventListener('submit', sending); check();
+    return () => { f.removeEventListener('input', save); f.removeEventListener('change', save); f.removeEventListener('submit', sending); appear.disconnect(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [done]);
   // After a failed save React clears the form: put the draft back.

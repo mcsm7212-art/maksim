@@ -359,6 +359,39 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  if(sql("select string_agg(name||' '||price::int, ', ') from pro_custom_services")!=='Water softener service 450')throw new Error('own services changed without saving');
  if(await s.getAttribute('input[name=languages]','maxlength')!=='120'||await s.getAttribute('input[name=area]','maxlength')!=='60')throw new Error('languages and area fields do not stop at what the server keeps');
  step('two saves in a row, then the old text typed back: kept after a reload; a removed own service does not come back; languages and area stop at what the server keeps');
+ // Codex review 17: text typed while a save is on its way stays in the draft (the save sent the text before it)
+ const bioKeep3=sql("select coalesce(bio,'') from pros where display_name='Max Solo'");
+ try{
+  await s.goto(B+'/account/profile');await s.waitForTimeout(900);
+  await s.route('**/account/profile',async(rt)=>{if(rt.request().method()==='POST')await new Promise((r)=>setTimeout(r,2500));await rt.continue();});
+  await s.fill('textarea[name=bio]','Faucet repair only.');await s.click('button:has-text("Save changes")');await s.waitForSelector('button:has-text("Saving")');
+  await s.fill('textarea[name=bio]','Faucet repair only. And leak detection.');
+  await s.waitForSelector('.okmsg',{timeout:15000});await s.unroute('**/account/profile');await s.waitForTimeout(500);
+  if(sql("select bio from pros where display_name='Max Solo'")!=='Faucet repair only.')throw new Error('the save did not send the text from the moment Save was pressed');
+  await s.reload();await s.waitForFunction(()=>document.querySelector('textarea[name=bio]')?.value==='Faucet repair only. And leak detection.',null,{timeout:10000}).catch(async()=>{throw new Error('text typed while the save was on its way was lost: '+await s.inputValue('textarea[name=bio]'));});
+  await s.waitForSelector('.draft-note');
+ }finally{await s.unroute('**/account/profile').catch(()=>{});sql(`update pros set bio='${bioKeep3.replace(/'/g,"''")}' where display_name='Max Solo'`);await s.evaluate(()=>{for(const k of ['','_custom'])localStorage.removeItem('nf_draft_pro-edit'+k);}).catch(()=>{});}
+ // an own service in another language, then removed: the warning goes away and Save works again
+ await s.goto(B+'/account/profile');await s.waitForTimeout(900);
+ await s.click('button:has-text("Add your own service")');await s.locator('input[name=custom_name]').last().fill('Ремонт крана');
+ await s.waitForSelector('.en-warn');await s.waitForSelector('.submit-wrap.blocked');
+ await s.locator('.cs-row .cs-del').last().click();
+ await s.waitForFunction(()=>!document.querySelector('.en-warn')&&!document.querySelector('.submit-wrap.blocked'),null,{timeout:5000}).catch(async()=>{throw new Error('a removed own service still blocks Save: '+(await s.locator('.en-warn').count())+' warning(s), blocked='+(await s.locator('.submit-wrap.blocked').count()));});
+ await s.evaluate(()=>{for(const k of ['','_custom'])localStorage.removeItem('nf_draft_pro-edit'+k);});
+ step('text typed while a save is on its way stays in the draft; a removed own service in another language no longer blocks Save');
+ // Codex review 18: a save in one tab does not delete own services another tab added and did not save yet
+ {const bioKeep4=sql("select coalesce(bio,'') from pros where display_name='Max Solo'");const s2=await s.context().newPage();
+  try{
+   await s2.goto(B+'/account/profile');await s.goto(B+'/account/profile');await s2.waitForTimeout(900);await s.waitForTimeout(300);
+   await s2.click('button:has-text("Add your own service")');await s2.locator('input[name=custom_name]').last().fill('Garbage disposal swap');await s2.locator('input[name=custom_price]').last().fill('180');await s2.waitForTimeout(400);
+   await s.fill('textarea[name=bio]','Faucets and leaks.');await s.click('button:has-text("Save changes")');await s.waitForSelector('.okmsg',{timeout:15000});await s.waitForTimeout(500);
+   if(sql("select string_agg(name||' '||price::int, ', ') from pro_custom_services where pro_id=(select id from pros where display_name='Max Solo')")!=='Water softener service 450')throw new Error('the other tab\'s own service was saved without Save there');
+   await s2.reload();await s2.waitForTimeout(1500);
+   const names=await s2.locator('input[name=custom_name]').evaluateAll((els)=>els.map((e)=>e.value));
+   if(!names.includes('Garbage disposal swap'))throw new Error('a save in one tab deleted the own service another tab had added: '+names.join('|'));
+  }finally{await s2.close().catch(()=>{});sql(`update pros set bio='${bioKeep4.replace(/'/g,"''")}' where display_name='Max Solo'`);await s.evaluate(()=>{for(const k of ['','_custom','_photo','_map','_work','_trade'])localStorage.removeItem('nf_draft_pro-edit'+k);}).catch(()=>{});}
+ }
+ step('a save in one tab does not delete own services another tab added and did not save yet');
  await s.goto(B+'/account/profile');await s.waitForSelector('.sa-map.leaflet-container');await s.fill('.sa-bar input','Redwood City');await s.click('.sa-bar button:has-text("Find")');await s.waitForFunction(()=>(document.querySelector('input[name=service_polygon]')?.value||'').length>10);
  await s.click('.sa button:has-text("Bigger area")');await s.click('.sa button:has-text("Bigger area")');await s.waitForTimeout(800);await s.locator('.sa-mid').first().click({timeout:60000});await s.waitForFunction(()=>JSON.parse(document.querySelector('input[name=service_polygon]').value).length===9);
  await s.click('button:has-text("Save changes")');await s.waitForTimeout(1500);
@@ -641,6 +674,21 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await fk.goto(B+'/account/profile');await fk.waitForSelector('.lic-box');await fk.fill('.lic-box input[name=license]','12ab');await fk.click('.lic-box button');await fk.waitForSelector('.lic-box .err');
   await fk.fill('.lic-box input[name=license]','1121547');await fk.click('.lic-box button');await fk.waitForSelector('.lic-box .err:has-text("SOLO MAX")');
   if(sql("select coalesce(license_no,'none') from pros where display_name='Fred Fake'")!=='none')throw new Error('someone else\'s license was accepted');
+  // Codex review 17: the box for the admin check appears only after the number is checked; unticked, it stays unticked
+  // after a reload (the draft puts it back when it appears)
+  {const rv=await user(b,'rita@test.local','Rita Review');await rv.goto(B+'/join/pro');await rv.fill('input[name=name]','Rita Review');await rv.fill('input[name=license]','8246895');
+   await rv.waitForSelector('.lic-review input[name=license_review]:checked',{timeout:15000});await rv.uncheck('.lic-review input[name=license_review]');await rv.waitForTimeout(400);
+   await rv.reload();await rv.waitForSelector('.lic-review input[name=license_review]',{timeout:15000});await rv.waitForTimeout(600);
+   if(await rv.isChecked('.lic-review input[name=license_review]'))throw new Error('the box for the admin check came back ticked after a reload');
+   if(!/"license_review":false/.test(await rv.evaluate(()=>localStorage.getItem('nf_draft_pro-new')??'')))throw new Error('the draft lost the unticked box');
+   // Codex review 18: a new number hides the box while it is checked; text typed meanwhile must not drop the unticked box
+   await rv.fill('input[name=license]','8246896');await rv.fill('textarea[name=bio]','Small plumbing repairs.');
+   await rv.waitForSelector('.lic-review input[name=license_review]',{timeout:15000});await rv.waitForTimeout(400);
+   if(await rv.isChecked('.lic-review input[name=license_review]'))throw new Error('the box came back ticked after the number changed');
+   await rv.reload();await rv.waitForSelector('.lic-review input[name=license_review]',{timeout:15000});await rv.waitForTimeout(600);
+   if(await rv.isChecked('.lic-review input[name=license_review]'))throw new Error('the unticked box came back ticked: it was hidden while a new number was checked and text was typed meanwhile');
+   await rv.evaluate(()=>{for(const k of ['','_custom','_photo','_map','_work','_trade'])localStorage.removeItem('nf_draft_pro-new'+k);});await rv.close();}
+  step('the box for the admin check, unticked, stays unticked after a reload, also after it was hidden while a new number was checked');
   {const nn=await user(b,'nm@test.local','Nina Other');await nn.goto(B+'/join/pro');await nn.fill('input[name=name]','Nina Other');await nn.fill('input[name=license]','1121547');
    await nn.waitForSelector('.name-bad');if(await nn.locator('.lic-review').count())throw new Error('manual check offered for someone else\'s license');}
   await fk.fill('.lic-box input[name=license]','1076543');await fk.click('.lic-box button');await fk.waitForSelector('.lic-box.pending');
@@ -650,7 +698,24 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await ad.goto(B+'/admin');await ad.click('.lic-q:has-text("Fred Fake") button:has-text("Confirm")');
   for(let i=0;i<20&&sql("select license_status from pros where display_name='Fred Fake'")!=='verified';i++)await ad.waitForTimeout(300);
   if(sql("select license_status from pros where display_name='Fred Fake'")!=='verified')throw new Error('admin confirm failed');
-  step('a made-up license number does not count: not confirmed automatically → offered to the admin for a manual check, the permit job is saved as waiting; the profile waits for the check; the admin does not confirm it → number removed, permit job switched off, small jobs stay; the pro sends a corrected number from the account (bad format refused) → admin uploads the CSLB list (CSV) → the number is found automatically (green mark for the pro and the admin) → admin confirms it; a license in someone else\'s name is refused in the account and flagged in the sign-up form');}
+  step('a made-up license number does not count: not confirmed automatically → offered to the admin for a manual check, the permit job is saved as waiting; the profile waits for the check; the admin does not confirm it → number removed, permit job switched off, small jobs stay; the pro sends a corrected number from the account (bad format refused) → admin uploads the CSLB list (CSV) → the number is found automatically (green mark for the pro and the admin) → admin confirms it; a license in someone else\'s name is refused in the account and flagged in the sign-up form');
+ // Codex review 18: a price the database cannot keep ($1,000,000 or more) is refused before anything is saved, so the
+ // own services saved before stay (before, they were deleted and the save still said it went through)
+ {const fid="(select id from pros where display_name='Fred Fake')";
+  try{
+   await fk.goto(B+'/account/profile');await fk.waitForTimeout(900);
+   await fk.click('button:has-text("Add your own service")');await fk.locator('input[name=custom_name]').last().fill('Water heater flush');await fk.locator('input[name=custom_price]').last().fill('200');
+   await fk.click('button:has-text("Save changes")');await fk.waitForSelector('.okmsg',{timeout:15000});
+   if(sql(`select string_agg(name||' '||price::int, ', ') from pro_custom_services where pro_id=${fid}`)!=='Water heater flush 200')throw new Error('own service not saved for the licensed pro');
+   await fk.click('button:has-text("Add your own service")');await fk.locator('input[name=custom_name]').last().fill('Whole house repipe');await fk.locator('input[name=custom_price]').last().fill('1000000');
+   if((await fk.getAttribute('input[name=custom_price] >> nth=-1','max'))!=='999999')throw new Error('the price field does not stop at what the database keeps');
+   await fk.evaluate(()=>{document.querySelector('form.list').noValidate=true;}); // as a request from an old browser or the API
+   await fk.click('button:has-text("Save changes")');await fk.waitForSelector('div.err[role=alert]:has-text("under $1,000,000")',{timeout:15000});
+   if(sql(`select string_agg(name||' '||price::int, ', ') from pro_custom_services where pro_id=${fid}`)!=='Water heater flush 200')throw new Error('a refused price changed the saved own services');
+  }finally{sql(`delete from pro_custom_services where pro_id=${fid}`);await fk.evaluate(()=>{for(const k of ['','_custom','_photo','_map','_work','_trade'])localStorage.removeItem('nf_draft_pro-edit'+k);}).catch(()=>{});}
+ }
+ step('a price of $1,000,000 or more is refused before saving: the own services saved before stay');
+ }
  step('search: Russian phrase → "what needs doing?" with the right job; Spanish phrase → straight to the job');
  await c.goto(B+'/book?pro=max&estimate=1&svc=faucet-replacement');await c.selectOption('select[name=city]','Redwood City');await c.fill('textarea[name=notes]','Kitchen faucet drips under the handle.');
  await c.setInputFiles('.drop input >> nth=0',IMG('w1'));await c.waitForSelector('input[name=photo_url]',{state:'attached'});
