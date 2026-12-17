@@ -21,7 +21,7 @@ import CslbMark, { type CslbAuto } from '@/components/CslbMark';
 import { namesMatch } from '@/lib/names';
 import { EXT_SITES } from '@/lib/ext-sites';
 import { badText, ENGLISH_ONLY, nonLatin, notEnglish } from '@/lib/clean-words';
-import { CLAIM_ERROR, HIDDEN_TEXT_NOTE, LETTERS_ERROR, NAME_CLAIM_ERROR, TEXT_CLAIM_ERROR, TEXT_LETTERS_ERROR, TRADE_CLAIM_ERROR, claimsLicense, lookAlikeLetters, oddLetters, textClaimsLicense } from '@/lib/claims';
+import { CLAIM_ERROR, HIDDEN_TEXT_NOTE, LANG_CLAIM_ERROR, LETTERS_ERROR, NAME_CLAIM_ERROR, TEXT_CLAIM_ERROR, TEXT_LETTERS_ERROR, TRADE_CLAIM_ERROR, claimsLicense, lookAlikeLetters, oddLetters, textClaimsLicense } from '@/lib/claims';
 import { useLang, useT } from '@/components/I18n';
 import { groupName, svcName } from '@/lib/i18n-base';
 import { sendKeeping } from '@/lib/keep-form';
@@ -35,6 +35,10 @@ function FieldNote({ err, hidden }: { err?: string; hidden?: boolean }) {
 
 export interface ProInitial {
   name: string; trade: Trade; customTrade?: string | null; years: number; area: string; languages: string; bio: string; experience: string; skills: string;
+  /** The saved skills as stored (one may hold a comma when it was saved another way): an edit checks only new ones. */
+  skillList?: string[];
+  /** The saved languages as stored: an edit checks only new ones, like the server. */
+  languageList?: string[];
   /** The name a one-person business works under; inCompany: a company technician (works under the company's name). */
   businessName?: string | null; inCompany?: boolean; companyName?: string;
   insured: boolean; licensed?: boolean; licensePending?: boolean; custom?: { name: string; price: number | null; category?: string | null }[]; figure?: string | null; figureAccent?: string | null; baseLat?: number | null; baseLng?: number | null; radius?: number | null; polygon?: [number, number][] | null; uniform: string | null; photo: string | null; tiers: string[]; services: Record<string, number | null>; days: number[]; start: string; end: string; hours?: Record<number, { start: string; end: string }>;
@@ -105,14 +109,20 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
   const [flipBusy, setFlipBusy] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const mirrorFig = useRef<(() => Promise<void>) | null>(null);
+  // One preview tag per skill as the page will show it: an unchanged field is the saved list as it is (a saved skill may
+  // hold a comma; the page shows all of them), typed text as the server will save it (split at commas, up to 12).
+  const skillItems = (v: string) => (edit && I?.skillList && v.trim() === (I.skills ?? '').trim() ? I.skillList : v.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 12));
+  // Languages: changed text is cut at 120 letters before it is split, as the server does.
+  const langItems = (v: string) => (edit && I?.languageList && v.trim() === (I.languages ?? '').trim() ? I.languageList : v.trim().slice(0, 120).split(',').map((x) => x.trim()).filter(Boolean));
   function openPreview() {
     const f = new FormData(formRef.current ?? undefined); const v = (k: string) => String(f.get(k) ?? '');
     const own = f.getAll('custom_name').map(String).map((n, i) => ({ id: `own-${i}`, name: n.trim(), price: Number(f.getAll('custom_price')[i]) || 0 })).filter((x) => x.name.length >= 3 && x.price > 0);
     const jobs = SERVICES.filter((x) => x.trade === trade && f.get(`svc_${x.id}`))
       .map((x) => ({ id: x.id, name: svcName(x, lang), price: roundPrice(Number(v(`price_${x.id}`)) || marketMid(x)) })).concat(own).slice(0, 3);
     // As clients see it: text that claims a license there is no check for is left out (like on the pro's page).
+    // Unchanged skills are shown as saved, one tag each (a skill saved another way may hold a comma).
     const seen = (x: string) => (canClaim || !textClaimsLicense(x) ? x : '');
-    setPreview({ name: v('name'), businessName: invite ? companyName ?? '' : initial?.inCompany ? initial.companyName ?? '' : canClaim || !claimsLicense(v('business_name')) ? v('business_name').trim() : '', trade, customTrade: ownTrade && (canClaim || !claimsLicense(ownTrade)) ? ownTrade : undefined, area: seen(v('area')), years: Number(v('years')) || 0, languages: v('languages'), bio: seen(v('bio')), experience: seen(v('experience')), skills: v('skills').split(',').map((x) => x.trim()).filter((x) => x && seen(x)).join(', '), photo, figure, accent, jobs });
+    setPreview({ name: v('name'), businessName: invite ? companyName ?? '' : initial?.inCompany ? initial.companyName ?? '' : canClaim || !claimsLicense(v('business_name')) ? v('business_name').trim() : '', trade, customTrade: ownTrade && (canClaim || !claimsLicense(ownTrade)) ? ownTrade : undefined, area: seen(edit && v('area').trim() === (I?.area ?? '').trim() ? v('area') : v('area').trim().slice(0, 60)), years: Number(v('years')) || 0, languages: langItems(v('languages')).filter((x) => x.trim() && !claimsLicense(x) && !lookAlikeLetters(x)).join(', '), bio: seen(v('bio')), experience: seen(v('experience')), skills: skillItems(v('skills')).filter((x) => x && seen(x)), photo, figure, accent, jobs });
   }
   // What still stops "Create my profile": shown when the pointer is over the disabled button.
   const [missing, setMissing] = useState<string[]>([]); const [tap, setTap] = useState(false);
@@ -137,9 +147,11 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
     if (claimName) m.push(NAME_CLAIM_ERROR);
     if (claimBiz) m.push(CLAIM_ERROR);
     // A new profile is checked whole; an edit only in new text, and of the skills only the new ones (like on the server).
-    const was: Record<string, string> = edit ? { custom_trade: I?.customTrade ?? '', bio: I?.bio ?? '', experience: I?.experience ?? '', skills: I?.skills ?? '', area: I?.area ?? '' } : { custom_trade: '', bio: '', experience: '', skills: '', area: '' };
-    const items = (n: string, v: string) => (n === 'skills' ? v.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 12) : v.trim() ? [v] : []);
-    const fresh = (n: string) => (now(n).trim() === was[n].trim() ? [] : items(n, now(n)).filter((x) => !items(n, was[n]).includes(x)));
+    const was: Record<string, string> = edit ? { custom_trade: I?.customTrade ?? '', bio: I?.bio ?? '', experience: I?.experience ?? '', skills: I?.skills ?? '', area: I?.area ?? '', languages: I?.languages ?? '' } : { custom_trade: '', bio: '', experience: '', skills: '', area: '', languages: '' };
+    const items = (n: string, v: string) => (n === 'skills' ? v.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 12) : n === 'languages' ? v.split(',').map((x) => x.trim()).filter(Boolean) : v.trim() ? [v] : []);
+    // Old skills and languages are compared one by one as saved, like on the server (a saved one may hold a comma).
+    const old = (n: string) => (n === 'skills' && edit && I?.skillList ? I.skillList : n === 'languages' && edit && I?.languageList ? I.languageList : items(n, was[n]));
+    const fresh = (n: string) => (now(n).trim() === was[n].trim() ? [] : items(n, now(n)).filter((x) => !old(n).includes(x)));
     const errs: Record<string, string> = {}, notes: string[] = [];
     // the own trade is a name: every license word counts (it is in the form only while the own trade is chosen)
     if (!canClaim && fresh('custom_trade').some((x) => claimsLicense(x))) errs.custom_trade = TRADE_CLAIM_ERROR;
@@ -147,8 +159,10 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
     for (const n of ['bio', 'experience', 'skills', 'area']) {
       if (fresh(n).some((x) => lookAlikeLetters(x))) errs[n] = TEXT_LETTERS_ERROR;
       else if (!canClaim && fresh(n).some((x) => textClaimsLicense(x))) errs[n] = TEXT_CLAIM_ERROR;
-      else if (edit && !canClaim && items(n, now(n)).some((x) => textClaimsLicense(x))) notes.push(n);
+      else if (edit && !canClaim && (n === 'skills' && now(n).trim() === was[n].trim() ? old(n) : items(n, now(n))).some((x) => textClaimsLicense(x))) notes.push(n);
     }
+    // Languages list only languages, for everyone (no license words, no letters that only look Latin).
+    if (fresh('languages').some((x) => claimsLicense(x) || lookAlikeLetters(x))) errs.languages = LANG_CLAIM_ERROR;
     setTextErr((cur) => (JSON.stringify(cur) === JSON.stringify(errs) ? cur : errs));
     setTextNote((cur) => (cur.join('|') === notes.join('|') ? cur : notes));
     for (const e of new Set(Object.values(errs))) m.push(e);
@@ -158,7 +172,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
   useEffect(() => { const id = setTimeout(recheck, 0); return () => clearTimeout(id); });
   useEffect(() => { const q = (n: string) => formRef.current?.querySelector<HTMLInputElement>(`input[name=${n}]`)?.value; const v = q('name'), l = q('license'); if (v) setName(v); if (l) setLicText(l); }, []);
   const areaRef = useRef<HTMLInputElement>(null); const areaAuto = useRef(!I?.area && !prefill?.area);
-  const onTown = (town: string) => { const el = areaRef.current; if (el && (areaAuto.current || !el.value.trim())) { el.value = town; areaAuto.current = true; } };
+  const onTown = (town: string) => { const el = areaRef.current; if (el && (areaAuto.current || !el.value.trim())) { el.value = town.slice(0, 60); areaAuto.current = true; } };
 
   return (
     <form ref={formRef} action={action} onSubmit={(e) => sendKeeping(e, action)} className="list" onInput={() => setTimeout(recheck, 0)} onChange={() => setTimeout(recheck, 0)}>
@@ -199,7 +213,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
             {licText && !licValid && <span className="err xs">{tt('A CSLB license number has 5 to 8 digits.')}</span>}
             <span className="mu xs">{tt(licValid && (autoOk || review) ? 'Your page is public right away, marked “License not checked yet”. We check this number with CSLB: the name on the license must match your ID. Until then, and if the number is wrong, you take only jobs under $1,000 without a permit.' : 'No license? You can still join: you take jobs under $1,000 with materials, without a permit. Jobs that need a license are marked red below.')}</span></label>}
           <label className="f">{tt("Years of experience")}<span className="fieldwrap"><input className="inp" name="years" type="number" min={0} max={60} defaultValue={I?.years ?? prefill?.years ?? 5} /><ClearBtn /></span></label>
-          <label className="f">{tt("Languages")}<span className="fieldwrap"><input className="inp" name="languages" defaultValue={I?.languages ?? "English"} placeholder="English, Spanish" /><ClearBtn /></span></label>
+          <label className="f">{tt("Languages")}<span className="fieldwrap"><input className="inp" name="languages" defaultValue={I?.languages ?? "English"} maxLength={120} placeholder="English, Spanish" /><ClearBtn /></span><FieldNote err={textErr.languages} /></label>
         </div>
         <label className="f">{tt("Short intro (shown in search)")}<span className="fieldwrap"><textarea className="inp" name="bio" defaultValue={I?.bio} maxLength={300} placeholder={tt('What you are best at and how you work.')} style={{ minHeight: 70 }} /><ClearBtn /></span><FieldNote err={textErr.bio} hidden={textNote.includes('bio')} /></label>
         <label className="f">{tt("Your experience")}<span className="fieldwrap"><textarea className="inp" name="experience" defaultValue={I?.experience} maxLength={2000} placeholder={tt('Where you worked, for how long, what jobs you have done most. E.g. 9 years as a plumber, 4 on my own. Water heaters, repipes, sewer lines.')} /><ClearBtn /></span><FieldNote err={textErr.experience} hidden={textNote.includes('experience')} /></label>
@@ -209,7 +223,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
       <div className="card formcard" data-step={tt('Service area on the map')} style={{ scrollMarginTop: 150 }}>
         <h3 style={{ margin: 0 }}>{tt('Service area on the map')}</h3>
         <span className="mu sm">{tt('Draw where you work: clients inside this area see you first.')}</span>
-        <label className="f">{tt("Area you serve")} <span className="mu xs">({tt('fills in from the map, you can edit it')})</span><span className="fieldwrap"><input className="inp" name="area" ref={areaRef} onInput={() => { areaAuto.current = false; }} placeholder="Redwood City" defaultValue={I?.area ?? prefill?.area} /><ClearBtn /></span><FieldNote err={textErr.area} hidden={textNote.includes('area')} /></label>
+        <label className="f">{tt("Area you serve")} <span className="mu xs">({tt('fills in from the map, you can edit it')})</span><span className="fieldwrap"><input className="inp" name="area" ref={areaRef} onInput={() => { areaAuto.current = false; }} maxLength={60} placeholder="Redwood City" defaultValue={I?.area ?? prefill?.area} /><ClearBtn /></span><FieldNote err={textErr.area} hidden={textNote.includes('area')} /></label>
         <ServiceAreaMap polygon={I?.polygon} lat={I?.baseLat} lng={I?.baseLng} radius={I?.radius ?? 15} onTown={onTown} draftKey={`nf_draft_${edit ? 'pro-edit' : 'pro-new'}_map`} />
         {trade === 'handyman' && <span className="mu xs">{tt("Handymen can take jobs under $1,000 total (labor and materials), no permits, nothing inside walls (California B&P Code §7048).")}</span>}
       </div>
@@ -272,7 +286,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
 
       {!edit && <label className="agree"><input type="checkbox" name="agree" required />
         <span>{licensed || licWait ? tt('I confirm I hold every license, permit and insurance my work requires, and I agree to the') : tt('I confirm I take only jobs under $1,000 (with materials) that need no permit until I add a CSLB license, I hold any insurance my work requires, and I agree to the')} <a href="/terms" target="_blank">{tt('Terms of Use')}</a> {tt('and the')} <a href="/privacy" target="_blank">{tt('Privacy Policy')}</a>. {tt('Prices, payment, contracts and warranty are between me and the client; NovaFides is not a party.')}</span></label>}
-      <FormDraft form={formRef} id={edit ? 'pro-edit' : 'pro-new'} done={Boolean(state?.saved)} again={state?.error ? state : undefined} />
+      <FormDraft form={formRef} id={edit ? 'pro-edit' : 'pro-new'} done={state?.saved ? state : undefined} again={state?.error ? state : undefined} />
       {state?.error && <div className="err" role="alert">{tt(state.error, state.errorVars)}</div>}
       {state?.saved && <div className="okmsg" role="status">{tt("Saved. Your page is updated.")}</div>}
       {state?.demo && <div className="note">{tt("Demo mode: the form checks out, but nothing was saved. Connect the database to accept real sign-ups.")}</div>}

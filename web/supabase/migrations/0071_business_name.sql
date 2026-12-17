@@ -12,7 +12,9 @@
 --    "contractor-grade sinks", "a driver's license"). The site hides an older claim while there is no checked license.
 --    Only new or changed text is checked, so an older text never blocks editing the rest. Names, business names and
 --    own trades use Latin letters, digits and common signs only; free text may not use letters of other scripts that
---    only look Latin. The site keeps the license label next to everything else the pro writes (job names, photos).
+--    only look Latin. Languages list only languages (no license words, for everyone). Skills, languages and tiers are
+--    flat lists. The site keeps the license label next to everything else the pro writes (job names, photos).
+--  * The short address on cards changes only through set_handle (plain letters, never another pro's old address).
 --  * A company needs a CSLB license number (5 to 8 digits) from the start, also when made through the API; a checked
 --    company always has one (also when the admin approves it), and technicians join only once NovaFides has checked
 --    it (an office manager may join earlier).
@@ -25,17 +27,20 @@ alter table public.pros add constraint pros_business_name_len
 -- Claims of a license (the site checks the same way with the same patterns: lib/claims.ts; a test compares both).
 -- claim_copies: the text made plain (NFKD, hidden characters removed, lower case, the Latin look-alikes ı ł ø đ ŋ ŧ
 -- mapped, also capital: lower() of the database locale may keep them, and a Turkish locale would turn I into ı), the
--- same with the usual digit and sign swaps (L1censed, B0nded), and both without the signs inside words (Licen-sed).
--- license_claim (names, business names, own trades, short addresses): any of the words counts; "lic" and "CSLB" also
--- next to digits or signs and with dots or spaces (Lic1045001, CALic#1045001, L.I.C., C.S.L.B.), but not "Li C.".
--- "Contract" alone is a common word: only "contractor" and "contracting" count.
+-- same with the usual digit and sign swaps (L1censed, B0nded, L!-censed; a ! or | before a space ends a sentence), and
+-- both without the signs inside words (Licen-sed).
+-- license_claim (names, business names, own trades, languages, short addresses): any of the words counts, and a
+-- license class with a number (C-36 #1045001, c-36-1045001, B-2 #1045001); "lic" and "CSLB" also
+-- next to digits or signs and with dots or spaces (Lic1045001, CALic#1045001, L.I.C., C.S.L.B.), but not "Li C.";
+-- signs or dashes typed inside a whole word count too (Licen–sed, sam-bond-ed, Li-c#), a double surname such as
+-- Bonde-Dahl does not. "Contract" alone is a common word: only "contractor" and "contracting" count.
 -- license_claim_text (description, experience, one skill, area): claim_strip first takes out honest phrases
 -- (negations, someone else's license, "contractor-grade", "a license is not required"), then only a claim counts.
 -- lookalike_letters: letters of scripts that only look Latin (ꜱ ʟ Ꮮ ᒪ 🅛), refused in free text.
 create or replace function public.claim_copies(t text) returns text[]
 language sql immutable set search_path = public as $$
   select array[b.s, b.w, regexp_replace(b.s, '[-._''’‘ʻʼ*~+=:/]', '', 'g'), regexp_replace(b.w, '[-._''’‘ʻʼ*~+=:/]', '', 'g')]
-  from (select a.s, translate(a.s, '0134@$5!|', 'oieaassii') as w
+  from (select a.s, regexp_replace(translate(a.s, '0134@$5', 'oieaass'), '[!|](?=[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*[a-z])', 'i', 'g') as w
         from (select translate(lower(regexp_replace(normalize(coalesce(t, ''), NFKD),
                  '[\u0300-\u036F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u2028-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFF8\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0000-\U000E0FFF]',
                  '', 'g')), 'ıłøđŋŧŁØĐŊŦ', 'ilodntlodnt') as s) a) b;
@@ -43,27 +48,28 @@ $$;
 
 create or replace function public.license_claim(t text) returns boolean
 language sql immutable set search_path = public as $$
-  select x.c[1] ~ x.p or x.c[2] ~ x.p or x.c[3] ~ x.j or x.c[4] ~ x.j
+  select x.c[1] ~ x.p or x.c[2] ~ x.p or x.c[1] ~ x.j or x.c[2] ~ x.j
   from (select public.claim_copies(t) as c,
-               '(licen[cs]|contract(or|ing)|c[^a-z0-9]{0,2}s[^a-z0-9]{0,2}l[^a-z0-9]{0,2}b|bonded|(^|[^a-z]|ca)(l[i1!|]c|l[^a-z0-9]{1,2}[i1!|][^a-z0-9]{1,2}c)([^a-z]|$))'::text as p,
-               '(^|[^a-z])(licen[cs][a-z]*|contract(ors|or|ing)|bonded|cslb)([^a-z]|$)'::text as j) x;
+               '(licen[cs]|contract(or|ing)|c[^a-z0-9]*s[^a-z0-9]*l[^a-z0-9]*b|bonded|(^|[^a-z]|ca)(l[i1!|]c|l[^a-z0-9]{1,2}[i1!|][^a-z0-9]{1,2}c)([^a-z]|$)|((^|[^a-z0-9])(c[^a-z0-9]{0,2}[0-9]{1,2}|b[^a-z0-9]{0,2}2|class[^a-z0-9]{0,3}[a-d]([^a-z0-9]{0,2}[0-9]{1,2})?)[^a-z0-9]{1,4}(no[^a-z0-9]{0,2})?[0-9]{5,8}([^0-9]|$)|(^|[^a-z0-9])[ab][^a-z0-9]{0,3}(#|no[^a-z0-9]{0,2})[0-9]{5,8}([^0-9]|$)))'::text as p,
+               '(l[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*i[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*c[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*e[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*n[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*[cs]|c[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*o[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*n[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*t[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*r[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*a[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*c[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*t[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*(o[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*r|i[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*n[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*g)|b[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*o[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*n[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*d[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*e[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*d([^a-z]|$)|(^|[^a-z]|ca)l[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*[i1!|][-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*c([^a-z]|$))'::text as j) x;
 $$;
 
 create or replace function public.claim_strip(s text) returns text
 language sql immutable set search_path = public as $$
-  select regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(s,
-    '((^|[^a-z])(not|non|nor|no|never|without|dont|doesnt|isnt|arent|cannot|cant|havent|hasnt)|n[''’]t)([ -]+(have|has|holds|hold|carries|carry|needs|need|been|be|yet|currently|any|an|a|the|my|our|own|state|california|ca|cslb|contractor[''’]?s?|general|valid|active)){0,4}[ -]+(licen[cs]ed([ -]+(general[ -]+)?contract(ors|or|ing))?|licen[cs]es?|bonded|cslb|contract(ors|or|ing))(([ ]*[,&/][ ]*|[ -]+)(and|nor|or)?[ -]*(licen[cs]ed|bonded|insured|licen[cs]es?))?', ' x ', 'g'),
-    '((california|state|ca|cslb|contractor[''’]?s?|an|a|the)[ -]+){0,3}licen[cs]es?[ -]+((is|are)[ -]+)?(not|isn[''’]?t|aren[''’]?t)[ -]+(required|needed|necessary)', ' x ', 'g'),
-    '(^|[^a-z])((working|worked|works|work|employed|trained|apprenticed|apprentice|helper|assistant|subcontracting|subcontracted|subcontractor|subcontract|partnering|partnered|partner)([ -]+(?!(done|performed|completed|installed|is|are|was|were)([^a-z]|$))[a-z0-9''’]+){0,3}[ -]+(alongside|under|with|for|to)|(hired|employed|trained|referred|recommended)[ -]+by)[ -]+((several|various|other|local|large|small|general|licensed|bonded|building|remodeling|construction|plumbing|electrical|roofing|hvac|home|many|big|the|our|an|my|a)[ -]+){0,4}(contract(ors|or|ing)|plumbers?|electricians?|builders?|roofers?|carpenters?|professionals?|pros?|companies|company|firms?|crews?|businesses|business)([ -]+(companies|company|firms?|crews?|businesses|business))?', ' x ', 'g'),
-    'contract(ors|or)([''’]?s)?[ -]?(grade|quality|pricing|prices|price|discounts|discount|rates|rate|packs|pack|bags|bag|welcome|supplies|supply)', ' x ', 'g'),
+  select regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(s,
+    '((^|[^a-z])(not|non|nor|no|never|without|dont|doesnt|isnt|arent|cannot|cant|havent|hasnt|un)|n[''’‘ʻʼ]t)([ -]+(have|has|had|held|holds|hold|holding|having|carries|carry|carried|carrying|possess|possessed|possessing|own|owned|owning|got|needs|need|been|be|yet|currently|any|an|a|the|my|our|state|california|ca|cslb|contractor[''’‘ʻʼ]?s?|general|valid|active|current|full|proper|real|official|plumbing|electrical|hvac|specialty|trade|master|journeyman|building|construction|c[^a-z0-9]{0,2}[0-9oieas]{1,2})){0,6}[ -]+(licen[cs]ed|licen[cs]es?|bonded|cslb|contract(ors|or|ing))([ -]+(general[ -]+)?contract(ors|or|ing))?(([ ]*[&/][ ]*|[ -]+(and|or|nor)[ -]+|)(licen[cs]ed|bonded|insured|licen[cs]es?)|([ ]*,[ ]*(licen[cs]ed|bonded|insured))+[ ]*,?[ ]+(or|nor)[ ]+(licen[cs]ed|bonded|insured))?([ -]+(general[ -]+)?contract(ors|or|ing))?', ' x ', 'g'),
+    '((california|state|ca|cslb|contractor[''’‘ʻʼ]?s?|an|a|the|c[^a-z0-9]{0,2}[0-9]{1,2})[ -]+){0,3}licen[cs]es?[ -]+((is|are)[ -]+((not|isn[''’‘ʻʼ]?t|aren[''’‘ʻʼ]?t)[ -]+)?(required|needed|necessary)|(not|isn[''’‘ʻʼ]?t|aren[''’‘ʻʼ]?t)[ -]+(required|needed|necessary)|(required|necessary)(?=[ ]+(for|by|on|when|if|in|above|over)([^a-z]|$)))(?![^.!?;:\n\r]*[?])', ' x ', 'g'),
+    '(^|[^a-z])(?<!(^|[^a-z])(you|you[''’‘ʻʼ]?(ll|re|d|ve))([ ]+(can|could|will|would|should|may|might|must|shall|get|gets|got|want|wants|need|needs|have|has|had|are|were|be|been|being|to|always|now|today|also|just|really|then|finally|still|truly|actually|easily|safely|directly|only|definitely|certainly|surely|absolutely|gonna|wanna|going|ready|able|free|welcome|lucky|deserve|deserves)){0,4}[ ]+)((working|worked|works|employed|trained|apprenticed|apprentice|helper|assistant|subcontracting|subcontracted|subcontractor|partnering|partnered|partners|coordinating|coordinated|coordinates|collaborating|collaborated|collaborates|referring|referred|refers|refer|sending|sends|sent)([ -]+(?!(done|performed|completed|installed|is|are|was|were)([^a-z]|$))[$]?[a-z0-9''’‘ʻʼ]+([,.][a-z0-9''’‘ʻʼ]+)*[+]?){0,4}[ -]+(alongside|under|with|for|to)|(hired|employed|trained|referred|recommended)[ -]+by)[ -]+((several|various|other|local|large|small|general|licensed|bonded|insured|certified|qualified|experienced|reputable|established|trusted|master|journeyman|building|remodeling|construction|plumbing|electrical|roofing|hvac|home|many|big|and|or|the|your|their|our|an|my|a)([ ]*[,&/][ ]*|[ -]+)){0,6}(contract(ors|or|ing)|subcontract(ors|or)|plumbers?|electricians?|builders?|roofers?|carpenters?|technicians?|techs?|installers?|specialists?|tradesmen|tradespeople|tradespersons?|mechanics?|painters?|engineers?|architects?|inspectors?|landscapers?|welders?|masons?|framers?|(property[ -]+)?managers?|realtors?|agents?|professionals?|pros?|experts?|companies|company|firms?|crews?|teams?|businesses|business)([ -]+(companies|company|firms?|crews?|teams?|businesses|business))?((([ ]*,)?[ ]+(and|or)[ -]+|[ ]*[&/][ ]*)((alongside|under|with|for|to)[ -]+)?((several|various|other|local|large|small|general|licensed|bonded|insured|certified|qualified|experienced|reputable|established|trusted|master|journeyman|building|remodeling|construction|plumbing|electrical|roofing|hvac|home|many|big|and|or|the|your|their|our|an|my|a)([ ]*[,&/][ ]*|[ -]+)){0,6}(contract(ors|or|ing)|subcontract(ors|or)|plumbers?|electricians?|builders?|roofers?|carpenters?|technicians?|techs?|installers?|specialists?|tradesmen|tradespeople|tradespersons?|mechanics?|painters?|engineers?|architects?|inspectors?|landscapers?|welders?|masons?|framers?|(property[ -]+)?managers?|realtors?|agents?|professionals?|pros?|experts?|companies|company|firms?|crews?|teams?|businesses|business)([ -]+(companies|company|firms?|crews?|teams?|businesses|business))?)*(?![a-z]*[ ]*([,:(‒–—―−-]+[ ]*)?(like|such[ ]+as|just[ ]+like|that[''’‘ʻʼ]?s|namely)?[ ]*(me|us|myself|ourselves)([^a-z]|$))(?![ ]+(is|was|has|have|had|makes|made|means|meant|gives|gave|saves|saved|can|could|will|would|should|must|feels|felt|keeps|kept|helps|helped|ensures|guarantees|brings|lets|beats)([^a-z]|$))', ' x ', 'g'),
+    '((?=(work|partner|coordinate|collaborate|subcontract)[ -])(?<!(^|[^a-z])(you|you[''’‘ʻʼ]?(ll|re|d|ve))([ ]+(can|could|will|would|should|may|might|must|shall|get|gets|got|want|wants|need|needs|have|has|had|are|were|be|been|being|to|always|now|today|also|just|really|then|finally|still|truly|actually|easily|safely|directly|only|definitely|certainly|surely|absolutely|gonna|wanna|going|ready|able|free|welcome|lucky|deserve|deserves)){0,4}[ ]+)((?<=(^|[^a-z])(i|we|they)([''’‘ʻʼ]?(ll|d|ve|re|m))?(([ ]*[,&/][ ]*|[ ]+)[a-z0-9''’‘ʻʼ]+){0,12}([ ]*[,&/][ ]*|[ ]+))|(?<=(^|[^a-z])(happy|glad|willing|able|pleased|proud|eager)[ ]+to[ ]+))(work|partner|coordinate|collaborate|subcontract)|(?=send[ -])(?<=[a-z0-9''’‘ʻʼ,][ ]+)(?<!(^|[^a-z])(and|or)[ ]+)(?<!(^|[.!?;:•·|(\n\r\t‒–—―−]|[ ][-‐‑]+|[-‐‑]{2,})[^a-z0-9]*(please|always|just|simply|then|now|today|only)[ ]+)send)([ -]+(?!(done|performed|completed|installed|is|are|was|were)([^a-z]|$))[$]?[a-z0-9''’‘ʻʼ]+([,.][a-z0-9''’‘ʻʼ]+)*[+]?){0,4}[ -]+(alongside|under|with|for|to)[ -]+((several|various|other|local|large|small|general|licensed|bonded|insured|certified|qualified|experienced|reputable|established|trusted|master|journeyman|building|remodeling|construction|plumbing|electrical|roofing|hvac|home|many|big|and|or|the|your|their|our|an|my|a)([ ]*[,&/][ ]*|[ -]+)){0,6}(contract(ors|or|ing)|subcontract(ors|or)|plumbers?|electricians?|builders?|roofers?|carpenters?|technicians?|techs?|installers?|specialists?|tradesmen|tradespeople|tradespersons?|mechanics?|painters?|engineers?|architects?|inspectors?|landscapers?|welders?|masons?|framers?|(property[ -]+)?managers?|realtors?|agents?|professionals?|pros?|experts?|companies|company|firms?|crews?|teams?|businesses|business)([ -]+(companies|company|firms?|crews?|teams?|businesses|business))?((([ ]*,)?[ ]+(and|or)[ -]+|[ ]*[&/][ ]*)((alongside|under|with|for|to)[ -]+)?((several|various|other|local|large|small|general|licensed|bonded|insured|certified|qualified|experienced|reputable|established|trusted|master|journeyman|building|remodeling|construction|plumbing|electrical|roofing|hvac|home|many|big|and|or|the|your|their|our|an|my|a)([ ]*[,&/][ ]*|[ -]+)){0,6}(contract(ors|or|ing)|subcontract(ors|or)|plumbers?|electricians?|builders?|roofers?|carpenters?|technicians?|techs?|installers?|specialists?|tradesmen|tradespeople|tradespersons?|mechanics?|painters?|engineers?|architects?|inspectors?|landscapers?|welders?|masons?|framers?|(property[ -]+)?managers?|realtors?|agents?|professionals?|pros?|experts?|companies|company|firms?|crews?|teams?|businesses|business)([ -]+(companies|company|firms?|crews?|teams?|businesses|business))?)*(?![a-z]*[ ]*([,:(‒–—―−-]+[ ]*)?(like|such[ ]+as|just[ ]+like|that[''’‘ʻʼ]?s|namely)?[ ]*(me|us|myself|ourselves)([^a-z]|$))', ' x ', 'g'),
+    '(?=(needs?|require[sd]?|must|should|go(es)?|gets?|are|is)[ ])(?<!(^|[^a-z])your([ ]+([a-z''’‘ʻʼ]+|[$]?[0-9][0-9,]*([.][0-9]+)?k?[+]?)){0,4}[ ]+)(?<!(^|[^a-z])(you|you[''’‘ʻʼ]?(ll|re|d|ve))([ ]+(can|could|will|would|should|may|might|must|shall|get|gets|got|want|wants|need|needs|have|has|had|are|were|be|been|being|to|always|now|today|also|just|really|then|finally|still|truly|actually|easily|safely|directly|only|definitely|certainly|surely|absolutely|gonna|wanna|going|ready|able|free|welcome|lucky|deserve|deserves)){0,4}[ ]+)(?<!(^|[^a-z])(if|when|whenever)(([ ]*[,&/][ ]*|[ ]+)([a-z''’‘ʻʼ]+|[$]?[0-9][0-9,]*([.][0-9]+)?k?[+]?)){0,8}([ ]*[,&/][ ]*|[ ]+))(?<=(^|[^a-z])(jobs?|work|projects?|repairs?|tasks?|anything|everything|permits?|remodels?|remodeling|installs?|installations?|gas|electrical|plumbing|roofing|hvac|panels?|rewiring|structural|that|which|those|these|it|others?)(([ ]*[,&/][ ]*|[ ]+)([a-z''’‘ʻʼ]+|[$]?[0-9][0-9,]*([.][0-9]+)?k?[+]?)){0,8}([ ]*[,&/][ ]*|[ ]+))(needs?|require[sd]?|must[ ]+be[ ]+(done|handled|installed|performed)[ ]+by|should[ ]+be[ ]+(done|handled)[ ]+by|go(es)?[ ]+to|(gets?|are|is)[ ]+referred[ ]+to)([ -]+((several|various|other|local|large|small|general|licensed|bonded|insured|certified|qualified|experienced|reputable|established|trusted|master|journeyman|building|remodeling|construction|plumbing|electrical|roofing|hvac|home|many|big|and|or|the|your|their|our|an|my|a)([ ]*[,&/][ ]*|[ -]+)){0,6}(contract(ors|or|ing)|subcontract(ors|or)|plumbers?|electricians?|builders?|roofers?|carpenters?|technicians?|techs?|installers?|specialists?|tradesmen|tradespeople|tradespersons?|mechanics?|painters?|engineers?|architects?|inspectors?|landscapers?|welders?|masons?|framers?|(property[ -]+)?managers?|realtors?|agents?|professionals?|pros?|experts?|companies|company|firms?|crews?|teams?|businesses|business)([ -]+(companies|company|firms?|crews?|teams?|businesses|business))?((([ ]*,)?[ ]+(and|or)[ -]+|[ ]*[&/][ ]*)((alongside|under|with|for|to)[ -]+)?((several|various|other|local|large|small|general|licensed|bonded|insured|certified|qualified|experienced|reputable|established|trusted|master|journeyman|building|remodeling|construction|plumbing|electrical|roofing|hvac|home|many|big|and|or|the|your|their|our|an|my|a)([ ]*[,&/][ ]*|[ -]+)){0,6}(contract(ors|or|ing)|subcontract(ors|or)|plumbers?|electricians?|builders?|roofers?|carpenters?|technicians?|techs?|installers?|specialists?|tradesmen|tradespeople|tradespersons?|mechanics?|painters?|engineers?|architects?|inspectors?|landscapers?|welders?|masons?|framers?|(property[ -]+)?managers?|realtors?|agents?|professionals?|pros?|experts?|companies|company|firms?|crews?|teams?|businesses|business)([ -]+(companies|company|firms?|crews?|teams?|businesses|business))?)*(?![a-z]*[ ]*([,:(‒–—―−-]+[ ]*)?(like|such[ ]+as|just[ ]+like|that[''’‘ʻʼ]?s|namely)?[ ]*(me|us|myself|ourselves)([^a-z]|$))|[ -]+((a|an|my|our|the|all|any|valid|active|current|full|proper|required|necessary|appropriate|real|official|professional|state|california|ca|cslb|plumbing|plumber[''’‘ʻʼ]?s|electrical|electrician[''’‘ʻʼ]?s|hvac|contractor[''’‘ʻʼ]?s?|contracting|general|specialty|trade|master|journeyman|building|construction|own|roofing|roofer[''’‘ʻʼ]?s|landscaping|landscape|painting|concrete|carpentry|flooring|drywall|solar|pool|fencing|masonry|tile|tiling|glazing|insulation|welding|cabinet|demolition|refrigeration|remodeling|handyman|home|improvement|c[^a-z0-9]{0,2}[0-9]{1,2}|b[^a-z0-9]{0,2}2|[bc]|class[^a-z0-9]{0,2}[a-d])[ ]+){0,4}licen[cs]es?(?![a-z]))(?![^.!?;:\n\r]*[?])(?![^.!?;\n\r]*(call|text|book|hire|contact|message|email|phone|ring|dm|choose|pick)[ ]+(me|us)([^a-z]|$))', ' x ', 'g'),
+    '(^|[^a-z])(?<!(^|[^a-z])(if|when|whenever)(([ ]*[,&/][ ]*|[ ]+)([a-z''’‘ʻʼ]+|[$]?[0-9][0-9,]*([.][0-9]+)?k?[+]?)){0,8}([ ]*[,&/][ ]*|[ ]+))(an?[ -]+)?((several|various|other|local|large|small|general|licensed|bonded|insured|certified|qualified|experienced|reputable|established|trusted|master|journeyman|building|remodeling|construction|plumbing|electrical|roofing|hvac|home|many|big|and|or|the|your|their|our|an|my|a)([ ]*[,&/][ ]*|[ -]+)){0,4}(contract(ors|or|ing)|subcontract(ors|or)|plumbers?|electricians?|builders?|roofers?|carpenters?|technicians?|techs?|installers?|specialists?|tradesmen|tradespeople|tradespersons?|mechanics?|painters?|engineers?|architects?|inspectors?|landscapers?|welders?|masons?|framers?|(property[ -]+)?managers?|realtors?|agents?|professionals?|pros?|experts?|companies|company|firms?|crews?|teams?|businesses|business)([ -]+(companies|company|firms?|crews?|teams?|businesses|business))?[ -]+((is|are)[ -]+((not|isn[''’‘ʻʼ]?t|aren[''’‘ʻʼ]?t)[ -]+)?(required|needed|necessary)|(not|isn[''’‘ʻʼ]?t|aren[''’‘ʻʼ]?t)[ -]+(required|needed|necessary)|(required|necessary)(?=[ ]+(for|by|on|when|if|in|above|over)([^a-z]|$)))(?![^.!?;:\n\r]*[?])(?![^.!?;\n\r]*(call|text|book|hire|contact|message|email|phone|ring|dm|choose|pick)[ ]+(me|us)([^a-z]|$))', ' x ', 'g'),
+    '(contract(ors|or)([''’]?s)?[ -]?(grade|quality|pricing|prices|price|discounts|discount|rates|rate|packs|pack|bags|bag|welcome|supplies|supply|referrals|referral|recommendations|recommendation)|((licensed|bonded|insured|general|local|trusted|reputable|qualified)([ ]*[,&/][ ]*|[ -]+(and|or)[ -]+|[ -]+)){1,3}contract(ors|or)([''’]?s)?[ -]?(referrals|referral|recommendations|recommendation))', ' x ', 'g'),
     '(than|unlike|instead[ -]+of)[ -]+((your|any|big|large|general|licensed|the|an|a)[ -]+){0,3}contract(ors|or|ing)', ' x ', 'g');
 $$;
 
 create or replace function public.license_claim_text(t text) returns boolean
 language sql immutable set search_path = public as $$
-  select coalesce(bool_or(public.claim_strip(x) ~ '((^|[^a-z])licen[cs]ed([^a-z]|$)|(^|[^a-z])bonded([^a-z]|$)|c[^a-z0-9]{0,2}s[^a-z0-9]{0,2}l[^a-z0-9]{0,2}b|(^|[^a-z]|ca)(l[i1!|]c|l[^a-z0-9]{1,2}[i1!|][^a-z0-9]{1,2}c)([^a-z]|$)|contract(ors|or)[^a-z0-9]{0,3}s?[^a-z0-9]{0,3}licen[cs]e|licen[cs]e[^a-z0-9]{0,3}(#|no([^a-z]|$)|num|[0-9])|(^|[.!?;:•·|/,(
-
-	]|[ ]-[ ])[ ]*([a-z''’-]+[ ]+){0,2}contract(ors|or|ing)([^a-z]|$)|(^|[^a-z])(i[''’]?m|i[ ]+am|we[''’]?re|we[ ]+are|i[''’]?ve[ ]+been|we[''’]?ve[ ]+been|i[ ]+have[ ]+been|we[ ]+have[ ]+been|your|as[ ]+an?|work[ ]+as[ ]+an?|working[ ]+as[ ]+an?)[ ]+((an?|the|your)[ ]+)?([a-z''’-]+[ ]+){0,2}contract(ors|or|ing)([^a-z]|$))'), false)
+  select coalesce(bool_or(public.claim_strip(x) ~ '((^|[^a-z])l[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*i[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*c[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*e[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*n[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*[cs][-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*e[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*d([^a-z]|$)|(^|[^a-z])b[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*o[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*n[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*d[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*e[-._''’‘ʻʼ*~+=:/‐‑‒–—―−·•‧∙]*d([^a-z]|$)|c[^a-z0-9]*s[^a-z0-9]*l[^a-z0-9]*b|(^|[^a-z]|ca)(l[i1!|]c|l[^a-z0-9]{1,2}[i1!|][^a-z0-9]{1,2}c)([^a-z]|$)|contract(ors|or)[^a-z0-9]{0,3}s?[^a-z0-9]{0,3}licen[cs]e|licen[cs]e([^a-z0-9]{0,3}((is|id|no|number|nr|code)[^a-z0-9]{0,3}){0,2}(#|num|[0-9])|[ ]+no[.#])|licen[cs]e[^a-z0-9]{0,3}(class[^a-z0-9]{0,3})?(c[^a-z0-9]{0,2}[0-9]{1,2}|b[^a-z0-9]{0,2}2|[ab](?=[^a-z0-9]{0,4}(#|no|num|[0-9])))([^a-z0-9]|$)|((^|[^a-z0-9])(c[^a-z0-9]{0,2}[0-9]{1,2}|b[^a-z0-9]{0,2}2|class[^a-z0-9]{0,3}[a-d]([^a-z0-9]{0,2}[0-9]{1,2})?)[^a-z0-9]{1,4}(no[^a-z0-9]{0,2})?[0-9]{5,8}([^0-9]|$)|(^|[^a-z0-9])[ab][^a-z0-9]{0,3}(#|no[^a-z0-9]{0,2})[0-9]{5,8}([^0-9]|$))|((^|[^a-z])(i|we)([''’‘ʻʼ]?(ve|d|ll|m|re))?([ ]+(also|already|currently|still|now|do|really|actually|fully|proudly|always|personally|each|am|are))*[ ]+(have[ ]+(got|earned|obtained|held|had)|have|hold|held|had|holding|carry|carried|carrying|possess|possessing|own|owning|got|earned|obtained|maintain|keep)|(^|[.!?;:•·|(\n\r\t‒–—―−]|[ ][-‐‑]+|[-‐‑]{2,})[^a-z0-9]*(have|hold|holding|having|carry|carrying|possess|possessing|own|owning))[ ]+((a|an|my|our|the|all|any|valid|active|current|full|proper|required|necessary|appropriate|real|official|professional|state|california|ca|cslb|plumbing|plumber[''’‘ʻʼ]?s|electrical|electrician[''’‘ʻʼ]?s|hvac|contractor[''’‘ʻʼ]?s?|contracting|general|specialty|trade|master|journeyman|building|construction|own|roofing|roofer[''’‘ʻʼ]?s|landscaping|landscape|painting|concrete|carpentry|flooring|drywall|solar|pool|fencing|masonry|tile|tiling|glazing|insulation|welding|cabinet|demolition|refrigeration|remodeling|handyman|home|improvement|c[^a-z0-9]{0,2}[0-9]{1,2}|b[^a-z0-9]{0,2}2|[bc]|class[^a-z0-9]{0,2}[a-d])[ ]+){0,6}licen[cs]es?(?![a-z])(?![ -]+(application|applications|applied|exam|exams|test|tests|course|courses|class|classes|pending|soon|in[ ]+progress|in[ ]+process|process|processing|renewal|suspended|revoked|expired|lapsed|inactive)([^a-z]|$))|(^|[.!?;:•·|/,(\n\r\t‒–—―−]|[ ][-‐‑]+|[-‐‑]{2,})[^a-z0-9]*((a|an|the|my|our|their|his|her|any|another|each|every|one)[ ]+)?(contract(ors|or)(?![ ]+(is|are|was|were|will|would|can|could|should|must|may|might|handles|handle|does|do|did|takes|take|gets|get|needs|need|pulls|pull|has|have|had|comes|come|helps|help|steps|step|deals|deal|manages|manage|oversees|oversee|covers|cover|performs|perform|signs|sign|holds|hold)([^a-z]|$))|contracting)([^a-z]|$)|(^|[.!?;:•·|/,(\n\r\t‒–—―−]|[ ][-‐‑]+|[-‐‑]{2,})[^a-z0-9]*(?!(a|an|the|my|our|their|his|her|any|another|each|every|one)[ ]+contract)([a-z''’-]+[ ]+){1,2}contract(ors|or|ing)([^a-z]|$)|(^|[^a-z])(i[''’]?m|i[ ]+am|we[''’]?re|we[ ]+are|i[''’]?ve[ ]+been|we[''’]?ve[ ]+been|i[ ]+have[ ]+been|we[ ]+have[ ]+been|your|as[ ]+an?|work[ ]+as[ ]+an?|working[ ]+as[ ]+an?)[ ]+((an?|the|your)[ ]+)?([a-z0-9''’-]+[ ]+){0,3}(contract(ors|or|ing)|licen[cs]e[ -]?holders?)([^a-z]|$))'), false)
   from unnest(public.claim_copies(t)) as x;
 $$;
 
@@ -118,7 +124,7 @@ begin
      or (ins or new.experience is distinct from old.experience) and public.lookalike_letters(new.experience)
      or (ins or new.skills is distinct from old.skills)
         and exists (select 1 from unnest(new.skills) as k(x)
-                    where (ins or not (k.x = any (coalesce(old.skills, '{}'::text[])))) and public.lookalike_letters(k.x))
+                    where (ins or not coalesce(k.x = any (old.skills), false)) and public.lookalike_letters(k.x))
      or (ins or new.area is distinct from old.area) and public.lookalike_letters(new.area) then
     raise exception 'look-alike letters';
   end if;
@@ -127,6 +133,14 @@ begin
   end if;
   if (ins or new.slug is distinct from old.slug) and public.license_claim(new.slug) then
     raise exception 'license claim: handle';
+  end if;
+  -- Languages list only languages, licensed or not: no license words and no letters that only look Latin (only new
+  -- entries are checked, like skills).
+  if (ins or new.languages is distinct from old.languages)
+     and exists (select 1 from unnest(new.languages) as k(x)
+                 where (ins or not coalesce(k.x = any (old.languages), false))
+                   and (public.license_claim(k.x) or public.lookalike_letters(k.x))) then
+    raise exception 'license claim: languages';
   end if;
   -- A new profile has no checked license yet.
   lic := not ins and public.pro_license_no(new.id) is not null;
@@ -137,12 +151,13 @@ begin
   if (ins or new.custom_trade is distinct from old.custom_trade) and public.license_claim(new.custom_trade) then
     raise exception 'license claim: trade';
   end if;
-  -- Only skills that are new are checked (an older one stays, like an older description).
+  -- Only skills that are new are checked (an older one stays, like an older description); coalesce keeps a new
+  -- skill checked when the old list has an empty (NULL) entry.
   if (ins or new.bio is distinct from old.bio) and public.license_claim_text(new.bio)
      or (ins or new.experience is distinct from old.experience) and public.license_claim_text(new.experience)
      or (ins or new.skills is distinct from old.skills)
         and exists (select 1 from unnest(new.skills) as k(x)
-                    where (ins or not (k.x = any (coalesce(old.skills, '{}'::text[])))) and public.license_claim_text(k.x))
+                    where (ins or not coalesce(k.x = any (old.skills), false)) and public.license_claim_text(k.x))
      or (ins or new.area is distinct from old.area) and public.license_claim_text(new.area) then
     raise exception 'license claim: text';
   end if;
@@ -151,8 +166,67 @@ end;
 $$;
 drop trigger if exists pros_claim_guard on public.pros;
 create trigger pros_claim_guard
-  before insert or update of display_name, business_name, slug, custom_trade, bio, experience, skills, area on public.pros
+  before insert or update of display_name, business_name, slug, custom_trade, bio, experience, skills, area, languages on public.pros
   for each row execute function public.pros_claim_guard();
+
+-- The short address (pros.slug) is printed on business cards and QR codes. A pro changes it only with set_handle,
+-- which keeps the old address working and checks that the new one is free, not reserved and in plain letters; a direct
+-- write through the API skipped all that (an address with letters that only look Latin on the card, or another pro's
+-- old address, which then led their printed cards to someone else). A new profile gets an address made from the name:
+-- plain letters, digits and dashes, and never another pro's old address (the site then tries another ending).
+-- An address is locked while it is checked and taken (here and in set_handle), so a profile made at the same moment
+-- cannot take an address another pro is just leaving (it would not see the old address yet).
+create or replace function public.pros_slug_guard() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if tg_op = 'UPDATE' and new.slug is not distinct from old.slug then return new; end if;
+  if new.slug is null or new.slug !~ '^[a-z0-9]+(-[a-z0-9]+)*$' or char_length(new.slug) > 80 then
+    raise exception 'handle: letters, digits or dashes';
+  end if;
+  perform pg_advisory_xact_lock(hashtext('nf_handle:' || new.slug));
+  if exists (select 1 from public.pro_handles h where h.handle = new.slug and h.pro_id <> new.id) then
+    raise exception using errcode = 'unique_violation',
+      message = 'duplicate key value violates unique constraint "pros_slug_key" (an old short address of another pro)';
+  end if;
+  -- set_handle runs as its owner; a signed-in pro writing the column directly is refused (the admin may).
+  if tg_op = 'UPDATE' and current_user in ('authenticated', 'anon') and not public.is_admin() then
+    raise exception 'handle: change it with set_handle';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists pros_slug_guard on public.pros;
+create trigger pros_slug_guard before insert or update of slug on public.pros
+  for each row execute function public.pros_slug_guard();
+
+-- set_handle (0009) as before, with the pro's row and both addresses locked first (in a fixed order, so two changes
+-- never wait for each other): the one the pro leaves (it becomes an old address) and the new one.
+create or replace function public.set_handle(new_handle text) returns text
+language plpgsql security definer set search_path = public as $$
+declare h text := lower(trim(new_handle)); cur text;
+begin
+  if h !~ '^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$' or h like '%--%' then raise exception 'handle: 3-30 letters, digits or dashes'; end if;
+  if public.is_reserved_handle(h) then raise exception 'handle: this address is reserved'; end if;
+  select slug into cur from public.pros where id = auth.uid() for update;
+  if cur is null then raise exception 'not a pro'; end if;
+  if h = cur then return h; end if;
+  perform pg_advisory_xact_lock(least(hashtext('nf_handle:' || h), hashtext('nf_handle:' || cur)));
+  perform pg_advisory_xact_lock(greatest(hashtext('nf_handle:' || h), hashtext('nf_handle:' || cur)));
+  if exists (select 1 from public.pros where slug = h) or exists (select 1 from public.companies where slug = h)
+     or exists (select 1 from public.pro_handles where handle = h and pro_id <> auth.uid()) then
+    raise exception 'handle: this address is taken';
+  end if;
+  insert into public.pro_handles (handle, pro_id) values (cur, auth.uid()) on conflict (handle) do nothing;
+  delete from public.pro_handles where handle = h and pro_id = auth.uid();
+  update public.pros set slug = h where id = auth.uid();
+  return h;
+end;
+$$;
+
+-- Lists are flat: a list inside a list (possible through the API) would break the pages that show them.
+alter table public.pros drop constraint if exists pros_lists_flat;
+alter table public.pros add constraint pros_lists_flat
+  check (coalesce(array_ndims(skills), 1) = 1 and coalesce(array_ndims(languages), 1) = 1 and coalesce(array_ndims(tiers), 1) = 1);
 
 -- A company is made with a CSLB number of 5 to 8 digits and cannot drop it later (the admin checks it before the
 -- company goes public; the site asked for it already, now the database does for every way in). A checked company
@@ -222,20 +296,48 @@ $$;
 revoke execute on function public.invite_status(text) from public, anon;
 grant execute on function public.invite_status(text) to authenticated;
 
+-- A client's shared list of saved pros (copy of 0065) shows the area as the pro page does: text that claims a
+-- license only with a license NovaFides checked (the site hides it the same way: mapPro and clientArea in lib/data.ts).
+create or replace function public.shared_pros(t text)
+ returns jsonb
+ language sql
+ stable security definer
+ set search_path to 'public'
+as $function$
+  select jsonb_build_object(
+    'owner', split_part(public.public_name(l.user_id), ' ', 1),
+    'pros', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'slug', p.slug, 'name', p.display_name, 'trade', p.trade,
+        'area', case when public.pro_license_no(p.id) is not null or not public.license_claim_text(p.area) then p.area end,
+        'photo', p.photo_url, 'accent', p.accent,
+        'hired', exists (select 1 from public.bookings b where b.client_id = l.user_id and b.pro_id = p.id and b.status = 'done')
+      ) order by p.trade, p.display_name)
+      from public.pro_saves s join public.pros p on p.id = s.pro_id
+      where s.user_id = l.user_id and s.status = 'saved' and p.status in ('verified', 'pending')), '[]'::jsonb))
+  from public.pro_lists l where l.token = t and char_length(t) >= 12;
+$function$;
+
 -- Before the rules start: no real profile claims a license it does not have (also in an older short address that
--- still leads to it), and every checked company has a number (on 17 Dec 2026 the live site had none of either; demo
--- profiles are marked as demo and not counted).
+-- still leads to it) or has letters that only look Latin, and every checked company has a number (on 17 Dec 2026 the
+-- live site had none of these; demo profiles are marked as demo and not counted).
 do $$
 begin
   if exists (select 1 from public.pros p where not p.is_demo
                and (public.license_claim(p.display_name) or public.license_claim(p.slug)
                     or exists (select 1 from public.pro_handles h where h.pro_id = p.id and public.license_claim(h.handle))
+                    or exists (select 1 from unnest(p.languages) as k(x) where public.license_claim(k.x) or public.lookalike_letters(k.x))
+                    or public.lookalike_letters(concat_ws(' ', p.bio, p.experience, p.area, p.online_area, array_to_string(p.skills, ' ')))
                     or public.pro_license_no(p.id) is null
                        and (public.license_claim(p.business_name) or public.license_claim(p.custom_trade)
                             or public.license_claim_text(p.bio) or public.license_claim_text(p.experience)
                             or exists (select 1 from unnest(p.skills) as k(x) where public.license_claim_text(k.x))
                             or public.license_claim_text(p.area)))) then
     raise exception 'a real profile already claims a license: look at it before this migration';
+  end if;
+  if exists (select 1 from public.pros p where p.slug !~ '^[a-z0-9]+(-[a-z0-9]+)*$' or char_length(p.slug) > 80
+             or exists (select 1 from public.pro_handles h where h.handle = p.slug and h.pro_id <> p.id)) then
+    raise exception 'a short address is not plain or is another pro''s old address: look at it before this migration';
   end if;
   if exists (select 1 from public.companies c where c.status = 'verified' and not public.company_license_ok(c.id)) then
     raise exception 'a checked company has no license number: look at it before this migration';

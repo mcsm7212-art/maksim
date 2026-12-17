@@ -7,4 +7,6 @@ $P -d postgres -c 'drop database if exists nf_test' -c 'create database nf_test'
 # Every migration in order, except 0002 (photo storage needs the real Supabase).
 M=""; for f in migrations/0*.sql; do case "$f" in *0002_storage.sql) ;; *) M="$M -f $f" ;; esac; done
 $P -d nf_test -f tests/00_supabase_stub.sql $M -f seed.sql -f tests/zz_grants_for_test.sql
-$P -d nf_test -f tests/01_rules_test.sql 2>&1 | grep -E 'ok  |FAIL|ERROR|PASSED'
+$P -d nf_test -f tests/01_rules_test.sql 2>&1 | grep -E 'ok  |FAIL|ERROR|passed'
+bash tests/02_races.sh "$P -d nf_test"
+echo ALL RULE TESTS PASSED

@@ -11,7 +11,7 @@ import { svcName } from '@/lib/i18n-core';
 import { mySaves } from '@/lib/social';
 import PeerPicks from '@/components/PeerPicks';
 import { similarPicks } from '@/lib/discovery';
-import { listPros } from '@/lib/data';
+import { clientArea, listPros } from '@/lib/data';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
@@ -29,11 +29,11 @@ export default async function MyPros() {
   const sb = await supabaseServer();
   const saves = await mySaves();
   const [{ data: bookings }, { data: savedPros }] = await Promise.all([
-    sb.from('bookings').select('id, status, created_at, starts_at, service_id, tier, pro:pros!bookings_pro_id_fkey(id, slug, display_name, trade, photo_url, accent, area)').eq('client_id', me.id).not('pro_id', 'is', null).order('created_at', { ascending: false }).limit(200),
-    saves.size ? sb.from('pros').select('id, slug, display_name, trade, photo_url, accent, area').in('id', [...saves.keys()]) : Promise.resolve({ data: [] as any[] }),
+    sb.from('bookings').select('id, status, created_at, starts_at, service_id, tier, pro:pros!bookings_pro_id_fkey(id, slug, display_name, trade, photo_url, accent, area, license_status, license_no, company:companies(status, license_no))').eq('client_id', me.id).not('pro_id', 'is', null).order('created_at', { ascending: false }).limit(200),
+    saves.size ? sb.from('pros').select('id, slug, display_name, trade, photo_url, accent, area, license_status, license_no, company:companies(status, license_no)').in('id', [...saves.keys()]) : Promise.resolve({ data: [] as any[] }),
   ]);
   const rows = new Map<string, Row>();
-  const add = (p: any) => { if (p && !rows.has(p.id)) rows.set(p.id, { id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, photo: p.photo_url, accent: p.accent ?? '#B57A50', area: p.area ?? '', status: saves.get(p.id) ?? null, jobs: 0 }); };
+  const add = (p: any) => { if (p && !rows.has(p.id)) rows.set(p.id, { id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, photo: p.photo_url, accent: p.accent ?? '#B57A50', area: clientArea(p), status: saves.get(p.id) ?? null, jobs: 0 }); };
   (savedPros ?? []).forEach(add);
   for (const b of (bookings ?? []) as any[]) {
     add(b.pro); const r = rows.get(b.pro?.id); if (!r) continue;

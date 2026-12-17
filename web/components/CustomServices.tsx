@@ -8,7 +8,8 @@ type Saved = { rows: Row[]; cats: string[] };
 const MAX = 60;
 
 /**
- * A pro's own jobs that are not in the catalog (name + price). Kept in the draft; $1,000 or more needs a license.
+ * A pro's own jobs that are not in the catalog (name + price). Kept in their own draft (data-own-draft: the form's
+ * draft leaves these fields alone); $1,000 or more needs a license.
  * `grouped` (a pro with their own trade, which has no catalog): jobs are grouped in the pro's own categories.
  */
 export default function CustomServices({ initial, licensed, draftKey, grouped, waiting }: {
@@ -43,7 +44,7 @@ export default function CustomServices({ initial, licensed, draftKey, grouped, w
   const addJob = (cat: string) => { if (rows.length < MAX) set([...rows, { name: '', price: '', cat }]); };
 
   if (!grouped) return (
-    <div className="custom-svcs">
+    <div className="custom-svcs" data-own-draft="">
       <h4 className="cs-h">{t('Your own services')}</h4>
       <span className="mu sm">{t('Jobs that are not in the list. Clients see them on your page and ask for an estimate.')}</span>
       {rows.map(row)}
@@ -56,7 +57,7 @@ export default function CustomServices({ initial, licensed, draftKey, grouped, w
   const rename = (k: number, v: string) => { const old = cats[k]; save(rows.map((r) => (r.cat === old ? { ...r, cat: v } : r)), cats.map((c, j) => (j === k ? v : c))); };
   const dropCat = (k: number) => { const old = cats[k]; save(rows.filter((r) => r.cat !== old), cats.filter((_, j) => j !== k)); };
   return (
-    <div className="custom-svcs">
+    <div className="custom-svcs" data-own-draft="">
       <h4 className="cs-h">{t('Your jobs and prices')}</h4>
       <span className="mu sm">{t('Your trade has no ready list, so make your own: add categories (e.g. Repairs, Installation) and the jobs in each, with your prices.')}</span>
       {cats.map((c, k) => (

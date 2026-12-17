@@ -1,4 +1,4 @@
-import { CLAIM_ERROR, HANDLE_CLAIM_ERROR, LETTERS_ERROR, NAME_CLAIM_ERROR, TEXT_CLAIM_ERROR, TEXT_LETTERS_ERROR, TRADE_CLAIM_ERROR } from './claims';
+import { CLAIM_ERROR, HANDLE_CLAIM_ERROR, LANG_CLAIM_ERROR, LETTERS_ERROR, NAME_CLAIM_ERROR, TEXT_CLAIM_ERROR, TEXT_LETTERS_ERROR, TRADE_CLAIM_ERROR } from './claims';
 
 // Same rule as public.bad_text() in the database (migration 0033): rude words in English, Spanish and Russian,
 // also with tricks like sh1t or f*ck. Used to warn in the form; the database refuses them anyway.
@@ -42,6 +42,7 @@ export function cleanWordsError(msg: string): string | null {
   if (/license claim: text/.test(msg)) return TEXT_CLAIM_ERROR;
   if (/license claim: handle/.test(msg)) return HANDLE_CLAIM_ERROR;
   if (/license claim: trade/.test(msg)) return TRADE_CLAIM_ERROR;
+  if (/license claim: languages/.test(msg)) return LANG_CLAIM_ERROR;
   if (/license claim/.test(msg)) return CLAIM_ERROR;
   return null;
 }

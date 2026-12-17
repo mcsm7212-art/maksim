@@ -304,11 +304,61 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  step('pro added an own service (not in the list) with a price → it shows on his page');
  // draft: typed text survives a reload and a language switch; trash clears a field; non-English text is flagged
  await s.goto(B+'/account/profile');await s.waitForTimeout(900);await s.fill('textarea[name=bio]','Тест черновика');await s.waitForTimeout(300);await s.waitForSelector('.en-warn');
+ // a field the person did not touch is not put back from the draft: it shows what is saved now (e.g. edited on another device)
+ const exKeep=sql("select coalesce(experience,'') from pros where display_name='Max Solo'");sql("update pros set experience='Saved on another device: 12 years.' where display_name='Max Solo'");
  await s.reload();await s.waitForFunction(()=>document.querySelector('textarea[name=bio]').value==='Тест черновика');await s.waitForSelector('.draft-note');
+ await s.waitForTimeout(300);const exNow=await s.inputValue('textarea[name=experience]');sql(`update pros set experience='${exKeep.replace(/'/g,"''")}' where display_name='Max Solo'`);
+ if(exNow!=='Saved on another device: 12 years.')throw new Error('the draft put back a field the person did not touch: '+exNow);
  await s.goto(B+'/lang?to=es&back=%2Faccount%2Fprofile');await s.waitForFunction(()=>document.querySelector('textarea[name=bio]')?.value==='Тест черновика');await s.goto(B+'/lang?to=en&back=%2Faccount%2Fprofile');
  await s.hover('textarea[name=bio]');await s.click('textarea[name=bio] + .clear-btn');if((await s.inputValue('textarea[name=bio]'))!=='')throw new Error('trash did not clear');
  await s.click('.draft-note button');await s.waitForLoadState('load');await s.waitForTimeout(800);
- step('profile form keeps typed text after reload and language switch, trash button clears a field, non-English text is flagged');
+ step('profile form keeps typed text after reload and language switch (only the fields typed in: an untouched field shows what is saved), trash button clears a field, non-English text is flagged');
+ // after a save that went through, a failed save keeps the newly typed text in the draft: the draft is compared with
+ // what is saved, not with the unsaved form (a Codex find: the description was lost after the reload)
+ const bioKeep=sql("select coalesce(bio,'') from pros where display_name='Max Solo'");
+ try{
+  await s.goto(B+'/account/profile');await s.waitForTimeout(900);
+  await s.fill('textarea[name=bio]','Saved first: small plumbing repairs.');await s.click('button:has-text("Save changes")');await s.waitForSelector('.okmsg');
+  await s.fill('textarea[name=bio]','Typed after the save: leaks and faucets.');await s.fill('input[name=end_1]','07:00');await s.click('button:has-text("Save changes")');
+  await s.waitForSelector('div.err[role=alert]:has-text("working days and hours")');
+  await s.fill('input[name=end_1]','18:00');await s.waitForTimeout(400);
+  await s.reload();await s.waitForFunction(()=>document.querySelector('textarea[name=bio]')?.value==='Typed after the save: leaks and faucets.',null,{timeout:10000}).catch(async()=>{throw new Error('the draft lost the text typed after a save: '+await s.inputValue('textarea[name=bio]'));});
+  if(sql("select bio from pros where display_name='Max Solo'")!=='Saved first: small plumbing repairs.')throw new Error('the failed save changed the description');
+ }finally{sql(`update pros set bio='${bioKeep.replace(/'/g,"''")}' where display_name='Max Solo'`);await s.evaluate(()=>localStorage.removeItem('nf_draft_pro-edit')).catch(()=>{});}
+ // two own services: after a reload each row keeps its own price (the form-wide draft leaves these rows to their own draft)
+ await s.goto(B+'/account/profile');await s.waitForTimeout(900);await s.click('button:has-text("Add your own service")');
+ await s.locator('input[name=custom_name]').nth(1).fill('Faucet repair');await s.locator('input[name=custom_price]').nth(1).fill('100');
+ await s.locator('input[name=custom_price]').nth(0).fill('500');await s.waitForTimeout(400);
+ await s.reload();await s.waitForSelector('.draft-note');await s.waitForTimeout(600);
+ const ownRows=await s.locator('input[name=custom_name]').evaluateAll((els)=>els.map((e)=>e.value));const ownPrices=await s.locator('input[name=custom_price]').evaluateAll((els)=>els.map((e)=>e.value));
+ if(ownRows.join('|')!=='Water softener service|Faucet repair'||ownPrices.join(',')!=='500,100')throw new Error('own services after a reload: '+ownRows.join('|')+' '+ownPrices.join(','));
+ await s.click('.draft-note button');await s.waitForLoadState('load');await s.waitForTimeout(800);
+ if(sql("select string_agg(name||' '||price::int, ', ') from pro_custom_services")!=='Water softener service 450')throw new Error('own services changed without saving');
+ step('after a save that went through, a failed save keeps the new description in the draft; two own services keep their own prices after a reload');
+ // Codex review 16: two saves in a row, then the old text typed back: the draft compares with the second save and keeps it
+ const bioKeep2=sql("select coalesce(bio,'') from pros where display_name='Max Solo'");
+ try{
+  await s.goto(B+'/account/profile');await s.waitForTimeout(900);
+  await s.fill('textarea[name=bio]','First save: small plumbing repairs.');await s.click('button:has-text("Save changes")');await s.waitForSelector('.okmsg');
+  await s.fill('textarea[name=bio]','Second save: faucets and leaks.');await s.click('button:has-text("Save changes")');
+  for(let i=0;i<60&&sql("select bio from pros where display_name='Max Solo'")!=='Second save: faucets and leaks.';i++)await s.waitForTimeout(250);
+  await s.waitForTimeout(800);
+  await s.fill('textarea[name=bio]','First save: small plumbing repairs.');await s.waitForTimeout(400);
+  await s.reload();await s.waitForFunction(()=>document.querySelector('textarea[name=bio]')?.value==='First save: small plumbing repairs.',null,{timeout:10000}).catch(async()=>{throw new Error('after two saves the draft lost the text typed back: '+await s.inputValue('textarea[name=bio]'));});
+  if(sql("select bio from pros where display_name='Max Solo'")!=='Second save: faucets and leaks.')throw new Error('the typed-back text was saved without Save');
+ }finally{sql(`update pros set bio='${bioKeep2.replace(/'/g,"''")}' where display_name='Max Solo'`);await s.evaluate(()=>{for(const k of ['','_custom'])localStorage.removeItem('nf_draft_pro-edit'+k);}).catch(()=>{});}
+ // one own service changed, a row added, the first row removed, reload: the removed service does not come back
+ await s.goto(B+'/account/profile');await s.waitForTimeout(900);
+ if((await s.locator('input[name=custom_name]').count())!==1)throw new Error('expected one own service before the check');
+ await s.fill('input[name=custom_name]','Water softener repair');await s.fill('input[name=custom_price]','475');
+ await s.click('button:has-text("Add your own service")');await s.locator('.cs-row .cs-del').first().click();await s.waitForTimeout(400);
+ await s.reload();await s.waitForSelector('.draft-note');await s.waitForTimeout(600);
+ const leftRows=await s.locator('input[name=custom_name]').evaluateAll((els)=>els.map((e)=>e.value));const leftPrices=await s.locator('input[name=custom_price]').evaluateAll((els)=>els.map((e)=>e.value));
+ if(leftRows.length!==1||leftRows[0]!==''||leftPrices[0]!=='')throw new Error('the removed own service came back after a reload: '+leftRows.join('|')+' '+leftPrices.join(','));
+ await s.click('.draft-note button');await s.waitForLoadState('load');await s.waitForTimeout(800);
+ if(sql("select string_agg(name||' '||price::int, ', ') from pro_custom_services")!=='Water softener service 450')throw new Error('own services changed without saving');
+ if(await s.getAttribute('input[name=languages]','maxlength')!=='120'||await s.getAttribute('input[name=area]','maxlength')!=='60')throw new Error('languages and area fields do not stop at what the server keeps');
+ step('two saves in a row, then the old text typed back: kept after a reload; a removed own service does not come back; languages and area stop at what the server keeps');
  await s.goto(B+'/account/profile');await s.waitForSelector('.sa-map.leaflet-container');await s.fill('.sa-bar input','Redwood City');await s.click('.sa-bar button:has-text("Find")');await s.waitForFunction(()=>(document.querySelector('input[name=service_polygon]')?.value||'').length>10);
  await s.click('.sa button:has-text("Bigger area")');await s.click('.sa button:has-text("Bigger area")');await s.waitForTimeout(800);await s.locator('.sa-mid').first().click({timeout:60000});await s.waitForFunction(()=>JSON.parse(document.querySelector('input[name=service_polygon]').value).length===9);
  await s.click('button:has-text("Save changes")');await s.waitForTimeout(1500);
@@ -374,6 +424,13 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await mn.locator('.sa-map').scrollIntoViewIfNeeded();const box=await mn.locator('.sa-map').boundingBox();await mn.mouse.click(box.x+box.width/2,box.y+box.height/2);await mn.waitForFunction(()=>(document.querySelector('input[name=service_polygon]')?.value||'').length>10);
   await mn.setInputFiles('.drop input[multiple]',IMG('face'));await mn.waitForSelector('input[name=work_url]',{state:'attached',timeout:60000});
   await mn.reload();await mn.waitForFunction(()=>(document.querySelector('input[name=service_polygon]')?.value||'').length>10,null,{timeout:15000});await mn.waitForSelector('input[name=work_url]',{state:'attached',timeout:15000});
+  // Codex review 16: Saturday is off in a new form; turned on with its own hours, it keeps them after a reload (not 8 to 6)
+  if(await mn.isChecked('input[name=day_6]'))throw new Error('Saturday is on in a new form');
+  await mn.click('input[name=day_6]');await mn.fill('input[name=start_6]','10:00');await mn.fill('input[name=end_6]','14:00');await mn.waitForTimeout(400);
+  await mn.reload();await mn.waitForSelector('.draft-note');
+  await mn.waitForFunction(()=>document.querySelector('input[name=start_6]')?.value==='10:00'&&document.querySelector('input[name=end_6]')?.value==='14:00',null,{timeout:10000})
+   .catch(async()=>{throw new Error('Saturday lost its hours after a reload: '+await mn.evaluate(()=>[document.querySelector('input[name=day_6]')?.checked,document.querySelector('input[name=start_6]')?.value,document.querySelector('input[name=end_6]')?.value].join(' ')));});
+  await mn.click('input[name=day_6]');await mn.waitForTimeout(300);if(await mn.isChecked('input[name=day_6]'))throw new Error('Saturday stayed on');
   await mn.fill('textarea[name=bio]','Soy plomero con 10 años de experiencia');await mn.hover('.submit-wrap');await mn.waitForSelector('.submit-tip:visible:has-text("English")');await mn.fill('textarea[name=bio]','');
   await mn.click('.trade-req .add-own');await mn.fill('.trade-req input','жопа');await mn.waitForSelector('.trade-req .err');
   if(await mn.locator('.trade-req button:has-text("Add")').isEnabled())throw new Error('rude trade can be added');
@@ -390,7 +447,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   if(sql("select count(*) from pro_custom_services c join pros p on p.id=c.pro_id where p.display_name='Mia Minimal' and c.category='Repairs' and c.name='Shingle repair' and c.price=450")!=='1')throw new Error('own category job not saved');
   {const sl=sql("select slug from pros where display_name='Mia Minimal'");await mn.goto(B+'/pro/'+sl);const tx=await mn.textContent('body');if(!/ROOFING/.test(tx)||!/Repairs/.test(tx)||!/Shingle repair/.test(tx))throw new Error('own trade or category not on the page');}
   if(sql("select count(*) from pros p where display_name='Mia Minimal' and photo_url is null and service_polygon is not null and exists(select 1 from pro_photos w where w.pro_id=p.id)")!=='1')throw new Error('minimal pro not saved with map and work photo');
-  step('a pro signs up with just a name and trade: the button is dimmed and explains what is missing; map and work photos survive a reload; account lists what to fill in later; added an own trade (Roofing) with a category and a job, shown on the page; a rude trade name and a rude job name are refused; a Spanish bio blocks the button (English only)');}
+  step('a pro signs up with just a name and trade: the button is dimmed and explains what is missing; map and work photos survive a reload, and so does Saturday turned on with its own hours; account lists what to fill in later; added an own trade (Roofing) with a category and a job, shown on the page; a rude trade name and a rude job name are refused; a Spanish bio blocks the button (English only)');}
  {sql("delete from pro_contacts");await s.goto(B+'/friends?tab=friends&find=Tom');await s.click('.fr-row:has-text("Tom Tech") button:has-text("Add")');await s.waitForSelector('.fr-row:has-text("Tom Tech") button:has-text("Cancel")');
   await t.goto(B+'/friends?tab=friends');await t.click('.fr-box:has-text("Friend requests") .fr-row:has-text("Max Solo") button');await t.waitForSelector('.fr-box:not(.pulse-green) .fr-row:has-text("Max Solo") button[title="Message"]');
   await t.goto(B+'/friends');await t.fill('textarea[name=body]','Private note for my pro friends');await t.click('form:has(textarea[name=body]) button:has-text("Post")');await t.waitForSelector('.post:has-text("Private note for my pro friends") .badge:has-text("Friends only")');
@@ -470,16 +527,42 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   // when the license is no longer checked, clients do not see a business name that says "Licensed", and the form says why
   // the same for a description written while licensed
   const mxLic=sql("select license_status from pros where slug='max'"),mxBio=sql("select coalesce(bio,'') from pros where slug='max'");
-  sql("update pros set bio='Licensed and bonded plumber, 20 years.' where slug='max'");sql("update pros set license_status='expired' where slug='max'");
+  sql("drop table if exists e2e_skill_keep; create table e2e_skill_keep as select id, skills from pros where slug='max'");
+  sql("update pros set bio='Licensed and bonded plumber, 20 years.', skills=array['Repipes, Licensed'] where slug='max'");sql("update pros set license_status='expired' where slug='max'");
   try{await an.goto(B+'/pro/max');const pc=await an.textContent('.pco');if(/LICENSED/.test(pc)||!/INDEPENDENT/.test(pc))throw new Error('expired license still shows "Licensed": '+pc);
    if((await an.content()).includes('Licensed and bonded plumber'))throw new Error('expired license: the page (or its Google data) still shows the "Licensed" description');
    await s.goto(B+'/account/profile');await s.waitForSelector('label:has(input[name=business_name]) .err:has-text("Clients do not see this business name now")');
-   await s.waitForSelector('label:has(textarea[name=bio]) .err:has-text("Clients do not see this text now")');}
-  finally{sql(`update pros set license_status='${mxLic}' where slug='max'`);sql(`update pros set bio='${mxBio.replace(/'/g,"''")}' where slug='max'`);}
+   await s.waitForSelector('label:has(textarea[name=bio]) .err:has-text("Clients do not see this text now")');
+   // a skill saved another way may hold a comma ("Repipes, Licensed"): the form compares the saved skills one by one, like the server
+   await s.waitForSelector('label:has(input[name=skills]) .err:has-text("Clients do not see this text now")');
+   await s.fill('input[name=skills]','Repipes, Licensed, Leak detection');await s.waitForSelector('label:has(input[name=skills]) .err:has-text("cannot claim a license")');}
+  finally{sql(`update pros set license_status='${mxLic}' where slug='max'`);sql(`update pros set bio='${mxBio.replace(/'/g,"''")}' where slug='max'`);
+   sql("update pros p set skills=k.skills from e2e_skill_keep k where p.id=k.id; drop table e2e_skill_keep");
+   await s.evaluate(()=>localStorage.removeItem('nf_draft_pro-edit')).catch(()=>{});} // the typed skills were not saved: drop the draft
+  // the preview shows a saved skill that holds a comma as one tag, like the page; the languages field takes only languages
+  sql("drop table if exists e2e_skill_keep; create table e2e_skill_keep as select id, skills, languages from pros where slug='max'");sql("update pros set skills=array['Repipes, Leak detection','Water heaters'] where slug='max'");
+  try{await s.goto(B+'/account/profile');await s.click('button:has-text("Preview my page")');await s.waitForSelector('.pv .tags span');
+   const tags=await s.$$eval('.pv .tags span',els=>els.map((e)=>e.textContent.trim()));
+   if(!tags.includes('Repipes, Leak detection')||tags.includes('Repipes'))throw new Error('preview splits a saved skill that holds a comma: '+JSON.stringify(tags));
+   await s.click('.pv button:has-text("Back to editing")');
+   const lw=await s.inputValue('input[name=languages]');await s.fill('input[name=languages]','English, Licensed plumber');await s.waitForSelector('label:has(input[name=languages]) .err:has-text("list only the languages you speak")');
+   await s.fill('input[name=languages]',lw);await s.waitForSelector('label:has(input[name=languages]) .err',{state:'detached'});
+   // 13 saved skills: the preview shows all 13 like the page (the form saves up to 12 only when the field is changed);
+   // an old language entry that holds a comma ("English, Licensed": clients do not see it) stays exactly as saved and
+   // does not block saving another field; the preview hides it like the page
+   sql("update pros set skills=array['S1','S2','S3','S4','S5','S6','S7','S8','S9','S10','S11','S12','S13'], languages=array['English, Licensed'] where slug='max'");
+   await s.goto(B+'/account/profile');await s.waitForTimeout(900);await s.click('button:has-text("Preview my page")');await s.waitForSelector('.pv .tags span');
+   const n13=await s.$$eval('.pv .tags span',els=>els.length);const pvText=await s.textContent('.pv');
+   if(n13!==13)throw new Error('preview shows '+n13+' of 13 saved skills');
+   if(/English/.test(pvText))throw new Error('preview shows part of a hidden language entry');
+   await s.click('.pv button:has-text("Back to editing")');
+   await s.fill('input[name=years]',String(Number(await s.inputValue('input[name=years]'))||9));await s.click('button:has-text("Save changes")');await s.waitForSelector('.okmsg');
+   if(sql("select array_to_string(languages,'|')||' '||cardinality(skills) from pros where slug='max'")!=='English, Licensed 13')throw new Error('saving another field changed the languages or skills: '+sql("select languages, skills from pros where slug='max'"));}
+  finally{sql("update pros p set skills=k.skills, languages=k.languages from e2e_skill_keep k where p.id=k.id; drop table if exists e2e_skill_keep");await s.evaluate(()=>localStorage.removeItem('nf_draft_pro-edit')).catch(()=>{});}
   await s.goto(B+'/account/profile');await s.fill('input[name=business_name]','');await s.click('button:has-text("Save changes")');for(let i=0;i<30&&sql("select coalesce(business_name,'') from pros where slug='max'")!=='';i++)await s.waitForTimeout(300);
   if(sql("select coalesce(business_name,'') from pros where slug='max'")!=='')throw new Error('business name not cleared');
   await an.goto(B+'/pro/max');if(!/INDEPENDENT/.test(await an.textContent('.pco')))throw new Error('"Independent" not back after clearing the business name');
-  step('a pro with a checked license may write "Licensed" in the business name (never in a person\'s name); after the license lapses clients do not see it (nor a "Licensed" description, also in Google data) and the form says why under each field; clearing it brings back "Independent"');
+  step('a pro with a checked license may write "Licensed" in the business name (never in a person\'s name); after the license lapses clients do not see it (nor a "Licensed" description, also in Google data) and the form says why under each field; clearing it brings back "Independent"; the preview keeps a saved skill with a comma whole and shows all 13 saved skills; the languages field refuses a license word, and an old hidden language entry with a comma stays as saved without blocking other changes');
   if(!/^\d{5,8}$/.test(sql("select pro_license from quotes where pro_id=(select id from pros where slug='max') order by created_at desc limit 1")))throw new Error('quote has no license number');
   await an.goto(B+'/rules');await an.waitForSelector('#messages');await an.waitForSelector('#limits');await an.goto(B+'/privacy');if(!/Phone and location/.test(await an.textContent('main'))||!/Resend \(email notifications\)/.test(await an.textContent('main')))throw new Error('privacy text not updated');
   await an.close();step('license line: CSLB number with a link or “No contractor license”; quotes keep the license number; rules for messages, problems and appeals; privacy covers phone and location');}
@@ -724,9 +807,30 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await g2.goto(B+'/my-pros/shared/'+shTok);await g2.waitForSelector('.shared-pro >> text=Max Solo');const g2t=await g2.textContent('main');
  if(!g2t.includes('Pros Anna trusts')||!g2t.includes('Hired'))throw new Error('shared list lacks the owner name or the hired mark');
  if(/client@test\.local|\$\d/.test(g2t))throw new Error('shared list leaks private details');
+ // an area or "online" place that claims a license shows only with a checked license: saved list, shared list, pro page
+ {const was=sql("select coalesce(area,'')||'|'||license_status||'|'||coalesce(online_area,'')||'|'||coalesce(online_until::text,'') from pros where slug='max'").split('|');
+  sql("update pros set area='Licensed and bonded in San Jose', online_area='Licensed contractor zone', online_until=now()+interval '1 hour', license_status='expired' where slug='max'");
+  try{await c.goto(B+'/my-pros');const mt=await c.textContent('main');if(!mt.includes('Max Solo')||mt.includes('Licensed and bonded'))throw new Error('my pros shows an area that claims a license without one');
+   await g2.goto(B+'/my-pros/shared/'+shTok);await g2.waitForSelector('.shared-pro >> text=Max Solo');if((await g2.textContent('main')).includes('Licensed and bonded'))throw new Error('shared list shows an area that claims a license without one');
+   const an2=await b.newPage();await an2.goto(B+'/pro/max');const pg=await an2.content();await an2.close();
+   if(pg.includes('Licensed contractor zone')||pg.includes('Licensed and bonded in San Jose'))throw new Error('pro page shows an online place or area that claims a license without one');
+   // letters that only look Latin hide an online place for everyone; a language with a license word never shows (also not in Google data); an honest place shows
+   sql("drop table if exists e2e_lang_keep; create table e2e_lang_keep as select id, languages from pros where slug='max'");
+   sql("update pros set online_area='San Jose \u00b7 Licen\ua731ed plumber', languages=array['English','Licensed and bonded plumber'] where slug='max'");
+   const an3=await b.newPage();await an3.goto(B+'/pro/max');const pg3=await an3.content();
+   if(pg3.includes('Licen\ua731ed'))throw new Error('pro page shows an online place with look-alike letters');
+   if(pg3.includes('Licensed and bonded plumber'))throw new Error('pro page (or its Google data) shows a language that claims a license');
+   if(!(await an3.textContent('main')).includes('Languages: English'))throw new Error('pro page lost the honest language');
+   // a Cyrillic letter that looks like a Latin "c" (U+0441) hides the online place too (a Codex find)
+   sql("update pros set online_area='San Jose \u00b7 Li\u0441ensed plumber' where slug='max'");await an3.goto(B+'/pro/max');
+   if((await an3.content()).includes('Li\u0441ensed'))throw new Error('pro page shows an online place with a Cyrillic look-alike letter');
+   await an3.waitForSelector('.onl:has-text("Online now")');
+   sql("update pros set online_area='Sunnyvale' where slug='max'");await an3.goto(B+'/pro/max');await an3.waitForSelector('.onl:has-text("Online in Sunnyvale")');await an3.close();}
+  finally{sql(`update pros set area='${was[0].replace(/'/g,"''")}', license_status='${was[1]}', online_area=${was[2]?`'${was[2].replace(/'/g,"''")}'`:'null'}, online_until=${was[3]?`'${was[3]}'`:'null'} where slug='max'`);
+   sql("update pros p set languages=k.languages from e2e_lang_keep k where p.id=k.id; drop table if exists e2e_lang_keep");}}
  await c.click('.share-list button:has-text("Turn the link off")');await c.waitForSelector('.share-list button:has-text("Create a link")');
  await g2.goto(B+'/my-pros/shared/'+shTok);await g2.waitForSelector('text=This link is switched off');await guestCtx.close();
- step('my pros by link: Anna creates a link, a guest sees only her saved pros with the Hired mark, turning the link off closes it');
+ step('my pros by link: Anna creates a link, a guest sees only her saved pros with the Hired mark, turning the link off closes it; an area or online place that claims a license is hidden there and on the pro page without a checked license; an online place with look-alike letters and a language with a license word are never shown, an honest online place is');
  // company job: the office is rated apart from the technician
  {const cb=sql("select id from bookings where company_id is not null and client_id=(select id from profiles where full_name='Anna Client') and pro_id is not null order by created_at limit 1");
   sql("update bookings set status='done', done_at=now() where id='"+cb+"'");

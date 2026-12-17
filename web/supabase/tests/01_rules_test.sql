@@ -1858,7 +1858,253 @@ do $$ begin update public.pros set skills = array['Licensed repipes', 'Water hea
 select pg_temp.ok((select skills = array['Licensed repipes', 'Water heaters', 'Leak detection'] from public.pros where id = auth.uid()),
   'after the license expired an older skill that says "licensed" stays when a new skill is added; a new skill that claims one is refused (0071)');
 select pg_temp.act(null); reset role;
+-- Codex review 13: an empty (NULL) entry among the old skills does not let a new claim or look-alike skill through
+update public.pros set skills = array['Repipes', null] where id = '00000000-0000-0000-0000-0000000002b1';
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ begin update public.pros set skills = array['Repipes', null, 'Licensed repipes'] where id = auth.uid();
+  raise exception 'FAIL: a claim skill passed next to an old NULL'; exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end $$;
+do $$ begin update public.pros set skills = array['Repipes', null, U&'\A731ewer lines'] where id = auth.uid();
+  raise exception 'FAIL: a look-alike skill passed next to an old NULL'; exception when others then if sqlerrm not like '%look-alike letters%' then raise; end if; end $$;
+update public.pros set skills = array['Repipes', 'Leak detection'] where id = auth.uid();
+select pg_temp.ok((select skills = array['Repipes', 'Leak detection'] from public.pros where id = auth.uid()),
+  'an empty entry among the old skills does not let a new claim or look-alike skill through (0071)');
+-- signs or dashes inside a whole word, more ways to give a license number, a negation that does not cover a later claim
+do $$ declare t text; begin
+  foreach t in array array['Bay-Licen-sed-Plumbing', 'Bay Li-c#1045001', U&'Bay Licen\2013sed Plumbing', U&'Bay Bond\2014ed Repairs'] loop
+    begin update public.pros set business_name = t where id = auth.uid();
+      raise exception 'FAIL: trick % passed', t;
+    exception when others then if sqlerrm not like '%license claim: business%' then raise; end if; end;
+  end loop;
+  foreach t in array array['sam-bond-ed', 'sam-licen-sed', 'bay-contract-or'] loop
+    begin perform public.set_handle(t);
+      raise exception 'FAIL: handle % passed', t;
+    exception when others then if sqlerrm not like '%license claim: handle%' then raise; end if; end;
+  end loop;
+  foreach t in array array['My license is #1045001.', 'CA License ID: 1045001', U&'\+01F527 General Contractor', 'Licen-sed/Insured',
+                           'No license, bonded and insured', 'Not a contractor, licensed plumber', 'Your trusted local contractor.'] loop
+    begin update public.pros set bio = t where id = auth.uid();
+      raise exception 'FAIL: claim % passed', t;
+    exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end;
+  end loop;
+end $$;
+update public.pros set business_name = 'Bonde-Dahl Repairs', bio = 'I coordinate with your contractor. Not licensed, bonded, or insured.',
+  experience = 'I worked under a licensed master plumber and for a licensed and bonded contractor. I am not a licensed or bonded contractor.',
+  area = 'Fresno' where id = auth.uid();
+select pg_temp.ok((select business_name = 'Bonde-Dahl Repairs' and bio like 'I coordinate with your contractor%' and experience like 'I worked under a licensed master plumber%'
+  from public.pros where id = auth.uid()),
+  'signs or dashes inside a word (Licen–sed, sam-bond-ed, Li-c#), "my license is #…", "License ID", a claim after a comma are refused; "coordinate with your contractor", "worked under a licensed master plumber", "not a licensed or bonded contractor" and the surname Bonde-Dahl pass (0071)');
+select pg_temp.act(null); reset role;
+-- a client's shared list shows the area as the pro page does: a claim only with a checked license
+update public.pros set area = 'Licensed and bonded in San Mateo', license_status = 'expired' where id = '00000000-0000-0000-0000-0000000002b2';
+insert into public.pro_saves (user_id, pro_id) values ('00000000-0000-0000-0000-0000000002b3', '00000000-0000-0000-0000-0000000002b2') on conflict (user_id, pro_id) do update set status = 'saved';
+insert into public.pro_lists (user_id, token) values ('00000000-0000-0000-0000-0000000002b3', 'b3-list-token-0071') on conflict (user_id) do update set token = excluded.token;
+select pg_temp.act(null);
+select pg_temp.ok((select x->>'area' is null from jsonb_array_elements(public.shared_pros('b3-list-token-0071')->'pros') x where x->>'slug' = (select slug from public.pros where id = '00000000-0000-0000-0000-0000000002b2')),
+  'a shared list hides an area that claims a license when the license is not checked (0071)');
+reset role;
+update public.pros set license_status = 'verified' where id = '00000000-0000-0000-0000-0000000002b2';
+select pg_temp.act(null);
+select pg_temp.ok((select x->>'area' = 'Licensed and bonded in San Mateo' from jsonb_array_elements(public.shared_pros('b3-list-token-0071')->'pros') x where x->>'slug' = (select slug from public.pros where id = '00000000-0000-0000-0000-0000000002b2')),
+  'with a checked license the shared list shows that area (0071)');
+reset role;
+update public.pros set area = 'San Mateo' where id = '00000000-0000-0000-0000-0000000002b2';
+delete from public.pro_lists where user_id = '00000000-0000-0000-0000-0000000002b3';
+select pg_temp.act(null); reset role;
 
+-- Codex review 14: a word joined to the next one, "License No.", a call to "work with a licensed...", a lone line
+-- break before a title; honest phrases about other people's licenses pass
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare t text; begin
+  foreach t in array array['Licen-sedPlumbing', 'Bay C...S...L...B #1045001', 'Contract-orPros'] loop
+    begin update public.pros set business_name = t where id = auth.uid();
+      raise exception 'FAIL: trick % passed', t;
+    exception when others then if sqlerrm not like '%license claim: business%' then raise; end if; end;
+  end loop;
+  foreach t in array array['My license No. is 1045001.', 'My license No is #1045001.', 'License No. available on request.', 'Work with a licensed and insured plumber. Call me today!',
+                           'Save money and work with a licensed plumber!', E'I fix sinks and doors\rGeneral Contractor',
+                           U&'San Jose \2013 General Contractor'] loop
+    begin update public.pros set bio = t where id = auth.uid();
+      raise exception 'FAIL: claim % passed', t;
+    exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end;
+  end loop;
+end $$;
+update public.pros set business_name = 'Bond-Edwards Repairs', bio = 'I am not a licensed contractor, bonded or insured. I work with licensed HVAC technicians.',
+  experience = 'I work with a licensed plumber & a licensed electrician. Contractor referrals available on request.', area = 'Sunnyvale' where id = auth.uid();
+select pg_temp.ok((select business_name = 'Bond-Edwards Repairs' and bio like 'I am not a licensed contractor, bonded or insured.%' and experience like 'I work with a licensed plumber &%'
+  from public.pros where id = auth.uid()),
+  'Licen-sedPlumbing, C...S...L...B, "License No. is", "Work with a licensed plumber. Call me", a lone line break before "General Contractor" are refused; "not a licensed contractor, bonded or insured", "licensed HVAC technicians", "a licensed plumber & a licensed electrician", "contractor referrals" and Bond-Edwards pass (0071)');
+-- languages list only languages, for everyone; an older entry stays, a new one is checked
+do $$ declare t text[]; begin
+  foreach t slice 1 in array array[array['English', 'Licensed and bonded plumber'], array['English', U&'\A731panish']] loop
+    begin update public.pros set languages = t where id = auth.uid();
+      raise exception 'FAIL: languages % passed', t;
+    exception when others then if sqlerrm not like '%license claim: languages%' then raise; end if; end;
+  end loop;
+end $$;
+update public.pros set languages = array['English', 'Spanish'] where id = auth.uid();
+select pg_temp.act(null); reset role;
+update public.pros set languages = array['Licensed'] where id = '00000000-0000-0000-0000-0000000002b1';
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+update public.pros set languages = array['Licensed', 'English'] where id = auth.uid();
+do $$ begin update public.pros set languages = array['Licensed', 'English', 'Bonded'] where id = auth.uid();
+  raise exception 'FAIL: a new claim language passed'; exception when others then if sqlerrm not like '%license claim: languages%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000002b2');
+do $$ begin update public.pros set languages = array['English', 'CSLB 1045001'] where id = auth.uid();
+  raise exception 'FAIL: a licensed pro put a license in languages'; exception when others then if sqlerrm not like '%license claim: languages%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select languages = array['Licensed', 'English'] from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
+  'languages: a license word or look-alike letters are refused for everyone (also with a checked license); an older entry stays while a new one is added (0071)');
+-- lists are flat: a list inside a list is refused for everyone (it would break the pages that show them)
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ begin update public.pros set skills = '{{Repipes,Leak detection}}'::text[] where id = auth.uid();
+  raise exception 'FAIL: nested skills passed'; exception when others then if sqlerrm not like '%pros_lists_flat%' then raise; end if; end $$;
+do $$ begin update public.pros set tiers = '{{standard}}'::text[] where id = auth.uid();
+  raise exception 'FAIL: nested tiers passed'; exception when others then if sqlerrm not like '%pros_lists_flat%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+do $$ begin update public.pros set languages = '{{English,Spanish}}'::text[] where id = '00000000-0000-0000-0000-0000000002b1';
+  raise exception 'FAIL: nested languages passed'; exception when others then if sqlerrm not like '%pros_lists_flat%' then raise; end if; end $$;
+-- a new profile cannot bring one either
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000002b5','b5n@x','{}');
+update public.profiles set role = 'pro' where id = '00000000-0000-0000-0000-0000000002b5';
+select pg_temp.act('00000000-0000-0000-0000-0000000002b5');
+do $$ begin insert into public.pros (id, slug, display_name, trade, tiers) values (auth.uid(), 'pat-b5', 'Pat Five', 'handyman', '{{standard}}'::text[]);
+  raise exception 'FAIL: nested tiers at sign-up'; exception when others then if sqlerrm not like '%pros_lists_flat%' then raise; end if; end $$;
+do $$ begin insert into public.pros (id, slug, display_name, trade, skills) values (auth.uid(), 'pat-b5', 'Pat Five', 'handyman', '{{Repipes,Leak detection}}'::text[]);
+  raise exception 'FAIL: nested skills at sign-up'; exception when others then if sqlerrm not like '%pros_lists_flat%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select array_ndims(skills) = 1 and array_ndims(languages) = 1 and array_ndims(tiers) = 1 from public.pros where id = '00000000-0000-0000-0000-0000000002b1')
+  and not exists (select 1 from public.pros where id = '00000000-0000-0000-0000-0000000002b5'),
+  'skills, languages and tiers stay flat lists, also through the API and in a new profile (0071)');
+update public.pros set languages = array['English'], business_name = null where id = '00000000-0000-0000-0000-0000000002b1';
+-- Codex review 15: the short address is printed on cards and QR codes. It changes only through set_handle (which keeps
+-- the old one working); a direct write through the API cannot use odd letters or take another pro's old address.
+select pg_temp.act('00000000-0000-0000-0000-0000000002b5');
+do $$ declare t text; begin
+  foreach t in array array['Pat Five', 'pat--b5', '-pat-b5', U&'p\0430t-b5', repeat('a', 81)] loop
+    begin insert into public.pros (id, slug, display_name, trade) values (auth.uid(), t, 'Pat Five', 'handyman');
+      raise exception 'FAIL: a new address % passed', t;
+    exception when others then if sqlerrm not like 'handle: letters, digits or dashes%' then raise; end if; end;
+  end loop;
+end $$;
+do $$ begin insert into public.pros (id, slug, display_name, trade) values (auth.uid(), 'solo-b1', 'Pat Five', 'handyman');
+  raise exception 'FAIL: a new profile took another pro''s old address'; exception when unique_violation then if sqlerrm not like '%pros_slug_key%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000002b2');
+select public.set_handle('lee-fixes-b2');
+select pg_temp.ok((select slug = 'lee-fixes-b2' from public.pros where id = auth.uid()) and (select pro_id from public.pro_handles where handle = 'lee-b2') = auth.uid(),
+  'set_handle still changes the short address and keeps the old one for the printed cards (0071)');
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ begin update public.pros set slug = 'sam-fixes-two' where id = auth.uid();
+  raise exception 'FAIL: a pro changed the address past set_handle'; exception when others then if sqlerrm not like 'handle: change it with set_handle%' then raise; end if; end $$;
+do $$ begin update public.pros set slug = 'lee-b2' where id = auth.uid();
+  raise exception 'FAIL: a pro took another pro''s old address'; exception when unique_violation then null; end $$;
+do $$ begin update public.pros set slug = U&'s\0430m-fixes' where id = auth.uid();
+  raise exception 'FAIL: a look-alike address passed'; exception when others then if sqlerrm not like 'handle: letters, digits or dashes%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000000ad');
+do $$ begin update public.pros set slug = 'lee-b2' where id = '00000000-0000-0000-0000-0000000002b1';
+  raise exception 'FAIL: the admin gave a pro another pro''s old address'; exception when unique_violation then null; end $$;
+update public.pros set slug = 'sam-fixes-b1' where id = '00000000-0000-0000-0000-0000000002b1';
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select slug = 'sam-fixes-b1' from public.pros where id = '00000000-0000-0000-0000-0000000002b1')
+  and (select slug = 'lee-fixes-b2' from public.pros where id = '00000000-0000-0000-0000-0000000002b2')
+  and not exists (select 1 from public.pros where id = '00000000-0000-0000-0000-0000000002b5'),
+  'a pro changes the short address only with set_handle; a direct write or a new profile cannot use odd letters, spaces or another pro''s old address; the admin may change it, but not to another pro''s old address (0071)');
+update public.pros set slug = 'sam-fixes' where id = '00000000-0000-0000-0000-0000000002b1';
+-- Codex review 15: a call to the reader ("Want to work with…?", "You can work with…"), a license class, holding a license;
+-- rule sentences about licenses ("Jobs over $1,000 need a licensed contractor") and "&" in a list pass
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare t text; begin
+  foreach t in array array['Want to work with a licensed and insured plumber? Call me today!', 'You can work with a licensed plumber like me.',
+                           'I hold a valid plumbing license.', U&'I\02BCve held a C-36 license.', 'Plumbing C-36 #1045001', 'License C36 holder',
+                           'If it needs a licensed plumber, call me.', 'Every job needs a licensed plumber like me.', 'I promise you will work with a licensed plumber.',
+                           'Does it need a licensed plumber? I am one.', 'Bigger jobs need a licensed contractor, so hire me.',
+                           'If a job needs a licensed plumber, that is me.', 'A licensed plumber is required for that, so hire me.',
+                           'I work with licensed plumbers, like me.', 'Holding a valid C-36 license since 2015.'] loop
+    begin update public.pros set bio = t where id = auth.uid();
+      raise exception 'FAIL: claim % passed', t;
+    exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end;
+  end loop;
+end $$;
+update public.pros set bio = 'Jobs over $1,000 need a licensed contractor. For bigger jobs, a contractor is required. I have a driver''s license and a truck.',
+  experience = 'I fix leaks & work with licensed plumbers. Electrical work needs a C-10 license. I refer anything over $1,000 to a licensed contractor.'
+  where id = auth.uid();
+update public.pros set area = 'Jobs over $1,000 need a licensed contractor! Call me for small repairs.',
+  bio = 'Happy to work with licensed electricians on bigger jobs. I have never held a CSLB license. Not a C-36 licensed contractor.',
+  experience = 'I send jobs over $1,000 to a licensed contractor. A licensed plumber is required for gas lines.'
+  where id = auth.uid();
+-- the address stays as it is when a form sends it unchanged
+update public.pros set slug = 'sam-fixes', display_name = 'Sam Solo' where id = auth.uid();
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select area like 'Jobs over $1,000 need a licensed contractor! Call me%' and bio like 'Happy to work with licensed electricians%'
+  from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
+  '"Happy to work with licensed electricians", "I have never held a CSLB license", "Not a C-36 licensed contractor", "I send jobs over $1,000 to a licensed contractor", "A licensed plumber is required for gas lines", a "!" before "Call me" in the next sentence and an unchanged short address pass (0071)');
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+update public.pros set bio = 'Jobs over $1,000 need a licensed contractor. For bigger jobs, a contractor is required. I have a driver''s license and a truck.',
+  experience = 'I fix leaks & work with licensed plumbers. Electrical work needs a C-10 license. I refer anything over $1,000 to a licensed contractor.'
+  where id = auth.uid();
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select bio like 'Jobs over $1,000 need a licensed contractor.%' and experience like 'I fix leaks & work with licensed plumbers.%'
+  from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
+  '"Want to work with a licensed plumber? Call me", "You can work with…", "I promise you will work with…", "I work with licensed plumbers, like me", "I hold a valid plumbing license", "Holding a valid C-36 license", "I''ve held a C-36 license", "C-36 #1045001", "License C36", "If it needs a licensed plumber, call me", "If a job needs a licensed plumber, that is me", "Does it need a licensed plumber? I am one", "…need a licensed contractor, so hire me" are refused; "Jobs over $1,000 need a licensed contractor", "a contractor is required", "a driver''s license", "& work with licensed plumbers", "needs a C-10 license" pass (0071)');
+update public.pros set bio = 'Small repairs, done by me alone.', experience = null, area = 'Sunnyvale' where id = '00000000-0000-0000-0000-0000000002b1';
+-- Codex review 16: a license class with a number in a name, a language or a short address; "L!-censed" with a joining
+-- sign; "you'll be working with…", "if a licensed plumber is required, I'm your guy", a B-2 class, holding a trade license
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare t text; begin
+  foreach t in array array['Bay Plumbing C-36 #1045001', 'L!-censed Plumbing', U&'L|.censed Plumbing', 'Class B 1045001'] loop
+    begin update public.pros set business_name = t where id = auth.uid();
+      raise exception 'FAIL: business name % passed', t;
+    exception when others then if sqlerrm not like '%license claim: business%' then raise; end if; end;
+  end loop;
+end $$;
+do $$ begin update public.pros set languages = array['English', 'C-36 #1045001'] where id = auth.uid();
+  raise exception 'FAIL: a license class in languages passed'; exception when others then if sqlerrm not like '%license claim: languages%' then raise; end if; end $$;
+do $$ begin perform public.set_handle('c-36-1045001');
+  raise exception 'FAIL: a license class in the short address passed'; exception when others then if sqlerrm not like '%license claim: handle%' then raise; end if; end $$;
+do $$ declare t text; begin
+  foreach t in array array[U&'You\2019ll be working with a licensed and insured plumber. Book me today!',
+                           'Working with a licensed and insured plumber has never been easier. Book me today!',
+                           U&'If a licensed plumber is required, I\2019m your guy.', 'When a licensed contractor is needed, I''m the one to call.',
+                           'B-2 #1045001', 'I have a valid B-2 license.', 'I hold a California B license.', 'I hold a valid roofing license.',
+                           U&'I\2019m holding a valid plumbing license.', 'I am currently holding a plumbing license.',
+                           U&'We\2019re carrying a valid electrical license.', 'I know you want to work with a licensed plumber.',
+                           'L!-censed and b0nded.'] loop
+    begin update public.pros set bio = t where id = auth.uid();
+      raise exception 'FAIL: claim % passed', t;
+    exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end;
+  end loop;
+end $$;
+update public.pros set business_name = 'B!-nded Repairs', languages = array['English', 'Spanish'],
+  bio = 'I keep you informed and work with licensed contractors. I have a license application pending. Not holding a CSLB license.',
+  experience = 'I listen to you and work with licensed plumbers. Gas lines? A licensed plumber is required for those. Great work! Call me for small repairs.'
+  where id = auth.uid();
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select business_name = 'B!-nded Repairs' and bio like 'I keep you informed%' and experience like 'I listen to you%' and slug = 'sam-fixes'
+  from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
+  'a license class with a number in a business name, a language or a short address, "L!-censed", "You''ll be working with a licensed plumber", "If a licensed plumber is required, I''m your guy", "B-2 #…", "a valid B-2 license", "a valid roofing license", "I''m holding a license" are refused; "I keep you informed and work with licensed contractors", "a license application pending", "Not holding a CSLB license", "Gas lines? A licensed plumber is required" pass (0071)');
+update public.pros set business_name = null, languages = array['English'], bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
+-- Codex review 16: an address is locked while it is taken, so a profile made at the same moment waits instead of taking
+-- an address another pro is just leaving (the lock shows up in the same transaction)
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare n int; begin
+  perform public.set_handle('sam-fixes-lock');
+  select count(*) into n from pg_locks where locktype = 'advisory' and pid = pg_backend_pid() and granted
+    and objid in ((hashtext('nf_handle:sam-fixes') & x'ffffffff'::bigint)::oid, (hashtext('nf_handle:sam-fixes-lock') & x'ffffffff'::bigint)::oid);
+  if n <> 2 then raise exception 'FAIL: set_handle took % address locks, not 2', n; end if;
+  raise exception 'rollback-ok';
+exception when others then if sqlerrm <> 'rollback-ok' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000002b5');
+do $$ declare n int; begin
+  insert into public.pros (id, slug, display_name, trade) values (auth.uid(), 'pat-b5-lock', 'Pat Five', 'handyman');
+  select count(*) into n from pg_locks where locktype = 'advisory' and pid = pg_backend_pid() and granted
+    and objid = (hashtext('nf_handle:pat-b5-lock') & x'ffffffff'::bigint)::oid;
+  if n <> 1 then raise exception 'FAIL: a new profile took no lock on its address'; end if;
+  raise exception 'rollback-ok';
+exception when others then if sqlerrm <> 'rollback-ok' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select slug = 'sam-fixes' from public.pros where id = '00000000-0000-0000-0000-0000000002b1')
+  and not exists (select 1 from public.pro_handles where handle = 'sam-fixes')
+  and not exists (select 1 from public.pros where id = '00000000-0000-0000-0000-0000000002b5'),
+  'set_handle and a new profile lock the addresses they check, so two at the same moment cannot share one (0071)');
 -- 0071: the admin cannot approve a company without a CSLB number, and a checked company keeps one
 insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000002b4','b4n@x','{}');
 insert into public.companies (slug, name, trade, status, owner_id) values ('old-b4', 'Old Team Repairs', 'handyman', 'pending', '00000000-0000-0000-0000-0000000002b4');
@@ -1872,4 +2118,4 @@ do $$ begin update public.companies set license_no = null where slug = 'old-b4';
 select pg_temp.ok((select status = 'verified' and license_no = '1045004' from public.companies where slug = 'old-b4'),
   'the admin approves a company only with a CSLB number of 5 to 8 digits, and a checked company keeps it (0071)');
 select pg_temp.act(null); reset role;
-\echo ALL RULE TESTS PASSED
+\echo rule tests in one session passed (run.sh runs the two-session ones next)

@@ -1,6 +1,7 @@
 // Read model for public pages. Uses Supabase when keys are set, otherwise the demo data.
 import 'server-only';
-import { claimsLicense, cslbNo, textClaimsLicense } from './claims';
+import { claimsLicense, cslbNo, lookAlikeLetters, textClaimsLicense } from './claims';
+import { nonLatin } from './clean-words';
 import { cache } from 'react';
 import { showDemo } from './demo-view';
 import { serviceById, type Tier, type Trade } from './catalog';
@@ -26,6 +27,15 @@ function mapCompany(c: Row): Company {
 const PRO_SELECT = `*, company:companies(*), pro_photos(id, url, caption, kind, created_at, public, title, price, city, done_month, duration, warranty, permit, materials, service_id), pro_services(service_id, price, jobs_count, active), availability_rules(weekday, start_time, end_time),
   reviews(id, author_name, created_at, service_id, tier, punctuality, workmanship, cleanliness, communication, pricing, body, resolved, weight, weight_reason, helpful_count, review_replies(body))`;
 
+/** The area a client sees in a short list of pros (as mapPro): text that claims a license shows only with a license
+ *  NovaFides checked (the pro's own, or a checked company's). Select license_status, license_no and
+ *  company:companies(status, license_no) with the area. */
+export function clientArea(p: Row | null | undefined): string {
+  if (!p?.area) return '';
+  const lic = (p.company?.status === 'verified' && cslbNo(p.company.license_no)) || (p.license_status === 'verified' && cslbNo(p.license_no));
+  return lic || !textClaimsLicense(p.area) ? p.area : '';
+}
+
 function mapPro(p: Row, stats?: Row): Pro {
   const company = p.company ? mapCompany(p.company) : null;
   if (company && p.company.status !== 'verified') company.license = null; // a company license counts only after NovaFides checked the company
@@ -42,21 +52,28 @@ function mapPro(p: Row, stats?: Row): Pro {
   // Text written while the pro had a checked license (or a company's) that claims one: clients do not see it once there is
   // none (the license expired, or the pro left the company). The pro sees a note under the field in the profile form.
   const shown = (x: string | null | undefined) => (x && (license || !textClaimsLicense(x)) ? x : '');
+  // Lists saved through the API may hold a list inside a list or other values: only text items are shown.
+  const texts = (a: unknown): string[] => (Array.isArray(a) ? a.flat(9) : []).filter((x): x is string => typeof x === 'string');
   return {
     memberSince: p.created_at ?? null,
     id: p.id, slug: p.slug, name: p.display_name, company,
     // A technician works under the company's name, also while a client cannot see that company (it is being checked).
     businessName: !p.company_id && p.business_name && (license || !claimsLicense(p.business_name)) ? p.business_name : null, trade: p.trade as Trade,
-    customTrade: p.custom_trade && (license || !claimsLicense(p.custom_trade)) ? p.custom_trade : null, tiers: p.tiers, years: p.years_exp ?? 0,
-    area: shown(p.area), bio: shown(p.bio), experience: shown(p.experience), skillTags: ((p.skills ?? []) as string[]).filter((x) => shown(x)),
+    customTrade: p.custom_trade && (license || !claimsLicense(p.custom_trade)) ? p.custom_trade : null, tiers: texts(p.tiers) as Tier[], years: p.years_exp ?? 0,
+    area: shown(p.area), bio: shown(p.bio), experience: shown(p.experience), skillTags: texts(p.skills).filter((x) => shown(x)),
     photos: (p.pro_photos ?? []).filter((x: Row) => x.kind === 'portfolio' || x.public).sort(byUpload).map((x: Row) => ({ id: x.id, url: x.url, caption: x.caption, kind: x.kind, title: x.title ?? null, price: x.price ?? null, city: x.city ?? null,
-      doneMonth: x.done_month ?? null, duration: x.duration ?? null, warranty: x.warranty ?? null, permit: x.permit ?? null, materials: x.materials ?? null, serviceId: x.service_id ?? null })), languages: p.languages ?? [], license,
+      doneMonth: x.done_month ?? null, duration: x.duration ?? null, warranty: x.warranty ?? null, permit: x.permit ?? null, materials: x.materials ?? null, serviceId: x.service_id ?? null })),
+    // Languages list only languages: an item with a license word or letters that only look Latin is never shown.
+    languages: texts(p.languages).filter((x) => x.trim() && !claimsLicense(x) && !lookAlikeLetters(x)), license,
     verified: { license: p.license_status === 'verified' && Boolean(cslbNo(p.license_no)), id: p.id_verified, insured: p.insured },
     licenseState: company?.license ? 'verified' : (['verified', 'pending', 'expired'].includes(p.license_status) ? p.license_status : 'none'),
     checkedAt: { license: p.license_checked_at ?? null, id: p.id_checked_at ?? null, insured: p.insurance_checked_at ?? null },
     unchecked: p.status === 'pending' && !p.is_demo,
     photoUrl: p.photo_url, figureUrl: p.figure_url ?? null, uniform: p.uniform_color, accent, base: company ? company.base : baseFor(accent),
-    online: Boolean(!p.is_demo && p.online_until && new Date(p.online_until) > new Date()), onlineArea: p.online_area ?? null,
+    online: Boolean(!p.is_demo && p.online_until && new Date(p.online_until) > new Date()),
+    // The online area is set when going online (not checked like the area): letters of another alphabet hide it too
+    // (the Cyrillic letter U+0441 looks like a Latin "c", so "Licensed" spelled with it escapes the claim check).
+    onlineArea: (typeof p.online_area === 'string' && !lookAlikeLetters(p.online_area) && !nonLatin(p.online_area) && shown(p.online_area)) || null,
     onlineSpot: !p.is_demo && p.online_until && new Date(p.online_until) > new Date() && p.online_lat != null && p.online_lng != null ? { lat: Number(p.online_lat), lng: Number(p.online_lng), radius: Number(p.online_radius_mi ?? 10) } : null,
     isDemo: Boolean(p.is_demo),
     accepting: !p.is_demo && ((p.accepting !== false) || Boolean(p.paused_until && p.paused_until <= new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }))), pausedUntil: p.paused_until ?? null,
@@ -107,7 +124,7 @@ export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: s
 /** Short address → current handle of the pro (old handles still resolve), or null. */
 export const resolveHandle = cache(async (handle: string): Promise<string | null> => {
   const h = handle.toLowerCase();
-  if (!/^[a-z0-9-]{2,40}$/.test(h)) return null;
+  if (!/^[a-z0-9-]{2,80}$/.test(h)) return null; // the database keeps addresses of up to 80 (a long name makes a long one)
   if (!isLive()) return DEMO_PROS.some((p) => p.slug === h) ? h : null;
   const sb = await supabaseServer();
   const { data: cur } = await sb.from('pros').select('slug').eq('slug', h).maybeSingle();

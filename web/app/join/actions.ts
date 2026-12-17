@@ -5,7 +5,7 @@ import { getMe } from '@/lib/auth';
 import { namesMatch } from '@/lib/names';
 import { badText, cleanWordsError, ENGLISH_ONLY, nonLatin, notEnglish } from '@/lib/clean-words';
 import { licenseNeeded, serviceById, slugify, TRADES, type Tier, type Trade } from '@/lib/catalog';
-import { CLAIM_ERROR, LETTERS_ERROR, NAME_CLAIM_ERROR, TEXT_CLAIM_ERROR, TEXT_LETTERS_ERROR, TRADE_CLAIM_ERROR, claimsLicense, lookAlikeLetters, oddLetters, textClaimsLicense } from '@/lib/claims';
+import { CLAIM_ERROR, LANG_CLAIM_ERROR, LETTERS_ERROR, NAME_CLAIM_ERROR, TEXT_CLAIM_ERROR, TEXT_LETTERS_ERROR, TRADE_CLAIM_ERROR, claimsLicense, lookAlikeLetters, oddLetters, textClaimsLicense } from '@/lib/claims';
 import { accentFromUniform, isHex } from '@/lib/colors';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -16,7 +16,9 @@ export type JoinState = { error?: string; errorVars?: Record<string, string>; de
 const str = (f: FormData, k: string, max = 200) => String(f.get(k) ?? '').trim().slice(0, max);
 
 // Page address from a name. Accents are dropped first, so "José Peña" becomes "jose-pena", not "jos-pe-a".
-const nameSlug = (s: string) => slugify(s.normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+// At most 40 letters, so the address printed on cards stays short (a name full of "&" grows: each becomes "and");
+// the database takes up to 80.
+const nameSlug = (s: string) => slugify(s.normalize('NFD').replace(/[\u0300-\u036f]/g, '')).slice(0, 40).replace(/-+$/, '');
 
 async function uniqueSlug(table: 'pros' | 'companies', base: string) {
   const sb = await supabaseServer();
@@ -72,6 +74,9 @@ function customOf(f: FormData) {
 }
 // Rude words anywhere clients can see, or non-Latin own trade / jobs: refused before saving (the database refuses them too).
 const skillsOf = (f: FormData) => str(f, 'skills', 300).split(',').map((x) => x.trim()).filter(Boolean).slice(0, 12);
+const langsOf = (f: FormData) => str(f, 'languages', 120).split(',').map((x) => x.trim()).filter(Boolean);
+/** Languages list only languages, for everyone: no license words and no letters that only look Latin (like the database). */
+const badLang = (x: string) => claimsLicense(x) || lookAlikeLetters(x);
 function wordsProblem(f: FormData): string | null {
   const g = (k: string) => f.getAll(k).map(String).join(' ');
   if (badText([g('name'), g('business_name'), g('custom_trade'), g('bio'), g('experience'), g('skills'), g('custom_name'), g('custom_cat')].join(' '))) return 'Please remove rude or offensive words. Clients see this text.';
@@ -122,6 +127,7 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   if (claimsLicense(biz)) return { error: CLAIM_ERROR };
   if (claimsLicense(ownTrade)) return { error: TRADE_CLAIM_ERROR };
   if (texts.some((x) => textClaimsLicense(x))) return { error: TEXT_CLAIM_ERROR };
+  if (langsOf(f).some(badLang)) return { error: LANG_CLAIM_ERROR };
   if (license && !/^\d{5,8}$/.test(license)) return { error: 'A CSLB license number has 5 to 8 digits.' };
   // The pro chose not to send the number for the check: it is not saved, the profile works as unlicensed.
   if (license && !f.get('license_review')) license = '';
@@ -152,7 +158,7 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
     years_exp: Number(str(f, 'years')) || 0, area: str(f, 'area', 60), ...serviceArea(f), bio: str(f, 'bio', 300),
     experience: str(f, 'experience', 2000) || null,
     skills: skillsOf(f),
-    languages: str(f, 'languages', 120).split(',').map((s) => s.trim()).filter(Boolean),
+    languages: langsOf(f),
     license_no: license || null, license_status: license ? 'pending' : 'none', insured: Boolean(f.get('insured')), ext_links: ext.links,
     photo_url: photo || null, uniform_color: uniform, ...((fg) => ({ figure_url: fg.url, accent: fg.url && fg.accent ? fg.accent : accentFromUniform(uniform) }))(figureOf(f, me.id, null)),
   }));
@@ -187,7 +193,7 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
   if (!me) redirect('/login?next=/account/profile');
   if (!me.pro) redirect('/join/pro');
   const sb = await supabaseServer();
-  const { data: cur } = await sb.from('pros').select('display_name, business_name, trade, photo_url, figure_url, accent, license_no, license_status, company_id, bio, experience, skills, area').eq('id', me.id).single();
+  const { data: cur } = await sb.from('pros').select('display_name, business_name, trade, photo_url, figure_url, accent, license_no, license_status, company_id, bio, experience, skills, area, languages').eq('id', me.id).single();
   const trade = cur!.trade as Trade;
   const name = str(f, 'name', 60);
   const tiers = ['standard'] as Tier[]; // one price per job; levels are no longer used
@@ -217,6 +223,11 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
     ...(keep.skills ? [] : skillsOf(f).filter((x) => !wasSkills.includes(x)))];
   if (fresh.some((x) => lookAlikeLetters(x))) return { error: TEXT_LETTERS_ERROR };
   if (!licOk && fresh.some((x) => textClaimsLicense(x))) return { error: TEXT_CLAIM_ERROR };
+  // Languages like skills: an unchanged field keeps the saved list exactly as it is (a saved entry may hold a comma),
+  // and of a changed one only new entries are checked (an older entry clients do not see stays until the pro removes it).
+  const wasLangs = (Array.isArray(cur!.languages) ? (cur!.languages as unknown[]).flat(9) : []).filter((x): x is string => typeof x === 'string');
+  const keepLangs = same('languages', wasLangs.join(', '));
+  if (!keepLangs && langsOf(f).some((x) => !wasLangs.includes(x) && badLang(x))) return { error: LANG_CLAIM_ERROR };
   const lp = licenseProblem(services, custom, licOk || Boolean(cur!.license_no) || Boolean(cur!.company_id)); if (lp) return { error: lp };
   const newPhoto = str(f, 'photo_override', 500) || str(f, 'photo_url', 500);
   const fg = figureOf(f, me.id, cur!.figure_url);
@@ -226,7 +237,7 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
     ...(keep.bio ? {} : { bio: str(f, 'bio', 300) }), ...(keep.area ? {} : { area: str(f, 'area', 60) }),
     ...(keep.experience ? {} : { experience: str(f, 'experience', 2000) || null }),
     ...(keep.skills ? {} : { skills: skillsOf(f) }),
-    languages: str(f, 'languages', 120).split(',').map((x) => x.trim()).filter(Boolean),
+    ...(keepLangs ? {} : { languages: langsOf(f) }),
     insured: Boolean(f.get('insured')), uniform_color: uniform, figure_url: fg.url,
     // the full-height photo sets its own glow colour; without it the page uses the work-clothes colour
     accent: fg.url ? (fg.accent ?? (cur!.figure_url ? cur!.accent : accentFromUniform(uniform))) : accentFromUniform(uniform),

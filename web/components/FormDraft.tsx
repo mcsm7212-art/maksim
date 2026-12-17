@@ -13,36 +13,75 @@ const setVal = (el: HTMLInputElement | HTMLTextAreaElement, v: string) => {
 const clearDraft = (key: string) => { try { for (const k of ['', '_photo', '_custom', '_map', '_work', '_trade']) localStorage.removeItem(key + k); } catch { /* storage off */ } };
 const fields = (f: HTMLFormElement) => [...f.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[name], textarea[name]')]
   .filter((el) => !['hidden', 'file', 'password', 'submit'].includes((el as HTMLInputElement).type));
+const isTick = (el: HTMLInputElement | HTMLTextAreaElement): el is HTMLInputElement => el.type === 'checkbox' || el.type === 'radio';
 const isText = (el: HTMLInputElement | HTMLTextAreaElement) => el instanceof HTMLTextAreaElement || ['text', 'search', ''].includes(el.type);
+/**
+ * Each field with its key in the draft: text by name, a tick by name (by "name=value" when several ticks share a
+ * name), a radio by "name=value". Fields inside a part with its own draft (the rows of own services: data-own-draft)
+ * are left out, also when there is only one row: adding or removing a row changes only that draft, so a copy here
+ * would put a removed row back. Other text fields that share a name are left out too (one key for all of them would
+ * put one field's text into every one).
+ */
+const keyed = (f: HTMLFormElement) => {
+  const els = fields(f).filter((el) => !el.closest('[data-own-draft]')); const n: Record<string, number> = {};
+  els.forEach((el) => { n[el.name] = (n[el.name] ?? 0) + 1; });
+  return els.flatMap((el) => (el.type === 'radio' || (el.type === 'checkbox' && n[el.name] > 1) ? [[`${el.name}=${el.value}`, el] as const]
+    : n[el.name] === 1 ? [[el.name, el] as const] : []));
+};
+/** The form as it is now: text, ticks as true/false, the chosen radio as true. */
+const snap = (f: HTMLFormElement) => {
+  const out: Saved = {};
+  keyed(f).forEach(([k, el]) => {
+    if (el.type === 'radio') { if ((el as HTMLInputElement).checked) out[k] = true; }
+    else out[k] = el.type === 'checkbox' ? (el as HTMLInputElement).checked : el.value;
+  });
+  return out;
+};
 
 /**
  * Keeps what a person typed in a form: saved in this browser as they type, put back after a reload, a language switch
- * or a failed save. Also warns when text is not in English. `done` = the form was saved, so the draft is deleted.
+ * or a failed save. Only the fields they changed are kept, so a field they did not touch shows what is saved on the
+ * site now (for example after an edit on another device). Also warns when text is not in English.
+ * `done` = the form was saved (a new value for each save), so the draft is deleted.
  */
-export default function FormDraft({ form, id, done, again }: { form: RefObject<HTMLFormElement | null>; id: string; done?: boolean; again?: unknown }) {
+export default function FormDraft({ form, id, done, again }: { form: RefObject<HTMLFormElement | null>; id: string; done?: unknown; again?: unknown }) {
   const t = useT(); const key = `nf_draft_${id}`;
   const [restored, setRestored] = useState(false); const [foreign, setForeign] = useState<string[]>([]);
-  const ready = useRef(false);
+  const ready = useRef(false); const base = useRef<Saved>({}); const opened = useRef(false);
+  // While a draft is put back the form is only half restored, so nothing is saved until it is done; fields the person
+  // changes meanwhile are kept as they are. `own` marks the changes made by putting the draft back.
+  const busy = useRef(false); const own = useRef(false); const touched = useRef(new Set<unknown>()); const run = useRef(0);
   const check = () => {
     const f = form.current; if (!f) return;
-    setForeign(fields(f).filter((el) => isText(el) && (['name', 'business_name', 'area', 'languages'].includes(el.name) ? nonLatin(el.value) : notEnglish(el.value))).map((el) => (el.closest('label')?.childNodes[0]?.textContent ?? el.name).trim()));
+    setForeign(fields(f).filter((el) => isText(el) && (['name', 'business_name', 'area', 'languages'].includes(el.name) ? nonLatin(el.value) : notEnglish(el.value)))
+      .map((el) => (el.closest('label')?.childNodes[0]?.textContent ?? el.getAttribute('aria-label') ?? el.name).trim()));
   };
   const restore = () => {
     const f = form.current; if (!f) return false;
     let data: Saved = {}; try { data = JSON.parse(localStorage.getItem(key) ?? '{}'); } catch { return false; }
-    if (!Object.keys(data).length) return ['_photo', '_map', '_work'].some((k) => !['', '[]', 'null', '{"pts":null}'].includes(localStorage.getItem(key + k) ?? ''));
-    const els = fields(f);
-    // Radios first (the trade decides which services are shown), then everything else.
-    els.filter((el) => el.type === 'radio' && data[`${el.name}=${el.value}`] === true && !(el as HTMLInputElement).checked).forEach((el) => (el as HTMLInputElement).click());
+    // Nothing typed in the form itself: a kept photo, map, work photos or own services still count as a draft.
+    if (!Object.keys(data).length) return ['_photo', '_map', '_work', '_custom'].some((k) => !['', '[]', 'null', '{"pts":null}'].includes(localStorage.getItem(key + k) ?? ''));
+    const me = ++run.current; busy.current = true; touched.current.clear();
+    const put = (step: 'radio' | 'tick' | 'text') => keyed(f).forEach(([k, el]) => {
+      if (touched.current.has(el) || (el.type === 'radio' && touched.current.has(`radio:${el.name}`))) return; // the person's change wins
+      const v = data[k]; own.current = true;
+      try {
+        if (isTick(el)) { if (el.type === 'radio' ? step === 'radio' && v === true && !el.checked : step === 'tick' && typeof v === 'boolean' && el.checked !== v) el.click(); }
+        else if (step === 'text' && typeof v === 'string' && el.value !== v) setVal(el, v);
+      } finally { own.current = false; }
+    });
+    // Radios first (the trade decides which jobs are shown), then ticks (a day that is on shows its hours, a job its
+    // price; twice, for ticks that appear with the first ones), then text: each step waits until its fields are on screen.
+    put('radio');
     setTimeout(() => {
-      // Read the draft again: the person may have changed something in the meantime (e.g. unticked a job right after an error).
-      try { data = JSON.parse(localStorage.getItem(key) ?? '{}'); } catch { /* keep the first read */ }
-      fields(f).forEach((el) => {
-        if (el.type === 'radio') return;
-        if (el.type === 'checkbox') { const v = data[el.name]; if (typeof v === 'boolean' && (el as HTMLInputElement).checked !== v) (el as HTMLInputElement).click(); }
-        else if (typeof data[el.name] === 'string' && el.value !== data[el.name]) setVal(el, data[el.name] as string);
-      });
-      check();
+      if (me !== run.current) return;
+      put('tick');
+      setTimeout(() => {
+        if (me !== run.current) return;
+        put('tick'); put('text');
+        busy.current = false; f.dispatchEvent(new Event('change')); // now save the draft once, as the form shows it
+        check();
+      }, 80);
     }, 80);
     return true;
   };
@@ -50,18 +89,23 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
   useEffect(() => {
     const f = form.current; if (!f) return;
     if (id === 'pro-edit') clearDraft('nf_draft_pro-new'); // the new-profile draft is no longer needed
-    if (done) clearDraft(key);
+    // What the draft is compared with: the form as the page opened it (before a draft is put back), and again after a
+    // save went through (the form now shows what is saved). Not after a failed save: the form still holds unsaved text.
+    if (!opened.current || done) base.current = snap(f);
+    opened.current = true;
+    if (done) { run.current++; busy.current = false; clearDraft(key); } // a draft still being put back stops here
     else if (restore()) setRestored(true);
     ready.current = true;
-    const save = () => {
+    const save = (e: Event) => {
       if (!ready.current) return;
+      if (busy.current) {
+        const el = e.target as HTMLInputElement;
+        if (!own.current && e.target !== f) { touched.current.add(el); if (el.type === 'radio') touched.current.add(`radio:${el.name}`); }
+        return;
+      }
       const out: Saved = {};
-      fields(f).forEach((el) => {
-        if (el.type === 'radio') { if ((el as HTMLInputElement).checked) out[`${el.name}=${el.value}`] = true; }
-        else if (el.type === 'checkbox') out[el.name] = (el as HTMLInputElement).checked;
-        else out[el.name] = el.value;
-      });
-      try { localStorage.setItem(key, JSON.stringify(out)); } catch { /* storage full or off */ }
+      for (const [k, v] of Object.entries(snap(f))) if (base.current[k] !== v) out[k] = v; // only what the person changed
+      try { if (Object.keys(out).length) localStorage.setItem(key, JSON.stringify(out)); else localStorage.removeItem(key); } catch { /* storage full or off */ }
       check();
     };
     f.addEventListener('input', save); f.addEventListener('change', save); check();
