@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { LINE_KINDS, PROBLEM_KINDS, type QuoteLine } from '@/lib/orders';
+import { jobStepError, LINE_KINDS, PROBLEM_KINDS, type QuoteLine } from '@/lib/orders';
 
 type S = { error?: string; ok?: string } | undefined;
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
@@ -68,16 +68,19 @@ export async function pickTime(_p: S, f: FormData): Promise<S> {
   const t = str(f, 't');
   if (!t) return { error: 'Please pick a time.' };
   const { error } = await sb.rpc('set_booking_time', { b_id: id, starts: t, addr: str(f, 'address', 200) });
-  if (error) return { error: nice(error.message) };
+  if (error) return { error: error.message.includes('license needed') ? 'This pro has no valid CSLB license for this job now ($1,000 or more, or a permit), so the visit cannot be scheduled. Write to the pro, or cancel the job.' : nice(error.message) };
   revalidatePath(`/orders/${id}`); revalidatePath('/orders'); revalidatePath('/account');
   return { ok: 'Time sent to the pro.' };
 }
 
-export async function orderStatus(f: FormData) {
+export async function orderStatus(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
   const id = str(f, 'id');
   const { sb } = await who(`/orders/${id}`);
-  await sb.rpc('set_booking_status', { b_id: id, new_status: str(f, 'status') });
+  const { error } = await sb.rpc('set_booking_status', { b_id: id, new_status: str(f, 'status') });
   revalidatePath(`/orders/${id}`); revalidatePath('/orders'); revalidatePath('/account');
+  // The pro sees why the job did not move (no valid license for it now, or the job is already closed).
+  return error ? { error: jobStepError(error.message) } : { ok: 'ok' };
 }
 
 /** The client moves a visit to another free time; the pro confirms again. */
@@ -86,7 +89,8 @@ export async function reschedule(_p: S, f: FormData): Promise<S> {
   const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`);
   const t = str(f, 't'); if (!t) return { error: 'Please pick a time.' };
   const { error } = await sb.rpc('reschedule_booking', { b_id: id, starts: t });
-  if (error) return { error: error.message.includes('cannot be moved') ? 'This visit cannot be moved now. Write to the pro in the chat.' : nice(error.message) };
+  if (error) return { error: error.message.includes('cannot be moved') ? 'This visit cannot be moved now. Write to the pro in the chat.'
+    : error.message.includes('license needed') ? 'This pro has no valid CSLB license for this job now ($1,000 or more, or a permit), so the visit cannot be scheduled. Write to the pro, or cancel the job.' : nice(error.message) };
   revalidatePath(`/orders/${id}`); revalidatePath('/orders'); revalidatePath('/account');
   return { ok: 'New time sent to the pro.' };
 }

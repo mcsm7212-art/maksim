@@ -13,10 +13,10 @@ export const metadata = { title: 'Invoice' };
 const money = (n: number) => '$' + Number(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 const STATUS_COLOR: Record<string, string> = { draft: 'n', sent: 'p', paid: 'ok', void: 'e' };
 
-export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function InvoicePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ err?: string }> }) {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('Invoice')}</h2><p className="mu">{tr('Demo mode.')}</p></div></section>;
-  const { id } = await params;
+  const { id } = await params; const err = (await searchParams).err;
   const me = await getMe(); if (!me) redirect(`/login?next=/invoice/${id}`);
   const sb = await supabaseServer();
   const { data: inv } = await sb.from('invoices')
@@ -32,6 +32,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
       <div className="noprint eyebrow"><Link href="/account">{tr('My account')}</Link> · {tr('Invoice')}</div>
+      {err && <div className="note noprint" role="alert" style={{ marginTop: 10 }}>⚠ {tr(err === 'license' ? 'This brings the job to $1,000 or more in invoices (or the job needs a permit). In California that needs a CSLB contractor license, so it cannot be billed without one.' : 'The invoice was not changed. Please try again.')}</div>}
       <div className="card formcard inv" style={{ marginTop: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
           <div>

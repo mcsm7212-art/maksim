@@ -20,13 +20,15 @@ const proName = async (sb: Sb, id: string) => ((await sb.from('pros').select('di
 
 // The license number was not confirmed with CSLB: remove it and switch off what needs a license
 // (jobs with a permit or priced $1,000+ and own jobs of $1,000+). Small jobs stay.
-async function dropLicense(sb: Awaited<ReturnType<typeof admin>>, id: string) {
-  await sb.from('pros').update({ license_no: null, license_status: 'none', license_checked_at: new Date().toISOString() }).eq('id', id);
+// lic is the number the admin looked at: if the pro sent another one meanwhile, nothing is removed.
+async function dropLicense(sb: Awaited<ReturnType<typeof admin>>, id: string, lic: string): Promise<boolean> {
+  if (!(await ifLicense(() => sb.from('pros').update({ license_no: null, license_status: 'none', license_checked_at: new Date().toISOString() }).eq('id', id), lic))) return false;
   const { data: svcs } = await sb.from('pro_services').select('service_id, price').eq('pro_id', id).eq('active', true);
   const off = (svcs ?? []).filter((x) => { const sv = serviceById(x.service_id); return sv && licenseNeeded(sv, x.price != null ? Number(x.price) : null); }).map((x) => x.service_id);
   if (off.length) await sb.from('pro_services').update({ active: false }).eq('pro_id', id).in('service_id', off);
   await sb.from('pro_custom_services').delete().eq('pro_id', id).gte('price', 1000);
   await sb.from('pro_services').update({ needs_approval: false }).eq('pro_id', id).eq('needs_approval', true);
+  return true;
 }
 // License confirmed: the jobs that waited for it are switched on.
 async function openLicenseJobs(sb: Awaited<ReturnType<typeof admin>>, id: string) {
@@ -35,18 +37,38 @@ async function openLicenseJobs(sb: Awaited<ReturnType<typeof admin>>, id: string
 }
 const NOT_FOUND = 'We could not confirm your CSLB license number, so it was removed. For now you take jobs under $1,000 without a permit. Check the number and send it again in your account.';
 
+// The admin decides about the license number shown on the page (the hidden "lic" field). The pro or the company
+// may send another number while the admin checks the first one on the CSLB site: then the update finds no row,
+// nothing is confirmed, and the admin is asked to look at the new number.
+// make() builds the update; it runs only on a row whose number is still lic ('' = no number: null or blank).
+// Two plain filters instead of one "or": an "or" filter is refused on updates by some versions of the database API.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function ifLicense(make: () => any, lic: string): Promise<boolean> {
+  if (lic) return Boolean((await make().eq('license_no', lic).select('id')).data?.length);
+  if ((await make().is('license_no', null).select('id')).data?.length) return true;
+  return Boolean((await make().eq('license_no', '').select('id')).data?.length);
+}
+const CHANGED = '/admin?lic=changed';
+
 // "Licenses to check": the admin opened the number on the CSLB site and decides.
 export async function licenseFound(f: FormData) {
-  const sb = await admin(); const id = s(f, 'id');
-  await sb.from('pros').update({ license_status: 'verified', license_checked_at: new Date().toISOString() }).eq('id', id);
+  const sb = await admin(); const id = s(f, 'id'); const lic = s(f, 'lic');
+  if (!lic) redirect(CHANGED);
+  const { data: hit } = await sb.from('pros').update({ license_status: 'verified', license_checked_at: new Date().toISOString() }).eq('id', id).eq('license_no', lic).eq('license_status', 'pending').select('id');
+  if (!hit?.length) {
+    // a second click on the same decision changes nothing and needs no notice
+    const { data: now } = await sb.from('pros').select('license_no, license_status').eq('id', id).maybeSingle();
+    if (now?.license_no === lic && now?.license_status === 'verified') { revalidatePath('/admin'); return; }
+    redirect(CHANGED);
+  }
   await openLicenseJobs(sb, id);
   await sb.rpc('admin_notify', { uid: id, msg: 'Your CSLB license is confirmed. Jobs that need a license are open to you now.' });
   await log(sb, 'License confirmed', await proName(sb, id));
   revalidatePath('/admin');
 }
 export async function licenseNotFound(f: FormData) {
-  const sb = await admin(); const id = s(f, 'id');
-  await dropLicense(sb, id);
+  const sb = await admin(); const id = s(f, 'id'); const lic = s(f, 'lic');
+  if (!lic || !(await dropLicense(sb, id, lic))) redirect(CHANGED);
   await sb.rpc('admin_notify', { uid: id, msg: NOT_FOUND });
   await log(sb, 'License not confirmed, number removed', await proName(sb, id));
   revalidatePath('/admin');
@@ -68,15 +90,18 @@ export async function extRemove(f: FormData) {
 }
 
 async function reviewPro(f: FormData, ok: boolean) {
-  const sb = await admin(); const id = s(f, 'id');
+  const sb = await admin(); const id = s(f, 'id'); const lic = s(f, 'lic');
   const licOk = Boolean(f.get('license_ok'));
   const { data: cur } = await sb.from('pros').select('license_no, company_id').eq('id', id).single();
-  const badLicense = ok && !licOk && Boolean(cur?.license_no) && !cur?.company_id;
-  await sb.from('pros').update(ok
-    ? { status: 'verified', license_status: licOk && cur?.license_no ? 'verified' : 'none', id_verified: Boolean(f.get('id_ok')), insured: Boolean(f.get('insured_ok')), license_checked_at: new Date().toISOString() }
-    : { status: 'suspended' }).eq('id', id);
-  if (badLicense) await dropLicense(sb, id);
-  if (ok && licOk && cur?.license_no) await openLicenseJobs(sb, id);
+  // the number the admin saw is the one decided on; another number sent meanwhile waits for its own check
+  if (ok && (cur?.license_no ?? '') !== lic) redirect(CHANGED);
+  const badLicense = ok && !licOk && Boolean(lic) && !cur?.company_id;
+  if (ok) {
+    const row = { status: 'verified', license_status: licOk && lic ? 'verified' : 'none', id_verified: Boolean(f.get('id_ok')), insured: Boolean(f.get('insured_ok')), license_checked_at: new Date().toISOString() };
+    if (!(await ifLicense(() => sb.from('pros').update(row).eq('id', id), lic))) redirect(CHANGED);
+  } else await sb.from('pros').update({ status: 'suspended' }).eq('id', id);
+  if (badLicense) await dropLicense(sb, id, lic);
+  if (ok && licOk && lic) await openLicenseJobs(sb, id);
   await sb.rpc('admin_notify', { uid: id, msg: !ok ? `Your profile was not approved: ${s(f, 'reason') || 'please contact support'}.`
     : badLicense ? `We checked your profile. ${NOT_FOUND}`
     : 'We checked your profile: the “not checked yet” label is gone from your page.' });
@@ -84,10 +109,17 @@ async function reviewPro(f: FormData, ok: boolean) {
   revalidatePath('/admin');
 }
 async function reviewCompany(f: FormData, ok: boolean) {
-  const sb = await admin();
-  await sb.from('companies').update({ status: ok ? 'verified' : 'suspended' }).eq('id', s(f, 'id'));
+  const sb = await admin(); const lic = s(f, 'lic');
+  if (ok) {
+    // approved with the license number the admin checked; a company that changed it meanwhile stays waiting
+    if (!(await ifLicense(() => sb.from('companies').update({ status: 'verified' }).eq('id', s(f, 'id')).eq('status', 'pending'), lic))) {
+      const { data: now } = await sb.from('companies').select('license_no, status').eq('id', s(f, 'id')).maybeSingle();
+      if (now?.status === 'verified' && (now.license_no ?? '') === lic) { revalidatePath('/admin'); return; }
+      redirect(CHANGED);
+    }
+  } else await sb.from('companies').update({ status: 'suspended' }).eq('id', s(f, 'id'));
   // A verified company's license covers its technicians: the license jobs they added while it was checked are switched on.
-  if (ok && (await sb.from('companies').select('license_no').eq('id', s(f, 'id')).maybeSingle()).data?.license_no) {
+  if (ok && lic) {
     const { data: techs } = await sb.from('pros').select('id').eq('company_id', s(f, 'id'));
     for (const t of techs ?? []) await openLicenseJobs(sb, t.id);
   }

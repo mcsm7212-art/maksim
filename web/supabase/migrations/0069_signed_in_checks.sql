@@ -2,12 +2,26 @@
 -- These functions compared the owner with auth.uid() using "<>". For a visitor who is not signed in,
 -- auth.uid() is empty (NULL), the comparison gives NULL, the check did not stop the call, and anyone who
 -- knew a job's number could confirm it as done, move it, set its address, decline a quote or answer a
--- technician swap. Now "is distinct from" is used (accept_quote is fixed in 0067), and visitors who are
+-- technician swap. Now "is distinct from" is used, and visitors who are
 -- not signed in cannot call these functions at all. The bodies are otherwise unchanged copies of the
 -- versions that run on the live database (checked by fingerprint on 17 Dec 2026).
 -- The third review found the same hole with "if not (... = auth.uid() ...)" in set_booking_status (a
 -- visitor could cancel or finish anyone's job) and set_warranty. Those two are fixed below, and every other
 -- function that changes data and only makes sense for a signed-in person is closed to visitors as well.
+-- The fourth review: a technician who leaves a company also gives back jobs still waiting for a time; a closed
+-- job cannot change hands; the photo search limit cannot be used to fill the database. (The license checks of
+-- that review need the license rules of 0067, so they are in 0070.)
+-- The fifth review: a finished or cancelled job cannot be opened again (marking a job done again also added a job
+-- to the pro's count every time); a job from an accepted quote whose technician left before the client picked the
+-- time waits for the client's time again after the office assigns another technician; only a technician of the
+-- job's company can be accepted as a replacement, and a new request never carries a proposal.
+-- The seventh review: a quote for a job is accepted only while the job is still open and still with the pro who
+-- sent the quote (an office may have given the job to another technician since). The license check on accepting a
+-- quote comes with 0070.
+-- The eighth review: a request written directly cannot link itself to a quote (only accepting the quote does), so
+-- no request carries a withdrawn or foreign quote's price into the time before 0067; a job given back to the client
+-- to pick the time keeps no time picked by the office.
+-- This file does not depend on 0065-0068.
 
 CREATE OR REPLACE FUNCTION public.answer_swap(b_id uuid, accept boolean)
  RETURNS void
@@ -19,6 +33,11 @@ declare b public.bookings;
 begin
   select * into b from public.bookings where id = b_id for update;
   if b.client_id is distinct from auth.uid() or b.swap_proposed_pro is null then raise exception 'not allowed'; end if;
+  if accept and b.status in ('done', 'cancelled') then raise exception 'this job is closed'; end if;
+  -- Only a technician of the company that runs the job can be proposed (office_assign checks the same).
+  if accept and (b.company_id is null or not exists (select 1 from public.pros p where p.id = b.swap_proposed_pro and p.company_id = b.company_id)) then
+    raise exception 'not allowed';
+  end if;
   if accept then
     update public.bookings set pro_id = b.swap_proposed_pro, swap_proposed_pro = null where id = b_id;
     perform public.notify(b.swap_proposed_pro, 'A client accepted you for a job.', '/pro');
@@ -71,6 +90,44 @@ begin
 end;
 $function$
 ;
+
+-- The client accepts a quote. A quote for an existing job is accepted only while the job is open and still with the
+-- pro who sent the quote. (0070 adds the license check; nf.accepting_quote is read by the booking rules of 0067.)
+CREATE OR REPLACE FUNCTION public.accept_quote(q_id uuid)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare q public.quotes; b public.bookings; b_id uuid;
+begin
+  select * into q from public.quotes where id = q_id for update;
+  if q.id is null or auth.uid() is null or q.client_id is distinct from auth.uid() then raise exception 'not your quote'; end if;
+  if q.status <> 'sent' then raise exception 'quote is no longer open'; end if;
+  if q.valid_until is not null and q.valid_until < (now() at time zone 'America/Los_Angeles')::date then raise exception 'quote expired'; end if;
+  if q.booking_id is not null then
+    select * into b from public.bookings where id = q.booking_id for update;
+    if b.id is null or b.client_id is distinct from q.client_id or b.pro_id is distinct from q.pro_id
+       or b.status in ('done', 'cancelled') then
+      raise exception 'quote is no longer open';
+    end if;
+  end if;
+  if q.booking_id is null then
+    perform set_config('nf.accepting_quote', q.id::text, true);
+    insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, price_estimate, quote_id)
+      values (q.client_id, q.pro_id, q.service_id, 'needs_time', 'client', q.total, q.id) returning id into b_id;
+    perform set_config('nf.accepting_quote', '', true);
+  else
+    b_id := q.booking_id;
+    update public.quotes set status = 'replaced', decided_at = now() where booking_id = b_id and status = 'accepted';
+    update public.bookings set price_estimate = q.total, quote_id = q.id where id = b_id;
+  end if;
+  update public.quotes set status = 'accepted', decided_at = now(), booking_id = b_id where id = q_id;
+  insert into public.booking_events (booking_id, actor_id, type, payload) values (b_id, auth.uid(), 'quote_accepted', jsonb_build_object('quote', q_id, 'total', q.total, 'version', q.version));
+  perform public.notify(q.pro_id, format('%s accepted your quote ($%s).', public.public_name(auth.uid()), to_char(q.total, 'FM999G999G990D00')), '/orders/' || b_id);
+  return b_id;
+end;
+$function$;
 
 CREATE OR REPLACE FUNCTION public.decline_quote(q_id uuid)
  RETURNS void
@@ -144,8 +201,12 @@ begin
     raise exception 'not allowed';
   end if;
   if new_status not in ('confirmed', 'on_the_way', 'in_progress', 'done', 'cancelled') then raise exception 'bad status'; end if;
+  -- A finished or cancelled job stays closed: it cannot be opened again, and "done" counts once in the pro's
+  -- job count (marking it done again added another job every time).
+  if b.status in ('done', 'cancelled') then raise exception 'this job is closed'; end if;
   if b.status = 'needs_time' and new_status <> 'cancelled' then raise exception 'the client has not picked a time yet'; end if;
-  update public.bookings set status = new_status, done_at = case when new_status = 'done' then now() else done_at end where id = b_id;
+  update public.bookings set status = new_status, done_at = case when new_status = 'done' then now() else done_at end,
+    swap_proposed_pro = case when new_status in ('done', 'cancelled') then null else swap_proposed_pro end where id = b_id;
   insert into public.booking_events (booking_id, actor_id, type, payload) values (b_id, auth.uid(), 'status', jsonb_build_object('status', new_status));
   if new_status = 'done' and b.service_id is not null and b.pro_id is not null then
     perform set_config('nf.trusted', '1', true);
@@ -176,6 +237,143 @@ begin
 end;
 $function$;
 
+
+
+-- An office cannot move a closed job to another technician (the client could otherwise accept a swap later).
+CREATE OR REPLACE FUNCTION public.office_assign(b_id uuid, new_pro uuid, new_start timestamp with time zone)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare b public.bookings; tech_name text; old_name text;
+begin
+  select * into b from public.bookings where id = b_id for update;
+  if b.id is null or b.company_id is null or not public.is_company_staff(b.company_id) then
+    raise exception 'not allowed';
+  end if;
+  if b.status in ('done', 'cancelled') then raise exception 'this job is closed'; end if;
+  if not exists (select 1 from public.pros p where p.id = new_pro and p.company_id = b.company_id) then
+    raise exception 'technician is not on this company team';
+  end if;
+  select display_name into tech_name from public.pros where id = new_pro;
+  select display_name into old_name from public.pros where id = b.pro_id;
+
+  if b.pro_id is not null and b.chosen_by = 'client' then
+    update public.bookings set swap_proposed_pro = new_pro where id = b_id;
+    insert into public.booking_events (booking_id, actor_id, type, payload)
+      values (b_id, auth.uid(), 'swap_proposed', jsonb_build_object('from', b.pro_id, 'to', new_pro));
+    perform public.notify(b.client_id, format('%s asks to change your technician to %s. Your approval is needed.', (select name from public.companies where id = b.company_id), tech_name), '/account');
+    return 'proposed';
+  end if;
+
+  -- A job from an accepted quote whose client has not given the time and address yet (the technician left before
+  -- that) waits for them again, so the client can still pick them (and the time stays empty until then);
+  -- otherwise the visit is confirmed.
+  update public.bookings
+     set pro_id = new_pro,
+         starts_at = case when b.quote_id is not null and coalesce(trim(b.address), '') = '' then null else coalesce(new_start, starts_at) end,
+         status = case when b.quote_id is not null and coalesce(trim(b.address), '') = '' then 'needs_time' else 'confirmed' end,
+         chosen_by = 'office', swap_proposed_pro = null
+   where id = b_id;
+  insert into public.booking_events (booking_id, actor_id, type, payload)
+    values (b_id, auth.uid(), case when b.pro_id is null then 'assigned' else 'reassigned' end,
+            jsonb_build_object('from', b.pro_id, 'to', new_pro));
+  perform public.notify(b.client_id,
+    case when b.pro_id is null then format('%s assigned %s to your visit.', (select name from public.companies where id = b.company_id), tech_name)
+         else format('%s changed your technician: %s → %s.', (select name from public.companies where id = b.company_id), old_name, tech_name) end,
+    '/account');
+  perform public.notify(new_pro, 'You have a new job assigned.', '/pro');
+  return case when b.pro_id is null then 'assigned' else 'reassigned' end;
+end;
+$function$;
+
+-- A technician who leaves the company gives back the company jobs still waiting for a time too: the time is not
+-- set yet, and the job may need the company's license.
+CREATE OR REPLACE FUNCTION public.company_remove_member(cid uuid, member uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare my_role text; their_role text; cname text; who text; r record;
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  select role into their_role from public.company_members where company_id = cid and profile_id = member;
+  if their_role is null then return; end if;
+  if their_role = 'owner' then raise exception 'The owner cannot leave or be removed.'; end if;
+  if member <> auth.uid() then
+    select role into my_role from public.company_members where company_id = cid and profile_id = auth.uid();
+    if my_role is null or my_role = 'technician' or (my_role = 'manager' and their_role <> 'technician') then
+      raise exception 'not allowed';
+    end if;
+  end if;
+  select name into cname from public.companies where id = cid;
+  select coalesce(p.display_name, nullif(pr.full_name, ''), 'A team member') into who
+    from public.profiles pr left join public.pros p on p.id = pr.id where pr.id = member;
+
+  delete from public.company_members where company_id = cid and profile_id = member;
+  update public.pros set company_id = null where id = member and company_id = cid;
+
+  -- The rows are locked first: a job the client cancels at this moment stays cancelled.
+  for r in select id, client_id from public.bookings
+           where company_id = cid and pro_id = member and status in ('assigning', 'needs_time', 'requested', 'confirmed') for update loop
+    update public.bookings set pro_id = null, status = 'assigning', chosen_by = 'office', swap_proposed_pro = null where id = r.id;
+    insert into public.booking_events (booking_id, actor_id, type, payload)
+      values (r.id, auth.uid(), 'tech_left', jsonb_build_object('from', member));
+    perform public.notify(r.client_id, format('Your technician is no longer with %s. The office will assign another one and confirm the time with you. You can also cancel the visit.', cname), '/orders/' || r.id);
+  end loop;
+  update public.bookings set swap_proposed_pro = null where company_id = cid and swap_proposed_pro = member;
+
+  if member = auth.uid() then
+    perform public.notify(m.profile_id, format('%s left the %s team. Their open visits are back in Open jobs to reassign.', who, cname), '/business#jobs')
+      from public.company_members m where m.company_id = cid and m.role in ('owner', 'manager');
+  else
+    perform public.notify(member, format('You are no longer on the %s team. Company jobs and office chats are closed to you. Your profile, reviews and job count stay yours.', cname), '/account');
+  end if;
+end;
+$function$;
+
+-- The photo search limit is called by visitors too (through the site); a direct call cannot fill the log.
+CREATE OR REPLACE FUNCTION public.photo_search_quota(who text, per_day integer DEFAULT 30)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  -- A direct call cannot raise its own limit or fill the log: short ids only, at most 30 a day each, and about
+  -- 20,000 searches a day in all.
+  if who is null or char_length(who) > 64 then return false; end if;
+  if (select count(*) from public.photo_search_log l where l.created_at > now() - interval '1 day') >= 20000 then return false; end if;
+  if (select count(*) from public.photo_search_log l where l.who = photo_search_quota.who and l.created_at > now() - interval '1 day') >= least(coalesce(per_day, 30), 30) then return false; end if;
+  insert into public.photo_search_log (who) values (photo_search_quota.who);
+  delete from public.photo_search_log where created_at < now() - interval '3 days';
+  return true;
+end;
+$function$;
+
+-- A job that is already closed keeps no technician proposal.
+update public.bookings set swap_proposed_pro = null where status in ('done', 'cancelled') and swap_proposed_pro is not null;
+
+-- Only an office proposes another technician (office_assign): a new request never carries a proposal that the
+-- client could then accept by themselves. And only accepting a quote (accept_quote above) links a new request to a
+-- quote: a request written directly cannot borrow a withdrawn, open or other quote and its price. (0067 does the
+-- same in booking_before_insert; this file works alone.)
+create or replace function public.booking_no_swap_at_insert() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.swap_proposed_pro := null;
+  if new.quote_id is not null and new.quote_id::text is distinct from current_setting('nf.accepting_quote', true) then
+    new.quote_id := null;
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.booking_no_swap_at_insert() from public, anon;
+drop trigger if exists bookings_no_swap_at_insert on public.bookings;
+create trigger bookings_no_swap_at_insert before insert on public.bookings
+  for each row execute function public.booking_no_swap_at_insert();
 
 -- Every other function that changes data and only works for a signed-in person: closed to visitors too, so
 -- a mistake in one of them later cannot be used without signing in. Visitors keep only what they need:

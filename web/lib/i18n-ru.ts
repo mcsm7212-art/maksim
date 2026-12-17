@@ -2727,5 +2727,13 @@ const RU: Record<string, string> = {
 "This job needs a CSLB license ($1,000 or more, or a permit), and this technician cannot take licensed work. Choose another technician.": "Для этой работы нужна лицензия CSLB ($1,000 и больше или разрешение), а этот работник не может брать такие работы. Выберите другого работника.",
 "The technician was not changed: this job needs a CSLB license ($1,000 or more, or a permit), and the proposed technician cannot take licensed work now. Your pro stays the same.": "Мастер не заменён: для этой работы нужна лицензия CSLB ($1,000 и больше или разрешение), а предложенный мастер сейчас не может брать такие работы. Ваш мастер остаётся прежним.",
 "The technician was not changed: the request is no longer open. Your pro stays the same.": "Мастер не заменён: запрос на замену уже закрыт. Ваш мастер остаётся прежним.",
+"This pro has no valid CSLB license for this job now ($1,000 or more, or a permit), so the visit cannot be scheduled. Write to the pro, or cancel the job.": "У этого мастера сейчас нет действующей лицензии CSLB для этой работы ($1,000 и больше или разрешение), поэтому визит нельзя назначить. Напишите мастеру или отмените заказ.",
+"This brings the job to $1,000 or more in invoices (or the job needs a permit). In California that needs a CSLB contractor license, so it cannot be billed without one.": "С этим счётом работа выходит на $1,000 и больше (или для неё нужно разрешение). В Калифорнии для этого нужна лицензия подрядчика CSLB, без неё такой счёт выставить нельзя.",
+"The invoice was not changed. Please try again.": "Счёт не изменён. Попробуйте ещё раз.",
+"The job did not move: it needs a valid CSLB license ($1,000 or more, or a permit), and there is none for it now. Write to the client, or cancel the job.": "Статус не изменился: для этой работы нужна действующая лицензия CSLB ($1,000 и больше или разрешение), а сейчас её нет. Напишите клиенту или отмените работу.",
+"This job is already closed.": "Эта работа уже закрыта.",
+"The license number changed while you were checking it, so nothing was confirmed. Check the new number on the CSLB site and decide again.": "Номер лицензии изменился, пока вы его проверяли, поэтому ничего не подтверждено. Проверьте новый номер на сайте CSLB и решите заново.",
+"Client picks time": "Клиент выбирает время",
+"Assign a technician to this job first.": "Сначала назначьте техника на этот заказ.",
 };
 export default RU;

@@ -17,6 +17,15 @@ export function orderPhrase(b: OrderLike, role: OrderRole): { text: string; tone
   }
 }
 
+/** Why a job did not move to its next step: the database refused it (shown next to the button). */
+export function jobStepError(m: string): string {
+  if (/license needed/i.test(m)) return 'The job did not move: it needs a valid CSLB license ($1,000 or more, or a permit), and there is none for it now. Write to the client, or cancel the job.';
+  if (/job is closed/i.test(m)) return 'This job is already closed.';
+  if (/not picked a time/i.test(m)) return 'The client has not picked a time yet.';
+  if (/assign a technician/i.test(m)) return 'Assign a technician to this job first.';
+  return 'Something went wrong. Please try again.';
+}
+
 export const STEPS = ['Price agreed', 'Time picked', 'Visit confirmed', 'Work done', 'Client confirmed'] as const;
 /** How many of STEPS are complete. */
 export function stepIndex(b: OrderLike & { quote_id?: string | null }): number {

@@ -1,6 +1,7 @@
 import { getLang, getT } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import Link from 'next/link';
+import ActionForm from '@/components/ActionForm';
 import { redirect } from 'next/navigation';
 import { setStatus } from '@/app/account/actions';
 import { getMe } from '@/lib/auth';
@@ -14,7 +15,7 @@ import { assign } from '../actions';
 export const metadata = { title: 'Day board' };
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const STATUS: Record<string, [string, string]> = {
-  assigning: ['Needs tech', '#F0A04B'], requested: ['Waiting', '#F0A04B'], confirmed: ['Confirmed', '#8FB8FF'],
+  assigning: ['Needs tech', '#F0A04B'], needs_time: ['Client picks time', '#F0A04B'], requested: ['Waiting', '#F0A04B'], confirmed: ['Confirmed', '#8FB8FF'],
   on_the_way: ['On the way', '#E2B48C'], in_progress: ['Working', '#3CCB7F'], done: ['Done', '#7A7068'], cancelled: ['Cancelled', '#7A7068'],
 };
 const NEXT: Record<string, [string, string] | undefined> = { requested: ['confirmed', 'Confirm'], confirmed: ['on_the_way', 'On the way'], on_the_way: ['in_progress', 'Start'], in_progress: ['done', 'Done'] };
@@ -49,7 +50,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
   const online = (t: any) => t.online_until && new Date(t.online_until) > new Date();
 
   const Job = ({ b }: { b: any }) => {
-    const [label, color] = STATUS[b.status];
+    const [label, color] = STATUS[b.status] ?? [b.status, '#7A7068'];
     const nx = NEXT[b.status];
     return (
       <div className="card" style={{ padding: 12, borderLeft: `4px solid ${color}`, display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -57,7 +58,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
         <span className="sm">{svc(b.service_id)}</span>
         <span className="mu xs">{b.address}{b.client?.full_name ? ` · ${b.client.full_name}` : ''}{b.client?.phone ? ` · ${b.client.phone}` : ''}</span>
         {['in_progress', 'done'].includes(b.status) && <Link className="xs" href={`/invoice/new?booking=${b.id}`}>{tr('Create invoice')}</Link>}
-        {nx && b.pro_id && <form action={setStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value={nx[0]} /><button className="btn ghost sm" style={{ padding: '5px 10px' }}>{tr(nx[1])}</button></form>}
+        {nx && b.pro_id && <ActionForm action={setStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value={nx[0]} /><button className="btn ghost sm" style={{ padding: '5px 10px' }}>{tr(nx[1])}</button></ActionForm>}
       </div>
     );
   };

@@ -1,6 +1,7 @@
 import { getLang, getT } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import Link from 'next/link';
+import ActionForm from '@/components/ActionForm';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
@@ -16,7 +17,7 @@ import { TRADES, type Trade } from '@/lib/catalog';
 
 export const metadata = { title: 'Business' };
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const STATUS: Record<string, string> = { assigning: 'Needs a technician', requested: 'Waiting for technician', confirmed: 'Confirmed', on_the_way: 'On the way', in_progress: 'In progress', done: 'Done', cancelled: 'Cancelled' };
+const STATUS: Record<string, string> = { assigning: 'Needs a technician', needs_time: 'Price agreed: waiting for the client to pick a time', requested: 'Waiting for technician', confirmed: 'Confirmed', on_the_way: 'On the way', in_progress: 'In progress', done: 'Done', cancelled: 'Cancelled' };
 
 export default async function Business({ searchParams }: { searchParams: Promise<{ error?: string; joined?: string; removed?: string; manager?: string }> }) {
   const tr = await getT(); const lang = await getLang();
@@ -70,7 +71,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
         {[...(bookings ?? [])].sort((x: any, y: any) => (x.pro ? (x.status === 'requested' ? 1 : 2) : 0) - (y.pro ? (y.status === 'requested' ? 1 : 2) : 0)).map((b: any) => (
           <div key={b.id} className="card formcard">
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-              <span><span className="status">{tr(STATUS[b.status])}</span>
+              <span><span className="status">{tr(STATUS[b.status] ?? b.status)}</span>
                 <h3 style={{ margin: '4px 0' }}>{svcName(serviceById(b.service_id ?? ''), lang) || tr('Estimate visit')}</h3>
                 <span className="mu sm">{b.starts_at ? slotLabel(b.starts_at, tr).join(' · ') : `${tr('Preferred')}: ${tr(b.day_pref === 'week' ? 'this week' : b.day_pref ?? 'any day')}`} · {b.address} · {b.client?.full_name || tr('Client')}{b.client?.phone ? ` · ${b.client.phone}` : ''}</span>
                 {b.notes && <span className="mu xs" style={{ display: 'block' }}>“{b.notes}”</span>}</span>
@@ -87,7 +88,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
               {!b.starts_at && <label className="f">{tr("Arrival time")}<input className="inp" type="datetime-local" name="time" /></label>}
               <button className="btn">{tr(b.pro && b.chosen_by === 'client' ? 'Send proposal' : 'Save')}</button>
             </form>
-            {b.status === 'requested' && b.pro && <form action={setStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value="confirmed" /><button className="btn ghost sm">{tr("Confirm for the technician")}</button></form>}
+            {b.status === 'requested' && b.pro && <ActionForm action={setStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value="confirmed" /><button className="btn ghost sm">{tr("Confirm for the technician")}</button></ActionForm>}
           </div>
         ))}
         {!(bookings ?? []).length && <div className="card empty">{tr("No open jobs.")}</div>}

@@ -9,6 +9,7 @@ import { ownPhotoUrl } from '@/lib/photos';
 import { isHex } from '@/lib/colors';
 import { CITIES } from '@/lib/areas';
 import { miles, nameAt } from '@/lib/geo';
+import { jobStepError } from '@/lib/orders';
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? '');
 async function need() { const me = await getMe(); if (!me) redirect('/login?next=/account'); return { me, sb: await supabaseServer() }; }
@@ -20,10 +21,13 @@ export async function answerSwap(f: FormData) {
   // The client sees why the technician did not change (the database checks the license again).
   if (error) redirect(`/account?swap=${/license needed/i.test(error.message) ? 'license' : 'closed'}`);
 }
-export async function setStatus(f: FormData) {
+/** The pro or the office moves a job to its next step (the client can only cancel). */
+export async function setStatus(_p: { error?: string; ok?: string } | undefined, f: FormData): Promise<{ error?: string; ok?: string }> {
   const { sb } = await need();
-  await sb.rpc('set_booking_status', { b_id: s(f, 'id'), new_status: s(f, 'status') });
+  const { error } = await sb.rpc('set_booking_status', { b_id: s(f, 'id'), new_status: s(f, 'status') });
   revalidatePath('/account'); revalidatePath('/business'); revalidatePath('/business/board');
+  // Shown next to the button: no valid license for the job now, or the job is already closed.
+  return error ? { error: jobStepError(error.message) } : { ok: 'ok' };
 }
 export async function setOnline(f: FormData) {
   const { sb } = await need();

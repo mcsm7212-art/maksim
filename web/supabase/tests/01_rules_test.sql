@@ -630,6 +630,8 @@ select pg_temp.act('00000000-0000-0000-0000-0000000000b2');
 select pg_temp.ok((select name from public.trade_requests) = 'Roofing', 'a pro asks for a new trade (name trimmed)');
 
 -- 0029 own trade: 'other' needs a name; categories on own services; limit 60; $1,000 or more needs a license
+-- (the trade itself is set by maintenance here: a pro cannot change it, see the seventh review below)
+select pg_temp.act(null);
 reset role;
 do $$ begin update public.pros set trade = 'other' where id = '00000000-0000-0000-0000-0000000000b2'; raise exception 'FAIL: other trade without a name';
   exception when check_violation then null; end $$;
@@ -1221,4 +1223,433 @@ do $$ begin perform public.answer_swap('60000000-0000-0000-0000-0000000001f4', t
 select pg_temp.act(null); reset role;
 select pg_temp.ok((select swap_proposed_pro is null and pro_id = '00000000-0000-0000-0000-0000000001f1' from public.bookings where id = '60000000-0000-0000-0000-0000000001f4'),
   'a client cannot put a proposed technician into a new request (0067)');
+-- 0067 (fourth review): a lower price typed into a request does not make a $1,000+ job small; a quote keeps its own total
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+do $$ begin insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, price_estimate, address)
+  values (auth.uid(), '00000000-0000-0000-0000-0000000001f1', 'bathroom-vanity-and-sink-installation', 'requested', 'client', 100, '20 Main St');
+  raise exception 'FAIL: a $1,000 job was booked without a license by typing $100';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+do $$ begin insert into public.bookings (client_id, pro_id, status, chosen_by, price_estimate, address, ref_photo_id)
+  values (auth.uid(), '00000000-0000-0000-0000-0000000001f1', 'requested', 'client', 100, '20 Main St', '70000000-0000-0000-0000-0000000001f1');
+  raise exception 'FAIL: a $1,500 photo job was booked without a license by typing $100';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f1');
+select public.send_quote('40000000-0000-0000-0000-0000000000f1', 'Vanity', '[{"kind":"labor","label":"Install","amount":800}]'::jsonb, null, null, null, 'bathroom-vanity-and-sink-installation');
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+select public.accept_quote((select id from public.quotes where pro_id = '00000000-0000-0000-0000-0000000001f1' and status = 'sent' and total = 800));
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select count(*) from public.bookings where pro_id = '00000000-0000-0000-0000-0000000001f1' and service_id = 'bathroom-vanity-and-sink-installation' and price_estimate = 800) = 1,
+  'typing $100 does not book a $1,000 job or a $1,500 photo job without a license; the pro''s own $800 quote for it is accepted (0067)');
+-- 0069 (fourth review): a closed job cannot change hands, and closing it closes a proposal
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, price_estimate, address, swap_proposed_pro) values
+ ('60000000-0000-0000-0000-0000000001f5', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f2', 'faucet-replacement', 'cancelled', 'client', 300, '21 Main St', '00000000-0000-0000-0000-0000000001f1'),
+ ('60000000-0000-0000-0000-0000000001f6', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f2', 'faucet-replacement', 'requested', 'client', 300, '22 Main St', '00000000-0000-0000-0000-0000000001f1');
+update public.bookings set status = 'done' where id = '60000000-0000-0000-0000-0000000001f3';
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+do $$ begin perform public.answer_swap('60000000-0000-0000-0000-0000000001f5', true); raise exception 'FAIL: a cancelled job changed hands';
+  exception when others then if sqlerrm not like 'this job is closed%' then raise; end if; end $$;
+select public.answer_swap('60000000-0000-0000-0000-0000000001f5', false);
+select public.set_booking_status('60000000-0000-0000-0000-0000000001f6', 'cancelled');
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+do $$ begin perform public.office_assign('60000000-0000-0000-0000-0000000001f3', '00000000-0000-0000-0000-0000000001f4', null); raise exception 'FAIL: the office moved a finished job';
+  exception when others then if sqlerrm not like 'this job is closed%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select count(*) from public.bookings where id in ('60000000-0000-0000-0000-0000000001f5', '60000000-0000-0000-0000-0000000001f6')
+    and swap_proposed_pro is null and pro_id = '00000000-0000-0000-0000-0000000001f2') = 2,
+  'a cancelled or finished job cannot change hands; cancelling a job closes the proposal of another technician (0069)');
+-- 0069 (fourth review): a technician who leaves gives back company jobs still waiting for a time
+set session_replication_role = replica;
+insert into public.company_members (company_id, profile_id, role) values ('10000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-0000000001f4', 'technician') on conflict do nothing;
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address) values
+ ('60000000-0000-0000-0000-0000000001f7', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f4', '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'needs_time', 'client', 1500, null);
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f4');
+select public.company_remove_member('10000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-0000000001f4');
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select pro_id is null and status = 'assigning' from public.bookings where id = '60000000-0000-0000-0000-0000000001f7'),
+  'a technician who leaves the company gives back a $1,500 job that still waits for a time (0069)');
+-- 0070: the license again when the client picks the time, and when the pro bills
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, price_estimate, address) values
+ ('60000000-0000-0000-0000-0000000001f8', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f2', 'faucet-replacement', 'needs_time', 'client', 1500, null);
+set session_replication_role = origin;
+update public.pros set license_status = 'expired' where id = '00000000-0000-0000-0000-0000000001f2';
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+do $$ begin perform public.set_booking_time('60000000-0000-0000-0000-0000000001f8', now() + interval '2 days', '23 Main St'); raise exception 'FAIL: a $1,500 job was scheduled after the license lapsed';
+  exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'verified' where id = '00000000-0000-0000-0000-0000000001f2';
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+select public.set_booking_time('60000000-0000-0000-0000-0000000001f8', now() + interval '2 days', '23 Main St');
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select status = 'requested' from public.bookings where id = '60000000-0000-0000-0000-0000000001f8'),
+  'the client cannot schedule a $1,500 job while the pro''s license is lapsed, and can once it is valid again (0070)');
+select pg_temp.act('00000000-0000-0000-0000-0000000001f1');
+insert into public.invoices (booking_id, created_by, items) values
+ ((select id from public.bookings where pro_id = auth.uid() and service_id = 'faucet-replacement' and price_estimate = 350 limit 1), auth.uid(),
+  '[{"kind":"labor","description":"Faucet","qty":1,"price":400}]'::jsonb);
+do $$ begin insert into public.invoices (booking_id, created_by, items) values
+ ((select id from public.bookings where pro_id = auth.uid() and service_id = 'faucet-replacement' and price_estimate = 350 limit 1), auth.uid(),
+  '[{"kind":"labor","description":"More work","qty":1,"price":700}]'::jsonb);
+  raise exception 'FAIL: a second invoice took the job past $1,000 without a license';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+do $$ begin update public.invoices set items = '[{"kind":"labor","description":"Faucet","qty":1,"price":1500}]'::jsonb where created_by = auth.uid();
+  raise exception 'FAIL: an invoice was raised to $1,500 without a license';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+update public.invoices set status = 'sent' where created_by = auth.uid();
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select count(*) = 1 and max(total) = 400 and bool_and(status = 'sent') from public.invoices where created_by = '00000000-0000-0000-0000-0000000001f1'),
+  'a pro without a license bills a $400 job, but not $1,000 or more for one job, in one invoice or in two (0070)');
+-- 0069 (fourth review): the photo search limit cannot be raised or flooded by a direct call
+select pg_temp.act(null);
+do $$ declare i int; begin
+  for i in 1..30 loop if not public.photo_search_quota('quota-test', 1000) then raise exception 'FAIL: stopped too early at %', i; end if; end loop;
+  if public.photo_search_quota('quota-test', 1000) then raise exception 'FAIL: a direct call raised its own limit'; end if;
+  if public.photo_search_quota(repeat('x', 100), 30) then raise exception 'FAIL: a long id was logged'; end if;
+end $$;
+select pg_temp.ok(true, 'a visitor cannot raise the photo search limit or fill its log with long ids (0069)');
+-- 0067 (fifth review): an old quote or another pro's photo does not make a $1,000+ job small
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+do $$ begin insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, price_estimate, address, quote_id)
+  values (auth.uid(), '00000000-0000-0000-0000-0000000001f1', 'bathroom-vanity-and-sink-installation', 'requested', 'client', 240, '30 Main St',
+          (select id from public.quotes where pro_id = '00000000-0000-0000-0000-0000000001f1' and total = 240 limit 1));
+  raise exception 'FAIL: an old $240 quote vouched for a $1,000 job of another kind';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+set session_replication_role = replica;
+insert into public.pro_photos (id, pro_id, url, title, price, permit, service_id) values
+ ('70000000-0000-0000-0000-0000000001f4', '00000000-0000-0000-0000-0000000001f2', 'https://x/cheap-vanity.jpg', 'Vanity touch-up', 100, false, 'bathroom-vanity-and-sink-installation');
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+do $$ begin insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, price_estimate, address, ref_photo_id)
+  values (auth.uid(), '00000000-0000-0000-0000-0000000001f1', 'bathroom-vanity-and-sink-installation', 'requested', 'client', 100, '31 Main St', '70000000-0000-0000-0000-0000000001f4');
+  raise exception 'FAIL: another pro''s $100 photo made a $1,000 job small';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok(true, 'an old quote of another job or another pro''s cheap photo do not book a $1,000 job without a license (0067)');
+-- 0067 (fifth review): a company job with a typed-in low price is checked at its real price when the office assigns it
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+insert into public.bookings (id, client_id, company_id, service_id, status, chosen_by, price_estimate, address)
+  values ('60000000-0000-0000-0000-0000000001f9', auth.uid(), '10000000-0000-0000-0000-0000000000f3', 'bathroom-vanity-and-sink-installation', 'assigning', 'office', 100, '32 Main St');
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+do $$ begin perform public.office_assign('60000000-0000-0000-0000-0000000001f9', '00000000-0000-0000-0000-0000000001f5', null);
+  raise exception 'FAIL: the office gave a $1,000 job typed in as $100 to a handyman';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select pro_id is null from public.bookings where id = '60000000-0000-0000-0000-0000000001f9'),
+  'a company job typed in as $100 is checked at its usual $1,000 price when the office assigns a technician (0067)');
+-- 0069 (fifth review): a finished or cancelled job stays closed; "done" counts once in the pro's job count
+select pg_temp.act('00000000-0000-0000-0000-0000000001f4');
+do $$ declare n int := (select coalesce(sum(jobs_count), 0) from public.pro_services where pro_id = '00000000-0000-0000-0000-0000000001f4'); begin
+  begin perform public.set_booking_status('60000000-0000-0000-0000-0000000001f3', 'done'); raise exception 'FAIL: a finished job was marked done again';
+  exception when others then if sqlerrm not like 'this job is closed%' then raise; end if; end;
+  begin perform public.set_booking_status('60000000-0000-0000-0000-0000000001f3', 'confirmed'); raise exception 'FAIL: a finished job was opened again';
+  exception when others then if sqlerrm not like 'this job is closed%' then raise; end if; end;
+  if (select coalesce(sum(jobs_count), 0) from public.pro_services where pro_id = '00000000-0000-0000-0000-0000000001f4') <> n then raise exception 'FAIL: the job count changed'; end if;
+end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+do $$ begin perform public.set_booking_status('60000000-0000-0000-0000-0000000001f5', 'cancelled'); raise exception 'FAIL: a cancelled job was changed';
+  exception when others then if sqlerrm not like 'this job is closed%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select status = 'done' from public.bookings where id = '60000000-0000-0000-0000-0000000001f3'),
+  'a finished job cannot be marked done again or opened again, and the pro''s job count stays the same (0069)');
+-- 0069 (fifth review): a quoted job whose technician left before the time is picked waits for the client's time again
+set session_replication_role = replica;
+update public.bookings set price_estimate = 300, quote_id = (select q.id from public.quotes q left join public.services s on s.id = q.service_id
+   where coalesce(s.needs_permit, false) = false and q.total < 1000 order by q.created_at limit 1)
+ where id = '60000000-0000-0000-0000-0000000001f7';
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+select public.office_assign('60000000-0000-0000-0000-0000000001f7', '00000000-0000-0000-0000-0000000001f5', null);
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+select public.set_booking_time('60000000-0000-0000-0000-0000000001f7', now() + interval '3 days', '33 Main St');
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select pro_id = '00000000-0000-0000-0000-0000000001f5' and status = 'requested' and address = '33 Main St' from public.bookings where id = '60000000-0000-0000-0000-0000000001f7'),
+  'after the office assigns a new technician to a quoted job without a time, the client still picks the time and address (0069)');
+-- 0069 (fifth review): only a technician of the job's company can be accepted as a replacement
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, price_estimate, address, swap_proposed_pro) values
+ ('60000000-0000-0000-0000-0000000001fa', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f2', 'faucet-replacement', 'requested', 'client', 300, '34 Main St', '00000000-0000-0000-0000-0000000001f1');
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+do $$ begin perform public.answer_swap('60000000-0000-0000-0000-0000000001fa', true); raise exception 'FAIL: a job without a company changed hands by a swap';
+  exception when others then if sqlerrm not like 'not allowed%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select pro_id = '00000000-0000-0000-0000-0000000001f2' from public.bookings where id = '60000000-0000-0000-0000-0000000001fa'),
+  'a replacement is accepted only for a technician of the job''s company (0069)');
+-- 0070 (fifth review): a void invoice stays void
+select pg_temp.act('00000000-0000-0000-0000-0000000001f1');
+insert into public.invoices (booking_id, created_by, status, items) values
+ ((select id from public.bookings where pro_id = auth.uid() and service_id = 'faucet-replacement' and price_estimate = 350 limit 1), auth.uid(), 'void',
+  '[{"kind":"labor","description":"Big job","qty":1,"price":1500}]'::jsonb);
+do $$ begin update public.invoices set status = 'sent' where created_by = auth.uid() and status = 'void';
+  raise exception 'FAIL: a void $1,500 invoice came back as sent';
+exception when others then if sqlerrm not like 'a void invoice cannot be changed%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select count(*) = 1 from public.invoices where created_by = '00000000-0000-0000-0000-0000000001f1' and status = 'void' and total = 1500),
+  'a void invoice cannot come back as sent (0070)');
+-- 0067 (sixth review): only accepting a quote links a new booking to it; a request keeps at least the price the page shows
+select pg_temp.act('00000000-0000-0000-0000-0000000001f1');
+select public.send_quote('40000000-0000-0000-0000-0000000000f1', 'Vanity for 100', '[{"kind":"labor","label":"Install","amount":100}]'::jsonb, null, null, null, 'bathroom-vanity-and-sink-installation');
+select public.withdraw_quote((select id from public.quotes where title = 'Vanity for 100'));
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+do $$ begin insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, price_estimate, address, quote_id)
+  values (auth.uid(), '00000000-0000-0000-0000-0000000001f1', 'bathroom-vanity-and-sink-installation', 'requested', 'client', 100, '36 Main St',
+          (select id from public.quotes where title = 'Vanity for 100'));
+  raise exception 'FAIL: a withdrawn $100 quote booked a $1,000 job without a license';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, price_estimate, address, quote_id)
+  values ('60000000-0000-0000-0000-0000000001fb', auth.uid(), '00000000-0000-0000-0000-0000000001f2', 'faucet-replacement', 'requested', 'client', 100, '37 Main St',
+          (select id from public.quotes where pro_id = '00000000-0000-0000-0000-0000000001f2' order by created_at limit 1));
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select quote_id is null and price_estimate = 350 from public.bookings where id = '60000000-0000-0000-0000-0000000001fb'),
+  'a request cannot borrow a withdrawn or open quote: the link is dropped and the price is the $350 the booking page shows (0067)');
+-- 0067 (sixth review): a job "like this photo" keeps the photo's price when the office gives it to another technician
+set session_replication_role = replica;
+insert into public.pro_photos (id, pro_id, url, title, price, permit) values
+ ('70000000-0000-0000-0000-0000000001f5', '00000000-0000-0000-0000-0000000001f4', 'https://x/team-big.jpg', 'Whole house repipe', 1500, false);
+insert into public.company_members (company_id, profile_id, role) values ('10000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-0000000001f4', 'technician') on conflict do nothing;
+update public.pros set company_id = '10000000-0000-0000-0000-0000000000f3' where id = '00000000-0000-0000-0000-0000000001f4';
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+insert into public.bookings (id, client_id, pro_id, status, chosen_by, price_estimate, address, ref_photo_id)
+  values ('60000000-0000-0000-0000-0000000001fc', auth.uid(), '00000000-0000-0000-0000-0000000001f4', 'requested', 'client', 100, '38 Main St', '70000000-0000-0000-0000-0000000001f5');
+select pg_temp.act(null); reset role;
+update public.bookings set chosen_by = 'office' where id = '60000000-0000-0000-0000-0000000001fc';
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+do $$ begin perform public.office_assign('60000000-0000-0000-0000-0000000001fc', '00000000-0000-0000-0000-0000000001f5', null);
+  raise exception 'FAIL: the office gave a $1,500 photo job typed in as $100 to a handyman';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select company_id is not null and pro_id = '00000000-0000-0000-0000-0000000001f4' from public.bookings where id = '60000000-0000-0000-0000-0000000001fc'),
+  'a $1,500 job "like this photo" with a typed-in $100 cannot go to a technician without a license (0067)');
+-- 0070 (sixth review): the license again when the client moves the visit or the pro confirms, goes or starts; finishing is never blocked
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, price_estimate, address, starts_at) values
+ ('60000000-0000-0000-0000-0000000001fd', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f2', 'faucet-replacement', 'in_progress', 'client', 1500, '39 Main St', now() - interval '1 hour');
+set session_replication_role = origin;
+update public.pros set license_status = 'expired' where id = '00000000-0000-0000-0000-0000000001f2';
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+do $$ begin perform public.reschedule_booking('60000000-0000-0000-0000-0000000001f8', now() + interval '4 days'); raise exception 'FAIL: a $1,500 visit was moved after the license lapsed';
+  exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f2');
+do $$ begin perform public.set_booking_status('60000000-0000-0000-0000-0000000001f8', 'confirmed'); raise exception 'FAIL: a $1,500 visit was confirmed after the license lapsed';
+  exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select public.set_booking_status('60000000-0000-0000-0000-0000000001fd', 'done');
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select status = 'requested' from public.bookings where id = '60000000-0000-0000-0000-0000000001f8')
+    and (select status = 'done' from public.bookings where id = '60000000-0000-0000-0000-0000000001fd'),
+  'after the license lapsed a $1,500 visit cannot be moved or confirmed, but a job already in progress can be finished (0070)');
+update public.pros set license_status = 'verified' where id = '00000000-0000-0000-0000-0000000001f2';
+select pg_temp.act('00000000-0000-0000-0000-0000000001f2');
+select public.set_booking_status('60000000-0000-0000-0000-0000000001f8', 'confirmed');
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select status = 'confirmed' from public.bookings where id = '60000000-0000-0000-0000-0000000001f8'),
+  'with the license valid again the pro confirms the $1,500 visit (0070)');
+-- 0070 (sixth review): an invoice stays with its job
+select pg_temp.act('00000000-0000-0000-0000-0000000001f1');
+do $$ begin update public.invoices set booking_id = '60000000-0000-0000-0000-0000000001f4' where created_by = auth.uid() and status = 'sent';
+  raise exception 'FAIL: an invoice moved to another job';
+exception when others then if sqlerrm not like 'an invoice stays with its job%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select count(*) = 0 from public.invoices where booking_id = '60000000-0000-0000-0000-0000000001f4'),
+  'an invoice cannot be moved to another job (0070)');
+-- 0070 (seventh review): every move of a job to confirmed, on the way or in progress checks the license, also when
+-- the office gives the job to the same technician again after the company lost its check
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at) values
+ ('60000000-0000-0000-0000-000000000201', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f4', '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'requested', 'office', 1500, '40 Main St', now() + interval '2 days');
+set session_replication_role = origin;
+update public.companies set status = 'suspended' where id = '10000000-0000-0000-0000-0000000000f3';
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+do $$ begin perform public.office_assign('60000000-0000-0000-0000-000000000201', '00000000-0000-0000-0000-0000000001f4', null);
+  raise exception 'FAIL: the office confirmed a $1,500 job with the same technician after the company lost its check';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+update public.companies set status = 'verified' where id = '10000000-0000-0000-0000-0000000000f3';
+select pg_temp.ok((select status = 'requested' from public.bookings where id = '60000000-0000-0000-0000-000000000201'),
+  'the office cannot confirm a $1,500 job by giving it to the same technician again after the company lost its check (0070)');
+-- 0067: only a number of 5 to 8 digits is a license (not blanks, a tab or other text)
+update public.companies set license_no = '  ' where id = '10000000-0000-0000-0000-0000000000f3';
+select pg_temp.ok(public.pro_license_no('00000000-0000-0000-0000-0000000001f4') is null and not public.pro_works_licensed('00000000-0000-0000-0000-0000000001f4'),
+  'a blank company license number does not count as a license (0067)');
+update public.companies set license_no = E'\t' where id = '10000000-0000-0000-0000-0000000000f3';
+select pg_temp.ok(public.pro_license_no('00000000-0000-0000-0000-0000000001f4') is null, 'a tab as the company license number is no license (0067)');
+update public.companies set license_no = 'C36 pending' where id = '10000000-0000-0000-0000-0000000000f3';
+select pg_temp.ok(public.pro_license_no('00000000-0000-0000-0000-0000000001f4') is null, 'text instead of a license number is no license (0067)');
+update public.companies set license_no = E'1046999\t' where id = '10000000-0000-0000-0000-0000000000f3';
+select pg_temp.ok(public.pro_license_no('00000000-0000-0000-0000-0000000001f4') = '1046999', 'a real number with a stray tab still counts (0067)');
+update public.companies set license_no = '1046999' where id = '10000000-0000-0000-0000-0000000000f3';
+-- 0070 (seventh review): a job is billed once a technician is on it, and its invoices count when it changes hands
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+insert into public.bookings (id, client_id, company_id, service_id, status, chosen_by, price_estimate, address)
+  values ('60000000-0000-0000-0000-000000000202', auth.uid(), '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'assigning', 'office', 350, '41 Main St');
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+do $$ begin insert into public.invoices (booking_id, created_by, status, items) values ('60000000-0000-0000-0000-000000000202', auth.uid(), 'sent',
+    '[{"kind":"labor","description":"Big job","qty":1,"price":1500}]'::jsonb);
+  raise exception 'FAIL: the office billed $1,500 before a technician was on the job';
+exception when others then if sqlerrm not like 'assign a technician before billing%' then raise; end if; end $$;
+select public.office_assign('60000000-0000-0000-0000-000000000202', '00000000-0000-0000-0000-0000000001f4', null);
+insert into public.invoices (booking_id, created_by, status, items) values ('60000000-0000-0000-0000-000000000202', auth.uid(), 'sent',
+  '[{"kind":"labor","description":"Big job","qty":1,"price":1500}]'::jsonb);
+do $$ begin perform public.office_assign('60000000-0000-0000-0000-000000000202', '00000000-0000-0000-0000-0000000001f5', null);
+  raise exception 'FAIL: a job billed $1,500 went to a handyman';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select pro_id = '00000000-0000-0000-0000-0000000001f4' from public.bookings where id = '60000000-0000-0000-0000-000000000202')
+    and (select count(*) = 1 from public.invoices where booking_id = '60000000-0000-0000-0000-000000000202' and total = 1500),
+  'a job is billed only with a technician on it, and a job billed $1,500 cannot go to a technician without a license (0070)');
+-- 0067 (seventh review): a job that had an accepted permit quote stays a permit job after a new quote replaces it
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, price_estimate, address)
+  values ('60000000-0000-0000-0000-000000000203', auth.uid(), '00000000-0000-0000-0000-0000000001f2', 'faucet-replacement', 'requested', 'client', 350, '43 Main St');
+select pg_temp.act('00000000-0000-0000-0000-0000000001f2');
+select public.send_quote('40000000-0000-0000-0000-0000000000f2', 'Heater swap', '[{"kind":"labor","label":"Install","amount":900}]'::jsonb, null, null, null, 'tank-water-heater-replacement', '60000000-0000-0000-0000-000000000203');
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+select public.accept_quote((select id from public.quotes where title = 'Heater swap'));
+select pg_temp.act('00000000-0000-0000-0000-0000000001f2');
+select public.send_quote('40000000-0000-0000-0000-0000000000f2', 'Just the faucet', '[{"kind":"labor","label":"Install","amount":800}]'::jsonb, null, null, null, 'faucet-replacement', '60000000-0000-0000-0000-000000000203');
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+select public.accept_quote((select id from public.quotes where title = 'Just the faucet'));
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'expired' where id = '00000000-0000-0000-0000-0000000001f2';
+select pg_temp.act('00000000-0000-0000-0000-0000000001f2');
+do $$ begin perform public.set_booking_status('60000000-0000-0000-0000-000000000203', 'confirmed');
+  raise exception 'FAIL: a former permit job was confirmed without a license after a faucet quote replaced the heater quote';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+do $$ begin perform public.send_quote('40000000-0000-0000-0000-0000000000f2', 'Smaller faucet', '[{"kind":"labor","label":"Install","amount":500}]'::jsonb, null, null, null, 'faucet-replacement', '60000000-0000-0000-0000-000000000203');
+  raise exception 'FAIL: a former permit job got a new quote without a license';
+exception when others then if sqlerrm not like 'license needed: this job needs a permit%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'verified' where id = '00000000-0000-0000-0000-0000000001f2';
+select pg_temp.ok((select status = 'requested' and price_estimate = 800 from public.bookings where id = '60000000-0000-0000-0000-000000000203')
+    and (select status = 'replaced' from public.quotes where title = 'Heater swap'),
+  'a heater quote replaced by a faucet quote leaves the job a permit job: no confirm or new quote without a license (0067)');
+-- 0067 (seventh review): a job "like this photo" keeps what the photo said when it was booked, even if the photo is edited or deleted
+set session_replication_role = replica;
+insert into public.pro_photos (id, pro_id, url, title, price, permit) values
+ ('70000000-0000-0000-0000-0000000001f6', '00000000-0000-0000-0000-0000000001f2', 'https://x/panel.jpg', 'Panel upgrade', 1500, true);
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+insert into public.bookings (id, client_id, pro_id, status, chosen_by, price_estimate, address, ref_photo_id)
+  values ('60000000-0000-0000-0000-000000000204', auth.uid(), '00000000-0000-0000-0000-0000000001f2', 'requested', 'client', 100, '44 Main St', '70000000-0000-0000-0000-0000000001f6');
+-- the accepted $300 quote sets the price; the permit the photo showed still counts
+select pg_temp.act('00000000-0000-0000-0000-0000000001f2');
+select public.send_quote('40000000-0000-0000-0000-0000000000f2', 'Panel labor only', '[{"kind":"labor","label":"Labor","amount":300}]'::jsonb, null, null, null, 'faucet-replacement', '60000000-0000-0000-0000-000000000204');
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+select public.accept_quote((select id from public.quotes where title = 'Panel labor only'));
+select pg_temp.act('00000000-0000-0000-0000-0000000001f2');
+update public.pro_photos set price = 100, permit = false where id = '70000000-0000-0000-0000-0000000001f6';
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'expired' where id = '00000000-0000-0000-0000-0000000001f2';
+select pg_temp.act('00000000-0000-0000-0000-0000000001f2');
+do $$ begin perform public.set_booking_status('60000000-0000-0000-0000-000000000204', 'confirmed');
+  raise exception 'FAIL: editing the photo made a $1,500 permit job small';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+delete from public.pro_photos where id = '70000000-0000-0000-0000-0000000001f6';
+do $$ begin perform public.set_booking_status('60000000-0000-0000-0000-000000000204', 'confirmed');
+  raise exception 'FAIL: deleting the photo made a $1,500 permit job small';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'verified' where id = '00000000-0000-0000-0000-0000000001f2';
+select pg_temp.ok((select status = 'requested' and price_estimate = 300 and quote_id is not null and ref_photo_id is null and ref_photo_permit and ref_photo_license
+                    from public.bookings where id = '60000000-0000-0000-0000-000000000204'),
+  'a job booked from a permit photo stays a permit job after a $300 quote and after the photo is edited or deleted (0067)');
+-- 0067 (seventh review): a pro cannot change their own trade (a handyman would take plumbing jobs without a license)
+select pg_temp.act('00000000-0000-0000-0000-0000000001f5');
+do $$ begin update public.pros set trade = 'plumbing' where id = auth.uid(); raise exception 'FAIL: a handyman changed their trade to plumbing';
+  exception when others then if sqlerrm not like 'trade changes go through the check%' then raise; end if; end $$;
+update public.pros set bio = 'Small repairs and installs' where id = auth.uid();
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select trade = 'handyman' and bio = 'Small repairs and installs' from public.pros where id = '00000000-0000-0000-0000-0000000001f5'),
+  'a pro cannot change their own trade but edits the rest of the profile (0067)');
+-- 0069 (seventh review): a quote is accepted only while its job is still with the pro who sent it
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+insert into public.bookings (id, client_id, company_id, service_id, status, chosen_by, price_estimate, address)
+  values ('60000000-0000-0000-0000-000000000205', auth.uid(), '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'assigning', 'office', 350, '45 Main St');
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+select public.office_assign('60000000-0000-0000-0000-000000000205', '00000000-0000-0000-0000-0000000001f4', null);
+select pg_temp.act('00000000-0000-0000-0000-0000000001f4');
+select public.send_quote('40000000-0000-0000-0000-0000000000f4', 'Faucet and valves', '[{"kind":"labor","label":"Install","amount":450}]'::jsonb, null, null, null, 'faucet-replacement', '60000000-0000-0000-0000-000000000205');
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+select public.office_assign('60000000-0000-0000-0000-000000000205', '00000000-0000-0000-0000-0000000001f5', null);
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+do $$ begin perform public.accept_quote((select id from public.quotes where title = 'Faucet and valves'));
+  raise exception 'FAIL: a quote of the old technician changed the job of the new one';
+exception when others then if sqlerrm not like 'quote is no longer open%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select pro_id = '00000000-0000-0000-0000-0000000001f5' and quote_id is null and price_estimate = 350 from public.bookings where id = '60000000-0000-0000-0000-000000000205')
+    and (select status = 'sent' from public.quotes where title = 'Faucet and valves'),
+  'a quote from the technician who no longer has the job cannot be accepted (0069)');
+-- 0070 (eighth review): the office cannot move the time of a confirmed $1,500 visit after the company lost its check
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at) values
+ ('60000000-0000-0000-0000-000000000206', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f4', '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'confirmed', 'office', 1500, '46 Main St', now() + interval '2 days');
+set session_replication_role = origin;
+update public.companies set status = 'suspended' where id = '10000000-0000-0000-0000-0000000000f3';
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+do $$ begin perform public.office_assign('60000000-0000-0000-0000-000000000206', '00000000-0000-0000-0000-0000000001f4', now() + interval '3 days');
+  raise exception 'FAIL: the office moved a confirmed $1,500 visit after the company lost its check';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+update public.companies set status = 'verified' where id = '10000000-0000-0000-0000-0000000000f3';
+select pg_temp.ok((select starts_at < now() + interval '2 days 1 hour' from public.bookings where id = '60000000-0000-0000-0000-000000000206'),
+  'the office cannot move the time of a confirmed $1,500 visit once the company lost its check (0070)');
+-- 0070 (eighth review): a visit is confirmed, started or moved only with a technician on the job
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+insert into public.bookings (id, client_id, company_id, service_id, status, chosen_by, price_estimate, address)
+  values ('60000000-0000-0000-0000-000000000207', auth.uid(), '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'assigning', 'office', 350, '47 Main St');
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+do $$ begin perform public.set_booking_status('60000000-0000-0000-0000-000000000207', 'confirmed');
+  raise exception 'FAIL: the office confirmed a visit with no technician';
+exception when others then if sqlerrm not like 'assign a technician first%' then raise; end if; end $$;
+do $$ begin perform public.set_booking_status('60000000-0000-0000-0000-000000000207', 'on_the_way');
+  raise exception 'FAIL: the office sent nobody on the way';
+exception when others then if sqlerrm not like 'assign a technician first%' then raise; end if; end $$;
+select public.set_booking_status('60000000-0000-0000-0000-000000000207', 'cancelled');
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select status = 'cancelled' from public.bookings where id = '60000000-0000-0000-0000-000000000207'),
+  'a job with no technician cannot be confirmed or started, and can still be cancelled (0070)');
+-- 0070 (eighth review): a paid invoice stays paid
+select pg_temp.act('00000000-0000-0000-0000-0000000001f2');
+insert into public.invoices (booking_id, created_by, status, items) values ('60000000-0000-0000-0000-0000000001f8', auth.uid(), 'sent',
+  '[{"kind":"labor","description":"Repipe","qty":1,"price":1500}]'::jsonb);
+update public.invoices set status = 'paid' where booking_id = '60000000-0000-0000-0000-0000000001f8' and created_by = auth.uid();
+do $$ begin update public.invoices set status = 'sent' where booking_id = '60000000-0000-0000-0000-0000000001f8' and created_by = auth.uid();
+  raise exception 'FAIL: a paid invoice was sent again';
+exception when others then if sqlerrm not like 'a paid invoice cannot be changed%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select count(*) = 1 and bool_and(status = 'paid') from public.invoices where booking_id = '60000000-0000-0000-0000-0000000001f8'),
+  'a paid invoice cannot be sent again (0070)');
+-- 0067 (eighth review): a quote the client never accepted does not make the job a permit job
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, price_estimate, address)
+  values ('60000000-0000-0000-0000-000000000208', auth.uid(), '00000000-0000-0000-0000-0000000001f2', 'faucet-replacement', 'requested', 'client', 350, '48 Main St');
+select pg_temp.act('00000000-0000-0000-0000-0000000001f2');
+select public.send_quote('40000000-0000-0000-0000-0000000000f2', 'Heater by mistake', '[{"kind":"labor","label":"Install","amount":900}]'::jsonb, null, null, null, 'tank-water-heater-replacement', '60000000-0000-0000-0000-000000000208');
+select public.send_quote('40000000-0000-0000-0000-0000000000f2', 'The faucet after all', '[{"kind":"labor","label":"Install","amount":350}]'::jsonb, null, null, null, 'faucet-replacement', '60000000-0000-0000-0000-000000000208');
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+select public.accept_quote((select id from public.quotes where title = 'The faucet after all'));
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'expired' where id = '00000000-0000-0000-0000-0000000001f2';
+select pg_temp.act('00000000-0000-0000-0000-0000000001f2');
+select public.set_booking_status('60000000-0000-0000-0000-000000000208', 'confirmed');
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'verified' where id = '00000000-0000-0000-0000-0000000001f2';
+select pg_temp.ok((select status = 'confirmed' from public.bookings where id = '60000000-0000-0000-0000-000000000208')
+    and (select status = 'replaced' from public.quotes where title = 'Heater by mistake'),
+  'a heater quote replaced before the client accepted anything leaves a $350 faucet job a small job (0067)');
+-- 0069 (eighth review): a quoted job given to a new technician before the client picked the time keeps no time
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, company_id, service_id, status, chosen_by, price_estimate, address, quote_id) values
+ ('60000000-0000-0000-0000-000000000209', '00000000-0000-0000-0000-0000000001f0', '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'assigning', 'office', 350, null,
+  (select id from public.quotes where title = 'The faucet after all'));
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+select public.office_assign('60000000-0000-0000-0000-000000000209', '00000000-0000-0000-0000-0000000001f4', now() + interval '1 day');
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select status = 'needs_time' and starts_at is null and pro_id = '00000000-0000-0000-0000-0000000001f4' from public.bookings where id = '60000000-0000-0000-0000-000000000209'),
+  'a quoted job without the client''s time waits for the client: the office''s time is not kept (0069)');
 \echo ALL RULE TESTS PASSED

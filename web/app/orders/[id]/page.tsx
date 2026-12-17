@@ -75,7 +75,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
         </ActionForm>}
 
         {role === 'pro' && next[o.status] && <div className="chips">
-          <form action={orderStatus}><input type="hidden" name="id" value={id} /><input type="hidden" name="status" value={next[o.status][0]} /><button className="btn sm">{tr(next[o.status][1])}</button></form>
+          <ActionForm action={orderStatus}><input type="hidden" name="id" value={id} /><input type="hidden" name="status" value={next[o.status][0]} /><button className="btn sm">{tr(next[o.status][1])}</button></ActionForm>
         </div>}
         {canMove && <details className="notes-box">
           <summary className="sm">🗓 {tr('Move the visit to another time')}</summary>
@@ -104,7 +104,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
             <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Update review')}</button></ActionForm></details>}
         <div className="chips">
           {conv?.id && <Link className="btn ghost sm" href={`/messages/${conv.id}`}>💬 {tr('Chat')}</Link>}
-          {['needs_time', 'requested', 'confirmed'].includes(o.status) && <form action={orderStatus}><input type="hidden" name="id" value={id} /><input type="hidden" name="status" value="cancelled" /><button className="btn ghost sm">{tr('Cancel order')}</button></form>}
+          {['needs_time', 'requested', 'confirmed'].includes(o.status) && <ActionForm action={orderStatus}><input type="hidden" name="id" value={id} /><input type="hidden" name="status" value="cancelled" /><button className="btn ghost sm">{tr('Cancel order')}</button></ActionForm>}
         </div>
       </div>
 

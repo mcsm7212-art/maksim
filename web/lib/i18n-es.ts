@@ -2727,5 +2727,13 @@ const ES: Record<string, string> = {
 "This job needs a CSLB license ($1,000 or more, or a permit), and this technician cannot take licensed work. Choose another technician.": "Este trabajo requiere una licencia CSLB ($1,000 o más, o un permiso), y este técnico no puede hacer trabajos con licencia. Elija otro técnico.",
 "The technician was not changed: this job needs a CSLB license ($1,000 or more, or a permit), and the proposed technician cannot take licensed work now. Your pro stays the same.": "No se cambió el técnico: este trabajo requiere una licencia CSLB ($1,000 o más, o un permiso) y el técnico propuesto no puede hacer trabajos con licencia en este momento. Su profesional sigue siendo el mismo.",
 "The technician was not changed: the request is no longer open. Your pro stays the same.": "No se cambió el técnico: la solicitud ya no está abierta. Su profesional sigue siendo el mismo.",
+"This pro has no valid CSLB license for this job now ($1,000 or more, or a permit), so the visit cannot be scheduled. Write to the pro, or cancel the job.": "Este profesional no tiene ahora una licencia CSLB válida para este trabajo ($1,000 o más, o un permiso), así que no se puede programar la visita. Escriba al profesional o cancele el trabajo.",
+"This brings the job to $1,000 or more in invoices (or the job needs a permit). In California that needs a CSLB contractor license, so it cannot be billed without one.": "Con esto el trabajo llega a $1,000 o más en facturas (o el trabajo requiere un permiso). En California eso requiere una licencia de contratista CSLB, así que no se puede facturar sin ella.",
+"The invoice was not changed. Please try again.": "La factura no se cambió. Inténtelo de nuevo.",
+"The job did not move: it needs a valid CSLB license ($1,000 or more, or a permit), and there is none for it now. Write to the client, or cancel the job.": "El trabajo no avanzó: necesita una licencia CSLB válida ($1,000 o más, o un permiso), y ahora no la hay. Escriba al cliente o cancele el trabajo.",
+"This job is already closed.": "Este trabajo ya está cerrado.",
+"The license number changed while you were checking it, so nothing was confirmed. Check the new number on the CSLB site and decide again.": "El número de licencia cambió mientras usted lo revisaba, así que no se confirmó nada. Revise el número nuevo en el sitio de CSLB y decida de nuevo.",
+"Client picks time": "El cliente elige la hora",
+"Assign a technician to this job first.": "Primero asigne un técnico a este trabajo.",
 };
 export default ES;

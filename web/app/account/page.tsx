@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import ActionForm from '@/components/ActionForm';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { SERVICES, serviceById, usd } from '@/lib/catalog';
@@ -222,13 +223,13 @@ export default async function Account({ searchParams }: { searchParams: Promise<
             {photosOf(b.id).length > 0 && <JobPhotos photos={photosOf(b.id)} tr={tr} />}
             {photosOf(b.id).some((p: any) => p.public) && <form action={hideJobPhotos} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="booking" value={b.id} />
               <span className="mu xs">{tr('Your pro shows these photos on their page (no faces or addresses).')}</span><button className="btn ghost sm">{tr('Keep them private')}</button></form>}
-            {b.proposed && <div className="note">
+            {b.proposed && !['done', 'cancelled'].includes(b.status) && <div className="note">
               {tr('{company} asks to change your technician to', { company: b.company?.name ?? '' })} <Link href={`/pro/${b.proposed.slug}`}><b>{b.proposed.display_name}</b></Link>.
               <div className="chips" style={{ marginTop: 8 }}>
                 <form action={answerSwap}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="accept" value="1" /><button className="btn sm">{tr('Accept')}</button></form>
                 <form action={answerSwap}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="accept" value="0" /><button className="btn ghost sm">{tr('Keep my pro')}</button></form>
               </div></div>}
-            {['requested', 'assigning', 'confirmed'].includes(b.status) && <form action={setStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value="cancelled" /><button className="btn ghost sm">{tr('Cancel')}</button></form>}
+            {['requested', 'assigning', 'confirmed'].includes(b.status) && <ActionForm action={setStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value="cancelled" /><button className="btn ghost sm">{tr('Cancel')}</button></ActionForm>}
             {b.status === 'done' && b.pro && !done.has(b.id) && (
               <form action={submitReview} className="list">
                 <input type="hidden" name="id" value={b.id} />
@@ -255,7 +256,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
 }
 
 function StatusBtn({ id, s, l }: { id: string; s: string; l: string }) {
-  return <form action={setStatus}><input type="hidden" name="id" value={id} /><input type="hidden" name="status" value={s} /><button className="btn sm">{l}</button></form>;
+  return <ActionForm action={setStatus}><input type="hidden" name="id" value={id} /><input type="hidden" name="status" value={s} /><button className="btn sm">{l}</button></ActionForm>;
 }
 
 /* eslint-disable @next/next/no-img-element */

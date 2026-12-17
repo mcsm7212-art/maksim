@@ -19,8 +19,8 @@ export const metadata = { title: 'Admin' };
 const cslb = (n: string) => `https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/LicenseDetail.aspx?LicNum=${encodeURIComponent(n)}`;
 const REASON: Record<string, string> = { not_a_customer: 'Not a real customer', extortion: 'Threat or demand', abuse: 'Abuse or hate', personal_data: 'Personal data', competitor: 'Competitor', other: 'Other' };
 
-export default async function Admin() {
-  const tr = await getT(); const lang = await getLang();
+export default async function Admin({ searchParams }: { searchParams: Promise<{ lic?: string }> }) {
+  const tr = await getT(); const lang = await getLang(); const licChanged = (await searchParams).lic === 'changed';
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr("Admin")}</h2><p className="mu">{tr("Demo mode.")}</p></div></section>;
   const me = await getMe();
   if (!me) redirect('/login?next=/admin');
@@ -50,6 +50,7 @@ export default async function Admin() {
   return (
     <section className="sec pad"><div className="in">
       <div className="eyebrow">{tr("Moderation")}</div><h2>{tr("Admin")}</h2>
+      {licChanged && <p className="card sm" role="alert">{tr('The license number changed while you were checking it, so nothing was confirmed. Check the new number on the CSLB site and decide again.')}</p>}
       <p className="mu sm">{tr('{n} verified pros live. Check each license on the CSLB site before approving.', { n: live ?? 0 })}</p>
       <p className="sm"><a href="/lounge?kind=idea">{tr('Ideas for the site from pros')}</a>: {tr('{n} waiting for your answer', { n: ideasOpen ?? 0 })}</p>
 
@@ -64,8 +65,8 @@ export default async function Admin() {
             <CslbMark a={p.license_auto} admin proName={p.display_name} /><br />
             <a href={cslb(p.license_no)} target="_blank" rel="noreferrer">{tr('Open in CSLB')} ↗</a> <span className="mu xs">· {tr('Check: the license is active, the class fits the trade, the name matches the pro.')}</span></span>
           <span className="chips">
-            <form action={licenseFound}><input type="hidden" name="id" value={p.id} /><button className="btn sm">✓ {tr('Confirm')}</button></form>
-            <form action={licenseNotFound}><input type="hidden" name="id" value={p.id} /><button className="btn ghost sm">✕ {tr('Not found')}</button></form>
+            <form action={licenseFound}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="lic" value={p.license_no ?? ''} /><button className="btn sm">✓ {tr('Confirm')}</button></form>
+            <form action={licenseNotFound}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="lic" value={p.license_no ?? ''} /><button className="btn ghost sm">✕ {tr('Not found')}</button></form>
           </span>
         </div>))}</div> : <p className="mu sm" style={{ marginBottom: 24 }}>{tr('No licenses waiting.')}</p>}
 
@@ -87,7 +88,7 @@ export default async function Admin() {
           const lic = p.license_no ?? p.company?.license_no;
           return (
             <form key={p.id} action={approvePro} className="card formcard">
-              <input type="hidden" name="id" value={p.id} />
+              <input type="hidden" name="id" value={p.id} /><input type="hidden" name="lic" value={p.license_no ?? ''} />
               <div style={{ display: 'grid', gridTemplateColumns: '84px 1fr', gap: 14 }}>
                 {p.photo_url ? <img src={p.photo_url} alt="" style={{ width: 84, height: 104, objectFit: 'cover', borderRadius: 12 }} /> : <span className="badge e">{tr("No photo")}</span>}
                 <div>
@@ -113,7 +114,7 @@ export default async function Admin() {
       <div className="list">
         {(cos ?? []).map((c: any) => (
           <form key={c.id} action={approveCompany} className="card formcard">
-            <input type="hidden" name="id" value={c.id} /><input type="hidden" name="owner" value={c.owner_id} />
+            <input type="hidden" name="id" value={c.id} /><input type="hidden" name="owner" value={c.owner_id} /><input type="hidden" name="lic" value={c.license_no ?? ''} />
             <div><b>{c.name}</b> <span className="mu sm">· {tr(TRADES[c.trade as Trade].name)} · {c.city}</span><br />
               <span className="sm">{tr('License')}: {c.license_no ? <a href={cslb(c.license_no)} target="_blank" rel="noreferrer">#{c.license_no} ({tr('check on CSLB')})</a> : tr('none')}</span></div>
             <input className="inp" name="reason" placeholder={tr('Reason if rejecting')} />

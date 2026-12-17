@@ -29,7 +29,7 @@ export async function saveInvoice(_p: InvoiceState, f: FormData): Promise<Invoic
   const res = id
     ? await sb.from('invoices').update(row).eq('id', id).select('id').single()
     : await sb.from('invoices').insert({ ...row, booking_id: String(f.get('booking')), created_by: me.id }).select('id').single();
-  if (res.error) return { error: res.error.message };
+  if (res.error) return { error: res.error.message.includes('license needed') ? 'This brings the job to $1,000 or more in invoices (or the job needs a permit). In California that needs a CSLB contractor license, so it cannot be billed without one.' : res.error.message };
   redirect(`/invoice/${res.data.id}`);
 }
 
@@ -37,8 +37,10 @@ async function setInvoiceStatus(f: FormData, status: 'sent' | 'paid' | 'void') {
   const me = await getMe(); if (!me) redirect('/login');
   const sb = await supabaseServer();
   const id = String(f.get('id'));
-  await sb.from('invoices').update({ status }).eq('id', id);
+  const { error } = await sb.from('invoices').update({ status }).eq('id', id);
   revalidatePath(`/invoice/${id}`); revalidatePath('/account');
+  // The database checks the license again when an invoice is sent; the pro sees why it was not.
+  if (error) redirect(`/invoice/${id}?err=${error.message.includes('license needed') ? 'license' : 'failed'}`);
 }
 export async function sendInvoice(f: FormData) { await setInvoiceStatus(f, 'sent'); }
 export async function markPaid(f: FormData) { await setInvoiceStatus(f, 'paid'); }
