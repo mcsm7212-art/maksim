@@ -7,6 +7,7 @@ import PhotoPicker from '@/components/PhotoPicker';
 import GuestGate from '@/components/GuestGate';
 import GasAlert from '@/components/GasAlert';
 import { gasDanger } from '@/lib/danger';
+import { sendKeeping } from '@/lib/keep-form';
 
 /** "Compare offers": the client describes the job once and picks up to 3 pros by name. Nobody else gets it. */
 export default function AskForm({ pros, cities, initial, guest, askName = false, next, photoFirst = false, city = '', zip = '', none }: { askName?: boolean; pros: { slug: string; name: string; sub: string }[]; cities: string[]; initial?: string; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; none?: string }) {
@@ -21,7 +22,7 @@ export default function AskForm({ pros, cities, initial, guest, askName = false,
     if (!String(f.get('city') ?? '').trim() && !String(f.get('zip') ?? '').trim()) {
       e.preventDefault(); setMiss(true); city?.scrollIntoView({ block: 'center', behavior: 'smooth' }); city?.focus({ preventScroll: true }); return;
     }
-    setMiss(false);
+    setMiss(false); sendKeeping(e, action);
   };
   return (
     <form action={action} className="list" onSubmit={onSubmit}>

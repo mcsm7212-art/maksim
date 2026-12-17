@@ -4,6 +4,7 @@ import { toneCheck } from '@/lib/tone';
 import { reportReview, replyToReview } from './actions';
 import { useLang, useT } from '@/components/I18n';
 import { TZ } from '@/lib/time';
+import { sendKeeping } from '@/lib/keep-form';
 
 export function ReplyForm({ review, waitUntil }: { review: string; waitUntil: string | null }) {
   const [state, action, pending] = useActionState(replyToReview, undefined); const tt = useT(); const lang = useLang();
@@ -12,7 +13,7 @@ export function ReplyForm({ review, waitUntil }: { review: string; waitUntil: st
   if (state?.ok) return <div className="okmsg">{tt(state.ok)}</div>;
   if (waitUntil && new Date(waitUntil) > new Date()) return <div className="note">{tt('Low rating. You can reply after {time}. A calm reply an hour later reads much better to future clients.', { time: new Date(waitUntil).toLocaleTimeString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }) })}</div>;
   return (
-    <form action={action} className="list" style={{ gap: 8 }}>
+    <form action={action} onSubmit={(e) => sendKeeping(e, action)} className="list" style={{ gap: 8 }}>
       <input type="hidden" name="review" value={review} />
       <textarea className="inp" name="body" maxLength={600} value={text} onChange={(e) => setText(e.target.value)} placeholder={tt('Thank the client, explain briefly what happened, say what you will do. One reply only.')} />
       <span className="mu xs">{text.length}/600 {hint && <span className="err"> · {tt(hint)}</span>}</span>
@@ -28,7 +29,7 @@ export function ReportForm({ review }: { review: string }) {
   if (state?.ok) return <div className="okmsg">{tt(state.ok)}</div>;
   if (!open) return <button type="button" className="btn ghost sm" onClick={() => setOpen(true)}>{tt('Report review')}</button>;
   return (
-    <form action={action} className="list" style={{ gap: 8 }}>
+    <form action={action} onSubmit={(e) => sendKeeping(e, action)} className="list" style={{ gap: 8 }}>
       <input type="hidden" name="review" value={review} />
       <select className="inp" name="reason" defaultValue="" required>
         <option value="" disabled>{tt('Why does it break the rules?')}</option>

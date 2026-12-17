@@ -2,12 +2,13 @@
 import { useActionState } from 'react';
 import { useT } from '@/components/I18n';
 import { saveHandle } from './actions';
+import { sendKeeping } from '@/lib/keep-form';
 
 export default function HandleForm({ current, host }: { current: string; host: string }) {
   const t = useT();
   const [state, action, pending] = useActionState(saveHandle, undefined);
   return (
-    <form action={action} className="list" style={{ gap: 8 }}>
+    <form action={action} onSubmit={(e) => sendKeeping(e, action)} className="list" style={{ gap: 8 }}>
       <label className="f">{t('Your short address')}
         <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span className="mu sm" style={{ whiteSpace: 'nowrap' }}>{host}/</span>
           <input className="inp" name="handle" defaultValue={current} pattern="[A-Za-z0-9\-]{3,30}" required maxLength={30} autoCapitalize="none" spellCheck={false} /></span></label>

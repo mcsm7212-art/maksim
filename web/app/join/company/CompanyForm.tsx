@@ -6,6 +6,7 @@ import { registerCompany, updateCompany } from '../actions';
 export interface CompanyInitial { name: string; trade: string; license: string; city: string; since: number | null; warranty: number; about: string; accent: string; base: string; logo: string | null }
 import { uploadPhotos } from '@/lib/upload';
 import { useT } from '@/components/I18n';
+import { sendKeeping } from '@/lib/keep-form';
 
 const BASES = [['dark', 'Dark'], ['graphite', 'Graphite'], ['light', 'Light'], ['teal', 'Deep teal']] as const;
 const BG: Record<string, string> = { dark: '#0C0C0E', graphite: '#1F2024', light: '#F4F1EC', teal: '#101C21' };
@@ -33,7 +34,7 @@ export default function CompanyForm({ initial: I }: { initial?: CompanyInitial }
   const [logoUrl, setLogoUrl] = useState('');
   const [logoErr, setLogoErr] = useState<string | null>(null);
   return (
-    <form action={action} className="list">
+    <form action={action} onSubmit={(e) => sendKeeping(e, action)} className="list">
       <div className="card formcard">
         <h3 style={{ margin: 0 }}>{tt("Company")}</h3>
         <div className="row2">

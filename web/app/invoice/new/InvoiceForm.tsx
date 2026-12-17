@@ -2,6 +2,7 @@
 import { useActionState, useMemo, useState } from 'react';
 import { useT } from '@/components/I18n';
 import { saveInvoice } from '../actions';
+import { sendKeeping } from '@/lib/keep-form';
 
 export type Line = { kind: 'labor' | 'material' | 'fee' | 'discount'; description: string; qty: number; price: number };
 const money = (n: number) => '$' + n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -19,7 +20,7 @@ export default function InvoiceForm({ booking, id, initial, tax, notes, payment 
     return { sub, tax: taxAmt, total: sub + taxAmt };
   }, [lines, rate]);
   return (
-    <form action={action} className="list">
+    <form action={action} onSubmit={(e) => sendKeeping(e, action)} className="list">
       <input type="hidden" name="booking" value={booking} />
       {id && <input type="hidden" name="id" value={id} />}
       <input type="hidden" name="items" value={JSON.stringify(lines)} />

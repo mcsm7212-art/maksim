@@ -3,6 +3,7 @@ import { useActionState } from 'react';
 import { sendLicense } from '@/app/account/actions';
 import { useT } from './I18n';
 import CslbMark, { type CslbAuto } from './CslbMark';
+import { sendKeeping } from '@/lib/keep-form';
 
 /** In the pro's account: the license and its check. Send or correct the number; NovaFides checks it with CSLB by hand. */
 export default function LicenseBox({ number, status, cslb, auto, proName }: { number: string | null; status: string; cslb: string; auto?: CslbAuto; proName?: string }) {
@@ -17,7 +18,7 @@ export default function LicenseBox({ number, status, cslb, auto, proName }: { nu
       {state === 'pending' && auto && ['not_found', 'inactive', 'class'].includes(auto.result) && <span className="xs">{t('The admin will look at it by hand. If the number is wrong, correct it below.')}</span>}
       {state === 'pending' && <span className="sm">⏳ {t('Sent for the check. A NovaFides admin looks it up on the CSLB site, usually within 1 business day. Until then you take only jobs under $1,000.')}</span>}
       {state !== 'verified' && state !== 'pending' && <span className="sm">{t('No checked license yet: you take jobs under $1,000 (with materials) that need no permit. Add your number to open the bigger jobs.')}</span>}
-      {state !== 'verified' && <form action={action} className="chips" style={{ marginTop: 8 }}>
+      {state !== 'verified' && <form action={action} onSubmit={(e) => sendKeeping(e, action)} className="chips" style={{ marginTop: 8 }}>
         <input className="inp" name="license" inputMode="numeric" maxLength={8} placeholder="1234567" defaultValue={state === 'pending' ? number ?? '' : ''} aria-label={t('CSLB license number')} style={{ width: 160 }} />
         <button className="btn sm" disabled={pending}>{t(pending ? 'Sending…' : state === 'pending' ? 'Correct the number' : 'Send for the check')}</button>
       </form>}

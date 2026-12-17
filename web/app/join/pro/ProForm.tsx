@@ -23,6 +23,7 @@ import { EXT_SITES } from '@/lib/ext-sites';
 import { badText, ENGLISH_ONLY, nonLatin, notEnglish } from '@/lib/clean-words';
 import { useLang, useT } from '@/components/I18n';
 import { groupName, svcName } from '@/lib/i18n-base';
+import { sendKeeping } from '@/lib/keep-form';
 
 export interface ProInitial {
   name: string; trade: Trade; customTrade?: string | null; years: number; area: string; languages: string; bio: string; experience: string; skills: string;
@@ -113,7 +114,7 @@ export default function ProForm({ invite, companyName, initial, prefill }: { inv
   const onTown = (town: string) => { const el = areaRef.current; if (el && (areaAuto.current || !el.value.trim())) { el.value = town; areaAuto.current = true; } };
 
   return (
-    <form ref={formRef} action={action} className="list" onInput={() => setTimeout(recheck, 0)} onChange={() => setTimeout(recheck, 0)}>
+    <form ref={formRef} action={action} onSubmit={(e) => sendKeeping(e, action)} className="list" onInput={() => setTimeout(recheck, 0)} onChange={() => setTimeout(recheck, 0)}>
       <FormSteps form={formRef} />
       {invite && <input type="hidden" name="invite" value={invite} />}
       {companyName && <div className="note">{tt("You are joining")} <b>{companyName}</b> {tt("as a technician.")}{prefill?.name ? ` ${tt("The office filled in the basics: check them, add your real photo and your services.")}` : ""}</div>}

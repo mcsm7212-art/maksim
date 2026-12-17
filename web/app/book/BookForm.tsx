@@ -5,6 +5,7 @@ import { createBooking } from './actions';
 import { useT } from '@/components/I18n';
 import { LEGAL_VERSION } from '@/lib/legal-short';
 import { supabaseBrowser } from '@/lib/supabase/client';
+import { sendKeeping } from '@/lib/keep-form';
 
 type Summary = { mode: 'book' | 'estimate' | 'company'; to: string; svc?: string; t?: string; services: Record<string, { name: string; price: number | null }>; slots: Record<string, string>; trip: string; urgent?: string };
 export const OTHER = '__other';
@@ -47,7 +48,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
       return;
     }
     f?.querySelectorAll('[aria-invalid="true"]').forEach((x) => x.removeAttribute('aria-invalid'));
-    if (signed || !live) { setMsg(null); return; }
+    if (signed || !live) { setMsg(null); sendKeeping(e, action); return; }
     e.preventDefault(); setMsg(null);
     if (!v.g_agree) { setMsg(t('Please agree to the Terms of Use and Privacy Policy.')); return; }
     setBusy(true);

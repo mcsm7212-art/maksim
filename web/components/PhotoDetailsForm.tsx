@@ -5,6 +5,7 @@ import { photoNeedsLicense, SERVICES } from '@/lib/catalog';
 import { DURATIONS, WARRANTIES } from '@/lib/photo-info';
 import { rank } from '@/lib/search';
 import { useT } from './I18n';
+import { sendKeeping } from '@/lib/keep-form';
 
 export type PhotoRow = {
   id: string; title: string | null; price: number | null; city: string | null; done_month: string | null; duration: string | null;
@@ -34,7 +35,7 @@ export default function PhotoDetailsForm({ p, services, cities, licensed = true 
     setSvc(best); setGuessed(Boolean(best));
   };
   return (
-    <form action={act} className="pd-form">
+    <form action={act} onSubmit={(e) => sendKeeping(e, act)} className="pd-form">
       <input type="hidden" name="id" value={p.id} />
       <p className="mu xs" style={{ margin: 0 }}>✎ {t('Write in English: clients read your profile in English. Everything here is optional.')}</p>
       <label className="f" htmlFor={id('title')}>{t('What was done')}
