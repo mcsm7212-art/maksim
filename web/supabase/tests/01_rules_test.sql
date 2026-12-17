@@ -1078,4 +1078,58 @@ update public.pros set license_status = 'verified' where id = '00000000-0000-000
 select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
 select public.accept_quote((select id from public.quotes where pro_id = '00000000-0000-0000-0000-0000000001f2' and status = 'sent' limit 1));
 select pg_temp.ok((select count(*) from public.quotes where pro_id = '00000000-0000-0000-0000-0000000001f2' and status = 'accepted') = 1, 'with the license valid again the quote is accepted (0067)');
+-- 0067: the same rule when a booking changes later (another technician, a new price, a proposed swap)
+select pg_temp.act(null); reset role;
+do $$ begin update public.bookings set pro_id = '00000000-0000-0000-0000-0000000001f1'
+  where pro_id = '00000000-0000-0000-0000-0000000001f2' and service_id = 'tank-water-heater-replacement' and quote_id is null;
+  raise exception 'FAIL: a water heater job moved to a pro without a license';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.ok(true, 'a water heater job cannot be moved to a pro without a license (0067)');
+do $$ begin update public.bookings set price_estimate = 1500 where pro_id = '00000000-0000-0000-0000-0000000001f1';
+  raise exception 'FAIL: the price of an unlicensed job went to $1,500';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.ok(true, 'the price of a job of a pro without a license cannot go to $1,500 (0067)');
+do $$ begin update public.bookings set swap_proposed_pro = '00000000-0000-0000-0000-0000000001f5'
+  where pro_id = '00000000-0000-0000-0000-0000000001f2' and service_id = 'tank-water-heater-replacement' and quote_id is null;
+  raise exception 'FAIL: a handyman was proposed for a water heater';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.ok(true, 'a handyman cannot even be proposed for a water heater job (0067)');
+-- 0067: a quote for an existing permit job is refused without a license, even if it names another service
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, price_estimate, address)
+  values ('60000000-0000-0000-0000-0000000001f1', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f1', 'tank-water-heater-replacement', 'requested', 'client', 900, '9 Main St');
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f1');
+do $$ begin perform public.send_quote('40000000-0000-0000-0000-0000000000f1', 'Small fix', '[{"kind":"labor","label":"Fix","amount":800}]'::jsonb, null, null, null, 'faucet-replacement', '60000000-0000-0000-0000-0000000001f1');
+  raise exception 'FAIL: quoted a permit job by naming another service';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.ok(true, 'a quote for a water heater job is refused without a license, even under another service name (0067)');
+-- 0069: actions on someone's job or quote need a signed-in person
+select pg_temp.act(null);
+do $$ begin perform public.confirm_done('60000000-0000-0000-0000-0000000001f1'); raise exception 'FAIL: a visitor confirmed a job';
+  exception when insufficient_privilege then null; end $$;
+do $$ begin perform public.accept_quote((select id from public.quotes limit 1)); raise exception 'FAIL: a visitor accepted a quote';
+  exception when insufficient_privilege then null; end $$;
+do $$ begin perform public.reschedule_booking('60000000-0000-0000-0000-0000000001f1', now() + interval '3 days'); raise exception 'FAIL: a visitor moved a job';
+  exception when insufficient_privilege then null; end $$;
+select pg_temp.ok(true, 'a visitor who is not signed in cannot confirm, move or accept anything (0069)');
+select pg_temp.act('00000000-0000-0000-0000-0000000001f5');
+do $$ begin perform public.confirm_done('60000000-0000-0000-0000-0000000001f1'); raise exception 'FAIL: another person confirmed the job';
+  exception when others then if sqlerrm not like 'not your job%' then raise; end if; end $$;
+select pg_temp.ok(true, 'a signed-in person who is not the client cannot confirm the job (0069)');
+-- 0069: a checked company cannot swap its license number by itself
+select pg_temp.act(null); reset role;
+update public.companies set status = 'verified' where id = '10000000-0000-0000-0000-0000000000f3';
+insert into public.company_members (company_id, profile_id, role) values ('10000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-0000000001f3', 'owner') on conflict do nothing;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+do $$ begin update public.companies set license_no = '1111111' where id = '10000000-0000-0000-0000-0000000000f3'; raise exception 'FAIL: a checked company swapped its license';
+  exception when others then if sqlerrm not like 'license number changes%' then raise; end if; end $$;
+update public.companies set about = 'Family plumbing since 1990' where id = '10000000-0000-0000-0000-0000000000f3';
+select pg_temp.ok((select license_no = '1046999' and about = 'Family plumbing since 1990' from public.companies where id = '10000000-0000-0000-0000-0000000000f3'),
+  'a checked company edits its page but cannot swap its license number (0069)');
+-- 0069: only checked pros recommend colleagues
+select pg_temp.act('00000000-0000-0000-0000-0000000001f1');
+do $$ begin insert into public.pro_recommendations (pro_id, colleague_id) values (auth.uid(), '00000000-0000-0000-0000-0000000001f2'); raise exception 'FAIL: an unchecked pro recommended a colleague';
+  exception when others then if sqlerrm not like 'only checked pros%' then raise; end if; end $$;
+select pg_temp.ok(true, 'a pro NovaFides has not checked yet cannot recommend colleagues (0069)');
 \echo ALL RULE TESTS PASSED

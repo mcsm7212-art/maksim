@@ -2724,5 +2724,6 @@ const ES: Record<string, string> = {
 "Real photos of my jobs, honest reviews. Pick a time that suits you.": "Fotos reales de mis trabajos, reseñas honestas. Elija el horario que le convenga.",
 "Already open to you: your page is in search with the label “New · not checked yet”. New jobs are paused: turn them on at the top when you are ready.": "Ya disponible para usted: su página aparece en la búsqueda con la etiqueta “Nuevo · aún no verificado”. Los trabajos nuevos están en pausa: actívelos arriba cuando esté listo.",
 "You joined {company} as a technician. Its office can now see your schedule. Jobs come through the office and you work under the company’s license once NovaFides has checked the company.": "Se unió a {company} como técnico. Su oficina ya puede ver su horario. Los trabajos llegan por la oficina y usted trabaja con la licencia de la compañía cuando NovaFides la haya verificado.",
+"This job needs a CSLB license ($1,000 or more, or a permit), and this technician cannot take licensed work. Choose another technician.": "Este trabajo requiere una licencia CSLB ($1,000 o más, o un permiso), y este técnico no puede hacer trabajos con licencia. Elija otro técnico.",
 };
 export default ES;

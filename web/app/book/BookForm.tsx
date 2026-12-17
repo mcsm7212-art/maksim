@@ -50,6 +50,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     f?.querySelectorAll('[aria-invalid="true"]').forEach((x) => x.removeAttribute('aria-invalid'));
     if (signed || !live) { setMsg(null); sendKeeping(e, action); return; }
     e.preventDefault(); setMsg(null);
+    if ((String(v.g_name ?? '').match(/\p{L}/gu) ?? []).length < 2) { setMsg(t('Please write your name: the pro sees it.')); return; }
     if (!v.g_agree) { setMsg(t('Please agree to the Terms of Use and Privacy Policy.')); return; }
     setBusy(true);
     const { error } = await supabaseBrowser().auth.signInWithOtp({ email: v.g_email, options: { data: { full_name: v.g_name, terms_version: LEGAL_VERSION } } });

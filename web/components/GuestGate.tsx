@@ -21,6 +21,7 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
     // the rest of the form first: the person sees what is missing before any email is sent
     const bad = [...f.elements].find((el) => !(el as HTMLInputElement).classList?.contains('ghost-req') && 'checkValidity' in el && !(el as HTMLInputElement).checkValidity()) as HTMLInputElement | undefined;
     if (bad) { bad.reportValidity(); return; }
+    if ((name.match(/\p{L}/gu) ?? []).length < 2) { setMsg(t('Please write your name: the pro sees it.')); return; }
     if (!agree) { setMsg(t('Please agree to the Terms of Use and Privacy Policy.')); return; }
     setBusy(true);
     const { error } = await supabaseBrowser().auth.signInWithOtp({ email, options: { data: { full_name: name, terms_version: LEGAL_VERSION } } });

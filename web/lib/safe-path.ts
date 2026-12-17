@@ -7,6 +7,8 @@ export function safePath(n: string | null | undefined, fallback = '/account'): s
   if (!n || !n.startsWith('/') || n.startsWith('//') || /[\\\u0000-\u001f\u007f]/.test(n)) return fallback;
   try {
     const u = new URL(n, 'https://same.invalid');
-    return u.origin === 'https://same.invalid' ? u.pathname + u.search + u.hash : fallback;
+    const p = u.pathname + u.search + u.hash;
+    // "/a/..//x" is cleaned up to "//x" (another site): check the cleaned path again.
+    return u.origin === 'https://same.invalid' && p.startsWith('/') && !p.startsWith('//') && !/[\\\u0000-\u001f\u007f]/.test(p) ? p : fallback;
   } catch { return fallback; }
 }

@@ -16,7 +16,9 @@ export async function assign(f: FormData) {
   const sb = await need();
   const t = s(f, 'time');
   const { error } = await sb.rpc('office_assign', { b_id: s(f, 'id'), new_pro: s(f, 'pro'), new_start: t ? fromLocal(t) : null });
-  if (error) redirect(`/business?error=${encodeURIComponent(error.message)}`);
+  if (error) redirect(`/business?error=${encodeURIComponent(error.message.includes('license needed')
+    ? 'This job needs a CSLB license ($1,000 or more, or a permit), and this technician cannot take licensed work. Choose another technician.'
+    : error.message)}`);
   revalidatePath('/business'); revalidatePath('/business/board');
 }
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
