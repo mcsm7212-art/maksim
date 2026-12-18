@@ -409,14 +409,32 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
    await s.reload();await s.waitForFunction(()=>[...document.querySelectorAll('input[name=custom_name]')].some((e)=>e.value==='Garbage disposal swap'),null,{timeout:10000});
    await s.click('button:has-text("Add your own service")');await s.locator('input[name=custom_name]').last().fill('Tub caulking');await s.locator('input[name=custom_price]').last().fill('120');
    await s.click('button:has-text("Save changes")');await until(()=>own()==='Water softener service 450, Garbage disposal swap 180, Tub caulking 120','tab 1 saves a new own service: '+own());
-   await s2.fill('textarea[name=bio]','Faucets and disposals.');await s2.click('button:has-text("Save changes")');await until(()=>bio()==='Faucets and disposals.','tab 2 saves the description');
-   await s2.waitForTimeout(300);
+   // tab 2 still shows the message of its earlier save: wait for this save's own answer (the server writes the own
+   // services after the description, so the description alone does not say the save is over)
+   await s2.fill('textarea[name=bio]','Faucets and disposals.');
+   const saved2=s2.waitForResponse((r)=>r.request().method()==='POST'&&Boolean(r.request().headers()['next-action']),{timeout:20000});
+   await s2.click('button:has-text("Save changes")');await (await saved2).finished();
+   if(bio()!=='Faucets and disposals.')throw new Error('tab 2 did not save the description: '+bio());
    if(own()!=='Water softener service 450, Garbage disposal swap 180, Tub caulking 120')throw new Error('a tab that saved its own services before put its list back over a newer one: '+own());
   }finally{await s2.close().catch(()=>{});sql(`update pros set bio='${bioKeep5.replace(/'/g,"''")}' where display_name='Max Solo'`);
    sql("delete from pro_custom_services where name in ('Garbage disposal swap','Tub caulking') and pro_id=(select id from pros where display_name='Max Solo')");
    await s.evaluate(()=>{for(const k of ['','_custom','_photo','_map','_work','_trade'])localStorage.removeItem('nf_draft_pro-edit'+k);}).catch(()=>{});}
  }
  step('a tab left open with an older own-services list does not put it back over one saved in another tab (also after its own save)');
+ // Codex review 20: prices are compared in cents, so a saved $200.50 changed to $201 counts as a change and is saved
+ {const own1="name='Water softener service' and pro_id=(select id from pros where display_name='Max Solo')";
+  sql(`update pro_custom_services set price=200.50 where ${own1}`);
+  try{
+   await s.goto(B+'/account/profile');
+   const i=await s.locator('input[name=custom_name]').evaluateAll((els)=>els.findIndex((e)=>e.value==='Water softener service'));if(i<0)throw new Error('own service not shown');
+   const pr=s.locator('input[name=custom_price]').nth(i);if(await pr.inputValue()!=='200.5')throw new Error('saved price not shown: '+await pr.inputValue());
+   await pr.fill('201');
+   const saved=s.waitForResponse((r)=>r.request().method()==='POST'&&Boolean(r.request().headers()['next-action']),{timeout:20000});
+   await s.click('button:has-text("Save changes")');await (await saved).finished();
+   if(sql(`select price from pro_custom_services where ${own1}`)!=='201.00')throw new Error('a price changed from $200.50 to $201 was not saved: '+sql(`select price from pro_custom_services where ${own1}`));
+  }finally{sql(`update pro_custom_services set price=450 where ${own1}`);await s.evaluate(()=>{for(const k of ['','_custom','_photo','_map','_work','_trade'])localStorage.removeItem('nf_draft_pro-edit'+k);}).catch(()=>{});}
+ }
+ step('an own service price changed from $200.50 to $201 is saved (prices compared in cents)');
  await s.goto(B+'/account/profile');await s.waitForSelector('.sa-map.leaflet-container');await s.fill('.sa-bar input','Redwood City');await s.click('.sa-bar button:has-text("Find")');await s.waitForFunction(()=>(document.querySelector('input[name=service_polygon]')?.value||'').length>10);
  await s.click('.sa button:has-text("Bigger area")');await s.click('.sa button:has-text("Bigger area")');await s.waitForTimeout(800);await s.locator('.sa-mid').first().click({timeout:60000});await s.waitForFunction(()=>JSON.parse(document.querySelector('input[name=service_polygon]').value).length===9);
  await s.click('button:has-text("Save changes")');await s.waitForTimeout(1500);
@@ -496,6 +514,16 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await mn.waitForSelector('.own-trade input:checked');await mn.click('.custom-svcs button:has-text("Add a category")');await mn.fill('.cs-cat-h input','Repairs');
   await mn.click('.cs-cat button:has-text("Add a job")');await mn.fill('.cs-cat input[name=custom_name]','Sh1t removal');await mn.waitForSelector('.submit-wrap.blocked');await mn.hover('.submit-wrap');await mn.waitForSelector('.submit-tip:visible:has-text("rude")');
   await mn.fill('.cs-cat input[name=custom_name]','Shingle repair');await mn.fill('.cs-cat input[name=custom_price]','450');
+  // Codex review 20: renaming a category through another category's name moves only its own jobs
+  {await mn.click('.custom-svcs button:has-text("Add a category")');await mn.locator('.cs-cat-h input').nth(1).fill('Gutters');
+   await mn.locator('.cs-cat').nth(1).locator('button:has-text("Add a job")').click();
+   await mn.locator('.cs-cat').nth(1).locator('input[name=custom_name]').fill('Gutter cleaning');await mn.locator('.cs-cat').nth(1).locator('input[name=custom_price]').fill('200');
+   const cat1=mn.locator('.cs-cat-h input').first();await cat1.fill('Gutters');await mn.waitForSelector('.cs-cat-msg:has-text("A category above has this name")');
+   await cat1.fill('Gutters and roofs');
+   const groups=async()=>(await mn.$$eval('.cs-cat',(els)=>els.map((e)=>(e.querySelector('.cs-cat-h input')?.value??'')+':'+[...e.querySelectorAll('input[name=custom_name]')].map((x)=>x.value).join('+')))).join('|');
+   if(await groups()!=='Gutters and roofs:Shingle repair|Gutters:Gutter cleaning')throw new Error('renaming a category through another one\'s name moved its jobs: '+await groups());
+   await cat1.fill('Repairs');await mn.locator('.cs-cat').nth(1).locator('.cs-cat-h .cs-del').click();
+   if(await groups()!=='Repairs:Shingle repair')throw new Error('the second category was not removed with its job: '+await groups());}
   for(let i=0;i<20&&sql("select count(*) from trade_requests where name='Roofing'")!=='1';i++)await mn.waitForTimeout(250);
   if(sql("select count(*) from trade_requests where name='Roofing'")!=='1')throw new Error('own trade not sent to the admin list');
   await mn.check('input[name=agree]');await mn.waitForSelector('.submit-wrap:not(.blocked)',{timeout:5000});
@@ -505,7 +533,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   if(sql("select count(*) from pro_custom_services c join pros p on p.id=c.pro_id where p.display_name='Mia Minimal' and c.category='Repairs' and c.name='Shingle repair' and c.price=450")!=='1')throw new Error('own category job not saved');
   {const sl=sql("select slug from pros where display_name='Mia Minimal'");await mn.goto(B+'/pro/'+sl);const tx=await mn.textContent('body');if(!/ROOFING/.test(tx)||!/Repairs/.test(tx)||!/Shingle repair/.test(tx))throw new Error('own trade or category not on the page');}
   if(sql("select count(*) from pros p where display_name='Mia Minimal' and photo_url is null and service_polygon is not null and exists(select 1 from pro_photos w where w.pro_id=p.id)")!=='1')throw new Error('minimal pro not saved with map and work photo');
-  step('a pro signs up with just a name and trade: the button is dimmed and explains what is missing; map and work photos survive a reload, and so does Saturday turned on with its own hours; account lists what to fill in later; added an own trade (Roofing) with a category and a job, shown on the page; a rude trade name and a rude job name are refused; a Spanish bio blocks the button (English only)');}
+  step('a pro signs up with just a name and trade: the button is dimmed and explains what is missing; map and work photos survive a reload, and so does Saturday turned on with its own hours; account lists what to fill in later; added an own trade (Roofing) with a category and a job, shown on the page; a category renamed through another one\u2019s name keeps only its own jobs; a rude trade name and a rude job name are refused; a Spanish bio blocks the button (English only)');}
  {sql("delete from pro_contacts");await s.goto(B+'/friends?tab=friends&find=Tom');await s.click('.fr-row:has-text("Tom Tech") button:has-text("Add")');await s.waitForSelector('.fr-row:has-text("Tom Tech") button:has-text("Cancel")');
   await t.goto(B+'/friends?tab=friends');await t.click('.fr-box:has-text("Friend requests") .fr-row:has-text("Max Solo") button');await t.waitForSelector('.fr-box:not(.pulse-green) .fr-row:has-text("Max Solo") button[title="Message"]');
   await t.goto(B+'/friends');await t.fill('textarea[name=body]','Private note for my pro friends');await t.click('form:has(textarea[name=body]) button:has-text("Post")');await t.waitForSelector('.post:has-text("Private note for my pro friends") .badge:has-text("Friends only")');

@@ -9,6 +9,10 @@
 #    it waits and is refused, like in case 1.
 # 5) The admin deletes a profile and has not finished yet; the same person writes the profile again through the API
 #    with another pro's old address: it waits, and once the row is gone it is checked as a new profile (refused).
+# 6) The admin deletes a profile and has not finished yet; another person's new profile asks for its address: it waits
+#    and is refused (the deleted profile's address stays retired, so its printed cards never lead to someone else).
+# 7) A pro saves the own services in two tabs at the same moment: the second save waits for the first, and the list is
+#    the second one, never both lists mixed (Codex review 20).
 # Each case proves that the two really overlapped: the second session checks, right before its own statement, that the
 # first one still holds its change open, and a third session sees the second one wait for the first one (the first one
 # is among the sessions that block it, pg_blocking_pids). Without that, on a
@@ -17,7 +21,7 @@
 set -euo pipefail
 P="$1 -tA"
 U1=00000000-0000-0000-0000-0000000002b1; U2=00000000-0000-0000-0000-0000000002b2; U5=00000000-0000-0000-0000-0000000002b5
-U6=00000000-0000-0000-0000-0000000002b6
+U6=00000000-0000-0000-0000-0000000002b6; U7=00000000-0000-0000-0000-0000000002b7; U8=00000000-0000-0000-0000-0000000002b8
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 as() { echo "select set_config('role', 'authenticated', false); select set_config('request.jwt.claim.sub', '$1', false);"; }
 q() { $P -c "$1"; }
@@ -122,3 +126,36 @@ grep -q 'an old short address of another pro' "$T/j" || fail "a profile written 
 [ "$(q "select count(*) from public.pros where id = '$U6' or slug = 'lee-one'")" = 0 ] && [ "$(q "select pro_id from public.pro_handles where handle = 'lee-one'")" = $U2 ] \
   || fail "another pro's old address went to a profile written again during its deletion"
 echo "ok  a profile written again while the admin deletes it waits, then is checked as a new profile: another pro's old address is refused (0071)"
+
+# 6) the admin deletes a profile; at the same moment another person's new profile asks for the same address
+rm -f "$T"/*.pid
+q "insert into auth.users (id, email, raw_user_meta_data) values ('$U7', 'b7n@x', '{}'), ('$U8', 'b8n@x', '{}'); update public.profiles set role = 'pro' where id in ('$U7', '$U8');" >/dev/null
+{ as $U7; echo "insert into public.pros (id, slug, display_name, trade) values ('$U7', 'max-seven', 'Max Seven', 'handyman');"; } | $P >/dev/null
+[ "$(q "select slug from public.pros where id = '$U7'")" = max-seven ] || fail "could not make the profile for case 6"
+{ me a; echo "begin; delete from public.pros where id = '$U7'; select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/k" &
+held a
+{ me b; mid a; as $U8; echo "insert into public.pros (id, slug, display_name, trade) values ('$U8', 'max-seven', 'Max Eight', 'handyman');"; } | $P >/dev/null 2>"$T/l" &
+waited a b "the new profile did not wait for the deletion" "$T/l"
+wait || true
+grep -q 'NO OVERLAP' "$T/l" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/k" && fail "the deletion failed: $(cat "$T/k")"
+grep -q 'an old short address of another pro' "$T/l" || fail "a new profile took the address of a profile deleted at the same moment: $(cat "$T/l")"
+[ "$(q "select count(*) from public.pros where slug = 'max-seven' or id in ('$U7', '$U8')")" = 0 ] \
+  && [ "$(q "select count(*) from public.pro_handles where handle = 'max-seven' and pro_id is null")" = 1 ] \
+  || fail "the address of a profile deleted at the same moment went to someone else"
+echo "ok  a new profile asking for the address of a profile being deleted waits and is refused: the address stays retired (0071)"
+
+# 7) a pro saves the own services in two tabs at the same moment (a saved job first, so the list really changes)
+rm -f "$T"/*.pid
+{ as $U2; echo "select public.replace_custom_services('[{\"name\":\"Old saved job\",\"price\":80}]');"; } | $P >/dev/null
+[ "$(q "select string_agg(name, ',') from public.pro_custom_services where pro_id = '$U2'")" = 'Old saved job' ] || fail "could not save the job for case 7"
+{ me a; as $U2; echo "begin; select public.replace_custom_services('[{\"name\":\"First tab job one\",\"price\":100},{\"name\":\"First tab job two\",\"price\":120}]'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/m" &
+held a
+{ me b; mid a; as $U2; echo "select public.replace_custom_services('[{\"name\":\"Second tab job\",\"price\":90}]');"; } | $P >/dev/null 2>"$T/n" &
+waited a b "the second save did not wait for the first one" "$T/n"
+wait || true
+grep -q 'NO OVERLAP' "$T/n" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/m" "$T/n" && fail "a save failed: $(cat "$T/m" "$T/n")"
+[ "$(q "select string_agg(name, ',' order by name) from public.pro_custom_services where pro_id = '$U2'")" = 'Second tab job' ] \
+  || fail "two saves at once mixed both lists: $(q "select string_agg(name, ',' order by name) from public.pro_custom_services where pro_id = '$U2'")"
+echo "ok  own services saved in two tabs at once: the second save waits, and the list is the second one, not both mixed (0071)"

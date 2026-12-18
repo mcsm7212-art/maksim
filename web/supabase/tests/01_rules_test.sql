@@ -2258,6 +2258,50 @@ select pg_temp.ok((select bio like 'I hold a valid driver''s license class B.%' 
   from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
   '"LicNo", a license with "is active / current", "…means hiring me", if-clauses ending in an offer and "…and I am one" are refused; a driver''s license class, a story and referrals pass (0071)');
 update public.pros set bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
+-- Codex review 20: "LicNbr / LicNumber / LicID" glued to the number, a license with its state ("License status: Active",
+-- "active since 2010", "up-to-date"), a recommendation that points at the pro ("which I am", "and that's me", ": Sam
+-- Fixes", "including myself", "and so am I"), "…means you get me", an if-clause whose offer is the pro ("a free estimate
+-- with me", "my company", "my own crew"), a question answered with the pro ("That's me", "Call me!", "I am one") or
+-- "I am one too" in the next sentence are
+-- refused; saying there is no license ("I don't have a Class B license"), a license that is pending or expired, jobs
+-- "requiring" a license, "I'm happy to refer you", and advice about checking a contractor's license pass
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare t text; begin
+  foreach t in array array['CA LicNbr 1045001', 'Bay Plumbing LicNumber 1045001', 'CA LicID 1045001', 'licnumber-1045001', 'licnbr-1045001'] loop
+    begin update public.pros set business_name = t where id = auth.uid();
+      raise exception 'FAIL: business name % passed', t;
+    exception when others then if sqlerrm not like '%license claim: business%' then raise; end if; end;
+  end loop;
+end $$;
+do $$ declare t text; begin
+  foreach t in array array['CA LicNbr 1045001', 'Bay Plumbing LicNumber 1045001', 'I recommend hiring a licensed plumber, which I am.',
+                           'I recommend a licensed plumber, and that''s me.', 'I recommend a licensed plumber: Sam Fixes.', 'License status: Active',
+                           'License active since 2010.', 'California plumbing license active since 2010.', 'My license is up-to-date.',
+                           'Working with a licensed plumber means you get me.', 'Working with a licensed plumber means getting me.',
+                           'I work with licensed plumbers, including myself.', 'I work with licensed plumbers, including me.',
+                           'I work with licensed plumbers, and so am I.', 'If a CSLB license is required, I recommend a free estimate with me.',
+                           'If a job needs a licensed plumber, I recommend a visit from me.', 'If a job needs a licensed plumber, I refer you to my company.',
+                           'If a job needs a licensed plumber, I send you to my company.', 'If a job needs a licensed plumber, I refer it to my own crew.',
+                           'Working with a licensed plumber? That''s me.', 'Working with a licensed plumber? Call me!',
+                           'Referring you to a licensed plumber? No need, I am one.', 'I refer permit jobs to licensed plumbers; I am one as well.',
+                           'I work with licensed plumbers. I am one too.', 'I work with licensed plumbers! I am one.',
+                           'Happy to work with a licensed plumber? Call me!', 'Do I work with licensed plumbers? Call me and see.'] loop
+    begin update public.pros set bio = t where id = auth.uid();
+      raise exception 'FAIL: claim % passed', t;
+    exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end;
+  end loop;
+end $$;
+update public.pros set bio = 'I don''t have a Class B license. I do not hold a Class B license. My C-36 license is pending. My C-36 license has expired. License: no.',
+  experience = 'I don''t take jobs requiring a C-36 license. I refer jobs requiring a C-36 license to a local plumber. '
+    || 'If a CSLB license is required, I''m happy to refer you to someone else. If a job needs a licensed plumber, I''ll be happy to refer you. '
+    || 'I refer jobs that need a C-36 license to a licensed plumber I trust. Make sure their license is current before hiring. '
+    || 'Always check that your contractor''s license is active. Make sure your contractor''s license is active.'
+  where id = auth.uid();
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select bio like 'I don''t have a Class B license.%' and experience like 'I don''t take jobs requiring a C-36 license.%'
+  from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
+  '"LicNbr", a license "active since", a recommendation or offer that is the pro ("which I am", "with me", "my company") are refused; no license, a pending or expired one, "requiring a license", "happy to refer you" and advice to check a license pass (0071)');
+update public.pros set bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
 -- Codex review 19: every page of the site is a reserved address (photo, feed, my-home...), for set_handle and the admin
 select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
 do $$ declare t text; begin
