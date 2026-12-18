@@ -81,6 +81,23 @@ const CASES = [
   ['датчик утечки газа сигналит', 'GAS'], ['датчик газа начал пищать', 'GAS'], ['my gas line is leaking', 'GAS'], ['huelo gas en la cocina', 'GAS'],
   ['huele mucho a gas', 'GAS'], ['se está escapando el gas', 'GAS'], ['утечка природного газа', 'GAS'], ['пахнет природным газом', 'GAS'], ['сработал датчик CO', 'GAS'],
   ['my gas leak detector is going off', 'GAS'], ['carbon monoxide alarm going off', 'GAS'], ['el detector de gas está sonando', 'GAS'], ['сработал датчик газа', 'GAS'],
+  // eighth review of the home work: alarms, leaks and smells said other ways; fire, melting and water at the wiring; bursts and floods
+  ['gas leak detection system is going off', 'GAS'], ['сработала система контроля утечки газа', 'GAS'], ["gas leak detector won't stop buzzing", 'GAS'],
+  ['my gas leak detector found a leak', 'GAS'], ['gas leak detector is showing a leak', 'GAS'], ['el detector de fuga de gas detectó una fuga', 'GAS'],
+  ['alarma de fuga de gas activada', 'GAS'], ['датчик утечки газа не перестаёт пищать', 'GAS'], ['датчик утечки газа подаёт звуковой сигнал', 'GAS'],
+  ['carbon monoxide detected', 'GAS'], ['CO detected', 'GAS'], ['my gas line has a leak', 'GAS'], ['there is a leak in the gas line', 'GAS'],
+  ['strong odor of gas', 'GAS'], ['the gas pipe is hissing', 'GAS'], ['sale gas de la estufa', 'GAS'], ['se está fugando el gas', 'GAS'],
+  ['huele a huevos podridos', 'GAS'], ['утекает газ', 'GAS'], ['газом пахнет на кухне', 'GAS'], ['воняет газом', 'GAS'], ['из плиты идет газ', 'GAS'],
+  ['газовая плита пропускает газ', 'GAS'],
+  ['gas stove smells like burning plastic', 'ELEC'], ['огонь идёт по проводам', 'ELEC'], ['по проводам пошёл огонь', 'ELEC'], ['пламя из-за розетки', 'ELEC'],
+  ['розетку охватило пламя', 'ELEC'], ['power strip is smoking', 'ELEC'], ['water dripping from a recessed light', 'ELEC'], ['water dripping from ceiling fan', 'ELEC'],
+  ["smells like something's burning", 'ELEC'], ['se está derritiendo el foco', 'ELEC'], ['se incendió la lámpara', 'ELEC'], ['sale humo de la bombilla', 'ELEC'],
+  ['huele a plástico quemado en el enchufe', 'ELEC'], ['el enchufe se me quemó', 'ELEC'], ['плавится розетка', 'ELEC'], ['розетка расплавилась', 'ELEC'],
+  ['горячая розетка', 'ELEC'], ['вода течёт через розетку', 'ELEC'], ['вода попала внутрь розетки', 'ELEC'],
+  ['water line burst', 'FLOOD'], ['pipes burst', 'FLOOD'], ['water is coming through my ceiling', 'FLOOD'], ['water all over the floor', 'FLOOD'],
+  ['basement is filling with water', 'FLOOD'], ['reventó la tubería', 'FLOOD'], ['se me reventó una tubería', 'FLOOD'], ['hay agua por todas partes', 'FLOOD'],
+  ['нас затапливает', 'FLOOD'], ['нас топят соседи', 'FLOOD'], ['с потолка льётся вода', 'FLOOD'],
+  ['check gas leak detector, it is beeping', 'GAS'], ['датчик газа, кажется, сломался, пищит', 'GAS'], ['el detector de gas no funciona y huele a gas', 'GAS'],
 ];
 // planned work that only sounds like danger: no warning at all
 const CALM = ['install flood-light', 'install flood-sensor', 'instalar alarma de humo cerca del enchufe', 'замена щита и дымового датчика',
@@ -104,7 +121,12 @@ const CALM = ['install flood-light', 'install flood-sensor', 'instalar alarma de
   'se quemaron los focos y el enchufe funciona bien', 'огонь на плите возле розетки', 'el foco del baño se fundió', 'el foco ya se fundió',
   'заменить выключатель в сыром доме', 'поставить розетку в сыром коридоре', 'la alarma de gas dejó de sonar', 'датчик газа перестал пищать',
   'install a gas leak detection system', 'установка системы контроля утечки газа', 'install outlet in a wet area', 'install outlet with wet location cover',
-  'установить розетку с защитой от воды', 'install flood protection', 'gas water heater leaking', 'gas furnace leaking water', 'заливают фундамент'];
+  'установить розетку с защитой от воды', 'install flood protection', 'gas water heater leaking', 'gas furnace leaking water', 'заливают фундамент',
+  'no gas detected', "my CO detector hasn't gone off during testing", 'la alarma de gas ha dejado de sonar', 'gas heater smells musty',
+  'install gas line leak sensor', 'gas line leak detector installation', 'gas line leak test', 'need to replace a leaking gas water heater', 'из плиты не идёт газ',
+  'el enchufe funciona pero el foco del baño se fundió', 'instalar alarmas de inundación', 'установка датчика потопа', 'у нас плохо топят',
+  'нужно подключить горячий провод к выключателю', 'install ceiling fan', 'replace recessed lights', 'junction box replacement',
+  'gas leak sensor is broken', 'gas leak sensor is not going off', 'датчик утечки газа не работает', 'проверить датчик утечки газа', 'el detector de gas no funciona'];
 let bad = 0;
 for (const [q, want] of CASES) {
   if (want === 'GAS') { const ok = gasDanger(q); if (!ok) bad++; console.log(`${ok ? 'ok ' : 'BAD'} ${q} → ${ok ? 'gas warning' : 'no gas warning'}`); continue; }
