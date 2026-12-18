@@ -14,6 +14,9 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '' }: { ini
   const t = useT(); const lang = useLang();
   const [q, setQ] = useState(initial);
   const [loc, setLoc] = useState(loc0);
+  // Back or forward to another search keeps this box on the page: it shows that search's words and place again.
+  useEffect(() => { setQ(initial); }, [initial]);
+  useEffect(() => { setLoc(loc0); }, [loc0]);
   const [open, setOpen] = useState(false);
   const router = useRouter();
   const ranked = useMemo(() => searchRanked(q, trade, 7), [q, trade]);
@@ -27,6 +30,8 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '' }: { ini
     const l = loc.trim().slice(0, 40);
     remember(l);
     if (l) p.set('loc', l);
+    // The page opens without a link click: tell the top progress bar (not for the search already shown, which opens nothing).
+    if (location.pathname !== '/search' || new URLSearchParams(location.search).toString() !== p.toString()) window.dispatchEvent(new Event('nf-nav'));
     router.push(`/search?${p}`); setOpen(false);
   };
   return (

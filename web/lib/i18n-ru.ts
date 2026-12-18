@@ -2780,5 +2780,6 @@ const RU: Record<string, string> = {
 "Messages, {n} unread": "Сообщения, непрочитанных: {n}",
 "{what}: {n} waiting for you": "{what}: ждут вас — {n}",
 "Search by job, symptom or trade": "Поиск по работе, поломке или профессии",
+"Name": "Название",
 };
 export default RU;

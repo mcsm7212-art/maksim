@@ -48,7 +48,7 @@ export default async function Question({ params }: { params: Promise<{ id: strin
                   <button className="btn ghost sm">{a.id === q.bestId ? tr('Unmark best') : `★ ${tr('Best answer')}`}</button></form>}
                 {a.slug && me?.id !== a.proId && <>
                   <Link className="btn ghost sm" href={`/book?pro=${a.slug}`}>{tr('Book {name}', { name: a.name.split(' ')[0] })}</Link>
-                  <form action={startChat}><input type="hidden" name="pro" value={a.slug} /><button className="btn ghost sm">{tr('Message')}</button></form>
+                  <form action={startChat} data-nav><input type="hidden" name="pro" value={a.slug} /><button className="btn ghost sm">{tr('Message')}</button></form>
                 </>}
                 {me?.id === a.proId && <form action={deleteAnswer}><input type="hidden" name="question" value={q.id} /><input type="hidden" name="id" value={a.id} /><button className="btn ghost sm">{tr('Delete')}</button></form>}
               </div>

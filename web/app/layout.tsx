@@ -5,6 +5,7 @@ import { I18nProvider } from '@/components/I18n';
 import { getLang, getT } from '@/lib/i18n';
 import { getTheme } from '@/lib/theme';
 import BottomNav from '@/components/BottomNav';
+import DraftOwner from '@/components/DraftOwner';
 import { navKind } from '@/lib/mode';
 import { getMe } from '@/lib/auth';
 import { actionCount, officeCount } from '@/lib/order-count';
@@ -55,6 +56,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       </head>
       <body>
         <I18nProvider lang={lang}>
+        <DraftOwner uid={me?.id ?? ''} />
         <Header />
         <main className="wrap">{children}</main>
         <footer className="ft pad"><div className="in" style={{ display: 'flex', gap: 18, flexWrap: 'wrap', justifyContent: 'space-between' }}>

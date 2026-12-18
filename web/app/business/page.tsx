@@ -42,14 +42,19 @@ export default async function Business({ searchParams }: { searchParams: Promise
   const h = await headers();
   const origin = `${h.get('x-forwarded-proto') ?? 'https'}://${h.get('host')}`;
   const owner = co.role === 'owner';
-  const [{ data: bookings }, { data: team }, { data: invites }, { data: staff }, { data: waiting }] = await Promise.all([
-    sb.from('bookings').select('*, pro:pros!bookings_pro_id_fkey(id, display_name, slug), proposed:pros!bookings_swap_proposed_pro_fkey(display_name), client:profiles!bookings_client_id_fkey(full_name, phone)')
-      .eq('company_id', co.id).not('status', 'in', '(done,cancelled)').order('created_at', { ascending: false }).limit(50),
+  // Open jobs: every job that waits for the office (no technician yet, or a visit nobody confirmed), however old, plus the
+  // newest of the others; the Jobs tab counts the first kind, so the list never shows fewer than the tab says.
+  const JOB = '*, pro:pros!bookings_pro_id_fkey(id, display_name, slug), proposed:pros!bookings_swap_proposed_pro_fkey(display_name), client:profiles!bookings_client_id_fkey(full_name, phone)';
+  const openJobs = () => sb.from('bookings').select(JOB).eq('company_id', co.id).not('status', 'in', '(done,cancelled)').order('created_at', { ascending: false });
+  const [{ data: waitingJobs }, { data: newest }, { data: team }, { data: invites }, { data: staff }, { data: waiting }] = await Promise.all([
+    openJobs().or('pro_id.is.null,status.eq.requested').limit(200),
+    openJobs().limit(50),
     sb.from('pros').select('id, display_name, slug, status, online_until').eq('company_id', co.id),
     sb.from('company_invites').select('code, role, email, expires_at, prefill, created_at, opened_at').eq('company_id', co.id).is('used_by', null).gt('expires_at', new Date().toISOString()),
     sb.rpc('company_staff_list', { cid: co.id }),
     owner ? sb.rpc('company_waiting_managers', { cid: co.id }) : Promise.resolve({ data: [] }),
   ]);
+  const bookings = [...(waitingJobs ?? []), ...(newest ?? [])].filter((b: any, i, all) => all.findIndex((x: any) => x.id === b.id) === i);
   const roleOf = new Map<string, string>(((staff ?? []) as any[]).map((m) => [m.profile_id, m.role]));
   // Owner removes anyone but themself; a manager removes technicians.
   const canRemove = (id: string) => id !== me.id && roleOf.has(id) && roleOf.get(id) !== 'owner' && (co.role === 'owner' || roleOf.get(id) === 'technician');
@@ -76,10 +81,10 @@ export default async function Business({ searchParams }: { searchParams: Promise
 
       <h3 id="jobs">{tr("Open jobs")}</h3>
       {/* Unassigned first, then visits nobody confirmed yet (audit p10): what needs the office now is on top. */}
-      {(() => { const un = (bookings ?? []).filter((b: any) => !b.pro).length; const rq = (bookings ?? []).filter((b: any) => b.pro && b.status === 'requested').length;
+      {(() => { const un = bookings.filter((b: any) => !b.pro_id).length; const rq = bookings.filter((b: any) => b.pro_id && b.status === 'requested').length;
         return (un > 0 || rq > 0) && <p className="sm" style={{ margin: '-4px 0 10px' }}>{un > 0 && <span className="badge p">{tr('Unassigned')}: {un}</span>} {rq > 0 && <span className="badge cu">{tr('To confirm')}: {rq}</span>}</p>; })()}
       <div className="list">
-        {[...(bookings ?? [])].sort((x: any, y: any) => (x.pro ? (x.status === 'requested' ? 1 : 2) : 0) - (y.pro ? (y.status === 'requested' ? 1 : 2) : 0)).map((b: any) => (
+        {[...bookings].sort((x: any, y: any) => (x.pro_id ? (x.status === 'requested' ? 1 : 2) : 0) - (y.pro_id ? (y.status === 'requested' ? 1 : 2) : 0)).map((b: any) => (
           <div key={b.id} className="card formcard">
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
               <span><span className="status">{tr(STATUS[b.status] ?? b.status)}</span>
@@ -104,7 +109,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
             {b.status === 'requested' && b.pro && <ActionForm action={setStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value="confirmed" /><button className="btn ghost sm">{tr("Confirm for the technician")}</button></ActionForm>}
           </div>
         ))}
-        {!(bookings ?? []).length && <div className="card empty">{tr("No open jobs.")}</div>}
+        {!bookings.length && <div className="card empty">{tr("No open jobs.")}</div>}
       </div>
 
       <h3 id="team" style={{ marginTop: 30 }}>{tr("Team")}</h3>

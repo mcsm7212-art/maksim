@@ -32,7 +32,8 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   await sb.from('notifications').update({ read_at: new Date().toISOString() }).eq('user_id', me.id).eq('link', `/messages/${id}`).is('read_at', null);
   const cc = c as any;
   const [{ data: msgs }, { data: bk }, { data: qs }] = await Promise.all([
-    sb.from('messages').select('id, body, photo_url, sender_id, created_at, flagged, auto').eq('conversation_id', id).order('created_at').limit(300),
+    // The newest 300 messages (read newest first, shown oldest first): a long chat opens on its latest words.
+    sb.from('messages').select('id, body, photo_url, sender_id, created_at, flagged, auto').eq('conversation_id', id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(300),
     sb.from('bookings').select('id').eq('client_id', cc.client_id).in('status', ['confirmed', 'on_the_way', 'in_progress', 'done'])
       .or(cc.pro_id ? `pro_id.eq.${cc.pro_id}` : `company_id.eq.${cc.company_id}`).limit(1),
     sb.from('quotes').select('*').eq('conversation_id', id).order('created_at'),
@@ -49,7 +50,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     snippets = (((await sb.from('pro_snippets').select('body').order('id')).data ?? []) as { body: string }[]).map((x) => x.body);
     const { data: myPrices } = await sb.from('pro_services').select('service_id, price').eq('pro_id', me.id);
     prices = Object.fromEntries((myPrices ?? []).filter((x) => x.price != null).map((x) => [x.service_id, Number(x.price)]));
-    quoteForm = <QuoteForm conv={id} licensed={Boolean(lic)} services={SERVICES.filter((s) => s.trade === pr?.trade).map((s) => ({ id: s.id, label: svcName(s, lang), name: s.name, price: prices[s.id] ?? null }))}
+    quoteForm = <QuoteForm conv={id} me={me.id} recent={quotes.map((q) => ({ title: q.title, at: q.at }))} licensed={Boolean(lic)} services={SERVICES.filter((s) => s.trade === pr?.trade).map((s) => ({ id: s.id, label: svcName(s, lang), name: s.name, price: prices[s.id] ?? null }))}
       jobs={(open ?? []).map((b: any) => ({ id: b.id, label: `${svcName(SERVICES.find((s) => s.id === b.service_id), lang) || 'Job'}${b.starts_at ? ' · ' + new Date(b.starts_at).toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric' }) : ''}` }))} />;
   }
   // "Pass the job": the latest suggestion in this chat, and the pro's own colleagues to pick from
@@ -132,7 +133,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
       {spx.sent === 'callback' && <><div className="note">✓ {tr('{name} got your call-back request with your number and convenient time. You can also write here.', { name: other })}</div>
         <NextSteps tr={tr} now={1} steps={['Request sent', 'The pro calls you back', 'You agree on the price and the day']} /></>}
       <Thread id={id} booked={(bk ?? []).length > 0 || Boolean(cc.peer_id)} quotes={quotes} role={iAmPro ? 'pro' : 'client'} quoteForm={quoteForm} snippets={snippets} askName={iAmClient && !cc.peer_id && !me.name.trim()}
-        messages={(msgs ?? []).map((m: any) => ({ id: m.id, body: m.body, photo: m.photo_url, mine: m.sender_id === me.id, at: m.created_at, flagged: m.flagged, who: other, auto: Boolean(m.auto) }))} />
+        me={me.id} messages={[...(msgs ?? [])].reverse().map((m: any) => ({ id: m.id, body: m.body, photo: m.photo_url, mine: m.sender_id === me.id, at: m.created_at, flagged: m.flagged, who: other, auto: Boolean(m.auto) }))} />
     </div></section>
   );
 }

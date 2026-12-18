@@ -1,3 +1,4 @@
+import SignOut from '@/components/SignOut';
 import Link from 'next/link';
 import ActionForm from '@/components/ActionForm';
 import { redirect } from 'next/navigation';
@@ -72,7 +73,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
       {oldPhotos.length > 0 && <PhotoCopies photos={oldPhotos} />}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div><div className="eyebrow">{tr(me.role === 'client' ? 'Client' : me.role === 'pro' ? 'Pro' : me.role === 'company' ? 'Company' : 'Admin')}</div><h2 style={{ margin: '6px 0' }}>{me.name || me.email}</h2></div>
-        <form action="/auth/signout" method="post"><button className="btn ghost sm">{tr('Sign out')}</button></form>
+        <SignOut label={tr('Sign out')} className="btn ghost sm" />
       </div>
       {/* One account, two sides (audit p9): which one the bottom bar and menu lead with. */}
       {await (async () => {

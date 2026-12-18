@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { loginHref, withQuery } from './SignInLink';
 import { useT } from './I18n';
 
@@ -40,6 +40,23 @@ export default function BottomNav({ kind, act, msgs = 0 }: { kind: Kind; act: nu
     read(); window.addEventListener('popstate', read); window.addEventListener('hashchange', read);
     return () => { window.removeEventListener('popstate', read); window.removeEventListener('hashchange', read); };
   }, [path]);
+  // A plain tap on a tab says which part of the page is open: Team sets #team, every other tab clears it (Jobs after Team
+  // is the same page without the part). A tap with a modifier key opens a new tab or window and changes nothing here.
+  const tap = (h: string) => (e: React.MouseEvent) => {
+    if (h === '/login') return withQuery(e, path, router.push);
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    setHash(h.includes('#') ? `#${h.split('#')[1]}` : '');
+  };
+  // The bar's real height (it grows with the phone's bottom safe area and the text size), for what must stay above it:
+  // the chat's message box.
+  const bar = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = bar.current; const root = document.documentElement;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const put = () => { const h = el.offsetHeight; if (h) root.style.setProperty('--bnav-h', `${h}px`); else root.style.removeProperty('--bnav-h'); };
+    put(); const barWatch = new ResizeObserver(put); barWatch.observe(el);
+    return () => { barWatch.disconnect(); root.style.removeProperty('--bnav-h'); };
+  }, []);
   // The most specific tab wins: /account/calendar lights Calendar, not Today.
   const match = (h: string, also: string[] = []) => { const base = h.split('#')[0]; return [base, ...also].filter((x) => (x === '/' ? path === '/' : path === x || path.startsWith(x + '/'))).reduce((m, x) => Math.max(m, x.length), -1); };
   const best = Math.max(...list.map(([h, , , , a]) => match(h, a)));
@@ -48,9 +65,9 @@ export default function BottomNav({ kind, act, msgs = 0 }: { kind: Kind; act: nu
   const current = (h: string, also?: string[]) => (at(h) ? 'page' as const : h.includes('#') || best < 0 || match(h, also) !== best || list.some(([o]) => at(o)) ? undefined : 'true' as const);
   const badge = (label: string, n: number) => (label === 'Messages' ? t('Messages, {n} unread', { n }) : t('{what}: {n} waiting for you', { what: t(label), n }));
   return (
-    <nav className="bnav" aria-label={t('Sections')}>
+    <nav className="bnav" aria-label={t('Sections')} ref={bar}>
       {list.map(([h, ic, label, n, also]) => (
-        <Link key={h} href={h === '/login' ? loginHref(path) : h} onClick={h === '/login' ? (e) => withQuery(e, path, router.push) : h.includes('#') ? () => setHash(`#${h.split('#')[1]}`) : undefined}
+        <Link key={h} href={h === '/login' ? loginHref(path) : h} onClick={tap(h)}
           aria-current={current(h, also)} aria-label={n ? badge(label, n) : undefined}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{I[ic]}</svg>
           <span>{t(label)}</span>{n ? <i aria-hidden>{n > 9 ? '9+' : n}</i> : null}

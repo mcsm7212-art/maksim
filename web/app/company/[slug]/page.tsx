@@ -61,7 +61,7 @@ export default async function CompanyPage({ params }: Props) {
               {team.length > 0 && <a className="btn ghost" href="#team">{tr('See the team')} ↓</a>}
             </div>
           </div>
-          <form action={startChat} style={{ maxWidth: 520, marginTop: 10 }}><input type="hidden" name="company" value={c.slug} /><button className="btn ghost" style={{ width: '100%' }}><Icon name="chat" /> {tr('Chat with the office')}</button></form>
+          <form action={startChat} data-nav style={{ maxWidth: 520, marginTop: 10 }}><input type="hidden" name="company" value={c.slug} /><button className="btn ghost" style={{ width: '100%' }}><Icon name="chat" /> {tr('Chat with the office')}</button></form>
         </div>
         <div className="sec" id="team" style={{ paddingBottom: 0 }}>
           <div className="eyebrow acc-t">{tr('Team')}</div><h2>{tr('Choose a technician')}</h2>

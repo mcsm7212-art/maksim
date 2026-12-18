@@ -29,3 +29,10 @@ Same-name sign-up: `node same-name.cjs` registers two waiting pros and two waiti
 (they must get different page addresses) and checks that accents are dropped from the address (José Peña → jose-pena).
 It also checks what the pro dashboard says about who can see the page (waiting, not approved, verified; taking jobs or
 paused) and the $1,000 rule on /join. It does not wipe the database and can run after `signup-flow.cjs`.
+
+Slow first visit: `node hydration-slow.cjs` opens eight pages in a fresh phone-sized browser while the small file of the
+error page arrives late (as on a slow phone network) and checks that no page throws React error #418 and is drawn again
+from scratch. One of them, a short address with no such pro (`/zz-not-real`), is always drawn by the browser: when a page
+calls `notFound()`, Next 15.5 sends an empty page (the live site too), so that one passes when the "not found" text shows
+without a hydration error; an address no page matches (`/zz/not/real`) is drawn on the server and checked like the rest. It guards the build-time React fix in `scripts/react-replay-fix.cjs` (`node scripts/react-replay-fix.cjs
+<file>` checks the patch on one React file).

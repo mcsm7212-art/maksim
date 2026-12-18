@@ -601,7 +601,6 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
   /* While looking at a pro or filling in a request, one bottom panel is enough: the page's own buttons replace the section tabs. */
   body:has(.stick3) .bnav,body:has(.stickybook) .bnav{display:none}
   body:has(.stick3) .stick3,body:has(.stickybook) .stickybook{bottom:0}
-  .hdr-me .ico-chat{display:none}
   /* Small links (back to a section, 'Find a pro' in an empty list, 'Work & tips') get a finger-sized tap area without changing how they look. */
   .eyebrow a,.card.empty a,h2 small a{display:inline-block;padding:12px 6px;margin:-12px -6px}
 }
@@ -1800,7 +1799,13 @@ form:has(.guest-wait) button:not([type=button]){display:none}
    office, not on a pro page where the booking bar replaces the tabs); small phones keep the emblem and drop the word
    mark, so the header fits a 320 px screen without cutting "My account". */
 @media (max-width:760px){body:has(.bnav a[href="/my-pros"]):not(:has(.stick3,.stickybook)) .hdr-me .ico-saved{display:none}}
+/* The chat icon too repeats a bottom-bar tab (Messages): it stays in the header where the booking bar replaces the tabs,
+   so a reply that comes while comparing pros or booking is still seen (navigation review 2). */
+@media (max-width:760px){body:has(.bnav):not(:has(.stick3,.stickybook)) .hdr-me .ico-chat{display:none}}
 @media (max-width:370px){.logo > span{display:none}}
+/* On a pro page the booking bar replaces the tabs, so a signed-in phone shows both ♥ and the chat icon: below 440 px the
+   word mark goes (the emblem still leads home), or the header would push the page wider than a 375-414 px screen. */
+@media (max-width:440px){body:has(.hdr-me .ico):has(.stick3,.stickybook) .logo > span{display:none}}
 /* Very short screens (a phone on its side with the keyboard open): the header scrolls away with the page. */
 @media (max-height:420px){.bar{position:relative}}
 /* Forms: a long option never makes a select wider than the screen. */
@@ -1817,8 +1822,17 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 /* "Find a pro" goes into "⋯" only on a computer or tablet header too narrow for it (phones have the Search tab). */
 .more-menu a.mm.nh-search{display:none}
 @media (min-width:761px){.bar[data-navhid~="/search"] .more-menu a.mm.nh-search{display:flex!important}}
-/* Chat: the message box stays above the phone's bottom bar, and above the keyboard while it is open (--kb, set by the chat). */
+/* Chat: the message box stays above the phone's bottom bar (--bnav-h, its measured height) and above the keyboard while
+   it is open (--kb, set by the chat). The newest message stops above the message box when the chat scrolls to it
+   (--composer-h, measured by the chat). 16 px text in the box: iPhones zoom the page into smaller text on focus. */
 .composer{position:sticky;bottom:var(--kb,0px)}
-@media (max-width:760px){body:has(.bnav) .composer{bottom:max(calc(58px + env(safe-area-inset-bottom,0px)),var(--kb,0px))}}
+.chat-end{scroll-margin-bottom:calc(var(--composer-h,0px) + var(--kb,0px) + 8px)}
+@media (max-width:760px){
+  body:has(.bnav) .composer{bottom:max(var(--bnav-h,calc(58px + env(safe-area-inset-bottom,0px))),var(--kb,0px))}
+  body:has(.bnav) .chat-end{scroll-margin-bottom:calc(var(--composer-h,0px) + max(var(--bnav-h,calc(58px + env(safe-area-inset-bottom,0px))),var(--kb,0px)) + 8px)}
+  .composer textarea,.composer input:not([type=file]):not([type=hidden]){font-size:16px}
+  /* No site footer under a phone chat (as in messaging apps): at the end of the chat the box sits right on the bottom bar. */
+  body:has(.chat .composer) footer.ft{display:none}
+}
 /* Short screens, where the header scrolls away: the steps of a long form stick to the top instead of 60 px below it. */
 @media (max-height:420px){.fsteps{top:env(safe-area-inset-top,0px)}}

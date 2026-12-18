@@ -323,7 +323,7 @@ export default async function ProPage({ params, searchParams }: Props) {
               {(pro.accepting || pro.isDemo) && <span className="mu xs cta-hint">{tr('The pro confirms the visit. Nothing is booked until then.')}</span>}
               {(pro.accepting || pro.isDemo) && <Link className="btn ghost" href={estHref}>{tr('Ask for estimate')}</Link>}
               {pro.isDemo ? <Link className="btn ghost" href={`/callback?pro=${pro.slug}&msg=1`}><Icon name="chat" /> {tr('Message {name}', { name: first })}</Link>
-                : <form action={startChat}><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton ask={pausedAsk} className="btn ghost" style={{ width: '100%' }}><Icon name="chat" /> {tr('Message {name}', { name: first })}</ConfirmButton></form>}
+                : <form action={startChat} data-nav><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton ask={pausedAsk} className="btn ghost" style={{ width: '100%' }}><Icon name="chat" /> {tr('Message {name}', { name: first })}</ConfirmButton></form>}
               <Link className="btn ghost" href={`/callback?pro=${pro.slug}`}>📞 {tr('Request a call back')}</Link>
               {phone && !callsPaused && <div className="callrow">
                 {pro.isDemo ? <span className="btn ghost off">📞 {phone}</span> : <a className="btn ghost" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>📞 {tr('Call')} {phone}</a>}
@@ -502,7 +502,7 @@ export default async function ProPage({ params, searchParams }: Props) {
         {/* The license state stays whole at the end of the line (California asks the ad to say it): on a phone held sideways the label under the name is below this bar. */}
         <span className="mu xs s3-line"><span className="s3-who">{pro.name}{selSvc ? ` · ${svcName(selSvc, lang)}` : ''}</span>{selPrice != null ? <span className="s3-keep">{'\u00a0· '}<b className="num">≈ {usd(selPrice)}</b></span> : <span className="s3-more">{'\u00a0· '}{pro.rating != null && pro.reviewCount > 0 ? `★ ${pro.rating.toFixed(1)}` : tr('New to NovaFides')}</span>}{!pro.isDemo && !pro.license && <span className={`s3-lic ${pro.licenseState === 'pending' ? 'wait' : 'none'}`}>{'\u00a0· '}{tr(pro.licenseState === 'pending' ? 'License not checked yet' : pro.licenseState === 'expired' ? 'License expired' : 'No contractor license')}</span>}</span>
         <div className="s3-btns">
-          {!pro.isDemo && <form action={startChat}><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton ask={pausedAsk} className={pro.accepting ? 'btn ghost' : 'btn'}>{tr('Message')}</ConfirmButton></form>}
+          {!pro.isDemo && <form action={startChat} data-nav><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton ask={pausedAsk} className={pro.accepting ? 'btn ghost' : 'btn'}>{tr('Message')}</ConfirmButton></form>}
           {(pro.isDemo || pro.accepting) && <Link className="btn" href={bookHref()}>{tr('Request a time')}</Link>}
         </div>
       </div>

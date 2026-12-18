@@ -21,7 +21,10 @@ export function useHoverIntent(ref: RefObject<HTMLDetailsElement | null>, openDe
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       clearTimeout(t); // a menu waiting to open on hover stays closed
       if (!el.open) return;
-      const mine = lastOpened === el || el.contains(document.activeElement);
+      // One menu only takes the focus back: the open menu opened last, or (if that one is closed already) the one the
+      // focus is in. Two menus can be open at once while one waits to close.
+      const owner = lastOpened?.open ? lastOpened : null;
+      const mine = owner ? owner === el : el.contains(document.activeElement);
       byHover = false; el.open = false;
       if (mine) el.querySelector('summary')?.focus();
     };

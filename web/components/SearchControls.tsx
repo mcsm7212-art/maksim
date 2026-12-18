@@ -20,7 +20,10 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
   const t = useT(); const router = useRouter(); const path = usePathname(); const sp = useSearchParams();
   const go = (patch: Record<string, string | null>) => {
     const p = new URLSearchParams(sp.toString());
-    Object.entries(patch).forEach(([k, v]) => (v ? p.set(k, v) : p.delete(k)));
+    // Start from what is shown now, also when it came from the remembered choice and not from the address
+    // (navigation review 2: changing one filter dropped the other remembered ones).
+    const shown: Record<string, string | null> = { sort: sort === 'best' ? null : sort, f: filters.join(',') || null, lang: lang || null, max: max || null };
+    Object.entries({ ...shown, ...patch }).forEach(([k, v]) => (v ? p.set(k, v) : p.delete(k)));
     const keep = new URLSearchParams(); ['sort', 'f', 'lang', 'max'].forEach((k) => { const v = p.get(k); if (v) keep.set(k, v); });
     try { document.cookie = `nf_sf=${encodeURIComponent(keep.toString())}; path=/; max-age=31536000; samesite=lax`; } catch { /* cookies off */ }
     p.set('sf', '1');

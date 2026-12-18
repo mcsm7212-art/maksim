@@ -64,7 +64,7 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
                   : <span className="chip">▲ <b>{p.votes}</b></span>)}
                 {p.kind === 'idea' && me?.role === 'admin' && (['planned', 'done', 'later'] as const).map((s) => (
                   <form key={s} action={ideaStatus}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="status" value={p.ideaStatus === s ? '' : s} /><button className="btn ghost sm" aria-pressed={p.ideaStatus === s}>{tr(STATUS[s])}</button></form>))}
-                {p.slug && p.proId !== me?.id && <form action={startChat}><input type="hidden" name="pro" value={p.slug} /><button className="btn ghost sm">{tr('Message {name}', { name: p.name.split(' ')[0] })}</button></form>}
+                {p.slug && p.proId !== me?.id && <form action={startChat} data-nav><input type="hidden" name="pro" value={p.slug} /><button className="btn ghost sm">{tr('Message {name}', { name: p.name.split(' ')[0] })}</button></form>}
                 {p.proId === me?.id && <form action={loungeDelete}><input type="hidden" name="id" value={p.id} /><button className="btn ghost sm">{tr('Delete')}</button></form>}
               </div>
               <div className="lreplies">

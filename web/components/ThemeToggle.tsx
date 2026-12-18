@@ -72,13 +72,20 @@ export default function ThemeToggle({ initial, inline }: { initial: Choice; inli
     const sync = (e: Event) => setChoice((e as CustomEvent<Choice>).detail);
     window.addEventListener('nf-theme', sync); return () => window.removeEventListener('nf-theme', sync);
   }, []);
-  // "System" follows the device when it switches (e.g. at sunset).
+  // "System" follows the device when it switches (e.g. at sunset). Only the remembered device theme is written: if another
+  // tab chose Light or Dark by hand meanwhile, this tab takes that choice instead of overwriting it with System.
   useEffect(() => {
     if (choice !== 'system') return;
     const mq = window.matchMedia('(prefers-color-scheme: light)');
-    const on = () => apply('system'); mq.addEventListener('change', on); return () => mq.removeEventListener('change', on);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [choice]);
+    const on = () => {
+      const saved = (document.cookie.match(/(?:^|; )theme=(\w+)/) ?? [])[1];
+      if (saved === 'light' || saved === 'dark') { setChoice(saved); document.documentElement.dataset.theme = saved; router.refresh(); return; }
+      const s = sysTheme();
+      document.cookie = `theme_sys=${s}; path=/; max-age=31536000; samesite=lax`;
+      document.documentElement.dataset.theme = s; router.refresh();
+    };
+    mq.addEventListener('change', on); return () => mq.removeEventListener('change', on);
+  }, [choice, router]);
   const cards = (
     <div className="theme-cards" role="radiogroup" aria-label={t('Appearance')}>
       {(['light', 'dark', 'system'] as Choice[]).map((c) => (

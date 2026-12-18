@@ -55,7 +55,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   const noChat = await closedToMe([...friends.map((f) => f.id), ...hIds]);
   const ChatBtn = ({ f, wide }: { f: { id: string; slug: string }; wide?: boolean }) => noChat.has(f.id)
     ? <span className="mu xs" title={tr('Does not take messages from colleagues right now')} aria-label={tr('Does not take messages from colleagues right now')}>🔕</span>
-    : <form action={startChat}><input type="hidden" name="pro" value={f.slug} /><button className="btn ghost sm" title={tr('Message')}>💬{wide ? ` ${tr('Message')}` : ''}</button></form>;
+    : <form action={startChat} data-nav><input type="hidden" name="pro" value={f.slug} /><button className="btn ghost sm" title={tr('Message')}>💬{wide ? ` ${tr('Message')}` : ''}</button></form>;
   const byTrade = new Map<string, typeof helpers>();
   for (const h of helpers) { const k = label(h.f); byTrade.set(k, [...(byTrade.get(k) ?? []), h]); }
 

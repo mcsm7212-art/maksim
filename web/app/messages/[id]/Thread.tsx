@@ -18,37 +18,74 @@ function Linked({ text }: { text: string }) {
 const CONTACT = /(\d{3}[\s.)-]*\d{3}[\s.-]*\d{4})|([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})|(https?:\/\/|www\.)/i;
 type Msg = { id: number; body: string; photo: string | null; mine: boolean; at: string; flagged: boolean; who: string; auto?: boolean };
 
-export default function Thread({ id, messages, booked, quotes = [], role = 'client', quoteForm, snippets = [], askName = false }: { id: string; messages: Msg[]; booked: boolean; quotes?: QuoteView[]; role?: 'client' | 'pro'; quoteForm?: React.ReactNode; askName?: boolean; snippets?: string[] }) {
+// The unsent message of one chat and one account, kept in this browser. `sending` marks a message on its way: if the page
+// is left or reloaded before the answer, the next visit checks whether it arrived before offering the text again.
+type Sent = { text: string; photos: string[]; at: number };
+type Draft = { text?: string; photos?: string[]; sending?: Sent };
+const readDraft = (k: string): Draft | null => { try { return JSON.parse(localStorage.getItem(k) || 'null') as Draft | null; } catch { return null; } };
+const saveDraft = (k: string, d: Draft) => {
+  try { if ((d.text ?? '').trim() || d.photos?.length) localStorage.setItem(k, JSON.stringify(d)); else localStorage.removeItem(k); } catch { /* storage full or off */ }
+};
+// What is left of the text once `sent` went out: words typed after pressing Send stay; a text changed in the middle stays whole.
+const restOf = (cur: string, sent: string) => (!sent.trim() ? cur : cur === sent ? '' : cur.startsWith(sent) ? cur.slice(sent.length).trimStart() : cur);
+const afterSend = (d: Draft, s: Sent): Draft => ({ text: restOf(d.text ?? '', s.text), photos: (d.photos ?? []).filter((u) => !s.photos.includes(u)) });
+
+export default function Thread({ id, me, messages, booked, quotes = [], role = 'client', quoteForm, snippets = [], askName = false }: { id: string; me: string; messages: Msg[]; booked: boolean; quotes?: QuoteView[]; role?: 'client' | 'pro'; quoteForm?: React.ReactNode; askName?: boolean; snippets?: string[] }) {
   const router = useRouter(); const t = useT(); const lang = useLang();
   const [text, setText] = useState('');
   const [photos, setPhotos] = useState<{ url: string; preview: string }[]>([]);
-  // An unsent message (text and attached photos) is kept in this browser for this chat: it comes back after opening
-  // another page or a reload, and is forgotten once sent (navigation review: chat text was lost on leaving the page).
-  const dkey = `nf_msg_${id}`; const loaded = useRef(false);
+  // An unsent message (text and attached photos) is kept in this browser for this chat and this account: it comes back after
+  // opening another page or a reload, and is forgotten once sent (navigation review: chat text was lost on leaving the page).
+  // It is written on every change, so leaving the page right after typing keeps the last letters too.
+  const dkey = `nf_msg_${me}_${id}`; const loaded = useRef(false); const sending = useRef<Sent | null>(null);
+  const msgsNow = useRef(messages); msgsNow.current = messages;
   useEffect(() => {
-    try {
-      const d = JSON.parse(localStorage.getItem(dkey) || 'null') as { text?: string; photos?: string[] } | null;
-      if (d?.text) setText(d.text.slice(0, 4000));
-      if (Array.isArray(d?.photos)) setPhotos(d.photos.filter((u) => typeof u === 'string' && u.startsWith('http')).slice(0, 6).map((u) => ({ url: u, preview: u })));
-    } catch { /* no draft */ }
+    let d = readDraft(dkey);
+    if (d?.sending) {
+      // Sent just before the page was left: if it arrived (my message with the same words or photo, not older than the send
+      // minus a few minutes for a clock that is off), only what was typed after it is still a draft.
+      const s = d.sending;
+      const arrived = msgsNow.current.some((m) => m.mine && Date.parse(m.at) >= s.at - 300000 && ((s.text.trim() && m.body.trim() === s.text.trim()) || (m.photo && s.photos.includes(m.photo))));
+      d = arrived ? afterSend(d, s) : { text: d.text, photos: d.photos };
+      saveDraft(dkey, d);
+    }
+    if (d?.text) setText(d.text.slice(0, 4000));
+    if (Array.isArray(d?.photos)) setPhotos(d.photos.filter((u) => typeof u === 'string' && u.startsWith('http')).slice(0, 6).map((u) => ({ url: u, preview: u })));
     loaded.current = true;
   }, [dkey]);
   useEffect(() => {
-    if (!loaded.current) return;
-    const h = setTimeout(() => {
-      try { if (text.trim() || photos.length) localStorage.setItem(dkey, JSON.stringify({ text, photos: photos.map((p) => p.url) })); else localStorage.removeItem(dkey); } catch { /* storage full or off */ }
-    }, 300);
-    return () => clearTimeout(h);
+    if (loaded.current) saveDraft(dkey, { text, photos: photos.map((p) => p.url), ...(sending.current ? { sending: sending.current } : {}) });
   }, [dkey, text, photos]);
+  async function send(f: FormData) {
+    const s: Sent = { text: String(f.get('body') ?? ''), photos: f.getAll('photo_url').map(String), at: Date.now() };
+    sending.current = s; saveDraft(dkey, { ...(readDraft(dkey) ?? { text: s.text, photos: s.photos }), sending: s });
+    let r: { error?: string } | undefined;
+    try { r = await sendMessage(f); } catch { r = { error: 'Could not send. Please try again.' }; }
+    sending.current = null;
+    // Done even when the person already left the chat (this keeps running): the stored draft loses what was sent.
+    const d = readDraft(dkey);
+    if (r?.error) { if (d) saveDraft(dkey, { text: d.text, photos: d.photos }); setErr(t(r.error)); return; }
+    if (d) saveDraft(dkey, afterSend(d, s));
+    setText((cur) => restOf(cur, s.text)); setPhotos((cur) => cur.filter((p) => !s.photos.includes(p.url))); setErr(null);
+    router.refresh();
+  }
   // Phones: the composer sits above the bottom bar (CSS) and, while the keyboard is open, above the keyboard: --kb is
-  // how much of the screen's bottom the keyboard covers (the visual viewport is shorter than the window).
-  const formRef = useRef<HTMLFormElement>(null);
+  // how much of the screen's bottom the keyboard covers (the visual viewport is shorter than the window). --composer-h
+  // lets the newest message stop above the composer when the chat scrolls to it, instead of under it.
+  const formRef = useRef<HTMLFormElement>(null); const wrapRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const vv = window.visualViewport; const f = formRef.current;
-    if (!vv || !f) return;
-    const fit = () => { const kb = vv.scale > 1.01 ? 0 : Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)); f.style.setProperty('--kb', `${kb}px`); };
+    const vv = window.visualViewport; const w = wrapRef.current;
+    if (!vv || !w) return;
+    const fit = () => { const kb = vv.scale > 1.01 ? 0 : Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)); w.style.setProperty('--kb', `${kb}px`); };
     fit(); vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
     return () => { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); };
+  }, []);
+  useEffect(() => {
+    const f = formRef.current; const w = wrapRef.current;
+    if (!f || !w || typeof ResizeObserver === 'undefined') return;
+    const size = () => w.style.setProperty('--composer-h', `${Math.ceil(f.getBoundingClientRect().height)}px`);
+    size(); const sizeWatch = new ResizeObserver(size); sizeWatch.observe(f);
+    return () => sizeWatch.disconnect();
   }, []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -63,7 +100,12 @@ export default function Thread({ id, messages, booked, quotes = [], role = 'clie
     setBusy(false);
   }
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => { const t = setInterval(() => router.refresh(), 5000); return () => clearInterval(t); }, [router]);
+  // New messages every 5 seconds; the first look comes sooner, so the header and bottom-bar counters drop the messages this
+  // visit just marked as read (the page marks them while the shared header was already drawn).
+  useEffect(() => {
+    const soon = setTimeout(() => router.refresh(), 1200); const every = setInterval(() => router.refresh(), 5000);
+    return () => { clearTimeout(soon); clearInterval(every); };
+  }, [router]);
   // Jump to the newest message only when the person is already at the bottom or just wrote it; otherwise
   // (reading older messages, filling in a quote) keep the page still and offer a button instead.
   const atEnd = useRef(true); const first = useRef(true); const total = messages.length + quotes.length; const seen = useRef(total);
@@ -77,9 +119,18 @@ export default function Thread({ id, messages, booked, quotes = [], role = 'clie
     if (first.current || atEnd.current || (added > 0 && lastMine)) { first.current = false; end.current?.scrollIntoView({ block: 'end' }); setFresh(0); }
     else if (added > 0) setFresh((n) => n + added);
   }, [total, lastMine]);
+  // Photos in the chat load after the jump to the newest message and push it down, under the message box: follow them
+  // while the person stays at the end (scrolling up stops it).
+  useEffect(() => {
+    const w = wrapRef.current; if (!w) return;
+    const late = [...w.querySelectorAll<HTMLImageElement>('.list img')].filter((i) => !i.complete);
+    const follow = () => { if (atEnd.current) end.current?.scrollIntoView({ block: 'end' }); };
+    late.forEach((i) => i.addEventListener('load', follow, { once: true }));
+    return () => late.forEach((i) => i.removeEventListener('load', follow));
+  }, [total]);
   const warn = !booked && CONTACT.test(text);
   return (
-    <>
+    <div ref={wrapRef} className="chat">
       <div className="list" style={{ gap: 8, marginBottom: 14 }}>
         {[...messages.map((m) => ({ at: m.at, m, q: null as QuoteView | null })), ...quotes.map((q) => ({ at: q.at, m: null as Msg | null, q }))].sort((a, b) => a.at.localeCompare(b.at)).map(({ m, q }) => q ? <QuoteCard key={`q${q.id}`} q={q} role={role} /> : m && (
           <div key={m.id} style={{ alignSelf: m.mine ? 'flex-end' : 'flex-start', maxWidth: '82%' }}>
@@ -91,10 +142,10 @@ export default function Thread({ id, messages, booked, quotes = [], role = 'clie
           </div>
         ))}
         {!messages.length && !quotes.length && <p className="mu">{t('Describe the job, ask about price or time. You can send photos.')}</p>}
-        <div ref={end} />
+        <div ref={end} className="chat-end" />
       </div>
       {quoteForm && <div style={{ marginBottom: 10 }}>{quoteForm}</div>}
-      <form ref={formRef} action={async (f) => { const r = await sendMessage(f); if (r?.error) { setErr(t(r.error)); return; } setText(''); setPhotos([]); try { localStorage.removeItem(dkey); } catch { /* storage off */ } router.refresh(); }} className="list composer" style={{ gap: 8, background: 'var(--bg)', paddingBlock: 10 }}>
+      <form ref={formRef} action={send} className="list composer" style={{ gap: 8, background: 'var(--bg)', paddingBlock: 10 }}>
         {fresh > 0 && <button type="button" className="btn sm newmsg" onClick={() => end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' })}>↓ {fresh === 1 ? t('New message') : t('{n} new messages', { n: fresh })}</button>}
         <input type="hidden" name="id" value={id} />
         {photos.map((p) => <input key={p.url} type="hidden" name="photo_url" value={p.url} />)}
@@ -115,6 +166,6 @@ export default function Thread({ id, messages, booked, quotes = [], role = 'clie
           <button className="btn" disabled={busy}>{t('Send')}</button>
         </div>
       </form>
-    </>
+    </div>
   );
 }

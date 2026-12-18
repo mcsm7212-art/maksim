@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useT } from './I18n';
-import { LIST_RE, readHist } from './RouteMemory';
+import { HIST_CAP, LIST_RE, readHist } from './RouteMemory';
 
 /**
  * The list of pros this pro page was opened from, counting back through pro pages only (list → pro → a similar pro):
@@ -24,11 +24,19 @@ function fromList(): { url: string; steps: number; exact: boolean } | null {
     }
     return null;
   }
+  // Other browsers: the pages of this tab as RouteMemory recorded them. The way back is exact only when both the current
+  // entry and the list have a known place in the tab's history (entries without a key in between, such as a #part link
+  // followed on a pro page, are counted by the difference); otherwise the link opens the list again.
   const m = readHist(); const k = (history.state as { nfk?: string } | null)?.nfk;
-  let key: string | null | undefined = k; let steps = 0;
+  let key: string | null | undefined = k; let steps = 0; let capped = history.length >= HIST_CAP;
+  try { capped ||= sessionStorage.getItem('nf_hcap') === '1'; } catch { capped = true; }
   if (!key) { try { key = sessionStorage.getItem('nf_curk'); } catch { key = null; } }
+  const here = k ? m[k] : undefined;
   for (let e = key ? m[key] : undefined; e && steps < 6; e = e.p ? m[e.p] : undefined, steps++) {
-    if (steps > 0 && LIST_RE.test(e.u)) return { url: e.u, steps, exact: !!k && history.length > steps };
+    if (steps > 0 && LIST_RE.test(e.u)) {
+      const exact = !capped && typeof here?.i === 'number' && typeof e.i === 'number' && here.i > e.i && here.i < history.length;
+      return { url: e.u, steps: exact ? here!.i! - e.i! : steps, exact };
+    }
     if (steps > 0 && !e.u.startsWith('/pro/')) break;
   }
   return null;

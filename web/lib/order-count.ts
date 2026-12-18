@@ -15,6 +15,7 @@ export const actionCount = cache(async (uid: string): Promise<number> => {
  *  yet, or a visit nobody confirmed). The client/pro count above leaves out jobs that wait for a technician. */
 export const officeCount = cache(async (companyId: string): Promise<number> => {
   if (!isLive()) return 0;
-  const { data } = await (await supabaseServer()).from('bookings').select('pro_id, status').eq('company_id', companyId).not('status', 'in', '(done,cancelled)').limit(200);
-  return (data ?? []).filter((b) => !b.pro_id || b.status === 'requested').length;
+  const { count } = await (await supabaseServer()).from('bookings').select('id', { count: 'exact', head: true }).eq('company_id', companyId)
+    .not('status', 'in', '(done,cancelled)').or('pro_id.is.null,status.eq.requested');
+  return count ?? 0;
 });

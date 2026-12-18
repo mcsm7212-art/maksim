@@ -2780,5 +2780,6 @@ const ES: Record<string, string> = {
 "Messages, {n} unread": "Mensajes, {n} sin leer",
 "{what}: {n} waiting for you": "{what}: {n} esperan su respuesta",
 "Search by job, symptom or trade": "Busque por trabajo, problema u oficio",
+"Name": "Nombre",
 };
 export default ES;

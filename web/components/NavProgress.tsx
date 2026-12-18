@@ -20,15 +20,22 @@ export default function NavProgress() {
     // Only a form that opens another page starts the bar (a search, the role switch, sign out): a form that saves on the
     // same page (a message, a setting) shows its own "saving" state, and the bar would run on for 12 s after it was done.
     // React renders a form whose action is a function with action="javascript:…" (or "" and POST for a server action).
+    // A server-action form that opens another page when it is done (start a chat, accept a quote) is marked data-nav.
+    // Heard on the window after the page's own handlers, so a form they stopped (a sign-in code checked in the page,
+    // a form that saves in place) does not start it.
+    const start = () => { setState('run'); clearTimeout(timer.current); timer.current = setTimeout(() => setState('idle'), 12000); };
     const onSubmit = (e: SubmitEvent) => {
       const f = e.target as HTMLFormElement; const by = e.submitter as HTMLButtonElement | null;
+      if (f.target === '_blank') return;
+      if (f.hasAttribute('data-nav')) { start(); return; }
       const act = by?.getAttribute('formaction') ?? f.getAttribute('action') ?? '';
       const get = (by?.getAttribute('formmethod') ?? f.getAttribute('method') ?? 'get').toLowerCase() === 'get';
-      if (e.defaultPrevented || act.startsWith('javascript:') || (!get && !act) || f.target === '_blank') return;
-      setState('run'); clearTimeout(timer.current); timer.current = setTimeout(() => setState('idle'), 12000);
+      if (e.defaultPrevented || act.startsWith('javascript:') || (!get && !act)) return;
+      start();
     };
-    document.addEventListener('click', onClick, true); document.addEventListener('submit', onSubmit, true);
-    return () => { document.removeEventListener('click', onClick, true); document.removeEventListener('submit', onSubmit, true); };
+    // A page opened by the page's own code (a search suggestion) announces itself with this event.
+    document.addEventListener('click', onClick, true); window.addEventListener('submit', onSubmit); window.addEventListener('nf-nav', start);
+    return () => { document.removeEventListener('click', onClick, true); window.removeEventListener('submit', onSubmit); window.removeEventListener('nf-nav', start); };
   }, []);
   useEffect(() => {
     setState((s) => (s === 'run' ? 'done' : s));

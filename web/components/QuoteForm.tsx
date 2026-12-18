@@ -11,8 +11,9 @@ type Opt = { id: string; label: string; name?: string; price?: number | null };
 type Extra = { service: string; booking: string; includes: string; notes: string; duration: string; valid_until: string };
 const NONE: Extra = { service: '', booking: '', includes: '', notes: '', duration: '', valid_until: '' };
 const FRESH: QuoteLine[] = [{ kind: 'labor', label: '', amount: 0 }, { kind: 'material', label: '', amount: 0 }];
+type QDraft = { title?: string; lines?: QuoteLine[]; ex?: Partial<Extra>; sending?: { title: string; at: number } };
 /** Pro writes a quote right in the chat: lines (labor, materials, trip, urgency, discount), what is included, how long it is valid. */
-export default function QuoteForm({ conv, services, jobs, licensed = true }: { conv: string; services: Opt[]; jobs: Opt[]; licensed?: boolean }) {
+export default function QuoteForm({ conv, me, recent = [], services, jobs, licensed = true }: { conv: string; me: string; recent?: { title: string; at: string }[]; services: Opt[]; jobs: Opt[]; licensed?: boolean }) {
   const t = useT(); const lang = useLang();
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<QuoteLine[]>(FRESH);
@@ -20,25 +21,43 @@ export default function QuoteForm({ conv, services, jobs, licensed = true }: { c
   const [title, setTitle] = useState('');
   const [ex, setEx] = useState<Extra>(NONE);
   const x = (k: keyof Extra) => ({ value: ex[k], onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setEx({ ...ex, [k]: e.target.value }) });
-  // A half-written quote is kept in this browser (per chat) and comes back after leaving the chat or a reload,
-  // until it is sent (navigation review: unsaved quotes were lost when the pro went to check a price).
-  const key = `nf_quote_${conv}`; const loaded = useRef(false);
+  // A half-written quote is kept in this browser (per chat and per account) and comes back after leaving the chat or a
+  // reload, until it is sent (navigation review: unsaved quotes were lost when the pro went to check a price). It is written
+  // on every change. While a quote is on its way the draft carries `sending`: if the page was left or reloaded before the
+  // answer, the next visit drops the draft when that quote is in the chat.
+  const key = `nf_quote_${me}_${conv}`; const loaded = useRef(false);
+  const recentNow = useRef(recent); recentNow.current = recent;
   useEffect(() => {
     try {
-      const d = JSON.parse(localStorage.getItem(key) || 'null') as { title?: string; lines?: QuoteLine[]; ex?: Partial<Extra> } | null;
+      let d = JSON.parse(localStorage.getItem(key) || 'null') as QDraft | null;
+      if (d?.sending) {
+        const s = d.sending;
+        const arrived = recentNow.current.some((q) => q.title.trim() === s.title.trim() && Date.parse(q.at) >= s.at - 300000);
+        if (arrived) { localStorage.removeItem(key); d = null; } else { delete d.sending; localStorage.setItem(key, JSON.stringify(d)); }
+      }
       if (d) { setTitle(d.title ?? ''); if (Array.isArray(d.lines) && d.lines.length) setLines(d.lines.slice(0, 20)); setEx({ ...NONE, ...d.ex }); setOpen(true); }
     } catch { /* no draft */ }
     loaded.current = true;
   }, [key]);
   useEffect(() => {
     if (!loaded.current) return;
-    const id = setTimeout(() => {
-      const empty = !title.trim() && lines.every((l) => !l.label.trim() && !l.amount) && Object.values(ex).every((v) => !v);
-      try { if (!open || empty) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify({ title, lines, ex })); } catch { /* storage full or off */ }
-    }, 300);
-    return () => clearTimeout(id);
+    const empty = !title.trim() && lines.every((l) => !l.label.trim() && !l.amount) && Object.values(ex).every((v) => !v);
+    try {
+      if (!open || empty) localStorage.removeItem(key);
+      else { const was = JSON.parse(localStorage.getItem(key) || 'null') as QDraft | null; localStorage.setItem(key, JSON.stringify({ title, lines, ex, ...(was?.sending ? { sending: was.sending } : {}) })); }
+    } catch { /* storage full or off */ }
   }, [key, open, title, lines, ex]);
-  const sent = () => { try { localStorage.removeItem(key); } catch { /* storage off */ } setTitle(''); setLines(FRESH); setEx(NONE); };
+  const forget = () => { try { localStorage.removeItem(key); } catch { /* storage off */ } };
+  const sent = () => { forget(); setTitle(''); setLines(FRESH); setEx(NONE); };
+  // Sending: mark the draft, and forget it as soon as the server says the quote went out, even if the pro already left the
+  // chat (this keeps running; the form's own success step would not run then).
+  const send = async (p: Parameters<typeof sendQuote>[0], f: FormData) => {
+    try { const d = JSON.parse(localStorage.getItem(key) || 'null') as QDraft | null; if (d) localStorage.setItem(key, JSON.stringify({ ...d, sending: { title: String(f.get('title') ?? ''), at: Date.now() } })); } catch { /* storage off */ }
+    const r: Awaited<ReturnType<typeof sendQuote>> = await sendQuote(p, f).catch(() => ({ error: 'Could not send. Please try again.' }));
+    if (r?.ok) forget();
+    else try { const d = JSON.parse(localStorage.getItem(key) || 'null') as QDraft | null; if (d?.sending) { delete d.sending; localStorage.setItem(key, JSON.stringify(d)); } } catch { /* storage off */ }
+    return r;
+  };
   // Choosing a service from my price list writes the job name and my price into the quote; both stay editable.
   const fromPrice = (id: string) => { const sv = services.find((x) => x.id === id); if (!sv) return;
     if (!title.trim()) setTitle(sv.name ?? sv.label);
@@ -46,7 +65,7 @@ export default function QuoteForm({ conv, services, jobs, licensed = true }: { c
   const set = (i: number, patch: Partial<QuoteLine>) => setLines(lines.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   if (!open) return <button type="button" className="btn ghost sm" onClick={() => setOpen(true)}>🧾 {t('Send a quote')}</button>;
   return (
-    <ActionForm action={sendQuote} className="card formcard quoteform" okText onOk={sent}>
+    <ActionForm action={send} className="card formcard quoteform" okText onOk={sent}>
       <input type="hidden" name="conv" value={conv} />
       <b>🧾 {t('Quote')}</b>
       <input className="inp" name="title" required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('What job? e.g. “Replace shower cartridge”')} aria-label={t('Job')} />

@@ -29,7 +29,7 @@ export default function QuoteCard({ q, role, inOrder }: { q: QuoteView; role: 'c
       {q.notes && <div className="sm"><span className="mu">{t('May need a separate agreement')}:</span> {q.notes}</div>}
       {q.validUntil && <div className="mu xs">{t('Valid until')} {q.validUntil}</div>}
       {q.status === 'sent' && role === 'client' && <div className="chips">
-        <form action={acceptQuote}><input type="hidden" name="id" value={q.id} /><input type="hidden" name="conv" value={q.conv} /><button className="btn sm">✓ {t('Accept quote')}</button></form>
+        <form action={acceptQuote} data-nav><input type="hidden" name="id" value={q.id} /><input type="hidden" name="conv" value={q.conv} /><button className="btn sm">✓ {t('Accept quote')}</button></form>
         <form action={declineQuote}><input type="hidden" name="id" value={q.id} /><input type="hidden" name="conv" value={q.conv} /><button className="btn ghost sm">{t('Decline')}</button></form>
         <span className="mu xs" style={{ alignSelf: 'center' }}>{t('Accepting agrees on the price. You pick the time next.')}</span>
       </div>}

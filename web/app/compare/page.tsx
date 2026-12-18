@@ -53,7 +53,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
     return runs.map((r) => (r.length > 2 ? `${dayName(r[0])}–${dayName(r[r.length - 1])}` : r.map(dayName).join(', '))).join(', ');
   };
   // No data → "Ask" (audit p6), not a silent dash.
-  const ask = (p: Pro) => (p.isDemo ? <span className="mu">—</span> : <form action={startChat}><input type="hidden" name="pro" value={p.slug} /><button className="linkbtn xs">{tr('Ask the pro')} →</button></form>);
+  const ask = (p: Pro) => (p.isDemo ? <span className="mu">—</span> : <form action={startChat} data-nav><input type="hidden" name="pro" value={p.slug} /><button className="linkbtn xs">{tr('Ask the pro')} →</button></form>);
   const offers = (p: Pro) => !svc || p.services.some((x) => x.id === svc.id);
   const latest = pros.reduce((z, p) => (lastHour(p) > z ? lastHour(p) : z), '');
   const anyWeekend = pros.some((p) => days(p).some((d) => d === 0 || d === 6));
