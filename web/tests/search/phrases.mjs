@@ -98,6 +98,14 @@ const CASES = [
   ['basement is filling with water', 'FLOOD'], ['reventó la tubería', 'FLOOD'], ['se me reventó una tubería', 'FLOOD'], ['hay agua por todas partes', 'FLOOD'],
   ['нас затапливает', 'FLOOD'], ['нас топят соседи', 'FLOOD'], ['с потолка льётся вода', 'FLOOD'],
   ['check gas leak detector, it is beeping', 'GAS'], ['датчик газа, кажется, сломался, пищит', 'GAS'], ['el detector de gas no funciona y huele a gas', 'GAS'],
+  // ninth review: a valve that leaks gas, propane, sulfur, a check that found a leak, hot outlets, water out of the ceiling
+  ['травит газовый кран', 'GAS'], ['газовый кран травит', 'GAS'], ['my gas stove smells like sulfur', 'GAS'], ['gas leak check found a leak', 'GAS'],
+  ['my new gas leak detection system is going off', 'GAS'], ['my new gas leak detector found a leak', 'GAS'], ['I smell propane in my kitchen', 'GAS'],
+  ['se me escapa el gas de la estufa', 'GAS'], ['на кухне пахнет тухлыми яйцами', 'GAS'], ['my water heater smells like rotten eggs', 'GAS'],
+  ['the pilot light is out and I smell gas', 'GAS'],
+  ['el enchufe funciona pero echa humo', 'ELEC'], ['burning power strip', 'ELEC'], ['the outlet is very hot', 'ELEC'], ['розетка сильно греется', 'ELEC'],
+  ['греется розетка', 'ELEC'], ['el enchufe se calienta', 'ELEC'],
+  ['water is coming out of my ceiling', 'FLOOD'], ['с потолка вода льётся', 'FLOOD'],
 ];
 // planned work that only sounds like danger: no warning at all
 const CALM = ['install flood-light', 'install flood-sensor', 'instalar alarma de humo cerca del enchufe', 'замена щита и дымового датчика',
@@ -126,7 +134,11 @@ const CALM = ['install flood-light', 'install flood-sensor', 'instalar alarma de
   'install gas line leak sensor', 'gas line leak detector installation', 'gas line leak test', 'need to replace a leaking gas water heater', 'из плиты не идёт газ',
   'el enchufe funciona pero el foco del baño se fundió', 'instalar alarmas de inundación', 'установка датчика потопа', 'у нас плохо топят',
   'нужно подключить горячий провод к выключателю', 'install ceiling fan', 'replace recessed lights', 'junction box replacement',
-  'gas leak sensor is broken', 'gas leak sensor is not going off', 'датчик утечки газа не работает', 'проверить датчик утечки газа', 'el detector de gas no funciona'];
+  'gas leak sensor is broken', 'gas leak sensor is not going off', 'датчик утечки газа не работает', 'проверить датчик утечки газа', 'el detector de gas no funciona',
+  'поменять датчик утечки газа', 'сколько стоит датчик утечки газа', 'how much is a gas leak detector', 'install a ceiling fan and smoke/CO detector',
+  'install smoke and CO alarm and ceiling fan', 'gas line leak test found no leaks', "my gas leak detector didn't find a leak", 'install propane leak detector',
+  'instalar enchufe para el calentador de agua caliente', 'hot water smells like rotten eggs', 'el agua huele a huevo podrido', 'вода пахнет тухлыми яйцами',
+  "no gas smell but the stove won't light", 'газовый кран не пропускает', 'the hot wire is loose'];
 let bad = 0;
 for (const [q, want] of CASES) {
   if (want === 'GAS') { const ok = gasDanger(q); if (!ok) bad++; console.log(`${ok ? 'ok ' : 'BAD'} ${q} → ${ok ? 'gas warning' : 'no gas warning'}`); continue; }
