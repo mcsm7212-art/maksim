@@ -2345,6 +2345,7 @@ update public.pros set business_name = 'Colic Care',
     || 'Getting my license was the next step, but I still haven''t passed. '
     || 'Getting my license was the first step, but I was denied twice. '
     || 'Getting my license was the first step, but I am still unlicensed. '
+    || 'Getting my license was the first step, but I''m unlicensed for now. '
     || 'Getting a contractor license took me three years and I still don''t have it. '
     || 'Gas work requires a plumbing license. I can show you mine once its issued. '
     || 'Gas work requires a plumbing license. We have ours next month. '
