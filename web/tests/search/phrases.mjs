@@ -106,6 +106,17 @@ const CASES = [
   ['el enchufe funciona pero echa humo', 'ELEC'], ['burning power strip', 'ELEC'], ['the outlet is very hot', 'ELEC'], ['розетка сильно греется', 'ELEC'],
   ['греется розетка', 'ELEC'], ['el enchufe se calienta', 'ELEC'],
   ['water is coming out of my ceiling', 'FLOOD'], ['с потолка вода льётся', 'FLOOD'],
+  // tenth review (regressions of the ninth): a water heater or the house that smells, a hot outlet said other ways
+  ['El calentador de agua huele a huevo podrido', 'GAS'], ['No hot water and the house smells like rotten eggs', 'GAS'],
+  ['нет горячей воды и в доме пахнет тухлыми яйцами', 'GAS'], ['газовый кран пропускает', 'GAS'],
+  ['El enchufe de la cocina está muy caliente', 'ELEC'], ['El enchufe está cada vez más caliente', 'ELEC'], ['el enchufe no funciona pero sale humo', 'ELEC'],
+  // eleventh review: an alarm that won't stop, no smoke but heat, the garage that smells
+  ["Gas leak alarm won't stop, need help", 'GAS'], ['No hot water now the garage has a rotten egg smell', 'GAS'], ['need a plumber, gas leak detector found a leak', 'GAS'],
+  ["Outlet isn't smoking but it's extremely hot", 'ELEC'], ['розетка не искрит, но сильно греется', 'ELEC'], ['розетка не искрит, но плавится', 'ELEC'],
+  ['El enchufe no echa chispas pero se calienta mucho', 'ELEC'], ['no sparks and smoke from the outlet', 'ELEC'],
+  // twelfth review: "without sparks" can mean they always come; an alarm that keeps going off after a check
+  ['my gas leak detector shows no leaks but keeps going off', 'GAS'], ["can't plug anything into the outlet without sparks", 'ELEC'],
+  ["I can't use the outlet without smoke coming out", 'ELEC'], ['no puedo conectar nada sin chispas', 'ELEC'], ['розеткой невозможно пользоваться без искр', 'ELEC'],
 ];
 // planned work that only sounds like danger: no warning at all
 const CALM = ['install flood-light', 'install flood-sensor', 'instalar alarma de humo cerca del enchufe', 'замена щита и дымового датчика',
@@ -138,7 +149,14 @@ const CALM = ['install flood-light', 'install flood-sensor', 'instalar alarma de
   'поменять датчик утечки газа', 'сколько стоит датчик утечки газа', 'how much is a gas leak detector', 'install a ceiling fan and smoke/CO detector',
   'install smoke and CO alarm and ceiling fan', 'gas line leak test found no leaks', "my gas leak detector didn't find a leak", 'install propane leak detector',
   'instalar enchufe para el calentador de agua caliente', 'hot water smells like rotten eggs', 'el agua huele a huevo podrido', 'вода пахнет тухлыми яйцами',
-  "no gas smell but the stove won't light", 'газовый кран не пропускает', 'the hot wire is loose'];
+  "no gas smell but the stove won't light", 'газовый кран не пропускает', 'the hot wire is loose',
+  'газовая колонка пропускает воду', "gas leak test showed no leaks but the pilot light won't stay lit", 'hot water has a sulfur odor',
+  'Need a propane leak detector for my RV', 'Need a gas leak detector', 'El enchufe no funciona pero no sale humo', 'outlet not working, no sparks or smoke',
+  'розетка не искрит, но не работает', 'instalar enchufe para agua caliente',
+  'hot water in my apartment smells like rotten eggs', 'well water is cloudy and smells like rotten eggs', 'вода в квартире пахнет тухлыми яйцами',
+  'el agua de mi casa huele a huevo podrido', 'necesito un detector de gas', 'outlet near the stove which is hot',
+  "my CO detector won't stop chirping every 60 seconds", 'my hot water started smelling like rotten eggs', 'hot water is starting to smell like rotten eggs',
+  'el agua del fregadero huele a huevo podrido', 'вода после фильтра пахнет тухлыми яйцами', 'вода стала пахнуть тухлыми яйцами'];
 let bad = 0;
 for (const [q, want] of CASES) {
   if (want === 'GAS') { const ok = gasDanger(q); if (!ok) bad++; console.log(`${ok ? 'ok ' : 'BAD'} ${q} → ${ok ? 'gas warning' : 'no gas warning'}`); continue; }
