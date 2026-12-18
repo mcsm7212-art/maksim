@@ -2768,5 +2768,8 @@ const RU: Record<string, string> = {
 "Your own services were not saved. The ones saved before are kept. Check their names and prices.": "Ваши услуги не сохранились. Прежние остались как были. Проверьте их названия и цены.",
 "Your profile is saved, but your own services were not. Open Edit profile and add them again.": "Профиль сохранён, а свои услуги — нет. Откройте «Редактировать профиль» и добавьте их снова.",
 "A category above has this name: its jobs are shown there. Rename this one or remove it.": "Категория выше уже называется так: её работы показаны там. Переименуйте эту или удалите её.",
+"No contractor license": "Без лицензии подрядчика",
+"License not checked yet": "Лицензия ещё не проверена",
+"License expired": "Лицензия истекла",
 };
 export default RU;

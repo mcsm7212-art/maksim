@@ -490,7 +490,15 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   {const pc=await b.newContext({...devices['iPhone 13']});const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);const tag=ph.locator('.pf-hero .hchip .lic-tag.none:has-text("No contractor license")');
    const bb=await tag.boundingBox(),vh=ph.viewportSize().height;if(!bb||bb.y<0||bb.y+bb.height>vh)throw new Error('the no-license label is not on the first phone screen: '+JSON.stringify(bb)+' / '+vh);
    const fb=await ph.locator('.pf-hero .figcol').boundingBox();if(!fb||bb.x+bb.width>fb.x+1)throw new Error('the no-license label runs under the photo on a phone: '+JSON.stringify(bb)+' / photo '+JSON.stringify(fb));
-   if(await ph.locator('.tchips .lic-tag').count())throw new Error('the no-license label is shown twice on the page');await pc.close();}
+   if(await ph.locator('.tchips .lic-tag').count())throw new Error('the no-license label is shown twice on the page');
+   // ...and not hidden under the bar fixed at the bottom of the screen
+   const sb=await ph.locator('.stick3').boundingBox();if(!sb||bb.y+bb.height>sb.y)throw new Error('the no-license label is under the bottom bar: '+JSON.stringify(bb)+' / bar '+JSON.stringify(sb));await pc.close();}
+  // the bottom bar says it too, whole, also on phones held sideways (where the label under the name is below the bar or the screen)
+  for(const dn of ['iPhone 13','iPhone 13 landscape','iPhone SE landscape','Pixel 5 landscape']){const pc=await b.newContext({...devices[dn]});const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);
+   const lic=ph.locator('.stick3 .s3-lic.none');const vs=ph.viewportSize();const lb=await lic.boundingBox();
+   const whole=await lic.evaluate((e)=>e.scrollWidth<=e.clientWidth+1&&e.getBoundingClientRect().right<=e.parentElement.getBoundingClientRect().right+1).catch(()=>false);
+   if(!lb||lb.y<0||lb.y+lb.height>vs.height||lb.x<0||lb.x+lb.width>vs.width||!whole||!/No contractor license/.test(await lic.textContent()))throw new Error(dn+': the bottom bar does not show the whole "No contractor license": '+JSON.stringify(lb)+' / '+JSON.stringify(vs)+' whole='+whole);
+   await pc.close();}
   const ld=JSON.parse(await nl.locator('script[type="application/ld+json"]').first().textContent());if(ld.name!=="Nick's Fix-It Shop"||ld.founder?.name!=='Nick Solo')throw new Error('structured data: '+ld.name+' / '+JSON.stringify(ld.founder));
   const vc=await (await nl.request.get(B+'/api/vcard/'+sl)).text();if(!vc.includes("ORG:Nick's Fix-It Shop"))throw new Error('vCard has no business name');
   await nl.goto(B+'/search?trade=plumbing');const card=nl.locator('a.card.pc:has-text("Nick\'s Fix-It Shop")').first();if(!(await card.count()))throw new Error('business name not on the search card');
@@ -529,8 +537,9 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
    await mn.locator('.cs-cat').nth(1).locator('button:has-text("Add a job")').click();
    await mn.locator('.cs-cat').nth(1).locator('input[name=custom_name]').fill('Gutter cleaning');await mn.locator('.cs-cat').nth(1).locator('input[name=custom_price]').fill('200');
    const groups=async()=>(await mn.$$eval('.cs-cat',(els)=>els.map((e)=>(e.querySelector('.cs-cat-h input')?.value??'')+':'+[...e.querySelectorAll('input[name=custom_name]')].map((x)=>x.value).join('+')))).join('|');
-   // Codex review 21: what the form sends (each job with its category's name), not only what the page shows
-   const sent=async()=>(await mn.$$eval('.cs-row',(rs)=>rs.map((r)=>r.querySelector('input[name=custom_name]').value+'='+r.querySelector('input[name=custom_cat]').value))).join('|');
+   // Codex reviews 21 and 23: what the form would send (FormData, paired by position as the server does, and marked as changed so
+   // the server saves it), not what the boxes show
+   const sent=async()=>mn.$eval('.cs-row',(r)=>{const fd=new FormData(r.closest('form'));const n=fd.getAll('custom_name'),c=fd.getAll('custom_cat');return (fd.get('custom_edit')==='1'?'':'(not marked as changed) ')+n.map((x,i)=>x+'='+(c[i]??'?')).join('|');});
    const cat1=mn.locator('.cs-cat-h input').first();await cat1.fill('Gutters');await mn.waitForSelector('.cs-cat-msg:has-text("A category above has this name")');
    // Codex review 22: while the two names are the same, both jobs are shown and sent under the first one (the hidden field too)
    if(await groups()!=='Gutters:Shingle repair+Gutter cleaning|Gutters:')throw new Error('two categories with one name are not shown as one: '+await groups());

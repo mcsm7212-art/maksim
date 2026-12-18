@@ -2768,5 +2768,8 @@ const ES: Record<string, string> = {
 "Your own services were not saved. The ones saved before are kept. Check their names and prices.": "Sus servicios propios no se guardaron. Los guardados antes se mantienen. Revise sus nombres y precios.",
 "Your profile is saved, but your own services were not. Open Edit profile and add them again.": "Su perfil está guardado, pero sus propios servicios no. Abra Editar perfil y agréguelos de nuevo.",
 "A category above has this name: its jobs are shown there. Rename this one or remove it.": "Una categoría de arriba tiene este nombre: sus trabajos se muestran allí. Cambie el nombre de esta o elimínela.",
+"No contractor license": "Sin licencia de contratista",
+"License not checked yet": "Licencia aún sin verificar",
+"License expired": "Licencia vencida",
 };
 export default ES;

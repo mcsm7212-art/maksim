@@ -252,13 +252,19 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu
 .stick3{position:fixed;left:0;right:0;bottom:0;z-index:25;background:rgba(17,17,19,.96);backdrop-filter:blur(12px);border-top:1px solid var(--line);padding:12px max(16px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));display:none;justify-content:space-between;align-items:center;gap:12px}
 .stick3 .big{font-family:var(--fd);font-weight:700;font-size:28px}
 .stick3{flex-wrap:wrap;row-gap:6px}
-.stick3 .s3-line{flex-basis:100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stick3 .s3-line{flex-basis:100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:baseline}
+.stick3 .s3-line>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* the name gives way first to the rating, then to itself; the price and the license state never shrink */
+.stick3 .s3-who{flex:0 1 auto}.stick3 .s3-more{flex:0 8 auto}.stick3 .s3-keep,.stick3 .s3-lic{flex:none}
+.stick3 .s3-lic.none{color:var(--ink)}.stick3 .s3-lic.wait{color:var(--cu-l)}
 .stick3 .s3-line b{color:var(--ink);font-size:13px}
 .stick3 .s3-btns{display:flex;gap:10px;flex:1;min-width:0}
 .stick3 .s3-btns>*{flex:1;min-width:0;display:flex}
 .stick3 .s3-btns>*:last-child{flex:1.5}
 .stick3 .s3-btns .btn{width:100%;justify-content:center;min-height:46px}
 @media (max-width:760px){.stick3{display:flex}}
+/* A wide phone held sideways (short screen): the same bar, on one row, so the license state is on the first screen there too. */
+@media (min-width:761px) and (max-height:480px) and (orientation:landscape){.stick3{display:flex;flex-wrap:nowrap}.stick3 .s3-line{flex:1 1 0}.stick3 .s3-btns{flex:0 0 min(380px,46%)}body:has(.stick3){padding-bottom:84px}}
 /* company banner */
 .cban{border-radius:24px;overflow:hidden;position:relative;padding:28px;margin-top:22px;background:radial-gradient(90% 140% at 100% 0%,color-mix(in srgb,var(--acc) 45%,transparent),transparent 60%),var(--pcard);border:1px solid var(--pline)}
 .cmono{width:74px;height:74px;border-radius:18px;display:grid;place-items:center;font-family:var(--fd);font-weight:800;font-size:28px;background:var(--acc);color:#fff}

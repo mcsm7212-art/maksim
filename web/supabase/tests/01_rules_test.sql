@@ -2258,6 +2258,79 @@ select pg_temp.ok((select bio like 'I hold a valid driver''s license class B.%' 
   from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
   '"LicNo", a license with "is active / current", "…means hiring me", if-clauses ending in an offer and "…and I am one" are refused; a driver''s license class, a story and referrals pass (0071)');
 update public.pros set bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
+-- Codex review 23: the pro's own license in other words ("My California plumbing license covers all plumbing work", "My
+-- plumbing license and insurance are available upon request"), a license named and then held in the same or the next
+-- sentence ("Gas work requires a plumbing license, and I have one", "...a state license, which I hold", "...and I have
+-- one on file", "...which I've got", "...and mine's active", "Gas work requires a C-36 license. Mine is active"), a needed
+-- trade the pro has ("Gas work needs a licensed plumber, and I have one on staff", "...; mine is active"), the pro as the
+-- required trade ("..., and that's me", "which I am", ": me", "I'm one you can trust"), the pro's own business after a
+-- comma, colon or bracket ("...: I Fix It Plumbing, my own business", "called On Time Plumbing (my business)"), the pro's
+-- crews in the plural ("our licensed and insured crews"), "our Two Brothers Plumbing company", "Before my contractor
+-- license, I was a handyman" and a license class with a number word ("C-36 Number 1045001", "C36No1045001",
+-- "c36-number-1045001", "Class B Number 1045001") are refused. A license that is pending, applied for, not yet held or not
+-- active ("mine is still pending", "which I have applied for", "which I have yet to get", "mine isn't active"), someone
+-- else's crew ("my licensed electrician and his crew"), a license the pro works toward ("I'm studying for my contractor
+-- license", "I'm working toward a contractor license"), the pro's own plumber ("Gas work needs a licensed plumber; mine is
+-- Joe at ABC Plumbing"), "I have one" two sentences later (about something else) and a long honest paragraph pass.
+-- Accepted limit: a plain business name after a colon with no word about the pro ("I recommend a licensed plumber: For Less
+-- Plumbing") passes; the page always shows the "No contractor license" label next to the pro's name.
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare t text; begin
+  foreach t in array array['Bay Plumbing C-36 Number 1045001', 'Bay Plumbing C36No1045001', 'C-36 Number 1045001', 'Class B Number 1045001',
+                           'B No 1045001'] loop
+    begin update public.pros set business_name = t where id = auth.uid();
+      raise exception 'FAIL: business name % passed', t;
+    exception when others then if sqlerrm not like '%license claim: business%' then raise; end if; end;
+  end loop;
+  foreach t in array array['bay-c36no1045001', 'c36no-1045001', 'c36-number-1045001'] loop
+    begin perform public.set_handle(t);
+      raise exception 'FAIL: handle % passed', t;
+    exception when others then if sqlerrm not like '%license claim: handle%' then raise; end if; end;
+  end loop;
+end $$;
+do $$ declare t text; begin
+  foreach t in array array['My California plumbing license covers all plumbing work.', 'My California plumbing license is good through 2027.',
+                           'My plumbing license and insurance are available upon request.', 'Our license covers gas work.',
+                           'Gas work requires a plumbing license, and I have one.', 'Permit jobs require a C-36 license, and I have one.',
+                           'Gas work requires a state license, which I hold.', 'A license is required for gas work, and I have one.',
+                           'Permit jobs require a contractor license, and I have one on file.',
+                           'Permit jobs require a contractor license, and I have one and insurance.',
+                           'Gas work requires a contractor license, and I have a valid one.',
+                           'Permit jobs require a contractor license, which I''ve got.', 'Permit jobs require a contractor license, and mine''s active.',
+                           'Gas work requires a plumbing license. I have one.', 'Gas work requires a C-36 license. Mine is active.',
+                           'Gas work needs a licensed plumber, and I have one on staff.', 'Gas work needs a licensed plumber; mine is active.',
+                           'I recommend a licensed plumber, and I have one on staff.',
+                           'Licensed plumber required for gas work, and that''s me.', 'Licensed plumber required for gas work, which I am.',
+                           'Licensed plumber required for gas work: me.', 'Licensed plumber required for gas work, and I''m one you can trust.',
+                           'Gas work requires a licensed plumber. I''m one right here.', 'I work with licensed plumbers. I''m one you can count on.',
+                           'If a job needs a licensed plumber, I''ll refer you to our Two Brothers Plumbing company.',
+                           'If a job needs a licensed plumber, I''ll refer you to our Two Brothers Plumbing crew.',
+                           'I recommend our licensed and insured crews.', 'I recommend my licensed plumbing crews.',
+                           'I recommend a licensed plumber: I Fix It Plumbing, my own business.',
+                           'I recommend a licensed plumber (I Fix It Plumbing, my company).',
+                           'I recommend a licensed plumber called On Time Plumbing (my business).',
+                           'I recommend a licensed plumber called On Time Plumbing.', 'Before my contractor license, I was a handyman.',
+                           'Class B Number 1045001'] loop
+    begin update public.pros set bio = t where id = auth.uid();
+      raise exception 'FAIL: claim % passed', t;
+    exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end;
+  end loop;
+end $$;
+update public.pros set business_name = 'Number One Plumbing',
+  bio = 'Permit jobs require a contractor license; mine is still pending. Permit jobs require a contractor license, which I have applied for. '
+    || 'I''m studying for my contractor license. Permit jobs require a contractor license. I''m a handyman. I have one van. '
+    || 'My license isn''t active. My license hasn''t been issued yet. I explain the license rules to every client. I do small repairs. '
+    || 'Need a ladder? I have one.',
+  experience = 'Permit jobs require a contractor license, which I have yet to get. Permit jobs require a contractor license; mine isn''t active. '
+    || 'I work with my licensed electrician and his crew. I work with my licensed plumber and his team. '
+    || 'I''m working toward a contractor license. Gas work needs a licensed plumber; mine is Joe at ABC Plumbing. '
+    || 'My license application is pending. Need a ladder? I have one. My business license is current.'
+  where id = auth.uid();
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select business_name = 'Number One Plumbing' and bio like 'Permit jobs require a contractor license; mine is still pending.%'
+  and experience like '%My business license is current.' from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
+  '"My California plumbing license covers...", a license named and then held ("and I have one", "which I hold", "mine''s active"), "I have one on staff", "that''s me", the pro''s own business after a colon or bracket, "our licensed crews" and "C-36 Number 1045001" are refused; a pending or not-yet-held license, "his crew", "studying for my contractor license", "mine is Joe at ABC Plumbing" and a long honest paragraph pass (0071)');
+update public.pros set business_name = null, bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
 -- Codex review 22: the round-21 exceptions were too wide. "...a company / an employee of mine", "...who, like me, have a
 -- valid plumbing license", a business name after a colon, a dash or a bracket ("...a licensed plumber: All City Plumbing",
 -- "- Sam Fixes", "(Sam Fixes)", "...named Sam Fixes"), the pro's family business ("our father and son team", "our mom and pop
