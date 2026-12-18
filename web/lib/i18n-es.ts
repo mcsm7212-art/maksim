@@ -2766,5 +2766,7 @@ const ES: Record<string, string> = {
 "Languages: list only the languages you speak, in ordinary letters (for example: English, Spanish). This field cannot say “licensed”, “contractor”, “bonded” or “CSLB”.": "Idiomas: escriba solo los idiomas que habla, con letras normales (por ejemplo: English, Spanish). Este campo no puede decir “licensed”, “contractor”, “bonded” ni “CSLB”.",
 "A price must be under $1,000,000. Check the prices of your own services.": "El precio debe ser menor de $1,000,000. Revise los precios de sus servicios propios.",
 "Your own services were not saved. The ones saved before are kept. Check their names and prices.": "Sus servicios propios no se guardaron. Los guardados antes se mantienen. Revise sus nombres y precios.",
+"Your profile is saved, but your own services were not. Open Edit profile and add them again.": "Su perfil está guardado, pero sus propios servicios no. Abra Editar perfil y agréguelos de nuevo.",
+"A category above has this name: its jobs are shown there. Rename this one or remove it.": "Una categoría de arriba tiene este nombre: sus trabajos se muestran allí. Cambie el nombre de esta o elimínela.",
 };
 export default ES;

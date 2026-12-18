@@ -2214,6 +2214,116 @@ select pg_temp.ok((select slug = 'sam-fixes' from public.pros where id = '000000
   and not exists (select 1 from public.pro_handles where handle = 'sam-fixes')
   and not exists (select 1 from public.pros where id = '00000000-0000-0000-0000-0000000002b5'),
   'set_handle and a new profile lock the addresses they check, so two at the same moment cannot share one (0071)');
+-- Codex review 19: "LicNo" glued to the number, a license class or "my license" with a word for its state ("is active",
+-- "current"), an advert after "Working with a licensed plumber means… / is easy with us", an if-clause whose main clause
+-- is an offer ("I'm the one other plumbers recommend", "I'll take care of it so you don't have to find someone else",
+-- "I'm not afraid to take the job", "I send a crew", "I recommend booking me", "I don't take the job lightly"), "…and I
+-- am one"; a driver's license class, a story about the experience, a referral after "If a job needs a CSLB license",
+-- "pass it on to", "I recommend hiring a licensed contractor" pass
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare t text; begin
+  foreach t in array array['Bay Plumbing LicNo. 1045001', 'CA LICNO 1045001', 'licno-1045001'] loop
+    begin update public.pros set business_name = t where id = auth.uid();
+      raise exception 'FAIL: business name % passed', t;
+    exception when others then if sqlerrm not like '%license claim: business%' then raise; end if; end;
+  end loop;
+end $$;
+do $$ declare t text; begin
+  foreach t in array array['Bay Plumbing LicNo. 1045001', 'My C-36 license is active.', 'My California Class B license is active.', 'My California C-36 license is current.',
+                           'Active C-36 license.', 'C-36 license since 2010.', 'My license is active.', 'Working with a licensed plumber means hiring me.',
+                           'Working with a licensed plumber means choosing us.', 'Working with a licensed plumber is easy with us.',
+                           'When a CSLB license is required, I''m the one other plumbers recommend.',
+                           'If a CSLB license is required, I''ll take care of it so you don''t have to find someone else.',
+                           'If a CSLB license is required, I''m not afraid to take the job.', 'If a CSLB license is required, I send a crew.',
+                           'If a CSLB license is required, I recommend booking me.', 'If a CSLB license is required, I don''t take the job lightly.',
+                           'I work with licensed plumbers and I am one.', 'I passed the exam for licensed plumbers.', 'Highly recommended licensed plumber.',
+                           'Working with us means working with a licensed plumber.', 'If a CSLB license is required, I recommend myself.',
+                           'If a CSLB license is required, I refer it out or you can try hiring me.',
+                           'If a CSLB license is required, I refer it out or you can try booking me.', 'Customers recommend a licensed plumber: Sam Fixes.',
+                           'If a CSLB license is required, I do it myself, I refer only the permit paperwork.',
+                           'Working with a licensed plumber is important, call me today!'] loop
+    begin update public.pros set bio = t where id = auth.uid();
+      raise exception 'FAIL: claim % passed', t;
+    exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end;
+  end loop;
+end $$;
+update public.pros set bio = 'I hold a valid driver''s license class B. If a job needs a CSLB license, I refer it to a licensed plumber.',
+  experience = 'My experience working with licensed contractors in San Jose has been invaluable. I pass bigger jobs on to a licensed plumber. '
+    || 'I recommend hiring a licensed contractor for bigger jobs. If the job needs a contractor license, I send it to a licensed contractor. '
+    || 'I refer jobs that need a license to a licensed electrician. I work with licensed plumbers; I''m not one. '
+    || 'Working with licensed plumbers has been a great learning experience.'
+  where id = auth.uid();
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select bio like 'I hold a valid driver''s license class B.%' and experience like 'My experience working with licensed contractors%'
+  from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
+  '"LicNo", a license with "is active / current", "…means hiring me", if-clauses ending in an offer and "…and I am one" are refused; a driver''s license class, a story and referrals pass (0071)');
+update public.pros set bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
+-- Codex review 19: every page of the site is a reserved address (photo, feed, my-home...), for set_handle and the admin
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare t text; begin
+  foreach t in array array['photo', 'feed', 'my-home', 'services', 'social', 'orders', 'compare', 'neighbors'] loop
+    begin perform public.set_handle(t); raise exception 'FAIL: the address % of a page was taken', t;
+    exception when others then if sqlerrm not like 'handle: this address is reserved%' then raise; end if; end;
+  end loop;
+end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000000ad');
+do $$ begin update public.pros set slug = 'community' where id = '00000000-0000-0000-0000-0000000002b1';
+  raise exception 'FAIL: the admin gave a pro the address of a page'; exception when unique_violation then null; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select slug = 'sam-fixes' from public.pros where id = '00000000-0000-0000-0000-0000000002b1'), 'every page of the site (photo, feed, my-home...) is a reserved short address (0071)');
+-- Codex review 19: a deleted profile's addresses (the current one and the old ones) stay taken without a pro, so a
+-- printed card or QR code never leads to someone else
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000002c1','c1n@x','{}'), ('00000000-0000-0000-0000-0000000002c2','c2n@x','{}');
+select pg_temp.act('00000000-0000-0000-0000-0000000002c1');
+insert into public.pros (id, slug, display_name, trade) values (auth.uid(), 'gone-pro-old', 'Gone Pro', 'handyman');
+select public.set_handle('gone-pro');
+select pg_temp.act(null); reset role;
+delete from auth.users where id = '00000000-0000-0000-0000-0000000002c1';
+select pg_temp.ok((select count(*) = 2 and bool_and(pro_id is null) from public.pro_handles where handle in ('gone-pro', 'gone-pro-old'))
+  and not exists (select 1 from public.pros where id = '00000000-0000-0000-0000-0000000002c1'),
+  'a deleted profile''s current and old addresses stay, without a pro (0071)');
+select pg_temp.act('00000000-0000-0000-0000-0000000002c2');
+do $$ begin insert into public.pros (id, slug, display_name, trade) values (auth.uid(), 'gone-pro', 'Other Pro', 'handyman');
+  raise exception 'FAIL: a new profile took a deleted pro''s address'; exception when unique_violation then null; end $$;
+insert into public.pros (id, slug, display_name, trade) values (auth.uid(), 'other-pro-c2', 'Other Pro', 'handyman');
+do $$ declare t text; begin
+  foreach t in array array['gone-pro', 'gone-pro-old'] loop
+    begin perform public.set_handle(t); raise exception 'FAIL: took the deleted pro''s address %', t;
+    exception when others then if sqlerrm not like 'handle: this address is taken%' then raise; end if; end;
+  end loop;
+end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000000ad');
+do $$ begin update public.pros set slug = 'gone-pro-old' where id = '00000000-0000-0000-0000-0000000002c2';
+  raise exception 'FAIL: the admin gave a pro a deleted pro''s address'; exception when unique_violation then null; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select slug = 'other-pro-c2' from public.pros where id = '00000000-0000-0000-0000-0000000002c2')
+  and (select count(*) = 2 and bool_and(pro_id is null) from public.pro_handles where handle in ('gone-pro', 'gone-pro-old')),
+  'a deleted pro''s addresses are not given to anyone: not to a new profile, not with set_handle, not by the admin (0071)');
+-- Codex review 19: own services are replaced in one step: a refused new one ($1,500 without a license) changes nothing
+-- and the saved ones stay exactly as they were; a good list replaces them in its order
+select pg_temp.act('00000000-0000-0000-0000-0000000002c2');
+select public.replace_custom_services('[{"name":"Old job one","price":100,"category":null},{"name":"Old job two","price":200.5,"category":null}]'::jsonb);
+do $$ begin perform public.replace_custom_services('[{"name":"New job","price":50},{"name":"Big new job","price":1500}]'::jsonb);
+  raise exception 'FAIL: a $1,500 own service was saved without a license'; exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+do $$ begin perform public.replace_custom_services('[{"name":"Fine new job","price":50},{"name":"Sh1t new job","price":60}]'::jsonb);
+  raise exception 'FAIL: a rude own service was saved'; exception when others then if sqlerrm not like 'inappropriate words%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select string_agg(name || '=' || price, ',' order by id) = 'Old job one=100.00,Old job two=200.50'
+  from public.pro_custom_services where pro_id = '00000000-0000-0000-0000-0000000002c2'),
+  'a refused own service changes nothing: the saved ones stay exactly as they were (0071)');
+select pg_temp.act('00000000-0000-0000-0000-0000000002c2');
+select public.replace_custom_services('[{"name":"Second list A","price":75,"category":"Repairs"},{"name":"Second list B","price":null,"category":" "}]'::jsonb);
+do $$ begin perform public.replace_custom_services((select jsonb_agg(jsonb_build_object('name', 'Job number ' || g, 'price', 10)) from generate_series(1, 61) g));
+  raise exception 'FAIL: 61 own services'; exception when others then if sqlerrm not like 'custom service limit%' then raise; end if; end $$;
+do $$ begin perform public.replace_custom_services('{"name":"Not a list"}'::jsonb);
+  raise exception 'FAIL: not a list'; exception when others then if sqlerrm not like 'custom service limit%' then raise; end if; end $$;
+select pg_temp.act(null);
+do $$ begin perform public.replace_custom_services('[]'::jsonb);
+  raise exception 'FAIL: a visitor replaced own services'; exception when others then if sqlerrm not like 'permission denied%' then raise; end if; end $$;
+reset role;
+select pg_temp.ok((select string_agg(name || '=' || coalesce(price::text, '-') || '=' || coalesce(category, '-'), ',' order by id) = 'Second list A=75.00=Repairs,Second list B=-=-'
+  from public.pro_custom_services where pro_id = '00000000-0000-0000-0000-0000000002c2'),
+  'a good list replaces the own services in its order; more than 60, not a list or a visitor are refused (0071)');
 -- 0071: the admin cannot approve a company without a CSLB number, and a checked company keeps one
 insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000002b4','b4n@x','{}');
 insert into public.companies (slug, name, trade, status, owner_id) values ('old-b4', 'Old Team Repairs', 'handyman', 'pending', '00000000-0000-0000-0000-0000000002b4');

@@ -2766,5 +2766,7 @@ const RU: Record<string, string> = {
 "Languages: list only the languages you speak, in ordinary letters (for example: English, Spanish). This field cannot say “licensed”, “contractor”, “bonded” or “CSLB”.": "Языки: укажите только языки, на которых вы говорите, обычными буквами (например: English, Spanish). В этом поле нельзя писать «licensed», «contractor», «bonded» или «CSLB».",
 "A price must be under $1,000,000. Check the prices of your own services.": "Цена должна быть меньше $1 000 000. Проверьте цены своих услуг.",
 "Your own services were not saved. The ones saved before are kept. Check their names and prices.": "Ваши услуги не сохранились. Прежние остались как были. Проверьте их названия и цены.",
+"Your profile is saved, but your own services were not. Open Edit profile and add them again.": "Профиль сохранён, а свои услуги — нет. Откройте «Редактировать профиль» и добавьте их снова.",
+"A category above has this name: its jobs are shown there. Rename this one or remove it.": "Категория выше уже называется так: её работы показаны там. Переименуйте эту или удалите её.",
 };
 export default RU;

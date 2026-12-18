@@ -386,12 +386,37 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
    await s2.click('button:has-text("Add your own service")');await s2.locator('input[name=custom_name]').last().fill('Garbage disposal swap');await s2.locator('input[name=custom_price]').last().fill('180');await s2.waitForTimeout(400);
    await s.fill('textarea[name=bio]','Faucets and leaks.');await s.click('button:has-text("Save changes")');await s.waitForSelector('.okmsg',{timeout:15000});await s.waitForTimeout(500);
    if(sql("select string_agg(name||' '||price::int, ', ') from pro_custom_services where pro_id=(select id from pros where display_name='Max Solo')")!=='Water softener service 450')throw new Error('the other tab\'s own service was saved without Save there');
-   await s2.reload();await s2.waitForTimeout(1500);
+   await s2.reload();await s2.waitForFunction(()=>[...document.querySelectorAll('input[name=custom_name]')].some((e)=>e.value==='Garbage disposal swap'),null,{timeout:10000}).catch(()=>{});
    const names=await s2.locator('input[name=custom_name]').evaluateAll((els)=>els.map((e)=>e.value));
    if(!names.includes('Garbage disposal swap'))throw new Error('a save in one tab deleted the own service another tab had added: '+names.join('|'));
   }finally{await s2.close().catch(()=>{});sql(`update pros set bio='${bioKeep4.replace(/'/g,"''")}' where display_name='Max Solo'`);await s.evaluate(()=>{for(const k of ['','_custom','_photo','_map','_work','_trade'])localStorage.removeItem('nf_draft_pro-edit'+k);}).catch(()=>{});}
  }
  step('a save in one tab does not delete own services another tab added and did not save yet');
+ // Codex review 19: a tab left open that did not change own services does not put its older list back over one saved
+ // since in another tab, also after that tab saved its own change before
+ {const bioKeep5=sql("select coalesce(bio,'') from pros where display_name='Max Solo'");const s2=await s.context().newPage();
+  const own=()=>sql("select string_agg(name||' '||price::int, ', ' order by id) from pro_custom_services where pro_id=(select id from pros where display_name='Max Solo')");
+  const until=async(f,what)=>{for(let i=0;i<60;i++){if(f())return;await s.waitForTimeout(250);}throw new Error('timed out: '+what);};
+  const bio=()=>sql("select coalesce(bio,'') from pros where display_name='Max Solo'");
+  try{
+   await s.goto(B+'/account/profile');await s2.goto(B+'/account/profile');
+   await s2.click('button:has-text("Add your own service")');await s2.locator('input[name=custom_name]').last().fill('Garbage disposal swap');await s2.locator('input[name=custom_price]').last().fill('180');
+   await s2.click('button:has-text("Save changes")');await until(()=>own()==='Water softener service 450, Garbage disposal swap 180','tab 2 saves its own service: '+own());
+   await s2.waitForSelector('.okmsg',{timeout:15000});
+   await s.fill('textarea[name=bio]','Faucets, leaks and disposals.');await s.click('button:has-text("Save changes")');await until(()=>bio()==='Faucets, leaks and disposals.','tab 1 saves the description');
+   await s.waitForSelector('.okmsg',{timeout:15000});
+   if(own()!=='Water softener service 450, Garbage disposal swap 180')throw new Error('a save in a tab left open put its older own-services list back: '+own());
+   await s.reload();await s.waitForFunction(()=>[...document.querySelectorAll('input[name=custom_name]')].some((e)=>e.value==='Garbage disposal swap'),null,{timeout:10000});
+   await s.click('button:has-text("Add your own service")');await s.locator('input[name=custom_name]').last().fill('Tub caulking');await s.locator('input[name=custom_price]').last().fill('120');
+   await s.click('button:has-text("Save changes")');await until(()=>own()==='Water softener service 450, Garbage disposal swap 180, Tub caulking 120','tab 1 saves a new own service: '+own());
+   await s2.fill('textarea[name=bio]','Faucets and disposals.');await s2.click('button:has-text("Save changes")');await until(()=>bio()==='Faucets and disposals.','tab 2 saves the description');
+   await s2.waitForTimeout(300);
+   if(own()!=='Water softener service 450, Garbage disposal swap 180, Tub caulking 120')throw new Error('a tab that saved its own services before put its list back over a newer one: '+own());
+  }finally{await s2.close().catch(()=>{});sql(`update pros set bio='${bioKeep5.replace(/'/g,"''")}' where display_name='Max Solo'`);
+   sql("delete from pro_custom_services where name in ('Garbage disposal swap','Tub caulking') and pro_id=(select id from pros where display_name='Max Solo')");
+   await s.evaluate(()=>{for(const k of ['','_custom','_photo','_map','_work','_trade'])localStorage.removeItem('nf_draft_pro-edit'+k);}).catch(()=>{});}
+ }
+ step('a tab left open with an older own-services list does not put it back over one saved in another tab (also after its own save)');
  await s.goto(B+'/account/profile');await s.waitForSelector('.sa-map.leaflet-container');await s.fill('.sa-bar input','Redwood City');await s.click('.sa-bar button:has-text("Find")');await s.waitForFunction(()=>(document.querySelector('input[name=service_polygon]')?.value||'').length>10);
  await s.click('.sa button:has-text("Bigger area")');await s.click('.sa button:has-text("Bigger area")');await s.waitForTimeout(800);await s.locator('.sa-mid').first().click({timeout:60000});await s.waitForFunction(()=>JSON.parse(document.querySelector('input[name=service_polygon]').value).length===9);
  await s.click('button:has-text("Save changes")');await s.waitForTimeout(1500);

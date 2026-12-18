@@ -275,7 +275,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
             ))}
           </details>
         ))}
-        <CustomServices key={trade === 'other' ? 'own' : 'std'} grouped={trade === 'other'} initial={I?.custom ?? []} licensed={licensed || licWait} waiting={licWait} draftKey={`nf_draft_${edit ? 'pro-edit' : 'pro-new'}_custom`} />
+        <CustomServices key={trade === 'other' ? 'own' : 'std'} grouped={trade === 'other'} initial={I?.custom ?? []} licensed={licensed || licWait} waiting={licWait} draftKey={`nf_draft_${edit ? 'pro-edit' : 'pro-new'}_custom`} saved={state?.saved ? state : undefined} />
       </div>
 
       <div className="card formcard" data-step={tt('Working hours')} style={{ scrollMarginTop: 150 }}>

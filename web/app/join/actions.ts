@@ -92,16 +92,11 @@ function licenseProblem(services: { service_id: string; price?: number | null }[
 // A price the database keeps (under $1,000,000): checked before anything is saved, so a typo never loses the services.
 const customPriceProblem = (custom: { price: number | null }[]) =>
   custom.some((c) => (c.price ?? 0) >= 1000000) ? 'A price must be under $1,000,000. Check the prices of your own services.' : null;
-/** Replaces the pro's own services. If the new ones are refused, the old ones are put back and the error is returned. */
-async function saveCustom(sb: Awaited<ReturnType<typeof supabaseServer>>, uid: string, custom: { name: string; price: number | null }[]): Promise<string | null> {
-  const { data: old } = await sb.from('pro_custom_services').select('name, price, category').eq('pro_id', uid).order('id');
-  const { error: e1 } = await sb.from('pro_custom_services').delete().eq('pro_id', uid);
-  if (e1) return e1.message;
-  if (!custom.length) return null;
-  const { error: e2 } = await sb.from('pro_custom_services').insert(custom.map((c) => ({ ...c, pro_id: uid })));
-  if (!e2) return null;
-  if (old?.length) await sb.from('pro_custom_services').insert(old.map((c) => ({ ...c, pro_id: uid })));
-  return e2.message;
+/** Replaces the pro's own services in one step (public.replace_custom_services): when a new one is refused, nothing
+ * changes and the saved ones stay as they were. Returns the error. */
+async function saveCustom(sb: Awaited<ReturnType<typeof supabaseServer>>, custom: { name: string; price: number | null; category: string | null }[]): Promise<string | null> {
+  const { error } = await sb.rpc('replace_custom_services', { items: custom });
+  return error ? error.message : null;
 }
 
 export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState> {
@@ -180,12 +175,14 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   // the company's license, but only once the company itself is verified (the database says which license counts).
   const worksUnder = joined ? ((await sb.rpc('pro_license_no', { p: me.id })).data as string | null) : null;
   if (services.length) await sb.from('pro_services').insert(services.map((s) => { const wait = !worksUnder && needsLicense(s); return { ...s, pro_id: me.id, active: !wait, needs_approval: wait }; }));
-  await saveCustom(sb, me.id, custom);
+  // Rarely refused here (the form checks names, prices and the license first): the profile is saved anyway, and the
+  // account page says the own services need to be added again.
+  const own = custom.length && (await saveCustom(sb, custom)) ? '&own=failed' : '';
   if (work.length) await sb.from('pro_photos').insert(work.map((url) => ({ pro_id: me.id, url })));
   await sb.from('availability_rules').insert(hoursOf(f, [1, 2, 3, 4, 5]).map((h) => ({ ...h, pro_id: me.id })));
   if (me.role === 'client') await sb.rpc('become', { new_role: 'pro' });
-  if (joinErr) redirect(`/account?joined=pro&team=${encodeURIComponent(joinErr.message.replace(/^invite /, ''))}`);
-  redirect(joined ? '/account?joined=team' : '/account?joined=pro');
+  if (joinErr) redirect(`/account?joined=pro&team=${encodeURIComponent(joinErr.message.replace(/^invite /, ''))}${own}`);
+  redirect((joined ? '/account?joined=team' : '/account?joined=pro') + own);
 }
 
 // Working hours from the form: each day may have its own hours (start_N / end_N), else the common start / end.
@@ -213,7 +210,10 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
   if (name.length < 3) return { error: 'Enter your name as clients will see it.' };
   if (hoursOf(f, null).some((h) => h.end_time <= h.start_time)) return { error: 'Set your working days and hours.' };
   const wp2 = wordsProblem(f); if (wp2) return { error: wp2 };
-  const custom = customOf(f);
+  // Own services are saved only when they were changed on this page: a page left open in another tab (with the list as
+  // it was then) must not put back an older list over one saved since (custom_edit comes from the services box).
+  const customEdited = f.get('custom_edit') === '1';
+  const custom = customEdited ? customOf(f) : [];
   // The license the pro works under now: their own checked one, or their company's once the company is verified.
   // An own number being checked, or a company being checked, lets license jobs be added; they wait until then.
   const licOk = Boolean((await sb.rpc('pro_license_no', { p: me.id })).data);
@@ -261,7 +261,7 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
     const { error: e2 } = await sb.from('pro_services').upsert(services.map((x) => { const wait = !licOk && needsLicense(x); return { ...x, pro_id: me.id, active: !wait, needs_approval: wait }; }), { onConflict: 'pro_id,service_id' });
     if (e2) return { error: e2.message };
   }
-  const ce = await saveCustom(sb, me.id, custom);
+  const ce = customEdited ? await saveCustom(sb, custom) : null;
   if (ce) return { error: cleanWordsError(ce) ?? 'Your own services were not saved. The ones saved before are kept. Check their names and prices.' };
   await sb.from('availability_rules').delete().eq('pro_id', me.id);
   const hrs = hoursOf(f, null); if (hrs.length) await sb.from('availability_rules').insert(hrs.map((h) => ({ ...h, pro_id: me.id })));
