@@ -4,14 +4,19 @@ const sql=q=>execSync(`PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -tAc "$
 async function code(email){for(let i=0;i<20;i++){const r=await (await fetch('http://127.0.0.1:54324/api/v1/search?query=to:'+encodeURIComponent(email))).json();
   if(r.messages&&r.messages.length){const m=await (await fetch('http://127.0.0.1:54324/api/v1/message/'+r.messages[0].ID)).json();const c=(m.Text||m.HTML).match(/\b(\d{6})\b/);if(c)return c[1]}await new Promise(r=>setTimeout(r,500))}throw new Error('no mail for '+email)}
 async function user(b,email,name,mobile){const c=await b.newContext(mobile?{...devices['iPhone 13']}:{viewport:{width:1200,height:900}});const p=await c.newPage();
-  p.on('pageerror',e=>errs.push(email+' '+p.url()+' '+e.message.slice(0,160)+' [after: '+lastStep+']'));p.on('console',m=>{if(m.type()==='error'&&!/ERR_TUNNEL_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED/.test(m.text()))errs.push(email+' console '+m.text().slice(0,200))}); // map tiles cannot load without internet in the test box
+  p.__who=email; // its page errors and console errors are reported by watch() under this name
   await p.goto(B+'/login');await p.fill('input[type=email]',email);await p.click('button:has-text("Send code")');
   await p.waitForSelector('input[autocomplete=one-time-code]');await p.fill('input[autocomplete=one-time-code]',await code(email));await p.waitForURL(/account/);
   if(name){sql(`update profiles set full_name='${name}' where id=(select id from auth.users where email='${email}')`);await p.reload()}return p}
+// every page this test opens (also pages opened for one quick look) reports its page errors and console errors
+function watch(p){p.on('pageerror',e=>errs.push((p.__who||'page')+' '+p.url()+' '+e.message.slice(0,160)+' [after: '+lastStep+']'));
+  p.on('console',m=>{if(m.type()==='error'&&!/ERR_TUNNEL_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED/.test(m.text()))errs.push((p.__who||'page')+' '+p.url()+' console '+m.text().slice(0,200)+' [after: '+lastStep+']')});} // map tiles cannot load without internet in the test box
 let lastStep='start';const step=s=>{lastStep=s.slice(0,60);console.log('✓',s)};
 const IMG=n=>(process.env.IMG_DIR||__dirname)+'/'+n+'.jpg';
 async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG('face'));await p.waitForFunction(()=>(document.querySelector('input[name=photo_override]')?.value||'').length>5,null,{timeout:90000})}
-(async()=>{sql('truncate auth.users, public.companies, public.notifications, public.photo_search_log cascade');sql("insert into storage.buckets (id, name, public) values ('photos','photos',true) on conflict do nothing");await fetch('http://127.0.0.1:54324/api/v1/messages',{method:'DELETE'});const b=await chromium.launch();try{
+(async()=>{sql('truncate auth.users, public.companies, public.notifications, public.photo_search_log cascade');sql("insert into storage.buckets (id, name, public) values ('photos','photos',true) on conflict do nothing");await fetch('http://127.0.0.1:54324/api/v1/messages',{method:'DELETE'});const b=await chromium.launch();
+ // b.newPage() makes its page through b.newContext() too, so this covers every page
+ {const nc=b.newContext.bind(b);b.newContext=async(o)=>{const c=await nc(o);c.on('page',watch);return c;};}try{
  // company owner
  const o=await user(b,'owner@test.local','Dana Owner');step('owner signed in by email code');
  await o.goto(B+'/join/company');await o.waitForSelector('.note a[href="/join/pro?biz=1"]:has-text("Join as a one-person business")');await o.fill('input[name=name]','Peninsula Pipe Co');await o.fill('input[name=license]','123456789');await o.fill('input[name=city]','Redwood City');await o.fill('textarea[name=about]','Plumbing company for test.');
@@ -486,38 +491,43 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  if(sql(`select business_name from pros where id='${nid}'`)!=="Nick's Fix-It Shop")throw new Error('business name not saved');
  {const sl=sql(`select slug from pros where id='${nid}'`);await nl.goto(B+'/pro/'+sl);if(!/NICK'S FIX-IT SHOP/.test(await nl.textContent('.pco')))throw new Error('business name not in the page header');
   const tx=await nl.textContent('body');if(!/I worked for a licensed contractor for 8 years/.test(tx))throw new Error('the honest description is not on the page');if(!/done by Nick alone/.test(tx))throw new Error('no "done by Nick alone" line');if(!/No contractor license/.test(tx))throw new Error('no license label');
+  // every page fades in over 0.28 s (.pagefade): wait until that is over, so a check right after loading does not catch the label
+  // half-transparent; any other fading or hiding still fails
+  const settled=(ph)=>ph.waitForFunction(()=>[...document.querySelectorAll('.pagefade')].every((e)=>getComputedStyle(e).opacity==='1'),null,{timeout:5000});
+  // "shown" = whole (nothing cut inside it, and not cut by a parent that clips what sticks out of it: overflow other than visible,
+  // up to the first fixed box, whose parents do not clip it), really painted (not hidden, and not faded by itself or by a parent),
+  // and nothing is drawn over it: its middle, both ends of its pill and both ends of every line of its words are the label itself (a
+  // wide photo once covered its right end on a tablet while the middle was free). Lines, not the pill's top and bottom edge: the big
+  // business name under it has an invisible line top that reaches a few pixels up, with no letters there.
+  const shown=(e)=>{const r=e.getBoundingClientRect(),cy=r.top+r.height/2;let op=1;for(let x=e;x;x=x.parentElement)op*=Number(getComputedStyle(x).opacity);
+   let fixed=getComputedStyle(e).position==='fixed';
+   for(let x=e.parentElement;x&&x!==document.documentElement&&!fixed;x=x.parentElement){const cs=getComputedStyle(x),pr=x.getBoundingClientRect();
+    if(cs.overflowX!=='visible'&&(r.left<pr.left-1||r.right>pr.right+1))return false;
+    if(cs.overflowY!=='visible'&&(r.top<pr.top-1||r.bottom>pr.bottom+1))return false;
+    if(cs.position==='fixed')fixed=true;}
+   const rg=document.createRange();rg.selectNodeContents(e);const pts=[[r.left+r.width/2,cy],[r.left+3,cy],[r.right-3,cy]];
+   for(const l of rg.getClientRects())if(l.width>2&&l.height>2)pts.push([l.left+1,l.top+l.height/2],[l.right-1,l.top+l.height/2]);
+   const free=pts.every(([x,y])=>{const hit=document.elementFromPoint(x,y);return !!hit&&(hit===e||e.contains(hit));});
+   return e.scrollWidth<=e.clientWidth+1&&e.scrollHeight<=e.clientHeight+1&&getComputedStyle(e).visibility==='visible'&&op>0.5&&free;};
   // on a phone the "no license" label is on the first screen, right under the business name and beside the photo, not under it (California asks the ad to say it)
-  {const pc=await b.newContext({...devices['iPhone 13']});const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);const tag=ph.locator('.pf-hero .hchip .lic-tag.none:has-text("No contractor license")');
+  // and really shown there: the words in the page are not enough (a narrow box could cut them, or the label could be faded)
+  {const pc=await b.newContext({...devices['iPhone 13']});const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);await settled(ph);const tag=ph.locator('.pf-hero .hchip .lic-tag.none:has-text("No contractor license")');
    if((await tag.textContent()).replace(/\s+/g,' ').trim()!=='No contractor license · jobs under $1,000')throw new Error('the phone label is not the whole "No contractor license · jobs under $1,000": '+await tag.textContent());
+   if(!(await tag.evaluate(shown).catch(()=>false)))throw new Error('the phone label is cut, faded or covered: '+JSON.stringify(await tag.boundingBox()));
    const bb=await tag.boundingBox(),vh=ph.viewportSize().height;if(!bb||bb.y<0||bb.y+bb.height>vh)throw new Error('the no-license label is not on the first phone screen: '+JSON.stringify(bb)+' / '+vh);
    const fb=await ph.locator('.pf-hero .figcol').boundingBox();if(!fb||bb.x+bb.width>fb.x+1)throw new Error('the no-license label runs under the photo on a phone: '+JSON.stringify(bb)+' / photo '+JSON.stringify(fb));
    if(await ph.locator('.tchips .lic-tag').count())throw new Error('the no-license label is shown twice on the page');
    // ...and not hidden under the bar fixed at the bottom of the screen
    const sb=await ph.locator('.stick3').boundingBox();if(!sb||bb.y+bb.height>sb.y)throw new Error('the no-license label is under the bottom bar: '+JSON.stringify(bb)+' / bar '+JSON.stringify(sb));await pc.close();}
   // the bottom bar says it too, whole, also on phones held sideways (where the label under the name is below the bar or the screen)
-  // every page fades in over 0.28 s (.pagefade): wait until that is over, so a check right after loading does not catch the label
-  // half-transparent; any other fading or hiding still fails
-  const settled=(ph)=>ph.waitForFunction(()=>[...document.querySelectorAll('.pagefade')].every((e)=>getComputedStyle(e).opacity==='1'),null,{timeout:5000});
   for(const dn of ['iPhone 13','iPhone 13 landscape','iPhone SE landscape','Pixel 5 landscape']){const pc=await b.newContext({...devices[dn]});const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);await settled(ph);
    const lic=ph.locator('.stick3 .s3-lic.none');const vs=ph.viewportSize();const lb=await lic.boundingBox();
-   // whole = not cut at the right, top or bottom (inside itself or by the line it sits in), really painted (not hidden, and not
-   // faded by itself or by a parent such as the bar's line),
-   // and the point in its middle is the label itself (nothing drawn over it)
-   const whole=await lic.evaluate((e)=>{const r=e.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect(),cs=getComputedStyle(e);
-     const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
-     return e.scrollWidth<=e.clientWidth+1&&e.scrollHeight<=e.clientHeight+1&&r.right<=p.right+1&&r.left>=p.left-1&&r.top>=p.top-1&&r.bottom<=p.bottom+1&&r.height>=8
-       &&cs.visibility==='visible'&&(()=>{let op=1;for(let x=e;x;x=x.parentElement)op*=Number(getComputedStyle(x).opacity);return op>0.5;})()&&!!hit&&(hit===e||e.contains(hit));}).catch(()=>false);
+   // whole = not cut at the right, top or bottom (inside itself or by the line it sits in), and shown (above: really painted, not
+   // faded by itself or by a parent such as the bar's line, and nothing drawn over its middle, its ends or the ends of its lines)
+   const whole=await lic.evaluate((e)=>{const r=e.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect();
+     return r.right<=p.right+1&&r.left>=p.left-1&&r.top>=p.top-1&&r.bottom<=p.bottom+1&&r.height>=8;}).catch(()=>false)&&await lic.evaluate(shown).catch(()=>false);
    if(!lb||lb.y<0||lb.y+lb.height>vs.height||lb.x<0||lb.x+lb.width>vs.width||!whole||!/No contractor license/.test(await lic.textContent()))throw new Error(dn+': the bottom bar does not show the whole "No contractor license": '+JSON.stringify(lb)+' / '+JSON.stringify(vs)+' whole='+whole);
    await pc.close();}
-  // "shown" = whole (nothing cut inside it), really painted (not hidden, and not faded by itself or by a parent), and nothing is
-  // drawn over it: its middle, both ends of its pill and both ends of every line of its words are the label itself (a wide photo
-  // once covered its right end on a tablet while the middle was free). Lines, not the pill's top and bottom edge: the big
-  // business name under it has an invisible line top that reaches a few pixels up, with no letters there.
-  const shown=(e)=>{const r=e.getBoundingClientRect(),cy=r.top+r.height/2;let op=1;for(let x=e;x;x=x.parentElement)op*=Number(getComputedStyle(x).opacity);
-   const rg=document.createRange();rg.selectNodeContents(e);const pts=[[r.left+r.width/2,cy],[r.left+3,cy],[r.right-3,cy]];
-   for(const l of rg.getClientRects())if(l.width>2&&l.height>2)pts.push([l.left+1,l.top+l.height/2],[l.right-1,l.top+l.height/2]);
-   const free=pts.every(([x,y])=>{const hit=document.elementFromPoint(x,y);return !!hit&&(hit===e||e.contains(hit));});
-   return e.scrollWidth<=e.clientWidth+1&&e.scrollHeight<=e.clientHeight+1&&getComputedStyle(e).visibility==='visible'&&op>0.5&&free;};
   // on a tablet the text column beside the photo is narrow: the label wraps inside its pill and never runs into the photo, also in
   // Spanish and Russian, where it is longest
   // (the whole label, with the $1,000 limit: a shorter label would fit more easily but say less)

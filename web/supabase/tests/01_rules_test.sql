@@ -2258,6 +2258,106 @@ select pg_temp.ok((select bio like 'I hold a valid driver''s license class B.%' 
   from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
   '"LicNo", a license with "is active / current", "…means hiring me", if-clauses ending in an offer and "…and I am one" are refused; a driver''s license class, a story and referrals pass (0071)');
 update public.pros set bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
+-- Codex review 27: the pro's own license in yet more words: "I got mine this year", "I have mine if you want to see it", "I can send
+-- you a copy of mine", "I didn't renew my plumbing license until two weeks ago / March / 2025" or "...because it doesn't expire until
+-- 2028 / it's still good for two years", "a plumber's license with my name on it / that's in my name / registered under my company's
+-- name", "...was pending but is now active statewide / approved Monday", "I've never forgotten / never need a reminder to keep it
+-- current", "it's important to me to keep it current", "and I've never let mine lapse", "I make sure to never let it lapse", "Mine
+-- won't be up / due for renewal until 2028", "I have one that I renewed last week", the pro's own company "also known as ..." or
+-- "where I do all the work" in brackets, "Getting a contractor license took me three years, but I finally got it", "...was the
+-- smartest decision I ever made", "...was well worth it", "I've been one going on 20 years", "I'm lucky to have been one since
+-- 2010", and a license number glued to a company name ("Bay Plumbing CoLic#1045001", "BayBuildersB #1045001",
+-- "bayplumbing-colic-1045001") are refused. "...until the day I have mine", "I have mine in for approval / in the pipeline", "I got
+-- mine turned down", insurance or a driver's license that is "current / active / valid", "they've never let it lapse" about other
+-- plumbers, "Mine doesn't need renewal because it was revoked", "...until next year when I finish training", "Getting my plumbing
+-- license was the next step, but I failed the exam / I'm still studying / I was denied", and "I can show you mine once its issued"
+-- pass.
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare t text; begin
+  foreach t in array array['Bay Plumbing CoLic#1045001', 'Bay Plumbing CoLic. 1045001', 'BayBuildersB#1045001', 'BayBuildersB #1045001'] loop
+    begin update public.pros set business_name = t where id = auth.uid();
+      raise exception 'FAIL: business name % passed', t;
+    exception when others then if sqlerrm not like '%license claim: business%' then raise; end if; end;
+  end loop;
+  foreach t in array array['bayplumbing-colic-1045001'] loop
+    begin perform public.set_handle(t);
+      raise exception 'FAIL: handle % passed', t;
+    exception when others then if sqlerrm not like '%license claim: handle%' then raise; end if; end;
+  end loop;
+end $$;
+do $$ declare t text; begin
+  foreach t in array array['California requires a contractor license. I got mine this year.', 'California requires a contractor license. I got mine this month.',
+                           'California requires a contractor license. I got mine in two months.', 'If you need a C-36, I got mine this year.',
+                           'California requires a contractor license. I have mine if you want to see it.', 'California requires a contractor license. I can show you mine when we meet.',
+                           'California requires a contractor license. I''ll gladly show you mine when we meet.', 'California requires a contractor license. I can send you a copy of mine.',
+                           'If you need a Class B, I can show you mine if you''d like.', 'I didn''t renew my plumbing license until two weeks ago.', 'I didn''t renew my license until March.',
+                           'I didn''t renew my license until 2025.', 'I didn''t renew my plumbing license because it doesn''t expire until 2028.',
+                           'I didn''t renew my license because it''s still good for two years.', 'I can provide a copy of a plumber''s license with my name on it.',
+                           'I can provide a copy of a plumber''s license that''s in my name.', 'I can provide a copy of a plumber''s license issued in my name.',
+                           'I can provide a copy of a plumber''s license registered under my name.', 'I can provide a copy of a plumber''s license under my company''s name.',
+                           'My plumbing license was pending but now has active status with the state.', 'My plumbing license was pending but is now active statewide.',
+                           'My plumbing license was pending but is now active here in California.', 'My plumbing license was pending but is now active once again.',
+                           'My plumbing license was pending but approved two weeks ago.', 'My plumbing license was pending but approved Monday.',
+                           'My plumbing license was pending but it''s now active statewide.', 'I worked hard to get my plumbing license and I''ve never forgotten to keep it current.',
+                           'I worked hard to get my plumbing license and I haven''t forgotten to keep it current.',
+                           'I worked hard to get my plumbing license and I never need a reminder to keep it current.',
+                           'I worked hard to get my plumbing license and it''s important to me to keep it current.', 'California requires a contractor license, and I''ve never let mine lapse.',
+                           'Gas work requires a plumbing license, and I''ve never let it lapse.', 'Gas work requires a plumbing license, and I''ve never let mine lapse.',
+                           'Gas work requires a plumbing license, and I haven''t let it lapse in 20 years.', 'I worked hard to get my plumbing license and I make sure to never let it lapse.',
+                           'I worked hard to get my plumbing license and I have not let it lapse since 2010.', 'Gas work requires a plumbing license. Mine won''t be up for renewal until 2028.',
+                           'Gas work requires a plumbing license. Mine won''t be due for renewal until 2028.', 'Gas work requires a plumbing license. Mine isn''t due until 2028.',
+                           'Gas work requires a plumbing license. I have one I renew every two years.', 'Gas work requires a plumbing license. I have one that I renewed last week.',
+                           'Gas work requires a plumbing license. I have one which I just renewed.', 'If you need a Class B, I have one that I renewed last year.',
+                           'I recommend a licensed plumber: I Fix It Plumbing (my company also known as Fix It Plumbing).',
+                           'I recommend a licensed plumber: I Fix It Plumbing (my company also known as Repair Pros).',
+                           'I recommend a licensed plumber: I Fix It Plumbing (my company also known as Pay Less Plumbing).',
+                           'I recommend a licensed plumber: I Fix It Plumbing (my company where I do all the work).', 'Getting a contractor license took me three years, but I finally got it.',
+                           'Getting a contractor license took years of study, but I finally got mine.', 'Getting a contractor license was the first step in starting my business.',
+                           'Getting a contractor license was the smartest decision I ever made.', 'Getting my plumbing license was well worth it.',
+                           'Gas work requires a licensed plumber. I''ve been one going on 20 years.', 'Gas work requires a licensed plumber. I''m lucky to have been one since 2010.',
+                           'Getting my license was the first step, and I got it in 2019.', 'Getting my license was the first step, but I still had a lot to learn.',
+                           'Getting a contractor license took three years, but I have it now.', 'Getting the license took forever, but I finally passed it.',
+                           'Gas work requires a plumbing license. I can show you mine next week.'] loop
+    begin update public.pros set bio = t where id = auth.uid();
+      raise exception 'FAIL: claim % passed', t;
+    exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end;
+  end loop;
+end $$;
+update public.pros set business_name = 'Colic Care',
+  bio = 'California requires a contractor license. I''m sticking to small jobs until the day I have mine. '
+    || 'California requires a contractor license. I have mine in for approval. '
+    || 'California requires a contractor license. I have mine in the pipeline. '
+    || 'California requires a contractor license. I got mine turned down last year. '
+    || 'My plumbing license is pending, but I have liability insurance and it''s current. '
+    || 'My plumbing license is pending, but I carry liability insurance and it''s active. '
+    || 'My plumbing license is pending, but I have a driver''s license and it''s valid. '
+    || 'I didn''t renew my plumbing license but I still carry liability insurance and it''s current. '
+    || 'I didn''t renew my plumbing license because I''m retired, but I carry insurance and it''s current. '
+    || 'I check each plumber''s license and make sure they''ve never let it lapse. '
+    || 'I check each plumber''s license to make sure they have never let it lapse. '
+    || 'Gas work requires a plumbing license. Mine doesn''t need renewal because it was revoked. '
+    || 'Gas work requires a plumbing license. Mine won''t need renewal because I let it expire.',
+  experience = 'My license isn''t up until next year when I finish training. '
+    || 'Getting my plumbing license was the next step, but I failed the exam. '
+    || 'Getting my plumbing license was the first step in my plan, but I failed the exam. '
+    || 'Getting my license was the first step, but I''m still studying for the exam. '
+    || 'Getting my license was the first step, but I''m not licensed yet. '
+    || 'Getting my license was the next step, but I still haven''t passed. '
+    || 'Getting my license was the first step, but I was denied twice. '
+    || 'Getting my license was the first step, but I am still unlicensed. '
+    || 'Getting a contractor license took me three years and I still don''t have it. '
+    || 'Gas work requires a plumbing license. I can show you mine once its issued. '
+    || 'Gas work requires a plumbing license. We have ours next month. '
+    || 'Gas work requires a plumbing license. I can show you mine when I pass the exam. '
+    || 'Gas work requires a plumbing license. I got mine revoked last year.'
+  where id = auth.uid();
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select business_name = 'Colic Care' and bio like 'California requires a contractor license. I''m sticking to sm%'
+    and experience like '% a plumbing license. I got mine revoked last year.'
+  from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
+  '"I got mine this year", "I have mine if you want to see it", "didn''t renew ... until March", "a plumber''s license with my name on it", "pending but approved Monday", "I''ve never let mine lapse", "Mine won''t be up for renewal until 2028", "(my company also known as ...)", "Getting a contractor license took me three years, but I finally got it", "BayBuildersB #1045001" are refused; "until the day I have mine", "in for approval", insurance "and it''s current", "they''ve never let it lapse", "...was the next step, but I failed the exam" pass (0071)');
+update public.pros set business_name = null, bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
+
 -- Codex review 26: the pro's own license in yet more words: "If you need a Class B, I have one", "California requires a contractor
 -- license, and I have mine / I've got mine / I keep mine current / I can show you mine", "I didn't renew my plumbing license until
 -- last week" or "...early, but it's still valid", "a copy of a plumber's license in my name / issued to me", "...was pending but
