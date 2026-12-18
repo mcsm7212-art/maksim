@@ -496,9 +496,24 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   // the bottom bar says it too, whole, also on phones held sideways (where the label under the name is below the bar or the screen)
   for(const dn of ['iPhone 13','iPhone 13 landscape','iPhone SE landscape','Pixel 5 landscape']){const pc=await b.newContext({...devices[dn]});const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);
    const lic=ph.locator('.stick3 .s3-lic.none');const vs=ph.viewportSize();const lb=await lic.boundingBox();
-   const whole=await lic.evaluate((e)=>e.scrollWidth<=e.clientWidth+1&&e.getBoundingClientRect().right<=e.parentElement.getBoundingClientRect().right+1).catch(()=>false);
+   // whole = not cut at the right, not cut at the top or bottom by the line it sits in, really painted (not hidden or faded),
+   // and the point in its middle is the label itself (nothing drawn over it)
+   const whole=await lic.evaluate((e)=>{const r=e.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect(),cs=getComputedStyle(e);
+     const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+     return e.scrollWidth<=e.clientWidth+1&&r.right<=p.right+1&&r.left>=p.left-1&&r.top>=p.top-1&&r.bottom<=p.bottom+1&&r.height>=8
+       &&cs.visibility==='visible'&&Number(cs.opacity)>0.5&&!!hit&&(hit===e||e.contains(hit));}).catch(()=>false);
    if(!lb||lb.y<0||lb.y+lb.height>vs.height||lb.x<0||lb.x+lb.width>vs.width||!whole||!/No contractor license/.test(await lic.textContent()))throw new Error(dn+': the bottom bar does not show the whole "No contractor license": '+JSON.stringify(lb)+' / '+JSON.stringify(vs)+' whole='+whole);
    await pc.close();}
+  // on a short laptop window (no bottom bar there) the label under the name is on the first screen, even with a long business name
+  // that takes four lines in big letters: the label stands right under the name, above the business name
+  sql(`update pros set business_name='Bay Area Home Repair and Kitchen and Bathroom Remodeling' where id='${nid}'`);
+  for(const [w,h] of [[1280,500],[1280,600],[1366,620],[1024,500],[1920,600]]){const pc=await b.newContext({viewport:{width:w,height:h}});const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);
+   if(!/BATHROOM REMODELING/.test(await ph.textContent('.pco')))throw new Error('the long business name is not in the page header');
+   const tag=ph.locator('.pf-hero .hchip .lic-tag.none:has-text("No contractor license")');const bb=await tag.boundingBox();
+   const seen=await tag.evaluate((e)=>{const r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!hit&&(hit===e||e.contains(hit));}).catch(()=>false);
+   if(!bb||bb.y<0||bb.y+bb.height>h||!seen)throw new Error(w+'x'+h+': the no-license label is not on the first screen with a long business name: '+JSON.stringify(bb)+' seen='+seen);
+   await pc.close();}
+  sql(`update pros set business_name='Nick''s Fix-It Shop' where id='${nid}'`);
   const ld=JSON.parse(await nl.locator('script[type="application/ld+json"]').first().textContent());if(ld.name!=="Nick's Fix-It Shop"||ld.founder?.name!=='Nick Solo')throw new Error('structured data: '+ld.name+' / '+JSON.stringify(ld.founder));
   const vc=await (await nl.request.get(B+'/api/vcard/'+sl)).text();if(!vc.includes("ORG:Nick's Fix-It Shop"))throw new Error('vCard has no business name');
   await nl.goto(B+'/search?trade=plumbing');const card=nl.locator('a.card.pc:has-text("Nick\'s Fix-It Shop")').first();if(!(await card.count()))throw new Error('business name not on the search card');

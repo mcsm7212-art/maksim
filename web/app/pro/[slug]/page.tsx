@@ -201,19 +201,20 @@ export default async function ProPage({ params, searchParams }: Props) {
           <div style={{ minWidth: 0 }}>
             <div className="eyerow"><i />{tr('Your pro. Their reputation.')}</div>
             <h1 className="pname">{pro.name}</h1>
+            {/* The owner's rule: a new pro is shown at once, and the label is seen at once (first screen, phone and desktop).
+                California asks that a pro without a contractor license says so where they advertise: that label stands
+                right under the name, above the big business name, so a long business name (up to four lines) never
+                pushes it below the first screen of a short laptop window. */}
+            {(pro.unchecked || (!pro.isDemo && !pro.license)) && <div className="hchip htop">
+              {pro.unchecked && <CheckChip target="checked" className="tchip unchk">{tr('New · not checked yet')}</CheckChip>}
+              {!pro.isDemo && !pro.license && <LicenseTag license={null} state={pro.licenseState} tr={tr} className="tchip lic-tag" />}
+            </div>}
             {pro.company
               ? <Link className="pco" style={{ ['--pl' as string]: longWord(pro.company.name, tr(tradeLabel(pro))) }} href={`/company/${pro.company.slug}`}>{pro.company.name.toUpperCase()}<br />{tr(tradeLabel(pro)).toUpperCase()}<b>.</b></Link>
               : pro.businessName
                 ? <span className="pco" style={{ ['--pl' as string]: longWord(pro.businessName, tr(tradeLabel(pro))) }}>{pro.businessName.toUpperCase()}<br />{tr(tradeLabel(pro)).toUpperCase()}<b>.</b></span>
               : (() => { const l2 = pro.trade === 'other' ? (pro.customTrade ?? '').toUpperCase() : tr(({ plumbing: 'PLUMBING', electrical: 'ELECTRICAL', handyman: 'HANDYMAN', construction: 'CONSTRUCTION' } as const)[pro.trade]); return <span className="pco" style={{ ['--pl' as string]: longWord(tr('INDEPENDENT'), l2) }}>{tr('INDEPENDENT')}<br />{l2}<b>.</b></span>; })()}
             <p className="ptag">{tr('Behind every rating is a job.')}<br />{tr('Behind every job is a person.')}</p>
-            {/* The owner's rule: a new pro is shown at once, and the label is seen at once (first screen, phone and desktop).
-                California asks that a pro without a contractor license says so where they advertise: that label stands
-                here too, right under the name and business name, not further down the page. */}
-            {(pro.unchecked || (!pro.isDemo && !pro.license)) && <div className="hchip">
-              {pro.unchecked && <CheckChip target="checked" className="tchip unchk">{tr('New · not checked yet')}</CheckChip>}
-              {!pro.isDemo && !pro.license && <LicenseTag license={null} state={pro.licenseState} tr={tr} className="tchip lic-tag" />}
-            </div>}
             {pro.area && <div className="locline"><Icon name="pin" size={18} /> {pro.area} · San Francisco Bay Area</div>}
           </div>
           <div className="pf-details">

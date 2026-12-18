@@ -215,6 +215,7 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu
 .tchip.unchk::after{content:'';position:absolute;inset:-6px -2px}
 .themed.light .tchip.unchk,[data-theme="light"] .tchip.unchk{color:#9A5A00}
 .hchip{margin:0 0 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.hchip.htop{margin:12px 0 4px}
 .pricebox{display:flex;justify-content:space-between;align-items:flex-end;margin-top:18px}
 .pricebox .big{font-family:var(--fd);font-weight:700;font-size:clamp(36px,8vw,48px);line-height:1;font-variant-numeric:tabular-nums}
 .heart{width:52px;height:52px;border-radius:12px;border:1px solid var(--pline);background:var(--pcard);display:grid;place-items:center;color:var(--pink)}

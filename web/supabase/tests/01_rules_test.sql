@@ -2258,6 +2258,77 @@ select pg_temp.ok((select bio like 'I hold a valid driver''s license class B.%' 
   from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
   '"LicNo", a license with "is active / current", "…means hiring me", if-clauses ending in an offer and "…and I am one" are refused; a driver''s license class, a story and referrals pass (0071)');
 update public.pros set bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
+-- Codex review 24: the pro's own license in still more words: gotten in the past ("After getting my contractor license,
+-- I opened my own shop", "Since getting my contractor license..."), kept ("I renew my plumbing license every two years",
+-- "I won't risk losing my plumbing license", "I have never lost my plumbing license"), not lapsed ("My plumbing license
+-- hasn't expired"), "state-issued" or "California-issued", offered as proof ("I can provide proof of a valid plumbing
+-- license", "Plumbing license and insurance available on request", "...on file"), a license named and then held for years
+-- ("...I've had one for 20 years", "...which I've held for 20 years"), held "in good standing", "available upon request",
+-- "you can verify" or "that covers gas work", "Mine is verified and active", "Mine is not expired", "I have one" after a
+-- blank line, "Mine expires in 2028", "Mine's been valid since 2010", the pro's own business with describing words after a
+-- colon or bracket ("I Fix It Plumbing, my own plumbing company", "(that's my company)"), a license class and number glued
+-- into a business name or address ("BayPlumbingC36No1045001", "bayc36no1045001") and the pro as one of the licensed
+-- plumbers ("I'm one your neighbors trust", "I'm one of the few who work weekends", "I'm one of the best") are refused.
+-- A license not yet received, under review, on hold, being processed or not yet active, saving up for one, "I let my license
+-- lapse", "my team handles the drywall" or "my business focuses on drywall" next to licensed plumbers, "If you need a spare
+-- faucet, I have one" and the pro's plumber who "is good at finding hidden leaks" pass.
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare t text; begin
+  foreach t in array array['BayPlumbingC36No1045001', 'BayPlumbingC36-No-1045001', 'Bay Plumbing c36 #1045001', 'BayPlumbingClassB1045001'] loop
+    begin update public.pros set business_name = t where id = auth.uid();
+      raise exception 'FAIL: business name % passed', t;
+    exception when others then if sqlerrm not like '%license claim: business%' then raise; end if; end;
+  end loop;
+  foreach t in array array['bayplumbingc36no1045001', 'bayc36no1045001'] loop
+    begin perform public.set_handle(t);
+      raise exception 'FAIL: handle % passed', t;
+    exception when others then if sqlerrm not like '%license claim: handle%' then raise; end if; end;
+  end loop;
+end $$;
+do $$ declare t text; begin
+  foreach t in array array['After getting my contractor license, I opened my own shop.', 'Since getting my contractor license, I''ve worked on hundreds of homes.',
+                           'After getting my plumbing license, I opened my own shop.', 'After getting a contractor license, I opened my own shop.',
+                           'Proof of license and registration upon request.', 'If you need a licensed plumber, I have one.',
+                           'Gas work needs a licensed plumber. Mine expires in 2028.', 'Gas work needs a licensed plumber; mine is good through 2027.',
+                           'I renew my plumbing license every two years.', 'I won''t risk losing my plumbing license.', 'I have never lost my plumbing license.',
+                           'My plumbing license hasn''t expired.', 'I have a state-issued plumbing license.', 'My California-issued plumbing license covers gas work.',
+                           'I can provide proof of a valid plumbing license.', 'California plumbing license and insurance on file.',
+                           'Plumbing license and insurance available on request.',
+                           'Gas work requires a plumbing license. I''ve had one for 20 years.', 'Gas work requires a state license, which I''ve held for 20 years.',
+                           'Gas work requires a plumbing license. I have one in good standing.',
+                           'Gas work requires a plumbing license, and I have one available upon request.',
+                           'Gas work requires a plumbing license. I''ve got one you can verify.',
+                           'Gas work requires a plumbing license and I have one that covers gas work.',
+                           'Gas work requires a plumbing license. Mine is verified and active.', 'Gas work requires a plumbing license. Mine is not expired.',
+                           E'Gas work requires a plumbing license.\n\nI have one.', 'Gas work requires a plumbing license. Mine expires in 2028.',
+                           'Gas work needs a licensed plumber. Mine''s been valid since 2010.',
+                           'I recommend a licensed plumber: I Fix It Plumbing, my own plumbing company.',
+                           'I recommend a licensed plumber: I Fix It Plumbing (that''s my company).',
+                           'Gas work requires a licensed plumber. I''m one your neighbors trust.',
+                           'Gas work requires a licensed plumber. I''m one of the few who work weekends.',
+                           'Gas work needs a licensed plumber and I''m one of the best.'] loop
+    begin update public.pros set bio = t where id = auth.uid();
+      raise exception 'FAIL: claim % passed', t;
+    exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end;
+  end loop;
+end $$;
+update public.pros set
+  bio = 'I haven''t received my plumbing license yet. My plumbing license is still under review. My plumbing license is on hold. '
+    || 'My plumbing license is still being processed. My plumbing license is not yet active. I''m saving up for my plumbing license. '
+    || 'When I work with licensed plumbers, my team handles the drywall. I let my license lapse. '
+    || 'Gas work requires a plumbing license. Mine is still being reviewed. I haven''t received my contractor license yet. '
+    || 'I''m saving up for a contractor license.',
+  experience = 'I work with licensed plumbers. If you need a spare faucet, I have one. I work with a licensed plumber. Mine is good at finding hidden leaks. '
+    || 'Gas work needs a licensed plumber. Mine is good at fixing gas leaks. I haven''t gotten my license yet. '
+    || 'I''m working on getting my C-36 license. I work with licensed plumbers, my business focuses on drywall. '
+    || 'I recommend a licensed plumber, not my company. Gas work needs a licensed plumber. I have one available slot this week. '
+    || 'Gas work needs a licensed plumber. I''m one of the best handymen in San Jose.'
+  where id = auth.uid();
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select bio like 'I haven''t received my plumbing license yet.%' and experience like '%I''m one of the best handymen in San Jose.'
+  from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
+  'a license gotten, kept, not lapsed, "state-issued", offered as proof, held for years, "in good standing", "you can verify", "Mine expires in 2028", "I have one" after a blank line, "my own plumbing company" after a colon and "BayPlumbingC36No1045001" are refused; a license not yet received or still under review, "I let my license lapse", "my team handles the drywall", "a spare faucet, I have one" and "Mine is good at finding hidden leaks" pass (0071)');
+update public.pros set bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
 -- Codex review 23: the pro's own license in other words ("My California plumbing license covers all plumbing work", "My
 -- plumbing license and insurance are available upon request"), a license named and then held in the same or the next
 -- sentence ("Gas work requires a plumbing license, and I have one", "...a state license, which I hold", "...and I have
