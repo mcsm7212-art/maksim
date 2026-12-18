@@ -2258,6 +2258,100 @@ select pg_temp.ok((select bio like 'I hold a valid driver''s license class B.%' 
   from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
   '"LicNo", a license with "is active / current", "…means hiring me", if-clauses ending in an offer and "…and I am one" are refused; a driver''s license class, a story and referrals pass (0071)');
 update public.pros set bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
+-- Codex review 25: the pro's own license in yet more words: "If you need a CSLB number / a C-36 / a bonded handyman, I have
+-- one / I've got it covered", gotten "after finally getting" or "Getting my contractor license changed my life", kept ("I've
+-- never once let my plumbing license lapse", "...have kept it current ever since", "I keep my plumbing license current"),
+-- approved after a wait ("...was under review but has now been approved"), not due to run out ("isn't due to expire / up for
+-- renewal until 2028", "Mine doesn't expire until 2028", "Mine is due for renewal in 2028"), offered as proof in other words
+-- ("Happy to provide proof of a valid plumbing license", "...license and liability insurance on file", "Proof of plumbing
+-- license provided before work begins"), "I have one that's active / valid through 2028 / in my name", the pro's own company
+-- with a place or a year in brackets ("(my company in San Jose)", "(my own company since 2010)"), the pro as one of the
+-- licensed plumbers ("I'm proud to be one", "I'm one of San Jose's best", "I'm one of those guys", "I happen to be one") and
+-- a license class or "Lic." glued to a number in a business name or address ("BayPlumbingC-36 #1045001",
+-- "BayBuildersB-2#1045001", "bayplumbinglic1045001") are refused, and so is "...and have kept it current." with the full
+-- stop right after it. A license the pro did not renew, stopped renewing or is saving up to renew, "I didn't keep my license
+-- current", "...didn't keep it current after that", a rule for everyone ("You need a plumbing license and must keep it
+-- current", "check that they keep it current"), the law as the one who sets the rule ("California requires a contractor
+-- license for jobs of $1,000 or more"; not "..., and I have one"), "Once I have one" after a license class, a copy or proof
+-- of the plumber's or electrician's license, "I have one that covers Oakland" about a licensed plumber the pro works with,
+-- "I'm one of the most reliable handymen in town", "my wife runs our business", "If you need a Class C / a contractor
+-- referral, I have one", "I have one year left" after a license class, "Getting a contractor license was too expensive" and
+-- "Notary Public #1234567" as a business name pass. "I've had one on staff since 2010" after "licensed plumbers" stays
+-- refused: a pro without a license works alone, so a plumber on staff means the pro's own business.
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare t text; begin
+  foreach t in array array['BayPlumbingC-36 #1045001', 'BayPlumbingC-36No1045001', 'BayBuildersB-2#1045001', 'BayPlumbingLic. #1045001'] loop
+    begin update public.pros set business_name = t where id = auth.uid();
+      raise exception 'FAIL: business name % passed', t;
+    exception when others then if sqlerrm not like '%license claim: business%' then raise; end if; end;
+  end loop;
+  foreach t in array array['bayplumbingc-36no1045001', 'bayplumbinglicno1045001', 'baybuildersb2no1045001', 'bayplumbinglic1045001'] loop
+    begin perform public.set_handle(t);
+      raise exception 'FAIL: handle % passed', t;
+    exception when others then if sqlerrm not like '%license claim: handle%' then raise; end if; end;
+  end loop;
+end $$;
+do $$ declare t text; begin
+  foreach t in array array['If you need a CSLB number, I have one.', 'If you need a CSLB number, I''ve got one.', 'If you need a CSLB number for your permit, I have one.',
+                           'If you need a bonded handyman, I''ve got it covered.', 'If you need a C-36, I have one.', 'If you need a B-2, I have one.',
+                           'If you need a LIC, I have one.', 'License, insurance, and bond on file.',
+                           'After finally getting my contractor license, I opened my own shop.', 'After finally getting a contractor license, I went into business.',
+                           'Getting my contractor license changed my life.', 'I worked hard to get my plumbing license and have kept it current ever since.',
+                           'I keep my plumbing license current.', 'I worked hard to get my plumbing license and have kept it current.',
+                           'I passed the plumbing license exam in 2010 and kept it current.', 'After finally getting my plumbing license, I did more gas work.',
+                           'I''ve never once let my plumbing license lapse.', 'I have never once let my plumbing license expire.',
+                           'My plumbing license has been processed and approved.', 'My plumbing license was under review but has now been approved.',
+                           'My plumbing license was under review and is now active.', 'My plumbing license was pending but is now active.',
+                           'My plumbing license isn''t due to expire until 2028.', 'My plumbing license isn''t up for renewal until 2028.',
+                           'My plumbing license isn''t going to expire until 2028.', 'Gas work requires a plumbing license. Mine doesn''t expire until 2028.',
+                           'Gas work requires a plumbing license. Mine won''t expire until 2028.', 'Gas work requires a plumbing license. Mine is due for renewal in 2028.',
+                           'Gas work requires a licensed plumber. Mine is due for renewal in 2028.',
+                           'Gas work requires a plumbing license. Mine is already due for renewal in 2028.',
+                           'Gas work requires a plumbing license. Mine is just not due to expire until 2028.',
+                           'Happy to provide proof of a valid plumbing license.', 'I''m happy to provide proof of a valid plumbing license.',
+                           'I can provide proof of insurance and a valid plumbing license.', 'California plumbing license and liability insurance on file.',
+                           'Plumbing license and proof of insurance available on request.', 'Proof of plumbing license provided before work begins.',
+                           'Gas work requires a plumbing license. I have one that''s active.', 'Gas work requires a plumbing license. I have one that''s valid until 2028.',
+                           'Gas work requires a plumbing license. I have one that expires in 2028.', 'Gas work requires a plumbing license. I have one valid through 2028.',
+                           'Gas work requires a plumbing license. I have one in my name.', 'Gas work requires a plumbing license. I have one that’s valid through 2028.',
+                           'I recommend a licensed plumber: I Fix It Plumbing (my company in San Jose).',
+                           'I recommend a licensed plumber: I Fix It Plumbing (my own company since 2010).',
+                           'I recommend a licensed plumber: I Fix It Plumbing, my company here in San Jose.',
+                           'I recommend a licensed plumber: I Fix It Plumbing (my company of 20 years).',
+                           'Gas work requires a licensed plumber. I''m proud to be one.', 'Gas work requires a licensed plumber. I''m one of San Jose''s best.',
+                           'Gas work requires a licensed plumber. I''m one of the area''s best.', 'Gas work requires a licensed plumber. I''m one of those guys.',
+                           'Gas work requires a licensed plumber. I happen to be one.', 'Gas work requires a licensed plumber. I''ve been one for 20 years.',
+                           'Gas work requires a licensed plumber. I''m one of California''s finest.',
+                           'I work with licensed plumbers. I''ve had one on staff since 2010.',
+                           'California requires a contractor license, and I have one.'] loop
+    begin update public.pros set bio = t where id = auth.uid();
+      raise exception 'FAIL: claim % passed', t;
+    exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end;
+  end loop;
+end $$;
+update public.pros set business_name = 'Notary Public #1234567',
+  bio = 'I didn''t renew my plumbing license, so I only do small repairs. I decided not to renew my plumbing license. I couldn''t renew my plumbing license. '
+    || 'I stopped renewing my license years ago. I''m saving up to renew my plumbing license. I didn''t keep my license current. '
+    || 'My license is pending and not yet active. Gas work requires a plumbing license. Mine is not yet approved. '
+    || 'My license lapsed and I didn''t keep it current. Getting a contractor license was too expensive, so I do small repairs. '
+    || 'I passed the plumbing license exam in 2010 but didn''t keep it current after that. '
+    || 'You need a plumbing license and must keep it current, so I refer gas jobs. '
+    || 'California requires a contractor license for jobs of $1,000 or more.',
+  experience = 'I work with licensed plumbers. I can provide a copy of their license. For gas work I bring in a plumber. I can provide a copy of his license. '
+    || 'We can provide a copy of the electrician''s license. I can provide proof of the plumber''s license. '
+    || 'I work with licensed plumbers. I have one that covers Oakland and one that covers San Jose. '
+    || 'I work with licensed plumbers. I''m one of the most reliable handymen in town. I''m one of the few local handymen who work Sundays. '
+    || 'When I work with licensed plumbers, my wife runs our business. When I work with licensed plumbers, my brother runs our shop. '
+    || 'If you need a Class C, I have one. I''m studying for the C-36. I have one year left. If you need a contractor referral, I have one. '
+    || 'I''m studying for the C-36. Once I have one, I''ll take bigger jobs. '
+    || 'If you hire a plumber, ask for their license and check that they keep it current.'
+  where id = auth.uid();
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select business_name = 'Notary Public #1234567' and bio like 'I didn''t renew my plumbing license, so I only do small repairs.%'
+    and experience like '%check that they keep it current.'
+  from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
+  '"If you need a CSLB number, I have one", "after finally getting" a license, "never once let it lapse", "approved" after a wait, "isn''t due to expire until 2028", proof "provided before work begins", "I have one that''s active", "(my company in San Jose)", "I''m proud to be one" and "BayPlumbingC-36 #1045001" are refused; a license not renewed, someone else''s license, "I have one that covers Oakland", "my wife runs our business", "a Class C, I have one" and "Notary Public #1234567" pass (0071)');
+update public.pros set business_name = null, bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
 -- Codex review 24: the pro's own license in still more words: gotten in the past ("After getting my contractor license,
 -- I opened my own shop", "Since getting my contractor license..."), kept ("I renew my plumbing license every two years",
 -- "I won't risk losing my plumbing license", "I have never lost my plumbing license"), not lapsed ("My plumbing license

@@ -496,21 +496,41 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   // the bottom bar says it too, whole, also on phones held sideways (where the label under the name is below the bar or the screen)
   for(const dn of ['iPhone 13','iPhone 13 landscape','iPhone SE landscape','Pixel 5 landscape']){const pc=await b.newContext({...devices[dn]});const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);
    const lic=ph.locator('.stick3 .s3-lic.none');const vs=ph.viewportSize();const lb=await lic.boundingBox();
-   // whole = not cut at the right, not cut at the top or bottom by the line it sits in, really painted (not hidden or faded),
+   // whole = not cut at the right, top or bottom (inside itself or by the line it sits in), really painted (not hidden or faded),
    // and the point in its middle is the label itself (nothing drawn over it)
    const whole=await lic.evaluate((e)=>{const r=e.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect(),cs=getComputedStyle(e);
      const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
-     return e.scrollWidth<=e.clientWidth+1&&r.right<=p.right+1&&r.left>=p.left-1&&r.top>=p.top-1&&r.bottom<=p.bottom+1&&r.height>=8
+     return e.scrollWidth<=e.clientWidth+1&&e.scrollHeight<=e.clientHeight+1&&r.right<=p.right+1&&r.left>=p.left-1&&r.top>=p.top-1&&r.bottom<=p.bottom+1&&r.height>=8
        &&cs.visibility==='visible'&&Number(cs.opacity)>0.5&&!!hit&&(hit===e||e.contains(hit));}).catch(()=>false);
    if(!lb||lb.y<0||lb.y+lb.height>vs.height||lb.x<0||lb.x+lb.width>vs.width||!whole||!/No contractor license/.test(await lic.textContent()))throw new Error(dn+': the bottom bar does not show the whole "No contractor license": '+JSON.stringify(lb)+' / '+JSON.stringify(vs)+' whole='+whole);
+   await pc.close();}
+  // "shown" = whole (nothing cut inside it), really painted (not hidden, and not faded by itself or by a parent), and nothing is
+  // drawn over it: its middle, both ends of its pill and both ends of every line of its words are the label itself (a wide photo
+  // once covered its right end on a tablet while the middle was free). Lines, not the pill's top and bottom edge: the big
+  // business name under it has an invisible line top that reaches a few pixels up, with no letters there.
+  const shown=(e)=>{const r=e.getBoundingClientRect(),cy=r.top+r.height/2;let op=1;for(let x=e;x;x=x.parentElement)op*=Number(getComputedStyle(x).opacity);
+   const rg=document.createRange();rg.selectNodeContents(e);const pts=[[r.left+r.width/2,cy],[r.left+3,cy],[r.right-3,cy]];
+   for(const l of rg.getClientRects())if(l.width>2&&l.height>2)pts.push([l.left+1,l.top+l.height/2],[l.right-1,l.top+l.height/2]);
+   const free=pts.every(([x,y])=>{const hit=document.elementFromPoint(x,y);return !!hit&&(hit===e||e.contains(hit));});
+   return e.scrollWidth<=e.clientWidth+1&&e.scrollHeight<=e.clientHeight+1&&getComputedStyle(e).visibility==='visible'&&op>0.5&&free;};
+  // every page fades in over 0.28 s (.pagefade): wait until that is over, so a check right after loading does not catch the label
+  // half-transparent; any other fading or hiding still fails "shown"
+  const settled=(ph)=>ph.waitForFunction(()=>[...document.querySelectorAll('.pagefade')].every((e)=>getComputedStyle(e).opacity==='1'),null,{timeout:5000});
+  // on a tablet the text column beside the photo is narrow: the label wraps inside its pill and never runs into the photo, also in
+  // Spanish and Russian, where it is longest
+  for(const [lang,w,h,re] of [['es',768,1024,/Sin licencia de contratista/],['es',820,1180,/Sin licencia de contratista/],['es',761,900,/Sin licencia de contratista/],['ru',768,1024,/лицензи/i],['en',768,1024,/No contractor license/]]){
+   const pc=await b.newContext({viewport:{width:w,height:h}});await pc.addCookies([{name:'lang',value:lang,url:B}]);const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);await settled(ph);
+   const tag=ph.locator('.pf-hero .hchip .lic-tag.none');const bb=await tag.boundingBox();const fb=await ph.locator('.pf-hero .figcol').boundingBox();
+   const ok=await tag.evaluate(shown).catch(()=>false);const tx=await tag.textContent();
+   if(!bb||!fb||!ok||!re.test(tx)||bb.x+bb.width>fb.x+1||bb.y<0||bb.y+bb.height>h)throw new Error(lang+' '+w+'x'+h+': the no-license label is cut or runs into the photo: '+JSON.stringify(bb)+' / photo '+JSON.stringify(fb)+' shown='+ok+' "'+tx+'"');
    await pc.close();}
   // on a short laptop window (no bottom bar there) the label under the name is on the first screen, even with a long business name
   // that takes four lines in big letters: the label stands right under the name, above the business name
   sql(`update pros set business_name='Bay Area Home Repair and Kitchen and Bathroom Remodeling' where id='${nid}'`);
-  for(const [w,h] of [[1280,500],[1280,600],[1366,620],[1024,500],[1920,600]]){const pc=await b.newContext({viewport:{width:w,height:h}});const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);
+  for(const [w,h] of [[1280,500],[1280,600],[1366,620],[1024,500],[1920,600]]){const pc=await b.newContext({viewport:{width:w,height:h}});const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);await settled(ph);
    if(!/BATHROOM REMODELING/.test(await ph.textContent('.pco')))throw new Error('the long business name is not in the page header');
    const tag=ph.locator('.pf-hero .hchip .lic-tag.none:has-text("No contractor license")');const bb=await tag.boundingBox();
-   const seen=await tag.evaluate((e)=>{const r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!hit&&(hit===e||e.contains(hit));}).catch(()=>false);
+   const seen=await tag.evaluate(shown).catch(()=>false);
    if(!bb||bb.y<0||bb.y+bb.height>h||!seen)throw new Error(w+'x'+h+': the no-license label is not on the first screen with a long business name: '+JSON.stringify(bb)+' seen='+seen);
    await pc.close();}
   sql(`update pros set business_name='Nick''s Fix-It Shop' where id='${nid}'`);
@@ -1028,4 +1048,4 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   if(!(await o.textContent('#jobs ~ *')).includes('12 Leave St')&&!(await o.textContent('main')).includes('12 Leave St'))throw new Error('visit not in Open jobs');
   await t.goto(B+'/account/profile');if((await t.textContent('main')).includes('You work with'))throw new Error('Tom still sees the company');
   step('the office removes Tom: team row and company link gone, his open visit is back in Open jobs, Anna is told');}
-}catch(e){console.log('FAIL',e.message)}console.log(errs.length?errs.join('\n'):'no page errors');await b.close()})();
+}catch(e){console.log('FAIL',e.message);process.exitCode=1}console.log(errs.length?errs.join('\n'):'no page errors');await b.close()})();
