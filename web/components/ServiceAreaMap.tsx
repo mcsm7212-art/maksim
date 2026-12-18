@@ -66,7 +66,7 @@ export default function ServiceAreaMap({ polygon, lat, lng, radius = 15, readOnl
   // Name the area after the town at its center.
   useEffect(() => {
     if (readOnly || !pts || !onTown) return;
-    const c = center(pts); const id = setTimeout(async () => { const n = await townAt(c[0], c[1]); if (n) onTown(n); }, 500);
+    const c = center(pts); const id = setTimeout(async () => { const n = await townAt(c[0], c[1]).catch(() => null); if (n) onTown(n); }, 500); // no connection: the town stays as typed
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pts && center(pts).join(',')]);
@@ -100,7 +100,8 @@ export default function ServiceAreaMap({ polygon, lat, lng, radius = 15, readOnl
   const refit = () => { const L = Lref.current; if (L && map.current && pts) map.current.fitBounds(L.polygon(pts).getBounds(), { padding: [24, 24], maxZoom: 13 }); };
   async function search() {
     if (!q.trim()) return;
-    const p = await findPlace(q);
+    const p = await findPlace(q).catch(() => undefined);
+    if (p === undefined) { setMsg(t('No connection. Check the internet and try again.')); return; }
     if (p) { fitted.current = false; setPts(ring([p.lat, p.lng], 10)); onTown?.(p.name); setMsg(null); } else setMsg(t('Place not found. Try a city with its state (e.g. Reno, NV) or a ZIP code.'));
   }
   function here() {
