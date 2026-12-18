@@ -726,10 +726,10 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   sql("update pros set accepting="+(acc==='t'?'true':'false')+", hide_paused=false where display_name='Max Solo'");await an.close();
   step('calls: clients-only phone is kept apart and hidden from visitors; call hours follow the schedule; no calls and no search while not taking jobs');}
  {const an=await b.newPage();an.on('pageerror',e=>errs.push('anon '+e.message));
-  await an.goto(B+'/');if((await an.locator('.quick-chip').count())!==8)throw new Error('common problems are not on the home page');await an.click('.quick-chip >> nth=0');await an.waitForURL(/search\?ask=leak/);
+  await an.goto(B+'/');if((await an.locator('.quick-chip:not(.more)').count())!==8||!(await an.locator('a.quick-chip.more[href="/services"]').count()))throw new Error('common problems (8 and "All problems") are not on the home page');await an.click('.quick-chip >> nth=0');await an.waitForURL(/search\?ask=leak/);
   await an.click('.askwhere .chip:has-text("Under a sink")');await an.waitForURL(/svc=under-sink-leak-repair/);
   await an.goto(B+'/search?q=water+under+my+kitchen+sink');await an.waitForSelector('text=What needs doing?');if(!/leak/i.test(await an.textContent('.card:has-text("What needs doing?") .chip >> nth=0')))throw new Error('water under the sink does not suggest a leak repair first');
-  await an.goto(B+'/pro/max/jobs');await an.waitForSelector('.jh');if(!/★/.test(await an.textContent('.jh-stats')))throw new Error('job history has no rating');
+  await an.goto(B+'/pro/max/jobs');await an.waitForSelector('.jh');const jr=Number(sql("select count(*) from pro_jobs((select id from pros where slug='max'),60) where rating is not null"));if(/★/.test(await an.textContent('.jh-stats'))!==(jr>=3))throw new Error('job history: the average shows only from 3 rated jobs ('+jr+')');
   const open=sql("select b.id from bookings b where b.status='done' and b.pro_id is not null and b.client_id=(select id from profiles where full_name='Gina Guest') limit 1");
   const gid=sql("select id from bookings where client_id=(select id from profiles where full_name='Gina Guest') and pro_id is not null and status<>'cancelled' limit 1");
   sql("update bookings set status='confirmed' where id='"+gid+"'");sql("update bookings set status='done' where id='"+gid+"'");
@@ -1098,7 +1098,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await c.goto(B+'/orders/'+cb);await c.click('.quick-review .star-pick button >> nth=3');await c.click('.qr-office .star-pick button >> nth=4');await c.click('.quick-review button:has-text("Post review")');await c.waitForSelector('text=your review is saved');
   if(sql("select office_score||'|'||punctuality from reviews where booking_id='"+cb+"'")!=='5|4')throw new Error('office score not saved apart from the technician');
   sql("update reviews set publish_at=now()-interval '1 minute' where booking_id='"+cb+"'");
-  await c.goto(B+'/company/'+sql("select slug from companies where name='Peninsula Pipe Co'"));const ct2=await c.textContent('.tchips');if(!ct2.includes('Office ★ 5.0')||!ct2.includes('Technicians ★'))throw new Error('company page lacks separate office rating: '+ct2);
+  await c.goto(B+'/company/'+sql("select slug from companies where name='Peninsula Pipe Co'"));const ct2=await c.textContent('.tchips');if(!ct2.includes('Office · 1 rating')||!ct2.includes('Technicians')||ct2.includes('Office ★'))throw new Error('company page lacks a separate office rating (one rating: the count, no average yet): '+ct2);
   step('company job: Anna rates Tom 4★ and the office 5★ separately; the company page shows Office and Technicians apart');}
  // moderation journal
  await a.goto(B+'/admin');await a.waitForSelector('.admin-log');const jl=await a.textContent('.admin-log');

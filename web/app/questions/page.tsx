@@ -13,7 +13,7 @@ import { dateLabel } from '@/lib/time';
 export const metadata = { title: 'Ask the pros' };
 export const dynamic = 'force-dynamic';
 
-export default async function Questions({ searchParams }: { searchParams: Promise<{ trade?: string; show?: string }> }) {
+export default async function Questions({ searchParams }: { searchParams: Promise<{ trade?: string; show?: string; q?: string }> }) {
   const sp = await searchParams; const tr = await getT(); const lang = await getLang(); const me = await getMe();
   const trade = sp.trade && sp.trade in TRADES ? (sp.trade as Trade) : null;
   const show = sp.show === 'mine' && me ? 'mine' : sp.show === 'open' ? 'open' : 'all';
@@ -29,12 +29,12 @@ export default async function Questions({ searchParams }: { searchParams: Promis
       <p className="mu" style={{ maxWidth: '60ch' }}>{tr('Not sure what is wrong or what it should cost? Ask here. Only verified local pros can answer, and you pick the most helpful answer.')}</p>
       {!isLive() && <p className="note">{tr('Demo mode: questions turn on when the database is connected.')}</p>}
 
-      {me ? <details className="card formcard askbox" open={!list.length}>
+      {me ? <details className="card formcard askbox" open={!list.length || Boolean(sp.q)}>
         <summary><b>{tr('Ask a question')}</b></summary>
         {/* Public vs private (audit p8): say who reads this, and offer the private way. */}
         <p className="mu xs" style={{ margin: '8px 0 10px' }}>👁 {tr('Everyone on NovaFides can read this question and the answers. Do not write your address or phone.')} <Link href="/ask">{tr('Need a private answer? Send a request to pros you choose')} →</Link></p>
         <ActionForm action={askQuestion} className="list" style={{ gap: 10 }}>
-          <input className="inp" name="title" maxLength={140} required placeholder={tr('E.g. “Why does my water heater make popping sounds?”')} aria-label={tr('Your question')} />
+          <input className="inp" name="title" maxLength={140} required defaultValue={sp.q?.slice(0, 140)} placeholder={tr('E.g. “Why does my water heater make popping sounds?”')} aria-label={tr('Your question')} />
           <textarea className="inp" name="body" maxLength={2000} style={{ minHeight: 80 }} placeholder={tr('Details: what happens, since when, how old is the house or the appliance.')} aria-label={tr('Details')} />
           <div className="chips">
             <select className="inp" name="trade" defaultValue={trade ?? ''} style={{ width: 'auto' }} aria-label={tr('Trade')}>
@@ -51,7 +51,7 @@ export default async function Questions({ searchParams }: { searchParams: Promis
           <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Ask the pros')}</button>
         </ActionForm>
       </details>
-        : <div className="card bk"><span>{tr('Sign in to ask a question. It is free.')}</span><Link className="btn sm" href="/login?next=/questions">{tr('Sign in')}</Link></div>}
+        : <div className="card bk"><span>{tr('Sign in to ask a question. It is free.')}</span><Link className="btn sm" href={`/login?next=${encodeURIComponent(`/questions${sp.q || trade ? `?${new URLSearchParams({ ...(trade ? { trade } : {}), ...(sp.q ? { q: sp.q.slice(0, 140) } : {}) })}` : ''}`)}`}>{tr('Sign in')}</Link></div>}
 
       <div className="chips" style={{ margin: '18px 0 8px' }}>
         <Link className="chip" aria-pressed={show === 'all'} href={href({ show: 'all' })}>{tr('All')}</Link>

@@ -98,7 +98,8 @@ async function statsFor(ids: string[]) {
   return new Map((data ?? []).map((r) => [r.pro_id as string, r]));
 }
 
-export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: string | null; tier?: Tier | null; companySlug?: string } = {}): Promise<Pro[]> => {
+/** `online`: only pros online right now, picked in the query itself (the list stops at 200, and the pros online may be past that). */
+export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: string | null; tier?: Tier | null; companySlug?: string; online?: boolean } = {}): Promise<Pro[]> => {
   let pros: Pro[];
   if (!isLive()) pros = DEMO_PROS;
   else {
@@ -106,6 +107,7 @@ export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: s
     // New pros are shown right away with a "not checked yet" label; profiles that were not approved stay hidden.
     let q = sb.from('pros').select(PRO_SELECT).in('status', ['verified', 'pending']);
     if (opts.trade) q = q.eq('trade', opts.trade);
+    if (opts.online) q = q.eq('is_demo', false).gt('online_until', new Date().toISOString()); // the same test as `online` in mapPro
     const { data, error } = await q.limit(200);
     if (error) throw error;
     const stats = await statsFor((data ?? []).map((p) => p.id));
@@ -120,6 +122,16 @@ export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: s
     (!opts.companySlug || (p.company?.slug === opts.companySlug && !p.unchecked)) &&
     (Boolean(opts.companySlug) || p.accepting || !p.hidePaused)); // paused pros who asked for it are not shown to new clients
 });
+
+/** Is a real pro taking urgent calls right now? Its own small query: the list of pros stops at 200, and the one pro
+ *  on call may be past that. The same test as `urgent` in mapPro (not a demo, takes urgent calls, not paused, online). */
+export async function anyUrgentPro(): Promise<boolean> {
+  if (!isLive()) return false;
+  const sb = await supabaseServer();
+  const { data, error } = await sb.from('pros').select('id').in('status', ['verified', 'pending']).eq('is_demo', false).eq('urgent_ok', true)
+    .or('accepting.is.null,accepting.eq.true').gt('online_until', new Date().toISOString()).limit(1);
+  return !error && Boolean(data?.length);
+}
 
 /** Short address → current handle of the pro (old handles still resolve), or null. */
 export const resolveHandle = cache(async (handle: string): Promise<string | null> => {
@@ -140,8 +152,10 @@ export const getPro = cache(async (slug: string): Promise<Pro | null> => {
   if (!data) return null;
   const stats = await statsFor([data.id]);
   const pro = mapPro(data, stats.get(data.id));
-  const { data: busy } = await sb.rpc('pro_busy_ranges', { p_id: data.id });
+  const { data: busy, error: busyErr } = await sb.rpc('pro_busy_ranges', { p_id: data.id });
   pro.busy = (busy ?? []).map((b: Row) => ({ start: b.starts_at, end: b.ends_at }));
+  // Times that could not be read are not offered (as in the search list): no booking on top of a busy time.
+  if (busyErr) pro.busyUnknown = true;
   return pro;
 });
 
@@ -165,10 +179,40 @@ export const getCompany = cache(async (slug: string): Promise<Company | null> =>
   return c;
 });
 
+/** List cards carry no booked times (busy is empty). Where a count, a filter or a card says "free", the pros it would
+ *  show get their booked times first, the same ones their profile uses, so nothing promises a taken slot. One call for
+ *  up to 500 pros; a database without that call (older copy) is asked pro by pro, a few at a time. A pro whose times
+ *  could not be read shows no free time. */
+export async function withBusy(pros: Pro[]): Promise<Pro[]> {
+  if (!isLive() || !pros.length) return pros;
+  const sb = await supabaseServer();
+  const busy = new Map<string, { start: string; end: string }[]>(pros.map((p) => [p.id, []]));
+  const unknown = new Set<string>();
+  for (let i = 0; i < pros.length; i += 500) {
+    const part = pros.slice(i, i + 500);
+    // One row per pro with its busy times for the next 15 days (0072): the API's 1000-row cap never cuts a list.
+    const { data, error } = await sb.rpc('pros_busy_ranges', { p_ids: part.map((p) => p.id) });
+    if (!error) {
+      for (const row of (data ?? []) as { pro_id: string; ranges: [string, string][] | null }[]) {
+        busy.set(row.pro_id, (row.ranges ?? []).map(([start, end]) => ({ start, end })));
+      }
+      continue;
+    }
+    for (let j = 0; j < part.length; j += 8) {
+      await Promise.all(part.slice(j, j + 8).map(async (p) => {
+        const r = await sb.rpc('pro_busy_ranges', { p_id: p.id });
+        if (r.error) unknown.add(p.id); else busy.set(p.id, (r.data ?? []).map((b: Row) => ({ start: b.starts_at, end: b.ends_at })));
+      }));
+    }
+  }
+  return pros.map((p) => ({ ...p, busy: busy.get(p.id) ?? [], ...(unknown.has(p.id) ? { busyUnknown: true } : {}) }));
+}
+
 /** Open 2-hour slots for the next 7 days (Pacific time), minus booked times. */
 export function openSlots(pro: Pro, days = 7): string[] {
   const out: string[] = [];
   if (!pro.accepting) return out; // paused: no open times
+  if (pro.busyUnknown) return out; // booked times unknown: no time is promised
   const now = Date.now();
   const busy = pro.busy.map((b) => [new Date(b.start).getTime(), new Date(b.end).getTime()] as const);
   const taken = (s: number) => busy.some(([a, z]) => s < z && s + 2 * 36e5 > a); // 2-hour visit overlaps a busy range

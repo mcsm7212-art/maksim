@@ -128,4 +128,6 @@ export interface Pro {
   availability: { weekday: number; start: string; end: string }[];
   /** Busy time ranges (ISO): NovaFides jobs and blocks imported from the pro's own calendar */
   busy: { start: string; end: string }[];
+  /** The booked times could not be read (the database did not answer): no free time is promised for this pro. */
+  busyUnknown?: boolean;
 }

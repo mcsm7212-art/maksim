@@ -13,7 +13,8 @@ export default async function Online({ searchParams }: { searchParams: Promise<{
   const sp = await searchParams; const tr = await getT();
   const trade = (sp.trade && sp.trade in TRADES ? sp.trade : null) as Trade | null;
   const urgent = sp.urgent === '1';
-  const allOnline = (await listPros({ trade })).filter((p) => p.online);
+  // Online pros come from their own query: the one pro on call may be past the first 200 pros (/urgent sends clients here).
+  const allOnline = (await listPros({ trade, online: true })).filter((p) => p.online);
   const urgentN = allOnline.filter((p) => p.urgent).length;
   const online = urgent ? allOnline.filter((p) => p.urgent) : allOnline;
   const withCity = online.map((p) => ({ p, city: cityOf(p.onlineArea) ?? cityOf(p.area) }));

@@ -1,7 +1,7 @@
 // Service catalog, shared by the server and the browser. Source: data/services.json (copied by scripts/sync-catalog.mjs).
 import raw from './services.json';
 import esRaw from './services-es.json';
-import { rank } from './search';
+import { fixTypos, rank, rankExact } from './search';
 
 // 'other' = a pro's own trade (its name is in pros.custom_trade); it has no catalog and is never offered as a filter.
 export type Trade = 'plumbing' | 'electrical' | 'handyman' | 'construction' | 'other';
@@ -80,6 +80,11 @@ export const photoNeedsLicense = (ph: { permit?: boolean | null; price?: number 
 export function searchServices(query: string, trade?: Trade | null, limit = 8): Service[] {
   return rank(SERVICES.filter((s) => !trade || s.trade === trade), query).slice(0, limit).map((h) => h.s);
 }
-export function searchRanked(query: string, trade?: Trade | null, limit = 8) {
-  return rank(SERVICES.filter((s) => !trade || s.trade === trade), query).slice(0, limit);
+/** `exact`: the words as typed, no typo fixing (the results page's "Search instead for"). */
+export function searchRanked(query: string, trade?: Trade | null, limit = 8, exact = false) {
+  return (exact ? rankExact : rank)(SERVICES.filter((s) => !trade || s.trade === trade), query).slice(0, limit);
+}
+/** The words the search used instead of a typo ("leek" → "leak"), or null: the results page says "Showing results for". */
+export function typoFix(query: string, trade?: Trade | null): string | null {
+  return fixTypos(SERVICES.filter((s) => !trade || s.trade === trade), query);
 }

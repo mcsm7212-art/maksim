@@ -6,6 +6,7 @@ import type { Pro } from '@/lib/types';
 import Figure from './Figure';
 import { getLang } from '@/lib/i18n';
 import { makeT } from '@/lib/i18n-core';
+import { showStars } from '@/lib/levels';
 
 /** The pro's own price for a job, or the Bay Area typical price when the pro has not set one. One price, no levels. */
 export function priceFor(pro: Pro, serviceId: string, _tier?: unknown): number | null {
@@ -17,7 +18,12 @@ export function priceFor(pro: Pro, serviceId: string, _tier?: unknown): number |
 export default async function ProCard({ pro, serviceId, saved, reasons }: { pro: Pro; serviceId?: string | null; tier?: unknown; saved?: boolean; reasons?: string[] }) {
   const lang = await getLang(); const tr = makeT(lang);
   const price = serviceId ? priceFor(pro, serviceId) : null;
-  const from = pro.services.length ? Math.min(...pro.services.map((s) => priceFor(pro, s.id) ?? 1e9)) : null;
+  // The lowest price of the pro's jobs; an own price wins a tie. A job without the pro's own price shows the usual Bay
+  // Area price, and the card says so when that is the price shown.
+  let low: { v: number; own: boolean } | null = null;
+  for (const x of pro.services) { const v = priceFor(pro, x.id); if (v != null && (!low || v < low.v || (v === low.v && x.price != null && !low.own))) low = { v, own: x.price != null }; }
+  const from = low?.v ?? null;
+  const typical = serviceId ? pro.services.find((x) => x.id === serviceId)?.price == null : low ? !low.own : false;
   const q = new URLSearchParams(); if (serviceId) q.set('svc', serviceId);
   return (
     <Link href={`/pro/${pro.slug}${q.size ? `?${q}` : ''}`} className="card pc" style={{ textDecoration: 'none', ['--acc' as string]: pro.accent }}>
@@ -29,7 +35,7 @@ export default async function ProCard({ pro, serviceId, saved, reasons }: { pro:
         <span className="mu sm" style={{ display: 'block' }}>{tr(tradeLabel(pro))} · {pro.company ? pro.company.name : pro.businessName ?? tr('Independent')}{pro.area ? ` · ${pro.area}` : ''}{pro.years ? ` · ${tr('{n} yrs', { n: pro.years })}` : ''}</span>
         {pro.bio && <span lang="en" className="sm" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', marginTop: 4 }}>{pro.bio}</span>}
         <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
-          {pro.reviewCount > 0 && pro.rating != null ? <span className="badge cu">★ {pro.rating.toFixed(1)} · {pro.reviewCount}</span> : !pro.unchecked && <span className="badge n">{tr('New')}</span>}
+          {showStars(pro) ? <span className="badge cu">★ {pro.rating!.toFixed(1)} · {pro.reviewCount}</span> : pro.reviewCount > 0 ? <span className="badge n">{tr(pro.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: pro.reviewCount })}</span> : !pro.unchecked && <span className="badge n">{tr('New')}</span>}
           {pro.unchecked && <span className="badge p">{tr('New · not checked yet')}</span>}
           {pro.license && <span className="badge ok" title={`CSLB #${pro.license}`}>CSLB #{pro.license}</span>}
           {pro.reviewCount === 0 && extList(pro.extLinks).length > 0 && <span className="badge n" title={tr('Reviews on other sites')}>{tr('Reviews on')} {extList(pro.extLinks).map((x) => x.name).join(', ')}</span>}
@@ -41,7 +47,8 @@ export default async function ProCard({ pro, serviceId, saved, reasons }: { pro:
       </span>
       <span className="side">
         {price != null ? <><span className="mu xs">{svcName(serviceById(serviceId!), lang)}</span><span className="price">≈ {usd(price)}</span></>
-          : from != null && from < 1e9 ? <span className="mu sm">{tr('from')} <b className="price" style={{ fontSize: 17 }}>{usd(from)}</b></span> : null}
+          : from != null ? <span className="mu sm">{tr('from')} <b className="price" style={{ fontSize: 17 }}>{usd(from)}</b></span> : null}
+        {typical && (price != null || from != null) && <span className="mu xs">{tr('typical in the area')}</span>}
       </span>
     </Link>
   );

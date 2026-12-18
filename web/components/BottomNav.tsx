@@ -15,20 +15,25 @@ const I = {
   cal: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>,
   team: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5" /><circle cx="17" cy="9" r="2.5" /><path d="M16 14.5c2.5 0 4.5 1.5 5.5 4.5" /></>,
   co: <><path d="M4 21V7l8-4 8 4v14" /><path d="M9 21v-5h6v5M9 10h.01M15 10h.01" /></>,
+  bolt: <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z" />,
+  ask: <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.7.3-1.1.9-1.1 1.6v.4M12 17h.01" /></>,
 };
 type Kind = 'guest' | 'client' | 'pro' | 'company';
 type Item = [href: string, icon: keyof typeof I, label: string, badge?: number, alsoOn?: string[]];
 /** Pages reached from the account menu (the Profile hub): the Profile tab stays marked there (navigation check 12). */
 const HUB = ['/my-home', '/friends', '/neighbors'];
 /**
- * Five sections on phones, by role (audit p11). A client searches, keeps saved pros, writes and follows orders;
+ * Sections on phones, by role (audit p11). A client searches, keeps saved pros, writes and follows orders;
  * a pro starts from Today; a company office from its jobs. Home and Find are one tab: the home page is the search.
+ * A guest gets four: Search, Urgent, Questions, Sign in.
  */
 function items(kind: Kind, act: number, msgs: number): Item[] {
   if (kind === 'pro') return [['/account', 'sun', 'Today'], ['/orders', 'orders', 'Requests', act], ['/account/calendar', 'cal', 'Calendar'], ['/messages', 'chat', 'Messages', msgs], ['/account/profile', 'me', 'Profile', undefined, HUB]];
   if (kind === 'company') return [['/business', 'orders', 'Jobs', act], ['/business/board', 'cal', 'Schedule'], ['/business#team', 'team', 'Team'], ['/messages', 'chat', 'Messages', msgs], ['/business/profile', 'co', 'Company']];
-  return [['/', 'find', 'Search', undefined, ['/search', '/pro', '/services', '/near', '/compare']], ['/my-pros', 'heart', 'Saved'], ['/messages', 'chat', 'Messages', msgs], ['/orders', 'orders', 'Orders', act],
-    [kind === 'guest' ? '/login' : '/account', 'me', kind === 'guest' ? 'Sign in' : 'Profile', undefined, kind === 'guest' ? undefined : HUB]];
+  const find: Item = ['/', 'find', 'Search', undefined, ['/search', '/pro', '/services', '/near', '/compare']];
+  // A guest has nothing saved, no messages and no orders yet: the tabs a first visit needs (owner's choice, 18 Dec 2026).
+  if (kind === 'guest') return [find, ['/urgent', 'bolt', 'Urgent', undefined, ['/online']], ['/questions', 'ask', 'Questions'], ['/login', 'me', 'Sign in']];
+  return [find, ['/my-pros', 'heart', 'Saved'], ['/messages', 'chat', 'Messages', msgs], ['/orders', 'orders', 'Orders', act], ['/account', 'me', 'Profile', undefined, HUB]];
 }
 export default function BottomNav({ kind, act, msgs = 0 }: { kind: Kind; act: number; msgs?: number }) {
   const t = useT(); const path = usePathname(); const router = useRouter();
@@ -65,7 +70,7 @@ export default function BottomNav({ kind, act, msgs = 0 }: { kind: Kind; act: nu
   const current = (h: string, also?: string[]) => (at(h) ? 'page' as const : h.includes('#') || best < 0 || match(h, also) !== best || list.some(([o]) => at(o)) ? undefined : 'true' as const);
   const badge = (label: string, n: number) => (label === 'Messages' ? t('Messages, {n} unread', { n }) : t('{what}: {n} waiting for you', { what: t(label), n }));
   return (
-    <nav className="bnav" aria-label={t('Sections')} ref={bar}>
+    <nav className="bnav" aria-label={t('Sections')} ref={bar} style={{ ['--tabs' as string]: list.length }}>
       {list.map(([h, ic, label, n, also]) => (
         <Link key={h} href={h === '/login' ? loginHref(path) : h} onClick={tap(h)}
           aria-current={current(h, also)} aria-label={n ? badge(label, n) : undefined}>

@@ -13,9 +13,11 @@ export const CITIES: { name: string; lat: number; lon: number }[] = [
   { name: 'Fremont', lat: 37.5485, lon: -121.9886 }, { name: 'Hayward', lat: 37.6688, lon: -122.0808 },
   { name: 'Oakland', lat: 37.8044, lon: -122.2712 }, { name: 'Half Moon Bay', lat: 37.4636, lon: -122.4286 },
 ];
+/** Lower case without accents: "San José" is found as San Jose. */
+export const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 /** Finds the city named in free text like "Redwood City" or "near San Mateo". */
 export function cityOf(text: string | null | undefined): string | null {
-  const t = (text ?? '').toLowerCase();
+  const t = fold(text ?? '');
   if (!t) return null;
   const hit = [...CITIES].sort((a, b) => b.name.length - a.name.length).find((c) => t.includes(c.name.toLowerCase()));
   return hit?.name ?? (/\bsf\b/.test(t) ? 'San Francisco' : /\bsj\b/.test(t) ? 'San Jose' : null);

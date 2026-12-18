@@ -1,8 +1,12 @@
 import 'server-only';
 import zipcodes from 'zipcodes';
-import { CITIES } from './areas';
+import { CITIES, fold } from './areas';
 
 export type Place = { lat: number; lng: number; name: string };
+const US = (zipcodes as unknown as { states: { abbr: Record<string, string>; full: Record<string, string> } }).states;
+const STATES = new Set(Object.keys(US.abbr));
+// A state written in full at the end ("Belmont, Massachusetts", "Portland, Oregon"); longest names first ("West Virginia").
+const FULL = new RegExp(`^(.*?)[,\\s]+(${Object.keys(US.full).sort((a, b) => b.length - a.length).map((n) => n.replace(/\s+/g, '\\s+')).join('|')})\\.?$`, 'i');
 
 /** Miles between two points (great-circle). */
 export function miles(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
@@ -14,20 +18,23 @@ export function miles(a: { lat: number; lng: number }, b: { lat: number; lng: nu
 
 /** A California place from what a person typed: a ZIP code, a Bay Area city, or any California city name. */
 export function placeOf(text: string | null | undefined): Place | null {
-  const t = (text ?? '').trim();
+  const t = (text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(); // "San José" is San Jose
   if (!t) return null;
   const zip = t.match(/\b(\d{5})\b/)?.[1];
-  if (zip) { const z = zipcodes.lookup(zip); if (z) return { lat: z.latitude, lng: z.longitude, name: z.city }; }
-  const known = [...CITIES].sort((a, b) => b.name.length - a.name.length).find((c) => t.toLowerCase().includes(c.name.toLowerCase()));
-  if (known) return { lat: known.lat, lng: known.lon, name: known.name };
-  // "City, ST" anywhere in the US; without a state we look in California.
+  if (zip) { const z = zipcodes.lookup(zip); if (z) return { lat: z.latitude, lng: z.longitude, name: z.state === 'CA' ? z.city : `${z.city}, ${z.state}` }; }
+  // "City, ST" anywhere in the US; without a state we look in California. A state is read first: "Belmont, MA" is
+  // not Belmont on the Peninsula.
   const m = t.match(/^(.*?)[,\s]+([A-Za-z]{2})\.?$/);
-  const st = m && /^[A-Za-z]{2}$/.test(m[2]) && m[1].trim().length >= 3 ? m[2].toUpperCase() : 'CA';
-  const name = (st !== 'CA' || m ? (m?.[1] ?? t) : t).replace(/,?\s*(california)\.?$/i, '').trim();
+  const f = m ? null : t.match(FULL);
+  const st = m && m[1].trim().length >= 3 && STATES.has(m[2].toUpperCase()) ? m[2].toUpperCase()
+    : f && f[1].trim().length >= 3 ? (US.full[f[2].toUpperCase().replace(/\s+/g, ' ')] ?? 'CA') : 'CA';
+  const known = st !== 'CA' ? undefined : [...CITIES].sort((a, b) => b.name.length - a.name.length).find((c) => fold(t).includes(fold(c.name)));
+  if (known) return { lat: known.lat, lng: known.lon, name: known.name };
+  const name = (m ? m[1] : f && st !== 'CA' ? f[1] : t).replace(/,?\s*(california)\.?$/i, '').trim();
   const hits = name.length >= 3 ? zipcodes.lookupByName(name, st) : [];
   if (hits.length) {
     const lat = hits.reduce((s, h) => s + h.latitude, 0) / hits.length, lng = hits.reduce((s, h) => s + h.longitude, 0) / hits.length;
-    return { lat, lng, name: hits[0].city };
+    return { lat, lng, name: st === 'CA' ? hits[0].city : `${hits[0].city}, ${st}` }; // another state is named with it
   }
   return null;
 }

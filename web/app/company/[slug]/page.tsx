@@ -8,6 +8,7 @@ import { TRADES } from '@/lib/catalog';
 import { getCompany, listPros } from '@/lib/data';
 import { startChat } from '@/app/messages/actions';
 import { getT } from '@/lib/i18n';
+import { showStars, STARS_MIN } from '@/lib/levels';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
@@ -42,8 +43,9 @@ export default async function CompanyPage({ params }: Props) {
           <div className="tchips">
             {c.license && <span className="tchip"><Icon name="shield" size={15} />{tr('License verified')}</span>}
             {c.warrantyMonths > 0 && <span className="tchip"><Icon name="shield" size={15} />{tr('{n}-month labor warranty', { n: c.warrantyMonths })}</span>}
-            {c.rating != null && <span className="tchip">{tr('Technicians')} ★ {c.rating.toFixed(2)} · {tr('{n} reviews', { n: c.reviewCount })}</span>}
-            {officeAvg != null && <span className="tchip" title={tr('How the office organized visits: calls, arrival windows, replacements')}>{tr('Office')} ★ {officeAvg.toFixed(1)} · {tr(officeN > 1 ? '{n} ratings' : '{n} rating', { n: officeN })}</span>}
+            {/* The average shows from 3 reviews (one or two mislead either way); before that, only how many there are. */}
+            {c.reviewCount > 0 && <span className="tchip">{tr('Technicians')}{showStars(c) ? ` ★ ${c.rating!.toFixed(2)}` : ''} · {tr(c.reviewCount === 1 ? '{n} review' : '{n} reviews', { n: c.reviewCount })}</span>}
+            {officeAvg != null && officeN > 0 && <span className="tchip" title={tr('How the office organized visits: calls, arrival windows, replacements')}>{tr('Office')}{officeN >= STARS_MIN ? ` ★ ${officeAvg.toFixed(1)}` : ''} · {tr(officeN === 1 ? '{n} rating' : '{n} ratings', { n: officeN })}</span>}
           </div>
           {/* Two ways to book a company (audit p10): leave the choice to the office, or pick the person yourself. */}
           <div className="choose2">

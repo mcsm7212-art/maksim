@@ -1,4 +1,4 @@
-import { JOBS_COUNTER_MIN } from '@/lib/levels';
+import { JOBS_COUNTER_MIN, showStars } from '@/lib/levels';
 import Link from 'next/link';
 import Figure from '@/components/Figure';
 import CompareNav from '@/components/CompareNav';
@@ -37,7 +37,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   const win = {
     price: lead(priceOf, true),
     soon: lead((p) => { const x = slotOf(p); return x ? new Date(x).getTime() : null; }, true, true),
-    rating: lead((p) => (p.reviewCount > 0 && p.rating != null ? p.rating * 1000 + p.reviewCount : null), false),
+    rating: lead((p) => (showStars(p) ? p.rating! * 1000 + p.reviewCount : null), false), // "best rated" only among pros whose stars show
     reply: lead((p) => p.responseMin || null, true),
   };
   // Hours and limits (audit p7: "visits until 5 PM", "does not do this job"): said plainly, before the client asks.
@@ -74,7 +74,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   const common = pros.length > 1 ? pros[0].services.map((x) => x.id).filter((id) => pros.every((p) => p.services.some((x) => x.id === id))).slice(0, 10) : [];
   const rows: [string, (p: Pro) => React.ReactNode][] = [
     [tr('Trade'), (p) => <>{tr(tradeLabel(p))}<br /><span className="mu xs">{p.company ? p.company.name : p.businessName ?? tr('Independent')}{p.area ? ` · ${p.area}` : ''}</span>{p.unchecked && <><br /><span className="badge p">{tr('New · not checked yet')}</span></>}</>],
-    [tr('Rating'), (p) => (p.reviewCount > 0 && p.rating != null ? <>★ {p.rating.toFixed(1)} <span className="mu xs">· {tr(p.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: p.reviewCount })}</span>{star(win.rating === p.id)}</> : <span className="mu">{tr('No reviews yet')}</span>)],
+    [tr('Rating'), (p) => (showStars(p) ? <>★ {p.rating!.toFixed(1)} <span className="mu xs">· {tr(p.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: p.reviewCount })}</span>{star(win.rating === p.id)}</> : <span className="mu">{p.reviewCount > 0 ? tr(p.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: p.reviewCount }) : tr('No reviews yet')}</span>)],
     [svc ? svcName(svc, lang) : tr('Price'), (p) => { const v = priceOf(p); if (!offers(p)) return <span className="cmp-no">{tr('Does not do this job')}</span>; return v != null ? <><b className="num">{svc ? '≈ ' : `${tr('from')} `}{usd(v)}</b>{star(win.price === p.id)}</> : <span className="mu">{tr('In the quote')}</span>; }],
     [tr('Visit fee'), (p) => <>{usd(p.tripFee)}<br /><span className="mu xs">{tr('goes toward the job if you hire')}</span></>],
     [tr('Urgent visit'), (p) => (p.urgent ? (p.urgentFee ? `+${usd(p.urgentFee)}` : tr('No extra fee')) : <span className="mu">—</span>)],

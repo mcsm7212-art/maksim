@@ -3,6 +3,7 @@ import Ic3d from '@/components/Ic3d';
 import { TRADES } from '@/lib/catalog';
 import { listCompanies } from '@/lib/data';
 import { getT } from '@/lib/i18n';
+import { showStars } from '@/lib/levels';
 
 export const metadata = { title: 'Companies' };
 export default async function Companies() {
@@ -17,7 +18,7 @@ export default async function Companies() {
             <span className="cmono" style={{ width: 52, height: 52, fontSize: 20, borderRadius: 14 }}>{c.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>
             <h3>{c.name}</h3>
             <span className="mu sm">{tr(TRADES[c.trade].name)} · {c.city}{c.since ? ` · ${tr('since {y}', { y: c.since })}` : ''}</span>
-            {c.rating != null && <span className="badge cu" style={{ alignSelf: 'flex-start' }}>★ {c.rating.toFixed(2)} · {tr('{n} reviews', { n: c.reviewCount })}</span>}
+            {showStars(c) && <span className="badge cu" style={{ alignSelf: 'flex-start' }}>★ {c.rating!.toFixed(2)} · {tr('{n} reviews', { n: c.reviewCount })}</span>}
           </Link>
         ))}
         {!list.length && <div className="card empty">{tr('No companies yet.')} <Link href="/join/company">{tr('Run a company? Add it free')} →</Link></div>}

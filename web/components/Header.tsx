@@ -74,7 +74,8 @@ export default async function Header() {
             <Suspense><LangSwitch /></Suspense>
             <MoreMenu>
               <Link2 href="/search" className="mm in-nav nh-search" data-also="/pro /services /near /compare"><Ic3d name="handyman" size={38} /><span><b>{t('Find a pro')}</b><small>{t('Search by job, symptom or trade')}</small></span></Link2>
-              <Link2 href="/companies" className="mm"><Ic3d name="company" size={38} /><span><b>{t('Companies')}</b><small>{t('Licensed companies and their teams')}</small></span></Link2>
+              {/* An empty list says "nobody is here": the item appears with the first checked company (its page still opens). */}
+              {site.show.companies && <Link2 href="/companies" className="mm"><Ic3d name="company" size={38} /><span><b>{t('Companies')}</b><small>{t('Licensed companies and their teams')}</small></span></Link2>}
               {site.show.online && <Link2 href="/online" className="mm in-nav nh-online"><Ic3d name="location" size={38} /><span><b>{t('Online now')} <i className="dot-live" /></b><small>{t('Pros on the site right now, by city')}</small></span></Link2>}
               {site.show.feed && <Link2 href="/feed" className="mm"><Ic3d name="handyman" size={38} /><span><b>{t('Work & tips')}</b><small>{t('Real jobs and advice from pros')}</small></span></Link2>}
               {site.show.questions && <Link2 href="/questions" className="mm in-nav nh-questions"><Ic3d name="chat" size={38} /><span><b>{t('Questions')}</b><small>{t('Ask, verified pros answer')}</small></span></Link2>}
@@ -83,7 +84,8 @@ export default async function Header() {
                 : <Link2 href="/ask?photo=1" className="mm"><Ic3d name="photo-search" size={38} /><span><b>{t('Add a photo to your request')}</b><small>{t('Pros look and tell you what it is and what it costs')}</small></span></Link2>}
               {!me?.pro && <Link2 href="/join" className="mm in-nav nh-join"><Ic3d name="verified" size={38} /><span><b>{t('For pros & companies')}</b><small>{t('Free during the launch')}</small></span></Link2>}
               <span className="mm-sect phone-only">{t('Interface settings')}</span>
-              <div className="more-row phone-only"><UiFeel engine={false} /><Suspense><LangSwitch /></Suspense></div>
+              {/* The language is a button in the header on every screen size now (owner's choice, 18 Dec 2026). */}
+              <div className="more-row phone-only"><UiFeel engine={false} /></div>
               <div className="more-theme phone-only"><ThemeToggle initial={theme} inline /></div>
             </MoreMenu>
           </div>

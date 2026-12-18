@@ -19,3 +19,13 @@ export const officeCount = cache(async (companyId: string): Promise<number> => {
     .not('status', 'in', '(done,cancelled)').or('pro_id.is.null,status.eq.requested');
   return count ?? 0;
 });
+
+/** Signed-in client, home page: requests still going on (not cancelled and not done), so the first screen leads back
+ *  to them. A done job waiting for the client's confirmation is counted on the Orders tab ("waiting for you"). */
+export const clientOpenCount = cache(async (uid: string): Promise<number> => {
+  if (!isLive()) return 0;
+  // Counted in the database (no row limit).
+  const { count } = await (await supabaseServer()).from('bookings').select('id', { count: 'exact', head: true }).eq('client_id', uid)
+    .not('status', 'in', '(cancelled,done)');
+  return count ?? 0;
+});

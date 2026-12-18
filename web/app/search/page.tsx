@@ -11,15 +11,17 @@ import { pacificParts, slotLabel } from '@/lib/time';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import SearchBox from '@/components/SearchBox';
-import { licenseNeeded, searchRanked, serviceById, TRADES, usd, type Trade, TRADE_KEYS } from '@/lib/catalog';
-import { listPros, openSlots } from '@/lib/data';
+import { licenseNeeded, searchRanked, serviceById, TRADES, typoFix, usd, type Trade, TRADE_KEYS } from '@/lib/catalog';
+import { listPros, openSlots, withBusy } from '@/lib/data';
 import { getLoc } from '@/lib/loc';
 import { covers, miles, proPoint } from '@/lib/geo';
 import { mySaves } from '@/lib/social';
 import { getLang } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
-import { gasDanger, GAS_SERVICES } from '@/lib/danger';
+import { dangerOf, GAS_SERVICES } from '@/lib/danger';
 import GasAlert from '@/components/GasAlert';
+import DangerNote from '@/components/DangerNote';
+import { visionEnabled } from '@/lib/vision';
 
 export async function generateMetadata() { return { title: makeT(await getLang())('Find a pro') }; }
 // A one-word problem (from the home page) first asks where: a clogged toilet and a clogged main line are different jobs.
@@ -34,7 +36,12 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams; const lang = await getLang(); const tr = makeT(lang);
   const svc = sp.svc ? serviceById(sp.svc) : undefined;
   const trade = (svc?.trade ?? (sp.trade && sp.trade in TRADES ? sp.trade : null)) as Trade | null;
-  const matches = !svc && sp.q ? searchRanked(sp.q, trade, 4).map((h) => h.s) : [];
+  const exact = sp.exact === '1'; // "Search instead for" the words as typed: no typo fixing
+  const matches = !svc && sp.q ? searchRanked(sp.q, trade, 4, exact).map((h) => h.s) : [];
+  const fixed = matches.length && !exact ? typoFix(sp.q!, trade) : null; // "leek" was read as "leak": the page says so
+  const danger = svc && GAS_SERVICES.has(svc.id) ? 'gas' : dangerOf(sp.q ?? '');
+  // Words that describe a danger stay with the chosen job, so its warning stays on the next page too.
+  const keepQ = sp.q && dangerOf(sp.q) ? sp.q : null;
   // Not sure which job? Show the pros of the most likely trade, not everyone.
   const guess = (!trade && matches[0]?.trade) as Trade | undefined;
   let pros = await listPros({ trade: trade ?? guess ?? null, serviceId: svc?.id });
@@ -43,9 +50,11 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const loc = await getLoc(sp.loc ?? null);
   // Sort and filters: from the address, or the visitor's last choice (remembered in a cookie).
   let pick = { sort: sp.sort, f: sp.f, lang: sp.lang, max: sp.max };
+  let restored = false; // the filters on screen came from the last visit, not from this link: the page says so
   if (!sp.sf && !sp.sort && !sp.f && !sp.lang && !sp.max) {
     const saved = new URLSearchParams(decodeURIComponent((await cookies()).get('nf_sf')?.value ?? ''));
     pick = { sort: saved.get('sort') ?? undefined, f: saved.get('f') ?? undefined, lang: saved.get('lang') ?? undefined, max: saved.get('max') ?? undefined };
+    restored = Boolean(pick.sort || pick.f || pick.lang || pick.max);
   }
   const sort: Sort = (SORTS as readonly string[]).includes(pick.sort ?? '') ? (pick.sort as Sort) : 'best';
   const filters = (pick.f ?? '').split(',').filter((x) => (FILTERS as readonly string[]).includes(x));
@@ -59,6 +68,9 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const sim = me ? await similarPicks(trade ?? guess ?? null, 24) : new Map<string, number>();
   const today = pacificParts(new Date());
   const dayOff = (iso: string) => { const p = pacificParts(new Date(iso)); return Math.round((Date.UTC(p.y, p.m - 1, p.d) - Date.UTC(today.y, today.m - 1, today.d)) / 864e5); };
+  // List cards carry no booked times: the free times shown, sorted and filtered on are checked against the pros'
+  // bookings first (one call for the whole list).
+  pros = await withBusy(pros);
   type Row = { p: (typeof pros)[number]; d: number | null; cov: boolean | null; next: string | null; slots: string[]; price: number | null; jobs: number; sim: number; fav: number };
   const fromPrice = (p: (typeof pros)[number]) => { const v = p.services.map((x) => priceFor(p, x.id) ?? 1e9); return v.length ? Math.min(...v) : null; };
   let rows: Row[] = pros.map((p) => {
@@ -117,11 +129,14 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
     <section className="sec pad"><div className="in">
       <div className="eyebrow">{trade ? tr(TRADES[trade].name) : tr('All trades')}</div>
       <h2>{svc ? svcName(svc, lang) : sp.online ? tr('Online now') : tr('Find a pro')}</h2>
-      {(gasDanger(sp.q) || (svc && GAS_SERVICES.has(svc.id))) && <GasAlert t={tr} more />}
-      <div className="search-wide"><SearchBox initial={svc ? svcName(svc, lang) : sp.q ?? ''} trade={trade} loc={loc.text} /></div>
-      {loc.city && <p className="mu xs" style={{ marginTop: 8 }}>📍 {tr('Pros near {city} come first', { city: loc.city })}</p>}
+      {danger === 'gas' && <GasAlert t={tr} more />}
+      {(danger === 'elec' || danger === 'flood') && <DangerNote t={tr} kind={danger} />}
+      <div className="search-wide"><SearchBox initial={svc ? svcName(svc, lang) : sp.q ?? ''} trade={trade} loc={loc.text} vision={visionEnabled()} shown={danger} /></div>
+      {loc.city && !loc.far && <p className="mu xs" style={{ marginTop: 8 }}>📍 {tr('Pros near {city} come first', { city: loc.city })}</p>}
+      {loc.far && <p className="note xs" role="status" style={{ marginTop: 8 }}>📍 {tr('NovaFides works only in the Bay Area for now, from San Francisco to San Jose. {city} is outside it, so these pros may not travel there.', { city: loc.city ?? loc.text })}</p>}
+      {fixed && <p className="mu xs" style={{ marginTop: 8 }}>{tr('Showing results for “{q}”.', { q: fixed })} <Link href={link({ exact: '1' })}>{tr('Search instead for “{q}”', { q: sp.q! })}</Link></p>}
       {loc.text && !loc.city && <p className="mu xs" style={{ marginTop: 8 }}>📍 {tr('We could not find “{loc}”. Try a Bay Area city or a ZIP code.', { loc: loc.text })}</p>}
-      {sp.today && <p className="mu xs">{tr('Showing pros with open hours today by their schedule. The pro confirms the exact time.')}</p>}
+      {filters.includes('today') && <p className="mu xs">{tr('Showing pros with open hours today by their schedule. The pro confirms the exact time.')}</p>}
 
       <div className="chips" style={{ marginTop: 16 }}>
         <Link className="chip" aria-pressed={!trade} href={link({ trade: null, svc: null })}>{tr('All')}</Link>
@@ -132,13 +147,13 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
 
       {!svc && sp.ask && ASK[sp.ask] && <div className="card askwhere" style={{ marginTop: 18, padding: 16 }}>
         <b>{tr(ASK[sp.ask].q)}</b>
-        <div className="chips" style={{ marginTop: 10 }}>{ASK[sp.ask].opts.filter(([, id]) => serviceById(id)).map(([l, id]) => <Link key={l} className="chip" href={link({ svc: id, ask: null, q: null, trade: null })}>{tr(l)}</Link>)}</div>
+        <div className="chips" style={{ marginTop: 10 }}>{ASK[sp.ask].opts.filter(([, id]) => serviceById(id)).map(([l, id]) => <Link key={l} className="chip" href={link({ svc: id, ask: null, q: keepQ, trade: null })}>{tr(l)}</Link>)}</div>
         {ASK[sp.ask].hint && <p className="mu xs" style={{ margin: '10px 0 0' }}>{tr(ASK[sp.ask].hint!)}</p>}
       </div>}
       {matches.length > 0 && <div className="card" style={{ marginTop: 18, padding: 16 }}>
         <b>{tr('What needs doing?')}</b>
-        <div className="chips" style={{ marginTop: 10 }}>{matches.map((m) => <Link key={m.id} className="chip" href={link({ svc: m.id, q: null, trade: null })}>{svcName(m, lang)}</Link>)}
-          {DIAG[matches[0].trade] && <Link className="chip" href={link({ svc: DIAG[matches[0].trade], q: null, trade: null })}>{tr('Not sure yet: diagnostic visit')}</Link>}</div>
+        <div className="chips" style={{ marginTop: 10 }}>{matches.map((m) => <Link key={m.id} className="chip" href={link({ svc: m.id, q: keepQ, trade: null })}>{svcName(m, lang)}</Link>)}
+          {DIAG[matches[0].trade] && <Link className="chip" href={link({ svc: DIAG[matches[0].trade], q: keepQ, trade: null })}>{tr('Not sure yet: diagnostic visit')}</Link>}</div>
         {guess && <p className="mu xs" style={{ margin: '10px 0 0' }}>{tr('Showing {trade} pros below.', { trade: tr(TRADES[guess].name).toLowerCase() })}</p>}
       </div>}
       {sp.q && !matches.length && !svc && <div className="card" style={{ marginTop: 18, padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -147,7 +162,9 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
         <div className="chips"><Link className="btn sm" href={`/ask?${new URLSearchParams({ ...(trade ? { trade } : {}), q: sp.q })}`}>{tr('Describe the problem')}</Link><Link className="btn ghost sm" href="/questions">{tr('Ask the pros')}</Link></div>
       </div>}
 
-      <SearchControls sort={sort} filters={filters} langs={langs} lang={pick.lang ?? ''} max={pick.max ?? ''} hasPrice={Boolean(svc)} few={rows.length < 2} />
+      {/* Words that match no job: the list below is everybody, under its own heading, not a list of matches. */}
+      {sp.q && !matches.length && !svc && rows.length > 0 && <h3 className="allpros">{tr('All pros on NovaFides')}</h3>}
+      <SearchControls sort={sort} filters={filters} langs={langs} lang={pick.lang ?? ''} max={pick.max ?? ''} hasPrice={Boolean(svc)} few={rows.length < 2} restored={restored} />
       <div className="list" style={{ marginTop: 14 }}>
         {rows.map((r) => (
           <div key={r.p.id} className="pc-wrap">
@@ -156,7 +173,8 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
           </div>))}
         {!rows.length && before.length > 0 && (has('today') || has('tomorrow')) && <div className="card empty">{tr(has('today') ? 'No openings today.' : 'No openings tomorrow.')} <Link href={link({ f: filters.filter((f) => f !== 'today' && f !== 'tomorrow').join(',') || null, today: null, sort: 'soon', sf: '1' })}>{tr('See the next available time')} →</Link>{svc?.trade === 'plumbing' || trade === 'plumbing' ? <span className="mu xs" style={{ display: 'block', marginTop: 6 }}>{tr('Water spreading? Close the main water valve now; it stops the damage while you wait for a pro.')}</span> : null}</div>}
         {!rows.length && before.length > 0 && has('area') && !has('today') && !has('tomorrow') && <div className="card empty">{tr('No pro lists your area in their service area yet. {n} pros nearby may still travel to you: ask them.', { n: before.length })} <Link href={link({ f: filters.filter((f) => f !== 'area').join(',') || null, sf: '1' })}>{tr('Show them')} →</Link></div>}
-        {!rows.length && !(before.length > 0 && (has('today') || has('tomorrow') || has('area'))) && <div className="card empty">{filters.length || pick.lang || max ? <>{tr('No pros match these filters.')} <Link href={link({ f: null, lang: null, max: null, sf: '1' })}>{tr('Clear filters')}</Link></> : <>{tr('No pros on the site take this job yet.')} <Link href={`/ask?${new URLSearchParams({ ...((trade ?? guess) ? { trade: (trade ?? guess) as string } : {}), ...(svc ? { q: svcName(svc, lang) } : sp.q ? { q: sp.q } : {}) })}`}>{tr('Describe your job')}</Link> {tr('to the pros of this trade, or turn on an alert below for when one joins.')}</>}</div>}
+        {!rows.length && !(before.length > 0 && (has('today') || has('tomorrow') || has('area'))) && <div className="card empty">{filters.length || pick.lang || max ? <>{tr('No pros match these filters.')} <Link href={link({ f: null, lang: null, max: null, today: null, sf: '1' })}>{tr('Clear filters')}</Link></> : (svc ? <>{tr('No pros on the site take this job yet.')} <Link href={`/ask?${new URLSearchParams({ ...((trade ?? guess) ? { trade: (trade ?? guess) as string } : {}), q: svcName(svc, lang) })}`}>{tr('Describe your job')}</Link> {tr('to the pros of this trade, or turn on an alert below for when one joins.')}</>
+          : <>{tr('No pros of this trade are on the site yet.')} <Link href={`/questions?${new URLSearchParams({ ...((trade ?? guess) ? { trade: (trade ?? guess) as string } : {}), ...(sp.q ? { q: sp.q.slice(0, 140) } : {}) })}`}>{tr('Ask in Questions')}</Link>: {tr('verified pros answer there in public. Or turn on an alert below for when one joins.')}</>)}</div>}
       </div>
       <p className="mu xs" style={{ marginTop: 14 }}>🤝 {tr('Pros never pay for a place in this list. The order depends only on what you choose above.')}</p>
       {isLive() && <form action={watching ? unsaveSearch : saveSearch} className="savesearch">

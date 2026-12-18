@@ -3308,4 +3308,36 @@ do $$ begin update public.companies set license_no = null where slug = 'old-b4';
 select pg_temp.ok((select status = 'verified' and license_no = '1045004' from public.companies where slug = 'old-b4'),
   'the admin approves a company only with a CSLB number of 5 to 8 digits, and a checked company keeps it (0071)');
 select pg_temp.act(null); reset role;
+-- 0072: the busy times of many pros in one call are the rows pro_busy_ranges gives pro by pro (times only, also for a
+-- visitor), and "urgent" (the Urgent tab's page) is a reserved short address
+select pg_temp.act('00000000-0000-0000-0000-0000000000a2');
+insert into public.pro_busy (pro_id, starts_at, ends_at) values
+  (auth.uid(), date_trunc('hour', now()) + interval '3 days', date_trunc('hour', now()) + interval '3 days 2 hours'),
+  (auth.uid(), date_trunc('hour', now()) + interval '30 days', date_trunc('hour', now()) + interval '30 days 2 hours'); -- past the 15 days, whatever the date
+select pg_temp.act(null);
+with busy_many as (
+  select r.pro_id, (e->>0)::timestamptz as s, (e->>1)::timestamptz as e
+  from public.pros_busy_ranges(array['00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000a1']::uuid[]) r, jsonb_array_elements(r.ranges) e)
+select pg_temp.ok((select count(*) from public.pros_busy_ranges(array['00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000a1']::uuid[]) where pro_id = '00000000-0000-0000-0000-0000000000a2') = 1
+  and not exists ((select s, e from busy_many where pro_id = '00000000-0000-0000-0000-0000000000a2')
+    except (select starts_at, ends_at from public.pro_busy_ranges('00000000-0000-0000-0000-0000000000a2') where starts_at < now() + interval '15 days'))
+  and not exists ((select starts_at, ends_at from public.pro_busy_ranges('00000000-0000-0000-0000-0000000000a2') where starts_at < now() + interval '15 days')
+    except (select s, e from busy_many where pro_id = '00000000-0000-0000-0000-0000000000a2'))
+  and not exists ((select s, e from busy_many where pro_id = '00000000-0000-0000-0000-0000000000a1')
+    except (select starts_at, ends_at from public.pro_busy_ranges('00000000-0000-0000-0000-0000000000a1') where starts_at < now() + interval '15 days'))
+  and not exists ((select starts_at, ends_at from public.pro_busy_ranges('00000000-0000-0000-0000-0000000000a1') where starts_at < now() + interval '15 days')
+    except (select s, e from busy_many where pro_id = '00000000-0000-0000-0000-0000000000a1'))
+  and exists (select 1 from busy_many where pro_id = '00000000-0000-0000-0000-0000000000a2' and s = date_trunc('hour', now()) + interval '3 days' and e = date_trunc('hour', now()) + interval '3 days 2 hours')
+  and not exists (select 1 from busy_many where s = date_trunc('hour', now()) + interval '30 days')
+  and exists (select 1 from public.pro_busy_ranges('00000000-0000-0000-0000-0000000000a2') where starts_at = date_trunc('hour', now()) + interval '30 days'),
+  'the busy times of many pros in one call: one row per pro, the same times as pro by pro for the next 15 days, for a visitor too (0072)');
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare t text; begin
+  foreach t in array array['urgent', 'emergency'] loop
+    begin perform public.set_handle(t); raise exception 'FAIL: the address % of a page was taken', t;
+    exception when others then if sqlerrm not like 'handle: this address is reserved%' then raise; end if; end;
+  end loop;
+end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok(true, '"urgent" (the Urgent tab) and "emergency" are reserved short addresses (0072)');
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

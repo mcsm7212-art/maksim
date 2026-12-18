@@ -84,9 +84,9 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu
 .sbox{position:relative;margin-top:22px;max-width:640px}
 .sbox .inp{padding:15px 16px 15px 44px;font-size:16px;border-radius:16px}
 .sbox svg{position:absolute;left:15px;top:17px}
-.sugg{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:20;background:#18181C;border:1px solid var(--line);border-radius:14px;overflow:hidden}
-.sugg button{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;background:none;border:0;padding:11px 14px;border-bottom:1px solid #222}
-.sugg button:hover,.sugg button:focus-visible{background:#221A14}
+.sugg{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:20;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.sugg button{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;background:none;border:0;padding:11px 14px;border-bottom:1px solid var(--line)}
+.sugg button:hover,.sugg button:focus-visible{background:var(--card2)}
 .trade{padding:20px;display:flex;flex-direction:column;gap:8px;text-decoration:none;position:relative;overflow:hidden;min-height:170px}
 .trade h3{margin:0;font-size:22px}
 .trade .ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:#22170F;color:var(--cu-l)}
@@ -112,15 +112,15 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu
 .themed{--pbg:#0C0C0E;--pcard:#16161A;--pink:#F3EDE7;--pmu:#A89C91;--pline:#2A2622}
 .themed.graphite{--pbg:#17181B;--pcard:#1F2024;--pline:#33343A}
 .themed.teal{--pbg:#0A1317;--pcard:#101C21;--pline:#1E3238}
-.themed.light{--pbg:#F4F1EC;--pcard:#FFFFFF;--pink:#17171A;--pmu:#5D574F;--pline:#E1DBD2}
+:is(.themed.light,[data-theme="light"] .themed){--pbg:#F4F1EC;--pcard:#FFFFFF;--pink:#17171A;--pmu:#5D574F;--pline:#E1DBD2}
 .themed{background:var(--pbg);color:var(--pink)}
 .themed .card{background:var(--pcard);border-color:var(--pline)}
 .themed .mu{color:var(--pmu)}
-.themed.light .chip{background:#fff;color:#4A4540;border-color:var(--pline)} .themed.light .chip[aria-pressed="true"]{background:#FFF4EA;color:#17171A}
-.themed.light .seg{background:#fff;border-color:var(--pline)} .themed.light .seg button[aria-pressed="true"],.seg a[aria-pressed="true"]{background:#F4EDE5;color:#17171A}
-.themed.light .btn.ghost{background:#fff;color:#17171A;border-color:var(--pline)}
-.themed.light .inp{background:#fff;color:#17171A;border-color:var(--pline)}
-.themed.light .badge.ok{color:#17803F;border-color:rgba(23,128,63,.35);background:rgba(23,128,63,.07)}.themed.light .badge.cu{color:#9A4F1F}.themed.light .badge.n{color:#5D574F}.themed.light .badge.p{color:#9A5A00}.themed.light .lvl{filter:brightness(.62) saturate(1.3)}.themed.light .stars{color:#94501E}.themed.light .xs.mu2,.themed.light .mu2{color:#70665C}
+:is(.themed.light,[data-theme="light"] .themed) .chip{background:#fff;color:#4A4540;border-color:var(--pline)} :is(.themed.light,[data-theme="light"] .themed) .chip[aria-pressed="true"]{background:#FFF4EA;color:#17171A}
+:is(.themed.light,[data-theme="light"] .themed) .seg{background:#fff;border-color:var(--pline)} :is(.themed.light,[data-theme="light"] .themed) .seg button[aria-pressed="true"],.seg a[aria-pressed="true"]{background:#F4EDE5;color:#17171A}
+:is(.themed.light,[data-theme="light"] .themed) .btn.ghost{background:#fff;color:#17171A;border-color:var(--pline)}
+:is(.themed.light,[data-theme="light"] .themed) .inp{background:#fff;color:#17171A;border-color:var(--pline)}
+:is(.themed.light,[data-theme="light"] .themed) .badge.ok{color:#17803F;border-color:rgba(23,128,63,.35);background:rgba(23,128,63,.07)}:is(.themed.light,[data-theme="light"] .themed) .badge.cu{color:#9A4F1F}:is(.themed.light,[data-theme="light"] .themed) .badge.n{color:#5D574F}:is(.themed.light,[data-theme="light"] .themed) .badge.p{color:#9A5A00}:is(.themed.light,[data-theme="light"] .themed) .lvl{filter:brightness(.62) saturate(1.3)}:is(.themed.light,[data-theme="light"] .themed) .stars{color:#94501E}:is(.themed.light,[data-theme="light"] .themed) .xs.mu2,:is(.themed.light,[data-theme="light"] .themed) .mu2{color:#70665C}
 .phero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:20px;align-items:end;padding-block:26px 10px}
 @media (max-width:760px){.phero{grid-template-columns:1fr}}
 .phero .figbig{border-radius:24px;overflow:hidden;aspect-ratio:4/5;max-height:520px;width:100%;max-width:100%}
@@ -130,7 +130,7 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu
 .eyerow i{width:44px;height:3px;background:var(--acc);border-radius:2px}
 .acc-t{color:var(--acc)}
 /* A pro may pick a dark brand colour (navy, wine). On a dark page its text is lifted to a readable lightness; the hue stays. */
-:root:not([data-theme="light"]) :is(.eyerow,.pco b,.svc .cnt,.h2big b,.sk3 .ic,.sk3 .sample,.prow[aria-current="true"],.sk3 button[aria-expanded="true"] .r1 .num,.acc-t):not(.themed.light *){color:oklch(from var(--acc) max(l,.7) c h)}
+:root:not([data-theme="light"]) :is(.eyerow,.pco b,.svc .cnt,.h2big b,.sk3 .ic,.sk3 .sample,.prow[aria-current="true"],.sk3 button[aria-expanded="true"] .r1 .num,.acc-t):not(:is(.themed.light,[data-theme="light"] .themed) *){color:oklch(from var(--acc) max(l,.7) c h)}
 .pname{font-family:var(--fn);font-weight:800;font-size:clamp(34px,6vw,52px);letter-spacing:.02em;text-transform:uppercase;margin:16px 0 0;line-height:1}
 .pco{font-family:var(--fn);font-style:italic;font-weight:800;font-size:clamp(52px,10vw,92px);text-transform:uppercase;line-height:.88;margin:8px 0 14px;letter-spacing:-.01em;text-decoration:none;display:block;color:var(--pink)}
 .pco b{color:var(--acc)}
@@ -164,7 +164,7 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu
 .skill .row{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 .skill .num{font-size:44px}
 .dash{height:6px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.12) 0 14px,transparent 14px 18px);border-radius:3px;margin:10px 0 8px;position:relative;overflow:hidden}
-.themed.light .dash{background:repeating-linear-gradient(90deg,rgba(0,0,0,.1) 0 14px,transparent 14px 18px)}
+:is(.themed.light,[data-theme="light"] .themed) .dash{background:repeating-linear-gradient(90deg,rgba(0,0,0,.1) 0 14px,transparent 14px 18px)}
 .dash i{position:absolute;inset:0 auto 0 0;background:repeating-linear-gradient(90deg,var(--acc) 0 14px,transparent 14px 18px)}
 .tabs{display:flex;gap:22px;border-bottom:1px solid var(--pline,var(--line));overflow-x:auto;scrollbar-width:none;margin-top:10px}
 .tabs button{background:none;border:0;padding:12px 0;color:var(--pmu,var(--mu));border-bottom:2px solid transparent;white-space:nowrap}
@@ -178,7 +178,7 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu
 .work span{display:block;padding:8px 10px;font-size:12.5px}
 .rv{padding:16px;display:flex;flex-direction:column;gap:8px}
 .rv .reply{border-left:3px solid var(--acc);padding:8px 12px;background:rgba(255,255,255,.03);border-radius:0 10px 10px 0;font-size:14px}
-.themed.light .rv .reply{background:#F7F2EB}
+:is(.themed.light,[data-theme="light"] .themed) .rv .reply{background:#F7F2EB}
 .rv-why{font-size:13px;color:var(--mu,#9aa);border:1px dashed rgba(127,127,127,.35);border-radius:8px;padding:6px 10px}
 .rv-less{margin-top:14px}
 .rv-less>summary{cursor:pointer;color:var(--mu,#9aa);font-size:14px;padding:6px 0}
@@ -209,11 +209,11 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu
 .kp3 small{display:block;color:var(--pmu);font-size:13px;margin-top:6px}
 .tchips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
 .tchip{display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(60,203,127,.3);background:rgba(60,203,127,.05);color:#CFEFDA;border-radius:99px;padding:7px 12px;font-size:13px}
-.themed.light .tchip{color:#136B35}
+:is(.themed.light,[data-theme="light"] .themed) .tchip{color:#136B35}
 .tchip.unchk{color:#F6CF8F;border-color:rgba(240,160,75,.45);background:rgba(240,160,75,.08);text-decoration:none;position:relative}
 /* a 44px tap area around the small label */
 .tchip.unchk::after{content:'';position:absolute;inset:-6px -2px}
-.themed.light .tchip.unchk,[data-theme="light"] .tchip.unchk{color:#9A5A00}
+:is(.themed.light,[data-theme="light"] .themed) .tchip.unchk,[data-theme="light"] .tchip.unchk{color:#9A5A00}
 .hchip{margin:0 0 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .hchip.htop{margin:12px 0 4px}
 .pricebox{display:flex;justify-content:space-between;align-items:flex-end;margin-top:18px}
@@ -503,8 +503,8 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 /* Light-theme contrast (inspector bots): the small MARKETPLACE word, the pro-page eyebrow line in the pro's own color
    (mixed with ink so any brand color stays readable) and the bottom booking bar, which was dark with dark text. */
 [data-theme="light"] .logo small{color:#8A5A36}
-[data-theme="light"] .eyerow,.themed.light .eyerow{color:color-mix(in srgb,var(--acc) 40%,#1A1714)}
-[data-theme="light"] .acc-t,.themed.light .acc-t{color:color-mix(in srgb,var(--acc) 50%,#1A1714)}
+[data-theme="light"] .eyerow,:is(.themed.light,[data-theme="light"] .themed) .eyerow{color:color-mix(in srgb,var(--acc) 40%,#1A1714)}
+[data-theme="light"] .acc-t,:is(.themed.light,[data-theme="light"] .themed) .acc-t{color:color-mix(in srgb,var(--acc) 50%,#1A1714)}
 [data-theme="light"] .stick3{background:rgba(246,243,238,.96)}
 /* Light theme, inspector sweep 2: your own chat bubbles were dark brown with dark text; pressed day buttons the same;
    text in the pro's own color (the chosen price row and similar) mixed with ink; license and lounge labels darker;
@@ -512,9 +512,9 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .bub-mine{background:#22170F;border-color:var(--cu)}
 [data-theme="light"] .bub-mine{background:#F7E8DA;border-color:#C08A62}
 [data-theme="light"] .week button[aria-pressed="true"]{background:#FBEBDD;color:#1A1714;border-color:#C08A62}
-:is([data-theme="light"],.themed.light) :is(.prow[aria-current="true"],.pco b,.svc .cnt,.h2big b,.sk3 .ic,.sk3 .sample,.sk3 button[aria-expanded="true"] .r1 .num){color:color-mix(in srgb,var(--acc) 50%,#1A1714)}
-[data-theme="light"] .lic-tag.ok,.themed.light .lic-tag.ok{color:#136B35}
-.themed.light .tchip{color:#136B35}
+:is([data-theme="light"],:is(.themed.light,[data-theme="light"] .themed)) :is(.prow[aria-current="true"],.pco b,.svc .cnt,.h2big b,.sk3 .ic,.sk3 .sample,.sk3 button[aria-expanded="true"] .r1 .num){color:color-mix(in srgb,var(--acc) 50%,#1A1714)}
+[data-theme="light"] .lic-tag.ok,:is(.themed.light,[data-theme="light"] .themed) .lic-tag.ok{color:#136B35}
+:is(.themed.light,[data-theme="light"] .themed) .tchip{color:#136B35}
 [data-theme="light"] .lpost .kind{color:#6B5E52}[data-theme="light"] .lpost .kind.help{color:#8A4B00}[data-theme="light"] .lpost .kind.handoff{color:#136B35}[data-theme="light"] .lpost .kind.idea{color:#8A5A36}
 [data-theme="light"] .yourtask{background:rgba(20,18,16,.88)}
 [data-theme="light"] .acct-menu{box-shadow:0 12px 30px rgba(60,40,20,.15)}
@@ -719,6 +719,8 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 /* ===== search: what + where + Find a pro + Photo in one bar ===== */
 .sbox{display:flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:6px;max-width:780px}
 .sbox:focus-within{border-color:color-mix(in srgb,var(--cu-l,#C08A62) 55%,var(--line))}
+/* keyboard focus in the search: a clear ring around the whole box (its fields have no outline of their own) */
+.sbox:has(:focus-visible){box-shadow:0 0 0 3px color-mix(in srgb,var(--cu-l,#C08A62) 45%,transparent)}
 .sbox>svg{position:static!important;flex:none;margin-left:8px;color:var(--mu)}
 .sbox .inp{flex:1 1 220px;min-width:0;border:0!important;background:transparent!important;padding:10px 6px!important;box-shadow:none!important;outline:none}
 .sbox-loc{display:flex;align-items:center;gap:5px;border-left:1px solid var(--line);padding:0 6px 0 10px;color:var(--mu);flex:0 1 170px;min-width:0}
@@ -800,7 +802,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .svc-group ul{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-direction:column;gap:6px;font-size:14px}
 .svc-price{padding:18px;display:flex;flex-direction:column;gap:12px;margin-top:6px}
 /* notes were dark on the light theme (text unreadable) */
-[data-theme="light"] .note,.themed.light .note{background:#FFF3E3;color:#3B2A1C}
+[data-theme="light"] .note,:is(.themed.light,[data-theme="light"] .themed) .note{background:#FFF3E3;color:#3B2A1C}
 /* contact panel on a pro page */
 .contact h3{margin:0 0 2px;font-size:16px}
 .contact .cta2{margin-top:8px}
@@ -1346,8 +1348,8 @@ a.desk-msg:hover{border-color:var(--cu-l,#C08A62)}
 .tchip.lic-tag.none,[data-theme="light"] .tchip.lic-tag.none{color:var(--mu)}
 .tchip.lic-tag.wait,[data-theme="light"] .tchip.lic-tag.wait{color:var(--cu-l)}
 [data-theme="light"] .tchip.lic-tag.none,[data-theme="light"] .tchip.lic-tag.wait{border-color:rgba(95,86,77,.3)}
-.themed.light .tchip.lic-tag.none{color:#5D574F;border-color:rgba(95,86,77,.3)}
-.themed.light .tchip.lic-tag.wait{color:#9A5A2E;border-color:rgba(95,86,77,.3)}
+:is(.themed.light,[data-theme="light"] .themed) .tchip.lic-tag.none{color:#5D574F;border-color:rgba(95,86,77,.3)}
+:is(.themed.light,[data-theme="light"] .themed) .tchip.lic-tag.wait{color:#9A5A2E;border-color:rgba(95,86,77,.3)}
 /* guest gate: while it is open, the form's own send button is hidden and the gate's button is used */
 form:has(.guest-wait) button:not([type=button]){display:none}
 .guest-go{align-self:stretch}
@@ -1560,7 +1562,7 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 .gas-alert .gas-calls .btn.ghost{background:transparent;color:#FBEDEC;border:1px solid #E58F89}
 .gas-alert .gas-after{margin:12px 0 0;color:#E9CFCC}
 .gas-alert.compact{margin:10px 0 0;padding:12px 14px}.gas-alert.compact .gas-h{font-size:19px}
-[data-theme="light"] .gas-alert,.themed.light .gas-alert{background:#FDECEA;color:#3D0F0B;border-color:#C2382F}
+[data-theme="light"] .gas-alert,:is(.themed.light,[data-theme="light"] .themed) .gas-alert{background:#FDECEA;color:#3D0F0B;border-color:#C2382F}
 [data-theme="light"] .gas-alert .gas-k{color:#A3261E}[data-theme="light"] .gas-alert .gas-h{color:#2A0906}
 [data-theme="light"] .gas-alert .gas-calls .btn{background:#B3261E;border-color:#B3261E}
 [data-theme="light"] .gas-alert .gas-calls .btn.ghost{background:transparent;color:#7A1B15;border-color:#C2382F}
@@ -1836,3 +1838,97 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 }
 /* Short screens, where the header scrolls away: the steps of a long form stick to the top instead of 60 px below it. */
 @media (max-height:420px){.fsteps{top:env(safe-area-inset-top,0px)}}
+
+
+/* ===== home for clients (rulebook H-1..H-50): bigger text, honest first screen, search that works with the keyboard open ===== */
+.home{font-size:16px}
+.home .sm{font-size:15px}
+.home .xs{font-size:13.5px}
+.home .hero h1{margin-bottom:6px}
+.home .hero h1+p{margin-top:0}
+/* suggestions: theme colours (light theme had dark text on a dark list), scroll inside. The list opens under the whole box,
+   so the place field and "Find a pro" stay in reach while it is open (on phones the box moves up under the header first) */
+.sbox-q{display:flex;flex:1 1 calc(100% - 40px);min-width:0}
+.sbox-q .inp{flex:1 1 auto;width:100%}
+.search-wide .sbox-q{flex:1 1 220px}
+.sugg{box-shadow:0 14px 32px rgba(0,0,0,.35);max-height:min(52vh,360px);overflow-y:auto;overscroll-behavior:contain;left:0;right:0}
+.sugg button{color:var(--ink);min-height:44px;align-items:center}
+.sugg button:last-child{border-bottom:0}
+.sugg button[aria-selected="true"]{background:var(--card2)}
+[data-theme="light"] .sugg{box-shadow:0 14px 32px rgba(60,40,20,.16)}
+/* a visible ring around the whole search while one of its fields has the keyboard */
+.sbox:has(input:focus-visible){outline:2px solid var(--cu-l);outline-offset:2px}
+/* finger-sized buttons (44px) */
+.sbox .sbox-go,.sbox .sbox-cam{height:44px}
+.quick-chip{min-height:44px}
+.quick-chip.more{color:var(--cu-l);border-style:dashed}
+@media (max-width:620px){.home .quick-chip:not(.more):nth-of-type(n+5){display:none}}
+/* phones: while typing, the keyboard covers the bottom bar anyway; hiding it leaves the room to the suggestions */
+@media (max-width:760px){body:has(.sbox input:focus) .bnav{display:none}body:has(.sbox input:focus){padding-bottom:0}}
+.sbox{scroll-margin-top:calc(env(safe-area-inset-top,0px) + 64px)}
+/* the urgent way in, right under the search: visible, but not a second big button */
+.hero-urgent{display:inline-flex;align-items:center;gap:6px;margin-top:10px;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid color-mix(in srgb,var(--red) 55%,var(--line));color:var(--ink);text-decoration:none;font-weight:600;font-size:15px;background:color-mix(in srgb,var(--red) 8%,transparent)}
+.hero-urgent:hover{background:color-mix(in srgb,var(--red) 14%,transparent)}
+/* four promises under the search */
+.promise{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--mu);max-width:780px}
+.promise li{display:flex;gap:6px;align-items:baseline}
+.promise li::before{content:"✓";color:var(--ok);font-weight:700}
+/* "your requests" line for a signed-in client */
+.myreq{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 16px;margin:0 0 14px;text-decoration:none;color:var(--ink);border-color:color-mix(in srgb,var(--cu-l) 45%,var(--line))}
+/* gas: 911 first, both numbers dial with one tap */
+.urg-gas{display:flex;flex-wrap:wrap;gap:2px 8px;font-size:15px;line-height:1.45;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--red) 12%,transparent);border:1px solid color-mix(in srgb,var(--red) 45%,transparent)}
+.urg-gas b{color:var(--ink)}
+.urg-gas a{color:var(--ink);font-weight:700;text-decoration:underline;white-space:nowrap;padding:4px 0}
+/* trade tiles with nobody yet */
+.trade-none{align-self:flex-start}
+@media (max-width:620px){.grid4 .trade .trade-none{display:inline-flex;margin-left:auto}}
+/* line-up name tags: name, trade and license on two short lines */
+.lu-tag{flex-direction:column;align-items:center;gap:1px;text-align:center;line-height:1.25}
+.lu-tag small{font-size:11.5px;color:var(--mu)}
+.lu-tag .lic-tag{font-size:11px;white-space:nowrap}
+.lu-fig.lu-0 .lu-tag{bottom:-50px}.lu-fig.lu-1 .lu-tag,.lu-fig.lu-2 .lu-tag{bottom:-60px}
+.lineup{margin-bottom:64px}
+.lu-note{bottom:-90px}
+.figcard .lic-tag{padding-inline:14px;white-space:normal}
+/* skip link for keyboards: hidden until it has focus */
+.skip{position:absolute;left:8px;top:-120px;z-index:100;background:var(--card);color:var(--ink);padding:10px 14px;border-radius:10px;border:2px solid var(--cu-l);text-decoration:none;font-weight:600}
+.skip:focus{top:calc(8px + env(safe-area-inset-top,0px))}
+main:focus{outline:none}
+/* language button: globe + current language, a tap opens the three names */
+.langs{position:relative;display:block;border:0;padding:0}
+.langs summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:5px;height:36px;padding:0 10px;border-radius:10px;border:1px solid var(--line);color:var(--ink);font-size:13px;font-weight:600}
+.langs summary::-webkit-details-marker{display:none}
+/* a finger gets a 46px target while the button keeps the header's size */
+.langs summary{position:relative}@media (pointer:coarse){.langs summary::after{content:"";position:absolute;inset:-5px -2px}}
+.langs-menu{min-width:160px}
+.langs-menu a[aria-current="true"]{background:var(--card2);font-weight:600}
+.langs-menu a[aria-current="true"]::after{content:" ✓";color:var(--ok)}
+@media (max-width:760px){
+  .hdr-me > .langs{display:block}
+  .langs summary{height:36px;padding:0 8px}
+}
+/* tablets: the language button stays in the header (it left the More menu) */
+@media (min-width:761px) and (max-width:1023px){.hdr-me > .langs{display:block!important}}
+/* footer: help address and the state license check */
+.ft-help a{color:var(--ink)}
+/* the bottom bar takes as many columns as it has tabs (a guest has four) */
+@media (max-width:760px){.bnav{grid-template-columns:repeat(var(--tabs,5),1fr)}.bnav a{min-height:44px;justify-content:center}}
+/* empty or unmatched searches: the way forward first, the plain list after it with its own heading */
+.allpros{margin:22px 0 0;font-size:15px}
+.danger-note .gas-calls .btn{min-height:44px}
+.danger-note .gas-calls{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.danger-note .gas-calls a:not(.btn){color:inherit;font-weight:700;text-decoration:underline}
+.sugg-warn{position:sticky;top:0;z-index:1;display:block;padding:10px 14px;font-size:14px;font-weight:700;background:#2A1212;color:#FBEDEC;border-bottom:2px solid #E0564F}
+[data-theme="light"] .sugg-warn{background:#FDECEA;color:#3D0F0B;border-bottom-color:#C2382F}
+@media (max-width:360px){.home .hero h1{font-size:28px}.promise{font-size:13.5px}}
+/* Phones: the account button is a person icon, its name read only by screen readers, so a signed-in header with the
+   language button fits the screen (a wider header made the whole page wider than the phone). */
+.acct-i{display:none}
+@media (max-width:760px){
+  .acct summary{position:relative;display:inline-flex;align-items:center;gap:3px;max-width:none;height:36px;padding:0 8px}
+  .acct summary .acct-i{display:block;flex:none}
+  .acct summary .acct-l{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
+/* Pro desk on a 320 px phone: the top card's column may shrink, and its long buttons ("Online in Redwood City · 15 mi ·
+   go offline") wrap instead of widening the page. */
+@media (max-width:760px){.desk-top{grid-template-columns:minmax(0,1fr)}.desk-top .desk-row .btn,.desk-top form .btn{white-space:normal;text-align:left;max-width:100%}}

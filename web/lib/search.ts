@@ -61,7 +61,11 @@ const C: Concept[] = [
   { k: 'roof', t: ['roof', 'крыш', 'кровл', 'techo', 'tejado'], s: { 'roof-repair': 6 } },
   { k: 'smoke', t: ['smoke detector', 'detector', 'датчик дым', 'пищит', 'detector de humo', 'alarma'], s: { 'battery-smoke-detector-replacement': 4, 'hardwired-smoke-and-co-detectors': 3 } },
   // problems / symptoms
-  { k: 'leak', t: ['leak', 'drip', 'water under', 'water on the floor', 'puddle', 'wet floor', 'течет', 'теч', 'протек', 'протечк', 'капа', 'капл', 'подтека', 'вода под', 'лужа', 'мокро', 'fuga', 'gote', 'gotea', 'escap', 'agua debajo', 'agua bajo', 'charco', 'mojad'], s: { 'leak-detection': 2, 'pipe-leak-repair': 2 } },
+  // a trade word alone ("plumber", "сантехник", "electricista"): that trade's diagnostic visit leads, so the search shows its pros
+  { k: 'plumber', t: ['plumber', 'plumbing', 'сантехник', 'plomer', 'fontaner'], s: { 'plumbing-diagnostic-visit': 4 } },
+  { k: 'electrician', t: ['electrician', 'electrical', 'электрик', 'electricist'], s: { 'electrical-diagnostic-visit': 4 } },
+  { k: 'handyman', t: ['handyman', 'handy man', 'мастер на час', 'муж на час', 'manitas'], s: { 'small-repairs-hourly': 4 } },
+  { k: 'leak', t: ['leak', 'drip', 'water under', 'water on the floor', 'puddle', 'wet floor', 'течет', 'течь', 'теч', 'протек', 'протечк', 'капа', 'капл', 'подтека', 'вода под', 'лужа', 'мокро', 'fuga', 'gote', 'gotea', 'escap', 'agua debajo', 'agua bajo', 'charco', 'mojad'], s: { 'leak-detection': 2, 'pipe-leak-repair': 2 } },
   { k: 'clog', t: ['clog', 'block', 'засор', 'забил', 'забит', 'не уход', 'не слива', 'tapad', 'tapo', 'atascad', 'atasc',
     // backed up, slow or overflowing is a clog too ("my kitchen sink is backed up", "slow bathroom sink", "toilet overflowing")
     'backed up', 'backing up', 'overflow', 'slow', 'sluggish', 'медленно', 'плохо уход', 'плохо слива', 'переполн', 'выливается', 'lento', 'despacio', 'desbord', 'rebals'],
@@ -110,7 +114,7 @@ const REPLACE = ['replac', 'new', 'install', 'замен', 'нов', 'поста
 const REPAIR = ['repair', 'fix', 'почин', 'ремонт', 'отремонт', 'устран', 'arregl', 'repar', 'compon'];
 
 export type Hit<S> = { s: S; score: number };
-export function rank<S extends Searchable>(services: S[], query: string): Hit<S>[] {
+export function rankExact<S extends Searchable>(services: S[], query: string): Hit<S>[] {
   const q = norm(query); if (!q) return [];
   const qs = stems(query);
   const has = (trigger: string) => (trigger.includes(' ') ? q.includes(norm(trigger)) : qs.some((w) => same(w, stem(norm(trigger)))));
@@ -133,6 +137,53 @@ export function rank<S extends Searchable>(services: S[], query: string): Hit<S>
     }
     return { s, score: sc };
   }).filter((h) => h.score > 0).sort((a, b) => b.score - a.score);
+}
+
+// Typos ("leek", "plumer", "toilit"): an unknown word is swapped for the closest word the search knows, with 1 wrong,
+// missing, extra or swapped letter (2 from 8 letters on). Words of 5+ letters always; 4-letter words only when the words
+// as typed find nothing, so "tree root" is not read as "roof".
+function dist(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i ? (j ? 0 : i) : j)));
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+let triggerWords: Map<string, string> | null = null;
+let triggerPlain: Set<string> | null = null; // every trigger word as written, also the short ones
+const lead = (a: string, b: string) => { let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++; return i; }; // letters the two words start with in common
+/** The query with its typos fixed, or null when nothing was fixed (or the fixed words find no job). */
+export function fixTypos<S extends Searchable>(services: S[], query: string): string | null {
+  const words = norm(query).split(' ').filter(Boolean);
+  const found = rankExact(services, query).length > 0;
+  const min = found ? 5 : 4;
+  if (!words.some((w) => w.length >= min)) return null;
+  if (!triggerWords) { triggerWords = new Map(); for (const c of C) for (const t of c.t) if (!t.includes(' ')) { const st = stem(norm(t)); if (st.length >= 4 && !triggerWords.has(st)) triggerWords.set(st, norm(t)); } }
+  if (!triggerPlain) { triggerPlain = new Set(); for (const c of C) for (const t of c.t) for (const w of norm(t).split(' ')) triggerPlain.add(w); }
+  const known = new Map<string, string>(); // stem → the word to show: a whole word from a job's name, else the search's own word
+  const plain = new Set(triggerPlain); // words the search knows as they are: never "fixed" ("wiring" is not "wire")
+  for (const s of services) for (const w of norm(`${s.name} ${s.ru} ${s.es}`).split(' ')) { plain.add(w); const st = stem(w); if (st.length >= 4 && !STOP.has(w) && !known.has(st)) known.set(st, w); }
+  for (const [st, w] of triggerWords) if (!known.has(st)) known.set(st, w);
+  const keys = [...known.keys()];
+  let changed = false;
+  const out = words.map((w) => {
+    const st = stem(w);
+    // A word the search knows as written stays as typed, also when its stem is short ("wiring" is not "wire").
+    // Another form of a known word ("instalar" next to "instalación") is not a typo either.
+    if (w.length < min || STOP.has(w) || /\d/.test(w) || plain.has(w) || keys.some((k) => same(st, k) || (lead(st, k) >= 6 && Math.abs(st.length - k.length) >= 2))) return w;
+    const max = st.length >= 8 ? 2 : 1; let best = ''; let bd = max + 1;
+    // A typo keeps the first letter: "couch" is a real word, not "touch"; "night light" stays as typed.
+    for (const [k, show] of known) { if (k[0] !== st[0]) continue; const d = dist(st, k, max); if (d < bd) { bd = d; best = show; } }
+    if (!best) return w;
+    changed = true; return best;
+  });
+  const fixed = out.join(' ');
+  return changed && rankExact(services, fixed).length ? fixed : null;
+}
+export function rank<S extends Searchable>(services: S[], query: string): Hit<S>[] {
+  return rankExact(services, fixTypos(services, query) ?? query);
 }
 
 /** True when the top result is clearly the job (no need to ask "repair or replace?"). */

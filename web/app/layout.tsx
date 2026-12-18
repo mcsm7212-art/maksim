@@ -11,6 +11,7 @@ import { getMe } from '@/lib/auth';
 import { actionCount, officeCount } from '@/lib/order-count';
 import { unread } from '@/lib/unread';
 import { SITE } from '@/lib/seo';
+import { CONTACT_EMAIL } from '@/lib/legal-short';
 import { Inter, Sora, Oswald, Barlow_Condensed } from 'next/font/google';
 import './globals.css';
 
@@ -39,7 +40,7 @@ export async function generateMetadata(): Promise<Metadata> {
     twitter: { card: 'summary_large_image', images: ['/og.png'] },
   };
 }
-export const viewport: Viewport = { themeColor: '#0C0C0E', width: 'device-width', initialScale: 1, viewportFit: 'cover' };
+export const viewport: Viewport = { themeColor: [{ media: '(prefers-color-scheme: light)', color: '#F6F3EE' }, { media: '(prefers-color-scheme: dark)', color: '#0C0C0E' }], width: 'device-width', initialScale: 1, viewportFit: 'cover' };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const lang = await getLang(); const t = await getT(); const theme = await getTheme();
@@ -49,19 +50,24 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const act = !me ? 0 : office ? await officeCount(office.id) : await actionCount(me.id);
   const msgs = me ? (await unread(me.id)).msgs : 0;
   return (
-    <html lang={lang} data-theme={theme} className={FONTS}>
+    <html lang={lang} data-theme={theme} className={FONTS} suppressHydrationWarning>
       <head>
-        {/* "System" theme: follow the device before the page paints, and remember what the device uses. */}
-        <script dangerouslySetInnerHTML={{ __html: `(function(){try{var c=document.cookie;if(!/(^|; )theme=system/.test(c))return;var s=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';var o=(c.match(/(^|; )theme_sys=(\\w+)/)||[])[2];document.documentElement.dataset.theme=s;if(o!==s){document.cookie='theme_sys='+s+'; path=/; max-age=31536000; samesite=lax';location.reload();}}catch(e){}})();` }} />
+        {/* No theme picked (or "System"): follow the device before the page paints and remember what it uses. A pro's or
+            company's page follows it in the styles too (no second load on a first visit). Loaded again only in the rare
+            case the server drew it light for a phone now dark, once the cookie took (no loop with cookies off). */}
+        <script dangerouslySetInnerHTML={{ __html: `(function(){try{var c=document.cookie,k=/(^|; )theme_sys=(\\w+)/;if(/(^|; )theme=(light|dark)(;|$)/.test(c))return;var s=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';var d=document.documentElement,was=d.dataset.theme;d.dataset.theme=s;if((c.match(k)||[])[2]!==s)document.cookie='theme_sys='+s+'; path=/; max-age=31536000; samesite=lax';if(was==='light'&&s==='dark'&&(document.cookie.match(k)||[])[2]===s)location.reload();}catch(e){}})();` }} />
       </head>
       <body>
         <I18nProvider lang={lang}>
+        <a href="#main" className="skip">{t('Skip to content')}</a>
         <DraftOwner uid={me?.id ?? ''} />
         <Header />
-        <main className="wrap">{children}</main>
+        <main className="wrap" id="main" tabIndex={-1}>{children}</main>
         <footer className="ft pad"><div className="in" style={{ display: 'flex', gap: 18, flexWrap: 'wrap', justifyContent: 'space-between' }}>
           <span>© {new Date().getFullYear()} NovaFides Marketplace · Bay Area</span>
-          <span style={{ display: 'flex', gap: '6px 14px', flexWrap: 'wrap' }}><Link href="/join">{t('For pros & companies')}</Link><Link href="/services">{t('Services & prices')}</Link><Link href="/rules">{t('Rules & reviews policy')}</Link><Link href="/terms">{t('Terms')}</Link><Link href="/privacy">{t('Privacy')}</Link></span>
+          {/* A real contact on every page: where to write if a pro did not come or something went wrong. */}
+          <span className="ft-help">{t('Help:')} <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></span>
+          <span style={{ display: 'flex', gap: '6px 14px', flexWrap: 'wrap' }}><Link href="/join">{t('For pros & companies')}</Link><Link href="/services">{t('Services & prices')}</Link><Link href="/rules">{t('Rules & reviews policy')}</Link><a href="https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/CheckLicense.aspx" target="_blank" rel="noreferrer">{t('Check a license on CSLB')} ↗</a><Link href="/terms">{t('Terms')}</Link><Link href="/privacy">{t('Privacy')}</Link></span>
         </div></footer>
         <BottomNav kind={kind} act={act} msgs={msgs} />
         </I18nProvider>
