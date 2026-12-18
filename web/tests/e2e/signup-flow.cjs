@@ -500,31 +500,78 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   const settled=(ph)=>ph.waitForFunction(()=>[...document.querySelectorAll('.pagefade')].every((e)=>getComputedStyle(e).opacity==='1'),null,{timeout:5000});
   // "shown" = whole (nothing cut inside it, and not cut by a parent that clips what sticks out of it: overflow other than visible,
   // up to the first fixed box, whose parents do not clip it), really painted (not hidden, and not faded by itself or by a parent),
-  // and nothing is drawn over it: its middle, both ends of its pill and both ends of every line of its words are the label itself (a
-  // wide photo once covered its right end on a tablet while the middle was free). Lines, not the pill's top and bottom edge: the big
-  // business name under it has an invisible line top that reaches a few pixels up, with no letters there.
-  const shown=(e)=>{const r=e.getBoundingClientRect(),cy=r.top+r.height/2;let op=1;for(let x=e;x;x=x.parentElement)op*=Number(getComputedStyle(x).opacity);
-   let fixed=getComputedStyle(e).position==='fixed';
-   for(let x=e.parentElement;x&&x!==document.documentElement&&!fixed;x=x.parentElement){const cs=getComputedStyle(x),pr=x.getBoundingClientRect();
-    if(cs.overflowX!=='visible'&&(r.left<pr.left-1||r.right>pr.right+1))return false;
-    if(cs.overflowY!=='visible'&&(r.top<pr.top-1||r.bottom>pr.bottom+1))return false;
-    if(cs.position==='fixed')fixed=true;}
-   const alpha=(c)=>{const m=String(c||'').match(/rgba?\(([^)]*)\)/);if(!m)return c==='transparent'?0:1;const v=m[1].split(/[ ,\/]+/).filter(Boolean);return v.length>3?Number(v[3].endsWith('%')?parseFloat(v[3])/100:v[3]):1;};
-   const tw=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);for(let n=tw.nextNode();n;n=tw.nextNode()){if(!n.textContent.trim())continue;
-    const el=n.parentElement,cs=getComputedStyle(el);let o=1;for(let x=el;x&&x!==e.parentElement;x=x.parentElement)o*=Number(getComputedStyle(x).opacity);
-    const nr=document.createRange();nr.selectNodeContents(n);const rs=[...nr.getClientRects()].filter((q)=>q.width>0);
-    if(cs.visibility!=='visible'||o<=0.5||alpha(cs.color)<0.5||alpha(cs.webkitTextFillColor||cs.color)<0.5||parseFloat(cs.fontSize)<8||!rs.length
-     ||rs.some((q)=>q.left<r.left-1||q.right>r.right+1||q.top<r.top-1||q.bottom>r.bottom+1))return false;}
-   const rg=document.createRange();rg.selectNodeContents(e);const pts=[[r.left+r.width/2,cy],[r.left+3,cy],[r.right-3,cy]];
-   for(const l of rg.getClientRects())if(l.width>2&&l.height>2)pts.push([l.left+1,l.top+l.height/2],[l.right-1,l.top+l.height/2]);
+  // and nothing is drawn over it: its middle and both ends of its pill are the label itself (a wide photo once covered its right
+  // end on a tablet while the middle was free). Codex review 29: every letter is checked, not only the label as a whole:
+  // - each piece of text: faded by its own boxes and every box above it, up to the page root, multiplied (0.6 x 0.6 = 0.36 fails);
+  //   colour and text fill seen through by a painted pixel, so any colour format counts (oklch(0% 0 0 / 0) is see-through);
+  //   no clip-path or mask on the boxes between the text and the label, no mask above it (the page uses masks only on photos),
+  //   and not cut by a box inside the label that clips what sticks out of it
+  // - each letter: not shrunk below 8 px on the screen (a transform can shrink it), and the top thing at its middle is that very
+  //   text (a box inside the label laid over the words is found there, even without pointer events)
+  // - and the letters reach the screen: see "seen" below
+  // Returns what is wrong ('' when shown) and, for "seen", the first, middle and last letter of every line (a line with only a
+  // dot has none: a dot is too small to compare, and its hit test above is enough).
+  const why=(e)=>{
+   const cv=document.createElement('canvas');cv.width=cv.height=1;const cx=cv.getContext('2d',{willReadFrequently:true});
+   const alpha=(c)=>{cx.clearRect(0,0,1,1);cx.fillStyle='rgba(0,0,0,0)';cx.fillStyle=c;cx.fillRect(0,0,1,1);return cx.getImageData(0,0,1,1).data[3]/255;};
+   const fade=(x)=>{let o=1;for(;x;x=x.parentElement){const c=getComputedStyle(x);o*=Number(c.opacity);for(const m of c.filter.matchAll(/opacity\(([\d.]+)(%?)\)/g))o*=parseFloat(m[1])/(m[2]?100:1);}return o;};
+   const masked=(c)=>(c.maskImage||'none')!=='none'||(c.webkitMaskImage||'none')!=='none';
+   const out=(q,p)=>q.left<p.left-1||q.right>p.right+1||q.top<p.top-1||q.bottom>p.bottom+1;
+   const r=e.getBoundingClientRect(),ce=getComputedStyle(e),boxes=[];
+   if(ce.visibility!=='visible')return {err:'hidden'};
+   if(e.scrollWidth>e.clientWidth+1||e.scrollHeight>e.clientHeight+1)return {err:'cut inside itself'};
+   if(fade(e)<=0.5)return {err:'faded to '+fade(e).toFixed(2)};
+   for(let x=e.parentElement,fixed=ce.position==='fixed';x&&x!==document.documentElement;x=x.parentElement){const c=getComputedStyle(x),p=x.getBoundingClientRect();
+    if(masked(c))return {err:'a mask on a box above it'};
+    if(!fixed&&(c.overflowX!=='visible'&&(r.left<p.left-1||r.right>p.right+1)||c.overflowY!=='visible'&&(r.top<p.top-1||r.bottom>p.bottom+1)))return {err:'cut by a parent'};
+    if(c.position==='fixed')fixed=true;}
    const pe=document.createElement('style');pe.textContent='*,*::before,*::after{pointer-events:auto!important}';document.head.appendChild(pe);
-   let free;try{free=pts.every(([x,y])=>{const hit=document.elementFromPoint(x,y);return !!hit&&(hit===e||e.contains(hit));});}finally{pe.remove();}
-   return e.scrollWidth<=e.clientWidth+1&&e.scrollHeight<=e.clientHeight+1&&getComputedStyle(e).visibility==='visible'&&op>0.5&&free;};
+   try{
+    const tw=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);
+    for(let n=tw.nextNode();n;n=tw.nextNode()){if(!n.data.trim())continue;const el=n.parentElement,c=getComputedStyle(el);
+     if(c.visibility!=='visible')return {err:'hidden words'};
+     if(fade(el)<=0.5)return {err:'words faded to '+fade(el).toFixed(2)};
+     if(alpha(c.color)<0.5||alpha(c.webkitTextFillColor||c.color)<0.5)return {err:'see-through letters'};
+     if(parseFloat(c.fontSize)<8)return {err:'tiny letters'};
+     const nr=document.createRange();nr.selectNodeContents(n);const rs=[...nr.getClientRects()].filter((q)=>q.width>0);
+     if(!rs.length||rs.some((q)=>out(q,r)))return {err:'words outside the label'};
+     for(let x=el;x&&x!==e.parentElement;x=x.parentElement){const xc=getComputedStyle(x),p=x.getBoundingClientRect();
+      if(xc.clipPath!=='none'||masked(xc))return {err:'clipped or masked words'};
+      if((xc.overflowX!=='visible'||xc.overflowY!=='visible')&&rs.some((q)=>out(q,p)))return {err:'words cut by a box inside the label'};}
+     let line=null;const lines=[];
+     for(let i=0;i<n.length;i++){if(/\s/.test(n.data[i]))continue;const gr=document.createRange();gr.setStart(n,i);gr.setEnd(n,i+1);
+      const q=[...gr.getClientRects()].find((k)=>k.width>0&&k.height>0);if(!q)return {err:'"'+n.data[i]+'" is not drawn'};
+      if(q.height<8)return {err:'letters shrunk to '+q.height.toFixed(1)+' px'};
+      const x=q.left+q.width/2,y=q.top+q.height/2,cp=document.caretRangeFromPoint(x,y);
+      if(document.elementFromPoint(x,y)!==el||!cp||cp.startContainer!==n)return {err:'something is drawn over "'+n.data[i]+'"'};
+      if(!line||Math.abs(y-line.y)>q.height/2)lines.push(line={y,g:[]});line.g.push({x:q.left-r.left,y:q.top-r.top,w:q.width,h:q.height,c:n.data[i]});}
+     for(const l of lines){const g=l.g.filter((k)=>/[\p{L}\p{N}]/u.test(k.c));if(g.length)boxes.push(g[0],g[g.length>>1],g[g.length-1]);}}
+    if(!boxes.length)return {err:'no words'};
+    if(![[r.left+r.width/2,r.top+r.height/2],[r.left+3,r.top+r.height/2],[r.right-3,r.top+r.height/2]].every(([x,y])=>{const hit=document.elementFromPoint(x,y);return !!hit&&(hit===e||e.contains(hit));}))return {err:'something is drawn over the pill'};
+   }finally{pe.remove();}
+   return {err:'',boxes};};
+  // "seen" = shown (above), and the letters really reach the screen: a picture of the label with its words and one with its
+  // words made transparent differ at the first, middle and last letter of every line. A layer drawn over the words (also the
+  // label's own ::before or ::after, which a hit test reports as the label itself), a mask, a colour equal to the background or
+  // anything else that hides them leaves those spots the same. Returns what is wrong, '' when seen.
+  const seen=async(ph,loc)=>{const w=await loc.evaluate(why).catch((x)=>({err:'check failed: '+x.message}));if(w.err)return w.err;
+   const shot=()=>loc.screenshot({animations:'disabled',caret:'hide',scale:'css'});
+   await loc.evaluate((e)=>e.setAttribute('data-probe-words',''));const a=await shot();
+   const st=await ph.addStyleTag({content:'[data-probe-words],[data-probe-words] *{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;transition:none!important}'});
+   let b;try{b=await shot();}finally{await st.evaluate((s)=>s.remove());await loc.evaluate((e)=>e.removeAttribute('data-probe-words'));}
+   const bad=await ph.evaluate(async ({a,b,boxes})=>{
+    const px=async(s)=>{const bm=await createImageBitmap(new Blob([Uint8Array.from(atob(s),(k)=>k.charCodeAt(0))],{type:'image/png'}));const c=new OffscreenCanvas(bm.width,bm.height).getContext('2d');c.drawImage(bm,0,0);return c.getImageData(0,0,bm.width,bm.height);};
+    const A=await px(a),B=await px(b),miss=[];if(A.width!==B.width||A.height!==B.height)return ['the label moved'];
+    for(const g of boxes){let n=0;for(let y=Math.max(0,Math.floor(g.y)-1);y<Math.min(A.height,Math.ceil(g.y+g.h)+1);y++)for(let x=Math.max(0,Math.floor(g.x));x<Math.min(A.width,Math.ceil(g.x+g.w));x++){const i=(y*A.width+x)*4;
+      if(Math.max(Math.abs(A.data[i]-B.data[i]),Math.abs(A.data[i+1]-B.data[i+1]),Math.abs(A.data[i+2]-B.data[i+2]))>=40)n++;}
+     if(n<3)miss.push(g.c);}
+    return miss;},{a:a.toString('base64'),b:b.toString('base64'),boxes:w.boxes});
+   return bad.length?'letters not seen on the screen: '+bad.join(' '):'';};
   // on a phone the "no license" label is on the first screen, right under the business name and beside the photo, not under it (California asks the ad to say it)
   // and really shown there: the words in the page are not enough (a narrow box could cut them, or the label could be faded)
   {const pc=await b.newContext({...devices['iPhone 13']});const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);await settled(ph);const tag=ph.locator('.pf-hero .hchip .lic-tag.none:has-text("No contractor license")');
    if((await tag.innerText()).replace(/\s+/g,' ').trim()!=='No contractor license · jobs under $1,000')throw new Error('the phone label does not show the whole "No contractor license · jobs under $1,000": '+await tag.innerText());
-   if(!(await tag.evaluate(shown).catch(()=>false)))throw new Error('the phone label is cut, faded or covered: '+JSON.stringify(await tag.boundingBox()));
+   {const w=await seen(ph,tag);if(w)throw new Error('the phone label is cut, faded or covered ('+w+'): '+JSON.stringify(await tag.boundingBox()));}
    const bb=await tag.boundingBox(),vh=ph.viewportSize().height;if(!bb||bb.y<0||bb.y+bb.height>vh)throw new Error('the no-license label is not on the first phone screen: '+JSON.stringify(bb)+' / '+vh);
    const fb=await ph.locator('.pf-hero .figcol').boundingBox();if(!fb||bb.x+bb.width>fb.x+1)throw new Error('the no-license label runs under the photo on a phone: '+JSON.stringify(bb)+' / photo '+JSON.stringify(fb));
    if(await ph.locator('.tchips .lic-tag').count())throw new Error('the no-license label is shown twice on the page');
@@ -533,11 +580,11 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   // the bottom bar says it too, whole, also on phones held sideways (where the label under the name is below the bar or the screen)
   for(const dn of ['iPhone 13','iPhone 13 landscape','iPhone SE landscape','Pixel 5 landscape']){const pc=await b.newContext({...devices[dn]});const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);await settled(ph);
    const lic=ph.locator('.stick3 .s3-lic.none');const vs=ph.viewportSize();const lb=await lic.boundingBox();
-   // whole = not cut at the right, top or bottom (inside itself or by the line it sits in), and shown (above: really painted, not
-   // faded by itself or by a parent such as the bar's line, and nothing drawn over its middle, its ends or the ends of its lines)
+   // whole = not cut at the right, top or bottom (inside itself or by the line it sits in), and seen (above: really painted, not
+   // faded by itself or by a parent such as the bar's line, nothing drawn over it, and every line's letters reach the screen)
    const whole=await lic.evaluate((e)=>{const r=e.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect();
-     return r.right<=p.right+1&&r.left>=p.left-1&&r.top>=p.top-1&&r.bottom<=p.bottom+1&&r.height>=8;}).catch(()=>false)&&await lic.evaluate(shown).catch(()=>false);
-   if(!lb||lb.y<0||lb.y+lb.height>vs.height||lb.x<0||lb.x+lb.width>vs.width||!whole||!/No contractor license/.test(await lic.innerText()))throw new Error(dn+': the bottom bar does not show the whole "No contractor license": '+JSON.stringify(lb)+' / '+JSON.stringify(vs)+' whole='+whole);
+     return r.right<=p.right+1&&r.left>=p.left-1&&r.top>=p.top-1&&r.bottom<=p.bottom+1&&r.height>=8;}).catch(()=>false);const vis=whole?await seen(ph,lic):'not whole';
+   if(!lb||lb.y<0||lb.y+lb.height>vs.height||lb.x<0||lb.x+lb.width>vs.width||vis||!/No contractor license/.test(await lic.innerText()))throw new Error(dn+': the bottom bar does not show the whole "No contractor license": '+JSON.stringify(lb)+' / '+JSON.stringify(vs)+' '+(vis||'whole and seen'));
    await pc.close();}
   // on a tablet the text column beside the photo is narrow: the label wraps inside its pill and never runs into the photo, also in
   // Spanish and Russian, where it is longest
@@ -546,8 +593,8 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   for(const [lang,w,h] of [['es',768,1024],['es',820,1180],['es',761,900],['ru',768,1024],['en',768,1024]]){
    const pc=await b.newContext({viewport:{width:w,height:h}});await pc.addCookies([{name:'lang',value:lang,url:B}]);const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);await settled(ph);
    const tag=ph.locator('.pf-hero .hchip .lic-tag.none');const bb=await tag.boundingBox();const fb=await ph.locator('.pf-hero .figcol').boundingBox();
-   const ok=await tag.evaluate(shown).catch(()=>false);const tx=await tag.innerText();
-   if(!bb||!fb||!ok||tx.replace(/\s+/g,' ').trim()!==LBL[lang]||bb.x+bb.width>fb.x+1||bb.y<0||bb.y+bb.height>h)throw new Error(lang+' '+w+'x'+h+': the no-license label is cut or runs into the photo: '+JSON.stringify(bb)+' / photo '+JSON.stringify(fb)+' shown='+ok+' "'+tx+'"');
+   const vis=await seen(ph,tag);const tx=await tag.innerText();
+   if(!bb||!fb||vis||tx.replace(/\s+/g,' ').trim()!==LBL[lang]||bb.x+bb.width>fb.x+1||bb.y<0||bb.y+bb.height>h)throw new Error(lang+' '+w+'x'+h+': the no-license label is cut or runs into the photo: '+JSON.stringify(bb)+' / photo '+JSON.stringify(fb)+' '+(vis||'seen')+' "'+tx+'"');
    await pc.close();}
   // on a short laptop window (no bottom bar there) the label under the name is on the first screen, even with a long business name
   // that takes four lines in big letters: the label stands right under the name, above the business name
@@ -555,8 +602,8 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   for(const [w,h] of [[1280,500],[1280,600],[1366,620],[1024,500],[1920,600]]){const pc=await b.newContext({viewport:{width:w,height:h}});const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);await settled(ph);
    if(!/BATHROOM REMODELING/.test(await ph.textContent('.pco')))throw new Error('the long business name is not in the page header');
    const tag=ph.locator('.pf-hero .hchip .lic-tag.none:has-text("No contractor license")');const bb=await tag.boundingBox();
-   const seen=await tag.evaluate(shown).catch(()=>false);
-   if(!bb||bb.y<0||bb.y+bb.height>h||!seen)throw new Error(w+'x'+h+': the no-license label is not on the first screen with a long business name: '+JSON.stringify(bb)+' seen='+seen);
+   const vis=await seen(ph,tag);
+   if(!bb||bb.y<0||bb.y+bb.height>h||vis)throw new Error(w+'x'+h+': the no-license label is not on the first screen with a long business name: '+JSON.stringify(bb)+' '+(vis||'seen'));
    await pc.close();}
   sql(`update pros set business_name='Nick''s Fix-It Shop' where id='${nid}'`);
   const ld=JSON.parse(await nl.locator('script[type="application/ld+json"]').first().textContent());if(ld.name!=="Nick's Fix-It Shop"||ld.founder?.name!=='Nick Solo')throw new Error('structured data: '+ld.name+' / '+JSON.stringify(ld.founder));
