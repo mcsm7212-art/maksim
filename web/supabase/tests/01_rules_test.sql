@@ -2258,14 +2258,89 @@ select pg_temp.ok((select bio like 'I hold a valid driver''s license class B.%' 
   from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
   '"LicNo", a license with "is active / current", "…means hiring me", if-clauses ending in an offer and "…and I am one" are refused; a driver''s license class, a story and referrals pass (0071)');
 update public.pros set bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
+-- Codex review 22: the round-21 exceptions were too wide. "...a company / an employee of mine", "...who, like me, have a
+-- valid plumbing license", a business name after a colon, a dash or a bracket ("...a licensed plumber: All City Plumbing",
+-- "- Sam Fixes", "(Sam Fixes)", "...named Sam Fixes"), the pro's family business ("our father and son team", "our mom and pop
+-- shop"), the pro's own company with commas or "&" ("my licensed, bonded and insured company"), "Lic" + class + "No" glued
+-- ("LicBNo. 1045001", "licc8no-1045001", also as a short address), "L.icA #1045001" / "L.icC 36 1045001", the pro's own license
+-- in a job rule ("Permit jobs require our active contractor license", "Gas work requires my plumbing license"), a list with
+-- plain commas before the colon, "I'm one too if you need help" and a job rule followed by "...and I have one", "mine is
+-- active", "which I hold" or "and I'm one" are refused. Safer refused on purpose (rare honest phrases): a sentence after a
+-- colon, "who, like me, speak Spanish", "my old company". "A friend of mine", "my brother's company", "I'm one call away",
+-- "I'm one and a half miles from downtown", "...and I don't have one", "mine is pending", a sentence starting with "they"
+-- after a colon and the surname "Licano" pass.
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare t text; begin
+  foreach t in array array['CA LicBNo. 1045001', 'LicBNo:1045001', 'licbno-1045001', 'calicbno1045001', 'licc8no-1045001', 'CA L.icA #1045001',
+                           'CA L.icA 1045001', 'CA L.icC 36 1045001', 'L.icClass B Repairs', 'LicANo. 1045001', 'L.icANo 1045001',
+                           'L.icA No 1045001', 'L.icBNo 1045001'] loop
+    begin update public.pros set business_name = t where id = auth.uid();
+      raise exception 'FAIL: business name % passed', t;
+    exception when others then if sqlerrm not like '%license claim: business%' then raise; end if; end;
+  end loop;
+  foreach t in array array['licbno-1045001', 'calicbno1045001', 'licc8no-1045001'] loop
+    begin perform public.set_handle(t);
+      raise exception 'FAIL: handle % passed', t;
+    exception when others then if sqlerrm not like '%license claim: handle%' then raise; end if; end;
+  end loop;
+end $$;
+do $$ declare t text; begin
+  foreach t in array array['If a job needs a licensed plumber, I''ll refer you to a company of mine.',
+                           'If a job needs a licensed plumber, I refer you to an employee of mine.',
+                           'I work with licensed plumbers who, like me, have a valid plumbing license.',
+                           'I work with licensed plumbers who, including myself, handle gas lines.',
+                           'I recommend a licensed plumber: All City Plumbing.', 'I recommend a licensed plumber: One Stop Plumbing.',
+                           'I recommend a licensed plumber: So Cal Plumbing.', 'I recommend a licensed plumber: our father and son team.',
+                           'I recommend a licensed plumber: our mom and pop shop.',
+                           'If a job needs a licensed plumber, I refer you to our father and son team.',
+                           'I recommend my licensed, bonded and insured company.', 'I recommend my licensed & insured company.',
+                           'I refer permit jobs to our licensed, insured crew.', 'I recommend a licensed plumber: our 24-hour plumbing service.',
+                           'CA LicBNo. 1045001', 'licc8no-1045001', 'Permit jobs require our active contractor license.',
+                           'Permit jobs require our active contractor license Nbr: 1045001.',
+                           'Permit jobs require our active contractor license: CA #1045001.', 'Gas jobs require our CSLB license.',
+                           'Gas work requires my plumbing license.', 'All jobs are done under our license.',
+                           'I recommend a licensed plumber, electrician, and roofer: me.',
+                           'I recommend a licensed plumber, electrician, and roofer: Sam Fixes.',
+                           'I work with licensed plumbers. I''m one too if you need help.',
+                           'I work with licensed plumbers. I''m one of them based in San Jose.',
+                           'I work with licensed plumbers. I''m one if you need one.', 'I recommend a licensed plumber — Sam Fixes.',
+                           'I recommend a licensed plumber - Sam Fixes.', 'I recommend a licensed plumber (Sam Fixes).',
+                           'I recommend a licensed plumber named Sam Fixes.', 'I recommend a licensed plumber called All City Plumbing.',
+                           'Permit jobs require a contractor license: CA #1045001.', 'Permit jobs require a contractor license Nbr: 1045001.',
+                           'Permit jobs require a contractor license, and I have one.', 'Permit jobs require a contractor license; mine is active.',
+                           'Permit jobs require a contractor license, which I hold.', 'Licensed plumber required for gas work, and I''m one.',
+                           'A contractor license is required for jobs over $1,000, and I have one.',
+                           'Gas work requires a licensed plumber; I''m one in San Jose.',
+                           'I work with licensed plumbers: all permit work goes to them.',
+                           'I work with licensed plumbers who, like me, speak Spanish.',
+                           'I work with licensed plumbers: my brother handles gas lines.',
+                           'If a job needs a licensed plumber, I refer you to my old plumbing company.',
+                           'I worked for our local licensed plumbing company for five years. I''m not licensed.'] loop
+    begin update public.pros set bio = t where id = auth.uid();
+      raise exception 'FAIL: claim % passed', t;
+    exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end;
+  end loop;
+end $$;
+update public.pros set business_name = 'Licano Plumbing',
+  bio = 'If a job needs a licensed plumber, I''ll refer you to a friend of mine. I work with licensed plumbers. I''m one call away.',
+  experience = 'If a job needs a licensed plumber, I refer you to my brother''s company. I refer permit work to a licensed plumber. '
+    || 'I''m one and a half miles from downtown. Permit jobs require a contractor license, and I don''t have one. '
+    || 'A contractor license is required for jobs over $1,000; mine is pending. I recommend a licensed plumber: they handle gas lines. '
+    || 'I work with licensed electricians called in when needed.'
+  where id = auth.uid();
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select business_name = 'Licano Plumbing' and bio like 'If a job needs a licensed plumber, I''ll refer you to a friend of mine.%'
+  and experience like '%called in when needed.' from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
+  '"a company of mine", "who, like me, have a license", a name after a colon / dash / bracket, a family business, "my licensed, bonded and insured company", "LicBNo.", "L.icA #", "our license" in a job rule, "I''m one too if...", "...and I have one" are refused; "a friend of mine", "my brother''s company", "I''m one call away", "...and I don''t have one" and "Licano" pass (0071)');
+update public.pros set business_name = null, bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
 -- Codex review 21: "Lic" glued to a license class ("LicC36 #1045001", "licb-1045001", "LicC 36", "LicA #1045001"), also with
 -- signs inside ("L.icNbr", "L.icC36 #1045001"; in a description "l-icc36-1045001", whose copy without signs is "licc361045001"),
 -- "License Nbr: 1045001" / "License: CA #1045001", the pro's own license after "your / a ..." ("For your protection my
 -- license is active"), the pro's own company with a word between ("my plumbing company", "our local crew"), a name in
 -- quotes or a phone number after a colon, a list of trades before the colon, "I'm one too and can help" and the pro's
 -- own crew as the one who does licensed work ("I refer permit jobs to our licensed crew") are refused; "a friend of
--- mine", "as careful as I am", "who, like me, speak Spanish", a plain sentence after a colon ("all permit work goes to
--- them", "my brother handles gas lines"), someone else's company and a name like "Licata" pass
+-- mine", "as careful as I am", a sentence starting with "they" after a colon, someone else's company and a name like
+-- "Licata" pass (round 22 refuses "who, like me, ..." and other sentences after a colon again: see above)
 select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
 do $$ declare t text; begin
   foreach t in array array['CA LicC36 #1045001', 'CA LicC36 1045001', 'LicB#1045001', 'licb-1045001', 'licc36-1045001', 'CA L.icNbr 1045001',
@@ -2297,15 +2372,13 @@ do $$ declare t text; begin
 end $$;
 update public.pros set business_name = 'Licata Family Repairs',
   bio = 'If a job needs a licensed plumber, I refer you to a friend of mine. I work with licensed plumbers who are as careful as I am.',
-  experience = 'I work with licensed plumbers: all permit work goes to them. I work with licensed plumbers who, like me, speak Spanish. '
-    || 'I work with licensed plumbers: one handles gas lines, the other handles water heaters. I work with licensed plumbers: my brother '
-    || 'handles gas lines. If a job needs a licensed plumber, I refer you to my friend''s company. Always check that your contractor''s license is active. '
-    || 'If a job needs a licensed plumber, I refer you to my old plumbing company.'
+  experience = 'I work with licensed plumbers: they handle gas lines. '
+    || 'If a job needs a licensed plumber, I refer you to my friend''s company. Always check that your contractor''s license is active.'
   where id = auth.uid();
 select pg_temp.act(null); reset role;
 select pg_temp.ok((select business_name = 'Licata Family Repairs' and bio like 'If a job needs a licensed plumber, I refer you to a friend of mine.%'
-  and experience like 'I work with licensed plumbers: all permit work goes to them.%' from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
-  '"LicC36 #...", "L.icNbr", "License: CA #...", "my license" after "your / a", "my plumbing company", a quoted name after a colon, "I''m one too and can help" and "our licensed crew" are refused; "a friend of mine", "as careful as I am", "who, like me", a plain sentence after a colon and "Licata" pass (0071)');
+  and experience like 'I work with licensed plumbers: they handle gas lines.%' from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
+  '"LicC36 #...", "L.icNbr", "License: CA #...", "my license" after "your / a", "my plumbing company", a quoted name after a colon, "I''m one too and can help" and "our licensed crew" are refused; "a friend of mine", "as careful as I am", "they ..." after a colon and "Licata" pass (0071)');
 update public.pros set business_name = null, bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
 -- Codex review 20: "LicNbr / LicNumber / LicID" glued to the number, a license with its state ("License status: Active",
 -- "active since 2010", "up-to-date"), a recommendation that points at the pro ("which I am", "and that's me", ": Sam

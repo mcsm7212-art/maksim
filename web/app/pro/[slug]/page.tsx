@@ -207,8 +207,13 @@ export default async function ProPage({ params, searchParams }: Props) {
                 ? <span className="pco" style={{ ['--pl' as string]: longWord(pro.businessName, tr(tradeLabel(pro))) }}>{pro.businessName.toUpperCase()}<br />{tr(tradeLabel(pro)).toUpperCase()}<b>.</b></span>
               : (() => { const l2 = pro.trade === 'other' ? (pro.customTrade ?? '').toUpperCase() : tr(({ plumbing: 'PLUMBING', electrical: 'ELECTRICAL', handyman: 'HANDYMAN', construction: 'CONSTRUCTION' } as const)[pro.trade]); return <span className="pco" style={{ ['--pl' as string]: longWord(tr('INDEPENDENT'), l2) }}>{tr('INDEPENDENT')}<br />{l2}<b>.</b></span>; })()}
             <p className="ptag">{tr('Behind every rating is a job.')}<br />{tr('Behind every job is a person.')}</p>
-            {/* The owner's rule: a new pro is shown at once, and the label is seen at once (first screen, phone and desktop). */}
-            {pro.unchecked && <div className="hchip"><CheckChip target="checked" className="tchip unchk">{tr('New · not checked yet')}</CheckChip></div>}
+            {/* The owner's rule: a new pro is shown at once, and the label is seen at once (first screen, phone and desktop).
+                California asks that a pro without a contractor license says so where they advertise: that label stands
+                here too, right under the name and business name, not further down the page. */}
+            {(pro.unchecked || (!pro.isDemo && !pro.license)) && <div className="hchip">
+              {pro.unchecked && <CheckChip target="checked" className="tchip unchk">{tr('New · not checked yet')}</CheckChip>}
+              {!pro.isDemo && !pro.license && <LicenseTag license={null} state={pro.licenseState} tr={tr} className="tchip lic-tag" />}
+            </div>}
             {pro.area && <div className="locline"><Icon name="pin" size={18} /> {pro.area} · San Francisco Bay Area</div>}
           </div>
           <div className="pf-details">
@@ -269,7 +274,7 @@ export default async function ProPage({ params, searchParams }: Props) {
         </div>
 
         <div className="tchips">
-          {!pro.isDemo && <LicenseTag license={pro.license} state={pro.licenseState} tr={tr} className="tchip lic-tag" />}
+          {!pro.isDemo && pro.license && <LicenseTag license={pro.license} state={pro.licenseState} tr={tr} className="tchip lic-tag" />}
           {pro.verified.id && <span className="tchip">{tr('ID checked')}</span>}
           {pro.verified.insured && <span className="tchip">{tr('Insurance checked')}</span>}
           {pro.languages.length > 0 && <span className="tchip">{pro.languages.join(', ')}</span>}

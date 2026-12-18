@@ -214,7 +214,7 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu
 /* a 44px tap area around the small label */
 .tchip.unchk::after{content:'';position:absolute;inset:-6px -2px}
 .themed.light .tchip.unchk,[data-theme="light"] .tchip.unchk{color:#9A5A00}
-.hchip{margin:0 0 12px}
+.hchip{margin:0 0 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .pricebox{display:flex;justify-content:space-between;align-items:flex-end;margin-top:18px}
 .pricebox .big{font-family:var(--fd);font-weight:700;font-size:clamp(36px,8vw,48px);line-height:1;font-variant-numeric:tabular-nums}
 .heart{width:52px;height:52px;border-radius:12px;border:1px solid var(--pline);background:var(--pcard);display:grid;place-items:center;color:var(--pink)}
@@ -1335,6 +1335,13 @@ a.desk-msg:hover{border-color:var(--cu-l,#C08A62)}
 .lic-tag.wait{color:var(--cu-l)}
 .lic-tag.xs{font-size:11.5px}
 .tchip.lic-tag{font-size:13px}
+/* "No license" and "license not checked yet" are not trust marks: a plain chip, not the green of "ID checked" */
+.tchip.lic-tag.none,.tchip.lic-tag.wait{border-color:rgba(168,156,145,.35);background:transparent}
+.tchip.lic-tag.none,[data-theme="light"] .tchip.lic-tag.none{color:var(--mu)}
+.tchip.lic-tag.wait,[data-theme="light"] .tchip.lic-tag.wait{color:var(--cu-l)}
+[data-theme="light"] .tchip.lic-tag.none,[data-theme="light"] .tchip.lic-tag.wait{border-color:rgba(95,86,77,.3)}
+.themed.light .tchip.lic-tag.none{color:#5D574F;border-color:rgba(95,86,77,.3)}
+.themed.light .tchip.lic-tag.wait{color:#9A5A2E;border-color:rgba(95,86,77,.3)}
 /* guest gate: while it is open, the form's own send button is hidden and the gate's button is used */
 form:has(.guest-wait) button:not([type=button]){display:none}
 .guest-go{align-self:stretch}
@@ -1752,6 +1759,7 @@ form:has(.guest-wait) button:not([type=button]){display:none}
   .pf-hero.ph3{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);min-height:0}
   .pf-hero.ph3>div:first-child{max-width:none}
   .pf-hero.ph3 .figcol{grid-row:1;position:relative;inset:auto;width:150%;margin-left:-50%}
+  .pf-hero.ph3 .hchip{max-width:75%} /* the photo starts at 75% of the text column + the gap: the labels stay beside it, not over it */
   .pf-hero .figcol .fig-sil{position:absolute;inset:0;width:100%}
   .pf-details{grid-column:1 / -1}
   .pf-hero .herojobs{max-width:none}

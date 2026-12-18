@@ -181,4 +181,9 @@ grep -q 'deadlock detected' "$T/o" "$T/p" || fail "the database did not stop one
   || fail "the pro took the address of a profile deleted at the same moment"
 st=$(q "select string_agg(slug, ',' order by slug) from public.pros where id in ('$U9', '$UA')")
 [ -z "$st" ] || [ "$st" = 'ann-nine,bo-ten' ] || fail "half done: $st"
+# both addresses are kept: retired (no owner) when both profiles are gone; when the deletion was stopped both stay the
+# profiles' own current addresses (nothing retired, nothing moved)
+hs=$(q "select string_agg(handle || '=' || coalesce(pro_id::text, 'none'), ',' order by handle) from public.pro_handles where handle in ('ann-nine', 'bo-ten')")
+if [ -z "$st" ]; then [ "$hs" = "ann-nine=none,bo-ten=none" ] || fail "the deleted profiles' addresses were not kept as retired: $hs"
+else [ -z "$hs" ] || fail "an address was retired or moved although both profiles were kept: $hs"; fi
 echo "ok  the admin deletes two profiles while the second one asks for the first one's address: one is stopped, nothing half done, nobody gets the address (0071)"
