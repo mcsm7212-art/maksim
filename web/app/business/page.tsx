@@ -1,3 +1,4 @@
+import TechOnly from '@/app/business/TechOnly';
 import { getLang, getT } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import Link from 'next/link';
@@ -35,7 +36,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
   const co = me.companies.find((c) => c.role !== 'technician');
   // Technicians join only once NovaFides has checked the company's CSLB license (the same rule as in the database).
   const teamOk = co?.status === 'verified' && /^[0-9]{5,8}$/.test((co.license_no ?? '').replace(/\s/g, ''));
-  if (!co) redirect('/join/company');
+  if (!co) { const tech = me.companies[0]; if (tech) return <TechOnly company={tech.name} />; redirect('/join/company'); }
   const sp = await searchParams;
   const sb = await supabaseServer();
   const h = await headers();

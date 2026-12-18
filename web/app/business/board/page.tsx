@@ -1,3 +1,4 @@
+import TechOnly from '@/app/business/TechOnly';
 import { getLang, getT } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import Link from 'next/link';
@@ -36,7 +37,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
   const me = await getMe();
   if (!me) redirect('/login?next=/business/board');
   const co = me.companies.find((c) => c.role !== 'technician');
-  if (!co) redirect('/join/company');
+  if (!co) { const tech = me.companies[0]; if (tech) return <TechOnly company={tech.name} />; redirect('/join/company'); }
   const r = dayRange((await searchParams).day);
   const sb = await supabaseServer();
   const [{ data: team }, { data: day }, { data: queue }, { data: waiting }] = await Promise.all([

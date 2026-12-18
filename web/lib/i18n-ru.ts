@@ -2771,5 +2771,11 @@ const RU: Record<string, string> = {
 "No contractor license": "Без лицензии подрядчика",
 "License not checked yet": "Лицензия ещё не проверена",
 "License expired": "Лицензия истекла",
+"You are already on a company team": "Вы уже в команде компании",
+"This page is for the company office": "Эта страница — для офиса компании",
+"You work as a technician at {company}. One account works in one company, so this account cannot register another company.": "Вы работаете мастером в компании {company}. Один аккаунт работает в одной компании, поэтому с этого аккаунта нельзя зарегистрировать другую компанию.",
+"You work as a technician at {company}. The owner and managers run the company page, the schedule and the team.": "Вы работаете мастером в компании {company}. Страницей компании, расписанием и командой занимаются владелец и менеджеры.",
+"Open my jobs for today": "Открыть мои заказы на сегодня",
+"You already work as a technician in a company team. One account works in one company.": "Вы уже работаете мастером в команде компании. Один аккаунт работает в одной компании.",
 };
 export default RU;

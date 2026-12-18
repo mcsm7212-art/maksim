@@ -285,7 +285,8 @@ export async function registerCompany(_p: JoinState, f: FormData): Promise<JoinS
 
   const me = await getMe();
   if (!me) redirect('/login?next=/join/company');
-  if (me.companies.length) redirect('/business');
+  if (me.companies.some((c) => c.role !== 'technician')) redirect('/business');
+  if (me.companies.length) return { error: 'You already work as a technician in a company team. One account works in one company.' };
   const sb = await supabaseServer();
   const logoUrl = str(f, 'logo_url', 500);
   const logo = logoUrl && ownPhotoUrl(logoUrl, me.id) ? logoUrl : null;

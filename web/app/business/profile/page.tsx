@@ -1,3 +1,4 @@
+import TechOnly from '@/app/business/TechOnly';
 import { getT } from '@/lib/i18n';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -13,7 +14,7 @@ export default async function EditCompany() {
   const me = await getMe();
   if (!me) redirect('/login?next=/business/profile');
   const co = me.companies.find((c) => c.role !== 'technician');
-  if (!co) redirect('/join/company');
+  if (!co) { const tech = me.companies[0]; if (tech) return <TechOnly company={tech.name} />; redirect('/join/company'); }
   const { data: c } = await (await supabaseServer()).from('companies').select('*').eq('id', co.id).single();
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>

@@ -2771,5 +2771,11 @@ const ES: Record<string, string> = {
 "No contractor license": "Sin licencia de contratista",
 "License not checked yet": "Licencia aún sin verificar",
 "License expired": "Licencia vencida",
+"You are already on a company team": "Ya forma parte del equipo de una empresa",
+"This page is for the company office": "Esta página es para la oficina de la empresa",
+"You work as a technician at {company}. One account works in one company, so this account cannot register another company.": "Usted trabaja como técnico en {company}. Una cuenta trabaja en una sola empresa, así que con esta cuenta no puede registrar otra empresa.",
+"You work as a technician at {company}. The owner and managers run the company page, the schedule and the team.": "Usted trabaja como técnico en {company}. La página de la empresa, el horario y el equipo los manejan el dueño y los gerentes.",
+"Open my jobs for today": "Ver mis trabajos de hoy",
+"You already work as a technician in a company team. One account works in one company.": "Usted ya trabaja como técnico en el equipo de una empresa. Una cuenta trabaja en una sola empresa.",
 };
 export default ES;

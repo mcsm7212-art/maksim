@@ -1,3 +1,4 @@
+import TechOnly from '@/app/business/TechOnly';
 import { getT } from '@/lib/i18n';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
@@ -13,7 +14,9 @@ export default async function JoinCompany() {
   if (isLive()) {
     const me = await getMe();
     if (!me) redirect('/login?next=/join/company');
-    if (me.companies.length) redirect('/business');
+    if (me.companies.some((c) => c.role !== 'technician')) redirect('/business');
+    // A technician (one account works in one company) gets a short explanation instead of a redirect loop via /business.
+    if (me.companies[0]) return <TechOnly company={me.companies[0].name} join />;
   }
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>

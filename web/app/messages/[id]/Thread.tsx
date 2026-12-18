@@ -76,10 +76,12 @@ export default function Thread({ id, messages, booked, quotes = [], role = 'clie
         {snippets.length > 0 && <div className="chips snips" aria-label={t('Ready replies')}>{snippets.map((sn) => <button type="button" key={sn} className="chip" title={sn} onClick={() => setText((cur) => (cur.trim() ? `${cur.trimEnd()} ${sn}` : sn))}>{sn.length > 42 ? `${sn.slice(0, 40)}…` : sn}</button>)}</div>}
         {/* Sign-in asks no name: a client without one gives it with the first message, so the pro knows whom they answer. */}
         {askName && <label className="f sm">{t('Your name for the pro')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" /></label>}
-        <textarea className="inp" name="body" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} placeholder={photos.length ? t('Add a note (optional)') : t('Write a message')} style={{ minHeight: 60 }} required={!photos.length} />
+        <textarea className="inp" name="body" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} placeholder={photos.length ? t('Add a note (optional)') : t('Write a message')} style={{ minHeight: 60 }} required={!photos.length}
+          onFocus={(e) => { const row = e.currentTarget.form?.querySelector('.send-row'); setTimeout(() => row?.scrollIntoView({ block: 'nearest' }), 350); }} />
         {err && <span className="err">{err}</span>}
         {warn && <div className="note" style={{ fontSize: 13 }}>{t('For your safety, keep talking here until the booking is confirmed. Deals made outside NovaFides have no reviews, no record and no help if something goes wrong.')}</div>}
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
+        {/* On a phone the keyboard and the bottom bar take the lower screen: focusing the text box also brings Send into view. */}
+        <div className="send-row" style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
           <label className="btn ghost" style={{ cursor: 'pointer' }} aria-label={t('Attach photos')}>
             <input type="file" accept="image/*" multiple hidden onChange={(e) => { attach(e.target.files); e.target.value = ''; }} />
             {busy ? t('Uploading…') : <><Icon name="camera" size={18} /> {t('Photo')}</>}

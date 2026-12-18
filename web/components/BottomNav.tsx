@@ -17,15 +17,17 @@ const I = {
 };
 type Kind = 'guest' | 'client' | 'pro' | 'company';
 type Item = [href: string, icon: keyof typeof I, label: string, badge?: number, alsoOn?: string[]];
+/** Pages reached from the account menu (the Profile hub): the Profile tab stays marked there (navigation check 12). */
+const HUB = ['/my-home', '/friends', '/neighbors'];
 /**
  * Five sections on phones, by role (audit p11). A client searches, keeps saved pros, writes and follows orders;
  * a pro starts from Today; a company office from its jobs. Home and Find are one tab: the home page is the search.
  */
 function items(kind: Kind, act: number): Item[] {
-  if (kind === 'pro') return [['/account', 'sun', 'Today'], ['/orders', 'orders', 'Requests', act], ['/account/calendar', 'cal', 'Calendar'], ['/messages', 'chat', 'Messages'], ['/account/profile', 'me', 'Profile']];
+  if (kind === 'pro') return [['/account', 'sun', 'Today'], ['/orders', 'orders', 'Requests', act], ['/account/calendar', 'cal', 'Calendar'], ['/messages', 'chat', 'Messages'], ['/account/profile', 'me', 'Profile', undefined, HUB]];
   if (kind === 'company') return [['/business', 'orders', 'Jobs', act], ['/business/board', 'cal', 'Schedule'], ['/business#team', 'team', 'Team'], ['/messages', 'chat', 'Messages'], ['/business/profile', 'co', 'Company']];
   return [['/', 'find', 'Search', undefined, ['/search', '/pro', '/services', '/near', '/compare']], ['/my-pros', 'heart', 'Saved'], ['/messages', 'chat', 'Messages'], ['/orders', 'orders', 'Orders', act],
-    [kind === 'guest' ? '/login' : '/account', 'me', kind === 'guest' ? 'Sign in' : 'Profile']];
+    [kind === 'guest' ? '/login' : '/account', 'me', kind === 'guest' ? 'Sign in' : 'Profile', undefined, kind === 'guest' ? undefined : HUB]];
 }
 export default function BottomNav({ kind, act }: { kind: Kind; act: number }) {
   const t = useT(); const path = usePathname(); const router = useRouter();

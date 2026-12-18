@@ -1781,3 +1781,28 @@ form:has(.guest-wait) button:not([type=button]){display:none}
   .pf-intro img{float:left;width:76px;height:76px;margin:0 14px 8px 0}
   .pf-facts{clear:both;grid-template-columns:minmax(0,1fr)}
 }
+/* Navigation check (area 3), fixes of the failures the bot found */
+/* Header links that do not fit move into the "⋯" menu (components/NavFit.tsx) instead of being cut off. */
+.nav a[data-hid]{display:none}
+@media (min-width:761px){.bar[data-navhid~="/online"] .more-menu .nh-online,.bar[data-navhid~="/questions"] .more-menu .nh-questions,.bar[data-navhid~="/join"] .more-menu .nh-join{display:flex!important}}
+/* A page inside a section (a pro page in "Find a pro") is marked like the section's own page. */
+.nav a[aria-current="true"]{color:var(--ink)}
+.nav a[aria-current="true"]::after{content:"";position:absolute;left:25%;right:25%;bottom:2px;height:2px;border-radius:2px;background:linear-gradient(90deg,#C08A62,#E2B48C)}
+/* High-contrast (forced colors) mode drops colors: the current tab also gets a thick underline and bold text. */
+@media (forced-colors:active){.nav a[aria-current],.bnav a[aria-current] span{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:4px;font-weight:700}.nav a[aria-current]::after{background:CanvasText}}
+/* Attention signals pulse once and then stay still, highlighted (WCAG 2.2.2: nothing moves by itself longer than 5 s). */
+.pulse-green,.dot-live,.onl .dot{animation-iteration-count:1}
+.acct.pulse-green,.ico.pulse-green{border-color:rgba(63,178,127,.8)}
+/* Menus scroll inside the screen, above the phone's bottom bar, so their last item (Sign out) can always be reached. */
+.acct-menu{max-height:calc(100vh - 80px);max-height:calc(100dvh - 80px);overflow-y:auto;overscroll-behavior:contain}
+@media (max-width:760px){.acct-menu,.more-menu{max-height:calc(100vh - 140px - env(safe-area-inset-bottom,0px));max-height:calc(100dvh - 140px - env(safe-area-inset-bottom,0px))}}
+/* Phones: the ♥ link repeats the bottom bar's "Saved" tab; small phones keep the emblem and drop the word mark,
+   so the header fits a 320 px screen without cutting "My account". */
+@media (max-width:760px){.hdr-me .ico-saved{display:none}}
+@media (max-width:370px){.logo > span{display:none}}
+/* Very short screens (a phone on its side with the keyboard open): the header scrolls away with the page. */
+@media (max-height:420px){.bar{position:relative}}
+/* Forms: a long option never makes a select wider than the screen. */
+.formcard select.inp{max-width:100%}
+/* Tablets: language, theme and sound go into the "⋯" menu, as on phones, so the section links have room. */
+@media (min-width:761px) and (max-width:1023px){.hdr-me > .langs,.hdr-me > .themesel,.hdr-me > .soundbtn{display:none!important}.more-menu .mm-sect.phone-only{display:block!important}.more-menu .more-row.phone-only{display:flex!important}.more-menu .more-theme.phone-only{display:block!important}}

@@ -27,8 +27,8 @@ export default function QuoteForm({ conv, services, jobs, licensed = true }: { c
       <b>🧾 {t('Quote')}</b>
       <input className="inp" name="title" required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('What job? e.g. “Replace shower cartridge”')} aria-label={t('Job')} />
       <div className="chips">
-        <select className="inp" name="service" defaultValue="" style={{ width: 'auto' }} aria-label={t('Service')} onChange={(e) => fromPrice(e.target.value)}><option value="">{t('Service (optional)')}</option>{services.map((s) => <option key={s.id} value={s.id}>{s.label}{s.price != null ? ` · $${s.price}` : ''}</option>)}</select>
-        {jobs.length > 0 && <select className="inp" name="booking" defaultValue="" style={{ width: 'auto' }} aria-label={t('For an existing job')}><option value="">{t('New job')}</option>{jobs.map((j) => <option key={j.id} value={j.id}>{t('Change for')}: {j.label}</option>)}</select>}
+        <select className="inp" name="service" defaultValue="" style={{ width: 'auto', maxWidth: '100%' }} aria-label={t('Service')} onChange={(e) => fromPrice(e.target.value)}><option value="">{t('Service (optional)')}</option>{services.map((s) => <option key={s.id} value={s.id}>{s.label}{s.price != null ? ` · $${s.price}` : ''}</option>)}</select>
+        {jobs.length > 0 && <select className="inp" name="booking" defaultValue="" style={{ width: 'auto', maxWidth: '100%' }} aria-label={t('For an existing job')}><option value="">{t('New job')}</option>{jobs.map((j) => <option key={j.id} value={j.id}>{t('Change for')}: {j.label}</option>)}</select>}
       </div>
       {lines.map((l, i) => (
         <div key={i} className="qline">
