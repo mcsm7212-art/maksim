@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import { loginHref, withQuery } from './SignInLink';
 import { useT } from './I18n';
 
@@ -23,24 +24,36 @@ const HUB = ['/my-home', '/friends', '/neighbors'];
  * Five sections on phones, by role (audit p11). A client searches, keeps saved pros, writes and follows orders;
  * a pro starts from Today; a company office from its jobs. Home and Find are one tab: the home page is the search.
  */
-function items(kind: Kind, act: number): Item[] {
-  if (kind === 'pro') return [['/account', 'sun', 'Today'], ['/orders', 'orders', 'Requests', act], ['/account/calendar', 'cal', 'Calendar'], ['/messages', 'chat', 'Messages'], ['/account/profile', 'me', 'Profile', undefined, HUB]];
-  if (kind === 'company') return [['/business', 'orders', 'Jobs', act], ['/business/board', 'cal', 'Schedule'], ['/business#team', 'team', 'Team'], ['/messages', 'chat', 'Messages'], ['/business/profile', 'co', 'Company']];
-  return [['/', 'find', 'Search', undefined, ['/search', '/pro', '/services', '/near', '/compare']], ['/my-pros', 'heart', 'Saved'], ['/messages', 'chat', 'Messages'], ['/orders', 'orders', 'Orders', act],
+function items(kind: Kind, act: number, msgs: number): Item[] {
+  if (kind === 'pro') return [['/account', 'sun', 'Today'], ['/orders', 'orders', 'Requests', act], ['/account/calendar', 'cal', 'Calendar'], ['/messages', 'chat', 'Messages', msgs], ['/account/profile', 'me', 'Profile', undefined, HUB]];
+  if (kind === 'company') return [['/business', 'orders', 'Jobs', act], ['/business/board', 'cal', 'Schedule'], ['/business#team', 'team', 'Team'], ['/messages', 'chat', 'Messages', msgs], ['/business/profile', 'co', 'Company']];
+  return [['/', 'find', 'Search', undefined, ['/search', '/pro', '/services', '/near', '/compare']], ['/my-pros', 'heart', 'Saved'], ['/messages', 'chat', 'Messages', msgs], ['/orders', 'orders', 'Orders', act],
     [kind === 'guest' ? '/login' : '/account', 'me', kind === 'guest' ? 'Sign in' : 'Profile', undefined, kind === 'guest' ? undefined : HUB]];
 }
-export default function BottomNav({ kind, act }: { kind: Kind; act: number }) {
+export default function BottomNav({ kind, act, msgs = 0 }: { kind: Kind; act: number; msgs?: number }) {
   const t = useT(); const path = usePathname(); const router = useRouter();
-  const list = items(kind, act);
+  const list = items(kind, act, msgs);
+  // The office's Team tab is a part of the Jobs page (/business#team): it is the current tab while that part is open.
+  const [hash, setHash] = useState('');
+  useEffect(() => {
+    const read = () => setHash(location.hash);
+    read(); window.addEventListener('popstate', read); window.addEventListener('hashchange', read);
+    return () => { window.removeEventListener('popstate', read); window.removeEventListener('hashchange', read); };
+  }, [path]);
   // The most specific tab wins: /account/calendar lights Calendar, not Today.
   const match = (h: string, also: string[] = []) => { const base = h.split('#')[0]; return [base, ...also].filter((x) => (x === '/' ? path === '/' : path === x || path.startsWith(x + '/'))).reduce((m, x) => Math.max(m, x.length), -1); };
   const best = Math.max(...list.map(([h, , , , a]) => match(h, a)));
+  const at = (h: string) => { const [base, part] = h.split('#'); return path === base && (part ? hash === `#${part}` : !list.some(([o]) => o.startsWith(`${base}#`) && hash === `#${o.split('#')[1]}`)); };
+  // "page" on the tab of this very page, "true" on the tab of its section (a pro page under Search, an order under Orders).
+  const current = (h: string, also?: string[]) => (at(h) ? 'page' as const : h.includes('#') || best < 0 || match(h, also) !== best || list.some(([o]) => at(o)) ? undefined : 'true' as const);
+  const badge = (label: string, n: number) => (label === 'Messages' ? t('Messages, {n} unread', { n }) : t('{what}: {n} waiting for you', { what: t(label), n }));
   return (
     <nav className="bnav" aria-label={t('Sections')}>
       {list.map(([h, ic, label, n, also]) => (
-        <Link key={h} href={h === '/login' ? loginHref(path) : h} onClick={h === '/login' ? (e) => withQuery(e, path, router.push) : undefined} aria-current={best >= 0 && match(h, also) === best && !h.includes('#') ? 'page' : undefined}>
+        <Link key={h} href={h === '/login' ? loginHref(path) : h} onClick={h === '/login' ? (e) => withQuery(e, path, router.push) : h.includes('#') ? () => setHash(`#${h.split('#')[1]}`) : undefined}
+          aria-current={current(h, also)} aria-label={n ? badge(label, n) : undefined}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{I[ic]}</svg>
-          <span>{t(label)}</span>{n ? <i>{n}</i> : null}
+          <span>{t(label)}</span>{n ? <i aria-hidden>{n > 9 ? '9+' : n}</i> : null}
         </Link>))}
     </nav>
   );

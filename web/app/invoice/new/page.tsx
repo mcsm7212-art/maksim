@@ -13,8 +13,10 @@ export const metadata = { title: 'Invoice' };
 export default async function NewInvoice({ searchParams }: { searchParams: Promise<{ booking?: string; edit?: string }> }) {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('Invoice')}</h2><p className="mu">{tr('Demo mode.')}</p></div></section>;
-  const me = await getMe(); if (!me) redirect('/login?next=/account');
   const sp = await searchParams;
+  // After sign-in, back to the same job's invoice or the same draft (not the account page).
+  const me = await getMe();
+  if (!me) { const q = sp.edit ? `?edit=${encodeURIComponent(sp.edit)}` : sp.booking ? `?booking=${encodeURIComponent(sp.booking)}` : ''; redirect(`/login?next=${encodeURIComponent(`/invoice/new${q}`)}`); }
   const sb = await supabaseServer();
   let inv: Record<string, any> | null = null; // eslint-disable-line @typescript-eslint/no-explicit-any
   if (sp.edit) {

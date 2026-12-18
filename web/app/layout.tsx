@@ -7,7 +7,8 @@ import { getTheme } from '@/lib/theme';
 import BottomNav from '@/components/BottomNav';
 import { navKind } from '@/lib/mode';
 import { getMe } from '@/lib/auth';
-import { actionCount } from '@/lib/order-count';
+import { actionCount, officeCount } from '@/lib/order-count';
+import { unread } from '@/lib/unread';
 import { SITE } from '@/lib/seo';
 import { Inter, Sora, Oswald, Barlow_Condensed } from 'next/font/google';
 import './globals.css';
@@ -41,7 +42,11 @@ export const viewport: Viewport = { themeColor: '#0C0C0E', width: 'device-width'
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const lang = await getLang(); const t = await getT(); const theme = await getTheme();
-  const me = await getMe(); const act = me ? await actionCount(me.id) : 0;
+  const me = await getMe(); const kind = await navKind(me);
+  // The office's Jobs tab counts the jobs waiting for the office; everyone else's counts the orders waiting for them.
+  const office = kind === 'company' ? me?.companies.find((c) => c.role !== 'technician') : undefined;
+  const act = !me ? 0 : office ? await officeCount(office.id) : await actionCount(me.id);
+  const msgs = me ? (await unread(me.id)).msgs : 0;
   return (
     <html lang={lang} data-theme={theme} className={FONTS}>
       <head>
@@ -56,7 +61,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <span>© {new Date().getFullYear()} NovaFides Marketplace · Bay Area</span>
           <span style={{ display: 'flex', gap: '6px 14px', flexWrap: 'wrap' }}><Link href="/join">{t('For pros & companies')}</Link><Link href="/services">{t('Services & prices')}</Link><Link href="/rules">{t('Rules & reviews policy')}</Link><Link href="/terms">{t('Terms')}</Link><Link href="/privacy">{t('Privacy')}</Link></span>
         </div></footer>
-        <BottomNav kind={await navKind(me)} act={act} />
+        <BottomNav kind={kind} act={act} msgs={msgs} />
         </I18nProvider>
       </body>
     </html>

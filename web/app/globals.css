@@ -593,7 +593,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 @media (max-width:760px){
   .bnav{position:fixed;left:0;right:0;bottom:0;z-index:35;display:grid;grid-template-columns:repeat(5,1fr);background:rgba(12,12,14,.96);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px))}
   .bnav a{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--mu);text-decoration:none;padding:4px 0;border-radius:10px}
-  .bnav a[aria-current="page"]{color:var(--cu-l)}
+  .bnav a[aria-current]{color:var(--cu-l)}
   .bnav a:active{transform:scale(.94)}
   .bnav i{position:absolute;top:0;left:calc(50% + 6px);min-width:16px;height:16px;border-radius:99px;background:var(--cu);color:#1A110A;font-size:10px;font-style:normal;font-weight:700;display:grid;place-items:center;padding:0 4px}
   body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
@@ -1791,14 +1791,15 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 /* High-contrast (forced colors) mode drops colors: the current tab also gets a thick underline and bold text. */
 @media (forced-colors:active){.nav a[aria-current],.bnav a[aria-current] span{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:4px;font-weight:700}.nav a[aria-current]::after{background:CanvasText}}
 /* Attention signals pulse once and then stay still, highlighted (WCAG 2.2.2: nothing moves by itself longer than 5 s). */
-.pulse-green,.dot-live,.onl .dot{animation-iteration-count:1}
+.pulse-green,.dot-live,.onl .dot,.fr-on,.pulse{animation-iteration-count:1}
 .acct.pulse-green,.ico.pulse-green{border-color:rgba(63,178,127,.8)}
 /* Menus scroll inside the screen, above the phone's bottom bar, so their last item (Sign out) can always be reached. */
-.acct-menu{max-height:calc(100vh - 80px);max-height:calc(100dvh - 80px);overflow-y:auto;overscroll-behavior:contain}
-@media (max-width:760px){.acct-menu,.more-menu{max-height:calc(100vh - 140px - env(safe-area-inset-bottom,0px));max-height:calc(100dvh - 140px - env(safe-area-inset-bottom,0px))}}
-/* Phones: the ♥ link repeats the bottom bar's "Saved" tab; small phones keep the emblem and drop the word mark,
-   so the header fits a 320 px screen without cutting "My account". */
-@media (max-width:760px){.hdr-me .ico-saved{display:none}}
+.acct-menu{max-height:calc(100vh - 80px - env(safe-area-inset-top,0px));max-height:calc(100dvh - 80px - env(safe-area-inset-top,0px));overflow-y:auto;overscroll-behavior:contain}
+@media (max-width:760px){.acct-menu,.more-menu{max-height:calc(100vh - 140px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));max-height:calc(100dvh - 140px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}}
+/* Phones: the ♥ link repeats the bottom bar's "Saved" tab, so it goes only where that tab is shown (not for a pro or an
+   office, not on a pro page where the booking bar replaces the tabs); small phones keep the emblem and drop the word
+   mark, so the header fits a 320 px screen without cutting "My account". */
+@media (max-width:760px){body:has(.bnav a[href="/my-pros"]):not(:has(.stick3,.stickybook)) .hdr-me .ico-saved{display:none}}
 @media (max-width:370px){.logo > span{display:none}}
 /* Very short screens (a phone on its side with the keyboard open): the header scrolls away with the page. */
 @media (max-height:420px){.bar{position:relative}}
@@ -1806,3 +1807,18 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 .formcard select.inp{max-width:100%}
 /* Tablets: language, theme and sound go into the "⋯" menu, as on phones, so the section links have room. */
 @media (min-width:761px) and (max-width:1023px){.hdr-me > .langs,.hdr-me > .themesel,.hdr-me > .soundbtn{display:none!important}.more-menu .mm-sect.phone-only{display:block!important}.more-menu .more-row.phone-only{display:flex!important}.more-menu .more-theme.phone-only{display:block!important}}
+/* Navigation review: the "⋯" panel fits a 320 px screen (it is right-aligned under its button). */
+@media (max-width:420px){.more-menu{min-width:0;width:calc(100vw - 32px);max-width:calc(100vw - 32px)}}
+/* The current page also when its link sits in the "⋯" menu; the "⋯" button shows that the current section is inside. */
+.more-menu a.mm[aria-current]{background:var(--card2)}
+.more-menu a.mm[aria-current] b{color:var(--cu-l)}
+.bar[data-navcur] .more > summary{color:var(--ink);border-color:var(--cu-l)}
+@media (forced-colors:active){.more-menu a.mm[aria-current] b{text-decoration:underline;text-decoration-thickness:3px}.bar[data-navcur] .more > summary{border-width:3px}}
+/* "Find a pro" goes into "⋯" only on a computer or tablet header too narrow for it (phones have the Search tab). */
+.more-menu a.mm.nh-search{display:none}
+@media (min-width:761px){.bar[data-navhid~="/search"] .more-menu a.mm.nh-search{display:flex!important}}
+/* Chat: the message box stays above the phone's bottom bar, and above the keyboard while it is open (--kb, set by the chat). */
+.composer{position:sticky;bottom:var(--kb,0px)}
+@media (max-width:760px){body:has(.bnav) .composer{bottom:max(calc(58px + env(safe-area-inset-bottom,0px)),var(--kb,0px))}}
+/* Short screens, where the header scrolls away: the steps of a long form stick to the top instead of 60 px below it. */
+@media (max-height:420px){.fsteps{top:env(safe-area-inset-top,0px)}}

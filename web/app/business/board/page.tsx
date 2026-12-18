@@ -34,8 +34,9 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
   const tr = await getT(); const lang = await getLang();
   const svc = (id: string | null) => svcName(serviceById(id ?? ''), lang) || tr('Estimate visit');
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr("Day board")}</h2><p className="mu">{tr("Demo mode.")}</p></div></section>;
-  const me = await getMe();
-  if (!me) redirect('/login?next=/business/board');
+  const me = await getMe(); const dayQ = (await searchParams).day;
+  // A link to one day (from an email or a bookmark) opens that day after sign-in too.
+  if (!me) redirect(`/login?next=${encodeURIComponent(`/business/board${dayQ && /^\d{4}-\d{2}-\d{2}$/.test(dayQ) ? `?day=${dayQ}` : ''}`)}`);
   const co = me.companies.find((c) => c.role !== 'technician');
   if (!co) { const tech = me.companies[0]; if (tech) return <TechOnly company={tech.name} />; redirect('/join/company'); }
   const r = dayRange((await searchParams).day);

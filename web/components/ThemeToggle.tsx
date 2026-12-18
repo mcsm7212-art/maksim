@@ -65,7 +65,13 @@ export default function ThemeToggle({ initial, inline }: { initial: Choice; inli
     document.cookie = `theme_sys=${sysTheme()}; path=/; max-age=31536000; samesite=lax`;
     document.documentElement.dataset.theme = actual;
     setChoice(c); if (ref.current) ref.current.open = false; router.refresh();
+    // The header and the "⋯" menu each show a theme switch: tell the other one, so both show the same choice.
+    window.dispatchEvent(new CustomEvent('nf-theme', { detail: c }));
   };
+  useEffect(() => {
+    const sync = (e: Event) => setChoice((e as CustomEvent<Choice>).detail);
+    window.addEventListener('nf-theme', sync); return () => window.removeEventListener('nf-theme', sync);
+  }, []);
   // "System" follows the device when it switches (e.g. at sunset).
   useEffect(() => {
     if (choice !== 'system') return;

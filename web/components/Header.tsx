@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { getMe } from '@/lib/auth';
 import { navKind, workKind } from '@/lib/mode';
 import { isLive } from '@/lib/supabase/config';
-import { supabaseServer } from '@/lib/supabase/server';
+import { unread } from '@/lib/unread';
 import { getT } from '@/lib/i18n';
 import { Suspense } from 'react';
 import LangSwitch from './LangSwitch';
@@ -26,12 +26,9 @@ export default async function Header() {
   const me = await getMe(); const t = await getT(); const theme = await getThemeChoice();
   const work = me ? workKind(me) : null; const hiring = work ? (await navKind(me)) === 'client' : false;
   const mode = work ? (hiring ? { now: t('Hiring'), to: 'work' as const, text: t(work === 'company' ? 'Switch to company office' : 'Switch to pro work') } : { now: t(work === 'company' ? 'Company office' : 'Working as a pro'), to: 'hire' as const, text: t('Switch to hiring a pro') }) : undefined;
-  // Unread things: the chat icon and "My account" pulse softly so people see where to look.
-  let newMsgs = 0, newAny = 0;
-  if (me && isLive()) {
-    const { data } = await (await supabaseServer()).from('notifications').select('link').eq('user_id', me.id).is('read_at', null).limit(100);
-    newAny = (data ?? []).length; newMsgs = (data ?? []).filter((n) => String(n.link ?? '').startsWith('/messages/')).length;
-  }
+  // Unread things: messages get their own signal (the chat icon here, the Messages tab on a phone); "My account" pulses
+  // only for the other news, so one new message is one signal (navigation check 33).
+  const u = me ? await unread(me.id) : { any: 0, msgs: 0 }; const newMsgs = u.msgs; const newOther = u.any - u.msgs;
   const site = await siteState();
   return (
     <>
@@ -53,11 +50,11 @@ export default async function Header() {
           <NavFit />
           <div className="hdr-me">
             {me && <Link href="/my-pros" className="ico ico-saved" title={t('My pros')} aria-label={t('My pros')}>♥</Link>}
-            {me && <Link href="/messages" className={`ico ico-chat${newMsgs ? ' pulse-green' : ''}`} title={t('Messages')} aria-label={t('Messages')}>
+            {me && <Link href="/messages" className={`ico ico-chat${newMsgs ? ' pulse-green' : ''}`} title={t('Messages')} aria-label={newMsgs ? t('Messages, {n} unread', { n: newMsgs }) : t('Messages')}>
               {newMsgs > 0 && <b className="ico-n">{newMsgs > 9 ? '9+' : newMsgs}</b>}
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
             </Link>}
-            {me ? <AccountMenu mode={mode} alert={newAny > 0} label={t('My account')} signOut={t('Sign out')} links={[
+            {me ? <AccountMenu mode={mode} alert={newOther > 0} label={t('My account')} signOut={t('Sign out')} links={[
               { href: '/account', text: t('My account') },
               { href: '/my-pros', text: '♥ ' + t('My pros') },
               { href: '/my-home', text: '🏠 ' + t('My home') },
@@ -76,6 +73,7 @@ export default async function Header() {
             <ThemeToggle initial={theme} />
             <Suspense><LangSwitch /></Suspense>
             <MoreMenu>
+              <Link2 href="/search" className="mm in-nav nh-search" data-also="/pro /services /near /compare"><Ic3d name="handyman" size={38} /><span><b>{t('Find a pro')}</b><small>{t('Search by job, symptom or trade')}</small></span></Link2>
               <Link2 href="/companies" className="mm"><Ic3d name="company" size={38} /><span><b>{t('Companies')}</b><small>{t('Licensed companies and their teams')}</small></span></Link2>
               {site.show.online && <Link2 href="/online" className="mm in-nav nh-online"><Ic3d name="location" size={38} /><span><b>{t('Online now')} <i className="dot-live" /></b><small>{t('Pros on the site right now, by city')}</small></span></Link2>}
               {site.show.feed && <Link2 href="/feed" className="mm"><Ic3d name="handyman" size={38} /><span><b>{t('Work & tips')}</b><small>{t('Real jobs and advice from pros')}</small></span></Link2>}

@@ -22,6 +22,34 @@ export default function Thread({ id, messages, booked, quotes = [], role = 'clie
   const router = useRouter(); const t = useT(); const lang = useLang();
   const [text, setText] = useState('');
   const [photos, setPhotos] = useState<{ url: string; preview: string }[]>([]);
+  // An unsent message (text and attached photos) is kept in this browser for this chat: it comes back after opening
+  // another page or a reload, and is forgotten once sent (navigation review: chat text was lost on leaving the page).
+  const dkey = `nf_msg_${id}`; const loaded = useRef(false);
+  useEffect(() => {
+    try {
+      const d = JSON.parse(localStorage.getItem(dkey) || 'null') as { text?: string; photos?: string[] } | null;
+      if (d?.text) setText(d.text.slice(0, 4000));
+      if (Array.isArray(d?.photos)) setPhotos(d.photos.filter((u) => typeof u === 'string' && u.startsWith('http')).slice(0, 6).map((u) => ({ url: u, preview: u })));
+    } catch { /* no draft */ }
+    loaded.current = true;
+  }, [dkey]);
+  useEffect(() => {
+    if (!loaded.current) return;
+    const h = setTimeout(() => {
+      try { if (text.trim() || photos.length) localStorage.setItem(dkey, JSON.stringify({ text, photos: photos.map((p) => p.url) })); else localStorage.removeItem(dkey); } catch { /* storage full or off */ }
+    }, 300);
+    return () => clearTimeout(h);
+  }, [dkey, text, photos]);
+  // Phones: the composer sits above the bottom bar (CSS) and, while the keyboard is open, above the keyboard: --kb is
+  // how much of the screen's bottom the keyboard covers (the visual viewport is shorter than the window).
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    const vv = window.visualViewport; const f = formRef.current;
+    if (!vv || !f) return;
+    const fit = () => { const kb = vv.scale > 1.01 ? 0 : Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)); f.style.setProperty('--kb', `${kb}px`); };
+    fit(); vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
+    return () => { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); };
+  }, []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   async function attach(list: FileList | null) {
@@ -66,7 +94,7 @@ export default function Thread({ id, messages, booked, quotes = [], role = 'clie
         <div ref={end} />
       </div>
       {quoteForm && <div style={{ marginBottom: 10 }}>{quoteForm}</div>}
-      <form action={async (f) => { const r = await sendMessage(f); if (r?.error) { setErr(t(r.error)); return; } setText(''); setPhotos([]); router.refresh(); }} className="list" style={{ gap: 8, position: 'sticky', bottom: 0, background: 'var(--bg)', paddingBlock: 10 }}>
+      <form ref={formRef} action={async (f) => { const r = await sendMessage(f); if (r?.error) { setErr(t(r.error)); return; } setText(''); setPhotos([]); try { localStorage.removeItem(dkey); } catch { /* storage off */ } router.refresh(); }} className="list composer" style={{ gap: 8, background: 'var(--bg)', paddingBlock: 10 }}>
         {fresh > 0 && <button type="button" className="btn sm newmsg" onClick={() => end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' })}>↓ {fresh === 1 ? t('New message') : t('{n} new messages', { n: fresh })}</button>}
         <input type="hidden" name="id" value={id} />
         {photos.map((p) => <input key={p.url} type="hidden" name="photo_url" value={p.url} />)}
@@ -76,11 +104,9 @@ export default function Thread({ id, messages, booked, quotes = [], role = 'clie
         {snippets.length > 0 && <div className="chips snips" aria-label={t('Ready replies')}>{snippets.map((sn) => <button type="button" key={sn} className="chip" title={sn} onClick={() => setText((cur) => (cur.trim() ? `${cur.trimEnd()} ${sn}` : sn))}>{sn.length > 42 ? `${sn.slice(0, 40)}…` : sn}</button>)}</div>}
         {/* Sign-in asks no name: a client without one gives it with the first message, so the pro knows whom they answer. */}
         {askName && <label className="f sm">{t('Your name for the pro')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" /></label>}
-        <textarea className="inp" name="body" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} placeholder={photos.length ? t('Add a note (optional)') : t('Write a message')} style={{ minHeight: 60 }} required={!photos.length}
-          onFocus={(e) => { const row = e.currentTarget.form?.querySelector('.send-row'); setTimeout(() => row?.scrollIntoView({ block: 'nearest' }), 350); }} />
+        <textarea className="inp" name="body" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} placeholder={photos.length ? t('Add a note (optional)') : t('Write a message')} style={{ minHeight: 60 }} required={!photos.length} />
         {err && <span className="err">{err}</span>}
         {warn && <div className="note" style={{ fontSize: 13 }}>{t('For your safety, keep talking here until the booking is confirmed. Deals made outside NovaFides have no reviews, no record and no help if something goes wrong.')}</div>}
-        {/* On a phone the keyboard and the bottom bar take the lower screen: focusing the text box also brings Send into view. */}
         <div className="send-row" style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
           <label className="btn ghost" style={{ cursor: 'pointer' }} aria-label={t('Attach photos')}>
             <input type="file" accept="image/*" multiple hidden onChange={(e) => { attach(e.target.files); e.target.value = ''; }} />

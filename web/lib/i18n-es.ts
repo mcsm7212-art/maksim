@@ -2777,5 +2777,8 @@ const ES: Record<string, string> = {
 "You work as a technician at {company}. The owner and managers run the company page, the schedule and the team.": "Usted trabaja como técnico en {company}. La página de la empresa, el horario y el equipo los manejan el dueño y los gerentes.",
 "Open my jobs for today": "Ver mis trabajos de hoy",
 "You already work as a technician in a company team. One account works in one company.": "Usted ya trabaja como técnico en el equipo de una empresa. Una cuenta trabaja en una sola empresa.",
+"Messages, {n} unread": "Mensajes, {n} sin leer",
+"{what}: {n} waiting for you": "{what}: {n} esperan su respuesta",
+"Search by job, symptom or trade": "Busque por trabajo, problema u oficio",
 };
 export default ES;

@@ -4,6 +4,10 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef } from 'react';
 import { useHoverIntent } from './useHoverIntent';
 
+const forgetDrafts = () => {
+  try { for (const k of Object.keys(localStorage)) if (/^nf_(draft|msg|quote)_/.test(k)) localStorage.removeItem(k); } catch { /* storage off */ }
+};
+
 /** "My account ▾" dropdown in the header. Closes on navigation and on a click outside. */
 export default function AccountMenu({ label, links, signOut, alert, mode }: { label: string; links: { href: string; text: string }[]; signOut: string; alert?: boolean; mode?: { now: string; to: 'hire' | 'work'; text: string } }) {
   const ref = useRef<HTMLDetailsElement>(null); useHoverIntent(ref); const path = usePathname();
@@ -19,7 +23,8 @@ export default function AccountMenu({ label, links, signOut, alert, mode }: { la
         {/* Current role and the switch (audit p9): one account can hire and work. POST so a prefetch never flips it. */}
         {mode && <form action="/mode" method="post" className="acct-mode"><span className="mu xs">{mode.now}</span><input type="hidden" name="to" value={mode.to} /><button>⇄ {mode.text}</button></form>}
         {links.map((l) => <Link key={l.href} href={l.href}>{l.text}</Link>)}
-        <form action="/auth/signout" method="post"><button>{signOut}</button></form>
+        {/* Signing out on a shared computer also forgets the unsent texts kept in this browser (chats, quotes, profile edits). */}
+        <form action="/auth/signout" method="post" onSubmit={forgetDrafts}><button>{signOut}</button></form>
       </div>
     </details>
   );

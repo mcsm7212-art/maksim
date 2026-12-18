@@ -2777,5 +2777,8 @@ const RU: Record<string, string> = {
 "You work as a technician at {company}. The owner and managers run the company page, the schedule and the team.": "Вы работаете мастером в компании {company}. Страницей компании, расписанием и командой занимаются владелец и менеджеры.",
 "Open my jobs for today": "Открыть мои заказы на сегодня",
 "You already work as a technician in a company team. One account works in one company.": "Вы уже работаете мастером в команде компании. Один аккаунт работает в одной компании.",
+"Messages, {n} unread": "Сообщения, непрочитанных: {n}",
+"{what}: {n} waiting for you": "{what}: ждут вас — {n}",
+"Search by job, symptom or trade": "Поиск по работе, поломке или профессии",
 };
 export default RU;

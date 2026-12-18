@@ -1,31 +1,57 @@
 'use client';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useT } from './I18n';
-
-const LIST = /^\/(search|compare|online|services|near)(\/|$|\?)/;
+import { LIST_RE, readHist } from './RouteMemory';
 
 /**
- * Top of a pro page (audit p11, navigation check 19/23): coming from a list of pros, go back to the same list with
- * its filters and scroll (history.back keeps both). Links inside the site do not change document.referrer, so the
- * previous page comes from RouteMemory. Opened directly, offer other pros of this trade instead.
+ * The list of pros this pro page was opened from, counting back through pro pages only (list → pro → a similar pro):
+ * its page and how many history entries back it is. `exact` = the current entry is known, so the browser's own Back
+ * (history.go) lands on that list with its filters and scroll.
+ */
+function fromList(): { url: string; steps: number; exact: boolean } | null {
+  // Browsers with the Navigation API list this tab's entries of the site, #part links included: exact in every case.
+  const nav = (window as unknown as { navigation?: { entries?: () => { url: string | null }[]; currentEntry?: { index: number } | null } }).navigation;
+  if (nav?.entries && nav.currentEntry && nav.currentEntry.index >= 0) {
+    const es = nav.entries(); const i = nav.currentEntry.index;
+    for (let j = i - 1; j >= 0 && i - j <= 8; j--) {
+      let u: URL; try { u = new URL(es[j].url ?? ''); } catch { break; }
+      if (u.origin !== location.origin) break;
+      const here = u.pathname + u.search;
+      if (LIST_RE.test(here)) return { url: here, steps: i - j, exact: true };
+      if (!u.pathname.startsWith('/pro/')) break;
+    }
+    return null;
+  }
+  const m = readHist(); const k = (history.state as { nfk?: string } | null)?.nfk;
+  let key: string | null | undefined = k; let steps = 0;
+  if (!key) { try { key = sessionStorage.getItem('nf_curk'); } catch { key = null; } }
+  for (let e = key ? m[key] : undefined; e && steps < 6; e = e.p ? m[e.p] : undefined, steps++) {
+    if (steps > 0 && LIST_RE.test(e.u)) return { url: e.u, steps, exact: !!k && history.length > steps };
+    if (steps > 0 && !e.u.startsWith('/pro/')) break;
+  }
+  return null;
+}
+
+/**
+ * Top of a pro page (audit p11, navigation checks 19/23): coming from a list of pros, go back to the same list with
+ * its filters and scroll. Opened from elsewhere, offer other pros of this trade instead.
  */
 export default function BackToResults({ fallback }: { fallback: string }) {
-  const t = useT();
+  const t = useT(); const router = useRouter();
   const [list, setList] = useState('');
   useEffect(() => {
-    let prev = '';
-    try {
-      // RouteMemory may record this page before or after this effect runs: if it has not yet, nf_cur is the page before.
-      const here = location.pathname + location.search; const cur = sessionStorage.getItem('nf_cur') ?? '';
-      prev = cur === here ? (sessionStorage.getItem('nf_prev') ?? '') : cur;
-    } catch { /* storage blocked */ }
-    if (!LIST.test(prev)) {
-      try { const r = new URL(document.referrer); if (r.origin === location.origin) prev = r.pathname + r.search; } catch { /* no referrer */ }
-    }
-    if (LIST.test(prev) && history.length > 1) setList(prev);
+    // RouteMemory gives this page its key in the same commit; read after it.
+    const id = setTimeout(() => setList(fromList()?.url ?? ''), 0);
+    return () => clearTimeout(id);
   }, []);
   return list
-    ? <a className="backlink" href={list} onClick={(e) => { e.preventDefault(); history.back(); }}>← {t('Back to results')}</a>
+    ? <a className="backlink" href={list} onClick={(e) => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab or window: follow the link
+        e.preventDefault();
+        const f = fromList();
+        if (f?.exact) history.go(-f.steps); else router.push(f?.url ?? list);
+      }}>← {t('Back to results')}</a>
     : <Link className="backlink" href={fallback}>{t('Find other pros')} →</Link>;
 }

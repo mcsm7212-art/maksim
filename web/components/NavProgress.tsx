@@ -17,7 +17,16 @@ export default function NavProgress() {
       if (url.pathname === location.pathname && url.search === location.search) return;
       setState('run'); clearTimeout(timer.current); timer.current = setTimeout(() => setState('idle'), 12000);
     };
-    const onSubmit = () => { setState('run'); clearTimeout(timer.current); timer.current = setTimeout(() => setState('idle'), 12000); };
+    // Only a form that opens another page starts the bar (a search, the role switch, sign out): a form that saves on the
+    // same page (a message, a setting) shows its own "saving" state, and the bar would run on for 12 s after it was done.
+    // React renders a form whose action is a function with action="javascript:…" (or "" and POST for a server action).
+    const onSubmit = (e: SubmitEvent) => {
+      const f = e.target as HTMLFormElement; const by = e.submitter as HTMLButtonElement | null;
+      const act = by?.getAttribute('formaction') ?? f.getAttribute('action') ?? '';
+      const get = (by?.getAttribute('formmethod') ?? f.getAttribute('method') ?? 'get').toLowerCase() === 'get';
+      if (e.defaultPrevented || act.startsWith('javascript:') || (!get && !act) || f.target === '_blank') return;
+      setState('run'); clearTimeout(timer.current); timer.current = setTimeout(() => setState('idle'), 12000);
+    };
     document.addEventListener('click', onClick, true); document.addEventListener('submit', onSubmit, true);
     return () => { document.removeEventListener('click', onClick, true); document.removeEventListener('submit', onSubmit, true); };
   }, []);
