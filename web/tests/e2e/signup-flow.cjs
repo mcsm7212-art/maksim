@@ -10,7 +10,11 @@ async function user(b,email,name,mobile){const c=await b.newContext(mobile?{...d
   if(name){sql(`update profiles set full_name='${name}' where id=(select id from auth.users where email='${email}')`);await p.reload()}return p}
 // every page this test opens (also pages opened for one quick look) reports its page errors and console errors
 function watch(p){p.on('pageerror',e=>errs.push((p.__who||'page')+' '+p.url()+' '+e.message.slice(0,160)+' [after: '+lastStep+']'));
-  p.on('console',m=>{if(m.type()==='error'&&!/ERR_TUNNEL_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED/.test(m.text()))errs.push((p.__who||'page')+' '+p.url()+' console '+m.text().slice(0,200)+' [after: '+lastStep+']')});} // map tiles cannot load without internet in the test box
+  p.on('console',m=>{if(m.type()!=='error')return;const u=(m.location()||{}).url||'';
+   // map tiles cannot load without internet in the test box: only their failed loads are let through (by the address that failed,
+   // so a broken photo or font address on the same page is still an error)
+   if(/ERR_TUNNEL_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED/.test(m.text())&&/^https:\/\/tile\.openstreetmap\.org\//.test(u))return;
+   errs.push((p.__who||'page')+' '+p.url()+' console '+m.text().slice(0,200)+(u?' ('+u.slice(0,120)+')':'')+' [after: '+lastStep+']')});}
 let lastStep='start';const step=s=>{lastStep=s.slice(0,60);console.log('✓',s)};
 const IMG=n=>(process.env.IMG_DIR||__dirname)+'/'+n+'.jpg';
 async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG('face'));await p.waitForFunction(()=>(document.querySelector('input[name=photo_override]')?.value||'').length>5,null,{timeout:90000})}
@@ -505,14 +509,21 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
     if(cs.overflowX!=='visible'&&(r.left<pr.left-1||r.right>pr.right+1))return false;
     if(cs.overflowY!=='visible'&&(r.top<pr.top-1||r.bottom>pr.bottom+1))return false;
     if(cs.position==='fixed')fixed=true;}
+   const alpha=(c)=>{const m=String(c||'').match(/rgba?\(([^)]*)\)/);if(!m)return c==='transparent'?0:1;const v=m[1].split(/[ ,\/]+/).filter(Boolean);return v.length>3?Number(v[3].endsWith('%')?parseFloat(v[3])/100:v[3]):1;};
+   const tw=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);for(let n=tw.nextNode();n;n=tw.nextNode()){if(!n.textContent.trim())continue;
+    const el=n.parentElement,cs=getComputedStyle(el);let o=1;for(let x=el;x&&x!==e.parentElement;x=x.parentElement)o*=Number(getComputedStyle(x).opacity);
+    const nr=document.createRange();nr.selectNodeContents(n);const rs=[...nr.getClientRects()].filter((q)=>q.width>0);
+    if(cs.visibility!=='visible'||o<=0.5||alpha(cs.color)<0.5||alpha(cs.webkitTextFillColor||cs.color)<0.5||parseFloat(cs.fontSize)<8||!rs.length
+     ||rs.some((q)=>q.left<r.left-1||q.right>r.right+1||q.top<r.top-1||q.bottom>r.bottom+1))return false;}
    const rg=document.createRange();rg.selectNodeContents(e);const pts=[[r.left+r.width/2,cy],[r.left+3,cy],[r.right-3,cy]];
    for(const l of rg.getClientRects())if(l.width>2&&l.height>2)pts.push([l.left+1,l.top+l.height/2],[l.right-1,l.top+l.height/2]);
-   const free=pts.every(([x,y])=>{const hit=document.elementFromPoint(x,y);return !!hit&&(hit===e||e.contains(hit));});
+   const pe=document.createElement('style');pe.textContent='*,*::before,*::after{pointer-events:auto!important}';document.head.appendChild(pe);
+   let free;try{free=pts.every(([x,y])=>{const hit=document.elementFromPoint(x,y);return !!hit&&(hit===e||e.contains(hit));});}finally{pe.remove();}
    return e.scrollWidth<=e.clientWidth+1&&e.scrollHeight<=e.clientHeight+1&&getComputedStyle(e).visibility==='visible'&&op>0.5&&free;};
   // on a phone the "no license" label is on the first screen, right under the business name and beside the photo, not under it (California asks the ad to say it)
   // and really shown there: the words in the page are not enough (a narrow box could cut them, or the label could be faded)
   {const pc=await b.newContext({...devices['iPhone 13']});const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);await settled(ph);const tag=ph.locator('.pf-hero .hchip .lic-tag.none:has-text("No contractor license")');
-   if((await tag.textContent()).replace(/\s+/g,' ').trim()!=='No contractor license · jobs under $1,000')throw new Error('the phone label is not the whole "No contractor license · jobs under $1,000": '+await tag.textContent());
+   if((await tag.innerText()).replace(/\s+/g,' ').trim()!=='No contractor license · jobs under $1,000')throw new Error('the phone label does not show the whole "No contractor license · jobs under $1,000": '+await tag.innerText());
    if(!(await tag.evaluate(shown).catch(()=>false)))throw new Error('the phone label is cut, faded or covered: '+JSON.stringify(await tag.boundingBox()));
    const bb=await tag.boundingBox(),vh=ph.viewportSize().height;if(!bb||bb.y<0||bb.y+bb.height>vh)throw new Error('the no-license label is not on the first phone screen: '+JSON.stringify(bb)+' / '+vh);
    const fb=await ph.locator('.pf-hero .figcol').boundingBox();if(!fb||bb.x+bb.width>fb.x+1)throw new Error('the no-license label runs under the photo on a phone: '+JSON.stringify(bb)+' / photo '+JSON.stringify(fb));
@@ -526,7 +537,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
    // faded by itself or by a parent such as the bar's line, and nothing drawn over its middle, its ends or the ends of its lines)
    const whole=await lic.evaluate((e)=>{const r=e.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect();
      return r.right<=p.right+1&&r.left>=p.left-1&&r.top>=p.top-1&&r.bottom<=p.bottom+1&&r.height>=8;}).catch(()=>false)&&await lic.evaluate(shown).catch(()=>false);
-   if(!lb||lb.y<0||lb.y+lb.height>vs.height||lb.x<0||lb.x+lb.width>vs.width||!whole||!/No contractor license/.test(await lic.textContent()))throw new Error(dn+': the bottom bar does not show the whole "No contractor license": '+JSON.stringify(lb)+' / '+JSON.stringify(vs)+' whole='+whole);
+   if(!lb||lb.y<0||lb.y+lb.height>vs.height||lb.x<0||lb.x+lb.width>vs.width||!whole||!/No contractor license/.test(await lic.innerText()))throw new Error(dn+': the bottom bar does not show the whole "No contractor license": '+JSON.stringify(lb)+' / '+JSON.stringify(vs)+' whole='+whole);
    await pc.close();}
   // on a tablet the text column beside the photo is narrow: the label wraps inside its pill and never runs into the photo, also in
   // Spanish and Russian, where it is longest
@@ -535,7 +546,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   for(const [lang,w,h] of [['es',768,1024],['es',820,1180],['es',761,900],['ru',768,1024],['en',768,1024]]){
    const pc=await b.newContext({viewport:{width:w,height:h}});await pc.addCookies([{name:'lang',value:lang,url:B}]);const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);await settled(ph);
    const tag=ph.locator('.pf-hero .hchip .lic-tag.none');const bb=await tag.boundingBox();const fb=await ph.locator('.pf-hero .figcol').boundingBox();
-   const ok=await tag.evaluate(shown).catch(()=>false);const tx=await tag.textContent();
+   const ok=await tag.evaluate(shown).catch(()=>false);const tx=await tag.innerText();
    if(!bb||!fb||!ok||tx.replace(/\s+/g,' ').trim()!==LBL[lang]||bb.x+bb.width>fb.x+1||bb.y<0||bb.y+bb.height>h)throw new Error(lang+' '+w+'x'+h+': the no-license label is cut or runs into the photo: '+JSON.stringify(bb)+' / photo '+JSON.stringify(fb)+' shown='+ok+' "'+tx+'"');
    await pc.close();}
   // on a short laptop window (no bottom bar there) the label under the name is on the first screen, even with a long business name
