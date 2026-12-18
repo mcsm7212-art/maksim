@@ -38,11 +38,19 @@ const FREE_SRC = String.raw`((^|[^a-z])l[-._'’‘ʻʼ*~+=:/‐‑‒–—―�
 const HIDDEN = /[\u0300-\u036F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u2028-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFF8\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0000}-\u{E0FFF}]/gu;
 const LOOK: Record<string, string> = { 'ı': 'i', 'ł': 'l', 'ø': 'o', 'đ': 'd', 'ŋ': 'n', 'ŧ': 't', 'Ł': 'l', 'Ø': 'o', 'Đ': 'd', 'Ŋ': 'n', 'Ŧ': 't' };
 const SWAP: Record<string, string> = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '@': 'a', $: 's', '5': 's' };
-const JOIN = new RegExp(JOIN_SRC, 'gu'), STRICT = new RegExp(STRICT_SRC, 'u'), STRICT_JT = new RegExp(STRICT_JT_SRC, 'u'), FREE = new RegExp(FREE_SRC, 'u');
+// Old iPhones (Safari before iOS 16.4) cannot build a pattern that looks back ((?<= or (?<!): `new RegExp` throws
+// there, and the pro form did not open at all ("This page did not load"). In a browser such a pattern then finds
+// nothing: the form opens, warns about what the other patterns find (STRICT_JT in names), and the server and the
+// database, which always have every pattern, refuse a claim when the form is sent. On the server a broken pattern
+// still stops everything, so a check is never switched off without a word.
+const rx = (src: string, flags: string): RegExp => {
+  try { return new RegExp(src, flags); } catch (e) { if (typeof window === 'undefined') throw e; return new RegExp('(?!)', flags); }
+};
+const JOIN = rx(JOIN_SRC, 'gu'), STRICT = rx(STRICT_SRC, 'u'), STRICT_JT = rx(STRICT_JT_SRC, 'u'), FREE = rx(FREE_SRC, 'u');
 // Honest phrases taken out of free text before the check: negations, someone else's license, "contractor-grade".
 // The rule about a kind of job goes before "work with / refer to...": it looks at the whole sentence ("If a job needs a
 // CSLB license, I refer it to a licensed plumber"), so that part must still be there (the same order in claim_strip).
-const STRIP = [NEG_SRC, POST_SRC, B1N_SRC, B1_SRC, B1W_SRC, B1R_SRC, B2_SRC, B3_SRC].map((s) => new RegExp(s, 'gu'));
+const STRIP = [NEG_SRC, POST_SRC, B1N_SRC, B1_SRC, B1W_SRC, B1R_SRC, B2_SRC, B3_SRC].map((s) => rx(s, 'gu'));
 
 /** The plain text, the same with digit and sign swaps, and both without the signs inside words (as public.claim_copies). */
 function copies(t?: string | null): string[] {

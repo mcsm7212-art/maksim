@@ -1,8 +1,9 @@
 'use client';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LEGAL_VERSION } from '@/lib/legal-short';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { useT } from './I18n';
+import { sendForm } from '@/lib/keep-form';
 
 type NfForm = HTMLFormElement & { nfFlush?: () => Promise<void> };
 /**
@@ -16,6 +17,9 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
   const [name, setName] = useState(''); const [email, setEmail] = useState(''); const [agree, setAgree] = useState(false);
   const [code, setCode] = useState(''); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
   const form = () => box.current?.closest('form') as NfForm | null;
+  // Safari before 15.4 has no :has(): the open gate also marks its form, so the form's own send button is hidden there too.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { const f = form(); if (!f || signed) return; f.setAttribute('data-guest-wait', ''); return () => f.removeAttribute('data-guest-wait'); }, [signed]);
   const send = async () => {
     const f = form(); if (!f) return; setMsg(null);
     // the rest of the form first: the person sees what is missing before any email is sent
@@ -35,7 +39,7 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
     await sb.rpc('accept_terms', { v: LEGAL_VERSION });
     try { await form()?.nfFlush?.(); } catch { /* photos can be added later in the chat */ }
     setSigned(true); setBusy(false);
-    setTimeout(() => form()?.requestSubmit(), 150);
+    setTimeout(() => sendForm(form()), 150);
   };
   // Signed in: the name typed here goes with the form (kept if the account had no name yet).
   if (signed) return <div ref={box} hidden><input type="hidden" name="g_name" value={name} /></div>;

@@ -4,6 +4,7 @@ import LicenseBox from '@/components/LicenseBox';
 import { redirect } from 'next/navigation';
 import ProForm, { type ProInitial } from '@/app/join/pro/ProForm';
 import { getMe } from '@/lib/auth';
+import { claimsLicense } from '@/lib/claims';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { leaveTeam } from '@/app/business/actions';
@@ -27,7 +28,7 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
   // Lists saved another way may hold a list inside a list or other values: the form shows only the text items.
   const words = (a: unknown): string[] => (Array.isArray(a) ? a.flat(9) : []).filter((x): x is string => typeof x === 'string');
   const initial: ProInitial = {
-    name: p.display_name, businessName: p.business_name ?? null, inCompany: Boolean(p.company_id), companyName: me.companies.find((c) => c.id === p.company_id && c.status === 'verified')?.name, trade: p.trade, customTrade: p.custom_trade ?? null, years: p.years_exp ?? 0, area: p.area ?? '', licensed: Boolean(worksUnder), licensePending: !worksUnder && (Boolean(p.license_no) || Boolean(p.company_id)), figure: p.figure_url ?? null, figureAccent: p.accent ?? null, baseLat: p.base_lat != null ? Number(p.base_lat) : null, baseLng: p.base_lng != null ? Number(p.base_lng) : null, radius: p.service_radius_mi ?? null, polygon: Array.isArray(p.service_polygon) ? p.service_polygon : null, languages: words(p.languages).join(', '), languageList: words(p.languages),
+    name: p.display_name, businessName: p.business_name ?? null, nameClaims: claimsLicense(p.display_name), businessNameClaims: claimsLicense(p.business_name), inCompany: Boolean(p.company_id), companyName: me.companies.find((c) => c.id === p.company_id && c.status === 'verified')?.name, trade: p.trade, customTrade: p.custom_trade ?? null, years: p.years_exp ?? 0, area: p.area ?? '', licensed: Boolean(worksUnder), licensePending: !worksUnder && (Boolean(p.license_no) || Boolean(p.company_id)), figure: p.figure_url ?? null, figureAccent: p.accent ?? null, baseLat: p.base_lat != null ? Number(p.base_lat) : null, baseLng: p.base_lng != null ? Number(p.base_lng) : null, radius: p.service_radius_mi ?? null, polygon: Array.isArray(p.service_polygon) ? p.service_polygon : null, languages: words(p.languages).join(', '), languageList: words(p.languages),
     bio: p.bio ?? '', experience: p.experience ?? '', skills: words(p.skills).join(', '), skillList: words(p.skills), insured: p.insured, uniform: p.uniform_color,
     photo: p.photo_url, tiers: p.tiers, custom: (own ?? []).map((c) => ({ name: c.name, price: c.price != null ? Number(c.price) : null, category: c.category ?? null })),
     services: Object.fromEntries((svcs ?? []).filter((x) => x.active || x.needs_approval).map((x) => [x.service_id, x.price != null ? Number(x.price) : null])),

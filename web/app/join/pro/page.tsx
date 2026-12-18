@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { INVITE_PROBLEM, isTeamInvite, type InviteStatus } from '@/lib/invites';
 
 import { joinMeta } from '../meta';
+import { claimsLicense } from '@/lib/claims';
 
 export const generateMetadata = () => joinMeta('Create pro profile', '/join/pro');
 export default async function JoinPro({ searchParams }: { searchParams: Promise<{ invite?: string; biz?: string }> }) {
@@ -17,7 +18,7 @@ export default async function JoinPro({ searchParams }: { searchParams: Promise<
   let invite: string | undefined;
   let problem: { text: string; company: string; manager?: boolean } | undefined;
   let companyName: string | undefined;
-  let prefill: { name?: string; trade?: string; area?: string; years?: number } | undefined;
+  let prefill: { name?: string; trade?: string; area?: string; years?: number; nameClaims?: boolean } | undefined;
   if (!isLive()) invite = asked;
   else {
     const me = await getMe();
@@ -41,6 +42,8 @@ export default async function JoinPro({ searchParams }: { searchParams: Promise<
       prefill = { ...prefill, ...Object.fromEntries(Object.entries(got).filter(([, v]) => v !== undefined)) };
     }
   }
+  // the name the form starts with, as the server checks it (the form's first screen must match on an old iPhone too)
+  if (prefill?.name) prefill = { ...prefill, nameClaims: claimsLicense(prefill.name) };
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow">{tr(invite ? 'Technician' : biz === '1' ? 'One-person business' : 'Independent pro')}</div><h2>{tr("Create your pro profile")}</h2>

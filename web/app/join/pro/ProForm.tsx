@@ -41,11 +41,14 @@ export interface ProInitial {
   languageList?: string[];
   /** The name a one-person business works under; inCompany: a company technician (works under the company's name). */
   businessName?: string | null; inCompany?: boolean; companyName?: string;
+  /** The saved name and business name say "licensed" or "contractor", as the server checked them (it has every pattern;
+   *  an old iPhone cannot run them all, and the first screen must be the same there). */
+  nameClaims?: boolean; businessNameClaims?: boolean;
   insured: boolean; licensed?: boolean; licensePending?: boolean; custom?: { name: string; price: number | null; category?: string | null }[]; figure?: string | null; figureAccent?: string | null; baseLat?: number | null; baseLng?: number | null; radius?: number | null; polygon?: [number, number][] | null; uniform: string | null; photo: string | null; tiers: string[]; services: Record<string, number | null>; days: number[]; start: string; end: string; hours?: Record<number, { start: string; end: string }>;
 }
 
 
-export default function ProForm({ invite, companyName, initial, prefill, oneBusiness }: { invite?: string; companyName?: string; initial?: ProInitial; prefill?: { name?: string; trade?: string; area?: string; years?: number }; oneBusiness?: boolean }) {
+export default function ProForm({ invite, companyName, initial, prefill, oneBusiness }: { invite?: string; companyName?: string; initial?: ProInitial; prefill?: { name?: string; trade?: string; area?: string; years?: number; nameClaims?: boolean }; oneBusiness?: boolean }) {
   const edit = Boolean(initial); const tt = useT(); const lang = useLang();
   const [state, action, pending] = useActionState(edit ? updatePro : registerPro, undefined);
   const [trade, setTrade] = useState<Trade>(initial?.trade ?? (prefill?.trade as Trade | undefined) ?? 'plumbing');
@@ -97,10 +100,13 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
   // A person's name never says "licensed" (a checked license is its own badge); a business name may, with a checked license.
   // Only a changed name is checked, like on the server and in the database.
   const canClaim = edit && Boolean(I?.licensed);
-  const claimName = name.trim() !== (I?.name ?? '') && claimsLicense(name);
-  const claimBiz = !canClaim && biz.trim() !== (I?.businessName ?? '') && claimsLicense(biz);
+  // The names the form starts with use the server's answer (an old iPhone cannot run every pattern, and the first screen
+  // must be the same as the server's); a name typed here is checked here.
+  const claimsAt = (v: string, start: string, known: boolean | undefined) => (v === start && known !== undefined ? known : claimsLicense(v));
+  const claimName = name.trim() !== (I?.name ?? '') && claimsAt(name, I?.name ?? prefill?.name ?? '', I ? I.nameClaims : prefill?.nameClaims);
+  const claimBiz = !canClaim && biz.trim() !== (I?.businessName ?? '') && claimsAt(biz, I?.businessName ?? '', I?.businessNameClaims);
   // A saved business name that says "licensed" while there is no checked license (it expired): clients do not see it.
-  const bizHidden = !canClaim && !claimBiz && claimsLicense(biz);
+  const bizHidden = !canClaim && biz.trim() === (I?.businessName ?? '') && Boolean(I?.businessNameClaims);
   const licWait = !licensed && (edit ? Boolean(I?.licensePending) : licValid && !checking && !nameBad && (autoOk || review));
   const [prices, setPrices] = useState<Record<string, string>>({});
   const needsLic = (s: (typeof SERVICES)[number]) => licenseNeeded(s, Number(prices[s.id] ?? I?.services[s.id] ?? 0));

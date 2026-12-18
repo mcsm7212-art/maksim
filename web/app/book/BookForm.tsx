@@ -5,7 +5,7 @@ import { createBooking } from './actions';
 import { useT } from '@/components/I18n';
 import { LEGAL_VERSION } from '@/lib/legal-short';
 import { supabaseBrowser } from '@/lib/supabase/client';
-import { sendKeeping } from '@/lib/keep-form';
+import { sendForm, sendKeeping } from '@/lib/keep-form';
 
 type Summary = { mode: 'book' | 'estimate' | 'company'; to: string; svc?: string; t?: string; services: Record<string, { name: string; price: number | null }>; slots: Record<string, string>; trip: string; urgent?: string };
 export const OTHER = '__other';
@@ -65,7 +65,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     await sb.rpc('accept_terms', { v: LEGAL_VERSION });
     try { await flush(); } catch { /* photos can be added later in the chat */ }
     setSigned(true); setStep('form'); setBusy(false);
-    setTimeout(() => ref.current?.requestSubmit(), 120);
+    setTimeout(() => sendForm(ref.current), 120);
   };
 
   return (
