@@ -503,14 +503,15 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   // and nothing is drawn over it: its middle and both ends of its pill are the label itself (a wide photo once covered its right
   // end on a tablet while the middle was free). Codex review 29: every letter is checked, not only the label as a whole:
   // - each piece of text: faded by its own boxes and every box above it, up to the page root, multiplied (0.6 x 0.6 = 0.36 fails);
-  //   colour and text fill seen through by a painted pixel, so any colour format counts (oklch(0% 0 0 / 0) is see-through);
+  //   colour and text fill seen through by a painted pixel, so any colour format counts (oklch(0% 0 0 / 0) is see-through), and
+  //   multiplied by that fading (Codex review 30: opacity 0.6 with a colour at 0.6 is 0.36, see-through);
   //   no clip-path or mask on the boxes between the text and the label, no mask above it (the page uses masks only on photos),
   //   and not cut by a box inside the label that clips what sticks out of it
   // - each letter: not shrunk below 8 px on the screen (a transform can shrink it), and the top thing at its middle is that very
   //   text (a box inside the label laid over the words is found there, even without pointer events)
   // - and the letters reach the screen: see "seen" below
-  // Returns what is wrong ('' when shown) and, for "seen", the first, middle and last letter of every line (a line with only a
-  // dot has none: a dot is too small to compare, and its hit test above is enough).
+  // Returns what is wrong ('' when shown) and, for "seen", every letter and digit (Codex review 30: a layer over a few letters
+  // between the first, middle and last one is found too; a dot or a sign is too small to compare, and its hit test is enough).
   const why=(e)=>{
    const cv=document.createElement('canvas');cv.width=cv.height=1;const cx=cv.getContext('2d',{willReadFrequently:true});
    const alpha=(c)=>{cx.clearRect(0,0,1,1);cx.fillStyle='rgba(0,0,0,0)';cx.fillStyle=c;cx.fillRect(0,0,1,1);return cx.getImageData(0,0,1,1).data[3]/255;};
@@ -531,7 +532,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
     for(let n=tw.nextNode();n;n=tw.nextNode()){if(!n.data.trim())continue;const el=n.parentElement,c=getComputedStyle(el);
      if(c.visibility!=='visible')return {err:'hidden words'};
      if(fade(el)<=0.5)return {err:'words faded to '+fade(el).toFixed(2)};
-     if(alpha(c.color)<0.5||alpha(c.webkitTextFillColor||c.color)<0.5)return {err:'see-through letters'};
+     {const f=fade(el);if(f*alpha(c.color)<0.5||f*alpha(c.webkitTextFillColor||c.color)<0.5)return {err:'see-through letters'};}
      if(parseFloat(c.fontSize)<8)return {err:'tiny letters'};
      const nr=document.createRange();nr.selectNodeContents(n);const rs=[...nr.getClientRects()].filter((q)=>q.width>0);
      if(!rs.length||rs.some((q)=>out(q,r)))return {err:'words outside the label'};
@@ -545,19 +546,21 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
       const x=q.left+q.width/2,y=q.top+q.height/2,cp=document.caretRangeFromPoint(x,y);
       if(document.elementFromPoint(x,y)!==el||!cp||cp.startContainer!==n)return {err:'something is drawn over "'+n.data[i]+'"'};
       if(!line||Math.abs(y-line.y)>q.height/2)lines.push(line={y,g:[]});line.g.push({x:q.left-r.left,y:q.top-r.top,w:q.width,h:q.height,c:n.data[i]});}
-     for(const l of lines){const g=l.g.filter((k)=>/[\p{L}\p{N}]/u.test(k.c));if(g.length)boxes.push(g[0],g[g.length>>1],g[g.length-1]);}}
+     for(const l of lines)boxes.push(...l.g.filter((k)=>/[\p{L}\p{N}]/u.test(k.c)));}
     if(!boxes.length)return {err:'no words'};
     if(![[r.left+r.width/2,r.top+r.height/2],[r.left+3,r.top+r.height/2],[r.right-3,r.top+r.height/2]].every(([x,y])=>{const hit=document.elementFromPoint(x,y);return !!hit&&(hit===e||e.contains(hit));}))return {err:'something is drawn over the pill'};
    }finally{pe.remove();}
    return {err:'',boxes};};
   // "seen" = shown (above), and the letters really reach the screen: a picture of the label with its words and one with its
-  // words made transparent differ at the first, middle and last letter of every line. A layer drawn over the words (also the
-  // label's own ::before or ::after, which a hit test reports as the label itself), a mask, a colour equal to the background or
-  // anything else that hides them leaves those spots the same. Returns what is wrong, '' when seen.
+  // words made transparent differ at every letter and digit. A layer drawn over the words (also the label's own ::before or
+  // ::after, which a hit test reports as the label itself), a mask, a colour equal to the background or anything else that hides
+  // them leaves those spots the same. Only the letters' own paint is made transparent (fill, outline, shadow), not the colour
+  // (Codex review 30): a background, border or shadow drawn in the text colour (currentColor) stays the same in both pictures, so
+  // it cannot make hidden words look seen. Returns what is wrong, '' when seen.
   const seen=async(ph,loc)=>{const w=await loc.evaluate(why).catch((x)=>({err:'check failed: '+x.message}));if(w.err)return w.err;
    const shot=()=>loc.screenshot({animations:'disabled',caret:'hide',scale:'css'});
    await loc.evaluate((e)=>e.setAttribute('data-probe-words',''));const a=await shot();
-   const st=await ph.addStyleTag({content:'[data-probe-words],[data-probe-words] *{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;transition:none!important}'});
+   const st=await ph.addStyleTag({content:'[data-probe-words],[data-probe-words] *{-webkit-text-fill-color:transparent!important;-webkit-text-stroke-color:transparent!important;text-shadow:none!important;transition:none!important}'});
    let b;try{b=await shot();}finally{await st.evaluate((s)=>s.remove());await loc.evaluate((e)=>e.removeAttribute('data-probe-words'));}
    const bad=await ph.evaluate(async ({a,b,boxes})=>{
     const px=async(s)=>{const bm=await createImageBitmap(new Blob([Uint8Array.from(atob(s),(k)=>k.charCodeAt(0))],{type:'image/png'}));const c=new OffscreenCanvas(bm.width,bm.height).getContext('2d');c.drawImage(bm,0,0);return c.getImageData(0,0,bm.width,bm.height);};
