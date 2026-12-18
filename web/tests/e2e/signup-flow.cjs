@@ -488,20 +488,25 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   const tx=await nl.textContent('body');if(!/I worked for a licensed contractor for 8 years/.test(tx))throw new Error('the honest description is not on the page');if(!/done by Nick alone/.test(tx))throw new Error('no "done by Nick alone" line');if(!/No contractor license/.test(tx))throw new Error('no license label');
   // on a phone the "no license" label is on the first screen, right under the business name and beside the photo, not under it (California asks the ad to say it)
   {const pc=await b.newContext({...devices['iPhone 13']});const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);const tag=ph.locator('.pf-hero .hchip .lic-tag.none:has-text("No contractor license")');
+   if((await tag.textContent()).replace(/\s+/g,' ').trim()!=='No contractor license · jobs under $1,000')throw new Error('the phone label is not the whole "No contractor license · jobs under $1,000": '+await tag.textContent());
    const bb=await tag.boundingBox(),vh=ph.viewportSize().height;if(!bb||bb.y<0||bb.y+bb.height>vh)throw new Error('the no-license label is not on the first phone screen: '+JSON.stringify(bb)+' / '+vh);
    const fb=await ph.locator('.pf-hero .figcol').boundingBox();if(!fb||bb.x+bb.width>fb.x+1)throw new Error('the no-license label runs under the photo on a phone: '+JSON.stringify(bb)+' / photo '+JSON.stringify(fb));
    if(await ph.locator('.tchips .lic-tag').count())throw new Error('the no-license label is shown twice on the page');
    // ...and not hidden under the bar fixed at the bottom of the screen
    const sb=await ph.locator('.stick3').boundingBox();if(!sb||bb.y+bb.height>sb.y)throw new Error('the no-license label is under the bottom bar: '+JSON.stringify(bb)+' / bar '+JSON.stringify(sb));await pc.close();}
   // the bottom bar says it too, whole, also on phones held sideways (where the label under the name is below the bar or the screen)
-  for(const dn of ['iPhone 13','iPhone 13 landscape','iPhone SE landscape','Pixel 5 landscape']){const pc=await b.newContext({...devices[dn]});const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);
+  // every page fades in over 0.28 s (.pagefade): wait until that is over, so a check right after loading does not catch the label
+  // half-transparent; any other fading or hiding still fails
+  const settled=(ph)=>ph.waitForFunction(()=>[...document.querySelectorAll('.pagefade')].every((e)=>getComputedStyle(e).opacity==='1'),null,{timeout:5000});
+  for(const dn of ['iPhone 13','iPhone 13 landscape','iPhone SE landscape','Pixel 5 landscape']){const pc=await b.newContext({...devices[dn]});const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);await settled(ph);
    const lic=ph.locator('.stick3 .s3-lic.none');const vs=ph.viewportSize();const lb=await lic.boundingBox();
-   // whole = not cut at the right, top or bottom (inside itself or by the line it sits in), really painted (not hidden or faded),
+   // whole = not cut at the right, top or bottom (inside itself or by the line it sits in), really painted (not hidden, and not
+   // faded by itself or by a parent such as the bar's line),
    // and the point in its middle is the label itself (nothing drawn over it)
    const whole=await lic.evaluate((e)=>{const r=e.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect(),cs=getComputedStyle(e);
      const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
      return e.scrollWidth<=e.clientWidth+1&&e.scrollHeight<=e.clientHeight+1&&r.right<=p.right+1&&r.left>=p.left-1&&r.top>=p.top-1&&r.bottom<=p.bottom+1&&r.height>=8
-       &&cs.visibility==='visible'&&Number(cs.opacity)>0.5&&!!hit&&(hit===e||e.contains(hit));}).catch(()=>false);
+       &&cs.visibility==='visible'&&(()=>{let op=1;for(let x=e;x;x=x.parentElement)op*=Number(getComputedStyle(x).opacity);return op>0.5;})()&&!!hit&&(hit===e||e.contains(hit));}).catch(()=>false);
    if(!lb||lb.y<0||lb.y+lb.height>vs.height||lb.x<0||lb.x+lb.width>vs.width||!whole||!/No contractor license/.test(await lic.textContent()))throw new Error(dn+': the bottom bar does not show the whole "No contractor license": '+JSON.stringify(lb)+' / '+JSON.stringify(vs)+' whole='+whole);
    await pc.close();}
   // "shown" = whole (nothing cut inside it), really painted (not hidden, and not faded by itself or by a parent), and nothing is
@@ -513,16 +518,15 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
    for(const l of rg.getClientRects())if(l.width>2&&l.height>2)pts.push([l.left+1,l.top+l.height/2],[l.right-1,l.top+l.height/2]);
    const free=pts.every(([x,y])=>{const hit=document.elementFromPoint(x,y);return !!hit&&(hit===e||e.contains(hit));});
    return e.scrollWidth<=e.clientWidth+1&&e.scrollHeight<=e.clientHeight+1&&getComputedStyle(e).visibility==='visible'&&op>0.5&&free;};
-  // every page fades in over 0.28 s (.pagefade): wait until that is over, so a check right after loading does not catch the label
-  // half-transparent; any other fading or hiding still fails "shown"
-  const settled=(ph)=>ph.waitForFunction(()=>[...document.querySelectorAll('.pagefade')].every((e)=>getComputedStyle(e).opacity==='1'),null,{timeout:5000});
   // on a tablet the text column beside the photo is narrow: the label wraps inside its pill and never runs into the photo, also in
   // Spanish and Russian, where it is longest
-  for(const [lang,w,h,re] of [['es',768,1024,/Sin licencia de contratista/],['es',820,1180,/Sin licencia de contratista/],['es',761,900,/Sin licencia de contratista/],['ru',768,1024,/лицензи/i],['en',768,1024,/No contractor license/]]){
+  // (the whole label, with the $1,000 limit: a shorter label would fit more easily but say less)
+  const LBL={es:'Sin licencia de contratista · trabajos de menos de $1,000',ru:'Без лицензии подрядчика · работы до $1,000',en:'No contractor license · jobs under $1,000'};
+  for(const [lang,w,h] of [['es',768,1024],['es',820,1180],['es',761,900],['ru',768,1024],['en',768,1024]]){
    const pc=await b.newContext({viewport:{width:w,height:h}});await pc.addCookies([{name:'lang',value:lang,url:B}]);const ph=await pc.newPage();await ph.goto(B+'/pro/'+sl);await settled(ph);
    const tag=ph.locator('.pf-hero .hchip .lic-tag.none');const bb=await tag.boundingBox();const fb=await ph.locator('.pf-hero .figcol').boundingBox();
    const ok=await tag.evaluate(shown).catch(()=>false);const tx=await tag.textContent();
-   if(!bb||!fb||!ok||!re.test(tx)||bb.x+bb.width>fb.x+1||bb.y<0||bb.y+bb.height>h)throw new Error(lang+' '+w+'x'+h+': the no-license label is cut or runs into the photo: '+JSON.stringify(bb)+' / photo '+JSON.stringify(fb)+' shown='+ok+' "'+tx+'"');
+   if(!bb||!fb||!ok||tx.replace(/\s+/g,' ').trim()!==LBL[lang]||bb.x+bb.width>fb.x+1||bb.y<0||bb.y+bb.height>h)throw new Error(lang+' '+w+'x'+h+': the no-license label is cut or runs into the photo: '+JSON.stringify(bb)+' / photo '+JSON.stringify(fb)+' shown='+ok+' "'+tx+'"');
    await pc.close();}
   // on a short laptop window (no bottom bar there) the label under the name is on the first screen, even with a long business name
   // that takes four lines in big letters: the label stands right under the name, above the business name
@@ -1048,4 +1052,6 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   if(!(await o.textContent('#jobs ~ *')).includes('12 Leave St')&&!(await o.textContent('main')).includes('12 Leave St'))throw new Error('visit not in Open jobs');
   await t.goto(B+'/account/profile');if((await t.textContent('main')).includes('You work with'))throw new Error('Tom still sees the company');
   step('the office removes Tom: team row and company link gone, his open visit is back in Open jobs, Anna is told');}
-}catch(e){console.log('FAIL',e.message);process.exitCode=1}console.log(errs.length?errs.join('\n'):'no page errors');await b.close()})();
+}catch(e){console.log('FAIL',e.message);process.exitCode=1}
+// a page error (React, a failed script) fails the run too, even when the page recovered and every later check passed
+if(errs.length){console.log('FAIL page errors:\n'+errs.join('\n'));process.exitCode=1}else console.log('no page errors');await b.close()})();

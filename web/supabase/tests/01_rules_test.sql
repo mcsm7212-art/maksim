@@ -2258,6 +2258,82 @@ select pg_temp.ok((select bio like 'I hold a valid driver''s license class B.%' 
   from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
   '"LicNo", a license with "is active / current", "…means hiring me", if-clauses ending in an offer and "…and I am one" are refused; a driver''s license class, a story and referrals pass (0071)');
 update public.pros set bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
+-- Codex review 26: the pro's own license in yet more words: "If you need a Class B, I have one", "California requires a contractor
+-- license, and I have mine / I've got mine / I keep mine current / I can show you mine", "I didn't renew my plumbing license until
+-- last week" or "...early, but it's still valid", "a copy of a plumber's license in my name / issued to me", "...was pending but
+-- it's active now", "I can assure you I keep it current", "I not only keep it current", "...and have never let it lapse",
+-- "Mine doesn't come up for renewal / need to be renewed until 2028", "Mine isn't up until 2028", "I have one that I renew every
+-- two years", the pro's own company "also known as" or "I own and operate" in brackets, "I'm lucky enough / fortunate to be one",
+-- "I've been one my entire career", "Getting my plumbing license was one of the best decisions I ever made / the first step in
+-- starting my business", and a license number glued to a company name or address ("BayPlumbingCoLic#1045001", "HomeCareLic.
+-- #1045001", "BayPlumbingC-36 1045001", "bayplumbingc-36-1045001") are refused. A license that is pending while the pro has
+-- "valid ID" or "a valid driver's license", a license that lapsed because the pro "couldn't afford / failed / forgot / didn't
+-- have the money to keep it current", "Getting a contractor license was a big goal of mine, but I never got one / a huge expense /
+-- took too long", "my business supplies the parts / books the appointments / pays them directly", "my team and I handle the
+-- drywall", "until I have mine", "I can show you mine once it's issued", "I have mine on speed dial" about a licensed plumber,
+-- and "HomeCare Plus" as a business name pass.
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare t text; begin
+  foreach t in array array['BayPlumbingCoLic#1045001', 'BayPlumbingCoLic. #1045001', 'HomeCareLic. #1045001', 'BayPlumbingC-36 1045001'] loop
+    begin update public.pros set business_name = t where id = auth.uid();
+      raise exception 'FAIL: business name % passed', t;
+    exception when others then if sqlerrm not like '%license claim: business%' then raise; end if; end;
+  end loop;
+  foreach t in array array['bayplumbingcolic1045001', 'homecarelic1045001', 'bayplumbingc-36-1045001'] loop
+    begin perform public.set_handle(t);
+      raise exception 'FAIL: handle % passed', t;
+    exception when others then if sqlerrm not like '%license claim: handle%' then raise; end if; end;
+  end loop;
+end $$;
+do $$ declare t text; begin
+  foreach t in array array['If you need a Class B, I have one.', 'If you need a Class B for your remodel, I have one.', 'If you need a Class B, I have one that''s active.',
+                           'If you need a Class B, I have one (#1045001).', 'If you need a Class A, I have one.', 'California requires a contractor license, and I have mine.',
+                           'California requires a contractor license. I''ve got mine.', 'California requires a contractor license. I''ve had mine since 2010.',
+                           'California requires a contractor license and I keep mine current.', 'California requires a contractor license. I can show you mine.',
+                           'California requires a contractor license for bigger jobs, so I got mine in 2010.', 'If you need a C-36, I''ve had mine since 2010.',
+                           'I didn''t renew my plumbing license until last week, but it''s current now.', 'I didn''t renew my plumbing license until yesterday.',
+                           'I didn''t renew my plumbing license because it''s valid until 2028.', 'I didn''t renew my plumbing license early, but it''s still valid.',
+                           'I can provide a copy of a plumber''s license in my name.', 'I can provide proof of a plumber''s license in my own name.',
+                           'I can provide a copy of a plumber''s license issued to me.', 'My plumbing license was pending but it is active now.',
+                           'My plumbing license was pending but it''s now active.', 'My plumbing license was pending but it was approved yesterday.',
+                           'My plumbing license was pending but now it''s active.', 'Gas work requires a plumbing license. Mine was pending but it''s active now.',
+                           'I worked hard to get my plumbing license and I can assure you I keep it current.',
+                           'I worked hard to get my plumbing license and I not only keep it current but also carry insurance.',
+                           'I worked hard to get my plumbing license and have never let it lapse.',
+                           'Gas work requires a plumbing license. Mine doesn''t come up for renewal until 2028.',
+                           'Gas work requires a plumbing license. Mine doesn''t need to be renewed until 2028.',
+                           'Gas work requires a plumbing license. Mine won''t need renewal until 2028.', 'Gas work requires a plumbing license. Mine isn''t up until 2028.',
+                           'Gas work requires a plumbing license. I have one that I renew every two years.',
+                           'I recommend a licensed plumber: I Fix It Plumbing (my company also known as Bay Plumbing).',
+                           'I recommend a licensed plumber: I Fix It Plumbing (my company I own and operate).',
+                           'Gas work requires a licensed plumber. I''m lucky enough to be one.', 'Gas work requires a licensed plumber. I''m fortunate to be one.',
+                           'Gas work requires a licensed plumber. I''ve been one my entire career.', 'Getting my plumbing license was one of the best decisions I ever made.',
+                           'Getting my plumbing license was the first step in starting my business.', 'California requires a contractor license. We have ours.',
+                           'I didn''t renew my license until last month.', 'My license was pending, but it''s active!',
+                           'I worked hard to get my plumbing license and I never forget to keep it current.', 'I worked hard to get my plumbing license and I never failed to keep it current.',
+                           'Getting a contractor license was one of the best decisions I ever made.'] loop
+    begin update public.pros set bio = t where id = auth.uid();
+      raise exception 'FAIL: claim % passed', t;
+    exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end;
+  end loop;
+end $$;
+update public.pros set business_name = 'HomeCare Plus',
+  bio = 'My plumbing license is pending, but I have insurance and valid ID. My plumbing license is pending and I have a truck and valid driver''s license. '
+    || 'My plumbing license lapsed because I couldn''t afford to keep it current. My plumbing license expired because I failed to keep it current. '
+    || 'My plumbing license lapsed because I forgot to keep it current. My plumbing license expired because I didn''t have the money to keep it current. '
+    || 'California requires a contractor license; until I have mine, I only take small jobs.',
+  experience = 'Getting a contractor license was a big goal of mine, but I never got one. Getting a contractor license was a huge expense I couldn''t afford. '
+    || 'Getting a contractor license took too long, so I gave up. When I work with licensed plumbers, my business supplies the parts. '
+    || 'When I work with licensed plumbers, my business books the appointments. When I work with licensed plumbers, my business pays them directly. '
+    || 'When I work with licensed plumbers, my team and I handle the drywall. California requires a contractor license. I can show you mine once it''s issued. '
+    || 'Gas work requires a licensed plumber, and I have mine on speed dial. My license isn''t up until I pass the exam.'
+  where id = auth.uid();
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select business_name = 'HomeCare Plus' and bio like 'My plumbing license is pending, but I have insurance and valid ID.%'
+    and experience like '%and I have mine on speed dial. My license isn''t up until I pass the exam.'
+  from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
+  '"If you need a Class B, I have one", "...and I have mine", "didn''t renew ... until last week", "a plumber''s license in my name", "pending but it''s active now", "I can assure you I keep it current", "Mine doesn''t come up for renewal until 2028", "I have one that I renew", "(my company also known as ...)", "lucky enough to be one", "one of the best decisions", "BayPlumbingCoLic#1045001" are refused; "valid ID", "couldn''t afford to keep it current", "a big goal ... never got one", "my business supplies the parts" pass (0071)');
+update public.pros set business_name = null, bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
 -- Codex review 25: the pro's own license in yet more words: "If you need a CSLB number / a C-36 / a bonded handyman, I have
 -- one / I've got it covered", gotten "after finally getting" or "Getting my contractor license changed my life", kept ("I've
 -- never once let my plumbing license lapse", "...have kept it current ever since", "I keep my plumbing license current"),
