@@ -10,11 +10,12 @@ type Cat = { id: number; name: string };
 /** The draft: rows with their category's name and place (ci), and the category names in order. */
 type Saved = { rows: (Row & { ci?: number })[]; cats: string[] };
 const MAX = 60;
-// Rows (a draft, or the saved list) into the editor: each job gets its category by place (ci) or else by name.
+// Rows (a draft, or the saved list) into the editor: each job gets its category by place (ci; -1: none) or, in an older
+// draft without places, by name.
 const load = (r: (Partial<Row> & { ci?: number })[], names: string[]) => ({
   cats: names.map((name, id) => ({ id, name: String(name ?? '') })),
   items: r.map((x) => ({ name: String(x.name ?? ''), price: String(x.price ?? ''),
-    cid: typeof x.ci === 'number' && x.ci >= 0 && x.ci < names.length ? x.ci : names.indexOf(x.cat ?? '') })),
+    cid: typeof x.ci === 'number' ? (Number.isInteger(x.ci) && x.ci >= 0 && x.ci < names.length ? x.ci : -1) : names.indexOf(x.cat ?? '') })),
 });
 // The list as the form sends it (like customOf on the server): names trimmed, a category only in groups, rows without a
 // name left out. Prices are compared in cents, as the database keeps them: a saved $200.50 changed to $201 is a change.

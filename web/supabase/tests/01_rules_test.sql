@@ -2258,6 +2258,55 @@ select pg_temp.ok((select bio like 'I hold a valid driver''s license class B.%' 
   from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
   '"LicNo", a license with "is active / current", "…means hiring me", if-clauses ending in an offer and "…and I am one" are refused; a driver''s license class, a story and referrals pass (0071)');
 update public.pros set bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
+-- Codex review 21: "Lic" glued to a license class ("LicC36 #1045001", "licb-1045001", "LicC 36", "LicA #1045001"), also with
+-- signs inside ("L.icNbr", "L.icC36 #1045001"; in a description "l-icc36-1045001", whose copy without signs is "licc361045001"),
+-- "License Nbr: 1045001" / "License: CA #1045001", the pro's own license after "your / a ..." ("For your protection my
+-- license is active"), the pro's own company with a word between ("my plumbing company", "our local crew"), a name in
+-- quotes or a phone number after a colon, a list of trades before the colon, "I'm one too and can help" and the pro's
+-- own crew as the one who does licensed work ("I refer permit jobs to our licensed crew") are refused; "a friend of
+-- mine", "as careful as I am", "who, like me, speak Spanish", a plain sentence after a colon ("all permit work goes to
+-- them", "my brother handles gas lines"), someone else's company and a name like "Licata" pass
+select pg_temp.act('00000000-0000-0000-0000-0000000002b1');
+do $$ declare t text; begin
+  foreach t in array array['CA LicC36 #1045001', 'CA LicC36 1045001', 'LicB#1045001', 'licb-1045001', 'licc36-1045001', 'CA L.icNbr 1045001',
+                           'CA L.icNbr. 1045001', 'l-icnbr-1045001', 'LicC 36 Plumbing', 'LicClass B Repairs', 'LicA #1045001',
+                           'L.icC36 #1045001', 'l-icb-1045001', 'L.icClassB Repairs'] loop
+    begin update public.pros set business_name = t where id = auth.uid();
+      raise exception 'FAIL: business name % passed', t;
+    exception when others then if sqlerrm not like '%license claim: business%' then raise; end if; end;
+  end loop;
+end $$;
+do $$ declare t text; begin
+  foreach t in array array['For your protection my license is active.', 'For your safety my license is valid.', 'As a handyman my license is active.',
+                           'If a CSLB license is required, I''m happy to refer you to my plumbing company.',
+                           'If a CSLB license is required, I''m happy to refer you to my family business.',
+                           'If a job needs a licensed plumber, I recommend a visit from my plumbing team.',
+                           'If a job needs a licensed plumber, I recommend a visit from our local crew.', 'CA LicC36 #1045001', 'LicB#1045001',
+                           'licc36-1045001', 'License Nbr: 1045001', 'License Nbr. 1045001', 'License: CA #1045001', 'License: CA 1045001',
+                           'License: California #1045001', 'I recommend a licensed plumber: "Sam Fixes".', 'I recommend a licensed plumber: “Sam Fixes”.',
+                           'I recommend a licensed plumber and electrician: Sam Fixes.', 'I recommend a licensed plumber: (650) 555-0123',
+                           'I work with licensed plumbers. I''m one too and can help.', 'I work with licensed plumbers. I''m one of them and have been for years.',
+                           'I work with licensed plumbers. I am one as well and can help.', 'I refer permit jobs to our licensed crew.',
+                           'I send permit jobs to my licensed team.', 'Permit jobs need our licensed crew.', 'I work with licensed plumbers: my company.',
+                           'I work with licensed electricians and our licensed crew.', 'License Nbr. on request.', 'l-icc36-1045001',
+                           'L-ic-C-36-1045001'] loop
+    begin update public.pros set bio = t where id = auth.uid();
+      raise exception 'FAIL: claim % passed', t;
+    exception when others then if sqlerrm not like '%license claim: text%' then raise; end if; end;
+  end loop;
+end $$;
+update public.pros set business_name = 'Licata Family Repairs',
+  bio = 'If a job needs a licensed plumber, I refer you to a friend of mine. I work with licensed plumbers who are as careful as I am.',
+  experience = 'I work with licensed plumbers: all permit work goes to them. I work with licensed plumbers who, like me, speak Spanish. '
+    || 'I work with licensed plumbers: one handles gas lines, the other handles water heaters. I work with licensed plumbers: my brother '
+    || 'handles gas lines. If a job needs a licensed plumber, I refer you to my friend''s company. Always check that your contractor''s license is active. '
+    || 'If a job needs a licensed plumber, I refer you to my old plumbing company.'
+  where id = auth.uid();
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select business_name = 'Licata Family Repairs' and bio like 'If a job needs a licensed plumber, I refer you to a friend of mine.%'
+  and experience like 'I work with licensed plumbers: all permit work goes to them.%' from public.pros where id = '00000000-0000-0000-0000-0000000002b1'),
+  '"LicC36 #...", "L.icNbr", "License: CA #...", "my license" after "your / a", "my plumbing company", a quoted name after a colon, "I''m one too and can help" and "our licensed crew" are refused; "a friend of mine", "as careful as I am", "who, like me", a plain sentence after a colon and "Licata" pass (0071)');
+update public.pros set business_name = null, bio = 'Small repairs, done by me alone.', experience = null where id = '00000000-0000-0000-0000-0000000002b1';
 -- Codex review 20: "LicNbr / LicNumber / LicID" glued to the number, a license with its state ("License status: Active",
 -- "active since 2010", "up-to-date"), a recommendation that points at the pro ("which I am", "and that's me", ": Sam
 -- Fixes", "including myself", "and so am I"), "…means you get me", an if-clause whose offer is the pro ("a free estimate

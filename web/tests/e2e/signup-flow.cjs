@@ -414,6 +414,10 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
    await s2.fill('textarea[name=bio]','Faucets and disposals.');
    const saved2=s2.waitForResponse((r)=>r.request().method()==='POST'&&Boolean(r.request().headers()['next-action']),{timeout:20000});
    await s2.click('button:has-text("Save changes")');await (await saved2).finished();
+   // Codex review 21: the save itself went through (an error answer after the description was written would leave both
+   // checks below true)
+   {const body=await (await saved2).text();if(!/"saved":true/.test(body)||/"error":/.test(body))throw new Error('tab 2\'s save did not go through: '+body.slice(0,300));}
+   await s2.waitForSelector('.okmsg',{timeout:10000});if(await s2.locator('div.err[role=alert]').count())throw new Error('tab 2 shows an error: '+await s2.textContent('div.err[role=alert]'));
    if(bio()!=='Faucets and disposals.')throw new Error('tab 2 did not save the description: '+bio());
    if(own()!=='Water softener service 450, Garbage disposal swap 180, Tub caulking 120')throw new Error('a tab that saved its own services before put its list back over a newer one: '+own());
   }finally{await s2.close().catch(()=>{});sql(`update pros set bio='${bioKeep5.replace(/'/g,"''")}' where display_name='Max Solo'`);
@@ -431,6 +435,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
    await pr.fill('201');
    const saved=s.waitForResponse((r)=>r.request().method()==='POST'&&Boolean(r.request().headers()['next-action']),{timeout:20000});
    await s.click('button:has-text("Save changes")');await (await saved).finished();
+   {const body=await (await saved).text();if(!/"saved":true/.test(body)||/"error":/.test(body))throw new Error('the price save did not go through: '+body.slice(0,300));}
    if(sql(`select price from pro_custom_services where ${own1}`)!=='201.00')throw new Error('a price changed from $200.50 to $201 was not saved: '+sql(`select price from pro_custom_services where ${own1}`));
   }finally{sql(`update pro_custom_services set price=450 where ${own1}`);await s.evaluate(()=>{for(const k of ['','_custom','_photo','_map','_work','_trade'])localStorage.removeItem('nf_draft_pro-edit'+k);}).catch(()=>{});}
  }
@@ -522,18 +527,26 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
    await cat1.fill('Gutters and roofs');
    const groups=async()=>(await mn.$$eval('.cs-cat',(els)=>els.map((e)=>(e.querySelector('.cs-cat-h input')?.value??'')+':'+[...e.querySelectorAll('input[name=custom_name]')].map((x)=>x.value).join('+')))).join('|');
    if(await groups()!=='Gutters and roofs:Shingle repair|Gutters:Gutter cleaning')throw new Error('renaming a category through another one\'s name moved its jobs: '+await groups());
-   await cat1.fill('Repairs');await mn.locator('.cs-cat').nth(1).locator('.cs-cat-h .cs-del').click();
-   if(await groups()!=='Repairs:Shingle repair')throw new Error('the second category was not removed with its job: '+await groups());}
+   // Codex review 21: what the form sends (each job with its category's name), not only what the page shows
+   const sent=async()=>(await mn.$$eval('.cs-row',(rs)=>rs.map((r)=>r.querySelector('input[name=custom_name]').value+'='+r.querySelector('input[name=custom_cat]').value))).join('|');
+   if(await sent()!=='Shingle repair=Gutters and roofs|Gutter cleaning=Gutters')throw new Error('the form sends the jobs under other categories: '+await sent());
+   // a third category is removed with its job; the two renamed ones are saved below (checked in the database)
+   await mn.click('.custom-svcs button:has-text("Add a category")');await mn.locator('.cs-cat-h input').nth(2).fill('Fences');
+   await mn.locator('.cs-cat').nth(2).locator('button:has-text("Add a job")').click();await mn.locator('.cs-cat').nth(2).locator('input[name=custom_name]').fill('Fence fix');
+   await mn.locator('.cs-cat').nth(2).locator('.cs-cat-h .cs-del').click();
+   if(await groups()!=='Gutters and roofs:Shingle repair|Gutters:Gutter cleaning')throw new Error('the third category was not removed with its job: '+await groups());
+   if(await sent()!=='Shingle repair=Gutters and roofs|Gutter cleaning=Gutters')throw new Error('the form sends a removed category\'s job: '+await sent());}
   for(let i=0;i<20&&sql("select count(*) from trade_requests where name='Roofing'")!=='1';i++)await mn.waitForTimeout(250);
   if(sql("select count(*) from trade_requests where name='Roofing'")!=='1')throw new Error('own trade not sent to the admin list');
   await mn.check('input[name=agree]');await mn.waitForSelector('.submit-wrap:not(.blocked)',{timeout:5000});
   if(!/only jobs under \$1,000/.test(await mn.textContent('label.agree')))throw new Error('agree text still claims a license');
   await mn.click('button:has-text("Create my profile")');await mn.waitForURL(/account/);await mn.waitForSelector('.todo-card');
   if(sql("select trade||'/'||custom_trade from pros where display_name='Mia Minimal'")!=='other/Roofing')throw new Error('own trade not saved');
-  if(sql("select count(*) from pro_custom_services c join pros p on p.id=c.pro_id where p.display_name='Mia Minimal' and c.category='Repairs' and c.name='Shingle repair' and c.price=450")!=='1')throw new Error('own category job not saved');
-  {const sl=sql("select slug from pros where display_name='Mia Minimal'");await mn.goto(B+'/pro/'+sl);const tx=await mn.textContent('body');if(!/ROOFING/.test(tx)||!/Repairs/.test(tx)||!/Shingle repair/.test(tx))throw new Error('own trade or category not on the page');}
+  {const got=sql("select string_agg(c.category||':'||c.name||':'||c.price::int, '|' order by c.id) from pro_custom_services c join pros p on p.id=c.pro_id where p.display_name='Mia Minimal'");
+   if(got!=='Gutters and roofs:Shingle repair:450|Gutters:Gutter cleaning:200')throw new Error('own category jobs not saved under their renamed categories: '+got);}
+  {const sl=sql("select slug from pros where display_name='Mia Minimal'");await mn.goto(B+'/pro/'+sl);const tx=await mn.textContent('body');if(!/ROOFING/.test(tx)||!/Gutters and roofs/.test(tx)||!/Shingle repair/.test(tx)||!/Gutter cleaning/.test(tx))throw new Error('own trade or category not on the page');}
   if(sql("select count(*) from pros p where display_name='Mia Minimal' and photo_url is null and service_polygon is not null and exists(select 1 from pro_photos w where w.pro_id=p.id)")!=='1')throw new Error('minimal pro not saved with map and work photo');
-  step('a pro signs up with just a name and trade: the button is dimmed and explains what is missing; map and work photos survive a reload, and so does Saturday turned on with its own hours; account lists what to fill in later; added an own trade (Roofing) with a category and a job, shown on the page; a category renamed through another one\u2019s name keeps only its own jobs; a rude trade name and a rude job name are refused; a Spanish bio blocks the button (English only)');}
+  step('a pro signs up with just a name and trade: the button is dimmed and explains what is missing; map and work photos survive a reload, and so does Saturday turned on with its own hours; account lists what to fill in later; added an own trade (Roofing) with a category and a job, shown on the page; a category renamed through another one\u2019s name keeps only its own jobs, the form sends each job under its category and both renamed categories are saved, a removed category takes its job with it; a rude trade name and a rude job name are refused; a Spanish bio blocks the button (English only)');}
  {sql("delete from pro_contacts");await s.goto(B+'/friends?tab=friends&find=Tom');await s.click('.fr-row:has-text("Tom Tech") button:has-text("Add")');await s.waitForSelector('.fr-row:has-text("Tom Tech") button:has-text("Cancel")');
   await t.goto(B+'/friends?tab=friends');await t.click('.fr-box:has-text("Friend requests") .fr-row:has-text("Max Solo") button');await t.waitForSelector('.fr-box:not(.pulse-green) .fr-row:has-text("Max Solo") button[title="Message"]');
   await t.goto(B+'/friends');await t.fill('textarea[name=body]','Private note for my pro friends');await t.click('form:has(textarea[name=body]) button:has-text("Post")');await t.waitForSelector('.post:has-text("Private note for my pro friends") .badge:has-text("Friends only")');
