@@ -98,16 +98,18 @@ async function statsFor(ids: string[]) {
   return new Map((data ?? []).map((r) => [r.pro_id as string, r]));
 }
 
-/** `online`: only pros online right now, picked in the query itself (the list stops at 200, and the pros online may be past that). */
-export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: string | null; tier?: Tier | null; companySlug?: string; online?: boolean } = {}): Promise<Pro[]> => {
+/** `online`: only pros online right now, picked in the query itself (the list stops at 200, and the pros online may be past that).
+ *  `urgent`: only pros online now who take urgent calls, picked the same way. */
+export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: string | null; tier?: Tier | null; companySlug?: string; online?: boolean; urgent?: boolean } = {}): Promise<Pro[]> => {
   let pros: Pro[];
-  if (!isLive()) pros = DEMO_PROS;
+  if (!isLive()) pros = opts.urgent ? [] : DEMO_PROS; // like anyUrgentPro(): without the database nobody is on call
   else {
     const sb = await supabaseServer();
     // New pros are shown right away with a "not checked yet" label; profiles that were not approved stay hidden.
     let q = sb.from('pros').select(PRO_SELECT).in('status', ['verified', 'pending']);
     if (opts.trade) q = q.eq('trade', opts.trade);
-    if (opts.online) q = q.eq('is_demo', false).gt('online_until', new Date().toISOString()); // the same test as `online` in mapPro
+    if (opts.online || opts.urgent) q = q.eq('is_demo', false).gt('online_until', new Date().toISOString()); // the same test as `online` in mapPro
+    if (opts.urgent) q = q.eq('urgent_ok', true).or('accepting.is.null,accepting.eq.true'); // and as `urgent`: takes urgent calls, not paused
     const { data, error } = await q.limit(200);
     if (error) throw error;
     const stats = await statsFor((data ?? []).map((p) => p.id));

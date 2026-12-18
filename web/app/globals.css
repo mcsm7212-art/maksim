@@ -1865,7 +1865,6 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 @media (max-width:620px){.home .quick-chip:not(.more):nth-of-type(n+5){display:none}}
 /* phones: while typing, the keyboard covers the bottom bar anyway; hiding it leaves the room to the suggestions */
 @media (max-width:760px){body:has(.sbox input:focus) .bnav{display:none}body:has(.sbox input:focus){padding-bottom:0}}
-.sbox{scroll-margin-top:calc(env(safe-area-inset-top,0px) + 64px)}
 /* the urgent way in, right under the search: visible, but not a second big button */
 .hero-urgent{display:inline-flex;align-items:center;gap:6px;margin-top:10px;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid color-mix(in srgb,var(--red) 55%,var(--line));color:var(--ink);text-decoration:none;font-weight:600;font-size:15px;background:color-mix(in srgb,var(--red) 8%,transparent)}
 .hero-urgent:hover{background:color-mix(in srgb,var(--red) 14%,transparent)}

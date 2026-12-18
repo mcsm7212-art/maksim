@@ -72,7 +72,8 @@ export default function BottomNav({ kind, act, msgs = 0 }: { kind: Kind; act: nu
   return (
     <nav className="bnav" aria-label={t('Sections')} ref={bar} style={{ ['--tabs' as string]: list.length }}>
       {list.map(([h, ic, label, n, also]) => (
-        <Link key={h} href={h === '/login' ? loginHref(path) : h} onClick={tap(h)}
+        // /urgent only decides where to go at the tap (who is on call now): no prefetch on every page, which would ask the database each time
+        <Link key={h} href={h === '/login' ? loginHref(path) : h} prefetch={h === '/urgent' ? false : undefined} onClick={tap(h)}
           aria-current={current(h, also)} aria-label={n ? badge(label, n) : undefined}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{I[ic]}</svg>
           <span>{t(label)}</span>{n ? <i aria-hidden>{n > 9 ? '9+' : n}</i> : null}

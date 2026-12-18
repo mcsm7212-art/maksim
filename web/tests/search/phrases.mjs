@@ -63,6 +63,24 @@ const CASES = [
   ['сырая розетка', 'ELEC'], ['розетка в ванной влажная', 'ELEC'], ['dripping from the outlet', 'ELEC'], ['капает из розетки', 'ELEC'],
   ['течёт из розетки', 'ELEC'], ['капает с люстры', 'ELEC'], ['огонь из розетки', 'ELEC'], ['Se quemó el enchufe', 'ELEC'],
   ['se me quemó el enchufe', 'ELEC'], ['se está quemando el enchufe', 'ELEC'],
+  ['Загорелся выключатель света', 'ELEC'], ['Помогите с мокрой розеткой', 'ELEC'], ['Из розетки течёт', 'ELEC'], ['из розетки идёт пламя', 'ELEC'],
+  ['El enchufe de la lámpara se quemó', 'ELEC'], ['Se quemaron el foco y el enchufe', 'ELEC'],
+  ['провода в мокрой стене', 'ELEC'], ['у розетки на кухне огонь', 'ELEC'], ['переключатель света загорелся', 'ELEC'], ['se fundió el enchufe', 'ELEC'],
+  ['Из розетки в ванной течёт', 'ELEC'], ['Огонь под щитком', 'ELEC'], ['Огонь возле розетки', 'ELEC'], ['Из розетки на кухне идёт пламя', 'ELEC'],
+  ['Пламя из переключателя света', 'ELEC'], ['El enchufe se fundió', 'ELEC'], ['El contacto se fundió', 'ELEC'], ['Se quemaron el foco y un enchufe', 'ELEC'],
+  ['Se fundieron las bombillas y el enchufe', 'ELEC'], ['в сыром щитке гаража', 'ELEC'], ['se quemaron los focos y el enchufe', 'ELEC'],
+  ['se quemaron los focos y el enchufe está caliente', 'ELEC'],
+  ['Gas leak alarm activated', 'GAS'], ['El detector de fuga de gas empezó a sonar', 'GAS'], ['Датчик утечки газа постоянно пищит', 'GAS'],
+  ['la alarma de gas no deja de sonar', 'GAS'], ['there is a beeping CO alarm in the hall', 'GAS'],
+  ['el foco ya se fundió y el enchufe echa chispas', 'ELEC'], ['пламя идёт прямо из розетки', 'ELEC'], ['проводка охвачена огнём', 'ELEC'],
+  ['I smell something burning near the outlet', 'ELEC'], ['el enchufe se está quemando', 'ELEC'], ['se está derritiendo el enchufe', 'ELEC'],
+  ['электрощит горит', 'ELEC'], ['из электрощита идёт дым', 'ELEC'],
+  ['burst water pipe', 'FLOOD'], ['water pipe just burst', 'FLOOD'], ['water is coming through the ceiling', 'FLOOD'], ['нас заливают соседи', 'FLOOD'],
+  ["gas leak detector won't stop beeping", 'GAS'], ["gas leak detector's going off", 'GAS'], ['gas leak alarm sounded', 'GAS'],
+  ['gas leak detector is flashing red and beeping', 'GAS'], ['gas leak detector detected a leak', 'GAS'], ['el detector de fuga de gas se ha activado', 'GAS'],
+  ['датчик утечки газа сигналит', 'GAS'], ['датчик газа начал пищать', 'GAS'], ['my gas line is leaking', 'GAS'], ['huelo gas en la cocina', 'GAS'],
+  ['huele mucho a gas', 'GAS'], ['se está escapando el gas', 'GAS'], ['утечка природного газа', 'GAS'], ['пахнет природным газом', 'GAS'], ['сработал датчик CO', 'GAS'],
+  ['my gas leak detector is going off', 'GAS'], ['carbon monoxide alarm going off', 'GAS'], ['el detector de gas está sonando', 'GAS'], ['сработал датчик газа', 'GAS'],
 ];
 // planned work that only sounds like danger: no warning at all
 const CALM = ['install flood-light', 'install flood-sensor', 'instalar alarma de humo cerca del enchufe', 'замена щита и дымового датчика',
@@ -75,7 +93,18 @@ const CALM = ['install flood-light', 'install flood-sensor', 'instalar alarma de
   'после замены выключателя горит свет', 'при выключенном выключателе горит люстра', 'индикатор на щитке горит', 'установить выключатель с датчиком влажности',
   'заменить розетку в сырой комнате', 'cambiar un foco que se quemó', 'el foco se quemó', 'instalar enchufe para detector de incendios',
   'instalar enchufe para alarma contra incendios', 'install a leak detector near the outlet', 'install water leak sensor near outlet',
-  'install outlet for wet bar', 'sink plug leaking', 'water heater leaking from the drain plug'];
+  'install outlet for wet bar', 'sink plug leaking', 'water heater leaking from the drain plug',
+  'Замена розетки в очень влажном помещении', 'Погас огонь в камине, розетка сломана', 'Instalar sensor de fugas de agua junto al enchufe',
+  'Install outlet for wet/dry shop vac', 'Install a gas leak sensor', 'установить датчик утечки газа', 'instalar detector de gas',
+  'переключатель душа течёт', 'se fundió el foco', 'розетка в сыром подвале', 'установка розеток во влажных помещениях', 'replace CO detector',
+  'CO alarm is not going off during test', 'Mi detector de gas no suena', 'Не сработал датчик газа при проверке', 'Instalar alarmas de fuga de gas',
+  'Установить сигнализацию утечки газа', 'После замены выключателя свет горит постоянно', 'Установить розетку в мокрой кухонной зоне',
+  'Поставить розетку в комнате с влажным воздухом', 'В розетке в течение дня нет напряжения', 'Se fundió el foco y el enchufe funciona bien',
+  'the gas alarm stopped beeping', 'CO detector chirping', 'датчик газа не работает', 'el foco está quemado', 'los focos están quemados',
+  'se quemaron los focos y el enchufe funciona bien', 'огонь на плите возле розетки', 'el foco del baño se fundió', 'el foco ya se fundió',
+  'заменить выключатель в сыром доме', 'поставить розетку в сыром коридоре', 'la alarma de gas dejó de sonar', 'датчик газа перестал пищать',
+  'install a gas leak detection system', 'установка системы контроля утечки газа', 'install outlet in a wet area', 'install outlet with wet location cover',
+  'установить розетку с защитой от воды', 'install flood protection', 'gas water heater leaking', 'gas furnace leaking water', 'заливают фундамент'];
 let bad = 0;
 for (const [q, want] of CASES) {
   if (want === 'GAS') { const ok = gasDanger(q); if (!ok) bad++; console.log(`${ok ? 'ok ' : 'BAD'} ${q} → ${ok ? 'gas warning' : 'no gas warning'}`); continue; }
