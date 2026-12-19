@@ -63,7 +63,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
       <div className="card" style={{ padding: 18, marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <span className={`ostatus ${ph.tone}`}>{tr(ph.text)}</span>
         {o.status !== 'cancelled' && o.status !== 'assigning' && <div className="steps">{STEPS.map((s, i) => <span key={s} className={i < step ? 'done' : i === step ? 'now' : ''}>{i < step ? '✓ ' : ''}{tr(s)}</span>)}</div>}
-        {o.price_estimate != null && <div className="sm">{tr('Agreed price')}: <b className="num" style={{ fontSize: 22 }}>${Number(o.price_estimate).toLocaleString('en-US')}</b></div>}
+        {o.price_estimate != null && <div className="sm">{tr(!accepted && ['requested', 'assigning'].includes(o.status) ? 'Expected price' : 'Agreed price')}: <b className="num" style={{ fontSize: 22 }}>${Number(o.price_estimate).toLocaleString('en-US')}</b></div>}
 
         {role === 'client' && o.status === 'needs_time' && <ActionForm action={pickTime} className="list" style={{ gap: 8 }}>
           <input type="hidden" name="id" value={id} />

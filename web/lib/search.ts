@@ -68,7 +68,9 @@ const C: Concept[] = [
   { k: 'leak', t: ['leak', 'drip', 'water under', 'water on the floor', 'puddle', 'wet floor', 'течет', 'течь', 'теч', 'протек', 'протечк', 'капа', 'капл', 'подтека', 'вода под', 'лужа', 'мокро', 'fuga', 'gote', 'gotea', 'escap', 'agua debajo', 'agua bajo', 'charco', 'mojad'], s: { 'leak-detection': 2, 'pipe-leak-repair': 2 } },
   { k: 'clog', t: ['clog', 'block', 'засор', 'забил', 'забит', 'не уход', 'не слива', 'tapad', 'tapo', 'atascad', 'atasc',
     // backed up, slow or overflowing is a clog too ("my kitchen sink is backed up", "slow bathroom sink", "toilet overflowing")
-    'backed up', 'backing up', 'overflow', 'slow', 'sluggish', 'медленно', 'плохо уход', 'плохо слива', 'переполн', 'выливается', 'lento', 'despacio', 'desbord', 'rebals'],
+    'backed up', 'backing up', 'overflow', 'slow', 'sluggish', 'медленно', 'плохо уход', 'плохо слива', 'переполн', 'выливается', 'lento', 'despacio', 'desbord', 'rebals',
+    // a gurgling sink or drain is a drain problem (a partial clog or the vent), not a new sink
+    'gurgl', 'булька', 'бульк', 'gorgote', 'gorgoteo'],
     s: { 'sink-tub-or-shower-drain-clearing': 5 } },
   // several drains at once, or water coming up in the tub when the toilet flushes: the main sewer line
   { k: 'mainsewer', t: ['all drains', 'all the drains', 'every drain', 'several drains', 'multiple drains', 'when i flush', 'when we flush', 'when flushing', 'when the toilet flushes',
@@ -153,13 +155,16 @@ function dist(a: string, b: string, max: number): number {
 }
 let triggerWords: Map<string, string> | null = null;
 let triggerPlain: Set<string> | null = null; // every trigger word as written, also the short ones
+// Short typos the letter-distance rule leaves alone (a 4-letter word is fixed only when nothing else matched, so real
+// words such as "well" or "gone" are never changed): the common ones, fixed also next to other words ("leek under sink").
+const SHORT = new Map<string, string>([['leek', 'leak'], ['leeks', 'leaks'], ['sinc', 'sink'], ['wier', 'wire'], ['fuze', 'fuse'], ['watr', 'water'], ['lite', 'light']]);
 const lead = (a: string, b: string) => { let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++; return i; }; // letters the two words start with in common
 /** The query with its typos fixed, or null when nothing was fixed (or the fixed words find no job). */
 export function fixTypos<S extends Searchable>(services: S[], query: string): string | null {
   const words = norm(query).split(' ').filter(Boolean);
   const found = rankExact(services, query).length > 0;
   const min = found ? 5 : 4;
-  if (!words.some((w) => w.length >= min)) return null;
+  if (!words.some((w) => w.length >= min || SHORT.has(w))) return null;
   if (!triggerWords) { triggerWords = new Map(); for (const c of C) for (const t of c.t) if (!t.includes(' ')) { const st = stem(norm(t)); if (st.length >= 4 && !triggerWords.has(st)) triggerWords.set(st, norm(t)); } }
   if (!triggerPlain) { triggerPlain = new Set(); for (const c of C) for (const t of c.t) for (const w of norm(t).split(' ')) triggerPlain.add(w); }
   const known = new Map<string, string>(); // stem → the word to show: a whole word from a job's name, else the search's own word
@@ -169,6 +174,7 @@ export function fixTypos<S extends Searchable>(services: S[], query: string): st
   const keys = [...known.keys()];
   let changed = false;
   const out = words.map((w) => {
+    const short = SHORT.get(w); if (short) { changed = true; return short; }
     const st = stem(w);
     // A word the search knows as written stays as typed, also when its stem is short ("wiring" is not "wire").
     // Another form of a known word ("instalar" next to "instalación") is not a typo either.

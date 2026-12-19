@@ -281,7 +281,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await c.goto(B+'/search');if((await c.inputValue('.sbox-loc input'))!=='94063')throw new Error('location not remembered');
  const tr=await c.goto(B+'/search?today=1');if(tr.status()!==200)throw new Error('today filter');
  await c.goto(B+'/');await c.waitForSelector('.qa2-card');await c.goto(B+'/questions');await c.waitForSelector('a[href^="/questions/"] .qcount, a[href^="/questions/"]');
- step('search with a ZIP: pros near Redwood City first, the place is remembered; open-hours-today filter');
+ step('search with a ZIP: the Redwood City area shows, the place is remembered; open-hours-today filter');
  // sort + filters are remembered; compare; saved search; client project confirmed by the pro
  // The client hid Tom and may see one result, where the sort row is hidden (nothing to put first). The admin sees both pros.
  await a.goto(B+'/search?sf=1');await a.selectOption('.sctl-sort select','rating');await a.waitForURL(/sort=rating/);
@@ -611,7 +611,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   sql(`update pros set business_name='Nick''s Fix-It Shop' where id='${nid}'`);
   const ld=JSON.parse(await nl.locator('script[type="application/ld+json"]').first().textContent());if(ld.name!=="Nick's Fix-It Shop"||ld.founder?.name!=='Nick Solo')throw new Error('structured data: '+ld.name+' / '+JSON.stringify(ld.founder));
   const vc=await (await nl.request.get(B+'/api/vcard/'+sl)).text();if(!vc.includes("ORG:Nick's Fix-It Shop"))throw new Error('vCard has no business name');
-  await nl.goto(B+'/search?trade=plumbing');const card=nl.locator('a.card.pc:has-text("Nick\'s Fix-It Shop")').first();if(!(await card.count()))throw new Error('business name not on the search card');
+  await nl.goto(B+'/search?trade=plumbing');const card=nl.locator('.card.pc:has-text("Nick\'s Fix-It Shop")').first();if(!(await card.count()))throw new Error('business name not on the search card');
   if(!/No contractor license/.test(await card.textContent()))throw new Error('no license label on the search card');
   await nl.goto(B+'/callback?pro='+sl);await nl.waitForSelector('.lic-tag.none:has-text("No contractor license")');
   await nl.goto(B+'/account/card');await nl.waitForSelector('.bc-who:has-text("Nick\'s Fix-It Shop")');await nl.waitForSelector('.bc-nolic:has-text("Not a licensed contractor")');
@@ -1012,7 +1012,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.goto(B+'/messages');await s.waitForSelector('.shelves');const shAll=Number(await s.textContent('.shelves a[href="/messages"] b'));
  const shSum=(await s.$$eval('.shelves a[href*="shelf="] b',e=>e.map(x=>Number(x.textContent)))).reduce((a,x)=>a+x,0);if(shAll<1||shSum!==shAll)throw new Error('shelves do not add up: '+shSum+' of '+shAll);
  const shK=await s.$$eval('.shelves a[href*="shelf="]',e=>e.map(x=>x.getAttribute('href').split('=')[1]));
- await s.click('.shelves a[href*="shelf='+shK[0]+'"]');await s.waitForURL(/shelf=/);const shN=Number(await s.textContent('.shelves a[aria-pressed="true"] b'));if((await s.$$('.list > a.card')).length!==shN)throw new Error('shelf list does not match its counter');
+ await s.click('.shelves a[href*="shelf='+shK[0]+'"]');await s.waitForURL(/shelf=/);const shN=Number(await s.textContent('.shelves a[aria-current="true"] b'));if((await s.$$('.list > a.card')).length!==shN)throw new Error('shelf list does not match its counter');
  step('pro inbox by shelves ('+shK.join(', ')+'): every chat sits on exactly one shelf, '+shAll+' in total, the list matches the counter');
  // ideas for the site in the Lounge
  await s.goto(B+'/lounge?kind=idea');await s.waitForSelector('text=Tell us what to add or fix');if(!(await s.isChecked('input[name=kind][value=idea]')))throw new Error('idea kind is not preselected');

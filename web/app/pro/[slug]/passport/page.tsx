@@ -40,7 +40,7 @@ export default async function PassportPage({ params }: { params: Promise<{ slug:
       <div className="eyebrow noprint"><Link href={`/pro/${pro.slug}`}>← {pro.name}</Link></div>
       <header className="card pc" style={{ marginBottom: 16 }}>
         <span className="fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>
-        <span><h2 style={{ margin: 0 }}>{pro.name}</h2><span className="mu sm">{tr(tradeLabel(pro))}{pro.area ? ` · ${pro.area}` : ''}</span><br /><LicenseTag license={pro.license} state={pro.licenseState} tr={tr} /></span>
+        <span><h2 style={{ margin: 0 }}>{pro.name}</h2><span className="mu sm">{tr(tradeLabel(pro))}{pro.area ? ` · ${pro.area}` : ''}</span><br /><LicenseTag license={pro.license} state={pro.licenseState} tr={tr} company={pro.licenseFrom === 'company'} /></span>
       </header>
       <h3 style={{ marginTop: 0 }}>🪪 {tr('Pro passport')}</h3>
       <p className="mu sm">{tr('Built only from jobs finished through NovaFides. It belongs to the pro, not to a company: it stays with the person. Nothing here can be bought or edited by hand.')}</p>

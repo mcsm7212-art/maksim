@@ -114,7 +114,7 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
     .map((id) => { const v = Number(str(f, `price_${id}`)); return { service_id: id, price: v > 0 ? v : null }; });
 
   if (name.length < 3) return { error: 'Enter your name as clients will see it.' };
-  if (!(trade in TRADES)) return { error: 'Choose your trade.' };
+  if (!Object.hasOwn(TRADES, trade)) return { error: 'Choose your trade.' };
   const ownTrade = trade === 'other' ? str(f, 'custom_trade', 40) : '';
   if (trade === 'other' && ownTrade.length < 2) return { error: 'Write the name of your trade.' };
   if (!f.get('agree')) return { error: 'Tick the box to agree to the Terms of Use' };
@@ -276,7 +276,7 @@ export async function registerCompany(_p: JoinState, f: FormData): Promise<JoinS
   if (!f.get('agree')) return { error: 'Please confirm your licenses and agree to the Terms of Use.' };
   if (badText([name, str(f, 'about', 2000), str(f, 'city', 60)].join(' '))) return { error: 'Please remove rude or offensive words. Clients see this text.' };
   if (nonLatin([name, str(f, 'city', 60)].join(' ')) || notEnglish(str(f, 'about', 2000))) return { error: ENGLISH_ONLY };
-  if (!(trade in TRADES)) return { error: 'Choose the main trade.' };
+  if (!Object.hasOwn(TRADES, trade)) return { error: 'Choose the main trade.' };
   // A company is a team, and a team needs a CSLB license even for small jobs (CSLB bulletin 24-07), whatever the trade.
   // Without a license one person joins as a pro with a business name (see the note on the company sign-up page).
   if (!license) return { error: 'A CSLB license number is required.' };

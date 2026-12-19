@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import ProCard, { priceFor } from '@/components/ProCard';
-import { licenseNeeded, serviceById, SERVICES, TRADES, usd } from '@/lib/catalog';
+import ProCard, { jobPrice } from '@/components/ProCard';
+import { licenseNeeded, roundPrice, serviceById, SERVICES, TRADES, usd } from '@/lib/catalog';
 import { listPros } from '@/lib/data';
 import { getLang } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
@@ -27,12 +27,13 @@ export default async function ServicePage({ params }: Props) {
   const s = serviceById((await params).id); if (!s) notFound();
   const lang = await getLang(); const tr = makeT(lang);
   let pros = await listPros({ serviceId: s.id });
-  pros = pros.filter((p) => (p.trade !== 'handyman' && Boolean(p.license)) || !licenseNeeded(s, priceFor(p, s.id))); // $1,000+ (pro's price) or a permit needs a CSLB license
+  pros = pros.filter((p) => (p.trade !== 'handyman' && Boolean(p.license)) || !licenseNeeded(s, jobPrice(p, s.id))); // $1,000+ (pro's price, or a higher smallest job) or a permit needs a CSLB license
   pros = [...pros].sort((a, b) => Number(b.accepting) - Number(a.accepting) || (b.rankScore ?? 0) - (a.rankScore ?? 0)).slice(0, 6);
   const related = SERVICES.filter((x) => x.group === s.group && x.trade === s.trade && x.id !== s.id).slice(0, 8);
   // The site publishes the page; the work is done by independent pros, so NovaFides is the publisher, not the provider.
-  // Offers are listed only when real pros on the page take this job, priced from their own prices.
-  const prices = pros.map((p) => priceFor(p, s.id)).filter((n): n is number => n != null);
+  // Offers are listed only when real pros on the page take this job, priced from their own prices (never the usual Bay
+  // Area price shown for a pro who has not set one, nor a demo or paused pro); a smallest job above the price counts.
+  const prices = pros.filter((p) => !p.isDemo && p.accepting).flatMap((p) => { const own = p.services.find((x) => x.id === s.id)?.price; return own != null ? [Math.max(roundPrice(own), p.minJob ?? 0)] : []; });
   const ld = { '@context': 'https://schema.org', '@type': 'WebPage', name: `${s.name} in the Bay Area`, url: `${SITE}/services/${s.id}`,
     publisher: { '@type': 'Organization', name: 'NovaFides Marketplace', url: SITE },
     about: { '@type': 'Service', name: s.name, serviceType: TRADES[s.trade].name, areaServed: 'San Francisco Bay Area',
@@ -41,7 +42,7 @@ export default async function ServicePage({ params }: Props) {
     <section className="sec pad"><div className="in" style={{ maxWidth: 900 }}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, '\\u003c') }} />
       <div className="eyebrow"><Link href="/services">{tr('Services and typical prices')}</Link> · {tr(TRADES[s.trade].name)}</div>
-      <h2>{svcName(s, lang)}</h2>
+      <h1 className="pt">{svcName(s, lang)}</h1>
       {GAS_SERVICES.has(s.id) && <GasAlert t={tr} more />}
       <div className="card svc-price">
         <div><span className="mu sm">{tr('Typical total in the Bay Area')}</span><br /><b className="num" style={{ fontSize: 'clamp(30px,6vw,44px)' }}>{usd(s.lo)}–{usd(s.hi)}</b>{s.unit !== 'job' && <span className="mu"> {tr(s.unit)}</span>}</div>

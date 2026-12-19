@@ -18,6 +18,27 @@ export function tFrom(d: Record<string, string>): T {
 /** Service name in the chosen language (Russian from the catalog, Spanish from data/services-es.json). */
 export const svcName = (s: Pick<Service, 'name' | 'ru' | 'es'> | undefined, lang: Lang) => (!s ? '' : lang === 'ru' && s.ru ? s.ru : lang === 'es' && s.es ? s.es : s.name);
 export const groupName = (s: Pick<Service, 'group' | 'groupRu' | 'groupEs'>, lang: Lang) => (lang === 'ru' ? s.groupRu : lang === 'es' ? s.groupEs : s.group);
+/** Word forms for a count: English and Spanish have two (one, other), Russian three (1 год, 2 года, 5 лет). Forms hold {n}. */
+export type Forms = { en: [string, string]; es: [string, string]; ru: [string, string, string] };
+/** A count with its words in the right form: nForm(22, 'ru', FORMS.yrs) → "22 года", nForm(1, 'es', FORMS.yrs) → "1 año". */
+export function nForm(n: number, lang: Lang, f: Forms): string {
+  const a = Math.abs(n) % 10, b = Math.abs(n) % 100;
+  const s = lang === 'ru' ? f.ru[a === 1 && b !== 11 ? 0 : a >= 2 && a <= 4 && (b < 12 || b > 14) ? 1 : 2] : f[lang === 'es' ? 'es' : 'en'][n === 1 ? 0 : 1];
+  return s.split('{n}').join(String(n));
+}
+export const FORMS = {
+  yrs: { en: ['{n} yr', '{n} yrs'], es: ['{n} año', '{n} años'], ru: ['{n} год', '{n} года', '{n} лет'] },
+  mi: { en: ['📍 {n} mi from you', '📍 {n} mi from you'], es: ['📍 A {n} mi de usted', '📍 A {n} mi de usted'], ru: ['📍 {n} миля от вас', '📍 {n} мили от вас', '📍 {n} миль от вас'] },
+  photos: { en: ['{n} work photo', '{n} work photos'], es: ['{n} foto de trabajo', '{n} fotos de trabajos'], ru: ['фото работ: {n}', 'фото работ: {n}', 'фото работ: {n}'] },
+  jobs: { en: ['🔧 {n} job on NovaFides', '🔧 {n} jobs on NovaFides'], es: ['🔧 {n} trabajo en NovaFides', '🔧 {n} trabajos en NovaFides'], ru: ['🔧 {n} работа на NovaFides', '🔧 {n} работы на NovaFides', '🔧 {n} работ на NovaFides'] },
+  suchJobs: { en: ['🔧 {n} such job on NovaFides', '🔧 {n} such jobs on NovaFides'], es: ['🔧 {n} trabajo así en NovaFides', '🔧 {n} trabajos así en NovaFides'], ru: ['🔧 {n} такая работа на NovaFides', '🔧 {n} такие работы на NovaFides', '🔧 {n} таких работ на NovaFides'] },
+  liked: { en: ['👥 Liked by {n} client with picks like yours', '👥 Liked by {n} clients with picks like yours'], es: ['👥 Le gusta a {n} cliente con elecciones como las suyas', '👥 Les gusta a {n} clientes con elecciones como las suyas'], ru: ['👥 Нравится {n} клиенту с похожим выбором', '👥 Нравится {n} клиентам с похожим выбором', '👥 Нравится {n} клиентам с похожим выбором'] },
+  pros: { en: ['{n} pro', '{n} pros'], es: ['{n} profesional', '{n} profesionales'], ru: ['{n} мастер', '{n} мастера', '{n} мастеров'] },
+  more: { en: ['+{n} pro', '+{n} pros'], es: ['+{n} profesional', '+{n} profesionales'], ru: ['ещё {n} мастер', 'ещё {n} мастера', 'ещё {n} мастеров'] },
+  found: { en: ['{n} pro found', '{n} pros found'], es: ['{n} profesional encontrado', '{n} profesionales encontrados'], ru: ['Найден {n} мастер', 'Найдено {n} мастера', 'Найдено {n} мастеров'] },
+  // Pros who do not list the client's area: "other", never "nearby" (they may work far away or have no area set).
+  travel: { en: ['{n} other pro may still travel to you: ask.', '{n} other pros may still travel to you: ask.'], es: ['{n} profesional más quizá vaya a su domicilio: pregunte.', '{n} profesionales más quizá vayan a su domicilio: pregunte.'], ru: ['Ещё {n} мастер, возможно, приедет к вам: спросите.', 'Ещё {n} мастера, возможно, приедут к вам: спросите.', 'Ещё {n} мастеров, возможно, приедут к вам: спросите.'] },
+} satisfies Record<string, Forms>;
 /** "2 years of experience" with the right word form: Russian has three (1 год, 2 года, 5 лет). */
 export function yearsWord(n: number, lang: Lang): string {
   if (lang === 'ru') { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? 'год опыта' : a >= 2 && a <= 4 && (b < 12 || b > 14) ? 'года опыта' : 'лет опыта'; }

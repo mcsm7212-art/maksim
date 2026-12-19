@@ -48,8 +48,8 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
           <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Post')}</button>
         </ActionForm>}
         <div className="chips" style={{ marginBottom: 14 }}>
-          <Link className="chip" aria-pressed={!kind} href="/lounge">{tr('All')}</Link>
-          {(Object.keys(KINDS) as (keyof typeof KINDS)[]).map((k) => <Link key={k} className="chip" aria-pressed={kind === k} href={`/lounge?kind=${k}`}>{tr(KINDS[k])}</Link>)}
+          <Link className="chip" aria-current={(!kind) ? 'true' : undefined} href="/lounge">{tr('All')}</Link>
+          {(Object.keys(KINDS) as (keyof typeof KINDS)[]).map((k) => <Link key={k} className="chip" aria-current={(kind === k) ? 'true' : undefined} href={`/lounge?kind=${k}`}>{tr(KINDS[k])}</Link>)}
         </div>
         <div className="list">
           {posts.map((p) => (

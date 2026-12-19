@@ -28,14 +28,14 @@ export default async function Feed({ searchParams }: { searchParams: Promise<{ t
       <div className="eyebrow">{tr('Real work from real pros')}</div>
       <h2>{tr('Work & tips')}</h2>
       <div className="tabs-row">
-        <Link className="chip" aria-pressed={tab === 'discover'} href="/feed">{tr('New')}</Link>
-        {me && <Link className="chip" aria-pressed={tab === 'following'} href="/feed?tab=following">♥ {tr('My pros')}</Link>}
+        <Link className="chip" aria-current={(tab === 'discover') ? 'true' : undefined} href="/feed">{tr('New')}</Link>
+        {me && <Link className="chip" aria-current={(tab === 'following') ? 'true' : undefined} href="/feed?tab=following">♥ {tr('My pros')}</Link>}
         <Link className="chip" href="/questions">{tr('Ask the pros')}</Link>
         {me?.pro && <Link className="chip" href="/lounge">{tr('Pro Lounge')}</Link>}
       </div>
       <div className="chips" style={{ margin: '8px 0 14px' }}>
-        <Link className="chip" aria-pressed={!tag} href={`/feed${tab === 'following' ? '?tab=following' : ''}`}>{tr('All')}</Link>
-        {Object.entries(POST_TAGS).map(([k, v]) => <Link key={k} className="chip" aria-pressed={tag === k} href={`/feed?${new URLSearchParams({ ...(tab === 'following' ? { tab } : {}), tag: k })}`}>{tr(v)}</Link>)}
+        <Link className="chip" aria-current={(!tag) ? 'true' : undefined} href={`/feed${tab === 'following' ? '?tab=following' : ''}`}>{tr('All')}</Link>
+        {Object.entries(POST_TAGS).map(([k, v]) => <Link key={k} className="chip" aria-current={(tag === k) ? 'true' : undefined} href={`/feed?${new URLSearchParams({ ...(tab === 'following' ? { tab } : {}), tag: k })}`}>{tr(v)}</Link>)}
       </div>
       {!isLive() && <p className="note">{tr('Demo mode: the feed turns on when the database is connected.')}</p>}
       {me?.pro && <div style={{ marginBottom: 16 }}><PostForm /></div>}

@@ -43,7 +43,7 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   const ref = /^[0-9a-f-]{36}$/.test(refId ?? '') ? { post: refKind === 'post' ? refId : null, photo: refKind === 'photo' ? refId : null } : undefined;
 
   if (proSlug) {
-    const { data: pro } = await sb.from('pros').select('id, trade').eq('slug', proSlug).maybeSingle();
+    const { data: pro } = await sb.from('pros').select('id, trade, min_job').eq('slug', proSlug).maybeSingle();
     if (!pro) return { error: 'This pro is not available.' };
     if (estimate) {
       // An estimate is a conversation first: the pro answers or sends a quote in the chat.
@@ -64,10 +64,13 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
     // California: without a CSLB license only jobs under $1,000 with no permit (the same rule as search and the booking page).
     // A license NovaFides checked: the pro's own, or the company's once the company is checked (same function as the database rule).
     const licensed = Boolean((await sb.rpc('pro_works_licensed', { p: pro.id })).data);
-    if (svc && !licensed && (licenseNeeded(svc, price) || (refPhoto?.service_id === svc.id && refPhoto.permit)))
+    // The pro's smallest job counts: a $250 job with a $1,200 minimum is a $1,200 job.
+    // Without a job picked, the smallest job alone decides: a pro whose smallest job is $1,000 or more takes no job under it.
+    const least = svc ? Math.max(price ?? marketMid(svc), Number(pro.min_job ?? 0)) : Number(pro.min_job ?? 0);
+    if (!licensed && (svc ? licenseNeeded(svc, least) || (refPhoto?.service_id === svc.id && refPhoto.permit) : least >= 1000))
       return { error: 'This job needs a CSLB contractor license ($1,000 or more, or a permit). This pro has no license, so it cannot be booked with them.' };
     const { data, error } = await sb.from('bookings').insert({ client_id: me.id, service_id: svc?.id ?? null, address, notes: notes || null, photos,
-      pro_id: pro.id, chosen_by: 'client', status: 'requested', starts_at: t || null, price_estimate: price, ...(refPhoto ? { ref_photo_id: refPhoto.id } : {}) }).select('id').single();
+      pro_id: pro.id, chosen_by: 'client', status: 'requested', starts_at: t || null, price_estimate: svc ? least : null, ...(refPhoto ? { ref_photo_id: refPhoto.id } : {}) }).select('id').single();
     if (error) return { error: nice(error.message) };
     if (ref) await sb.from('work_requests').insert({ client_id: me.id, pro_id: pro.id, post_id: ref.post, photo_id: ref.photo });
     redirect(`/orders/${data.id}?sent=1`);

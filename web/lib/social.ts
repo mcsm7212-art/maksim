@@ -9,7 +9,7 @@ export type CommentView = { id: number; userId: string; name: string; slug: stri
 export type PostTag = 'work' | 'tip' | 'question' | 'partner';
 export const POST_TAGS: Record<PostTag, string> = { work: 'Finished work', tip: 'Tip', question: 'Question', partner: 'Looking for a partner' };
 export type PostView = { id: string; body: string; photos: string[]; createdAt: string; likes: number; liked: boolean; comments: CommentView[]; tag: PostTag; pinned: boolean; audience: 'public' | 'friends';
-  pro: { id: string; slug: string; name: string; photoUrl: string | null; accent: string; trade: string; license: string | null } };
+  pro: { id: string; slug: string; name: string; photoUrl: string | null; accent: string; trade: string; license: string | null; licenseCo?: boolean } };
 export type Colleague = { id: string; slug: string; name: string; trade: string; photoUrl: string | null; accent: string; note: string | null };
 
 /** The signed-in user's saved / hidden pros: pro_id → status. */
@@ -34,7 +34,9 @@ function mapPosts(rows: any[], meId: string | null): PostView[] {
     likes: (r.post_likes ?? []).length, liked: Boolean(meId && (r.post_likes ?? []).some((l: any) => l.user_id === meId)),
     comments: (r.post_comments ?? []).sort((a: any, b: any) => a.created_at.localeCompare(b.created_at)).map((c: any) => ({ id: c.id, userId: c.user_id, name: c.author_name, slug: c.author_slug, body: c.body, createdAt: c.created_at })),
     pro: { id: r.pro.id, slug: r.pro.slug, name: r.pro.display_name, photoUrl: r.pro.photo_url, accent: r.pro.accent ?? '#B57A50', trade: r.pro.trade,
-      license: (r.pro.license_status === 'verified' ? cslbNo(r.pro.license_no) : null) ?? (r.pro.company?.status === 'verified' ? cslbNo(r.pro.company.license_no) : null) },
+      // As on the profile: a technician of a checked company works under the company's license, and the post says so.
+      license: (r.pro.company?.status === 'verified' ? cslbNo(r.pro.company.license_no) : null) ?? (r.pro.license_status === 'verified' ? cslbNo(r.pro.license_no) : null),
+      licenseCo: Boolean(r.pro.company?.status === 'verified' && cslbNo(r.pro.company.license_no)) },
   }));
 }
 

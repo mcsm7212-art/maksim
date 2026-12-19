@@ -73,8 +73,8 @@ export default async function Messages({ searchParams }: { searchParams: Promise
       {sp.sent === 'ask' && <><div className="note">✓ {tr('Sent only to the pros you chose. Each answers in their own chat below.')}</div>
         <NextSteps tr={tr} now={1} steps={['Request sent', 'The pros answer with a price and how long it takes', 'You compare the answers and choose one']} /></>}
       {me.pro && (data ?? []).length > 0 && <div className="chips shelves" style={{ marginBottom: 12 }}>
-        <Link className="chip" aria-pressed={!shelf} href="/messages">{tr('All')} <b>{(data ?? []).length}</b></Link>
-        {SHELVES.filter(([k]) => count(k) > 0 || k === shelf).map(([k, l]) => <Link key={k} className={`chip${(k === 'new' || k === 'mine') && count(k) > 0 ? ' hot' : ''}`} aria-pressed={shelf === k} href={`/messages?shelf=${k}`}>{tr(l)} <b>{count(k)}</b></Link>)}
+        <Link className="chip" aria-current={(!shelf) ? 'true' : undefined} href="/messages">{tr('All')} <b>{(data ?? []).length}</b></Link>
+        {SHELVES.filter(([k]) => count(k) > 0 || k === shelf).map(([k, l]) => <Link key={k} className={`chip${(k === 'new' || k === 'mine') && count(k) > 0 ? ' hot' : ''}`} aria-current={shelf === k ? 'true' : undefined} href={`/messages?shelf=${k}`}>{tr(l)} <b>{count(k)}</b></Link>)}
       </div>}
       <div className="list">
         {rows.map((c: any) => {

@@ -188,3 +188,8 @@ export const elecDanger = (text: string | null | undefined) => { const t = norm(
 export const floodDanger = (text: string | null | undefined) => { const t = norm(text ?? '').replace(FLOOD_SKIP, ' '); return t.length > 2 && FLOOD.some((r) => r.test(t)); };
 /** Which first-minutes warning the words need: gas first, then fire or shock, then water. */
 export const dangerOf = (text: string | null | undefined): 'gas' | 'elec' | 'flood' | null => (gasDanger(text) ? 'gas' : elecDanger(text) ? 'elec' : floodDanger(text) ? 'flood' : null);
+/** The most serious danger in any of the texts: the words as typed and as read with a typo fixed ("gas leek" is a gas leak). */
+export const worstDanger = (...texts: (string | null | undefined)[]): 'gas' | 'elec' | 'flood' | null => {
+  const found = texts.map((t) => dangerOf(t));
+  return found.includes('gas') ? 'gas' : found.includes('elec') ? 'elec' : found.includes('flood') ? 'flood' : null;
+};

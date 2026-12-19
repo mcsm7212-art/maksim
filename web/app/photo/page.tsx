@@ -42,8 +42,8 @@ export default async function Photo({ searchParams }: { searchParams: Promise<{ 
         <div className="chips"><Link className="btn sm" href="/ask">📷 {tr('Describe the problem with photos')}</Link><Link className="btn ghost sm" href="/search">{tr('Find a pro')}</Link><Link className="btn ghost sm" href="/questions">{tr('Ask the pros')}</Link></div>
       </div>}
       {visionEnabled() && <div className="chips" style={{ marginBottom: 14 }}>
-        <Link className="chip" aria-pressed={sp.mode !== 'part'} href="/photo">📷 {tr('What is wrong?')}</Link>
-        <Link className="chip" aria-pressed={sp.mode === 'part'} href="/photo?mode=part">🔩 {tr('Find a part')}</Link>
+        <Link className="chip" aria-current={(sp.mode !== 'part') ? 'true' : undefined} href="/photo">📷 {tr('What is wrong?')}</Link>
+        <Link className="chip" aria-current={(sp.mode === 'part') ? 'true' : undefined} href="/photo?mode=part">🔩 {tr('Find a part')}</Link>
       </div>}
       {visionEnabled() && (sp.mode === 'part' ? <PartSearch /> : <PhotoSearch />)}
 

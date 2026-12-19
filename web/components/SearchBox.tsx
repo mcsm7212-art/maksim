@@ -7,7 +7,7 @@ import Icon from './Icon';
 import { useLang, useT } from './I18n';
 import { svcName } from '@/lib/i18n-base';
 import { CITIES } from '@/lib/areas';
-import { dangerOf } from '@/lib/danger';
+import { worstDanger } from '@/lib/danger';
 import GasAlert from './GasAlert';
 import DangerNote from './DangerNote';
 
@@ -28,10 +28,12 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
   const router = useRouter();
   const ranked = useMemo(() => searchRanked(q, trade, 7), [q, trade]);
   const hits = ranked.map((h) => h.s);
-  const danger = dangerOf(q);
   // Words read with a typo fixed ("plumer" as "plumber"): Enter opens the results with the words as typed, where the page
   // says how it read them and offers "Search instead for" the typed words. A picked suggestion still opens its job.
-  const typoed = useMemo(() => Boolean(q.trim()) && typoFix(q, trade) !== null, [q, trade]);
+  const fixedQ = useMemo(() => (q.trim() ? typoFix(q, trade) : null), [q, trade]);
+  const typoed = fixedQ !== null;
+  // A danger read with a typo fixed ("gas leek") shows its warning too.
+  const danger = worstDanger(q, fixedQ);
   // A gas leak is not a job to pick: the warning replaces the suggestions. Sparks or a flood keep them (the job is real).
   const list = open && danger !== 'gas' && hits.length > 0;
   useEffect(() => { setAt(-1); }, [q]);
@@ -51,7 +53,7 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
   const go = (svc?: string) => {
     const p = new URLSearchParams(); if (svc) p.set('svc', svc);
     // Sparks, water or gas in the words: they go along with the chosen job, so the results page keeps the warning.
-    if (q.trim() && (!svc || dangerOf(q))) p.set('q', q.trim().slice(0, 300));
+    if (q.trim() && (!svc || danger)) p.set('q', q.trim().slice(0, 300));
     if (trade) p.set('trade', trade);
     const l = loc.trim().slice(0, 40);
     remember(l);
@@ -77,12 +79,12 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
   const photoLabel = vision ? t('Search by photo') : t('Add a photo to your request');
   return (
     <>
-    <form className="sbox" role="search" action="/search" method="get" onSubmit={(e) => { e.preventDefault(); go(list && at >= 0 ? hits[at].id : confident(ranked) && !typoed ? hits[0]?.id : undefined); }}>
+    <form className="sbox" role="search" action="/search" method="get" onSubmit={(e) => { e.preventDefault(); go(list && at >= 0 && hits[at] ? hits[at].id : confident(ranked) && !typoed ? hits[0]?.id : undefined); }}>
       <Icon name="search" />
       <span className="sbox-q">
         <input className="inp" name="q" value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={(e) => { clearTimeout(closing.current); setOpen(true); lift(e.currentTarget); }} onBlur={() => { closing.current = window.setTimeout(() => setOpen(false), 150); }} onKeyDown={keys}
           placeholder={t('What needs fixing? e.g. leaking faucet, EV charger, TV mount')} aria-label={t('Search services')} autoComplete="off" enterKeyHint="search" maxLength={300}
-          role="combobox" aria-expanded={list} aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={list && at >= 0 ? `${id}-o${at}` : undefined} />
+          role="combobox" aria-expanded={list} aria-controls={list ? `${id}-list` : undefined} aria-autocomplete="list" aria-activedescendant={list && at >= 0 && at < hits.length ? `${id}-o${at}` : undefined} />
         {list && (
           <span className="sugg" role="listbox" id={`${id}-list`} aria-label={t('Suggested jobs')}>
             {/* The open list covers what is under the form: the first step of the warning stays in sight on top of it

@@ -118,6 +118,8 @@ export async function saveTerms(_p: S, f: FormData): Promise<S> {
   if (reply && badText(reply)) return { error: 'Please remove rude or offensive words. Clients see this text.' };
   if (reply && notEnglish(reply)) return { error: ENGLISH_ONLY };
   const n = Math.round(Number(String(f.get('min_job') ?? '').replace(/[^\d.]/g, '')) || 0);
+  // California: without a CSLB license every job stays under $1,000, so a smallest job of $1,000 or more is not possible.
+  if (n >= 1000 && !(await sb.rpc('pro_works_licensed', { p: me.id })).data) return { error: 'Without a checked CSLB license, every job must stay under $1,000, so your smallest job must be under $1,000 too.' };
   const { error } = await sb.rpc('set_pro_terms', { reply, smallest: n >= 1 && n <= 100000 ? n : 0 });
   if (error) return { error: error.message.includes('english only') ? ENGLISH_ONLY : 'Could not save. Try again.' };
   refreshPro(me.pro!.slug);

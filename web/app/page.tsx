@@ -103,7 +103,7 @@ export default async function Home() {
             <Link key={p.id} href={`/${p.slug}`} className={`lu-fig lu-${i}`} style={{ ['--acc' as string]: p.accent }}>
               {/* The line-up is hidden on phones: there the browser takes a 1-pixel stand-in and downloads nothing. */}
               <picture><source media="(max-width: 899px)" srcSet="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" /><img src={p.figureUrl!} alt={p.name} loading={i ? 'lazy' : 'eager'} /></picture>
-              <span className="lu-tag"><b>{first(p.name)}</b><small>{t(tradeLabel(p))}</small><LicenseTag license={p.license} state={p.licenseState} tr={t} className="lic-tag xs" plain /></span>
+              <span className="lu-tag"><b>{first(p.name)}</b><small>{t(tradeLabel(p))}</small><LicenseTag license={p.license} state={p.licenseState} tr={t} className="lic-tag xs" plain company={p.licenseFrom === 'company'} /></span>
             </Link>
           ))}
           <i className="lu-floor" aria-hidden />
@@ -161,7 +161,7 @@ export default async function Home() {
               <span className="fc-stage"><img src={p.figureUrl!} alt="" loading="lazy" /></span>
               <b>{p.name}</b>
               <span className="mu xs">{t(tradeLabel(p))}{p.area ? ` · ${p.area}` : ''}</span>
-              <LicenseTag license={p.license} state={p.licenseState} tr={t} className="lic-tag xs" plain />
+              <LicenseTag license={p.license} state={p.licenseState} tr={t} className="lic-tag xs" plain company={p.licenseFrom === 'company'} />
               {p.unchecked && <span className="badge p xs">{t('New · not checked yet')}</span>}
               <span className="xs">{stars(p)}</span>
             </Link>

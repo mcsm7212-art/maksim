@@ -122,9 +122,9 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
         <main className="fr-main">
           <PostForm friends />
           <nav className="chips">
-            <Link className="chip" aria-pressed={view === 'feed'} href="/friends">{tr('All posts')}</Link>
-            <Link className="chip" aria-pressed={view === 'mine'} href="/friends?v=mine">{tr('My posts')}</Link>
-            <Link className="chip" aria-pressed={view === 'photos'} href="/friends?v=photos">🔒 {tr('My photos for friends')} ({privatePhotos.length})</Link>
+            <Link className="chip" aria-current={(view === 'feed') ? 'true' : undefined} href="/friends">{tr('All posts')}</Link>
+            <Link className="chip" aria-current={(view === 'mine') ? 'true' : undefined} href="/friends?v=mine">{tr('My posts')}</Link>
+            <Link className="chip" aria-current={(view === 'photos') ? 'true' : undefined} href="/friends?v=photos">🔒 {tr('My photos for friends')} ({privatePhotos.length})</Link>
           </nav>
           {view === 'photos'
             ? (privatePhotos.length

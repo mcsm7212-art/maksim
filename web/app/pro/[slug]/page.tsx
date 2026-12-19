@@ -4,12 +4,13 @@ import { notFound } from 'next/navigation';
 import Figure from '@/components/Figure';
 import Icon from '@/components/Icon';
 import BackToResults from '@/components/BackToResults';
-import { priceFor } from '@/components/ProCard';
+import { jobPrice, priceFor } from '@/components/ProCard';
 import SkillPassport, { type SkillRow } from '@/components/SkillPassport';
 import WorkPhotos from '@/components/WorkPhotos';
 import { startChat } from '@/app/messages/actions';
-import { serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
+import { canTakeJob, serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
 import { getPro, listPros, openSlots } from '@/lib/data';
+import type { Pro } from '@/lib/types';
 import { colorWord } from '@/lib/colors';
 import { JOBS_COUNTER_MIN, levelOf, showStars, showStats, STATS_MIN_JOBS, STATS_MIN_REVIEWS } from '@/lib/levels';
 import { dateLabel, slotLabel } from '@/lib/time';
@@ -56,7 +57,7 @@ export async function generateMetadata({ params, searchParams }: Props) {
   const trade = tradeLabel(pro);
   const rating = showStars(pro) ? ` ★ ${pro.rating!.toFixed(1)} (${pro.reviewCount} reviews).` : pro.reviewCount > 0 ? ` ${pro.reviewCount} review${pro.reviewCount > 1 ? 's' : ''}.` : '';
   // California: a pro without a checked license says so in every listing, link previews included.
-  const lic = pro.isDemo ? '' : pro.license ? ` CSLB #${pro.license}.` : pro.licenseState === 'pending' ? ' License not checked yet: jobs under $1,000.'
+  const lic = pro.isDemo ? '' : pro.license ? ` CSLB #${pro.license}${pro.licenseFrom === 'company' ? ' (company license)' : ''}.` : pro.licenseState === 'pending' ? ' License not checked yet: jobs under $1,000.'
     : pro.licenseState === 'expired' ? ' License expired: jobs under $1,000.' : ' No contractor license: jobs under $1,000.';
   const description = `${pro.name}: ${trade.toLowerCase()} pro${pro.area ? ` in ${pro.area}` : ''}, Bay Area.${pro.unchecked ? ' New on NovaFides, not checked yet.' : ''}${lic}${rating} ${pro.bio.replace(/^TEST PROFILE[^.]*\.\s*/, '')}`.slice(0, 300);
   const image = pro.figureUrl ?? pro.photoUrl;
@@ -113,6 +114,8 @@ export default async function ProPage({ params, searchParams }: Props) {
   const stats = showStats(pro);
   const { data: outside } = isLive() && !pro.isDemo ? await (await supabaseServer()).from('outside_reviews').select('id, author_name, rating, job, body, job_year, created_at').eq('pro_id', pro.id).eq('hidden', false).order('created_at', { ascending: false }).limit(40) : { data: [] as any[] };
   const fromPrice = pro.services.length ? Math.min(...pro.services.map((x) => priceFor(pro, x.id) ?? 1e9)) : null;
+  // Whether that lowest price is the pro's own (an own price wins a tie) or the usual Bay Area price (said under it).
+  const fromOwn = fromPrice != null && pro.services.some((x) => x.price != null && priceFor(pro, x.id) === fromPrice);
   const [me, saves, saved, posts, colleagues, projects] = await Promise.all([getMe(), mySaves(), saveCount(pro.id), postsOf(pro.id), colleaguesOf(pro.id), listProjects({ proId: pro.id, limit: 6 })]);
   // Not taking jobs: a new client is asked before writing (clients the pro already knows are not asked).
   const knownClient = me && isLive() && !pro.isDemo ? Boolean((await (await supabaseServer()).from('conversations').select('id').eq('client_id', me.id).eq('pro_id', pro.id).limit(1)).data?.length) : false;
@@ -162,10 +165,15 @@ export default async function ProPage({ params, searchParams }: Props) {
   const estHref = `/book?pro=${pro.slug}&estimate=1${svcId ? `&svc=${svcId}` : ''}`;
   const q = (patch: Record<string, string>) => `/pro/${pro.slug}?${new URLSearchParams({ ...(svcId ? { svc: svcId } : {}), ...patch })}`;
   const selSvc = svcId ? serviceById(svcId) : undefined; const selPrice = svcId ? priceFor(pro, svcId) : null;
+  // The pro's own price, or the usual Bay Area price for a job they have not priced (said under the number, as on the card).
+  const selOwn = Boolean(selSvc && pro.services.find((x) => x.id === selSvc.id)?.price != null);
+  // What a client would pay another pro for this job: their price, or their smallest job when that is higher.
+  const peerPrice = (p: Pro) => (selSvc ? jobPrice(p, selSvc.id) : null) ?? p.minJob ?? 0;
   // Switch pros and keep the task (audit p6): others who do this job, in price order; the arrows keep the scroll place.
   const peers = selSvc && selPrice != null && !isOwner
-    ? (await listPros()).filter((p) => p.isDemo === pro.isDemo && (p.id === pro.id || (p.accepting && p.trade === pro.trade && priceFor(p, selSvc.id) != null)))
-        .sort((a, b) => (priceFor(a, selSvc.id) ?? 0) - (priceFor(b, selSvc.id) ?? 0) || a.name.localeCompare(b.name))
+    // Only pros who offer this job and may take it (a permit job or one over $1,000 needs a license), as in search.
+    ? (await listPros({ trade: pro.trade, serviceId: selSvc.id })).filter((p) => p.isDemo === pro.isDemo && (p.id === pro.id || (p.accepting && canTakeJob(p, selSvc, jobPrice(p, selSvc.id)))))
+        .sort((a, b) => peerPrice(a) - peerPrice(b) || a.name.localeCompare(b.name))
     : [];
   const at = peers.findIndex((p) => p.id === pro.id);
   const n = at >= 0 ? peers.length : 0;
@@ -187,7 +195,7 @@ export default async function ProPage({ params, searchParams }: Props) {
     image: pro.photoUrl ? new URL(pro.photoUrl, SITE).toString() : undefined, description: pro.bio || undefined,
     areaServed: pro.area ? { '@type': 'City', name: pro.area } : 'San Francisco Bay Area', knowsLanguage: pro.languages.length ? pro.languages : undefined,
     aggregateRating: showStars(pro) ? { '@type': 'AggregateRating', ratingValue: pro.rating!.toFixed(1), reviewCount: pro.reviewCount, bestRating: 5, worstRating: 1 } : undefined,
-    hasCredential: pro.verified.license && pro.license ? { '@type': 'EducationalOccupationalCredential', credentialCategory: 'license', name: `CSLB license ${pro.license}` } : undefined,
+    hasCredential: pro.license && pro.licenseFrom !== 'company' ? { '@type': 'EducationalOccupationalCredential', credentialCategory: 'license', name: `CSLB license ${pro.license}` } : undefined,
   };
   return (
     <div className={`themed ${theme === 'light' ? 'light' : pro.base} has-sticky`} style={{ ['--acc' as string]: pro.accent }}>
@@ -247,18 +255,21 @@ export default async function ProPage({ params, searchParams }: Props) {
               ? <div className="yourtask">
                   <small>{tr('Your task')} · <Link href={`/pro/${pro.slug}#prices`} scroll={false}>{tr('Change')}</Link></small>
                   <span className="yt-row"><b>{svcName(selSvc, lang)}</b><b className="num">≈ {usd(selPrice)}</b></span>
+                  {!selOwn && <span className="mu xs">{tr('typical in the area')}</span>}
+                  {/* The pro's smallest job above this price: said here, as on the card (a peer link shows that amount). */}
+                  {pro.minJob != null && pro.minJob > selPrice && <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span>}
                   <span className="xs">{tr('Visit fee {fee}: if you hire the pro, it goes toward this total.', { fee: usd(pro.tripFee) })}</span>
                   {slots[0] && (pro.accepting || pro.isDemo) && <span className="xs">🕑 {slotLabel(slots[0], tr).join(', ')} · {tr('the pro confirms the time')}</span>}
                   <a className="xs" href="#task">{tr('What is included')} →</a>
                   {nextPeer && <span className="yt-switch" role="group" aria-label={tr('Other pros for this job')}>
-                    {prevPeer ? <Link scroll={false} href={`/pro/${prevPeer.slug}?svc=${selSvc.id}`}>‹ {prevPeer.name.split(' ')[0]} <span className="num">{usd(priceFor(prevPeer, selSvc.id) ?? 0)}</span></Link> : <span />}
+                    {prevPeer ? <Link scroll={false} href={`/pro/${prevPeer.slug}?svc=${selSvc.id}`}>‹ {prevPeer.name.split(' ')[0]} <span className="num">≈ {usd(peerPrice(prevPeer))}</span></Link> : <span />}
                     <span className="mu xs">{at + 1} / {n}</span>
-                    <Link scroll={false} href={`/pro/${nextPeer.slug}?svc=${selSvc.id}`}>{nextPeer.name.split(' ')[0]} <span className="num">{usd(priceFor(nextPeer, selSvc.id) ?? 0)}</span> ›</Link>
+                    <Link scroll={false} href={`/pro/${nextPeer.slug}?svc=${selSvc.id}`}>{nextPeer.name.split(' ')[0]} <span className="num">≈ {usd(peerPrice(nextPeer))}</span> ›</Link>
                   </span>}
                 </div>
-              : <HeroJobs title={tr('Popular jobs')} from={tr('from')} jobs={[...pro.services].sort((a, b) => (b.jobs ?? 0) - (a.jobs ?? 0)).slice(0, 3).flatMap((x) => {
-              const sv = serviceById(x.id); const p = priceFor(pro, x.id); return sv && p ? [{ id: x.id, name: svcName(sv, lang), price: p, href: `/book?pro=${pro.slug}&svc=${x.id}` }] : [];
-            }).concat(own.filter((c) => c.price != null).map((c, i) => ({ id: `own-${i}`, name: c.name, price: Number(c.price), href: estHref }))).slice(0, 3)} />}
+              : <HeroJobs title={tr('Popular jobs')} from={tr('from')} typical={tr('typical in the area')} jobs={[...pro.services].sort((a, b) => (b.jobs ?? 0) - (a.jobs ?? 0)).slice(0, 3).flatMap((x) => {
+              const sv = serviceById(x.id); const p = priceFor(pro, x.id); return sv && p ? [{ id: x.id, name: svcName(sv, lang), price: p, est: x.price == null, href: `/book?pro=${pro.slug}&svc=${x.id}` }] : [];
+            }).concat(own.filter((c) => c.price != null).map((c, i) => ({ id: `own-${i}`, name: c.name, price: Number(c.price), est: false, href: estHref }))).slice(0, 3)} />}
           </div>
           <div className="figcol">
             <div className="lbl">{tr(tradeLabel(pro)).toUpperCase()} / {tr(colorWord(pro.accent))}</div>
@@ -276,7 +287,7 @@ export default async function ProPage({ params, searchParams }: Props) {
         </div>
 
         <div className="tchips">
-          {!pro.isDemo && pro.license && <LicenseTag license={pro.license} state={pro.licenseState} tr={tr} className="tchip lic-tag" />}
+          {!pro.isDemo && pro.license && <LicenseTag license={pro.license} state={pro.licenseState} tr={tr} className="tchip lic-tag" company={pro.licenseFrom === 'company'} />}
           {pro.verified.id && <span className="tchip">{tr('ID checked')}</span>}
           {pro.verified.insured && <span className="tchip">{tr('Insurance checked')}</span>}
           {pro.languages.length > 0 && <span className="tchip">{pro.languages.join(', ')}</span>}
@@ -315,9 +326,9 @@ export default async function ProPage({ params, searchParams }: Props) {
         </details>}
         <div className="pricebox2">
           {selSvc && selPrice != null
-            ? <div className="selprice"><div className="mu">{svcName(selSvc, lang)}</div><div className="big num">≈ {usd(selPrice)}</div>
+            ? <div className="selprice"><div className="mu">{svcName(selSvc, lang)}</div><div className="big num">≈ {usd(selPrice)}</div>{!selOwn && <div className="mu xs">{tr('typical in the area')}</div>}{pro.minJob != null && pro.minJob > selPrice && <div className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</div>}
                 <div className="mu xs">{tr('Visit fee {fee}: if you hire the pro, it goes toward this total.', { fee: usd(pro.tripFee) })}{pro.urgent && pro.urgentFee ? ` · ${tr('Urgent visit +{fee}', { fee: usd(pro.urgentFee) })}` : ''} · <a href="#task">{tr('What is included')}</a></div></div>
-            : fromPrice != null && fromPrice < 1e9 && <div><div className="mu">{tr('Starting at')}</div><div className="big num">{usd(fromPrice)}</div></div>}
+            : fromPrice != null && fromPrice < 1e9 && <div><div className="mu">{tr('Starting at')}</div><div className="big num">{usd(fromPrice)}</div>{!fromOwn && <div className="mu xs">{tr('typical in the area')}</div>}</div>}
           <div className="contact" style={{ flex: 1 }}>
             <h3>{tr('Contact {name}', { name: first })}</h3>
             {pro.minJob ? <span className="mu sm">💵 {tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span> : null}
@@ -386,7 +397,7 @@ export default async function ProPage({ params, searchParams }: Props) {
             {pro.years > 0 && <li><Ic3d name="handyman" size={30} /><span>{pro.years} {yearsWord(pro.years, lang)} <small className="mu">({tr('reported by the pro')})</small></span></li>}
             {pro.languages.length > 0 && <li><Ic3d name="chat" size={30} /><span>{tr('Languages')}: {pro.languages.join(', ')}</span></li>}
             {serviceArea && <li><Ic3d name="location" size={30} /><span>{tr('Service area')}: {serviceArea}</span></li>}
-            {!pro.isDemo && <li><Ic3d name="verified" size={30} /><LicenseTag license={pro.license} state={pro.licenseState} tr={tr} /></li>}
+            {!pro.isDemo && <li><Ic3d name="verified" size={30} /><LicenseTag license={pro.license} state={pro.licenseState} tr={tr} company={pro.licenseFrom === 'company'} /></li>}
             {pro.verified.insured && <li><Ic3d name="verified" size={30} />{tr('Insurance checked')}</li>}
             {pro.responseMin != null && <li><Ic3d name="chat" size={30} />{tr('Replies in about {n} minutes', { n: pro.responseMin })}</li>}
             {pro.memberSince && !pro.isDemo && <li><Ic3d name="calendar" size={30} />{tr('On NovaFides since {date}', { date: dateLabel(pro.memberSince, lang) })}</li>}
@@ -461,7 +472,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           <h2>{tr('Available times')} <small>{tr('next 7 days')}</small></h2>
           <div className="slots">
             {slots.map((t) => { const [d, h] = slotLabel(t, tr); return <Link key={t} className="slot" href={bookHref(t)} style={{ textDecoration: 'none' }}><b>{h}</b>{d}</Link>; })}
-            {!slots.length && <span className="mu">{tr('No open times this week. Ask for an estimate and {name} will suggest a time.', { name: first })}</span>}
+            {!slots.length && <span className="mu">{pro.busyUnknown ? tr('Open times could not be checked: ask the pro') : tr('No open times this week. Ask for an estimate and {name} will suggest a time.', { name: first })}</span>}
           </div>
         </div>
 

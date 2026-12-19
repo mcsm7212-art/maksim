@@ -29,6 +29,7 @@ const CASES = [
   ['забился унитаз', [CLOG_WC]], ['течёт под раковиной', [UNDER]], ['нет горячей воды', [HEATER]], ['засорилась раковина', [DRAIN]],
   ['пахнет газом', 'GAS'], ['huele a gas', 'GAS'], ['I smell gas', 'GAS'],
   // more ways to say the same things
+  ['gurgling sink', [DRAIN]], ['sink gurgles', [DRAIN]], ['раковина булькает', [DRAIN]], ['el fregadero gorgotea', [DRAIN]],
   ['kitchen sink clogged', [DRAIN]], ['sink draining slowly', [DRAIN]], ['shower drain is slow', [DRAIN]], ["bathtub won't drain", [DRAIN]],
   ['toilet overflowed', [CLOG_WC]], ['all drains are backing up', [SEWER]], ['water pressure is low in the whole house', ['plumbing-diagnostic-visit', 'pressure-regulator-prv-replacement']],
   ['раковина плохо уходит вода', [DRAIN]], ['медленно уходит вода в ванной', [DRAIN]], ['слабый напор воды', ['plumbing-diagnostic-visit', 'pressure-regulator-prv-replacement']],
@@ -117,6 +118,8 @@ const CASES = [
   // twelfth review: "without sparks" can mean they always come; an alarm that keeps going off after a check
   ['my gas leak detector shows no leaks but keeps going off', 'GAS'], ["can't plug anything into the outlet without sparks", 'ELEC'],
   ["I can't use the outlet without smoke coming out", 'ELEC'], ['no puedo conectar nada sin chispas', 'ELEC'], ['розеткой невозможно пользоваться без искр', 'ELEC'],
+  // Short typos next to other words ("leek" with "sink" used to stay as typed and "leek in ceiling" found a ceiling fan).
+  ['sink leek', [UNDER]], ['leek under sink', [UNDER]], ['leek in ceiling', ['leak-detection', 'pipe-leak-repair']],
 ];
 // planned work that only sounds like danger: no warning at all
 const CALM = ['install flood-light', 'install flood-sensor', 'instalar alarma de humo cerca del enchufe', 'замена щита и дымового датчика',

@@ -17,7 +17,7 @@ export default async function Services() {
   return (
     <section className="sec pad"><div className="in">
       <div className="eyebrow">{tr('Bay Area · San Francisco to San Jose')}</div>
-      <h2>{tr('Services and typical prices')}</h2>
+      <h1 className="pt">{tr('Services and typical prices')}</h1>
       <p className="mu" style={{ maxWidth: '64ch' }}>{tr('Typical totals for the Bay Area (labor and standard parts). Your pro gives the exact price in a quote before the work starts.')}</p>
       {GROUPS.map(({ trade, groups }) => (
         <div key={trade} style={{ marginTop: 26 }}>

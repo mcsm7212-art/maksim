@@ -325,7 +325,7 @@ async function explore(t, n) {
     if (await form.count()) await fillForm(t, form);
     // Filling the form can change the button (another job → that day is full): check it again before pressing.
     if (!(await btn.isVisible().catch(() => false)) || (await btn.isDisabled().catch(() => true))) continue;
-    const sig = () => t.page.evaluate(() => { let h = 0; const x = document.body.innerText; for (let i = 0; i < x.length; i++) h = (h * 31 + x.charCodeAt(i)) | 0; const on = [...document.querySelectorAll('[aria-pressed="true"], [aria-selected="true"], [aria-checked="true"], [aria-expanded="true"], :checked')].map((e) => e.name || e.id || e.textContent.slice(0, 20)).join('|');
+    const sig = () => t.page.evaluate(() => { let h = 0; const x = document.body.innerText; for (let i = 0; i < x.length; i++) h = (h * 31 + x.charCodeAt(i)) | 0; const on = [...document.querySelectorAll('[aria-pressed="true"], [aria-selected="true"], [aria-checked="true"], [aria-expanded="true"], [aria-current="true"], [aria-current="page"], :checked')].map((e) => e.name || e.id || e.textContent.slice(0, 20)).join('|');
       return `${h}:${document.querySelectorAll('*').length}:${document.querySelectorAll('[open]').length}:${on}:${scrollY > 0 ? Math.round(scrollY / 50) : 0}:${location.href}`; }).catch(() => 'x');
     const before = await sig();
     await t.act(`press “${label}”`, async () => {

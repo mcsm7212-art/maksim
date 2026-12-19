@@ -76,7 +76,12 @@ export interface Pro {
   photos: WorkPhoto[];
   languages: string[];
   license: string | null;
+  /** License checked: the one the pro works under (own, or a checked company's), as `license` */
   verified: { license: boolean; id: boolean; insured: boolean };
+  /** Where `license` comes from: the pro's own, or the checked company's */
+  licenseFrom?: 'own' | 'company' | null;
+  /** Works in a company, also while clients cannot see that company yet (it is being checked) */
+  inCompany?: boolean;
   /** License number sent and waiting for the NovaFides check, or an old license that ran out */
   licenseState: 'verified' | 'pending' | 'expired' | 'none';
   /** When NovaFides checked each item (ISO), if known */

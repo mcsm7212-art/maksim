@@ -5,7 +5,7 @@ import { nonLatin } from './clean-words';
 import { cache } from 'react';
 import { showDemo } from './demo-view';
 import { serviceById, type Tier, type Trade } from './catalog';
-import { atPacific, pacificParts } from './time';
+import { atPacific, pacificParts, visitStarts } from './time';
 import { accentFromUniform, baseFor } from './colors';
 import { DEMO_COMPANIES, DEMO_PROS } from './demo';
 import { byUpload } from './photo-info';
@@ -49,6 +49,11 @@ function mapPro(p: Row, stats?: Row): Pro {
   const s = stats;
   // A typed number counts only after NovaFides checked it with CSLB, and only with 5 to 8 digits (as in the database).
   const license: string | null = company?.license ?? (p.license_status === 'verified' ? cslbNo(p.license_no) : null);
+  // Where the license shown comes from: the pro's own, or the checked company's (a technician works under it).
+  const licenseFrom: 'own' | 'company' | null = company?.license ? 'company' : license ? 'own' : null;
+  const onlineNow = Boolean(!p.is_demo && p.online_until && new Date(p.online_until) > new Date());
+  // Paused until a date: from that day (Pacific) the pro takes jobs again, also before anyone flips the switch back.
+  const accepting = !p.is_demo && ((p.accepting !== false) || Boolean(p.paused_until && p.paused_until <= new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })));
   // Text written while the pro had a checked license (or a company's) that claims one: clients do not see it once there is
   // none (the license expired, or the pro left the company). The pro sees a note under the field in the profile form.
   const shown = (x: string | null | undefined) => (x && (license || !textClaimsLicense(x)) ? x : '');
@@ -65,19 +70,22 @@ function mapPro(p: Row, stats?: Row): Pro {
       doneMonth: x.done_month ?? null, duration: x.duration ?? null, warranty: x.warranty ?? null, permit: x.permit ?? null, materials: x.materials ?? null, serviceId: x.service_id ?? null })),
     // Languages list only languages: an item with a license word or letters that only look Latin is never shown.
     languages: texts(p.languages).filter((x) => x.trim() && !claimsLicense(x) && !lookAlikeLetters(x)), license,
-    verified: { license: p.license_status === 'verified' && Boolean(cslbNo(p.license_no)), id: p.id_verified, insured: p.insured },
+    // "License checked" is the license the pro works under (filters, Compare and the card say the same), the own one or
+    // a checked company's; the check date belongs to the pro's own license only (a company has no date of its own here).
+    verified: { license: Boolean(license), id: p.id_verified, insured: p.insured }, licenseFrom, inCompany: Boolean(p.company_id),
     licenseState: company?.license ? 'verified' : (['verified', 'pending', 'expired'].includes(p.license_status) ? p.license_status : 'none'),
-    checkedAt: { license: p.license_checked_at ?? null, id: p.id_checked_at ?? null, insured: p.insurance_checked_at ?? null },
+    checkedAt: { license: licenseFrom === 'own' ? p.license_checked_at ?? null : null, id: p.id_checked_at ?? null, insured: p.insurance_checked_at ?? null },
     unchecked: p.status === 'pending' && !p.is_demo,
     photoUrl: p.photo_url, figureUrl: p.figure_url ?? null, uniform: p.uniform_color, accent, base: company ? company.base : baseFor(accent),
-    online: Boolean(!p.is_demo && p.online_until && new Date(p.online_until) > new Date()),
+    online: onlineNow,
     // The online area is set when going online (not checked like the area): letters of another alphabet hide it too
     // (the Cyrillic letter U+0441 looks like a Latin "c", so "Licensed" spelled with it escapes the claim check).
-    onlineArea: (typeof p.online_area === 'string' && !lookAlikeLetters(p.online_area) && !nonLatin(p.online_area) && shown(p.online_area)) || null,
-    onlineSpot: !p.is_demo && p.online_until && new Date(p.online_until) > new Date() && p.online_lat != null && p.online_lng != null ? { lat: Number(p.online_lat), lng: Number(p.online_lng), radius: Number(p.online_radius_mi ?? 10) } : null,
+    // Only while online: a pro who went offline is placed (and sorted) by their usual area, not by where they were last.
+    onlineArea: (onlineNow && typeof p.online_area === 'string' && !lookAlikeLetters(p.online_area) && !nonLatin(p.online_area) && shown(p.online_area)) || null,
+    onlineSpot: onlineNow && p.online_lat != null && p.online_lng != null ? { lat: Number(p.online_lat), lng: Number(p.online_lng), radius: Number(p.online_radius_mi ?? 10) } : null,
     isDemo: Boolean(p.is_demo),
-    accepting: !p.is_demo && ((p.accepting !== false) || Boolean(p.paused_until && p.paused_until <= new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }))), pausedUntil: p.paused_until ?? null,
-    urgent: Boolean(!p.is_demo && p.urgent_ok && (p.accepting !== false) && p.online_until && new Date(p.online_until) > new Date()), urgentFee: p.urgent_fee != null ? Number(p.urgent_fee) : null, founding: p.founding_pro !== false, responseMin: p.response_minutes, tripFee: Number(p.trip_fee ?? 95), publicPhone: p.public_phone ?? null, callFrom: (p.call_from ?? 'all') as 'all' | 'clients', callDays: (p.call_days ?? null) as Record<string, { start: string; end: string }> | null, callPause: p.call_pause !== false, hidePaused: Boolean(p.hide_paused), minJob: p.min_job != null ? Number(p.min_job) : null, extLinks: p.ext_links ?? {}, extCheckedAt: p.ext_checked_at ?? null, callHours: p.call_hours ?? null,
+    accepting, pausedUntil: p.paused_until ?? null,
+    urgent: Boolean(accepting && p.urgent_ok && onlineNow), urgentFee: p.urgent_fee != null ? Number(p.urgent_fee) : null, founding: p.founding_pro !== false, responseMin: p.response_minutes, tripFee: Number(p.trip_fee ?? 95), publicPhone: p.public_phone ?? null, callFrom: (p.call_from ?? 'all') as 'all' | 'clients', callDays: (p.call_days ?? null) as Record<string, { start: string; end: string }> | null, callPause: p.call_pause !== false, hidePaused: Boolean(p.hide_paused), minJob: p.min_job != null ? Number(p.min_job) : null, extLinks: p.ext_links ?? {}, extCheckedAt: p.ext_checked_at ?? null, callHours: p.call_hours ?? null,
     serviceArea: p.base_lat != null && p.base_lng != null ? { lat: Number(p.base_lat), lng: Number(p.base_lng), radius: Number(p.service_radius_mi ?? 15), polygon: Array.isArray(p.service_polygon) ? p.service_polygon : null } : null,
     rating: s?.rating != null ? Number(s.rating) : null, reviewCount: Number(s?.reviews ?? 0), rankScore: s?.rank_score != null ? Number(s.rank_score) : null, jobs: Number(s?.jobs ?? 0),
     skills: s?.rating != null ? {
@@ -98,6 +106,9 @@ async function statsFor(ids: string[]) {
   return new Map((data ?? []).map((r) => [r.pro_id as string, r]));
 }
 
+/** The query form of `accepting` in mapPro: not paused, or paused until a day that has come (Pacific). */
+const acceptingNow = () => `accepting.is.null,accepting.eq.true,paused_until.lte.${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })}`;
+
 /** `online`: only pros online right now, picked in the query itself (the list stops at 200, and the pros online may be past that).
  *  `urgent`: only pros online now who take urgent calls, picked the same way. */
 export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: string | null; tier?: Tier | null; companySlug?: string; online?: boolean; urgent?: boolean } = {}): Promise<Pro[]> => {
@@ -109,7 +120,7 @@ export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: s
     let q = sb.from('pros').select(PRO_SELECT).in('status', ['verified', 'pending']);
     if (opts.trade) q = q.eq('trade', opts.trade);
     if (opts.online || opts.urgent) q = q.eq('is_demo', false).gt('online_until', new Date().toISOString()); // the same test as `online` in mapPro
-    if (opts.urgent) q = q.eq('urgent_ok', true).or('accepting.is.null,accepting.eq.true'); // and as `urgent`: takes urgent calls, not paused
+    if (opts.urgent) q = q.eq('urgent_ok', true).or(acceptingNow()); // and as `urgent`: takes urgent calls, not paused
     const { data, error } = await q.limit(200);
     if (error) throw error;
     const stats = await statsFor((data ?? []).map((p) => p.id));
@@ -131,7 +142,7 @@ export async function anyUrgentPro(): Promise<boolean> {
   if (!isLive()) return false;
   const sb = await supabaseServer();
   const { data, error } = await sb.from('pros').select('id').in('status', ['verified', 'pending']).eq('is_demo', false).eq('urgent_ok', true)
-    .or('accepting.is.null,accepting.eq.true').gt('online_until', new Date().toISOString()).limit(1);
+    .or(acceptingNow()).gt('online_until', new Date().toISOString()).limit(1);
   return !error && Boolean(data?.length);
 }
 
@@ -174,6 +185,9 @@ export const getCompany = cache(async (slug: string): Promise<Company | null> =>
   const { data } = await sb.from('companies').select('*').eq('slug', slug).maybeSingle();
   if (!data) return null;
   const c = mapCompany(data);
+  // Only the company's own people (and admins) can open it before NovaFides checks it: even to them its number is not
+  // "License verified" yet (the same rule as a technician's card).
+  if (data.status !== 'verified') c.license = null;
   const team = await listPros({ companySlug: slug });
   const rated = team.filter((t) => t.rating != null);
   c.reviewCount = rated.reduce((n, t) => n + t.reviewCount, 0);
@@ -221,35 +235,35 @@ export function openSlots(pro: Pro, days = 7): string[] {
   const seed = pro.slug.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
   const today = pacificParts(new Date());
   for (let d = 0; d < days; d++) {
-    const noon = atPacific(today.y, today.m, today.d + d, 12);
-    const wd = pacificParts(noon).weekday;
-    for (const rule of pro.availability.filter((a) => a.weekday === wd)) {
-      const sh = Number(rule.start.slice(0, 2)); const eh = Number(rule.end.slice(0, 2));
-      for (let h = sh; h + 2 <= eh; h += 2) {
-        const ms = atPacific(today.y, today.m, today.d + d, h).getTime();
-        if (ms < now + 36e5 || taken(ms)) continue;
-        if (!isLive() && (seed + d * 7 + h) % 5 < 2) continue; // demo: make schedules look real
-        out.push(new Date(ms).toISOString());
-      }
+    const wd = pacificParts(atPacific(today.y, today.m, today.d + d, 12)).weekday;
+    for (const { ms, h } of dayStarts(pro, today.y, today.m, today.d + d, wd)) {
+      if (ms < now + 36e5 || taken(ms)) continue;
+      if (!isLive() && (seed + d * 7 + h) % 5 < 2) continue; // demo: make schedules look real
+      out.push(new Date(ms).toISOString());
     }
   }
-  return out;
+  // Two rules on one day (a split day, or rules saved out of order) still give one list, earliest first, no repeats.
+  return [...new Set(out)].sort();
 }
 
-export type DayCell = { key: string; iso: string; state: 'free' | 'part' | 'full' | 'off'; slots: string[] };
-/** The next days for the booking calendar: free, partly booked, fully booked or a day off, with the open times of each day. */
+/** A day's working hours as minutes from midnight: 8:30–12:00 gives visits from 8:30, never one before the pro starts. */
+const toMin = (hm: string) => { const [h, m] = hm.split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+const dayRules = (pro: Pro, wd: number): [number, number][] =>
+  pro.availability.filter((a) => a.weekday === wd).map((a) => [toMin(a.start), toMin(a.end)] as [number, number]).sort((a, b) => a[0] - b[0]);
+/** The two-hour visit starts of one day (Pacific) by the pro's hours, for the open times and the calendar alike. */
+const dayStarts = (pro: Pro, y: number, m: number, d: number, wd: number) => visitStarts(y, m, d, dayRules(pro, wd));
+
+export type DayCell = { key: string; iso: string; state: 'free' | 'part' | 'full' | 'off' | 'unknown'; slots: string[] };
+/** The next days for the booking calendar: free, partly booked, fully booked or a day off, with the open times of each day;
+ *  "unknown" when the pro's booked times could not be read (no day is called full that may be free). */
 export function dayGrid(pro: Pro, days = 14): DayCell[] {
   const open = new Set(openSlots(pro, days)); const now = Date.now(); const today = pacificParts(new Date()); const out: DayCell[] = [];
   for (let d = 0; d < days; d++) {
     const noon = atPacific(today.y, today.m, today.d + d, 12); const p = pacificParts(noon);
-    const all: string[] = [];
-    for (const rule of pro.availability.filter((a) => a.weekday === p.weekday)) {
-      const sh = Number(rule.start.slice(0, 2)); const eh = Number(rule.end.slice(0, 2));
-      for (let h = sh; h + 2 <= eh; h += 2) { const ms = atPacific(today.y, today.m, today.d + d, h).getTime(); if (ms >= now + 36e5) all.push(new Date(ms).toISOString()); }
-    }
+    const all = dayStarts(pro, today.y, today.m, today.d + d, p.weekday).filter((x) => x.ms >= now + 36e5).map((x) => new Date(x.ms).toISOString());
     const slots = all.filter((x) => open.has(x));
     out.push({ key: `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`, iso: noon.toISOString(), slots,
-      state: !pro.accepting || !all.length ? 'off' : !slots.length ? 'full' : slots.length < all.length ? 'part' : 'free' });
+      state: !pro.accepting || !all.length ? 'off' : pro.busyUnknown ? 'unknown' : !slots.length ? 'full' : slots.length < all.length ? 'part' : 'free' });
   }
   return out;
 }

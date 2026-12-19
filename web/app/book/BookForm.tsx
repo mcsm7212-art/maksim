@@ -15,9 +15,9 @@ export const OTHER = '__other';
  * "My job is not in the list": no calendar yet; the pro first answers with a price and how long it takes.
  * A guest stays on the page: name + email, a 6-digit code from the email, and the request is sent.
  */
-export default function BookForm({ hidden, children, when, where, whereOther, cta, ctaOther, summary, off, guest, askName, live }: {
+export default function BookForm({ hidden, children, when, where, whereOther, cta, ctaOther, summary, off: offAll, bookOff, guest, askName, live }: {
   hidden: Record<string, string>; children: React.ReactNode; when?: React.ReactNode; where: React.ReactNode; whereOther?: React.ReactNode;
-  cta: string; ctaOther?: string; summary: Summary; off?: boolean; guest?: boolean; askName?: boolean; live?: boolean;
+  cta: string; ctaOther?: string; summary: Summary; off?: boolean; bookOff?: boolean; guest?: boolean; askName?: boolean; live?: boolean;
 }) {
   const [state, action, pending] = useActionState(createBooking, undefined); const t = useT();
   const ref = useRef<HTMLFormElement>(null);
@@ -27,6 +27,8 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     setV(Object.fromEntries([...f.entries()].filter(([, x]) => typeof x === 'string')) as Record<string, string>); };
   const other = (v.svc ?? summary.svc) === OTHER && summary.mode === 'book';
   const mode = other ? 'estimate' : summary.mode;
+  // bookOff: a visit cannot be booked with this pro, but an estimate request (a chat) still can be sent.
+  const off = offAll || (bookOff && mode === 'book');
   const svc = summary.services[v.svc ?? summary.svc ?? ''];
   const where2 = mode === 'estimate' ? [v.city, v.zip].filter(Boolean).join(' ') : v.address;
   const whenTxt = mode === 'book' ? summary.slots[v.t ?? summary.t ?? ''] : mode === 'company' ? t(({ today: 'Today', tomorrow: 'Tomorrow', week: 'This week' } as Record<string, string>)[v.day ?? 'today'] ?? 'This week') : null;

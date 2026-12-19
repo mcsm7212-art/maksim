@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function Questions({ searchParams }: { searchParams: Promise<{ trade?: string; show?: string; q?: string }> }) {
   const sp = await searchParams; const tr = await getT(); const lang = await getLang(); const me = await getMe();
-  const trade = sp.trade && sp.trade in TRADES ? (sp.trade as Trade) : null;
+  const trade = sp.trade && Object.hasOwn(TRADES, sp.trade) ? (sp.trade as Trade) : null;
   const show = sp.show === 'mine' && me ? 'mine' : sp.show === 'open' ? 'open' : 'all';
   const list = await listQuestions({ trade, mine: show === 'mine', unanswered: show === 'open' });
   const href = (p: { trade?: string | null; show?: string }) => {
@@ -54,13 +54,13 @@ export default async function Questions({ searchParams }: { searchParams: Promis
         : <div className="card bk"><span>{tr('Sign in to ask a question. It is free.')}</span><Link className="btn sm" href={`/login?next=${encodeURIComponent(`/questions${sp.q || trade ? `?${new URLSearchParams({ ...(trade ? { trade } : {}), ...(sp.q ? { q: sp.q.slice(0, 140) } : {}) })}` : ''}`)}`}>{tr('Sign in')}</Link></div>}
 
       <div className="chips" style={{ margin: '18px 0 8px' }}>
-        <Link className="chip" aria-pressed={show === 'all'} href={href({ show: 'all' })}>{tr('All')}</Link>
-        <Link className="chip" aria-pressed={show === 'open'} href={href({ show: 'open' })}>{tr('Waiting for an answer')}</Link>
-        {me && <Link className="chip" aria-pressed={show === 'mine'} href={href({ show: 'mine' })}>{tr('My questions')}</Link>}
+        <Link className="chip" aria-current={(show === 'all') ? 'true' : undefined} href={href({ show: 'all' })}>{tr('All')}</Link>
+        <Link className="chip" aria-current={(show === 'open') ? 'true' : undefined} href={href({ show: 'open' })}>{tr('Waiting for an answer')}</Link>
+        {me && <Link className="chip" aria-current={(show === 'mine') ? 'true' : undefined} href={href({ show: 'mine' })}>{tr('My questions')}</Link>}
       </div>
       <div className="chips" style={{ marginBottom: 14 }}>
-        <Link className="chip" aria-pressed={!trade} href={href({ trade: null })}>{tr('All trades')}</Link>
-        {TRADE_KEYS.map((t) => <Link key={t} className="chip" aria-pressed={trade === t} href={href({ trade: t })}>{tr(TRADES[t].name)}</Link>)}
+        <Link className="chip" aria-current={(!trade) ? 'true' : undefined} href={href({ trade: null })}>{tr('All trades')}</Link>
+        {TRADE_KEYS.map((t) => <Link key={t} className="chip" aria-current={(trade === t) ? 'true' : undefined} href={href({ trade: t })}>{tr(TRADES[t].name)}</Link>)}
       </div>
 
       <div className="list">

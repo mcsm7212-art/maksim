@@ -7,12 +7,38 @@ export function pacificParts(d: Date) {
   const p = Object.fromEntries(fmt.formatToParts(d).map((x) => [x.type, x.value]));
   return { y: +p.year, m: +p.month, d: +p.day, h: +p.hour, min: +p.minute, weekday: WD.indexOf(p.weekday) };
 }
-/** Date for a Pacific wall-clock time (day may overflow, e.g. d = 32). */
+/** Pacific wall clock minus UTC at an instant, in ms (-8 h in winter, -7 h in summer). */
+const offsetAt = (t: number) => { const p = pacificParts(new Date(t)); return Date.UTC(p.y, p.m - 1, p.d, p.h, p.min) - t; };
+/** Date for a Pacific wall-clock time (day may overflow, e.g. d = 32). The offset is read at the answer itself, so a
+ *  time on the day the clocks change is right too (8 AM stays 8 AM on the second Sunday of March). A time the spring
+ *  change skips (2:30 AM that day) moves forward to 3:30 AM. */
 export function atPacific(y: number, m: number, d: number, h: number, min = 0): Date {
-  const guess = Date.UTC(y, m - 1, d, h, min);
-  const p = pacificParts(new Date(guess));
-  const shown = Date.UTC(p.y, p.m - 1, p.d, p.h, p.min);
-  return new Date(guess + (guess - shown));
+  const want = Date.UTC(y, m - 1, d, h, min);
+  const t1 = want - offsetAt(want);
+  const t2 = want - offsetAt(t1);
+  return new Date(offsetAt(t2) === offsetAt(t1) ? t2 : Math.max(t1, t2));
+}
+/** The two-hour visit starts of one Pacific day for working stretches given in wall-clock minutes ([start, end], 24:00 =
+ *  1440): every two hours from the start of each stretch, where the whole visit, in real hours, ends by closing time.
+ *  On the spring clock change a start the clock skips (2:30 AM) is left out, and a closing time it skips ends the stretch
+ *  when the clocks jump; in the autumn the repeated hour counts, so a visit that fits in real time is offered. */
+export function visitStarts(y: number, m: number, d: number, rules: [number, number][]): { ms: number; h: number }[] {
+  const out = new Map<number, number>();
+  // The instant of a wall-clock minute of this day, or null for a minute the clock skips.
+  const real = (min: number): number | null => {
+    const ms = atPacific(y, m, d, 0, min).getTime(); const at = pacificParts(new Date(ms)); const want = new Date(Date.UTC(y, m - 1, d, 0, min));
+    return at.d === want.getUTCDate() && at.h === want.getUTCHours() && at.min === want.getUTCMinutes() ? ms : null;
+  };
+  for (const [sm, em] of rules) {
+    let end = real(em);
+    if (end == null) { let k = em; while (k > sm && real(k) == null) k--; const last = real(k); if (last == null) continue; end = last + 6e4; }
+    for (let t = sm; t < em; t += 120) {
+      const ms = real(t);
+      if (ms == null || ms + 2 * 36e5 > end) continue;
+      out.set(ms, Math.floor(t / 60));
+    }
+  }
+  return [...out].sort((a, b) => a[0] - b[0]).map(([ms, h]) => ({ ms, h }));
 }
 export function slotLabel(iso: string, tr: (s: string) => string = (s) => s): [string, string] {
   const t = new Date(iso); const p = pacificParts(t); const n = pacificParts(new Date());
