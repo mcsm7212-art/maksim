@@ -111,11 +111,12 @@ export default async function Business({ searchParams }: { searchParams: Promise
                 {b.notes && <span className="mu xs" style={{ display: 'block' }}>“{b.notes}”</span>}</span>
               <span className="sm">{b.pro ? <>{tr('Tech:')} <b>{b.pro.display_name}</b><br /><span className="mu xs">{tr(b.chosen_by === 'client' ? 'Chosen by client: changes need their OK' : 'Assigned by office')}</span></> : <span className="badge p">{tr("Unassigned")}</span>}</span>
             </div>
-            {b.proposed && !['on_the_way', 'in_progress'].includes(b.status) && <div className="note">{tr('Waiting for the client to approve {name}.', { name: b.proposed.display_name })}</div>}
+            {b.proposed && !tm.closed && !['on_the_way', 'in_progress'].includes(b.status) && <div className="note">{tr('Waiting for the client to approve {name}.', { name: b.proposed.display_name })}</div>}
             {tm.late && <p className="note sm">{tr('Less than an hour is left before the visit, so the time the client asked for can no longer be confirmed. The request closes by itself, and the client hears it.')}</p>}
             {['on_the_way', 'in_progress'].includes(b.status) ? <p className="mu xs">{tr('The visit is under way: the technician cannot be changed now.')}</p> : tm.closed && tm.byClient ? null : <form action={assign} className="row2" style={{ alignItems: 'end' }}>
               <input type="hidden" name="id" value={b.id} />
               {b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}
+              <input type="hidden" name="shown" value={b.pro_id ?? ''} />
               <label className="f">{tr(b.pro ? (b.chosen_by === 'client' ? 'Propose another technician' : tm.askTime ? 'Technician (keep or change)' : 'Change technician') : 'Assign technician')}
                 <select className="inp" name="pro" required defaultValue="">
                   <option value="" disabled>{tr("Choose…")}</option>

@@ -150,7 +150,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
       {max > 1 && items.length > 0 && (
         <div className="works" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(84px,1fr))' }}>
           {items.map((it) => (
-            <button type="button" key={it.preview} className={`work${it.failed ? ' failed' : ''}`} onClick={() => set(itemsRef.current.filter((x) => x !== it))} title={t('Remove')}>
+            <button type="button" key={it.preview} disabled={disabled} className={`work${it.failed ? ' failed' : ''}`} onClick={() => set(itemsRef.current.filter((x) => x !== it))} title={t('Remove')}>
               <img src={it.preview} alt="" style={{ aspectRatio: '1', objectFit: 'cover' }} /><span className="xs mu">{it.up ? t('Uploading…') : it.failed ? t('Not uploaded yet · Remove') : t('Remove')}</span>
             </button>
           ))}

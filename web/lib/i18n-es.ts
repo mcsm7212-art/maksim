@@ -2990,5 +2990,8 @@ const ES: Record<string, string> = {
 "The technician was not changed: the proposed technician cannot take jobs now. Your pro stays the same, and the office can propose someone else.": "No se cambió el técnico: el técnico propuesto no puede tomar trabajos ahora. Su profesional sigue siendo el mismo y la oficina puede proponer a otra persona.",
 "Client's time": "Hora del cliente",
 "Another time (empty: the client's time)": "Otra hora (vacío: la hora del cliente)",
+"The visit time changed meanwhile. Check the new time and save again.": "La hora de la visita cambió mientras tanto. Revise la nueva hora y guarde de nuevo.",
+"This visit changed meanwhile: another technician is on it now. Check it and save again.": "La visita cambió mientras tanto: ahora tiene otro técnico. Revísela y guarde de nuevo.",
+"The visit cannot be confirmed: this profile is not approved now, so it takes no new visits. A company office can propose another technician to the client.": "No se puede confirmar la visita: este perfil no está aprobado ahora, así que no recibe visitas nuevas. La oficina de una empresa puede proponer otro técnico al cliente.",
 };
 export default ES;

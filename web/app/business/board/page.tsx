@@ -93,6 +93,8 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
             <input type="hidden" name="id" value={b.id} />
             {/* the time the office saw: keeping it (the time left empty, or typed in again) confirms it only if the client has not moved it */}
             {b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}
+            {/* and the technician it showed (none): another office user may assign the visit meanwhile */}
+            <input type="hidden" name="shown" value={b.pro_id ?? ''} />
             <span className="sm">{svc(b.service_id)}{b.address ? ` · ${b.address}` : ''}<br /><span className="mu xs">{b.client?.full_name || tr('Client')} · {b.starts_at ? `${tr("Client's time")}: ${slotLabel(b.starts_at, tr).join(' · ')}` : `${tr('Preferred')}: ${prefLabel(b.day_pref, b.created_at, tr)}`}</span></span>
             <span className="chips">
               <select className="inp" name="pro" required defaultValue="" style={{ width: 'auto' }}><option value="" disabled>{tr("Technician…")}</option>{(team ?? []).map((t: any) => <option key={t.id} value={t.id}>{t.display_name}{online(t) ? ` · ${tr('online')}` : ''}</option>)}</select>

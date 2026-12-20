@@ -1716,7 +1716,7 @@ select pg_temp.ok((select bool_and(public.address_area(a) = e) from (values
     ('123 Main St, Apt 4 San Mateo CA 94401', 'San Mateo, CA 94401'), ('123 Main St #4 San Mateo CA 94401', 'San Mateo, CA 94401'),
     ('88 Rose Ln, Los Altos Hills, CA 94022-1234', 'Los Altos Hills, CA 94022'), ('9 Elm St, SF, ca 94110', 'San Francisco, CA 94110'),
     ('One Embarcadero Center, CA 94111', 'CA 94111'), ('San Mateo, 94401', 'San Mateo, CA 94401'),
-    ('123 Main St, gate code 199876', 'CA'), ('123 Main St, Oakland, CA 94607, gate code, 91234', 'CA'), ('123 Main St, 94401', 'CA'),
+    ('123 Main St, gate code 199876', 'CA'), ('123 Main St, Oakland, CA 94607, gate code, 91234', 'Oakland, CA 94607'), ('123 Main St, 94401', 'CA'),
     -- review 6: a number before the state is not the ZIP; a country at the end, with or without a comma
     ('123 Main St, gate code, 91234, CA 94401', 'CA 94401'), ('123 Main St, San Mateo, 91234, CA 94401', 'San Mateo, CA 94401'),
     ('123 Main St, gate code, 91234, CA', 'CA'), ('123 Main St, San Mateo 91234 CA', 'San Mateo, CA'), ('San Mateo, 91234, 94401', 'San Mateo, CA'),
@@ -1724,7 +1724,11 @@ select pg_temp.ok((select bool_and(public.address_area(a) = e) from (values
     ('123 Main St, San Mateo CA USA', 'San Mateo, CA'), ('123 Main St, San Mateo, CA 94401 U.S.A.', 'San Mateo, CA 94401'),
     ('123 Main St, San Mateo, CA 94401, United States', 'San Mateo, CA 94401'), ('USA', 'CA'),
     -- review 7: the state and ZIP written together
-    ('123 Main St, San Mateo, 91234, CA94401', 'San Mateo, CA 94401'), ('123 Main St San Mateo CA94401', 'San Mateo, CA 94401')) t(a, e)),
+    ('123 Main St, San Mateo, 91234, CA94401', 'San Mateo, CA 94401'), ('123 Main St San Mateo CA94401', 'San Mateo, CA 94401'),
+    -- review 8: what follows the town's state and ZIP is not read, also a state and a number written there
+    ('123 Main St, San Mateo, CA 94401, gate code CA91234', 'San Mateo, CA 94401'), ('123 Main St, San Mateo, CA 94401, gate code, CA 91234', 'San Mateo, CA 94401'),
+    ('12 Oak St, San Mateo CA 94401, buzz CA 90210', 'San Mateo, CA 94401'), ('123 Main St, gate code CA 91234', 'CA'),
+    ('123 Main St, San Mateo, CA 94401, gate 1234', 'San Mateo, CA 94401'), ('123 San Mateo Ave, Belmont, CA 94002', 'Belmont, CA 94002')) t(a, e)),
   'the area of an address is a known town with the state and ZIP: never a street, a unit or a gate code (0074)');
 -- 0074 (review 6): a visit waiting for a technician keeps the client's time only as the office saw it (the client may
 -- have moved it before its technician left); the hour before a visit closes requests only
@@ -1796,6 +1800,58 @@ select pg_temp.ok((select pro_id = '00000000-0000-0000-0000-0000000001f4' and sw
     and (select pro_id is null and status = 'assigning' from public.bookings where id = '60000000-0000-0000-0000-00000000021f')
     and (select pro_id = '00000000-0000-0000-0000-0000000001f4' and swap_proposed_pro is null and status = 'requested' from public.bookings where id = '60000000-0000-0000-0000-00000000021e'),
   'a suspended technician gets no job; a closing request gets no proposal and no yes to one, a no still clears it (0074)');
+-- 0074 (review 8): a suspended profile confirms no visit; an office page that is out of date changes nothing
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at) values
+ ('60000000-0000-0000-0000-000000000220', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f5', '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'requested', 'client', 350, '57 Main St, San Mateo, CA 94401', pg_temp.slot(14, 10)),
+ ('60000000-0000-0000-0000-000000000221', '00000000-0000-0000-0000-0000000001f0', null, '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'assigning', 'office', 350, '58 Main St, San Mateo, CA 94401', pg_temp.slot(15, 10));
+set session_replication_role = origin;
+update public.pros set status = 'suspended' where id = '00000000-0000-0000-0000-0000000001f5';
+select pg_temp.act('00000000-0000-0000-0000-0000000001f5');
+do $$ begin perform public.set_booking_status('60000000-0000-0000-0000-000000000220', 'confirmed', pg_temp.slot(14, 10));
+  raise exception 'FAIL: a suspended profile confirmed a visit';
+exception when others then if sqlerrm not like 'technician unavailable%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+do $$ begin perform public.set_booking_status('60000000-0000-0000-0000-000000000220', 'confirmed', pg_temp.slot(14, 10));
+  raise exception 'FAIL: the office confirmed a visit for a suspended technician';
+exception when others then if sqlerrm not like 'technician unavailable%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+update public.pros set status = 'verified' where id = '00000000-0000-0000-0000-0000000001f5';
+-- two office pages showed the visit waiting for a technician at the client's time: the first assigns, the second is
+-- out of date; then a new arrival time from one page, and a page that still shows the old time cannot keep "its" time
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+select public.office_assign('60000000-0000-0000-0000-000000000221', '00000000-0000-0000-0000-0000000001f4', null, pg_temp.slot(15, 10), '');
+do $$ begin perform public.office_assign('60000000-0000-0000-0000-000000000221', '00000000-0000-0000-0000-0000000001f5', null, pg_temp.slot(15, 10), '');
+  raise exception 'FAIL: a page from before the assignment replaced the technician';
+exception when others then if sqlerrm not like 'technician changed%' then raise; end if; end $$;
+select public.office_assign('60000000-0000-0000-0000-000000000221', '00000000-0000-0000-0000-0000000001f4', pg_temp.slot(15, 13), pg_temp.slot(15, 10), '00000000-0000-0000-0000-0000000001f4');
+do $$ begin perform public.office_assign('60000000-0000-0000-0000-000000000221', '00000000-0000-0000-0000-0000000001f5', null, pg_temp.slot(15, 10), '00000000-0000-0000-0000-0000000001f4');
+  raise exception 'FAIL: a page with the old time changed the technician at a time it never showed';
+exception when others then if sqlerrm not like 'time changed%' then raise; end if; end $$;
+select public.office_assign('60000000-0000-0000-0000-000000000221', '00000000-0000-0000-0000-0000000001f5', null, pg_temp.slot(15, 13), '00000000-0000-0000-0000-0000000001f4');
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select status = 'requested' and pro_id = '00000000-0000-0000-0000-0000000001f5' from public.bookings where id = '60000000-0000-0000-0000-000000000220')
+    and (select status = 'confirmed' and pro_id = '00000000-0000-0000-0000-0000000001f5' and starts_at = pg_temp.slot(15, 13) from public.bookings where id = '60000000-0000-0000-0000-000000000221'),
+  'a suspended profile confirms no visit; a page that is out of date neither replaces the technician nor keeps a time it did not show (0074)');
+-- 0074 (review 8): a technician leaves while a request of theirs is closing (21e: nobody confirmed it an hour before):
+-- it closes now, as booking_upkeep would, instead of going back to the office; a later request goes back as before
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at) values
+ ('60000000-0000-0000-0000-000000000222', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f4', '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'requested', 'client', 350, '59 Main St, San Mateo, CA 94401', pg_temp.slot(16, 10));
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+select public.company_remove_member('10000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-0000000001f4');
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select status = 'cancelled' and pro_id = '00000000-0000-0000-0000-0000000001f4' from public.bookings where id = '60000000-0000-0000-0000-00000000021e')
+    and exists (select 1 from public.booking_events where booking_id = '60000000-0000-0000-0000-00000000021e' and type = 'expired')
+    and exists (select 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000001f0' and link = '/orders/60000000-0000-0000-0000-00000000021e'
+      and body like '% did not confirm the visit for % in time, so the request was closed. You can pick another time or another pro.')
+    and (select status = 'assigning' and pro_id is null from public.bookings where id = '60000000-0000-0000-0000-000000000222'),
+  'a technician who leaves closes their request nobody confirmed an hour before it; a later one goes back to the office (0074)');
+set session_replication_role = replica;
+insert into public.company_members (company_id, profile_id, role) values ('10000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-0000000001f4', 'technician') on conflict do nothing;
+update public.pros set company_id = '10000000-0000-0000-0000-0000000000f3' where id = '00000000-0000-0000-0000-0000000001f4';
+set session_replication_role = origin;
 -- 0070 (eighth review): a paid invoice stays paid
 select pg_temp.act('00000000-0000-0000-0000-0000000001f2');
 insert into public.invoices (booking_id, created_by, status, items) values ('60000000-0000-0000-0000-0000000001f8', auth.uid(), 'sent',

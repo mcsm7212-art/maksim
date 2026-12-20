@@ -2990,5 +2990,8 @@ const RU: Record<string, string> = {
 "The technician was not changed: the proposed technician cannot take jobs now. Your pro stays the same, and the office can propose someone else.": "Мастер не заменён: предложенный мастер сейчас не может брать заказы. Ваш мастер остаётся, а офис может предложить другого.",
 "Client's time": "Время клиента",
 "Another time (empty: the client's time)": "Другое время (пусто — время клиента)",
+"The visit time changed meanwhile. Check the new time and save again.": "Время визита за это время изменилось. Проверьте новое время и сохраните ещё раз.",
+"This visit changed meanwhile: another technician is on it now. Check it and save again.": "Визит за это время изменился: на нём уже другой мастер. Проверьте и сохраните ещё раз.",
+"The visit cannot be confirmed: this profile is not approved now, so it takes no new visits. A company office can propose another technician to the client.": "Визит нельзя подтвердить: профиль сейчас не одобрен, поэтому новые визиты ему недоступны. Офис компании может предложить клиенту другого мастера.",
 };
 export default RU;

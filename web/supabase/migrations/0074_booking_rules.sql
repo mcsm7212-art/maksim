@@ -209,14 +209,14 @@ begin
 end;
 $$;
 
--- The area of an address, for the pro before confirming: a known town (bay_town) and the state and ZIP at the end
--- ("Apt 4, 123 Main St, San Mateo, CA 94401" gives "San Mateo, CA 94401"); without a known town, the state and ZIP
--- ("One Embarcadero Center, CA 94111" gives "CA 94111"), else just "CA". Nothing else of what was typed ever shows:
--- any other words could be a street, a unit or a gate code. Never empty for an address that is not (an empty one
--- means "no address").
+-- The area of an address, for the pro before confirming: a known town (bay_town) and the state and ZIP right after it
+-- ("Apt 4, 123 Main St, San Mateo, CA 94401" gives "San Mateo, CA 94401"; what follows them, such as a gate code, is
+-- not read); without a known town, the state and ZIP that end the address in pieces of their own ("One Embarcadero
+-- Center, CA 94111" gives "CA 94111"), else just "CA". Nothing else of what was typed ever shows: any other words
+-- could be a street, a unit or a gate code. Never empty for an address that is not (an empty one means "no address").
 create or replace function public.address_area(a text) returns text
 language plpgsql immutable set search_path = public as $$
-declare s text := btrim(regexp_replace(coalesce(a, ''), '\s+', ' ', 'g')); p text[]; w text[]; i int; j int; k int; n int;
+declare s text := btrim(regexp_replace(coalesce(a, ''), '\s+', ' ', 'g')); p text[]; w text[]; i int; j int; k int; n int; np int;
   tail text := ''; wtail text := ''; head text; town text; z text; zs text[];
   st constant text := '(ca|calif\.?|california)';
   zip constant text := '9\d{4}(-\d{4})?';
@@ -231,24 +231,21 @@ begin
   s := btrim(regexp_replace(s, '([\s,]+(usa|u\.s\.a\.?|us|u\.s\.|united states( of america)?))+[\s,.]*$', '', 'i'));
   -- the state and ZIP written together ("CA94401") are read as two words
   s := regexp_replace(s, '\m(ca|calif\.?|california)(9\d{4})', '\1 \2', 'gi');
-  p := regexp_split_to_array(s, '\s*,\s*'); i := array_length(p, 1);
-  -- the end: country, state, ZIP, in any order of pieces ("…, CA 94401, USA", "…, CA, 94401")
-  while i >= 1 and (p[i] = '' or p[i] ~* country or p[i] ~* ('^' || st || '$') or p[i] ~* ('^(' || st || '\s*)?' || zip || '$')) loop
-    if p[i] <> '' and p[i] !~* country then tail := btrim(p[i] || ' ' || tail); end if;
-    i := i - 1;
-  end loop;
-  if i >= 1 then
-    -- the state and ZIP written in the same piece as the town ("San Mateo CA 94401", "… St San Mateo CA")
-    w := regexp_split_to_array(p[i], ' '); n := array_length(w, 1);
+  p := regexp_split_to_array(s, '\s*,\s*'); np := array_length(p, 1);
+  -- The town: the last piece that names a known town, from the end of the address. It is the whole piece ("…, San
+  -- Mateo, CA"), or right after the street in one piece ("123 Main St San Mateo"), also with a unit between them ("123
+  -- Main St Apt 4 San Mateo") or a unit at the start of the piece ("123 Main St, Apt 4 San Mateo CA 94401"); the state
+  -- and ZIP may end the same piece ("San Mateo CA 94401"). Pieces after the town that hold anything else ("…, CA 94401,
+  -- gate code CA 91234") are skipped: the town found before them is the area.
+  i := np;
+  while town is null and i >= 1 loop
+    w := regexp_split_to_array(p[i], ' '); n := array_length(w, 1); wtail := '';
     while n >= 2 and (w[n] ~* country or w[n] ~* ('^' || st || '$') or w[n] ~* ('^' || zip || '$')) loop
       if w[n] !~* country then wtail := btrim(w[n] || ' ' || wtail); end if;
       n := n - 1;
     end loop;
     head := array_to_string(w[1:n], ' ');
-    -- the town: the whole piece ("…, San Mateo, CA"), or right after the street in one piece ("123 Main St San Mateo"),
-    -- also with a unit between them ("123 Main St Apt 4 San Mateo")
     town := public.bay_town(head);
-    -- a unit at the start of the town's piece ("123 Main St, Apt 4 San Mateo CA 94401")
     if town is null then
       k := case when w[1] ~ '^#\S+$' then 2 when n >= 3 and w[1] ~* unit then 3 else 0 end;
       if k > 0 then town := public.bay_town(array_to_string(w[k:n], ' ')); end if;
@@ -262,11 +259,27 @@ begin
       end if;
       j := j + 1;
     end loop;
-    -- five digits at the end of a piece count as a ZIP only with the state or after a known town ("gate 91234" is not)
-    if wtail ~* ('(^| )' || st || '( |$)') or town is not null then tail := btrim(wtail || ' ' || tail); end if;
+    if town is null then i := i - 1; end if;
+  end loop;
+  if town is not null then
+    -- the town's state and ZIP: at the end of its piece, then in the pieces right after it that hold only those
+    -- ("…, San Mateo, CA, 94401", "…, San Mateo, CA 94401, USA"); five digits there are a ZIP after a known town
+    tail := wtail; j := i + 1;
+    while j <= np and (p[j] = '' or p[j] ~* country or p[j] ~* ('^' || st || '$') or p[j] ~* ('^(' || st || '\s*)?' || zip || '$')) loop
+      if p[j] <> '' and p[j] !~* country then tail := btrim(tail || ' ' || p[j]); end if;
+      j := j + 1;
+    end loop;
+  else
+    -- No known town: the pieces at the very end that hold nothing but the state and ZIP, in any order ("…, CA 94401,
+    -- USA", "…, CA, 94401"), and five digits only with the state ("…, gate code, 91234" is no ZIP). A state and number
+    -- in a piece with other words need a known town before them ("…, gate code CA 91234" is not an area).
+    i := np;
+    while i >= 1 and (p[i] = '' or p[i] ~* country or p[i] ~* ('^' || st || '$') or p[i] ~* ('^(' || st || '\s*)?' || zip || '$')) loop
+      if p[i] <> '' and p[i] !~* country then tail := btrim(p[i] || ' ' || tail); end if;
+      i := i - 1;
+    end loop;
+    if tail !~* ('(^| )' || st || '( |$)') then tail := ''; end if;
   end if;
-  -- the same for five digits in a piece of their own ("…, gate code, 91234"): with the state or a known town only
-  if town is null and tail !~* ('(^| )' || st || '( |$)') then tail := ''; end if;
   -- the end as "CA 94401": the state written one way, and one ZIP, its five digits only (a ZIP+4 can point at one
   -- building). With the state, the ZIP is the number written right after it: a number before the state is not one
   -- ("…, gate code, 91234, CA 94401" shows "CA 94401"). Without the state (after a known town), the only number there:
@@ -370,6 +383,11 @@ begin
      or (new_status = 'in_progress' and b.status not in ('confirmed', 'on_the_way'))
      or (new_status = 'done' and b.status <> 'in_progress') then
     raise exception 'step changed: the job is now %', b.status;
+  end if;
+  -- A profile that was not approved (suspended) takes no new visit: its page is hidden. The request closes by itself
+  -- an hour before the visit, or a company office proposes another technician to the client.
+  if new_status = 'confirmed' and exists (select 1 from public.pros p where p.id = b.pro_id and p.status = 'suspended') then
+    raise exception 'technician unavailable: this profile cannot take new visits now';
   end if;
   if new_status = 'confirmed' and b.starts_at is not null then
     -- The confirm is for the time the pro saw: the client may have moved the visit meanwhile (a page from before this
@@ -542,9 +560,13 @@ grant execute on function public.answer_swap(uuid, boolean, uuid) to authenticat
 -- * the same technician again only with a new arrival time (the office agreed one with the client): the time changes,
 --   the technician stays, and both hear the new time;
 -- * the client and the technician hear the arrival time, and the order opens from the note (it said only "assigned");
--- * a proposal to the client opens their order, where they answer it.
+-- * a proposal to the client opens their order, where they answer it;
+-- * a page that is out of date changes nothing: the technician it showed (seen_pro) and the time it showed must still
+--   be the visit's own (another office user may have assigned the visit meanwhile).
 drop function if exists public.office_assign(uuid, uuid, timestamptz);
-create or replace function public.office_assign(b_id uuid, new_pro uuid, new_start timestamptz, seen_start timestamptz default null) returns text
+drop function if exists public.office_assign(uuid, uuid, timestamptz, timestamptz);
+create or replace function public.office_assign(b_id uuid, new_pro uuid, new_start timestamptz, seen_start timestamptz default null,
+  seen_pro text default null) returns text
 language plpgsql security definer set search_path = public as $$
 declare b public.bookings; tech_name text; old_name text; co text; waits boolean; same boolean; t timestamptz;
 begin
@@ -555,6 +577,12 @@ begin
   if b.status in ('done', 'cancelled') then raise exception 'this job is closed'; end if;
   -- The technician on the way or at work stays: a change then put the job back to "confirmed" in the middle of the visit.
   if b.status in ('on_the_way', 'in_progress') then raise exception 'too late to change the technician: the visit is under way'; end if;
+  -- The technician the page showed (seen_pro: '' for none; a page from before this rule sends nothing): another office
+  -- user, or the client's yes to a proposal, may have changed it since, and a save from the old page would undo that
+  -- unseen (two managers assigning the same waiting visit: the second one replaced the first one's technician).
+  if seen_pro is not null and coalesce(b.pro_id::text, '') <> seen_pro then
+    raise exception 'technician changed: another technician is on this visit now';
+  end if;
   if not exists (select 1 from public.pros p where p.id = new_pro and p.company_id = b.company_id) then
     raise exception 'technician is not on this company team';
   end if;
@@ -605,6 +633,10 @@ begin
         raise exception 'too late to confirm: the request closed an hour before the visit';
       end if;
     end if;
+    -- Any other visit keeps its time too only as the page showed it (another office user may have set a new one).
+    if b.starts_at is not null and (new_start is null or new_start = b.starts_at) and seen_start is not null and seen_start <> b.starts_at then
+      raise exception 'time changed: the visit time changed meanwhile';
+    end if;
     if public.pro_busy_at(new_pro, coalesce(new_start, b.starts_at)) then
       raise exception 'technician busy: % has that time blocked in their calendar', tech_name;
     end if;
@@ -641,8 +673,58 @@ begin
   return case when b.pro_id is null then 'assigned' else 'reassigned' end;
 end;
 $$;
-revoke execute on function public.office_assign(uuid, uuid, timestamptz, timestamptz) from public, anon;
-grant execute on function public.office_assign(uuid, uuid, timestamptz, timestamptz) to authenticated, service_role;
+revoke execute on function public.office_assign(uuid, uuid, timestamptz, timestamptz, text) from public, anon;
+grant execute on function public.office_assign(uuid, uuid, timestamptz, timestamptz, text) to authenticated, service_role;
+
+-- A technician leaves the company (as in 0069): their open visits go back to the office, except a request nobody
+-- confirmed an hour before its time. That one closes now, as booking_upkeep closes it within 15 minutes: back with the
+-- office as a visit waiting for a technician, it could still be confirmed at its old time.
+create or replace function public.company_remove_member(cid uuid, member uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare my_role text; their_role text; cname text; who text; r record;
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  select role into their_role from public.company_members where company_id = cid and profile_id = member;
+  if their_role is null then return; end if;
+  if their_role = 'owner' then raise exception 'The owner cannot leave or be removed.'; end if;
+  if member <> auth.uid() then
+    select role into my_role from public.company_members where company_id = cid and profile_id = auth.uid();
+    if my_role is null or my_role = 'technician' or (my_role = 'manager' and their_role <> 'technician') then
+      raise exception 'not allowed';
+    end if;
+  end if;
+  select name into cname from public.companies where id = cid;
+  select coalesce(p.display_name, nullif(pr.full_name, ''), 'A team member') into who
+    from public.profiles pr left join public.pros p on p.id = pr.id where pr.id = member;
+
+  delete from public.company_members where company_id = cid and profile_id = member;
+  update public.pros set company_id = null where id = member and company_id = cid;
+
+  -- The rows are locked first: a job the client cancels at this moment stays cancelled.
+  for r in select id, client_id, status, starts_at from public.bookings
+           where company_id = cid and pro_id = member and status in ('assigning', 'needs_time', 'requested', 'confirmed') for update loop
+    if r.status = 'requested' and r.starts_at is not null and r.starts_at <= now() + interval '1 hour' then
+      update public.bookings set status = 'cancelled', swap_proposed_pro = null where id = r.id;
+      insert into public.booking_events (booking_id, actor_id, type, payload) values (r.id, null, 'expired', jsonb_build_object('starts_at', r.starts_at));
+      perform public.notify(r.client_id, format('%s did not confirm the visit for %s in time, so the request was closed. You can pick another time or another pro.',
+        coalesce(public.public_name(member), 'The pro'), public.pacific_stamp(r.starts_at)), '/orders/' || r.id);
+      continue;
+    end if;
+    update public.bookings set pro_id = null, status = 'assigning', chosen_by = 'office', swap_proposed_pro = null where id = r.id;
+    insert into public.booking_events (booking_id, actor_id, type, payload)
+      values (r.id, auth.uid(), 'tech_left', jsonb_build_object('from', member));
+    perform public.notify(r.client_id, format('Your technician is no longer with %s. The office will assign another one and confirm the time with you. You can also cancel the visit.', cname), '/orders/' || r.id);
+  end loop;
+  update public.bookings set swap_proposed_pro = null where company_id = cid and swap_proposed_pro = member;
+
+  if member = auth.uid() then
+    perform public.notify(m.profile_id, format('%s left the %s team. Their open visits are back in Open jobs to reassign.', who, cname), '/business#jobs')
+      from public.company_members m where m.company_id = cid and m.role in ('owner', 'manager');
+  else
+    perform public.notify(member, format('You are no longer on the %s team. Company jobs and office chats are closed to you. Your profile, reviews and job count stay yours.', cname), '/account');
+  end if;
+end;
+$$;
 
 -- 8. ----------------------------------------------------------------------------------------------------------------
 alter table public.bookings add column if not exists submit_key uuid;

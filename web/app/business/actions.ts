@@ -20,7 +20,9 @@ function assignError(m: string): string {
   if (m.includes('arrival time:')) return 'Pick the arrival time for the technician.';
   if (m.includes('pick a time in the future')) return 'That arrival time has passed. Pick a time in the future.';
   if (m.includes('too late to confirm')) return 'Too late to confirm the time the client asked for: the request closed an hour before the visit. Set a new arrival time agreed with the client.';
+  if (m.includes('time changed: the visit time changed')) return 'The visit time changed meanwhile. Check the new time and save again.';
   if (m.includes('time changed')) return 'The client moved this visit meanwhile. Check the new time and save again.';
+  if (m.includes('technician changed')) return 'This visit changed meanwhile: another technician is on it now. Check it and save again.';
   if (m.includes('bookings_no_overlap') || m.includes('bookings_no_double')) return 'This technician already has a visit at that time. Pick another time or another technician.';
   if (m.includes('technician busy')) return 'This technician is busy at that time in their own calendar. Pick another time or another technician.';
   if (m.includes('visit is under way')) return 'The visit is under way: the technician cannot be changed now.';
@@ -36,7 +38,9 @@ export async function assign(f: FormData) {
   const sb = await need();
   const t = s(f, 'time');
   // The visit time the office saw: keeping it confirms the client's request only if the client has not moved it since.
-  const { error } = await sb.rpc('office_assign', { b_id: s(f, 'id'), new_pro: s(f, 'pro'), new_start: t ? fromLocal(t) : null, seen_start: s(f, 'seen') || null });
+  // The technician the page showed ('' for none) too: a save from a page that is out of date changes nothing.
+  const { error } = await sb.rpc('office_assign', { b_id: s(f, 'id'), new_pro: s(f, 'pro'), new_start: t ? fromLocal(t) : null, seen_start: s(f, 'seen') || null,
+    seen_pro: f.has('shown') ? s(f, 'shown') : null });
   if (error) redirect(`/business?error=${encodeURIComponent(assignError(error.message))}#jobs`);
   revalidatePath('/business'); revalidatePath('/business/board');
 }

@@ -26,6 +26,7 @@ export function jobStepError(m: string): string {
   if (/time changed: reload/i.test(m)) return 'This page is out of date. Reload it, check the visit time and confirm again.';
   if (/time changed/i.test(m)) return 'The client moved this visit to another time. Check the new time above and confirm again.';
   if (/too late to confirm/i.test(m)) return 'Less than an hour is left before the visit, so the request has closed and can no longer be confirmed. Write to the client in the chat to agree on a new time.';
+  if (/technician unavailable/i.test(m)) return 'The visit cannot be confirmed: this profile is not approved now, so it takes no new visits. A company office can propose another technician to the client.';
   if (/step changed/i.test(m)) return 'This job has changed since the page was opened. Reload the page to see where it stands now.';
   if (/time has passed/i.test(m)) return 'The visit time has already passed, so it cannot be confirmed. Agree on a new time with the client in the chat.';
   if (/too late to cancel/i.test(m)) return 'The work has started, so it can no longer be cancelled here. Write in the chat, or report a problem below.';
