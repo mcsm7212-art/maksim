@@ -1728,7 +1728,9 @@ select pg_temp.ok((select bool_and(public.address_area(a) = e) from (values
     -- review 8: what follows the town's state and ZIP is not read, also a state and a number written there
     ('123 Main St, San Mateo, CA 94401, gate code CA91234', 'San Mateo, CA 94401'), ('123 Main St, San Mateo, CA 94401, gate code, CA 91234', 'San Mateo, CA 94401'),
     ('12 Oak St, San Mateo CA 94401, buzz CA 90210', 'San Mateo, CA 94401'), ('123 Main St, gate code CA 91234', 'CA'),
-    ('123 Main St, San Mateo, CA 94401, gate 1234', 'San Mateo, CA 94401'), ('123 San Mateo Ave, Belmont, CA 94002', 'Belmont, CA 94002')) t(a, e)),
+    ('123 Main St, San Mateo, CA 94401, gate 1234', 'San Mateo, CA 94401'), ('123 San Mateo Ave, Belmont, CA 94002', 'Belmont, CA 94002'),
+    -- review 9: a country after the ZIP in the middle of the address
+    ('123 Main St, San Mateo, CA 94401 USA, gate 1234', 'San Mateo, CA 94401'), ('9 Elm St, SF CA 94110 US, buzz 12', 'San Francisco, CA 94110')) t(a, e)),
   'the area of an address is a known town with the state and ZIP: never a street, a unit or a gate code (0074)');
 -- 0074 (review 6): a visit waiting for a technician keeps the client's time only as the office saw it (the client may
 -- have moved it before its technician left); the hour before a visit closes requests only
@@ -1852,6 +1854,18 @@ set session_replication_role = replica;
 insert into public.company_members (company_id, profile_id, role) values ('10000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-0000000001f4', 'technician') on conflict do nothing;
 update public.pros set company_id = '10000000-0000-0000-0000-0000000000f3' where id = '00000000-0000-0000-0000-0000000001f4';
 set session_replication_role = origin;
+-- 0074 (review 9): a proposal keeps the client's time, so a page that shows an old time proposes nothing
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at) values
+ ('60000000-0000-0000-0000-000000000223', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f4', '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'confirmed', 'client', 350, '60 Main St, San Mateo, CA 94401', pg_temp.slot(17, 10));
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+do $$ begin perform public.office_assign('60000000-0000-0000-0000-000000000223', '00000000-0000-0000-0000-0000000001f5', null, pg_temp.slot(17, 9), '00000000-0000-0000-0000-0000000001f4');
+  raise exception 'FAIL: a page with an old time proposed another technician';
+exception when others then if sqlerrm not like 'time changed%' then raise; end if; end $$;
+select pg_temp.ok(public.office_assign('60000000-0000-0000-0000-000000000223', '00000000-0000-0000-0000-0000000001f5', null, pg_temp.slot(17, 10), '00000000-0000-0000-0000-0000000001f4') = 'proposed',
+  'a proposal from a page with the visit''s own time goes through, one from a page with an old time does not (0074)');
+select pg_temp.act(null); reset role;
 -- 0070 (eighth review): a paid invoice stays paid
 select pg_temp.act('00000000-0000-0000-0000-0000000001f2');
 insert into public.invoices (booking_id, created_by, status, items) values ('60000000-0000-0000-0000-0000000001f8', auth.uid(), 'sent',

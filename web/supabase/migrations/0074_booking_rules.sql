@@ -232,6 +232,10 @@ begin
   -- the state and ZIP written together ("CA94401") are read as two words
   s := regexp_replace(s, '\m(ca|calif\.?|california)(9\d{4})', '\1 \2', 'gi');
   p := regexp_split_to_array(s, '\s*,\s*'); np := array_length(p, 1);
+  -- a country after the state and ZIP inside the address ("…, CA 94401 USA, gate 1234") is not read either
+  for j in 1 .. np loop
+    p[j] := btrim(regexp_replace(p[j], '\s(usa|u\.s\.a\.?|us|u\.s\.|united states( of america)?)$', '', 'i'));
+  end loop;
   -- The town: the last piece that names a known town, from the end of the address. It is the whole piece ("…, San
   -- Mateo, CA"), or right after the street in one piece ("123 Main St San Mateo"), also with a unit between them ("123
   -- Main St Apt 4 San Mateo") or a unit at the start of the piece ("123 Main St, Apt 4 San Mateo CA 94401"); the state
@@ -518,7 +522,7 @@ begin
   end if;
   -- Only a technician of the company that runs the job can be proposed (office_assign checks the same), and not one
   -- suspended since the proposal.
-  if accept and (b.company_id is null or not exists (select 1 from public.pros p where p.id = b.swap_proposed_pro and p.company_id = b.company_id)) then
+  if accept and (b.company_id is null or not exists (select 1 from public.pros p where p.id = b.swap_proposed_pro and p.company_id = b.company_id for share)) then
     raise exception 'not allowed';
   end if;
   if accept and exists (select 1 from public.pros p where p.id = b.swap_proposed_pro and p.status = 'suspended') then
@@ -583,7 +587,9 @@ begin
   if seen_pro is not null and coalesce(b.pro_id::text, '') <> seen_pro then
     raise exception 'technician changed: another technician is on this visit now';
   end if;
-  if not exists (select 1 from public.pros p where p.id = new_pro and p.company_id = b.company_id) then
+  -- The technician's row is held while the job is given (for share): taking them off the team at this moment waits for
+  -- this and then gives the job back to the office, or this waits for the removal and is refused.
+  if not exists (select 1 from public.pros p where p.id = new_pro and p.company_id = b.company_id for share) then
     raise exception 'technician is not on this company team';
   end if;
   select display_name into tech_name from public.pros where id = new_pro;
@@ -596,6 +602,8 @@ begin
 
   if b.pro_id is not null and b.chosen_by = 'client' then
     if same then raise exception 'same technician: pick another technician'; end if;
+    -- The proposal keeps the client's time, so only the time the office saw (the client may have moved the visit).
+    if seen_start is not null and b.starts_at is distinct from seen_start then raise exception 'time changed: the client moved this visit'; end if;
     -- The proposal keeps the client's time: a request nobody confirmed an hour before it is closing.
     if b.status = 'requested' and b.starts_at is not null and b.starts_at <= now() + interval '1 hour' then
       raise exception 'request closed: nobody confirmed this request an hour before the visit';

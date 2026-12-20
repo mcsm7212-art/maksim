@@ -23,6 +23,9 @@
 #    second waits for the first and is refused by the form's key (0074).
 # 11) The pro confirms the visit at the moment the client moves it: the confirm waits for the move and is refused (the
 #    time changed), so the pro never confirms a time they did not see (0074).
+# 12) The office takes a technician off the team at the moment another office user gives them a visit (Codex booking
+#    review 9): the job waits for the removal and is refused; the other way round, the removal waits for the job and
+#    gives it back to the office. A technician who left never keeps a company visit (0074).
 # Each case proves that the two really overlapped: the second session checks, right before its own statement, that the
 # first one still holds its change open, and a third session sees the second one wait for the first one (the first one
 # is among the sessions that block it, pg_blocking_pids). Without that, on a
@@ -258,3 +261,34 @@ grep -q 'time changed' "$T/x" || fail "the pro confirmed while the client moved 
 [ "$(q "select status || ',' || (starts_at = $(at 10 14)) from public.bookings where id = '$B'")" = 'requested,true' ] \
   || fail "the visit is not waiting for the pro at the new time: $(q "select status || ',' || starts_at from public.bookings where id = '$B'")"
 echo "ok  the pro confirms at the moment the client moves the visit: the confirm waits and is refused, the new time waits for the pro (0074)"
+
+# 12) a technician is taken off the team at the moment another office user gives them a visit
+rm -f "$T"/*.pid
+CO=10000000-0000-0000-0000-0000000000f3; OWNER=00000000-0000-0000-0000-0000000001f3; TECH=00000000-0000-0000-0000-0000000001f5
+onteam() { q "set session_replication_role = replica; insert into public.company_members (company_id, profile_id, role) values ('$CO', '$TECH', 'technician') on conflict do nothing; update public.pros set company_id = '$CO', status = 'verified' where id = '$TECH';" >/dev/null; }
+onteam
+W=$(q "set session_replication_role = replica; insert into public.bookings (client_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$UC', '$CO', 'faucet-replacement', 'assigning', 'office', 350, '11 Race St, San Mateo, CA 94401', $(at 12 10)) returning id" | grep -E '^[0-9a-f-]{36}$')
+[ -n "$W" ] || fail "could not make the waiting visit for case 12"
+{ me a; as $OWNER; echo "begin; select public.company_remove_member('$CO', '$TECH'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/y" &
+held a
+{ me b; mid a; as $OWNER; echo "select public.office_assign('$W', '$TECH', null, $(at 12 10), '');"; } | $P >/dev/null 2>"$T/z" &
+waited a b "the job did not wait for the removal" "$T/z"
+wait || true
+grep -q 'NO OVERLAP' "$T/z" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/y" && fail "the removal failed: $(cat "$T/y")"
+grep -q 'not on this company team' "$T/z" || fail "a technician taken off the team got the visit: $(cat "$T/z")"
+[ "$(q "select status || ',' || coalesce(pro_id::text, 'none') from public.bookings where id = '$W'")" = 'assigning,none' ] \
+  || fail "the visit did not stay with the office: $(q "select status || ',' || coalesce(pro_id::text, 'none') from public.bookings where id = '$W'")"
+rm -f "$T"/*.pid
+onteam
+{ me a; as $OWNER; echo "begin; select public.office_assign('$W', '$TECH', null, $(at 12 10), ''); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/y" &
+held a
+{ me b; mid a; as $OWNER; echo "select public.company_remove_member('$CO', '$TECH');"; } | $P >/dev/null 2>"$T/z" &
+waited a b "the removal did not wait for the job" "$T/z"
+wait || true
+grep -q 'NO OVERLAP' "$T/z" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/y" && fail "the job failed: $(cat "$T/y")"
+grep -q 'ERROR' "$T/z" && fail "the removal failed: $(cat "$T/z")"
+[ "$(q "select status || ',' || coalesce(pro_id::text, 'none') from public.bookings where id = '$W'")" = 'assigning,none' ] \
+  || fail "a technician who left kept the visit: $(q "select status || ',' || coalesce(pro_id::text, 'none') from public.bookings where id = '$W'")"
+echo "ok  a technician taken off the team at the moment an office user gives them a visit never keeps it: the job waits and is refused, or the removal waits and gives it back (0074)"
