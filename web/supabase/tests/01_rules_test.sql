@@ -1722,7 +1722,9 @@ select pg_temp.ok((select bool_and(public.address_area(a) = e) from (values
     ('123 Main St, gate code, 91234, CA', 'CA'), ('123 Main St, San Mateo 91234 CA', 'San Mateo, CA'), ('San Mateo, 91234, 94401', 'San Mateo, CA'),
     ('123 Main St, San Mateo, CA 94401 USA', 'San Mateo, CA 94401'), ('123 Main St, San Mateo, CA 94401, USA', 'San Mateo, CA 94401'),
     ('123 Main St, San Mateo CA USA', 'San Mateo, CA'), ('123 Main St, San Mateo, CA 94401 U.S.A.', 'San Mateo, CA 94401'),
-    ('123 Main St, San Mateo, CA 94401, United States', 'San Mateo, CA 94401'), ('USA', 'CA')) t(a, e)),
+    ('123 Main St, San Mateo, CA 94401, United States', 'San Mateo, CA 94401'), ('USA', 'CA'),
+    -- review 7: the state and ZIP written together
+    ('123 Main St, San Mateo, 91234, CA94401', 'San Mateo, CA 94401'), ('123 Main St San Mateo CA94401', 'San Mateo, CA 94401')) t(a, e)),
   'the area of an address is a known town with the state and ZIP: never a street, a unit or a gate code (0074)');
 -- 0074 (review 6): a visit waiting for a technician keeps the client's time only as the office saw it (the client may
 -- have moved it before its technician left); the hour before a visit closes requests only
@@ -1762,6 +1764,38 @@ select pg_temp.ok((select pro_id = '00000000-0000-0000-0000-0000000001f5' and sw
     and exists (select 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000001f4' and link = '/pro'
       and body like '% gave your visit for ' || public.pacific_stamp(pg_temp.slot(12, 15)) || ' to another technician.'),
   'after the client''s yes the new technician opens the job and the one taken off hears it; the proposal opens the order (0074)');
+-- 0074 (review 7): a suspended technician gets no job; a request that is closing gets no proposal and no yes to one
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at, swap_proposed_pro) values
+ ('60000000-0000-0000-0000-00000000021d', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f4', '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'confirmed', 'client', 350, '54 Main St, San Mateo, CA 94401', pg_temp.slot(13, 10), '00000000-0000-0000-0000-0000000001f5'),
+ ('60000000-0000-0000-0000-00000000021e', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f4', '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'requested', 'client', 350, '55 Main St, San Mateo, CA 94401', date_trunc('minute', now()) + interval '40 minutes', '00000000-0000-0000-0000-0000000001f5'),
+ ('60000000-0000-0000-0000-00000000021f', '00000000-0000-0000-0000-0000000001f0', null, '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'assigning', 'office', 350, '56 Main St, San Mateo, CA 94401', pg_temp.slot(13, 14), null);
+set session_replication_role = origin;
+update public.pros set status = 'suspended' where id = '00000000-0000-0000-0000-0000000001f5';
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+do $$ begin perform public.answer_swap('60000000-0000-0000-0000-00000000021d', true, '00000000-0000-0000-0000-0000000001f5');
+  raise exception 'FAIL: the client took a technician suspended since the proposal';
+exception when others then if sqlerrm not like 'technician unavailable%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+do $$ begin perform public.office_assign('60000000-0000-0000-0000-00000000021f', '00000000-0000-0000-0000-0000000001f5', null, pg_temp.slot(13, 14));
+  raise exception 'FAIL: the office gave a job to a suspended technician';
+exception when others then if sqlerrm not like 'technician unavailable%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+update public.pros set status = 'verified' where id = '00000000-0000-0000-0000-0000000001f5';
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+do $$ begin perform public.office_assign('60000000-0000-0000-0000-00000000021e', '00000000-0000-0000-0000-0000000001f5', null, (select starts_at from public.bookings where id = '60000000-0000-0000-0000-00000000021e'));
+  raise exception 'FAIL: the office proposed a technician for a request that is closing';
+exception when others then if sqlerrm not like 'request closed%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+do $$ begin perform public.answer_swap('60000000-0000-0000-0000-00000000021e', true, '00000000-0000-0000-0000-0000000001f5');
+  raise exception 'FAIL: the client took another technician for a request that is closing';
+exception when others then if sqlerrm not like 'request closed%' then raise; end if; end $$;
+select public.answer_swap('60000000-0000-0000-0000-00000000021e', false, '00000000-0000-0000-0000-0000000001f5');
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select pro_id = '00000000-0000-0000-0000-0000000001f4' and swap_proposed_pro = '00000000-0000-0000-0000-0000000001f5' from public.bookings where id = '60000000-0000-0000-0000-00000000021d')
+    and (select pro_id is null and status = 'assigning' from public.bookings where id = '60000000-0000-0000-0000-00000000021f')
+    and (select pro_id = '00000000-0000-0000-0000-0000000001f4' and swap_proposed_pro is null and status = 'requested' from public.bookings where id = '60000000-0000-0000-0000-00000000021e'),
+  'a suspended technician gets no job; a closing request gets no proposal and no yes to one, a no still clears it (0074)');
 -- 0070 (eighth review): a paid invoice stays paid
 select pg_temp.act('00000000-0000-0000-0000-0000000001f2');
 insert into public.invoices (booking_id, created_by, status, items) values ('60000000-0000-0000-0000-0000000001f8', auth.uid(), 'sent',

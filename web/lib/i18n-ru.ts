@@ -2985,5 +2985,10 @@ const RU: Record<string, string> = {
 "{a} gave your visit for {b} to another technician.": "{a} передала ваш визит на {b} другому мастеру.",
 "{a} gave one of your jobs to another technician.": "{a} передала один из ваших заказов другому мастеру.",
 "Technician (keep or change)": "Мастер (оставить или заменить)",
+"This technician cannot take jobs now. Choose another technician.": "Этот мастер сейчас не может брать заказы. Выберите другого мастера.",
+"This request closed an hour before the visit: nobody confirmed it in time. The client gets a notification and can book again.": "Заявка закрылась за час до визита: её никто не подтвердил вовремя. Клиент получит уведомление и сможет записаться снова.",
+"The technician was not changed: the proposed technician cannot take jobs now. Your pro stays the same, and the office can propose someone else.": "Мастер не заменён: предложенный мастер сейчас не может брать заказы. Ваш мастер остаётся, а офис может предложить другого.",
+"Client's time": "Время клиента",
+"Another time (empty: the client's time)": "Другое время (пусто — время клиента)",
 };
 export default RU;

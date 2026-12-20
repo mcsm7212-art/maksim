@@ -25,6 +25,8 @@ function assignError(m: string): string {
   if (m.includes('technician busy')) return 'This technician is busy at that time in their own calendar. Pick another time or another technician.';
   if (m.includes('visit is under way')) return 'The visit is under way: the technician cannot be changed now.';
   if (m.includes('not on this company team')) return 'This technician is not on your team any more.';
+  if (m.includes('technician unavailable')) return 'This technician cannot take jobs now. Choose another technician.';
+  if (m.includes('request closed')) return 'This request closed an hour before the visit: nobody confirmed it in time. The client gets a notification and can book again.';
   if (m.includes('job is closed')) return 'This job is already closed.';
   return 'Could not save. Please try again.';
 }

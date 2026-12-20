@@ -19,7 +19,7 @@ import ProToday from '@/components/ProToday';
 import ProChecks from '@/components/ProChecks';
 import { CITIES } from '@/lib/areas';
 import { noteText } from '@/lib/notes';
-import { swapNote } from '@/lib/orders';
+import { requestClosing, swapNote } from '@/lib/orders';
 import { getLang } from '@/lib/i18n';
 import { makeT, svcName, type T } from '@/lib/i18n-core';
 import { rateClient } from './reviews/actions';
@@ -233,12 +233,12 @@ export default async function Account({ searchParams }: { searchParams: Promise<
             {photosOf(b.id).length > 0 && <JobPhotos photos={photosOf(b.id)} tr={tr} />}
             {photosOf(b.id).some((p: any) => p.public) && <form action={hideJobPhotos} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="booking" value={b.id} />
               <span className="mu xs">{tr('Your pro shows these photos on their page (no faces or addresses).')}</span><button className="btn ghost sm">{tr('Keep them private')}</button></form>}
-            {b.proposed && !['done', 'cancelled', 'on_the_way', 'in_progress'].includes(b.status) && <div className="note">
+            {b.proposed && !['done', 'cancelled', 'on_the_way', 'in_progress'].includes(b.status) && !requestClosing(b) && <div className="note">
               {tr('{company} asks to change your technician to', { company: b.company?.name ?? '' })} <Link href={`/pro/${b.proposed.slug}`}><b>{b.proposed.display_name}</b></Link>.
               <div className="chips" style={{ marginTop: 8 }}>
                 {/* the technician shown here goes along: if the office proposed someone else meanwhile, the answer is not theirs */}
-                <form action={answerSwap}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="shown" value={b.proposed.id} /><input type="hidden" name="accept" value="1" /><button className="btn sm">{tr('Accept')}</button></form>
-                <form action={answerSwap}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="shown" value={b.proposed.id} /><input type="hidden" name="accept" value="0" /><button className="btn ghost sm">{tr('Keep my pro')}</button></form>
+                <form action={answerSwap}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="shown" value={b.proposed.id} /><input type="hidden" name="accept" value="1" />{sp.swap && <input type="hidden" name="clear" value="1" />}<button className="btn sm">{tr('Accept')}</button></form>
+                <form action={answerSwap}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="shown" value={b.proposed.id} /><input type="hidden" name="accept" value="0" />{sp.swap && <input type="hidden" name="clear" value="1" />}<button className="btn ghost sm">{tr('Keep my pro')}</button></form>
               </div></div>}
             {['requested', 'assigning', 'needs_time', 'confirmed'].includes(b.status) && <CancelOrder action={setStatus} id={b.id} label="Cancel" question={tr(b.pro ? 'Cancel this visit? {name} gets a notification right away.' : 'Cancel this request? {name} gets a notification right away.', { name: b.pro?.display_name ?? b.company?.name ?? '' })} />}
             {b.status === 'done' && b.pro && !done.has(b.id) && (

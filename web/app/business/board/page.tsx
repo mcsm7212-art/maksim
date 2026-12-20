@@ -51,6 +51,10 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
   ]);
   // The client picks the time of a job from an accepted quote that has no address yet; an office time would not be kept.
   const clientPicks = (b: any) => Boolean(b.quote_id) && !String(b.address ?? '').trim();
+  // The client's time can be kept (the time field left empty) while it is ahead, and for a request only until an hour
+  // before it (then a new time agreed with the client is needed).
+  const keepable = (b: any) => { const at = b.starts_at ? new Date(b.starts_at).getTime() : 0;
+    return at > Date.now() && !(b.status === 'requested' && at <= Date.now() + 36e5); };
   const unscheduled = (queue ?? []).filter((b: any) => !b.starts_at || (new Date(b.starts_at) >= r.start && new Date(b.starts_at) < r.end));
   const cols = (team ?? []).map((t: any) => ({ t, jobs: (day ?? []).filter((b: any) => b.pro_id === t.id) }));
   const online = (t: any) => t.online_until && new Date(t.online_until) > new Date();
@@ -87,12 +91,14 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
         {unscheduled.map((b: any) => (
           <form key={b.id} action={assign} className="row2" style={{ alignItems: 'end', borderTop: '1px solid var(--line)', paddingTop: 10 }}>
             <input type="hidden" name="id" value={b.id} />
-            {/* the time the office saw: the same time typed in again confirms it only if the client has not moved it */}
+            {/* the time the office saw: keeping it (the time left empty, or typed in again) confirms it only if the client has not moved it */}
             {b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}
-            <span className="sm">{svc(b.service_id)}{b.address ? ` · ${b.address}` : ''}<br /><span className="mu xs">{b.client?.full_name || tr('Client')} · {tr('Preferred')}: {prefLabel(b.day_pref, b.created_at, tr)}</span></span>
+            <span className="sm">{svc(b.service_id)}{b.address ? ` · ${b.address}` : ''}<br /><span className="mu xs">{b.client?.full_name || tr('Client')} · {b.starts_at ? `${tr("Client's time")}: ${slotLabel(b.starts_at, tr).join(' · ')}` : `${tr('Preferred')}: ${prefLabel(b.day_pref, b.created_at, tr)}`}</span></span>
             <span className="chips">
               <select className="inp" name="pro" required defaultValue="" style={{ width: 'auto' }}><option value="" disabled>{tr("Technician…")}</option>{(team ?? []).map((t: any) => <option key={t.id} value={t.id}>{t.display_name}{online(t) ? ` · ${tr('online')}` : ''}</option>)}</select>
-              {clientPicks(b) ? <span className="mu xs">{tr('The client picks the time and address')}</span> : <input className="inp" type="datetime-local" name="time" required style={{ width: 'auto' }} />}
+              {clientPicks(b) ? <span className="mu xs">{tr('The client picks the time and address')}</span>
+                : keepable(b) ? <label className="mu xs">{tr("Another time (empty: the client's time)")} <input className="inp" type="datetime-local" name="time" style={{ width: 'auto' }} /></label>
+                : <input className="inp" type="datetime-local" name="time" required style={{ width: 'auto' }} aria-label={tr('Arrival time')} />}
               <button className="btn sm">{tr("Assign")}</button>
             </span>
           </form>

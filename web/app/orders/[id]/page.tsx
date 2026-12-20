@@ -16,7 +16,7 @@ import SlotPicker from '@/components/SlotPicker';
 import { dayViews, getPro } from '@/lib/data';
 import { getLang, getT } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
-import { orderPhrase, orderSteps, PROBLEM_KINDS, swapNote } from '@/lib/orders';
+import { orderPhrase, orderSteps, PROBLEM_KINDS, requestClosing, swapNote } from '@/lib/orders';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, inlineSlot, slotLabel } from '@/lib/time';
@@ -85,7 +85,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
         <span className={`ostatus ${ph.tone}`}>{tr(ph.text)}</span>
         {role === 'client' && swap && <div className="note" role="alert" style={{ margin: 0 }}>⚠ {tr(swapNote(swap))}</div>}
         {/* the office asks to change the technician the client chose: the note about it opens this page (also by email) */}
-        {role === 'client' && o.proposed && !['done', 'cancelled', 'on_the_way', 'in_progress'].includes(o.status) && <div className="note" style={{ margin: 0 }}>
+        {role === 'client' && o.proposed && !['done', 'cancelled', 'on_the_way', 'in_progress'].includes(o.status) && !requestClosing(o) && <div className="note" style={{ margin: 0 }}>
           {tr('{company} asks to change your technician to', { company: o.company?.name ?? '' })} <Link href={`/pro/${o.proposed.slug}`}><b>{o.proposed.display_name}</b></Link>.
           <div className="chips" style={{ marginTop: 8 }}>
             {/* the technician shown here goes along: if the office proposed someone else meanwhile, the answer is not theirs */}

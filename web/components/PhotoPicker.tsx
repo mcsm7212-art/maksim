@@ -8,8 +8,10 @@ import { sendForm } from '@/lib/keep-form';
 import { useT } from './I18n';
 
 /** Picks photos, uploads them right away, and puts their URLs into hidden inputs named `name`. */
-export default function PhotoPicker({ name, max = 1, prefix, label, onChange, required, draftKey, lazy, saved }: {
+export default function PhotoPicker({ name, max = 1, prefix, label, onChange, required, draftKey, lazy, saved, disabled }: {
   name: string; max?: number; prefix: string; label: string; onChange?: (previews: string[]) => void; required?: boolean; draftKey?: string; lazy?: boolean;
+  /** No new photos meanwhile (the form is being sent). */
+  disabled?: boolean;
   /** Addresses the page already has saved (a form that stays on the page): those leave the picker, so they are not sent twice. */
   saved?: string[];
 }) {
@@ -142,7 +144,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
   return (
     <div className="list" style={{ gap: 8 }} ref={root}>
       <label className="drop">
-        <input type="file" accept="image/*" multiple={max > 1} disabled={max === 1 && busy} onChange={(e) => { pick(e.target.files); e.target.value = ''; }} required={required && !items.some((i) => i.url || i.file)} />
+        <input type="file" accept="image/*" multiple={max > 1} disabled={(max === 1 && busy) || disabled} onChange={(e) => { pick(e.target.files); e.target.value = ''; }} required={required && !items.some((i) => i.url || i.file)} />
         <span><b>{busy ? t('Uploading…') : label}</b><br /><span className="mu xs">{max > 1 ? t('{n} of up to {max} photos', { n: items.length, max }) : items.length ? t('Tap to replace') : t('JPG or PNG from your phone')}</span></span>
       </label>
       {max > 1 && items.length > 0 && (

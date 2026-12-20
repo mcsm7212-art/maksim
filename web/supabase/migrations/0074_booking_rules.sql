@@ -229,6 +229,8 @@ begin
   if s = '' then return s; end if;
   -- a country at the very end, also with no comma before it ("…, CA 94401 USA"), is never part of the area
   s := btrim(regexp_replace(s, '([\s,]+(usa|u\.s\.a\.?|us|u\.s\.|united states( of america)?))+[\s,.]*$', '', 'i'));
+  -- the state and ZIP written together ("CA94401") are read as two words
+  s := regexp_replace(s, '\m(ca|calif\.?|california)(9\d{4})', '\1 \2', 'gi');
   p := regexp_split_to_array(s, '\s*,\s*'); i := array_length(p, 1);
   -- the end: country, state, ZIP, in any order of pieces ("…, CA 94401, USA", "…, CA, 94401")
   while i >= 1 and (p[i] = '' or p[i] ~* country or p[i] ~* ('^' || st || '$') or p[i] ~* ('^(' || st || '\s*)?' || zip || '$')) loop
@@ -487,13 +489,22 @@ begin
   if b.id is null or b.client_id is distinct from auth.uid() then raise exception 'not allowed'; end if;
   if b.status in ('done', 'cancelled') then raise exception 'this job is closed'; end if;
   if b.status in ('on_the_way', 'in_progress') then raise exception 'too late to change the technician: the visit is under way'; end if;
+  -- A request nobody confirmed an hour before its time is closing (booking_upkeep cancels it): no yes to a new
+  -- technician then (a no only clears the proposal).
+  if accept and b.status = 'requested' and b.starts_at is not null and b.starts_at <= now() + interval '1 hour' then
+    raise exception 'request closed: nobody confirmed this request an hour before the visit';
+  end if;
   if b.swap_proposed_pro is null then raise exception 'no proposal: the office withdrew it or chose another way'; end if;
   if shown_pro is distinct from b.swap_proposed_pro then
     raise exception 'the proposal changed: the office proposed another technician';
   end if;
-  -- Only a technician of the company that runs the job can be proposed (office_assign checks the same).
+  -- Only a technician of the company that runs the job can be proposed (office_assign checks the same), and not one
+  -- suspended since the proposal.
   if accept and (b.company_id is null or not exists (select 1 from public.pros p where p.id = b.swap_proposed_pro and p.company_id = b.company_id)) then
     raise exception 'not allowed';
+  end if;
+  if accept and exists (select 1 from public.pros p where p.id = b.swap_proposed_pro and p.status = 'suspended') then
+    raise exception 'technician unavailable: the proposed technician cannot take jobs now';
   end if;
   if accept and public.pro_busy_at(b.swap_proposed_pro, b.starts_at) then
     raise exception 'technician busy: the proposed technician has that time blocked in their calendar';
@@ -523,7 +534,8 @@ revoke execute on function public.answer_swap(uuid, boolean, uuid) from public, 
 grant execute on function public.answer_swap(uuid, boolean, uuid) to authenticated, service_role;
 
 -- The office assigns, changes or proposes a technician (as in 0069), with these rules added:
--- * not once the visit is under way, and not a technician who blocked that time in their calendar;
+-- * not once the visit is under way, not a technician who blocked that time in their calendar or was suspended, and
+--   no proposal for a request that is closing (nobody confirmed it an hour before the visit);
 -- * keeping the time the client asked for confirms their request (also for a visit waiting for a technician), so only
 --   the time the office saw (seen_start: the client may have moved the visit since the page opened; a page that sends
 --   none counts as one that saw another time) and a request only until it closed an hour before the visit;
@@ -547,12 +559,19 @@ begin
     raise exception 'technician is not on this company team';
   end if;
   select display_name into tech_name from public.pros where id = new_pro;
+  if exists (select 1 from public.pros p where p.id = new_pro and p.status = 'suspended') then
+    raise exception 'technician unavailable: % cannot take jobs now', tech_name;
+  end if;
   select display_name into old_name from public.pros where id = b.pro_id;
   select coalesce(name, 'The office') into co from public.companies where id = b.company_id;
   same := b.pro_id is not null and new_pro = b.pro_id;
 
   if b.pro_id is not null and b.chosen_by = 'client' then
     if same then raise exception 'same technician: pick another technician'; end if;
+    -- The proposal keeps the client's time: a request nobody confirmed an hour before it is closing.
+    if b.status = 'requested' and b.starts_at is not null and b.starts_at <= now() + interval '1 hour' then
+      raise exception 'request closed: nobody confirmed this request an hour before the visit';
+    end if;
     -- The client keeps their time, so the proposed technician must be free then (else the client's yes would fail).
     if public.pro_busy_at(new_pro, b.starts_at) then raise exception 'technician busy: % has that time blocked in their calendar', tech_name; end if;
     if b.starts_at is not null and exists (select 1 from public.bookings o where o.pro_id = new_pro and o.id <> b_id

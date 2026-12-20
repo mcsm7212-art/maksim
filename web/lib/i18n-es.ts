@@ -2985,5 +2985,10 @@ const ES: Record<string, string> = {
 "{a} gave your visit for {b} to another technician.": "{a} pasó su visita del {b} a otro técnico.",
 "{a} gave one of your jobs to another technician.": "{a} pasó uno de sus trabajos a otro técnico.",
 "Technician (keep or change)": "Técnico (mantener o cambiar)",
+"This technician cannot take jobs now. Choose another technician.": "Este técnico no puede tomar trabajos ahora. Elija otro técnico.",
+"This request closed an hour before the visit: nobody confirmed it in time. The client gets a notification and can book again.": "Esta solicitud se cerró una hora antes de la visita: nadie la confirmó a tiempo. El cliente recibe una notificación y puede reservar de nuevo.",
+"The technician was not changed: the proposed technician cannot take jobs now. Your pro stays the same, and the office can propose someone else.": "No se cambió el técnico: el técnico propuesto no puede tomar trabajos ahora. Su profesional sigue siendo el mismo y la oficina puede proponer a otra persona.",
+"Client's time": "Hora del cliente",
+"Another time (empty: the client's time)": "Otra hora (vacío: la hora del cliente)",
 };
 export default ES;

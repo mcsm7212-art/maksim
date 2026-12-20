@@ -32,12 +32,17 @@ export function jobStepError(m: string): string {
   return 'Something went wrong. Please try again.';
 }
 
+/** A request nobody confirmed an hour before its time is closing (the database cancels it): no answer to a proposal. */
+export function requestClosing(b: { status: string; starts_at?: string | null }): boolean {
+  return b.status === 'requested' && Boolean(b.starts_at) && new Date(b.starts_at as string).getTime() <= Date.now() + 36e5;
+}
 /** Why the client's answer to another technician did not go through (the code the answer sends back as ?swap=). */
 export function swapNote(code: string): string {
   return code === 'license' ? 'The technician was not changed: this job needs a CSLB license ($1,000 or more, or a permit), and the proposed technician cannot take licensed work now. Your pro stays the same.'
     : code === 'busy' ? 'The technician was not changed: the proposed technician is busy at that time. Your pro stays the same, and the office can propose someone else.'
     : code === 'late' ? 'The technician was not changed: the visit is already under way. Your pro stays the same.'
     : code === 'changed' ? 'Nothing was changed: the office proposed another technician meanwhile. See the new proposal below.'
+    : code === 'gone' ? 'The technician was not changed: the proposed technician cannot take jobs now. Your pro stays the same, and the office can propose someone else.'
     : 'The technician was not changed: the request is no longer open. Your pro stays the same.';
 }
 export const STEPS = ['Price agreed', 'Time picked', 'Visit confirmed', 'Work done', 'Client confirmed'] as const;
