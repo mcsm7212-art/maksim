@@ -47,3 +47,14 @@ export function slotLabel(iso: string, tr: (s: string) => string = (s) => s): [s
   return [day, `${p.h % 12 || 12}:${String(p.min).padStart(2, '0')} ${p.h < 12 ? 'AM' : 'PM'}`];
 }
 export const dateLabel = (iso: string, lang: string = 'en') => new Date(iso).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric', year: 'numeric' });
+/** The preferred day as the client meant it when sending: "tomorrow" counts from the day of the request, not from today
+ *  (a request sent yesterday for "today" shows yesterday's date, so the office sees the wish has passed). */
+export function prefLabel(pref: string | null | undefined, created: string | null | undefined, tr: (s: string, v?: Record<string, string | number>) => string): string {
+  if (!pref) return tr('any day');
+  if (!created) return tr(pref === 'week' ? 'this week' : pref);
+  const c = pacificParts(new Date(created));
+  const day = (add: number) => slotLabel(atPacific(c.y, c.m, c.d + add, 12).toISOString(), tr)[0];
+  if (pref === 'today') return day(0);
+  if (pref === 'tomorrow') return day(1);
+  return `${day(0)} – ${day(6)}`;
+}

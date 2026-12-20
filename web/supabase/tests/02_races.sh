@@ -16,6 +16,13 @@
 # 8) The admin deletes two profiles in one step while the second pro changes to the first one's address (Codex review 21):
 #    the two wait for each other, the database stops one of them (a deadlock), nothing is half done and nobody gets the
 #    address.
+# 9) Two clients ask for the same pro at the same time at the same moment: the second waits for the first and is
+#    refused, so the pro has one visit then (0074); and a client's request for a time an office is just giving the same
+#    pro (an hour into it) waits too and is refused: two-hour visits never overlap.
+# 10) The same request sent twice at the same moment (a second tap, a retry after a lost answer) makes one booking: the
+#    second waits for the first and is refused by the form's key (0074).
+# 11) The pro confirms the visit at the moment the client moves it: the confirm waits for the move and is refused (the
+#    time changed), so the pro never confirms a time they did not see (0074).
 # Each case proves that the two really overlapped: the second session checks, right before its own statement, that the
 # first one still holds its change open, and a third session sees the second one wait for the first one (the first one
 # is among the sessions that block it, pg_blocking_pids). Without that, on a
@@ -26,6 +33,12 @@ P="$1 -tA"
 U1=00000000-0000-0000-0000-0000000002b1; U2=00000000-0000-0000-0000-0000000002b2; U5=00000000-0000-0000-0000-0000000002b5
 U6=00000000-0000-0000-0000-0000000002b6; U7=00000000-0000-0000-0000-0000000002b7; U8=00000000-0000-0000-0000-0000000002b8
 U9=00000000-0000-0000-0000-0000000002b9; UA=00000000-0000-0000-0000-0000000002ba
+# booking cases: two new clients, and Mike from the rules test (he works every day 8 AM to 8 PM; Tom is a demo profile
+# by then, and a demo profile cannot be booked)
+UC=00000000-0000-0000-0000-0000000003c1; UD=00000000-0000-0000-0000-0000000003c2
+MIKE=00000000-0000-0000-0000-0000000000a1
+# a Pacific day d days ahead at hh:00 (a time the calendar offers them)
+at() { echo "((((now() at time zone 'America/Los_Angeles')::date + $1) + time '$2:00') at time zone 'America/Los_Angeles')"; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 as() { echo "select set_config('role', 'authenticated', false); select set_config('request.jwt.claim.sub', '$1', false);"; }
 q() { $P -c "$1"; }
@@ -187,3 +200,61 @@ hs=$(q "select string_agg(handle || '=' || coalesce(pro_id::text, 'none'), ',' o
 if [ -z "$st" ]; then [ "$hs" = "ann-nine=none,bo-ten=none" ] || fail "the deleted profiles' addresses were not kept as retired: $hs"
 else [ -z "$hs" ] || fail "an address was retired or moved although both profiles were kept: $hs"; fi
 echo "ok  the admin deletes two profiles while the second one asks for the first one's address: one is stopped, nothing half done, nobody gets the address (0071)"
+
+# 9) two clients ask for the same pro and time at the same moment; then a request against a time an office is giving
+rm -f "$T"/*.pid
+q "insert into auth.users (id, email, raw_user_meta_data) values ('$UC', 'c-race1@x', '{}'), ('$UD', 'c-race2@x', '{}');" >/dev/null
+book() { echo "insert into public.bookings (client_id, pro_id, service_id, chosen_by, starts_at, address${4:-}) values ('$1', '$2', 'faucet-replacement', 'client', $3, '9 Race St, San Mateo, CA 94401'${5:-});"; }
+{ me a; as $UC; echo "begin;"; book $UC $MIKE "$(at 9 14)"; echo "select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/q" &
+held a
+{ me b; mid a; as $UD; book $UD $MIKE "$(at 9 14)"; } | $P >/dev/null 2>"$T/r" &
+waited a b "the second request did not wait for the first one" "$T/r"
+wait || true
+grep -q 'NO OVERLAP' "$T/r" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/q" && fail "the first request failed: $(cat "$T/q")"
+grep -qE 'bookings_no_double|bookings_no_overlap' "$T/r" || fail "the second request at the same time was not refused: $(cat "$T/r")"
+[ "$(q "select count(*) || ',' || min(client_id::text) from public.bookings where pro_id = '$MIKE' and starts_at = $(at 9 14) and status not in ('cancelled', 'done')")" = "1,$UC" ] \
+  || fail "the pro got two visits at one time"
+rm -f "$T"/*.pid
+{ me a; echo "begin; insert into public.bookings (client_id, pro_id, chosen_by, status, starts_at, address) values ('$UC', '$MIKE', 'office', 'confirmed', $(at 9 11), '10 Race St, San Mateo, CA 94401'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/s" &
+held a
+{ me b; mid a; as $UD; book $UD $MIKE "$(at 9 10)"; } | $P >/dev/null 2>"$T/t" &
+waited a b "the request did not wait for the office's visit" "$T/t"
+wait || true
+grep -q 'NO OVERLAP' "$T/t" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/s" && fail "the office's visit failed: $(cat "$T/s")"
+grep -q 'bookings_no_overlap' "$T/t" || fail "a request overlapping a visit given at the same moment was not refused: $(cat "$T/t")"
+[ "$(q "select count(*) from public.bookings where pro_id = '$MIKE' and starts_at in ($(at 9 10), $(at 9 11)) and status not in ('cancelled', 'done')")" = 1 ] \
+  || fail "two overlapping visits of one pro"
+echo "ok  two requests for the same pro and time at the same moment: the second waits and is refused; a request overlapping a visit an office is giving is refused too (0074)"
+
+# 10) the same request sent twice at the same moment (the form's key; the times differ, so only the key can stop it)
+rm -f "$T"/*.pid
+K=00000000-0000-0000-0000-0000000c1a5e
+{ me a; as $UC; echo "begin;"; book $UC $MIKE "$(at 11 10)" ", submit_key" ", '$K'"; echo "select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/u" &
+held a
+{ me b; mid a; as $UC; book $UC $MIKE "$(at 11 12)" ", submit_key" ", '$K'"; } | $P >/dev/null 2>"$T/v" &
+waited a b "the second send did not wait for the first one" "$T/v"
+wait || true
+grep -q 'NO OVERLAP' "$T/v" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/u" && fail "the first send failed: $(cat "$T/u")"
+grep -q 'bookings_submit_key' "$T/v" || fail "the second send of the same form was not refused: $(cat "$T/v")"
+[ "$(q "select count(*) from public.bookings where client_id = '$UC' and submit_key = '$K'")" = 1 ] || fail "one form made two bookings"
+echo "ok  the same request sent twice at the same moment makes one booking: the second waits and is refused by the form's key (0074)"
+
+# 11) the pro confirms at the moment the client moves the visit
+rm -f "$T"/*.pid
+{ as $UD; book $UD $MIKE "$(at 10 10)"; } | $P >/dev/null
+B=$(q "select id from public.bookings where client_id = '$UD' and pro_id = '$MIKE' and starts_at = $(at 10 10)")
+[ -n "$B" ] || fail "could not make the request for case 11"
+{ me a; as $UD; echo "begin; select public.reschedule_booking('$B', $(at 10 14)); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $MIKE; echo "select public.set_booking_status('$B', 'confirmed', $(at 10 10));"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the confirm did not wait for the move" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the move failed: $(cat "$T/w")"
+grep -q 'time changed' "$T/x" || fail "the pro confirmed while the client moved the visit: $(cat "$T/x")"
+[ "$(q "select status || ',' || (starts_at = $(at 10 14)) from public.bookings where id = '$B'")" = 'requested,true' ] \
+  || fail "the visit is not waiting for the pro at the new time: $(q "select status || ',' || starts_at from public.bookings where id = '$B'")"
+echo "ok  the pro confirms at the moment the client moves the visit: the confirm waits and is refused, the new time waits for the pro (0074)"

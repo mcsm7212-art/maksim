@@ -128,6 +128,8 @@ export interface Pro {
   jobs: number;
   skills: SkillScores | null; // averages 1..5
   services: ProService[];
+  /** Jobs the pro turned off in their list (an old link to one of them books nothing). */
+  servicesOff?: string[];
   reviews: Review[];
   /** weekday 0..6, hours "08:00" */
   availability: { weekday: number; start: string; end: string }[];

@@ -9,7 +9,7 @@ import { getMe } from '@/lib/auth';
 import { serviceById, TRADE_KEYS } from '@/lib/catalog';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { dateLabel, slotLabel } from '@/lib/time';
+import { dateLabel, pacificParts, prefLabel, slotLabel } from '@/lib/time';
 import { setStatus } from '../account/actions';
 import AutoRefresh from '@/components/AutoRefresh';
 import { addTechnician, answerManager, assign, inviteManager, inviteTechnician, leaveOffice, removeMember } from './actions';
@@ -30,6 +30,21 @@ const prefillOf = (v: unknown) => {
 
 export default async function Business({ searchParams }: { searchParams: Promise<{ error?: string; joined?: string; removed?: string; manager?: string }> }) {
   const tr = await getT(); const lang = await getLang();
+  // The arrival-time field cannot go back in time (Bay Area clock, as the database checks it).
+  const np = pacificParts(new Date()); const pad = (n: number) => String(n).padStart(2, '0');
+  const nowLocal = `${np.y}-${pad(np.m)}-${pad(np.d)}T${pad(np.h)}:${pad(np.min)}`;
+  // When a job's card asks the office for an arrival time: the job has none, its time has passed (a technician left and
+  // the old time went by), or it is a request nobody confirmed an hour before its time (closed: the time the client
+  // asked for can no longer be confirmed, only a new one agreed with the client). A proposal to the client keeps the
+  // client's time; a job from a quote waits for the client's own time and address.
+  const timing = (b: any) => {
+    const at = b.starts_at ? new Date(b.starts_at).getTime() : 0; const now = Date.now();
+    const passed = Boolean(b.starts_at) && at <= now;
+    const late = b.status === 'requested' && Boolean(b.starts_at) && !passed && at <= now + 36e5;
+    const byClient = Boolean(b.pro) && b.chosen_by === 'client';
+    const clientPicks = !b.starts_at && Boolean(b.quote_id) && !String(b.address ?? '').trim();
+    return { passed, late, byClient, clientPicks, askTime: !clientPicks && !byClient && (!b.starts_at || passed || late) };
+  };
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr("Business")}</h2><p className="mu">{tr("Demo mode: the business office turns on when the database is connected.")}</p></div></section>;
   const me = await getMe();
   if (!me) redirect('/login?next=/business');
@@ -84,31 +99,33 @@ export default async function Business({ searchParams }: { searchParams: Promise
       {(() => { const un = bookings.filter((b: any) => !b.pro_id).length; const rq = bookings.filter((b: any) => b.pro_id && b.status === 'requested').length;
         return (un > 0 || rq > 0) && <p className="sm" style={{ margin: '-4px 0 10px' }}>{un > 0 && <span className="badge p">{tr('Unassigned')}: {un}</span>} {rq > 0 && <span className="badge cu">{tr('To confirm')}: {rq}</span>}</p>; })()}
       <div className="list">
-        {[...bookings].sort((x: any, y: any) => (x.pro_id ? (x.status === 'requested' ? 1 : 2) : 0) - (y.pro_id ? (y.status === 'requested' ? 1 : 2) : 0)).map((b: any) => (
+        {[...bookings].sort((x: any, y: any) => (x.pro_id ? (x.status === 'requested' ? 1 : 2) : 0) - (y.pro_id ? (y.status === 'requested' ? 1 : 2) : 0)).map((b: any) => { const tm = timing(b); return (
           <div key={b.id} className="card formcard">
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
               <span><span className="status">{tr(STATUS[b.status] ?? b.status)}</span>
                 <h3 style={{ margin: '4px 0' }}>{svcName(serviceById(b.service_id ?? ''), lang) || tr('Estimate visit')}</h3>
-                <span className="mu sm">{b.starts_at ? slotLabel(b.starts_at, tr).join(' · ') : `${tr('Preferred')}: ${tr(b.day_pref === 'week' ? 'this week' : b.day_pref ?? 'any day')}`} · {b.address} · {b.client?.full_name || tr('Client')}{b.client?.phone ? ` · ${b.client.phone}` : ''}</span>
+                <span className="mu sm">{b.starts_at ? slotLabel(b.starts_at, tr).join(' · ') : `${tr('Preferred')}: ${prefLabel(b.day_pref, b.created_at, tr)}`}{b.address ? ` · ${b.address}` : ''}{b.address && ['assigning', 'needs_time', 'requested'].includes(b.status) ? ` (${tr('area: the exact address once the visit is confirmed')})` : ''} · {b.client?.full_name || tr('Client')}{b.client?.phone ? ` · ${b.client.phone}` : ''}</span>
                 {b.notes && <span className="mu xs" style={{ display: 'block' }}>“{b.notes}”</span>}</span>
               <span className="sm">{b.pro ? <>{tr('Tech:')} <b>{b.pro.display_name}</b><br /><span className="mu xs">{tr(b.chosen_by === 'client' ? 'Chosen by client: changes need their OK' : 'Assigned by office')}</span></> : <span className="badge p">{tr("Unassigned")}</span>}</span>
             </div>
-            {b.proposed && <div className="note">{tr('Waiting for the client to approve {name}.', { name: b.proposed.display_name })}</div>}
-            <form action={assign} className="row2" style={{ alignItems: 'end' }}>
+            {b.proposed && !['on_the_way', 'in_progress'].includes(b.status) && <div className="note">{tr('Waiting for the client to approve {name}.', { name: b.proposed.display_name })}</div>}
+            {tm.late && <p className="note sm">{tr('Less than an hour is left before the visit, so the time the client asked for can no longer be confirmed. The request closes by itself, and the client hears it.')}</p>}
+            {['on_the_way', 'in_progress'].includes(b.status) ? <p className="mu xs">{tr('The visit is under way: the technician cannot be changed now.')}</p> : tm.late && tm.byClient ? null : <form action={assign} className="row2" style={{ alignItems: 'end' }}>
               <input type="hidden" name="id" value={b.id} />
+              {b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}
               <label className="f">{tr(b.pro ? (b.chosen_by === 'client' ? 'Propose another technician' : 'Change technician') : 'Assign technician')}
                 <select className="inp" name="pro" required defaultValue="">
                   <option value="" disabled>{tr("Choose…")}</option>
-                  {techs.filter((t) => t.id !== b.pro?.id).map((t) => <option key={t.id} value={t.id}>{t.display_name}{t.online_until && new Date(t.online_until) > new Date() ? ` · ${tr('online')}` : ''}</option>)}
+                  {/* the technician on the visit stays on the list only with a new arrival time (the time changes, the technician stays) */}
+                  {techs.filter((t) => t.id !== b.pro?.id || tm.askTime).map((t) => <option key={t.id} value={t.id}>{t.display_name}{t.id === b.pro?.id ? ` · ${tr('on this visit now')}` : ''}{t.online_until && new Date(t.online_until) > new Date() ? ` · ${tr('online')}` : ''}</option>)}
                 </select></label>
-              {!b.starts_at && (b.quote_id && !String(b.address ?? '').trim()
-                ? <span className="mu xs">{tr('The client picks the time and address')}</span>
-                : <label className="f">{tr("Arrival time")}<input className="inp" type="datetime-local" name="time" /></label>)}
+              {tm.clientPicks ? <span className="mu xs">{tr('The client picks the time and address')}</span>
+                : tm.askTime && <label className="f">{tr(tm.passed ? 'New arrival time (the old one has passed)' : tm.late ? 'New arrival time (agreed with the client)' : 'Arrival time')}<input className="inp" type="datetime-local" name="time" required min={nowLocal} /></label>}
               <button className="btn">{tr(b.pro && b.chosen_by === 'client' ? 'Send proposal' : 'Save')}</button>
-            </form>
-            {b.status === 'requested' && b.pro && <ActionForm action={setStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value="confirmed" /><button className="btn ghost sm">{tr("Confirm for the technician")}</button></ActionForm>}
+            </form>}
+            {b.status === 'requested' && b.pro && !tm.late && <ActionForm action={setStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value="confirmed" />{b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}<button className="btn ghost sm">{tr("Confirm for the technician")}</button></ActionForm>}
           </div>
-        ))}
+        ); })}
         {!bookings.length && <div className="card empty">{tr("No open jobs.")}</div>}
       </div>
 

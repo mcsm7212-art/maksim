@@ -23,10 +23,18 @@ export function jobStepError(m: string): string {
   if (/job is closed/i.test(m)) return 'This job is already closed.';
   if (/not picked a time/i.test(m)) return 'The client has not picked a time yet.';
   if (/assign a technician/i.test(m)) return 'Assign a technician to this job first.';
+  if (/time changed: reload/i.test(m)) return 'This page is out of date. Reload it, check the visit time and confirm again.';
+  if (/time changed/i.test(m)) return 'The client moved this visit to another time. Check the new time above and confirm again.';
+  if (/too late to confirm/i.test(m)) return 'Less than an hour is left before the visit, so the request has closed and can no longer be confirmed. Write to the client in the chat to agree on a new time.';
+  if (/step changed/i.test(m)) return 'This job has changed since the page was opened. Reload the page to see where it stands now.';
+  if (/time has passed/i.test(m)) return 'The visit time has already passed, so it cannot be confirmed. Agree on a new time with the client in the chat.';
+  if (/too late to cancel/i.test(m)) return 'The work has started, so it can no longer be cancelled here. Write in the chat, or report a problem below.';
   return 'Something went wrong. Please try again.';
 }
 
 export const STEPS = ['Price agreed', 'Time picked', 'Visit confirmed', 'Work done', 'Client confirmed'] as const;
+/** A request sent from the booking form has no agreed price yet: the pro's quote comes at or before the visit. */
+export const REQUEST_STEPS = ['Request sent', 'Visit confirmed', 'Work done', 'Client confirmed'] as const;
 /** How many of STEPS are complete. */
 export function stepIndex(b: OrderLike & { quote_id?: string | null }): number {
   const order = ['needs_time', 'requested', 'confirmed', 'on_the_way', 'in_progress', 'done'];
@@ -34,6 +42,12 @@ export function stepIndex(b: OrderLike & { quote_id?: string | null }): number {
   if (b.status === 'done') return b.client_confirmed_at ? 5 : 4;
   if (i < 0) return 0;
   return [1, 2, 3, 3, 3][i] ?? 0;
+}
+/** The steps this order really goes through and how many are complete: "Price agreed" only after a quote was accepted. */
+export function orderSteps(b: OrderLike & { quote_id?: string | null }, priced: boolean): { steps: readonly string[]; at: number } {
+  if (priced || b.quote_id) return { steps: STEPS, at: stepIndex(b) };
+  const at = b.status === 'done' ? (b.client_confirmed_at ? 4 : 3) : ['confirmed', 'on_the_way', 'in_progress'].includes(b.status) ? 2 : 1;
+  return { steps: REQUEST_STEPS, at };
 }
 
 export type QuoteLine = { kind: 'labor' | 'material' | 'trip' | 'urgent' | 'discount' | 'other'; label: string; amount: number };

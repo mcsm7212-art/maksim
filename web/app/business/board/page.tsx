@@ -9,7 +9,7 @@ import { getMe } from '@/lib/auth';
 import { serviceById } from '@/lib/catalog';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { atPacific, pacificParts, slotLabel } from '@/lib/time';
+import { atPacific, pacificParts, prefLabel, slotLabel } from '@/lib/time';
 import AutoRefresh from '@/components/AutoRefresh';
 import { assign } from '../actions';
 
@@ -64,7 +64,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
         <span className="sm">{svc(b.service_id)}</span>
         <span className="mu xs">{b.address}{b.client?.full_name ? ` · ${b.client.full_name}` : ''}{b.client?.phone ? ` · ${b.client.phone}` : ''}</span>
         {['in_progress', 'done'].includes(b.status) && <Link className="xs" href={`/invoice/new?booking=${b.id}`}>{tr('Create invoice')}</Link>}
-        {nx && b.pro_id && <ActionForm action={setStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value={nx[0]} /><button className="btn ghost sm" style={{ padding: '5px 10px' }}>{tr(nx[1])}</button></ActionForm>}
+        {nx && b.pro_id && <ActionForm action={setStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value={nx[0]} />{nx[0] === 'confirmed' && b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}<button className="btn ghost sm" style={{ padding: '5px 10px' }}>{tr(nx[1])}</button></ActionForm>}
       </div>
     );
   };
@@ -84,7 +84,9 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
         {unscheduled.map((b: any) => (
           <form key={b.id} action={assign} className="row2" style={{ alignItems: 'end', borderTop: '1px solid var(--line)', paddingTop: 10 }}>
             <input type="hidden" name="id" value={b.id} />
-            <span className="sm">{svc(b.service_id)}{b.address ? ` · ${b.address}` : ''}<br /><span className="mu xs">{b.client?.full_name || tr('Client')} · {tr('Preferred')}: {tr(b.day_pref === 'week' ? 'this week' : b.day_pref ?? 'any day')}</span></span>
+            {/* the time the office saw: the same time typed in again confirms it only if the client has not moved it */}
+            {b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}
+            <span className="sm">{svc(b.service_id)}{b.address ? ` · ${b.address}` : ''}<br /><span className="mu xs">{b.client?.full_name || tr('Client')} · {tr('Preferred')}: {prefLabel(b.day_pref, b.created_at, tr)}</span></span>
             <span className="chips">
               <select className="inp" name="pro" required defaultValue="" style={{ width: 'auto' }}><option value="" disabled>{tr("Technician…")}</option>{(team ?? []).map((t: any) => <option key={t.id} value={t.id}>{t.display_name}{online(t) ? ` · ${tr('online')}` : ''}</option>)}</select>
               {clientPicks(b) ? <span className="mu xs">{tr('The client picks the time and address')}</span> : <input className="inp" type="datetime-local" name="time" required style={{ width: 'auto' }} />}

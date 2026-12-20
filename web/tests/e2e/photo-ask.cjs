@@ -27,7 +27,7 @@ async function user(b,email,name,mobile){const c=await b.newContext(mobile?{...d
   chk(!row.startsWith('none') && /\|2400(\.00)?\|/.test(row), 'booking keeps the photo and its price: ' + row);
   const cTxt = await c.locator('.refwork').textContent();
   chk(cTxt.includes('50-gallon water heater replacement') && cTxt.includes('$2,400'), 'client order shows the photo job');
-  chk((await c.locator('h2').first().textContent()).includes('50-gallon'), 'order title is the photo job');
+  chk((await c.locator('h1').first().textContent()).includes('50-gallon'), 'order title is the photo job');
   await c.screenshot({ path: __dirname + '/out-ask-order-client.png', fullPage: true });
   // a booking that points at another pro's photo keeps no photo
   const other = sql("select id from pro_photos where pro_id<>(select id from pros where slug='max') limit 1");

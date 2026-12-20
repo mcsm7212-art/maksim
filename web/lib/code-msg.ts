@@ -1,0 +1,22 @@
+// What to tell a guest whose emailed 6-digit code was not sent or did not work: the same words as the sign-in page.
+export const CODE_WAIT = 60; // seconds before a new code can be sent (the mail server allows one a minute)
+export const CODE_LIFE = 60; // minutes a code works (as the email says)
+
+type Tr = (s: string, v?: Record<string, string | number>) => string;
+const offline = (m: string) => /failed to fetch|load failed|network|fetch/i.test(m);
+
+/** A code could not be sent. */
+export function sendError(m: string, t: Tr): string {
+  return /security purposes|after \d+ seconds/i.test(m) ? t('A code was sent less than a minute ago. Wait a minute, then send a new one.')
+    : /rate limit/i.test(m) ? t('Too many codes were sent to this email. Please wait an hour and try again, or use the last code you got.')
+    : offline(m) ? t('No connection. Check the internet and try again.') : m;
+}
+
+/** A typed code did not work: expired, mistyped, an older code, too many tries or no connection. */
+export function verifyError(m: string, sentAt: number, sends: number, t: Tr): string {
+  return offline(m) ? t('No connection. Check the internet and try again.')
+    : Date.now() - sentAt > CODE_LIFE * 60_000 ? t('This code has expired. Send a new code below.')
+    : /too many|rate/i.test(m) ? t('Too many tries. Wait a few minutes, then try again or send a new code.')
+    : sends > 1 ? t('That code is not right. Use the code from the newest email.')
+    : t('That code is not right. Check the 6 digits and try again.');
+}

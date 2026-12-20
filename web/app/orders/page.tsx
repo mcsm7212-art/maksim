@@ -15,13 +15,17 @@ export const dynamic = 'force-dynamic';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export default async function Orders() {
   const tr = await getT(); const lang = await getLang();
-  if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('Orders')}</h2><p className="mu">{tr('Demo mode: nothing was saved. Connect the database to accept real sign-ups.')}</p></div></section>;
+  if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Orders')}</h1><p className="mu">{tr('Demo mode: nothing was saved. Connect the database to accept real sign-ups.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/orders');
   const sb = await supabaseServer();
   await sb.rpc('auto_confirm_done');
-  const { data } = await sb.from('bookings').select('id, client_id, pro_id, service_id, status, starts_at, price_estimate, client_confirmed_at, created_at, pro:pros!bookings_pro_id_fkey(display_name), company:companies(name), quote:quotes!bookings_quote_fk(title)')
-    .order('created_at', { ascending: false }).limit(100);
-  const rows = (data ?? []) as any[];
+  const COLS = 'id, client_id, pro_id, service_id, status, starts_at, price_estimate, client_confirmed_at, created_at, pro:pros!bookings_pro_id_fkey(display_name), company:companies(name), quote:quotes!bookings_quote_fk(title)';
+  // Open orders always load in full (an old open job never drops off behind a long history); the history shows the latest.
+  const [{ data: open }, { data: past }] = await Promise.all([
+    sb.from('bookings').select(COLS).or('status.not.in.(cancelled,done),and(status.eq.done,client_confirmed_at.is.null)').order('created_at', { ascending: false }).limit(500),
+    sb.from('bookings').select(COLS).or('status.eq.cancelled,and(status.eq.done,client_confirmed_at.not.is.null)').order('created_at', { ascending: false }).limit(60),
+  ]);
+  const rows = [...(open ?? []), ...(past ?? [])] as any[];
   const groups = [
     { title: 'Needs your action', list: rows.filter((b) => orderPhrase(b, b.client_id === me.id ? 'client' : 'pro').tone === 'act') },
     { title: 'In progress', list: rows.filter((b) => ['wait', 'ok'].includes(orderPhrase(b, b.client_id === me.id ? 'client' : 'pro').tone) && !(b.status === 'done' && b.client_confirmed_at)) },
@@ -30,7 +34,7 @@ export default async function Orders() {
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow">{tr('What was agreed, when, and what is next')}</div>
-      <h2>{tr('Orders')}</h2>
+      <h1 className="pt">{tr('Orders')}</h1>
       {rows.some((b) => b.client_id === me.id && b.status === 'done') && <p className="sm" style={{ margin: '-6px 0 14px' }}><Link href="/my-home">🏠 {tr('My home')}</Link> <span className="mu xs">· {tr('finished jobs, installed parts and warranties')}</span></p>}
       {!rows.length && <div className="card empty">{tr('No orders yet.')} <Link href="/search">{tr('Find a pro')}</Link></div>}
       {groups.map((g) => g.list.length > 0 && (

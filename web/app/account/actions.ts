@@ -16,15 +16,18 @@ async function need() { const me = await getMe(); if (!me) redirect('/login?next
 
 export async function answerSwap(f: FormData) {
   const { sb } = await need();
-  const { error } = await sb.rpc('answer_swap', { b_id: s(f, 'id'), accept: s(f, 'accept') === '1' });
+  // The technician the page showed goes along: the database refuses the answer if the office proposed someone else since.
+  const { error } = await sb.rpc('answer_swap', { b_id: s(f, 'id'), accept: s(f, 'accept') === '1', shown_pro: s(f, 'shown') || null });
   revalidatePath('/account');
-  // The client sees why the technician did not change (the database checks the license again).
-  if (error) redirect(`/account?swap=${/license needed/i.test(error.message) ? 'license' : 'closed'}`);
+  // The client sees why the technician did not change (the database checks the license again, and the new
+  // technician's other visits: one person cannot be at two visits at once).
+  if (error) redirect(`/account?swap=${/license needed/i.test(error.message) ? 'license' : /bookings_no_overlap|bookings_no_double|technician busy/.test(error.message) ? 'busy' : /visit is under way/.test(error.message) ? 'late' : /proposal changed/.test(error.message) ? 'changed' : 'closed'}`);
 }
 /** The pro or the office moves a job to its next step (the client can only cancel). */
 export async function setStatus(_p: { error?: string; ok?: string } | undefined, f: FormData): Promise<{ error?: string; ok?: string }> {
   const { sb } = await need();
-  const { error } = await sb.rpc('set_booking_status', { b_id: s(f, 'id'), new_status: s(f, 'status') });
+  // A confirm carries the visit time the pro saw: the database refuses it if the client moved the visit meanwhile.
+  const { error } = await sb.rpc('set_booking_status', { b_id: s(f, 'id'), new_status: s(f, 'status'), seen_start: s(f, 'seen') || null });
   revalidatePath('/account'); revalidatePath('/business'); revalidatePath('/business/board');
   // Shown next to the button: no valid license for the job now, or the job is already closed.
   return error ? { error: jobStepError(error.message) } : { ok: 'ok' };
@@ -87,7 +90,10 @@ export async function submitReview(f: FormData) {
 export async function addPhotos(f: FormData) {
   const { me, sb } = await need();
   const { ownPhotoUrl } = await import('@/lib/photos');
-  const urls = f.getAll('work_url').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 24);
+  const sent = [...new Set(f.getAll('work_url').map(String).filter((u) => ownPhotoUrl(u, me.id)))].slice(0, 24);
+  // A photo already saved is not saved again (a second send of the same form: a double tap, a retry after a lost answer).
+  const { data: have } = sent.length ? await sb.from('pro_photos').select('url').eq('pro_id', me.id).in('url', sent) : { data: [] };
+  const urls = sent.filter((u) => !(have ?? []).some((h: { url: string }) => h.url === u));
   const booking = s(f, 'booking') || null;
   const kind = ['before', 'after'].includes(s(f, 'kind')) ? s(f, 'kind') : 'portfolio';
   const { serviceById } = await import('@/lib/catalog');
@@ -178,6 +184,8 @@ export async function addJobPart(f: FormData) {
   const name = s(f, 'name').trim().slice(0, 120);
   if (name.length < 2) return;
   const photo = s(f, 'part_photo');
+  // the same part photo sent twice (a double tap, a retry) makes one part
+  if (photo && (await sb.from('job_parts').select('id').eq('pro_id', me.id).eq('photo_url', photo).limit(1)).data?.length) { revalidatePath('/account'); return; }
   await sb.from('job_parts').insert({ booking_id: s(f, 'booking'), pro_id: me.id, brand: s(f, 'brand').trim().slice(0, 40) || null,
     part_no: s(f, 'part_no').trim().slice(0, 40) || null, name, photo_url: photo && ownPhotoUrl(photo, me.id) ? photo : null });
   revalidatePath('/account');

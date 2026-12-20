@@ -6,7 +6,10 @@ import { useT } from './I18n';
 export default function AddressInput({ name = 'address', placeholder, required }: { name?: string; placeholder: string; required?: boolean }) {
   const t = useT();
   const [v, setV] = useState(''); const [list, setList] = useState<string[]>([]); const [open, setOpen] = useState(false); const [at, setAt] = useState(-1);
-  const skip = useRef(false); const box = useRef<HTMLDivElement>(null);
+  const skip = useRef(false); const box = useRef<HTMLDivElement>(null); const inp = useRef<HTMLInputElement>(null);
+  // The form around it hears about a picked address the way it hears typing (its summary showed the half-typed text).
+  const told = useRef<string | null>(null);
+  useEffect(() => { if (told.current === null || told.current !== v) return; told.current = null; inp.current?.dispatchEvent(new Event('input', { bubbles: true })); }, [v]);
   useEffect(() => {
     if (skip.current) { skip.current = false; return; }
     const q = v.trim(); if (q.length < 4) { setList([]); return; }
@@ -21,10 +24,11 @@ export default function AddressInput({ name = 'address', placeholder, required }
     const out = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
     document.addEventListener('mousedown', out); return () => document.removeEventListener('mousedown', out);
   }, []);
-  const pick = (s: string) => { skip.current = true; setV(s); setOpen(false); setList([]); };
+  const pick = (s: string) => { skip.current = true; told.current = s; setV(s); setOpen(false); setList([]); };
+  const shown = open && list.length > 0;
   return (
     <div className="addr" ref={box}>
-      <input className="inp" name={name} required={required} value={v} placeholder={placeholder} aria-label={t('Job address')} autoComplete="off" role="combobox" aria-expanded={open && list.length > 0} aria-controls="addr-list" aria-autocomplete="list"
+      <input ref={inp} className="inp" name={name} id={`${name}-in`} required={required} value={v} placeholder={placeholder} aria-label={t('Job address')} autoComplete="street-address" role="combobox" aria-expanded={shown} aria-controls="addr-list" aria-autocomplete="list" aria-activedescendant={shown && at >= 0 ? `addr-opt-${at}` : undefined}
         onChange={(e) => setV(e.target.value)} onFocus={() => list.length && setOpen(true)}
         onKeyDown={(e) => {
           if (!open || !list.length) return;
@@ -33,8 +37,8 @@ export default function AddressInput({ name = 'address', placeholder, required }
           else if (e.key === 'Enter' && at >= 0) { e.preventDefault(); pick(list[at]); }
           else if (e.key === 'Escape') setOpen(false);
         }} />
-      {open && list.length > 0 && <ul id="addr-list" className="addr-list" role="listbox">
-        {list.map((s, i) => <li key={s} role="option" aria-selected={i === at} onMouseDown={(e) => { e.preventDefault(); pick(s); }}>📍 {s}</li>)}
+      {shown && <ul id="addr-list" className="addr-list" role="listbox" aria-label={t('Address suggestions')}>
+        {list.map((s, i) => <li key={s} id={`addr-opt-${i}`} role="option" aria-selected={i === at} onMouseDown={(e) => { e.preventDefault(); pick(s); }}>📍 {s}</li>)}
       </ul>}
     </div>
   );

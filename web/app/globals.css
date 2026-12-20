@@ -1998,3 +1998,17 @@ main:focus{outline:none}
 .cmp-space.n3{height:120px}
 /* Filter chips: a long language name wraps instead of widening the page. */
 .sctl-row .chip{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+/* Booking form: what is still missing, each line a link to its field. */
+.err.miss{display:block;padding:10px 12px;border:1px solid currentColor;border-radius:12px}
+.err.miss ul{margin:6px 0 0;padding-left:20px}
+.err.miss li{margin:2px 0}
+.err.miss a{color:inherit;text-decoration:underline;display:inline-block;padding:4px 0}
+/* Time choices sit in a fieldset (one group with its day as the legend); the zone note takes its own line. */
+.tfield{border:0;padding:0;margin:0;min-width:0}
+.tfield .tz-note{flex-basis:100%}
+.tbtn label:has(input:focus-visible){outline:2px solid var(--cu);outline-offset:2px}
+/* Error text on the light theme: the dark theme's pale red was about 1.6:1 on cream. */
+[data-theme="light"] .err{color:#A4231A}
+/* The cancel question: says who hears about it before the visit is cancelled. */
+.cancel-ask{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:12px}
+.work.failed img{opacity:.5}.work.failed span{color:#FFB4A6}[data-theme="light"] .work.failed span{color:#A4231A}

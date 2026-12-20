@@ -93,6 +93,7 @@ function mapPro(p: Row, stats?: Row): Pro {
     } : null,
     services: (p.pro_services ?? []).filter((x: Row) => x.active !== false).map((x: Row) => ({ id: x.service_id, jobs: x.jobs_count, price: x.price != null ? Number(x.price) : null }))
       .sort((a: { jobs: number }, b: { jobs: number }) => b.jobs - a.jobs),
+    servicesOff: (p.pro_services ?? []).filter((x: Row) => x.active === false).map((x: Row) => String(x.service_id)),
     reviews,
     availability: (p.availability_rules ?? []).map((a: Row) => ({ weekday: a.weekday, start: a.start_time.slice(0, 5), end: a.end_time.slice(0, 5) })),
     busy: [],
@@ -224,10 +225,14 @@ export async function withBusy(pros: Pro[]): Promise<Pro[]> {
   return pros.map((p) => ({ ...p, busy: busy.get(p.id) ?? [], ...(unknown.has(p.id) ? { busyUnknown: true } : {}) }));
 }
 
-/** Open 2-hour slots for the next 7 days (Pacific time), minus booked times. */
-export function openSlots(pro: Pro, days = 7): string[] {
+/** A client books at least two hours ahead: the pro then has an hour to confirm before the request closes by itself (an
+ *  hour before the visit). The database keeps the same rule (0074 visit_time_problem). */
+export const LEAD_MS = 2 * 36e5;
+/** Open 2-hour slots for the next 7 days (Pacific time), minus booked times. `existing`: the times for a job the pro
+ *  already has (a time for an accepted quote, or moving a visit), which a pause of new requests does not close. */
+export function openSlots(pro: Pro, days = 7, opts: { existing?: boolean } = {}): string[] {
   const out: string[] = [];
-  if (!pro.accepting) return out; // paused: no open times
+  if (!pro.accepting && !opts.existing) return out; // paused: no open times for new requests
   if (pro.busyUnknown) return out; // booked times unknown: no time is promised
   const now = Date.now();
   const busy = pro.busy.map((b) => [new Date(b.start).getTime(), new Date(b.end).getTime()] as const);
@@ -237,7 +242,7 @@ export function openSlots(pro: Pro, days = 7): string[] {
   for (let d = 0; d < days; d++) {
     const wd = pacificParts(atPacific(today.y, today.m, today.d + d, 12)).weekday;
     for (const { ms, h } of dayStarts(pro, today.y, today.m, today.d + d, wd)) {
-      if (ms < now + 36e5 || taken(ms)) continue;
+      if (ms < now + LEAD_MS || taken(ms)) continue;
       if (!isLive() && (seed + d * 7 + h) % 5 < 2) continue; // demo: make schedules look real
       out.push(new Date(ms).toISOString());
     }
@@ -256,21 +261,21 @@ const dayStarts = (pro: Pro, y: number, m: number, d: number, wd: number) => vis
 export type DayCell = { key: string; iso: string; state: 'free' | 'part' | 'full' | 'off' | 'unknown'; slots: string[] };
 /** The next days for the booking calendar: free, partly booked, fully booked or a day off, with the open times of each day;
  *  "unknown" when the pro's booked times could not be read (no day is called full that may be free). */
-export function dayGrid(pro: Pro, days = 14): DayCell[] {
-  const open = new Set(openSlots(pro, days)); const now = Date.now(); const today = pacificParts(new Date()); const out: DayCell[] = [];
+export function dayGrid(pro: Pro, days = 14, opts: { existing?: boolean } = {}): DayCell[] {
+  const open = new Set(openSlots(pro, days, opts)); const closed = !pro.accepting && !opts.existing; const now = Date.now(); const today = pacificParts(new Date()); const out: DayCell[] = [];
   for (let d = 0; d < days; d++) {
     const noon = atPacific(today.y, today.m, today.d + d, 12); const p = pacificParts(noon);
-    const all = dayStarts(pro, today.y, today.m, today.d + d, p.weekday).filter((x) => x.ms >= now + 36e5).map((x) => new Date(x.ms).toISOString());
+    const all = dayStarts(pro, today.y, today.m, today.d + d, p.weekday).filter((x) => x.ms >= now + LEAD_MS).map((x) => new Date(x.ms).toISOString());
     const slots = all.filter((x) => open.has(x));
     out.push({ key: `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`, iso: noon.toISOString(), slots,
-      state: !pro.accepting || !all.length ? 'off' : pro.busyUnknown ? 'unknown' : !slots.length ? 'full' : slots.length < all.length ? 'part' : 'free' });
+      state: closed || !all.length ? 'off' : pro.busyUnknown ? 'unknown' : !slots.length ? 'full' : slots.length < all.length ? 'part' : 'free' });
   }
   return out;
 }
 
 const WDN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 /** The day grid with labels in the reader's language, ready for the SlotPicker. */
-export function dayViews(pro: Pro, tr: (s: string) => string, days = 14) {
-  return dayGrid(pro, days).map((d, i) => { const p = pacificParts(new Date(d.iso)); return { key: d.key, top: i === 0 ? tr('Today') : i === 1 ? tr('Tomorrow') : tr(WDN[p.weekday]), date: `${p.m}/${p.d}`, state: d.state,
+export function dayViews(pro: Pro, tr: (s: string) => string, days = 14, opts: { existing?: boolean } = {}) {
+  return dayGrid(pro, days, opts).map((d, i) => { const p = pacificParts(new Date(d.iso)); return { key: d.key, top: i === 0 ? tr('Today') : i === 1 ? tr('Tomorrow') : tr(WDN[p.weekday]), date: `${p.m}/${p.d}`, state: d.state,
     slots: d.slots.map((x) => { const q = pacificParts(new Date(x)); return { iso: x, label: `${q.h % 12 || 12}:${String(q.min).padStart(2, '0')} ${q.h < 12 ? 'AM' : 'PM'}` }; }) }; });
 }

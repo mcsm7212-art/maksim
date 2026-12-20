@@ -4,13 +4,19 @@ import ActionForm from '@/components/ActionForm';
 import Figure from '@/components/Figure';
 import LicenseTag from '@/components/LicenseTag';
 import { getPro } from '@/lib/data';
-import { getT } from '@/lib/i18n';
+import { getLang, getT } from '@/lib/i18n';
+import { makeT } from '@/lib/i18n-core';
 import { requestCallback, sendFirstMessage } from './actions';
 import GuestGate from '@/components/GuestGate';
 import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 
-export const metadata = { title: 'Contact a pro', robots: { index: false } };
+export async function generateMetadata({ searchParams }: { searchParams: Promise<{ pro?: string; msg?: string }> }) {
+  const sp = await searchParams; const tr = makeT(await getLang());
+  const pro = sp.pro ? await getPro(sp.pro) : null;
+  const title = !pro ? tr('Contact a pro') : sp.msg ? tr('Write to {name}', { name: pro.name }) : tr('{name} will call you back', { name: pro.name });
+  return { title, robots: { index: false } };
+}
 
 /** Request a call back (or, with ?msg=1, write a first message). On demo profiles the form is shown but sending is off. */
 export default async function Callback({ searchParams }: { searchParams: Promise<{ pro?: string; msg?: string }> }) {
@@ -22,7 +28,7 @@ export default async function Callback({ searchParams }: { searchParams: Promise
   return (
     <section className="sec pad" style={{ ['--acc' as string]: pro.accent }}><div className="in" style={{ maxWidth: 620 }}>
       <div className="eyebrow">{msg ? tr('Message') : tr('Request a call back')}</div>
-      <h2>{msg ? tr('Write to {name}', { name: first }) : tr('{name} will call you back', { name: first })}</h2>
+      <h1 className="pt">{msg ? tr('Write to {name}', { name: first }) : tr('{name} will call you back', { name: first })}</h1>
       <div className="card pc" style={{ marginBottom: 14 }}>
         <span className="fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>
         <span><b>{pro.name}</b><br /><span className="mu sm">{pro.company?.name ?? pro.businessName ?? tr('Independent pro')}{pro.callHours ? ` · ${tr('Calls')}: ${pro.callHours}` : ''}</span>

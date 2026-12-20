@@ -67,10 +67,13 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await c.screenshot({path:D+'e_client.png',fullPage:true});
  // day board: second visit request assigned for today, then moved through statuses from the board
  await c.goto(B+'/company/peninsula-pipe-co');await c.click('text=Request a visit');await c.fill('input[name=address]','200 Elm St, San Carlos');await c.click('button:has-text("Request a visit")');await c.waitForURL(/orders\/[0-9a-f-]{36}/);await c.goto(B+'/account');
- const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date());
+ // 23:00 today, or tomorrow when the run starts late in the evening (the office can only pick a time in the future)
+ const pd=(ms)=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date(ms));
+ const late=Number(new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour:'2-digit',hourCycle:'h23'}).format(new Date()))>=22;
+ const today=pd(Date.now()),day=late?pd(Date.now()+864e5):today;
  await o.goto(B+'/business/board');await o.waitForSelector('text=Waiting for a technician (1)');
- await o.selectOption('.formcard select[name=pro]',{label:'Tom Tech'});await o.fill('.formcard input[name=time]',today+'T23:00');await o.click('button:has-text("Assign")');await o.waitForTimeout(900);
- await o.reload();const col=o.locator('.bcol:has-text("Tom Tech")');if(!(await col.textContent()).includes('200 Elm St'))throw new Error('job not in Tom column');
+ await o.selectOption('.formcard select[name=pro]',{label:'Tom Tech'});await o.fill('.formcard input[name=time]',day+'T23:00');await o.click('button:has-text("Assign")');await o.waitForTimeout(900);
+ if(late)await o.goto(B+'/business/board?day='+day);else await o.reload();const col=o.locator('.bcol:has-text("Tom Tech")');if(!(await col.textContent()).includes('200 Elm St'))throw new Error('job not in Tom column');
  await col.locator('button:has-text("On the way")').click();await o.waitForTimeout(800);await o.reload();
  if(!(await o.locator('.bcol:has-text("Tom Tech")').textContent()).includes('Start'))throw new Error('status not updated on board');
  await o.screenshot({path:D+'e_board.png',fullPage:true});step('day board: office assigned today job to Tom, marked him on the way');
@@ -706,14 +709,14 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await g.click('.day:not(:disabled) >> nth=0');await g.click('.daypick .tbtn label >> nth=0');
   await g.fill('input[name=address]','1399 El Camino');await g.click('.addr-list li >> nth=0');if(!/San Mateo, CA 94401/.test(await g.inputValue('input[name=address]')))throw new Error('address suggestion not used');
   await g.fill('input[name=g_name]','Gina Guest');await g.fill('input[name=g_email]','gina@test.dev');await g.fill('input[name=phone]','(650) 555-0199');await g.check('input[name=g_agree]');
-  await g.click('button:has-text("Get a code by email")');await g.waitForSelector('.code-step input');await g.fill('.code-step input',await code('gina@test.dev'));await g.click('button:has-text("Confirm and send")');
+  await g.click('button:has-text("Get a code by email")');await g.waitForSelector('.code-step input');{const k=await code('gina@test.dev');await g.fill('.code-step input',k.slice(0,5));if(!(await g.isDisabled('.code-step > button.btn')))throw new Error('code button active with 5 digits');await g.locator('.code-step input').pressSequentially(k.slice(5));}
   await g.waitForURL(/orders\/[0-9a-f-]{36}/);if(!/650/.test(sql("select notes from bookings where client_id=(select id from profiles where full_name='Gina Guest')")))throw new Error('guest phone not saved');
   await g.goto(B+'/book?pro=max');await g.selectOption('select[name=svc]','__other');await g.waitForSelector('.other-note');if(await g.locator('.daypick').count())throw new Error('calendar shown for a job that is not in the list');
   await g.fill('textarea[name=notes]','Need a custom copper rain chain installed on the porch.');await g.selectOption('select[name=city]','San Mateo');await g.click('button:has-text("Send to Max")');await g.waitForURL(/messages\/[0-9a-f-]{36}/);
   const gconv=g.url().match(/messages\/([0-9a-f-]{36})/)[1];await s.goto(B+'/messages/'+gconv);await s.waitForSelector('text=rain chain');await s.click('button:has-text("Send a quote")');await s.fill('.quoteform input[name=title]','Install rain chain');
   await s.fill('.quoteform .qline >> nth=0 >> input[name=label]','Labor');await s.fill('.quoteform .qline >> nth=0 >> input[name=amount]','180');await s.fill('.quoteform input[name=duration]','About 2 hours');await s.click('.quoteform button:has-text("Send quote")');
   await g.reload();await g.waitForSelector('.quote:has-text("About 2 hours")');await g.click('button:has-text("Accept quote")');await g.waitForURL(/orders\//);await g.waitForSelector('.daypick .day');await gc.close();
-  step('guest books without leaving the form (day → time, address suggestion, email code); job not in the list → no calendar → quote with price and duration → calendar');}
+  step('guest books without leaving the form (day → time, address suggestion, email code: the button waits for 6 digits and the 6th digit sends it); job not in the list → no calendar → quote with price and duration → calendar');}
  {const an=await b.newPage();
   await s.goto(B+'/account/work');await s.fill('form:has(input[name=call_from]) input[name=phone]','(650) 555-0142');await s.check('input[name=call_from][value=clients]');await s.check('input[name=hide_paused]');await s.click('form:has(input[name=call_from]) button:has-text("Save")');await s.waitForSelector('form:has(input[name=call_from]) .okmsg');
   if(sql("select coalesce(public_phone,'none')||'|'||call_from||'|'||(select phone from pro_client_phone where pro_id=pros.id) from pros where display_name='Max Solo'")!=='none|clients|(650) 555-0142')throw new Error('clients-only phone not saved apart');
@@ -805,7 +808,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await g.goto(B+'/callback?pro=max');await g.fill('input[name=phone]','(650) 555-0188');await g.fill('textarea[name=problem]','Garbage disposal hums but does not spin.');
   if(await g.locator('form button:not([type=button]):visible').count())throw new Error('the form button is visible while the guest gate is open');
   await g.fill('input[data-guest=name]','Greg Guest');await g.fill('input[data-guest=email]','greg@test.dev');await g.check('input[data-guest=agree]');await g.click('.guest-go');
-  await g.waitForSelector('.code-step input');await g.fill('.code-step input',await code('greg@test.dev'));await g.click('button:has-text("Confirm and send")');await g.waitForURL(/\/messages\/.*sent=callback/);await g.waitForSelector('.next-steps li.now');
+  await g.waitForSelector('.code-step input');await g.fill('.code-step input',await code('greg@test.dev'));await g.waitForURL(/\/messages\/.*sent=callback/);await g.waitForSelector('.next-steps li.now');
   if(!/555-0188/.test(sql("select body from messages where sender_id=(select id from profiles where full_name='Greg Guest') limit 1")))throw new Error('guest call-back not saved');
   await gc.close();const an=await b.newPage();await an.goto(B+'/ask');await an.waitForSelector('.guest-wait');await an.goto(B+'/services');const soon=an.locator('a.chip:has-text("soon")');if(!(await soon.count()))throw new Error('no city is marked soon');await soon.first().click();await an.waitForSelector('text=Coming soon to');await an.close();
   step('guest asks for a call back without leaving the form (email code); the ask form has the same gate; a city with no pros says “coming soon”');}
@@ -820,7 +823,10 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await s.goto(B+'/orders/'+oid);await s.click('button:has-text("Job done")');await s.waitForSelector('select[name=days]');await s.selectOption('select[name=days]','90');await s.click('form:has(select[name=days]) button');await s.waitForSelector('text=until');
   await g.goto(B+'/orders/'+oid);await g.waitForSelector('text=Warranty on the work from the pro');
   sql("update bookings set done_at=now()-interval '6 days' where id='"+oid+"'");await g.reload();await g.waitForSelector('text=Confirmed by itself');await g.goto(B+'/my-home');await g.waitForSelector('text=Warranty until');
-  if(sql("select count(*) from notifications where user_id=(select id from profiles where full_name='Greg Guest') and link like '/orders/"+oid+"%'")!=='1')throw new Error('more than one note about the finished job');
+  // one note about the finished job (the #rate link), and one receipt for the request itself
+  {const greg="(select id from profiles where full_name='Greg Guest')";
+   if(sql("select count(*) from notifications where user_id="+greg+" and link='/orders/"+oid+"#rate'")!=='1')throw new Error('more than one note about the finished job');
+   if(sql("select count(*) from notifications where user_id="+greg+" and link='/orders/"+oid+"' and body like 'Request sent to Max Solo for %'")!=='1')throw new Error('no single receipt for the booking request');}
   await gc.close();step('order: the client moves a visit, the pro sets a 90-day warranty, a silent job is confirmed after 5 days, My home shows the warranty');}
  {const an=await b.newPage();an.on('pageerror',e=>errs.push('anon '+e.message));
   await an.goto(B+'/search?trade=plumbing');if((await an.locator('.sctl-sort .chip').count())!==4)throw new Error('four sort buttons expected');await an.click('.sctl-sort .chip:has-text("Lowest price")');await an.waitForURL(/sort=price/);
@@ -848,7 +854,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await s.fill('textarea[name=auto_reply]','Thanks! I am on a job and will answer after 6pm.');await s.fill('input[name=min_job]','150');await s.click('form:has(textarea[name=auto_reply]) button');await s.waitForSelector('form:has(textarea[name=auto_reply]) .okmsg');
   const an=await b.newPage();await an.goto(B+'/pro/max');await an.waitForSelector('text=Takes jobs from $150');await an.close();
   const gc=await b.newContext({viewport:{width:1200,height:900}});const g=await gc.newPage();await g.goto(B+'/callback?pro=max&msg=1');await g.fill('textarea[name=problem]','Do you fix outdoor spigots?');
-  await g.fill('input[data-guest=name]','Hana Guest');await g.fill('input[data-guest=email]','hana@test.dev');await g.check('input[data-guest=agree]');await g.click('.guest-go');await g.waitForSelector('.code-step input');await g.fill('.code-step input',await code('hana@test.dev'));await g.click('button:has-text("Confirm and send")');
+  await g.fill('input[data-guest=name]','Hana Guest');await g.fill('input[data-guest=email]','hana@test.dev');await g.check('input[data-guest=agree]');await g.click('.guest-go');await g.waitForSelector('.code-step input');await g.fill('.code-step input',await code('hana@test.dev'));
   await g.waitForURL(/\/messages\//);await g.reload();await g.waitForSelector('text=Auto-reply');if(!/after 6pm/.test(await g.textContent('main')))throw new Error('auto-reply text is not in the chat');
   if(sql("select count(*) from messages where auto")!=='1')throw new Error('auto-reply count');await gc.close();
   sql("update pros set auto_reply=null, min_job=null where slug='max'");
@@ -1121,9 +1127,13 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   if(sql("select count(*) from company_members where profile_id='"+tid+"'")!=='0'||sql("select company_id is null from pros where id='"+tid+"'")!=='t')throw new Error('Tom still on the team');
   if(sql("select status||'|'||(pro_id is null) from bookings where id='"+ob+"'")!=='assigning|true')throw new Error('open visit not back to the office');
   if(sql("select count(*) from notifications where user_id='"+aid+"' and body like 'Your technician is no longer with Peninsula Pipe Co%'")!=='1')throw new Error('client not told');
-  if(!(await o.textContent('#jobs ~ *')).includes('12 Leave St')&&!(await o.textContent('main')).includes('12 Leave St'))throw new Error('visit not in Open jobs');
+  // back in Open jobs (found by its id), and until a technician confirms it again the office sees only the area
+  {const card=o.locator('#jobs ~ .list .card:has(input[name=id][value="'+ob+'"])');if(!(await card.count()))throw new Error('visit not in Open jobs');
+   if((await o.textContent('main')).includes('12 Leave St'))throw new Error('the street shows before a technician confirms again');
+   if(!(await card.textContent()).includes('area: the exact address once the visit is confirmed'))throw new Error('no area note on the waiting visit');
+   if(sql("select address from booking_address where booking_id='"+ob+"'")!=='12 Leave St')throw new Error('the full address was not kept for the client');}
   await t.goto(B+'/account/profile');if((await t.textContent('main')).includes('You work with'))throw new Error('Tom still sees the company');
-  step('the office removes Tom: team row and company link gone, his open visit is back in Open jobs, Anna is told');}
+  step('the office removes Tom: team row and company link gone, his open visit is back in Open jobs (area only until confirmed), Anna is told');}
 }catch(e){console.log('FAIL',e.message);process.exitCode=1}
 // a page error (React, a failed script) fails the run too, even when the page recovered and every later check passed
 if(errs.length){console.log('FAIL page errors:\n'+errs.join('\n'));process.exitCode=1}else console.log('no page errors');await b.close()})();

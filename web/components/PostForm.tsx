@@ -9,7 +9,7 @@ export default function PostForm({ friends }: { friends?: boolean }) {
   const t = useT();
   const [state, action, pending] = useActionState(createPost, undefined);
   return (
-    <form action={action} onSubmit={(e) => sendKeeping(e, action)} className="card formcard" key={state?.ok ? Date.now() : 'f'}>
+    <form action={action} onSubmit={(e) => sendKeeping(e, action)} data-flush className="card formcard" key={state?.ok ? Date.now() : 'f'}>
       <b>{t(friends ? 'Share with your friends' : 'Share your work')}</b>
       {friends && <div className="chips">
         <label className="chip" style={{ cursor: 'pointer' }}><input type="radio" name="audience" value="friends" defaultChecked style={{ marginRight: 6 }} />🔒 {t('Friends only')}</label>

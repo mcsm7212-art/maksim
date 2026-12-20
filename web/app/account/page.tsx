@@ -1,13 +1,15 @@
 import SignOut from '@/components/SignOut';
 import Link from 'next/link';
 import ActionForm from '@/components/ActionForm';
+import CancelOrder from '@/components/CancelOrder';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { SERVICES, serviceById, usd } from '@/lib/catalog';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { dateLabel, slotLabel } from '@/lib/time';
+import { dateLabel, prefLabel, slotLabel } from '@/lib/time';
 import PhotoPicker from '@/components/PhotoPicker';
+import SubmitButton from '@/components/SubmitButton';
 import PhotoDetailsForm from '@/components/PhotoDetailsForm';
 import { byUpload, dimsOf, monthLabel, thumbOf } from '@/lib/photo-info';
 import PhotoCopies from '@/components/PhotoCopies';
@@ -27,7 +29,9 @@ export const metadata = { title: 'My account' };
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const STATUS: Record<string, string> = { needs_time: 'Price agreed: pick a time', assigning: 'Office is assigning a technician', requested: 'Waiting for the pro to confirm', confirmed: 'Confirmed', on_the_way: 'Pro is on the way', in_progress: 'Work in progress', done: 'Done', cancelled: 'Cancelled' };
 const SKILLS = [['punctuality', 'Punctuality'], ['workmanship', 'Workmanship'], ['cleanliness', 'Cleanliness'], ['communication', 'Communication'], ['pricing', 'Pricing transparency']];
-const when = (b: any, tr: T) => b.starts_at ? slotLabel(b.starts_at, tr).join(' · ') : b.day_pref ? `${tr('Preferred')}: ${tr(b.day_pref === 'week' ? 'this week' : b.day_pref === 'today' ? 'today' : 'tomorrow')}` : tr('Time to be agreed');
+const when = (b: any, tr: T) => b.starts_at ? slotLabel(b.starts_at, tr).join(' · ') : b.day_pref ? `${tr('Preferred')}: ${prefLabel(b.day_pref, b.created_at, tr)}` : tr('Time to be agreed');
+/** Before the visit is confirmed the pro sees only the area of the job (the database keeps the street from them). */
+const PRE = ['assigning', 'needs_time', 'requested'];
 const PRO_FIELDS = 'id, slug, display_name, accent, photo_url';
 
 export default async function Account({ searchParams }: { searchParams: Promise<{ booked?: string; joined?: string; find?: string; team?: string; left?: string; swap?: string; own?: string }> }) {
@@ -38,13 +42,16 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   if (!me) redirect('/login?next=/account');
   const sp = await searchParams;
   const sb = await supabaseServer();
-  const [{ data: notes }, { data: mine }, { data: jobs }, { data: reviewed }, { data: proRow }] = await Promise.all([
+  const [{ data: notes }, { data: mine }, { data: openJobs }, { data: pastJobs }, { data: reviewed }, { data: proRow }] = await Promise.all([
     sb.from('notifications').select('*').eq('user_id', me.id).order('created_at', { ascending: false }).limit(8),
     sb.from('bookings').select(`*, pro:pros!bookings_pro_id_fkey(${PRO_FIELDS}), proposed:pros!bookings_swap_proposed_pro_fkey(${PRO_FIELDS}), company:companies(slug, name)`).eq('client_id', me.id).order('created_at', { ascending: false }).limit(30),
-    me.pro ? sb.from('bookings').select('*, client:profiles!bookings_client_id_fkey(full_name, phone)').eq('pro_id', me.id).neq('status', 'cancelled').order('starts_at', { ascending: true }).limit(30) : Promise.resolve({ data: [] as any[] }),
+    // My jobs: every open job, soonest first, then the latest finished ones (30 old finished jobs hid a new request).
+    me.pro ? sb.from('bookings').select('*, client:profiles!bookings_client_id_fkey(full_name, phone)').eq('pro_id', me.id).not('status', 'in', '(cancelled,done)').order('starts_at', { ascending: true, nullsFirst: false }).limit(200) : Promise.resolve({ data: [] as any[] }),
+    me.pro ? sb.from('bookings').select('*, client:profiles!bookings_client_id_fkey(full_name, phone)').eq('pro_id', me.id).eq('status', 'done').order('done_at', { ascending: false, nullsFirst: false }).limit(20) : Promise.resolve({ data: [] as any[] }),
     sb.from('reviews').select('booking_id').eq('client_id', me.id),
     me.pro ? sb.from('pros').select('ext_links, accepting, paused_until, public_phone, call_from, online_until, online_area, online_radius_mi, online_live, service_radius_mi, area, status, license_status, urgent_ok, urgent_fee, trade, display_name, photo_url, bio, service_polygon, base_lat, license_no, license_auto, company_id, id_verified, id_checked_at, license_checked_at, pro_services(count)').eq('id', me.id).maybeSingle() : Promise.resolve({ data: null as any }),
   ]);
+  const jobs = [...(openJobs ?? []), ...(pastJobs ?? [])];
   // Photos: my portfolio (if pro) and before/after photos on my jobs and my bookings
   const bookingIds = [...(mine ?? []), ...(jobs ?? [])].map((b: any) => b.id);
   const [{ data: portfolio }, { data: jobPhotos }, { data: olderRows }] = await Promise.all([
@@ -87,7 +94,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         );
       })()}
       {sp.booked && <div className="note" style={{ marginBottom: 14 }}>{tr('Request sent. You will get a notification when it is confirmed.')}</div>}
-      {sp.swap && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr(sp.swap === 'license' ? 'The technician was not changed: this job needs a CSLB license ($1,000 or more, or a permit), and the proposed technician cannot take licensed work now. Your pro stays the same.' : 'The technician was not changed: the request is no longer open. Your pro stays the same.')}</div>}
+      {sp.swap && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr(sp.swap === 'license' ? 'The technician was not changed: this job needs a CSLB license ($1,000 or more, or a permit), and the proposed technician cannot take licensed work now. Your pro stays the same.' : sp.swap === 'busy' ? 'The technician was not changed: the proposed technician is busy at that time. Your pro stays the same, and the office can propose someone else.' : sp.swap === 'late' ? 'The technician was not changed: the visit is already under way. Your pro stays the same.' : sp.swap === 'changed' ? 'Nothing was changed: the office proposed another technician meanwhile. See the new proposal below.' : 'The technician was not changed: the request is no longer open. Your pro stays the same.')}</div>}
       {sp.joined === 'pro' && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>{tr('Profile created. Clients can already find you: your page is marked “New · not checked yet” until we check your ID and license.')}</div>}
       {sp.joined === 'pro' && sp.team && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr('Your profile is saved, but you did not join the team: the invite link stopped working ({why}). Ask the office for a new link and open it while signed in.', { why: tr(({ used: 'someone else already used it', expired: 'it expired', missing: 'it does not exist', member: 'you are already on this team', other_office: 'you are in another company office', unchecked: 'the company’s license is still being checked' } as Record<string, string>)[sp.team] ?? 'it could not be used') })}</div>}
       {sp.own === 'failed' && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr('Your profile is saved, but your own services were not. Open Edit profile and add them again.')}</div>}
@@ -100,7 +107,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         <summary>
         <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}><b className="di-h"><img className="di" src="/icons/desk/bell.webp" alt="" width={44} height={30} />{tr('Notifications')} {unread > 0 && <span className="badge cu">{tr('{n} new', { n: unread })}</span>}</b>
           {unread > 0 && <form action={markRead}><button className="btn ghost sm">{tr('Mark read')}</button></form>}</div></summary>
-        {(notes ?? []).map((n) => <div key={n.id} className={n.read_at ? 'mu sm' : 'sm'}>{noteText(n.body, tr)} <span className="mu2 xs">· {dateLabel(n.created_at, lang)}</span></div>)}
+        {(notes ?? []).map((n) => <div key={n.id} className={n.read_at ? 'mu sm' : 'sm'}>{noteText(n.body, tr, lang)} <span className="mu2 xs">· {dateLabel(n.created_at, lang)}</span></div>)}
       </details>}
 
       {me.pro && <>
@@ -110,7 +117,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         <summary>
         <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}><b className="di-h"><img className="di" src="/icons/desk/bell.webp" alt="" width={44} height={30} />{tr('Notifications')} {unread > 0 && <span className="badge cu">{tr('{n} new', { n: unread })}</span>}</b>
           {unread > 0 && <form action={markRead}><button className="btn ghost sm">{tr('Mark read')}</button></form>}</div></summary>
-        {(notes ?? []).map((n) => <div key={n.id} className={n.read_at ? 'mu sm' : 'sm'}>{noteText(n.body, tr)} <span className="mu2 xs">· {dateLabel(n.created_at, lang)}</span></div>)}
+        {(notes ?? []).map((n) => <div key={n.id} className={n.read_at ? 'mu sm' : 'sm'}>{noteText(n.body, tr, lang)} <span className="mu2 xs">· {dateLabel(n.created_at, lang)}</span></div>)}
       </details>}
         <ProChecks row={proRow} slug={me.pro.slug} photos={(portfolio ?? []).length} doneJobs={(jobs ?? []).filter((j: any) => j.status === 'done').length} tr={tr} lang={lang} />
         <div className="desk-links mu sm">
@@ -133,10 +140,10 @@ export default async function Account({ searchParams }: { searchParams: Promise<
           {(jobs ?? []).map((b: any) => (
             <div key={b.id} className="card bk">
               <span><span className="status">{tr(STATUS[b.status] ?? b.status)}</span> <Link className="xs" href={`/orders/${b.id}`}>{tr('Open order')} →</Link><h3>{svc(b.service_id)}</h3>
-                <span className="mu sm">{when(b, tr)} · {b.address}{b.client?.full_name ? ` · ${b.client.full_name}` : ''}</span>
+                <span className="mu sm">{when(b, tr)}{b.address ? ` · ${b.address}` : ''}{b.address && PRE.includes(b.status) ? ` (${tr('area: the exact address after you confirm')})` : ''}{b.client?.full_name ? ` · ${b.client.full_name}` : ''}</span>
                 {b.notes && <span className="mu xs" style={{ display: 'block' }}>“{b.notes}”</span>}</span>
               <span className="chips">
-                {b.status === 'requested' && <StatusBtn id={b.id} s="confirmed" l={tr('Confirm')} />}
+                {b.status === 'requested' && <StatusBtn id={b.id} s="confirmed" l={tr('Confirm')} seen={b.starts_at} />}
                 {b.status === 'confirmed' && <StatusBtn id={b.id} s="on_the_way" l={tr('On my way')} />}
                 {['confirmed', 'on_the_way'].includes(b.status) && <StatusBtn id={b.id} s="in_progress" l={tr('Start')} />}
                 {b.status === 'in_progress' && <StatusBtn id={b.id} s="done" l={tr('Done')} />}
@@ -163,16 +170,16 @@ export default async function Account({ searchParams }: { searchParams: Promise<
                   <form action={addJobPart} className="partform"><input type="hidden" name="booking" value={b.id} />
                     <input className="inp" name="brand" maxLength={40} placeholder={tr('Brand (e.g. Grohe)')} aria-label={tr('Brand')} />
                     <input className="inp" name="part_no" maxLength={40} placeholder={tr('Part number (e.g. 47678000)')} aria-label={tr('Part number')} />
-                    <input className="inp" name="name" maxLength={120} required placeholder={tr('What part (e.g. shower cartridge)')} aria-label={tr('Part')} />
+                    <input className="inp" name="name" minLength={2} maxLength={120} required placeholder={tr('What part (e.g. shower cartridge)')} aria-label={tr('Part')} />
                     <PhotoPicker saved={partsOf(b.id).map((x: any) => x.photo_url).filter(Boolean)} name="part_photo" prefix="part" max={1} label={tr('Photo of the old part (optional)')} />
-                    <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Add part')}</button>
+                    <SubmitButton className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Add part')}</SubmitButton>
                     <span className="mu xs">{tr('Clients who photograph the same part will find you.')}</span></form>
                 </div>}
                 <form action={addPhotos} className="list">
                   <input type="hidden" name="booking" value={b.id} /><input type="hidden" name="kind" value={b.status === 'done' || b.status === 'in_progress' ? 'after' : 'before'} />
                   {/* saved photos leave the picker, so BEFORE photos are not sent again as AFTER */}
                   <PhotoPicker saved={photosOf(b.id).map((x: any) => x.url)} name="work_url" prefix="job" max={8} label={tr(b.status === 'done' || b.status === 'in_progress' ? 'Add AFTER photos' : 'Add BEFORE photos')} />
-                  <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Save job photos')}</button>
+                  <SubmitButton className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Save job photos')}</SubmitButton>
                 </form>
               </div>}
             </div>
@@ -205,7 +212,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
           <form action={addPhotos} className="list"><PhotoPicker saved={(portfolio ?? []).map((x: any) => x.url)} name="work_url" prefix="work" max={24} label={tr('Add work photos')} />
             <select className="inp" name="service" defaultValue="" style={{ width: 'auto' }} aria-label={tr('What job is this?')}><option value="">{tr('What job is this? (helps photo search)')}</option>
               {SERVICES.filter((s) => s.trade === proRow?.trade).map((s) => <option key={s.id} value={s.id}>{svcName(s, lang)}</option>)}</select>
-            <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save photos')}</button></form>
+            <SubmitButton className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save photos')}</SubmitButton></form>
         </div>
         </details>
       </>}
@@ -225,13 +232,14 @@ export default async function Account({ searchParams }: { searchParams: Promise<
             {photosOf(b.id).length > 0 && <JobPhotos photos={photosOf(b.id)} tr={tr} />}
             {photosOf(b.id).some((p: any) => p.public) && <form action={hideJobPhotos} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="booking" value={b.id} />
               <span className="mu xs">{tr('Your pro shows these photos on their page (no faces or addresses).')}</span><button className="btn ghost sm">{tr('Keep them private')}</button></form>}
-            {b.proposed && !['done', 'cancelled'].includes(b.status) && <div className="note">
+            {b.proposed && !['done', 'cancelled', 'on_the_way', 'in_progress'].includes(b.status) && <div className="note">
               {tr('{company} asks to change your technician to', { company: b.company?.name ?? '' })} <Link href={`/pro/${b.proposed.slug}`}><b>{b.proposed.display_name}</b></Link>.
               <div className="chips" style={{ marginTop: 8 }}>
-                <form action={answerSwap}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="accept" value="1" /><button className="btn sm">{tr('Accept')}</button></form>
-                <form action={answerSwap}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="accept" value="0" /><button className="btn ghost sm">{tr('Keep my pro')}</button></form>
+                {/* the technician shown here goes along: if the office proposed someone else meanwhile, the answer is not theirs */}
+                <form action={answerSwap}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="shown" value={b.proposed.id} /><input type="hidden" name="accept" value="1" /><button className="btn sm">{tr('Accept')}</button></form>
+                <form action={answerSwap}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="shown" value={b.proposed.id} /><input type="hidden" name="accept" value="0" /><button className="btn ghost sm">{tr('Keep my pro')}</button></form>
               </div></div>}
-            {['requested', 'assigning', 'confirmed'].includes(b.status) && <ActionForm action={setStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value="cancelled" /><button className="btn ghost sm">{tr('Cancel')}</button></ActionForm>}
+            {['requested', 'assigning', 'needs_time', 'confirmed'].includes(b.status) && <CancelOrder action={setStatus} id={b.id} label="Cancel" question={tr(b.pro ? 'Cancel this visit? {name} gets a notification right away.' : 'Cancel this request? {name} gets a notification right away.', { name: b.pro?.display_name ?? b.company?.name ?? '' })} />}
             {b.status === 'done' && b.pro && !done.has(b.id) && (
               <form action={submitReview} className="list">
                 <input type="hidden" name="id" value={b.id} />
@@ -257,8 +265,8 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   );
 }
 
-function StatusBtn({ id, s, l }: { id: string; s: string; l: string }) {
-  return <ActionForm action={setStatus}><input type="hidden" name="id" value={id} /><input type="hidden" name="status" value={s} /><button className="btn sm">{l}</button></ActionForm>;
+function StatusBtn({ id, s, l, seen }: { id: string; s: string; l: string; seen?: string | null }) {
+  return <ActionForm action={setStatus}><input type="hidden" name="id" value={id} /><input type="hidden" name="status" value={s} />{seen && <input type="hidden" name="seen" value={seen} />}<button className="btn sm">{l}</button></ActionForm>;
 }
 
 /* eslint-disable @next/next/no-img-element */

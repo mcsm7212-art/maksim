@@ -4,6 +4,8 @@ import { LEGAL_VERSION } from '@/lib/legal-short';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { useT } from './I18n';
 import { sendForm } from '@/lib/keep-form';
+import { sendError, verifyError } from '@/lib/code-msg';
+import GuestCode from './GuestCode';
 
 type NfForm = HTMLFormElement & { nfFlush?: () => Promise<void> };
 /**
@@ -15,7 +17,9 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
   const t = useT(); const box = useRef<HTMLDivElement>(null);
   const [signed, setSigned] = useState(false); const [step, setStep] = useState<'form' | 'code'>('form');
   const [name, setName] = useState(''); const [email, setEmail] = useState(''); const [agree, setAgree] = useState(false);
-  const [code, setCode] = useState(''); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null); const [sentAt, setSentAt] = useState(0); const [sends, setSends] = useState(0);
+  const lock = useRef(false); // one send or check at a time, also between fast taps
   const form = () => box.current?.closest('form') as NfForm | null;
   // Safari before 15.4 has no :has(): the open gate also marks its form, so the form's own send button is hidden there too.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -26,19 +30,27 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
     const bad = [...f.elements].find((el) => !(el as HTMLInputElement).classList?.contains('ghost-req') && 'checkValidity' in el && !(el as HTMLInputElement).checkValidity()) as HTMLInputElement | undefined;
     if (bad) { bad.reportValidity(); return; }
     if ((name.match(/\p{L}/gu) ?? []).length < 2) { setMsg(t('Please write your name: the pro sees it.')); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setMsg(t('Please enter your email: the code and the answer of the pro come to it.')); return; }
     if (!agree) { setMsg(t('Please agree to the Terms of Use and Privacy Policy.')); return; }
-    setBusy(true);
-    const { error } = await supabaseBrowser().auth.signInWithOtp({ email, options: { data: { full_name: name, terms_version: LEGAL_VERSION } } });
-    setBusy(false);
-    if (error) setMsg(/rate limit/i.test(error.message) ? t('Too many sign-in emails were sent in the last hour. Please try again in an hour.') : error.message); else setStep('code');
+    await sendCode(false);
   };
-  const verify = async () => {
-    setBusy(true); setMsg(null); const sb = supabaseBrowser();
-    const { error } = await sb.auth.verifyOtp({ email, token: code.trim(), type: 'email' });
-    if (error) { setBusy(false); setMsg(t('That code did not work. Check the latest email or send a new code.')); return; }
+  const sendCode = async (again: boolean) => {
+    if (lock.current) return;
+    lock.current = true; setBusy(true); setMsg(null); setInfo(null);
+    const { error } = await supabaseBrowser().auth.signInWithOtp({ email: email.trim(), options: { data: { full_name: name, terms_version: LEGAL_VERSION } } });
+    lock.current = false; setBusy(false);
+    if (error) { setMsg(sendError(error.message, t)); return; }
+    setSends((n) => n + 1); setSentAt(Date.now()); setStep('code');
+    if (again) setInfo(t('We sent a new code. Use the code from the newest email: the old one no longer works.'));
+  };
+  const verify = async (code: string) => {
+    if (lock.current) return;
+    lock.current = true; setBusy(true); setMsg(null); setInfo(null); const sb = supabaseBrowser();
+    const { error } = await sb.auth.verifyOtp({ email: email.trim(), token: code, type: 'email' });
+    if (error) { lock.current = false; setBusy(false); setMsg(verifyError(error.message, sentAt, sends, t)); return; }
     await sb.rpc('accept_terms', { v: LEGAL_VERSION });
     try { await form()?.nfFlush?.(); } catch { /* photos can be added later in the chat */ }
-    setSigned(true); setBusy(false);
+    lock.current = false; setSigned(true); setBusy(false);
     setTimeout(() => sendForm(form()), 150);
   };
   // Signed in: the name typed here goes with the form (kept if the account had no name yet).
@@ -55,15 +67,10 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
         <span>{t('I am 18 or older and agree to the')} <a href="/terms" target="_blank">{t('Terms of Use')}</a> {t('and the')} <a href="/privacy" target="_blank">{t('Privacy Policy')}</a>.</span></label>
       {/* holds the form back until the email is confirmed */}
       <input className="ghost-req" tabIndex={-1} aria-hidden required defaultValue="" />
-      {msg && <div className="err" role="alert">{msg}</div>}
+      {msg && step !== 'code' && <div className="err" role="alert">{msg}</div>}
       {step === 'code'
-        ? <div className="formcard code-step pulse-green" style={{ padding: 12, borderRadius: 12, border: '1px solid #3FB27F' }}>
-            <span>{t('We sent a code to')} <b>{email}</b>. {t('Type it here and your request is sent.')}</span>
-            <input className="inp" inputMode="numeric" autoComplete="one-time-code" autoFocus value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" aria-label={t('Code')} style={{ fontSize: 22, letterSpacing: '.3em' }}
-              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (code.trim().length >= 6) verify(); } }} />
-            <div className="chips"><button type="button" className="btn" disabled={busy || code.trim().length < 6} onClick={verify}>{busy ? t('Checking…') : t('Confirm and send')}</button>
-              <button type="button" className="btn ghost sm" onClick={() => { setStep('form'); setCode(''); }}>{t('Use a different email')}</button></div>
-          </div>
+        ? <GuestCode email={email.trim()} sentAt={sentAt} busy={busy} msg={msg} info={info} cta={t('Confirm and send')}
+            onVerify={verify} onResend={() => sendCode(true)} onChange={() => { setStep('form'); setMsg(null); setInfo(null); setSends(0); }} />
         : <button type="button" className="btn guest-go" disabled={busy} onClick={send}>{busy ? t('Sending…') : cta}</button>}
       <a className="xs" href={`/login?next=${encodeURIComponent(loginNext)}`}>{t('Already have an account? Sign in')} →</a>
     </div>

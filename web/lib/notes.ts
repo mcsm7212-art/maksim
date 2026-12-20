@@ -1,8 +1,26 @@
 // Notifications are stored in English by the database; this shows them in the reader's language.
-import type { T } from './i18n-core';
+import type { Lang, T } from './i18n-core';
+
+// A visit time as the database writes it (public.pacific_stamp: Pacific wall clock "YYYY-MM-DD HH:MM"), shown in the
+// reader's language: "Sun, Dec 20, 2:00 PM", "dom, 20 dic, 2:00 p. m.", "вс, 20 дек., 14:00".
+const STAMP = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/;
+const S = '(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2})';
+export function stampText(s: string, lang: Lang = 'en'): string {
+  const m = s.match(STAMP); if (!m) return s;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]));
+  return new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : lang === 'ru' ? 'ru-RU' : 'en-US',
+    { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(d);
+}
 
 const PATTERNS: [RegExp, string][] = [
   [/^New message from (.+)\.$/, 'New message from {a}.'],
+  // The office's assignments (0074): with the arrival time when the visit has one; the order is the link.
+  [new RegExp(`^(.+) assigned (.+) to your visit for ${S}\\.$`), '{a} assigned {b} to your visit for {c}.'],
+  [new RegExp(`^(.+) changed your technician: (.+) → (.+)\\. The visit: ${S}\\.$`), '{a} changed your technician: {b} → {c}. The visit: {d}.'],
+  [new RegExp(`^(.+) set a new arrival time for your visit: ${S}\\.$`), '{a} set a new arrival time for your visit: {b}.'],
+  [new RegExp(`^You have a new job assigned for ${S}\\.$`), 'You have a new job assigned for {a}.'],
+  [new RegExp(`^(.+) gave your visit for ${S} to another technician\\.$`), '{a} gave your visit for {b} to another technician.'],
+  [/^(.+) gave one of your jobs to another technician\.$/, '{a} gave one of your jobs to another technician.'],
   [/^(.+) assigned (.+) to your visit\.$/, '{a} assigned {b} to your visit.'],
   [/^(.+) changed your technician: (.+) → (.+)\.$/, '{a} changed your technician: {b} → {c}.'],
   [/^(.+) asks to change your technician to (.+)\. Your approval is needed\.$/, '{a} asks to change your technician to {b}. Your approval is needed.'],
@@ -30,13 +48,29 @@ const PATTERNS: [RegExp, string][] = [
   [/^(.+) confirmed your project\. It is now public\.$/, '{a} confirmed your project. It is now public.'],
   [/^(.+) did not confirm your project\.$/, '{a} did not confirm your project.'],
   [/^New verified pro on NovaFides: (.+)\.$/, 'New verified pro on NovaFides: {a}.'],
+  // Booking steps (0073): who and when.
+  [new RegExp(`^New booking request from (.+) for ${S}\\.$`), 'New booking request from {a} for {b}.'],
+  [new RegExp(`^Request sent to (.+) for ${S}\\. It is not confirmed yet: you will get a notification when they confirm\\.$`), 'Request sent to {a} for {b}. It is not confirmed yet: you will get a notification when they confirm.'],
+  [/^Request sent to (.+)\. The office will choose your technician\.$/, 'Request sent to {a}. The office will choose your technician.'],
+  [new RegExp(`^(.+) confirmed your visit for ${S}\\.$`), '{a} confirmed your visit for {b}.'],
+  [/^(.+) confirmed your visit\.$/, '{a} confirmed your visit.'],
+  [new RegExp(`^(.+) cancelled the visit for ${S}\\.$`), '{a} cancelled the visit for {b}.'],
+  [/^(.+) cancelled the request\.$/, '{a} cancelled the request.'],
+  [new RegExp(`^(.+) cancelled your visit for ${S}\\. You can pick another pro\\.$`), '{a} cancelled your visit for {b}. You can pick another pro.'],
+  [/^(.+) cancelled your request\. You can pick another pro\.$/, '{a} cancelled your request. You can pick another pro.'],
+  // Requests nobody confirmed in time (0074 booking_upkeep): closed an hour before the visit, and one reminder before.
+  [new RegExp(`^(.+) did not confirm the visit for ${S} in time, so the request was closed\\. You can pick another time or another pro\\.$`), '{a} did not confirm the visit for {b} in time, so the request was closed. You can pick another time or another pro.'],
+  [new RegExp(`^The request from (.+) for ${S} closed: it was not confirmed in time\\.$`), 'The request from {a} for {b} closed: it was not confirmed in time.'],
+  [new RegExp(`^Reminder: (.+) is waiting for your answer about the visit on ${S}\\.$`), 'Reminder: {a} is waiting for your answer about the visit on {b}.'],
 ];
-export function noteText(body: string, tr: T): string {
+export function noteText(body: string, tr: T, lang: Lang = 'en'): string {
   const direct = tr(body);
   if (direct !== body) return direct;
+  const v = (x: string | undefined) => (x && STAMP.test(x) ? stampText(x, lang) : x ?? '');
   for (const [re, key] of PATTERNS) {
     const m = body.match(re);
-    if (m) return tr(key, { a: m[1] ?? '', b: m[2] ?? '', c: m[3] ?? '' });
+    // a time that ends in a period ("2:00 p.m.") does not get a second one from the sentence
+    if (m) return tr(key, { a: v(m[1]), b: v(m[2]), c: v(m[3]), d: v(m[4]) }).replace(/\.\.(\s|$)/g, '.$1');
   }
   return body;
 }

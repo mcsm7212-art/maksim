@@ -11,7 +11,9 @@ export type QuoteView = { id: string; conv: string; title: string; lines: QuoteL
 const usd = (n: number) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** A quote inside the chat: clear lines, total, and Accept / Decline for the client. */
-export default function QuoteCard({ q, role, inOrder }: { q: QuoteView; role: 'client' | 'pro'; inOrder?: boolean }) {
+export default function QuoteCard({ q, role, inOrder, mine = true }: { q: QuoteView; role: 'client' | 'pro'; inOrder?: boolean;
+  /** The reader wrote this quote: only its author can withdraw it (an office reading a technician's quote cannot). */
+  mine?: boolean }) {
   const t = useT();
   const STATUS: Record<string, string> = { sent: role === 'client' ? 'Waiting for your answer' : 'Waiting for the client', accepted: 'Accepted: price agreed', declined: 'Declined', replaced: 'Replaced by a newer version', withdrawn: 'Withdrawn' };
   const old = q.status === 'replaced' || q.status === 'withdrawn';
@@ -34,7 +36,7 @@ export default function QuoteCard({ q, role, inOrder }: { q: QuoteView; role: 'c
         <span className="mu xs" style={{ alignSelf: 'center' }}>{t('Accepting agrees on the price. You pick the time next.')}</span>
       </div>}
       {q.status === 'sent' && <Disclaimer style={{ margin: 0 }} />}
-      {q.status === 'sent' && role === 'pro' && <form action={withdrawQuote}><input type="hidden" name="id" value={q.id} /><input type="hidden" name="conv" value={q.conv} /><button className="btn ghost sm">{t('Withdraw')}</button></form>}
+      {q.status === 'sent' && role === 'pro' && mine && <form action={withdrawQuote}><input type="hidden" name="id" value={q.id} /><input type="hidden" name="conv" value={q.conv} /><button className="btn ghost sm">{t('Withdraw')}</button></form>}
       {q.status === 'accepted' && q.bookingId && !inOrder && <Link className="btn ghost sm" href={`/orders/${q.bookingId}`} style={{ alignSelf: 'flex-start' }}>{t('Open order')} →</Link>}
     </div>
   );

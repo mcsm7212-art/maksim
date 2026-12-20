@@ -1,8 +1,10 @@
 /* eslint-disable @next/next/no-img-element */
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { isLive } from '@/lib/supabase/config';
 import { uploadPhotos } from '@/lib/upload';
+import { sendForm } from '@/lib/keep-form';
 import { useT } from './I18n';
 
 /** Picks photos, uploads them right away, and puts their URLs into hidden inputs named `name`. */
@@ -11,9 +13,11 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
   /** Addresses the page already has saved (a form that stays on the page): those leave the picker, so they are not sent twice. */
   saved?: string[];
 }) {
-  const [items, setItems] = useState<{ url: string; preview: string; file?: File }[]>([]);
+  // up: uploading now (the tile shows at once and holds its place). failed: the upload did not go through; the photo
+  // waits here (marked) and goes up again when the form is sent.
+  const [items, setItems] = useState<{ url: string; preview: string; file?: File; failed?: boolean; up?: boolean }[]>([]);
   const root = useRef<HTMLDivElement>(null); const itemsRef = useRef(items); itemsRef.current = items;
-  const [busy, setBusy] = useState(false); const t = useT();
+  const [busy, setBusy] = useState(false); const t = useT(); const tRef = useRef(t); tRef.current = t;
   const [err, setErr] = useState<string | null>(null);
   // the ref holds the newest list at once (an upload that ends before the next render must not bring back a saved photo)
   const set = (next: typeof items) => { itemsRef.current = next; setItems(next); onChange?.(next.map((i) => i.preview)); };
@@ -37,41 +41,115 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedKey]);
 
+  // The uploads on their way now, one per pick: a form that sends waits for all of them (a tap on Send during
+  // "Uploading…" sent the form without the photo, and a second pick while the first was going was forgotten).
+  const jobs = useRef(new Set<Promise<void>>());
+  const fails = useRef(0); // uploads that failed so far (a plain form that waited for them does not send after one)
   async function pick(list: FileList | null) {
     if (!list?.length) return;
-    const files = [...list].slice(0, max - (max === 1 ? 0 : items.length));
-    setErr(null); setBusy(true);
-    try {
-      const urls = isLive() && !lazy ? await uploadPhotos(files, prefix) : files.map(() => '');
-      const added = files.map((f, i) => ({ url: urls[i] ?? '', preview: URL.createObjectURL(f), file: lazy ? f : undefined }));
-      // the list as it is now (photos saved while this one was uploading have left it), not as it was when picked
-      set(max === 1 ? added.slice(0, 1) : [...itemsRef.current, ...added].slice(0, max));
-    } catch (e) { setErr((e as Error).message); }
-    setBusy(false);
+    // A one-photo picker takes a new photo once the last one is up (its input waits meanwhile): a photo that went up
+    // while a newer pick replaced it, and the newer one then failed, could leave the form without either.
+    if (max === 1 && jobs.current.size) return;
+    // Only photos: a file the browser cannot tell is a picture (no type) or a document is left out, with a word why.
+    const pics = [...list].filter((f) => f.type.startsWith('image/'));
+    // the tiles already here hold their places, uploading or not (two quick picks cannot both take the last place)
+    const files = pics.slice(0, max === 1 ? 1 : Math.max(0, max - itemsRef.current.length));
+    setErr(pics.length < list.length ? t('This file is not a photo. Pick a JPG or PNG photo.')
+      : files.length < pics.length ? t('Up to {max} photos: the extra ones were not added.', { max }) : null);
+    if (!files.length) return;
+    // A photo that did not upload waits in the picker only where the form uploads it again when sent (data-flush: the
+    // forms that call nfFlush first); in a plain form, and in a one-photo picker, the message asks to pick it again.
+    const retry = max > 1 && Boolean(root.current?.closest('form')?.hasAttribute('data-flush'));
+    const uploading = isLive() && !lazy;
+    const added: typeof items = files.map((f) => ({ url: '', preview: URL.createObjectURL(f), file: isLive() ? f : undefined, up: uploading }));
+    const before = itemsRef.current; // a one-photo picker gets its photo back if the new one does not upload
+    set(max === 1 ? added : [...before, ...added]);
+    if (!uploading) return; // a guest's photos wait here until sign-in (nfFlush uploads them)
+    setBusy(true);
+    const job = (async () => {
+      let urls: string[] = [];
+      // all or nothing: a partial answer could put one photo's address under another tile
+      try { urls = await uploadPhotos(files, prefix); if (urls.length !== files.length || urls.some((u) => !u)) urls = []; } catch { urls = []; }
+      const now = itemsRef.current; const mine = (i: (typeof items)[number]) => added.includes(i);
+      // by the tile itself, into the list as it is now: a tile removed meanwhile stays removed, a newer pick stays
+      if (urls.length) { set(now.map((i) => { const k = added.indexOf(i); return k >= 0 ? { ...i, url: urls[k], file: undefined, up: false } : i; })); return; }
+      if (!now.some(mine)) return; // removed meanwhile: nothing to say, and the form may still send the others
+      fails.current += 1;
+      setErr(t(retry ? 'A photo did not upload. It goes up again when you send, or you can remove it.' : 'The photo did not upload. Check the connection and try again.'));
+      set(retry ? now.map((i) => (mine(i) ? { ...i, failed: true, up: false } : i)) : max === 1 ? before : now.filter((i) => !mine(i)));
+    })();
+    jobs.current.add(job);
+    try { await job; } finally { jobs.current.delete(job); setBusy(jobs.current.size > 0); }
   }
-  // `lazy` (a guest who is not signed in yet): the photos wait in the browser; the form uploads them right after sign-in.
+  // A plain form (no onSubmit of its own, so no nfFlush call): a tap on its button while a photo uploads waits for the
+  // upload, then sends the form with the photo; if the upload fails, the message says so and nothing is sent.
   useEffect(() => {
-    if (!lazy) return;
+    const form = root.current?.closest('form'); if (!form || form.hasAttribute('data-flush')) return;
+    const onSubmit = (e: SubmitEvent) => {
+      if (!jobs.current.size) return; // nothing on its way: the form goes as it is
+      e.preventDefault();
+      if (form.dataset.sending) return;
+      form.dataset.sending = '1';
+      const by = e.submitter as HTMLButtonElement | null; const before = fails.current;
+      (async () => { while (jobs.current.size) await Promise.all([...jobs.current]); })().then(() => {
+        flushSync(() => setItems(itemsRef.current)); // the photos' hidden fields are in the page before it sends
+        if (fails.current !== before) return;
+        if (by && typeof form.requestSubmit === 'function') form.requestSubmit(by); else sendForm(form);
+      }).finally(() => { delete form.dataset.sending; });
+    };
+    form.addEventListener('submit', onSubmit);
+    return () => form.removeEventListener('submit', onSubmit);
+  }, []);
+  // A form that clears itself after it was sent (ActionForm) clears its photos too: the next post does not take the
+  // last one's photos along. Only the data-flush forms: they send through sendKeeping and are cleared only after a
+  // save went through. A plain form is cleared by React after every send, a failed one too; there the saved photos
+  // leave the picker through `saved`, and photos that were not saved stay for the next try.
+  useEffect(() => {
+    const form = root.current?.closest('form'); if (!form || !form.hasAttribute('data-flush')) return;
+    const onReset = () => { set([]); setErr(null); };
+    form.addEventListener('reset', onReset);
+    return () => form.removeEventListener('reset', onReset);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // form.nfFlush(): what a form calls before it sends. It waits for every upload on its way, then uploads photos that
+  // wait in the browser: `lazy` (a guest who is not signed in yet) keeps them there until sign-in, photos added after
+  // sign-in on the same page wait there too, and so does a photo whose upload failed. If they cannot go up, it fails
+  // (the form says so and does not send without them). When it ends, the photos' hidden fields are in the page.
+  useEffect(() => {
     const form = root.current?.closest('form') as (HTMLFormElement & { nfFlush?: () => Promise<void> }) | null; if (!form) return;
     form.nfFlush = async () => {
-      const cur = itemsRef.current; const wait = cur.filter((i) => i.file && !i.url); if (!wait.length) return;
-      const urls = await uploadPhotos(wait.map((i) => i.file!), prefix);
-      const next = cur.map((i) => { const k = wait.indexOf(i); return k >= 0 ? { ...i, url: urls[k] ?? '' } : i; });
-      await new Promise<void>((ok) => { setItems(next); setTimeout(ok, 60); });
+      // Until nothing waits: a photo picked or removed while this runs counts (the list is read again each round).
+      for (;;) {
+        while (jobs.current.size) await Promise.all([...jobs.current]);
+        const wait = itemsRef.current.filter((i) => i.file && !i.url);
+        if (!wait.length) break;
+        let urls: string[] = [];
+        try { urls = await uploadPhotos(wait.map((i) => i.file!), prefix); } catch { /* said below */ }
+        if (urls.length < wait.length || urls.some((u) => !u)) {
+          setErr(tRef.current(max > 1 ? 'A photo did not upload. It goes up again when you send, or you can remove it.' : 'The photo did not upload. Check the connection and try again.'));
+          throw new Error('photo upload failed');
+        }
+        // into the list as it is now, not as it was before the upload: a photo removed meanwhile stays removed
+        set(itemsRef.current.map((i) => { const k = wait.indexOf(i); return k >= 0 ? { ...i, url: urls[k], file: undefined, failed: false, up: false } : i; }));
+      }
+      setErr(null);
+      // a state change alone reaches the page a moment later: the form reads its fields right after this
+      flushSync(() => setItems(itemsRef.current));
     };
     return () => { delete form.nfFlush; };
-  }, [lazy, prefix]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefix]);
   return (
     <div className="list" style={{ gap: 8 }} ref={root}>
       <label className="drop">
-        <input type="file" accept="image/*" multiple={max > 1} onChange={(e) => { pick(e.target.files); e.target.value = ''; }} required={required && !items.length} />
+        <input type="file" accept="image/*" multiple={max > 1} disabled={max === 1 && busy} onChange={(e) => { pick(e.target.files); e.target.value = ''; }} required={required && !items.some((i) => i.url || i.file)} />
         <span><b>{busy ? t('Uploading…') : label}</b><br /><span className="mu xs">{max > 1 ? t('{n} of up to {max} photos', { n: items.length, max }) : items.length ? t('Tap to replace') : t('JPG or PNG from your phone')}</span></span>
       </label>
       {max > 1 && items.length > 0 && (
         <div className="works" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(84px,1fr))' }}>
-          {items.map((it, i) => (
-            <button type="button" key={it.preview} className="work" onClick={() => set(items.filter((_, k) => k !== i))} title={t('Remove')}>
-              <img src={it.preview} alt="" style={{ aspectRatio: '1', objectFit: 'cover' }} /><span className="xs mu">{t('Remove')}</span>
+          {items.map((it) => (
+            <button type="button" key={it.preview} className={`work${it.failed ? ' failed' : ''}`} onClick={() => set(itemsRef.current.filter((x) => x !== it))} title={t('Remove')}>
+              <img src={it.preview} alt="" style={{ aspectRatio: '1', objectFit: 'cover' }} /><span className="xs mu">{it.up ? t('Uploading…') : it.failed ? t('Not uploaded yet · Remove') : t('Remove')}</span>
             </button>
           ))}
         </div>

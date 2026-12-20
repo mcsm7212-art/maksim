@@ -12,15 +12,29 @@ import { atPacific } from '@/lib/time';
 const fromLocal = (v: string) => { const m = v.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/); return m ? atPacific(+m[1], +m[2], +m[3], +m[4], +m[5]).toISOString() : null; };
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? '');
+/** Why the office could not assign or move a technician, in words the office can act on (never the database's text). */
+function assignError(m: string): string {
+  if (m.includes('license needed')) return 'This job needs a CSLB license ($1,000 or more, or a permit), and this technician cannot take licensed work. Choose another technician.';
+  if (m.includes('arrival time')) return 'Pick the arrival time for the technician.';
+  if (m.includes('pick a time in the future')) return 'That arrival time has passed. Pick a time in the future.';
+  if (m.includes('too late to confirm')) return 'Too late to confirm the time the client asked for: the request closed an hour before the visit. Set a new arrival time agreed with the client.';
+  if (m.includes('time changed')) return 'The client moved this visit meanwhile. Check the new time and save again.';
+  if (m.includes('same technician')) return 'This technician is already on the visit. Pick another technician, or set a new arrival time.';
+  if (m.includes('bookings_no_overlap') || m.includes('bookings_no_double')) return 'This technician already has a visit at that time. Pick another time or another technician.';
+  if (m.includes('technician busy')) return 'This technician is busy at that time in their own calendar. Pick another time or another technician.';
+  if (m.includes('visit is under way')) return 'The visit is under way: the technician cannot be changed now.';
+  if (m.includes('not on this company team')) return 'This technician is not on your team any more.';
+  if (m.includes('job is closed')) return 'This job is already closed.';
+  return 'Could not save. Please try again.';
+}
 async function need() { const me = await getMe(); if (!me) redirect('/login?next=/business'); return await supabaseServer(); }
 
 export async function assign(f: FormData) {
   const sb = await need();
   const t = s(f, 'time');
-  const { error } = await sb.rpc('office_assign', { b_id: s(f, 'id'), new_pro: s(f, 'pro'), new_start: t ? fromLocal(t) : null });
-  if (error) redirect(`/business?error=${encodeURIComponent(error.message.includes('license needed')
-    ? 'This job needs a CSLB license ($1,000 or more, or a permit), and this technician cannot take licensed work. Choose another technician.'
-    : error.message)}`);
+  // The visit time the office saw: keeping it confirms the client's request only if the client has not moved it since.
+  const { error } = await sb.rpc('office_assign', { b_id: s(f, 'id'), new_pro: s(f, 'pro'), new_start: t ? fromLocal(t) : null, seen_start: s(f, 'seen') || null });
+  if (error) redirect(`/business?error=${encodeURIComponent(assignError(error.message))}#jobs`);
   revalidatePath('/business'); revalidatePath('/business/board');
 }
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;

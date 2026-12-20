@@ -181,7 +181,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
   const onTown = (town: string) => { const el = areaRef.current; if (el && (areaAuto.current || !el.value.trim())) { el.value = town.slice(0, 60); areaAuto.current = true; } };
 
   return (
-    <form ref={formRef} action={action} onSubmit={(e) => sendKeeping(e, action)} className="list" onInput={() => setTimeout(recheck, 0)} onChange={() => setTimeout(recheck, 0)}>
+    <form ref={formRef} action={action} onSubmit={(e) => sendKeeping(e, action)} data-flush className="list" onInput={() => setTimeout(recheck, 0)} onChange={() => setTimeout(recheck, 0)}>
       <FormSteps form={formRef} />
       {invite && <input type="hidden" name="invite" value={invite} />}
       {oneBusiness && !invite && !edit && <div className="note">{tt('One-person business without a CSLB license: fill in your name as clients see it, then your business name. You do every job yourself: under $1,000 in total and without a permit.')}</div>}

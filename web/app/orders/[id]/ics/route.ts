@@ -1,0 +1,35 @@
+import { getMe } from '@/lib/auth';
+import { serviceById } from '@/lib/catalog';
+import { getLang } from '@/lib/i18n';
+import { makeT, svcName } from '@/lib/i18n-core';
+import { buildFeed } from '@/lib/ics';
+import { isLive } from '@/lib/supabase/config';
+import { supabaseServer } from '@/lib/supabase/server';
+
+export const dynamic = 'force-dynamic';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// "Add to calendar" for one confirmed visit: a single event in UTC with a fixed UID, so adding it again updates it.
+// Only the client and the pro (or office) of the order can read it, as they can read the order itself.
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!isLive() || !/^[0-9a-f-]{36}$/.test(id)) return new Response('Not found', { status: 404 });
+  const me = await getMe(); if (!me) return new Response('Sign in first', { status: 401 });
+  const sb = await supabaseServer();
+  const { data: b } = await sb.from('bookings').select('id, client_id, status, starts_at, address, service_id, pro:pros!bookings_pro_id_fkey(display_name), company:companies(name)').eq('id', id).maybeSingle();
+  const o = b as any;
+  if (!o || !o.starts_at || !['confirmed', 'on_the_way', 'in_progress'].includes(o.status)) return new Response('Not found', { status: 404 });
+  const client = o.client_id === me.id; const lang = await getLang(); const tr = makeT(lang);
+  const site = new URL(req.url).origin;
+  const who = client ? (o.pro?.display_name ?? o.company?.name ?? '') : '';
+  const ics = buildFeed('NovaFides', [{
+    uid: `visit-${o.id}`,
+    start: new Date(o.starts_at),
+    end: new Date(new Date(o.starts_at).getTime() + 2 * 36e5),
+    summary: `NovaFides: ${svcName(serviceById(o.service_id ?? ''), lang) || tr('Estimate visit')}${who ? ` · ${who}` : ''}`,
+    location: o.address ?? undefined,
+    description: `${tr('The pro arrives at the start time (Bay Area time).')} ${site}/orders/${o.id}`,
+    status: 'CONFIRMED',
+  }]);
+  return new Response(ics, { headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'private, no-store', 'content-disposition': 'attachment; filename="novafides-visit.ics"' } });
+}

@@ -20,8 +20,8 @@ export async function POST(req: NextRequest) {
   const to = String(b.to ?? '').trim(); const raw = String(b.body ?? '').slice(0, 500);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to) || !raw) return NextResponse.json({ error: 'bad request' }, { status: 400 });
   const link = /^\/[A-Za-z0-9/_#?=&.-]*$/.test(String(b.link ?? '')) ? String(b.link) : '/account';
-  const tr = makeT(isLang(b.lang) ? b.lang : 'en');
-  const text = noteText(raw, tr); const first = String(b.name ?? '').trim().split(/\s+/)[0]?.slice(0, 40) ?? '';
+  const lang = isLang(b.lang) ? b.lang : 'en'; const tr = makeT(lang);
+  const text = noteText(raw, tr, lang); const first = String(b.name ?? '').trim().split(/\s+/)[0]?.slice(0, 40) ?? '';
   const hello = first ? tr('Hello, {name}!', { name: first }) : tr('Hello!');
   const open = tr('Open on NovaFides'); const url = `${SITE}${link}`;
   const foot = tr('You get this email because you have an account on NovaFides. To turn these emails off, open My account and switch off “Email notifications”.');

@@ -13,7 +13,7 @@ export const metadata = { title: 'Messages' };
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const SHELVES = [['new', 'New'], ['mine', 'Client is waiting for me'], ['wait', 'Waiting for the client'], ['booked', 'Booked'], ['done', 'Finished'], ['other', 'Colleagues and neighbors']] as const;
 type Shelf = (typeof SHELVES)[number][0];
-export default async function Messages({ searchParams }: { searchParams: Promise<{ sent?: string; shelf?: string }> }) {
+export default async function Messages({ searchParams }: { searchParams: Promise<{ sent?: string; shelf?: string; got?: string; of?: string }> }) {
   const lang = await getLang(); const tr = makeT(lang);
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('Messages')}</h2><p className="mu">{tr('Demo mode: chat turns on when the database is connected.')}</p></div></section>;
   const me = await getMe();
@@ -70,7 +70,8 @@ export default async function Messages({ searchParams }: { searchParams: Promise
           : <><Link className="chip" href="/neighbors">🏘 {tr('Neighbors')}</Link>{show.feed && <Link className="chip" href="/feed">📰 {tr('Work & tips')}</Link>}
               {show.questions && <Link className="chip" href="/questions">❓ {tr('Questions')}</Link>}<Link className="chip" href="/my-pros">♥ {tr('My pros')}</Link></>}
       </nav>
-      {sp.sent === 'ask' && <><div className="note">✓ {tr('Sent only to the pros you chose. Each answers in their own chat below.')}</div>
+      {sp.sent === 'ask' && <><div className="note">✓ {tr('Sent only to the pros you chose. Each answers in their own chat below.')}
+        {Number(sp.got) > 0 && Number(sp.of) > Number(sp.got) && <><br />{tr('It reached {n} of the {total} pros you chose: the others cannot take requests right now. You can choose someone else.', { n: Number(sp.got), total: Number(sp.of) })} <Link href="/search">{tr('Find a pro')} →</Link></>}</div>
         <NextSteps tr={tr} now={1} steps={['Request sent', 'The pros answer with a price and how long it takes', 'You compare the answers and choose one']} /></>}
       {me.pro && (data ?? []).length > 0 && <div className="chips shelves" style={{ marginBottom: 12 }}>
         <Link className="chip" aria-current={(!shelf) ? 'true' : undefined} href="/messages">{tr('All')} <b>{(data ?? []).length}</b></Link>

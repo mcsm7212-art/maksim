@@ -17,7 +17,7 @@ export default function ActionForm({ action, children, className, style, okText,
   const okRef = useRef(onOk); okRef.current = onOk;
   useEffect(() => { if (state?.ok) { if (!keep) ref.current?.reset(); okRef.current?.(); } }, [state, keep]);
   return (
-    <form ref={ref} action={run} onSubmit={(e) => sendKeeping(e, run)} className={className} style={style} aria-busy={pending}>
+    <form ref={ref} action={run} onSubmit={(e) => sendKeeping(e, run)} data-flush className={className} style={style} aria-busy={pending}>
       <fieldset disabled={pending} style={{ border: 0, padding: 0, margin: 0, display: 'contents' }}>{children}</fieldset>
       {state?.error && <span className="err xs">{t(state.error)}</span>}
       {okText && state?.ok && state.ok !== 'ok' && <span className="okmsg xs">{t(state.ok)}</span>}

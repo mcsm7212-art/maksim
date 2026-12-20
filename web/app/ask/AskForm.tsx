@@ -1,13 +1,12 @@
 'use client';
 import Disclaimer from '@/components/Disclaimer';
-import { useActionState, useState } from 'react';
+import { startTransition, useActionState, useState } from 'react';
 import { askEstimate } from './actions';
 import { useT } from '@/components/I18n';
 import PhotoPicker from '@/components/PhotoPicker';
 import GuestGate from '@/components/GuestGate';
 import GasAlert from '@/components/GasAlert';
 import { gasDanger } from '@/lib/danger';
-import { sendKeeping } from '@/lib/keep-form';
 
 /** "Compare offers": the client describes the job once and picks up to 3 pros by name. Nobody else gets it. */
 export default function AskForm({ pros, cities, initial, guest, askName = false, next, photoFirst = false, city = '', zip = '', none }: { askName?: boolean; pros: { slug: string; name: string; sub: string }[]; cities: string[]; initial?: string; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; none?: string }) {
@@ -16,16 +15,26 @@ export default function AskForm({ pros, cities, initial, guest, askName = false,
   const names = pros.filter((p) => picked.includes(p.slug)).map((p) => p.name);
   const [miss, setMiss] = useState(false);
   const [gas, setGas] = useState(() => gasDanger(initial));
+  const [photoErr, setPhotoErr] = useState(false); const [flushing, setFlushing] = useState(false);
   // No area yet: point at the city field right away instead of a round trip and an error under the button.
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     const f = new FormData(e.currentTarget); const city = e.currentTarget.querySelector<HTMLSelectElement>('select[name="city"]');
     if (!String(f.get('city') ?? '').trim() && !String(f.get('zip') ?? '').trim()) {
       e.preventDefault(); setMiss(true); city?.scrollIntoView({ block: 'center', behavior: 'smooth' }); city?.focus({ preventScroll: true }); return;
     }
-    setMiss(false); sendKeeping(e, action);
+    setMiss(false); e.preventDefault();
+    // Photos still uploading, or waiting in the browser (a guest who just signed in), go up first; if they cannot,
+    // nothing is sent without them unless the person removes them (they were silently left out before).
+    const form = e.currentTarget as HTMLFormElement & { nfFlush?: () => Promise<void> };
+    if (flushing) return;
+    (async () => {
+      setFlushing(true);
+      try { await form.nfFlush?.(); } catch { setPhotoErr(true); return; } finally { setFlushing(false); }
+      setPhotoErr(false); const fd = new FormData(form); startTransition(() => action(fd));
+    })();
   };
   return (
-    <form action={action} className="list" onSubmit={onSubmit}>
+    <form action={action} className="list" onSubmit={onSubmit} data-flush>
       {photoFirst && <PhotoPicker name="photo_url" prefix="request" max={6} label={t('Add a photo to your request')} lazy={guest} />}
       <label className="f">{t('What needs doing?')}<textarea className="inp" name="text" required defaultValue={initial} onInput={(e) => setGas(gasDanger(e.currentTarget.value))} placeholder={t('E.g. water stain on the ceiling under the upstairs bathroom, appeared last week.')} /></label>
       {gas && <GasAlert t={t} more />}
@@ -47,12 +56,13 @@ export default function AskForm({ pros, cities, initial, guest, askName = false,
         ))}
       </div>
       <div className="note" style={{ margin: 0 }}>{names.length ? <>{t('Goes only to')}: <b>{names.join(', ')}</b></> : t('Nobody chosen yet. We never send your request to anyone you did not choose.')}</div>
+      {photoErr && <div className="err" role="alert">{t('The photos did not upload. Check the connection and press Send again, or remove the photos and send without them.')}</div>}
       {state?.error && <div className="err" role="alert">{t(state.error)}</div>}
       {state?.demo && <div className="note">{t('Demo mode: nothing was sent.')}</div>}
       <Disclaimer style={{ margin: 0 }} />
       {askName && !guest && <label className="f">{t('Your name for the pros')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} /></label>}
       {guest && <GuestGate cta={t('Send to the chosen pros')} loginNext={next ?? '/ask'} />}
-      <button className="btn" disabled={pending}>{pending ? t('Sending…') : t('Send to the chosen pros')}</button>
+      <button className="btn" disabled={pending || flushing}>{pending || flushing ? t('Sending…') : t('Send to the chosen pros')}</button>
       <span className="mu xs">{t('Each pro gets it in a separate chat and can answer or send a quote. City or ZIP is enough for now.')}</span>
       </>}
     </form>

@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import Ic3d from '@/components/Ic3d';
 import { notFound } from 'next/navigation';
+import { randomUUID } from 'crypto';
 import Figure from '@/components/Figure';
 import PhotoPicker from '@/components/PhotoPicker';
 import { priceFor } from '@/components/ProCard';
@@ -24,8 +25,17 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { getLoc } from '@/lib/loc';
 import { showStars } from '@/lib/levels';
 
-export const metadata = { title: 'Book' };
 type SP = Promise<Record<string, string | undefined>>;
+
+// The tab and the history say whom the request is for ("Book Max Solo"), in the page's language.
+export async function generateMetadata({ searchParams }: { searchParams: SP }) {
+  const sp = await searchParams; const tr = makeT(await getLang());
+  const pro = sp.pro ? await getPro(sp.pro) : null;
+  const company = !pro && sp.company ? await getCompany(sp.company) : null;
+  const name = pro?.name ?? company?.name;
+  if (!name) return { title: tr('Booking') };
+  return { title: sp.estimate && pro ? tr('Ask {name} for an estimate', { name }) : pro ? tr('Book {name}', { name }) : tr('{name}: the office assigns a technician', { name }) };
+}
 
 export default async function Book({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams; const lang = await getLang(); const tr = makeT(lang);
@@ -39,12 +49,17 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const [refKind, refId] = (sp.ref ?? '').split(':');
   const refPost = refKind === 'post' && refId ? await postById(refId) : null;
   const refRow = refKind === 'photo' && refId && isLive() ? (await (await supabaseServer()).from('pro_photos').select('id, url, kind, service_id, title, price, permit, pro_id').eq('id', refId).maybeSingle()).data : null;
-  // Only a photo of this same pro counts.
-  const refPhoto = refRow && pro && refRow.pro_id === pro.id ? refRow : null;
+  // Only a photo of this same pro counts, and not one of a job the pro turned off (the database drops it too): the page
+  // then says the job is off and the request carries no photo.
+  const refMine = refRow && pro && refRow.pro_id === pro.id ? refRow : null;
+  const refPhoto = refMine?.service_id && pro?.servicesOff?.includes(refMine.service_id) ? null : refMine;
   // The job is picked for the client: from the link, or from the job type the pro set on the photo.
   const tradeSvcs = SERVICES.filter((s) => s.trade === trade);
-  const svcId = sp.svc ?? refPhoto?.service_id ?? undefined;
-  const wanted = svcId ? serviceById(svcId) : undefined;
+  const svcId = sp.svc ?? refMine?.service_id ?? undefined;
+  const asked = svcId ? serviceById(svcId) : undefined;
+  // A job the pro turned off in their list is not offered from an old link or an old photo of it (the database refuses it too).
+  const offNow = Boolean(pro && asked && pro.servicesOff?.includes(asked.id));
+  const wanted = offNow ? undefined : asked;
   // California: without a CSLB license a pro takes only jobs under $1,000 with no permit (the same rule as search).
   const licensed = !pro || (pro.trade !== 'handyman' && Boolean(pro.license));
   const refSvc = refPhoto?.service_id ? serviceById(refPhoto.service_id) : undefined;
@@ -88,8 +103,8 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
     <div className="card step">
       <h3><i>{n}</i>{tr('Where')}</h3>
       <div className="chips">
-        <select className="inp" name="city" defaultValue={loc.city ?? ''} style={{ width: 'auto' }} aria-label={tr('City')}><option value="">{tr('City')}…</option>{cityNames.map((c) => <option key={c} value={c}>{c}</option>)}</select>
-        <input className="inp" name="zip" inputMode="numeric" maxLength={5} placeholder="ZIP" aria-label="ZIP" style={{ width: 110 }} defaultValue={loc.zip ?? ''} />
+        <select className="inp" name="city" defaultValue={loc.city ?? ''} data-base={loc.city ?? ''} style={{ width: 'auto' }} aria-label={tr('City')}><option value="">{tr('City')}…</option>{cityNames.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+        <input className="inp" name="zip" inputMode="numeric" maxLength={5} placeholder="ZIP" aria-label="ZIP" style={{ width: 110 }} defaultValue={loc.zip ?? ''} data-base={loc.zip ?? ''} />
         <span className="mu xs" style={{ flexBasis: '100%' }}>{tr('City or ZIP is enough for an estimate. The full address is needed only when you pick a visit time.')}</span>
         {loc.zip && !loc.city && <span className="note xs" role="status" style={{ flexBasis: '100%' }}>{tr('ZIP {zip} is not in our city list yet, so the area needs confirming: pick the city by hand.', { zip: loc.zip })}</span>}
       </div>
@@ -107,13 +122,13 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
     <div className="card step">
       <h3><i>3</i>{tr('Address')}</h3>
       <AddressInput required placeholder={tr('Street, city')} />
-      <span className="mu xs">{tr('Start typing and pick your address from the list. It is shared only with the pro or office you book.')}</span>
+      <span className="mu xs">{tr('Start typing and pick your address from the list. Until the pro confirms the visit, they see only the area (city and ZIP); the exact address after that.')}</span>
     </div>);
 
   return (
     <section className="sec pad" style={{ ['--acc' as string]: accent }}><div className="in" style={{ maxWidth: 720 }}>
       <div className="eyebrow">{estimate ? tr('Estimate request') : pro ? tr('Booking') : tr('Request a visit')}</div>
-      <h2>{estimate ? tr('Ask {name} for an estimate', { name }) : pro ? tr('Book {name}', { name }) : tr('{name}: the office assigns a technician', { name })}</h2>
+      <h1 className="pt">{estimate ? tr('Ask {name} for an estimate', { name }) : pro ? tr('Book {name}', { name }) : tr('{name}: the office assigns a technician', { name })}</h1>
       {svc && GAS_SERVICES.has(svc.id) && <GasAlert t={tr} more />}
       {pro && <div className="card pc" style={{ marginBottom: 16 }}>
         <span className="fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>
@@ -139,10 +154,11 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
           <Link className="btn ghost sm wrapbtn" href={`/book?${new URLSearchParams({ pro: pro!.slug, estimate: '1', ...(svc ? { svc: svc.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}) })}`}>{tr('Ask for an estimate: they answer when they are back')}</Link>
         </div>
       </div>}
+      {offNow && asked && <div className="note" role="note" style={{ marginBottom: 16 }}>{tr('{name} does not offer “{job}” right now. Choose another job below, or find another pro for it.', { name: name.split(' ')[0], job: svcName(asked, lang) })} <Link href={`/search?svc=${asked.id}`}>{tr('Find another pro for this job')} →</Link></div>}
       {demo && <div className="note" style={{ marginBottom: 16 }}>🧪 {tr('This is an example profile: the form shows how it works, but sending is turned off. With a real pro, your request goes to them.')}</div>}
 
       {<BookForm off={Boolean(demo) || paused} bookOff={minLic} cta={estimate ? tr('Send to {name}', { name: name.split(' ')[0] }) : pro ? tr('Send booking request') : tr('Request a visit')}
-        hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(sp.ref && !blocked ? { ref: sp.ref } : {}) }}
+        hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(sp.ref && !blocked && (refPost || refPhoto) ? { ref: sp.ref } : {}), key: randomUUID() }}
         summary={{ mode, to: name, svc: svc?.id, t: sp.t, trip: pro ? tr('{fee}, credited if you hire', { fee: usd(pro.tripFee) }) : tr('Set by the company'),
           urgent: pro?.urgent && pro.urgentFee ? `+${usd(pro.urgentFee)}` : undefined,
           services: Object.fromEntries(svcOptions.map((s) => [s.id, { name: optName(s), price: price(s.id) }])),
@@ -151,14 +167,14 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         when={whenStep} where={whereStep} whereOther={cityStep(2)}>
         <div className="card step">
           <h3><i>1</i>{tr('What needs doing')}</h3>
-          <select className="inp" name="svc" defaultValue={svc?.id ?? ''}>
+          <select className="inp" name="svc" defaultValue={svc?.id ?? ''} data-link={svc?.id ?? ''} aria-label={tr('What needs doing')}>
             <option value="">{estimate ? tr('Not sure / not in the list') : tr('Choose a service')}</option>
             {svcOptions.map((s) => <option key={s.id} value={s.id}>{optName(s)}{price(s.id) != null ? ` · ${photoJob?.id === s.id ? '' : '≈ '}${usd(price(s.id)!)}` : ''}</option>)}
             {mode === 'book' && <option value={OTHER}>✍ {tr('My job is not in the list: I will describe it')}</option>}
           </select>
           {pro?.minJob ? <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span> : null}
           <SvcQuestions initial={svc?.id} />
-          <textarea className="inp" name="notes" maxLength={2000} placeholder={tr('What happened, where in the house, since when. E.g. “Water drips under the kitchen sink when the dishwasher runs.”')} style={{ minHeight: 80 }} />
+          <textarea className="inp" name="notes" maxLength={2000} aria-label={tr('Describe the problem')} placeholder={tr('What happened, where in the house, since when. E.g. “Water drips under the kitchen sink when the dishwasher runs.”')} style={{ minHeight: 80 }} />
           <PhotoPicker name="photo_url" prefix="request" max={6} label={tr('Add photos of the problem')} lazy={guest} />
           <span className="mu xs">{tr('Photos help the pro understand the job before coming. No faces or house numbers, please.')}</span>
         </div>

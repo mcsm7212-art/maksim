@@ -23,8 +23,13 @@ export function sendForm(form: HTMLFormElement | null | undefined) {
 export function sendKeeping(e: React.FormEvent<HTMLFormElement>, run: (fd: FormData) => void) {
   if (e.defaultPrevented) return;
   e.preventDefault();
-  const fd = new FormData(e.currentTarget);
+  const form = e.currentTarget as HTMLFormElement & { nfFlush?: () => Promise<void> };
   const by = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | HTMLInputElement | null;
-  if (by?.name) fd.append(by.name, by.value);
-  startTransition(() => run(fd));
+  const go = () => { const fd = new FormData(form); if (by?.name) fd.append(by.name, by.value); startTransition(() => run(fd)); };
+  if (!form.nfFlush) { go(); return; }
+  // Photos still uploading, or waiting after a failed upload, go up first (a form with photos is marked data-flush).
+  // If they cannot, the photo picker says so and nothing is sent without them. One send at a time meanwhile.
+  if (form.dataset.sending) return;
+  form.dataset.sending = '1';
+  form.nfFlush().then(go, () => { /* the picker shows the message */ }).finally(() => { delete form.dataset.sending; });
 }
