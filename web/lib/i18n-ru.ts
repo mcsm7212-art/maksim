@@ -2984,5 +2984,6 @@ const RU: Record<string, string> = {
 "You have a new job assigned for {a}.": "Вам назначен новый заказ на {a}.",
 "{a} gave your visit for {b} to another technician.": "{a} передала ваш визит на {b} другому мастеру.",
 "{a} gave one of your jobs to another technician.": "{a} передала один из ваших заказов другому мастеру.",
+"Technician (keep or change)": "Мастер (оставить или заменить)",
 };
 export default RU;

@@ -1,5 +1,5 @@
 'use client';
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
 import { createPost } from '@/app/social/actions';
 import { useT } from './I18n';
 import PhotoPicker from './PhotoPicker';
@@ -8,8 +8,13 @@ import { sendKeeping } from '@/lib/keep-form';
 export default function PostForm({ friends }: { friends?: boolean }) {
   const t = useT();
   const [state, action, pending] = useActionState(createPost, undefined);
+  // An empty form (no text, no photos) only after each new successful post: the key changes once per success, so a
+  // later post that fails (the daily limit, a lost connection) keeps what was typed and picked.
+  const [posted, setPosted] = useState(0);
+  const [last, setLast] = useState(state);
+  if (state !== last) { setLast(state); if (state?.ok) setPosted((n) => n + 1); }
   return (
-    <form action={action} onSubmit={(e) => sendKeeping(e, action)} data-flush className="card formcard" key={state?.ok ? Date.now() : 'f'}>
+    <form action={action} onSubmit={(e) => sendKeeping(e, action)} data-flush className="card formcard" key={posted}>
       <b>{t(friends ? 'Share with your friends' : 'Share your work')}</b>
       {friends && <div className="chips">
         <label className="chip" style={{ cursor: 'pointer' }}><input type="radio" name="audience" value="friends" defaultChecked style={{ marginRight: 6 }} />🔒 {t('Friends only')}</label>

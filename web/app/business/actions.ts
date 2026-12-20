@@ -15,11 +15,12 @@ const s = (f: FormData, k: string) => String(f.get(k) ?? '');
 /** Why the office could not assign or move a technician, in words the office can act on (never the database's text). */
 function assignError(m: string): string {
   if (m.includes('license needed')) return 'This job needs a CSLB license ($1,000 or more, or a permit), and this technician cannot take licensed work. Choose another technician.';
-  if (m.includes('arrival time')) return 'Pick the arrival time for the technician.';
+  // before "arrival time": the same-technician refusal also ends with the words "a new arrival time"
+  if (m.includes('same technician')) return 'This technician is already on the visit. Pick another technician, or set a new arrival time.';
+  if (m.includes('arrival time:')) return 'Pick the arrival time for the technician.';
   if (m.includes('pick a time in the future')) return 'That arrival time has passed. Pick a time in the future.';
   if (m.includes('too late to confirm')) return 'Too late to confirm the time the client asked for: the request closed an hour before the visit. Set a new arrival time agreed with the client.';
   if (m.includes('time changed')) return 'The client moved this visit meanwhile. Check the new time and save again.';
-  if (m.includes('same technician')) return 'This technician is already on the visit. Pick another technician, or set a new arrival time.';
   if (m.includes('bookings_no_overlap') || m.includes('bookings_no_double')) return 'This technician already has a visit at that time. Pick another time or another technician.';
   if (m.includes('technician busy')) return 'This technician is busy at that time in their own calendar. Pick another time or another technician.';
   if (m.includes('visit is under way')) return 'The visit is under way: the technician cannot be changed now.';

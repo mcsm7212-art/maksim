@@ -18,10 +18,14 @@ export async function answerSwap(f: FormData) {
   const { sb } = await need();
   // The technician the page showed goes along: the database refuses the answer if the office proposed someone else since.
   const { error } = await sb.rpc('answer_swap', { b_id: s(f, 'id'), accept: s(f, 'accept') === '1', shown_pro: s(f, 'shown') || null });
-  revalidatePath('/account');
+  // The answer comes from the account page or from the order page (the note about the proposal opens the order).
+  const back = /^\/orders\/[0-9a-f-]{36}$/i.test(s(f, 'back')) ? s(f, 'back') : '/account';
+  revalidatePath('/account'); if (back !== '/account') revalidatePath(back);
   // The client sees why the technician did not change (the database checks the license again, and the new
   // technician's other visits: one person cannot be at two visits at once).
-  if (error) redirect(`/account?swap=${/license needed/i.test(error.message) ? 'license' : /bookings_no_overlap|bookings_no_double|technician busy/.test(error.message) ? 'busy' : /visit is under way/.test(error.message) ? 'late' : /proposal changed/.test(error.message) ? 'changed' : 'closed'}`);
+  if (error) redirect(`${back}?swap=${/license needed/i.test(error.message) ? 'license' : /bookings_no_overlap|bookings_no_double|technician busy/.test(error.message) ? 'busy' : /visit is under way/.test(error.message) ? 'late' : /proposal changed/.test(error.message) ? 'changed' : 'closed'}`);
+  // the order page again without an earlier "not changed" note (it would stand above the answer that went through)
+  if (back !== '/account') redirect(back);
 }
 /** The pro or the office moves a job to its next step (the client can only cancel). */
 export async function setStatus(_p: { error?: string; ok?: string } | undefined, f: FormData): Promise<{ error?: string; ok?: string }> {

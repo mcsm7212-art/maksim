@@ -217,7 +217,7 @@ $$;
 create or replace function public.address_area(a text) returns text
 language plpgsql immutable set search_path = public as $$
 declare s text := btrim(regexp_replace(coalesce(a, ''), '\s+', ' ', 'g')); p text[]; w text[]; i int; j int; k int; n int;
-  tail text := ''; wtail text := ''; head text; town text;
+  tail text := ''; wtail text := ''; head text; town text; z text; zs text[];
   st constant text := '(ca|calif\.?|california)';
   zip constant text := '9\d{4}(-\d{4})?';
   country constant text := '^(usa|u\.s\.a\.?|us|united states( of america)?)$';
@@ -227,6 +227,8 @@ declare s text := btrim(regexp_replace(coalesce(a, ''), '\s+', ' ', 'g')); p tex
   unit constant text := '^(#|apt|apartment|unit|ste|suite|no|rm|room|fl|floor|bldg|building|spc|space|lot)\.?$';
 begin
   if s = '' then return s; end if;
+  -- a country at the very end, also with no comma before it ("…, CA 94401 USA"), is never part of the area
+  s := btrim(regexp_replace(s, '([\s,]+(usa|u\.s\.a\.?|us|u\.s\.|united states( of america)?))+[\s,.]*$', '', 'i'));
   p := regexp_split_to_array(s, '\s*,\s*'); i := array_length(p, 1);
   -- the end: country, state, ZIP, in any order of pieces ("…, CA 94401, USA", "…, CA, 94401")
   while i >= 1 and (p[i] = '' or p[i] ~* country or p[i] ~* ('^' || st || '$') or p[i] ~* ('^(' || st || '\s*)?' || zip || '$')) loop
@@ -263,8 +265,22 @@ begin
   end if;
   -- the same for five digits in a piece of their own ("…, gate code, 91234"): with the state or a known town only
   if town is null and tail !~* ('(^| )' || st || '( |$)') then tail := ''; end if;
-  -- the end as "CA 94401": the state written one way, and the ZIP's five digits only (a ZIP+4 can point at one building)
-  if tail <> '' then tail := concat_ws(' ', 'CA', substring(tail from '9\d{4}')); end if;
+  -- the end as "CA 94401": the state written one way, and one ZIP, its five digits only (a ZIP+4 can point at one
+  -- building). With the state, the ZIP is the number written right after it: a number before the state is not one
+  -- ("…, gate code, 91234, CA 94401" shows "CA 94401"). Without the state (after a known town), the only number there:
+  -- two numbers say nothing.
+  if tail <> '' then
+    w := string_to_array(tail, ' ');
+    if tail ~* ('(^| )' || st || '( |$)') then
+      for j in 2 .. cardinality(w) loop
+        if w[j - 1] ~* ('^' || st || '$') and w[j] ~ ('^' || zip || '$') then z := left(w[j], 5); exit; end if;
+      end loop;
+    else
+      zs := array(select left(x, 5) from unnest(w) x where x ~ ('^' || zip || '$'));
+      if cardinality(zs) = 1 then z := zs[1]; end if;
+    end if;
+    tail := concat_ws(' ', 'CA', z);
+  end if;
   if town is not null then return town || case when tail <> '' then ', ' || tail else '' end; end if;
   if tail <> '' then return tail; end if;
   return 'CA';
@@ -460,11 +476,12 @@ revoke execute on function public.pro_busy_at(uuid, timestamptz) from public, an
 -- the technician it showed: if the office proposed someone else since, the answer (a yes or a no) does not go to that
 -- other person, and an answer that names nobody (a page from before this rule) counts as one for someone else.
 -- The checks go from the job to the proposal, so an old page hears why ("under way" before "no proposal": the
--- proposal itself ends when the technician sets off).
+-- proposal itself ends when the technician sets off). After a yes the new technician opens the job from the note,
+-- and the technician taken off hears it.
 drop function if exists public.answer_swap(uuid, boolean);
 create or replace function public.answer_swap(b_id uuid, accept boolean, shown_pro uuid default null) returns void
 language plpgsql security definer set search_path = public as $$
-declare b public.bookings;
+declare b public.bookings; co text;
 begin
   select * into b from public.bookings where id = b_id for update;
   if b.id is null or b.client_id is distinct from auth.uid() then raise exception 'not allowed'; end if;
@@ -483,7 +500,14 @@ begin
   end if;
   if accept then
     update public.bookings set pro_id = b.swap_proposed_pro, swap_proposed_pro = null where id = b_id;
-    perform public.notify(b.swap_proposed_pro, 'A client accepted you for a job.', '/pro');
+    perform public.notify(b.swap_proposed_pro, 'A client accepted you for a job.', '/orders/' || b_id);
+    -- The technician taken off the visit hears it too, as when the office changes the technician itself (the job only
+    -- left their list, and they might still drive there).
+    if b.pro_id is not null then
+      select coalesce(name, 'The office') into co from public.companies where id = b.company_id;
+      perform public.notify(b.pro_id, case when b.starts_at is null then format('%s gave one of your jobs to another technician.', co)
+        else format('%s gave your visit for %s to another technician.', co, public.pacific_stamp(b.starts_at)) end, '/pro');
+    end if;
   else
     update public.bookings set swap_proposed_pro = null where id = b_id;
   end if;
@@ -500,12 +524,13 @@ grant execute on function public.answer_swap(uuid, boolean, uuid) to authenticat
 
 -- The office assigns, changes or proposes a technician (as in 0069), with these rules added:
 -- * not once the visit is under way, and not a technician who blocked that time in their calendar;
--- * keeping the time the client asked for confirms their request, so only the time the office saw (seen_start: the
---   client may have moved the visit since the page opened; a page that sends none counts as one that saw another
---   time) and only until the request closed an hour before the visit;
+-- * keeping the time the client asked for confirms their request (also for a visit waiting for a technician), so only
+--   the time the office saw (seen_start: the client may have moved the visit since the page opened; a page that sends
+--   none counts as one that saw another time) and a request only until it closed an hour before the visit;
 -- * the same technician again only with a new arrival time (the office agreed one with the client): the time changes,
 --   the technician stays, and both hear the new time;
--- * the client and the technician hear the arrival time, and the order opens from the note (it said only "assigned").
+-- * the client and the technician hear the arrival time, and the order opens from the note (it said only "assigned");
+-- * a proposal to the client opens their order, where they answer it.
 drop function if exists public.office_assign(uuid, uuid, timestamptz);
 create or replace function public.office_assign(b_id uuid, new_pro uuid, new_start timestamptz, seen_start timestamptz default null) returns text
 language plpgsql security definer set search_path = public as $$
@@ -537,7 +562,8 @@ begin
     update public.bookings set swap_proposed_pro = new_pro where id = b_id;
     insert into public.booking_events (booking_id, actor_id, type, payload)
       values (b_id, auth.uid(), 'swap_proposed', jsonb_build_object('from', b.pro_id, 'to', new_pro));
-    perform public.notify(b.client_id, format('%s asks to change your technician to %s. Your approval is needed.', co, tech_name), '/account');
+    -- The note opens the order, where the client answers (and so it also goes by email: notes that open /account do not).
+    perform public.notify(b.client_id, format('%s asks to change your technician to %s. Your approval is needed.', co, tech_name), '/orders/' || b_id);
     return 'proposed';
   end if;
 
@@ -552,10 +578,11 @@ begin
     if coalesce(new_start, b.starts_at) is null then raise exception 'arrival time: pick the arrival time'; end if;
     if coalesce(new_start, b.starts_at) < now() then raise exception 'visit time: pick a time in the future'; end if;
     -- Keeping the time the client asked for confirms their request (an office-chosen visit the client moved waits as
-    -- "requested", like any other): the time the office saw, and before the request closed.
-    if b.status = 'requested' and (new_start is null or new_start = b.starts_at) then
+    -- "requested", like any other; a visit waits for a technician as "assigning", also after its technician left the
+    -- company): only the time the office saw, and a request only before it closed.
+    if b.status in ('requested', 'assigning') and b.starts_at is not null and (new_start is null or new_start = b.starts_at) then
       if seen_start is distinct from b.starts_at then raise exception 'time changed: the client moved this visit'; end if;
-      if b.starts_at <= now() + interval '1 hour' then
+      if b.status = 'requested' and b.starts_at <= now() + interval '1 hour' then
         raise exception 'too late to confirm: the request closed an hour before the visit';
       end if;
     end if;

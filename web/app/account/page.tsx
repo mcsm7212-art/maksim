@@ -19,6 +19,7 @@ import ProToday from '@/components/ProToday';
 import ProChecks from '@/components/ProChecks';
 import { CITIES } from '@/lib/areas';
 import { noteText } from '@/lib/notes';
+import { swapNote } from '@/lib/orders';
 import { getLang } from '@/lib/i18n';
 import { makeT, svcName, type T } from '@/lib/i18n-core';
 import { rateClient } from './reviews/actions';
@@ -94,7 +95,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         );
       })()}
       {sp.booked && <div className="note" style={{ marginBottom: 14 }}>{tr('Request sent. You will get a notification when it is confirmed.')}</div>}
-      {sp.swap && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr(sp.swap === 'license' ? 'The technician was not changed: this job needs a CSLB license ($1,000 or more, or a permit), and the proposed technician cannot take licensed work now. Your pro stays the same.' : sp.swap === 'busy' ? 'The technician was not changed: the proposed technician is busy at that time. Your pro stays the same, and the office can propose someone else.' : sp.swap === 'late' ? 'The technician was not changed: the visit is already under way. Your pro stays the same.' : sp.swap === 'changed' ? 'Nothing was changed: the office proposed another technician meanwhile. See the new proposal below.' : 'The technician was not changed: the request is no longer open. Your pro stays the same.')}</div>}
+      {sp.swap && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr(swapNote(sp.swap))}</div>}
       {sp.joined === 'pro' && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>{tr('Profile created. Clients can already find you: your page is marked “New · not checked yet” until we check your ID and license.')}</div>}
       {sp.joined === 'pro' && sp.team && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr('Your profile is saved, but you did not join the team: the invite link stopped working ({why}). Ask the office for a new link and open it while signed in.', { why: tr(({ used: 'someone else already used it', expired: 'it expired', missing: 'it does not exist', member: 'you are already on this team', other_office: 'you are in another company office', unchecked: 'the company’s license is still being checked' } as Record<string, string>)[sp.team] ?? 'it could not be used') })}</div>}
       {sp.own === 'failed' && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr('Your profile is saved, but your own services were not. Open Edit profile and add them again.')}</div>}

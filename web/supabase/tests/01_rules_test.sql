@@ -1698,9 +1698,9 @@ select pg_temp.ok((select status = 'confirmed' and starts_at = pg_temp.slot(9, 1
     and (select status = 'confirmed' and pro_id = '00000000-0000-0000-0000-0000000001f5' from public.bookings where id = '60000000-0000-0000-0000-00000000020a')
     and (select status = 'requested' and pro_id = '00000000-0000-0000-0000-0000000001f4' and swap_proposed_pro is null from public.bookings where id = '60000000-0000-0000-0000-00000000020d'),
   'the office''s assignments land as asked: new time, assigned, reassigned; the client''s choice untouched (0074)');
-select pg_temp.ok((select count(*) from public.notifications where link = '/orders/60000000-0000-0000-0000-00000000020c'
-      and body like '% set a new arrival time for your visit: ' || public.pacific_stamp(pg_temp.slot(8, 16)) || '.'
-      and user_id in ('00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f4')) = 2
+select pg_temp.ok((select count(*) = 2 and count(distinct user_id) = 2 and bool_and(user_id in ('00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f4'))
+      from public.notifications where link = '/orders/60000000-0000-0000-0000-00000000020c'
+      and body like '% set a new arrival time for your visit: ' || public.pacific_stamp(pg_temp.slot(8, 16)) || '.')
     and exists (select 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000001f0' and link = '/orders/60000000-0000-0000-0000-00000000020a'
       and body like '% assigned % to your visit for ' || public.pacific_stamp(pg_temp.slot(8, 10)) || '.')
     and exists (select 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000001f0' and link = '/orders/60000000-0000-0000-0000-00000000020c'
@@ -1716,8 +1716,52 @@ select pg_temp.ok((select bool_and(public.address_area(a) = e) from (values
     ('123 Main St, Apt 4 San Mateo CA 94401', 'San Mateo, CA 94401'), ('123 Main St #4 San Mateo CA 94401', 'San Mateo, CA 94401'),
     ('88 Rose Ln, Los Altos Hills, CA 94022-1234', 'Los Altos Hills, CA 94022'), ('9 Elm St, SF, ca 94110', 'San Francisco, CA 94110'),
     ('One Embarcadero Center, CA 94111', 'CA 94111'), ('San Mateo, 94401', 'San Mateo, CA 94401'),
-    ('123 Main St, gate code 199876', 'CA'), ('123 Main St, Oakland, CA 94607, gate code, 91234', 'CA'), ('123 Main St, 94401', 'CA')) t(a, e)),
+    ('123 Main St, gate code 199876', 'CA'), ('123 Main St, Oakland, CA 94607, gate code, 91234', 'CA'), ('123 Main St, 94401', 'CA'),
+    -- review 6: a number before the state is not the ZIP; a country at the end, with or without a comma
+    ('123 Main St, gate code, 91234, CA 94401', 'CA 94401'), ('123 Main St, San Mateo, 91234, CA 94401', 'San Mateo, CA 94401'),
+    ('123 Main St, gate code, 91234, CA', 'CA'), ('123 Main St, San Mateo 91234 CA', 'San Mateo, CA'), ('San Mateo, 91234, 94401', 'San Mateo, CA'),
+    ('123 Main St, San Mateo, CA 94401 USA', 'San Mateo, CA 94401'), ('123 Main St, San Mateo, CA 94401, USA', 'San Mateo, CA 94401'),
+    ('123 Main St, San Mateo CA USA', 'San Mateo, CA'), ('123 Main St, San Mateo, CA 94401 U.S.A.', 'San Mateo, CA 94401'),
+    ('123 Main St, San Mateo, CA 94401, United States', 'San Mateo, CA 94401'), ('USA', 'CA')) t(a, e)),
   'the area of an address is a known town with the state and ZIP: never a street, a unit or a gate code (0074)');
+-- 0074 (review 6): a visit waiting for a technician keeps the client's time only as the office saw it (the client may
+-- have moved it before its technician left); the hour before a visit closes requests only
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at) values
+ ('60000000-0000-0000-0000-00000000021a', '00000000-0000-0000-0000-0000000001f0', '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'assigning', 'office', 350, '51 Main St, San Mateo, CA 94401', pg_temp.slot(11, 10)),
+ ('60000000-0000-0000-0000-00000000021b', '00000000-0000-0000-0000-0000000001f0', '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'assigning', 'office', 350, '52 Main St, San Mateo, CA 94401', date_trunc('minute', now()) + interval '30 minutes');
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+do $$ begin perform public.office_assign('60000000-0000-0000-0000-00000000021a', '00000000-0000-0000-0000-0000000001f4', null);
+  raise exception 'FAIL: the office confirmed a waiting visit''s time without the time it saw';
+exception when others then if sqlerrm not like 'time changed%' then raise; end if; end $$;
+do $$ begin perform public.office_assign('60000000-0000-0000-0000-00000000021a', '00000000-0000-0000-0000-0000000001f4', null, pg_temp.slot(11, 14));
+  raise exception 'FAIL: the office confirmed a waiting visit''s time it never saw';
+exception when others then if sqlerrm not like 'time changed%' then raise; end if; end $$;
+select pg_temp.ok(public.office_assign('60000000-0000-0000-0000-00000000021a', '00000000-0000-0000-0000-0000000001f4', null, pg_temp.slot(11, 10)) = 'assigned'
+    and public.office_assign('60000000-0000-0000-0000-00000000021b', '00000000-0000-0000-0000-0000000001f5', null, (select starts_at from public.bookings where id = '60000000-0000-0000-0000-00000000021b')) = 'assigned',
+  'a visit waiting for a technician gets one at the time the office saw, also within the last hour (0074)');
+select pg_temp.act(null); reset role;
+-- 0074 (review 6): the client's yes to another technician: the new technician opens the job from the note, the one
+-- taken off hears it (and the proposal itself opens the client's order, so it also goes by email)
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at) values
+ ('60000000-0000-0000-0000-00000000021c', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f4', '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'confirmed', 'client', 350, '53 Main St, San Mateo, CA 94401', pg_temp.slot(12, 15));
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+select pg_temp.ok(public.office_assign('60000000-0000-0000-0000-00000000021c', '00000000-0000-0000-0000-0000000001f5', null, pg_temp.slot(12, 15)) = 'proposed',
+  'the office proposes another technician for the client''s choice (0074)');
+select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
+select public.answer_swap('60000000-0000-0000-0000-00000000021c', true, '00000000-0000-0000-0000-0000000001f5');
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select pro_id = '00000000-0000-0000-0000-0000000001f5' and swap_proposed_pro is null from public.bookings where id = '60000000-0000-0000-0000-00000000021c')
+    and exists (select 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000001f0' and link = '/orders/60000000-0000-0000-0000-00000000021c'
+      and body like '% asks to change your technician to %. Your approval is needed.')
+    and exists (select 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000001f5' and link = '/orders/60000000-0000-0000-0000-00000000021c'
+      and body = 'A client accepted you for a job.')
+    and exists (select 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000001f4' and link = '/pro'
+      and body like '% gave your visit for ' || public.pacific_stamp(pg_temp.slot(12, 15)) || ' to another technician.'),
+  'after the client''s yes the new technician opens the job and the one taken off hears it; the proposal opens the order (0074)');
 -- 0070 (eighth review): a paid invoice stays paid
 select pg_temp.act('00000000-0000-0000-0000-0000000001f2');
 insert into public.invoices (booking_id, created_by, status, items) values ('60000000-0000-0000-0000-0000000001f8', auth.uid(), 'sent',

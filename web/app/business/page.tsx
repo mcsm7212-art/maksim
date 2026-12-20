@@ -40,10 +40,13 @@ export default async function Business({ searchParams }: { searchParams: Promise
   const timing = (b: any) => {
     const at = b.starts_at ? new Date(b.starts_at).getTime() : 0; const now = Date.now();
     const passed = Boolean(b.starts_at) && at <= now;
-    const late = b.status === 'requested' && Boolean(b.starts_at) && !passed && at <= now + 36e5;
+    // A request is closed for a confirmation from an hour before its time on, also once the time has passed (the
+    // database closes it every 15 minutes; until then it must not offer a confirmation the database refuses).
+    const closed = b.status === 'requested' && Boolean(b.starts_at) && at <= now + 36e5;
+    const late = closed && !passed;
     const byClient = Boolean(b.pro) && b.chosen_by === 'client';
     const clientPicks = !b.starts_at && Boolean(b.quote_id) && !String(b.address ?? '').trim();
-    return { passed, late, byClient, clientPicks, askTime: !clientPicks && !byClient && (!b.starts_at || passed || late) };
+    return { passed, late, closed, byClient, clientPicks, askTime: !clientPicks && !byClient && (!b.starts_at || passed || late) };
   };
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr("Business")}</h2><p className="mu">{tr("Demo mode: the business office turns on when the database is connected.")}</p></div></section>;
   const me = await getMe();
@@ -110,10 +113,10 @@ export default async function Business({ searchParams }: { searchParams: Promise
             </div>
             {b.proposed && !['on_the_way', 'in_progress'].includes(b.status) && <div className="note">{tr('Waiting for the client to approve {name}.', { name: b.proposed.display_name })}</div>}
             {tm.late && <p className="note sm">{tr('Less than an hour is left before the visit, so the time the client asked for can no longer be confirmed. The request closes by itself, and the client hears it.')}</p>}
-            {['on_the_way', 'in_progress'].includes(b.status) ? <p className="mu xs">{tr('The visit is under way: the technician cannot be changed now.')}</p> : tm.late && tm.byClient ? null : <form action={assign} className="row2" style={{ alignItems: 'end' }}>
+            {['on_the_way', 'in_progress'].includes(b.status) ? <p className="mu xs">{tr('The visit is under way: the technician cannot be changed now.')}</p> : tm.closed && tm.byClient ? null : <form action={assign} className="row2" style={{ alignItems: 'end' }}>
               <input type="hidden" name="id" value={b.id} />
               {b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}
-              <label className="f">{tr(b.pro ? (b.chosen_by === 'client' ? 'Propose another technician' : 'Change technician') : 'Assign technician')}
+              <label className="f">{tr(b.pro ? (b.chosen_by === 'client' ? 'Propose another technician' : tm.askTime ? 'Technician (keep or change)' : 'Change technician') : 'Assign technician')}
                 <select className="inp" name="pro" required defaultValue="">
                   <option value="" disabled>{tr("Choose…")}</option>
                   {/* the technician on the visit stays on the list only with a new arrival time (the time changes, the technician stays) */}
@@ -123,7 +126,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
                 : tm.askTime && <label className="f">{tr(tm.passed ? 'New arrival time (the old one has passed)' : tm.late ? 'New arrival time (agreed with the client)' : 'Arrival time')}<input className="inp" type="datetime-local" name="time" required min={nowLocal} /></label>}
               <button className="btn">{tr(b.pro && b.chosen_by === 'client' ? 'Send proposal' : 'Save')}</button>
             </form>}
-            {b.status === 'requested' && b.pro && !tm.late && <ActionForm action={setStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value="confirmed" />{b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}<button className="btn ghost sm">{tr("Confirm for the technician")}</button></ActionForm>}
+            {b.status === 'requested' && b.pro && !tm.closed && <ActionForm action={setStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value="confirmed" />{b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}<button className="btn ghost sm">{tr("Confirm for the technician")}</button></ActionForm>}
           </div>
         ); })}
         {!bookings.length && <div className="card empty">{tr("No open jobs.")}</div>}

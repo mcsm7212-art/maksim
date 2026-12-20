@@ -2984,5 +2984,6 @@ const ES: Record<string, string> = {
 "You have a new job assigned for {a}.": "Tiene un trabajo nuevo asignado para el {a}.",
 "{a} gave your visit for {b} to another technician.": "{a} pasó su visita del {b} a otro técnico.",
 "{a} gave one of your jobs to another technician.": "{a} pasó uno de sus trabajos a otro técnico.",
+"Technician (keep or change)": "Técnico (mantener o cambiar)",
 };
 export default ES;

@@ -95,9 +95,12 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     for (const [k, x] of Object.entries(d)) {
       if (!KEEP.includes(k) || k === 'svc' || typeof x !== 'string') continue;
       // The time: its day is opened first, then the time is ticked if the calendar still offers it. A time a new page
-      // link chose wins; under the same link, the time the client ticked comes back.
+      // link chose wins, also when it was taken meanwhile (then nothing is ticked and the client picks again: an older
+      // draft's time is not slipped in); under the same link, the time the client ticked comes back.
       if (k === 't') {
-        if (f.querySelector('input[name="t"]:checked') && !(typeof d._base_t === 'string' && d._base_t === linkTime())) continue;
+        const base = linkTime() ?? '';
+        const mine = typeof d._base_t === 'string' && d._base_t === base;
+        if ((base || f.querySelector('input[name="t"]:checked')) && !mine) continue;
         if (Number.isNaN(Date.parse(x))) continue;
         const dayOf = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
         const radio = (iso: string) => [...f.querySelectorAll<HTMLInputElement>('input[name="t"][type="radio"]')].find((r) => r.value === iso);

@@ -57,7 +57,10 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
 
   const Job = ({ b }: { b: any }) => {
     const [label, color] = STATUS[b.status] ?? [b.status, '#7A7068'];
-    const nx = NEXT[b.status];
+    // A request nobody confirmed an hour before its time is closed (the database closes it within 15 minutes): no
+    // confirmation the database would refuse.
+    const closed = b.status === 'requested' && Boolean(b.starts_at) && new Date(b.starts_at).getTime() <= Date.now() + 36e5;
+    const nx = closed ? undefined : NEXT[b.status];
     return (
       <div className="card" style={{ padding: 12, borderLeft: `4px solid ${color}`, display: 'flex', flexDirection: 'column', gap: 4 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b className="sm">{b.starts_at ? slotLabel(b.starts_at, tr)[1] : tr('No time yet')}</b><span className="xs" style={{ color }}>{tr(label)}</span></div>

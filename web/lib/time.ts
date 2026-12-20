@@ -46,6 +46,13 @@ export function slotLabel(iso: string, tr: (s: string) => string = (s) => s): [s
   const day = dd === 0 ? tr('Today') : dd === 1 ? tr('Tomorrow') : `${tr(WD[p.weekday])} ${p.m}/${p.d}`;
   return [day, `${p.h % 12 || 12}:${String(p.min).padStart(2, '0')} ${p.h < 12 ? 'AM' : 'PM'}`];
 }
+/** A visit time inside a sentence ("by 1:00 PM tomorrow"): the clock first, then the day; "today" and "tomorrow" in lower
+ *  case, and in Russian and Spanish the weekday too (those languages write it so; English keeps "Tue"). */
+export function inlineSlot(iso: string, tr: (s: string) => string = (s) => s, lang: string = 'en'): string {
+  const [day, clock] = slotLabel(iso, tr);
+  const low = day === tr('Today') || day === tr('Tomorrow') || lang !== 'en';
+  return `${clock} ${low ? day.charAt(0).toLocaleLowerCase(lang) + day.slice(1) : day}`;
+}
 export const dateLabel = (iso: string, lang: string = 'en') => new Date(iso).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric', year: 'numeric' });
 /** The preferred day as the client meant it when sending: "tomorrow" counts from the day of the request, not from today
  *  (a request sent yesterday for "today" shows yesterday's date, so the office sees the wish has passed). */

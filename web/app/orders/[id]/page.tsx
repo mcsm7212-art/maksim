@@ -8,6 +8,7 @@ import QuoteCard from '@/components/QuoteCard';
 import NextSteps from '@/components/NextSteps';
 import QuickReview from '@/components/QuickReview';
 import { confirmDone, orderStatus, pickTime, reportProblem, reschedule, setWarranty, updateReview } from '../actions';
+import { answerSwap } from '@/app/account/actions';
 import { getMe } from '@/lib/auth';
 import { serviceById } from '@/lib/catalog';
 import AddressInput from '@/components/AddressInput';
@@ -15,10 +16,10 @@ import SlotPicker from '@/components/SlotPicker';
 import { dayViews, getPro } from '@/lib/data';
 import { getLang, getT } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
-import { orderPhrase, orderSteps, PROBLEM_KINDS } from '@/lib/orders';
+import { orderPhrase, orderSteps, PROBLEM_KINDS, swapNote } from '@/lib/orders';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { dateLabel, slotLabel } from '@/lib/time';
+import { dateLabel, inlineSlot, slotLabel } from '@/lib/time';
 
 export const dynamic = 'force-dynamic';
 export async function generateMetadata() { return { title: makeT(await getLang())('Order details') }; }
@@ -26,13 +27,13 @@ export async function generateMetadata() { return { title: makeT(await getLang()
 const PRE = ['assigning', 'needs_time', 'requested'];
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export default async function Order({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ sent?: string }> }) {
-  const { id } = await params; const sent = (await searchParams).sent;
+export default async function Order({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ sent?: string; swap?: string }> }) {
+  const { id } = await params; const { sent, swap } = await searchParams;
   if (!isLive()) redirect('/orders');
   const me = await getMe(); if (!me) redirect(`/login?next=/orders/${id}`);
   const tr = await getT(); const lang = await getLang(); const sb = await supabaseServer();
   if (isLive()) await sb.rpc('auto_confirm_done'); // jobs the client left unanswered for 5 days
-  const { data: b } = await sb.from('bookings').select('*, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url), company:companies(name, slug)').eq('id', id).maybeSingle();
+  const { data: b } = await sb.from('bookings').select('*, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url), proposed:pros!bookings_swap_proposed_pro_fkey(id, slug, display_name), company:companies(name, slug)').eq('id', id).maybeSingle();
   if (!b) notFound();
   const o = b as any;
   const role = o.client_id === me.id ? 'client' : 'pro';
@@ -82,9 +83,18 @@ export default async function Order({ params, searchParams }: { params: Promise<
 
       <div className="card" style={{ padding: 18, marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <span className={`ostatus ${ph.tone}`}>{tr(ph.text)}</span>
+        {role === 'client' && swap && <div className="note" role="alert" style={{ margin: 0 }}>⚠ {tr(swapNote(swap))}</div>}
+        {/* the office asks to change the technician the client chose: the note about it opens this page (also by email) */}
+        {role === 'client' && o.proposed && !['done', 'cancelled', 'on_the_way', 'in_progress'].includes(o.status) && <div className="note" style={{ margin: 0 }}>
+          {tr('{company} asks to change your technician to', { company: o.company?.name ?? '' })} <Link href={`/pro/${o.proposed.slug}`}><b>{o.proposed.display_name}</b></Link>.
+          <div className="chips" style={{ marginTop: 8 }}>
+            {/* the technician shown here goes along: if the office proposed someone else meanwhile, the answer is not theirs */}
+            <form action={answerSwap}><input type="hidden" name="id" value={id} /><input type="hidden" name="shown" value={o.proposed.id} /><input type="hidden" name="back" value={`/orders/${id}`} /><input type="hidden" name="accept" value="1" /><button className="btn sm">{tr('Accept')}</button></form>
+            <form action={answerSwap}><input type="hidden" name="id" value={id} /><input type="hidden" name="shown" value={o.proposed.id} /><input type="hidden" name="back" value={`/orders/${id}`} /><input type="hidden" name="accept" value="0" /><button className="btn ghost sm">{tr('Keep my pro')}</button></form>
+          </div></div>}
         {o.status !== 'cancelled' && o.status !== 'assigning' && <div className="steps">{steps.map((s, i) => <span key={s} className={i < step ? 'done' : i === step ? 'now' : ''}>{i < step ? '✓ ' : ''}{tr(s)}</span>)}</div>}
         {o.price_estimate != null && !expired && <div className="sm">{tr(accepted || o.quote_id ? 'Agreed price' : 'Expected price')}: <b className="num" style={{ fontSize: 22 }}>${Number(o.price_estimate).toLocaleString('en-US')}</b>{!accepted && !o.quote_id && <span className="mu xs"> · {tr('the final price is in the quote before work starts')}</span>}</div>}
-        {o.status === 'requested' && o.starts_at && <span className="mu xs">{tr(role === 'client' ? 'If {name} does not confirm by {time}, the request closes by itself and you get a notification.' : 'Confirm by {time}, or the request closes by itself and the client gets a notification.', { name: who, time: slotLabel(new Date(new Date(o.starts_at).getTime() - 36e5).toISOString(), tr).join(' · ') })}</span>}
+        {o.status === 'requested' && o.starts_at && <span className="mu xs">{tr(role === 'client' ? 'If {name} does not confirm by {time}, the request closes by itself and you get a notification.' : 'Confirm by {time}, or the request closes by itself and the client gets a notification.', { name: who, time: inlineSlot(new Date(new Date(o.starts_at).getTime() - 36e5).toISOString(), tr, lang) })}</span>}
         {role === 'client' && silent && <div className="note" style={{ margin: 0 }}>{tr('{name} has not answered for a day. You can wait, write in the chat, or cancel this request and book another pro.', { name: who })} <Link href={elsewhere}>{tr('Find another pro')} →</Link></div>}
         {expired && <div className="note" style={{ margin: 0 }}>{tr(role === 'client' ? '{name} did not confirm in time, so the request closed. Nothing is booked.' : 'This request closed: it was not confirmed in time. The time is free again.', { name: who })}
           {role === 'client' && <div className="chips" style={{ marginTop: 8 }}>{again && <Link className="btn sm" href={again}>{tr('Pick another time')}</Link>}<Link className="btn ghost sm" href={elsewhere}>{tr('Find another pro')}</Link></div>}</div>}
