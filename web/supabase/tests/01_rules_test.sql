@@ -82,7 +82,8 @@ select pg_temp.act('00000000-0000-0000-0000-0000000000c2');
 select pg_temp.ok((select count(*) from public.bookings) = 0, 'other client cannot see the booking');
 select pg_temp.act('00000000-0000-0000-0000-0000000000a0');
 select pg_temp.ok(public.office_assign('20000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-0000000000a1', now() + interval '3 hours') = 'assigned', 'office assigns a technician');
-select pg_temp.ok(public.office_assign('20000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-0000000000a2', null) = 'reassigned', 'office-chosen: office swaps without approval');
+select pg_temp.ok(public.office_assign('20000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-0000000000a2', null,
+  (select starts_at from public.bookings where id = '20000000-0000-0000-0000-000000000001')) = 'reassigned', 'office-chosen: office swaps without approval');
 select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
 select pg_temp.ok((select count(*) from public.notifications where body like '%changed your technician: Mike R. → Tom K.%') = 1, 'client notified about the swap');
 select pg_temp.ok((select pro_id from public.bookings where id = '20000000-0000-0000-0000-000000000001') = '00000000-0000-0000-0000-0000000000a2', 'client sees assigned technician');
@@ -91,7 +92,7 @@ select pg_temp.ok((select pro_id from public.bookings where id = '20000000-0000-
 insert into public.bookings (id, client_id, company_id, pro_id, service_id, chosen_by, starts_at, address)
  values ('20000000-0000-0000-0000-000000000002', auth.uid(), '10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000a1', 'faucet-replacement', 'client', pg_temp.slot(1, 10), '2 Elm St, San Carlos, CA 94070');
 select pg_temp.act('00000000-0000-0000-0000-0000000000a0');
-select pg_temp.ok(public.office_assign('20000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-0000000000a2', null) = 'proposed', 'client-chosen: office only proposes');
+select pg_temp.ok(public.office_assign('20000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-0000000000a2', null, pg_temp.slot(1, 10)) = 'proposed', 'client-chosen: office only proposes');
 select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
 select pg_temp.ok((select pro_id from public.bookings where id = '20000000-0000-0000-0000-000000000002') = '00000000-0000-0000-0000-0000000000a1', 'technician unchanged until client agrees');
 select public.answer_swap('20000000-0000-0000-0000-000000000002', false, '00000000-0000-0000-0000-0000000000a2');
@@ -1234,7 +1235,8 @@ select public.send_quote('40000000-0000-0000-0000-0000000000f4', 'Heater', '[{"k
 select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
 select public.accept_quote((select id from public.quotes where booking_id = '60000000-0000-0000-0000-0000000001f3' and status = 'sent'));
 select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
-do $$ begin perform public.office_assign('60000000-0000-0000-0000-0000000001f3', '00000000-0000-0000-0000-0000000001f5', null);
+do $$ begin perform public.office_assign('60000000-0000-0000-0000-0000000001f3', '00000000-0000-0000-0000-0000000001f5', null,
+    (select starts_at from public.bookings where id = '60000000-0000-0000-0000-0000000001f3'));
   raise exception 'FAIL: the office moved a quoted water heater job to a handyman';
 exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
 select pg_temp.act(null); reset role;
@@ -1529,7 +1531,8 @@ exception when others then if sqlerrm not like 'assign a technician before billi
 select public.office_assign('60000000-0000-0000-0000-000000000202', '00000000-0000-0000-0000-0000000001f4', pg_temp.slot(4, 10));
 insert into public.invoices (booking_id, created_by, status, items) values ('60000000-0000-0000-0000-000000000202', auth.uid(), 'sent',
   '[{"kind":"labor","description":"Big job","qty":1,"price":1500}]'::jsonb);
-do $$ begin perform public.office_assign('60000000-0000-0000-0000-000000000202', '00000000-0000-0000-0000-0000000001f5', null);
+do $$ begin perform public.office_assign('60000000-0000-0000-0000-000000000202', '00000000-0000-0000-0000-0000000001f5', null,
+    (select starts_at from public.bookings where id = '60000000-0000-0000-0000-000000000202'));
   raise exception 'FAIL: a job billed $1,500 went to a handyman';
 exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
 select pg_temp.act(null); reset role;
@@ -1609,7 +1612,8 @@ select public.office_assign('60000000-0000-0000-0000-000000000205', '00000000-00
 select pg_temp.act('00000000-0000-0000-0000-0000000001f4');
 select public.send_quote('40000000-0000-0000-0000-0000000000f4', 'Faucet and valves', '[{"kind":"labor","label":"Install","amount":450}]'::jsonb, null, null, null, 'faucet-replacement', '60000000-0000-0000-0000-000000000205');
 select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
-select public.office_assign('60000000-0000-0000-0000-000000000205', '00000000-0000-0000-0000-0000000001f5', null);
+select public.office_assign('60000000-0000-0000-0000-000000000205', '00000000-0000-0000-0000-0000000001f5', null,
+  (select starts_at from public.bookings where id = '60000000-0000-0000-0000-000000000205'));
 select pg_temp.act('00000000-0000-0000-0000-0000000001f0');
 do $$ begin perform public.accept_quote((select id from public.quotes where title = 'Faucet and valves'));
   raise exception 'FAIL: a quote of the old technician changed the job of the new one';
@@ -1730,7 +1734,11 @@ select pg_temp.ok((select bool_and(public.address_area(a) = e) from (values
     ('12 Oak St, San Mateo CA 94401, buzz CA 90210', 'San Mateo, CA 94401'), ('123 Main St, gate code CA 91234', 'CA'),
     ('123 Main St, San Mateo, CA 94401, gate 1234', 'San Mateo, CA 94401'), ('123 San Mateo Ave, Belmont, CA 94002', 'Belmont, CA 94002'),
     -- review 9: a country after the ZIP in the middle of the address
-    ('123 Main St, San Mateo, CA 94401 USA, gate 1234', 'San Mateo, CA 94401'), ('9 Elm St, SF CA 94110 US, buzz 12', 'San Francisco, CA 94110')) t(a, e)),
+    ('123 Main St, San Mateo, CA 94401 USA, gate 1234', 'San Mateo, CA 94401'), ('9 Elm St, SF CA 94110 US, buzz 12', 'San Francisco, CA 94110'),
+    -- review 10: the country with a period after it
+    ('123 Main St, San Mateo, CA 94401 USA., gate 1234', 'San Mateo, CA 94401'), ('5 Oak Ave, Daly City, CA 94015 U.S., buzz 3', 'Daly City, CA 94015'),
+    ('7 Pine St, Redwood City CA 94063 U.S.A., gate 5', 'Redwood City, CA 94063'), ('8 Elm St, Belmont, CA 94002, USA.', 'Belmont, CA 94002'),
+    ('123 Main St, San Mateo USA. CA 94401', 'San Mateo, CA 94401'), ('9 Elm St, Daly City U.S. CA 94015, gate 7', 'Daly City, CA 94015')) t(a, e)),
   'the area of an address is a known town with the state and ZIP: never a street, a unit or a gate code (0074)');
 -- 0074 (review 6): a visit waiting for a technician keeps the client's time only as the office saw it (the client may
 -- have moved it before its technician left); the hour before a visit closes requests only
@@ -1865,6 +1873,27 @@ do $$ begin perform public.office_assign('60000000-0000-0000-0000-000000000223',
 exception when others then if sqlerrm not like 'time changed%' then raise; end if; end $$;
 select pg_temp.ok(public.office_assign('60000000-0000-0000-0000-000000000223', '00000000-0000-0000-0000-0000000001f5', null, pg_temp.slot(17, 10), '00000000-0000-0000-0000-0000000001f4') = 'proposed',
   'a proposal from a page with the visit''s own time goes through, one from a page with an old time does not (0074)');
+select pg_temp.act(null); reset role;
+-- 0074 (review 10): a page that showed no time (a job from a quote waits for the client's time) changes nothing once
+-- the client picked one: neither a proposal nor a change of technician keeps a time the office never saw; with no time
+-- on either side a proposal still goes through
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at) values
+ ('60000000-0000-0000-0000-000000000224', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f4', '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'requested', 'client', 350, 'San Mateo, CA 94401', pg_temp.slot(18, 10)),
+ ('60000000-0000-0000-0000-000000000225', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f4', '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'needs_time', 'client', 350, null, null),
+ ('60000000-0000-0000-0000-000000000226', '00000000-0000-0000-0000-0000000001f0', '00000000-0000-0000-0000-0000000001f4', '10000000-0000-0000-0000-0000000000f3', 'faucet-replacement', 'confirmed', 'office', 350, '62 Main St, San Mateo, CA 94401', pg_temp.slot(18, 14));
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-0000000001f3');
+do $$ begin perform public.office_assign('60000000-0000-0000-0000-000000000224', '00000000-0000-0000-0000-0000000001f5', null, null, '00000000-0000-0000-0000-0000000001f4');
+  raise exception 'FAIL: a page that showed no time proposed another technician for the time the client picked since';
+exception when others then if sqlerrm not like 'time changed%' then raise; end if; end $$;
+do $$ begin perform public.office_assign('60000000-0000-0000-0000-000000000226', '00000000-0000-0000-0000-0000000001f5', null, null, '00000000-0000-0000-0000-0000000001f4');
+  raise exception 'FAIL: a page that showed no time gave the visit to another technician at a time it never saw';
+exception when others then if sqlerrm not like 'time changed%' then raise; end if; end $$;
+select pg_temp.ok(public.office_assign('60000000-0000-0000-0000-000000000224', '00000000-0000-0000-0000-0000000001f5', null, pg_temp.slot(18, 10), '00000000-0000-0000-0000-0000000001f4') = 'proposed'
+    and public.office_assign('60000000-0000-0000-0000-000000000225', '00000000-0000-0000-0000-0000000001f5', null, null, '00000000-0000-0000-0000-0000000001f4') = 'proposed'
+    and public.office_assign('60000000-0000-0000-0000-000000000226', '00000000-0000-0000-0000-0000000001f5', null, pg_temp.slot(18, 14), '00000000-0000-0000-0000-0000000001f4') = 'reassigned',
+  'a page that showed no time proposes or reassigns nothing once the client picked a time; with the time it showed, or no time on either side, it does (0074)');
 select pg_temp.act(null); reset role;
 -- 0070 (eighth review): a paid invoice stays paid
 select pg_temp.act('00000000-0000-0000-0000-0000000001f2');

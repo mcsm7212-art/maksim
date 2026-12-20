@@ -2993,5 +2993,6 @@ const ES: Record<string, string> = {
 "The visit time changed meanwhile. Check the new time and save again.": "La hora de la visita cambió mientras tanto. Revise la nueva hora y guarde de nuevo.",
 "This visit changed meanwhile: another technician is on it now. Check it and save again.": "La visita cambió mientras tanto: ahora tiene otro técnico. Revísela y guarde de nuevo.",
 "The visit cannot be confirmed: this profile is not approved now, so it takes no new visits. A company office can propose another technician to the client.": "No se puede confirmar la visita: este perfil no está aprobado ahora, así que no recibe visitas nuevas. La oficina de una empresa puede proponer otro técnico al cliente.",
+"This visit changed meanwhile: no technician is on it now. Check it and save again.": "La visita cambió mientras tanto: ahora no tiene técnico. Revísela y guarde de nuevo.",
 };
 export default ES;

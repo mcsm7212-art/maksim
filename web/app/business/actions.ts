@@ -22,6 +22,7 @@ function assignError(m: string): string {
   if (m.includes('too late to confirm')) return 'Too late to confirm the time the client asked for: the request closed an hour before the visit. Set a new arrival time agreed with the client.';
   if (m.includes('time changed: the visit time changed')) return 'The visit time changed meanwhile. Check the new time and save again.';
   if (m.includes('time changed')) return 'The client moved this visit meanwhile. Check the new time and save again.';
+  if (m.includes('technician changed: no technician')) return 'This visit changed meanwhile: no technician is on it now. Check it and save again.';
   if (m.includes('technician changed')) return 'This visit changed meanwhile: another technician is on it now. Check it and save again.';
   if (m.includes('bookings_no_overlap') || m.includes('bookings_no_double')) return 'This technician already has a visit at that time. Pick another time or another technician.';
   if (m.includes('technician busy')) return 'This technician is busy at that time in their own calendar. Pick another time or another technician.';

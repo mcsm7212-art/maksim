@@ -17,7 +17,8 @@
 --  7. An office confirms a visit only with an arrival time in the future, never changes the technician once the visit is
 --     under way (that put a job in progress back to "confirmed"), and never gives or proposes a technician who is busy
 --     then (another visit, or a time blocked in their calendar); the client's yes to a proposal follows the same rule,
---     and goes only to the technician the client was shown.
+--     and goes only to the technician the client was shown. An office page that is out of date (another technician or
+--     another time since it opened) changes nothing, and a technician who leaves the company never keeps its visits.
 --  8. A request sent twice (a lost answer, a second tap) makes one booking: the form carries a key.
 --  9. Every 15 minutes (where the database has a scheduler): finished jobs left unanswered for 5 days count as
 --     confirmed (before, only when someone opened Orders); a request the pro never confirmed closes an hour before its
@@ -220,7 +221,7 @@ declare s text := btrim(regexp_replace(coalesce(a, ''), '\s+', ' ', 'g')); p tex
   tail text := ''; wtail text := ''; head text; town text; z text; zs text[];
   st constant text := '(ca|calif\.?|california)';
   zip constant text := '9\d{4}(-\d{4})?';
-  country constant text := '^(usa|u\.s\.a\.?|us|united states( of america)?)$';
+  country constant text := '^(usa|u\.s\.a|us|u\.s|united states( of america)?)\.?$';
   -- the last word of a street ("Main St", "Oak Ave.", "El Camino Real", "Broadway")
   street constant text := '^(st|street|ave|avenue|av|rd|road|blvd|boulevard|dr|drive|ln|lane|way|ct|court|pl|place|ter|terrace|cir|circle|hwy|highway|pkwy|parkway|expy|expressway|real|broadway|plaza|sq|square|loop|trl|trail|aly|alley)\.?$';
   -- a unit written between the street and the town ("Apt 4", "Unit B2", "Ste. 100", "# 4"; "#4" is one word)
@@ -232,9 +233,10 @@ begin
   -- the state and ZIP written together ("CA94401") are read as two words
   s := regexp_replace(s, '\m(ca|calif\.?|california)(9\d{4})', '\1 \2', 'gi');
   p := regexp_split_to_array(s, '\s*,\s*'); np := array_length(p, 1);
-  -- a country after the state and ZIP inside the address ("…, CA 94401 USA, gate 1234") is not read either
+  -- a country after the state and ZIP inside the address ("…, CA 94401 USA, gate 1234", also "USA." or "U.S.") is not
+  -- read either
   for j in 1 .. np loop
-    p[j] := btrim(regexp_replace(p[j], '\s(usa|u\.s\.a\.?|us|u\.s\.|united states( of america)?)$', '', 'i'));
+    p[j] := btrim(regexp_replace(p[j], '\s(usa|u\.s\.a|us|u\.s|united states( of america)?)\.?$', '', 'i'));
   end loop;
   -- The town: the last piece that names a known town, from the end of the address. It is the whole piece ("…, San
   -- Mateo, CA"), or right after the street in one piece ("123 Main St San Mateo"), also with a unit between them ("123
@@ -507,6 +509,11 @@ create or replace function public.answer_swap(b_id uuid, accept boolean, shown_p
 language plpgsql security definer set search_path = public as $$
 declare b public.bookings; co text;
 begin
+  -- A yes holds the row of the technician it names first (for share) and then the visit's, in the order
+  -- company_remove_member takes them (the technician's row, then their visits and the proposals of them): a yes at the
+  -- moment that technician leaves waits for the removal and hears that the proposal ended, and neither waits for what
+  -- the other holds (in the other order the database cancelled one of the two as a deadlock).
+  if accept and shown_pro is not null then perform 1 from public.pros where id = shown_pro for share; end if;
   select * into b from public.bookings where id = b_id for update;
   if b.id is null or b.client_id is distinct from auth.uid() then raise exception 'not allowed'; end if;
   if b.status in ('done', 'cancelled') then raise exception 'this job is closed'; end if;
@@ -521,8 +528,8 @@ begin
     raise exception 'the proposal changed: the office proposed another technician';
   end if;
   -- Only a technician of the company that runs the job can be proposed (office_assign checks the same), and not one
-  -- suspended since the proposal.
-  if accept and (b.company_id is null or not exists (select 1 from public.pros p where p.id = b.swap_proposed_pro and p.company_id = b.company_id for share)) then
+  -- suspended since the proposal (the row is held since the start: it is the one the answer named).
+  if accept and (b.company_id is null or not exists (select 1 from public.pros p where p.id = b.swap_proposed_pro and p.company_id = b.company_id)) then
     raise exception 'not allowed';
   end if;
   if accept and exists (select 1 from public.pros p where p.id = b.swap_proposed_pro and p.status = 'suspended') then
@@ -560,13 +567,14 @@ grant execute on function public.answer_swap(uuid, boolean, uuid) to authenticat
 --   no proposal for a request that is closing (nobody confirmed it an hour before the visit);
 -- * keeping the time the client asked for confirms their request (also for a visit waiting for a technician), so only
 --   the time the office saw (seen_start: the client may have moved the visit since the page opened; a page that sends
---   none counts as one that saw another time) and a request only until it closed an hour before the visit;
+--   none saw no time, as a page from before this rule) and a request only until it closed an hour before the visit;
 -- * the same technician again only with a new arrival time (the office agreed one with the client): the time changes,
 --   the technician stays, and both hear the new time;
 -- * the client and the technician hear the arrival time, and the order opens from the note (it said only "assigned");
 -- * a proposal to the client opens their order, where they answer it;
 -- * a page that is out of date changes nothing: the technician it showed (seen_pro) and the time it showed must still
---   be the visit's own (another office user may have assigned the visit meanwhile).
+--   be the visit's own (another office user may have assigned the visit meanwhile, or the client picked a time while
+--   the page showed none), whenever the visit keeps its time: a proposal, or a change of technician only.
 drop function if exists public.office_assign(uuid, uuid, timestamptz);
 drop function if exists public.office_assign(uuid, uuid, timestamptz, timestamptz);
 create or replace function public.office_assign(b_id uuid, new_pro uuid, new_start timestamptz, seen_start timestamptz default null,
@@ -574,6 +582,11 @@ create or replace function public.office_assign(b_id uuid, new_pro uuid, new_sta
 language plpgsql security definer set search_path = public as $$
 declare b public.bookings; tech_name text; old_name text; co text; waits boolean; same boolean; t timestamptz;
 begin
+  -- The technician's row is held first (for share), then the visit's, in the order company_remove_member takes them
+  -- (the technician's row, then their visits): taking them off the team at this moment waits for this and then gives
+  -- the job back to the office, or this waits for the removal and is refused. In the other order each could hold what
+  -- the other needs, and the database cancelled one of the two as a deadlock.
+  perform 1 from public.pros where id = new_pro for share;
   select * into b from public.bookings where id = b_id for update;
   if b.id is null or b.company_id is null or not public.is_company_staff(b.company_id) then
     raise exception 'not allowed';
@@ -585,11 +598,11 @@ begin
   -- user, or the client's yes to a proposal, may have changed it since, and a save from the old page would undo that
   -- unseen (two managers assigning the same waiting visit: the second one replaced the first one's technician).
   if seen_pro is not null and coalesce(b.pro_id::text, '') <> seen_pro then
-    raise exception 'technician changed: another technician is on this visit now';
+    raise exception '%', case when b.pro_id is null then 'technician changed: no technician is on this visit now'
+      else 'technician changed: another technician is on this visit now' end;
   end if;
-  -- The technician's row is held while the job is given (for share): taking them off the team at this moment waits for
-  -- this and then gives the job back to the office, or this waits for the removal and is refused.
-  if not exists (select 1 from public.pros p where p.id = new_pro and p.company_id = b.company_id for share) then
+  -- (Their row is held since the start, so they stay on the team until the job is given.)
+  if not exists (select 1 from public.pros p where p.id = new_pro and p.company_id = b.company_id) then
     raise exception 'technician is not on this company team';
   end if;
   select display_name into tech_name from public.pros where id = new_pro;
@@ -602,8 +615,12 @@ begin
 
   if b.pro_id is not null and b.chosen_by = 'client' then
     if same then raise exception 'same technician: pick another technician'; end if;
-    -- The proposal keeps the client's time, so only the time the office saw (the client may have moved the visit).
-    if seen_start is not null and b.starts_at is distinct from seen_start then raise exception 'time changed: the client moved this visit'; end if;
+    -- The proposal keeps the client's time, so only the time the office saw (the client may have moved the visit, or
+    -- picked one while the page showed none: a job from a quote waits for its time).
+    if b.starts_at is distinct from seen_start then
+      raise exception '%', case when seen_start is null or b.starts_at is null then 'time changed: the visit time changed meanwhile'
+        else 'time changed: the client moved this visit' end;
+    end if;
     -- The proposal keeps the client's time: a request nobody confirmed an hour before it is closing.
     if b.status = 'requested' and b.starts_at is not null and b.starts_at <= now() + interval '1 hour' then
       raise exception 'request closed: nobody confirmed this request an hour before the visit';
@@ -641,8 +658,9 @@ begin
         raise exception 'too late to confirm: the request closed an hour before the visit';
       end if;
     end if;
-    -- Any other visit keeps its time too only as the page showed it (another office user may have set a new one).
-    if b.starts_at is not null and (new_start is null or new_start = b.starts_at) and seen_start is not null and seen_start <> b.starts_at then
+    -- Any other visit keeps its time too only as the page showed it (another office user may have set a new one, or
+    -- the client picked one while the page showed none).
+    if b.starts_at is not null and (new_start is null or new_start = b.starts_at) and seen_start is distinct from b.starts_at then
       raise exception 'time changed: the visit time changed meanwhile';
     end if;
     if public.pro_busy_at(new_pro, coalesce(new_start, b.starts_at)) then
@@ -708,7 +726,12 @@ begin
   delete from public.company_members where company_id = cid and profile_id = member;
   update public.pros set company_id = null where id = member and company_id = cid;
 
-  -- The rows are locked first: a job the client cancels at this moment stays cancelled.
+  -- Their open visits and the proposals of them are locked after their row (office_assign and answer_swap take the
+  -- technician's row before the visit too, so one waits for the other), all in one go and in a fixed order: two people
+  -- leaving at once never each hold a visit the other needs. A job the client cancels at this moment stays cancelled.
+  perform 1 from public.bookings where company_id = cid
+     and ((pro_id = member and status in ('assigning', 'needs_time', 'requested', 'confirmed')) or swap_proposed_pro = member)
+   order by id for update;
   for r in select id, client_id, status, starts_at from public.bookings
            where company_id = cid and pro_id = member and status in ('assigning', 'needs_time', 'requested', 'confirmed') for update loop
     if r.status = 'requested' and r.starts_at is not null and r.starts_at <= now() + interval '1 hour' then

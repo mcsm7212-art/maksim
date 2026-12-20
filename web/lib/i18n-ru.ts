@@ -2993,5 +2993,6 @@ const RU: Record<string, string> = {
 "The visit time changed meanwhile. Check the new time and save again.": "Время визита за это время изменилось. Проверьте новое время и сохраните ещё раз.",
 "This visit changed meanwhile: another technician is on it now. Check it and save again.": "Визит за это время изменился: на нём уже другой мастер. Проверьте и сохраните ещё раз.",
 "The visit cannot be confirmed: this profile is not approved now, so it takes no new visits. A company office can propose another technician to the client.": "Визит нельзя подтвердить: профиль сейчас не одобрен, поэтому новые визиты ему недоступны. Офис компании может предложить клиенту другого мастера.",
+"This visit changed meanwhile: no technician is on it now. Check it and save again.": "Визит за это время изменился: на нём сейчас нет мастера. Проверьте и сохраните ещё раз.",
 };
 export default RU;

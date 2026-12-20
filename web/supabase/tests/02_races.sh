@@ -26,6 +26,14 @@
 # 12) The office takes a technician off the team at the moment another office user gives them a visit (Codex booking
 #    review 9): the job waits for the removal and is refused; the other way round, the removal waits for the job and
 #    gives it back to the office. A technician who left never keeps a company visit (0074).
+# 13) A technician leaves the team at the moment the client says yes to them, or the office sets them a new arrival time
+#    (Codex booking review 10). A third session holds the technician's row a moment, so the removal starts first and the
+#    other one waits behind it: the yes hears that the proposal ended, the new time hears that the visit changed, and
+#    neither is cancelled as a deadlock (the two used to take the visit and the technician in opposite orders) (0074).
+# 14) Two technicians leave at the same moment, each with a visit that proposes the other one (Codex booking review 11):
+#    a third session holds both visits a moment, so both removals wait for it at once; then one waits for the other,
+#    both finish, and both visits go back to the office. Each removal locks its visits in one fixed order, so neither
+#    holds a visit the other one needs (0074).
 # Each case proves that the two really overlapped: the second session checks, right before its own statement, that the
 # first one still holds its change open, and a third session sees the second one wait for the first one (the first one
 # is among the sessions that block it, pg_blocking_pids). Without that, on a
@@ -292,3 +300,77 @@ grep -q 'ERROR' "$T/z" && fail "the removal failed: $(cat "$T/z")"
 [ "$(q "select status || ',' || coalesce(pro_id::text, 'none') from public.bookings where id = '$W'")" = 'assigning,none' ] \
   || fail "a technician who left kept the visit: $(q "select status || ',' || coalesce(pro_id::text, 'none') from public.bookings where id = '$W'")"
 echo "ok  a technician taken off the team at the moment an office user gives them a visit never keeps it: the job waits and is refused, or the removal waits and gives it back (0074)"
+
+# 13) a technician leaves the team at the moment the client says yes to them, or the office sets them a new time; the
+#     third session (g) holds the technician's row, the removal (a) queues first and the other one (b) behind it
+TECH2=00000000-0000-0000-0000-0000000001f4
+gate() { { me g; echo "begin; select 1 from public.pros where id = '$TECH' for update; select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/g" & held g; }
+behind() {
+  { me a; mid g; as $OWNER; echo "select public.company_remove_member('$CO', '$TECH');"; } | $P >/dev/null 2>"$T/y" &
+  waited g a "the removal did not wait for the technician's row" "$T/y"
+  { me b; mid g; as $2; echo "$1"; } | $P >/dev/null 2>"$T/z" &
+  waited a b "the second one did not wait for the removal" "$T/z"
+  wait || true
+  grep -q 'NO OVERLAP' "$T/z" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"
+  grep -qi 'deadlock' "$T/y" "$T/z" && fail "the database cancelled one of the two as a deadlock: $(cat "$T/y" "$T/z")"
+  grep -q 'ERROR' "$T/g" && fail "the session holding the row failed: $(cat "$T/g")"
+  grep -q 'ERROR' "$T/y" && fail "the removal failed: $(cat "$T/y")"
+  return 0
+}
+rm -f "$T"/*.pid
+onteam
+X=$(q "set session_replication_role = replica; insert into public.bookings (client_id, company_id, pro_id, swap_proposed_pro, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$UC', '$CO', '$TECH2', '$TECH', 'faucet-replacement', 'confirmed', 'client', 350, '12 Race St, San Mateo, CA 94401', $(at 13 10)) returning id" | grep -E '^[0-9a-f-]{36}$')
+[ -n "$X" ] || fail "could not make the visit with a proposal for case 13"
+gate
+behind "select public.answer_swap('$X', true, '$TECH');" $UC
+grep -q 'no proposal' "$T/z" || fail "the yes to a technician who left did not hear that the proposal ended: $(cat "$T/z")"
+[ "$(q "select coalesce(pro_id::text, 'none') || ',' || coalesce(swap_proposed_pro::text, 'none') from public.bookings where id = '$X'")" = "$TECH2,none" ] \
+  || fail "the visit did not keep its technician without the proposal: $(q "select pro_id || ',' || coalesce(swap_proposed_pro::text, 'none') from public.bookings where id = '$X'")"
+rm -f "$T"/*.pid
+onteam
+Y=$(q "set session_replication_role = replica; insert into public.bookings (client_id, company_id, pro_id, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$UC', '$CO', '$TECH', 'faucet-replacement', 'confirmed', 'office', 350, '13 Race St, San Mateo, CA 94401', $(at 13 14)) returning id" | grep -E '^[0-9a-f-]{36}$')
+[ -n "$Y" ] || fail "could not make the confirmed visit for case 13"
+gate
+behind "select public.office_assign('$Y', '$TECH', $(at 13 16), $(at 13 14), '$TECH');" $OWNER
+grep -q 'technician changed: no technician is on this visit now' "$T/z" || fail "a new time for a technician who left was not refused as a visit with no technician now: $(cat "$T/z")"
+[ "$(q "select status || ',' || coalesce(pro_id::text, 'none') || ',' || (starts_at = $(at 13 14)) from public.bookings where id = '$Y'")" = 'assigning,none,true' ] \
+  || fail "the visit did not go back to the office at its time: $(q "select status || ',' || coalesce(pro_id::text, 'none') || ',' || starts_at from public.bookings where id = '$Y'")"
+echo "ok  a technician leaves at the moment the client says yes to them or the office sets them a new time: the other one waits, hears the change, and nothing is cancelled as a deadlock (0074)"
+
+# 14) two technicians leave at the same moment, each with a visit that proposes the other one; the third session (g)
+#     holds both visits, both removals (a, b) wait for it, then for each other at most
+# Both removals must be seen queued while g still holds the visits: b waits for g or for a, and right after that a still
+# waits for g (b is looked at first, so the visits were still held when b was seen waiting). One removal that starts
+# late, after the other has taken both visits, would pass without testing the order.
+queued() {
+  local g a b; g=$(pid g); a=$(pid a); b=$(pid b)
+  for _ in $(seq 1 80); do
+    [ "$(q "select (($g = any (pg_blocking_pids($b)) or $a = any (pg_blocking_pids($b))) and $g = any (pg_blocking_pids($a)))::int" 2>/dev/null || true)" = 1 ] && return 0
+    grep -q 'NO OVERLAP' "$T/z" 2>/dev/null && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"
+    sleep 0.05
+  done
+  fail "the two removals were never both waiting while the visits were held (machine too slow?): $(cat "$T/y" "$T/z")"
+}
+rm -f "$T"/*.pid
+onteam
+q "set session_replication_role = replica; insert into public.company_members (company_id, profile_id, role) values ('$CO', '$TECH2', 'technician') on conflict do nothing; update public.pros set company_id = '$CO', status = 'verified' where id = '$TECH2';" >/dev/null
+V1=$(q "set session_replication_role = replica; insert into public.bookings (client_id, company_id, pro_id, swap_proposed_pro, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$UC', '$CO', '$TECH2', '$TECH', 'faucet-replacement', 'confirmed', 'client', 350, '14 Race St, San Mateo, CA 94401', $(at 13 18)) returning id" | grep -E '^[0-9a-f-]{36}$')
+V2=$(q "set session_replication_role = replica; insert into public.bookings (client_id, company_id, pro_id, swap_proposed_pro, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$UD', '$CO', '$TECH', '$TECH2', 'faucet-replacement', 'confirmed', 'client', 350, '15 Race St, San Mateo, CA 94401', $(at 13 10)) returning id" | grep -E '^[0-9a-f-]{36}$')
+[ -n "$V1" ] && [ -n "$V2" ] || fail "could not make the two visits for case 14"
+{ me g; echo "begin; select 1 from public.bookings where id in ('$V1', '$V2') for update; select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/g" &
+held g
+{ me a; mid g; as $OWNER; echo "select public.company_remove_member('$CO', '$TECH2');"; } | $P >/dev/null 2>"$T/y" &
+waited g a "the first removal did not wait for the visits" "$T/y"
+{ me b; mid g; as $OWNER; echo "select public.company_remove_member('$CO', '$TECH');"; } | $P >/dev/null 2>"$T/z" &
+queued
+wait || true
+grep -q 'NO OVERLAP' "$T/z" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/y" "$T/z" && fail "the database cancelled one of the two removals as a deadlock: $(cat "$T/y" "$T/z")"
+grep -q 'ERROR' "$T/g" && fail "the session holding the visits failed: $(cat "$T/g")"
+grep -q 'ERROR' "$T/y" && fail "the first removal failed: $(cat "$T/y")"
+grep -q 'ERROR' "$T/z" && fail "the second removal failed: $(cat "$T/z")"
+[ "$(q "select string_agg(status || ',' || coalesce(pro_id::text, 'none') || ',' || coalesce(swap_proposed_pro::text, 'none'), ' ' order by starts_at) from public.bookings where id in ('$V1', '$V2')")" = 'assigning,none,none assigning,none,none' ] \
+  || fail "the two visits did not go back to the office: $(q "select string_agg(status || ',' || coalesce(pro_id::text, 'none') || ',' || coalesce(swap_proposed_pro::text, 'none'), ' ') from public.bookings where id in ('$V1', '$V2')")"
+[ "$(q "select count(*) from public.company_members where company_id = '$CO' and profile_id in ('$TECH', '$TECH2')")" = 0 ] || fail "a technician stayed on the team"
+q "set session_replication_role = replica; insert into public.company_members (company_id, profile_id, role) values ('$CO', '$TECH2', 'technician') on conflict do nothing; update public.pros set company_id = '$CO' where id = '$TECH2';" >/dev/null
+echo "ok  two technicians leave at the same moment, each with a visit that proposes the other: one waits for the other, both finish, both visits go back to the office, no deadlock (0074)"
