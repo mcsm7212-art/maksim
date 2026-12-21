@@ -125,6 +125,9 @@ async function setInvoiceStatus(f: FormData, status: 'sent' | 'paid' | 'void') {
   // since: their corrected draft is not voided or sent unseen).
   const rev = String(f.get('rev') ?? '');
   if ((status === 'sent' || (status === 'void' && was === 'draft')) && /^\d{1,9}$/.test(rev)) upd = upd.eq('rev', Number(rev));
+  // Void a sent invoice: not when the client said "I've paid" after the page was shown. The pro sees the client's note
+  // first, and the client is not told "no payment is due" right after paying unseen (Codex Part 6 review 46).
+  if (status === 'void' && was === 'sent' && f.get('told') === '0') upd = upd.is('client_paid_at', null);
   const { data, error } = await upd.select('id');
   revalidatePath(`/invoice/${id}`); revalidatePath('/account'); revalidatePath('/business/board');
   // The database checks the license again when an invoice is sent; the pro sees why it was not.

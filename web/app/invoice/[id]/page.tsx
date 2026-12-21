@@ -167,7 +167,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
             "Yes" never acts on a version the question was not asked about (Codex Part 6 review 9) */}
         {!isClient && i.status === 'sent' && <ConfirmStep key={`paid-${i.id}-${i.status}-${i.rev ?? ''}`} action={markPaid} fields={{ id: i.id }} className="btn" label={tr('Mark as paid')}
           ask={tr('Mark invoice {n} as paid?', { n: i.number })} note={tr('Do it when the money has arrived. The client is told, and a paid invoice cannot be changed.')} yes={tr('Yes, it is paid')} />}
-        {!isClient && ['draft', 'sent'].includes(i.status) && <ConfirmStep key={`void-${i.id}-${i.status}-${i.rev ?? ''}`} action={voidInvoice} fields={{ id: i.id, was: i.status, ...(i.status === 'draft' && i.rev != null ? { rev: String(i.rev) } : {}) }} label={tr('Void')}
+        {!isClient && ['draft', 'sent'].includes(i.status) && <ConfirmStep key={`void-${i.id}-${i.status}-${i.rev ?? ''}`} action={voidInvoice} fields={{ id: i.id, was: i.status, ...(i.status === 'draft' && i.rev != null ? { rev: String(i.rev) } : {}), ...(i.status === 'sent' ? { told: i.client_paid_at ? '1' : '0' } : {}) }} label={tr('Void')}
           ask={tr('Void invoice {n}?', { n: i.number })} note={tr(i.status === 'sent' ? 'This cannot be undone. The client is told that no payment is due.' : 'This cannot be undone.')} yes={tr('Yes, void it')} />}
         {isClient && i.status === 'sent' && !i.client_paid_at && (
           <form action={clientPaid} className="chips">
