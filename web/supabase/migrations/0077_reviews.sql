@@ -342,9 +342,14 @@ create trigger reviews_public after insert or update of publish_at, hidden on pu
 -- rating of the client saved at the same moment (each missed the other, so neither made the review public): it goes
 -- public now, as it would have.
 create or replace function public.review_upkeep() returns integer
-language plpgsql security definer set search_path = public set nf.review_upkeep = 'on' as $$
-declare r record; n int := 0; c uuid;
+language plpgsql security definer set search_path = public as $$
+declare r record; n int := 0; c uuid; was text := current_setting('nf.review_upkeep', true);
 begin
+  -- While the upkeep runs, the review triggers leave the weighing to its end (review_weights_trigger and
+  -- review_went_public above); the mark is put back as it was when the upkeep ends (an error undoes it with the rest).
+  -- It is set here with set_config: a custom setting in the function's own SET clause needs a superuser, and the live
+  -- database's owner is not one ("permission denied to set parameter").
+  perform set_config('nf.review_upkeep', 'on', true);
   -- Review by review, leaving out one someone holds right now (the next run takes it).
   for r in select x.id from public.reviews x
             where x.publish_at > now() and not x.hidden and not x.public_noted
@@ -373,6 +378,7 @@ begin
            order by 1 loop
     perform public.review_weigh(c);
   end loop;
+  perform set_config('nf.review_upkeep', coalesce(was, ''), true);
   return n;
 end;
 $$;
