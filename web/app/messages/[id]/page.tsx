@@ -80,8 +80,8 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     snippets = (((await sb.from('pro_snippets').select('body').order('id')).data ?? []) as { body: string }[]).map((x) => x.body);
     const { data: myPrices } = await sb.from('pro_services').select('service_id, price').eq('pro_id', me.id);
     prices = Object.fromEntries((myPrices ?? []).filter((x) => x.price != null).map((x) => [x.service_id, Number(x.price)]));
-    quoteForm = <QuoteForm conv={id} me={me.id} recent={quotes.map((q) => ({ title: q.title, at: q.at }))} licensed={licensed}
-      openQuotes={quotes.filter((q) => q.status === 'sent' && !q.bookingId).map((q) => ({ id: q.id, title: q.title, total: q.total, version: q.version, lines: q.lines, includes: q.includes, notes: q.notes, service: q.service ?? null, permit: q.permit ?? null }))} services={SERVICES.filter((s) => s.trade === pr?.trade).map((s) => ({ id: s.id, label: svcName(s, lang), name: s.name, price: prices[s.id] ?? null }))}
+    quoteForm = <QuoteForm conv={id} me={me.id} recent={quotes.map((q) => ({ id: q.id, title: q.title, at: q.at }))} licensed={licensed}
+      openQuotes={quotes.filter((q) => q.status === 'sent' && !q.bookingId).map((q) => ({ id: q.id, title: q.title, total: q.total, version: q.version, lines: q.lines, includes: q.includes, notes: q.notes, service: q.service ?? null, permit: q.permit ?? null, duration: q.duration ?? null, validUntil: q.validUntil ?? null }))} services={SERVICES.filter((s) => s.trade === pr?.trade).map((s) => ({ id: s.id, label: svcName(s, lang), name: s.name, price: prices[s.id] ?? null }))}
       jobs={(open ?? []).map((b: any) => ({ id: b.id, licensed: licOf[b.id] ?? false, label: `${svcName(SERVICES.find((s) => s.id === b.service_id), lang) || tr('Job')}${b.starts_at ? ' · ' + new Date(b.starts_at).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric' }) : ''}` }))} />;
   }
   // "Pass the job": the latest suggestion in this chat, and the pro's own colleagues to pick from

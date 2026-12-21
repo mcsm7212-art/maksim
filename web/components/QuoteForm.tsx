@@ -12,13 +12,14 @@ import { DEAL_WHY, TEXT_NEG, reviewDeal } from '@/lib/text-rules';
 
 type Opt = { id: string; label: string; name?: string; price?: number | null; licensed?: boolean };
 /** An open quote for a new job in this chat: a new one either replaces it ("new version") or is another job. */
-export type OpenQuote = { id: string; title: string; total: number; version: number; lines: QuoteLine[]; includes: string | null; notes: string | null; service?: string | null; permit?: boolean | null };
+export type OpenQuote = { id: string; title: string; total: number; version: number; lines: QuoteLine[]; includes: string | null; notes: string | null; service?: string | null; permit?: boolean | null; duration?: string | null; validUntil?: string | null };
 type Extra = { service: string; booking: string; replace: string; includes: string; notes: string; duration: string; valid_until: string; permit: string };
 const NONE: Extra = { service: '', booking: '', replace: '', includes: '', notes: '', duration: '', valid_until: '', permit: '' };
 /** A line as typed: the amount stays text until it is sent ("12." on the way to "12.50" keeps its point). */
 type Line = { kind: QuoteLine['kind']; label: string; amt: string };
 const FRESH: Line[] = [{ kind: 'labor', label: '', amt: '' }, { kind: 'material', label: '', amt: '' }];
-type QDraft = { title?: string; lines?: (Partial<Line> & { amount?: number })[]; ex?: Partial<Extra>; swap?: string; sending?: { title: string; at: number } };
+type Sending = { title: string; at: number; before?: string[] };
+type QDraft = { title?: string; lines?: (Partial<Line> & { amount?: number })[]; ex?: Partial<Extra>; swap?: string; sending?: Sending };
 const signed = (l: Line, v: number) => (l.kind === 'discount' ? -1 : 1) * v;
 // California rules for licensed contractors (B&P 7159.5, 7159.10-7159.14), shown as hints while the quote is written.
 // A trip, call-out or inspection fee is a "service charge": a job of $750 or less may have only one.
@@ -40,7 +41,7 @@ const TRIPISH = /trip|call[- ]?out|service (call|charge|fee)|inspection|diagnos|
 // before "to book", "to reserve your spot" or "to get started" asks it too: "$200 to book, $800 on completion", not "$50
 // to start with" (Codex Part 6 review 23); "$200 to book with us", "50% to schedule the work", not a later stage: "$920
 // to start the second phase", "to begin phase two" (Codex Part 6 review 24).
-const ADVANCE = /(deposit|down\s?payment|up\s?front|\badvance\s+(payment|payments|deposit|fee|fees|charge|charges|billing|invoice|money|sum)\b|\badvance\s+((is|was|will\s+be)\s+)?(required|needed|due|payable)\b|^\s*(in\s+)?advance\s*:\s*(\$\s?\d|\d)|\badvance\s+of\s+(\$\s?\d|\d)|(\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%)\s+advance\b|((\b(pay|pays|paid|paying|payment|payments|bill|bills|billed|billing|charge|charges|charged|charging|collect|collects|collected|collecting|money|cash|funds)\b|\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%)((?!\b(if|when|whenever|unless|after|cancel\w*|reschedul\w*|notice|call|let|know|book\w*|schedul\w*|tell|not|no|never|without)\b|n['’]t\b)([^.,;:!?]|[.,]\d)){0,30}?|\bhalf\s+((of\s+)?(the\s+)?(total|price|amount|cost|job|bill)\s+)?(is\s+)?((due|payable|paid|required|needed)\s+)?|\b(due|payable|paid|prepaid|collected|charged|billed)\s+(in\s+full\s+)?)\bin\s+advance\b(?!\s+((is|are|was|will\s+be)\s+(not|never)|will\s+(not|never)\s+be|(does|do)\s+not)\b|\s+(isn|aren|wasn|won|doesn|don)['’]?t\b)|pre-?pay(ment)?|retainer|(paid|payment|pay)\s+(in\s+full\s+)?before\b(?!(\s+(we|i)\s+(start|begin)|\s+(starting|beginning))?(\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(the\s+)?(second|next|2nd|third|3rd|final|last|following|remaining|rest|other)\b|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(phase|stage|part|step)\s+(two|three|2|3|ii|iii)\b))|before\s+(the\s+)?(work|job|we|i)\s+(start|starts|begin|begins|starting)\b(?!\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(the\s+)?(second|next|2nd|third|3rd|final|last|following|remaining|rest|other)\b|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(phase|stage|part|step)\s+(two|three|2|3|ii|iii)\b)|before\s+(starting|we\s+start|i\s+start)\b(?!\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(the\s+)?(second|next|2nd|third|3rd|final|last|following|remaining|rest|other)\b|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(phase|stage|part|step)\s+(two|three|2|3|ii|iii)\b)|\b(at|on|upon)\s+(contract\s+)?signing|\bdue\s+(today|now)|\b(at|on|upon)\s+(the\s+time\s+of\s+)?(booking|acceptance)\b|(\$\s?\d[\d,]*(\.\d+)?|\d(\.\d+)?\s?%)\s+down\b(?!\s+(to\s+\$|from\b))|\b(due|pay|paid|payable|required|needed|charged|collected)\s+(when\s+(you\s+|we\s+)?book(ing)?|to\s+(book|reserve)|to\s+(schedule|hold|secure|confirm|lock\s+in)\s+(in\s+)?(your|the|a|an|our)\s+((first|initial)\s+)?(visit|date|day|spot|slot|appointment|booking|time|place|work|job))\b|\b(pay|due|charge|charged|collect|collected|take|require|need|needs)\s+((a|an|the)\s+)?(\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%)\s+((now|today|upfront)\s+)?(when\s+(you\s+|we\s+)?book(ing)?|to\s+(book|reserve|schedule|hold|secure|confirm|lock\s+in|(start|begin|get\s+started)\b(?!\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(the\s+)?(second|next|2nd|third|3rd|final|last|following|remaining|rest|other)\b|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(phase|stage|part|step)\s+(two|three|2|3|ii|iii)\b))|(at|on|upon)\s+booking|before\s+((we|i|(the|our|your)\s+(crew|tech|technician|team|plumber|pro))\s+(arrive|arrives|come|comes|show\s+up|shows\s+up)|arrival))\b|(\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%)(\s+(payment|fee|charge))?\s+(((is|are|will\s+be)\s+)?(due|required|needed|payable)\s+)?to\s+(book|reserve|(schedule|hold|secure|confirm|lock\s+in)\s+(in\s+)?(your|the|a|an|our)\s+((first|initial)\s+)?(visit|date|day|spot|slot|appointment|booking|time|place|work|job)|schedule(?=\s*([,.:)]|$)|\s+(with\s+us|it|this|that|now|today|and|then|but|plus)\b)|(start|begin)\b(?!-|\s+with\b|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(the\s+)?(second|next|2nd|third|3rd|final|last|following|remaining|rest|other)\b|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(phase|stage|part|step)\s+(two|three|2|3|ii|iii)\b)|get\s+started\b(?!\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(the\s+)?(second|next|2nd|third|3rd|final|last|following|remaining|rest|other)\b|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(phase|stage|part|step)\s+(two|three|2|3|ii|iii)\b))\b|(\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%)\s+(payment|fee|charge)\s+(holds|reserves|secures|confirms|locks\s+in|books)\b|\b(booking|reservation|scheduling)\s+(fee|charge|payment)\b|(\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%|\b(payment|deposit|fee|amount|total|balance))\s+(in\s+full\s+)?((is|are|will\s+be)\s+)?(due|payable|required|needed)\s+(in\s+full\s+)?before\s+((we|i|(the|our|your)\s+(crew|tech|technician|team|plumber|pro))\s+(arrive|arrives|come|comes|show\s+up|shows\s+up)|arrival)\b|\bpay\s+((a|an|the)\s+)?(\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%)\s+(now|today)\b(?!\s*,?\s*(or|when|once|after|upon|as\s+soon|at\s+the\s+end|on\s+completion)\b))/i;
+const ADVANCE = /(deposit|down\s?payment|up\s?front|\badvance\s+(payment|payments|deposit|fee|fees|charge|charges|billing|invoice|money|sum)\b|\badvance\s+((is|was|will\s+be)\s+)?(required|needed|due|payable)\b|^\s*(in\s+)?advance\s*:\s*(\$\s?\d|\d)|\badvance\s+of\s+(\$\s?\d|\d)|(\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%)\s+advance\b|((\b(pay|pays|paid|paying|payment|payments|bill|bills|billed|billing|charge|charges|charged|charging|collect|collects|collected|collecting|money|cash|funds)\b|\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%)((?!\b(if|when|whenever|unless|after|cancel\w*|reschedul\w*|notice|call|let|know|book\w*|schedul\w*|tell|not|no|never|without)\b|n['’]t\b)([^.,;:!?]|[.,]\d)){0,30}?|\bhalf\s+((of\s+)?(the\s+)?(total|price|amount|cost|job|bill)\s+)?(is\s+)?((due|payable|paid|required|needed)\s+)?|\b(due|payable|paid|prepaid|collected|charged|billed)\s+(in\s+full\s+)?)\bin\s+advance\b(?!\s+((is|are|was|will\s+be)\s+(not|never)|will\s+(not|never)\s+be|(does|do)\s+not)\b|\s+(isn|aren|wasn|won|doesn|don)['’]?t\b)|pre-?pay(ment)?|retainer|(paid|payment|pay)\s+(in\s+full\s+)?before\b(?!(\s+(the\s+)?(work|job|project|we|i)\s+(start|starts|begin|begins|starting)|\s+(starting|beginning))?(\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(the\s+)?((second|2nd|third|3rd|final|last|remaining|rest|other)\b|(next|following)\s+(phase|stage|part|step|visit|section|portion|round)\b)|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(phase|stage|part|step|section|portion|round|visit|day)\s+(two|three|2|3|ii|iii)\b))|(before|prior\s+to)\s+(the\s+)?(work|job|project|we|i)\s+(start|starts|begin|begins|starting)\b(?!\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(the\s+)?((second|2nd|third|3rd|final|last|remaining|rest|other)\b|(next|following)\s+(phase|stage|part|step|visit|section|portion|round)\b)|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(phase|stage|part|step|section|portion|round|visit|day)\s+(two|three|2|3|ii|iii)\b)|(before|prior\s+to)\s+(starting|beginning|we\s+start|i\s+start)\b(?!\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(the\s+)?((second|2nd|third|3rd|final|last|remaining|rest|other)\b|(next|following)\s+(phase|stage|part|step|visit|section|portion|round)\b)|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(phase|stage|part|step|section|portion|round|visit|day)\s+(two|three|2|3|ii|iii)\b)|(before|prior\s+to)\s+(the\s+)?(start|beginning)\s+of\s+(the\s+)?(work|job|project)\b(?!\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(the\s+)?((second|2nd|third|3rd|final|last|remaining|rest|other)\b|(next|following)\s+(phase|stage|part|step|visit|section|portion|round)\b)|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(phase|stage|part|step|section|portion|round|visit|day)\s+(two|three|2|3|ii|iii)\b)|\b(at|on|upon)\s+(contract\s+)?signing|\bdue\s+(today|now)|\b(at|on|upon)\s+(the\s+time\s+of\s+)?(booking|acceptance)\b|(\$\s?\d[\d,]*(\.\d+)?|\d(\.\d+)?\s?%)\s+down\b(?!\s+(to\s+\$|from\b))|\b(due|pay|paid|payable|required|needed|charged|collected)\s+(when\s+(you\s+|we\s+)?book(ing)?|to\s+(book|reserve)|to\s+(schedule|hold|secure|confirm|lock\s+in)\s+(in\s+)?(your|the|a|an|our)\s+((first|initial)\s+)?(visit|date|day|spot|slot|appointment|booking|time|place|work|job))\b|\b(pay|due|charge|charged|collect|collected|take|require|need|needs)\s+((a|an|the)\s+)?(\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%)\s+((now|today|upfront)\s+)?(when\s+(you\s+|we\s+)?book(ing)?|to\s+(book|reserve|schedule|hold|secure|confirm|lock\s+in|(start|begin|get\s+started)\b(?!\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(the\s+)?((second|2nd|third|3rd|final|last|remaining|rest|other)\b|(next|following)\s+(phase|stage|part|step|visit|section|portion|round)\b)|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(phase|stage|part|step|section|portion|round|visit|day)\s+(two|three|2|3|ii|iii)\b))|(at|on|upon)\s+booking|before\s+((we|i|(the|our|your)\s+(crew|tech|technician|team|plumber|pro))\s+(arrive|arrives|come|comes|show\s+up|shows\s+up)|arrival))\b|(\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%)(\s+(payment|fee|charge))?\s+(((is|are|will\s+be)\s+)?(due|required|needed|payable)\s+)?to\s+(book|reserve|(schedule|hold|secure|confirm|lock\s+in)\s+(in\s+)?(your|the|a|an|our)\s+((first|initial)\s+)?(visit|date|day|spot|slot|appointment|booking|time|place|work|job)|schedule(?=\s*([,.:)]|$)|\s+(with\s+us|it|this|that|now|today|and|then|but|plus)\b)|(start|begin)\b(?!-|\s+with\b|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(the\s+)?((second|2nd|third|3rd|final|last|remaining|rest|other)\b|(next|following)\s+(phase|stage|part|step|visit|section|portion|round)\b)|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(phase|stage|part|step|section|portion|round|visit|day)\s+(two|three|2|3|ii|iii)\b)|get\s+started\b(?!\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(the\s+)?((second|2nd|third|3rd|final|last|remaining|rest|other)\b|(next|following)\s+(phase|stage|part|step|visit|section|portion|round)\b)|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(phase|stage|part|step|section|portion|round|visit|day)\s+(two|three|2|3|ii|iii)\b))\b|(\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%)\s+(payment|fee|charge)\s+(holds|reserves|secures|confirms|locks\s+in|books)\b|\b(booking|reservation|scheduling)\s+(fee|charge|payment)\b|(\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%|\b(payment|deposit|fee|amount|total|balance))\s+(in\s+full\s+)?((is|are|will\s+be)\s+)?(due|payable|required|needed)\s+(in\s+full\s+)?before\s+((we|i|(the|our|your)\s+(crew|tech|technician|team|plumber|pro))\s+(arrive|arrives|come|comes|show\s+up|shows\s+up)|arrival)\b|\bpay\s+((a|an|the)\s+)?(\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%)\s+(now|today)\b(?!\s*,?\s*(or|when|once|after|upon|as\s+soon|at\s+the\s+end|on\s+completion)\b))/i;
 const NEG = new RegExp(TEXT_NEG, 'i');
 // The words right after that money which say it is not asked: "A deposit is not required", "An advance payment won't be
 // needed", "Deposits are not charged", "Deposit: none" (Codex Part 6 review 21), "An upfront deposit is not required",
@@ -53,7 +54,7 @@ const MORE = /\b(another|additional|plus|extra)\b|\+/i;
 // A part of a sentence about paying later ("balance on completion", "the rest when done", "$840 at the end of the job":
 // Codex Part 6 review 22; "at the very end", "by the end", "on the last day of the job": review 23): its sums are not
 // asked before the work.
-const LATER = /\b(balance|remaining|remainder|rest|after|completion|complete|completed|finish|finished|done|final|later|(at|by)\s+the\s+(very\s+)?end|last\s+(day|visit|stage|phase|step|week|payment|installment|instalment)|(second|next|2nd|third|3rd|following)\s+(phase|stage|part|step|visit)|(phase|stage|part|step)\s+(two|three|2|3|ii|iii))\b/i;
+const LATER = /\b(balance|remaining|remainder|rest|after|completion|complete|completed|finish|finished|done|final|later|(at|by)\s+the\s+(very\s+)?end|last\s+(day|visit|stage|phase|step|part|section|portion|round|week|payment|installment|instalment)|(second|next|2nd|third|3rd|following)\s+(phase|stage|part|step|visit|section|portion|round)|(second|2nd|third|3rd)\s+day|(phase|stage|part|step|section|portion|round|visit|day)\s+(two|three|2|3|ii|iii))\b/i;
 // The words that name the money left to pay ("balance due on completion", "final payment on completion"), not only
 // when to pay it ("when done").
 const BALANCE = /\b(balance|remaining|remainder|rest|final\s+(payment|installment|amount|bill|invoice))\b/i;
@@ -207,7 +208,7 @@ function advanceAsk(text: string, total: number): { amount: number | null } | nu
   return found ? { amount: most } : null;
 }
 /** Pro writes a quote right in the chat: lines (labor, materials, trip, urgency, discount), what is included, how long it is valid. */
-export default function QuoteForm({ conv, me, recent = [], services, jobs, licensed = true, openQuotes = [] }: { conv: string; me: string; recent?: { title: string; at: string }[]; services: Opt[]; jobs: Opt[]; licensed?: boolean; openQuotes?: OpenQuote[] }) {
+export default function QuoteForm({ conv, me, recent = [], services, jobs, licensed = true, openQuotes = [] }: { conv: string; me: string; recent?: { id: string; title: string; at: string }[]; services: Opt[]; jobs: Opt[]; licensed?: boolean; openQuotes?: OpenQuote[] }) {
   const t = useT(); const lang = useLang();
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<Line[]>(FRESH);
@@ -226,19 +227,28 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, licen
   // answer, the next visit drops the draft when that quote is in the chat.
   const key = `nf_quote_${me}_${conv}`; const loaded = useRef(false);
   const recentNow = useRef(recent); recentNow.current = recent;
+  // The quote of a send is in the chat: a quote of that title that was not there before the send (a new version keeps
+  // its title, Codex Part 6 review 27) and is not older than 5 minutes before it.
+  const arrivedFor = (s: Sending, list: { id: string; title: string; at: string }[]) =>
+    list.some((q) => q.title.trim() === s.title.trim() && Date.parse(q.at) >= s.at - 300000 && !(s.before ?? []).includes(q.id));
+  // A send still on its way when the page was reloaded can arrive after this page was drawn. For 2 minutes after the
+  // send, and until the pro changes or closes the draft, the draft goes as soon as the chat (it refreshes every few
+  // seconds) shows that quote, so the same quote is not sent twice (Codex Part 6 review 28). `seen`: the draft's values
+  // are in the form (the first save after a reload runs before they are).
+  const pending = useRef<{ s: Sending; snap: string; seen: boolean } | null>(null);
   useEffect(() => {
     try {
-      let d = JSON.parse(localStorage.getItem(key) || 'null') as QDraft | null;
-      if (d?.sending) {
-        const s = d.sending;
-        const arrived = recentNow.current.some((q) => q.title.trim() === s.title.trim() && Date.parse(q.at) >= s.at - 300000);
-        if (arrived) { localStorage.removeItem(key); d = null; } else { delete d.sending; localStorage.setItem(key, JSON.stringify(d)); }
+      let d = JSON.parse(localStorage.getItem(key) || 'null') as QDraft | null; let s: Sending | undefined = d?.sending;
+      if (d && s) {
+        if (arrivedFor(s, recentNow.current)) { localStorage.removeItem(key); d = null; }
+        else if (!(Date.now() - s.at < 120000)) { delete d.sending; s = undefined; localStorage.setItem(key, JSON.stringify(d)); }
       }
       if (d) {
-        setTitle(d.title ?? '');
         // drafts from before kept the amount as a number
-        if (Array.isArray(d.lines) && d.lines.length) setLines(d.lines.slice(0, 20).map((l) => ({ kind: (l.kind && l.kind in LINE_KINDS ? l.kind : 'other') as Line['kind'], label: String(l.label ?? ''), amt: l.amt ?? (l.amount ? String(l.amount) : '') })));
-        setEx({ ...NONE, ...d.ex }); setSwap(typeof d.swap === 'string' ? d.swap : ''); setOpen(true);
+        const T = d.title ?? '', E = { ...NONE, ...d.ex }, W = typeof d.swap === 'string' ? d.swap : '';
+        const L = Array.isArray(d.lines) && d.lines.length ? d.lines.slice(0, 20).map((l) => ({ kind: (l.kind && l.kind in LINE_KINDS ? l.kind : 'other') as Line['kind'], label: String(l.label ?? ''), amt: l.amt ?? (l.amount ? String(l.amount) : '') })) : FRESH;
+        setTitle(T); setLines(L); setEx(E); setSwap(W); setOpen(true);
+        if (s) pending.current = { s, snap: JSON.stringify([T, L, E, W]), seen: false };
       }
     } catch { /* no draft */ }
     loaded.current = true;
@@ -246,17 +256,35 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, licen
   useEffect(() => {
     if (!loaded.current) return;
     const empty = !title.trim() && lines.every((l) => !l.label.trim() && !l.amt.trim()) && Object.values(ex).every((v) => !v);
+    // a restored draft the pro changed or closed is theirs again: it stays, whatever shows up in the chat
+    const p = pending.current; let keep = true;
+    if (p) {
+      const now = JSON.stringify([title, lines, ex, swap]);
+      if (!p.seen) p.seen = open && now === p.snap;
+      else if (!open || now !== p.snap) { pending.current = null; keep = false; }
+    }
     try {
       if (!open || empty) localStorage.removeItem(key);
-      else { const was = JSON.parse(localStorage.getItem(key) || 'null') as QDraft | null; localStorage.setItem(key, JSON.stringify({ title, lines, ex, ...(swap ? { swap } : {}), ...(was?.sending ? { sending: was.sending } : {}) })); }
+      else {
+        const was = JSON.parse(localStorage.getItem(key) || 'null') as QDraft | null; const sending = pending.current?.s ?? (keep ? was?.sending : undefined);
+        localStorage.setItem(key, JSON.stringify({ title, lines, ex, ...(swap ? { swap } : {}), ...(sending ? { sending } : {}) }));
+      }
     } catch { /* storage full or off */ }
   }, [key, open, title, lines, ex, swap]);
+  useEffect(() => {
+    const p = pending.current; if (!p?.seen) return;
+    if (arrivedFor(p.s, recent)) { pending.current = null; sent(); setOpen(false); }
+    else if (!(Date.now() - p.s.at < 120000)) {
+      pending.current = null;
+      try { const d = JSON.parse(localStorage.getItem(key) || 'null') as QDraft | null; if (d?.sending) { delete d.sending; localStorage.setItem(key, JSON.stringify(d)); } } catch { /* storage off */ }
+    }
+  }, [recent, key]);
   const forget = () => { try { localStorage.removeItem(key); } catch { /* storage off */ } };
   const sent = () => { forget(); setTitle(''); setLines(FRESH); setEx(NONE); setSwap(''); };
   // Sending: mark the draft, and forget it as soon as the server says the quote went out, even if the pro already left the
   // chat (this keeps running; the form's own success step would not run then).
   const send = async (p: Parameters<typeof sendQuote>[0], f: FormData) => {
-    try { const d = JSON.parse(localStorage.getItem(key) || 'null') as QDraft | null; if (d) localStorage.setItem(key, JSON.stringify({ ...d, sending: { title: String(f.get('title') ?? ''), at: Date.now() } })); } catch { /* storage off */ }
+    try { const d = JSON.parse(localStorage.getItem(key) || 'null') as QDraft | null; if (d) localStorage.setItem(key, JSON.stringify({ ...d, sending: { title: String(f.get('title') ?? ''), at: Date.now(), before: recentNow.current.map((q) => q.id) } })); } catch { /* storage off */ }
     const r: Awaited<ReturnType<typeof sendQuote>> = await sendQuote(p, f).catch(() => ({ error: 'Could not send. Please try again.' }));
     if (r?.ok) forget();
     else try { const d = JSON.parse(localStorage.getItem(key) || 'null') as QDraft | null; if (d?.sending) { delete d.sending; localStorage.setItem(key, JSON.stringify(d)); } } catch { /* storage off */ }
@@ -267,32 +295,39 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, licen
     if (!title.trim()) setTitle(sv.name ?? sv.label);
     if (sv.price != null && !lines[0]?.label && !lines[0]?.amt) setLines(lines.map((l, k) => (k === 0 ? { ...l, kind: 'labor', label: sv.name ?? sv.label, amt: String(sv.price) } : l))); };
   // "New version of" a quote: an empty form starts from that quote's lines, so the pro only changes what changed. It keeps
-  // the service and the permit answer too (the database keeps them as well: a new version is the same job).
+  // the service and the permit answer too (the database keeps them as well: a new version is the same job), and how long
+  // the job takes and the "valid until" day, unless that day has passed (Codex Part 6 review 28).
   const fillOf = (o: OpenQuote) => ({ title: o.title, lines: o.lines.slice(0, 20).map((l) => ({ kind: l.kind, label: l.label, amt: String(l.amount) })),
     includes: o.includes || '', notes: o.notes || '', service: o.service && services.some((s) => s.id === o.service) ? o.service : '',
-    permit: o.permit === true ? 'yes' : o.permit === false ? 'no' : '' });
-  // The form holds these title and lines exactly as choosing their quote wrote them in.
-  const same = (f: ReturnType<typeof fillOf>) => title === f.title && lines.length === f.lines.length
-    && lines.every((l, i) => l.kind === f.lines[i].kind && l.label === f.lines[i].label && l.amt === f.lines[i].amt);
+    permit: o.permit === true ? 'yes' : o.permit === false ? 'no' : '', duration: o.duration || '',
+    valid_until: o.validUntil && o.validUntil >= today ? o.validUntil : '' });
+  // The form holds these lines exactly as choosing their quote wrote them in.
+  const linesAre = (ls: ReturnType<typeof fillOf>['lines']) => lines.length === ls.length
+    && lines.every((l, i) => l.kind === ls[i].kind && l.label === ls[i].label && l.amt === ls[i].amt);
   // Switching from one quote to another: what the first one wrote into the form and the pro has not changed gives way to
-  // the second one's, or the first quote's lines, service and permit answer would go out as a new version of the second
-  // (Codex Part 6 review 25). Lines the pro typed or changed stay, with an offer to start from the chosen quote instead.
+  // the second one's, or the first quote's lines, terms, service and permit answer would go out as a new version of the
+  // second (Codex Part 6 reviews 25 and 29). Each part on its own: lines the pro typed or changed stay, with an offer to
+  // start from the chosen quote instead, while the title and the boxes the pro left as the first quote wrote them follow.
   const pickReplace = (v: string) => {
     const q = openQuotes.find((o) => o.id === v);
     if (!q) { setSwap(''); setEx({ ...ex, replace: v }); return; }
     const was = openQuotes.find((o) => o.id === ex.replace); const f = was ? fillOf(was) : null; const n = fillOf(q);
-    const blank = !title.trim() && lines.every((l) => !l.label.trim() && !l.amt.trim());
-    const fill = blank || (f != null && same(f));
-    // (what the box "included" or "notes" says after the first choice is the pro's unless it is still the quote's: one the
-    // pro emptied stays empty, Codex Part 6 review 26)
-    const mine = (k: 'includes' | 'notes' | 'service' | 'permit') => (f && (k === 'includes' || k === 'notes') ? (ex[k] === f[k] ? n[k] : ex[k])
-      : ex[k] && !(f && ex[k] === f[k]) ? ex[k] : n[k]);
-    setSwap(!fill && !same(n) ? v : '');
-    if (fill) { setTitle(n.title); setLines(n.lines); }
-    setEx({ ...ex, replace: v, service: mine('service'), permit: mine('permit'), includes: fill ? mine('includes') : ex.includes, notes: fill ? mine('notes') : ex.notes });
+    const takeLines = lines.every((l) => !l.label.trim() && !l.amt.trim()) || (f != null && linesAre(f.lines));
+    // a box (and the title) is the pro's unless it still says what the quote before wrote in: one the pro emptied stays
+    // empty (Codex Part 6 review 26); on the first choice an empty one takes the quote's
+    const mine = <K extends 'title' | 'includes' | 'notes' | 'duration' | 'valid_until'>(k: K, now: string) => (f ? (now === f[k] ? n[k] : now) : now.trim() ? now : n[k]);
+    // the service and the permit answer: an empty one means "none chosen" and takes the quote's (the database fills it
+    // from the quote being replaced as well)
+    const job = (k: 'service' | 'permit') => (ex[k] && !(f && ex[k] === f[k]) ? ex[k] : n[k]);
+    setSwap(!takeLines && !linesAre(n.lines) ? v : '');
+    setTitle(mine('title', title)); if (takeLines) setLines(n.lines);
+    setEx({ ...ex, replace: v, service: job('service'), permit: job('permit'), includes: mine('includes', ex.includes), notes: mine('notes', ex.notes),
+      duration: mine('duration', ex.duration), valid_until: mine('valid_until', ex.valid_until) });
   };
+  // "Start from B": all of B, its empty boxes too (another job's terms would go out with B's lines: Codex Part 6 reviews
+  // 27 and 28)
   const startFrom = (q: OpenQuote) => { const n = fillOf(q); setTitle(n.title); setLines(n.lines); setSwap('');
-    setEx({ ...ex, includes: n.includes || ex.includes, notes: n.notes || ex.notes, service: n.service || ex.service, permit: n.permit || ex.permit }); };
+    setEx({ ...ex, includes: n.includes, notes: n.notes, service: n.service, permit: n.permit, duration: n.duration, valid_until: n.valid_until }); };
   const swapQ = swap && swap === ex.replace ? openQuotes.find((o) => o.id === swap) : undefined;
   const set = (i: number, patch: Partial<Line>) => setLines(lines.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   // The job or the quote this one was meant for can be gone by now (the job finished, cancelled or given to another

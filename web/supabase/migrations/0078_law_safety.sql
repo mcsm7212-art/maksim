@@ -232,7 +232,7 @@ create or replace function public.send_quote(conv uuid, title text, lines jsonb,
 language plpgsql security definer set search_path = public as $$
 declare c public.conversations; b public.bookings; prev public.quotes; q_id uuid; tot numeric := 0; l jsonb; v int := 1;
   amt numeric; clean jsonb := '[]'::jsonb; d text := nullif(btrim(left(coalesce(dur, ''), 60)), '');
-  t text := btrim(coalesce(send_quote.title, ''));
+  t text := btrim(coalesce(send_quote.title, '')); asked boolean;
 begin
   -- one quote at a time in a chat: the second of two quick sends waits here and then sees the first one
   select * into c from public.conversations where id = conv for update;
@@ -253,6 +253,9 @@ begin
   end if;
   if d is not null and (public.non_latin(d) or public.bad_text(d)) then raise exception 'english only: duration'; end if;
   if service is not null and not exists (select 1 from public.services where id = service) then service := null; end if;
+  -- The site asks "does this job need a city building permit?" for a new job without a service from a pro whose license
+  -- does not cover it (web/app/orders/actions.ts): there "Not sure" (null) is an answer, not a missing one.
+  asked := booking is null and service is null and not public.pro_works_licensed(auth.uid());
   if booking is not null then
     -- The job's row before its quotes, the order every other step takes (marking a job done locks the job and then
     -- closes its open quotes, 0075; accept_quote locks the job and then the quote): never two steps waiting on each other.
@@ -280,11 +283,13 @@ begin
   -- (quote_of_my_job, 0075) then always see all of them.
   if v > 100 then raise exception 'too many versions: a quote has 100 versions at most'; end if;
   -- A new version is the same job: it keeps the service of the version it replaces when none is chosen, and a job that
-  -- was said to need a permit still needs one (the quote's license check and accept_quote read both).
+  -- was said to need a permit still needs one (the quote's license check and accept_quote read both). Otherwise the
+  -- pro's answer stands as given when they were asked: "Not sure" after an earlier "No" is "Not sure", the card does
+  -- not keep saying "No building permit needed, says the pro" (Codex Part 6 review 28); not asked, the answer before.
   insert into public.quotes (conversation_id, booking_id, pro_id, client_id, service_id, title, lines, total, includes, notes, valid_until, version, replaces, duration, permit)
     values (conv, booking, auth.uid(), c.client_id, coalesce(service, b.service_id, prev.service_id), t, clean, tot,
             nullif(btrim(send_quote.includes), ''), nullif(btrim(send_quote.notes), ''), send_quote.valid_until, v, prev.id, d,
-            case when send_quote.permit or prev.permit then true else coalesce(send_quote.permit, prev.permit) end)
+            case when send_quote.permit or prev.permit then true when asked then send_quote.permit else coalesce(send_quote.permit, prev.permit) end)
     returning id into q_id;
   -- A quote is the pro's answer: a quiet chat (a new client while the pro takes no new jobs, 0035) is a normal chat
   -- from now on, so the client's next message reaches the pro, as after a message of the pro's (Codex Part 6 review 24).
@@ -326,12 +331,15 @@ begin
   if new.booking_id is not null then
     select * into b from public.bookings where id = new.booking_id;
   end if;
+  -- A quote names a license only when one covers it: a handyman's names none, also in a licensed company or with a
+  -- license number of their own (the license does not cover a handyman's work, and accept_quote reads a named license
+  -- as "sent licensed": a handyman's "Not sure" quote could not be accepted, Codex Part 6 review 27).
   if b.id is not null then
     lic := public.job_licensed(new.pro_id, b);
-    new.pro_license := public.job_license_no(new.pro_id, b);
+    new.pro_license := case when lic then public.job_license_no(new.pro_id, b) end;
   else
     lic := public.pro_works_licensed(new.pro_id);
-    new.pro_license := public.new_job_license_no(new.pro_id);
+    new.pro_license := case when lic then public.new_job_license_no(new.pro_id) end;
   end if;
   if not lic then
     if new.total >= 1000 then

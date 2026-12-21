@@ -5593,6 +5593,56 @@ select pg_temp.ok(:q24_sent = 1 and (select quiet and notes = 0 from q24)
   and (select not quiet from public.conversations where id = '40000000-0000-0000-0000-000000000c8e')
   and (select count(*) = 1 from public.notifications where user_id = '00000000-0000-0000-0000-000000000c8e' and link = '/messages/40000000-0000-0000-0000-000000000c8e'),
   'a quote answers a quiet chat: the client''s next message reaches the pro (0078)');
+-- A handyman's quote names no license, also with a license number of their own or in a licensed company (the license
+-- does not cover a handyman's work): the client can accept a "Not sure" quote, and the invoice names none either
+-- (Codex Part 6 review 27).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000c90', 'c90@x'), ('00000000-0000-0000-0000-000000000c91', 'c91@x');
+set session_replication_role = replica;
+insert into public.pros (id, slug, display_name, trade, status, license_status, license_no, accepting)
+  values ('00000000-0000-0000-0000-000000000c90', 'pro-c90', 'Pro C90', 'handyman', 'verified', 'verified', '1046090', true);
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000000c91');
+insert into public.conversations (id, client_id, pro_id) values ('40000000-0000-0000-0000-000000000c90', auth.uid(), '00000000-0000-0000-0000-000000000c90');
+insert into public.messages (conversation_id, sender_id, body) values ('40000000-0000-0000-0000-000000000c90', auth.uid(), 'Can you fix my fence gate?');
+select pg_temp.act('00000000-0000-0000-0000-000000000c90');
+select public.send_quote('40000000-0000-0000-0000-000000000c90', 'Fix fence gate', '[{"kind":"labor","label":"Labor","amount":400}]') as q \gset q27_
+select pg_temp.act('00000000-0000-0000-0000-000000000c91');
+select public.accept_quote(:'q27_q') as bk \gset q27_
+select pg_temp.act(null); reset role;
+set session_replication_role = replica;
+update public.bookings set status = 'done', starts_at = now() - interval '3 hours', done_at = now() - interval '1 hour' where id = :'q27_bk';
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000000c90');
+insert into public.invoices (id, booking_id, created_by, items, tax_rate, status) values
+ ('50000000-0000-0000-0000-000000000c90', :'q27_bk', auth.uid(), '[{"kind":"labor","description":"Fix fence gate","qty":1,"price":400}]', 0, 'draft');
+update public.invoices set status = 'sent', agreed = 400 where id = '50000000-0000-0000-0000-000000000c90';
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select pro_license is null and permit is null and status = 'accepted' from public.quotes where id = :'q27_q')
+  and (select price_estimate = 400 from public.bookings where id = :'q27_bk')
+  and (select status = 'sent' and cslb_no is null from public.invoices where id = '50000000-0000-0000-0000-000000000c90'),
+  'a handyman''s quote names no license, even with a license number: the client accepts a "Not sure" quote; the invoice names none (0078, 0076)');
+-- "Not sure" in a new version is "Not sure": a pro whose license does not cover the job, asked about a permit (a new job
+-- without a service), said "No" and then "Not sure"; not asked (a service chosen), a version keeps the answer before
+-- (Codex Part 6 review 28).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000c92', 'c92@x'), ('00000000-0000-0000-0000-000000000c93', 'c93@x');
+set session_replication_role = replica;
+insert into public.pros (id, slug, display_name, trade, status, accepting)
+  values ('00000000-0000-0000-0000-000000000c92', 'pro-c92', 'Pro C92', 'plumbing', 'verified', true);
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000000c93');
+insert into public.conversations (id, client_id, pro_id) values ('40000000-0000-0000-0000-000000000c92', auth.uid(), '00000000-0000-0000-0000-000000000c92');
+insert into public.messages (conversation_id, sender_id, body) values ('40000000-0000-0000-0000-000000000c92', auth.uid(), 'My toilet keeps running.');
+select pg_temp.act('00000000-0000-0000-0000-000000000c92');
+select public.send_quote('40000000-0000-0000-0000-000000000c92', 'Fix running toilet', '[{"kind":"labor","label":"Labor","amount":200}]', permit => false) as a \gset q28_
+select public.send_quote('40000000-0000-0000-0000-000000000c92', 'Fix running toilet', '[{"kind":"labor","label":"Labor","amount":220}]',
+  service => 'faucet-replacement', replace_id => :'q28_a') as b \gset q28_
+select public.send_quote('40000000-0000-0000-0000-000000000c92', 'Fix running toilet', '[{"kind":"labor","label":"Labor","amount":240}]',
+  replace_id => :'q28_b', permit => null) as c \gset q28_
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select permit = false from public.quotes where id = :'q28_a')
+  and (select permit = false and service_id = 'faucet-replacement' and status = 'replaced' from public.quotes where id = :'q28_b')
+  and (select permit is null and version = 3 and status = 'sent' from public.quotes where id = :'q28_c'),
+  'a "Not sure" in a new version is "Not sure", not the "No" before it; not asked (a service chosen), the answer before stays (0078)');
 -- The table rights are as on the live database (run.sh gives new tables none, as Supabase does now): a signed-in user
 -- writes a note's read mark only, and only reads quotes and the job address (0075, 0074, 0080).
 select pg_temp.ok(not has_column_privilege('authenticated', 'public.notifications', 'body', 'UPDATE')

@@ -242,8 +242,9 @@ begin
     new.agreed := null;
   end if;
   if issuing then
-    -- the license that covers the job (the one the job's quotes show): a company job's company, else the pro's own
-    new.cslb_no := public.job_license_no(new.pro_id, b);
+    -- the license that covers the job (the one the job's quotes show): a company job's company, else the pro's own;
+    -- none for a handyman's job, as on the handyman's quotes (Codex Part 6 review 27)
+    new.cslb_no := case when public.job_licensed(new.pro_id, b) then public.job_license_no(new.pro_id, b) end;
   elsif tg_op = 'UPDATE' and new.status <> 'draft' then
     new.cslb_no := old.cslb_no;
   else
