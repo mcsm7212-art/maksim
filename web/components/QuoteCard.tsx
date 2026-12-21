@@ -11,7 +11,7 @@ import LicenseTag from './LicenseTag';
 import { useLang, useT } from './I18n';
 
 export type QuoteView = { id: string; conv: string; title: string; lines: QuoteLine[]; total: number; includes: string | null; notes: string | null;
-  validUntil: string | null; duration?: string | null; license?: string | null; permit?: boolean | null; service?: string | null; version: number; status: string; bookingId: string | null; at: string;
+  validUntil: string | null; duration?: string | null; license?: string | null; permit?: boolean | null; service?: string | null; servicePermit?: boolean; version: number; status: string; bookingId: string | null; at: string;
   /** When it was accepted, declined, withdrawn, replaced or closed. */
   decidedAt?: string | null; declineReason?: string | null;
   /** The version this one replaces: the card says what changed. */
@@ -79,8 +79,10 @@ export default function QuoteCard({ q, role, inOrder, mine = true, today, back }
         <tr className="tot"><td /><td>{t('Total')}</td><td className="r">{total}</td></tr>
       </tbody></table>
       {q.duration && <div className="sm">⏱ <span className="mu">{t('About how long')}:</span> <b lang="en">{q.duration}</b></div>}
-      {q.permit === true && <div className="sm">🏛 {t('Needs a city building permit')}</div>}
-      {q.permit === false && <div className="sm mu">🏛 {t('No building permit needed, says the pro')}</div>}
+      {/* the chosen service's own need for a permit comes first: an earlier "No" for the job without a service must not say
+          "no permit needed" on a version for a service that always needs one (Codex Part 6 review 30) */}
+      {(q.permit === true || q.servicePermit) && <div className="sm">🏛 {t('Needs a city building permit')}</div>}
+      {q.permit === false && !q.servicePermit && <div className="sm mu">🏛 {t('No building permit needed, says the pro')}</div>}
       {q.includes && <div className="sm"><span className="mu">{t('Included')}:</span> <span lang="en">{q.includes}</span></div>}
       {q.notes && <div className="sm"><span className="mu">{t('May need a separate agreement')}:</span> <span lang="en">{q.notes}</span></div>}
       {q.validUntil && q.status === 'sent' && (expired
