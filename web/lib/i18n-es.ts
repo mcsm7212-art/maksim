@@ -563,6 +563,7 @@ const ES: Record<string, string> = {
 "on materials": "sobre materiales",
 "How to pay": "Cómo pagar",
 "Booked through NovaFides Marketplace. NovaFides does not take payments; pay the pro directly as shown above.": "Reservado a través de NovaFides Marketplace. NovaFides no cobra pagos; pague directamente al profesional como se indica arriba.",
+"Booked through NovaFides Marketplace. NovaFides does not take payments.": "Reservado a través de NovaFides Marketplace. NovaFides no cobra pagos.",
 "Print / save as PDF": "Imprimir / guardar PDF",
 "Edit": "Editar",
 "Mark as paid": "Marcar como pagada",

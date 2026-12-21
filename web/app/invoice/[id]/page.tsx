@@ -149,7 +149,8 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
         {['draft', 'sent'].includes(i.status) && i.payment_instructions && <div className="note"><b>{tr('How to pay')}:</b><br /><span style={{ whiteSpace: 'pre-wrap' }} lang="en">{i.payment_instructions}</span></div>}
         {i.status === 'sent' && <div className="sm">🔒 {tr('Pay only with the details on this invoice. If anyone asks you to pay another way or to another account, ask the pro in this job’s chat first.')}</div>}
         {i.notes && <div className="sm" style={{ whiteSpace: 'pre-wrap' }} lang="en">{i.notes}</div>}
-        <div className="mu xs">{tr('Booked through NovaFides Marketplace. NovaFides does not take payments; pay the pro directly as shown above.')}</div>
+        {/* "pay the pro directly" only where money is still asked: a void or paid invoice says no payment is due */}
+        <div className="mu xs">{['draft', 'sent'].includes(i.status) ? tr('Booked through NovaFides Marketplace. NovaFides does not take payments; pay the pro directly as shown above.') : tr('Booked through NovaFides Marketplace. NovaFides does not take payments.')}</div>
       </div>
       <div className="chips noprint" style={{ marginTop: 14 }}>
         <PrintButton label={tr('Print / save as PDF')} />
