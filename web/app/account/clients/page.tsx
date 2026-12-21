@@ -2,13 +2,13 @@ import ActionForm from '@/components/ActionForm';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
-import { getLang, getT } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
 import { saveClientNote } from './actions';
 
-export const metadata = { title: 'My clients', robots: { index: false } };
+export const generateMetadata = titled('My clients', { robots: { index: false } });
 export const dynamic = 'force-dynamic';
 type Row = { client_id: string; name: string; jobs: number; done: number; last_day: string | null; total: number; note: string; conv: string | null };
 

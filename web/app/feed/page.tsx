@@ -5,11 +5,11 @@ import ProjectCard from '@/components/ProjectCard';
 import { listProjects } from '@/lib/projects';
 import { mySaves } from '@/lib/social';
 import { getMe } from '@/lib/auth';
-import { getLang, getT } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 import { feed, POST_TAGS } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 
-export const metadata = { title: 'Work & tips' };
+export const generateMetadata = titled('Work & tips');
 export const dynamic = 'force-dynamic';
 
 export default async function Feed({ searchParams }: { searchParams: Promise<{ tab?: string; tag?: string }> }) {

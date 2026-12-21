@@ -1,9 +1,10 @@
 import { resolveProblem } from '@/app/orders/actions';
+import { reviewStars } from '@/lib/reviews';
 import CslbMark from '@/components/CslbMark';
 import { extList } from '@/lib/ext-sites';
 import CslbUpload from '@/components/CslbUpload';
 import { PROBLEM_KINDS } from '@/lib/orders';
-import { getLang, getT } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 /* eslint-disable @next/next/no-img-element */
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -14,13 +15,13 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, TZ } from '@/lib/time';
 import { approveCompany, approvePro, countFlagged, hideFlagged, hideReview, keepFlagged, keepReview, rejectCompany, rejectPro, licenseFound, licenseNotFound, extOk, extRemove, closeChatReport } from './actions';
 
-export const metadata = { title: 'Admin' };
+export const generateMetadata = titled('Admin');
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const cslb = (n: string) => `https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/LicenseDetail.aspx?LicNum=${encodeURIComponent(n)}`;
 const REASON: Record<string, string> = { not_a_customer: 'Not a real customer', extortion: 'Threat or demand', abuse: 'Abuse or hate', personal_data: 'Personal data', competitor: 'Competitor', other: 'Other' };
 
-export default async function Admin({ searchParams }: { searchParams: Promise<{ lic?: string }> }) {
-  const tr = await getT(); const lang = await getLang(); const licNote = (await searchParams).lic; const licChanged = licNote === 'changed';
+export default async function Admin({ searchParams }: { searchParams: Promise<{ lic?: string; review?: string }> }) {
+  const tr = await getT(); const lang = await getLang(); const sp = await searchParams; const licNote = sp.lic; const licChanged = licNote === 'changed';
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr("Admin")}</h2><p className="mu">{tr("Demo mode.")}</p></div></section>;
   const me = await getMe();
   if (!me) redirect('/login?next=/admin');
@@ -29,10 +30,10 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
   const [{ data: pros }, { data: cos }, { data: reports }, { count: live }, { data: problems }, { data: flagged }] = await Promise.all([
     sb.from('pros').select('id, slug, display_name, business_name, trade, license_no, license_auto, photo_url, area, years_exp, insured, insurance_claimed, created_at, company:companies(name, license_no)').eq('status', 'pending').order('created_at'),
     sb.from('companies').select('id, slug, name, trade, license_no, city, owner_id, created_at').eq('status', 'pending').order('created_at'),
-    sb.from('review_reports').select('id, reason, details, created_at, review:reviews(id, body, punctuality, workmanship, cleanliness, communication, pricing, author_name, pro:pros(display_name, slug))').eq('status', 'open').order('created_at'),
+    sb.from('review_reports').select('id, reason, details, created_at, review:reviews(id, body, overall, punctuality, workmanship, cleanliness, communication, pricing, author_name, pro:pros(display_name, slug))').eq('status', 'open').order('created_at'),
     sb.from('pros').select('id', { count: 'exact', head: true }).eq('status', 'verified'),
     sb.from('problems').select('*').eq('status', 'open').order('created_at'),
-    sb.from('reviews').select('id, client_id, author_name, body, punctuality, workmanship, cleanliness, communication, pricing, weight, weight_reason, created_at, pro:pros(display_name, slug)').eq('needs_review', true).order('created_at').limit(50),
+    sb.from('reviews').select('id, client_id, author_name, body, overall, punctuality, workmanship, cleanliness, communication, pricing, weight, weight_reason, created_at, pro:pros(display_name, slug)').eq('needs_review', true).eq('hidden', false).order('created_at').limit(50),
   ]);
   // licenses added or corrected by pros whose profile is already public
   const { data: licQueue } = await sb.from('pros').select('id, slug, display_name, trade, license_no, license_auto, created_at').eq('status', 'verified').eq('license_status', 'pending').not('license_no', 'is', null).order('created_at');
@@ -41,8 +42,8 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
   const { data: tradeReqs } = await sb.from('trade_requests').select('name, created_at').order('created_at', { ascending: false }).limit(500);
   const tradeCounts = [...(tradeReqs ?? []).reduce((m: Map<string, number>, r: any) => { const k = String(r.name).trim().toLowerCase(); m.set(k, (m.get(k) ?? 0) + 1); return m; }, new Map<string, number>())].sort((a, b) => b[1] - a[1]);
   const authors = [...new Set((flagged ?? []).map((r: any) => r.client_id as string))];
-  const { data: history } = authors.length ? await sb.from('reviews').select('client_id, punctuality, workmanship, cleanliness, communication, pricing, weight, pro:pros(display_name, slug)').in('client_id', authors) : { data: [] as any[] };
-  const sc = (r: any) => ((r.punctuality + r.workmanship + r.cleanliness + r.communication + r.pricing) / 5).toFixed(1);
+  const { data: history } = authors.length ? await sb.from('reviews').select('client_id, overall, punctuality, workmanship, cleanliness, communication, pricing, weight, pro:pros(display_name, slug)').in('client_id', authors) : { data: [] as any[] };
+  const sc = (r: any) => reviewStars(r).toFixed(1); // the overall stars (an older review: the average of its skills)
   const WHY: Record<string, string> = { competitor: 'Praises one pro, very low marks to well-rated others', harsh: 'Much lower than other clients give the same pros', praise: 'Much higher than other clients give the same pros' };
   const { data: chatReports } = await sb.from('user_reports').select('id, kind, body, created_at, reporter:profiles!user_reports_reporter_id_fkey(full_name), target:profiles!user_reports_target_id_fkey(full_name)').eq('status', 'open').order('created_at');
   const { data: journal } = await sb.from('admin_log').select('id, action, target, note, created_at').order('created_at', { ascending: false }).limit(50);
@@ -52,6 +53,8 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <div className="eyebrow">{tr("Moderation")}</div><h2>{tr("Admin")}</h2>
       {licChanged && <p className="card sm" role="alert">{tr('The license number changed while you were checking it, so nothing was confirmed. Check the new number on the CSLB site and decide again.')}</p>}
       {licNote === 'format' && <p className="card sm" role="alert">{tr('This is not a CSLB license number (it has 5 to 8 digits), so the company was not approved. Ask the company for its license number.')}</p>}
+      {sp.review === 'busy' && <p className="card sm" role="alert">{tr('The review was not hidden, and nothing else was changed. Please try again.')}</p>}
+      {sp.review === 'failed' && <p className="card sm" role="alert">{tr('The decision was not saved, and nothing was changed. Please try again.')}</p>}
       {licNote === 'format-pro' && <p className="card sm" role="alert">{tr('This is not a CSLB license number (it has 5 to 8 digits), so the license was not confirmed. Ask the pro for the license number.')}</p>}
       <p className="mu sm">{tr('{n} verified pros live. Check each license on the CSLB site before approving.', { n: live ?? 0 })}</p>
       <p className="sm"><a href="/lounge?kind=idea">{tr('Ideas for the site from pros')}</a>: {tr('{n} waiting for your answer', { n: ideasOpen ?? 0 })}</p>

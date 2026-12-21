@@ -8,3 +8,8 @@ create function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 grant usage on schema auth to anon, authenticated;
 grant execute on function auth.uid() to anon, authenticated;
+-- As on the live database: Supabase no longer gives new tables to the API roles (its default rights there are only
+-- TRUNCATE, REFERENCES, TRIGGER and MAINTAIN), so a table has only what its migrations grant (0008 granted the tables
+-- of its time, later migrations their own). A migration's revoke (0047, 0074, 0080) is then tested as it is there.
+alter default privileges in schema public revoke all on tables from public, anon, authenticated;
+alter default privileges in schema public revoke all on sequences from public, anon, authenticated;

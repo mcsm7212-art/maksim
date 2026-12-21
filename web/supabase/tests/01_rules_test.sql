@@ -117,13 +117,33 @@ do $$ begin insert into public.reviews (booking_id, client_id, pro_id, punctuali
   exception when insufficient_privilege then null; end $$;
 select pg_temp.ok(true, 'stranger cannot review');
 select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
-insert into public.reviews (id, booking_id, client_id, pro_id, company_id, punctuality, workmanship, cleanliness, communication, pricing, body)
-  values ('30000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002', auth.uid(), '00000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-000000000001', 5,5,4,5,5, 'Great job');
+-- a review comes after the client confirmed the job (0077)
+do $$ begin insert into public.reviews (booking_id, client_id, pro_id, overall) values ('20000000-0000-0000-0000-000000000002', auth.uid(), '00000000-0000-0000-0000-0000000000a1', 5); raise exception 'FAIL: review before confirming';
+  exception when others then if sqlerrm not like 'confirm the job first%' then raise; end if; end $$;
+select pg_temp.ok(true, 'no review before the client confirms the job (0077)');
+select public.confirm_done('20000000-0000-0000-0000-000000000002');
+do $$ begin insert into public.reviews (booking_id, client_id, pro_id, punctuality, workmanship, cleanliness, communication, pricing) values ('20000000-0000-0000-0000-000000000002', auth.uid(), '00000000-0000-0000-0000-0000000000a1', 5,5,5,5,5); raise exception 'FAIL: review without stars';
+  exception when others then if sqlerrm not like 'choose a star rating%' then raise; end if; end $$;
+select pg_temp.ok(true, 'a new review needs the overall stars (0077)');
+insert into public.reviews (id, booking_id, client_id, pro_id, company_id, overall, punctuality, workmanship, cleanliness, communication, pricing, body, publish_at, author_name)
+  values ('30000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002', auth.uid(), '00000000-0000-0000-0000-0000000000a1', null, 5, 5,5,4,5,5, 'Great job', now() - interval '1 day', 'Max S.');
+reset role;
+select pg_temp.ok((select publish_at > now() + interval '13 days' and author_name = 'Anna' and company_id = '10000000-0000-0000-0000-000000000001' from public.reviews where id = '30000000-0000-0000-0000-000000000001'),
+  'the database sets the day a review goes public, the author name and the company (0077)');
+select pg_temp.ok((select count(*) from public.notifications where user_id = '00000000-0000-0000-0000-0000000000a1' and body like 'Anna left a review for the job. You will see it when you rate the client too, or on %' and link = '/orders/20000000-0000-0000-0000-000000000002') = 1,
+  'the pro hears a review came and when they will see it (0077)');
+select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
 select pg_temp.act(null);
 select pg_temp.ok((select count(*) from public.reviews) = 0, 'review hidden until publish date');
 reset role; update public.reviews set publish_at = now() - interval '1 minute'; 
 select pg_temp.act(null);
-select pg_temp.ok((select rating from public.pro_stats where pro_id = '00000000-0000-0000-0000-0000000000a1') = 4.80, 'public rating 4.80 after publish');
+select pg_temp.ok((select rating = 5.00 and cleanliness = 80 and stars5 = 1 and counted = 1 from public.pro_stats where pro_id = '00000000-0000-0000-0000-0000000000a1'), 'public rating from the overall stars (5.00), skills shown apart (0077)');
+reset role;
+select pg_temp.ok((select count(*) from public.notifications where user_id = '00000000-0000-0000-0000-0000000000c1' and body like 'Your review of % is now public.' and link = '/orders/20000000-0000-0000-0000-000000000002') = 1
+  and (select count(*) from public.notifications where user_id = '00000000-0000-0000-0000-0000000000a1' and body = 'The review from Anna is now public: 5 of 5 stars. You can reply once.' and link = '/account/reviews') = 1
+  and (select public_noted from public.reviews where id = '30000000-0000-0000-0000-000000000001'),
+  'the client and the pro hear once that the review is public (0077)');
+select pg_temp.act(null);
 select pg_temp.act('00000000-0000-0000-0000-0000000000a1');
 do $$ begin insert into public.review_replies (review_id, author_id, body) values ('30000000-0000-0000-0000-000000000001', auth.uid(), repeat('x', 601)); raise exception 'FAIL: long reply';
   exception when check_violation then null; end $$;
@@ -175,10 +195,13 @@ reset role;
 select pg_temp.ok((select count(*) from public.pro_photos) = 2, 'other pro cannot delete photos');
 -- 6) low rating cool-off, double-blind publishing
 reset role;
-update public.bookings set status = 'done' where id = '20000000-0000-0000-0000-000000000001';
+update public.bookings set status = 'done', client_confirmed_at = now() where id = '20000000-0000-0000-0000-000000000001';
 select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
-insert into public.reviews (id, booking_id, client_id, pro_id, punctuality, workmanship, cleanliness, communication, pricing, body)
-  values ('30000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000001', auth.uid(), '00000000-0000-0000-0000-0000000000a2', 1, 2, 2, 1, 2, 'Late and messy');
+insert into public.reviews (id, booking_id, client_id, pro_id, overall, body)
+  values ('30000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000001', auth.uid(), '00000000-0000-0000-0000-0000000000a2', 2, 'Late and messy');
+do $$ begin insert into public.reviews (booking_id, client_id, pro_id, overall) values ('20000000-0000-0000-0000-000000000001', auth.uid(), '00000000-0000-0000-0000-0000000000a2', 5); raise exception 'FAIL: second review';
+  exception when unique_violation then null; end $$;
+select pg_temp.ok(true, 'one review per job: a second one from another tab is refused');
 select pg_temp.act('00000000-0000-0000-0000-0000000000a2');
 do $$ begin insert into public.review_replies (review_id, author_id, body) values ('30000000-0000-0000-0000-000000000002', auth.uid(), 'That is not true!'); raise exception 'FAIL: no cool-off';
   exception when others then if sqlerrm not like 'cool-off%' then raise; end if; end $$;
@@ -242,7 +265,7 @@ select pg_temp.act('00000000-0000-0000-0000-0000000000a1');
 update public.invoices set status = 'sent';
 select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
 select pg_temp.ok((select count(*) from public.invoices where status = 'sent') = 1, 'client sees the sent invoice');
-select pg_temp.ok((select count(*) from public.notifications where body like 'New invoice NF-%: $214.38.') = 1, 'client notified about the invoice');
+select pg_temp.ok((select count(*) from public.notifications where body like 'New invoice NF-% from Bayline Plumbing: $214.38%') = 1, 'client notified about the invoice: number, who and how much (0076)');
 update public.invoices set status = 'paid';
 select pg_temp.ok((select status from public.invoices) = 'sent', 'client cannot mark an invoice paid');
 select pg_temp.act('00000000-0000-0000-0000-0000000000a2');
@@ -527,9 +550,9 @@ insert into auth.users (id, email, raw_user_meta_data) values
  ('00000000-0000-0000-0000-0000000000e7','e7@x','{"role":"client"}');
 set session_replication_role = replica;
 insert into public.pros (id, slug, display_name, trade) select ('00000000-0000-0000-0000-0000000000' || p)::uuid, 'rate-' || p, 'Pro ' || p, 'plumbing' from unnest(array['b1','b2','b3']) p;
-insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at)
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, client_confirmed_at)
 select ('5' || c || p || '000-0000-0000-0000-000000000000')::uuid, ('00000000-0000-0000-0000-0000000000' || c)::uuid, ('00000000-0000-0000-0000-0000000000' || p)::uuid,
-       'faucet-replacement', 'done', 'client', now() - interval '3 days'
+       'faucet-replacement', 'done', 'client', now() - interval '3 days', now() - interval '2 days'
 from unnest(array['e1','e2','e3','e4','e5','e6','e7']) c, unnest(array['b1','b2','b3']) p;
 set session_replication_role = origin;
 create or replace function pg_temp.rv(c text, p text, sc int) returns void language sql as $$
@@ -551,8 +574,8 @@ select pg_temp.ok(pg_temp.w('e6','b1') = 0.25 and (select weight_reason from pub
 update public.reviews set resolved = true where id = '6e5b1000-0000-0000-0000-000000000000';
 select pg_temp.ok(pg_temp.w('e5','b1') = 0.5, 'a low review resolved with the pro counts 50%');
 select pg_temp.act('00000000-0000-0000-0000-0000000000e7');
-insert into public.reviews (id, booking_id, client_id, pro_id, punctuality, workmanship, cleanliness, communication, pricing, weight, helpful_count, needs_review)
-  values ('6e7b1000-0000-0000-0000-000000000000', '5e7b1000-0000-0000-0000-000000000000', auth.uid(), '00000000-0000-0000-0000-0000000000b1', 5,5,5,5,5, 0, 99, true);
+insert into public.reviews (id, booking_id, client_id, pro_id, overall, punctuality, workmanship, cleanliness, communication, pricing, weight, helpful_count, needs_review)
+  values ('6e7b1000-0000-0000-0000-000000000000', '5e7b1000-0000-0000-0000-000000000000', auth.uid(), '00000000-0000-0000-0000-0000000000b1', 5, 5,5,5,5,5, 0, 99, true);
 select pg_temp.ok((select weight = 1 and helpful_count = 0 and not needs_review from public.reviews where id = '6e7b1000-0000-0000-0000-000000000000'), 'a client cannot set the weight or helpful count');
 do $$ begin perform public.admin_review_decide('6e6b1000-0000-0000-0000-000000000000', 'count'); raise exception 'FAIL: client decided';
   exception when others then if sqlerrm not like 'not allowed%' then raise; end if; end $$;
@@ -895,7 +918,10 @@ select pg_temp.ok((select count(*) from public.notifications where body = 'New r
 select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
 select public.set_email_prefs(false, 'ru');
 select pg_temp.ok((select not email_notify and lang = 'ru' from public.profiles where id = auth.uid()), 'a person turns email off and sets the language');
-select pg_temp.ok((select count(*) from public.app_config) = 0, 'site settings are not readable through the site');
+-- (as on the live database, the site's users have no rights on the table at all: 0047)
+do $$ begin perform count(*) from public.app_config; raise exception 'FAIL: site settings are readable through the site';
+exception when insufficient_privilege then null; end $$;
+select pg_temp.ok(true, 'site settings are not readable through the site');
 
 -- 0048 pro terms: auto-reply once per quiet 12 hours; it does not count as the pro's reply time
 select pg_temp.act('00000000-0000-0000-0000-0000000000b2');
@@ -935,7 +961,7 @@ select public.add_outside_review('00000000-0000-0000-0000-0000000000b2', 4, 'Rep
 select pg_temp.ok((select count(*) from public.outside_reviews where pro_id = '00000000-0000-0000-0000-0000000000b2' and rating = 4) = 1, 'one past-client review per person: a second one replaces the first');
 insert into public.home_reminders (title, due) values ('Flush the water heater', current_date - 1);
 select pg_temp.ok((public.pro_passport('00000000-0000-0000-0000-0000000000b2')->>'outside')::int = 1 and (public.pro_passport('00000000-0000-0000-0000-0000000000b2')->>'jobs')::int >= 1, 'the passport counts finished jobs and past-client reviews');
-do $$ begin perform public.update_review_after_fix(gen_random_uuid(), 5, 5, 5, 5, 5); raise exception 'FAIL: update without a review';
+do $$ begin perform public.update_review_after_fix(gen_random_uuid(), 5); raise exception 'FAIL: update without a review';
   exception when others then if sqlerrm not like '%no review%' then raise; end if; end $$;
 select pg_temp.act('00000000-0000-0000-0000-0000000000b2');
 do $$ begin perform public.add_outside_review('00000000-0000-0000-0000-0000000000a1', 5, 'Great colleague'); raise exception 'FAIL: a pro wrote a past-client review';
@@ -1027,8 +1053,11 @@ select pg_temp.ok(public.shared_pros((select token from tk)) is null, 'after the
 -- 0055 moderation journal
 select pg_temp.act('00000000-0000-0000-0000-0000000000ad');
 insert into public.admin_log (action, target) values ('Pro approved', 'Test Pro');
-update public.admin_log set action = 'changed';
-delete from public.admin_log;
+-- (as on the live database, the journal can only be read and added to: 0055)
+do $$ begin update public.admin_log set action = 'changed'; raise exception 'FAIL: the admin changed the journal';
+exception when insufficient_privilege then null; end $$;
+do $$ begin delete from public.admin_log; raise exception 'FAIL: the admin erased the journal';
+exception when insufficient_privilege then null; end $$;
 select pg_temp.ok((select count(*) from public.admin_log where action = 'Pro approved') = 1, 'the admin writes to the journal and cannot edit or erase it');
 select pg_temp.act('00000000-0000-0000-0000-0000000000a1');
 do $$ begin insert into public.admin_log (action, target) values ('Pro approved', 'me'); raise exception 'FAIL: a pro wrote to the journal';
@@ -1620,8 +1649,8 @@ do $$ begin perform public.accept_quote((select id from public.quotes where titl
 exception when others then if sqlerrm not like 'quote is no longer open%' then raise; end if; end $$;
 select pg_temp.act(null); reset role;
 select pg_temp.ok((select pro_id = '00000000-0000-0000-0000-0000000001f5' and quote_id is null and price_estimate = 350 from public.bookings where id = '60000000-0000-0000-0000-000000000205')
-    and (select status = 'sent' from public.quotes where title = 'Faucet and valves'),
-  'a quote from the technician who no longer has the job cannot be accepted (0069)');
+    and (select status = 'closed' from public.quotes where title = 'Faucet and valves'),
+  'a quote from the technician who no longer has the job closes and cannot be accepted (0069, 0075)');
 -- 0070 (eighth review): the office cannot move the time of a confirmed $1,500 visit after the company lost its check
 set session_replication_role = replica;
 insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at) values
@@ -3616,4 +3645,1961 @@ do $$ declare t text; begin
 end $$;
 select pg_temp.act(null); reset role;
 select pg_temp.ok(true, '"urgent" (the Urgent tab) and "emergency" are reserved short addresses (0072)');
+-- 0075 (Part 6, package 1): quotes without errors. Cents stay cents, a line needs a description, no past "valid until",
+-- a new version replaces only the quote the pro picked (another job keeps it open), the client hears about a withdrawn
+-- quote and the pro about a declined one (with the reason), and open quotes of a finished job close.
+select pg_temp.act(null); reset role;
+insert into auth.users (id, email, raw_user_meta_data) values
+ ('00000000-0000-0000-0000-0000000006c1', 'q6c@x', '{"full_name":"Quinn Client"}'),
+ ('00000000-0000-0000-0000-0000000006a1', 'q6p@x', '{}');
+update public.profiles set role = 'pro' where id = '00000000-0000-0000-0000-0000000006a1';
+insert into public.pros (id, slug, display_name, trade, status, license_status, license_no) values
+ ('00000000-0000-0000-0000-0000000006a1', 'q6-pro', 'Quote Pro', 'plumbing', 'verified', 'verified', '1046600');
+select pg_temp.hours('00000000-0000-0000-0000-0000000006a1');
+insert into public.conversations (id, client_id, pro_id) values
+ ('40000000-0000-0000-0000-0000000006f1', '00000000-0000-0000-0000-0000000006c1', '00000000-0000-0000-0000-0000000006a1');
+select pg_temp.act('00000000-0000-0000-0000-0000000006a1');
+do $$ declare bad jsonb; begin
+  foreach bad in array array['[{"kind":"labor","label":"Fix","amount":12.505}]', '[{"kind":"labor","label":" ","amount":50}]',
+                             '[{"kind":"labor","label":"Fix","amount":"12,50"}]', '[{"kind":"labor","label":"Fix","amount":-5}]']::jsonb[] loop
+    begin perform public.send_quote('40000000-0000-0000-0000-0000000006f1', 'Leak', bad); raise exception 'FAIL: bad line % sent', bad;
+    exception when others then if sqlerrm not like 'bad quote line%' then raise; end if; end;
+  end loop;
+end $$;
+do $$ begin perform public.send_quote('40000000-0000-0000-0000-0000000006f1', 'Leak', '[{"kind":"labor","label":"Fix","amount":50}]', null, null,
+  (now() at time zone 'America/Los_Angeles')::date - 1);
+  raise exception 'FAIL: a quote valid until yesterday was sent'; exception when others then if sqlerrm not like 'valid until is in the past%' then raise; end if; end $$;
+create temp table q6 (n text, id uuid);
+grant all on q6 to authenticated;
+insert into q6 select 'a', public.send_quote('40000000-0000-0000-0000-0000000006f1', 'Fix kitchen faucet drip',
+  '[{"kind":"labor","label":" Replace cartridge ","amount":150},{"kind":"material","label":"Faucet cartridge","amount":"12.50"}]');
+insert into q6 select 'b', public.send_quote('40000000-0000-0000-0000-0000000006f1', 'Mount a TV', '[{"kind":"labor","label":"Mount","amount":120}]',
+  null, null, null, null, null, null, null, true);
+select pg_temp.ok((select total = 162.50 and lines->0->>'label' = 'Replace cartridge' and (lines->1->>'amount')::numeric = 12.50 from public.quotes where id = (select id from q6 where n = 'a'))
+  and (select count(*) = 2 from public.quotes where conversation_id = '40000000-0000-0000-0000-0000000006f1' and status = 'sent'),
+  'cents stay cents ($12.50, total $162.50), labels are trimmed, and a quote for another job keeps the first one open (0075)');
+insert into q6 select 'a2', public.send_quote('40000000-0000-0000-0000-0000000006f1', 'Fix kitchen faucet drip',
+  '[{"kind":"labor","label":"Replace cartridge","amount":150},{"kind":"material","label":"Faucet cartridge","amount":40},{"kind":"trip","label":"Trip fee","amount":25}]',
+  null, null, null, null, null, '1-2 hours', (select id from q6 where n = 'a'));
+select pg_temp.ok((select status from public.quotes where id = (select id from q6 where n = 'a')) = 'replaced'
+  and (select status from public.quotes where id = (select id from q6 where n = 'b')) = 'sent'
+  and (select version = 2 and replaces = (select id from q6 where n = 'a') and duration = '1-2 hours' from public.quotes where id = (select id from q6 where n = 'a2')),
+  'a new version replaces only the quote the pro picked; the other job''s quote stays open (0075)');
+do $$ begin perform public.send_quote('40000000-0000-0000-0000-0000000006f1', 'Again', '[{"kind":"labor","label":"Fix","amount":50}]', null, null, null, null, null, null,
+  (select id from q6 where n = 'a'));
+  raise exception 'FAIL: a replaced quote was replaced again'; exception when others then if sqlerrm not like 'quote to replace is no longer open%' then raise; end if; end $$;
+select public.withdraw_quote((select id from q6 where n = 'b'));
+do $$ begin perform public.withdraw_quote((select id from q6 where n = 'b'));
+  raise exception 'FAIL: withdrawn twice'; exception when others then if sqlerrm not like 'quote is no longer open%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000006c1');
+select pg_temp.ok((select count(*) = 1 from public.notifications where user_id = auth.uid() and body = 'Quote Pro withdrew the quote for “Mount a TV” ($120.00).')
+  and (select count(*) = 1 from public.notifications where user_id = auth.uid() and body = 'Updated quote from Quote Pro: $215.00 (was $162.50) — Fix kitchen faucet drip.')
+  and (select count(*) = 1 from public.notifications where user_id = auth.uid() and body = 'New quote from Quote Pro: $162.50 — Fix kitchen faucet drip.'),
+  'the client hears about a new quote, a new version (with the old total) and a withdrawn quote (0075)');
+select public.decline_quote((select id from q6 where n = 'a2'), 'price');
+select pg_temp.act('00000000-0000-0000-0000-0000000006a1');
+select pg_temp.ok((select status = 'declined' and decline_reason = 'price' from public.quotes where id = (select id from q6 where n = 'a2'))
+  and (select count(*) = 1 from public.notifications where user_id = auth.uid() and body like '% declined your quote for “Fix kitchen faucet drip”: the price is too high.'),
+  'the client declines with a reason and the pro is told the reason (0075)');
+insert into q6 select 'c', public.send_quote('40000000-0000-0000-0000-0000000006f1', 'Fix kitchen faucet drip', '[{"kind":"labor","label":"Replace cartridge","amount":140}]',
+  null, null, (now() at time zone 'America/Los_Angeles')::date + 7);
+select pg_temp.act('00000000-0000-0000-0000-0000000006c1');
+insert into q6 select 'job', public.accept_quote((select id from q6 where n = 'c'));
+select public.set_booking_time((select id from q6 where n = 'job'), pg_temp.slot(2, 10), '100 Main St, San Carlos');
+select pg_temp.act('00000000-0000-0000-0000-0000000006a1');
+select public.set_booking_status((select id from q6 where n = 'job'), 'confirmed', pg_temp.slot(2, 10));
+select public.set_booking_status((select id from q6 where n = 'job'), 'in_progress');
+insert into q6 select 'chg', public.send_quote('40000000-0000-0000-0000-0000000006f1', 'Extra: supply hoses', '[{"kind":"material","label":"Supply hoses","amount":15}]',
+  null, null, null, null, (select id from q6 where n = 'job'));
+select public.set_booking_status((select id from q6 where n = 'job'), 'done');
+select pg_temp.act('00000000-0000-0000-0000-0000000006c1');
+do $$ begin perform public.accept_quote((select id from q6 where n = 'chg'));
+  raise exception 'FAIL: a change quote was accepted after the job was done'; exception when others then if sqlerrm like 'FAIL%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select status = 'closed' from public.quotes where id = (select id from q6 where n = 'chg'))
+  and (select price_estimate = 140 from public.bookings where id = (select id from q6 where n = 'job')),
+  'an open change quote closes when the job is done, and the agreed price stays (0075)');
+
+-- 0076 (Part 6, package 2): invoices like the best. A sent invoice stays as the client got it and never goes back to a
+-- draft; it keeps the license it was sent under and the agreed price; times are set by the database; the client is told
+-- about paid and cancelled invoices and can record "I've paid" (the pro is told and still marks it paid).
+select pg_temp.act('00000000-0000-0000-0000-0000000006a1');
+insert into public.invoices (id, booking_id, created_by, items, tax_rate, status, issued_at, cslb_no) values
+ ('50000000-0000-0000-0000-0000000006b1', (select id from q6 where n = 'job'), auth.uid(),
+  '[{"kind":"labor","description":"Replace cartridge","qty":0.5,"price":2.01},{"kind":"labor","description":"Replace cartridge, second side","qty":0.5,"price":2.01},{"kind":"material","description":"Cartridge","qty":1,"price":190}]',
+  9.375, 'draft', now() - interval '9 days', '999');
+select pg_temp.ok((select subtotal = 192.02 and tax = 17.81 and total = 209.83 and issued_at is null and cslb_no is null and agreed is null
+  from public.invoices where id = '50000000-0000-0000-0000-0000000006b1'),
+  'lines round to cents (0.5 x $2.01 twice = $2.02), tax on materials; the writer cannot set when it was issued or its license; a draft written without an agreed price keeps none (0076)');
+do $$ begin update public.invoices set items = '[{"kind":"labor","description":"Fix","qty":0.333,"price":10}]' where id = '50000000-0000-0000-0000-0000000006b1';
+  raise exception 'FAIL: a quantity with 3 decimals'; exception when others then if sqlerrm not like 'invalid invoice line%' then raise; end if; end $$;
+do $$ begin update public.invoices set items = '[{"kind":"labor","description":"Fix","qty":1,"price":10.005}]' where id = '50000000-0000-0000-0000-0000000006b1';
+  raise exception 'FAIL: a price with 3 decimals'; exception when others then if sqlerrm not like 'invalid invoice line%' then raise; end if; end $$;
+do $$ begin update public.invoices set number = 'NF-1' where id = '50000000-0000-0000-0000-0000000006b1';
+  raise exception 'FAIL: number changed'; exception when others then if sqlerrm not like 'an invoice keeps its number%' then raise; end if; end $$;
+do $$ begin update public.invoices set client_paid_at = now() where id = '50000000-0000-0000-0000-0000000006b1';
+  raise exception 'FAIL: the pro wrote the client''s payment note'; exception when others then if sqlerrm not like 'only the client records%' then raise; end if; end $$;
+-- the job has an agreed price ($140) its lines were not written for: it is sent only once the sender names that price
+do $$ begin update public.invoices set status = 'sent' where id = '50000000-0000-0000-0000-0000000006b1';
+  raise exception 'FAIL: a draft written without the agreed price was sent without checking it'; exception when others then if sqlerrm not like 'agreed price changed%' then raise; end if; end $$;
+update public.invoices set due_days = 7, status = 'sent', agreed = 140 where id = '50000000-0000-0000-0000-0000000006b1';
+-- a sent invoice keeps the address of its page: the client's email and notes link to it (Codex Part 6 review 24)
+do $$ begin update public.invoices set id = '50000000-0000-0000-0000-000000000e24' where id = '50000000-0000-0000-0000-0000000006b1';
+  raise exception 'FAIL: a sent invoice moved to another address'; exception when others then if sqlerrm not like 'an invoice keeps its number%' then raise; end if; end $$;
+select pg_temp.ok((select issued_at > now() - interval '1 minute' and cslb_no = '1046600' and agreed = 140 and due_days = 7
+  from public.invoices where id = '50000000-0000-0000-0000-0000000006b1'),
+  'sending sets the issue time and keeps the license and the agreed price of that moment (0076)');
+do $$ begin update public.invoices set status = 'draft' where id = '50000000-0000-0000-0000-0000000006b1';
+  raise exception 'FAIL: a sent invoice went back to a draft'; exception when others then if sqlerrm not like 'a sent invoice cannot go back to a draft%' then raise; end if; end $$;
+do $$ begin update public.invoices set notes = 'Changed after sending' where id = '50000000-0000-0000-0000-0000000006b1';
+  raise exception 'FAIL: a sent invoice was changed'; exception when others then if sqlerrm not like 'a sent invoice cannot be changed%' then raise; end if; end $$;
+do $$ begin update public.invoices set payment_instructions = 'Pay to another account' where id = '50000000-0000-0000-0000-0000000006b1';
+  raise exception 'FAIL: payment details changed after sending'; exception when others then if sqlerrm not like 'a sent invoice cannot be changed%' then raise; end if; end $$;
+reset role;
+update public.pros set license_status = 'expired' where id = '00000000-0000-0000-0000-0000000006a1';
+select pg_temp.act('00000000-0000-0000-0000-0000000006c1');
+select pg_temp.ok((select cslb_no = '1046600' from public.invoices where id = '50000000-0000-0000-0000-0000000006b1')
+  and (select count(*) = 1 from public.notifications where user_id = auth.uid() and link = '/invoice/50000000-0000-0000-0000-0000000006b1'
+       and body like 'New invoice NF-% from Quote Pro: $209.83 — Fix kitchen faucet drip.'),
+  'the client is told who sent the invoice, how much and for which job; a license that lapses later does not change the sent bill (0076)');
+do $$ begin perform public.client_paid('50000000-0000-0000-0000-0000000006b1', 'bitcoin');
+  raise exception 'FAIL: an unknown way to pay'; exception when others then if sqlerrm not like 'invalid payment method%' then raise; end if; end $$;
+select public.client_paid('50000000-0000-0000-0000-0000000006b1', 'zelle');
+select public.client_paid('50000000-0000-0000-0000-0000000006b1', 'cash');
+select pg_temp.act('00000000-0000-0000-0000-0000000000c2');
+do $$ begin perform public.client_paid('50000000-0000-0000-0000-0000000006b1', 'cash');
+  raise exception 'FAIL: another person recorded a payment'; exception when others then if sqlerrm not like 'invoice not found%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000006a1');
+select pg_temp.ok((select status = 'sent' and client_paid_how = 'zelle' and client_paid_at is not null from public.invoices where id = '50000000-0000-0000-0000-0000000006b1')
+  and (select count(*) = 1 from public.notifications where user_id = auth.uid() and body like 'Quinn C. says they paid invoice NF-% ($209.83) by Zelle. Check and mark it paid.'),
+  '"I''ve paid": only the client records it, once; the pro is told and the invoice stays sent until the pro marks it paid (0076)');
+update public.invoices set status = 'paid' where id = '50000000-0000-0000-0000-0000000006b1';
+-- one invoice per job: a second one only when the pro chose "Add another invoice for this job" (Codex Part 6 review 0)
+do $$ begin insert into public.invoices (booking_id, created_by, items, status, agreed) values
+ ((select id from q6 where n = 'job'), auth.uid(), '[{"kind":"labor","description":"Same job again","qty":1,"price":60}]', 'sent', 140);
+  raise exception 'FAIL: a second invoice for the job without choosing another one';
+exception when others then if sqlerrm not like 'this job already has an invoice%' then raise; end if; end $$;
+insert into public.invoices (id, booking_id, created_by, items, status, extra, agreed) values
+ ('50000000-0000-0000-0000-0000000006b2', (select id from q6 where n = 'job'), auth.uid(), '[{"kind":"labor","description":"Extra visit","qty":1,"price":60}]', 'sent', true, 140);
+select pg_temp.ok((select count(*) = 2 from public.invoices where booking_id = (select id from q6 where n = 'job') and status <> 'void'),
+  'one invoice per job: a second one is refused unless the pro chose another one (Codex Part 6 review 0)');
+update public.invoices set status = 'void' where id = '50000000-0000-0000-0000-0000000006b2';
+select pg_temp.act('00000000-0000-0000-0000-0000000006c1');
+do $$ begin perform public.client_paid('50000000-0000-0000-0000-0000000006b2', null);
+  raise exception 'FAIL: paid note on a void invoice'; exception when others then if sqlerrm not like 'this invoice is not waiting for payment%' then raise; end if; end $$;
+select pg_temp.ok((select count(*) = 1 from public.notifications where user_id = auth.uid() and body like 'Invoice NF-% ($209.83) is marked paid.')
+  and (select count(*) = 1 from public.notifications where user_id = auth.uid() and body like 'Invoice NF-% ($60.00) was cancelled: no payment is due.')
+  and (select voided_at is not null and paid_at is null from public.invoices where id = '50000000-0000-0000-0000-0000000006b2'),
+  'the client is told when an invoice is marked paid and when a sent one is cancelled (0076)');
+select pg_temp.act(null); reset role;
+-- 0077 (Part 6, package 3): honest reviews --------------------------------------------------------------------------
+reset role;
+select pg_temp.ok((select count(*) from public.notifications where user_id = '00000000-0000-0000-0000-0000000000c1' and body like '% replied to your review.' and link = '/orders/20000000-0000-0000-0000-000000000002') = 1,
+  'the client hears when the pro replies, with a link to the job (0077)');
+select pg_temp.ok((select count(*) from public.notifications where user_id = '00000000-0000-0000-0000-0000000000a0' and body like 'New public review of %: 5 of 5 stars.' and link = '/business#reviews') = 1,
+  'the company office hears when a review of its job goes public (0077)');
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000007c1', 'r7@x', '{"role":"client","full_name":"Rae Seven"}');
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, client_confirmed_at, done_at) values
+ ('70000000-0000-0000-0000-0000000007a1', '00000000-0000-0000-0000-0000000007c1', '00000000-0000-0000-0000-0000000000b1', 'faucet-replacement', 'done', 'client', now() - interval '9 days', now() - interval '8 days', now() - interval '9 days'),
+ ('70000000-0000-0000-0000-0000000007a2', '00000000-0000-0000-0000-0000000007c1', '00000000-0000-0000-0000-0000000000b1', 'faucet-replacement', 'done', 'client', now() - interval '8 days', now() - interval '7 days', now() - interval '8 days'),
+ ('70000000-0000-0000-0000-0000000007a3', '00000000-0000-0000-0000-0000000007c1', '00000000-0000-0000-0000-0000000000b2', 'faucet-replacement', 'done', 'client', now() - interval '7 days', now() - interval '6 days', now() - interval '7 days'),
+ ('70000000-0000-0000-0000-0000000007a4', '00000000-0000-0000-0000-0000000007c1', '00000000-0000-0000-0000-0000000000b3', 'faucet-replacement', 'done', 'client', now() - interval '7 days', null, now() - interval '6 days');
+set session_replication_role = origin;
+insert into public.reviews (id, booking_id, client_id, pro_id, overall, publish_at) values
+ ('71000000-0000-0000-0000-0000000007a1', '70000000-0000-0000-0000-0000000007a1', '00000000-0000-0000-0000-0000000007c1', '00000000-0000-0000-0000-0000000000b1', 1, now() - interval '1 minute'),
+ ('71000000-0000-0000-0000-0000000007a2', '70000000-0000-0000-0000-0000000007a2', '00000000-0000-0000-0000-0000000007c1', '00000000-0000-0000-0000-0000000000b1', 1, now() - interval '1 minute'),
+ ('71000000-0000-0000-0000-0000000007a3', '70000000-0000-0000-0000-0000000007a3', '00000000-0000-0000-0000-0000000007c1', '00000000-0000-0000-0000-0000000000b2', 5, now() - interval '1 minute');
+select pg_temp.ok((select bool_and(weight = 1 and weight_reason is null) from public.reviews where client_id = '00000000-0000-0000-0000-0000000007c1'),
+  'two low reviews of ONE pro and praise for another: no pattern, every review counts in full (0077)');
+select pg_temp.ok((select reviews - counted from public.pro_stats where pro_id = '00000000-0000-0000-0000-0000000000b1')
+  = (select count(*) from public.reviews where pro_id = '00000000-0000-0000-0000-0000000000b1' and publish_at <= now() and not hidden and weight = 0)
+  and (select counted from public.pro_stats where pro_id = '00000000-0000-0000-0000-0000000000b1') < (select reviews from public.pro_stats where pro_id = '00000000-0000-0000-0000-0000000000b1'),
+  'pro_stats counts apart the reviews that do not count (weight 0) (0077)');
+select pg_temp.ok((select stars1 = (select count(*) from public.reviews r where r.pro_id = '00000000-0000-0000-0000-0000000000b1' and r.publish_at <= now() and not r.hidden and round(public.review_score(r)) = 1) and stars1 >= 3 from public.pro_stats where pro_id = '00000000-0000-0000-0000-0000000000b1')
+  and (select stars1 + stars2 + stars3 + stars4 + stars5 = reviews from public.pro_stats where pro_id = '00000000-0000-0000-0000-0000000000b1'),
+  'pro_stats counts the reviews with each number of stars (0077)');
+-- a review nobody can read yet changes no one's weight
+select pg_temp.act('00000000-0000-0000-0000-0000000007c1');
+do $$ begin insert into public.reviews (booking_id, client_id, pro_id, overall) values ('70000000-0000-0000-0000-0000000007a4', auth.uid(), '00000000-0000-0000-0000-0000000000b3', 5); raise exception 'FAIL: review of an unconfirmed job';
+  exception when others then if sqlerrm not like 'confirm the job first%' then raise; end if; end $$;
+reset role;
+select pg_temp.ok(public.auto_confirm_done() >= 1, 'the 5-day self-confirm finds the old finished job (0077)');
+select pg_temp.ok((select client_confirmed_at is not null and auto_confirmed from public.bookings where id = '70000000-0000-0000-0000-0000000007a4')
+  and (select count(*) from public.notifications where user_id = '00000000-0000-0000-0000-0000000007c1' and body like 'Your job with % now counts as complete: it was marked done 5 days ago and no problem was reported. You can rate the work.' and link = '/orders/70000000-0000-0000-0000-0000000007a4') = 1,
+  'the 5-day self-confirm tells the client they can rate the job (0077)');
+select pg_temp.act('00000000-0000-0000-0000-0000000007c1');
+insert into public.reviews (id, booking_id, client_id, pro_id, overall) values ('71000000-0000-0000-0000-0000000007a4', '70000000-0000-0000-0000-0000000007a4', auth.uid(), '00000000-0000-0000-0000-0000000000b3', 1);
+reset role;
+select pg_temp.ok((select weight = 1 and weight_reason is null and not public_noted from public.reviews where id = '71000000-0000-0000-0000-0000000007a4')
+  and (select bool_and(weight = 1) from public.reviews where client_id = '00000000-0000-0000-0000-0000000007c1'),
+  'a review that is not public yet is not weighed and does not change other weights (0077)');
+-- the 14 days pass: the upkeep makes it public, weighs it and tells everyone once
+update public.reviews set publish_at = now() - interval '1 second' where id = '71000000-0000-0000-0000-0000000007a4';
+select pg_temp.ok((select public_noted from public.reviews where id = '71000000-0000-0000-0000-0000000007a4')
+  and (select count(*) from public.notifications where user_id = '00000000-0000-0000-0000-0000000007c1' and body = 'Your review of Pro b3 is now public.') = 1,
+  'a review whose day came is public and told once (0077)');
+select public.review_upkeep();
+select pg_temp.ok((select count(*) from public.notifications where user_id = '00000000-0000-0000-0000-0000000007c1' and body = 'Your review of Pro b3 is now public.') = 1, 'the upkeep does not tell twice (0077)');
+select pg_temp.ok((select weight_reason from public.reviews where id = '71000000-0000-0000-0000-0000000007a4') = 'competitor'
+  and (select bool_and(weight = 0) from public.reviews where client_id = '00000000-0000-0000-0000-0000000007c1'),
+  'once public, praise for one pro and low marks for two different others is the competitor pattern (0077)');
+-- one open report per review per person
+select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
+insert into public.review_reports (review_id, reporter_id, reason) values ('71000000-0000-0000-0000-0000000007a1', auth.uid(), 'other');
+do $$ begin insert into public.review_reports (review_id, reporter_id, reason) values ('71000000-0000-0000-0000-0000000007a1', auth.uid(), 'abuse'); raise exception 'FAIL: reported twice';
+  exception when unique_violation then null; end $$;
+select pg_temp.ok(true, 'one open report per review per person (0077)');
+-- one update after a solved problem: new stars, the words can be cleared
+reset role;
+insert into public.problems (booking_id, reporter_id, kind, body, status) values ('70000000-0000-0000-0000-0000000007a3', '00000000-0000-0000-0000-0000000007c1', 'quality', 'Small leak left', 'resolved');
+update public.reviews set body = 'Old words' where id = '71000000-0000-0000-0000-0000000007a3';
+select pg_temp.act('00000000-0000-0000-0000-0000000007c1');
+select public.update_review_after_fix('70000000-0000-0000-0000-0000000007a3', 4, '', null, null, null, null, null);
+do $$ begin perform public.update_review_after_fix('70000000-0000-0000-0000-0000000007a3', 5, 'again'); raise exception 'FAIL: updated twice';
+  exception when others then if sqlerrm not like 'already updated%' then raise; end if; end $$;
+reset role;
+select pg_temp.ok((select overall = 4 and body is null and resolved and updated_once from public.reviews where id = '71000000-0000-0000-0000-0000000007a3'),
+  'one update after a solved problem: new stars, the old words can be cleared (0077)');
+-- 0078 (Part 6, package 4): law and safety. No deal for a review in a quote, an invoice, a reply to a review, ready
+-- replies, the auto-reply or a business's chat message (an honest "we do not give discounts for reviews" passes, and a
+-- client's own words are not checked); scam requests in chat are marked, not blocked, and nobody marks their own
+-- message; a chat photo opens only for its chat; a message cannot call itself an auto-reply or carry someone else's chat
+-- photo; an unlicensed pro's "this job needs a permit" stops the quote, and a licensed pro's makes the job a permit job.
+select pg_temp.act(null); reset role;
+select pg_temp.ok(public.review_deal('Leave a 5-star review and get $20 off.') = 'deal'
+  and public.review_deal('Client agrees not to post negative reviews.') = 'gag'
+  and public.review_deal('I can refund you 50 dollars if you remove this review.') = 'remove'
+  and public.review_deal('I will sue you for this review.') = 'threat'
+  and public.review_deal('We do not give discounts for reviews.') is null
+  and public.review_deal('Please leave an honest review when you have a minute.') is null
+  and public.scam_text('Please buy a gift card and send me the code.')
+  and not public.scam_text('I can come Tuesday at 10am.'),
+  'the deal and scam checks: a discount, a gag clause, money to remove a review and a threat are caught; honest words pass (0078)');
+insert into auth.users (id, email, raw_user_meta_data) values
+ ('00000000-0000-0000-0000-0000000008c1', 'l8c@x', '{"full_name":"Lee Client"}'),
+ ('00000000-0000-0000-0000-0000000008c2', 'o8c@x', '{"full_name":"Olive Outsider"}'),
+ ('00000000-0000-0000-0000-0000000008a1', 'l8p@x', '{}'),
+ ('00000000-0000-0000-0000-0000000008a2', 'u8p@x', '{}');
+update public.profiles set role = 'pro' where id in ('00000000-0000-0000-0000-0000000008a1', '00000000-0000-0000-0000-0000000008a2');
+insert into public.pros (id, slug, display_name, trade, status, license_status, license_no) values
+ ('00000000-0000-0000-0000-0000000008a1', 'l8-pro', 'Law Pro', 'plumbing', 'verified', 'verified', '1046602'),
+ ('00000000-0000-0000-0000-0000000008a2', 'u8-pro', 'Handy Eight', 'handyman', 'verified', 'none', null);
+select pg_temp.hours('00000000-0000-0000-0000-0000000008a1');
+select pg_temp.hours('00000000-0000-0000-0000-0000000008a2');
+insert into public.conversations (id, client_id, pro_id) values
+ ('40000000-0000-0000-0000-0000000008f1', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-0000000008a1'),
+ ('40000000-0000-0000-0000-0000000008f2', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-0000000008a2');
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, client_confirmed_at, done_at) values
+ ('70000000-0000-0000-0000-0000000008b1', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-0000000008a1', 'faucet-replacement', 'done', 'client',
+  now() - interval '3 days', now() - interval '2 days', now() - interval '3 days');
+set session_replication_role = origin;
+insert into public.reviews (id, booking_id, client_id, pro_id, overall, publish_at) values
+ ('71000000-0000-0000-0000-0000000008b1', '70000000-0000-0000-0000-0000000008b1', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-0000000008a1', 4, now() - interval '1 minute');
+-- quotes
+select pg_temp.act('00000000-0000-0000-0000-0000000008a1');
+do $$ begin perform public.send_quote('40000000-0000-0000-0000-0000000008f1', 'Fix leak', '[{"kind":"labor","label":"Fix","amount":100}]', null, '10% off for a 5-star review');
+  raise exception 'FAIL: a discount for a review in the quote notes'; exception when others then if sqlerrm not like 'review deal: deal%' then raise; end if; end $$;
+do $$ begin perform public.send_quote('40000000-0000-0000-0000-0000000008f1', 'Fix leak', '[{"kind":"labor","label":"No negative reviews allowed","amount":100}]');
+  raise exception 'FAIL: a gag clause in a quote line'; exception when others then if sqlerrm not like 'review deal: gag%' then raise; end if; end $$;
+create temp table q8 (n text, id uuid);
+grant all on q8 to authenticated;
+insert into q8 select 'ok', public.send_quote('40000000-0000-0000-0000-0000000008f1', 'Fix leak', '[{"kind":"labor","label":"Fix","amount":100}]', null,
+  'We do not give discounts for reviews.');
+insert into q8 select 'permit', public.send_quote('40000000-0000-0000-0000-0000000008f1', 'Move a gas line', '[{"kind":"labor","label":"Move the line","amount":600}]',
+  null, null, null, null, null, null, null, true, true);
+select pg_temp.ok((select count(*) = 2 from public.quotes where conversation_id = '40000000-0000-0000-0000-0000000008f1' and status = 'sent')
+  and (select permit from public.quotes where id = (select id from q8 where n = 'permit')),
+  'an honest "we do not give discounts for reviews" is sent, and a licensed pro''s permit answer is kept (0078)');
+select pg_temp.act('00000000-0000-0000-0000-0000000008c1');
+insert into q8 select 'job', public.accept_quote((select id from q8 where n = 'permit'));
+select pg_temp.act(null); reset role;
+do $$ begin update public.quotes set notes = 'Leave a 5-star review and get $20 off.' where id = (select id from q8 where n = 'ok');
+  raise exception 'FAIL: a deal written into a quote later'; exception when others then if sqlerrm not like 'review deal: deal%' then raise; end if; end $$;
+select pg_temp.ok((select public.booking_permit_job(b) from public.bookings b where b.id = (select id from q8 where n = 'job')),
+  'a job from a quote that said "needs a permit" is a permit job, and a deal cannot be written into a quote later (0078)');
+select pg_temp.act('00000000-0000-0000-0000-0000000008a2');
+do $$ begin perform public.send_quote('40000000-0000-0000-0000-0000000008f2', 'Move a gas line', '[{"kind":"labor","label":"Move the line","amount":400}]',
+  null, null, null, null, null, null, null, false, true);
+  raise exception 'FAIL: an unlicensed pro sent a quote for a permit job'; exception when others then if sqlerrm not like 'license needed: this job needs a permit%' then raise; end if; end $$;
+insert into q8 select 'u', public.send_quote('40000000-0000-0000-0000-0000000008f2', 'Mount a TV', '[{"kind":"labor","label":"Mount","amount":120}]',
+  null, null, null, null, null, null, null, false, false);
+select pg_temp.ok((select permit = false and status = 'sent' from public.quotes where id = (select id from q8 where n = 'u')),
+  'without a license, "needs a permit" stops the quote and "no permit" sends it (0078)');
+-- invoices
+select pg_temp.act('00000000-0000-0000-0000-0000000008a1');
+do $$ begin insert into public.invoices (booking_id, created_by, items, notes) values ('70000000-0000-0000-0000-0000000008b1', auth.uid(),
+  '[{"kind":"labor","description":"Replace faucet","qty":1,"price":200}]', 'Client agrees not to post negative reviews.');
+  raise exception 'FAIL: a gag clause in the invoice notes'; exception when others then if sqlerrm not like 'review deal: gag%' then raise; end if; end $$;
+insert into public.invoices (id, booking_id, created_by, items, notes) values ('50000000-0000-0000-0000-0000000008b1', '70000000-0000-0000-0000-0000000008b1', auth.uid(),
+  '[{"kind":"labor","description":"Replace faucet","qty":1,"price":200}]', 'Thank you for your business.');
+do $$ begin update public.invoices set payment_instructions = 'Zelle. 10% off if you leave a 5-star review.' where id = '50000000-0000-0000-0000-0000000008b1';
+  raise exception 'FAIL: a deal in the payment instructions'; exception when others then if sqlerrm not like 'review deal: deal%' then raise; end if; end $$;
+do $$ begin update public.invoices set items = '[{"kind":"labor","description":"Discount for a 5-star review","qty":1,"price":10}]' where id = '50000000-0000-0000-0000-0000000008b1';
+  raise exception 'FAIL: a deal in an invoice line'; exception when others then if sqlerrm not like 'review deal: deal%' then raise; end if; end $$;
+select pg_temp.ok((select notes = 'Thank you for your business.' and payment_instructions is null from public.invoices where id = '50000000-0000-0000-0000-0000000008b1'),
+  'invoice notes, payment details and lines cannot limit reviews or pay for them (0078)');
+-- a reply to a review, the auto-reply and ready replies
+do $$ begin insert into public.review_replies (review_id, author_id, body) values ('71000000-0000-0000-0000-0000000008b1', auth.uid(), 'I can refund you 50 dollars if you remove this review.');
+  raise exception 'FAIL: money offered to remove a review'; exception when others then if sqlerrm not like 'review deal: remove%' then raise; end if; end $$;
+do $$ begin insert into public.review_replies (review_id, author_id, body) values ('71000000-0000-0000-0000-0000000008b1', auth.uid(), 'I will sue you for this review.');
+  raise exception 'FAIL: a threat in a reply'; exception when others then if sqlerrm not like 'review deal: threat%' then raise; end if; end $$;
+insert into public.review_replies (review_id, author_id, body) values ('71000000-0000-0000-0000-0000000008b1', auth.uid(), 'Thank you for the honest review. I am sorry about the wait.');
+select pg_temp.ok((select count(*) = 1 from public.review_replies where review_id = '71000000-0000-0000-0000-0000000008b1'),
+  'a reply cannot offer money to remove a review or threaten; an honest reply is posted (0078)');
+do $$ begin perform public.set_pro_terms('Thanks! Leave a 5-star review and get $20 off.', null);
+  raise exception 'FAIL: a deal in the auto-reply'; exception when others then if sqlerrm not like 'review deal: deal%' then raise; end if; end $$;
+do $$ begin insert into public.pro_snippets (body) values ('Leave a 5-star review and get $20 off your next visit.');
+  raise exception 'FAIL: a deal in a ready reply'; exception when others then if sqlerrm not like 'review deal: deal%' then raise; end if; end $$;
+select pg_temp.ok((select auto_reply is null from public.pros where id = auth.uid()) and (select count(*) = 0 from public.pro_snippets),
+  'the auto-reply and ready replies cannot offer a deal for a review (0078)');
+-- chat: a business's message is checked, the client's words are not; nobody writes an "auto-reply" or a scam mark
+do $$ begin insert into public.messages (conversation_id, sender_id, body) values ('40000000-0000-0000-0000-0000000008f1', auth.uid(), 'Leave me 5 stars and I take $20 off the bill.');
+  raise exception 'FAIL: a pro offered a discount for stars in chat'; exception when others then if sqlerrm not like 'review deal: deal%' then raise; end if; end $$;
+do $$ begin insert into public.messages (conversation_id, sender_id, body, auto) values ('40000000-0000-0000-0000-0000000008f1', auth.uid(), 'Leave me 5 stars and I take $20 off the bill.', true);
+  raise exception 'FAIL: a message called itself an auto-reply to skip the check'; exception when others then if sqlerrm not like 'review deal: deal%' then raise; end if; end $$;
+insert into public.messages (conversation_id, sender_id, body, auto) values ('40000000-0000-0000-0000-0000000008f1', auth.uid(), 'I can come Tuesday at 10am.', true);
+insert into public.messages (conversation_id, sender_id, body) values ('40000000-0000-0000-0000-0000000008f1', auth.uid(), 'Please buy a gift card and send me the code.');
+select pg_temp.act('00000000-0000-0000-0000-0000000008a2');
+select public.set_pro_terms('I am on a job. I will answer after 6pm.', null);
+select pg_temp.act('00000000-0000-0000-0000-0000000008c1');
+insert into public.messages (conversation_id, sender_id, body, scam) values ('40000000-0000-0000-0000-0000000008f1', auth.uid(), 'Ok, see you Tuesday.', true);
+insert into public.messages (conversation_id, sender_id, body) values ('40000000-0000-0000-0000-0000000008f1', auth.uid(), 'Leave me 5 stars and I take $20 off the bill.');
+insert into public.messages (conversation_id, sender_id, body) values ('40000000-0000-0000-0000-0000000008f2', auth.uid(), 'Can you mount a TV this week?');
+select pg_temp.ok((select not auto from public.messages where conversation_id = '40000000-0000-0000-0000-0000000008f1' and body = 'I can come Tuesday at 10am.')
+  and (select count(*) = 1 from public.messages where conversation_id = '40000000-0000-0000-0000-0000000008f2' and auto and sender_id = '00000000-0000-0000-0000-0000000008a2'
+       and body like 'I am on a job%')
+  and (select scam from public.messages where conversation_id = '40000000-0000-0000-0000-0000000008f1' and body = 'Please buy a gift card and send me the code.')
+  and (select not scam from public.messages where conversation_id = '40000000-0000-0000-0000-0000000008f1' and body = 'Ok, see you Tuesday.')
+  and (select count(*) = 1 from public.messages where conversation_id = '40000000-0000-0000-0000-0000000008f1' and sender_id = auth.uid() and body like 'Leave me 5 stars%'),
+  'only the real auto-reply is automatic; a scam request is sent with a mark nobody sets or clears; the client''s own words are not checked for deals (0078)');
+-- chat photos: the sender's own folder only; visible to the chat, not to others
+insert into public.messages (conversation_id, sender_id, body, photo_url) values ('40000000-0000-0000-0000-0000000008f1', auth.uid(), '',
+  '/chat-photo/00000000-0000-0000-0000-0000000008c1/chat-1734700000000-abcde.jpg');
+do $$ begin insert into public.messages (conversation_id, sender_id, body, photo_url) values ('40000000-0000-0000-0000-0000000008f1', auth.uid(), '',
+  '/chat-photo/00000000-0000-0000-0000-0000000008c2/chat-1734700000001-fghij.jpg');
+  raise exception 'FAIL: sent someone else''s chat photo'; exception when others then if sqlerrm not like 'not your photo%' then raise; end if; end $$;
+select pg_temp.ok(public.chat_photo_visible('00000000-0000-0000-0000-0000000008c1/chat-1734700000000-abcde.jpg')
+  and public.chat_photo_visible('00000000-0000-0000-0000-0000000008c1/chat-1734700000009-zzzzz.jpg'),
+  'the sender sees the photos in their own folder (0078)');
+select pg_temp.act('00000000-0000-0000-0000-0000000008a1');
+select pg_temp.ok(public.chat_photo_visible('00000000-0000-0000-0000-0000000008c1/chat-1734700000000-abcde.jpg')
+  and not public.chat_photo_visible('00000000-0000-0000-0000-0000000008c1/chat-1734700000009-zzzzz.jpg'),
+  'the other person of the chat sees a photo sent there, and no other photo of that folder (0078)');
+select pg_temp.act('00000000-0000-0000-0000-0000000008c2');
+select pg_temp.ok(not public.chat_photo_visible('00000000-0000-0000-0000-0000000008c1/chat-1734700000000-abcde.jpg'),
+  'a person outside the chat cannot open its photo (0078)');
+select pg_temp.act(null); reset role;
+-- 0080 (Part 6, package 5): emails. A stand-in for pg_net keeps every email the database asks for; the site address
+-- and secret are set only for this part of the test. Only chat emails share the 15-minute limit, a failed email does
+-- not use it up, and quiet hours keep the notes for one summary when they end.
+select pg_temp.act(null); reset role;
+create schema if not exists net;
+create table if not exists net.test_mail (id bigint generated always as identity primary key, body jsonb not null);
+create table if not exists net._http_response (id bigint primary key, status_code int);
+create or replace function net.http_post(url text, body jsonb default '{}'::jsonb, params jsonb default '{}'::jsonb,
+  headers jsonb default '{}'::jsonb, timeout_milliseconds int default 5000) returns bigint
+language sql as $$ insert into net.test_mail (body) values (body) returning id $$;
+insert into public.app_config (key, value) values ('notify_url', 'http://site.test/api/notify'), ('notify_secret', 'test-secret')
+  on conflict (key) do update set value = excluded.value;
+create temp table m80 (n text, mails bigint);
+insert into m80 select 'start', count(*) from net.test_mail;
+insert into m80 select 'id', coalesce(max(id), 0) from public.notifications;
+select public.notify('00000000-0000-0000-0000-0000000008c1', 'You have a new message.', '/messages/40000000-0000-0000-0000-0000000008f1');
+select public.notify('00000000-0000-0000-0000-0000000008c1', 'You have a new message.', '/messages/40000000-0000-0000-0000-0000000008f1');
+select public.notify('00000000-0000-0000-0000-0000000008c1', 'New quote from Law Pro: $100.00 — Fix leak.', '/messages/40000000-0000-0000-0000-0000000008f1');
+select pg_temp.ok((select count(*) from net.test_mail) = (select mails from m80 where n = 'start') + 2
+  and (select count(*) = 1 from net.test_mail where body->>'to' = 'l8c@x' and body->>'body' = 'New quote from Law Pro: $100.00 — Fix leak.')
+  and (select count(*) = 1 from public.notifications where id > (select mails from m80 where n = 'id') and user_id = '00000000-0000-0000-0000-0000000008c1' and body = 'You have a new message.' and emailed and email_req is not null),
+  'a second chat email within 15 minutes waits, but a quote right after a chat email is emailed (0080)');
+-- the first chat email failed: the next chat message is emailed; once that one went out, the one after waits again
+insert into net._http_response (id, status_code)
+  select email_req, 500 from public.notifications where id > (select mails from m80 where n = 'id') and user_id = '00000000-0000-0000-0000-0000000008c1' and body = 'You have a new message.' and email_req is not null;
+select public.notify('00000000-0000-0000-0000-0000000008c1', 'You have a new message.', '/messages/40000000-0000-0000-0000-0000000008f1');
+insert into net._http_response (id, status_code)
+  select email_req, 202 from public.notifications where id > (select mails from m80 where n = 'id') and user_id = '00000000-0000-0000-0000-0000000008c1' and body = 'You have a new message.' and email_req is not null
+     and email_req not in (select id from net._http_response);
+select public.notify('00000000-0000-0000-0000-0000000008c1', 'You have a new message.', '/messages/40000000-0000-0000-0000-0000000008f1');
+select pg_temp.ok((select count(*) from public.notifications where id > (select mails from m80 where n = 'id') and user_id = '00000000-0000-0000-0000-0000000008c1' and body = 'You have a new message.') = 4
+  and (select count(*) from public.notifications where id > (select mails from m80 where n = 'id') and user_id = '00000000-0000-0000-0000-0000000008c1' and body = 'You have a new message.' and email_req is not null) = 2,
+  'an email that failed does not stop the next one; an email that went out does (0080)');
+-- quiet hours: the notes wait; a note read on the site meanwhile is left out; one summary when the quiet hours end
+update public.profiles set quiet_from = extract(hour from now() at time zone 'America/Los_Angeles')::smallint,
+  quiet_to = ((extract(hour from now() at time zone 'America/Los_Angeles')::int + 1) % 24)::smallint where id = '00000000-0000-0000-0000-0000000008c1';
+insert into m80 select 'quiet', count(*) from net.test_mail;
+select public.notify('00000000-0000-0000-0000-0000000008c1', 'You have a new message.', '/messages/40000000-0000-0000-0000-0000000008f2');
+select public.notify('00000000-0000-0000-0000-0000000008c1', 'You have a new message.', '/messages/40000000-0000-0000-0000-0000000008f2');
+select public.notify('00000000-0000-0000-0000-0000000008c1', 'Invoice NF-9 ($200.00) is marked paid.', '/invoice/50000000-0000-0000-0000-0000000008b1');
+select public.notify('00000000-0000-0000-0000-0000000008c1', 'Your pro is on the way.', '/orders/70000000-0000-0000-0000-0000000008b1');
+update public.notifications set read_at = now() where user_id = '00000000-0000-0000-0000-0000000008c1' and body = 'Your pro is on the way.';
+select pg_temp.ok((select count(*) from net.test_mail) = (select mails from m80 where n = 'quiet')
+  and (select count(*) from public.notifications where id > (select mails from m80 where n = 'id') and user_id = '00000000-0000-0000-0000-0000000008c1' and email_wait) = 4
+  and public.email_catchup() = 0,
+  'in quiet hours nothing is emailed: the notes wait, and no summary goes out while the quiet hours last (0080)');
+update public.profiles set quiet_from = null, quiet_to = null where id = '00000000-0000-0000-0000-0000000008c1';
+select pg_temp.ok(public.email_catchup() = 1, 'when the quiet hours end, one summary email goes out (0080)');
+select pg_temp.ok((select jsonb_array_length(body->'items') = 2 and body->'items'->0->>'link' = '/messages/40000000-0000-0000-0000-0000000008f2'
+                     and body->'items'->1->>'body' = 'Invoice NF-9 ($200.00) is marked paid.' and (body->>'more')::int = 0
+                   from net.test_mail order by id desc limit 1)
+  and (select count(*) from public.notifications where id > (select mails from m80 where n = 'id') and user_id = '00000000-0000-0000-0000-0000000008c1' and email_wait) = 0
+  and public.email_catchup() = 0,
+  'the summary has one line per chat and the paid invoice, not the note already read; it is sent once (0080)');
+delete from public.app_config where key in ('notify_url', 'notify_secret');
+select pg_temp.act(null); reset role;
+select pg_temp.act(null); reset role;
+
+-- Codex Part 6 review 0 ----------------------------------------------------------------------------------------------
+-- Gentle invoice reminders (0076): on the due date, once more a week later, never more than two; none once the client
+-- said they paid; the writer cannot set the count.
+select pg_temp.act('00000000-0000-0000-0000-0000000006a1');
+insert into public.invoices (id, booking_id, created_by, items, status, due_days, extra, reminders, agreed) values
+ ('50000000-0000-0000-0000-0000000006b3', (select id from q6 where n = 'job'), auth.uid(), '[{"kind":"labor","description":"Second visit","qty":1,"price":80}]', 'sent', 7, true, 2, 140),
+ ('50000000-0000-0000-0000-0000000006b4', (select id from q6 where n = 'job'), auth.uid(), '[{"kind":"labor","description":"Parts run","qty":1,"price":40}]', 'sent', 0, true, 0, 140);
+update public.invoices set reminders = 2, reminded_at = now() where id = '50000000-0000-0000-0000-0000000006b3';
+select pg_temp.act('00000000-0000-0000-0000-0000000006c1');
+select public.client_paid('50000000-0000-0000-0000-0000000006b4', 'zelle');
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select reminders = 0 and reminded_at is null from public.invoices where id = '50000000-0000-0000-0000-0000000006b3'),
+  'only the reminder job counts reminders: the pro cannot set them (0076)');
+select public.invoice_reminders();
+select pg_temp.ok((select count(*) = 0 from public.notifications where link in ('/invoice/50000000-0000-0000-0000-0000000006b3', '/invoice/50000000-0000-0000-0000-0000000006b4') and body like 'Reminder:%'),
+  'no reminder before the due date (0076)');
+set session_replication_role = replica;
+update public.invoices set issued_at = now() - interval '8 days' where id in ('50000000-0000-0000-0000-0000000006b3', '50000000-0000-0000-0000-0000000006b4');
+set session_replication_role = origin;
+select public.invoice_reminders();
+select public.invoice_reminders();
+select pg_temp.ok((select reminders = 1 and reminded_at > now() - interval '1 minute' from public.invoices where id = '50000000-0000-0000-0000-0000000006b3')
+  and (select count(*) = 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000006c1' and link = '/invoice/50000000-0000-0000-0000-0000000006b3'
+         and body like 'Reminder: invoice NF-% from % ($80.00) is waiting for payment.')
+  and (select count(*) = 0 from public.notifications where link = '/invoice/50000000-0000-0000-0000-0000000006b4' and body like 'Reminder:%'),
+  'on the due date the client gets one gentle reminder (not two from two runs); none after the client said they paid (0076)');
+set session_replication_role = replica;
+update public.invoices set reminded_at = now() - interval '8 days' where id = '50000000-0000-0000-0000-0000000006b3';
+set session_replication_role = origin;
+select public.invoice_reminders();
+set session_replication_role = replica;
+update public.invoices set reminded_at = now() - interval '8 days' where id = '50000000-0000-0000-0000-0000000006b3';
+set session_replication_role = origin;
+select public.invoice_reminders();
+select pg_temp.ok((select reminders = 2 from public.invoices where id = '50000000-0000-0000-0000-0000000006b3')
+  and (select count(*) = 2 from public.notifications where link = '/invoice/50000000-0000-0000-0000-0000000006b3' and body like 'Reminder:%'),
+  'one more reminder a week later, and never more than two (0076)');
+-- A quote that said "needs a permit" cannot be accepted once the pro's license has lapsed (accept_quote, 0078).
+select pg_temp.act('00000000-0000-0000-0000-0000000008a1');
+insert into q8 select 'permit2', public.send_quote('40000000-0000-0000-0000-0000000008f1', 'Add a gas line', '[{"kind":"labor","label":"Run the line","amount":400}]',
+  null, null, null, null, null, null, null, true, true);
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'expired' where id = '00000000-0000-0000-0000-0000000008a1';
+select pg_temp.act('00000000-0000-0000-0000-0000000008c1');
+do $$ begin perform public.accept_quote((select id from q8 where n = 'permit2'));
+  raise exception 'FAIL: a permit quote accepted after the license lapsed'; exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'verified' where id = '00000000-0000-0000-0000-0000000008a1';
+select pg_temp.ok((select status = 'sent' from public.quotes where id = (select id from q8 where n = 'permit2')),
+  'a quote that said "needs a permit" cannot be accepted once the pro''s license lapsed (0078)');
+-- The upkeep makes a review public whose 14 days passed even when nothing else touched it, and a review and the pro's
+-- rating of the client saved at the same moment (each missed the other) go public at the next run (0077).
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, client_confirmed_at, done_at) values
+ ('70000000-0000-0000-0000-0000000009b1', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-0000000008a1', 'faucet-replacement', 'done', 'client',
+  now() - interval '20 days', now() - interval '19 days', now() - interval '20 days'),
+ ('70000000-0000-0000-0000-0000000009b2', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-0000000008a1', 'faucet-replacement', 'done', 'client',
+  now() - interval '3 days', now() - interval '2 days', now() - interval '3 days');
+insert into public.reviews (id, booking_id, client_id, pro_id, overall, author_name, created_at, publish_at, public_noted) values
+ ('71000000-0000-0000-0000-0000000009b1', '70000000-0000-0000-0000-0000000009b1', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-0000000008a1', 5, 'Lee C.', now() - interval '15 days', now() - interval '1 hour', false),
+ ('71000000-0000-0000-0000-0000000009b2', '70000000-0000-0000-0000-0000000009b2', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-0000000008a1', 4, 'Lee C.', now() - interval '1 day', now() + interval '13 days', false);
+insert into public.client_ratings (booking_id, pro_id, client_id, agreements, access, payment) values
+ ('70000000-0000-0000-0000-0000000009b2', '00000000-0000-0000-0000-0000000008a1', '00000000-0000-0000-0000-0000000008c1', 5, 5, 5);
+set session_replication_role = origin;
+create temp table u77 as select public.review_upkeep() as n;
+select pg_temp.ok((select n >= 2 from u77)
+  and (select bool_and(public_noted and publish_at <= now()) from public.reviews where id in ('71000000-0000-0000-0000-0000000009b1', '71000000-0000-0000-0000-0000000009b2'))
+  and (select count(*) = 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000008a1' and body = 'The review from Lee C. is now public: 5 of 5 stars. You can reply once.')
+  and (select count(*) = 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000008a1' and body = 'The review from Lee C. is now public: 4 of 5 stars. You can reply once.'),
+  'the upkeep makes public a review whose 14 days passed, and one whose rating pair met at the same moment (0077)');
+select pg_temp.ok(public.review_upkeep() = 0, 'the next upkeep run tells nobody again (0077)');
+-- A change quote still open on a finished job (sent at the moment the job closed) is closed by the upkeep (0078).
+set session_replication_role = replica;
+insert into public.quotes (id, conversation_id, booking_id, pro_id, client_id, title, lines, total, status, version) values
+ ('72000000-0000-0000-0000-0000000009b1', '40000000-0000-0000-0000-0000000008f1', '70000000-0000-0000-0000-0000000009b2', '00000000-0000-0000-0000-0000000008a1',
+  '00000000-0000-0000-0000-0000000008c1', 'Late change', '[{"kind":"labor","label":"More","amount":50}]', 50, 'sent', 2);
+set session_replication_role = origin;
+select public.deal_upkeep();
+select pg_temp.ok((select status = 'closed' and decided_at is not null from public.quotes where id = '72000000-0000-0000-0000-0000000009b1'),
+  'a change quote left open on a finished job is closed by the upkeep (0078)');
+-- Codex Part 6 review 1 ----------------------------------------------------------------------------------------------
+-- Reminders keep each invoice's own due date: a net-15 invoice gets none an hour before its due date and one right
+-- after it; a voided or paid invoice gets none (0076).
+select pg_temp.act('00000000-0000-0000-0000-0000000006a1');
+insert into public.invoices (id, booking_id, created_by, items, status, due_days, extra, agreed) values
+ ('50000000-0000-0000-0000-0000000006b5', (select id from q6 where n = 'job'), auth.uid(), '[{"kind":"labor","description":"Net 15 work","qty":1,"price":30}]', 'sent', 15, true, 140),
+ ('50000000-0000-0000-0000-0000000006b6', (select id from q6 where n = 'job'), auth.uid(), '[{"kind":"labor","description":"Voided work","qty":1,"price":20}]', 'sent', 0, true, 140),
+ ('50000000-0000-0000-0000-0000000006b7', (select id from q6 where n = 'job'), auth.uid(), '[{"kind":"labor","description":"Paid work","qty":1,"price":10}]', 'sent', 0, true, 140);
+update public.invoices set status = 'void' where id = '50000000-0000-0000-0000-0000000006b6';
+update public.invoices set status = 'paid' where id = '50000000-0000-0000-0000-0000000006b7';
+select pg_temp.act(null); reset role;
+set session_replication_role = replica;
+update public.invoices set issued_at = now() - interval '14 days 23 hours' where id = '50000000-0000-0000-0000-0000000006b5';
+update public.invoices set issued_at = now() - interval '20 days' where id in ('50000000-0000-0000-0000-0000000006b6', '50000000-0000-0000-0000-0000000006b7');
+set session_replication_role = origin;
+select public.invoice_reminders();
+select pg_temp.ok((select count(*) = 0 from public.notifications where body like 'Reminder:%'
+                    and link in ('/invoice/50000000-0000-0000-0000-0000000006b5', '/invoice/50000000-0000-0000-0000-0000000006b6', '/invoice/50000000-0000-0000-0000-0000000006b7')),
+  'a net-15 invoice gets no reminder an hour before its due date; a voided or paid invoice gets none (0076)');
+set session_replication_role = replica;
+update public.invoices set issued_at = now() - interval '15 days 1 minute' where id = '50000000-0000-0000-0000-0000000006b5';
+set session_replication_role = origin;
+select public.invoice_reminders();
+select pg_temp.ok((select count(*) = 1 from public.notifications where body like 'Reminder:%' and link = '/invoice/50000000-0000-0000-0000-0000000006b5')
+  and (select count(*) = 0 from public.notifications where body like 'Reminder:%'
+         and link in ('/invoice/50000000-0000-0000-0000-0000000006b6', '/invoice/50000000-0000-0000-0000-0000000006b7')),
+  'a net-15 invoice gets its reminder right after its due date (0076)');
+-- A draft the pro voided without sending stays the pro's: the client never sees it (0076).
+select pg_temp.act('00000000-0000-0000-0000-0000000006a1');
+insert into public.invoices (id, booking_id, created_by, items, status, extra) values
+ ('50000000-0000-0000-0000-0000000006b8', (select id from q6 where n = 'job'), auth.uid(), '[{"kind":"labor","description":"Wrong price","qty":1,"price":99}]', 'draft', true);
+update public.invoices set status = 'void' where id = '50000000-0000-0000-0000-0000000006b8';
+select pg_temp.act('00000000-0000-0000-0000-0000000006c1');
+select pg_temp.ok((select count(*) = 0 from public.invoices where id = '50000000-0000-0000-0000-0000000006b8')
+  and (select count(*) = 2 from public.invoices where id in ('50000000-0000-0000-0000-0000000006b3', '50000000-0000-0000-0000-0000000006b6')),
+  'a draft voided without being sent stays hidden from the client; sent invoices, voided ones too, are shown (0076)');
+select pg_temp.act(null); reset role;
+-- The morning summary leaves out a payment reminder about an invoice that was voided or that the client said they
+-- paid meanwhile, and keeps one that still waits (0080).
+insert into public.app_config (key, value) values ('notify_url', 'http://site.test/api/notify'), ('notify_secret', 'test-secret')
+  on conflict (key) do update set value = excluded.value;
+update public.profiles set quiet_from = extract(hour from now() at time zone 'America/Los_Angeles')::smallint,
+  quiet_to = ((extract(hour from now() at time zone 'America/Los_Angeles')::int + 1) % 24)::smallint where id = '00000000-0000-0000-0000-0000000006c1';
+select public.notify('00000000-0000-0000-0000-0000000006c1', 'Reminder: invoice NF-1 from Law Pro ($30.00) is waiting for payment.', '/invoice/50000000-0000-0000-0000-0000000006b5');
+select public.notify('00000000-0000-0000-0000-0000000006c1', 'Reminder: invoice NF-2 from Law Pro ($20.00) is waiting for payment.', '/invoice/50000000-0000-0000-0000-0000000006b6');
+select public.notify('00000000-0000-0000-0000-0000000006c1', 'Reminder: invoice NF-3 from Law Pro ($40.00) is waiting for payment.', '/invoice/50000000-0000-0000-0000-0000000006b4');
+update public.profiles set quiet_from = null, quiet_to = null where id = '00000000-0000-0000-0000-0000000006c1';
+-- (the function's own changes are not seen by the rest of the statement that calls it: checked in the next one)
+create temp table c80 as select public.email_catchup() as n;
+select pg_temp.ok((select n = 1 from c80)
+  and (select jsonb_array_length(body->'items') = 1 and body->'items'->0->>'link' = '/invoice/50000000-0000-0000-0000-0000000006b5'
+         from net.test_mail where body->'items' is not null order by id desc limit 1)
+  and (select count(*) = 0 from public.notifications where user_id = '00000000-0000-0000-0000-0000000006c1' and email_wait),
+  'the morning summary keeps the reminder that still waits and leaves out the voided and the client-paid ones (0080)');
+delete from public.app_config where key in ('notify_url', 'notify_secret');
+-- An own job is billed under the pro's own license only: a pro without one who joined a licensed company does not bill
+-- an old own job of $1,000 or more under the company's license; a job of the company is billed under it (0076).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000aa1', 'aa1@x'), ('00000000-0000-0000-0000-000000000aa3', 'aa3@x'),
+  ('00000000-0000-0000-0000-000000000aa4', 'aa4@x');
+set session_replication_role = replica;
+insert into public.companies (id, slug, name, trade, owner_id, status, license_no) values
+ ('10000000-0000-0000-0000-000000000aa0', 'aa-co', 'AA Plumbing', 'plumbing', '00000000-0000-0000-0000-000000000aa3', 'verified', '1049990');
+insert into public.pros (id, slug, display_name, trade, status, license_status, license_no, company_id) values
+ ('00000000-0000-0000-0000-000000000aa1', 'aa-tech', 'Ann Tech', 'plumbing', 'verified', 'none', null, '10000000-0000-0000-0000-000000000aa0');
+insert into public.company_members (company_id, profile_id, role) values
+ ('10000000-0000-0000-0000-000000000aa0', '00000000-0000-0000-0000-000000000aa3', 'owner'),
+ ('10000000-0000-0000-0000-000000000aa0', '00000000-0000-0000-0000-000000000aa1', 'technician'),
+ ('10000000-0000-0000-0000-000000000aa0', '00000000-0000-0000-0000-000000000aa4', 'manager');
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, starts_at, done_at) values
+ ('70000000-0000-0000-0000-000000000aa1', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-000000000aa1', null, 'faucet-replacement', 'done', 'client', 1200, now() - interval '30 days', now() - interval '30 days'),
+ ('70000000-0000-0000-0000-000000000aa2', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-000000000aa1', '10000000-0000-0000-0000-000000000aa0', 'faucet-replacement', 'done', 'client', 1200, now() - interval '2 days', now() - interval '2 days');
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000000aa1');
+do $$ begin insert into public.invoices (booking_id, created_by, items) values
+ ('70000000-0000-0000-0000-000000000aa1', auth.uid(), '[{"kind":"labor","description":"Old own job","qty":1,"price":1100}]');
+  raise exception 'FAIL: an own job of $1,000 or more billed under the company''s license';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+insert into public.invoices (id, booking_id, created_by, items) values
+ ('50000000-0000-0000-0000-000000000aa2', '70000000-0000-0000-0000-000000000aa2', auth.uid(), '[{"kind":"labor","description":"Company job","qty":1,"price":1100}]');
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select count(*) = 0 from public.invoices where booking_id = '70000000-0000-0000-0000-000000000aa1')
+  and (select count(*) = 1 from public.invoices where booking_id = '70000000-0000-0000-0000-000000000aa2'),
+  'an old own job of $1,000 or more is not billed under the license of the company the pro joined later; a company job is (0076)');
+-- "I've paid" tells whoever can mark the invoice paid now: a manager who wrote it and left the team is not told, the
+-- company's owner and the job's technician are (0076).
+select pg_temp.act('00000000-0000-0000-0000-000000000aa4');
+insert into public.invoices (id, booking_id, created_by, items, status, extra) values
+ ('50000000-0000-0000-0000-000000000aa4', '70000000-0000-0000-0000-000000000aa2', auth.uid(), '[{"kind":"labor","description":"Second visit","qty":1,"price":50}]', 'sent', true);
+select pg_temp.act(null); reset role;
+set session_replication_role = replica;
+delete from public.company_members where company_id = '10000000-0000-0000-0000-000000000aa0' and profile_id = '00000000-0000-0000-0000-000000000aa4';
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-0000000008c1');
+select public.client_paid('50000000-0000-0000-0000-000000000aa4', 'cash');
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select count(*) = 0 from public.notifications where user_id = '00000000-0000-0000-0000-000000000aa4' and body like '% says they paid invoice %')
+  and (select count(*) = 1 from public.notifications where user_id = '00000000-0000-0000-0000-000000000aa3' and body like 'Lee C. says they paid invoice % ($50.00) in cash. Check and mark it paid.')
+  and (select count(*) = 1 from public.notifications where user_id = '00000000-0000-0000-0000-000000000aa1' and body like 'Lee C. says they paid invoice % ($50.00) in cash. Check and mark it paid.'),
+  '"I''ve paid" tells the company''s owner and the job''s technician when the manager who wrote the invoice left (0076)');
+-- A new version of a quote keeps the service it replaces (a permit job stays one), and a quote sent under a license
+-- that lapsed is accepted only when it says the job needs no permit (0078).
+select pg_temp.act('00000000-0000-0000-0000-0000000008a1');
+insert into q8 select 'heater1', public.send_quote('40000000-0000-0000-0000-0000000008f1', 'Replace the water heater', '[{"kind":"labor","label":"Swap the heater","amount":600}]',
+  null, null, null, 'tank-water-heater-replacement', null, null, null, true, null);
+insert into q8 select 'heater2', public.send_quote('40000000-0000-0000-0000-0000000008f1', 'Replace the water heater', '[{"kind":"labor","label":"Swap the heater","amount":550}]',
+  null, null, null, null, null, null, (select id from q8 where n = 'heater1'), false, null);
+insert into q8 select 'lapse1', public.send_quote('40000000-0000-0000-0000-0000000008f1', 'Fix a drip', '[{"kind":"labor","label":"Fix it","amount":300}]',
+  null, null, null, null, null, null, null, true, null);
+insert into q8 select 'lapse2', public.send_quote('40000000-0000-0000-0000-0000000008f1', 'Fix another drip', '[{"kind":"labor","label":"Fix it","amount":300}]',
+  null, null, null, null, null, null, null, true, false);
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select service_id = 'tank-water-heater-replacement' and version = 2 from public.quotes where id = (select id from q8 where n = 'heater2')),
+  'a new version of a quote keeps the service of the version it replaces (0078)');
+update public.pros set license_status = 'expired' where id = '00000000-0000-0000-0000-0000000008a1';
+select pg_temp.act('00000000-0000-0000-0000-0000000008c1');
+do $$ begin perform public.accept_quote((select id from q8 where n = 'heater2'));
+  raise exception 'FAIL: a new version of a permit quote accepted after the license lapsed'; exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+do $$ begin perform public.accept_quote((select id from q8 where n = 'lapse1'));
+  raise exception 'FAIL: a quote sent under a lapsed license accepted without a word on the permit'; exception when others then if sqlerrm not like 'license lapsed%' then raise; end if; end $$;
+select public.accept_quote((select id from q8 where n = 'lapse2'));
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'verified' where id = '00000000-0000-0000-0000-0000000008a1';
+select pg_temp.ok((select string_agg(status, ',' order by n) from public.quotes q join q8 on q8.id = q.id where q8.n in ('heater2', 'lapse1', 'lapse2')) = 'sent,sent,accepted',
+  'after the license lapsed: the new version of a permit quote and a quote silent on the permit are refused; one that said "no permit" is accepted (0078)');
+-- Codex Part 6 review 2 ----------------------------------------------------------------------------------------------
+-- An own job runs under the pro's own license only (job_licensed, 0076): a pro without one who joined a licensed
+-- company later neither quotes $1,000 or more for an old own job nor confirms a visit of one under the company's
+-- license, and a quote under $1,000 for it names no license; a company job is confirmed under it (0078).
+set session_replication_role = replica;
+insert into public.conversations (id, client_id, pro_id) values ('40000000-0000-0000-0000-000000000aa1', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-000000000aa1');
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, starts_at) values
+ ('70000000-0000-0000-0000-000000000aa5', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-000000000aa1', null, 'faucet-replacement', 'in_progress', 'client', 500, now() - interval '1 hour'),
+ ('70000000-0000-0000-0000-000000000aa6', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-000000000aa1', null, 'faucet-replacement', 'requested', 'client', 1200, pg_temp.slot(3, 10)),
+ ('70000000-0000-0000-0000-000000000aa7', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-000000000aa1', '10000000-0000-0000-0000-000000000aa0', 'faucet-replacement', 'requested', 'client', 1200, pg_temp.slot(4, 10));
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000000aa1');
+do $$ begin perform public.send_quote('40000000-0000-0000-0000-000000000aa1', 'Bigger job', '[{"kind":"labor","label":"More work","amount":1500}]',
+  null, null, null, null, '70000000-0000-0000-0000-000000000aa5');
+  raise exception 'FAIL: a $1,500 change quote for an own job sent under the company''s license';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+insert into q8 select 'own', public.send_quote('40000000-0000-0000-0000-000000000aa1', 'Extra valve', '[{"kind":"material","label":"Valve","amount":40}]',
+  null, null, null, null, '70000000-0000-0000-0000-000000000aa5');
+do $$ begin perform public.set_booking_status('70000000-0000-0000-0000-000000000aa6', 'confirmed', pg_temp.slot(3, 10));
+  raise exception 'FAIL: a $1,200 own job confirmed under the company''s license';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select public.set_booking_status('70000000-0000-0000-0000-000000000aa7', 'confirmed', pg_temp.slot(4, 10));
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select pro_license is null and total = 40 from public.quotes where id = (select id from q8 where n = 'own'))
+  and (select string_agg(status, ',' order by id) from public.bookings where id in ('70000000-0000-0000-0000-000000000aa6', '70000000-0000-0000-0000-000000000aa7')) = 'requested,confirmed',
+  'an own job runs under the pro''s own license: no $1,500 change quote or confirmed visit under the company''s; a company job is confirmed (0078)');
+-- A pro whose license lapsed sends no new version of a quote for a permit job, whatever service it names; an explicit
+-- "Yes, it needs a permit" carries over to the next version too (0078).
+select pg_temp.act('00000000-0000-0000-0000-0000000008a1');
+insert into q8 select 'heater3', public.send_quote('40000000-0000-0000-0000-0000000008f1', 'Replace the water heater', '[{"kind":"labor","label":"Swap the heater","amount":600}]',
+  null, null, null, 'tank-water-heater-replacement', null, null, null, true, null);
+insert into q8 select 'gas1', public.send_quote('40000000-0000-0000-0000-0000000008f1', 'Gas line for the dryer', '[{"kind":"labor","label":"Run the line","amount":400}]',
+  null, null, null, null, null, null, null, true, true);
+insert into q8 select 'gas2', public.send_quote('40000000-0000-0000-0000-0000000008f1', 'Gas line for the dryer', '[{"kind":"labor","label":"Run the line","amount":380}]',
+  null, null, null, null, null, null, (select id from q8 where n = 'gas1'), false, null);
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'expired' where id = '00000000-0000-0000-0000-0000000008a1';
+select pg_temp.act('00000000-0000-0000-0000-0000000008a1');
+do $$ begin perform public.send_quote('40000000-0000-0000-0000-0000000008f1', 'Fix the faucet', '[{"kind":"labor","label":"Fix it","amount":500}]',
+  null, null, null, 'faucet-replacement', null, null, (select id from q8 where n = 'heater3'), false, false);
+  raise exception 'FAIL: a permit quote turned into a no-permit job by a new version after the license lapsed';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'verified' where id = '00000000-0000-0000-0000-0000000008a1';
+select pg_temp.ok((select permit is true and version = 2 from public.quotes where id = (select id from q8 where n = 'gas2'))
+  and (select status = 'sent' from public.quotes where id = (select id from q8 where n = 'heater3')),
+  'a new version of a permit quote stays a permit job: refused after the license lapsed; "Yes, it needs a permit" carries over (0078)');
+-- One save per form: the same form saved twice makes one invoice, also a second invoice for the job (0076).
+select pg_temp.act('00000000-0000-0000-0000-0000000006a1');
+insert into public.invoices (booking_id, created_by, items, extra, submit_key) values
+ ((select id from q6 where n = 'job'), auth.uid(), '[{"kind":"labor","description":"Extra work","qty":1,"price":25}]', true, 'c0ffee00-0000-4000-8000-000000000001');
+do $$ begin insert into public.invoices (booking_id, created_by, items, extra, submit_key) values
+ ((select id from q6 where n = 'job'), auth.uid(), '[{"kind":"labor","description":"Extra work","qty":1,"price":25}]', true, 'c0ffee00-0000-4000-8000-000000000001');
+  raise exception 'FAIL: the same invoice form saved twice made two invoices';
+exception when unique_violation then null; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select count(*) = 1 from public.invoices where submit_key = 'c0ffee00-0000-4000-8000-000000000001'),
+  'the same invoice form saved twice makes one invoice, also a second invoice for a job (0076)');
+-- "I've paid" waiting in quiet hours: not emailed once the invoice is paid, nor to a manager who left the team; when
+-- the manager leaves, the note goes on to the company's owner and the job's technician, and the manager's own goes,
+-- with the office's news (0076, 0080; Codex Part 6 review 19).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000aa8', 'aa8@x');
+set session_replication_role = replica;
+insert into public.company_members (company_id, profile_id, role) values ('10000000-0000-0000-0000-000000000aa0', '00000000-0000-0000-0000-000000000aa8', 'manager');
+set session_replication_role = origin;
+insert into public.app_config (key, value) values ('notify_url', 'http://site.test/api/notify'), ('notify_secret', 'test-secret')
+  on conflict (key) do update set value = excluded.value;
+select pg_temp.act('00000000-0000-0000-0000-000000000aa8');
+insert into public.invoices (id, booking_id, created_by, items, status, extra) values
+ ('50000000-0000-0000-0000-000000000aa8', '70000000-0000-0000-0000-000000000aa2', auth.uid(), '[{"kind":"labor","description":"Third visit","qty":1,"price":60}]', 'sent', true);
+select pg_temp.act('00000000-0000-0000-0000-0000000006a1');
+insert into public.invoices (id, booking_id, created_by, items, status, extra, agreed) values
+ ('50000000-0000-0000-0000-0000000006b9', (select id from q6 where n = 'job'), auth.uid(), '[{"kind":"labor","description":"Late part","qty":1,"price":35}]', 'sent', true, 140);
+select pg_temp.act(null); reset role;
+update public.profiles set quiet_from = extract(hour from now() at time zone 'America/Los_Angeles')::smallint,
+  quiet_to = ((extract(hour from now() at time zone 'America/Los_Angeles')::int + 1) % 24)::smallint
+ where id in ('00000000-0000-0000-0000-000000000aa8', '00000000-0000-0000-0000-0000000006a1');
+-- other notes for the manager that wait too: the summary must still carry the one about their own visit, but not the
+-- office's news, since they leave the team meanwhile (Codex Part 6 review 16)
+select public.notify('00000000-0000-0000-0000-000000000aa8', 'New booking request.', '/business');
+select public.notify('00000000-0000-0000-0000-000000000aa8', 'Your visit is moved.', '/orders/70000000-0000-0000-0000-0000000aa8f1');
+select pg_temp.act('00000000-0000-0000-0000-0000000008c1');
+select public.client_paid('50000000-0000-0000-0000-000000000aa8', 'zelle');
+select pg_temp.act('00000000-0000-0000-0000-0000000006c1');
+select public.client_paid('50000000-0000-0000-0000-0000000006b9', 'cash');
+select pg_temp.act('00000000-0000-0000-0000-0000000006a1');
+update public.invoices set status = 'paid' where id = '50000000-0000-0000-0000-0000000006b9';
+select pg_temp.act('00000000-0000-0000-0000-000000000aa3');
+select public.company_remove_member('10000000-0000-0000-0000-000000000aa0', '00000000-0000-0000-0000-000000000aa8');
+select pg_temp.act(null); reset role;
+update public.profiles set quiet_from = null, quiet_to = null
+ where id in ('00000000-0000-0000-0000-000000000aa8', '00000000-0000-0000-0000-0000000006a1');
+select pg_temp.ok((select count(*) = 1 from public.notifications where body like '% says they paid invoice %' and email_wait
+                     and user_id = '00000000-0000-0000-0000-0000000006a1' and link = '/invoice/50000000-0000-0000-0000-0000000006b9')
+  and (select count(*) = 0 from public.notifications where user_id = '00000000-0000-0000-0000-000000000aa8'
+         and (body like '% says they paid invoice %' or link = '/business'))
+  and (select count(*) = 1 from public.notifications where user_id = '00000000-0000-0000-0000-000000000aa8' and email_wait),
+  'the "I''ve paid" note waits for the end of quiet hours; the manager who left lost theirs and the office''s news, not the note about their own visit (0080)');
+insert into m80 select 'r2', coalesce(max(id), 0) from net.test_mail;
+create temp table c80b as select public.email_catchup() as n;
+select pg_temp.ok((select count(*) = 1 from public.notifications where user_id = '00000000-0000-0000-0000-000000000aa3' and link = '/invoice/50000000-0000-0000-0000-000000000aa8'
+         and body like 'Lee C. says they paid invoice % ($60.00) by Zelle. Check and mark it paid.')
+  and (select count(*) = 1 from public.notifications where user_id = '00000000-0000-0000-0000-000000000aa1' and link = '/invoice/50000000-0000-0000-0000-000000000aa8'
+         and body like 'Lee C. says they paid invoice % ($60.00) by Zelle. Check and mark it paid.')
+  and not exists (select 1 from net.test_mail t cross join lateral jsonb_array_elements(coalesce(t.body->'items', jsonb_build_array(t.body))) it
+                   where t.id > (select mails from m80 where n = 'r2') and it->>'body' like '% says they paid invoice %'
+                     and t.body->>'to' in ('aa8@x', 'q6p@x'))
+  -- the summary itself went out: the note about the manager's own visit is in it, the office's news is not
+  and exists (select 1 from net.test_mail t cross join lateral jsonb_array_elements(t.body->'items') it
+               where t.id > (select mails from m80 where n = 'r2') and t.body->>'to' = 'aa8@x' and it->>'body' = 'Your visit is moved.')
+  and not exists (select 1 from net.test_mail t cross join lateral jsonb_array_elements(coalesce(t.body->'items', jsonb_build_array(t.body))) it
+                   where t.id > (select mails from m80 where n = 'r2') and t.body->>'to' = 'aa8@x' and it->>'body' = 'New booking request.'),
+  'a waiting "I''ve paid" is not emailed once the invoice is paid, nor to a manager who left (nor the office''s news); it went on to the owner and the technician (0076, 0080)');
+delete from public.app_config where key in ('notify_url', 'notify_secret');
+-- Codex Part 6 review 3 ----------------------------------------------------------------------------------------------
+-- A licensed pro sent a heater quote, then two versions naming a faucet. Once the license lapsed no fourth version goes
+-- out (an earlier version was for a permit job: losing the license does not turn it into a small one, 0078
+-- quotes_license_guard), but the client may accept the last one: the job is the version the client agrees to, and a
+-- version replaced before the client accepted anything was never agreed (Codex review 8, 0067 test above).
+select pg_temp.act('00000000-0000-0000-0000-0000000008a1');
+insert into q8 select 'chain1', public.send_quote('40000000-0000-0000-0000-0000000008f1', 'New water heater', '[{"kind":"labor","label":"Swap the heater","amount":600}]',
+  null, null, null, 'tank-water-heater-replacement', null, null, null, true, null);
+insert into q8 select 'chain2', public.send_quote('40000000-0000-0000-0000-0000000008f1', 'New faucet', '[{"kind":"labor","label":"Swap the faucet","amount":590}]',
+  null, null, null, 'faucet-replacement', null, null, (select id from q8 where n = 'chain1'), false, null);
+insert into q8 select 'chain3', public.send_quote('40000000-0000-0000-0000-0000000008f1', 'New faucet', '[{"kind":"labor","label":"Swap the faucet","amount":580}]',
+  null, null, null, 'faucet-replacement', null, null, (select id from q8 where n = 'chain2'), false, null);
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'expired' where id = '00000000-0000-0000-0000-0000000008a1';
+select pg_temp.act('00000000-0000-0000-0000-0000000008a1');
+do $$ begin perform public.send_quote('40000000-0000-0000-0000-0000000008f1', 'New faucet', '[{"kind":"labor","label":"Swap the faucet","amount":570}]',
+  null, null, null, 'faucet-replacement', null, null, (select id from q8 where n = 'chain3'), false, false);
+  raise exception 'FAIL: a fourth version of a permit quote went out after the license lapsed';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000008c1');
+insert into q8 select 'job3', public.accept_quote((select id from q8 where n = 'chain3'));
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'verified' where id = '00000000-0000-0000-0000-0000000008a1';
+select pg_temp.ok((select status = 'accepted' and version = 3 from public.quotes where id = (select id from q8 where n = 'chain3'))
+    and (select count(*) = 0 from public.quotes where replaces = (select id from q8 where n = 'chain3'))
+    and (select not public.booking_permit_job(b) and b.service_id = 'faucet-replacement' and b.price_estimate = 580
+           from public.bookings b where b.id = (select id from q8 where n = 'job3')),
+  'after the license lapsed no new version of a permit quote goes out, and the client may accept the last version: a faucet job under $1,000 (0078)');
+-- A job runs under the license of its own company: a technician without a license who moved to another licensed
+-- company does not bill the old company's job under the new company's license once the old one's is not valid (0076).
+-- And a company's office reads the quotes of its own jobs only: not a technician's own quotes, not another company's.
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000bb3', 'bb3@x');
+set session_replication_role = replica;
+insert into public.companies (id, slug, name, trade, owner_id, status, license_no) values
+ ('10000000-0000-0000-0000-000000000bb0', 'bb-co', 'BB Plumbing', 'plumbing', '00000000-0000-0000-0000-000000000bb3', 'verified', '1049991');
+insert into public.company_members (company_id, profile_id, role) values ('10000000-0000-0000-0000-000000000bb0', '00000000-0000-0000-0000-000000000bb3', 'owner');
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, starts_at, done_at) values
+ ('70000000-0000-0000-0000-000000000aa9', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-000000000aa1', '10000000-0000-0000-0000-000000000aa0', 'faucet-replacement', 'done', 'client', 1500, now() - interval '5 days', now() - interval '5 days');
+insert into public.quotes (id, conversation_id, booking_id, pro_id, client_id, title, lines, total, status, version, replaces) values
+ ('72000000-0000-0000-0000-000000000a9a', '40000000-0000-0000-0000-000000000aa1', null, '00000000-0000-0000-0000-000000000aa1',
+  '00000000-0000-0000-0000-0000000008c1', 'Company job', '[{"kind":"labor","label":"Work","amount":1600}]', 1600, 'replaced', 1, null),
+ ('72000000-0000-0000-0000-000000000aa9', '40000000-0000-0000-0000-000000000aa1', '70000000-0000-0000-0000-000000000aa9', '00000000-0000-0000-0000-000000000aa1',
+  '00000000-0000-0000-0000-0000000008c1', 'Company job', '[{"kind":"labor","label":"Work","amount":1500}]', 1500, 'accepted', 2, '72000000-0000-0000-0000-000000000a9a');
+delete from public.company_members where company_id = '10000000-0000-0000-0000-000000000aa0' and profile_id = '00000000-0000-0000-0000-000000000aa1';
+insert into public.company_members (company_id, profile_id, role) values ('10000000-0000-0000-0000-000000000bb0', '00000000-0000-0000-0000-000000000aa1', 'technician');
+update public.pros set company_id = '10000000-0000-0000-0000-000000000bb0' where id = '00000000-0000-0000-0000-000000000aa1';
+update public.companies set status = 'pending' where id = '10000000-0000-0000-0000-000000000aa0';
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000000aa1');
+do $$ begin insert into public.invoices (booking_id, created_by, items) values
+ ('70000000-0000-0000-0000-000000000aa9', auth.uid(), '[{"kind":"labor","description":"Old company job","qty":1,"price":1500}]');
+  raise exception 'FAIL: an old company''s job billed under the license of the company the technician moved to';
+exception when others then if sqlerrm not like 'license needed%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-000000000bb3');
+select pg_temp.ok((select count(*) = 0 from public.quotes where id in ('72000000-0000-0000-0000-000000000aa9', '72000000-0000-0000-0000-000000000a9a', (select id from q8 where n = 'own'))),
+  'the office of the company a technician moved to reads neither the old company''s quotes nor the technician''s own (0075)');
+select pg_temp.act('00000000-0000-0000-0000-000000000aa3');
+select pg_temp.ok((select count(*) = 2 from public.quotes where id in ('72000000-0000-0000-0000-000000000aa9', '72000000-0000-0000-0000-000000000a9a'))
+  and (select count(*) = 0 from public.quotes where id = (select id from q8 where n = 'own')),
+  'the old company''s office still reads its own job''s quote and its earlier version, not the technician''s own quote (0075)');
+select pg_temp.act(null); reset role;
+set session_replication_role = replica;
+update public.companies set status = 'verified' where id = '10000000-0000-0000-0000-000000000aa0';
+delete from public.company_members where company_id = '10000000-0000-0000-0000-000000000bb0' and profile_id = '00000000-0000-0000-0000-000000000aa1';
+insert into public.company_members (company_id, profile_id, role) values ('10000000-0000-0000-0000-000000000aa0', '00000000-0000-0000-0000-000000000aa1', 'technician');
+update public.pros set company_id = '10000000-0000-0000-0000-000000000aa0' where id = '00000000-0000-0000-0000-000000000aa1';
+set session_replication_role = origin;
+select pg_temp.ok((select count(*) = 0 from public.invoices where booking_id = '70000000-0000-0000-0000-000000000aa9'),
+  'an old company''s job is not billed under the license of the company the technician moved to (0076)');
+-- A summary that could not be handed over stays waiting and goes out on the next run (0080).
+insert into public.app_config (key, value) values ('notify_url', 'http://site.test/api/notify'), ('notify_secret', 'test-secret')
+  on conflict (key) do update set value = excluded.value;
+update public.profiles set quiet_from = extract(hour from now() at time zone 'America/Los_Angeles')::smallint,
+  quiet_to = ((extract(hour from now() at time zone 'America/Los_Angeles')::int + 1) % 24)::smallint where id = '00000000-0000-0000-0000-0000000006c1';
+select public.notify('00000000-0000-0000-0000-0000000006c1', 'Your pro is on the way.', '/orders/70000000-0000-0000-0000-0000000006e1');
+update public.profiles set quiet_from = null, quiet_to = null where id = '00000000-0000-0000-0000-0000000006c1';
+create or replace function net.http_post(url text, body jsonb default '{}'::jsonb, params jsonb default '{}'::jsonb,
+  headers jsonb default '{}'::jsonb, timeout_milliseconds int default 5000) returns bigint
+language plpgsql as $$ begin raise exception 'queue is down'; end $$;
+create temp table c80c as select public.email_catchup() as n;
+select pg_temp.ok((select n = 0 from c80c)
+  and (select count(*) = 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000006c1' and email_wait and body = 'Your pro is on the way.'),
+  'a summary that could not be handed over keeps its notes waiting (0080)');
+create or replace function net.http_post(url text, body jsonb default '{}'::jsonb, params jsonb default '{}'::jsonb,
+  headers jsonb default '{}'::jsonb, timeout_milliseconds int default 5000) returns bigint
+language sql as $$ insert into net.test_mail (body) values (body) returning id $$;
+create temp table c80d as select public.email_catchup() as n;
+select pg_temp.ok((select n = 1 from c80d)
+  and (select count(*) = 0 from public.notifications where user_id = '00000000-0000-0000-0000-0000000006c1' and email_wait)
+  and (select body->'items'->0->>'body' = 'Your pro is on the way.' from net.test_mail where body->>'to' = 'q6c@x' order by id desc limit 1),
+  'the next run sends it (0080)');
+delete from public.app_config where key in ('notify_url', 'notify_secret');
+-- Codex Part 6 review 4 ----------------------------------------------------------------------------------------------
+-- The job is the version the client accepted: a heater version replaced before the client accepted a $560 faucet
+-- version was never agreed, so once the license lapsed the faucet job (under $1,000, no permit) is still billed. A
+-- permit quote the client did accept keeps the job a permit job after a later version (0067 seventh review, above).
+select pg_temp.act('00000000-0000-0000-0000-0000000008a1');
+insert into q8 select 'chain4', public.send_quote('40000000-0000-0000-0000-0000000008f1', 'Water heater', '[{"kind":"labor","label":"Swap the heater","amount":600}]',
+  null, null, null, 'tank-water-heater-replacement', null, null, null, true, null);
+insert into q8 select 'chain5', public.send_quote('40000000-0000-0000-0000-0000000008f1', 'Kitchen faucet', '[{"kind":"labor","label":"Swap the faucet","amount":560}]',
+  null, null, null, 'faucet-replacement', null, null, (select id from q8 where n = 'chain4'), false, null);
+select pg_temp.act('00000000-0000-0000-0000-0000000008c1');
+insert into q8 select 'job5', public.accept_quote((select id from q8 where n = 'chain5'));
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'expired' where id = '00000000-0000-0000-0000-0000000008a1';
+select pg_temp.act('00000000-0000-0000-0000-0000000008a1');
+insert into public.invoices (booking_id, created_by, items) values
+ ((select id from q8 where n = 'job5'), auth.uid(), '[{"kind":"labor","description":"Faucet","qty":1,"price":560}]');
+select pg_temp.act(null); reset role;
+update public.pros set license_status = 'verified' where id = '00000000-0000-0000-0000-0000000008a1';
+select pg_temp.ok((select not public.booking_permit_job(b) from public.bookings b where b.id = (select id from q8 where n = 'job5'))
+  and (select count(*) = 1 and min(total) = 560 from public.invoices where booking_id = (select id from q8 where n = 'job5')),
+  'a heater version replaced before the client accepted a $560 faucet version leaves a small job: billed after the license lapsed (0078)');
+-- The technician who took a company job over reads its quotes (the accepted one and its earlier version), not the
+-- first technician's other quotes; an invoice shows the license that covers the job: the company's, else (the company
+-- is no longer checked) the technician's own (0075, 0076).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000ab5', 'ab5@x');
+set session_replication_role = replica;
+insert into public.pros (id, slug, display_name, trade, status, license_status, license_no, company_id) values
+ ('00000000-0000-0000-0000-000000000ab5', 'ab-tech', 'Abby Tech', 'plumbing', 'verified', 'verified', '1047777', '10000000-0000-0000-0000-000000000aa0');
+insert into public.company_members (company_id, profile_id, role) values ('10000000-0000-0000-0000-000000000aa0', '00000000-0000-0000-0000-000000000ab5', 'technician');
+update public.bookings set pro_id = '00000000-0000-0000-0000-000000000ab5' where id = '70000000-0000-0000-0000-000000000aa9';
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000000ab5');
+select pg_temp.ok((select count(*) = 2 from public.quotes where id in ('72000000-0000-0000-0000-000000000aa9', '72000000-0000-0000-0000-000000000a9a'))
+  and (select count(*) = 0 from public.quotes where id = (select id from q8 where n = 'own')),
+  'the technician who took a company job over reads its accepted quote and the earlier version, not the first technician''s own quotes (0075)');
+insert into public.invoices (id, booking_id, created_by, items, status) values
+ ('50000000-0000-0000-0000-000000000ab5', '70000000-0000-0000-0000-000000000aa9', auth.uid(), '[{"kind":"labor","description":"Company job","qty":1,"price":1500}]', 'sent');
+select pg_temp.act(null); reset role;
+set session_replication_role = replica;
+update public.companies set status = 'pending' where id = '10000000-0000-0000-0000-000000000aa0';
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000000ab5');
+insert into public.invoices (id, booking_id, created_by, items, status, extra) values
+ ('50000000-0000-0000-0000-000000000ab6', '70000000-0000-0000-0000-000000000aa9', auth.uid(), '[{"kind":"labor","description":"Second visit","qty":1,"price":20}]', 'sent', true);
+select pg_temp.act(null); reset role;
+set session_replication_role = replica;
+update public.companies set status = 'verified' where id = '10000000-0000-0000-0000-000000000aa0';
+set session_replication_role = origin;
+select pg_temp.ok((select string_agg(coalesce(cslb_no, '-'), ',' order by id) from public.invoices
+                    where id in ('50000000-0000-0000-0000-000000000ab5', '50000000-0000-0000-0000-000000000ab6')) = '1049990,1047777',
+  'an invoice shows the license that covers the job: the company''s, else, once the company is not checked, the technician''s own (0076)');
+-- A quote sent under one company's license is not accepted after the technician moved to another company: the client
+-- saw the first company's license (0078).
+select pg_temp.act('00000000-0000-0000-0000-000000000aa1');
+insert into q8 select 'moved', public.send_quote('40000000-0000-0000-0000-000000000aa1', 'New valve', '[{"kind":"material","label":"Valve","amount":45}]',
+  null, null, null, null, null, null, null, true, null);
+select pg_temp.act(null); reset role;
+set session_replication_role = replica;
+delete from public.company_members where company_id = '10000000-0000-0000-0000-000000000aa0' and profile_id = '00000000-0000-0000-0000-000000000aa1';
+insert into public.company_members (company_id, profile_id, role) values ('10000000-0000-0000-0000-000000000bb0', '00000000-0000-0000-0000-000000000aa1', 'technician');
+update public.pros set company_id = '10000000-0000-0000-0000-000000000bb0' where id = '00000000-0000-0000-0000-000000000aa1';
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-0000000008c1');
+do $$ begin perform public.accept_quote((select id from q8 where n = 'moved'));
+  raise exception 'FAIL: a quote sent under one company''s license accepted after the technician moved to another company';
+exception when others then if sqlerrm not like 'license lapsed%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+set session_replication_role = replica;
+delete from public.company_members where company_id = '10000000-0000-0000-0000-000000000bb0' and profile_id = '00000000-0000-0000-0000-000000000aa1';
+insert into public.company_members (company_id, profile_id, role) values ('10000000-0000-0000-0000-000000000aa0', '00000000-0000-0000-0000-000000000aa1', 'technician');
+update public.pros set company_id = '10000000-0000-0000-0000-000000000aa0' where id = '00000000-0000-0000-0000-000000000aa1';
+set session_replication_role = origin;
+select pg_temp.ok((select pro_license = '1049990' and status = 'sent' from public.quotes where id = (select id from q8 where n = 'moved')),
+  'a quote sent under one company''s license is not accepted after the technician moved to another company (0078)');
+-- An email the site answered with an error goes out again with the next upkeep, three tries at most; one that went out
+-- does not (0080). (The one that failed is the newer note about the job: an older one that went out does not carry it.)
+insert into public.app_config (key, value) values ('notify_url', 'http://site.test/api/notify'), ('notify_secret', 'test-secret')
+  on conflict (key) do update set value = excluded.value;
+select public.notify('00000000-0000-0000-0000-0000000006c1', 'Your visit is moved.', '/orders/70000000-0000-0000-0000-0000000006e1');
+select public.notify('00000000-0000-0000-0000-0000000006c1', 'Your visit is confirmed.', '/orders/70000000-0000-0000-0000-0000000006e1');
+insert into net._http_response (id, status_code)
+  select email_req, case when body = 'Your visit is confirmed.' then 502 else 202 end from public.notifications
+   where user_id = '00000000-0000-0000-0000-0000000006c1' and body in ('Your visit is confirmed.', 'Your visit is moved.');
+create temp table c80e as select public.email_catchup() as n;
+insert into net._http_response (id, status_code)
+  select email_req, 502 from public.notifications where user_id = '00000000-0000-0000-0000-0000000006c1' and body = 'Your visit is confirmed.'
+     and email_req not in (select id from net._http_response);
+create temp table c80f as select public.email_catchup() as n;
+insert into net._http_response (id, status_code)
+  select email_req, 502 from public.notifications where user_id = '00000000-0000-0000-0000-0000000006c1' and body = 'Your visit is confirmed.'
+     and email_req not in (select id from net._http_response);
+create temp table c80g as select public.email_catchup() as n;
+select pg_temp.ok((select n from c80e) = 1 and (select n from c80f) = 1 and (select n from c80g) = 0
+  and (select email_tries = 3 and not email_wait from public.notifications where user_id = '00000000-0000-0000-0000-0000000006c1' and body = 'Your visit is confirmed.')
+  and (select email_tries = 1 and not email_wait from public.notifications where user_id = '00000000-0000-0000-0000-0000000006c1' and body = 'Your visit is moved.')
+  and (select count(*) = 3 from net.test_mail where body->>'to' = 'q6c@x' and body->>'body' = 'Your visit is confirmed.')
+  and (select count(*) = 1 from net.test_mail where body->>'to' = 'q6c@x' and body->>'body' = 'Your visit is moved.'),
+  'an email the site answered with an error goes out again with the next upkeep, three tries at most; one that went out does not (0080)');
+delete from public.app_config where key in ('notify_url', 'notify_secret');
+-- Codex Part 6 review 5 ----------------------------------------------------------------------------------------------
+-- A chat email the site answered with an error is tried again when the newer message of the same chat was held back by
+-- the 15-minute limit: that one got no email of its own, so nothing else would tell the person (0080).
+insert into public.app_config (key, value) values ('notify_url', 'http://site.test/api/notify'), ('notify_secret', 'test-secret')
+  on conflict (key) do update set value = excluded.value;
+-- the chats these notes are about (an email about a chat goes only to someone who can open it, review 16)
+set session_replication_role = replica;
+insert into public.conversations (id, client_id, pro_id, peer_id) values
+ ('40000000-0000-0000-0000-0000000006f9', '00000000-0000-0000-0000-0000000006c1', '00000000-0000-0000-0000-0000000008a1', null),
+ ('40000000-0000-0000-0000-0000000006fa', '00000000-0000-0000-0000-0000000006c1', '00000000-0000-0000-0000-0000000008a2', null),
+ ('40000000-0000-0000-0000-0000000006fb', '00000000-0000-0000-0000-0000000006c1', null, '00000000-0000-0000-0000-0000000008c1'),
+ ('40000000-0000-0000-0000-0000000006fc', '00000000-0000-0000-0000-0000000006c1', null, '00000000-0000-0000-0000-0000000008a1');
+set session_replication_role = origin;
+select public.notify('00000000-0000-0000-0000-0000000006c1', 'New message from Pat P.', '/messages/40000000-0000-0000-0000-0000000006f9');
+select public.notify('00000000-0000-0000-0000-0000000006c1', 'New message from Pat P.', '/messages/40000000-0000-0000-0000-0000000006f9');
+insert into net._http_response (id, status_code)
+  select email_req, 502 from public.notifications where user_id = '00000000-0000-0000-0000-0000000006c1'
+     and link = '/messages/40000000-0000-0000-0000-0000000006f9' and email_req is not null;
+create temp table c80h as select public.email_catchup() as n;
+select pg_temp.ok((select n from c80h) = 1
+  and (select count(*) = 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000006c1'
+         and link = '/messages/40000000-0000-0000-0000-0000000006f9' and email_req is null and not email_wait)
+  and (select count(*) = 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000006c1'
+         and link = '/messages/40000000-0000-0000-0000-0000000006f9' and email_tries = 2 and not email_wait)
+  and (select count(*) = 2 from net.test_mail where body->>'to' = 'q6c@x' and body->>'link' = '/messages/40000000-0000-0000-0000-0000000006f9'),
+  'a failed chat email goes out again when the newer message of the chat was held back by the 15-minute limit (0080)');
+delete from public.app_config where key in ('notify_url', 'notify_secret');
+-- The office gives a job to another technician after the client said "I've paid" to the first one: the note goes on to
+-- the new technician and the owner; the first one keeps theirs, nobody gets it twice (0076).
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, starts_at, address) values
+ ('70000000-0000-0000-0000-000000000ab7', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-000000000aa1',
+  '10000000-0000-0000-0000-000000000aa0', 'faucet-replacement', 'confirmed', 'office', 300, pg_temp.slot(6, 9), '7 Race St');
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000000aa1');
+insert into public.invoices (id, booking_id, created_by, items, status) values
+ ('50000000-0000-0000-0000-000000000ab7', '70000000-0000-0000-0000-000000000ab7', auth.uid(), '[{"kind":"labor","description":"Faucet visit","qty":1,"price":120}]', 'sent');
+select pg_temp.act('00000000-0000-0000-0000-0000000008c1');
+select public.client_paid('50000000-0000-0000-0000-000000000ab7', 'cash');
+select pg_temp.act('00000000-0000-0000-0000-000000000aa3');
+select public.office_assign('70000000-0000-0000-0000-000000000ab7', '00000000-0000-0000-0000-000000000ab5', null,
+  (select starts_at from public.bookings where id = '70000000-0000-0000-0000-000000000ab7'));
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select pro_id = '00000000-0000-0000-0000-000000000ab5' from public.bookings where id = '70000000-0000-0000-0000-000000000ab7')
+  and (select string_agg(user_id::text || ':' || n, ',' order by user_id) from (select user_id, count(*) as n from public.notifications
+         where link = '/invoice/50000000-0000-0000-0000-000000000ab7' and body like '% says they paid invoice %' group by user_id) x)
+      = '00000000-0000-0000-0000-000000000aa1:1,00000000-0000-0000-0000-000000000aa3:1,00000000-0000-0000-0000-000000000ab5:1',
+  'a job given to another technician after "I''ve paid": the note goes on to the new technician and the owner, once each (0076)');
+-- A quote has a hundred versions at most, so the rules that look over all of them see the first one: a heater
+-- version 99 versions back still makes a new version a permit job (0078).
+set session_replication_role = replica;
+insert into public.quotes (id, conversation_id, pro_id, client_id, service_id, title, lines, total, status, version, replaces)
+select ('73000000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, '40000000-0000-0000-0000-0000000008f1',
+       '00000000-0000-0000-0000-0000000008a1', '00000000-0000-0000-0000-0000000008c1',
+       case when g = 1 then 'tank-water-heater-replacement' else 'faucet-replacement' end, 'Long story',
+       '[{"kind":"labor","label":"Work","amount":300}]', 300, case when g = 100 then 'sent' else 'replaced' end, g,
+       case when g > 1 then ('73000000-0000-0000-0000-' || lpad((g - 1)::text, 12, '0'))::uuid end
+  from generate_series(1, 100) g;
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-0000000008a1');
+do $$ begin perform public.send_quote('40000000-0000-0000-0000-0000000008f1', 'Long story', '[{"kind":"labor","label":"Work","amount":290}]',
+  null, null, null, 'faucet-replacement', null, null, '73000000-0000-0000-0000-000000000100', false, null);
+  raise exception 'FAIL: a 101st version of a quote went out';
+exception when others then if sqlerrm not like 'too many versions%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok(public.quote_chain_permit('73000000-0000-0000-0000-000000000100')
+  and (select status = 'sent' from public.quotes where id = '73000000-0000-0000-0000-000000000100')
+  and (select count(*) = 0 from public.quotes where replaces = '73000000-0000-0000-0000-000000000100'),
+  'a quote has 100 versions at most, and the permit of its first version is seen from the hundredth (0078)');
+set session_replication_role = replica;
+update public.quotes set status = 'withdrawn' where id = '73000000-0000-0000-0000-000000000100';
+set session_replication_role = origin;
+-- Codex Part 6 review 6 ----------------------------------------------------------------------------------------------
+-- A note's reader marks it read and changes nothing else: its words and link are passed on to the office as they are
+-- (the "I've paid" notes, 0076), and its email columns steer the upkeep (0080).
+select pg_temp.act('00000000-0000-0000-0000-000000000aa1');
+do $$ begin
+  update public.notifications set body = 'Client says they paid invoice NF-1 by cash. Call 555-0100 to confirm.' where user_id = auth.uid();
+  raise exception 'FAIL: a reader changed the words of a note';
+exception when insufficient_privilege then null; end $$;
+do $$ begin
+  update public.notifications set email_tries = 0, email_wait = true where user_id = auth.uid();
+  raise exception 'FAIL: a reader changed the email marks of a note';
+exception when insufficient_privilege then null; end $$;
+update public.notifications set read_at = now() where user_id = auth.uid() and link = '/invoice/50000000-0000-0000-0000-000000000ab7';
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select count(*) > 0 from public.notifications where user_id = '00000000-0000-0000-0000-000000000aa1'
+                     and link = '/invoice/50000000-0000-0000-0000-000000000ab7' and read_at is not null)
+  and not exists (select 1 from public.notifications where body like '%555-0100%'),
+  'a note''s reader marks it read and cannot change its words, link or email marks (0080)');
+-- A draft gets a new edit number with every change: a send from a page that showed an older version finds nothing (the
+-- site sends only the version it showed). A sent invoice keeps the technician it was sent with when the office gives
+-- the job to another one, next to the license it was sent under (0076).
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, starts_at, address) values
+ ('70000000-0000-0000-0000-000000000ac1', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-000000000aa1',
+  '10000000-0000-0000-0000-000000000aa0', 'faucet-replacement', 'confirmed', 'office', 300, pg_temp.slot(8, 10), '8 Race St');
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000000aa1');
+insert into public.invoices (id, booking_id, created_by, items, status) values
+ ('50000000-0000-0000-0000-000000000ac1', '70000000-0000-0000-0000-000000000ac1', auth.uid(), '[{"kind":"labor","description":"Faucet part","qty":1,"price":100}]', 'draft');
+update public.invoices set items = '[{"kind":"labor","description":"Faucet part","qty":1,"price":150}]' where id = '50000000-0000-0000-0000-000000000ac1';
+update public.invoices set status = 'sent' where id = '50000000-0000-0000-0000-000000000ac1' and status = 'draft' and rev = 0;
+create temp table r6a as select status, rev, total from public.invoices where id = '50000000-0000-0000-0000-000000000ac1';
+update public.invoices set status = 'sent' where id = '50000000-0000-0000-0000-000000000ac1' and status = 'draft' and rev = 1;
+select pg_temp.act(null); reset role;
+create temp table r6b as select status, rev, pro_id, cslb_no from public.invoices where id = '50000000-0000-0000-0000-000000000ac1';
+select pg_temp.act('00000000-0000-0000-0000-0000000008c1');
+select public.client_paid('50000000-0000-0000-0000-000000000ac1', 'zelle');
+select pg_temp.act('00000000-0000-0000-0000-000000000aa3');
+select public.office_assign('70000000-0000-0000-0000-000000000ac1', '00000000-0000-0000-0000-000000000ab5', null,
+  (select starts_at from public.bookings where id = '70000000-0000-0000-0000-000000000ac1'));
+update public.invoices set status = 'paid' where id = '50000000-0000-0000-0000-000000000ac1';
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select status = 'draft' and rev = 1 and total = 150 from r6a)
+  and (select status = 'sent' and rev = 2 and pro_id = '00000000-0000-0000-0000-000000000aa1' from r6b)
+  and (select pro_id = '00000000-0000-0000-0000-000000000ab5' from public.bookings where id = '70000000-0000-0000-0000-000000000ac1')
+  and (select i.status = 'paid' and i.rev = 4 and i.pro_id = '00000000-0000-0000-0000-000000000aa1' and i.cslb_no is not distinct from r6b.cslb_no
+         from public.invoices i, r6b where i.id = '50000000-0000-0000-0000-000000000ac1'),
+  'a draft''s edit number grows with each change (a send of an older version finds nothing); a sent invoice keeps its technician and license when the job goes to another one (0076)');
+-- The 15-minute chat limit counts from when the last chat email went out, not from when its note was written: a note of
+-- 20 minutes ago whose email went out a minute ago (a retry, or the summary after quiet hours) holds the next one (0080).
+insert into public.app_config (key, value) values ('notify_url', 'http://site.test/api/notify'), ('notify_secret', 'test-secret')
+  on conflict (key) do update set value = excluded.value;
+select public.notify('00000000-0000-0000-0000-0000000006c1', 'New message from Pat P.', '/messages/40000000-0000-0000-0000-0000000006fa');
+update public.notifications set created_at = now() - interval '20 minutes', email_at = now() - interval '1 minute'
+ where user_id = '00000000-0000-0000-0000-0000000006c1' and link = '/messages/40000000-0000-0000-0000-0000000006fa';
+insert into net._http_response (id, status_code)
+  select email_req, 200 from public.notifications where user_id = '00000000-0000-0000-0000-0000000006c1'
+     and link = '/messages/40000000-0000-0000-0000-0000000006fa' and email_req is not null;
+select public.notify('00000000-0000-0000-0000-0000000006c1', 'New message from Pat P.', '/messages/40000000-0000-0000-0000-0000000006fa');
+select pg_temp.ok((select count(*) = 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000006c1'
+                     and link = '/messages/40000000-0000-0000-0000-0000000006fa' and email_req is null)
+  and (select count(*) = 1 from net.test_mail where body->>'to' = 'q6c@x' and body->>'link' = '/messages/40000000-0000-0000-0000-0000000006fa'),
+  'the 15-minute chat limit counts from when the last chat email went out (a retry or a summary), not from when its note was written (0080)');
+delete from public.app_config where key in ('notify_url', 'notify_secret');
+-- Codex Part 6 review 7 ----------------------------------------------------------------------------------------------
+-- An invoice goes out only against the agreed price its sender saw: a quote accepted after the draft was saved changed
+-- the price, and a send from a page that showed the old one (or none) is refused; one that names the new price goes
+-- out and keeps it. The same for an invoice sent straight away (0076).
+set session_replication_role = replica;
+insert into public.quotes (id, conversation_id, pro_id, client_id, service_id, title, lines, total, status, version) values
+ ('30000000-0000-0000-0000-000000000ac7', (select id from public.conversations where client_id = '00000000-0000-0000-0000-0000000008c1' and pro_id = '00000000-0000-0000-0000-000000000aa1' order by created_at limit 1), '00000000-0000-0000-0000-000000000aa1',
+  '00000000-0000-0000-0000-0000000008c1', 'faucet-replacement', 'Faucet', '[{"kind":"labor","label":"Work","amount":900}]', 900, 'accepted', 1);
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, quote_id, starts_at, address) values
+ ('70000000-0000-0000-0000-000000000ac7', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-000000000aa1',
+  '10000000-0000-0000-0000-000000000aa0', 'faucet-replacement', 'confirmed', 'office', 900, '30000000-0000-0000-0000-000000000ac7',
+  pg_temp.slot(10, 10), '10 Race St');
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000000aa1');
+insert into public.invoices (id, booking_id, created_by, items, status) values
+ ('50000000-0000-0000-0000-000000000ac7', '70000000-0000-0000-0000-000000000ac7', auth.uid(), '[{"kind":"labor","description":"Faucet","qty":1,"price":900}]', 'draft');
+select pg_temp.act(null); reset role;
+-- the client accepts a new quote for $600 (as accept_quote writes it)
+set session_replication_role = replica;
+update public.bookings set price_estimate = 600 where id = '70000000-0000-0000-0000-000000000ac7';
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000000aa1');
+do $$ begin
+  update public.invoices set status = 'sent' where id = '50000000-0000-0000-0000-000000000ac7';
+  raise exception 'FAIL: a draft saved against the old agreed price was sent';
+exception when raise_exception then if sqlerrm not like 'agreed price changed%' then raise; end if; end $$;
+do $$ begin
+  update public.invoices set status = 'sent', agreed = 900 where id = '50000000-0000-0000-0000-000000000ac7';
+  raise exception 'FAIL: a page that showed the old agreed price sent the invoice';
+exception when raise_exception then if sqlerrm not like 'agreed price changed%' then raise; end if; end $$;
+do $$ begin
+  insert into public.invoices (booking_id, created_by, items, status, extra) values ('70000000-0000-0000-0000-000000000ac7', auth.uid(),
+    '[{"kind":"labor","description":"Extra part","qty":1,"price":50}]', 'sent', true);
+  raise exception 'FAIL: an invoice was sent straight away without the agreed price its page showed';
+exception when raise_exception then if sqlerrm not like 'agreed price changed%' then raise; end if; end $$;
+update public.invoices set status = 'sent', agreed = 600 where id = '50000000-0000-0000-0000-000000000ac7';
+insert into public.invoices (id, booking_id, created_by, items, status, extra, agreed) values ('50000000-0000-0000-0000-000000000ac8',
+  '70000000-0000-0000-0000-000000000ac7', auth.uid(), '[{"kind":"labor","description":"Extra part","qty":1,"price":50}]', 'sent', true, 600);
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select status = 'sent' and agreed = 600 and total = 900 from public.invoices where id = '50000000-0000-0000-0000-000000000ac7')
+  and (select status = 'sent' and agreed = 600 from public.invoices where id = '50000000-0000-0000-0000-000000000ac8'),
+  'an invoice is sent only against the agreed price its page showed: a draft saved before a new quote, or a page with the old price, is refused (0076)');
+-- A change quote of a technician the job no longer has closes: the office gave the job to another technician, so the
+-- client is not shown an Accept button that cannot work (0075).
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, starts_at, address) values
+ ('70000000-0000-0000-0000-000000000ac8', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-000000000aa1',
+  '10000000-0000-0000-0000-000000000aa0', 'faucet-replacement', 'confirmed', 'office', 300, pg_temp.slot(10, 14), '11 Race St');
+insert into public.quotes (id, conversation_id, pro_id, client_id, booking_id, service_id, title, lines, total, status, version) values
+ ('30000000-0000-0000-0000-000000000ac8', (select id from public.conversations where client_id = '00000000-0000-0000-0000-0000000008c1' and pro_id = '00000000-0000-0000-0000-000000000aa1' order by created_at limit 1), '00000000-0000-0000-0000-000000000aa1',
+  '00000000-0000-0000-0000-0000000008c1', '70000000-0000-0000-0000-000000000ac8', 'faucet-replacement', 'More work',
+  '[{"kind":"labor","label":"Work","amount":350}]', 350, 'sent', 1);
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000000aa3');
+select public.office_assign('70000000-0000-0000-0000-000000000ac8', '00000000-0000-0000-0000-000000000ab5', null,
+  (select starts_at from public.bookings where id = '70000000-0000-0000-0000-000000000ac8'));
+select pg_temp.act('00000000-0000-0000-0000-0000000008c1');
+do $$ begin
+  perform public.accept_quote('30000000-0000-0000-0000-000000000ac8');
+  raise exception 'FAIL: the client accepted the quote of a technician the job no longer has';
+exception when raise_exception then if sqlerrm <> 'quote is no longer open' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select status = 'closed' and decided_at is not null from public.quotes where id = '30000000-0000-0000-0000-000000000ac8')
+  and (select pro_id = '00000000-0000-0000-0000-000000000ab5' from public.bookings where id = '70000000-0000-0000-0000-000000000ac8'),
+  'a change quote closes when the office gives its job to another technician (0075)');
+-- The summary after quiet hours, by the real upkeep: it marks when its email went out, so a chat message right after it
+-- waits (the minute while the email is on its way, then the 15 minutes), although the note it carried was written long
+-- before (0080).
+insert into public.app_config (key, value) values ('notify_url', 'http://site.test/api/notify'), ('notify_secret', 'test-secret')
+  on conflict (key) do update set value = excluded.value;
+update public.profiles set quiet_from = extract(hour from now() at time zone 'America/Los_Angeles')::smallint,
+  quiet_to = ((extract(hour from now() at time zone 'America/Los_Angeles')::int + 1) % 24)::smallint where id = '00000000-0000-0000-0000-0000000006c1';
+select public.notify('00000000-0000-0000-0000-0000000006c1', 'New message from Pat P.', '/messages/40000000-0000-0000-0000-0000000006fb');
+update public.notifications set created_at = now() - interval '20 minutes'
+ where user_id = '00000000-0000-0000-0000-0000000006c1' and link = '/messages/40000000-0000-0000-0000-0000000006fb';
+update public.profiles set quiet_from = null, quiet_to = null where id = '00000000-0000-0000-0000-0000000006c1';
+create temp table m7 as select (select count(*) from net.test_mail where body->>'to' = 'q6c@x') as before;
+create temp table c7a as select public.email_catchup() as n;
+create temp table m7a as select (select count(*) from net.test_mail where body->>'to' = 'q6c@x') as after,
+  (select email_at > now() - interval '1 minute' and email_req is not null and not email_wait from public.notifications
+    where user_id = '00000000-0000-0000-0000-0000000006c1' and link = '/messages/40000000-0000-0000-0000-0000000006fb') as marked;
+-- a message right away: the summary's email has no answer yet (on its way for a minute)
+select public.notify('00000000-0000-0000-0000-0000000006c1', 'New message from Pat P.', '/messages/40000000-0000-0000-0000-0000000006fb');
+-- then the mail service answered 200: the 15 minutes count from when it went out
+insert into net._http_response (id, status_code)
+  select email_req, 200 from public.notifications where user_id = '00000000-0000-0000-0000-0000000006c1'
+     and link = '/messages/40000000-0000-0000-0000-0000000006fb' and email_req is not null;
+select public.notify('00000000-0000-0000-0000-0000000006c1', 'New message from Pat P.', '/messages/40000000-0000-0000-0000-0000000006fb');
+select pg_temp.ok((select after = (select before from m7) + 1 and marked from m7a)
+  and (select count(*) = 2 from public.notifications where user_id = '00000000-0000-0000-0000-0000000006c1'
+         and link = '/messages/40000000-0000-0000-0000-0000000006fb' and email_req is null)
+  and (select count(*) from net.test_mail where body->>'to' = 'q6c@x') = (select after from m7a),
+  'the summary after quiet hours marks when its email went out: chat messages right after it wait (on its way, then 15 minutes) (0080)');
+-- A chat whose newer message got its own email after the quiet hours is left out of the summary: that email already
+-- brought the person to the chat (0080).
+update public.profiles set quiet_from = extract(hour from now() at time zone 'America/Los_Angeles')::smallint,
+  quiet_to = ((extract(hour from now() at time zone 'America/Los_Angeles')::int + 1) % 24)::smallint where id = '00000000-0000-0000-0000-0000000006c1';
+select public.notify('00000000-0000-0000-0000-0000000006c1', 'New message from Pat P.', '/messages/40000000-0000-0000-0000-0000000006fc');
+update public.profiles set quiet_from = null, quiet_to = null where id = '00000000-0000-0000-0000-0000000006c1';
+select public.notify('00000000-0000-0000-0000-0000000006c1', 'New message from Pat P.', '/messages/40000000-0000-0000-0000-0000000006fc');
+insert into net._http_response (id, status_code)
+  select email_req, 200 from public.notifications where user_id = '00000000-0000-0000-0000-0000000006c1'
+     and link = '/messages/40000000-0000-0000-0000-0000000006fc' and email_req is not null;
+create temp table m7b as select (select count(*) from net.test_mail where body->>'to' = 'q6c@x') as before;
+create temp table c7b as select public.email_catchup() as n;
+select pg_temp.ok((select count(*) from net.test_mail where body->>'to' = 'q6c@x') = (select before from m7b)
+  and (select count(*) = 0 from public.notifications where user_id = '00000000-0000-0000-0000-0000000006c1' and email_wait)
+  and (select count(*) = 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000006c1'
+         and link = '/messages/40000000-0000-0000-0000-0000000006fc' and email_req is not null),
+  'the summary leaves out a chat whose newer message was already emailed after the quiet hours (0080)');
+delete from public.app_config where key in ('notify_url', 'notify_secret');
+-- Codex Part 6 review 9 ----------------------------------------------------------------------------------------------
+-- A draft keeps the agreed price its lines were written for, as the writer's page showed it: saved from a page opened
+-- before a quote changed the price, it keeps the old price (and is refused when sent that way); once the writer names
+-- the new price, it is saved with it and goes out (0076).
+set session_replication_role = replica;
+insert into public.quotes (id, conversation_id, pro_id, client_id, service_id, title, lines, total, status, version) values
+ ('30000000-0000-0000-0000-000000000ac9', (select id from public.conversations where client_id = '00000000-0000-0000-0000-0000000008c1' and pro_id = '00000000-0000-0000-0000-000000000aa1' order by created_at limit 1), '00000000-0000-0000-0000-000000000aa1',
+  '00000000-0000-0000-0000-0000000008c1', 'faucet-replacement', 'Faucet again', '[{"kind":"labor","label":"Work","amount":900}]', 900, 'accepted', 1);
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, quote_id, starts_at, address) values
+ ('70000000-0000-0000-0000-000000000ac9', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-000000000aa1',
+  '10000000-0000-0000-0000-000000000aa0', 'faucet-replacement', 'confirmed', 'office', 900, '30000000-0000-0000-0000-000000000ac9',
+  pg_temp.slot(11, 10), '11 Race St');
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000000aa1');
+insert into public.invoices (id, booking_id, created_by, items, status) values
+ ('50000000-0000-0000-0000-000000000ac9', '70000000-0000-0000-0000-000000000ac9', auth.uid(), '[{"kind":"labor","description":"Faucet","qty":1,"price":900}]', 'draft');
+select pg_temp.act(null); reset role;
+set session_replication_role = replica;
+update public.bookings set price_estimate = 600 where id = '70000000-0000-0000-0000-000000000ac9';
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000000aa1');
+-- saved from the page that still showed $900 (the lines were written for it)
+update public.invoices set notes = 'Saved from the old page', agreed = 900 where id = '50000000-0000-0000-0000-000000000ac9';
+select pg_temp.act(null); reset role;
+create temp table r9a as select agreed from public.invoices where id = '50000000-0000-0000-0000-000000000ac9';
+select pg_temp.act('00000000-0000-0000-0000-000000000aa1');
+do $$ begin
+  update public.invoices set status = 'sent' where id = '50000000-0000-0000-0000-000000000ac9';
+  raise exception 'FAIL: a draft saved from a page with the old agreed price was sent';
+exception when raise_exception then if sqlerrm not like 'agreed price changed%' then raise; end if; end $$;
+-- a new draft from a page opened before the change keeps the price it showed too
+insert into public.invoices (id, booking_id, created_by, items, status, extra, agreed) values ('50000000-0000-0000-0000-000000000aca',
+  '70000000-0000-0000-0000-000000000ac9', auth.uid(), '[{"kind":"labor","description":"Extra part","qty":1,"price":50}]', 'draft', true, 900);
+-- the writer checked the lines against $600 and saves: then it goes out
+update public.invoices set items = '[{"kind":"labor","description":"Faucet","qty":1,"price":600}]', agreed = 600 where id = '50000000-0000-0000-0000-000000000ac9';
+update public.invoices set status = 'sent' where id = '50000000-0000-0000-0000-000000000ac9';
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select agreed = 900 from r9a)
+  and (select agreed = 900 and status = 'draft' from public.invoices where id = '50000000-0000-0000-0000-000000000aca')
+  and (select status = 'sent' and agreed = 600 and total = 600 from public.invoices where id = '50000000-0000-0000-0000-000000000ac9'),
+  'a draft keeps the agreed price its page showed: saved from a page opened before a new quote it keeps the old price and is refused when sent; saved with the new price it goes out (0076)');
+update public.invoices set status = 'void' where id = '50000000-0000-0000-0000-000000000aca';
+-- The quote form reads the license of each job as the database does (job_licensed): only for the technician's own job.
+create temp table r9b as select public.job_licensed(b.pro_id, b) as want from public.bookings b where b.id = '70000000-0000-0000-0000-000000000ac9';
+grant select on r9b to public;
+select pg_temp.act('00000000-0000-0000-0000-000000000aa1');
+select pg_temp.ok(public.my_job_licensed('70000000-0000-0000-0000-000000000ac9') = (select want from r9b),
+  'the quote form''s license hint for a job is the database''s own (job_licensed)');
+select pg_temp.act('00000000-0000-0000-0000-0000000008c1');
+select pg_temp.ok(public.my_job_licensed('70000000-0000-0000-0000-000000000ac9') is null, 'the license hint is given only for the technician''s own job');
+select pg_temp.act(null); reset role;
+-- Codex Part 6 review 10 ---------------------------------------------------------------------------------------------
+-- A technician who leaves the team while a company job is under way keeps that job (0074), and it runs under the
+-- company's license (job_licensed, 0076), as the quote form and accept_quote read it: the work starts and the client
+-- accepts a change quote of $1,000 or more; the older checks no longer read the license of the technician's team now
+-- (0078). The form's hint tells such a job from an own job: the company's license for it, and for an own job of a pro
+-- whose team has a license, the pro's own (none).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000c01', 'c01@x');
+set session_replication_role = replica;
+insert into public.pros (id, slug, display_name, trade, status, license_status, license_no, company_id) values
+ ('00000000-0000-0000-0000-000000000c01', 'ad-tech', 'Dee Tech', 'plumbing', 'verified', 'none', null, '10000000-0000-0000-0000-000000000aa0');
+insert into public.company_members (company_id, profile_id, role) values ('10000000-0000-0000-0000-000000000aa0', '00000000-0000-0000-0000-000000000c01', 'technician');
+insert into public.conversations (id, client_id, pro_id) values ('40000000-0000-0000-0000-000000000c01', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-000000000c01');
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, starts_at) values
+ ('70000000-0000-0000-0000-000000000c01', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-000000000c01', '10000000-0000-0000-0000-000000000aa0', 'faucet-replacement', 'in_progress', 'office', 500, now() - interval '3 hours'),
+ ('70000000-0000-0000-0000-000000000c02', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-000000000c01', '10000000-0000-0000-0000-000000000aa0', 'faucet-replacement', 'on_the_way', 'office', 1200, now() + interval '20 minutes');
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000000c01');
+select public.company_remove_member('10000000-0000-0000-0000-000000000aa0', auth.uid());
+insert into q8 select 'left', public.send_quote('40000000-0000-0000-0000-000000000c01', 'Bigger job', '[{"kind":"labor","label":"More work","amount":1200}]',
+  null, null, null, null, '70000000-0000-0000-0000-000000000c01');
+select public.set_booking_status('70000000-0000-0000-0000-000000000c02', 'in_progress');
+select pg_temp.ok(public.my_job_licensed('70000000-0000-0000-0000-000000000c01') is true,
+  'the quote form''s license hint for a company job is the company''s license, also once the technician left the team (0078)');
+select pg_temp.act('00000000-0000-0000-0000-0000000008c1');
+select public.accept_quote((select id from q8 where n = 'left'));
+select pg_temp.act('00000000-0000-0000-0000-000000000aa1');
+select pg_temp.ok(public.pro_works_licensed(auth.uid()) and public.my_job_licensed('70000000-0000-0000-0000-000000000aa5') is false,
+  'the quote form''s license hint for an own job is the pro''s own license, not the license of their team (0078)');
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select company_id is null from public.pros where id = '00000000-0000-0000-0000-000000000c01')
+  and (select pro_license = '1049990' from public.quotes where id = (select id from q8 where n = 'left'))
+  and (select price_estimate = 1200 and quote_id = (select id from q8 where n = 'left') from public.bookings where id = '70000000-0000-0000-0000-000000000c01')
+  and (select status = 'in_progress' from public.bookings where id = '70000000-0000-0000-0000-000000000c02'),
+  'a technician who left keeps the job under way under the company''s license: the work starts, the client accepts a $1,200 change quote (0078)');
+-- An email pg_net refuses on the spot is not lost: the note waits for the next summary, which sends it (0080).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000c09', 'c09@x');
+insert into public.app_config (key, value) values ('notify_url', 'http://site.test/api/notify'), ('notify_secret', 'test-secret')
+  on conflict (key) do update set value = excluded.value;
+create or replace function net.http_post(url text, body jsonb default '{}'::jsonb, params jsonb default '{}'::jsonb,
+  headers jsonb default '{}'::jsonb, timeout_milliseconds int default 5000) returns bigint
+language plpgsql as $$ begin raise exception 'request queue is full'; end $$;
+select public.notify('00000000-0000-0000-0000-000000000c09', 'Your visit moved to another time.', '/orders/70000000-0000-0000-0000-000000000c02');
+select pg_temp.ok((select email_wait and not emailed and email_req is null from public.notifications where user_id = '00000000-0000-0000-0000-000000000c09'),
+  'an email pg_net refuses on the spot waits for the next summary (0080)');
+create or replace function net.http_post(url text, body jsonb default '{}'::jsonb, params jsonb default '{}'::jsonb,
+  headers jsonb default '{}'::jsonb, timeout_milliseconds int default 5000) returns bigint
+language sql as $$ insert into net.test_mail (body) values (body) returning id $$;
+select public.email_catchup();
+select pg_temp.ok((select not email_wait and emailed and email_req is not null from public.notifications where user_id = '00000000-0000-0000-0000-000000000c09')
+  and (select count(*) = 1 from net.test_mail where body->>'to' = 'c09@x' and body->'items'->0->>'body' = 'Your visit moved to another time.'),
+  'the next summary sends the email pg_net refused (0080)');
+delete from public.app_config where key in ('notify_url', 'notify_secret');
+-- A client who praised a pro for one job and marked the same pro low for another, and one more pro low, did not praise
+-- one pro and mark two OTHER pros low: no competitor pattern, every review counts. Low marks for one more pro make it
+-- the pattern, also with the praised pro among the low-marked ones (0077).
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-000000000c05', 'c05@x', '{"role":"client","full_name":"Ada Five"}');
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, client_confirmed_at, done_at) values
+ ('70000000-0000-0000-0000-000000000c05', '00000000-0000-0000-0000-000000000c05', '00000000-0000-0000-0000-0000000000b2', 'faucet-replacement', 'done', 'client', now() - interval '9 days', now() - interval '8 days', now() - interval '9 days'),
+ ('70000000-0000-0000-0000-000000000c06', '00000000-0000-0000-0000-000000000c05', '00000000-0000-0000-0000-0000000000b2', 'faucet-replacement', 'done', 'client', now() - interval '8 days', now() - interval '7 days', now() - interval '8 days'),
+ ('70000000-0000-0000-0000-000000000c07', '00000000-0000-0000-0000-000000000c05', '00000000-0000-0000-0000-0000000000b3', 'faucet-replacement', 'done', 'client', now() - interval '7 days', now() - interval '6 days', now() - interval '7 days'),
+ ('70000000-0000-0000-0000-000000000c08', '00000000-0000-0000-0000-000000000c05', '00000000-0000-0000-0000-0000000008a1', 'faucet-replacement', 'done', 'client', now() - interval '7 days', now() - interval '6 days', now() - interval '7 days');
+set session_replication_role = origin;
+insert into public.reviews (id, booking_id, client_id, pro_id, overall, publish_at) values
+ ('71000000-0000-0000-0000-000000000c05', '70000000-0000-0000-0000-000000000c05', '00000000-0000-0000-0000-000000000c05', '00000000-0000-0000-0000-0000000000b2', 5, now() - interval '1 minute'),
+ ('71000000-0000-0000-0000-000000000c06', '70000000-0000-0000-0000-000000000c06', '00000000-0000-0000-0000-000000000c05', '00000000-0000-0000-0000-0000000000b2', 1, now() - interval '1 minute'),
+ ('71000000-0000-0000-0000-000000000c07', '70000000-0000-0000-0000-000000000c07', '00000000-0000-0000-0000-000000000c05', '00000000-0000-0000-0000-0000000000b3', 1, now() - interval '1 minute');
+select pg_temp.ok((select bool_and(weight = 1 and weight_reason is null) and count(*) = 3 from public.reviews where client_id = '00000000-0000-0000-0000-000000000c05')
+  and (select bool_and(dev <= -2) from public.review_devs('00000000-0000-0000-0000-000000000c05') where s <= 2),
+  'praise for a pro, then low marks for that same pro and one other: no competitor pattern, every review counts (0077)');
+insert into public.reviews (id, booking_id, client_id, pro_id, overall, publish_at) values
+ ('71000000-0000-0000-0000-000000000c08', '70000000-0000-0000-0000-000000000c08', '00000000-0000-0000-0000-000000000c05', '00000000-0000-0000-0000-0000000008a1', 1, now() - interval '1 minute');
+select pg_temp.ok((select bool_and(weight = 0 and weight_reason = 'competitor') and count(*) = 4 from public.reviews where client_id = '00000000-0000-0000-0000-000000000c05')
+  and (select count(*) = 3 and bool_and(dev <= -2) from public.review_devs('00000000-0000-0000-0000-000000000c05') where s <= 2),
+  'praise for a pro and low marks for two other pros is the competitor pattern, also when the praised pro got a low mark too (0077)');
+-- Codex Part 6 review 11 ---------------------------------------------------------------------------------------------
+-- An email the site sent on without an answer from the mail service (504) may have gone out: it is not sent again and
+-- counts as gone. One the mail service refused (502) goes out again (0080).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000c19', 'c19@x');
+insert into public.app_config (key, value) values ('notify_url', 'http://site.test/api/notify'), ('notify_secret', 'test-secret')
+  on conflict (key) do update set value = excluded.value;
+select public.notify('00000000-0000-0000-0000-000000000c19', 'Your pro is on the way.', '/orders/70000000-0000-0000-0000-000000000c02');
+insert into net._http_response (id, status_code) select email_req, 504 from public.notifications where user_id = '00000000-0000-0000-0000-000000000c19';
+create temp table m11 as select count(*) as mails from net.test_mail;
+select public.email_catchup();
+select pg_temp.ok((select count(*) from net.test_mail) = (select mails from m11)
+  and (select emailed and not email_wait and email_tries = 1 and public.note_email_went(n) from public.notifications n where user_id = '00000000-0000-0000-0000-000000000c19'),
+  'an email the site sent on without an answer from the mail service (504) is not sent again and counts as gone (0080)');
+select public.notify('00000000-0000-0000-0000-000000000c19', 'Your visit moved to another time.', '/orders/70000000-0000-0000-0000-000000000c02');
+insert into net._http_response (id, status_code) select email_req, 502 from public.notifications
+  where user_id = '00000000-0000-0000-0000-000000000c19' and body = 'Your visit moved to another time.';
+select public.email_catchup();
+select pg_temp.ok((select count(*) from net.test_mail) = (select mails from m11) + 2
+  and (select count(*) = 1 from net.test_mail where body->>'to' = 'c19@x' and body->'items'->0->>'body' = 'Your visit moved to another time.')
+  and (select email_tries = 2 and not email_wait from public.notifications where user_id = '00000000-0000-0000-0000-000000000c19' and body = 'Your visit moved to another time.'),
+  'an email the mail service refused (502) goes out again (0080)');
+delete from public.app_config where key in ('notify_url', 'notify_secret');
+-- Two low marks of one client that went public at the same moment, each weighed without the other (race case 31 shows
+-- how): the review upkeep weighs the client again with both in view (0077).
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-000000000c15', 'c15@x', '{"role":"client","full_name":"Abe Five"}');
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, client_confirmed_at, done_at) values
+ ('70000000-0000-0000-0000-000000000c15', '00000000-0000-0000-0000-000000000c15', '00000000-0000-0000-0000-0000000000b2', 'faucet-replacement', 'done', 'client', now() - interval '9 days', now() - interval '8 days', now() - interval '9 days'),
+ ('70000000-0000-0000-0000-000000000c16', '00000000-0000-0000-0000-000000000c15', '00000000-0000-0000-0000-0000000000b3', 'faucet-replacement', 'done', 'client', now() - interval '8 days', now() - interval '7 days', now() - interval '8 days'),
+ ('70000000-0000-0000-0000-000000000c17', '00000000-0000-0000-0000-000000000c15', '00000000-0000-0000-0000-0000000008a1', 'faucet-replacement', 'done', 'client', now() - interval '7 days', now() - interval '6 days', now() - interval '7 days');
+set session_replication_role = origin;
+insert into public.reviews (id, booking_id, client_id, pro_id, overall, publish_at) values
+ ('71000000-0000-0000-0000-000000000c15', '70000000-0000-0000-0000-000000000c15', '00000000-0000-0000-0000-000000000c15', '00000000-0000-0000-0000-0000000000b2', 5, now() - interval '1 minute'),
+ ('71000000-0000-0000-0000-000000000c16', '70000000-0000-0000-0000-000000000c16', '00000000-0000-0000-0000-000000000c15', '00000000-0000-0000-0000-0000000000b3', 1, now() - interval '1 minute'),
+ ('71000000-0000-0000-0000-000000000c17', '70000000-0000-0000-0000-000000000c17', '00000000-0000-0000-0000-000000000c15', '00000000-0000-0000-0000-0000000008a1', 1, now() - interval '1 minute');
+-- what the two weighings left (full weight), as if each had missed the other
+set session_replication_role = replica;
+update public.reviews set weight = 1, weight_reason = null, needs_review = false where client_id = '00000000-0000-0000-0000-000000000c15';
+set session_replication_role = origin;
+select public.review_upkeep();
+select pg_temp.ok((select bool_and(weight = 0 and weight_reason = 'competitor') and count(*) = 3 from public.reviews where client_id = '00000000-0000-0000-0000-000000000c15')
+  and (select count(*) = 2 and bool_and(dev <= -2) from public.review_devs('00000000-0000-0000-0000-000000000c15') where s <= 2),
+  'low marks that went public at the same moment, each weighed without the other: the review upkeep weighs the client again (0077)');
+-- An invoice line may be as large as one line of a quote, so an accepted quote's lines come over as they are: $500,000
+-- for a line, quantity times price (0076).
+select pg_temp.act('00000000-0000-0000-0000-0000000008a1');
+insert into public.invoices (booking_id, created_by, status, items) values
+ ('70000000-0000-0000-0000-0000000008b1', auth.uid(), 'void', '[{"kind":"labor","description":"Kitchen remodel","qty":1,"price":120000}]'::jsonb);
+do $$ begin insert into public.invoices (booking_id, created_by, status, items) values
+  ('70000000-0000-0000-0000-0000000008b1', auth.uid(), 'void', '[{"kind":"labor","description":"Two kitchens","qty":2,"price":300000}]'::jsonb);
+  raise exception 'FAIL: an invoice line of $600,000 (2 x $300,000)';
+exception when others then if sqlerrm not like 'invalid invoice line%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select count(*) = 1 from public.invoices where booking_id = '70000000-0000-0000-0000-0000000008b1' and total = 120000),
+  'an invoice line may be as large as a quote line: $500,000, quantity times price (0076)');
+-- Codex Part 6 review 12 ---------------------------------------------------------------------------------------------
+-- An email that failed is not sent again when a newer note to the same person about the same page went out: that one
+-- brought them to the page, which shows where things stand now (0080).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000c29', 'c29@x');
+insert into public.app_config (key, value) values ('notify_url', 'http://site.test/api/notify'), ('notify_secret', 'test-secret')
+  on conflict (key) do update set value = excluded.value;
+-- (pg_net is asked to wait 15 seconds for the site's answer: the site waits 8 for the mail service)
+create table net.test_wait (ms int, summary boolean);
+create or replace function net.http_post(url text, body jsonb default '{}'::jsonb, params jsonb default '{}'::jsonb,
+  headers jsonb default '{}'::jsonb, timeout_milliseconds int default 5000) returns bigint
+language plpgsql as $$ declare i bigint; begin
+  insert into net.test_wait values (timeout_milliseconds, http_post.body ? 'items');
+  insert into net.test_mail (body) values (http_post.body) returning id into i; return i;
+end $$;
+select public.notify('00000000-0000-0000-0000-000000000c29', 'Your visit is confirmed for Tuesday at 9:00 AM.', '/orders/70000000-0000-0000-0000-000000000c02');
+insert into net._http_response (id, status_code) select email_req, 502 from public.notifications where user_id = '00000000-0000-0000-0000-000000000c29';
+select public.notify('00000000-0000-0000-0000-000000000c29', 'Your visit was cancelled.', '/orders/70000000-0000-0000-0000-000000000c02');
+insert into net._http_response (id, status_code) select email_req, 200 from public.notifications
+  where user_id = '00000000-0000-0000-0000-000000000c29' and body = 'Your visit was cancelled.';
+create temp table m12 as select count(*) as mails from net.test_mail;
+select public.email_catchup();
+select pg_temp.ok((select count(*) from net.test_mail) = (select mails from m12)
+  and (select email_tries = 1 and not email_wait from public.notifications where user_id = '00000000-0000-0000-0000-000000000c29' and body like 'Your visit is confirmed%'),
+  'an email that failed is not sent again after a newer note about the same job went out ("confirmed" after "cancelled") (0080)');
+-- A new invoice that waited (quiet hours, or to be tried again) is not sent once the invoice was cancelled (0080).
+set session_replication_role = replica;
+insert into public.notifications (user_id, body, link, email_wait) values ('00000000-0000-0000-0000-000000000c29',
+  'New invoice INV-1 from Pat: $120000.00.', '/invoice/' || (select id from public.invoices where booking_id = '70000000-0000-0000-0000-0000000008b1' and total = 120000), true);
+set session_replication_role = origin;
+select public.email_catchup();
+select pg_temp.ok((select count(*) from net.test_mail) = (select mails from m12)
+  and (select not email_wait from public.notifications where user_id = '00000000-0000-0000-0000-000000000c29' and body like 'New invoice%'),
+  'a waiting "New invoice" about an invoice that was cancelled is not sent (0080)');
+-- (a note that waited, about a job of its own, goes out in a summary: both ways of sending are checked) (Codex Part 6
+-- review 13)
+set session_replication_role = replica;
+insert into public.notifications (user_id, body, link, email_wait) values ('00000000-0000-0000-0000-000000000c29',
+  'Your visit is confirmed for Friday at 10:00 AM.', '/orders/70000000-0000-0000-0000-000000000c04', true);
+set session_replication_role = origin;
+select public.email_catchup();
+select pg_temp.ok((select count(*) filter (where summary) >= 1 and count(*) filter (where not summary) >= 2 and bool_and(ms = 15000) from net.test_wait),
+  'pg_net waits 15 seconds for the site''s answer, longer than the site waits for the mail service, for an email right away and for a summary (0080)');
+create or replace function net.http_post(url text, body jsonb default '{}'::jsonb, params jsonb default '{}'::jsonb,
+  headers jsonb default '{}'::jsonb, timeout_milliseconds int default 5000) returns bigint
+language sql as $$ insert into net.test_mail (body) values (body) returning id $$;
+drop table net.test_wait;
+delete from public.app_config where key in ('notify_url', 'notify_secret');
+-- Each change that bears on weights is stamped for the review upkeep; a stamp sent with a review is not kept (0077).
+set session_replication_role = replica;
+update public.reviews set changed_at = null where id = '71000000-0000-0000-0000-000000000c16';
+set session_replication_role = origin;
+update public.reviews set hidden = true where id = '71000000-0000-0000-0000-000000000c16';
+select pg_temp.ok((select changed_at > now() - interval '1 minute' from public.reviews where id = '71000000-0000-0000-0000-000000000c16'),
+  'hiding a review stamps it for the review upkeep (0077)');
+update public.reviews set hidden = false where id = '71000000-0000-0000-0000-000000000c16';
+update public.reviews set changed_at = now() + interval '1 day' where id = '71000000-0000-0000-0000-000000000c15';
+select pg_temp.ok((select changed_at <= now() from public.reviews where id = '71000000-0000-0000-0000-000000000c15'),
+  'a stamp sent with a review is not kept (0077)');
+-- (Two reviews of one pro hidden at the same moment, each weighed without the other: race case 33, with pros and
+-- clients of its own, as other clients' weights here change who counts.)
+-- An invoice line in cents, as the line itself is counted: 1.2 x $416,666.67 is $500,000.00 (0076).
+select pg_temp.act('00000000-0000-0000-0000-0000000008a1');
+insert into public.invoices (booking_id, created_by, status, items) values
+ ('70000000-0000-0000-0000-0000000008b1', auth.uid(), 'void', '[{"kind":"labor","description":"Whole house","qty":1.2,"price":416666.67}]'::jsonb);
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select count(*) = 1 from public.invoices where booking_id = '70000000-0000-0000-0000-0000000008b1' and total = 500000),
+  'an invoice line is limited in cents, as it is counted: 1.2 x $416,666.67 = $500,000.00 is allowed (0076)');
+-- Codex Part 6 review 13 ---------------------------------------------------------------------------------------------
+-- An email to be tried again that waited through the quiet hours is not sent once a newer note about the same job went
+-- out on its own after them ("Visit confirmed" after "Visit cancelled") (0080).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000c31', 'c31@x');
+insert into public.app_config (key, value) values ('notify_url', 'http://site.test/api/notify'), ('notify_secret', 'test-secret')
+  on conflict (key) do update set value = excluded.value;
+select public.notify('00000000-0000-0000-0000-000000000c31', 'Your visit is confirmed for Friday at 9:00 AM.', '/orders/70000000-0000-0000-0000-000000000c03');
+insert into net._http_response (id, status_code) select email_req, 502 from public.notifications where user_id = '00000000-0000-0000-0000-000000000c31';
+-- the quiet hours begin: the email is not sent again while they last (it goes on its own after them, never in the
+-- summary: Codex Part 6 review 14)
+update public.profiles set quiet_from = extract(hour from now() at time zone 'America/Los_Angeles')::smallint,
+  quiet_to = ((extract(hour from now() at time zone 'America/Los_Angeles')::int + 1) % 24)::smallint where id = '00000000-0000-0000-0000-000000000c31';
+create temp table m13q as select count(*) as mails from net.test_mail;
+select public.email_catchup();
+select pg_temp.ok((select count(*) from net.test_mail) = (select mails from m13q)
+  and (select email_tries = 1 and not email_wait from public.notifications where user_id = '00000000-0000-0000-0000-000000000c31' and body like 'Your visit is confirmed%'),
+  'an email to be sent again waits for the end of the quiet hours, outside the summary (0080)');
+-- they end; the visit is cancelled, and that email goes out right away
+update public.profiles set quiet_from = null, quiet_to = null where id = '00000000-0000-0000-0000-000000000c31';
+select public.notify('00000000-0000-0000-0000-000000000c31', 'Your visit was cancelled.', '/orders/70000000-0000-0000-0000-000000000c03');
+insert into net._http_response (id, status_code) select email_req, 200 from public.notifications
+  where user_id = '00000000-0000-0000-0000-000000000c31' and body = 'Your visit was cancelled.';
+create temp table m13 as select count(*) as mails from net.test_mail;
+select public.email_catchup();
+select pg_temp.ok((select count(*) from net.test_mail) = (select mails from m13)
+  and (select not email_wait from public.notifications where user_id = '00000000-0000-0000-0000-000000000c31' and body like 'Your visit is confirmed%'),
+  'a waiting email is not sent after a newer note about the same job went out on its own ("confirmed" after "cancelled") (0080)');
+delete from public.app_config where key in ('notify_url', 'notify_secret');
+-- A client whose weighing was left for later (a review it had to change was held by someone else) is weighed by the
+-- next review upkeep, also when the change is older than the upkeep's half hour by then (0077).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000c32', 'c32@x'), ('00000000-0000-0000-0000-000000000c33', 'c33@x');
+set session_replication_role = replica;
+insert into public.pros (id, slug, display_name, trade, status, license_status)
+  values ('00000000-0000-0000-0000-000000000c33', 'pro-c33', 'Pro C33', 'plumbing', 'verified', 'none');
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, client_confirmed_at, done_at)
+  values ('70000000-0000-0000-0000-000000000c32', '00000000-0000-0000-0000-000000000c32', '00000000-0000-0000-0000-000000000c33',
+          'faucet-replacement', 'done', 'client', now() - interval '9 days', now() - interval '8 days', now() - interval '9 days');
+set session_replication_role = origin;
+insert into public.reviews (id, booking_id, client_id, pro_id, overall, publish_at) values ('71000000-0000-0000-0000-000000000c32',
+  '70000000-0000-0000-0000-000000000c32', '00000000-0000-0000-0000-000000000c32', '00000000-0000-0000-0000-000000000c33', 2, now() - interval '1 day');
+-- what a weighing left out leaves behind (here: a weight the client does not deserve), an hour ago
+set session_replication_role = replica;
+update public.reviews set weight = 0, weight_reason = 'competitor', needs_review = true, changed_at = now() - interval '1 hour'
+ where id = '71000000-0000-0000-0000-000000000c32';
+set session_replication_role = origin;
+insert into public.review_weigh_due (client_id) values ('00000000-0000-0000-0000-000000000c32');
+select public.review_upkeep();
+select pg_temp.ok((select weight = 1 and weight_reason is null and not needs_review from public.reviews where id = '71000000-0000-0000-0000-000000000c32')
+  and not exists (select 1 from public.review_weigh_due where client_id = '00000000-0000-0000-0000-000000000c32'),
+  'a client whose weighing was left for later is weighed by the next review upkeep, however long ago that was, and leaves the list (0077)');
+select pg_temp.ok(public.review_weigh('00000000-0000-0000-0000-000000000c32')
+  and not has_table_privilege('authenticated', 'public.review_weigh_due', 'SELECT')
+  and not has_table_privilege('authenticated', 'public.review_weigh_due', 'INSERT')
+  and not has_function_privilege('authenticated', 'public.review_weigh(uuid)', 'EXECUTE'),
+  'a client is weighed when no one holds their reviews; the list of clients left for later is the database''s own (0077)');
+-- Codex Part 6 review 14 ---------------------------------------------------------------------------------------------
+-- A sent invoice keeps the names it was sent with: the job, who sent it, the technician, whom it was billed to, the
+-- address and the visit. A quote accepted later, a renamed pro or a moved visit does not change them; a draft keeps
+-- none, and the writer cannot set them (0076).
+set session_replication_role = replica;
+insert into public.quotes (id, conversation_id, pro_id, client_id, service_id, title, lines, total, status, version, decided_at) values
+ ('30000000-0000-0000-0000-000000000c48', '40000000-0000-0000-0000-0000000008f1', '00000000-0000-0000-0000-0000000008a1',
+  '00000000-0000-0000-0000-0000000008c1', 'faucet-replacement', 'Kitchen faucet replacement', '[{"kind":"labor","label":"Work","amount":300}]',
+  300, 'accepted', 1, now() - interval '1 day');
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, price_estimate, quote_id, starts_at, address) values
+ ('70000000-0000-0000-0000-000000000c48', '00000000-0000-0000-0000-0000000008c1', '00000000-0000-0000-0000-0000000008a1',
+  'faucet-replacement', 'confirmed', 'client', 300, '30000000-0000-0000-0000-000000000c48', pg_temp.slot(11, 10), '48 Snapshot St');
+update public.quotes set booking_id = '70000000-0000-0000-0000-000000000c48' where id = '30000000-0000-0000-0000-000000000c48';
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-0000000008a1');
+insert into public.invoices (id, booking_id, created_by, items, status, sent_as) values
+ ('50000000-0000-0000-0000-000000000c48', '70000000-0000-0000-0000-000000000c48', auth.uid(),
+  '[{"kind":"labor","description":"Faucet","qty":1,"price":300}]', 'draft', '{"job":"Made up"}');
+select pg_temp.act(null); reset role;
+create temp table r14a as select sent_as from public.invoices where id = '50000000-0000-0000-0000-000000000c48';
+select pg_temp.act('00000000-0000-0000-0000-0000000008a1');
+update public.invoices set agreed = 300, status = 'sent', sent_as = '{"job":"Made up"}' where id = '50000000-0000-0000-0000-000000000c48';
+select pg_temp.act(null); reset role;
+create temp table r14b as select sent_as from public.invoices where id = '50000000-0000-0000-0000-000000000c48';
+-- later: the client accepts a new quote with another title, the visit moves, the pro is renamed
+set session_replication_role = replica;
+insert into public.quotes (id, conversation_id, pro_id, client_id, service_id, title, lines, total, status, version, decided_at) values
+ ('30000000-0000-0000-0000-000000000c49', '40000000-0000-0000-0000-0000000008f1', '00000000-0000-0000-0000-0000000008a1',
+  '00000000-0000-0000-0000-0000000008c1', 'faucet-replacement', 'Kitchen faucet and sink replacement', '[{"kind":"labor","label":"Work","amount":300}]',
+  300, 'accepted', 1, now());
+update public.quotes set booking_id = '70000000-0000-0000-0000-000000000c48' where id = '30000000-0000-0000-0000-000000000c49';
+update public.bookings set quote_id = '30000000-0000-0000-0000-000000000c49', starts_at = pg_temp.slot(12, 10), address = '49 Moved St'
+ where id = '70000000-0000-0000-0000-000000000c48';
+update public.pros set display_name = 'Law Pro Renamed' where id = '00000000-0000-0000-0000-0000000008a1';
+set session_replication_role = origin;
+select pg_temp.ok((select sent_as is null from r14a)
+  and (select sent_as->>'job' = 'Kitchen faucet replacement' and sent_as->>'from' = 'Law Pro' and sent_as->>'tech' = 'Law Pro'
+         and sent_as->>'biz' is null and sent_as->>'bill' = 'Lee Client' and sent_as->>'address' = '48 Snapshot St'
+         and (sent_as->>'visit')::timestamptz = pg_temp.slot(11, 10) from r14b)
+  and (select i.sent_as = r14b.sent_as from public.invoices i, r14b where i.id = '50000000-0000-0000-0000-000000000c48')
+  and public.invoice_job_title('70000000-0000-0000-0000-000000000c48') = 'Kitchen faucet and sink replacement',
+  'a sent invoice keeps the names it was sent with (job, sender, technician, client, address, visit); a draft keeps none and the writer cannot set them (0076)');
+-- a reminder about it comes from the name it was sent with, as its page shows, not the pro's new name (Codex Part 6
+-- review 16)
+select pg_temp.ok((select public.invoice_from_name(i) = 'Law Pro' from public.invoices i where i.id = '50000000-0000-0000-0000-000000000c48'),
+  'a reminder about a sent invoice names the sender it was sent with, not the new name (0076)');
+set session_replication_role = replica;
+update public.pros set display_name = 'Law Pro' where id = '00000000-0000-0000-0000-0000000008a1';
+set session_replication_role = origin;
+-- Hiding a review from the admin page is one step: the review is hidden, leaves the queue of suspicious patterns, and
+-- its open reports are closed, all or nothing; only an admin can do it (0077).
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-000000000c45', 'c45@x', '{"full_name":"Hal Five"}');
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, client_confirmed_at, done_at) values
+ ('70000000-0000-0000-0000-000000000c45', '00000000-0000-0000-0000-000000000c45', '00000000-0000-0000-0000-0000000008a1',
+  'faucet-replacement', 'done', 'client', now() - interval '9 days', now() - interval '8 days', now() - interval '9 days');
+set session_replication_role = origin;
+insert into public.reviews (id, booking_id, client_id, pro_id, overall, publish_at) values ('71000000-0000-0000-0000-000000000c45',
+  '70000000-0000-0000-0000-000000000c45', '00000000-0000-0000-0000-000000000c45', '00000000-0000-0000-0000-0000000008a1', 1, now() - interval '1 day');
+set session_replication_role = replica;
+update public.reviews set needs_review = true, weight_by_admin = false where id = '71000000-0000-0000-0000-000000000c45';
+insert into public.review_reports (review_id, reporter_id, reason) values
+ ('71000000-0000-0000-0000-000000000c45', '00000000-0000-0000-0000-0000000008a1', 'not_a_customer'),
+ ('71000000-0000-0000-0000-000000000c45', '00000000-0000-0000-0000-0000000008c2', 'other');
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-0000000008a1');
+do $$ begin
+  perform public.admin_review_hide('71000000-0000-0000-0000-000000000c45');
+  raise exception 'FAIL: a pro hid a review through the admin step';
+exception when others then if sqlerrm not like 'not allowed%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-0000000000ad');
+select public.admin_review_hide('71000000-0000-0000-0000-000000000c45');
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select hidden and not needs_review and weight_by_admin from public.reviews where id = '71000000-0000-0000-0000-000000000c45')
+  and (select count(*) = 2 and bool_and(status = 'upheld') from public.review_reports where review_id = '71000000-0000-0000-0000-000000000c45')
+  and not has_function_privilege('anon', 'public.admin_review_hide(uuid, bigint)', 'EXECUTE'),
+  'hiding a review from the admin page is one step: hidden, out of the queue, its open reports closed; an admin''s step only (0077)');
+-- A report sent afterwards (from a page opened before the hide) is not taken: the hidden review stays out of the
+-- admin's queue of reports (0077).
+select pg_temp.act('00000000-0000-0000-0000-0000000008a1');
+do $$ begin
+  insert into public.review_reports (review_id, reporter_id, reason) values ('71000000-0000-0000-0000-000000000c45', auth.uid(), 'abuse');
+  raise exception 'FAIL: a report about a hidden review was taken';
+exception when others then if sqlerrm not like 'review hidden%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok((select count(*) = 0 from public.review_reports where review_id = '71000000-0000-0000-0000-000000000c45' and status = 'open'),
+  'a report about a review the moderator already hid is not taken: the review stays out of the queue of reports (0077)');
+-- Each email carries the numbers of its notes, so the site gives the mail service the same key when it is sent again:
+-- an email right away the number of its note, a summary the numbers of its notes (0080).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000c41', 'c41@x'), ('00000000-0000-0000-0000-000000000c42', 'c42@x'),
+  ('00000000-0000-0000-0000-000000000c43', 'c43@x'), ('00000000-0000-0000-0000-000000000c44', 'c44@x');
+-- the second one runs an office (the notes to the office below go to its owner)
+set session_replication_role = replica;
+insert into public.companies (id, slug, name, trade, owner_id, status, license_no) values
+ ('10000000-0000-0000-0000-000000000c42', 'c42-co', 'Charlie Office', 'plumbing', '00000000-0000-0000-0000-000000000c42', 'verified', '1049993');
+insert into public.company_members (company_id, profile_id, role) values ('10000000-0000-0000-0000-000000000c42', '00000000-0000-0000-0000-000000000c42', 'owner');
+set session_replication_role = origin;
+insert into public.app_config (key, value) values ('notify_url', 'http://site.test/api/notify'), ('notify_secret', 'test-secret')
+  on conflict (key) do update set value = excluded.value;
+select public.notify('00000000-0000-0000-0000-000000000c41', 'Your visit is confirmed for Monday at 9:00 AM.', '/orders/70000000-0000-0000-0000-000000000c41');
+select pg_temp.ok((select t.body->'ids' = jsonb_build_array(n.id) from net.test_mail t join public.notifications n on t.id = n.email_req
+                    where n.user_id = '00000000-0000-0000-0000-000000000c41'),
+  'an email right away carries the number of its note (0080)');
+update public.profiles set quiet_from = extract(hour from now() at time zone 'America/Los_Angeles')::smallint,
+  quiet_to = ((extract(hour from now() at time zone 'America/Los_Angeles')::int + 1) % 24)::smallint where id = '00000000-0000-0000-0000-000000000c41';
+select public.notify('00000000-0000-0000-0000-000000000c41', 'Your visit is moved.', '/orders/70000000-0000-0000-0000-000000000c42');
+select public.notify('00000000-0000-0000-0000-000000000c41', 'Your pro is on the way.', '/orders/70000000-0000-0000-0000-000000000c43');
+update public.profiles set quiet_from = null, quiet_to = null where id = '00000000-0000-0000-0000-000000000c41';
+select public.email_catchup();
+select pg_temp.ok((select t.body ? 'items' and t.body->'ids' = (select jsonb_agg(id order by created_at, id) from public.notifications
+                     where user_id = '00000000-0000-0000-0000-000000000c41' and link <> '/orders/70000000-0000-0000-0000-000000000c41')
+                   from net.test_mail t where t.body->>'to' = 'c41@x' order by t.id desc limit 1),
+  'a summary carries the numbers of its notes (0080)');
+-- Two requests to the office share its page: a newer one emailed on its own does not stand in for an older one that
+-- waited (the summary still carries it), nor for one to be sent again (0080).
+update public.profiles set quiet_from = extract(hour from now() at time zone 'America/Los_Angeles')::smallint,
+  quiet_to = ((extract(hour from now() at time zone 'America/Los_Angeles')::int + 1) % 24)::smallint where id = '00000000-0000-0000-0000-000000000c42';
+select public.notify('00000000-0000-0000-0000-000000000c42', 'New visit request: assign a technician.', '/business');
+update public.profiles set quiet_from = null, quiet_to = null where id = '00000000-0000-0000-0000-000000000c42';
+select public.notify('00000000-0000-0000-0000-000000000c42', 'New booking for your technician.', '/business');
+insert into net._http_response (id, status_code) select email_req, 200 from public.notifications
+  where user_id = '00000000-0000-0000-0000-000000000c42' and email_req is not null;
+create temp table m14a as select max(id) as last from net.test_mail;
+select public.email_catchup();
+select pg_temp.ok((select count(*) = 1 from net.test_mail where id > (select last from m14a) and body->>'to' = 'c42@x'
+                     and body->'items'->0->>'body' = 'New visit request: assign a technician.'),
+  'a newer request to the office emailed on its own does not stand in for an older one that waited: the summary carries it (0080)');
+select public.notify('00000000-0000-0000-0000-000000000c42', 'Client accepted the technician change.', '/business');
+insert into net._http_response (id, status_code) select email_req, 502 from public.notifications
+  where user_id = '00000000-0000-0000-0000-000000000c42' and body = 'Client accepted the technician change.';
+select public.notify('00000000-0000-0000-0000-000000000c42', 'Client kept their technician.', '/business');
+insert into net._http_response (id, status_code) select email_req, 200 from public.notifications
+  where user_id = '00000000-0000-0000-0000-000000000c42' and body = 'Client kept their technician.';
+create temp table m14b as select max(id) as last from net.test_mail;
+select public.email_catchup();
+select pg_temp.ok((select count(*) = 1 from net.test_mail where id > (select last from m14b) and body->>'to' = 'c42@x'
+                     and body->>'body' = 'Client accepted the technician change.')
+  and (select email_tries = 2 from public.notifications where user_id = '00000000-0000-0000-0000-000000000c42' and body = 'Client accepted the technician change.'),
+  'an email to the office the mail service refused is sent again, although a newer note about another request went out (0080)');
+-- An email sent again goes on its own and as it was: not joined to the summary of notes that waited meanwhile, whose
+-- numbers would give it another key (0080).
+select public.notify('00000000-0000-0000-0000-000000000c43', 'Your visit is confirmed for Tuesday at 1:00 PM.', '/orders/70000000-0000-0000-0000-000000000c44');
+insert into net._http_response (id, status_code) select email_req, 502 from public.notifications where user_id = '00000000-0000-0000-0000-000000000c43';
+set session_replication_role = replica;
+insert into public.notifications (user_id, body, link, email_wait) values
+ ('00000000-0000-0000-0000-000000000c43', 'Your pro is on the way.', '/orders/70000000-0000-0000-0000-000000000c45', true);
+set session_replication_role = origin;
+create temp table m14c as select max(id) as last from net.test_mail;
+select public.email_catchup();
+select pg_temp.ok((select count(*) = 2 from net.test_mail where id > (select last from m14c) and body->>'to' = 'c43@x')
+  and (select count(*) = 1 from net.test_mail t where t.id > (select last from m14c) and t.body->>'to' = 'c43@x'
+         and t.body->>'body' like 'Your visit is confirmed%'
+         and t.body->'ids' = (select jsonb_build_array(id) from public.notifications where user_id = '00000000-0000-0000-0000-000000000c43' and body like 'Your visit is confirmed%'))
+  and (select count(*) = 1 from net.test_mail t where t.id > (select last from m14c) and t.body->>'to' = 'c43@x'
+         and t.body->'ids' = (select jsonb_build_array(id) from public.notifications where user_id = '00000000-0000-0000-0000-000000000c43' and body = 'Your pro is on the way.')),
+  'an email sent again goes on its own with the same note, not joined to the summary of the notes that waited (0080)');
+-- A summary the mail service refused is sent again with the same notes, as one email; not once one of them was read
+-- (the person was on the site), nor more than 23 hours after its last try (the mail service keeps a key for a day) (0080).
+set session_replication_role = replica;
+insert into public.notifications (user_id, body, link, email_wait) values
+ ('00000000-0000-0000-0000-000000000c44', 'Your visit is moved.', '/orders/70000000-0000-0000-0000-000000000c46', true),
+ ('00000000-0000-0000-0000-000000000c44', 'Your visit is confirmed for Friday at 2:00 PM.', '/orders/70000000-0000-0000-0000-000000000c47', true);
+set session_replication_role = origin;
+select public.email_catchup();
+insert into net._http_response (id, status_code) select distinct email_req, 502 from public.notifications
+  where user_id = '00000000-0000-0000-0000-000000000c44' and email_req is not null;
+create temp table m14d as select max(id) as last from net.test_mail;
+select public.email_catchup();
+select pg_temp.ok((select count(*) = 1 from net.test_mail t where t.id > (select last from m14d) and t.body->>'to' = 'c44@x'
+         and t.body->'ids' = (select jsonb_agg(id order by created_at, id) from public.notifications where user_id = '00000000-0000-0000-0000-000000000c44'))
+  and (select bool_and(email_tries = 2) and count(distinct email_req) = 1 from public.notifications where user_id = '00000000-0000-0000-0000-000000000c44'),
+  'a summary the mail service refused is sent again with the same notes, as one email (0080)');
+insert into net._http_response (id, status_code) select distinct email_req, 502 from public.notifications
+  where user_id = '00000000-0000-0000-0000-000000000c44' and email_req not in (select id from net._http_response);
+update public.notifications set read_at = now() where user_id = '00000000-0000-0000-0000-000000000c44' and body = 'Your visit is moved.';
+create temp table m14e as select max(id) as last from net.test_mail;
+select public.email_catchup();
+select pg_temp.ok((select count(*) = 0 from net.test_mail t where t.id > (select last from m14e) and t.body->>'to' = 'c44@x'),
+  'an email one of whose notes was read meanwhile is not sent again (0080)');
+-- its last try was an hour ago, its first 24 hours ago
+update public.notifications set read_at = null, email_at = now() - interval '1 hour', email_first = now() - interval '24 hours'
+ where user_id = '00000000-0000-0000-0000-000000000c44';
+select public.email_catchup();
+select pg_temp.ok((select count(*) = 0 from net.test_mail t where t.id > (select last from m14e) and t.body->>'to' = 'c44@x')
+  and (select bool_and(email_tries = 2) from public.notifications where user_id = '00000000-0000-0000-0000-000000000c44'),
+  'an email is not sent again more than 23 hours after its first try, although its last try was an hour ago: the mail service keeps its key for a day from the first (0080)');
+-- An email the mail service refused just before the person's quiet hours is still sent again after them, although
+-- pg_net keeps its answers only 6 hours and has let this one go by then (0080).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000c4a', 'c4a@x');
+select public.notify('00000000-0000-0000-0000-000000000c4a', 'Your visit is confirmed for Monday at 9:00 AM.', '/orders/70000000-0000-0000-0000-000000000c4a');
+insert into net._http_response (id, status_code) select email_req, 502 from public.notifications where user_id = '00000000-0000-0000-0000-000000000c4a';
+update public.profiles set quiet_from = extract(hour from now() at time zone 'America/Los_Angeles')::smallint,
+  quiet_to = ((extract(hour from now() at time zone 'America/Los_Angeles')::int + 2) % 24)::smallint where id = '00000000-0000-0000-0000-000000000c4a';
+create temp table m14f as select max(id) as last,
+  (select email_first from public.notifications where user_id = '00000000-0000-0000-0000-000000000c4a') as first from net.test_mail;
+select public.email_catchup();
+delete from net._http_response where id in (select email_req from public.notifications where user_id = '00000000-0000-0000-0000-000000000c4a');
+update public.profiles set quiet_from = null, quiet_to = null where id = '00000000-0000-0000-0000-000000000c4a';
+select public.email_catchup();
+select pg_temp.ok((select count(*) = 1 from net.test_mail t where t.id > (select last from m14f) and t.body->>'to' = 'c4a@x'
+         and t.body->'ids' = (select jsonb_agg(id) from public.notifications where user_id = '00000000-0000-0000-0000-000000000c4a'))
+  and (select email_tries = 2 and not email_redo and not email_wait and email_first = (select first from m14f)
+         from public.notifications where user_id = '00000000-0000-0000-0000-000000000c4a'),
+  'an email the mail service refused just before the quiet hours is sent again after them, although pg_net keeps its answers only 6 hours (0080)');
+-- An email to send again is checked again at the person's turn: while the upkeep was sending another person's summary,
+-- the visit was cancelled and that email went out, so the failed "Visit confirmed" is not sent after it (0080).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000c4b', 'c4b@x'), ('00000000-0000-0000-0000-000000000c4c', 'c4c@x');
+set session_replication_role = replica;
+insert into public.notifications (user_id, body, link, email_wait, created_at) values
+ ('00000000-0000-0000-0000-000000000c4b', 'Your pro is on the way.', '/orders/70000000-0000-0000-0000-000000000c4b', true, now() - interval '20 minutes');
+set session_replication_role = origin;
+select public.notify('00000000-0000-0000-0000-000000000c4c', 'Your visit is confirmed for Wednesday at 10:00 AM.', '/orders/70000000-0000-0000-0000-000000000c4c');
+insert into net._http_response (id, status_code) select email_req, 502 from public.notifications where user_id = '00000000-0000-0000-0000-000000000c4c';
+create temp table m15a as select max(id) as last from net.test_mail;
+-- the stand-in for pg_net: as the first person's summary goes out, the second person's visit is cancelled
+create or replace function net.http_post(url text, body jsonb default '{}'::jsonb, params jsonb default '{}'::jsonb,
+  headers jsonb default '{}'::jsonb, timeout_milliseconds int default 5000) returns bigint
+language plpgsql as $$
+declare i bigint;
+begin
+  insert into net.test_mail (body) values (body) returning id into i;
+  if body->>'to' = 'c4b@x' then
+    perform public.notify('00000000-0000-0000-0000-000000000c4c', 'Your visit was cancelled.', '/orders/70000000-0000-0000-0000-000000000c4c');
+  end if;
+  return i;
+end $$;
+select public.email_catchup();
+create or replace function net.http_post(url text, body jsonb default '{}'::jsonb, params jsonb default '{}'::jsonb,
+  headers jsonb default '{}'::jsonb, timeout_milliseconds int default 5000) returns bigint
+language sql as $$ insert into net.test_mail (body) values (body) returning id $$;
+select pg_temp.ok((select count(*) = 1 from net.test_mail t where t.id > (select last from m15a) and t.body->>'to' = 'c4b@x')
+  and (select string_agg(t.body->>'body', ' | ' order by t.id) = 'Your visit was cancelled.' from net.test_mail t
+        where t.id > (select last from m15a) and t.body->>'to' = 'c4c@x'),
+  'an email to send again is checked again at the person''s turn: the cancellation that went out meanwhile stands in for the failed confirmation (0080)');
+-- A manager taken off the team while a note waited for the end of the quiet hours, or while an email to the office
+-- waited to be sent again, gets neither: the client's name in the office chat and the office's news go to the people
+-- who still run the office (the owner gets the chat message) (Codex Part 6 review 16), even when the manager runs
+-- another company's office by then (Codex Part 6 review 17). The notes here escaped the tidying that comes with the
+-- removal, as a note written in that very moment can (Codex Part 6 review 19).
+insert into auth.users (id, email, raw_user_meta_data) values
+ ('00000000-0000-0000-0000-000000000c4d', 'c4d@x', '{"full_name":"Dana Client"}'), ('00000000-0000-0000-0000-000000000c4e', 'c4e@x', '{}'),
+ ('00000000-0000-0000-0000-000000000c4f', 'c4f@x', '{}');
+set session_replication_role = replica;
+insert into public.companies (id, slug, name, trade, owner_id, status, license_no) values
+ ('10000000-0000-0000-0000-000000000c4d', 'c4d-co', 'Delta Office', 'plumbing', '00000000-0000-0000-0000-000000000c4e', 'verified', '1049992');
+insert into public.company_members (company_id, profile_id, role) values
+ ('10000000-0000-0000-0000-000000000c4d', '00000000-0000-0000-0000-000000000c4e', 'owner'),
+ ('10000000-0000-0000-0000-000000000c4d', '00000000-0000-0000-0000-000000000c4f', 'manager');
+insert into public.conversations (id, client_id, company_id) values
+ ('40000000-0000-0000-0000-000000000c4d', '00000000-0000-0000-0000-000000000c4d', '10000000-0000-0000-0000-000000000c4d');
+set session_replication_role = origin;
+select public.notify('00000000-0000-0000-0000-000000000c4f', 'New visit request: assign a technician.', '/business');
+insert into net._http_response (id, status_code) select email_req, 502 from public.notifications where user_id = '00000000-0000-0000-0000-000000000c4f';
+update public.profiles set quiet_from = extract(hour from now() at time zone 'America/Los_Angeles')::smallint,
+  quiet_to = ((extract(hour from now() at time zone 'America/Los_Angeles')::int + 1) % 24)::smallint
+ where id in ('00000000-0000-0000-0000-000000000c4e', '00000000-0000-0000-0000-000000000c4f');
+select public.notify(u, 'New message from Dana C.', '/messages/40000000-0000-0000-0000-000000000c4d')
+  from unnest(array['00000000-0000-0000-0000-000000000c4e', '00000000-0000-0000-0000-000000000c4f']::uuid[]) u;
+update public.profiles set quiet_from = null, quiet_to = null
+ where id in ('00000000-0000-0000-0000-000000000c4e', '00000000-0000-0000-0000-000000000c4f');
+set session_replication_role = replica;
+delete from public.company_members where company_id = '10000000-0000-0000-0000-000000000c4d' and profile_id = '00000000-0000-0000-0000-000000000c4f';
+set session_replication_role = origin;
+insert into public.company_members (company_id, profile_id, role) values ('10000000-0000-0000-0000-000000000c42', '00000000-0000-0000-0000-000000000c4f', 'manager');
+create temp table m16a as select max(id) as last from net.test_mail;
+select public.email_catchup();
+select pg_temp.ok((select count(*) = 1 from net.test_mail t where t.id > (select last from m16a) and t.body->>'to' = 'c4e@x'
+                     and t.body->'items'->0->>'body' = 'New message from Dana C.')
+  and (select count(*) = 0 from net.test_mail t cross join lateral jsonb_array_elements(coalesce(t.body->'items', jsonb_build_array(t.body))) it
+        where t.id > (select last from m16a) and t.body->>'to' = 'c4f@x' and it->>'body' = 'New message from Dana C.')
+  and (select not email_wait from public.notifications where user_id = '00000000-0000-0000-0000-000000000c4f' and body = 'New message from Dana C.'),
+  'a chat message that waited for the end of the quiet hours is not emailed to a manager taken off the team meanwhile; the owner gets it (0080)');
+select pg_temp.ok((select count(*) = 0 from net.test_mail t where t.id > (select last from m16a) and t.body->>'to' = 'c4f@x')
+  and (select email_tries = 1 and not email_redo from public.notifications
+        where user_id = '00000000-0000-0000-0000-000000000c4f' and body = 'New visit request: assign a technician.'),
+  'an email to the office the mail service refused is not sent again to a manager taken off the team meanwhile, now the manager of another company (0080)');
+-- People who turned emails off after the mail service refused theirs do not keep their place in the line: 200 of them
+-- (the most the upkeep takes in a run) would otherwise be picked first each run and never sent, while the person after
+-- them waits until the 23 hours are over (Codex Part 6 review 16).
+select public.email_catchup();
+insert into auth.users (id, email)
+  select ('00000000-0000-0000-0000-0000000c5' || lpad(to_hex(k), 3, '0'))::uuid, 'c5' || lpad(to_hex(k), 3, '0') || '@x' from generate_series(0, 199) k
+  union all select '00000000-0000-0000-0000-0000000c5fff', 'c5fff@x';
+update public.profiles set email_notify = false
+ where id in (select ('00000000-0000-0000-0000-0000000c5' || lpad(to_hex(k), 3, '0'))::uuid from generate_series(0, 199) k);
+set session_replication_role = replica;
+insert into public.notifications (user_id, body, link, emailed, email_req, email_at, email_first, email_tries, email_redo)
+  select p.id, 'Your visit is confirmed for Friday at 8:00 AM.', '/orders/70000000-0000-0000-0000-' || substr(p.id::text, 25),
+         true, 990000000 + row_number() over (order by p.id), now() - interval '10 minutes', now() - interval '10 minutes', 1, true
+    from public.profiles p where p.id::text like '00000000-0000-0000-0000-0000000c5%';
+set session_replication_role = origin;
+create temp table m16b as select max(id) as last from net.test_mail;
+select public.email_catchup();
+select pg_temp.ok((select count(*) = 1 from net.test_mail t where t.id > (select last from m16b) and t.body->>'to' = 'c5fff@x'
+                     and t.body->'ids' = (select jsonb_agg(id) from public.notifications where user_id = '00000000-0000-0000-0000-0000000c5fff'))
+  and (select count(*) = 0 from net.test_mail t where t.id > (select last from m16b) and t.body->>'to' like 'c5%' and t.body->>'to' <> 'c5fff@x')
+  and (select count(*) = 0 from public.notifications where user_id::text like '00000000-0000-0000-0000-0000000c5%' and email_redo),
+  'people who turned emails off do not hold up the emails to send again: their marks are let go, the person after them gets theirs (0080)');
+-- Nor people with no address to send to, run after run: pg_net keeps the error answers for hours, and each run would
+-- mark their emails to send again and pick them first (Codex Part 6 review 17). The person after them gets theirs.
+insert into auth.users (id, email)
+  select ('00000000-0000-0000-0000-0000000c6' || lpad(to_hex(k), 3, '0'))::uuid, null from generate_series(0, 199) k
+  union all select '00000000-0000-0000-0000-0000000c6fff', 'c6fff@x';
+set session_replication_role = replica;
+insert into public.notifications (user_id, body, link, emailed, email_req, email_at, email_first, email_tries)
+  select p.id, 'Your visit is confirmed for Friday at 8:00 AM.', '/orders/70000000-0000-0000-0000-' || substr(p.id::text, 25),
+         true, 991000000 + row_number() over (order by p.id), now() - interval '10 minutes', now() - interval '10 minutes', 1
+    from public.profiles p where p.id::text like '00000000-0000-0000-0000-0000000c6%' and p.id <> '00000000-0000-0000-0000-0000000c6fff';
+set session_replication_role = origin;
+insert into net._http_response (id, status_code)
+  select email_req, 502 from public.notifications where user_id::text like '00000000-0000-0000-0000-0000000c6%';
+select public.email_catchup();
+-- the person after them: their email fails between two runs
+select public.notify('00000000-0000-0000-0000-0000000c6fff', 'Your visit is confirmed for Friday at 8:00 AM.', '/orders/70000000-0000-0000-0000-0000000c6fff');
+insert into net._http_response (id, status_code) select email_req, 502 from public.notifications where user_id = '00000000-0000-0000-0000-0000000c6fff';
+create temp table m17a as select max(id) as last from net.test_mail;
+select public.email_catchup();
+select pg_temp.ok((select count(*) = 1 from net.test_mail t where t.id > (select last from m17a) and t.body->>'to' = 'c6fff@x'
+                     and t.body->'ids' = (select jsonb_agg(id) from public.notifications where user_id = '00000000-0000-0000-0000-0000000c6fff'))
+  and (select count(*) = 0 from public.notifications where user_id::text like '00000000-0000-0000-0000-0000000c6%' and email_redo),
+  'people with no address to send to do not hold up the emails to send again, run after run: the person after them gets theirs (0080)');
+-- Nor a manager taken off the team in the very moment a note to the office, about the office's chat or about a client's
+-- "I've paid" was written: the note asks, as it is written, whether its person can still open what it is about, and is
+-- not written when they cannot (here the notes name Delta Office, which c4f left for Charlie Office, and an invoice aa4
+-- can no longer mark paid). A note to the office for a person who runs no office is not written either, so it does not
+-- go out after their quiet hours once they run one (Codex Part 6 reviews 18, 19).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000c70', 'c70@x');
+create temp table m18a as select (select max(id) from net.test_mail) as last, (select max(id) from public.notifications) as note;
+insert into public.notifications (user_id, body, link, company_id) values
+ ('00000000-0000-0000-0000-000000000c4f', 'New booking for your technician.', '/business', '10000000-0000-0000-0000-000000000c4d'),
+ ('00000000-0000-0000-0000-000000000c4f', 'New message from Dana C.', '/messages/40000000-0000-0000-0000-000000000c4d', null),
+ ('00000000-0000-0000-0000-000000000aa4', 'Lee C. says they paid invoice 7 ($50.00) in cash. Check and mark it paid.',
+  '/invoice/50000000-0000-0000-0000-000000000aa4', null);
+select pg_temp.ok((select count(*) = 0 from net.test_mail t where t.id > (select last from m18a) and t.body->>'to' in ('c4f@x', 'aa4@x'))
+  and (select count(*) = 0 from public.notifications
+        where user_id in ('00000000-0000-0000-0000-000000000c4f', '00000000-0000-0000-0000-000000000aa4') and id > (select note from m18a)),
+  'a note to the office, about its chat or about a client''s "I''ve paid" is neither written nor emailed for a manager taken off the team in that very moment (0080)');
+update public.profiles set quiet_from = extract(hour from now() at time zone 'America/Los_Angeles')::smallint,
+  quiet_to = ((extract(hour from now() at time zone 'America/Los_Angeles')::int + 1) % 24)::smallint
+ where id = '00000000-0000-0000-0000-000000000c70';
+select public.notify('00000000-0000-0000-0000-000000000c70', 'New visit request: assign a technician.', '/business');
+update public.profiles set quiet_from = null, quiet_to = null where id = '00000000-0000-0000-0000-000000000c70';
+insert into public.company_members (company_id, profile_id, role) values ('10000000-0000-0000-0000-000000000c4d', '00000000-0000-0000-0000-000000000c70', 'manager');
+select public.email_catchup();
+select pg_temp.ok((select count(*) = 0 from net.test_mail t where t.id > (select last from m18a) and t.body->>'to' = 'c70@x')
+  and (select count(*) = 0 from public.notifications where user_id = '00000000-0000-0000-0000-000000000c70'),
+  'a note to the office for a person who runs no office is not written, so it does not go out after their quiet hours once they run one (0080)');
+-- A note to the office with no company (one written before this change) is not emailed later either, not even to
+-- someone who runs an office now; its wait ends (Codex Part 6 review 19).
+set session_replication_role = replica;
+insert into public.notifications (user_id, body, link, email_wait) values
+ ('00000000-0000-0000-0000-000000000c70', 'New visit request: assign a technician.', '/business', true);
+set session_replication_role = origin;
+create temp table m19a as select max(id) as last from net.test_mail;
+select public.email_catchup();
+select pg_temp.ok((select count(*) = 0 from net.test_mail t where t.id > (select last from m19a) and t.body->>'to' = 'c70@x')
+  and (select count(*) = 1 and bool_and(company_id is null and not email_wait) from public.notifications
+        where user_id = '00000000-0000-0000-0000-000000000c70'),
+  'a note to the office with no company is not emailed later, not even to someone who runs an office now; its wait ends (0080)');
+-- A manager taken off the team loses the notes about the office, its chats and its clients' "I've paid": their bell no
+-- longer shows the clients' names nor counts these notes; a chat they are in as its client, and their other notes, stay.
+-- The "I've paid" goes on to the owner first (0076) (Codex Part 6 review 19).
+set session_replication_role = replica;
+insert into public.conversations (id, client_id, company_id) values
+ ('40000000-0000-0000-0000-000000000c70', '00000000-0000-0000-0000-000000000c70', '10000000-0000-0000-0000-000000000c4d');
+insert into public.bookings (id, client_id, company_id, service_id, status, chosen_by, price_estimate, starts_at, done_at) values
+ ('70000000-0000-0000-0000-000000000c70', '00000000-0000-0000-0000-000000000c4d', '10000000-0000-0000-0000-000000000c4d', 'faucet-replacement',
+  'done', 'office', 50, now() - interval '2 days', now() - interval '2 days');
+insert into public.invoices (id, number, booking_id, client_id, company_id, created_by, items, total, status, client_paid_at, client_paid_how) values
+ ('50000000-0000-0000-0000-000000000c70', 'NF-C70', '70000000-0000-0000-0000-000000000c70', '00000000-0000-0000-0000-000000000c4d',
+  '10000000-0000-0000-0000-000000000c4d', '00000000-0000-0000-0000-000000000c70', '[{"kind":"labor","description":"Fix","qty":1,"price":50}]', 50,
+  'sent', now(), 'cash');
+set session_replication_role = origin;
+select public.notify('00000000-0000-0000-0000-000000000c70', v.body, v.link) from (values
+  ('New booking for your technician.', '/business'),
+  ('New message from Dana C.', '/messages/40000000-0000-0000-0000-000000000c4d'),
+  ('New message from Delta Office.', '/messages/40000000-0000-0000-0000-000000000c70'),
+  ('Dana C. says they paid invoice NF-C70 ($50.00) in cash. Check and mark it paid.', '/invoice/50000000-0000-0000-0000-000000000c70'),
+  ('Your profile is live.', '/account')) v(body, link);
+create temp table m19b as select count(*) as n from public.notifications where user_id = '00000000-0000-0000-0000-000000000c70';
+delete from public.company_members where company_id = '10000000-0000-0000-0000-000000000c4d' and profile_id = '00000000-0000-0000-0000-000000000c70';
+select pg_temp.ok((select n = 6 from m19b)
+  and (select array_agg(link order by link) = array['/account', '/messages/40000000-0000-0000-0000-000000000c70']
+         from public.notifications where user_id = '00000000-0000-0000-0000-000000000c70')
+  and (select count(*) = 1 from public.notifications where user_id = '00000000-0000-0000-0000-000000000c4e'
+         and link = '/invoice/50000000-0000-0000-0000-000000000c70' and body like 'Dana C. says they paid invoice NF-C70 %'),
+  'a manager taken off the team loses the notes about the office, its chats and its clients'' "I''ve paid" (the owner gets that); a chat they are in as its client and their other notes stay (0080)');
+-- A client's "I've paid" waiting for the end of quiet hours for a manager taken off the team meanwhile (one that escaped
+-- the tidying, written in that very moment) is not emailed, as they can no longer mark it paid; its wait ends (Codex
+-- Part 6 review 20).
+set session_replication_role = replica;
+insert into public.notifications (user_id, body, link, email_wait) values
+ ('00000000-0000-0000-0000-000000000c4f', 'Dana C. says they paid invoice NF-C70 ($50.00) in cash. Check and mark it paid.',
+  '/invoice/50000000-0000-0000-0000-000000000c70', true);
+set session_replication_role = origin;
+create temp table m20a as select max(id) as last from net.test_mail;
+select public.email_catchup();
+select pg_temp.ok((select count(*) = 0 from net.test_mail t where t.id > (select last from m20a) and t.body->>'to' = 'c4f@x')
+  and (select count(*) = 1 and bool_and(not email_wait) from public.notifications
+        where user_id = '00000000-0000-0000-0000-000000000c4f' and link = '/invoice/50000000-0000-0000-0000-000000000c70'),
+  'a client''s "I''ve paid" that waited for a manager taken off the team meanwhile is not emailed; its wait ends (0080)');
+-- An email that carried a note its person can no longer open is not sent again without it: the mail service may have
+-- delivered it, and the same email with fewer notes would be another email, with another key (Codex Part 6 review 20).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000c71', 'c71@x');
+insert into public.company_members (company_id, profile_id, role) values ('10000000-0000-0000-0000-000000000c4d', '00000000-0000-0000-0000-000000000c71', 'manager');
+update public.profiles set quiet_from = extract(hour from now() at time zone 'America/Los_Angeles')::smallint,
+  quiet_to = ((extract(hour from now() at time zone 'America/Los_Angeles')::int + 1) % 24)::smallint
+ where id = '00000000-0000-0000-0000-000000000c71';
+select public.notify('00000000-0000-0000-0000-000000000c71', 'New visit request: assign a technician.', '/business');
+select public.notify('00000000-0000-0000-0000-000000000c71', 'Your visit is confirmed for Friday at 8:00 AM.', '/orders/70000000-0000-0000-0000-000000000c71');
+update public.profiles set quiet_from = null, quiet_to = null where id = '00000000-0000-0000-0000-000000000c71';
+select public.email_catchup();
+insert into net._http_response (id, status_code) select distinct email_req, 502 from public.notifications where user_id = '00000000-0000-0000-0000-000000000c71';
+delete from public.company_members where company_id = '10000000-0000-0000-0000-000000000c4d' and profile_id = '00000000-0000-0000-0000-000000000c71';
+create temp table m20b as select max(id) as last from net.test_mail;
+select public.email_catchup();
+select pg_temp.ok((select count(*) = 1 from net.test_mail t where t.id <= (select last from m20b) and t.body->>'to' = 'c71@x'
+                     and jsonb_array_length(t.body->'ids') = 2)
+  and (select count(*) = 0 from net.test_mail t where t.id > (select last from m20b) and t.body->>'to' = 'c71@x')
+  and (select count(*) = 1 and bool_and(email_cut and not email_redo) from public.notifications
+        where user_id = '00000000-0000-0000-0000-000000000c71'),
+  'an email that carried a note its person can no longer open is not sent again without it (0080)');
+-- A summary of more than 20 notes lists the newest 20 and counts the rest ("And more on the site: 5"); sent again after
+-- the mail service refused it, it says the same: the same notes and the same count (Codex Part 6 review 23).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000c8d', 'c8d@x');
+set session_replication_role = replica;
+insert into public.notifications (user_id, body, link, email_wait, created_at)
+  select '00000000-0000-0000-0000-000000000c8d', 'Your pro is on the way.', '/orders/70000000-0000-0000-0000-' || lpad(to_hex(3328 + k), 12, '0'),
+         true, now() - (30 - k) * interval '1 minute'
+    from generate_series(1, 25) k;
+set session_replication_role = origin;
+create temp table m23 as select max(id) as last from net.test_mail;
+select public.email_catchup();
+insert into net._http_response (id, status_code) select distinct email_req, 502 from public.notifications
+  where user_id = '00000000-0000-0000-0000-000000000c8d' and email_req is not null;
+select public.email_catchup();
+-- (each email checked as a whole: a missing "more" or "ids" fails it, never drops out of the count; the notes listed are
+-- the newest 20, oldest first, the words and links of the same notes in the same order) (Codex Part 6 reviews 24, 25)
+select pg_temp.ok((select count(*) = 2 and count(t.body->'ids') = 2
+                     and bool_and((jsonb_array_length(t.body->'items') = 20 and (t.body->>'more')::int = 5
+                                   and t.body->'ids' = (select jsonb_agg(n.id order by n.created_at, n.id) from (select id, created_at from public.notifications
+                                         where user_id = '00000000-0000-0000-0000-000000000c8d' order by created_at desc, id desc limit 20) n)
+                                   and t.body->'items' = (select jsonb_agg(jsonb_build_object('body', n.body, 'link', coalesce(n.link, '/account')) order by n.created_at, n.id)
+                                         from (select body, link, created_at, id from public.notifications
+                                               where user_id = '00000000-0000-0000-0000-000000000c8d' order by created_at desc, id desc limit 20) n)) is true)
+                   from net.test_mail t where t.id > (select last from m23) and t.body->>'to' = 'c8d@x'),
+  'a summary of 25 notes lists the newest 20 and counts 5 more; sent again after the mail service refused it, it says the same (0080)');
+delete from public.app_config where key in ('notify_url', 'notify_secret');
+-- The site marks a person's notes read through one function (all of them, or one page's), which waits its turn with
+-- the removal of a manager (race 38, the same lock on the person): the caller's own notes only, the named page's alone,
+-- and not for a visitor who is not signed in (Codex Part 6 reviews 21, 22).
+select public.notify('00000000-0000-0000-0000-000000000c71', 'Your visit is confirmed for Monday at 9:00 AM.', '/orders/70000000-0000-0000-0000-000000000c72');
+select public.notify('00000000-0000-0000-0000-000000000c71', 'Your visit is confirmed for Tuesday at 9:00 AM.', '/orders/70000000-0000-0000-0000-000000000c73');
+create temp table m21 as select count(*) as others from public.notifications where user_id <> '00000000-0000-0000-0000-000000000c71' and read_at is null;
+select pg_temp.act('00000000-0000-0000-0000-000000000c71');
+select public.mark_notes_read('/orders/70000000-0000-0000-0000-000000000c72') as one \gset m21_
+select public.mark_notes_read() as rest \gset m21_
+select pg_temp.act(null); reset role;
+select pg_temp.ok(:m21_one = 1 and :m21_rest = 2
+  and (select count(*) = 3 and bool_and(read_at is not null) from public.notifications where user_id = '00000000-0000-0000-0000-000000000c71')
+  and (select count(*) from public.notifications where user_id <> '00000000-0000-0000-0000-000000000c71' and read_at is null) = (select others from m21)
+  and not has_function_privilege('anon', 'public.mark_notes_read(text)', 'EXECUTE'),
+  'marking notes read takes the person''s own notes only, one page''s alone when named; not for a visitor (0080)');
+-- A quote is the pro's answer too: a chat a new client opened while the pro took no new jobs (a quiet chat, 0035) is a
+-- normal chat once the pro sends a quote, so the client's next message reaches the pro (Codex Part 6 review 24).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000c8e', 'c8e@x'), ('00000000-0000-0000-0000-000000000c8f', 'c8f@x');
+set session_replication_role = replica;
+insert into public.pros (id, slug, display_name, trade, status, license_status, accepting)
+  values ('00000000-0000-0000-0000-000000000c8e', 'pro-c8e', 'Pro C8E', 'plumbing', 'verified', 'none', false);
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000000c8f');
+insert into public.conversations (id, client_id, pro_id) values ('40000000-0000-0000-0000-000000000c8e', auth.uid(), '00000000-0000-0000-0000-000000000c8e');
+insert into public.messages (conversation_id, sender_id, body) values ('40000000-0000-0000-0000-000000000c8e', auth.uid(), 'Hello, can you fix a leak?');
+select pg_temp.act(null); reset role;
+create temp table q24 as select (select quiet from public.conversations where id = '40000000-0000-0000-0000-000000000c8e') as quiet,
+  (select count(*) from public.notifications where user_id = '00000000-0000-0000-0000-000000000c8e') as notes;
+select pg_temp.act('00000000-0000-0000-0000-000000000c8e');
+select (public.send_quote('40000000-0000-0000-0000-000000000c8e', 'Fix leak', '[{"kind":"labor","label":"Labor","amount":150}]') is not null)::int as sent \gset q24_
+select pg_temp.act('00000000-0000-0000-0000-000000000c8f');
+insert into public.messages (conversation_id, sender_id, body) values ('40000000-0000-0000-0000-000000000c8e', auth.uid(), 'Does that include parts?');
+select pg_temp.act(null); reset role;
+select pg_temp.ok(:q24_sent = 1 and (select quiet and notes = 0 from q24)
+  and (select not quiet from public.conversations where id = '40000000-0000-0000-0000-000000000c8e')
+  and (select count(*) = 1 from public.notifications where user_id = '00000000-0000-0000-0000-000000000c8e' and link = '/messages/40000000-0000-0000-0000-000000000c8e'),
+  'a quote answers a quiet chat: the client''s next message reaches the pro (0078)');
+-- The table rights are as on the live database (run.sh gives new tables none, as Supabase does now): a signed-in user
+-- writes a note's read mark only, and only reads quotes and the job address (0075, 0074, 0080).
+select pg_temp.ok(not has_column_privilege('authenticated', 'public.notifications', 'body', 'UPDATE')
+  and has_column_privilege('authenticated', 'public.notifications', 'read_at', 'UPDATE')
+  and not has_table_privilege('authenticated', 'public.quotes', 'UPDATE')
+  and not has_table_privilege('authenticated', 'public.quotes', 'INSERT')
+  and not has_table_privilege('authenticated', 'public.booking_address', 'UPDATE')
+  and not has_table_privilege('anon', 'public.app_config', 'SELECT'),
+  'table rights are as on the live database: a note''s read mark only, quotes and job addresses read-only, site settings closed');
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

@@ -1,0 +1,73 @@
+// Invoice sums and words shared by the form (in the browser), the invoice page and the lists. The database computes the
+// same numbers (public.invoice_before): a line is round(qty × price, 2), tax is round(materials × rate / 100, 2), both
+// rounded half away from zero. Here they are integer cents, so the form, the page, the print and the database agree.
+
+export type InvKind = 'labor' | 'material' | 'fee' | 'discount';
+export type InvLine = { kind: InvKind; description: string; qty: number; price: number };
+export const INV_KINDS: InvKind[] = ['labor', 'material', 'fee', 'discount'];
+export const KIND_LABEL: Record<InvKind, string> = { labor: 'Labor', material: 'Material', fee: 'Fee', discount: 'Discount / credit' };
+/** When the invoice is due: on receipt, or so many days after it is sent ("net 7/15/30"). */
+export const DUE_DAYS = [0, 7, 15, 30] as const;
+export const MAX_LINES = 40;
+
+/** At most two decimals (a quantity or a price in dollars and cents). */
+export const twoDecimals = (n: number) => Number.isFinite(n) && Math.abs(n * 100 - Math.round(n * 100)) < 1e-6;
+
+/** A number's digits and how many of them are decimals, exactly as written ("1.125" → ["1125", 3]); null when it is
+ *  written with an exponent (far smaller or bigger than any amount here). */
+function digits(n: number): [string, number] | null {
+  const m = /^(\d+)(?:\.(\d+))?$/.exec(String(Math.abs(n)));
+  return m ? [m[1] + (m[2] ?? ''), (m[2] ?? '').length] : null;
+}
+
+/** One line in cents, with its sign (a discount takes away): quantity times price, rounded to the cent with halves up
+ *  as the database rounds it. The product is worked out digit by digit, so a line saved before quantities were limited
+ *  to cents shows what the database counted (1.125 × $200 is $225.00, not 1.13 × $200) (Codex Part 6 review 13). */
+export function lineCents(l: Pick<InvLine, 'kind' | 'qty' | 'price'>): number {
+  const q = digits(Number(l.qty) || 0), p = digits(Number(l.price) || 0);
+  let c: number;
+  if (q && p) {
+    const a = q[0], b = p[0], r = new Array<number>(a.length + b.length).fill(0);
+    for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) {
+      const v = r[i + j + 1] + (a.charCodeAt(i) - 48) * (b.charCodeAt(j) - 48);
+      r[i + j + 1] = v % 10; r[i + j] += Math.floor(v / 10);
+    }
+    const s = r.join(''); const cut = q[1] + p[1] - 2; // the decimals after the cents
+    c = cut <= 0 ? Number(s) * 10 ** -cut : Number(s.slice(0, s.length - cut) || '0') + (Number(s[s.length - cut]) >= 5 ? 1 : 0);
+  } else {
+    c = Math.round((Math.round((Number(l.qty) || 0) * 100) * Math.round(Math.abs(Number(l.price) || 0) * 100)) / 100);
+  }
+  return l.kind === 'discount' ? -c : c;
+}
+
+/** Subtotal, tax on materials and total, in cents. */
+export function invoiceSums(lines: Pick<InvLine, 'kind' | 'qty' | 'price'>[], rate: number) {
+  let sub = 0, mat = 0;
+  for (const l of lines) { const c = lineCents(l); sub += c; if (l.kind === 'material') mat += c; }
+  const r = Math.round((Number(rate) || 0) * 1000); // the rate has up to 3 decimals (9.375%)
+  const tax = mat > 0 ? Math.round((mat * r) / 100000) : 0;
+  return { sub, mat, tax, total: sub + tax };
+}
+
+/** The lines of an accepted quote as invoice lines: labor stays labor, materials stay materials, a trip fee, an urgent
+ *  surcharge and other charges are fees, a discount stays a discount. One of each, at the quote's price. */
+export function quoteLines(lines: { kind?: string; label?: string; amount?: number | string }[]): InvLine[] {
+  return lines.filter((l) => String(l.label ?? '').trim()).slice(0, MAX_LINES).map((l) => ({
+    kind: l.kind === 'labor' ? 'labor' : l.kind === 'material' ? 'material' : l.kind === 'discount' ? 'discount' : 'fee',
+    description: String(l.label).trim().slice(0, 120), qty: 1, price: Math.abs(Number(l.amount) || 0),
+  }));
+}
+
+/** The day an invoice is due (YYYY-MM-DD, Pacific), or null for "on receipt" / not sent yet. */
+export function dueDay(issuedAt: string | null | undefined, days: number | null | undefined): string | null {
+  if (!issuedAt || !days) return null;
+  const d = new Date(issuedAt);
+  if (Number.isNaN(d.getTime())) return null;
+  const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(d);
+  const [y, m, dd] = ymd.split('-').map(Number);
+  const due = new Date(Date.UTC(y, m - 1, dd + days));
+  return due.toISOString().slice(0, 10);
+}
+
+/** How the client says they paid (I've paid), as the database stores it. */
+export const PAID_HOW: [string, string][] = [['zelle', 'Zelle'], ['venmo', 'Venmo'], ['cash', 'Cash'], ['check', 'Paper check'], ['card', 'Card'], ['transfer', 'Bank transfer'], ['other', 'Other']];

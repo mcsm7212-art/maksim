@@ -1,5 +1,4 @@
--- Supabase grants these by default; plain Postgres needs them for the test.
-grant usage on schema public to anon, authenticated;
-grant select on all tables in schema public to anon, authenticated;
-grant insert, update, delete on all tables in schema public to authenticated;
-grant usage on all sequences in schema public to authenticated;
+-- Nothing is granted here on purpose: the test database keeps the table rights the migrations give, as the live
+-- database does (see 00_supabase_stub.sql). Granting every table here hid two differences from the live database: a
+-- signed-in user could write tables they may only read there (quotes, booking_address, handoffs...), and a migration's
+-- revoke was undone (notifications, 0080).

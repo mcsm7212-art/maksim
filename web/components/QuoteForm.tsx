@@ -2,24 +2,223 @@
 import { useEffect, useRef, useState } from 'react';
 import { sendQuote } from '@/app/orders/actions';
 import { LINE_KINDS, type QuoteLine } from '@/lib/orders';
+import { parseMoney, usd } from '@/lib/money';
+import { dayWords, pacificToday } from '@/lib/time';
 import ActionForm from './ActionForm';
 import Disclaimer from './Disclaimer';
 import { useLang, useT } from './I18n';
 import { CA_PRO_NOTE } from '@/lib/legal-short';
+import { DEAL_WHY, TEXT_NEG, reviewDeal } from '@/lib/text-rules';
 
-type Opt = { id: string; label: string; name?: string; price?: number | null };
-type Extra = { service: string; booking: string; includes: string; notes: string; duration: string; valid_until: string };
-const NONE: Extra = { service: '', booking: '', includes: '', notes: '', duration: '', valid_until: '' };
-const FRESH: QuoteLine[] = [{ kind: 'labor', label: '', amount: 0 }, { kind: 'material', label: '', amount: 0 }];
-type QDraft = { title?: string; lines?: QuoteLine[]; ex?: Partial<Extra>; sending?: { title: string; at: number } };
+type Opt = { id: string; label: string; name?: string; price?: number | null; licensed?: boolean };
+/** An open quote for a new job in this chat: a new one either replaces it ("new version") or is another job. */
+export type OpenQuote = { id: string; title: string; total: number; version: number; lines: QuoteLine[]; includes: string | null; notes: string | null; service?: string | null; permit?: boolean | null };
+type Extra = { service: string; booking: string; replace: string; includes: string; notes: string; duration: string; valid_until: string; permit: string };
+const NONE: Extra = { service: '', booking: '', replace: '', includes: '', notes: '', duration: '', valid_until: '', permit: '' };
+/** A line as typed: the amount stays text until it is sent ("12." on the way to "12.50" keeps its point). */
+type Line = { kind: QuoteLine['kind']; label: string; amt: string };
+const FRESH: Line[] = [{ kind: 'labor', label: '', amt: '' }, { kind: 'material', label: '', amt: '' }];
+type QDraft = { title?: string; lines?: (Partial<Line> & { amount?: number })[]; ex?: Partial<Extra>; swap?: string; sending?: { title: string; at: number } };
+const signed = (l: Line, v: number) => (l.kind === 'discount' ? -1 : 1) * v;
+// California rules for licensed contractors (B&P 7159.5, 7159.10-7159.14), shown as hints while the quote is written.
+// A trip, call-out or inspection fee is a "service charge": a job of $750 or less may have only one.
+const TRIPISH = /trip|call[- ]?out|service (call|charge|fee)|inspection|diagnos|visit fee|dispatch|travel/i;
+// Money asked before the work: a deposit, a down payment, "up front", "before work starts", "due at booking", "upon
+// acceptance", a sum "down" ("50% down", not a price brought "down to $900" or "down from" an earlier one) (Codex Part 6
+// review 12), money due, paid or required "when you book" or "to book" (Codex Part 6 review 13; not "save $50 when you
+// book", a lower price), also with the sum in between: "pay $500 to book", "we charge 50% when you book" (Codex Part 6
+// review 14), "to schedule your visit", "to hold your spot", "before we arrive", "a $200 payment holds your spot", a
+// booking fee (Codex Part 6 review 15), "$500 due before we arrive", "pay $500 today", "pay $500 now and the rest when
+// done" (not "pay $900 today when the job is done") (Codex Part 6 review 16), "before arrival", "before our crew
+// arrives"; a sum or a payment due before arrival, not "access is needed before the technician arrives" (Codex Part 6
+// review 17), also "due in full before arrival"; "advance" only when it is money: "an advance of $300", "a $300
+// advance", "advance payment", "pay in advance", "$300 in advance", "paid in advance", "In advance: $80", not "24 hours
+// advance notice", "let us know a day in advance" or "book in advance" (Codex Part 6 review 18); "we require 50% of the
+// total in advance", "$300 for materials in advance", not "payment is not required in advance" (Codex Part 6 review
+// 19), nor "payment in advance won't be required" (Codex Part 6 review 20). A sentence that says the opposite ("No
+// deposit needed", "A deposit is not required": NOT_ASKED below, Codex Part 6 review 21) does not count. A sum right
+// before "to book", "to reserve your spot" or "to get started" asks it too: "$200 to book, $800 on completion", not "$50
+// to start with" (Codex Part 6 review 23); "$200 to book with us", "50% to schedule the work", not a later stage: "$920
+// to start the second phase", "to begin phase two" (Codex Part 6 review 24).
+const ADVANCE = /(deposit|down\s?payment|up\s?front|\badvance\s+(payment|payments|deposit|fee|fees|charge|charges|billing|invoice|money|sum)\b|\badvance\s+((is|was|will\s+be)\s+)?(required|needed|due|payable)\b|^\s*(in\s+)?advance\s*:\s*(\$\s?\d|\d)|\badvance\s+of\s+(\$\s?\d|\d)|(\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%)\s+advance\b|((\b(pay|pays|paid|paying|payment|payments|bill|bills|billed|billing|charge|charges|charged|charging|collect|collects|collected|collecting|money|cash|funds)\b|\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%)((?!\b(if|when|whenever|unless|after|cancel\w*|reschedul\w*|notice|call|let|know|book\w*|schedul\w*|tell|not|no|never|without)\b|n['’]t\b)([^.,;:!?]|[.,]\d)){0,30}?|\bhalf\s+((of\s+)?(the\s+)?(total|price|amount|cost|job|bill)\s+)?(is\s+)?((due|payable|paid|required|needed)\s+)?|\b(due|payable|paid|prepaid|collected|charged|billed)\s+(in\s+full\s+)?)\bin\s+advance\b(?!\s+((is|are|was|will\s+be)\s+(not|never)|will\s+(not|never)\s+be|(does|do)\s+not)\b|\s+(isn|aren|wasn|won|doesn|don)['’]?t\b)|pre-?pay(ment)?|retainer|(paid|payment|pay)\s+(in\s+full\s+)?before\b(?!(\s+(we|i)\s+(start|begin)|\s+(starting|beginning))?(\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(the\s+)?(second|next|2nd|third|3rd|final|last|following|remaining|rest|other)\b|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(phase|stage|part|step)\s+(two|three|2|3|ii|iii)\b))|before\s+(the\s+)?(work|job|we|i)\s+(start|starts|begin|begins|starting)\b(?!\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(the\s+)?(second|next|2nd|third|3rd|final|last|following|remaining|rest|other)\b|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(phase|stage|part|step)\s+(two|three|2|3|ii|iii)\b)|before\s+(starting|we\s+start|i\s+start)\b(?!\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(the\s+)?(second|next|2nd|third|3rd|final|last|following|remaining|rest|other)\b|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(phase|stage|part|step)\s+(two|three|2|3|ii|iii)\b)|\b(at|on|upon)\s+(contract\s+)?signing|\bdue\s+(today|now)|\b(at|on|upon)\s+(the\s+time\s+of\s+)?(booking|acceptance)\b|(\$\s?\d[\d,]*(\.\d+)?|\d(\.\d+)?\s?%)\s+down\b(?!\s+(to\s+\$|from\b))|\b(due|pay|paid|payable|required|needed|charged|collected)\s+(when\s+(you\s+|we\s+)?book(ing)?|to\s+(book|reserve)|to\s+(schedule|hold|secure|confirm|lock\s+in)\s+(in\s+)?(your|the|a|an|our)\s+((first|initial)\s+)?(visit|date|day|spot|slot|appointment|booking|time|place|work|job))\b|\b(pay|due|charge|charged|collect|collected|take|require|need|needs)\s+((a|an|the)\s+)?(\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%)\s+((now|today|upfront)\s+)?(when\s+(you\s+|we\s+)?book(ing)?|to\s+(book|reserve|schedule|hold|secure|confirm|lock\s+in|(start|begin|get\s+started)\b(?!\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(the\s+)?(second|next|2nd|third|3rd|final|last|following|remaining|rest|other)\b|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(phase|stage|part|step)\s+(two|three|2|3|ii|iii)\b))|(at|on|upon)\s+booking|before\s+((we|i|(the|our|your)\s+(crew|tech|technician|team|plumber|pro))\s+(arrive|arrives|come|comes|show\s+up|shows\s+up)|arrival))\b|(\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%)(\s+(payment|fee|charge))?\s+(((is|are|will\s+be)\s+)?(due|required|needed|payable)\s+)?to\s+(book|reserve|(schedule|hold|secure|confirm|lock\s+in)\s+(in\s+)?(your|the|a|an|our)\s+((first|initial)\s+)?(visit|date|day|spot|slot|appointment|booking|time|place|work|job)|schedule(?=\s*([,.:)]|$)|\s+(with\s+us|it|this|that|now|today|and|then|but|plus)\b)|(start|begin)\b(?!-|\s+with\b|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(the\s+)?(second|next|2nd|third|3rd|final|last|following|remaining|rest|other)\b|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(phase|stage|part|step)\s+(two|three|2|3|ii|iii)\b)|get\s+started\b(?!\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(the\s+)?(second|next|2nd|third|3rd|final|last|following|remaining|rest|other)\b|\s+(work(ing)?\s+(on|for)\s+)?((on|with)\s+)?(phase|stage|part|step)\s+(two|three|2|3|ii|iii)\b))\b|(\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%)\s+(payment|fee|charge)\s+(holds|reserves|secures|confirms|locks\s+in|books)\b|\b(booking|reservation|scheduling)\s+(fee|charge|payment)\b|(\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%|\b(payment|deposit|fee|amount|total|balance))\s+(in\s+full\s+)?((is|are|will\s+be)\s+)?(due|payable|required|needed)\s+(in\s+full\s+)?before\s+((we|i|(the|our|your)\s+(crew|tech|technician|team|plumber|pro))\s+(arrive|arrives|come|comes|show\s+up|shows\s+up)|arrival)\b|\bpay\s+((a|an|the)\s+)?(\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%)\s+(now|today)\b(?!\s*,?\s*(or|when|once|after|upon|as\s+soon|at\s+the\s+end|on\s+completion)\b))/i;
+const NEG = new RegExp(TEXT_NEG, 'i');
+// The words right after that money which say it is not asked: "A deposit is not required", "An advance payment won't be
+// needed", "Deposits are not charged", "Deposit: none" (Codex Part 6 review 21), "An upfront deposit is not required",
+// "A deposit of $200 is not required", "Deposit not required" (Codex Part 6 review 22); "The deposit is not refundable"
+// still asks one, and so do "A $200 deposit is not required until the day before your appointment" and "... unless you
+// book a weekend" (asked later, or in some cases: Codex Part 6 review 23).
+const NOT_ASKED = /^(s|es)?((\s+(payment|payments|deposit|deposits|fee|fees|money|charge|charges|amount|sum))?(\s+of\s+(\$\s?\d[\d,]*(\.\d+)?|\d+(\.\d+)?\s?%))?\s+((is|are|was|were)\s+(not|never)|(isn|aren|wasn|weren)['’]?t|(will|would)\s+(not|never)\s+be|(won|wouldn)['’]?t\s+be|not)\s+(required|needed|necessary|charged|collected|expected|mandatory|asked)\b|\s+((does|do)\s+not|(doesn|don)['’]?t)\s+apply\b|\s*:\s*(none|no|not\s+(required|needed))\b)(?!,?\s+(until|till|til|unless|except)\b|,?\s+['’]til\b)/i;
+// Words that join a second payment to the one before it ("$100 and another $200 up front"): the two are added up.
+const MORE = /\b(another|additional|plus|extra)\b|\+/i;
+// A part of a sentence about paying later ("balance on completion", "the rest when done", "$840 at the end of the job":
+// Codex Part 6 review 22; "at the very end", "by the end", "on the last day of the job": review 23): its sums are not
+// asked before the work.
+const LATER = /\b(balance|remaining|remainder|rest|after|completion|complete|completed|finish|finished|done|final|later|(at|by)\s+the\s+(very\s+)?end|last\s+(day|visit|stage|phase|step|week|payment|installment|instalment)|(second|next|2nd|third|3rd|following)\s+(phase|stage|part|step|visit)|(phase|stage|part|step)\s+(two|three|2|3|ii|iii))\b/i;
+// The words that name the money left to pay ("balance due on completion", "final payment on completion"), not only
+// when to pay it ("when done").
+const BALANCE = /\b(balance|remaining|remainder|rest|final\s+(payment|installment|amount|bill|invoice))\b/i;
+/** The money asked before the work in these words (null when none; amount null when no sum is named). Every sentence
+ *  counts, in parts (split at commas, "and", "but", "then"...). A part asks money before the work when it names it
+ *  ("deposit", "up front"...) and the words just before, in that part, do not say the opposite: in "No deposit today,
+ *  but 30% up front tomorrow" the first part does not and the second does. A part that names no such money still
+ *  brings its sums ("Deposit required, $500 at signing"), unless it speaks of paying later ("balance on completion") or
+ *  another part names that money with its own sum: then its sums are the price of the work ("Deposit $80 and labor is
+ *  $920").
+ *  Of those sums the biggest one wins, in cents (the same deposit is often named twice: "10% ($200)", "5% or $500"),
+ *  except a sum joined to the one before by "another", "additional", "plus", "extra" or "+", which is added to it (so is
+ *  a sum in the next part when both parts name money before the work and "and" or "then" joins them, or when a heading
+ *  with a colon names it for the whole list: "Up front: $80 for parts and $80 for labor", or when it opens or closes a
+ *  list of sums each "for" something: "Deposit of $80 for parts and $80 for labor", "$80 for parts and $80 for labor up
+ *  front"),
+ *  also when it opens the next sentence ("Deposit $80. Another $80 up front.", or right after the sentence that asked
+ *  one, with no other sum written after it: "Deposit $80. Another $80 for the parts."). A sum whose own words speak of paying
+ *  later does not count ("$80 deposit plus $920 balance on completion"): the words up to the sums next to it, or up
+ *  to the word joining them. A point inside a number ("$100.99") does not end a sentence (no look-behind: old iPhones
+ *  cannot read it). */
+function advanceAsk(text: string, total: number): { amount: number | null } | null {
+  // carry: the last sum asked before the work in the sentence before; near: no other sum was written since (in that
+  // sentence after it, or in a sentence between)
+  let found = false; let most: number | null = null; let carry = 0; let near = false;
+  for (const sentence of text.split(/[!?;\n]+|\.(?!\d)/)) {
+    // (a comma inside a number, "$1,800", does not cut)
+    const cuts = [0]; const cut = /,(?!\d)|\bbut\b|\bhowever\b|\bthough\b|\band\b|\bthen\b/gi;
+    for (let c = cut.exec(sentence); c; c = cut.exec(sentence)) cuts.push(c.index + c[0].length);
+    const partText = (k: number) => sentence.slice(cuts[k], k + 1 < cuts.length ? cuts[k + 1] : sentence.length);
+    const partAt = (at: number) => { let k = 0; while (k + 1 < cuts.length && cuts[k + 1] <= at) k++; return k; };
+    const partEnd = (k: number) => (k + 1 < cuts.length ? cuts[k + 1] : sentence.length);
+    // 2: the part asks money before the work; 1: it names none but may carry the sum; 0: its sums do not count
+    // (read on to the end of the sentence, so that "pay $900 today" sees ", after the work is done" after it; a match
+    // still has to start in the part)
+    // (where each match of those words that asks money starts and ends, in the sentence: the list rule below)
+    const advs: [number, number][] = [];
+    const asks = cuts.map((_, k) => {
+      const part = partText(k); const rest = sentence.slice(cuts[k]); const each = new RegExp(ADVANCE.source, 'gi'); let named = false; let yes = false;
+      for (let m = each.exec(rest); m && m.index < part.length; m = each.exec(rest)) {
+        named = true;
+        if (!NEG.test(part.slice(Math.max(0, m.index - 40), m.index)) && !NOT_ASKED.test(rest.slice(m.index + m[0].length))) {
+          yes = true; advs.push([cuts[k] + m.index, cuts[k] + m.index + m[0].length]);
+        }
+      }
+      return yes ? 2 : named || LATER.test(part) ? 0 : 1;
+    });
+    // A sentence that names no money before the work goes on from the one just before it when its first sum comes right
+    // after "another", "plus"... ("Deposit $80. Another $80 for the parts."), unless its words speak of paying later.
+    const first = /\d{1,3}(\.\d+)?\s?%|\$\s?\d/.exec(sentence);
+    // A sentence that opens with money before the work and a colon ("Up front: $80 for parts and $80 for labor"): the
+    // heading covers each sum listed after it with "and" or "then" whose own words name no time to pay.
+    const colon = sentence.indexOf(':');
+    const head = colon >= 0 && !!first && colon < first.index && cuts.length > 0 && partAt(colon) === 0 && asks[0] === 2
+      && (new RegExp(ADVANCE.source, 'i').test(sentence.slice(cuts[0], colon)) || /^\s*(in\s+)?advance\s*$/i.test(sentence.slice(cuts[0], colon)));
+    const goesOn = !asks.includes(2) && near && carry > 0 && !!first && asks[partAt(first.index)] === 1
+      && /(\b(another|additional|plus|extra)\s+(of\s+)?|\+\s*)$/i.test(sentence.slice(cuts[partAt(first.index)], first.index));
+    if (!asks.includes(2) && !goesOn) { if (first) near = false; continue; }
+    found = true;
+    // each sum in the sentence, as [where it starts, where it ends, cents], in the order written
+    const nums: [number, number, number][] = [];
+    const pct = /(\d{1,3}(\.\d+)?)\s?%/g, sum = /\$\s?(\d[\d,]*(\.\d{1,2})?)/g;
+    for (let p = pct.exec(sentence); p; p = pct.exec(sentence)) nums.push([p.index, p.index + p[0].length, Math.round(total * Number(p[1]))]);
+    for (let d = sum.exec(sentence); d; d = sum.exec(sentence)) nums.push([d.index, d.index + d[0].length, Math.round(Number(d[1].replace(/,/g, '')) * 100)]);
+    nums.sort((a, b) => a[0] - b[0]);
+    // A part that names money before the work with its own sum ("Deposit $80 and labor is $920", "$500 for the heater
+    // and $80 deposit"): the sums of the parts that name no such money are the price of the work, not asked before it,
+    // unless the sentence lists them under that ask: a heading with a colon (above), or sums each "for" something, with
+    // the ask opening the list or closing it in the same part ("Deposit of $80 for parts and $80 for labor", "$80 for
+    // materials and $80 for labor up front") (Codex Part 6 review 9).
+    const own = nums.some((k) => asks[partAt(k[0])] === 2);
+    // (where each match of those words starts and ends, advs above: "pay ... in advance" and "$80 for labor in advance"
+    // run over a sum; the words open the list when they end by the first sum, and close it when they end after the last
+    // one: "We need $80 for materials and $80 for labor in advance", not "Pay $80 for parts in advance and $80 for labor"
+    // (Codex Part 6 review 20); words that say the opposite neither open nor close it: "A booking fee is not required,
+    // but we need a deposit of $80 for parts and $80 for labor" (Codex Part 6 review 22))
+    // (a sum before the list or after it in a part about paying later is not one of the list: "... and $80 for labor
+    // in advance and the remaining $840 on completion" (Codex Part 6 review 21))
+    let lo = 0, hi = nums.length;
+    while (lo < hi && asks[partAt(nums[lo][0])] === 0) lo++;
+    while (hi > lo && asks[partAt(nums[hi - 1][0])] === 0) hi--;
+    const ln = nums.slice(lo, hi);
+    const n0 = ln.length ? ln[0] : null, n1 = ln.length ? ln[ln.length - 1] : null;
+    const a0 = advs.length ? advs[0] : null, a1 = advs.length ? advs[advs.length - 1] : null;
+    const list = ln.length > 1 && !!n0 && !!n1 && ln.every((k) => /^\s*for\b/i.test(sentence.slice(k[1])))
+      && ((!!a0 && a0[0] < n0[0] && a0[1] <= n0[1] && partAt(a0[0]) === partAt(n0[0]) && asks[partAt(n0[0])] === 2)
+        || (!!a1 && a1[1] > n1[1] && partAt(a1[1] - 1) === partAt(n1[0]) && asks[partAt(n1[0])] === 2));
+    // A sum joined by "another", "plus"... to a sum of a part that names money before the work, before it or after it,
+    // is asked too ("Deposit $80 and another $80 for materials", "$80 for parts and another $80 up front"), unless the
+    // words from the other sum to the next one speak of paying later ("Deposit $80 and the rest, another $920, when
+    // done") (Codex Part 6 review 10).
+    const gap = (a: number, b: number) => sentence.slice(a < 0 ? 0 : nums[a][1], b < nums.length ? nums[b][0] : sentence.length);
+    // The words after a sum, up to the next one: the parts after its own stay with it while they only say when ("...,
+    // when done"); a part with a sum of its own or that names the balance itself ("..., balance due on completion",
+    // "..., balance $840 on completion") is another payment and is not read with it (Codex Part 6 review 11).
+    const tail = (i: number) => {
+      const stop = i + 1 < nums.length ? nums[i + 1][0] : sentence.length;
+      let k = partAt(nums[i][0]); let to = Math.min(partEnd(k), stop);
+      while (to < stop && k + 1 < cuts.length) {
+        k++;
+        if (/\$\s?\d|\d\s?%/.test(partText(k)) || BALANCE.test(partText(k))) break;
+        to = Math.min(partEnd(k), stop);
+      }
+      return sentence.slice(nums[i][1], to);
+    };
+    const joined = (i: number) => (i > 0 && asks[partAt(nums[i - 1][0])] === 2 && MORE.test(gap(i - 1, i)) && !LATER.test(gap(i - 1, i) + tail(i)))
+      || (i + 1 < nums.length && asks[partAt(nums[i + 1][0])] === 2 && MORE.test(gap(i, i + 1)) && !LATER.test(gap(i - 1, i) + gap(i, i + 1)));
+    // each sum in a part that counts
+    const all = nums.filter((k, i) => asks[partAt(k[0])] === 2 || (asks[partAt(k[0])] === 1 && (!own || head || list || joined(i))));
+    // a sum whose own words (up to the sums next to it in its part, or up to the word joining them) speak of paying
+    // later and not before the work: "$920 balance on completion"
+    const marks = all.filter((k, i) => {
+      const part = partAt(k[0]);
+      let before = sentence.slice(i && partAt(all[i - 1][0]) === part ? all[i - 1][1] : cuts[part], k[0]);
+      let after = sentence.slice(k[1], i + 1 < all.length && partAt(all[i + 1][0]) === part ? all[i + 1][0] : partEnd(part));
+      const joins = new RegExp(MORE.source, 'gi'); let from = 0;
+      for (let j = joins.exec(before); j; j = joins.exec(before)) from = j.index + j[0].length;
+      before = before.slice(from);
+      const next = MORE.exec(after); if (next) after = after.slice(0, next.index);
+      // (the words that name money before the work may run over the sum: "pay $300 in advance for the final fixtures")
+      return !((LATER.test(before) || LATER.test(after)) && !ADVANCE.test(before + sentence.slice(k[0], k[1]) + after));
+    });
+    const cents: number[] = []; let run = 0;
+    marks.forEach((k, i) => {
+      // two payments each named as money before the work (or listed under such a heading), in parts joined by "and" or
+      // "then" ("$80 due today and $80 at signing"), are both asked: added up (joined by a comma, the second often names
+      // the same deposit again)
+      const between = i ? sentence.slice(marks[i - 1][1], k[0]) : '';
+      const pa = i ? partAt(marks[i - 1][0]) : 0, pb = partAt(k[0]);
+      const counted = (part: number) => asks[part] === 2 || ((head || list) && asks[part] === 1);
+      const both = !!i && pa !== pb && counted(pa) && counted(pb) && /\b(and|then)\b/i.test(between);
+      if (i && (MORE.test(between) || both)) run += k[2];
+      else {
+        if (i) cents.push(run);
+        // the first sum of a sentence brought in by "another", "plus"...: added to the last sum asked before it
+        run = (!i && carry && MORE.test(sentence.slice(cuts[partAt(k[0])], k[0])) ? carry : 0) + k[2];
+      }
+    });
+    if (marks.length) {
+      cents.push(run); carry = run;
+      // the next sentence may go on from this one only when no other sum (one it left out: "balance $920 on
+      // completion") is written after the last one counted
+      let last = -1; const any = /\d{1,3}(\.\d+)?\s?%|\$\s?\d/g;
+      for (let m = any.exec(sentence); m; m = any.exec(sentence)) last = m.index;
+      near = last <= marks[marks.length - 1][0];
+    }
+    // "Payment in full before work starts": the whole total
+    if (!cents.length && asks.some((a, k) => a && /(full|entire|whole)/i.test(partText(k)))) cents.push(Math.round(total * 100));
+    if (cents.length) most = Math.max(most ?? 0, Math.max(...cents) / 100);
+  }
+  return found ? { amount: most } : null;
+}
 /** Pro writes a quote right in the chat: lines (labor, materials, trip, urgency, discount), what is included, how long it is valid. */
-export default function QuoteForm({ conv, me, recent = [], services, jobs, licensed = true }: { conv: string; me: string; recent?: { title: string; at: string }[]; services: Opt[]; jobs: Opt[]; licensed?: boolean }) {
+export default function QuoteForm({ conv, me, recent = [], services, jobs, licensed = true, openQuotes = [] }: { conv: string; me: string; recent?: { title: string; at: string }[]; services: Opt[]; jobs: Opt[]; licensed?: boolean; openQuotes?: OpenQuote[] }) {
   const t = useT(); const lang = useLang();
   const [open, setOpen] = useState(false);
-  const [lines, setLines] = useState<QuoteLine[]>(FRESH);
-  const total = lines.reduce((n, l) => n + (l.kind === 'discount' ? -1 : 1) * (Number(l.amount) || 0), 0);
+  const [lines, setLines] = useState<Line[]>(FRESH);
+  const vals = lines.map((l) => parseMoney(l.amt));
+  const total = Math.round(lines.reduce((n, l, i) => n + (Number.isNaN(vals[i]) ? 0 : signed(l, vals[i])), 0) * 100) / 100;
+  const badAmt = vals.map((v) => Number.isNaN(v) || v > 500000);
+  const noName = lines.map((l, i) => !badAmt[i] && vals[i] > 0 && !l.label.trim());
   const [title, setTitle] = useState('');
   const [ex, setEx] = useState<Extra>(NONE);
+  const [swap, setSwap] = useState(''); // the quote chosen while the form kept the pro's own lines (pickReplace; kept in the draft)
+  const today = pacificToday();
   const x = (k: keyof Extra) => ({ value: ex[k], onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setEx({ ...ex, [k]: e.target.value }) });
   // A half-written quote is kept in this browser (per chat and per account) and comes back after leaving the chat or a
   // reload, until it is sent (navigation review: unsaved quotes were lost when the pro went to check a price). It is written
@@ -35,20 +234,25 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, licen
         const arrived = recentNow.current.some((q) => q.title.trim() === s.title.trim() && Date.parse(q.at) >= s.at - 300000);
         if (arrived) { localStorage.removeItem(key); d = null; } else { delete d.sending; localStorage.setItem(key, JSON.stringify(d)); }
       }
-      if (d) { setTitle(d.title ?? ''); if (Array.isArray(d.lines) && d.lines.length) setLines(d.lines.slice(0, 20)); setEx({ ...NONE, ...d.ex }); setOpen(true); }
+      if (d) {
+        setTitle(d.title ?? '');
+        // drafts from before kept the amount as a number
+        if (Array.isArray(d.lines) && d.lines.length) setLines(d.lines.slice(0, 20).map((l) => ({ kind: (l.kind && l.kind in LINE_KINDS ? l.kind : 'other') as Line['kind'], label: String(l.label ?? ''), amt: l.amt ?? (l.amount ? String(l.amount) : '') })));
+        setEx({ ...NONE, ...d.ex }); setSwap(typeof d.swap === 'string' ? d.swap : ''); setOpen(true);
+      }
     } catch { /* no draft */ }
     loaded.current = true;
   }, [key]);
   useEffect(() => {
     if (!loaded.current) return;
-    const empty = !title.trim() && lines.every((l) => !l.label.trim() && !l.amount) && Object.values(ex).every((v) => !v);
+    const empty = !title.trim() && lines.every((l) => !l.label.trim() && !l.amt.trim()) && Object.values(ex).every((v) => !v);
     try {
       if (!open || empty) localStorage.removeItem(key);
-      else { const was = JSON.parse(localStorage.getItem(key) || 'null') as QDraft | null; localStorage.setItem(key, JSON.stringify({ title, lines, ex, ...(was?.sending ? { sending: was.sending } : {}) })); }
+      else { const was = JSON.parse(localStorage.getItem(key) || 'null') as QDraft | null; localStorage.setItem(key, JSON.stringify({ title, lines, ex, ...(swap ? { swap } : {}), ...(was?.sending ? { sending: was.sending } : {}) })); }
     } catch { /* storage full or off */ }
-  }, [key, open, title, lines, ex]);
+  }, [key, open, title, lines, ex, swap]);
   const forget = () => { try { localStorage.removeItem(key); } catch { /* storage off */ } };
-  const sent = () => { forget(); setTitle(''); setLines(FRESH); setEx(NONE); };
+  const sent = () => { forget(); setTitle(''); setLines(FRESH); setEx(NONE); setSwap(''); };
   // Sending: mark the draft, and forget it as soon as the server says the quote went out, even if the pro already left the
   // chat (this keeps running; the form's own success step would not run then).
   const send = async (p: Parameters<typeof sendQuote>[0], f: FormData) => {
@@ -61,8 +265,69 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, licen
   // Choosing a service from my price list writes the job name and my price into the quote; both stay editable.
   const fromPrice = (id: string) => { const sv = services.find((x) => x.id === id); if (!sv) return;
     if (!title.trim()) setTitle(sv.name ?? sv.label);
-    if (sv.price != null && !lines[0]?.label && !lines[0]?.amount) setLines(lines.map((l, k) => (k === 0 ? { ...l, kind: 'labor', label: sv.name ?? sv.label, amount: sv.price! } : l))); };
-  const set = (i: number, patch: Partial<QuoteLine>) => setLines(lines.map((l, k) => (k === i ? { ...l, ...patch } : l)));
+    if (sv.price != null && !lines[0]?.label && !lines[0]?.amt) setLines(lines.map((l, k) => (k === 0 ? { ...l, kind: 'labor', label: sv.name ?? sv.label, amt: String(sv.price) } : l))); };
+  // "New version of" a quote: an empty form starts from that quote's lines, so the pro only changes what changed. It keeps
+  // the service and the permit answer too (the database keeps them as well: a new version is the same job).
+  const fillOf = (o: OpenQuote) => ({ title: o.title, lines: o.lines.slice(0, 20).map((l) => ({ kind: l.kind, label: l.label, amt: String(l.amount) })),
+    includes: o.includes || '', notes: o.notes || '', service: o.service && services.some((s) => s.id === o.service) ? o.service : '',
+    permit: o.permit === true ? 'yes' : o.permit === false ? 'no' : '' });
+  // The form holds these title and lines exactly as choosing their quote wrote them in.
+  const same = (f: ReturnType<typeof fillOf>) => title === f.title && lines.length === f.lines.length
+    && lines.every((l, i) => l.kind === f.lines[i].kind && l.label === f.lines[i].label && l.amt === f.lines[i].amt);
+  // Switching from one quote to another: what the first one wrote into the form and the pro has not changed gives way to
+  // the second one's, or the first quote's lines, service and permit answer would go out as a new version of the second
+  // (Codex Part 6 review 25). Lines the pro typed or changed stay, with an offer to start from the chosen quote instead.
+  const pickReplace = (v: string) => {
+    const q = openQuotes.find((o) => o.id === v);
+    if (!q) { setSwap(''); setEx({ ...ex, replace: v }); return; }
+    const was = openQuotes.find((o) => o.id === ex.replace); const f = was ? fillOf(was) : null; const n = fillOf(q);
+    const blank = !title.trim() && lines.every((l) => !l.label.trim() && !l.amt.trim());
+    const fill = blank || (f != null && same(f));
+    // (what the box "included" or "notes" says after the first choice is the pro's unless it is still the quote's: one the
+    // pro emptied stays empty, Codex Part 6 review 26)
+    const mine = (k: 'includes' | 'notes' | 'service' | 'permit') => (f && (k === 'includes' || k === 'notes') ? (ex[k] === f[k] ? n[k] : ex[k])
+      : ex[k] && !(f && ex[k] === f[k]) ? ex[k] : n[k]);
+    setSwap(!fill && !same(n) ? v : '');
+    if (fill) { setTitle(n.title); setLines(n.lines); }
+    setEx({ ...ex, replace: v, service: mine('service'), permit: mine('permit'), includes: fill ? mine('includes') : ex.includes, notes: fill ? mine('notes') : ex.notes });
+  };
+  const startFrom = (q: OpenQuote) => { const n = fillOf(q); setTitle(n.title); setLines(n.lines); setSwap('');
+    setEx({ ...ex, includes: n.includes || ex.includes, notes: n.notes || ex.notes, service: n.service || ex.service, permit: n.permit || ex.permit }); };
+  const swapQ = swap && swap === ex.replace ? openQuotes.find((o) => o.id === swap) : undefined;
+  const set = (i: number, patch: Partial<Line>) => setLines(lines.map((l, k) => (k === i ? { ...l, ...patch } : l)));
+  // The job or the quote this one was meant for can be gone by now (the job finished, cancelled or given to another
+  // technician; the quote answered by the client): the chat refreshes, the choice would silently drop out of the form and
+  // the quote would go out as a new job the client can accept. Sending waits until the pro chooses again.
+  const lostJob = Boolean(ex.booking) && !jobs.some((j) => j.id === ex.booking);
+  // The license that counts for this quote, as the database checks it: a change quote for a job, the license that covers
+  // that job (its company's, or the pro's own: my_job_licensed); a new job, the pro's own or current company's license
+  // for this trade (pro_works_licensed). A pro who moved teams quotes the old team's job under the old team's license.
+  const lic = ex.booking ? (jobs.find((j) => j.id === ex.booking)?.licensed ?? licensed) : licensed;
+  const lostQuote = !ex.booking && Boolean(ex.replace) && ex.replace !== 'separate' && !openQuotes.some((o) => o.id === ex.replace);
+  const choose = !ex.booking && (openQuotes.length > 0 || lostQuote);
+  const pastDay = Boolean(ex.valid_until) && ex.valid_until < today;
+  const why = badAmt.some(Boolean) ? 'Fix the amount: type it like 12.50.' : noName.some(Boolean) ? 'Describe every line that has a price.'
+    : pastDay ? 'The “valid until” date has passed. Pick today or a later day.' : '';
+  // Without a license and without a service that says it, the pro answers whether the job needs a city building permit
+  // (California B&P 7048: no permit work without a license). "Yes" cannot be sent; "Not sure" gets a hint.
+  const askPermit = !lic && !ex.service && !ex.booking;
+  const permitWhy = askPermit && !ex.permit ? 'Answer the question: does this job need a city building permit?' : '';
+  // Same check as the database (0078): nothing offered for a review, no limits on reviews.
+  const deal = reviewDeal([title, ex.includes, ex.notes, ex.duration, ...lines.map((l) => l.label)].join('\n'));
+  // At most $1,000 or 10% of the price, whichever is less, in whole cents rounded down ($99.99 for a $999.99 job).
+  const cap = Math.min(100000, Math.floor(Math.round(total * 100) / 10)) / 100;
+  const charges = lines.filter((l, i) => vals[i] > 0 && (l.kind === 'trip' || TRIPISH.test(l.label))).length;
+  const oneCharge = lic && total > 0 && total <= 750 && charges > 1;
+  // Money before the work, in the words or as lines of their own ("Deposit" $150 twice: $300 is asked; added in cents).
+  const said = lic && total > 0 ? advanceAsk([title, ex.includes, ex.notes].join('\n'), total) : null;
+  // A deposit line counts with its amount, or with the sum its words name when that is bigger ("Deposit 30%" for $100).
+  const lineCents = lic && total > 0 ? lines.reduce<number | null>((m, l, i) => {
+    const v = Number.isNaN(vals[i]) ? 0 : vals[i]; const a = l.kind !== 'discount' ? advanceAsk(l.label, total) : null;
+    return a && (v > 0 || a.amount) ? (m ?? 0) + Math.max(Math.round(v * 100), Math.round((a.amount ?? 0) * 100)) : m;
+  }, null) : null;
+  const lineAsk = lineCents == null ? null : lineCents / 100;
+  const adv = said || lineAsk != null ? { amount: said && said.amount == null && lineAsk == null ? null : Math.max(said?.amount ?? 0, lineAsk ?? 0) } : null;
+  const blocked = Boolean(why) || Boolean(permitWhy) || Boolean(deal) || (askPermit && ex.permit === 'yes') || (!lic && total >= 1000) || lostJob || lostQuote;
   if (!open) return <button type="button" className="btn ghost sm" onClick={() => setOpen(true)}>🧾 {t('Send a quote')}</button>;
   return (
     <ActionForm action={send} className="card formcard quoteform" okText onOk={sent}>
@@ -71,27 +336,55 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, licen
       <input className="inp" name="title" required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('What job? e.g. “Replace shower cartridge”')} aria-label={t('Job')} />
       <div className="chips">
         <select className="inp" name="service" value={ex.service} style={{ width: 'auto', maxWidth: '100%' }} aria-label={t('Service')} onChange={(e) => { setEx({ ...ex, service: e.target.value }); fromPrice(e.target.value); }}><option value="">{t('Service (optional)')}</option>{services.map((s) => <option key={s.id} value={s.id}>{s.label}{s.price != null ? ` · $${s.price}` : ''}</option>)}</select>
-        {jobs.length > 0 && <select className="inp" name="booking" {...x('booking')} style={{ width: 'auto', maxWidth: '100%' }} aria-label={t('For an existing job')}><option value="">{t('New job')}</option>{jobs.map((j) => <option key={j.id} value={j.id}>{t('Change for')}: {j.label}</option>)}</select>}
+        {(jobs.length > 0 || lostJob) && <select className="inp" name="booking" {...x('booking')} style={{ width: 'auto', maxWidth: '100%' }} aria-label={t('For an existing job')} aria-invalid={lostJob || undefined}><option value="">{t('New job')}</option>{jobs.map((j) => <option key={j.id} value={j.id}>{t('Change for')}: {j.label}</option>)}{lostJob && <option value={ex.booking} disabled>{t('A job no longer open for you')}</option>}</select>}
       </div>
+      {lostJob && <div className="err" role="alert">{t('The job you chose this change for is no longer open for you: it was finished, cancelled or given to another technician. Choose again: a change for another job, or a new job.')}</div>}
+      {choose && <label className="f sm">{t(lostQuote ? 'The quote you chose to replace is no longer open: the client may have just answered it. Choose again: is this one…' : openQuotes.length === 1 ? 'You have an open quote in this chat. Is this one…' : 'You have open quotes in this chat. Is this one…')}
+        <select className="inp" name="replace" required value={ex.replace} onChange={(e) => pickReplace(e.target.value)}>
+          <option value="" disabled>{t('Choose')}</option>
+          {openQuotes.map((o) => <option key={o.id} value={o.id}>{t('A new version of “{title}” ({total})', { title: o.title, total: usd(o.total) })}</option>)}
+          {lostQuote && <option value={ex.replace} disabled>{t('A quote no longer open')}</option>}
+          <option value="separate">{t(openQuotes.length === 0 ? 'A quote for another job' : openQuotes.length === 1 ? 'Another job: the open quote stays open' : 'Another job: the open quotes stay open')}</option>
+        </select>
+        <span className="mu xs">{t('A new version replaces the old one: the client can accept only the new one.')}</span></label>}
+      {choose && swapQ && <span className="xs swapq">{t('Your lines stay as you wrote them.')} <button type="button" className="linkbtn xs" onClick={() => startFrom(swapQ)}>{t('Start from “{title}” instead', { title: swapQ.title })}</button></span>}
       {lines.map((l, i) => (
-        <div key={i} className="qline">
-          <select className="inp" name="kind" value={l.kind} onChange={(e) => set(i, { kind: e.target.value as QuoteLine['kind'] })} aria-label={t('Type')}>{Object.entries(LINE_KINDS).map(([k, v]) => <option key={k} value={k}>{t(v)}</option>)}</select>
-          <input className="inp" name="label" value={l.label} onChange={(e) => set(i, { label: e.target.value })} maxLength={80} placeholder={t('Description')} aria-label={t('Description')} />
-          <input className="inp" name="amount" inputMode="decimal" value={l.amount || ''} onChange={(e) => set(i, { amount: Number(e.target.value.replace(/[^\d.]/g, '')) || 0 })} placeholder="$" aria-label={t('Amount, $')} />
-          <button type="button" className="linkbtn xs" onClick={() => setLines(lines.filter((_, k) => k !== i))} aria-label={t('Remove')}>✕</button>
+        <div key={i} className="lnrow">
+          <div className="qline">
+            <select className="inp" name="kind" value={l.kind} onChange={(e) => set(i, { kind: e.target.value as Line['kind'] })} aria-label={t('Type')}>{Object.entries(LINE_KINDS).map(([k, v]) => <option key={k} value={k}>{t(v)}</option>)}</select>
+            <input className="inp" name="label" value={l.label} onChange={(e) => set(i, { label: e.target.value })} maxLength={80} placeholder={t('Description')} aria-label={t('Description')} aria-invalid={noName[i] || undefined} />
+            {/* read whole, never cut: the first 12 characters of a pasted "$1,250.50   $200" are a sum too (Codex Part 6 review 17) */}
+            <input className="inp" name="amount" inputMode="decimal" autoComplete="off" value={l.amt} onChange={(e) => set(i, { amt: e.target.value })} placeholder="$" aria-label={t('Amount, $')} aria-invalid={badAmt[i] || undefined} />
+            <button type="button" className="linkbtn xs" onClick={() => setLines(lines.length > 1 ? lines.filter((_, k) => k !== i) : FRESH.slice(0, 1))} aria-label={t('Remove')}>✕</button>
+          </div>
+          {badAmt[i] && <span className="err xs" role="alert">{t('Type the amount like 12.50.')}</span>}
+          {noName[i] && <span className="err xs" role="alert">{t('Describe this line: the client needs to see what the price is for.')}</span>}
         </div>))}
       <div className="chips" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-        <button type="button" className="btn ghost sm" onClick={() => setLines([...lines, { kind: 'other', label: '', amount: 0 }])} disabled={lines.length >= 20}>+ {t('Add line')}</button>
-        <b className="num" style={{ fontSize: 26 }}>{t('Total')}: ${total.toFixed(2)}</b>
+        <button type="button" className="btn ghost sm" onClick={() => setLines([...lines, { kind: 'other', label: '', amt: '' }])} disabled={lines.length >= 20}>+ {t('Add line')}</button>
+        <b className="num" style={{ fontSize: 26 }}>{t('Total')}: {usd(total)}</b>
       </div>
       <textarea className="inp" name="includes" {...x('includes')} maxLength={1000} placeholder={t('What is included (e.g. parts, cleanup, 1-year warranty on labor)')} style={{ minHeight: 56 }} />
       <textarea className="inp" name="notes" {...x('notes')} maxLength={1000} placeholder={t('What may need a separate agreement (e.g. if the valve body is damaged)')} style={{ minHeight: 56 }} />
       <label className="f sm">{t('About how long the job takes')}<input className="inp" name="duration" {...x('duration')} maxLength={60} placeholder={t('e.g. 2-3 hours, 1 day')} /></label>
-      <label className="sm mu">{t('Valid until (optional)')} <input className="inp" type="date" name="valid_until" {...x('valid_until')} style={{ width: 'auto', padding: '6px 8px' }} /></label>
-      {!licensed && total >= 1000 && <div className="err" role="alert">🔒 {t('Without a CSLB license you can only quote jobs under $1,000 in total (labor and materials). Lower the total or add your license in “Edit profile”.')}</div>}
+      <label className="sm mu">{t('Valid until (optional)')} <input className="inp" type="date" name="valid_until" min={today} {...x('valid_until')} style={{ width: 'auto', padding: '6px 8px' }} aria-invalid={pastDay || undefined} />
+        {ex.valid_until && !pastDay && <span className="xs"> {t('The client can accept it until {d}.', { d: dayWords(ex.valid_until, lang) })}</span>}</label>
+      {askPermit && <fieldset className="f sm permitq" style={{ border: 0, padding: 0, margin: 0 }}>
+        <legend>{t('Does this job need a city building permit?')}</legend>
+        <div className="chips">{([['no', 'No'], ['yes', 'Yes'], ['unsure', 'Not sure']] as const).map(([v, l]) => (
+          <label key={v} className="chip"><input type="radio" name="permit" value={v} required checked={ex.permit === v} onChange={() => setEx({ ...ex, permit: v })} /> {t(l)}</label>))}</div>
+      </fieldset>}
+      {askPermit && ex.permit === 'yes' && <div className="err" role="alert">🔒 {t('A job that needs a building permit needs a CSLB license. Pass it to a licensed colleague: “Cannot take it?” above.')}</div>}
+      {askPermit && ex.permit === 'unsure' && <div className="note xs">{t('Check with the city building department before you start. If the job needs a permit, it needs a licensed pro.')}</div>}
+      {deal && <div className="err" role="alert">{t(DEAL_WHY[deal])}</div>}
+      {oneCharge && <div className="note law xs">⚖ {t('On a job of $750 or less you may charge only one service charge, including any trip charge or inspection fee (California B&P 7159.14). Put them in one line.')}</div>}
+      {adv && total <= 750 && <div className="note law xs">⚖ {t('On a job of $750 or less, payment should not be due before the work is completed (California B&P 7159.10). Asking for money earlier needs a full written home improvement contract, and the down payment may be at most {cap} (B&P 7159.5).', { cap: usd(cap) })}</div>}
+      {adv && total > 750 && (adv.amount == null || adv.amount > cap + 0.004) && <div className="note law xs">⚖ {t('The down payment may not exceed $1,000 or 10% of the price, whichever is less: {cap} for this quote (California B&P 7159.5). Later payments may not run ahead of the work done.', { cap: usd(cap) })}</div>}
+      {!lic && total >= 1000 && <div className="err" role="alert">🔒 {t('Without a CSLB license you can only quote jobs under $1,000 in total (labor and materials). Lower the total or add your license in “Edit profile”.')}</div>}
       {total > 500 && <div className="canote">⚖ {CA_PRO_NOTE[lang] ?? CA_PRO_NOTE.en}</div>}
       <Disclaimer style={{ margin: 0 }} />
-      <div className="chips"><button className="btn sm" disabled={!licensed && total >= 1000}>{t('Send quote')}</button><button type="button" className="btn ghost sm" onClick={() => { sent(); setOpen(false); }}>{t('Cancel')}</button></div>
+      {(why || permitWhy) && <span className="err xs" role="status">{t(why || permitWhy)}</span>}
+      <div className="chips"><button className="btn sm" disabled={blocked}>{t('Send quote')}</button><button type="button" className="btn ghost sm" onClick={() => { sent(); setOpen(false); }}>{t('Cancel')}</button></div>
     </ActionForm>
   );
 }

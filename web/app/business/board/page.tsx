@@ -1,5 +1,5 @@
 import TechOnly from '@/app/business/TechOnly';
-import { getLang, getT } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import Link from 'next/link';
 import ActionForm from '@/components/ActionForm';
@@ -13,7 +13,7 @@ import { atPacific, pacificParts, prefLabel, slotLabel } from '@/lib/time';
 import AutoRefresh from '@/components/AutoRefresh';
 import { assign } from '../actions';
 
-export const metadata = { title: 'Day board' };
+export const generateMetadata = titled('Day board');
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const STATUS: Record<string, [string, string]> = {
   assigning: ['Needs tech', '#F0A04B'], needs_time: ['Client picks time', '#F0A04B'], requested: ['Waiting', '#F0A04B'], confirmed: ['Confirmed', '#8FB8FF'],
@@ -56,6 +56,11 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
   const keepable = (b: any) => { const at = b.starts_at ? new Date(b.starts_at).getTime() : 0;
     return at > Date.now() && !(b.status === 'requested' && at <= Date.now() + 36e5); };
   const unscheduled = (queue ?? []).filter((b: any) => !b.starts_at || (new Date(b.starts_at) >= r.start && new Date(b.starts_at) < r.end));
+  // A job that has an invoice shows it (one bill per job): the newest one that is not void.
+  const billable = (day ?? []).filter((b: any) => ['in_progress', 'done'].includes(b.status)).map((b: any) => b.id);
+  const { data: invs } = billable.length ? await sb.from('invoices').select('id, number, status, booking_id, created_at').in('booking_id', billable).neq('status', 'void').order('created_at', { ascending: false }) : { data: [] as any[] };
+  const invOf = (bid: string) => (invs ?? []).find((x: any) => x.booking_id === bid) as any;
+  const INV: Record<string, string> = { draft: 'Draft', sent: 'Awaiting payment', paid: 'Paid' };
   const cols = (team ?? []).map((t: any) => ({ t, jobs: (day ?? []).filter((b: any) => b.pro_id === t.id) }));
   const online = (t: any) => t.online_until && new Date(t.online_until) > new Date();
 
@@ -70,7 +75,9 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b className="sm">{b.starts_at ? slotLabel(b.starts_at, tr)[1] : tr('No time yet')}</b><span className="xs" style={{ color }}>{tr(label)}</span></div>
         <span className="sm">{svc(b.service_id)}</span>
         <span className="mu xs">{b.address}{b.client?.full_name ? ` · ${b.client.full_name}` : ''}{b.client?.phone ? ` · ${b.client.phone}` : ''}</span>
-        {['in_progress', 'done'].includes(b.status) && <Link className="xs" href={`/invoice/new?booking=${b.id}`}>{tr('Create invoice')}</Link>}
+        {['in_progress', 'done'].includes(b.status) && (invOf(b.id)
+          ? <Link className="xs" href={`/invoice/${invOf(b.id).id}`}>{tr('Invoice')} {invOf(b.id).number} · {tr(INV[invOf(b.id).status] ?? invOf(b.id).status)}</Link>
+          : <Link className="xs" href={`/invoice/new?booking=${b.id}`}>{tr('Create invoice')}</Link>)}
         {nx && b.pro_id && <ActionForm action={setStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value={nx[0]} />{nx[0] === 'confirmed' && b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}<button className="btn ghost sm" style={{ padding: '5px 10px' }}>{tr(nx[1])}</button></ActionForm>}
       </div>
     );

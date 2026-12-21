@@ -5,7 +5,7 @@
 // who can see the page: waiting, not approved, verified. Local test database only.
 const { chromium } = require('playwright');
 const { execSync } = require('child_process');
-const B = 'http://localhost:3100';
+const B = process.env.BASE || 'http://localhost:3100';
 const sql = (q) => execSync(`PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -tAc "${q}"`).toString().trim();
 const RUN = Date.now().toString(36).slice(-5);
 async function code(email, after) {

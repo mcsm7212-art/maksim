@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
 import { listPros } from '@/lib/data';
 import AskForm from './AskForm';
-import { getT } from '@/lib/i18n';
+import { getT, titled } from '@/lib/i18n';
 import { CITIES } from '@/lib/areas';
 import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
@@ -10,7 +10,7 @@ import { getLoc } from '@/lib/loc';
 import { showStars } from '@/lib/levels';
 import { searchRanked } from '@/lib/catalog';
 
-export const metadata = { title: 'Describe your job' };
+export const generateMetadata = titled('Describe your job');
 export default async function Ask({ searchParams }: { searchParams: Promise<{ trade?: string; q?: string; photo?: string }> }) {
   const sp = await searchParams; const tr = await getT();
   // The trade: from the link, else from what was typed ("ceiling fan" is electrical). A photo with no words and no trade

@@ -5,6 +5,7 @@ import CancelOrder from '@/components/CancelOrder';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { SERVICES, serviceById, usd } from '@/lib/catalog';
+import { usd as usdC } from '@/lib/money';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, prefLabel, slotLabel } from '@/lib/time';
@@ -17,19 +18,19 @@ import { ownPhotoUrl } from '@/lib/photos';
 import ProDesk from '@/components/ProDesk';
 import ProToday from '@/components/ProToday';
 import ProChecks from '@/components/ProChecks';
+import NotesBox, { type Note } from '@/components/NotesBox';
+import { unread as unreadCounts } from '@/lib/unread';
 import { CITIES } from '@/lib/areas';
-import { noteText } from '@/lib/notes';
 import { requestClosing, swapNote } from '@/lib/orders';
-import { getLang } from '@/lib/i18n';
+import { getLang, titled } from '@/lib/i18n';
 import { makeT, svcName, type T } from '@/lib/i18n-core';
-import { rateClient } from './reviews/actions';
+import RateClientForm from '@/components/RateClientForm';
 import { navKind, workKind } from '@/lib/mode';
-import { addJobPart, addPhotos, answerSwap, deleteJobPart, deletePhoto, hideJobPhotos, markRead, publishJobPhotos, setEmailNotify, setOnline, setStatus, setUrgent, submitReview } from './actions';
+import { addJobPart, addPhotos, answerSwap, deleteJobPart, deletePhoto, hideJobPhotos, publishJobPhotos, setEmailNotify, setOnline, setStatus, setUrgent } from './actions';
 
-export const metadata = { title: 'My account' };
+export const generateMetadata = titled('My account');
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const STATUS: Record<string, string> = { needs_time: 'Price agreed: pick a time', assigning: 'Office is assigning a technician', requested: 'Waiting for the pro to confirm', confirmed: 'Confirmed', on_the_way: 'Pro is on the way', in_progress: 'Work in progress', done: 'Done', cancelled: 'Cancelled' };
-const SKILLS = [['punctuality', 'Punctuality'], ['workmanship', 'Workmanship'], ['cleanliness', 'Cleanliness'], ['communication', 'Communication'], ['pricing', 'Pricing transparency']];
 const when = (b: any, tr: T) => b.starts_at ? slotLabel(b.starts_at, tr).join(' · ') : b.day_pref ? `${tr('Preferred')}: ${prefLabel(b.day_pref, b.created_at, tr)}` : tr('Time to be agreed');
 /** Before the visit is confirmed the pro sees only the area of the job (the database keeps the street from them). */
 const PRE = ['assigning', 'needs_time', 'requested'];
@@ -63,13 +64,14 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   ]);
   const { data: myRatings } = me.pro ? await sb.from('client_ratings').select('booking_id').eq('pro_id', me.id) : { data: [] as any[] };
   const rated = new Set((myRatings ?? []).map((r: any) => r.booking_id));
-  const { data: invs } = bookingIds.length ? await sb.from('invoices').select('id, number, status, total, booking_id').in('booking_id', bookingIds).neq('status', 'void') : { data: [] as any[] };
+  const { data: invs } = bookingIds.length ? await sb.from('invoices').select('id, number, status, total, booking_id, created_at').in('booking_id', bookingIds).neq('status', 'void').order('created_at', { ascending: false }) : { data: [] as any[] };
   const invOf = (id: string) => (invs ?? []).find((x: any) => x.booking_id === id);
   const photosOf = (id: string) => (jobPhotos ?? []).filter((p: any) => p.booking_id === id);
   const { data: parts } = me.pro && bookingIds.length ? await sb.from('job_parts').select('id, booking_id, brand, part_no, name, photo_url').eq('pro_id', me.id).in('booking_id', bookingIds) : { data: [] as any[] };
   const partsOf = (id: string) => (parts ?? []).filter((p: any) => p.booking_id === id);
   const done = new Set((reviewed ?? []).map((r) => r.booking_id));
-  const unread = (notes ?? []).filter((n) => !n.read_at).length;
+  // the exact number of unread notifications (the box shows the newest 8; all of them are on /account/notifications)
+  const unread = (await unreadCounts(me.id)).any;
   const tradeSvcs = SERVICES.filter((x) => x.trade === proRow?.trade).map((x) => ({ id: x.id, name: svcName(x, lang) }));
   const online = proRow?.online_until && new Date(proRow.online_until) > new Date();
   // My older work photos (saved before the small and screen-size copies existed): the page makes the copies once.
@@ -104,22 +106,12 @@ export default async function Account({ searchParams }: { searchParams: Promise<
       {sp.joined === 'wait' && <div className="note" style={{ marginBottom: 14 }}>⏳ {tr('Invite accepted. The owner approves it, then the office opens to you. You get a notification.')}</div>}
 
 
-      {!me.pro && (notes ?? []).length > 0 && <details className={`card formcard notes-box${unread > 0 ? ' lit' : ''}`} style={{ marginBottom: 18 }} open={!me.pro && unread > 0}>
-        <summary>
-        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}><b className="di-h"><img className="di" src="/icons/desk/bell.webp" alt="" width={44} height={30} />{tr('Notifications')} {unread > 0 && <span className="badge cu">{tr('{n} new', { n: unread })}</span>}</b>
-          {unread > 0 && <form action={markRead}><button className="btn ghost sm">{tr('Mark read')}</button></form>}</div></summary>
-        {(notes ?? []).map((n) => <div key={n.id} className={n.read_at ? 'mu sm' : 'sm'}>{noteText(n.body, tr, lang)} <span className="mu2 xs">· {dateLabel(n.created_at, lang)}</span></div>)}
-      </details>}
+      {!me.pro && <NotesBox notes={(notes ?? []) as Note[]} unread={unread} open={unread > 0} tr={tr} lang={lang} />}
 
       {me.pro && <>
         <ProToday uid={me.id} tr={tr} lang={lang} />
         <ProDesk me={{ id: me.id, pro: { slug: me.pro.slug } }} row={proRow} tr={tr} lang={lang} find={sp.find} />
-        {(notes ?? []).length > 0 && <details className={`card formcard notes-box${unread > 0 ? ' lit' : ''}`} style={{ marginBottom: 18 }} open={!me.pro && unread > 0}>
-        <summary>
-        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}><b className="di-h"><img className="di" src="/icons/desk/bell.webp" alt="" width={44} height={30} />{tr('Notifications')} {unread > 0 && <span className="badge cu">{tr('{n} new', { n: unread })}</span>}</b>
-          {unread > 0 && <form action={markRead}><button className="btn ghost sm">{tr('Mark read')}</button></form>}</div></summary>
-        {(notes ?? []).map((n) => <div key={n.id} className={n.read_at ? 'mu sm' : 'sm'}>{noteText(n.body, tr, lang)} <span className="mu2 xs">· {dateLabel(n.created_at, lang)}</span></div>)}
-      </details>}
+        <NotesBox notes={(notes ?? []) as Note[]} unread={unread} open={false} tr={tr} lang={lang} />
         <ProChecks row={proRow} slug={me.pro.slug} photos={(portfolio ?? []).length} doneJobs={(jobs ?? []).filter((j: any) => j.status === 'done').length} tr={tr} lang={lang} />
         <div className="desk-links mu sm">
           {!proRow?.company_id && proRow?.trade !== 'handyman' && <span>{tr('CSLB license')}: <b>{tr(proRow?.license_status === 'verified' ? 'checked' : proRow?.license_status === 'pending' ? 'being checked' : 'none')}</b> · <Link href="/account/profile#license">{tr('Change')}</Link></span>}
@@ -150,13 +142,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
                 {b.status === 'in_progress' && <StatusBtn id={b.id} s="done" l={tr('Done')} />}
               </span>
               {['in_progress', 'done'].includes(b.status) && <div style={{ gridColumn: '1/-1' }}><InvoiceLink inv={invOf(b.id)} booking={b.id} tr={tr} biller /></div>}
-              {b.status === 'done' && !rated.has(b.id) && <form action={rateClient} className="list" style={{ gridColumn: '1/-1', gap: 8 }}>
-                <input type="hidden" name="booking" value={b.id} /><input type="hidden" name="client" value={b.client_id} />
-                <b className="sm">{tr('Rate this client (private, only pros see it)')}</b>
-                <div className="row2">{[['agreements', 'Kept agreements'], ['access', 'Access to the job'], ['payment', 'Paid on time']].map(([k, l]) => <label key={k} className="f">{tr(l)}<select className="inp" name={k} defaultValue="5">{[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>)}</div>
-                <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Save rating')}</button>
-                <span className="mu xs">{tr('The client’s review of you is published once you both have rated.')}</span>
-              </form>}
+              {b.status === 'done' && !rated.has(b.id) && <RateClientForm booking={b.id} client={b.client_id} tr={tr} style={{ gridColumn: '1/-1' }} />}
               {['confirmed', 'on_the_way', 'in_progress', 'done'].includes(b.status) && <div style={{ gridColumn: '1/-1' }} className="list">
                 <JobPhotos photos={photosOf(b.id)} tr={tr} />
                 {photosOf(b.id).length > 0 && (photosOf(b.id).some((p: any) => p.client_hidden)
@@ -225,7 +211,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         {(mine ?? []).map((b: any) => (
           <div key={b.id} className="card formcard">
             <div><span className="status">{tr(STATUS[b.status] ?? b.status)}</span> <Link className="xs" href={`/orders/${b.id}`}>{tr('Open order')} →</Link>
-              <h3 style={{ margin: '4px 0' }}>{svc(b.service_id)}{b.price_estimate ? ` · ~${usd(b.price_estimate)}` : ''}</h3>
+              <h3 style={{ margin: '4px 0' }}>{svc(b.service_id)}{b.price_estimate ? (b.quote_id ? ` · ${usdC(Number(b.price_estimate))}` : ` · ~${usd(b.price_estimate)}`) : ''}</h3>
               <span className="mu sm">{when(b, tr)}{b.company ? ` · ${b.company.name}` : ''}</span></div>
             {b.pro ? <div className="sm">{tr('Your pro')}: <Link href={`/pro/${b.pro.slug}`}><b>{b.pro.display_name}</b></Link>{b.chosen_by === 'office' && <span className="mu xs"> · {tr('assigned by the office')}</span>}</div>
               : <div className="mu sm">{tr('The office will assign a technician. You will see who is coming here.')}</div>}
@@ -241,18 +227,10 @@ export default async function Account({ searchParams }: { searchParams: Promise<
                 <form action={answerSwap}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="shown" value={b.proposed.id} /><input type="hidden" name="accept" value="0" />{sp.swap && <input type="hidden" name="clear" value="1" />}<button className="btn ghost sm">{tr('Keep my pro')}</button></form>
               </div></div>}
             {['requested', 'assigning', 'needs_time', 'confirmed'].includes(b.status) && <CancelOrder action={setStatus} id={b.id} label="Cancel" question={tr(b.pro ? 'Cancel this visit? {name} gets a notification right away.' : 'Cancel this request? {name} gets a notification right away.', { name: b.pro?.display_name ?? b.company?.name ?? '' })} />}
-            {b.status === 'done' && b.pro && !done.has(b.id) && (
-              <form action={submitReview} className="list">
-                <input type="hidden" name="id" value={b.id} />
-                <b>{tr('Rate {name}', { name: b.pro.display_name })}</b>
-                {SKILLS.map(([k, l]) => <label key={k} className="f">{tr(l)}<select className="inp" name={k} defaultValue="5">{[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{'★'.repeat(n)} {n}</option>)}</select></label>)}
-                {b.company && <label className="f">{tr('How did the office of {name} organize the visit?', { name: b.company.name })}<select className="inp" name="office" defaultValue="5">{[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{'★'.repeat(n)} {n}</option>)}</select></label>}
-                <label className="f">{tr('What went well or wrong?')}<textarea className="inp" name="body" maxLength={2000} /></label>
-                <label className="f">{tr('Would you hire again? (private)')}<select className="inp" name="again"><option value="1">{tr('Yes')}</option><option value="0">{tr('No')}</option></select></label>
-                <button className="btn">{tr('Post review')}</button>
-                <span className="mu xs">{tr('Your review is published when the pro rates the visit too, or after 14 days. Honest reviews are never removed.')}</span>
-              </form>
-            )}
+            {/* A review is written on the order page, after the client confirms the job is complete. */}
+            {b.status === 'done' && b.pro && !done.has(b.id) && (b.client_confirmed_at
+              ? <Link className="btn sm" style={{ alignSelf: 'flex-start' }} href={`/orders/${b.id}#rate`}>★ {tr('Rate {name}', { name: b.pro.display_name })}</Link>
+              : <span className="sm"><Link href={`/orders/${b.id}#rate`}>{tr('Confirm the job is complete')}</Link> <span className="mu xs">{tr('Then you can rate the work.')}</span></span>)}
           </div>
         ))}
         {!(mine ?? []).length && <div className="card empty">{tr('No bookings yet.')} <Link href="/search">{tr('Find a pro')}</Link></div>}
@@ -289,5 +267,5 @@ function JobPhotos({ photos, tr }: { photos: { id: string; url: string; kind: st
 function InvoiceLink({ inv, booking, tr, biller }: { inv?: { id: string; number: string; status: string; total: number }; booking: string; tr: T; biller?: boolean }) {
   if (!inv) return biller ? <Link className="btn ghost sm" href={`/invoice/new?booking=${booking}`}>{tr('Create invoice')}</Link> : null;
   const st = tr(inv.status === 'draft' ? 'Draft' : inv.status === 'sent' ? 'Awaiting payment' : 'Paid');
-  return <Link className="btn ghost sm" href={`/invoice/${inv.id}`}>{tr('Invoice')} {inv.number} · ${Number(inv.total).toFixed(2)} · {st}</Link>;
+  return <Link className="btn ghost sm" href={`/invoice/${inv.id}`}>{tr('Invoice')} {inv.number} · {usdC(Number(inv.total))} · {st}</Link>;
 }

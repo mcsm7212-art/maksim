@@ -6,22 +6,42 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
 import { getLang } from '@/lib/i18n';
-import { makeT } from '@/lib/i18n-core';
+import { FORMS, makeT, nForm } from '@/lib/i18n-core';
 import { siteState } from '@/lib/site-state';
+import { usd } from '@/lib/money';
 
-export const metadata = { title: 'Messages' };
+export async function generateMetadata() { return { title: makeT(await getLang())('Messages') }; }
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// Chats 50 at a time, newest first; older ones are a tap away (the list used to stop at the newest 50).
+const PAGE = 50;
+// Where the page before ended: the time of its last chat as the database gave it, and its id for chats at the same time.
+const AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}(:\d{2})?)$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHELVES = [['new', 'New'], ['mine', 'Client is waiting for me'], ['wait', 'Waiting for the client'], ['booked', 'Booked'], ['done', 'Finished'], ['other', 'Colleagues and neighbors']] as const;
 type Shelf = (typeof SHELVES)[number][0];
-export default async function Messages({ searchParams }: { searchParams: Promise<{ sent?: string; shelf?: string; got?: string; of?: string }> }) {
+export default async function Messages({ searchParams }: { searchParams: Promise<{ sent?: string; shelf?: string; got?: string; of?: string; before?: string; bid?: string }> }) {
   const lang = await getLang(); const tr = makeT(lang);
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('Messages')}</h2><p className="mu">{tr('Demo mode: chat turns on when the database is connected.')}</p></div></section>;
   const me = await getMe();
   if (!me) redirect('/login?next=/messages');
   const sb = await supabaseServer();
-  const { data } = await sb.from('conversations')
+  const sp = await searchParams;
+  const older = sp.before && AT.test(sp.before) && sp.bid && UUID.test(sp.bid) ? { at: sp.before, id: sp.bid } : null;
+  let list = sb.from('conversations')
     .select('id, client_id, pro_id, peer_id, quiet, last_message_at, pro:pros(display_name, slug), company:companies(name, slug), client:profiles!conversations_client_id_fkey(full_name), messages(body, photo_url, sender_id, created_at, auto)')
-    .order('last_message_at', { ascending: false }).limit(50);
+    .order('last_message_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE + 1);
+  if (older) list = list.or(`last_message_at.lt."${older.at}",and(last_message_at.eq."${older.at}",id.lt.${older.id})`);
+  const [{ data: got }, { count: total }] = await Promise.all([list, sb.from('conversations').select('id', { count: 'exact', head: true })]);
+  const more = (got ?? []).length > PAGE; const data = (got ?? []).slice(0, PAGE); const lastRow: any = data.at(-1);
+  // The newest quote of each chat (a chat with only a quote shows it instead of "No messages yet"), and the unread
+  // notifications of each chat: one per new message or quote, cleared when the chat is opened.
+  const ids = data.map((c: any) => c.id as string);
+  const [{ data: qs }, { data: unreadNotes }] = await Promise.all([
+    ids.length ? sb.from('quotes').select('conversation_id, title, total, created_at').in('conversation_id', ids).order('created_at', { ascending: false }) : Promise.resolve({ data: [] as any[] }),
+    ids.length ? sb.from('notifications').select('link').eq('user_id', me.id).is('read_at', null).in('link', ids.map((x) => `/messages/${x}`)).limit(2000) : Promise.resolve({ data: [] as any[] }),
+  ]);
+  const lastQuote = new Map<string, any>(); for (const q of qs ?? []) if (!lastQuote.has(q.conversation_id)) lastQuote.set(q.conversation_id, q);
+  const fresh = new Map<string, number>(); for (const n of unreadNotes ?? []) { const k = String(n.link).slice('/messages/'.length); fresh.set(k, (fresh.get(k) ?? 0) + 1); }
   // Chats started by another pro are colleague chats.
   const starters = [...new Set((data ?? []).map((c: any) => c.client_id as string))];
   const { data: proStarters } = starters.length ? await sb.from('pros').select('id').in('id', starters) : { data: [] as { id: string }[] };
@@ -33,13 +53,12 @@ export default async function Messages({ searchParams }: { searchParams: Promise
     peerNames.set(c.id, ((await sb.rpc('public_name', { uid: other })).data as string) ?? '');
   }));
   // A pro's inbox by shelves: what needs an answer first, what waits for the client, what is booked and what is finished.
-  const sp = await searchParams;
+  // Shelves sort the newest chats; older pages are one plain list.
   const shelfOf = new Map<string, Shelf>();
-  if (me.pro) {
+  if (me.pro && !older) {
     const mine = (data ?? []).filter((c: any) => c.pro_id === me.id && !c.peer_id && !colleague.has(c.client_id));
     const cl = [...new Set(mine.map((c: any) => c.client_id as string))];
     const { data: bs } = cl.length ? await sb.from('bookings').select('client_id, status, created_at, done_at').eq('pro_id', me.id).in('client_id', cl) : { data: [] as any[] };
-    const { data: qs } = mine.length ? await sb.from('quotes').select('conversation_id, created_at').in('conversation_id', mine.map((c: any) => c.id)) : { data: [] as any[] };
     const quoteAt = new Map<string, string[]>(); (qs ?? []).forEach((q: any) => quoteAt.set(q.conversation_id, [...(quoteAt.get(q.conversation_id) ?? []), q.created_at]));
     const active = new Set((bs ?? []).filter((b: any) => ['confirmed', 'on_the_way', 'in_progress'].includes(b.status)).map((b: any) => b.client_id));
     const finished = new Set((bs ?? []).filter((b: any) => b.status === 'done').map((b: any) => b.client_id));
@@ -56,7 +75,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
     }
   }
   const { show } = await siteState();
-  const shelf = SHELVES.some(([k]) => k === sp.shelf) ? (sp.shelf as Shelf) : null;
+  const shelf = !older && SHELVES.some(([k]) => k === sp.shelf) ? (sp.shelf as Shelf) : null;
   const count = (k: Shelf) => [...shelfOf.values()].filter((v) => v === k).length;
   const rows = (data ?? []).filter((c: any) => !shelf || shelfOf.get(c.id) === shelf);
   return (
@@ -73,25 +92,33 @@ export default async function Messages({ searchParams }: { searchParams: Promise
       {sp.sent === 'ask' && <><div className="note">✓ {tr('Sent only to the pros you chose. Each answers in their own chat below.')}
         {Number(sp.got) > 0 && Number(sp.of) > Number(sp.got) && <><br />{tr('It reached {n} of the {total} pros you chose: the others cannot take requests right now. You can choose someone else.', { n: Number(sp.got), total: Number(sp.of) })} <Link href="/search">{tr('Find a pro')} →</Link></>}</div>
         <NextSteps tr={tr} now={1} steps={['Request sent', 'The pros answer with a price and how long it takes', 'You compare the answers and choose one']} /></>}
-      {me.pro && (data ?? []).length > 0 && <div className="chips shelves" style={{ marginBottom: 12 }}>
-        <Link className="chip" aria-current={(!shelf) ? 'true' : undefined} href="/messages">{tr('All')} <b>{(data ?? []).length}</b></Link>
+      {older && <p className="mu sm" style={{ marginBottom: 10 }}>{tr('Older chats')} · <Link href="/messages">{tr('Newest chats')}</Link></p>}
+      {me.pro && !older && data.length > 0 && <div className="chips shelves" style={{ marginBottom: 12 }}>
+        <Link className="chip" aria-current={(!shelf) ? 'true' : undefined} href="/messages">{tr('All')} <b>{total ?? data.length}</b></Link>
         {SHELVES.filter(([k]) => count(k) > 0 || k === shelf).map(([k, l]) => <Link key={k} className={`chip${(k === 'new' || k === 'mine') && count(k) > 0 ? ' hot' : ''}`} aria-current={shelf === k ? 'true' : undefined} href={`/messages?shelf=${k}`}>{tr(l)} <b>{count(k)}</b></Link>)}
       </div>}
       <div className="list">
         {rows.map((c: any) => {
           const iAmClient = c.client_id === me.id;
-          const title = c.peer_id ? peerNames.get(c.id) : iAmClient ? (c.pro?.display_name ?? c.company?.name) : `${c.client?.full_name || tr('Client')}${c.company ? ` · ${c.company.name}` : ''}`;
+          const title = c.peer_id ? peerNames.get(c.id) : iAmClient ? (c.pro?.display_name ?? c.company?.name ?? tr('Pro')) : `${c.client?.full_name || tr('Client')}${c.company ? ` · ${c.company.name}` : ''}`;
           const last = [...(c.messages ?? [])].sort((a: any, b: any) => b.created_at.localeCompare(a.created_at))[0];
+          const q = lastQuote.get(c.id); const quoteLast = q && (!last || q.created_at > last.created_at);
+          const news = fresh.get(c.id) ?? 0;
           return (
             <Link key={c.id} href={`/messages/${c.id}`} className="card bk" style={{ textDecoration: 'none' }}>
-              <span style={{ minWidth: 0 }}><b>{title}</b>{colleague.has(c.client_id) && c.pro && <span className="badge cu" style={{ marginLeft: 8 }}>{tr('Colleague')}</span>}{c.quiet && !iAmClient && <span className="badge n" style={{ marginLeft: 8 }} title={tr('Wrote while you were not taking jobs')}>🔕 {tr('while paused')}</span>}{c.peer_id && <span className="badge n" style={{ marginLeft: 8 }}>{tr('Neighbor')}</span>}<br /><span className="mu sm" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{last ? `${last.sender_id === me.id ? `${tr('You')}: ` : ''}${last.body || (last.photo_url ? `📷 ${tr('Photo')}` : '')}` : tr('No messages yet')}</span></span>
-              <span className="mu xs">{dateLabel(c.last_message_at, lang)}</span>
+              <span style={{ minWidth: 0 }}><b>{title}</b>{colleague.has(c.client_id) && c.pro && <span className="badge cu" style={{ marginLeft: 8 }}>{tr('Colleague')}</span>}{c.quiet && !iAmClient && <span className="badge n" style={{ marginLeft: 8 }} title={tr('Wrote while you were not taking jobs')}>🔕 {tr('while paused')}</span>}{c.peer_id && <span className="badge n" style={{ marginLeft: 8 }}>{tr('Neighbor')}</span>}<br /><span className="mu sm" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{quoteLast ? `🧾 ${tr('Quote: {total}', { total: usd(Number(q.total)) })} · ${q.title}` : last ? `${last.sender_id === me.id ? `${tr('You')}: ` : ''}${last.body || (last.photo_url ? `📷 ${tr('Photo')}` : '')}` : tr('No messages yet')}</span></span>
+              <span className="mu xs" style={{ textAlign: 'right', flex: 'none' }}>{news > 0 && <><span className="badge cu">{nForm(news, lang, FORMS.fresh)}</span><br /></>}{dateLabel(c.last_message_at, lang)}</span>
             </Link>
           );
         })}
-        {(data ?? []).length > 0 && !rows.length && <div className="card empty">{tr('Nothing on this shelf.')}</div>}
-        {!(data ?? []).length && <div className="card empty">{tr('No conversations yet. Open a pro or company page and press “Message”.')}</div>}
+        {data.length > 0 && !rows.length && <div className="card empty">{tr('Nothing on this shelf.')}</div>}
+        {!data.length && !older && <div className="card empty">{tr('No conversations yet. Open a pro or company page and press “Message”.')}</div>}
+        {!data.length && older && <div className="card empty">{tr('No older chats.')}</div>}
       </div>
+      {(more || older) && <div className="chips" style={{ marginTop: 12 }}>
+        {more && lastRow && <Link className="chip" href={`/messages?before=${encodeURIComponent(lastRow.last_message_at)}&bid=${lastRow.id}`}>{tr('Older chats')} →</Link>}
+        {older && <Link className="chip" href="/messages">{tr('Newest chats')}</Link>}
+      </div>}
     </div></section>
   );
 }

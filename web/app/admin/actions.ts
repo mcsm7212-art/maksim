@@ -50,6 +50,9 @@ async function ifLicense(make: () => any, lic: string): Promise<boolean> {
   return Boolean((await make().eq('license_no', '').select('id')).data?.length);
 }
 const CHANGED = '/admin?lic=changed';
+// A review that could not be hidden, or a decision that was not saved: nothing at all was changed, so the admin tries again.
+const HIDE_FAILED = '/admin?review=busy';
+const NOT_SAVED = '/admin?review=failed';
 
 // "Licenses to check": the admin opened the number on the CSLB site and decides.
 export async function licenseFound(f: FormData) {
@@ -136,8 +139,16 @@ async function reviewCompany(f: FormData, ok: boolean) {
 }
 async function decideReport(f: FormData, uphold: boolean) {
   const sb = await admin();
-  await sb.from('review_reports').update({ status: uphold ? 'upheld' : 'rejected' }).eq('id', s(f, 'id'));
-  if (uphold) await sb.from('reviews').update({ hidden: true }).eq('id', s(f, 'review'));
+  // Hiding the review and closing its report are one step in the database: a report is never closed with its review
+  // still shown, nor a hidden review left in a queue; the log says only what was done (Codex Part 6 reviews 13, 14).
+  if (uphold) {
+    if ((await sb.rpc('admin_review_hide', { rid: s(f, 'review'), report: Number(s(f, 'id')) || null })).error) redirect(HIDE_FAILED);
+  } else {
+    const r = await sb.from('review_reports').update({ status: 'rejected' }).eq('id', s(f, 'id')).eq('status', 'open').select('id');
+    if (r.error) redirect(NOT_SAVED);
+    // decided already (another admin, another tab): the page shows where it stands, and nothing is logged
+    if (!r.data?.length) { revalidatePath('/admin'); return; }
+  }
   await log(sb, uphold ? 'Review hidden after a report' : 'Review kept after a report', `review ${s(f, 'review')}`);
   revalidatePath('/admin');
 }
@@ -151,12 +162,13 @@ export async function hideReview(f: FormData) { await decideReport(f, true); }
 export async function keepReview(f: FormData) { await decideReport(f, false); }
 
 // Suspicious-pattern queue: count in full, keep the reduced weight, or hide (only when a rule is broken).
-export async function countFlagged(f: FormData) { const sb = await admin(); await sb.rpc('admin_review_decide', { rid: s(f, 'review'), decision: 'count' }); await log(sb, 'Flagged review counted in full', `review ${s(f, 'review')}`); revalidatePath('/admin'); }
-export async function keepFlagged(f: FormData) { const sb = await admin(); await sb.rpc('admin_review_decide', { rid: s(f, 'review'), decision: 'keep' }); await log(sb, 'Flagged review kept with reduced weight', `review ${s(f, 'review')}`); revalidatePath('/admin'); }
+// A decision that was not saved says so and is not logged (Codex Part 6 review 14).
+export async function countFlagged(f: FormData) { const sb = await admin(); if ((await sb.rpc('admin_review_decide', { rid: s(f, 'review'), decision: 'count' })).error) redirect(NOT_SAVED); await log(sb, 'Flagged review counted in full', `review ${s(f, 'review')}`); revalidatePath('/admin'); }
+export async function keepFlagged(f: FormData) { const sb = await admin(); if ((await sb.rpc('admin_review_decide', { rid: s(f, 'review'), decision: 'keep' })).error) redirect(NOT_SAVED); await log(sb, 'Flagged review kept with reduced weight', `review ${s(f, 'review')}`); revalidatePath('/admin'); }
 export async function hideFlagged(f: FormData) {
   const sb = await admin();
-  await sb.rpc('admin_review_decide', { rid: s(f, 'review'), decision: 'keep' });
-  await sb.from('reviews').update({ hidden: true }).eq('id', s(f, 'review'));
+  // hidden and taken out of the queue in one step (Codex Part 6 reviews 13, 14)
+  if ((await sb.rpc('admin_review_hide', { rid: s(f, 'review') })).error) redirect(HIDE_FAILED);
   await log(sb, 'Flagged review hidden', `review ${s(f, 'review')}`);
   revalidatePath('/admin');
 }

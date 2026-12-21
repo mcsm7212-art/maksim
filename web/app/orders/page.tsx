@@ -2,14 +2,14 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { serviceById } from '@/lib/catalog';
-import { getLang, getT } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import { orderPhrase } from '@/lib/orders';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { slotLabel } from '@/lib/time';
 
-export const metadata = { title: 'Orders' };
+export const generateMetadata = titled('Orders');
 export const dynamic = 'force-dynamic';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */

@@ -4,12 +4,12 @@ import ActionForm from '@/components/ActionForm';
 import PhotoPicker from '@/components/PhotoPicker';
 import { getMe } from '@/lib/auth';
 import { TRADES, type Trade } from '@/lib/catalog';
-import { getT } from '@/lib/i18n';
+import { getT, titled } from '@/lib/i18n';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { createProject } from '../actions';
 
-export const metadata = { title: 'Share a project' };
+export const generateMetadata = titled('Share a project');
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export default async function NewProject({ searchParams }: { searchParams: Promise<{ pro?: string }> }) {
   const tr = await getT(); const sp = await searchParams;

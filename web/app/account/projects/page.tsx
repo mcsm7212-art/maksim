@@ -1,11 +1,11 @@
 import { redirect } from 'next/navigation';
 import ProjectCard from '@/components/ProjectCard';
 import { getMe } from '@/lib/auth';
-import { getLang, getT } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 import { listProjects } from '@/lib/projects';
 import { confirmProject, declineProject } from '@/app/projects/actions';
 
-export const metadata = { title: 'Client projects' };
+export const generateMetadata = titled('Client projects');
 export const dynamic = 'force-dynamic';
 
 /** For pros: clients tag you in their projects; confirm the ones that were your job. */

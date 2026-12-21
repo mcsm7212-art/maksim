@@ -34,6 +34,96 @@
 #    a third session holds both visits a moment, so both removals wait for it at once; then one waits for the other,
 #    both finish, and both visits go back to the office. Each removal locks its visits in one fixed order, so neither
 #    holds a visit the other one needs (0074).
+# 15) The pro marks a job done at the moment the client accepts a change quote for it (Codex Part 6 review 1): the
+#    accept waits for the job and hears that the quote closed; the other way round, the job waits for the accept and is
+#    done at the new price. Both steps take the job before its quotes, so neither is cancelled as a deadlock (0078).
+# 16) The pro sends the same job's invoice from two tabs at the same moment: the second waits for the first and is
+#    refused, so the job has one invoice (0076).
+# 17) The pro sends a change quote at the moment the job is marked done: the quote waits for the job and is refused,
+#    and no change quote is left open on the finished job (0078).
+# 18) The client says "I've paid" at the moment the owner takes the manager who wrote the invoice off the team (Codex
+#    Part 6 review 3): the removal waits for the note and passes it on to the owner and the job's technician; the
+#    other way round, the note waits for the removal and goes to them straight away. Never only to the one who left.
+# 19) The same when the manager who wrote the invoice is also the technician on the open job (Codex Part 6 review 4): a
+#    third session holds the manager's team row a moment, as a removal does, and "I've paid" waits for it without
+#    holding the job's row (a removal takes the team row and then the job's rows, so the opposite order could be
+#    cancelled as a deadlock). Then "I've paid" first and a real removal at that moment (Codex Part 6 review 5): the
+#    removal waits, the manager was told, and the owner gets both notes once the manager is gone. Then the other way
+#    round: the note goes to the office, not to the manager who left (their open job went back to the office).
+# 20) The client accepts a quote for a new job at the moment its pro joins another company (Codex Part 6 review 5): the
+#    accept waits for the move and is refused, because the client saw the license of the pro's old company; the job is
+#    never made for the new company under a license the client did not see (0078).
+# 21) A pro sends a change quote for a job of the old team at the moment they accept a link to another company (Codex
+#    Part 6 review 6): the send holds the job and its key check reads the pro's row, which the move holds while it waits
+#    for the job; the move now holds the row in a mode the key check does not wait for, so the send finishes and the
+#    move then gives the job back to the office; nothing is cancelled as a deadlock (0078).
+# 22) A technician sends a draft invoice at the moment the office gives the job to another technician (Codex Part 6
+#    review 6): the send waits for the job and is refused; the draft is never sent as the new technician's bill (0076).
+# 23) A client books a pro directly at the moment the pro joins another company (Codex Part 6 review 7): the booking
+#    waits for the move and goes to the new company; it never stays with the old team, whose office was already told
+#    the pro's jobs came back (0078).
+# 24) An owner takes a technician off the team at the moment the technician accepts another company's link (Codex Part 6
+#    review 7): a third session holds the technician's row a moment, so the move starts first and the removal waits
+#    behind it. Both take the technician's row before the team row now, so the removal waits for the move and then finds
+#    nobody to remove; nothing is cancelled as a deadlock (0078).
+# 25) The payment reminders run at the moment an owner takes a technician off the team, the technician's two open jobs
+#    each with an invoice due for a reminder, the newer job's invoice sent first (Codex Part 6 review 8): a third session
+#    holds the first job a moment, the removal queues on it, then the reminders. Both take the jobs in the same order
+#    now (the reminders go job by job), so neither holds a job the other one needs: no deadlock, both finish (0076).
+# 26) The summary email after quiet hours goes out at the moment a new chat message comes (Codex Part 6 review 8): the
+#    new note waits for the next summary instead of a second email at once; the other way round, a summary run during a
+#    chat email leaves that person for its next run, which then sees the chat was emailed. One email either way (0080).
+# 27) An owner makes a waiting technician a manager at the moment a manager takes that technician off the team (Codex
+#    Part 6 review 8): the removal waits for the owner's answer and then reads the new role, so a manager never removes
+#    another manager (0078).
+# 28) An owner makes a waiting technician a manager at the moment the technician accepts another company's link (Codex
+#    Part 6 review 9): the move waits for the owner's answer, then reads the new role and is refused (one company office
+#    per account); the technician stays a manager here, never in two companies at once, and the new role is not lost
+#    (0078).
+# 29) The payment reminders run at the moment the 5-day self-confirm of finished jobs runs, two jobs each with an invoice
+#    due for a reminder, the second job stored first (Codex Part 6 review 9): a third session holds the first job a
+#    moment and the reminders queue on it. The self-confirm goes job by job in id order now and leaves out a job held at
+#    that moment, so the two never wait for each other in a circle: no deadlock, both finish, and the next run confirms
+#    the job left out (0076, 0077).
+# 30) A client reports a problem on a finished job while the 5-day self-confirm is confirming other jobs (Codex Part 6
+#    review 10): the self-confirm read its list of jobs when it began, before the report; a third session holds the
+#    log of job steps a moment, so the self-confirm waits at its first job while the report goes in. The job with the
+#    report is checked again once the self-confirm holds it, and is left as it is: the client is never told that no
+#    problem was reported (0077).
+# 31) Two pros rate the same client at the same moment, and so each makes public one of the client's two low marks: each
+#    weighing sees only its own, and neither sees the pattern both make with the client's praise for a third pro. The
+#    15-minute review upkeep weighs the client again with both in view (Codex Part 6 review 11).
+# 32) The review upkeep runs while someone holds one of a client's reviews (a person saving it): the upkeep does not wait
+#    for it (a client held right now is left for the next run), so the two never wait for each other in a circle; the
+#    next run weighs the client (Codex Part 6 review 12), also once the change is older than the upkeep's half hour: the
+#    client is on a list of clients left for later (Codex Part 6 review 13).
+# 33) Two reviews of one pro hidden at the same moment: each weighing still sees the other one, so the client marked low
+#    keeps a "competitor" weight that two remaining reviews cannot carry. The review upkeep weighs again every client
+#    the two hides concern (Codex Part 6 review 12).
+# 34) Two admins hide two of one client's low marks at the same moment: each weighing of the client needs a review the
+#    other admin holds. Neither waits for the other in a circle (which ended one hide with an error): the client is left
+#    for the review upkeep, and both hides go through (Codex Part 6 review 13).
+# 35) A note about a job comes while the summary after quiet hours is going to the same person with an older note about
+#    that job ("Visit cancelled" while the summary carries "Visit confirmed"): the new note waits for the next summary
+#    instead of going out at once, so the person never gets the cancellation before the confirmation (Codex Part 6
+#    review 14).
+# 36) A pro reports a review at the moment the admin hides it: the report waits for the hide and is refused, so the
+#    hidden review never comes back to the admin's queue; the other way round, the hide waits for the report and closes
+#    it too (Codex Part 6 review 15).
+# 37) A person marks their notes read at the moment the upkeep sends them a failed email again and their summary (Codex
+#    Part 6 review 15): the upkeep leaves the note the person holds for the next run instead of waiting for it, so the
+#    two never block each other for good (a deadlock would undo the run, other people's emails with it).
+# 38) An owner takes a manager off the team at the moment the manager marks their notes read, two of them carried by one
+#    email: the office's news, which goes once the manager leaves, and their own visit's, which stays (Codex Part 6
+#    reviews 21, 22). First the marking holds its step open and the removal waits for it. Then a third session holds
+#    the office's news a moment (as opening one note from the bell does): the removal queues on it, and the marking
+#    behind the removal, before it takes any note (an update of the table took the visit's note first and then waited
+#    for the office's news, while the removal held that one and waited for the visit's note). Then a note of a smaller
+#    number is stored while the removal waits, and the marking starts after it (taking the notes in the order of their
+#    numbers, the marking took that new note, which the removal then wanted); the session writing it waits at a gate a
+#    fourth session keeps shut until the removal waits, so the removal surely started without it (Codex Part 6 review
+#    23). The two take one lock on the person first, so they go one at a time: no deadlock, both finish, the office's
+#    news is gone, and the visit's note is read and never emailed again on its own (0080).
 # Each case proves that the two really overlapped: the second session checks, right before its own statement, that the
 # first one still holds its change open, and a third session sees the second one wait for the first one (the first one
 # is among the sessions that block it, pg_blocking_pids). Without that, on a
@@ -374,3 +464,768 @@ grep -q 'ERROR' "$T/z" && fail "the second removal failed: $(cat "$T/z")"
 [ "$(q "select count(*) from public.company_members where company_id = '$CO' and profile_id in ('$TECH', '$TECH2')")" = 0 ] || fail "a technician stayed on the team"
 q "set session_replication_role = replica; insert into public.company_members (company_id, profile_id, role) values ('$CO', '$TECH2', 'technician') on conflict do nothing; update public.pros set company_id = '$CO' where id = '$TECH2';" >/dev/null
 echo "ok  two technicians leave at the same moment, each with a visit that proposes the other: one waits for the other, both finish, both visits go back to the office, no deadlock (0074)"
+
+# 15) the job is marked done at the moment the client accepts a change quote for it (and the other way round)
+CV=40000000-0000-0000-0000-0000000003f1
+q "set session_replication_role = replica; insert into public.conversations (id, client_id, pro_id) values ('$CV', '$UC', '$MIKE') on conflict do nothing;" >/dev/null
+CV=$(q "select id from public.conversations where client_id = '$UC' and pro_id = '$MIKE' and company_id is null and peer_id is null limit 1")
+[ -n "$CV" ] || fail "could not open the chat for case 15"
+job() { q "set session_replication_role = replica; insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$1', '$UC', '$MIKE', 'faucet-replacement', 'in_progress', 'client', 350, '15 Race St, San Mateo, CA 94401', now() - interval '1 hour');
+  insert into public.quotes (id, conversation_id, booking_id, pro_id, client_id, title, lines, total, status, version) values ('$2', '$CV', '$1', '$MIKE', '$UC', 'Change', '[{\"kind\":\"labor\",\"label\":\"More work\",\"amount\":150}]', 150, 'sent', 2);" >/dev/null; }
+B5=70000000-0000-0000-0000-0000000003f5; Q5=72000000-0000-0000-0000-0000000003f5
+job $B5 $Q5
+rm -f "$T"/*.pid
+{ me a; echo "begin; select 1 from public.bookings where id = '$B5' for update; select pg_sleep(3);"; as $MIKE; echo "select public.set_booking_status('$B5', 'done'); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $UC; echo "select public.accept_quote('$Q5');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the accept did not wait for the job being finished" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled a step as a deadlock: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" && fail "marking the job done failed: $(cat "$T/w")"
+grep -q 'quote is no longer open' "$T/x" || fail "the client accepted a change quote on a job that was just finished: $(cat "$T/x")"
+[ "$(q "select b.status || ',' || b.price_estimate::int || ',' || q.status from public.bookings b join public.quotes q on q.booking_id = b.id where b.id = '$B5'")" = 'done,350,closed' ] \
+  || fail "the finished job or its quote is not as expected: $(q "select b.status || ',' || b.price_estimate || ',' || q.status from public.bookings b join public.quotes q on q.booking_id = b.id where b.id = '$B5'")"
+B6=70000000-0000-0000-0000-0000000003f6; Q6=72000000-0000-0000-0000-0000000003f6
+job $B6 $Q6
+rm -f "$T"/*.pid
+{ me a; as $UC; echo "begin; select public.accept_quote('$Q6'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $MIKE; echo "select public.set_booking_status('$B6', 'done');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "marking the job done did not wait for the accept" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled a step as a deadlock: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" && fail "the accept failed: $(cat "$T/w")"
+grep -q 'ERROR' "$T/x" && fail "marking the job done failed: $(cat "$T/x")"
+[ "$(q "select b.status || ',' || b.price_estimate::int || ',' || q.status from public.bookings b join public.quotes q on q.booking_id = b.id where b.id = '$B6'")" = 'done,150,accepted' ] \
+  || fail "the job is not done at the accepted price: $(q "select b.status || ',' || b.price_estimate || ',' || q.status from public.bookings b join public.quotes q on q.booking_id = b.id where b.id = '$B6'")"
+echo "ok  the job is marked done at the moment the client accepts a change quote: one waits for the other, no deadlock either way (0078)"
+
+# 16) the same job's invoice sent from two tabs at the same moment
+B7=70000000-0000-0000-0000-0000000003f7
+q "set session_replication_role = replica; insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, price_estimate, address, starts_at, done_at) values ('$B7', '$UC', '$MIKE', 'faucet-replacement', 'done', 'client', 350, '16 Race St, San Mateo, CA 94401', now() - interval '3 hours', now() - interval '1 hour');" >/dev/null
+inv() { echo "insert into public.invoices (booking_id, created_by, items, status) values ('$B7', '$MIKE', '[{\"kind\":\"labor\",\"description\":\"$1\",\"qty\":1,\"price\":350}]', 'sent');"; }
+rm -f "$T"/*.pid
+{ me a; as $MIKE; echo "begin;"; inv "First tab"; echo "select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $MIKE; inv "Second tab"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the second invoice did not wait for the first one" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the first invoice failed: $(cat "$T/w")"
+grep -q 'this job already has an invoice' "$T/x" || fail "the second tab made a second invoice for the job: $(cat "$T/x")"
+[ "$(q "select count(*) from public.invoices where booking_id = '$B7' and status <> 'void'")" = 1 ] || fail "the job has more than one invoice"
+echo "ok  the same job's invoice sent from two tabs at the same moment: the second waits and is refused, one invoice (0076)"
+
+# 17) a change quote is sent at the moment the job is marked done
+B8=70000000-0000-0000-0000-0000000003f8
+q "set session_replication_role = replica; insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$B8', '$UC', '$MIKE', 'faucet-replacement', 'in_progress', 'client', 350, '17 Race St, San Mateo, CA 94401', now() - interval '1 hour');" >/dev/null
+rm -f "$T"/*.pid
+{ me a; as $MIKE; echo "begin; select public.set_booking_status('$B8', 'done'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $MIKE; echo "select public.send_quote('$CV', 'Late change', '[{\"kind\":\"labor\",\"label\":\"More work\",\"amount\":90}]', null, null, null, null, '$B8');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the change quote did not wait for the job being finished" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled a step as a deadlock: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" && fail "marking the job done failed: $(cat "$T/w")"
+grep -q 'not your job' "$T/x" || fail "a change quote was sent for a job that was just finished: $(cat "$T/x")"
+[ "$(q "select count(*) from public.quotes where booking_id = '$B8' and status = 'sent'")" = 0 ] || fail "a change quote is open on the finished job"
+echo "ok  a change quote sent at the moment the job is marked done waits and is refused: nothing is left open on the finished job (0078)"
+
+# 18) "I've paid" at the moment the manager who wrote the invoice leaves the team (both ways round)
+CO18=10000000-0000-0000-0000-000000000aa0; OWN18=00000000-0000-0000-0000-000000000aa3; TECH18=00000000-0000-0000-0000-000000000aa1
+CL18=00000000-0000-0000-0000-0000000008c1; JOB18=70000000-0000-0000-0000-000000000aa2
+M1=00000000-0000-0000-0000-000000000ab1; M2=00000000-0000-0000-0000-000000000ab2
+I1=50000000-0000-0000-0000-000000000ab1; I2=50000000-0000-0000-0000-000000000ab2
+q "insert into auth.users (id, email) values ('$M1', 'ab1@x'), ('$M2', 'ab2@x') on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$M1', 'manager'), ('$CO18', '$M2', 'manager') on conflict do nothing;" >/dev/null
+{ as $M1; echo "insert into public.invoices (id, booking_id, created_by, items, status, extra) values ('$I1', '$JOB18', '$M1', '[{\"kind\":\"labor\",\"description\":\"Race visit one\",\"qty\":1,\"price\":70}]', 'sent', true);"; } | $P >/dev/null
+{ as $M2; echo "insert into public.invoices (id, booking_id, created_by, items, status, extra) values ('$I2', '$JOB18', '$M2', '[{\"kind\":\"labor\",\"description\":\"Race visit two\",\"qty\":1,\"price\":80}]', 'sent', true);"; } | $P >/dev/null
+[ "$(q "select count(*) from public.invoices where id in ('$I1', '$I2') and status = 'sent'")" = 2 ] || fail "could not write the two invoices for case 18"
+paid() { q "select count(*) from public.notifications where user_id = '$1' and link = '/invoice/$2' and body like '% says they paid invoice %'"; }
+rm -f "$T"/*.pid
+{ me a; as $CL18; echo "begin; select public.client_paid('$I1', 'cash'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $OWN18; echo "select public.company_remove_member('$CO18', '$M1');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the removal did not wait for the client's note" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled a step as a deadlock: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" && fail "the client's note failed: $(cat "$T/w")"
+grep -q 'ERROR' "$T/x" && fail "the removal failed: $(cat "$T/x")"
+[ "$(paid $OWN18 $I1),$(paid $TECH18 $I1),$(q "select count(*) from public.company_members where company_id = '$CO18' and profile_id = '$M1'")" = '1,1,0' ] \
+  || fail "the note did not reach the owner and the technician after the manager left: owner $(paid $OWN18 $I1), technician $(paid $TECH18 $I1)"
+rm -f "$T"/*.pid
+{ me a; as $OWN18; echo "begin; select public.company_remove_member('$CO18', '$M2'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $CL18; echo "select public.client_paid('$I2', 'card');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the client's note did not wait for the removal" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled a step as a deadlock: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" && fail "the removal failed: $(cat "$T/w")"
+grep -q 'ERROR' "$T/x" && fail "the client's note failed: $(cat "$T/x")"
+[ "$(paid $M2 $I2),$(paid $OWN18 $I2),$(paid $TECH18 $I2)" = '0,1,1' ] \
+  || fail "the note went to the manager who left, or not to the owner and the technician: manager $(paid $M2 $I2), owner $(paid $OWN18 $I2), technician $(paid $TECH18 $I2)"
+echo "ok  \"I've paid\" at the moment the manager who wrote the invoice leaves: the owner and the technician get it, either way round (0076)"
+
+# 19) the manager who wrote the invoice is also the technician on the open job
+M3=00000000-0000-0000-0000-000000000ab3; JOB19=70000000-0000-0000-0000-000000000ab3
+I3=50000000-0000-0000-0000-000000000ab3; I4=50000000-0000-0000-0000-000000000ab4; I5=50000000-0000-0000-0000-000000000ab9
+q "insert into auth.users (id, email) values ('$M3', 'ab3@x') on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$M3', 'ab-three', 'Abe Three', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$M3', 'manager') on conflict do nothing; insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, starts_at) values ('$JOB19', '$CL18', '$M3', '$CO18', 'faucet-replacement', 'confirmed', 'client', 200, $(at 5 11));" >/dev/null
+{ as $M3; echo "insert into public.invoices (id, booking_id, created_by, items, status) values ('$I3', '$JOB19', '$M3', '[{\"kind\":\"labor\",\"description\":\"Race visit three\",\"qty\":1,\"price\":90}]', 'sent');"; } | $P >/dev/null
+{ as $M3; echo "insert into public.invoices (id, booking_id, created_by, items, status, extra) values ('$I4', '$JOB19', '$M3', '[{\"kind\":\"labor\",\"description\":\"Race visit four\",\"qty\":1,\"price\":30}]', 'sent', true);"; } | $P >/dev/null
+{ as $M3; echo "insert into public.invoices (id, booking_id, created_by, items, status, extra) values ('$I5', '$JOB19', '$M3', '[{\"kind\":\"labor\",\"description\":\"Race visit five\",\"qty\":1,\"price\":40}]', 'sent', true);"; } | $P >/dev/null
+[ "$(q "select count(*) from public.invoices where id in ('$I3', '$I4', '$I5') and status = 'sent'")" = 3 ] || fail "could not write the three invoices for case 19"
+rm -f "${T:?}"/*.pid
+{ me a; echo "begin; select 1 from public.company_members where company_id = '$CO18' and profile_id = '$M3' for update; select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $CL18; echo "select public.client_paid('$I3', 'cash');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the client's note did not wait for the manager's team row" "$T/x"
+[ "$(q "select count(*) from (select 1 from public.bookings where id = '$JOB19' for update nowait) x" 2>&1)" = 1 ] \
+  || fail "\"I've paid\" held the job's row while it waited for the team row: a removal at that moment could be cancelled as a deadlock"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/x" && fail "the client's note failed: $(cat "$T/x")"
+[ "$(paid $M3 $I3)" = 1 ] || fail "the manager who wrote the invoice and is still on the team was not told"
+# "I've paid" first, and the owner takes the manager off the team at that moment
+rm -f "${T:?}"/*.pid
+{ me a; as $CL18; echo "begin; select public.client_paid('$I5', 'check'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $OWN18; echo "select public.company_remove_member('$CO18', '$M3');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the removal did not wait for the client's note" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled a step as a deadlock: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" && fail "the client's note failed: $(cat "$T/w")"
+grep -q 'ERROR' "$T/x" && fail "the removal failed: $(cat "$T/x")"
+[ "$(paid $M3 $I5),$(paid $OWN18 $I5),$(paid $OWN18 $I3),$(q "select coalesce(pro_id::text, 'office') from public.bookings where id = '$JOB19'")" = '1,1,1,office' ] \
+  || fail "after the manager left, the owner did not get the notes once each: manager $(paid $M3 $I5), owner $(paid $OWN18 $I5) and $(paid $OWN18 $I3)"
+# the manager is back on the team and on the job; then the removal first
+q "set session_replication_role = replica; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$M3', 'manager'); update public.pros set company_id = '$CO18' where id = '$M3'; update public.bookings set pro_id = '$M3', status = 'confirmed', chosen_by = 'client' where id = '$JOB19';" >/dev/null
+rm -f "${T:?}"/*.pid
+{ me a; as $OWN18; echo "begin; select public.company_remove_member('$CO18', '$M3'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $CL18; echo "select public.client_paid('$I4', 'card');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the client's note did not wait for the removal" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled a step as a deadlock: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" && fail "the removal failed: $(cat "$T/w")"
+grep -q 'ERROR' "$T/x" && fail "the client's note failed: $(cat "$T/x")"
+[ "$(paid $M3 $I4),$(paid $OWN18 $I4),$(paid $OWN18 $I3),$(q "select coalesce(pro_id::text, 'office') from public.bookings where id = '$JOB19'")" = '0,1,1,office' ] \
+  || fail "the note went to the manager who left, or not to the office: manager $(paid $M3 $I4), owner $(paid $OWN18 $I4)"
+echo "ok  \"I've paid\" when the manager who wrote it is the technician on the open job: it takes the team row before the job's row (no deadlock); the owner gets the notes once the manager leaves, either way round (0076)"
+
+# 20) the client accepts a quote for a new job at the moment its pro joins another company
+P20=00000000-0000-0000-0000-000000000ab8; C20=40000000-0000-0000-0000-000000000ab8; Q20=72000000-0000-0000-0000-000000000ab8
+CO20=10000000-0000-0000-0000-000000000bb0
+q "insert into auth.users (id, email) values ('$P20', 'ab8@x') on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$P20', 'ab-eight', 'Ann Eight', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$P20', 'technician') on conflict do nothing; insert into public.conversations (id, client_id, pro_id) values ('$C20', '$CL18', '$P20') on conflict do nothing; insert into public.quotes (id, conversation_id, pro_id, client_id, service_id, title, lines, total, status, version, pro_license) values ('$Q20', '$C20', '$P20', '$CL18', 'faucet-replacement', 'Race twenty', '[{\"kind\":\"labor\",\"label\":\"Work\",\"amount\":1500}]', 1500, 'sent', 1, '1049990'); insert into public.company_invites (code, company_id, role) values ('race-twenty', '$CO20', 'technician');" >/dev/null
+[ "$(q "select count(*) from public.quotes where id = '$Q20' and status = 'sent'")" = 1 ] || fail "could not write the quote for case 20"
+rm -f "${T:?}"/*.pid
+{ me a; as $P20; echo "begin; select public.accept_invite('race-twenty'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $CL18; echo "select public.accept_quote('$Q20');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the accept did not wait for the pro's move" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled a step as a deadlock: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" && fail "the move to the other company failed: $(cat "$T/w")"
+grep -q 'license lapsed' "$T/x" || fail "the quote was accepted under the old company's license after the pro moved: $(cat "$T/x")"
+[ "$(q "select status || ',' || coalesce(booking_id::text, 'none') from public.quotes where id = '$Q20'"),$(q "select company_id from public.pros where id = '$P20'")" = "sent,none,$CO20" ] \
+  || fail "the quote or the pro is not as expected after case 20"
+echo "ok  a quote for a new job accepted at the moment its pro joins another company waits and is refused: the client saw the old company's license (0078)"
+
+# 21) a pro sends a change quote for a job of the old team at the moment they accept a link to another company
+P21=00000000-0000-0000-0000-000000000ad1; C21=40000000-0000-0000-0000-000000000ad1; JOB21=70000000-0000-0000-0000-000000000ad1
+q "insert into auth.users (id, email) values ('$P21', 'ad1@x') on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$P21', 'ad-one', 'Ada One', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$P21', 'technician') on conflict do nothing; insert into public.conversations (id, client_id, pro_id) values ('$C21', '$CL18', '$P21') on conflict do nothing; insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$JOB21', '$CL18', '$P21', '$CO18', 'faucet-replacement', 'confirmed', 'office', 200, '21 Race St, San Mateo, CA 94401', $(at 9 10)); insert into public.company_invites (code, company_id, role) values ('race-twentyone', '$CO20', 'technician');" >/dev/null
+[ "$(q "select count(*) from public.bookings where id = '$JOB21' and pro_id = '$P21'")" = 1 ] || fail "could not write the job for case 21"
+rm -f "${T:?}"/*.pid
+# The send holds the job's row (as send_quote takes it first) while the move takes the pro's row and then waits for the
+# job; the send then writes the quote, whose key check reads the pro's row.
+{ me a; echo "begin; select 1 from public.bookings where id = '$JOB21' for update;"; as $P21; echo "select pg_sleep(3); select public.send_quote('$C21', 'Race twenty-one', '[{\"kind\":\"labor\",\"label\":\"Work\",\"amount\":180}]', null, null, null, null, '$JOB21'); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $P21; echo "select public.accept_invite('race-twentyone');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the move did not wait for the job the send holds" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled a step as a deadlock: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" && fail "the change quote failed: $(cat "$T/w")"
+grep -q 'ERROR' "$T/x" && fail "the move to the other company failed: $(cat "$T/x")"
+[ "$(q "select count(*) from public.quotes where booking_id = '$JOB21' and pro_id = '$P21' and status = 'closed'"),$(q "select company_id from public.pros where id = '$P21'"),$(q "select coalesce(pro_id::text, 'office') || ' ' || status from public.bookings where id = '$JOB21'")" = "1,$CO20,office assigning" ] \
+  || fail "the quote, the pro or the job is not as expected after case 21"
+echo "ok  a change quote sent at the moment its pro accepts a link to another company: the send finishes, then the move gives the job back to the office and closes the quote (no deadlock) (0078, 0075)"
+
+# 22) a technician sends a draft invoice at the moment the office gives the job to another technician
+T22A=00000000-0000-0000-0000-000000000ad2; T22B=00000000-0000-0000-0000-000000000ad3
+JOB22=70000000-0000-0000-0000-000000000ad2; I22=50000000-0000-0000-0000-000000000ad2
+q "insert into auth.users (id, email) values ('$T22A', 'ad2@x'), ('$T22B', 'ad3@x') on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$T22A', 'ad-two', 'Ada Two', 'plumbing', 'verified', 'none', '$CO18'), ('$T22B', 'ad-three', 'Ada Three', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$T22A', 'technician'), ('$CO18', '$T22B', 'technician') on conflict do nothing; insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$JOB22', '$CL18', '$T22A', '$CO18', 'faucet-replacement', 'confirmed', 'office', 200, '22 Race St, San Mateo, CA 94401', $(at 9 12));" >/dev/null
+q "$(as $T22A) insert into public.invoices (id, booking_id, created_by, items, status) values ('$I22', '$JOB22', '$T22A', '[{\"kind\":\"labor\",\"description\":\"Race twenty-two\",\"qty\":1,\"price\":150}]', 'draft');" >/dev/null
+[ "$(q "select status from public.invoices where id = '$I22'")" = draft ] || fail "could not write the draft for case 22"
+rm -f "${T:?}"/*.pid
+{ me a; as $OWN18; echo "begin; select public.office_assign('$JOB22', '$T22B', null, (select starts_at from public.bookings where id = '$JOB22')); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $T22A; echo "update public.invoices set status = 'sent' where id = '$I22' and status = 'draft';"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the send did not wait for the office's change of technician" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled a step as a deadlock: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" && fail "the office's change of technician failed: $(cat "$T/w")"
+grep -q 'permission denied' "$T/x" || fail "the technician taken off the job sent its invoice anyway: $(cat "$T/x")"
+[ "$(q "select status || ',' || pro_id from public.invoices where id = '$I22'"),$(q "select pro_id from public.bookings where id = '$JOB22'")" = "draft,$T22A,$T22B" ] \
+  || fail "the invoice or the job is not as expected after case 22"
+echo "ok  a draft sent at the moment the office gives the job to another technician waits and is refused: it is not sent as the new technician's bill (0076)"
+
+# 23) a client books a pro directly at the moment the pro joins another company
+P23=00000000-0000-0000-0000-000000000ad4
+q "insert into auth.users (id, email) values ('$P23', 'ad4@x') on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$P23', 'ad-four', 'Ada Four', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$P23', 'technician') on conflict do nothing; insert into public.availability_rules (pro_id, weekday, start_time, end_time) select '$P23', d, '08:00', '20:00' from generate_series(0, 6) d; insert into public.company_invites (code, company_id, role) values ('race-twentythree', '$CO20', 'technician');" >/dev/null
+[ "$(q "select company_id from public.pros where id = '$P23'")" = "$CO18" ] || fail "could not write the pro for case 23"
+rm -f "${T:?}"/*.pid
+{ me a; as $P23; echo "begin; select public.accept_invite('race-twentythree'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $CL18; echo "insert into public.bookings (client_id, pro_id, service_id, chosen_by, starts_at, address) values ('$CL18', '$P23', 'faucet-replacement', 'client', $(at 9 16), '23 Race St, San Mateo, CA 94401');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the booking did not wait for the pro's move" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled a step as a deadlock: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" && fail "the move to the other company failed: $(cat "$T/w")"
+grep -q 'ERROR' "$T/x" && fail "the booking failed: $(cat "$T/x")"
+[ "$(q "select coalesce(company_id::text, 'none') || ' ' || status from public.bookings where pro_id = '$P23' and starts_at = $(at 9 16)"),$(q "select company_id from public.pros where id = '$P23'")" = "$CO20 requested,$CO20" ] \
+  || fail "the job booked during the move is not with the pro's new company: $(q "select company_id, status from public.bookings where pro_id = '$P23'")"
+echo "ok  a pro booked directly at the moment they join another company: the booking waits for the move and goes to the new company (0078)"
+
+# 24) an owner takes a technician off the team at the moment the technician accepts another company's link
+P24=00000000-0000-0000-0000-000000000ad5
+q "insert into auth.users (id, email) values ('$P24', 'ad5@x') on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$P24', 'ad-five', 'Ada Five', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$P24', 'technician') on conflict do nothing; insert into public.company_invites (code, company_id, role) values ('race-twentyfour', '$CO20', 'technician');" >/dev/null
+[ "$(q "select count(*) from public.company_members where company_id = '$CO18' and profile_id = '$P24'")" = 1 ] || fail "could not write the technician for case 24"
+rm -f "${T:?}"/*.pid
+# A third session holds the technician's row a moment: the move (which takes the row first) queues on it, then the
+# removal starts and queues behind the move.
+{ me c; echo "begin; select 1 from public.pros where id = '$P24' for share; select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/v" &
+held c
+{ me b; mid c; as $P24; echo "select public.accept_invite('race-twentyfour');"; } | $P >/dev/null 2>"$T/x" &
+waited c b "the move did not wait for the held row" "$T/x"
+{ me a; mid c; as $OWN18; echo "select public.company_remove_member('$CO18', '$P24');"; } | $P >/dev/null 2>"$T/w" &
+A=$(pid a); for _ in $(seq 1 80); do [ "$(q "select (cardinality(pg_blocking_pids($A)) > 0)::int" 2>/dev/null || true)" = 1 ] && break; grep -q 'NO OVERLAP' "$T/w" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"; sleep 0.05; done
+[ "$(q "select (cardinality(pg_blocking_pids($A)) > 0)::int" 2>/dev/null || true)" = 1 ] || grep -q 'ERROR' "$T/w" || fail "the removal never waited: $(cat "$T/w")"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" "$T/w" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled a step as a deadlock: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/x" && fail "the move to the other company failed: $(cat "$T/x")"
+grep -q 'ERROR' "$T/w" && fail "the removal failed: $(cat "$T/w")"
+[ "$(q "select company_id from public.pros where id = '$P24'"),$(q "select count(*) from public.company_members where profile_id = '$P24' and company_id = '$CO18'"),$(q "select count(*) from public.company_members where profile_id = '$P24' and company_id = '$CO20'")" = "$CO20,0,1" ] \
+  || fail "the technician is not as expected after case 24"
+echo "ok  a technician taken off the team at the moment they accept another company's link: the removal waits for the move, nothing is cancelled as a deadlock (0078)"
+
+# 25) the payment reminders run at the moment an owner takes a technician off the team
+T25=00000000-0000-0000-0000-000000000ae0; J25A=70000000-0000-0000-0000-000000000ae1; J25B=70000000-0000-0000-0000-000000000ae2
+I25A=50000000-0000-0000-0000-000000000ae1; I25B=50000000-0000-0000-0000-000000000ae2
+q "insert into auth.users (id, email) values ('$T25', 'ae0@x') on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$T25', 'ae-zero', 'Ada Ten', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$T25', 'technician') on conflict do nothing; insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$J25A', '$CL18', '$T25', '$CO18', 'faucet-replacement', 'confirmed', 'office', 200, '25 Race St, San Mateo, CA 94401', $(at 10 10)), ('$J25B', '$CL18', '$T25', '$CO18', 'faucet-replacement', 'confirmed', 'office', 200, '25 Race St, San Mateo, CA 94401', $(at 10 14));" >/dev/null
+q "insert into public.invoices (id, booking_id, created_by, items, status) values ('$I25A', '$J25A', '$T25', '[{\"kind\":\"labor\",\"description\":\"Race twenty-five A\",\"qty\":1,\"price\":100}]', 'sent'), ('$I25B', '$J25B', '$T25', '[{\"kind\":\"labor\",\"description\":\"Race twenty-five B\",\"qty\":1,\"price\":100}]', 'sent');" >/dev/null
+# the second job's invoice was sent first (the reminders used to go by the date sent: the second job, then the first)
+q "set session_replication_role = replica; update public.invoices set issued_at = now() - interval '29 days' where id = '$I25A'; update public.invoices set issued_at = now() - interval '30 days' where id = '$I25B';" >/dev/null
+[ "$(q "select count(*) from public.invoices where id in ('$I25A', '$I25B') and status = 'sent' and reminders = 0")" = 2 ] || fail "could not write the invoices for case 25"
+rm -f "${T:?}"/*.pid
+{ me c; echo "begin; select 1 from public.bookings where id = '$J25A' for share; select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/v" &
+held c
+{ me a; mid c; as $OWN18; echo "select public.company_remove_member('$CO18', '$T25');"; } | $P >/dev/null 2>"$T/w" &
+waited c a "the removal did not wait for the held job" "$T/w"
+{ me b; mid c; echo "select public.invoice_reminders();"; } | $P >/dev/null 2>"$T/x" &
+B=$(pid b); for _ in $(seq 1 80); do [ "$(q "select (cardinality(pg_blocking_pids($B)) > 0)::int" 2>/dev/null || true)" = 1 ] && break; grep -q 'NO OVERLAP' "$T/x" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"; sleep 0.05; done
+[ "$(q "select (cardinality(pg_blocking_pids($B)) > 0)::int" 2>/dev/null || true)" = 1 ] || fail "the reminders never waited for the job: $(cat "$T/x")"
+wait || true
+grep -q 'NO OVERLAP' "$T/w" "$T/x" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled a step as a deadlock: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" && fail "the removal failed: $(cat "$T/w")"
+grep -q 'ERROR' "$T/x" && fail "the reminders failed: $(cat "$T/x")"
+[ "$(q "select count(*) from public.bookings where id in ('$J25A', '$J25B') and pro_id is null and status = 'assigning'"),$(q "select count(*) from public.invoices where id in ('$I25A', '$I25B') and reminders = 1")" = "2,2" ] \
+  || fail "the jobs or the reminders are not as expected after case 25"
+echo "ok  the payment reminders at the moment a technician is taken off the team: both go job by job in the same order, both finish, no deadlock (0076)"
+
+# 26) the summary email after quiet hours at the moment a new chat message comes, both ways round
+E26=00000000-0000-0000-0000-000000000ae6; E27=00000000-0000-0000-0000-000000000ae7
+L26=/messages/40000000-0000-0000-0000-000000000ae6; L27=/messages/40000000-0000-0000-0000-000000000ae7
+q "insert into auth.users (id, email) values ('$E26', 'ae6@x'), ('$E27', 'ae7@x') on conflict do nothing;" >/dev/null
+q "update public.profiles set email_notify = true, quiet_from = null, quiet_to = null where id in ('$E26', '$E27');" >/dev/null
+# their chats (an email about a chat goes only to someone who can open it)
+q "set session_replication_role = replica; insert into public.conversations (id, client_id, pro_id) values ('${L26#/messages/}', '$E26', '$MIKE'), ('${L27#/messages/}', '$E27', '$MIKE') on conflict do nothing;" >/dev/null
+q "insert into public.app_config (key, value) values ('notify_url', 'http://site.test/api/notify'), ('notify_secret', 'test-secret') on conflict (key) do update set value = excluded.value;" >/dev/null
+# a chat message that came in the quiet hours and waits for the summary (the second person's comes later, so the first
+# summary run does not reach them)
+q "set session_replication_role = replica; insert into public.notifications (user_id, body, link, email_wait, created_at) values ('$E26', 'You have a new message.', '$L26', true, now() - interval '20 minutes');" >/dev/null
+mails() { q "select count(*) from net.test_mail where body->>'to' = '$1'"; }
+# the summary emails carry the list of messages ("items"), a chat email the one message
+summaries() { q "select count(*) from net.test_mail where body->>'to' = '$1' and body ? 'items'"; }
+rm -f "${T:?}"/*.pid
+# the summary first: it holds its run open a moment while the new message comes
+{ me a; echo "begin; select public.email_catchup(); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; echo "select public.notify('$E26', 'You have a new message.', '$L26');"; } | $P >/dev/null 2>"$T/x" &
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the summary or the message failed: $(cat "$T/w" "$T/x")"
+[ "$(mails ae6@x),$(summaries ae6@x),$(q "select count(*) from public.notifications where user_id = '$E26' and email_wait and email_req is null and created_at > now() - interval '1 minute'")" = "1,1,1" ] \
+  || fail "the person got the summary and a chat email at once: $(mails ae6@x) emails"
+# the other way round: a chat email is on its way (its message not saved yet) when the summary runs
+q "set session_replication_role = replica; insert into public.notifications (user_id, body, link, email_wait, created_at) values ('$E27', 'You have a new message.', '$L27', true, now() - interval '20 minutes');" >/dev/null
+[ "$(mails ae7@x),$(q "select count(*) from public.notifications where user_id = '$E27' and email_wait")" = "0,1" ] || fail "could not write the waiting message for the second half of case 26"
+rm -f "${T:?}"/*.pid
+{ me b; echo "begin; select public.notify('$E27', 'You have a new message.', '$L27'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/x" &
+held b
+{ me a; mid b; echo "select public.email_catchup();"; } | $P >/dev/null 2>"$T/w" &
+wait || true
+grep -q 'NO OVERLAP' "$T/w" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the summary or the message failed: $(cat "$T/w" "$T/x")"
+q "select public.email_catchup();" >/dev/null
+[ "$(mails ae7@x),$(summaries ae7@x),$(q "select count(*) from public.notifications where user_id = '$E27' and email_wait")" = "1,0,0" ] \
+  || fail "the person got a chat email and the summary at once: $(mails ae7@x) emails, $(summaries ae7@x) of them summaries"
+q "delete from public.app_config where key in ('notify_url', 'notify_secret');" >/dev/null
+echo "ok  the summary after quiet hours and a new chat message at the same moment: one email either way round, the other note waits or is left out (0080)"
+
+# 27) an owner makes a waiting technician a manager at the moment a manager takes that technician off the team
+T27=00000000-0000-0000-0000-000000000ae8; M27=00000000-0000-0000-0000-000000000ae9
+q "insert into auth.users (id, email) values ('$T27', 'ae8@x'), ('$M27', 'ae9@x') on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$T27', 'ae-eight', 'Ada Eight', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$T27', 'technician'), ('$CO18', '$M27', 'manager') on conflict do nothing; insert into public.company_invites (code, company_id, role, used_by, waiting) values ('race-twentyseven', '$CO18', 'manager', '$T27', true);" >/dev/null
+[ "$(q "select count(*) from public.company_invites where code = 'race-twentyseven' and waiting")" = 1 ] || fail "could not write the invite for case 27"
+rm -f "${T:?}"/*.pid
+{ me a; as $OWN18; echo "begin; select public.answer_manager('race-twentyseven', true); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $M27; echo "select public.company_remove_member('$CO18', '$T27');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the removal did not wait for the owner's answer" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled a step as a deadlock: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" && fail "the owner's answer failed: $(cat "$T/w")"
+grep -q 'not allowed' "$T/x" || fail "a manager removed the person the owner just made a manager: $(cat "$T/x")"
+[ "$(q "select role from public.company_members where company_id = '$CO18' and profile_id = '$T27'")" = manager ] \
+  || fail "the new manager is not on the team after case 27"
+echo "ok  a manager removing a technician at the moment the owner makes them a manager waits, reads the new role and is refused (0078)"
+
+# 28) an owner makes a waiting technician a manager at the moment the technician accepts another company's link
+T28=00000000-0000-0000-0000-000000000aea
+q "insert into auth.users (id, email) values ('$T28', 'aea@x') on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$T28', 'ae-ten', 'Ada Eleven', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$T28', 'technician') on conflict do nothing; insert into public.company_invites (code, company_id, role, used_by, waiting) values ('race-twentyeight-m', '$CO18', 'manager', '$T28', true); insert into public.company_invites (code, company_id, role) values ('race-twentyeight', '$CO20', 'technician');" >/dev/null
+[ "$(q "select count(*) from public.company_invites where code like 'race-twentyeight%'"),$(q "select role from public.company_members where company_id = '$CO18' and profile_id = '$T28'")" = "2,technician" ] || fail "could not write the technician and the invites for case 28"
+rm -f "${T:?}"/*.pid
+{ me a; as $OWN18; echo "begin; select public.answer_manager('race-twentyeight-m', true); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $T28; echo "select public.accept_invite('race-twentyeight');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the move did not wait for the owner's answer" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled a step as a deadlock: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" && fail "the owner's answer failed: $(cat "$T/w")"
+grep -q 'invite other_office' "$T/x" || fail "the technician moved to another company at the moment the owner made them a manager here: $(cat "$T/x")"
+[ "$(q "select string_agg(company_id || ' ' || role, ',' order by company_id) from public.company_members where profile_id = '$T28'"),$(q "select company_id from public.pros where id = '$T28'")" = "$CO18 manager,$CO18" ] \
+  || fail "the new manager is not as expected after case 28: $(q "select string_agg(company_id || ' ' || role, ',') from public.company_members where profile_id = '$T28'")"
+echo "ok  a technician accepting another company's link at the moment the owner makes them a manager: the move waits, reads the new role and is refused; the role stays (0078)"
+
+# 29) the payment reminders run at the moment the 5-day self-confirm of finished jobs runs
+T29=00000000-0000-0000-0000-000000000aeb; J29A=70000000-0000-0000-0000-000000000aeb; J29B=70000000-0000-0000-0000-000000000aec
+I29A=50000000-0000-0000-0000-000000000aeb; I29B=50000000-0000-0000-0000-000000000aec
+q "insert into auth.users (id, email) values ('$T29', 'aeb@x') on conflict do nothing;" >/dev/null
+# two jobs done 6 days ago and not confirmed by the client; the second one is written first, so it is stored first and
+# one plain update of both reaches it first
+q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$T29', 'ae-eleven', 'Ada Twelve', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$T29', 'technician') on conflict do nothing; insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at, done_at) values ('$J29B', '$CL18', '$T29', '$CO18', 'faucet-replacement', 'done', 'office', 200, '29 Race St, San Mateo, CA 94401', now() - interval '7 days', now() - interval '6 days'), ('$J29A', '$CL18', '$T29', '$CO18', 'faucet-replacement', 'done', 'office', 200, '29 Race St, San Mateo, CA 94401', now() - interval '7 days' + interval '3 hours', now() - interval '6 days');" >/dev/null
+q "insert into public.invoices (id, booking_id, created_by, items, status) values ('$I29A', '$J29A', '$T29', '[{\"kind\":\"labor\",\"description\":\"Race twenty-nine A\",\"qty\":1,\"price\":100}]', 'sent'), ('$I29B', '$J29B', '$T29', '[{\"kind\":\"labor\",\"description\":\"Race twenty-nine B\",\"qty\":1,\"price\":100}]', 'sent');" >/dev/null
+q "set session_replication_role = replica; update public.invoices set issued_at = now() - interval '29 days' where id in ('$I29A', '$I29B');" >/dev/null
+[ "$(q "select count(*) from public.invoices where id in ('$I29A', '$I29B') and status = 'sent' and reminders = 0"),$(q "select count(*) from public.bookings where id in ('$J29A', '$J29B') and status = 'done' and client_confirmed_at is null"),$(q "select string_agg(id::text, ' ' order by ctid) from public.bookings where id in ('$J29A', '$J29B')")" = "2,2,$J29B $J29A" ] \
+  || fail "could not write the jobs and invoices for case 29"
+rm -f "${T:?}"/*.pid
+# A third session holds the first job a moment: the reminders (job by job in id order) queue on it, then the
+# self-confirm runs.
+{ me c; echo "begin; select 1 from public.bookings where id = '$J29A' for share; select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/v" &
+held c
+{ me b; mid c; echo "select public.invoice_reminders();"; } | $P >/dev/null 2>"$T/x" &
+waited c b "the reminders did not wait for the held job" "$T/x"
+{ me a; mid c; echo "select public.auto_confirm_done();"; } | $P >/dev/null 2>"$T/w" &
+wait || true
+grep -q 'NO OVERLAP' "$T/x" "$T/w" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled a step as a deadlock: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" && fail "the self-confirm failed: $(cat "$T/w")"
+grep -q 'ERROR' "$T/x" && fail "the reminders failed: $(cat "$T/x")"
+# the self-confirm left out the job held at that moment and confirmed the other one; both invoices got their reminder
+[ "$(q "select string_agg((client_confirmed_at is not null)::text, ' ' order by id) from public.bookings where id in ('$J29A', '$J29B')"),$(q "select count(*) from public.invoices where id in ('$I29A', '$I29B') and reminders = 1")" = "false true,2" ] \
+  || fail "the jobs or the reminders are not as expected after case 29: $(q "select string_agg(id || ' ' || coalesce(client_confirmed_at::text, '-'), ', ') from public.bookings where id in ('$J29A', '$J29B')")"
+q "select public.auto_confirm_done();" >/dev/null
+[ "$(q "select count(*) from public.bookings where id in ('$J29A', '$J29B') and client_confirmed_at is not null and auto_confirmed")" = 2 ] \
+  || fail "the next self-confirm run did not confirm the job it left out"
+echo "ok  the payment reminders at the moment the 5-day self-confirm runs: it leaves out the job held and goes in id order, no deadlock, the next run confirms the rest (0077, 0076)"
+
+# 30) a client reports a problem while the 5-day self-confirm is confirming other jobs
+CL30=00000000-0000-0000-0000-000000000b30; T30=00000000-0000-0000-0000-000000000b31; J30P=70000000-0000-0000-0000-000000000b0b
+q "insert into auth.users (id, email) values ('$CL30', 'b30@x'), ('$T30', 'b31@x') on conflict do nothing;" >/dev/null
+# no other job waits for the self-confirm (an earlier one is confirmed now)
+q "select public.auto_confirm_done();" >/dev/null
+# eleven jobs done 6 days ago and not confirmed by the client: the self-confirm takes the first ten together (a loop in
+# the database reads ten rows at first) and the problem is reported on the eleventh
+vals=""; for n in 1 2 3 4 5 6 7 8 9 a b; do
+  vals="$vals${vals:+, }('70000000-0000-0000-0000-000000000b0$n', '$CL30', '$T30', '$CO18', 'faucet-replacement', 'done', 'office', 200, '30 Race St, San Mateo, CA 94401', now() - interval '7 days' + interval '$((16#$n)) hours', now() - interval '6 days')"
+done
+q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$T30', 'ae-thirty', 'Ari Thirty', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$T30', 'technician') on conflict do nothing; insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at, done_at) values $vals;" >/dev/null
+[ "$(q "select count(*) || ' ' || max(id::text) from public.bookings b where b.status = 'done' and b.client_confirmed_at is null and b.done_at < now() - interval '5 days' and not exists (select 1 from public.problems p where p.booking_id = b.id and p.status = 'open')")" = "11 $J30P" ] \
+  || fail "could not write the jobs for case 30 (or other jobs wait for the self-confirm)"
+rm -f "${T:?}"/*.pid
+# A third session holds the log of job steps a moment: the self-confirm holds its first ten jobs and waits at the first
+# one's log line, before it reads the eleventh.
+{ me c; echo "begin; lock table public.booking_events in share mode; select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/v" &
+held c
+{ me a; mid c; echo "select public.auto_confirm_done();"; } | $P >/dev/null 2>"$T/w" &
+waited c a "the self-confirm did not wait for the held log" "$T/w"
+# the client reports a problem on the eleventh job right then: it goes in at once (that job is not held yet)
+{ mid c; as $CL30; echo "insert into public.problems (booking_id, reporter_id, kind, body) values ('$J30P', '$CL30', 'quality', 'The faucet leaks again.');"; } | $P >/dev/null 2>"$T/x"
+grep -q 'NO OVERLAP' "$T/x" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/x" && fail "the problem report failed: $(cat "$T/x")"
+[ "$(q "select count(*) from pg_stat_activity where pid = $(pid c) and state = 'active' and query like 'select pg_sleep(%'")" = 1 ] \
+  || fail "the problem report went in only after the self-confirm went on, so this case tested nothing"
+wait || true
+grep -q 'NO OVERLAP' "$T/w" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the self-confirm failed: $(cat "$T/w")"
+# the ten other jobs are confirmed; the one with the problem is not, and the client is not told it counts as complete
+[ "$(q "select count(*) from public.bookings where client_id = '$CL30' and client_confirmed_at is not null and auto_confirmed"),$(q "select (client_confirmed_at is null)::text from public.bookings where id = '$J30P'"),$(q "select count(*) from public.notifications where user_id = '$CL30' and link = '/orders/$J30P' and body like '%now counts as complete%'")" = "10,true,0" ] \
+  || fail "the self-confirm confirmed the job with the problem just reported: $(q "select coalesce(client_confirmed_at::text, '-') from public.bookings where id = '$J30P'")"
+echo "ok  a problem reported while the 5-day self-confirm runs: the job is checked again once held and left as it is (0077)"
+
+# 31) two of a client's low marks go public at the same moment (two pros rate the client at once)
+# Three pros of this case only, each rated 5 stars by the same three other clients (so a 1-star mark is far below what
+# others think, and nothing else in the database is weighed differently by this case's reviews).
+CL31=00000000-0000-0000-0000-000000000b40
+P31="00000000-0000-0000-0000-000000000b51 00000000-0000-0000-0000-000000000b52 00000000-0000-0000-0000-000000000b53"
+O31="00000000-0000-0000-0000-000000000b61 00000000-0000-0000-0000-000000000b62 00000000-0000-0000-0000-000000000b63"
+users="('$CL31', 'b40@x')"; pros=""; bks=""; revs=""; o=0
+for u in $P31 $O31; do users="$users, ('$u', 'r31-${u: -3}@x')"; done
+for pr in $P31; do pros="$pros${pros:+, }('$pr', 'race31-${pr: -3}', 'Race Pro ${pr: -3}', 'plumbing', 'verified', 'none')"; done
+for oc in $O31; do o=$((o + 1)); n=0
+  for pr in $P31; do n=$((n + 1)); id="00000000c0$o$n"
+    bks="$bks${bks:+, }('70000000-0000-0000-0000-$id', '$oc', '$pr', 'faucet-replacement', 'done', 'client', now() - interval '20 days', now() - interval '19 days', now() - interval '20 days')"
+    revs="$revs${revs:+, }('71000000-0000-0000-0000-$id', '70000000-0000-0000-0000-$id', '$oc', '$pr', 5, now() - interval '1 day')"
+  done
+done
+set -- $P31; PA=$1; PB=$2; PC=$3
+bks="$bks, ('70000000-0000-0000-0000-000000000b41', '$CL31', '$PA', 'faucet-replacement', 'done', 'client', now() - interval '9 days', now() - interval '8 days', now() - interval '9 days'),
+ ('70000000-0000-0000-0000-000000000b42', '$CL31', '$PB', 'faucet-replacement', 'done', 'client', now() - interval '8 days', now() - interval '7 days', now() - interval '8 days'),
+ ('70000000-0000-0000-0000-000000000b43', '$CL31', '$PC', 'faucet-replacement', 'done', 'client', now() - interval '7 days', now() - interval '6 days', now() - interval '7 days')"
+q "insert into auth.users (id, email) values $users on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status) values $pros on conflict do nothing; insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, client_confirmed_at, done_at) values $bks;" >/dev/null
+q "insert into public.reviews (id, booking_id, client_id, pro_id, overall, publish_at) values $revs;" >/dev/null
+# the client's praise for the first pro is public; the low marks for the other two wait for those pros to rate the client
+q "insert into public.reviews (id, booking_id, client_id, pro_id, overall, publish_at) values
+ ('71000000-0000-0000-0000-000000000b41', '70000000-0000-0000-0000-000000000b41', '$CL31', '$PA', 5, now() - interval '1 minute'),
+ ('71000000-0000-0000-0000-000000000b42', '70000000-0000-0000-0000-000000000b42', '$CL31', '$PB', 1, now() + interval '14 days'),
+ ('71000000-0000-0000-0000-000000000b43', '70000000-0000-0000-0000-000000000b43', '$CL31', '$PC', 1, now() + interval '14 days');" >/dev/null
+[ "$(q "select count(*) filter (where publish_at <= now()) || ' ' || count(*) filter (where weight = 1) from public.reviews where client_id = '$CL31'")" = "1 3" ] \
+  || fail "could not write the reviews for case 31"
+rm -f "${T:?}"/*.pid
+# The second pro's rating makes one low mark public and holds it open a moment; the third pro's rating goes in meanwhile.
+{ me c; as $PB; echo "begin; insert into public.client_ratings (booking_id, pro_id, client_id, agreements, access, payment) values ('70000000-0000-0000-0000-000000000b42', '$PB', '$CL31', 2, 2, 2); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/v" &
+held c
+{ mid c; as $PC; echo "insert into public.client_ratings (booking_id, pro_id, client_id, agreements, access, payment) values ('70000000-0000-0000-0000-000000000b43', '$PC', '$CL31', 2, 2, 2);"; } | $P >/dev/null 2>"$T/x"
+grep -q 'NO OVERLAP' "$T/x" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/x" && fail "the third pro's rating failed: $(cat "$T/x")"
+[ "$(q "select count(*) from pg_stat_activity where pid = $(pid c) and state = 'active' and query like 'select pg_sleep(%'")" = 1 ] \
+  || fail "the third pro's rating went in only after the second's was saved, so this case tested nothing"
+wait || true
+grep -q 'ERROR' "$T/v" && fail "the second pro's rating failed: $(cat "$T/v")"
+# both low marks are public now, and each weighing missed the other: the pattern is not seen yet (the race happened)
+[ "$(q "select count(*) filter (where publish_at <= now() and public_noted) || ' ' || count(*) filter (where weight = 1) from public.reviews where client_id = '$CL31'")" = "3 3" ] \
+  || fail "the two ratings did not leave the race this case is about: $(q "select string_agg(overall || ':' || weight || ':' || coalesce(weight_reason, '-'), ' ') from public.reviews where client_id = '$CL31'")"
+# the review upkeep (every 15 minutes) weighs the client again with both low marks in view
+q "select public.review_upkeep();" >/dev/null
+[ "$(q "select count(*) from public.reviews where client_id = '$CL31' and weight = 0 and weight_reason = 'competitor'")" = 3 ] \
+  || fail "the review upkeep did not weigh the client again: $(q "select string_agg(overall || ':' || weight || ':' || coalesce(weight_reason, '-'), ' ') from public.reviews where client_id = '$CL31'")"
+echo "ok  two of a client's low marks that went public at the same moment: the review upkeep weighs the client again (0077)"
+
+# 32) the review upkeep runs while someone holds one of a client's reviews
+# Three pros of these cases only; three other clients rate each of them 5 stars, a fourth one rates the second pro too.
+CL32=00000000-0000-0000-0000-000000000e40
+P32="00000000-0000-0000-0000-000000000e51 00000000-0000-0000-0000-000000000e52 00000000-0000-0000-0000-000000000e53"
+O32="00000000-0000-0000-0000-000000000e61 00000000-0000-0000-0000-000000000e62 00000000-0000-0000-0000-000000000e63 00000000-0000-0000-0000-000000000e64"
+users="('$CL32', 'e40@x')"; pros=""; bks=""; revs=""; o=0
+for u in $P32 $O32; do users="$users, ('$u', 'r32-${u: -3}@x')"; done
+for pr in $P32; do pros="$pros${pros:+, }('$pr', 'race32-${pr: -3}', 'Race Pro ${pr: -3}', 'plumbing', 'verified', 'none')"; done
+for oc in $O32; do o=$((o + 1)); n=0
+  for pr in $P32; do n=$((n + 1)); [ $o = 4 ] && [ $n != 2 ] && continue; id="00000000e1$o$n"
+    bks="$bks${bks:+, }('70000000-0000-0000-0000-$id', '$oc', '$pr', 'faucet-replacement', 'done', 'client', now() - interval '20 days', now() - interval '19 days', now() - interval '20 days')"
+    revs="$revs${revs:+, }('71000000-0000-0000-0000-$id', '70000000-0000-0000-0000-$id', '$oc', '$pr', 5, now() - interval '1 day')"
+  done
+done
+set -- $P32; PA=$1; PB=$2; PC=$3
+bks="$bks, ('70000000-0000-0000-0000-000000000e41', '$CL32', '$PA', 'faucet-replacement', 'done', 'client', now() - interval '9 days', now() - interval '8 days', now() - interval '9 days'),
+ ('70000000-0000-0000-0000-000000000e42', '$CL32', '$PB', 'faucet-replacement', 'done', 'client', now() - interval '8 days', now() - interval '7 days', now() - interval '8 days'),
+ ('70000000-0000-0000-0000-000000000e43', '$CL32', '$PC', 'faucet-replacement', 'done', 'client', now() - interval '7 days', now() - interval '6 days', now() - interval '7 days')"
+q "insert into auth.users (id, email) values $users on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status) values $pros on conflict do nothing; insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, client_confirmed_at, done_at) values $bks;" >/dev/null
+q "insert into public.reviews (id, booking_id, client_id, pro_id, overall, publish_at) values $revs;" >/dev/null
+# the client praised the first pro and marked the other two low, all public a minute ago: "competitor"
+q "insert into public.reviews (id, booking_id, client_id, pro_id, overall, publish_at) values
+ ('71000000-0000-0000-0000-000000000e41', '70000000-0000-0000-0000-000000000e41', '$CL32', '$PA', 5, now() - interval '1 minute'),
+ ('71000000-0000-0000-0000-000000000e42', '70000000-0000-0000-0000-000000000e42', '$CL32', '$PB', 1, now() - interval '1 minute'),
+ ('71000000-0000-0000-0000-000000000e43', '70000000-0000-0000-0000-000000000e43', '$CL32', '$PC', 1, now() - interval '1 minute');" >/dev/null
+[ "$(q "select count(*) from public.reviews where client_id = '$CL32' and weight = 0 and weight_reason = 'competitor'")" = 3 ] \
+  || fail "could not write the reviews for case 32: $(q "select string_agg(overall || ':' || weight || ':' || coalesce(weight_reason, '-'), ' ') from public.reviews where client_id = '$CL32'")"
+# what a weighing that missed something leaves (full weight), stamped as just changed: the upkeep has to weigh the client
+q "set session_replication_role = replica; update public.reviews set weight = 1, weight_reason = null, needs_review = false, changed_at = now() where client_id = '$CL32';" >/dev/null
+rm -f "${T:?}"/*.pid
+# A session holds one of the client's reviews a moment (as a person saving it does); the upkeep runs meanwhile.
+{ me c; echo "begin; select 1 from public.reviews where id = '71000000-0000-0000-0000-000000000e42' for update; select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/v" &
+held c
+{ mid c; echo "select public.review_upkeep();"; } | $P >/dev/null 2>"$T/x"
+grep -q 'NO OVERLAP' "$T/x" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/x" && fail "the review upkeep failed: $(cat "$T/x")"
+[ "$(q "select count(*) from pg_stat_activity where pid = $(pid c) and state = 'active' and query like 'select pg_sleep(%'")" = 1 ] \
+  || fail "the review upkeep waited for the review the other session holds (the two could wait for each other in a circle)"
+[ "$(q "select count(*) from public.reviews where client_id = '$CL32' and weight = 1")" = 3 ] \
+  || fail "the review upkeep changed the client whose review is held: $(q "select string_agg(overall || ':' || weight || ':' || coalesce(weight_reason, '-'), ' ') from public.reviews where client_id = '$CL32'")"
+wait || true
+grep -q 'ERROR' "$T/v" && fail "the session holding the review failed: $(cat "$T/v")"
+# The client is on the list of clients left for later, and the next run weighs them, also when the change is older than
+# the upkeep's half hour by then (as after two runs in a row that left them out) (Codex Part 6 review 13).
+[ "$(q "select count(*) > 0 from public.review_weigh_due where client_id = '$CL32'")" = t ] \
+  || fail "the client left out is not on the list for the next run"
+q "set session_replication_role = replica; update public.reviews set changed_at = now() - interval '1 hour' where pro_id in ('$PA', '$PB', '$PC');" >/dev/null
+q "select public.review_upkeep();" >/dev/null
+[ "$(q "select count(*) from public.reviews where client_id = '$CL32' and weight = 0 and weight_reason = 'competitor'")" = 3 ] \
+  || fail "the next review upkeep did not weigh the client: $(q "select string_agg(overall || ':' || weight || ':' || coalesce(weight_reason, '-'), ' ') from public.reviews where client_id = '$CL32'")"
+[ "$(q "select count(*) from public.review_weigh_due where client_id = '$CL32'")" = 0 ] || fail "the client weighed is still on the list"
+echo "ok  the review upkeep never waits for a review someone holds: the client is left for the next run, which weighs them (0077)"
+
+# 33) two reviews of one pro hidden at the same moment
+# Everything of case 32 happened an hour ago now (nothing in the upkeep's half hour); the client is "competitor", with
+# four other clients' 5 stars for the second pro.
+q "set session_replication_role = replica; update public.reviews set publish_at = publish_at - interval '1 hour', changed_at = now() - interval '1 hour' where pro_id in ('$PA', '$PB', '$PC');" >/dev/null
+[ "$(q "select count(*) from public.reviews where client_id = '$CL32' and weight = 0 and weight_reason = 'competitor'"),$(q "select count(*) from public.reviews where pro_id = '$PB' and client_id <> '$CL32' and not hidden and weight > 0")" = "3,4" ] \
+  || fail "could not prepare case 33"
+rm -f "${T:?}"/*.pid
+{ me c; echo "begin; update public.reviews set hidden = true where id = '71000000-0000-0000-0000-00000000e112'; select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/v" &
+held c
+{ mid c; echo "update public.reviews set hidden = true where id = '71000000-0000-0000-0000-00000000e122';"; } | $P >/dev/null 2>"$T/x"
+grep -q 'NO OVERLAP' "$T/x" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/x" && fail "the second hide failed: $(cat "$T/x")"
+[ "$(q "select count(*) from pg_stat_activity where pid = $(pid c) and state = 'active' and query like 'select pg_sleep(%'")" = 1 ] \
+  || fail "the second hide went in only after the first was saved, so this case tested nothing"
+wait || true
+grep -q 'ERROR' "$T/v" && fail "the first hide failed: $(cat "$T/v")"
+# both hidden; each weighing saw the other 5 stars still there, so the client is still "competitor" (the race happened)
+[ "$(q "select count(*) from public.reviews where pro_id = '$PB' and client_id <> '$CL32' and not hidden"),$(q "select count(*) from public.reviews where client_id = '$CL32' and weight = 0 and weight_reason = 'competitor'")" = "2,3" ] \
+  || fail "the two hides did not leave the race this case is about: $(q "select string_agg(overall || ':' || weight || ':' || coalesce(weight_reason, '-'), ' ') from public.reviews where client_id = '$CL32'")"
+# the review upkeep weighs again every client the two hides concern: two other marks are not enough to compare
+q "select public.review_upkeep();" >/dev/null
+[ "$(q "select count(*) from public.reviews where client_id = '$CL32' and weight = 1 and weight_reason is null")" = 3 ] \
+  || fail "the review upkeep did not weigh the client again after the two hides: $(q "select string_agg(overall || ':' || weight || ':' || coalesce(weight_reason, '-'), ' ') from public.reviews where client_id = '$CL32'")"
+echo "ok  two reviews of one pro hidden at the same moment: the review upkeep weighs the client again (0077)"
+
+# 34) two admins hide two of one client's low marks at the same moment
+# Three pros of this case only, each rated 5 stars by three other clients; the client praised the first pro and marked
+# the other two low, all public: "competitor".
+CL34=00000000-0000-0000-0000-000000000e70
+P34="00000000-0000-0000-0000-000000000e81 00000000-0000-0000-0000-000000000e82 00000000-0000-0000-0000-000000000e83"
+O34="00000000-0000-0000-0000-000000000e91 00000000-0000-0000-0000-000000000e92 00000000-0000-0000-0000-000000000e93"
+users="('$CL34', 'e70@x')"; pros=""; bks=""; revs=""; o=0
+for u in $P34 $O34; do users="$users, ('$u', 'r34-${u: -3}@x')"; done
+for pr in $P34; do pros="$pros${pros:+, }('$pr', 'race34-${pr: -3}', 'Race Pro ${pr: -3}', 'plumbing', 'verified', 'none')"; done
+for oc in $O34; do o=$((o + 1)); n=0
+  for pr in $P34; do n=$((n + 1)); id="00000000e3$o$n"
+    bks="$bks${bks:+, }('70000000-0000-0000-0000-$id', '$oc', '$pr', 'faucet-replacement', 'done', 'client', now() - interval '20 days', now() - interval '19 days', now() - interval '20 days')"
+    revs="$revs${revs:+, }('71000000-0000-0000-0000-$id', '70000000-0000-0000-0000-$id', '$oc', '$pr', 5, now() - interval '1 day')"
+  done
+done
+set -- $P34; PA=$1; PB=$2; PC=$3
+bks="$bks, ('70000000-0000-0000-0000-000000000e71', '$CL34', '$PA', 'faucet-replacement', 'done', 'client', now() - interval '9 days', now() - interval '8 days', now() - interval '9 days'),
+ ('70000000-0000-0000-0000-000000000e72', '$CL34', '$PB', 'faucet-replacement', 'done', 'client', now() - interval '8 days', now() - interval '7 days', now() - interval '8 days'),
+ ('70000000-0000-0000-0000-000000000e73', '$CL34', '$PC', 'faucet-replacement', 'done', 'client', now() - interval '7 days', now() - interval '6 days', now() - interval '7 days')"
+q "insert into auth.users (id, email) values $users on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status) values $pros on conflict do nothing; insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, client_confirmed_at, done_at) values $bks;" >/dev/null
+q "insert into public.reviews (id, booking_id, client_id, pro_id, overall, publish_at) values $revs;" >/dev/null
+q "insert into public.reviews (id, booking_id, client_id, pro_id, overall, publish_at) values
+ ('71000000-0000-0000-0000-000000000e71', '70000000-0000-0000-0000-000000000e71', '$CL34', '$PA', 5, now() - interval '1 minute'),
+ ('71000000-0000-0000-0000-000000000e72', '70000000-0000-0000-0000-000000000e72', '$CL34', '$PB', 1, now() - interval '1 minute'),
+ ('71000000-0000-0000-0000-000000000e73', '70000000-0000-0000-0000-000000000e73', '$CL34', '$PC', 1, now() - interval '1 minute');" >/dev/null
+[ "$(q "select count(*) from public.reviews where client_id = '$CL34' and weight = 0 and weight_reason = 'competitor'")" = 3 ] \
+  || fail "could not write the reviews for case 34: $(q "select string_agg(overall || ':' || weight || ':' || coalesce(weight_reason, '-'), ' ') from public.reviews where client_id = '$CL34'")"
+rm -f "${T:?}"/*.pid
+# The first admin's hide of the second pro's low mark holds that review (it is being saved) and goes in a moment later;
+# the second admin hides the third pro's low mark meanwhile and holds it while the first hide goes in. With one of the
+# two low marks gone each weighing gives the client's other reviews their full weight back, one of them the review the
+# other admin holds.
+{ me c; echo "begin; select 1 from public.reviews where id = '71000000-0000-0000-0000-000000000e72' for update; select pg_sleep(2); update public.reviews set hidden = true where id = '71000000-0000-0000-0000-000000000e72'; commit;"; } | $P >/dev/null 2>"$T/v" &
+held c
+{ mid c; echo "begin; update public.reviews set hidden = true where id = '71000000-0000-0000-0000-000000000e73'; select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/x"
+grep -q 'NO OVERLAP' "$T/x" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"
+wait || true
+grep -q 'ERROR' "$T/x" && fail "the second admin's hide failed: $(cat "$T/x")"
+grep -q 'ERROR' "$T/v" && fail "the first admin's hide failed: $(cat "$T/v")"
+[ "$(q "select count(*) from public.reviews where client_id = '$CL34' and hidden")" = 2 ] || fail "the two hides did not both go through"
+# the weighing met the review the other admin held: the client was left for the review upkeep (the race happened)
+[ "$(q "select count(*) > 0 from public.review_weigh_due where client_id = '$CL34'")" = t ] \
+  || fail "the two hides did not meet (each weighing found the other admin's review free), so this case tested nothing"
+q "select public.review_upkeep();" >/dev/null
+[ "$(q "select count(*) from public.reviews where client_id = '$CL34' and not hidden and weight = 1 and weight_reason is null"),$(q "select count(*) from public.review_weigh_due where client_id = '$CL34'")" = "1,0" ] \
+  || fail "the review upkeep did not weigh the client after the two hides: $(q "select string_agg(overall || ':' || weight || ':' || coalesce(weight_reason, '-') || ':' || hidden, ' ') from public.reviews where client_id = '$CL34'")"
+echo "ok  two admins hide two of one client's low marks at the same moment: both go through, the review upkeep weighs the client (0077)"
+
+# 35) a note about a job comes while the summary after quiet hours goes to the same person
+E35=00000000-0000-0000-0000-000000000af5; L35=/orders/70000000-0000-0000-0000-000000000af5
+q "insert into auth.users (id, email) values ('$E35', 'af5@x') on conflict do nothing;" >/dev/null
+q "update public.profiles set email_notify = true, quiet_from = null, quiet_to = null where id = '$E35';" >/dev/null
+q "insert into public.app_config (key, value) values ('notify_url', 'http://site.test/api/notify'), ('notify_secret', 'test-secret') on conflict (key) do update set value = excluded.value;" >/dev/null
+# the confirmation came in the quiet hours and waits for the summary
+q "set session_replication_role = replica; insert into public.notifications (user_id, body, link, email_wait, created_at) values ('$E35', 'Your visit is confirmed for Friday at 9:00 AM.', '$L35', true, now() - interval '20 minutes');" >/dev/null
+rm -f "${T:?}"/*.pid
+# the summary holds its run open a moment while the visit is cancelled
+{ me a; echo "begin; select public.email_catchup(); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; echo "select public.notify('$E35', 'Your visit was cancelled.', '$L35');"; } | $P >/dev/null 2>"$T/x" &
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the summary or the cancellation failed: $(cat "$T/w" "$T/x")"
+[ "$(mails af5@x),$(q "select count(*) from public.notifications where user_id = '$E35' and body = 'Your visit was cancelled.' and email_wait and email_req is null")" = "1,1" ] \
+  || fail "the cancellation went out while the summary with the confirmation was on its way: $(mails af5@x) emails"
+# the next run sends it, after the confirmation
+q "select public.email_catchup();" >/dev/null
+[ "$(mails af5@x),$(q "select body->'items'->-1->>'body' from net.test_mail where body->>'to' = 'af5@x' order by id desc limit 1")" = "2,Your visit was cancelled." ] \
+  || fail "the cancellation did not follow in the next summary: $(mails af5@x) emails"
+q "delete from public.app_config where key in ('notify_url', 'notify_secret');" >/dev/null
+echo "ok  a note about a job while the summary after quiet hours goes to the same person: it waits for the next summary, never before the older note (0080)"
+
+# 36) a pro reports a review at the moment the admin hides it
+CL36=00000000-0000-0000-0000-000000000e75; ADM=00000000-0000-0000-0000-0000000000ad
+R36A=71000000-0000-0000-0000-000000000e76; R36B=71000000-0000-0000-0000-000000000e77
+q "insert into auth.users (id, email) values ('$CL36', 'e75@x') on conflict do nothing;" >/dev/null
+q "set session_replication_role = replica; insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, client_confirmed_at, done_at) values
+ ('70000000-0000-0000-0000-000000000e76', '$CL36', '$PA', 'faucet-replacement', 'done', 'client', now() - interval '9 days', now() - interval '8 days', now() - interval '9 days'),
+ ('70000000-0000-0000-0000-000000000e77', '$CL36', '$PA', 'faucet-replacement', 'done', 'client', now() - interval '8 days', now() - interval '7 days', now() - interval '8 days');" >/dev/null
+q "insert into public.reviews (id, booking_id, client_id, pro_id, overall, publish_at) values
+ ('$R36A', '70000000-0000-0000-0000-000000000e76', '$CL36', '$PA', 2, now() - interval '1 minute'),
+ ('$R36B', '70000000-0000-0000-0000-000000000e77', '$CL36', '$PA', 2, now() - interval '1 minute');" >/dev/null
+rm -f "${T:?}"/*.pid
+# the admin hides the first review and holds the step open; the pro reports it meanwhile
+{ me a; as "$ADM"; echo "begin; select public.admin_review_hide('$R36A'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$PA"; echo "insert into public.review_reports (review_id, reporter_id, reason) values ('$R36A', '$PA', 'abuse');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the report did not wait for the hide:" "$T/x"
+wait || true
+grep -q 'ERROR' "$T/w" && fail "the hide failed: $(cat "$T/w")"
+grep -q 'review hidden' "$T/x" || fail "the report sent while the review was being hidden was not refused: $(cat "$T/x")"
+[ "$(q "select count(*) from public.review_reports where review_id = '$R36A' and status = 'open'")" = 0 ] \
+  || fail "the hidden review is back in the admin's queue of reports"
+rm -f "${T:?}"/*.pid
+# the pro reports the second review and holds the step open; the admin hides it meanwhile
+{ me c; as "$PA"; echo "begin; insert into public.review_reports (review_id, reporter_id, reason) values ('$R36B', '$PA', 'abuse'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/v" &
+held c
+{ me d; mid c; as "$ADM"; echo "select public.admin_review_hide('$R36B');"; } | $P >/dev/null 2>"$T/y" &
+waited c d "the hide did not wait for the report:" "$T/y"
+wait || true
+grep -q 'ERROR' "$T/v" "$T/y" && fail "the report or the hide failed: $(cat "$T/v" "$T/y")"
+[ "$(q "select hidden from public.reviews where id = '$R36B'"),$(q "select string_agg(status, ',') from public.review_reports where review_id = '$R36B'")" = "t,upheld" ] \
+  || fail "the hide that came while the report was being sent did not close it: $(q "select string_agg(status, ',') from public.review_reports where review_id = '$R36B'")"
+echo "ok  a pro reports a review at the moment the admin hides it: the report waits and is refused, or the hide waits and closes it (0077)"
+
+# 37) a person marks their notes read at the moment the upkeep sends them a failed email again and their summary
+E37=00000000-0000-0000-0000-000000000af7; L37=/orders/70000000-0000-0000-0000-000000000af7; M37=/messages/40000000-0000-0000-0000-000000000af7
+q "insert into auth.users (id, email) values ('$E37', 'af7@x') on conflict do nothing;" >/dev/null
+q "update public.profiles set email_notify = true, quiet_from = null, quiet_to = null where id = '$E37';" >/dev/null
+q "set session_replication_role = replica; insert into public.conversations (id, client_id, pro_id) values ('${M37#/messages/}', '$E37', '$MIKE') on conflict do nothing;" >/dev/null
+q "insert into public.app_config (key, value) values ('notify_url', 'http://site.test/api/notify'), ('notify_secret', 'test-secret') on conflict (key) do update set value = excluded.value;" >/dev/null
+# a chat message that waited for the summary, and a confirmation whose email the site answered with an error
+q "set session_replication_role = replica; insert into public.notifications (user_id, body, link, email_wait, created_at) values ('$E37', 'You have a new message.', '$M37', true, now() - interval '20 minutes');" >/dev/null
+q "select public.notify('$E37', 'Your visit is confirmed for Thursday at 9:00 AM.', '$L37');" >/dev/null
+q "insert into net._http_response (id, status_code) select email_req, 502 from public.notifications where user_id = '$E37' and email_req is not null;" >/dev/null
+A37=$(q "select id from public.notifications where user_id = '$E37' and email_wait")
+B37=$(q "select id from public.notifications where user_id = '$E37' and email_req is not null")
+[ -n "$A37" ] && [ -n "$B37" ] && [ "$(q "select count(*) from net.test_mail where body->>'to' = 'af7@x'")" = 1 ] || fail "could not write the notes for case 37"
+rm -f "${T:?}"/*.pid
+# the person marks their notes read one by one, as one update over all of them does: the waiting message first, the
+# confirmation a moment later; the upkeep runs in between
+{ me r; as "$E37"; echo "begin; update public.notifications set read_at = now() where id = $A37; select pg_sleep(3); update public.notifications set read_at = now() where id = $B37; commit;"; } | $P >/dev/null 2>"$T/x" &
+held r
+{ me a; mid r; echo "select public.email_catchup();"; } | $P >/dev/null 2>"$T/w" &
+wait || true
+grep -q 'NO OVERLAP' "$T/w" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -qi 'deadlock' "$T/w" "$T/x" && fail "the upkeep and the person marking their notes read blocked each other: $(cat "$T/w" "$T/x")"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the upkeep or the read marks failed: $(cat "$T/w" "$T/x")"
+# the upkeep sent the confirmation again and left the message the person was reading; both are read now
+[ "$(q "select count(*) from net.test_mail where body->>'to' = 'af7@x'"),$(q "select count(*) from net.test_mail where body->>'to' = 'af7@x' and body->'ids' = '[$B37]'::jsonb"),$(q "select count(*) from public.notifications where user_id = '$E37' and read_at is not null")" = "2,2,2" ] \
+  || fail "the upkeep did not send the confirmation again on its own, or a read mark was lost: $(q "select count(*) from net.test_mail where body->>'to' = 'af7@x'") emails"
+q "delete from public.app_config where key in ('notify_url', 'notify_secret');" >/dev/null
+echo "ok  a person marks their notes read while the upkeep sends them an email again: the upkeep leaves the note they hold, neither blocks the other (0080)"
+
+# 38) a manager is taken off the team at the moment they mark their notes read
+E38=00000000-0000-0000-0000-000000000af8
+q "insert into auth.users (id, email) values ('$E38', 'af8@x') on conflict do nothing;" >/dev/null
+# the manager (again) and two notes that went in one email ($3): their own visit's ($1, which stays) and the office's
+# news ($2, which goes once they leave), written in that order, so the visit's note lies first in the table
+notes38() { q "set session_replication_role = replica; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$E38', 'manager') on conflict do nothing;
+ insert into public.notifications (id, user_id, body, link, company_id, emailed, email_req, email_at, email_first, email_tries) overriding system value values
+ ($1, '$E38', 'Your visit is confirmed for Friday at 8:00 AM.', '/orders/70000000-0000-0000-0000-000000000af8', null, true, $3, now(), now(), 1),
+ ($2, '$E38', 'New request for your office.', '/business', '$CO18', true, $3, now(), now(), 1);" >/dev/null; }
+# no deadlock, no error; the manager left, the office's news ($3) is gone, the visit's note ($2) is read and cut
+left38() {
+  grep -qi 'deadlock' "$T/w" "$T/x" && fail "the removal and the marking blocked each other ($1): $(cat "$T/w" "$T/x")"
+  grep -q 'ERROR' "$T/w" "$T/x" && fail "the removal or the marking failed ($1): $(cat "$T/w" "$T/x")"
+  [ "$(q "select count(*) from public.company_members where profile_id = '$E38'"),$(q "select count(*) from public.notifications where id = $3"),$(q "select (read_at is not null)::text || ',' || email_cut::text from public.notifications where id = $2")" = "0,0,true,true" ] \
+    || fail "the manager is still on the team, the office's news stayed, or their visit's note is unread or may be emailed again alone ($1)"
+}
+remove38() { echo "delete from public.company_members where company_id = '$CO18' and profile_id = '$E38';"; }
+notes38 9000000038001 9000000038002 938001
+rm -f "${T:?}"/*.pid
+# the marking holds its step open; the owner takes the manager off the team meanwhile
+{ me r; as "$E38"; echo "begin; select public.mark_notes_read(); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/x" &
+held r
+{ me a; mid r; remove38; } | $P >/dev/null 2>"$T/w" &
+waited r a "the removal did not wait for the marking:" "$T/w"
+wait || true
+grep -q 'NO OVERLAP' "$T/w" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+left38 "the marking first" 9000000038001 9000000038002
+# a third session holds the office's news; the removal queues on it, then the marking (the visit's note lies first)
+for k in 1 2 3 4 5; do
+  notes38 90000000381${k}1 90000000381${k}2 $((938100 + k))
+  [ "$(q "select (select ctid from public.notifications where id = 90000000381${k}1) < (select ctid from public.notifications where id = 90000000381${k}2)")" = t ] && break
+  q "set session_replication_role = replica; delete from public.notifications where id in (90000000381${k}1, 90000000381${k}2);" >/dev/null
+  [ $k = 5 ] && fail "could not write the notes for case 38 in the order needed"
+done
+V38=90000000381${k}1; O38=90000000381${k}2
+rm -f "${T:?}"/*.pid
+{ me h; echo "begin; select id from public.notifications where id = $O38 for update; select pg_sleep(4); commit;"; } | $P >/dev/null 2>"$T/v" &
+held h
+{ me a; mid h; remove38; } | $P >/dev/null 2>"$T/w" &
+waited h a "the removal did not wait for the note held:" "$T/w"
+{ me r; mid h; as "$E38"; echo "select public.mark_notes_read();"; } | $P >/dev/null 2>"$T/x" &
+waited a r "the marking did not wait for the removal:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/w" "$T/x" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/v" && fail "the session holding the note failed: $(cat "$T/v")"
+left38 "a note held meanwhile" "$V38" "$O38"
+# a note of a smaller number is stored while the removal waits for the office's news held, then the marking starts:
+# the session writing it waits at a gate (a lock a fourth session holds) and is let through only once the removal
+# waits, so the removal surely started without that note (Codex Part 6 review 23)
+notes38 9000000038023 9000000038022 938201
+rm -f "${T:?}"/*.pid
+{ me g; echo "select pg_advisory_lock(938300); select pg_sleep(20);"; } | $P >/dev/null 2>"$T/g" &
+held g
+{ me i; echo "set session_replication_role = replica; begin; insert into public.notifications (id, user_id, body, link, company_id) overriding system value values (9000000038021, '$E38', 'Another request for your office.', '/business', '$CO18'); select pg_advisory_xact_lock(938300); commit;"; } | $P >/dev/null 2>"$T/u" &
+waited g i "the note being written did not wait at the gate:" "$T/u"
+{ me h; echo "begin; select id from public.notifications where id = 9000000038022 for update; select pg_sleep(7); commit;"; } | $P >/dev/null 2>"$T/v" &
+held h
+{ me a; mid h; remove38; } | $P >/dev/null 2>"$T/w" &
+waited h a "the removal did not wait for the note held:" "$T/w"
+[ "$(q "select count(*) from public.notifications where id = 9000000038021"),$(q "select count(*) from pg_stat_activity where pid = $(pid i) and wait_event = 'advisory'")" = "0,1" ] \
+  || fail "the note written meanwhile was stored before the removal started, so case 38 tested nothing (machine too slow?)"
+q "select pg_terminate_backend($(pid g))" >/dev/null
+for _ in $(seq 1 100); do [ "$(q "select count(*) from public.notifications where id = 9000000038021")" = 1 ] && break; sleep 0.05; done
+[ "$(q "select count(*) from public.notifications where id = 9000000038021")" = 1 ] || fail "the note written meanwhile was not stored in time for case 38: $(cat "$T/u")"
+{ me r; mid h; as "$E38"; echo "select public.mark_notes_read();"; } | $P >/dev/null 2>"$T/x" &
+waited a r "the marking did not wait for the removal:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/w" "$T/x" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/u" "$T/v" && fail "the session writing or holding a note failed: $(cat "$T/u" "$T/v")"
+left38 "a note written meanwhile" 9000000038023 9000000038022
+echo "ok  a manager taken off the team while marking their notes read: the two go one at a time, neither blocks the other (0080)"

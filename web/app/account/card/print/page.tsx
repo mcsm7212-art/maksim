@@ -4,11 +4,11 @@ import PrintButton from '@/components/PrintButton';
 import { getMe } from '@/lib/auth';
 import { cardData } from '@/lib/card-data';
 import { getPro } from '@/lib/data';
-import { getT } from '@/lib/i18n';
+import { getT, titled } from '@/lib/i18n';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
-export const metadata = { title: 'Print business cards' };
+export const generateMetadata = titled('Print business cards');
 
 export default async function PrintCards() {
   const tr = await getT();

@@ -6,6 +6,8 @@ import Icon from '@/components/Icon';
 import BackToResults from '@/components/BackToResults';
 import { jobPrice, priceFor } from '@/components/ProCard';
 import SkillPassport, { type SkillRow } from '@/components/SkillPassport';
+import Stars from '@/components/Stars';
+import { starText } from '@/lib/reviews';
 import WorkPhotos from '@/components/WorkPhotos';
 import { startChat } from '@/app/messages/actions';
 import { canTakeJob, serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
@@ -95,7 +97,6 @@ const siteMarks = {
   angi: <path fill="none" stroke="#ff6153" strokeWidth="4" strokeLinejoin="round" d="M3 21 12 3l9 18M6 15h12" />,
 };
 
-const stars = (n: number) => <span className="stars">{'★'.repeat(Math.round(n))}<span className="mu2">{'★'.repeat(5 - Math.round(n))}</span></span>;
 
 export default async function ProPage({ params, searchParams }: Props) {
   const [{ slug }, sp] = await Promise.all([params, searchParams]);
@@ -144,18 +145,31 @@ export default async function ProPage({ params, searchParams }: Props) {
     resolved: 'Counts 50%: the problem was resolved with the pro.',
   };
   const reviewCard = (r: (typeof pro.reviews)[number]) => {
-    const avg = (r.scores.punctuality + r.scores.workmanship + r.scores.cleanliness + r.scores.communication + r.scores.pricing) / 5;
     return (
-      <div key={r.id} className="card rv">
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><b>{r.who}</b>{stars(avg)}</div>
+      <div key={r.id} className="card rv" data-review={r.id}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><b>{r.who}</b><Stars n={r.stars} label={tr('{n} of 5 stars', { n: starText(r.stars) })} /></div>
         <div className="mu xs">{svcLabel(r.service)} · {dateLabel(r.date, lang)}{r.resolved && <span className="badge ok" style={{ marginLeft: 8 }}>{tr('Resolved with the pro')}</span>}</div>
         {r.why && WHY[r.why] && <div className="rv-why">{tr(WHY[r.why])}</div>}
-        <div>{r.text}</div>
-        {r.reply && <div className="reply"><b className="xs acc-t" style={{ display: 'block' }}>{tr('Reply from {name}', { name: first })}</b>{r.reply}</div>}
+        {r.text && <div>{r.text}</div>}
+        {r.reply && <div className="reply"><b className="xs acc-t" style={{ display: 'block' }}>{tr('Reply from {name}', { name: first })}{r.replyDate ? ` · ${dateLabel(r.replyDate, lang)}` : ''}</b>{r.reply}</div>}
         <div style={{ marginTop: 8 }}><HelpfulButton reviewId={r.id} count={r.helpful ?? 0} voted={voted.has(r.id)} back={`/${pro.slug}`} disabled={me?.id === pro.id} /></div>
       </div>
     );
   };
+  // Reviews in the order the reader chose (newest first by default), and only one number of stars when a bar was picked.
+  const rsort = sp.rsort === 'low' || sp.rsort === 'high' ? sp.rsort : 'new';
+  const rstars = /^[1-5]$/.test(sp.rstars ?? '') ? Number(sp.rstars) : 0;
+  const rq = (patch: Record<string, string>) => {
+    const u = new URLSearchParams({ ...(svcId ? { svc: svcId } : {}), ...(rsort !== 'new' ? { rsort } : {}), ...(rstars ? { rstars: String(rstars) } : {}), ...patch });
+    for (const [k, v] of [...u]) if (!v) u.delete(k);
+    const qs = u.toString(); return `/pro/${pro.slug}${qs ? `?${qs}` : ''}#reviews`;
+  };
+  const inView = (list: typeof pro.reviews) => {
+    const l = rstars ? list.filter((r) => Math.round(r.stars) === rstars) : list;
+    return rsort === 'new' ? l : [...l].sort((a, b) => (rsort === 'low' ? a.stars - b.stars : b.stars - a.stars) || b.date.localeCompare(a.date));
+  };
+  const starCounts = pro.starCounts ?? [5, 4, 3, 2, 1].map((k) => pro.reviews.filter((r) => Math.round(r.stars) === k).length);
+  const fullRv = inView(pro.reviews.filter((r) => (r.weight ?? 1) >= 1)), lessRv = inView(pro.reviews.filter((r) => (r.weight ?? 1) < 1));
   const isOwner = me?.id === pro.id;
   const isColleague = me?.pro && !isOwner ? Boolean((await (await supabaseServer()).from('pro_contacts').select('colleague_id').eq('pro_id', me.id).eq('colleague_id', pro.id).maybeSingle()).data) : false;
   const inHelpers = me?.pro && !isOwner ? Boolean((await (await supabaseServer()).from('pro_helpers').select('helper_id').eq('pro_id', me.id).eq('helper_id', pro.id).maybeSingle()).data) : false;
@@ -180,13 +194,14 @@ export default async function ProPage({ params, searchParams }: Props) {
   const prevPeer = n > 2 ? peers[(at - 1 + n) % n] : null; // with two, one link is enough
   const nextPeer = n > 1 ? peers[(at + 1) % n] : null;
   const sk = pro.skills;
-  const rows: SkillRow[] = stats && sk ? [
-    { key: 'p', name: tr('Punctuality'), icon: 'clock', score: sk.punctuality, desc: tr('Arrives within the agreed time window and warns in advance about any change.'), sample: tr('{n}% on-time score', { n: Math.round(sk.punctuality * 20) }) },
+  // A skill no review rated (all five are optional) is left out.
+  const rows: SkillRow[] = (stats && sk ? [
+    { key: 'p', name: tr('Punctuality'), icon: 'clock', score: sk.punctuality, desc: tr('Arrives within the agreed time window and warns in advance about any change.'), sample: tr('{n}% on-time score', { n: Math.round((sk.punctuality ?? 0) * 20) }) },
     { key: 'q', name: tr('Workmanship'), icon: 'tool', score: sk.workmanship, desc: tr('Work done right the first time, to code, and explained clearly.'), sample: showJobs ? tr('{n} verified jobs on NovaFides', { n: pro.jobs }) : '' },
-    { key: 'c', name: tr('Cleanliness'), icon: 'spark', score: sk.cleanliness, desc: tr('Protects floors and furniture and leaves the space cleaner than before.'), sample: tr('Rated {n} of 5', { n: sk.cleanliness.toFixed(1) }) },
+    { key: 'c', name: tr('Cleanliness'), icon: 'spark', score: sk.cleanliness, desc: tr('Protects floors and furniture and leaves the space cleaner than before.'), sample: tr('Rated {n} of 5', { n: (sk.cleanliness ?? 0).toFixed(1) }) },
     { key: 'r', name: tr('Communication'), icon: 'chat', score: sk.communication, desc: tr('Clear updates before, during and after the visit.'), sample: pro.responseMin ? tr('Replies in about {n} minutes', { n: pro.responseMin }) : '' },
-    { key: 't', name: tr('Pricing transparency'), icon: 'tag', score: sk.pricing, desc: tr('The final bill matches the quote. No surprise fees.'), sample: tr('Rated {n} of 5', { n: sk.pricing.toFixed(1) }) },
-  ] : [];
+    { key: 't', name: tr('Pricing transparency'), icon: 'tag', score: sk.pricing, desc: tr('The final bill matches the quote. No surprise fees.'), sample: tr('Rated {n} of 5', { n: (sk.pricing ?? 0).toFixed(1) }) },
+  ] : []).filter((r): r is SkillRow => r.score != null);
 
   // Structured data for Google (not for demo profiles). Ratings only from counted reviews of finished jobs.
   const ld = pro.isDemo ? null : {
@@ -194,7 +209,7 @@ export default async function ProPage({ params, searchParams }: Props) {
     founder: pro.businessName ? { '@type': 'Person', name: pro.name } : undefined,
     image: pro.photoUrl ? new URL(pro.photoUrl, SITE).toString() : undefined, description: pro.bio || undefined,
     areaServed: pro.area ? { '@type': 'City', name: pro.area } : 'San Francisco Bay Area', knowsLanguage: pro.languages.length ? pro.languages : undefined,
-    aggregateRating: showStars(pro) ? { '@type': 'AggregateRating', ratingValue: pro.rating!.toFixed(1), reviewCount: pro.reviewCount, bestRating: 5, worstRating: 1 } : undefined,
+    aggregateRating: showStars(pro) ? { '@type': 'AggregateRating', ratingValue: pro.rating!.toFixed(1), reviewCount: pro.counted ?? pro.reviewCount, bestRating: 5, worstRating: 1 } : undefined,
     hasCredential: pro.license && pro.licenseFrom !== 'company' ? { '@type': 'EducationalOccupationalCredential', credentialCategory: 'license', name: `CSLB license ${pro.license}` } : undefined,
   };
   return (
@@ -486,16 +501,31 @@ export default async function ProPage({ params, searchParams }: Props) {
           <SkillPassport rows={rows} />
         </div>}
 
-        <div className="blk">
+        <div className="blk" id="reviews" style={{ scrollMarginTop: 90 }}>
           <h2 className="h-ic"><Ic3d name="reviews" size={40} />{tr('Reviews')} <small>{pro.reviewCount}</small></h2>
+          {/* The average with how many reviews it comes from, on one line, and how many reviews have each number of stars
+              (a bar opens only those reviews). Only from three reviews that count, like the stars everywhere else. */}
+          {showStars(pro) && <div className="rsum">
+            <p className="rsum-t"><b className="num">{pro.rating!.toFixed(1)}</b> {tr('out of 5')} · {tr(pro.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: pro.reviewCount })}</p>
+            <div className="rbars">{[5, 4, 3, 2, 1].map((k) => { const c = starCounts[5 - k] ?? 0; return (
+              <Link key={k} className={`rbar${rstars === k ? ' on' : ''}`} href={rq({ rstars: rstars === k ? '' : String(k) })} scroll={false}
+                aria-label={tr(c === 1 ? 'Rated {k} of 5: {n} review' : 'Rated {k} of 5: {n} reviews', { k, n: c })} aria-current={rstars === k ? 'true' : undefined}>
+                <span className="rbar-k">{k} ★</span><span className="rbar-l"><i style={{ width: `${pro.reviewCount ? Math.round((c / pro.reviewCount) * 100) : 0}%` }} /></span><span className="num rbar-n">{c}</span>
+              </Link>); })}</div>
+          </div>}
           {!pro.isDemo && <div className="chips"><Link className="btn ghost sm" href={`/pro/${pro.slug}/jobs`}>📒 {tr('Job history')} →</Link><Link className="btn ghost sm" href={`/pro/${pro.slug}/passport`}>🪪 {tr('Pro passport')} →</Link></div>}
           <p className="mu xs" style={{ marginTop: -6 }}>{tr('Every review stays visible. A review counts less in the rating only when its author follows an unusual pattern, and a moderator checks it.')} <Link href="/rules#reviews">{tr('How the rating works')}</Link></p>
+          {pro.reviews.length > 1 && <div className="chips rsort" role="group" aria-label={tr('Sort reviews')}>
+            {(['new', 'low', 'high'] as const).map((k) => <Link key={k} className={`chip${rsort === k ? ' on' : ''}`} href={rq({ rsort: k === 'new' ? '' : k })} scroll={false} aria-current={rsort === k ? 'true' : undefined}>{tr(k === 'new' ? 'Newest' : k === 'low' ? 'Lowest rated' : 'Highest rated')}</Link>)}
+            {rstars > 0 && <Link className="chip on" href={rq({ rstars: '' })} scroll={false}>{tr(rstars === 1 ? 'Only 1 star' : 'Only {k} stars', { k: rstars })} ✕</Link>}
+          </div>}
           <div className="list">
-            {pro.reviews.filter((r) => (r.weight ?? 1) >= 1).map((r) => reviewCard(r))}
+            {fullRv.map((r) => reviewCard(r))}
           </div>
-          {pro.reviews.some((r) => (r.weight ?? 1) < 1) && <details className="rv-less">
-            <summary>{tr('Reviews that count less in the rating ({n})', { n: pro.reviews.filter((r) => (r.weight ?? 1) < 1).length })}</summary>
-            <div className="list" style={{ marginTop: 10 }}>{pro.reviews.filter((r) => (r.weight ?? 1) < 1).map((r) => reviewCard(r))}</div>
+          {rstars > 0 && !fullRv.length && !lessRv.length && <p className="mu">{tr('No reviews with this number of stars.')}</p>}
+          {lessRv.length > 0 && <details className="rv-less">
+            <summary>{tr('Reviews that count less in the rating ({n})', { n: lessRv.length })}</summary>
+            <div className="list" style={{ marginTop: 10 }}>{lessRv.map((r) => reviewCard(r))}</div>
           </details>}
           <div className="list">
             {!pro.reviews.length && <p className="mu">{tr('No reviews yet. Reviews come only from clients who booked {name} here.', { name: first })}</p>}

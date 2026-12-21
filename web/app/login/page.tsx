@@ -3,10 +3,10 @@ import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import LoginForm from './LoginForm';
-import { getT } from '@/lib/i18n';
+import { getT, titled } from '@/lib/i18n';
 import { safePath } from '@/lib/safe-path';
 
-export const metadata = { title: 'Sign in' };
+export const generateMetadata = titled('Sign in');
 
 export default async function Login({ searchParams }: { searchParams: Promise<{ next?: string; error?: string }> }) {
   const sp = await searchParams;

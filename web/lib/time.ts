@@ -65,3 +65,19 @@ export function prefLabel(pref: string | null | undefined, created: string | nul
   if (pref === 'tomorrow') return day(1);
   return `${day(0)} – ${day(6)}`;
 }
+const LOC = (lang: string) => (lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US');
+/** Today's date in the Bay Area as YYYY-MM-DD (quotes are valid "until" a Pacific day). */
+export function pacificToday(now: Date = new Date()): string {
+  const p = pacificParts(now);
+  return `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
+}
+/** A calendar day (YYYY-MM-DD) in words: "December 27, 2026", "27 de diciembre de 2026", "27 декабря 2026 г.". */
+export function dayWords(ymd: string, lang: string = 'en'): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd); if (!m) return ymd;
+  return new Intl.DateTimeFormat(LOC(lang), { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])));
+}
+/** The Bay Area day of a moment, in words (when a quote was withdrawn or declined). */
+export function momentDayWords(iso: string, lang: string = 'en'): string {
+  const d = new Date(iso); if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat(LOC(lang), { year: 'numeric', month: 'long', day: 'numeric', timeZone: TZ }).format(d);
+}

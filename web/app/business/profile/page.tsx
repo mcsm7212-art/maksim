@@ -1,5 +1,5 @@
 import TechOnly from '@/app/business/TechOnly';
-import { getT } from '@/lib/i18n';
+import { getT, titled } from '@/lib/i18n';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import CompanyForm from '@/app/join/company/CompanyForm';
@@ -7,7 +7,7 @@ import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
-export const metadata = { title: 'Edit company' };
+export const generateMetadata = titled('Edit company');
 export default async function EditCompany() {
   const tr = await getT();
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr("Edit company")}</h2><p className="mu">{tr("Demo mode.")}</p></div></section>;

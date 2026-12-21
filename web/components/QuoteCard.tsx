@@ -1,42 +1,118 @@
 'use client';
 import Link from 'next/link';
-import { acceptQuote, declineQuote, withdrawQuote } from '@/app/orders/actions';
+import { useState } from 'react';
+import { useFormStatus } from 'react-dom';
+import { acceptQuote, askNewQuote, declineQuote, withdrawQuote } from '@/app/orders/actions';
 import { LINE_KINDS, type QuoteLine } from '@/lib/orders';
+import { usd } from '@/lib/money';
+import { dayWords, momentDayWords, pacificToday } from '@/lib/time';
 import Disclaimer from './Disclaimer';
 import LicenseTag from './LicenseTag';
-import { useT } from './I18n';
+import { useLang, useT } from './I18n';
 
 export type QuoteView = { id: string; conv: string; title: string; lines: QuoteLine[]; total: number; includes: string | null; notes: string | null;
-  validUntil: string | null; duration?: string | null; license?: string | null; version: number; status: string; bookingId: string | null; at: string };
-const usd = (n: number) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  validUntil: string | null; duration?: string | null; license?: string | null; permit?: boolean | null; service?: string | null; version: number; status: string; bookingId: string | null; at: string;
+  /** When it was accepted, declined, withdrawn, replaced or closed. */
+  decidedAt?: string | null; declineReason?: string | null;
+  /** The version this one replaces: the card says what changed. */
+  prev?: QuoteView | null;
+  /** The newest quote of this chat that the client can no longer accept (expired, declined, withdrawn): it offers to ask again. */
+  askable?: boolean };
 
-/** A quote inside the chat: clear lines, total, and Accept / Decline for the client. */
-export default function QuoteCard({ q, role, inOrder, mine = true }: { q: QuoteView; role: 'client' | 'pro'; inOrder?: boolean;
+const signed = (l: QuoteLine) => (l.kind === 'discount' ? -1 : 1) * Number(l.amount);
+const key = (l: QuoteLine) => `${l.kind}|${String(l.label).trim().toLowerCase()}`;
+/** What changed against the version this one replaces: lines added, removed, and lines whose price changed. */
+function changes(a: QuoteView, b: QuoteView) {
+  const was = new Map(a.lines.map((l) => [key(l), l])); const now = new Map(b.lines.map((l) => [key(l), l]));
+  return {
+    added: b.lines.filter((l) => !was.has(key(l))),
+    removed: a.lines.filter((l) => !now.has(key(l))),
+    changed: b.lines.filter((l) => was.has(key(l)) && signed(was.get(key(l))!) !== signed(l)).map((l) => [was.get(key(l))!, l] as const),
+  };
+}
+const REASONS: [string, string][] = [['price', 'The price is too high'], ['timing', 'The timing does not work'], ['found', 'I found another pro'], ['other', 'Another reason']];
+const DECLINED: Record<string, string> = { price: 'Declined on {d}: the price is too high.', timing: 'Declined on {d}: the timing does not work.', found: 'Declined on {d}: found another pro.' };
+
+/** A button of a one-step form that cannot be pressed twice while the step is on its way. */
+function Go({ children, ghost }: { children: React.ReactNode; ghost?: boolean }) {
+  const { pending } = useFormStatus();
+  return <button className={`btn ${ghost ? 'ghost ' : ''}sm`} disabled={pending} aria-busy={pending}>{children}</button>;
+}
+
+/** A quote inside the chat or the order: the total first, clear lines, what changed since the last version, and for the
+ *  client Accept (checked once) and Decline (with an optional reason). */
+export default function QuoteCard({ q, role, inOrder, mine = true, today, back }: { q: QuoteView; role: 'client' | 'pro'; inOrder?: boolean;
   /** The reader wrote this quote: only its author can withdraw it (an office reading a technician's quote cannot). */
-  mine?: boolean }) {
-  const t = useT();
-  const STATUS: Record<string, string> = { sent: role === 'client' ? 'Waiting for your answer' : 'Waiting for the client', accepted: 'Accepted: price agreed', declined: 'Declined', replaced: 'Replaced by a newer version', withdrawn: 'Withdrawn' };
-  const old = q.status === 'replaced' || q.status === 'withdrawn';
+  mine?: boolean;
+  /** Today in the Bay Area (YYYY-MM-DD), from the page, so the server and the browser agree whether it has expired. */
+  today?: string;
+  /** The page the buttons come back to (the order page; the chat by default). */
+  back?: string }) {
+  const t = useT(); const lang = useLang();
+  const [step, setStep] = useState<'' | 'accept' | 'decline'>('');
+  const expired = q.status === 'sent' && Boolean(q.validUntil) && (q.validUntil as string) < (today ?? pacificToday());
+  const open = q.status === 'sent' && !expired;
+  // A quote sent for a job that already exists changes that job's agreed price; a quote for a new job starts one.
+  const change = Boolean(q.bookingId);
+  const STATUS: Record<string, string> = { sent: expired ? 'Expired' : role === 'client' ? 'Waiting for your answer' : 'Waiting for the client',
+    accepted: 'Accepted: price agreed', declined: 'Declined', replaced: 'Replaced by a newer version', withdrawn: 'Withdrawn', closed: 'No longer open' };
+  const dim = expired || ['replaced', 'withdrawn', 'closed'].includes(q.status);
+  const base = <><input type="hidden" name="id" value={q.id} /><input type="hidden" name="conv" value={q.conv} />{back && <input type="hidden" name="back" value={back} />}</>;
+  const d = q.prev && q.version > 1 ? changes(q.prev, q) : null;
+  const total = usd(q.total);
+  const decided = q.decidedAt ? momentDayWords(q.decidedAt, lang) : '';
+  const ver = q.version > 1 ? ` (${t('version {n}', { n: q.version })})` : '';
   return (
-    <div className={`card quote ${q.status}`} style={{ alignSelf: 'stretch', opacity: old ? 0.6 : 1 }}>
-      <div className="quote-head"><span>🧾 <b>{q.title}</b>{q.version > 1 && <span className="mu xs"> · {t('version {n}', { n: q.version })}</span>}</span>
-        <span className={`badge ${q.status === 'accepted' ? 'ok' : q.status === 'sent' ? 'cu' : 'n'}`}>{t(STATUS[q.status] ?? q.status)}</span></div>
+    <div className={`card quote ${q.status}${expired ? ' expired' : ''}${dim ? ' dim' : ''}`} style={{ alignSelf: 'stretch' }}>
+      <div className="quote-head"><span>🧾 <b lang="en">{q.title}</b>{q.version > 1 && <span className="mu xs"> · {t('version {n}', { n: q.version })}</span>}</span>
+        <span className={`badge ${q.status === 'accepted' ? 'ok' : open ? 'cu' : 'n'}`}>{t(STATUS[q.status] ?? q.status)}</span></div>
+      <div className="qtotal"><span className="mu sm">{t('Total')}</span> <b className="num">{total}</b></div>
       <LicenseTag license={q.license} tr={t} className="lic-tag xs" />
-      <table className="qtable"><tbody>
-        {q.lines.map((l, i) => <tr key={i}><td className="mu xs">{t(LINE_KINDS[l.kind] ?? 'Other')}</td><td>{l.label}</td><td className="r">{l.kind === 'discount' ? '−' : ''}{usd(Number(l.amount))}</td></tr>)}
-        <tr className="tot"><td /><td>{t('Total')}</td><td className="r">{usd(q.total)}</td></tr>
-      </tbody></table>
-      {q.duration && <div className="sm">⏱ <span className="mu">{t('About how long')}:</span> <b>{q.duration}</b></div>}
-      {q.includes && <div className="sm"><span className="mu">{t('Included')}:</span> {q.includes}</div>}
-      {q.notes && <div className="sm"><span className="mu">{t('May need a separate agreement')}:</span> {q.notes}</div>}
-      {q.validUntil && <div className="mu xs">{t('Valid until')} {q.validUntil}</div>}
-      {q.status === 'sent' && role === 'client' && <div className="chips">
-        <form action={acceptQuote} data-nav><input type="hidden" name="id" value={q.id} /><input type="hidden" name="conv" value={q.conv} /><button className="btn sm">✓ {t('Accept quote')}</button></form>
-        <form action={declineQuote}><input type="hidden" name="id" value={q.id} /><input type="hidden" name="conv" value={q.conv} /><button className="btn ghost sm">{t('Decline')}</button></form>
-        <span className="mu xs" style={{ alignSelf: 'center' }}>{t('Accepting agrees on the price. You pick the time next.')}</span>
+      {d && q.prev && (d.added.length + d.removed.length + d.changed.length > 0 || q.prev.total !== q.total) && <div className="qdiff sm">
+        <div><b>{t('Changes since version {n}', { n: q.prev.version })}:</b> {t('total')} {usd(q.prev.total)} → <b>{total}</b></div>
+        {d.added.length > 0 && <div>+ {t('Added')}: {d.added.map((l) => `${l.label} ${usd(signed(l))}`).join('; ')}</div>}
+        {d.removed.length > 0 && <div>− {t('Removed')}: {d.removed.map((l) => `${l.label} ${usd(signed(l))}`).join('; ')}</div>}
+        {d.changed.length > 0 && <div>± {t('Changed')}: {d.changed.map(([o, n]) => `${n.label} ${usd(signed(o))} → ${usd(signed(n))}`).join('; ')}</div>}
       </div>}
-      {q.status === 'sent' && <Disclaimer style={{ margin: 0 }} />}
-      {q.status === 'sent' && role === 'pro' && mine && <form action={withdrawQuote}><input type="hidden" name="id" value={q.id} /><input type="hidden" name="conv" value={q.conv} /><button className="btn ghost sm">{t('Withdraw')}</button></form>}
+      <table className="qtable"><tbody>
+        {q.lines.map((l, i) => <tr key={i}><td className="mu xs">{t(LINE_KINDS[l.kind] ?? 'Other')}</td><td lang="en">{l.label}</td><td className="r">{usd(signed(l))}</td></tr>)}
+        <tr className="tot"><td /><td>{t('Total')}</td><td className="r">{total}</td></tr>
+      </tbody></table>
+      {q.duration && <div className="sm">⏱ <span className="mu">{t('About how long')}:</span> <b lang="en">{q.duration}</b></div>}
+      {q.permit === true && <div className="sm">🏛 {t('Needs a city building permit')}</div>}
+      {q.permit === false && <div className="sm mu">🏛 {t('No building permit needed, says the pro')}</div>}
+      {q.includes && <div className="sm"><span className="mu">{t('Included')}:</span> <span lang="en">{q.includes}</span></div>}
+      {q.notes && <div className="sm"><span className="mu">{t('May need a separate agreement')}:</span> <span lang="en">{q.notes}</span></div>}
+      {q.validUntil && q.status === 'sent' && (expired
+        ? <div className="sm qwarn">{t(role === 'client' ? 'Expired on {d}. Prices may have changed: ask the pro for a new quote.' : 'Expired on {d}. The client can no longer accept it: send a new quote if they still want the job.', { d: dayWords(q.validUntil, lang) })}</div>
+        : <div className="mu xs">{t('Valid until {d}', { d: dayWords(q.validUntil, lang) })}</div>)}
+      {q.status === 'withdrawn' && decided && <div className="mu xs">{t('Withdrawn by the pro on {d}.', { d: decided })}</div>}
+      {q.status === 'declined' && decided && <div className="mu xs">{t(DECLINED[q.declineReason ?? ''] ?? 'Declined on {d}.', { d: decided })}</div>}
+      {q.status === 'closed' && <div className="mu xs">{t('No longer open: the job was finished, cancelled or given to another technician.')}</div>}
+      {open && role === 'client' && (step === 'accept'
+        ? <div className="qstep" role="group" aria-label={t('Accept quote')}>
+            <b>{t(change ? 'Accept {total} as the new price of this job?' : 'Accept {total}?', { total })}{ver}</b>
+            <span className="sm">{t(change ? 'The agreed price of the job changes to {total}. The visit time stays as it is.' : 'The price is agreed. Next you pick a time for the visit.', { total })}</span>
+            <div className="chips"><form action={acceptQuote} data-nav>{base}<Go>✓ {t('Yes, accept')}</Go></form>
+              <button type="button" className="btn ghost sm" onClick={() => setStep('')}>{t('Go back')}</button></div>
+          </div>
+        : step === 'decline'
+          ? <form action={declineQuote} className="qstep">{base}
+              <b>{t('Decline this quote?')}</b>
+              <fieldset className="chips qreasons"><legend className="sm mu">{t('Why? Optional: the pro sees it.')}</legend>
+                {REASONS.map(([v, l]) => <label key={v} className="chip"><input type="radio" name="reason" value={v} /> {t(l)}</label>)}</fieldset>
+              <div className="chips"><Go ghost>{t('Decline quote')}</Go>
+                <button type="button" className="btn ghost sm" onClick={() => setStep('')}>{t('Go back')}</button></div>
+            </form>
+          : <div className="chips">
+              <button type="button" className="btn sm" onClick={() => setStep('accept')}>✓ {t('Accept quote')}</button>
+              <button type="button" className="btn ghost sm" onClick={() => setStep('decline')}>{t('Decline')}</button>
+              <span className="mu xs" style={{ alignSelf: 'center' }}>{t(change ? 'Accepting changes the agreed price of this job.' : 'Accepting agrees on the price. You pick the time next.')}</span>
+            </div>)}
+      {role === 'client' && q.askable && (expired || q.status === 'declined' || q.status === 'withdrawn') && <form action={askNewQuote} className="chips">{base}
+        <input type="hidden" name="why" value={expired ? 'expired' : q.status} /><Go ghost>{t(q.status === 'declined' ? 'Ask for a new version' : 'Ask for a new quote')}</Go></form>}
+      {open && <Disclaimer style={{ margin: 0 }} />}
+      {open && role === 'pro' && mine && <form action={withdrawQuote}>{base}<Go ghost>{t('Withdraw')}</Go></form>}
       {q.status === 'accepted' && q.bookingId && !inOrder && <Link className="btn ghost sm" href={`/orders/${q.bookingId}`} style={{ alignSelf: 'flex-start' }}>{t('Open order')} →</Link>}
     </div>
   );

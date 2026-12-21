@@ -9,6 +9,7 @@ import { atPacific, pacificParts, visitStarts } from './time';
 import { accentFromUniform, baseFor } from './colors';
 import { DEMO_COMPANIES, DEMO_PROS } from './demo';
 import { byUpload } from './photo-info';
+import { reviewIsPublic, reviewStars } from './reviews';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
 import type { Base, Company, Pro, Review } from './types';
@@ -25,7 +26,7 @@ function mapCompany(c: Row): Company {
 }
 
 const PRO_SELECT = `*, company:companies(*), pro_photos(id, url, caption, kind, created_at, public, title, price, city, done_month, duration, warranty, permit, materials, service_id), pro_services(service_id, price, jobs_count, active), availability_rules(weekday, start_time, end_time),
-  reviews(id, author_name, created_at, service_id, tier, punctuality, workmanship, cleanliness, communication, pricing, body, resolved, weight, weight_reason, helpful_count, review_replies(body))`;
+  reviews(id, author_name, created_at, service_id, tier, overall, punctuality, workmanship, cleanliness, communication, pricing, body, resolved, weight, weight_reason, helpful_count, publish_at, hidden, review_replies(body, created_at, publish_at))`;
 
 /** The area a client sees in a short list of pros (as mapPro): text that claims a license shows only with a license
  *  NovaFides checked (the pro's own, or a checked company's). Select license_status, license_no and
@@ -40,12 +41,18 @@ function mapPro(p: Row, stats?: Row): Pro {
   const company = p.company ? mapCompany(p.company) : null;
   if (company && p.company.status !== 'verified') company.license = null; // a company license counts only after NovaFides checked the company
   const accent = company ? company.accent : p.accent || accentFromUniform(p.uniform_color);
-  const reviews: Review[] = (p.reviews ?? []).map((r: Row) => ({
-    id: r.id, who: r.author_name, date: r.created_at, service: serviceById(r.service_id)?.name ?? 'Service', tier: r.tier as Tier,
-    scores: { punctuality: r.punctuality, workmanship: r.workmanship, cleanliness: r.cleanliness, communication: r.communication, pricing: r.pricing },
-    text: r.body ?? '', reply: (Array.isArray(r.review_replies) ? r.review_replies[0]?.body : r.review_replies?.body) ?? null, resolved: r.resolved,
-    weight: r.weight != null ? Number(r.weight) : 1, why: r.weight_reason ?? null, helpful: Number(r.helpful_count ?? 0),
-  })).sort((a: Review, b: Review) => b.date.localeCompare(a.date));
+  // The public page shows public reviews only, the same for everyone: the database also lets the author (and admins) read
+  // a review before it goes public, and the pro a review a moderator hid.
+  const reviews: Review[] = (p.reviews ?? []).filter((r: Row) => reviewIsPublic(r)).map((r: Row) => {
+    const rp = (Array.isArray(r.review_replies) ? r.review_replies[0] : r.review_replies) ?? null;
+    const reply = rp && (!rp.publish_at || new Date(rp.publish_at).getTime() <= Date.now()) ? rp : null;
+    return {
+      id: r.id, who: r.author_name, date: r.created_at, service: serviceById(r.service_id)?.name ?? 'Service', tier: r.tier as Tier,
+      scores: { punctuality: r.punctuality, workmanship: r.workmanship, cleanliness: r.cleanliness, communication: r.communication, pricing: r.pricing },
+      stars: reviewStars(r), text: r.body ?? '', reply: reply?.body ?? null, replyDate: reply?.created_at ?? null, resolved: r.resolved,
+      weight: r.weight != null ? Number(r.weight) : 1, why: r.weight_reason ?? null, helpful: Number(r.helpful_count ?? 0),
+    };
+  }).sort((a: Review, b: Review) => b.date.localeCompare(a.date));
   const s = stats;
   // A typed number counts only after NovaFides checked it with CSLB, and only with 5 to 8 digits (as in the database).
   const license: string | null = company?.license ?? (p.license_status === 'verified' ? cslbNo(p.license_no) : null);
@@ -88,8 +95,12 @@ function mapPro(p: Row, stats?: Row): Pro {
     urgent: Boolean(accepting && p.urgent_ok && onlineNow), urgentFee: p.urgent_fee != null ? Number(p.urgent_fee) : null, founding: p.founding_pro !== false, responseMin: p.response_minutes, tripFee: Number(p.trip_fee ?? 95), publicPhone: p.public_phone ?? null, callFrom: (p.call_from ?? 'all') as 'all' | 'clients', callDays: (p.call_days ?? null) as Record<string, { start: string; end: string }> | null, callPause: p.call_pause !== false, hidePaused: Boolean(p.hide_paused), minJob: p.min_job != null ? Number(p.min_job) : null, extLinks: p.ext_links ?? {}, extCheckedAt: p.ext_checked_at ?? null, callHours: p.call_hours ?? null,
     serviceArea: p.base_lat != null && p.base_lng != null ? { lat: Number(p.base_lat), lng: Number(p.base_lng), radius: Number(p.service_radius_mi ?? 15), polygon: Array.isArray(p.service_polygon) ? p.service_polygon : null } : null,
     rating: s?.rating != null ? Number(s.rating) : null, reviewCount: Number(s?.reviews ?? 0), rankScore: s?.rank_score != null ? Number(s.rank_score) : null, jobs: Number(s?.jobs ?? 0),
+    // An older database view has no "counted": then every review counts, as before.
+    counted: s?.counted != null ? Number(s.counted) : undefined,
+    starCounts: s?.stars5 != null ? [s.stars5, s.stars4, s.stars3, s.stars2, s.stars1].map(Number) : undefined,
+    // A skill no review rated (all skills are optional) has no average.
     skills: s?.rating != null ? {
-      punctuality: s.punctuality / 20, workmanship: s.workmanship / 20, cleanliness: s.cleanliness / 20, communication: s.communication / 20, pricing: s.pricing / 20,
+      punctuality: sk20(s.punctuality), workmanship: sk20(s.workmanship), cleanliness: sk20(s.cleanliness), communication: sk20(s.communication), pricing: sk20(s.pricing),
     } : null,
     services: (p.pro_services ?? []).filter((x: Row) => x.active !== false).map((x: Row) => ({ id: x.service_id, jobs: x.jobs_count, price: x.price != null ? Number(x.price) : null }))
       .sort((a: { jobs: number }, b: { jobs: number }) => b.jobs - a.jobs),
@@ -99,6 +110,8 @@ function mapPro(p: Row, stats?: Row): Pro {
     busy: [],
   };
 }
+
+const sk20 = (x: unknown) => (x == null ? null : Number(x) / 20);
 
 async function statsFor(ids: string[]) {
   if (!ids.length) return new Map<string, Row>();
@@ -192,7 +205,9 @@ export const getCompany = cache(async (slug: string): Promise<Company | null> =>
   const team = await listPros({ companySlug: slug });
   const rated = team.filter((t) => t.rating != null);
   c.reviewCount = rated.reduce((n, t) => n + t.reviewCount, 0);
-  c.rating = c.reviewCount ? Math.round((rated.reduce((n, t) => n + (t.rating ?? 0) * t.reviewCount, 0) / c.reviewCount) * 100) / 100 : null;
+  c.counted = rated.reduce((n, t) => n + (t.counted ?? t.reviewCount), 0);
+  // Each technician's average weighs as many reviews as count in it (a review with weight 0 adds nothing).
+  c.rating = c.counted ? Math.round((rated.reduce((n, t) => n + (t.rating ?? 0) * (t.counted ?? t.reviewCount), 0) / c.counted) * 100) / 100 : null;
   return c;
 });
 

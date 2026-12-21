@@ -2,10 +2,10 @@ import Link from 'next/link';
 import Ic3d from '@/components/Ic3d';
 import { TRADES } from '@/lib/catalog';
 import { listCompanies } from '@/lib/data';
-import { getT } from '@/lib/i18n';
+import { getT, titled } from '@/lib/i18n';
 import { showStars } from '@/lib/levels';
 
-export const metadata = { title: 'Companies' };
+export const generateMetadata = titled('Companies');
 export default async function Companies() {
   const list = await listCompanies(); const tr = await getT();
   return (

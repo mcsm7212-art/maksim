@@ -1,7 +1,7 @@
 // Run after signup-flow.cjs. California rule: an unlicensed pro cannot be booked for a $1,000+ or permit job from a photo.
 const { chromium, devices } = require('playwright');
 const { execSync } = require('child_process');
-const B = 'http://localhost:3100';
+const B = process.env.BASE || 'http://localhost:3100';
 const sql = (q) => execSync(`PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -tAc "${q}"`).toString().trim();
 async function code(email){for(let i=0;i<30;i++){const r=await (await fetch('http://127.0.0.1:54324/api/v1/search?query=to:'+encodeURIComponent(email))).json();
   if(r.messages&&r.messages.length){const m=await (await fetch('http://127.0.0.1:54324/api/v1/message/'+r.messages[0].ID)).json();const c=(m.Text||m.HTML).match(/\b(\d{6})\b/);if(c)return c[1]}await new Promise(r=>setTimeout(r,500))}throw new Error('no mail for '+email)}

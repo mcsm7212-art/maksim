@@ -6,7 +6,10 @@ import ActionForm from '@/components/ActionForm';
 import CancelOrder from '@/components/CancelOrder';
 import QuoteCard from '@/components/QuoteCard';
 import NextSteps from '@/components/NextSteps';
-import QuickReview from '@/components/QuickReview';
+import QuickReview, { SkillSelects, StarRadios } from '@/components/QuickReview';
+import RateClientForm from '@/components/RateClientForm';
+import Stars from '@/components/Stars';
+import { ratedSkills, reviewIsPublic, reviewStars, SKILL_NAMES, starText } from '@/lib/reviews';
 import { confirmDone, orderStatus, pickTime, reportProblem, reschedule, setWarranty, updateReview } from '../actions';
 import { answerSwap } from '@/app/account/actions';
 import { getMe } from '@/lib/auth';
@@ -19,7 +22,9 @@ import { makeT, svcName } from '@/lib/i18n-core';
 import { orderPhrase, orderSteps, PROBLEM_KINDS, requestClosing, swapNote } from '@/lib/orders';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { dateLabel, inlineSlot, slotLabel } from '@/lib/time';
+import { dateLabel, inlineSlot, momentDayWords, pacificToday, slotLabel } from '@/lib/time';
+import { quoteViews } from '@/lib/quote-views';
+import { usd } from '@/lib/money';
 
 export const dynamic = 'force-dynamic';
 export async function generateMetadata() { return { title: makeT(await getLang())('Order details') }; }
@@ -27,8 +32,8 @@ export async function generateMetadata() { return { title: makeT(await getLang()
 const PRE = ['assigning', 'needs_time', 'requested'];
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export default async function Order({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ sent?: string; swap?: string }> }) {
-  const { id } = await params; const { sent, swap } = await searchParams;
+export default async function Order({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ sent?: string; swap?: string; q?: string }> }) {
+  const { id } = await params; const { sent, swap, q: qErr } = await searchParams;
   if (!isLive()) redirect('/orders');
   const me = await getMe(); if (!me) redirect(`/login?next=/orders/${id}`);
   const tr = await getT(); const lang = await getLang(); const sb = await supabaseServer();
@@ -37,7 +42,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
   if (!b) notFound();
   const o = b as any;
   const role = o.client_id === me.id ? 'client' : 'pro';
-  const [{ data: qs }, { data: problems }, { data: conv }, { data: photos }, { data: evs }, { data: addr }] = await Promise.all([
+  const [{ data: qs }, { data: problems }, { data: conv }, { data: photos }, { data: evs }, { data: addr }, { data: invs }] = await Promise.all([
     sb.from('quotes').select('*').eq('booking_id', id).order('created_at'),
     sb.from('problems').select('*').eq('booking_id', id).order('created_at'),
     o.pro_id ? sb.from('conversations').select('id').eq('client_id', o.client_id).eq('pro_id', o.pro_id).is('peer_id', null).maybeSingle() : Promise.resolve({ data: null }),
@@ -45,7 +50,12 @@ export default async function Order({ params, searchParams }: { params: Promise<
     sb.from('booking_events').select('type, created_at').eq('booking_id', id).order('created_at'),
     // The client's own full address (kept apart from the order until the visit is confirmed).
     role === 'client' ? sb.from('booking_address').select('address').eq('booking_id', id).maybeSingle() : Promise.resolve({ data: null }),
+    // the job's invoices (a client sees the sent ones): the bill is found from the order
+    sb.from('invoices').select('id, number, status, total, due_days, issued_at, client_paid_at').eq('booking_id', id).order('created_at'),
   ]);
+  // earlier versions of the job's first quote (replaced before it was accepted, so not linked to the job): what changed
+  const missing = [...new Set((qs ?? []).map((q: any) => q.replaces).filter((r: any) => r && !(qs ?? []).some((q: any) => q.id === r)))];
+  const earlier = missing.length ? ((await sb.from('quotes').select('*').in('id', missing)).data ?? []) : [];
   const events = (evs ?? []) as { type: string; created_at: string }[];
   const expired = o.status === 'cancelled' && events.some((e) => e.type === 'expired');
   // When the pro was last asked for an answer (sent, moved, or the time picked): a day without one gets a way out.
@@ -56,8 +66,16 @@ export default async function Order({ params, searchParams }: { params: Promise<
   // The work photo the client started from ("Ask for a job like this").
   const refPhoto: any = o.ref_photo_id ? (await sb.from('pro_photos').select('id, url, title, price').eq('id', o.ref_photo_id).maybeSingle()).data : null;
   const ph = expired ? { text: 'Not confirmed in time', tone: 'off' as const } : orderPhrase(o, role);
-  const myReview: any = role === 'client' && o.status === 'done' ? (await sb.from('reviews').select('id, punctuality, workmanship, cleanliness, communication, pricing, body, updated_once').eq('booking_id', id).maybeSingle()).data : null;
+  // The job's review: the client always sees their own; the pro and the office see it once it is public (the database decides).
+  const REVIEW = 'id, overall, punctuality, workmanship, cleanliness, communication, pricing, body, updated_once, resolved, publish_at, hidden, created_at, review_replies(body, created_at, publish_at)';
+  const jobReview: any = o.status === 'done' ? (await sb.from('reviews').select(REVIEW).eq('booking_id', id).maybeSingle()).data : null;
+  const myReview: any = role === 'client' ? jobReview : null;
   const reviewed = Boolean(myReview);
+  const reply: any = jobReview ? (Array.isArray(jobReview.review_replies) ? jobReview.review_replies[0] : jobReview.review_replies) ?? null : null;
+  // The pro of a finished job rates the client here too (the note about the client's review leads to this page).
+  const rateHere = role === 'pro' && o.status === 'done' && o.pro_id === me.id && o.client_id
+    && !(await sb.from('client_ratings').select('booking_id').eq('booking_id', id).maybeSingle()).data;
+  const proFirst = String(o.pro?.display_name ?? '').split(' ')[0];
   const canMove = role === 'client' && ['requested', 'confirmed'].includes(o.status) && Boolean(o.pro?.slug) && Boolean(o.starts_at);
   // The times for a job the pro already has: a pause of new requests does not close them.
   const pp = role === 'client' && (o.status === 'needs_time' || canMove) && o.pro?.slug ? await getPro(o.pro.slug) : null;
@@ -83,6 +101,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
 
       <div className="card" style={{ padding: 18, marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <span className={`ostatus ${ph.tone}`}>{tr(ph.text)}</span>
+        {qErr && <p className="err" role="alert" style={{ margin: 0 }}>{tr(qErr)}</p>}
         {role === 'client' && swap && <div className="note" role="alert" style={{ margin: 0 }}>⚠ {tr(swapNote(swap))}</div>}
         {/* the office asks to change the technician the client chose: the note about it opens this page (also by email) */}
         {role === 'client' && o.proposed && !['done', 'cancelled', 'on_the_way', 'in_progress'].includes(o.status) && !requestClosing(o) && <div className="note" style={{ margin: 0 }}>
@@ -93,7 +112,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
             <form action={answerSwap}><input type="hidden" name="id" value={id} /><input type="hidden" name="shown" value={o.proposed.id} /><input type="hidden" name="back" value={`/orders/${id}`} /><input type="hidden" name="accept" value="0" /><button className="btn ghost sm">{tr('Keep my pro')}</button></form>
           </div></div>}
         {o.status !== 'cancelled' && o.status !== 'assigning' && <div className="steps">{steps.map((s, i) => <span key={s} className={i < step ? 'done' : i === step ? 'now' : ''}>{i < step ? '✓ ' : ''}{tr(s)}</span>)}</div>}
-        {o.price_estimate != null && !expired && <div className="sm">{tr(accepted || o.quote_id ? 'Agreed price' : 'Expected price')}: <b className="num" style={{ fontSize: 22 }}>${Number(o.price_estimate).toLocaleString('en-US')}</b>{!accepted && !o.quote_id && <span className="mu xs"> · {tr('the final price is in the quote before work starts')}</span>}</div>}
+        {o.price_estimate != null && !expired && <div className="sm">{tr(accepted || o.quote_id ? 'Agreed price' : 'Expected price')}: <b className="num" style={{ fontSize: 22 }}>{usd(Number(o.price_estimate))}</b>{!accepted && !o.quote_id && <span className="mu xs"> · {tr('the final price is in the quote before work starts')}</span>}</div>}
         {o.status === 'requested' && o.starts_at && <span className="mu xs">{tr(role === 'client' ? 'If {name} does not confirm by {time}, the request closes by itself and you get a notification.' : 'Confirm by {time}, or the request closes by itself and the client gets a notification.', { name: who, time: inlineSlot(new Date(new Date(o.starts_at).getTime() - 36e5).toISOString(), tr, lang) })}</span>}
         {role === 'client' && silent && <div className="note" style={{ margin: 0 }}>{tr('{name} has not answered for a day. You can wait, write in the chat, or cancel this request and book another pro.', { name: who })} <Link href={elsewhere}>{tr('Find another pro')} →</Link></div>}
         {expired && <div className="note" style={{ margin: 0 }}>{tr(role === 'client' ? '{name} did not confirm in time, so the request closed. Nothing is booked.' : 'This request closed: it was not confirmed in time. The time is free again.', { name: who })}
@@ -126,16 +145,31 @@ export default async function Order({ params, searchParams }: { params: Promise<
               <button className="btn ghost sm">{tr('Save')}</button>{warUntil && <span className="mu xs">{tr('until {date}', { date: dateLabel(warUntil, lang) })}</span>}</form>
           : o.warranty_days ? <div className="sm">🛡 {tr('Warranty on the work from the pro')}: <b>{tr(WARRANTY.find(([d]) => d === o.warranty_days)?.[1] ?? '') || `${o.warranty_days} ${tr('days')}`}</b>{warUntil && <span className="mu"> · {tr('until {date}', { date: dateLabel(warUntil, lang) })}</span>}</div> : null)}
         {o.auto_confirmed && <span className="mu xs">✓ {tr('Confirmed by itself: the client did not answer for 5 days and no problem was reported.')}</span>}
-        {role === 'client' && o.status === 'done' && !o.client_confirmed_at && <form action={confirmDone} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="id" value={id} />
-          <button className="btn sm">✓ {tr('Confirm the job is complete')}</button><span className="mu xs">{tr('If something is wrong, report a problem below instead. Without an answer, the job counts as confirmed in 5 days.')}</span></form>}
-        {role === 'client' && o.status === 'done' && o.pro && !reviewed && <QuickReview id={id} name={String(o.pro.display_name ?? '').split(' ')[0]} office={o.company?.name ?? undefined} />}
-        {role === 'client' && o.status === 'done' && reviewed && <span className="okmsg sm">★ {tr('Thank you: your review is saved.')}</span>}
-        {role === 'client' && myReview?.updated_once && <span className="okmsg sm">✓ {tr('You updated your review after the problem was solved.')}</span>}
+        {/* The client rates the work after confirming it (a review of a job still in question would be early); the note
+            "Confirm it and rate your pro" leads here (#rate), to this form first and to the stars after it. */}
+        {role === 'client' && o.status === 'done' && !o.client_confirmed_at && <form action={confirmDone} className="chips" id="rate" style={{ alignItems: 'center', scrollMarginTop: 90 }}><input type="hidden" name="id" value={id} />
+          <button className="btn sm">✓ {tr('Confirm the job is complete')}</button><span className="mu xs">{tr('Then you can rate the work.')} {tr('If something is wrong, report a problem below instead. Without an answer, the job counts as confirmed in 5 days.')}</span></form>}
+        {role === 'client' && o.status === 'done' && o.client_confirmed_at && o.pro && !reviewed && <QuickReview id={id} name={proFirst} office={o.company?.name ?? undefined} />}
+        {jobReview && (role === 'client' || reviewIsPublic(jobReview)) && <div className="card myrev" id="review">
+          <div className="myrev-h"><b>{tr(role === 'client' ? 'Your review' : 'The client’s review')}</b>
+            <Stars n={reviewStars(jobReview)} label={tr('{n} of 5 stars', { n: starText(reviewStars(jobReview)) })} />
+            {jobReview.resolved && <span className="badge ok">{tr('Resolved with the pro')}</span>}</div>
+          {ratedSkills(jobReview).length > 0 && <span className="mu xs">{ratedSkills(jobReview).map(([k, v]) => `${tr(SKILL_NAMES[k])} ${v}`).join(' · ')}</span>}
+          {jobReview.body && <p className="myrev-t">{jobReview.body}</p>}
+          {role === 'client' && (jobReview.hidden ? <span className="mu xs">{tr('A moderator hid this review. It does not show on the pro’s page.')}</span>
+            : reviewIsPublic(jobReview) ? <span className="mu xs">✓ {tr('Public on the page of {name} since {date}.', { name: proFirst, date: momentDayWords(jobReview.publish_at, lang) })}</span>
+            : <span className="okmsg sm">★ {tr('Thank you: your review is saved.')} {tr('It becomes public on {date}, or earlier when {name} rates you too.', { date: momentDayWords(jobReview.publish_at, lang), name: proFirst })}</span>)}
+          {myReview?.updated_once && <span className="okmsg xs">✓ {tr('You updated your review after the problem was solved.')}</span>}
+          {reply?.body && <div className="reply"><b className="xs acc-t" style={{ display: 'block' }}>{tr('Reply from {name}', { name: proFirst || who })} · {dateLabel(reply.created_at, lang)}</b>{reply.body}</div>}
+          {role === 'pro' && o.pro_id === me.id && !reply && <Link className="xs" href="/account/reviews">{tr('Reply once, on your Reviews page')} →</Link>}
+        </div>}
         {role === 'client' && myReview && !myReview.updated_once && (problems ?? []).some((p: any) => p.status === 'resolved') && <details className="card formcard"><summary style={{ cursor: 'pointer' }}><b>★ {tr('The problem was solved? Update your review')}</b> <span className="mu xs">{tr('Once. The review gets a note that the problem was solved.')}</span></summary>
           <ActionForm action={updateReview} className="list" style={{ gap: 8, marginTop: 10 }} okText><input type="hidden" name="id" value={id} />
-            <div className="qr-each">{([['punctuality', 'Punctuality'], ['workmanship', 'Workmanship'], ['cleanliness', 'Cleanliness'], ['communication', 'Communication'], ['pricing', 'Pricing transparency']] as const).map(([k, l]) => <label key={k}>{tr(l)}<select className="inp" name={k} defaultValue={String(myReview[k])}>{[5, 4, 3, 2, 1].map((v) => <option key={v} value={v}>{v}</option>)}</select></label>)}</div>
-            <textarea className="inp" name="body" maxLength={2000} defaultValue={myReview.body ?? ''} style={{ minHeight: 60 }} />
+            <StarRadios name="overall" label={tr('Overall rating')} initial={Math.round(reviewStars(myReview))} />
+            <details className="qr-more"><summary>{tr('Rate each skill (optional)')}</summary><SkillSelects values={myReview} /></details>
+            <label className="f">{tr('What went well or wrong? (optional)')}<textarea className="inp" name="body" maxLength={2000} defaultValue={myReview.body ?? ''} style={{ minHeight: 60 }} /></label>
             <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Update review')}</button></ActionForm></details>}
+        {rateHere && <div className="card formcard" id="rate-client"><RateClientForm booking={id} client={o.client_id} tr={tr} /></div>}
         <div className="chips">
           {conv?.id && <Link className="btn ghost sm" href={`/messages/${conv.id}`}>💬 {tr('Chat')}</Link>}
           {['confirmed', 'on_the_way', 'in_progress'].includes(o.status) && o.starts_at && <a className="btn ghost sm" href={`/orders/${id}/ics`}>📅 {tr('Add to calendar')}</a>}
@@ -145,8 +179,19 @@ export default async function Order({ params, searchParams }: { params: Promise<
       </div>
 
       {(qs ?? []).length > 0 && <><h3 style={{ marginTop: 22 }}>{tr('Quote')}</h3>
-        <div className="list">{(qs ?? []).slice().reverse().map((q: any) => <QuoteCard key={q.id} role={role} mine={q.pro_id === me.id} inOrder q={{ id: q.id, conv: q.conversation_id, title: q.title, lines: q.lines ?? [], total: Number(q.total), includes: q.includes, notes: q.notes, validUntil: q.valid_until, duration: q.duration, license: q.pro_license, version: q.version, status: q.status, bookingId: q.booking_id, at: q.created_at }} />)}</div>
+        <div className="list">{quoteViews(qs ?? [], undefined, earlier).slice().reverse().map((q) => <QuoteCard key={q.id} role={role} mine={(qs ?? []).find((r: any) => r.id === q.id)?.pro_id === me.id} inOrder q={q} today={pacificToday()} back={`/orders/${id}`} />)}</div>
         {role === 'pro' && conv?.id && !['done', 'cancelled'].includes(o.status) && <p className="mu xs">{tr('Scope changed? Send a new version of the quote in the chat: the client accepts it and the agreed price updates.')}</p>}</>}
+
+      {((invs ?? []).length > 0 || (role === 'pro' && ['in_progress', 'done'].includes(o.status))) && <><h3 style={{ marginTop: 22 }}>{tr('Invoice')}</h3>
+        <div className="list">
+          {(invs ?? []).map((v: any) => <Link key={v.id} href={`/invoice/${v.id}`} className="card" style={{ padding: 14, display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', textDecoration: 'none' }}>
+            <span><b>{tr('Invoice')} {v.number}</b> · <span className="num">{usd(Number(v.total))}</span></span>
+            <span className={`badge ${v.status === 'paid' ? 'ok' : v.status === 'sent' ? 'p' : v.status === 'void' ? 'e' : 'n'}`}>{tr(v.status === 'draft' ? 'Draft' : v.status === 'sent' ? (v.client_paid_at ? 'The client says it is paid' : 'Awaiting payment') : v.status === 'paid' ? 'Paid' : 'Void')}</span>
+          </Link>)}
+          {role === 'pro' && ['in_progress', 'done'].includes(o.status) && ((invs ?? []).some((v: any) => v.status !== 'void')
+            ? <Link className="xs" href={`/invoice/new?booking=${id}&another=1`}>{tr('Add another invoice for this job')}</Link>
+            : <Link className="btn sm" style={{ alignSelf: 'flex-start' }} href={`/invoice/new?booking=${id}`}>{tr('Create invoice')}</Link>)}
+        </div></>}
 
       {(o.notes || (o.photos ?? []).length > 0 || refPhoto) && <><h3 style={{ marginTop: 22 }}>{tr('Request')}</h3>
         {refPhoto && <div className="card refwork" style={{ marginBottom: 12 }}>

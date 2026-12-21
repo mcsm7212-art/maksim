@@ -2,11 +2,11 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import Figure from '@/components/Figure';
 import { TRADES, type Trade } from '@/lib/catalog';
-import { getT } from '@/lib/i18n';
+import { getT, titled } from '@/lib/i18n';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
-export const metadata = { title: 'Pros a neighbor trusts', robots: { index: false, follow: false } };
+export const generateMetadata = titled('Pros a neighbor trusts', { robots: { index: false, follow: false } });
 export const dynamic = 'force-dynamic';
 type P = { slug: string; name: string; trade: Trade; area: string | null; photo: string | null; accent: string | null; hired: boolean };
 

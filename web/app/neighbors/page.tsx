@@ -5,11 +5,11 @@ import { blockNeighbor, messageNeighbor, saveNeighbor, unblockNeighbor } from '.
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
 import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
-import { getT } from '@/lib/i18n';
+import { getT, titled } from '@/lib/i18n';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
-export const metadata = { title: 'Neighbors' };
+export const generateMetadata = titled('Neighbors');
 export const dynamic = 'force-dynamic';
 const SCOPES = [['street', 'My street', 'Only people on the same street in my city'], ['city', 'My city', 'Everyone in my city who opted in'], ['bayarea', 'Whole Bay Area', 'From San Francisco to San Jose']] as const;
 

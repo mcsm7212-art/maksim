@@ -3,13 +3,13 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { syncBusy } from '@/lib/calendar-sync';
-import { getLang, getT } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
 import { makeFeedLink, saveBusyLink, syncNow } from './actions';
 
-export const metadata = { title: 'Calendar' };
+export const generateMetadata = titled('Calendar');
 
 export default async function CalendarPage() {
   const tr = await getT(); const lang = await getLang();

@@ -2,82 +2,180 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
+import { serviceById } from '@/lib/catalog';
 import { getLang, getT } from '@/lib/i18n';
+import { makeT, svcName } from '@/lib/i18n-core';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { dateLabel } from '@/lib/time';
+import { dateLabel, dayWords, momentDayWords } from '@/lib/time';
 import { claimsLicense, cslbNo } from '@/lib/claims';
+import { dueDay, KIND_LABEL, lineCents, PAID_HOW, type InvKind } from '@/lib/invoices';
+import { usd } from '@/lib/money';
 import PrintButton from '@/components/PrintButton';
-import { markPaid, sendInvoice, voidInvoice } from '../actions';
+import ConfirmStep from '@/components/ConfirmStep';
+import { clientPaid, markPaid, sendInvoice, voidInvoice } from '../actions';
 
-export const metadata = { title: 'Invoice' };
-const money = (n: number) => '$' + Number(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+export async function generateMetadata() { return { title: makeT(await getLang())('Invoice') }; }
 const STATUS_COLOR: Record<string, string> = { draft: 'n', sent: 'p', paid: 'ok', void: 'e' };
+const ERR: Record<string, string> = {
+  license: 'This brings the job to $1,000 or more in invoices (or the job needs a permit). In California that needs a CSLB contractor license, so it cannot be billed without one.',
+  stale: 'This invoice changed in the meantime. The page shows it as it is now.',
+  failed: 'The invoice was not changed. Please try again.',
+  denied: 'You cannot bill this job.',
+  agreed: 'The agreed price of the job changed while this page was open. Check the lines against the new price, then send again.',
+};
 
-export default async function InvoicePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ err?: string }> }) {
+export default async function InvoicePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ err?: string; ok?: string }> }) {
   const tr = await getT(); const lang = await getLang();
-  if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('Invoice')}</h2><p className="mu">{tr('Demo mode.')}</p></div></section>;
-  const { id } = await params; const err = (await searchParams).err;
+  if (!isLive()) return <section className="sec pad"><div className="in"><h1>{tr('Invoice')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
+  const { id } = await params; const { err, ok } = await searchParams;
   const me = await getMe(); if (!me) redirect(`/login?next=/invoice/${id}`);
   const sb = await supabaseServer();
   const { data: inv } = await sb.from('invoices')
-    .select('*, pro:pros(display_name, business_name, company_id, license_no, license_status, slug), company:companies(name, license_no, city, status), client:profiles!invoices_client_id_fkey(full_name), booking:bookings(address, starts_at)')
+    .select('*, pro:pros(display_name, business_name, company_id, license_no, license_status, slug), company:companies(name, license_no, city, status), client:profiles!invoices_client_id_fkey(full_name), booking:bookings(id, address, starts_at, price_estimate, quote_id, service_id, client_id, pro_id, company_id, jpro:pros!bookings_pro_id_fkey(display_name, license_no, license_status), jco:companies(license_no, status))')
     .eq('id', id).maybeSingle();
   if (!inv) notFound();
-  const i = inv as any;
+  const i = inv as any; const b = i.booking ?? {};
   const isClient = i.client_id === me.id;
-  // Only a license NovaFides checked, of whoever bills: the invoice's company, or the pro's own when the invoice is the pro's
-  // (not the company the pro works for today). A typed, unchecked number is not printed.
-  const license: string | null = i.company_id ? (i.company?.status === 'verified' ? cslbNo(i.company.license_no) : null)
-    : i.pro?.license_status === 'verified' ? cslbNo(i.pro.license_no) : null;
+  const [{ data: acc }, { data: jobInvs }, { data: conv }] = await Promise.all([
+    sb.from('quotes').select('title').eq('booking_id', i.booking_id).eq('status', 'accepted').order('decided_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle(),
+    sb.from('invoices').select('id, status, subtotal').eq('booking_id', i.booking_id),
+    // This job's chat: the client with the pro on the job, else with the company.
+    b.pro_id ? sb.from('conversations').select('id').eq('client_id', i.client_id).eq('pro_id', b.pro_id).is('peer_id', null).maybeSingle()
+      : b.company_id ? sb.from('conversations').select('id').eq('client_id', i.client_id).eq('company_id', b.company_id).is('peer_id', null).maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+  // The license a sent invoice was sent under (kept with it); a draft shows the license that would go on it now, the
+  // one that covers the job (as the database picks it, job_license_no): a company job's company license, else the
+  // technician's own; a pro's own job's own license (never the company the pro works for today). The job as it is now:
+  // its technician may have changed since the draft was saved (the database reads the job when it is sent). Only a
+  // license NovaFides checked: a typed, unchecked number is not printed.
+  const jp = b.id ? b.jpro : i.pro; const jc = b.id ? b.jco : i.company; const jcid = b.id ? b.company_id : i.company_id;
+  const ownLic = jp?.license_status === 'verified' ? cslbNo(jp.license_no) : null;
+  // The technician next to that license: a draft's is the job's technician now, a sent invoice keeps the one it was sent with.
+  const tech = i.status === 'draft' ? jp : i.pro;
+  const license: string | null = i.status !== 'draft' ? (i.cslb_no ? cslbNo(i.cslb_no) : null)
+    : jcid ? ((jc?.status === 'verified' ? cslbNo(jc.license_no) : null) ?? ownLic)
+    : ownLic;
+  // A sent invoice shows the names it was sent with (kept with it): the job, who sent it, the technician, whom it was
+  // billed to, the address and the visit. A quote accepted later, a renamed business or a moved visit does not change
+  // it (Codex Part 6 review 14). A draft (and an invoice sent before this was kept) shows them as they are now.
+  const sent: Record<string, any> | null = i.status !== 'draft' && i.sent_as && typeof i.sent_as === 'object' ? i.sent_as : null;
   // A one-person business bills under its name (as on its page); a name that says "licensed" only with a checked license.
   // An invoice made for a company keeps that company (also when a client can no longer see it), never the pro's own name.
-  const biz: string | null = !i.company_id && !i.pro?.company_id && i.pro?.business_name && (license || !claimsLicense(i.pro.business_name)) ? i.pro.business_name : null;
-  const from = i.company?.name ?? biz ?? i.pro?.display_name ?? 'NovaFides pro';
-  const kindLabel = (k: string) => tr(k === 'labor' ? 'Labor' : k === 'material' ? 'Material' : k === 'fee' ? 'Fee' : 'Discount / credit');
+  const biz: string | null = sent ? (sent.biz ?? null)
+    : !i.company_id && !i.pro?.company_id && i.pro?.business_name && (license || !claimsLicense(i.pro.business_name)) ? i.pro.business_name : null;
+  const from: string = sent?.from ?? i.company?.name ?? biz ?? i.pro?.display_name ?? 'NovaFides pro';
+  // (a company invoice names its technician also when the client can no longer see the company: Codex Part 6 review 15)
+  const techName: string | null = sent ? (sent.tech ?? null) : (tech?.display_name ?? null);
+  const job: string = sent?.job || (acc as any)?.title || svcName(serviceById(b.service_id ?? ''), lang) || tr('Service visit');
+  const billTo: string | null = sent ? (sent.bill ?? null) : (i.client?.full_name ?? null);
+  const address: string | null = sent ? (sent.address ?? null) : (b.address ?? null);
+  const visit: string | null = sent ? (sent.visit ?? null) : (b.starts_at ?? null);
+  const due = i.status === 'sent' || i.status === 'paid' ? dueDay(i.issued_at, i.due_days) : null;
+  // The job's agreed price (from its accepted quote) against what the job is billed: this bill and the other sent ones.
+  const agreed = b.quote_id && b.price_estimate != null ? Math.round(Number(b.price_estimate) * 100) : null;
+  const billed = (jobInvs ?? []).filter((x: any) => x.id === i.id ? i.status !== 'void' : x.status === 'sent' || x.status === 'paid')
+    .reduce((s: number, x: any) => s + Math.round(Number(x.subtotal) * 100), 0);
+  const over = agreed != null && i.status !== 'void' ? billed - agreed : null;
+  // A sent invoice keeps the agreed price it was sent with: when a later quote changed it, both are shown.
+  const agreedThen = i.status !== 'draft' && i.agreed != null ? Math.round(Number(i.agreed) * 100) : null;
+  // A draft keeps the agreed price its lines were written for (none: written when the job had none). When the job's is
+  // another one now (a quote the client accepted later), the draft says so and is sent only once the sender ticks that
+  // the lines were checked against the new price: the send then names it (Codex Part 6 review 9).
+  const written = i.status === 'draft' ? (i.agreed != null ? Math.round(Number(i.agreed) * 100) : null) : undefined;
+  const moved = written !== undefined && written !== agreed;
+  const paidHow = PAID_HOW.find(([k]) => k === i.client_paid_how)?.[1];
+  const ask = conv?.id ? `/messages/${conv.id}?inv=${i.id}` : '/messages';
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
-      <div className="noprint eyebrow"><Link href="/account">{tr('My account')}</Link> · {tr('Invoice')}</div>
-      {err && <div className="note noprint" role="alert" style={{ marginTop: 10 }}>⚠ {tr(err === 'license' ? 'This brings the job to $1,000 or more in invoices (or the job needs a permit). In California that needs a CSLB contractor license, so it cannot be billed without one.' : 'The invoice was not changed. Please try again.')}</div>}
+      <div className="noprint eyebrow"><Link href={`/orders/${i.booking_id}`}>{tr('Order')}</Link> · {tr('Invoice')}</div>
+      {err && <div className="note noprint" role="alert" style={{ marginTop: 10 }}>⚠ {tr(ERR[err] ?? ERR.failed)}</div>}
+      {ok === 'told' && <div className="note noprint" role="status" style={{ marginTop: 10 }}>✓ {tr('The pro was told that you paid. They mark the invoice paid when the money arrives.')}</div>}
       <div className="card formcard inv" style={{ marginTop: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
           <div>
-            <h2 style={{ margin: 0 }}>{tr('Invoice')} {i.number}</h2>
+            <h1 style={{ margin: 0, fontSize: 26 }}>{tr('Invoice')} {i.number}</h1>
             <span className={`badge ${STATUS_COLOR[i.status]}`}>{tr(i.status === 'draft' ? 'Draft' : i.status === 'sent' ? 'Awaiting payment' : i.status === 'paid' ? 'Paid' : 'Void')}</span>
           </div>
           <div className="sm" style={{ textAlign: 'right' }}>
-            <b>{from}</b>{i.company && i.pro && <><br />{tr('Technician')}: {i.pro.display_name}</>}{biz && <><br />{i.pro.display_name}</>}
+            <b>{from}</b>{i.company_id && techName && <><br />{tr('Technician')}: {techName}</>}{biz && techName && <><br />{techName}</>}
             {license && <><br />CSLB #{license}</>}
-            <br /><span className="mu">{tr('Issued')}: {dateLabel(i.issued_at ?? i.created_at, lang)}</span>
-            {i.paid_at && <><br /><span className="mu">{tr('Paid')}: {dateLabel(i.paid_at, lang)}</span></>}
+            <br /><span className="mu">{i.status === 'draft' ? tr('Not sent yet') : `${tr('Issued')}: ${momentDayWords(i.issued_at ?? i.created_at, lang)}`}</span>
+            {i.paid_at && <><br /><span className="mu">{tr('Paid')}: {momentDayWords(i.paid_at, lang)}</span></>}
+            {i.voided_at && <><br /><span className="mu">{tr('Voided')}: {momentDayWords(i.voided_at, lang)}</span></>}
+            {!isClient && i.status === 'sent' && i.reminded_at && <><br /><span className="mu">{tr('Reminder sent to the client')}: {momentDayWords(i.reminded_at, lang)}</span></>}
           </div>
         </div>
-        <div className="sm"><span className="mu">{tr('Bill to')}:</span> <b>{i.client?.full_name || tr('Client')}</b> · {i.booking?.address}</div>
-        <table>
-          <thead><tr><th>{tr('Description')}</th><th className="r">{tr('Qty')}</th><th className="r">{tr('Price')}</th><th className="r">{tr('Amount')}</th></tr></thead>
-          <tbody>
-            {(i.items as any[]).map((l, k) => {
-              const amt = l.qty * Math.abs(l.price) * (l.kind === 'discount' ? -1 : 1);
-              return <tr key={k}><td>{l.description}<br /><span className="mu xs">{kindLabel(l.kind)}</span></td><td className="r">{l.qty}</td><td className="r">{money(Math.abs(l.price))}</td><td className="r">{money(amt)}</td></tr>;
-            })}
-          </tbody>
-        </table>
-        <div className="brk" style={{ maxWidth: 320, marginLeft: 'auto', width: '100%' }}>
-          <div><span>{tr('Subtotal')}</span><b>{money(i.subtotal)}</b></div>
-          <div><span>{tr('Tax')} ({Number(i.tax_rate)}% {tr('on materials')})</span><b>{money(i.tax)}</b></div>
-          <div style={{ fontSize: 18 }}><span><b>{tr('Total')}</b></span><b>{money(i.total)}</b></div>
+        {/* What the bill is: how much and by when, for which job and visit. */}
+        <div className="invsum">
+          {i.status === 'void' ? <><b className="invbig">{tr('No payment is due')}</b><span className="mu sm">{tr('This invoice was cancelled.')}</span></>
+            : i.status === 'paid' ? <><b className="invbig">{usd(Number(i.total))}</b><span className="sm">{tr('Paid')}{i.paid_at ? ` · ${momentDayWords(i.paid_at, lang)}` : ''}</span></>
+            : <><span className="mu sm">{tr(i.status === 'draft' ? 'Total' : 'Amount due')}</span><b className="invbig">{usd(Number(i.total))}</b>
+                {i.status === 'sent' && <span className="sm">{due ? tr('Due {d}', { d: dayWords(due, lang) }) : tr('Due when you get it')}</span>}</>}
+          <span className="sm"><span className="mu">{tr('Job')}:</span> <Link href={`/orders/${i.booking_id}`} lang="en">{job}</Link>{visit ? <> · {tr('Visit')}: {dateLabel(visit, lang)}</> : null}</span>
         </div>
-        {i.payment_instructions && <div className="note"><b>{tr('How to pay')}:</b><br /><span style={{ whiteSpace: 'pre-wrap' }}>{i.payment_instructions}</span></div>}
-        {i.notes && <div className="sm" style={{ whiteSpace: 'pre-wrap' }}>{i.notes}</div>}
+        <div className="sm"><span className="mu">{tr('Bill to')}:</span> <b>{billTo || tr('Client')}</b>{address ? ` · ${address}` : ''}</div>
+        <div className="invtable" tabIndex={0} role="region" aria-label={tr('Invoice lines')}>
+          <table>
+            <caption className="sr-only">{tr('Invoice lines')}</caption>
+            <thead><tr><th scope="col">{tr('Description')}</th><th scope="col" className="r">{tr('Qty')}</th><th scope="col" className="r">{tr('Price')}</th><th scope="col" className="r">{tr('Amount')}</th></tr></thead>
+            <tbody>
+              {(i.items as any[]).map((l, k) => (
+                <tr key={k}><td><span lang="en">{l.description}</span><br /><span className="mu xs">{tr(KIND_LABEL[l.kind as InvKind] ?? 'Fee')}</span></td>
+                  <td className="r">{Number(l.qty)}</td><td className="r">{usd(Math.abs(Number(l.price)))}</td><td className="r">{usd(lineCents(l) / 100)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="brk" style={{ maxWidth: 320, marginLeft: 'auto', width: '100%' }}>
+          <div><span>{tr('Subtotal')}</span><b>{usd(Number(i.subtotal))}</b></div>
+          <div><span>{tr('Tax')} ({Number(i.tax_rate)}% {tr('on materials')})</span><b>{usd(Number(i.tax))}</b></div>
+          <div style={{ fontSize: 18 }}><span><b>{tr('Total')}</b></span><b>{usd(Number(i.total))}</b></div>
+        </div>
+        {agreed != null && over != null && (over > 0
+          ? <div className="qwarn sm">⚠ {tr('Agreed price of the job: {agreed}. Billed for the job: {billed} before tax, {over} more than agreed.', { agreed: usd(agreed / 100), billed: usd(billed / 100), over: usd(over / 100) })}</div>
+          : <div className="mu sm">{tr('Agreed price of the job: {agreed} (before tax).', { agreed: usd(agreed / 100) })}</div>)}
+        {agreedThen != null && agreedThen !== agreed && <div className="mu sm">{tr('When this invoice was sent, the agreed price was {then} (before tax).', { then: usd(agreedThen / 100) })}</div>}
+        {/* a draft saved before a new quote changed the agreed price says so here too, next to its Send button */}
+        {moved && <div className="note noprint" role="status">⚠ {written != null && agreed != null
+          ? tr('The agreed price changed to {now} after this draft was saved (it was {was}). Check the lines before sending.', { now: usd(agreed / 100), was: usd(written / 100) })
+          : tr('The agreed price of the job changed after this draft was saved. Check the lines before sending.')}</div>}
+        {i.client_paid_at && i.status === 'sent' && <div className="note">{isClient
+          ? tr('You told the pro you paid on {d}{how}. They mark it paid when the money arrives.', { d: momentDayWords(i.client_paid_at, lang), how: paidHow ? ` (${tr(paidHow)})` : '' })
+          : tr('The client says they paid on {d}{how}. Check and mark it paid.', { d: momentDayWords(i.client_paid_at, lang), how: paidHow ? ` (${tr(paidHow)})` : '' })}</div>}
+        {['draft', 'sent'].includes(i.status) && i.payment_instructions && <div className="note"><b>{tr('How to pay')}:</b><br /><span style={{ whiteSpace: 'pre-wrap' }} lang="en">{i.payment_instructions}</span></div>}
+        {i.status === 'sent' && <div className="sm">🔒 {tr('Pay only with the details on this invoice. If anyone asks you to pay another way or to another account, ask the pro in this job’s chat first.')}</div>}
+        {i.notes && <div className="sm" style={{ whiteSpace: 'pre-wrap' }} lang="en">{i.notes}</div>}
         <div className="mu xs">{tr('Booked through NovaFides Marketplace. NovaFides does not take payments; pay the pro directly as shown above.')}</div>
       </div>
       <div className="chips noprint" style={{ marginTop: 14 }}>
         <PrintButton label={tr('Print / save as PDF')} />
         {!isClient && i.status === 'draft' && <><Link className="btn ghost" href={`/invoice/new?edit=${i.id}`}>{tr('Edit')}</Link>
-          <form action={sendInvoice}><input type="hidden" name="id" value={i.id} /><button className="btn">{tr('Send to client')}</button></form></>}
-        {!isClient && i.status === 'sent' && <form action={markPaid}><input type="hidden" name="id" value={i.id} /><button className="btn">{tr('Mark as paid')}</button></form>}
-        {!isClient && ['draft', 'sent'].includes(i.status) && <form action={voidInvoice}><input type="hidden" name="id" value={i.id} /><button className="btn ghost">{tr('Void')}</button></form>}
-        {isClient && i.status !== 'paid' && <Link className="btn ghost" href="/messages">{tr('Question about the bill? Message the pro')}</Link>}
+          {/* keyed by the version and the agreed price it shows: a refresh that brings another price or a teammate's edit
+              starts with the box clear, so a tick given for one price never sends the lines against another (Codex Part 6
+              review 10) */}
+          <form key={`send-${i.id}-${i.rev ?? ''}-${agreed ?? 'none'}`} action={sendInvoice} className="chips"><input type="hidden" name="id" value={i.id} /><input type="hidden" name="rev" value={i.rev ?? ''} />
+            {moved
+              ? <label className="sm invcheck"><input type="checkbox" name="agreed" value={agreed != null ? (agreed / 100).toFixed(2) : ''} required />{' '}
+                  {agreed != null ? tr('I checked the lines against the new agreed price of {now}', { now: usd(agreed / 100) }) : tr('I checked the lines: the job has no agreed price now')}</label>
+              : <input type="hidden" name="agreed" value={agreed != null ? (agreed / 100).toFixed(2) : ''} />}
+            <button className="btn">{tr('Send to client')}</button></form></>}
+        {/* keyed by the invoice's version: a refresh that brings a newer one (a teammate's edit) closes an open question, so
+            "Yes" never acts on a version the question was not asked about (Codex Part 6 review 9) */}
+        {!isClient && i.status === 'sent' && <ConfirmStep key={`paid-${i.id}-${i.status}-${i.rev ?? ''}`} action={markPaid} fields={{ id: i.id }} className="btn" label={tr('Mark as paid')}
+          ask={tr('Mark invoice {n} as paid?', { n: i.number })} note={tr('Do it when the money has arrived. The client is told, and a paid invoice cannot be changed.')} yes={tr('Yes, it is paid')} />}
+        {!isClient && ['draft', 'sent'].includes(i.status) && <ConfirmStep key={`void-${i.id}-${i.status}-${i.rev ?? ''}`} action={voidInvoice} fields={{ id: i.id, was: i.status, ...(i.status === 'draft' && i.rev != null ? { rev: String(i.rev) } : {}) }} label={tr('Void')}
+          ask={tr('Void invoice {n}?', { n: i.number })} note={tr(i.status === 'sent' ? 'This cannot be undone. The client is told that no payment is due.' : 'This cannot be undone.')} yes={tr('Yes, void it')} />}
+        {isClient && i.status === 'sent' && !i.client_paid_at && (
+          <form action={clientPaid} className="chips">
+            <input type="hidden" name="id" value={i.id} />
+            <label className="sm">{tr('Paid how?')} <select className="inp" name="how" defaultValue="" style={{ width: 'auto', display: 'inline-block' }}>
+              <option value="">{tr('Choose (optional)')}</option>{PAID_HOW.map(([k, v]) => <option key={k} value={k}>{tr(v)}</option>)}
+            </select></label>
+            <button className="btn ghost">{tr('I’ve paid')}</button>
+          </form>)}
+        {isClient && <Link className="btn ghost" href={ask}>{tr('Question about this bill? Ask the pro')}</Link>}
       </div>
     </div></section>
   );

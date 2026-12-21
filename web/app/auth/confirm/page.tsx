@@ -1,10 +1,10 @@
 import { getMe } from '@/lib/auth';
-import { getT } from '@/lib/i18n';
+import { getT, titled } from '@/lib/i18n';
 import { safePath } from '@/lib/safe-path';
 import { isLive } from '@/lib/supabase/config';
 import { confirmSignIn } from './actions';
 
-export const metadata = { title: 'Sign in', robots: { index: false } };
+export const generateMetadata = titled('Sign in', { robots: { index: false } });
 const mask = (e: string) => { const [u, d] = e.split('@'); return d ? `${u.slice(0, 1)}•••@${d}` : e; };
 
 /** Opened from the link in the sign-in email. Nothing happens until the person taps the button (see the callback). */

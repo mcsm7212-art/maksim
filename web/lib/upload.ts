@@ -54,6 +54,24 @@ export async function uploadPhotos(files: File[], prefix: string): Promise<strin
   return urls;
 }
 
+/** Chat photos are private (bucket "chat", 0079): only the people of the chat can open them, through the site's own address
+ *  "/chat-photo/<user id>/chat-<stamp>.jpg", which reads the file with the viewer's session. Returns those addresses. */
+export async function uploadChatPhotos(files: File[]): Promise<string[]> {
+  if (!isLive() || !files.length) return [];
+  const sb = supabaseBrowser();
+  const { data: { user } } = await sb.auth.getUser();
+  if (!user) throw new Error('Please sign in again.');
+  const refs: string[] = [];
+  for (const f of files) {
+    if (!f.type.startsWith('image/')) continue;
+    const path = `${user.id}/chat-${Date.now()}-${Math.random().toString(36).slice(2, 7).padEnd(5, '0')}.jpg`;
+    const { error } = await sb.storage.from('chat').upload(path, await shrink(f), { contentType: 'image/jpeg', cacheControl: KEEP });
+    if (error) throw new Error(`Upload failed: ${error.message}`);
+    refs.push(`/chat-photo/${path}`);
+  }
+  return refs;
+}
+
 /** A work photo saved before the copies existed gets them once, in the pro's own browser: the small and the
  *  screen-size copy, and the photo itself copied byte for byte under the new "-hdm-" name (same upload stamp).
  *  The old file stays where it is. Returns the new address, or null when it can't be done now (tried next time). */

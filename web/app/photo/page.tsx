@@ -7,14 +7,14 @@ import PartSearch from '@/components/PartSearch';
 import ProCard from '@/components/ProCard';
 import { serviceById } from '@/lib/catalog';
 import { listPros } from '@/lib/data';
-import { getLang, getT } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { visionEnabled } from '@/lib/vision';
 import { redirect } from 'next/navigation';
 
-export const metadata = { title: 'Search by photo' };
+export const generateMetadata = titled('Search by photo');
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60; // part search may run a few web searches
 

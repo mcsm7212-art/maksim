@@ -79,6 +79,7 @@ function build(s: Seed, i: number): Pro {
       date: new Date(Date.UTC(2026, 10, 10) - (3 + k * 9 + Math.floor(r2() * 6)) * DAY).toISOString(),
       service: svc.name, tier,
       scores: { punctuality: low ? 2 : base, workmanship: low ? 4 : base, cleanliness: base, communication: base, pricing: base },
+      stars: low ? (2 + 4 + 3 * base) / 5 : base,
       text: low ? 'The repair works, but he was 40 minutes late and I had to call twice to find out where he was.' : RVT[tier][k % 3],
       reply: low ? "Thank you for the honest feedback. The job before yours ran long and I should have called you myself. I'm sorry. I've added a free follow-up check to your warranty." : k === 1 ? 'Thanks so much! It was a pleasure working in your home.' : null,
       resolved: low,
@@ -88,7 +89,7 @@ function build(s: Seed, i: number): Pro {
   const ex = EXTRA[slug];
   // Launch state: few NovaFides jobs yet, so the profile shows as a simple listing.
   const launchJobs = reviews.length + (i % 3);
-  const avg = (r: Review) => (r.scores.punctuality + r.scores.workmanship + r.scores.cleanliness + r.scores.communication + r.scores.pricing) / 5;
+  const avg = (r: Review) => r.stars;
   const launchRating = Math.round((reviews.reduce((n, r) => n + avg(r), 0) / reviews.length) * 100) / 100;
   void jobs; void reviewCount; void rating;
   return {

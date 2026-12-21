@@ -34,6 +34,8 @@ export const FORMS = {
   suchJobs: { en: ['🔧 {n} such job on NovaFides', '🔧 {n} such jobs on NovaFides'], es: ['🔧 {n} trabajo así en NovaFides', '🔧 {n} trabajos así en NovaFides'], ru: ['🔧 {n} такая работа на NovaFides', '🔧 {n} такие работы на NovaFides', '🔧 {n} таких работ на NovaFides'] },
   liked: { en: ['👥 Liked by {n} client with picks like yours', '👥 Liked by {n} clients with picks like yours'], es: ['👥 Le gusta a {n} cliente con elecciones como las suyas', '👥 Les gusta a {n} clientes con elecciones como las suyas'], ru: ['👥 Нравится {n} клиенту с похожим выбором', '👥 Нравится {n} клиентам с похожим выбором', '👥 Нравится {n} клиентам с похожим выбором'] },
   pros: { en: ['{n} pro', '{n} pros'], es: ['{n} profesional', '{n} profesionales'], ru: ['{n} мастер', '{n} мастера', '{n} мастеров'] },
+  // Unread messages and quotes in one chat of the chat list.
+  fresh: { en: ['{n} new', '{n} new'], es: ['{n} nuevo', '{n} nuevos'], ru: ['{n} новое', '{n} новых', '{n} новых'] },
   more: { en: ['+{n} pro', '+{n} pros'], es: ['+{n} profesional', '+{n} profesionales'], ru: ['ещё {n} мастер', 'ещё {n} мастера', 'ещё {n} мастеров'] },
   found: { en: ['{n} pro found', '{n} pros found'], es: ['{n} profesional encontrado', '{n} profesionales encontrados'], ru: ['Найден {n} мастер', 'Найдено {n} мастера', 'Найдено {n} мастеров'] },
   // Pros who do not list the client's area: "other", never "nearby" (they may work far away or have no area set).

@@ -1,5 +1,5 @@
 import TechOnly from '@/app/business/TechOnly';
-import { getLang, getT } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import Link from 'next/link';
 import ActionForm from '@/components/ActionForm';
@@ -16,8 +16,11 @@ import { addTechnician, answerManager, assign, inviteManager, inviteTechnician, 
 import { TEAM_WAITS } from '@/lib/invites';
 import InviteShare from '@/components/InviteShare';
 import { TRADES, type Trade } from '@/lib/catalog';
+import Stars from '@/components/Stars';
+import { reviewStars, starText } from '@/lib/reviews';
+import { ReplyForm } from '@/app/account/reviews/ReviewTools';
 
-export const metadata = { title: 'Business' };
+export const generateMetadata = titled('Business');
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const STATUS: Record<string, string> = { assigning: 'Needs a technician', needs_time: 'Price agreed: waiting for the client to pick a time', requested: 'Waiting for technician', confirmed: 'Confirmed', on_the_way: 'On the way', in_progress: 'In progress', done: 'Done', cancelled: 'Cancelled' };
 
@@ -72,6 +75,12 @@ export default async function Business({ searchParams }: { searchParams: Promise
     sb.rpc('company_staff_list', { cid: co.id }),
     owner ? sb.rpc('company_waiting_managers', { cid: co.id }) : Promise.resolve({ data: [] }),
   ]);
+  // Public reviews of company jobs: the office hears about each one and can answer it here (one reply per review,
+  // from the technician or the office, whoever answers first).
+  const { data: teamReviews } = await sb.from('reviews')
+    .select('id, author_name, overall, punctuality, workmanship, cleanliness, communication, pricing, body, service_id, created_at, pro:pros(display_name, slug), review_replies(body, created_at)')
+    .eq('company_id', co.id).eq('hidden', false).lte('publish_at', new Date().toISOString())
+    .order('publish_at', { ascending: false }).limit(10);
   const bookings = [...(waitingJobs ?? []), ...(newest ?? [])].filter((b: any, i, all) => all.findIndex((x: any) => x.id === b.id) === i);
   const roleOf = new Map<string, string>(((staff ?? []) as any[]).map((m) => [m.profile_id, m.role]));
   // Owner removes anyone but themself; a manager removes technicians.
@@ -131,6 +140,26 @@ export default async function Business({ searchParams }: { searchParams: Promise
           </div>
         ); })}
         {!bookings.length && <div className="card empty">{tr("No open jobs.")}</div>}
+      </div>
+
+      <h3 id="reviews" style={{ marginTop: 30 }}>{tr('Reviews of team jobs')}</h3>
+      <p className="mu xs" style={{ marginTop: -4 }}>{tr('The newest public reviews of jobs done for the company. The technician or the office can reply once; the reply shows under the review on the technician’s page.')}</p>
+      <div className="list">
+        {((teamReviews ?? []) as any[]).map((r) => {
+          const n = reviewStars(r);
+          const reply = Array.isArray(r.review_replies) ? r.review_replies[0] : r.review_replies;
+          const pro = Array.isArray(r.pro) ? r.pro[0] : r.pro;
+          return (
+            <div key={r.id} className="card formcard">
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><b>{r.author_name}</b><Stars n={n} label={tr('{n} of 5 stars', { n: starText(n) })} /></div>
+              <div className="mu xs">{pro?.slug ? <Link href={`/pro/${pro.slug}#reviews`}>{pro.display_name}</Link> : pro?.display_name} · {svcName(serviceById(r.service_id ?? ''), lang) || tr('Service')} · {dateLabel(r.created_at, lang)}</div>
+              {r.body && <div>{r.body}</div>}
+              {reply ? <div className="rv"><div className="reply"><b className="xs acc-t" style={{ display: 'block' }}>{tr('Reply')} · {dateLabel(reply.created_at, lang)}</b>{reply.body}</div></div>
+                : <ReplyForm review={r.id} waitUntil={n < 3 ? new Date(new Date(r.created_at).getTime() + 36e5).toISOString() : null} />}
+            </div>
+          );
+        })}
+        {!(teamReviews ?? []).length && <div className="card empty">{tr('No public reviews of team jobs yet.')}</div>}
       </div>
 
       <h3 id="team" style={{ marginTop: 30 }}>{tr("Team")}</h3>

@@ -1,0 +1,33 @@
+import Link from 'next/link';
+import { markRead } from '@/app/account/actions';
+import type { Lang, T } from '@/lib/i18n-core';
+import { noteText } from '@/lib/notes';
+import { dateLabel } from '@/lib/time';
+
+export type Note = { id: number; body: string; link: string | null; read_at: string | null; created_at: string };
+
+/** One notification: it opens its page and counts as read there (/account/notifications/<id>). */
+export function NoteLine({ n, tr, lang }: { n: Note; tr: T; lang: Lang }) {
+  const text = noteText(n.body, tr, lang);
+  return (
+    <li className={n.read_at ? 'mu sm' : 'sm'}>
+      {n.link?.startsWith('/') ? <a href={`/account/notifications/${n.id}`}>{text}</a> : text}
+      {!n.read_at && <span className="sr-only"> ({tr('new')})</span>} <span className="mu2 xs">· {dateLabel(n.created_at, lang)}</span>
+    </li>
+  );
+}
+
+/** The newest notifications in the account, with the exact number of unread ones and a link to all of them. */
+export default function NotesBox({ notes, unread, open, tr, lang }: { notes: Note[]; unread: number; open: boolean; tr: T; lang: Lang }) {
+  if (!notes.length) return null;
+  return (
+    <details className={`card formcard notes-box${unread > 0 ? ' lit' : ''}`} style={{ marginBottom: 18 }} open={open}>
+      <summary>
+        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}><b className="di-h"><img className="di" src="/icons/desk/bell.webp" alt="" width={44} height={30} />{tr('Notifications')} {unread > 0 && <span className="badge cu">{tr('{n} new', { n: unread })}</span>}</b>
+          {unread > 0 && <form action={markRead}><button className="btn ghost sm">{tr('Mark read')}</button></form>}</div>
+      </summary>
+      <ul className="note-list">{notes.map((n) => <NoteLine key={n.id} n={n} tr={tr} lang={lang} />)}</ul>
+      <Link href="/account/notifications" className="sm">{tr('All notifications')} →</Link>
+    </details>
+  );
+}

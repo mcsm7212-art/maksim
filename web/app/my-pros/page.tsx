@@ -6,7 +6,7 @@ import CopyLink from '@/components/CopyLink';
 import { shareList } from './actions';
 import { getMe } from '@/lib/auth';
 import { serviceById, TRADES, type Trade } from '@/lib/catalog';
-import { getLang, getT } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import { mySaves } from '@/lib/social';
 import PeerPicks from '@/components/PeerPicks';
@@ -16,7 +16,7 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
 
-export const metadata = { title: 'My pros' };
+export const generateMetadata = titled('My pros');
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = { id: string; slug: string; name: string; trade: Trade; photo: string | null; accent: string; area: string; status: 'saved' | 'hidden' | null;
   lastJob?: { service: string | null; date: string; serviceId: string | null; tier: string } ; jobs: number };

@@ -5,6 +5,10 @@ import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { jobStepError, LINE_KINDS, PROBLEM_KINDS, type QuoteLine } from '@/lib/orders';
+import { parseMoney } from '@/lib/money';
+import { safePath } from '@/lib/safe-path';
+import { pacificToday } from '@/lib/time';
+import { dealError } from '@/lib/text-rules';
 
 type S = { error?: string; ok?: string } | undefined;
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
@@ -22,48 +26,101 @@ const nice = (m: string) => {
   if (m.includes('address')) return 'Please enter the job address.';
   if (m.includes('problem limit')) return 'You reached today’s limit. Try again tomorrow.';
   if (m.includes('license needed')) return 'This pro has no valid CSLB license for this job now ($1,000 or more, or a permit), so the quote cannot be accepted. Write to the pro, or choose a licensed pro.';
+  if (m.includes('license lapsed')) return 'This quote was sent under a CSLB license that is not valid now, so it cannot be accepted. Ask the pro for a new quote.';
   return 'Something went wrong. Please try again.';
 };
+
+/** Why the database refused a quote, in words for the pro. */
+function quoteError(m: string): string {
+  const deal = dealError(m); if (deal) return deal;
+  if (m.includes('total below zero')) return 'The discount is bigger than the total.';
+  if (m.includes('needs a permit')) return 'This job needs a permit, so it needs a CSLB license. Without one you can only quote jobs under $1,000 with no permit. Add your license in “Edit profile”.';
+  if (m.includes('license needed')) return 'Without a CSLB license you can only quote jobs under $1,000 in total (labor and materials). Lower the total or add your license in “Edit profile”.';
+  if (m.includes('valid until is in the past')) return 'The “valid until” date has passed. Pick today or a later day.';
+  if (m.includes('english only: duration')) return 'Write how long the job takes in English, please.';
+  if (m.includes('quote to replace is no longer open')) return 'The quote you chose to replace is no longer open: the client may have just answered it. Reload the chat and choose again.';
+  if (m.includes('bad quote line')) return 'Check the lines: each needs a description and an amount like 12.50.';
+  if (m.includes('not your job')) return 'This job is no longer open for you: it was finished, cancelled or given to another technician. Reload the chat to see it as it is now.';
+  return nice(m);
+}
+/** The page a quote button came from (the order or the chat), on this site only. */
+const backTo = (f: FormData, conv: string) => safePath(str(f, 'back', 300), `/messages/${conv}`);
 
 /** Pro sends a quote in a chat (or a new version for an existing job). */
 export async function sendQuote(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const conv = str(f, 'conv');
-  const { sb } = await who(`/messages/${conv}`);
+  const { me, sb } = await who(`/messages/${conv}`);
   const kinds = f.getAll('kind').map(String), labels = f.getAll('label').map(String), amounts = f.getAll('amount').map(String);
-  const lines: QuoteLine[] = kinds.map((k, i) => ({ kind: (k in LINE_KINDS ? k : 'other') as QuoteLine['kind'], label: (labels[i] ?? '').trim().slice(0, 80), amount: Math.round(Number(String(amounts[i] ?? '').replace(/[^\d.]/g, '')) * 100) / 100 }))
-    .filter((l) => l.label && l.amount >= 0 && Number.isFinite(l.amount));
+  // Amounts are read like money ("12.50" and "12,50" are $12.50); nothing with a price is dropped without a word.
+  const rows = kinds.map((k, i) => ({ kind: (k in LINE_KINDS ? k : 'other') as QuoteLine['kind'], label: (labels[i] ?? '').trim().slice(0, 80), amount: parseMoney(amounts[i] ?? '') }));
+  if (rows.some((l) => Number.isNaN(l.amount) || l.amount > 500000)) return { error: 'Check the amounts: type them like 12.50.' };
+  if (rows.some((l) => !l.label && l.amount > 0)) return { error: 'A line has a price but no description. Describe it or remove it.' };
+  const lines = rows.filter((l) => l.label); // only rows with neither a description nor a price are left out
   if (!lines.length) return { error: 'Add at least one line with a price.' };
   const title = str(f, 'title', 120);
   if (title.length < 3) return { error: 'Name the job in a few words.' };
   const until = str(f, 'valid_until');
-  const { data: qid, error } = await sb.rpc('send_quote', { conv, title, lines, includes: str(f, 'includes') || null, notes: str(f, 'notes') || null,
-    valid_until: /^\d{4}-\d{2}-\d{2}$/.test(until) ? until : null, service: str(f, 'service') || null, booking: str(f, 'booking') || null });
-  if (error) return { error: error.message.includes('total below zero') ? 'The discount is bigger than the total.' : error.message.includes('needs a permit') ? 'This job needs a permit, so it needs a CSLB license. Without one you can only quote jobs under $1,000 with no permit. Add your license in “Edit profile”.' : error.message.includes('license needed') ? 'Without a CSLB license you can only quote jobs under $1,000 in total (labor and materials). Lower the total or add your license in “Edit profile”.' : nice(error.message) };
-  const dur = str(f, 'duration', 60);
-  // The quote is already sent at this point: a refused job length is said as part of the success (the draft is forgotten and
-  // the form clears; the pro can send a corrected quote), never as an error that would keep the sent quote as a draft.
-  const durErr = qid && dur ? (await sb.rpc('set_quote_duration', { q_id: qid, d: dur })).error : null;
-  revalidatePath(`/messages/${conv}`); if (str(f, 'booking')) revalidatePath(`/orders/${str(f, 'booking')}`);
-  return { ok: durErr ? 'Quote sent, but the time was not saved: write it in English, please.' : 'Quote sent.' };
+  const validUntil = /^\d{4}-\d{2}-\d{2}$/.test(until) ? until : null;
+  if (validUntil && validUntil < pacificToday()) return { error: 'The “valid until” date has passed. Pick today or a later day.' };
+  const booking = str(f, 'booking') || null;
+  const service = str(f, 'service') || null;
+  // Without a license that covers this trade (own or the current company's, as the database checks a new job) and without
+  // a service, the pro says whether the job needs a city building permit (B&P 7048).
+  const pa = str(f, 'permit'); const permit = pa === 'yes' ? true : pa === 'no' ? false : null;
+  if (!booking && !service && !['yes', 'no', 'unsure'].includes(pa) && !(await sb.rpc('pro_works_licensed', { p: me.id })).data) {
+    return { error: 'Answer the question: does this job need a city building permit?' };
+  }
+  // A quote for a new job while another new-job quote is open: the pro says whether it replaces that one or is another job.
+  const rep = str(f, 'replace');
+  if (!booking && !rep) {
+    const { data: open } = await sb.from('quotes').select('id').eq('conversation_id', conv).eq('status', 'sent').is('booking_id', null).limit(1);
+    if ((open ?? []).length) return { error: 'Choose whether this is a new version of the open quote or another job.' };
+  }
+  const { error } = await sb.rpc('send_quote', { conv, title, lines, includes: str(f, 'includes') || null, notes: str(f, 'notes') || null,
+    valid_until: validUntil, service, booking, dur: str(f, 'duration', 60) || null,
+    // No open quote was seen: another job. A quote sent meanwhile from another tab stays open too (never replaced unasked).
+    replace_id: !booking && /^[0-9a-f-]{36}$/i.test(rep) ? rep : null, separate: !booking && (rep === 'separate' || !rep), permit });
+  if (error) return { error: quoteError(error.message) };
+  revalidatePath(`/messages/${conv}`); if (booking) revalidatePath(`/orders/${booking}`);
+  return { ok: 'Quote sent.' };
 }
 
 export async function acceptQuote(f: FormData) {
-  const { sb } = await who('/messages');
+  const conv = str(f, 'conv'); const back = backTo(f, conv);
+  const { sb } = await who(back);
   const { data, error } = await sb.rpc('accept_quote', { q_id: str(f, 'id') });
-  if (error) redirect(`/messages/${str(f, 'conv')}?q=${encodeURIComponent(nice(error.message))}`);
-  revalidatePath('/orders'); revalidatePath('/account');
+  if (error) redirect(`${back.split('?')[0]}?q=${encodeURIComponent(nice(error.message))}`);
+  revalidatePath('/orders'); revalidatePath('/account'); revalidatePath(`/messages/${conv}`);
   redirect(`/orders/${data}`);
 }
 export async function declineQuote(f: FormData) {
-  const { sb } = await who('/messages');
-  await sb.rpc('decline_quote', { q_id: str(f, 'id') });
-  revalidatePath(`/messages/${str(f, 'conv')}`);
+  const conv = str(f, 'conv'); const back = backTo(f, conv);
+  const { sb } = await who(back);
+  const r = str(f, 'reason');
+  const { error } = await sb.rpc('decline_quote', { q_id: str(f, 'id'), reason: ['price', 'timing', 'found', 'other'].includes(r) ? r : null });
+  revalidatePath(`/messages/${conv}`); revalidatePath(back.split('?')[0]);
+  if (error) redirect(`${back.split('?')[0]}?q=${encodeURIComponent(nice(error.message))}`);
 }
 export async function withdrawQuote(f: FormData) {
-  const { sb } = await who('/messages');
-  await sb.rpc('withdraw_quote', { q_id: str(f, 'id') });
-  revalidatePath(`/messages/${str(f, 'conv')}`);
+  const conv = str(f, 'conv'); const back = backTo(f, conv);
+  const { sb } = await who(back);
+  const { error } = await sb.rpc('withdraw_quote', { q_id: str(f, 'id') });
+  revalidatePath(`/messages/${conv}`); revalidatePath(back.split('?')[0]);
+  if (error) redirect(`${back.split('?')[0]}?q=${encodeURIComponent(nice(error.message))}`);
+}
+/** The client asks for a new quote (the old one expired, was withdrawn, or the client declined it): one message in the chat. */
+export async function askNewQuote(f: FormData) {
+  const conv = str(f, 'conv');
+  const { me, sb } = await who(`/messages/${conv}`);
+  const { data: q } = await sb.from('quotes').select('title, client_id, conversation_id').eq('id', str(f, 'id')).maybeSingle();
+  if (!q || q.client_id !== me.id) redirect(`/messages/${conv}`);
+  const body = str(f, 'why') === 'declined' ? `Could you send me a new version of the quote for “${q.title}”?`
+    : str(f, 'why') === 'expired' ? `Could you send me a new quote for “${q.title}”? The one I have has expired.`
+    : `Could you send me a new quote for “${q.title}”?`;
+  const { error } = await sb.from('messages').insert({ conversation_id: q.conversation_id, sender_id: me.id, body });
+  revalidatePath(`/messages/${q.conversation_id}`);
+  redirect(`/messages/${q.conversation_id}${error ? `?q=${encodeURIComponent('Could not send. Please try again.')}` : ''}`);
 }
 
 export async function pickTime(_p: S, f: FormData): Promise<S> {
@@ -135,12 +192,57 @@ export async function resolveProblem(f: FormData) {
 }
 
 /** One update of the client's review after the problem with the job was solved. */
+/** A star rating 1..5 from a form field, or null when the field was left as "Not rated". */
+const rating = (f: FormData, k: string) => { const v = Number(str(f, k)); return str(f, k) && Number.isInteger(v) && v >= 1 && v <= 5 ? v : null; };
+/** What the client reads when the database refuses a review (never the database's own words). */
+function reviewError(e: { code?: string; message: string }) {
+  if (e.code === '23505') return 'You already reviewed this job. Refresh the page to see your review.';
+  if (e.message.includes('confirm the job first')) return 'Confirm the job is complete first, then rate it.';
+  if (e.message.includes('not finished')) return 'You can rate the job once the pro marks it done.';
+  if (e.message.includes('choose a star rating') || e.code === '23514') return 'Choose a star rating: 1 to 5 stars.';
+  if (e.code === '42501' || e.message.includes('row-level security') || e.message.includes('not your job')) return 'You cannot review this job.';
+  return 'Could not save. Try again.';
+}
+
+/**
+ * The client's review of a finished job they confirmed. The overall stars are needed; the five skills, the office, the
+ * words and "would you hire again" are optional. The database fills in the author's name, the pro, the company, the
+ * job and the day it goes public (when the pro rates the client too, or in 14 days).
+ */
+export async function submitReview(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const id = str(f, 'id');
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { error: 'You cannot review this job.' };
+  const { me, sb } = await who(`/orders/${id}`);
+  const stars = rating(f, 'overall');
+  if (!stars) return { error: 'Choose a star rating: 1 to 5 stars.' };
+  const { data: b } = await sb.from('bookings').select('id, pro_id').eq('id', id).maybeSingle();
+  if (!b?.pro_id) return { error: 'You cannot review this job.' };
+  const { data: r, error } = await sb.from('reviews').insert({
+    booking_id: b.id, client_id: me.id, pro_id: b.pro_id, overall: stars,
+    punctuality: rating(f, 'punctuality'), workmanship: rating(f, 'workmanship'), cleanliness: rating(f, 'cleanliness'), communication: rating(f, 'communication'), pricing: rating(f, 'pricing'),
+    office_score: rating(f, 'office'), body: str(f, 'body', 2000) || null,
+  }).select('id').single();
+  // Refused (a second review from another tab, a job not confirmed): the form stays as typed and says why.
+  if (error) return { error: reviewError(error) };
+  // "Would you hire again" only when the client answered it (only NovaFides sees it).
+  const again = str(f, 'again');
+  if (r && (again === '1' || again === '0')) await sb.from('review_private').insert({ review_id: r.id, would_hire_again: again === '1' });
+  revalidatePath(`/orders/${b.id}`); revalidatePath('/account');
+  return undefined;
+}
+
+/** Once, after a problem was solved: new stars, skills and words (the words can be removed). */
 export async function updateReview(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`);
-  const n = (k: string) => Math.min(5, Math.max(1, Number(f.get(k)) || 5));
-  const { error } = await sb.rpc('update_review_after_fix', { b_id: id, s1: n('punctuality'), s2: n('workmanship'), s3: n('cleanliness'), s4: n('communication'), s5: n('pricing'), words: str(f, 'body', 2000) || null });
+  const stars = rating(f, 'overall');
+  if (!stars) return { error: 'Choose a star rating: 1 to 5 stars.' };
+  const { error } = await sb.rpc('update_review_after_fix', {
+    b_id: id, stars, words: str(f, 'body', 2000),
+    s1: rating(f, 'punctuality'), s2: rating(f, 'workmanship'), s3: rating(f, 'cleanliness'), s4: rating(f, 'communication'), s5: rating(f, 'pricing'),
+  });
   if (error) return { error: error.message.includes('already') ? 'The review was already updated once.' : error.message.includes('solved') ? 'This is possible after the problem is marked as solved.' : 'Could not save. Try again.' };
-  revalidatePath(`/orders/${id}`);
+  revalidatePath(`/orders/${id}`); revalidatePath('/account/reviews');
   return { ok: 'Your review is updated.' };
 }

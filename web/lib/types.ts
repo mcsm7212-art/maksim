@@ -18,6 +18,8 @@ export interface Company {
   logoUrl: string | null;
   rating: number | null;
   reviewCount: number;
+  /** Reviews that count in the rating (weight above 0): the average shows from three of them. */
+  counted?: number;
 }
 
 export interface SkillScores {
@@ -41,9 +43,14 @@ export interface Review {
   date: string; // ISO
   service: string;
   tier: Tier;
-  scores: SkillScores;
+  /** The skills the client rated (each is optional; null = not rated). */
+  scores: { [K in keyof SkillScores]: number | null };
+  /** The review's stars: the overall rating, or for an older review the average of its skills. */
+  stars: number;
   text: string;
   reply?: string | null;
+  /** When the pro replied (ISO). */
+  replyDate?: string | null;
   resolved?: boolean;
   /** How much this review counts in the rating, 0..1 (every review stays visible) */
   weight?: number;
@@ -123,10 +130,14 @@ export interface Pro {
   callHours?: string | null;
   rating: number | null;
   reviewCount: number;
+  /** Reviews that count in the rating (weight above 0): the average shows from three of them. */
+  counted?: number;
+  /** How many public reviews have 5, 4, 3, 2 and 1 stars (in that order). */
+  starCounts?: number[];
   /** Cautious score for ordering: few reviews are pulled toward the platform average */
   rankScore?: number | null;
   jobs: number;
-  skills: SkillScores | null; // averages 1..5
+  skills: { [K in keyof SkillScores]: number | null } | null; // averages 1..5 of the reviews that rated each skill
   services: ProService[];
   /** Jobs the pro turned off in their list (an old link to one of them books nothing). */
   servicesOff?: string[];

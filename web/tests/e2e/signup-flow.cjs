@@ -120,7 +120,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await c.locator('button:has-text("Message Max")').first().evaluate(e=>e.click());await c.waitForURL(/messages\//);await c.fill('textarea[name=body]','Hi Max, can you replace a kitchen faucet this week?');await c.click('button:has-text("Send")');await c.waitForTimeout(800);
  await s.goto(B+'/messages');await s.click('text=Anna Client');await s.waitForSelector('text=kitchen faucet');await s.fill('textarea[name=body]','Yes, pick any open time on my page.');await s.click('button:text-is("Send")');await s.waitForTimeout(800);
  await c.reload();await c.waitForSelector('text=pick any open time');
- await c.setInputFiles('label[aria-label="Attach photos"] input',IMG('w1'));await c.waitForSelector('input[name=photo_url]',{state:'attached'});await c.fill('textarea[name=body]','This is the faucet.');await c.click('button:has-text("Send")');await c.waitForTimeout(1000);
+ await c.setInputFiles('.composer input[type=file]',IMG('w1'));await c.waitForSelector('input[name=photo_url]',{state:'attached'});await c.fill('textarea[name=body]','This is the faucet.');await c.click('button:has-text("Send")');await c.waitForTimeout(1000);
  await s.reload();await s.waitForSelector('img[alt=Photo]');step('client and pro chatted, photo sent in chat');await c.screenshot({path:D+'e_chat.png',fullPage:true});
  await c.goto(B+'/pro/max-solo?svc=faucet-replacement');await c.click('.slots a >> nth=0');await c.fill('input[name=address]','100 Main St, Redwood City');await c.click('button:has-text("Send booking request")');await c.waitForURL(/orders\/[0-9a-f-]{36}/);await c.goto(B+'/account');step('client booked solo pro for a slot');
  // pro flows job to done
@@ -133,8 +133,19 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  const feed=await (await fetch(feedUrl)).text();if(!feed.includes('BEGIN:VEVENT')||!feed.includes('Faucet replacement'))throw new Error('feed missing job: '+feed.slice(0,300));step('calendar feed exports the job for Google/Apple');
  // client reviews
  await c.goto(B+'/account');if((await c.locator('img[alt="before photo"]').count())!==1||(await c.locator('img[alt="after photo"]').count())!==1)throw new Error('client does not see before/after');step('client sees before/after photos of the job');
- await c.screenshot({path:D+'e_client2.png',fullPage:true});await c.selectOption('select[name=cleanliness]','4');await c.fill('textarea[name=body]','On time, clean, fair price.');await c.click('button:has-text("Post review")');await c.waitForTimeout(800);
- console.log('  review:',sql("select author_name||' '||cleanliness||' '||service_id from reviews"));step('client posted review');
+ await c.screenshot({path:D+'e_client2.png',fullPage:true});
+ // Part 6: the review is written on the order page after the client confirms the job (the account page leads there); one
+ // choice is needed (the overall stars, none chosen at the start), the skills are optional ("Not rated" stays empty)
+ const doneB=sql("select id from bookings where pro_id=(select id from pros where display_name='Max Solo') and status='done' limit 1");
+ if((await c.locator(`a[href="/orders/${doneB}#rate"]`).count())!==1||(await c.locator('form:has(select[name=punctuality])').count()))throw new Error('account page: no link to confirm and rate the job, or a second review form');
+ await c.goto(B+'/orders/'+doneB);if(await c.locator('form.quick-review').count())throw new Error('review form before the client confirmed the job');
+ await c.click('button:has-text("Confirm the job is complete")');await c.waitForSelector('form.quick-review');
+ if(await c.locator('form.quick-review input[name=overall]:checked').count())throw new Error('a star is chosen before the client picks one');
+ await c.click('form.quick-review button:has-text("Post review")');await c.waitForSelector('form.quick-review [role=alert]:has-text("Choose a star rating")');
+ await c.click('form.quick-review .star-pick label >> nth=4');await c.click('form.quick-review summary:has-text("Rate each skill")');await c.selectOption('form.quick-review select[name=cleanliness]','4');
+ await c.fill('form.quick-review textarea[name=body]','On time, clean, fair price.');await c.click('form.quick-review button:has-text("Post review")');await c.waitForSelector('text=your review is saved');
+ if(sql("select overall||'-'||cleanliness||'-'||coalesce(punctuality::text,'none')||'-'||author_name from reviews where booking_id='"+doneB+"'")!=='5-4-none-Anna C.')throw new Error('review not saved as chosen: '+sql("select overall||'-'||cleanliness||'-'||coalesce(punctuality::text,'none')||'-'||author_name from reviews where booking_id='"+doneB+"'"));
+ console.log('  review:',sql("select author_name||' '||overall||' '||cleanliness||' '||service_id from reviews"));step('client confirmed the job, then posted a review (no star chosen at the start, a post without one is stopped with a message, skills optional)');
  await s.goto(B+'/account');await s.click('button:has-text("Save rating")');await s.waitForTimeout(800);
  if(sql("select publish_at<=now() from reviews")!=='t')throw new Error('review not published after both rated');step('pro rated client → review published');
  await s.goto(B+'/account/reviews');await s.fill('textarea[name=body]','Thank you Anna! Glad the new faucet works well.');await s.click('button:has-text("Post reply")');await s.waitForTimeout(1500);await s.screenshot({path:D+'e_reply.png',fullPage:true});await s.waitForSelector('.reply:has-text("Glad the new faucet")',{timeout:5000});
@@ -153,7 +164,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.fill('input[name=tax_rate]','9.375');await s.fill('textarea[name=payment]','Zelle to Max Solo');await s.click('button:has-text("Send to client")');await s.waitForURL(/invoice\/[0-9a-f-]{36}$/);
  const total=sql("select total from invoices");if(total!==String((400+150+14.06).toFixed(2)))throw new Error('invoice total '+total);
  await c.goto(B+'/account');await c.click('a:has-text("Invoice NF-")');await c.waitForSelector('text=Zelle to Max Solo');await c.screenshot({path:D+'e_invoice.png',fullPage:true});
- await s.reload();await s.click('button:has-text("Mark as paid")');await s.waitForTimeout(800);if(sql("select status from invoices")!=='paid')throw new Error('not paid');
+ await s.reload();await s.click('button:has-text("Mark as paid")');await s.click('button:has-text("Yes, it is paid")');await s.waitForTimeout(800);if(sql("select status from invoices")!=='paid')throw new Error('not paid');
  step('invoice: pro billed $'+total+', client opened it, pro marked it paid');
  // business card: short address, QR, vCard, print sheet
  await s.goto(B+'/account/card');await s.fill('input[name=handle]','search');await s.click('button:has-text("Save address")');await s.waitForSelector('text=reserved by the site');
@@ -260,10 +271,15 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  // order flow: quote in chat → accept → pick time → visit → done → client confirms → problem → admin answers
  const conv=sql("select c.id from conversations c join pros p on p.id=c.pro_id where p.display_name='Max Solo' and c.client_id=(select id from auth.users where email='client@test.local')");
  await s.goto(B+'/messages/'+conv);await s.click('button:has-text("Send a quote")');await s.fill('.quoteform input[name=title]','Replace shower cartridge');
- await s.fill('.quoteform .qline >> nth=0 >> input[name=label]','Labor');await s.fill('.quoteform .qline >> nth=0 >> input[name=amount]','250');
+ await s.fill('.quoteform .qline >> nth=0 >> input[name=label]','Labor');
+ // a pasted sum is read whole: one with spaces around it counts in full, one with more after it is refused, not cut (Codex Part 6 review 17)
+ await s.fill('.quoteform .qline >> nth=0 >> input[name=amount]',' $ 123,456.78');await s.waitForSelector('.quoteform >> text=Total: $123,456.78');
+ await s.fill('.quoteform .qline >> nth=0 >> input[name=amount]','$1,250.50   $200');
+ if(await s.inputValue('.quoteform .qline >> nth=0 >> input[name=amount]')!=='$1,250.50   $200'||await s.getAttribute('.quoteform .qline >> nth=0 >> input[name=amount]','aria-invalid')!=='true')throw new Error('a pasted amount with more after it was cut, not refused');
+ await s.fill('.quoteform .qline >> nth=0 >> input[name=amount]','250');
  await s.fill('.quoteform .qline >> nth=1 >> input[name=label]','Grohe cartridge 47678000');await s.fill('.quoteform .qline >> nth=1 >> input[name=amount]','120');
  await s.fill('.quoteform textarea[name=includes]','Parts, cleanup, 1-year warranty on labor');await s.click('.quoteform button:has-text("Send quote")');await s.waitForSelector('text=Quote sent.');
- await c.goto(B+'/messages/'+conv);await c.waitForSelector('.quote >> text=$370.00');await c.click('.quote button:has-text("Accept quote")');await c.waitForURL(/\/orders\/[0-9a-f-]{36}/);const ourl=c.url();
+ await c.goto(B+'/messages/'+conv);await c.waitForSelector('.quote >> text=$370.00');await c.click('.quote button:has-text("Accept quote")');await c.click('.quote button:has-text("Yes, accept")');await c.waitForURL(/\/orders\/[0-9a-f-]{36}/);const ourl=c.url();
  await c.waitForSelector('text=Price agreed: pick a time');await c.click('.day:not(:disabled) >> nth=0');await c.click('.daypick .tbtn label >> nth=0');await c.fill('input[name=address]','200 Elm St, San Carlos');await c.click('button:has-text("Send time to the pro")');await c.waitForSelector('text=Waiting for the pro to confirm the visit');
  await s.goto(ourl);for(const b of ['Confirm visit','On my way','Start work','Job done']){await s.click('button:has-text("'+b+'")');await s.waitForTimeout(700);}
  await s.waitForSelector('text=Waiting for the client to confirm');
@@ -715,7 +731,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await g.fill('textarea[name=notes]','Need a custom copper rain chain installed on the porch.');await g.selectOption('select[name=city]','San Mateo');await g.click('button:has-text("Send to Max")');await g.waitForURL(/messages\/[0-9a-f-]{36}/);
   const gconv=g.url().match(/messages\/([0-9a-f-]{36})/)[1];await s.goto(B+'/messages/'+gconv);await s.waitForSelector('text=rain chain');await s.click('button:has-text("Send a quote")');await s.fill('.quoteform input[name=title]','Install rain chain');
   await s.fill('.quoteform .qline >> nth=0 >> input[name=label]','Labor');await s.fill('.quoteform .qline >> nth=0 >> input[name=amount]','180');await s.fill('.quoteform input[name=duration]','About 2 hours');await s.click('.quoteform button:has-text("Send quote")');
-  await g.reload();await g.waitForSelector('.quote:has-text("About 2 hours")');await g.click('button:has-text("Accept quote")');await g.waitForURL(/orders\//);await g.waitForSelector('.daypick .day');await gc.close();
+  await g.reload();await g.waitForSelector('.quote:has-text("About 2 hours")');await g.click('button:has-text("Accept quote")');await g.click('button:has-text("Yes, accept")');await g.waitForURL(/orders\//);await g.waitForSelector('.daypick .day');await gc.close();
   step('guest books without leaving the form (day → time, address suggestion, email code: the button waits for 6 digits and the 6th digit sends it); job not in the list → no calendar → quote with price and duration → calendar');}
  {const an=await b.newPage();
   await s.goto(B+'/account/work');await s.fill('form:has(input[name=call_from]) input[name=phone]','(650) 555-0142');await s.check('input[name=call_from][value=clients]');await s.check('input[name=hide_paused]');await s.click('form:has(input[name=call_from]) button:has-text("Save")');await s.waitForSelector('form:has(input[name=call_from]) .okmsg');
@@ -739,13 +755,13 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   if(sql("select count(*) from notifications where link='/orders/"+gid+"#rate'")!=='1')throw new Error('no rate note after the job is done');
   const gc=await b.newContext({viewport:{width:1200,height:900}});const g=await gc.newPage();await g.goto(B+'/login');await g.fill('input[type=email]','gina@test.dev');await fetch('http://127.0.0.1:54324/api/v1/messages',{method:'DELETE'});await g.click('button:has-text("Send code")');
   await g.waitForSelector('input[autocomplete=one-time-code]');await g.fill('input[autocomplete=one-time-code]',await code('gina@test.dev'));await g.waitForURL(/account/);
-  await g.goto(B+'/orders/'+gid);await g.click('.star-pick button >> nth=3');await g.click('.quick-review button:has-text("Post review")');await g.waitForSelector('text=your review is saved');
-  if(sql("select punctuality||'-'||pricing from reviews where booking_id='"+gid+"'")!=='4-4')throw new Error('one-tap review not saved');
+  await g.goto(B+'/orders/'+gid);await g.click('button:has-text("Confirm the job is complete")');await g.waitForSelector('.quick-review');await g.click('.star-pick label >> nth=3');await g.click('.quick-review button:has-text("Post review")');await g.waitForSelector('text=your review is saved');
+  if(sql("select overall||'-'||coalesce(punctuality::text,'none') from reviews where booking_id='"+gid+"'")!=='4-none')throw new Error('one-tap review not saved: '+sql("select overall||'-'||coalesce(punctuality::text,'none') from reviews where booking_id='"+gid+"'"));
   const np=await b.newContext({viewport:{width:1200,height:900}});const n2=await np.newPage();await n2.goto(B+'/login');await n2.fill('input[type=email]','steps@test.dev');await n2.click('button:has-text("Send code")');
   await n2.waitForSelector('input[autocomplete=one-time-code]');await n2.fill('input[autocomplete=one-time-code]',await code('steps@test.dev'));await n2.waitForURL(/account/);
   await n2.goto(B+'/join/pro');await n2.waitForSelector('.fsteps:has-text("Step 1 of")');await n2.click('.fsteps button:has-text("Next")');await n2.waitForSelector('.fsteps:has-text("Step 2 of")');
   await an.close();await gc.close();await np.close();
-  step('home starts with common problems; job history page; a done job sends a rate note and one tap on a star posts the review; pro form shows steps');}
+  step('home starts with common problems; job history page; a done job sends a rate note; after confirming it, one tap on a star posts the review; pro form shows steps');}
  {const an=await b.newPage();an.on('pageerror',e=>errs.push('anon '+e.message));
   await an.goto(B+'/pro/max');await an.waitForSelector('a.lic-tag.ok[href*="cslb.ca.gov"]');
   const un=sql("select slug from pros where license_status<>'verified' and company_id is null and status='verified' and is_demo is not true limit 1");
@@ -846,10 +862,15 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   if((await post('wrong',{to:'a@test.dev',body:'New booking request.'})).status!==403)throw new Error('notify accepts a wrong secret');
   const r=await (await post('e2e-secret',{to:'gina@test.dev',name:'Gina Guest',lang:'ru',body:'New quote from Max Solo: $370.00.',link:'/messages/abc'})).json();
   if(!r.fake||!/Max Solo/.test(r.mail.subject)||!/[а-я]/.test(r.mail.subject)||!r.mail.text.includes('/messages/abc')||!/Gina/.test(r.mail.text))throw new Error('email is not composed in the reader language: '+JSON.stringify(r).slice(0,200));
+  // the same email sent again (alone, or as a one-line summary) gets the same key for the mail service; another note or an email without note numbers does not
+  const one={to:'gina@test.dev',name:'Gina Guest',lang:'en',body:'Your visit was cancelled.',link:'/orders/abc'};
+  const ky=async(x)=>(await (await post('e2e-secret',x)).json()).key;
+  const k1=await ky({...one,ids:[7]}),k2=await ky({...one,items:[{body:one.body,link:one.link}],more:0,ids:[7]}),k3=await ky({...one,ids:[8]}),k0=await ky(one);
+  if(!/^nf-[0-9a-f]{48}$/.test(k1||'')||k1!==k2||k1===k3||k0!==null)throw new Error('email key for the mail service: '+JSON.stringify([k1,k2,k3,k0]));
   if(sql("select count(*) from notifications where body='New report from a chat.'")==='0')throw new Error('admin got no note about the chat report');
   await s.goto(B+'/account');await s.click('form:has-text("Email notifications") button');await s.waitForSelector('form:has-text("Email notifications") button:has-text("Turn on")');
   if(sql("select email_notify from profiles where full_name='Max Solo'")!=='f')throw new Error('email switch not saved');await s.click('form:has-text("Email notifications") button');await s.waitForSelector('form:has-text("Email notifications") button:has-text("Turn off")');
-  step('email: only the shared secret is accepted, the letter is in the reader language with a link; the admin is told about a chat report; a person switches emails off and on');}
+  step('email: only the shared secret is accepted, the letter is in the reader language with a link, the same email sent again has the same key; the admin is told about a chat report; a person switches emails off and on');}
  {await s.goto(B+'/account/work');await s.fill('textarea[name=auto_reply]','Привет, отвечу позже');await s.click('form:has(textarea[name=auto_reply]) button');await s.waitForSelector('form:has(textarea[name=auto_reply]) .err');
   await s.fill('textarea[name=auto_reply]','Thanks! I am on a job and will answer after 6pm.');await s.fill('input[name=min_job]','150');await s.click('form:has(textarea[name=auto_reply]) button');await s.waitForSelector('form:has(textarea[name=auto_reply]) .okmsg');
   const an=await b.newPage();await an.goto(B+'/pro/max');await an.waitForSelector('text=Takes jobs from $150');await an.close();
@@ -1010,7 +1031,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   sql("insert into problems(booking_id,reporter_id,kind,body,status,resolution,resolved_at) values ('"+rvb+"','"+rcl+"','quality','A small leak after the job.','resolved','The pro came back and fixed it.',now())");
   const own=sql("select email from auth.users where id='"+rcl+"'");
   {const op=await user(b,own,'');
-   await op.goto(B+'/orders/'+rvb);await op.click('summary:has-text("Update your review")');await op.selectOption('select[name=workmanship]','5');await op.click('button:has-text("Update review")');await op.waitForSelector('text=You updated your review after the problem was solved');
+   await op.goto(B+'/orders/'+rvb);await op.click('summary:has-text("Update your review")');await op.click('details[open] summary:has-text("Rate each skill")');await op.selectOption('select[name=workmanship]','5');await op.click('button:has-text("Update review")');await op.waitForSelector('text=You updated your review after the problem was solved');
    if(sql("select resolved::text||updated_once::text from reviews where booking_id='"+rvb+"'")!=='truetrue')throw new Error('review not updated after fix');
    await op.reload();if(await op.$('summary:has-text("Update your review")'))throw new Error('review can be updated twice');await op.context().close()}}
  step('stage 3: passport page from finished jobs ('+ppj+'), past client confirmed a job → separate shelf, rating untouched ('+ratBefore+'), shown in her My home; reminder added, became due, notified once, done; review updated once after a solved problem'+(rvb?'':' (no review to update in this run)'));
@@ -1101,7 +1122,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  // company job: the office is rated apart from the technician
  {const cb=sql("select id from bookings where company_id is not null and client_id=(select id from profiles where full_name='Anna Client') and pro_id is not null order by created_at limit 1");
   sql("update bookings set status='done', done_at=now() where id='"+cb+"'");
-  await c.goto(B+'/orders/'+cb);await c.click('.quick-review .star-pick button >> nth=3');await c.click('.qr-office .star-pick button >> nth=4');await c.click('.quick-review button:has-text("Post review")');await c.waitForSelector('text=your review is saved');
+  await c.goto(B+'/orders/'+cb);await c.click('button:has-text("Confirm the job is complete")');await c.waitForSelector('form.quick-review');await c.click('form.quick-review > .star-pick label >> nth=3');await c.click('form.quick-review summary:has-text("Rate each skill")');await c.selectOption('form.quick-review select[name=punctuality]','4');await c.click('.qr-office .star-pick label >> nth=4');await c.click('.quick-review button:has-text("Post review")');await c.waitForSelector('text=your review is saved');
   if(sql("select office_score||'|'||punctuality from reviews where booking_id='"+cb+"'")!=='5|4')throw new Error('office score not saved apart from the technician');
   sql("update reviews set publish_at=now()-interval '1 minute' where booking_id='"+cb+"'");
   await c.goto(B+'/company/'+sql("select slug from companies where name='Peninsula Pipe Co'"));const ct2=await c.textContent('.tchips');if(!ct2.includes('Office · 1 rating')||!ct2.includes('Technicians')||ct2.includes('Office ★'))throw new Error('company page lacks a separate office rating (one rating: the count, no average yet): '+ct2);

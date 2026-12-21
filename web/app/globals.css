@@ -491,7 +491,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 /* ===== light theme ===== */
 [data-theme="light"]{
   --bg:#F6F3EE; --bg2:#EFEAE3; --card:#FFFFFF; --card2:#F2ECE4; --line:#E3DBD0; --ink:#1A1714; --mu:#5F564D; --mu2:#70665C;
-  --cu-l:#9A5A2E; --ok:#1E9E59; color-scheme:light;
+  --cu-l:#9A5A2E; --ok:#136B35; color-scheme:light;
 }
 [data-theme="light"] .bar{background:rgba(246,243,238,.92)}
 [data-theme="light"] .demo{background:#FFF1E4}
@@ -582,6 +582,26 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .qtable .tot td{border-bottom:0;font-weight:700;font-size:16px}
 .qline{display:grid;grid-template-columns:130px minmax(0,1fr) 100px 24px;gap:6px;align-items:center}
 .qline .inp{padding:7px 9px}
+/* quotes (part 6): the total first, what changed since the last version, a one-step confirm for Accept and Decline */
+.lnrow{display:flex;flex-direction:column;gap:3px}
+.qtotal{display:flex;align-items:baseline;gap:8px}.qtotal b{font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}
+.qdiff{border-left:3px solid var(--cu);padding:4px 10px;display:flex;flex-direction:column;gap:2px;background:color-mix(in srgb,var(--cu) 7%,transparent);border-radius:0 8px 8px 0}
+.qstep{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.qreasons{border:0;padding:0;margin:0}.qreasons legend{margin-bottom:6px}
+.qreasons label.chip{display:inline-flex;align-items:center;gap:6px;cursor:pointer;min-height:40px}
+.qreasons label.chip:has(input:checked){border-color:var(--cu);color:var(--ink)}
+.qreasons label.chip input{accent-color:var(--cu)}
+.qwarn{color:#E7A94B}[data-theme="light"] .qwarn,:is(.themed.light,[data-theme="light"] .themed) .qwarn{color:#8A5300}
+.qline .inp[aria-invalid="true"]{border-color:#E06A5A}
+/* invoices (part 6): the amount and due date first, the job it bills, one confirm step for Paid and Void, a table box */
+.invline .inp[aria-invalid="true"]{border-color:#E06A5A}
+.invsum{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border:1px solid var(--line);border-radius:12px}
+.invbig{font-size:28px;line-height:1.1;font-variant-numeric:tabular-nums}
+.invtable{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
+.invtable table{min-width:420px}
+.confirmstep{display:flex;flex-direction:column;gap:8px;padding:10px 12px;flex-basis:100%}
+.confirmstep b:focus{outline:none}
+.invcheck{display:flex;gap:8px;align-items:center;flex-basis:100%;min-height:44px}.invcheck input{width:20px;height:20px;flex:none;margin:0}
 @media (max-width:560px){.qline{grid-template-columns:1fr 90px 24px}.qline select{grid-column:1/-1}}
 .steps{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0 2px}
 .steps span{flex:1;min-width:90px;font-size:11px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);color:var(--mu);text-align:center}
@@ -1356,8 +1376,29 @@ a.desk-msg:hover{border-color:var(--cu-l,#C08A62)}
 .jh-rev{margin:0;padding:8px 12px;border-left:3px solid var(--acc,var(--cu));font-size:14.5px}
 .jh-stats{display:flex;flex-direction:column;gap:2px;text-align:right;font-size:13.5px;color:var(--mu)}.jh-stats b{color:var(--ink);font-size:18px}
 .quick-review{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border-color:var(--cu);scroll-margin-top:90px}
-.star-pick{display:flex;gap:4px}.star-pick button{font-size:38px;line-height:1;background:none;border:0;cursor:pointer;color:var(--line);padding:0 2px;transition:transform .12s ease,color .12s ease}
-.star-pick button.on{color:#E8B33C}.star-pick button:hover{transform:scale(1.15)}
+/* Stars are real radio buttons (arrow keys, screen readers): the invisible radio covers its 44px star, so a tap anywhere on
+   the star chooses it; the focus ring shows on the star. */
+.star-pick{display:flex;gap:2px;flex-wrap:wrap}
+.star-pick label{position:relative;display:inline-grid;place-items:center;width:44px;height:44px;font-size:36px;line-height:1;color:var(--line);cursor:pointer;transition:transform .12s ease,color .12s ease}
+.star-pick label.on{color:#E8B33C}.star-pick label:hover{transform:scale(1.12)}
+.star-pick input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:1}
+.star-pick input:focus-visible+span{outline:2px solid var(--cu);outline-offset:3px;border-radius:6px}
+@media (prefers-reduced-motion:reduce){.star-pick label{transition:none}.star-pick label:hover{transform:none}}
+.qr-more>summary{cursor:pointer;font-size:14px;color:var(--mu);padding:6px 0;min-height:32px}
+.qr-hire{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;min-width:0}
+.qr-hire legend{padding:0;margin-bottom:4px;float:left;width:100%}
+.qr-hire label{display:inline-flex;gap:6px;align-items:center;min-height:32px;cursor:pointer}
+.myrev{display:flex;flex-direction:column;gap:6px;padding:14px 16px;scroll-margin-top:90px}
+.myrev-h{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.myrev-t{margin:0;white-space:pre-line}
+/* the pro page: the average with its count on one line, and a bar per number of stars (a bar opens those reviews) */
+.rsum{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 24px;align-items:center;margin:2px 0 14px}
+.rsum-t{margin:0;font-size:15px;color:var(--mu)}.rsum-t .num{font-size:34px;line-height:1;margin-right:4px;color:var(--ink)}
+.rbars{display:flex;flex-direction:column;gap:2px;min-width:0;max-width:380px}
+.rbar{display:grid;grid-template-columns:36px minmax(0,1fr) 30px;gap:8px;align-items:center;font-size:13px;color:var(--mu);text-decoration:none;min-height:26px;border-radius:6px;padding:0 6px}
+.rbar:hover,.rbar.on{color:var(--ink);background:var(--card2)}
+.rbar-l{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.rbar-l i{display:block;height:100%;background:#E8B33C;border-radius:4px}
+.rbar-n{text-align:right}.rsort{margin:4px 0 12px}
+@media (max-width:560px){.rsum{grid-template-columns:minmax(0,1fr)}}
 .qr-each{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}.qr-each label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mu)}
 /* license line */
 .lic-tag{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;text-decoration:none;white-space:nowrap}
@@ -1387,7 +1428,7 @@ form[data-guest-wait] button:not([type=button]){display:none}
 .pp-row{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line,rgba(127,127,127,.18))}.pp-row:last-child{border-bottom:0}
 .rem-due{border-color:#E0A84A!important}
 @media print{.bnav,.stick3,.noprint{display:none!important}.passport .card{break-inside:avoid}}
-.shelves .chip b{margin-left:4px;opacity:.75}.shelves .chip.hot{border-color:#3FB27F}.shelves .chip.hot b{color:#3FB27F;opacity:1}
+.shelves .chip b{margin-left:4px;color:var(--mu)}.shelves .chip.hot{border-color:#3FB27F}.shelves .chip.hot b{color:#3FB27F;opacity:1}
 /* "New message" button in a chat: floats above the message box while you read older messages. */
 .newmsg{align-self:center;box-shadow:0 6px 18px rgba(0,0,0,.35)}
 /* Pro page: the job the client came for, in place of "Popular jobs" (price, visit fee and time together). */
@@ -1462,7 +1503,7 @@ form[data-guest-wait] button:not([type=button]){display:none}
 .post-head{flex-wrap:wrap}
 .post-head>span:not(.chips){min-width:0;flex:1 1 auto}
 .qr-office{display:flex;flex-direction:column;gap:4px;margin:4px 0}
-.star-pick.sm button{font-size:22px}
+.star-pick.sm label{width:40px;height:40px;font-size:26px}
 
 /* Compare on a phone (audit p7): names stay on top and row labels on the left while the table scrolls. */
 @media (max-width:760px){
@@ -2012,3 +2053,28 @@ main:focus{outline:none}
 /* The cancel question: says who hears about it before the visit is cancelled. */
 .cancel-ask{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:12px}
 .work.failed img{opacity:.5}.work.failed span{color:#FFB4A6}[data-theme="light"] .work.failed span{color:#A4231A}
+/* Part 6, package 4: a safety tip under a message that looks like a scam; law hints in the quote form */
+.note.scam-tip{border-left-color:#E0A84A;margin-top:6px;text-align:left}
+.note.scam-tip a{color:inherit;text-decoration:underline;display:inline-block;padding:2px 0}
+.note.law{margin-top:6px}
+.permitq legend{margin-bottom:4px}
+/* Part 6, package 5: notifications open their page */
+.note-list{list-style:none;margin:8px 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.note-list a{color:inherit;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+.note-list a:hover{text-decoration-color:currentColor}
+/* Part 6, package 6: chat and pages */
+/* A quote that is no longer open (replaced, withdrawn, closed, expired): a dashed card on a quieter ground; its text keeps
+   full contrast (it used to be see-through and too pale to read). */
+.card.quote.dim{border-style:dashed;background:var(--bg2);box-shadow:none}
+/* Light theme: green words (a finished job, done steps, "saved") in a green dark enough to read on white. */
+[data-theme="light"] .okmsg{color:var(--ok)}
+/* Photos waiting in the message box: each with its own remove button and a "1 of 6" counter. */
+.chat-thumbs{display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end}
+.chat-thumb{position:relative;display:block;width:64px;height:64px;border:1px solid var(--line);border-radius:10px;overflow:hidden;flex:none}
+.chat-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.thumb-x{position:absolute;top:3px;right:3px;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:rgba(12,12,14,.78);color:#fff;font-size:18px;line-height:1;display:grid;place-items:center;cursor:pointer}
+.thumb-x:focus-visible{outline:2px solid var(--cu-l);outline-offset:1px}
+/* Phones: while the message box is in use, the bottom bar steps aside and the box sits right above the keyboard. */
+@media (max-width:760px){body:has(.composer textarea:focus) .bnav{display:none}body:has(.composer textarea:focus) .composer{bottom:var(--kb,0px)}}
+/* A printed chat: the messages and quotes only, no buttons, boxes or menus. */
+@media print{.chat-page :is(button,.btn,textarea,input,select,details,.composer,.newmsg,.qstep,.confirmstep),.bnav{display:none!important}.chat-page .card{break-inside:avoid}}

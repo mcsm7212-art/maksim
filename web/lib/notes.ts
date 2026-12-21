@@ -1,5 +1,6 @@
 // Notifications are stored in English by the database; this shows them in the reader's language.
 import type { Lang, T } from './i18n-core';
+import { dayWords } from './time';
 
 // A visit time as the database writes it (public.pacific_stamp: Pacific wall clock "YYYY-MM-DD HH:MM"), shown in the
 // reader's language: "Sun, Dec 20, 2:00 PM", "dom, 20 dic, 2:00 p. m.", "вс, 20 дек., 14:00".
@@ -34,10 +35,31 @@ const PATTERNS: [RegExp, string][] = [
   [/^Your profile was not approved: (.+)\.$/, 'Your profile was not approved: {a}.'],
   [/^Your company was not approved: (.+)\.$/, 'Your company was not approved: {a}.'],
   [/^New invoice (\S+): (\$[\d.,]+)\.$/, 'New invoice {a}: {b}.'],
+  // Invoices (0076): who sent it, how much and for which job; paid, cancelled, and the client's "I've paid".
+  [/^New invoice (\S+) from (.+): \$([\d.,]+) — (.+)\.$/, 'New invoice {a} from {b}: ${c} — {d}.'],
+  [/^New invoice (\S+) from (.+): \$([\d.,]+)\.$/, 'New invoice {a} from {b}: ${c}.'],
+  [/^Invoice (\S+) \(\$([\d.,]+)\) is marked paid\.$/, 'Invoice {a} (${b}) is marked paid.'],
+  [/^Reminder: invoice (\S+) from (.+) \(\$([\d.,]+)\) is waiting for payment\.$/, 'Reminder: invoice {a} from {b} (${c}) is waiting for payment.'],
+  [/^Invoice (\S+) \(\$([\d.,]+)\) was cancelled: no payment is due\.$/, 'Invoice {a} (${b}) was cancelled: no payment is due.'],
+  [/^(.+) says they paid invoice (\S+) \(\$([\d.,]+)\) in cash\. Check and mark it paid\.$/, '{a} says they paid invoice {b} (${c}) in cash. Check and mark it paid.'],
+  [/^(.+) says they paid invoice (\S+) \(\$([\d.,]+)\) by check\. Check and mark it paid\.$/, '{a} says they paid invoice {b} (${c}) by check. Check and mark it paid.'],
+  [/^(.+) says they paid invoice (\S+) \(\$([\d.,]+)\) by card\. Check and mark it paid\.$/, '{a} says they paid invoice {b} (${c}) by card. Check and mark it paid.'],
+  [/^(.+) says they paid invoice (\S+) \(\$([\d.,]+)\) by Zelle\. Check and mark it paid\.$/, '{a} says they paid invoice {b} (${c}) by Zelle. Check and mark it paid.'],
+  [/^(.+) says they paid invoice (\S+) \(\$([\d.,]+)\) by Venmo\. Check and mark it paid\.$/, '{a} says they paid invoice {b} (${c}) by Venmo. Check and mark it paid.'],
+  [/^(.+) says they paid invoice (\S+) \(\$([\d.,]+)\) by bank transfer\. Check and mark it paid\.$/, '{a} says they paid invoice {b} (${c}) by bank transfer. Check and mark it paid.'],
+  [/^(.+) says they paid invoice (\S+) \(\$([\d.,]+)\)\. Check and mark it paid\.$/, '{a} says they paid invoice {b} (${c}). Check and mark it paid.'],
   [/^New post from (.+)\.$/, 'New post from {a}.'],
   [/^New quote from (.+): \$([\d.,]+)\.$/, 'New quote from {a}: ${b}.'],
   [/^(.+) accepted your quote \(\$([\d.,]+)\)\.$/, '{a} accepted your quote (${b}).'],
   [/^(.+) declined your quote\.$/, '{a} declined your quote.'],
+  // Quotes (0075): the job's name, the old total of a new version, the reason of a decline, a withdrawn quote.
+  [/^New quote from (.+): \$([\d.,]+) — (.+)\.$/, 'New quote from {a}: ${b} — {c}.'],
+  [/^Updated quote from (.+): \$([\d.,]+) \(was \$([\d.,]+)\) — (.+)\.$/, 'Updated quote from {a}: ${b} (was ${c}) — {d}.'],
+  [/^(.+) declined your quote for “(.+)”: the price is too high\.$/, '{a} declined your quote for “{b}”: the price is too high.'],
+  [/^(.+) declined your quote for “(.+)”: the timing does not work\.$/, '{a} declined your quote for “{b}”: the timing does not work.'],
+  [/^(.+) declined your quote for “(.+)”: they found another pro\.$/, '{a} declined your quote for “{b}”: they found another pro.'],
+  [/^(.+) declined your quote for “(.+)”\.$/, '{a} declined your quote for “{b}”.'],
+  [/^(.+) withdrew the quote for “(.+)” \(\$([\d.,]+)\)\.$/, '{a} withdrew the quote for “{b}” (${c}).'],
   [/^(.+) added you as a colleague\.$/, '{a} added you as a colleague.'],
   [/^(.+) commented on your post\.$/, '{a} commented on your post.'],
   [/^(.+) answered your question\.$/, '{a} answered your question.'],
@@ -62,11 +84,20 @@ const PATTERNS: [RegExp, string][] = [
   [new RegExp(`^(.+) did not confirm the visit for ${S} in time, so the request was closed\\. You can pick another time or another pro\\.$`), '{a} did not confirm the visit for {b} in time, so the request was closed. You can pick another time or another pro.'],
   [new RegExp(`^The request from (.+) for ${S} closed: it was not confirmed in time\\.$`), 'The request from {a} for {b} closed: it was not confirmed in time.'],
   [new RegExp(`^Reminder: (.+) is waiting for your answer about the visit on ${S}\\.$`), 'Reminder: {a} is waiting for your answer about the visit on {b}.'],
+  // Reviews (0077): when the pro will see a new review, the reply, the review gone public, the 5-day self-confirm.
+  [/^(.+) left a review for the job\. You will see it when you rate the client too, or on (\d{4}-\d{2}-\d{2})\.$/, '{a} left a review for the job. You will see it when you rate the client too, or on {b}.'],
+  [/^(.+) replied to your review\.$/, '{a} replied to your review.'],
+  [/^Your review of (.+) is now public\.$/, 'Your review of {a} is now public.'],
+  [/^The review from (.+) is now public: (\d) of 5 stars\. You can reply once\.$/, 'The review from {a} is now public: {b} of 5 stars. You can reply once.'],
+  [/^New public review of (.+): (\d) of 5 stars\.$/, 'New public review of {a}: {b} of 5 stars.'],
+  [/^Your job with (.+) now counts as complete: it was marked done 5 days ago and no problem was reported\. You can rate the work\.$/, 'Your job with {a} now counts as complete: it was marked done 5 days ago and no problem was reported. You can rate the work.'],
 ];
+// A day the database writes as "YYYY-MM-DD" (the day a review goes public), in words in the reader's language.
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export function noteText(body: string, tr: T, lang: Lang = 'en'): string {
   const direct = tr(body);
   if (direct !== body) return direct;
-  const v = (x: string | undefined) => (x && STAMP.test(x) ? stampText(x, lang) : x ?? '');
+  const v = (x: string | undefined) => (x && STAMP.test(x) ? stampText(x, lang) : x && DAY.test(x) ? dayWords(x, lang) : x ?? '');
   for (const [re, key] of PATTERNS) {
     const m = body.match(re);
     // a time that ends in a period ("2:00 p.m.") does not get a second one from the sentence

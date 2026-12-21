@@ -4,10 +4,10 @@ import { CITIES } from '@/lib/areas';
 import { citySlug } from '@/lib/seo';
 import { listPros } from '@/lib/data';
 import { miles, proPoint } from '@/lib/geo';
-import { getLang } from '@/lib/i18n';
+import { getLang, titled } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
 
-export const metadata = { title: 'Home services and typical Bay Area prices', description: 'Typical Bay Area prices for plumbing, electrical, handyman and building jobs, and verified pros who do them.' };
+export const generateMetadata = titled('Home services and typical Bay Area prices', { description: 'Typical Bay Area prices for plumbing, electrical, handyman and building jobs, and verified pros who do them.' });
 
 /** All services with typical Bay Area price ranges, grouped by trade. */
 export default async function Services() {

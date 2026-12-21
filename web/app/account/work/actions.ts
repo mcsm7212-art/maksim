@@ -5,6 +5,7 @@ import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { EXT_SITES } from '@/lib/ext-sites';
+import { DEAL_WHY, dealError, reviewDeal } from '@/lib/text-rules';
 
 type S = { error?: string; ok?: string } | undefined;
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
@@ -117,11 +118,13 @@ export async function saveTerms(_p: S, f: FormData): Promise<S> {
   const { badText, notEnglish, ENGLISH_ONLY } = await import('@/lib/clean-words');
   if (reply && badText(reply)) return { error: 'Please remove rude or offensive words. Clients see this text.' };
   if (reply && notEnglish(reply)) return { error: ENGLISH_ONLY };
+  // Nothing offered for a review (FTC 16 CFR 465): the same check as the database (0078).
+  const deal = reviewDeal(reply); if (deal) return { error: DEAL_WHY[deal] };
   const n = Math.round(Number(String(f.get('min_job') ?? '').replace(/[^\d.]/g, '')) || 0);
   // California: without a CSLB license every job stays under $1,000, so a smallest job of $1,000 or more is not possible.
   if (n >= 1000 && !(await sb.rpc('pro_works_licensed', { p: me.id })).data) return { error: 'Without a checked CSLB license, every job must stay under $1,000, so your smallest job must be under $1,000 too.' };
   const { error } = await sb.rpc('set_pro_terms', { reply, smallest: n >= 1 && n <= 100000 ? n : 0 });
-  if (error) return { error: error.message.includes('english only') ? ENGLISH_ONLY : 'Could not save. Try again.' };
+  if (error) return { error: dealError(error.message) ?? (error.message.includes('english only') ? ENGLISH_ONLY : 'Could not save. Try again.') };
   refreshPro(me.pro!.slug);
   return { ok: 'Saved.' };
 }
@@ -132,8 +135,9 @@ export async function addSnippet(_p: S, f: FormData): Promise<S> {
   const { sb } = await pro();
   const body = String(f.get('body') ?? '').trim().slice(0, 300);
   if (body.length < 2) return { error: 'Write a few words.' };
+  const deal = reviewDeal(body); if (deal) return { error: DEAL_WHY[deal] };
   const { error } = await sb.from('pro_snippets').insert({ body });
-  if (error) return { error: error.message.includes('limit') ? 'You can keep up to 10 ready replies.' : error.message.includes('inappropriate') ? 'Please remove rude or offensive words. Clients see this text.' : 'Could not save. Try again.' };
+  if (error) return { error: dealError(error.message) ?? (error.message.includes('limit') ? 'You can keep up to 10 ready replies.' : error.message.includes('inappropriate') ? 'Please remove rude or offensive words. Clients see this text.' : 'Could not save. Try again.') };
   revalidatePath('/account/work');
   return { ok: 'Saved.' };
 }

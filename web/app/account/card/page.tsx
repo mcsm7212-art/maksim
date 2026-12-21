@@ -4,14 +4,14 @@ import { CardBack, CardFront } from '@/components/BizCard';
 import { getMe } from '@/lib/auth';
 import { cardData } from '@/lib/card-data';
 import { getPro } from '@/lib/data';
-import { getT } from '@/lib/i18n';
+import { getT, titled } from '@/lib/i18n';
 import { siteUrl } from '@/lib/site';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { saveCardPhone } from './actions';
 import HandleForm from './HandleForm';
 
-export const metadata = { title: 'My business card' };
+export const generateMetadata = titled('My business card');
 
 export default async function CardPage() {
   const tr = await getT();

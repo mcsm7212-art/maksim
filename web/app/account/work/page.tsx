@@ -6,11 +6,11 @@ import CallSettings from '@/components/CallSettings';
 import { callHoursText } from '@/lib/calls';
 import { getMe } from '@/lib/auth';
 import { EXT_SITES } from '@/lib/ext-sites';
-import { getLang, getT } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
 
-export const metadata = { title: 'Work & chat settings' };
+export const generateMetadata = titled('Work & chat settings');
 export const dynamic = 'force-dynamic';
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const HOURS = Array.from({ length: 33 }, (_, i) => `${String(5 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`); // 05:00 … 21:00

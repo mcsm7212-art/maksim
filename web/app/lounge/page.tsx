@@ -9,11 +9,11 @@ import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
 import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
 import { loungeFeed } from '@/lib/community';
-import { getLang, getT } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 import { isLive } from '@/lib/supabase/config';
 import { dateLabel } from '@/lib/time';
 
-export const metadata = { title: 'Pro Lounge' };
+export const generateMetadata = titled('Pro Lounge');
 export const dynamic = 'force-dynamic';
 const KINDS = { talk: 'Talk shop', help: 'Need a hand', handoff: 'Passing a job', idea: 'Ideas for the site' } as const;
 const STATUS = { planned: 'Planned', done: 'Done', later: 'Later' } as const;

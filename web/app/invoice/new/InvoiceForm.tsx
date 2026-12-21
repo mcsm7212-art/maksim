@@ -1,63 +1,153 @@
 'use client';
-import { useActionState, useMemo, useState } from 'react';
+import { useActionState, useEffect, useState } from 'react';
 import { useT } from '@/components/I18n';
 import { saveInvoice } from '../actions';
 import { sendKeeping } from '@/lib/keep-form';
+import { DUE_DAYS, INV_KINDS, invoiceSums, KIND_LABEL, lineCents, MAX_LINES, twoDecimals, type InvLine } from '@/lib/invoices';
+import { parseMoney, parseQty, usd } from '@/lib/money';
+import { DEAL_WHY, reviewDeal } from '@/lib/text-rules';
 
-export type Line = { kind: 'labor' | 'material' | 'fee' | 'discount'; description: string; qty: number; price: number };
-const money = (n: number) => '$' + n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+/** A line as typed: the quantity and the price stay text while typing ("12." is fine until the next key). */
+type Row = { kind: InvLine['kind']; description: string; qty: string; price: string };
 
-export default function InvoiceForm({ booking, id, initial, tax, notes, payment }: { booking: string; id?: string; initial: Line[]; tax: number; notes: string; payment: string }) {
+export default function InvoiceForm({ booking, id, rev, formKey, another, initial, tax, due, notes, payment, agreed, billedOther, written }: {
+  booking: string; id?: string; formKey?: string; another?: boolean; initial: InvLine[]; tax: number; due: number; notes: string; payment: string;
+  /** The draft's edit number when the form was opened: a save after a change made elsewhere is refused. */
+  rev?: number;
+  /** The job's agreed price (from its accepted quote) and what other sent invoices of the job already billed (cents). */
+  agreed: number | null; billedOther: number;
+  /** A draft's agreed price its lines were written for (null: none); undefined for a new invoice. */
+  written?: number | null;
+}) {
   const t = useT();
   const [state, action, pending] = useActionState(saveInvoice, undefined);
-  const [lines, setLines] = useState<Line[]>(initial);
-  const [rate, setRate] = useState(tax);
-  const set = (i: number, patch: Partial<Line>) => setLines(lines.map((l, k) => (k === i ? { ...l, ...patch } : l)));
-  const sums = useMemo(() => {
-    let sub = 0, mat = 0;
-    for (const l of lines) { const v = (Number(l.qty) || 0) * Math.abs(Number(l.price) || 0) * (l.kind === 'discount' ? -1 : 1); sub += v; if (l.kind === 'material') mat += v; }
-    const taxAmt = Math.round(mat * rate) / 100;
-    return { sub, tax: taxAmt, total: sub + taxAmt };
-  }, [lines, rate]);
+  // The draft's edit number and the save key as they were when the form was opened: a refresh of the page (the theme
+  // switch, a background update) brings newer ones but keeps the lines typed here, so a save still names the version
+  // these lines came from and is refused when a teammate or another tab changed the draft meanwhile.
+  const [rev0] = useState(rev); const [key0] = useState(formKey);
+  const changedHere = id != null && rev0 != null && rev != null && rev !== rev0;
+  // The agreed price the pro saw and wrote the lines for goes with the save: the database refuses a send when the job's
+  // price is another one now (a quote the client accepted meanwhile), and a saved draft keeps it. A draft opened again
+  // starts from the price it was written for; a newer price (the job's now, from a refresh of the page, or from the
+  // database's answer to a send) is shown with a warning, and counts only once the pro says the lines were checked: Save
+  // draft before that keeps the old price with the draft, so the draft still says so (Codex Part 6 review 9).
+  const [seen, setSeen] = useState(written !== undefined ? written : agreed);
+  const [latest, setLatest] = useState(agreed);
+  // the price still unchecked is the draft's own (it changed before this page was opened, after the draft was saved)
+  const [fromDraft, setFromDraft] = useState(written !== undefined && written !== agreed);
+  useEffect(() => { setLatest(agreed); }, [agreed]);
+  useEffect(() => { if (state && state.agreedNow !== undefined) setLatest(state.agreedNow); }, [state]);
+  const agreedMoved = seen !== latest;
+  // an empty line (another invoice for the job) starts without a price to type over
+  const [rows, setRows] = useState<Row[]>(initial.map((l) => ({ kind: l.kind, description: l.description, qty: String(l.qty), price: l.description || Number(l.price) ? Number(l.price).toFixed(2) : '' })));
+  const [rate, setRate] = useState(String(tax || 0));
+  const [note, setNote] = useState(notes); const [pay, setPay] = useState(payment);
+  const set = (i: number, patch: Partial<Row>) => setRows(rows.map((l, k) => (k === i ? { ...l, ...patch } : l)));
+  const add = (kind: InvLine['kind'], description = '') => setRows([...rows, { kind, description, qty: '1', price: '' }]);
+  // What each line says is wrong, as the server will say it: nothing is dropped or cut without a word.
+  const checks = rows.map((r) => {
+    const q = parseQty(r.qty), p = parseMoney(r.price), empty = !r.description.trim() && (!r.price.trim() || p === 0);
+    return {
+      empty, q, p,
+      badQty: !empty && (!(q > 0) || q > 1000 || !twoDecimals(q)),
+      // a line (quantity times price) as much as one line of a quote (0075), so an accepted quote's lines come over as
+      // they are (Codex Part 6 review 11); the line in cents as the database rounds it (Codex Part 6 review 12)
+      badPrice: !empty && (Number.isNaN(p) || p > 500000 || (q > 0 && Math.abs(lineCents({ kind: r.kind, qty: q, price: p })) > 50000000)),
+      noName: !r.description.trim() && p > 0,
+    };
+  });
+  const rateN = Number(rate.replace(',', '.') || 0);
+  const badRate = !Number.isFinite(rateN) || rateN < 0 || rateN > 15 || Math.abs(rateN * 1000 - Math.round(rateN * 1000)) > 1e-6;
+  const lines = rows.map((r, i) => ({ ...r, q: checks[i].q, p: checks[i].p })).filter((_, i) => !checks[i].empty && !checks[i].badQty && !checks[i].badPrice);
+  const sums = invoiceSums(lines.map((l) => ({ kind: l.kind, qty: l.q, price: l.p })), badRate ? 0 : rateN);
+  const items = JSON.stringify(rows.map((r, i) => ({ kind: r.kind, description: r.description.trim(), qty: checks[i].q, price: checks[i].p })).filter((_, i) => !checks[i].empty));
+  const why = checks.some((c) => c.badQty) ? 'Check the quantities: more than 0, at most 1,000, with up to 2 decimals (like 1.5).'
+    : checks.some((c) => c.badPrice) ? 'Check the prices: dollars and cents (like 12.50), at most $500,000 a line.'
+    : checks.some((c) => c.noName) ? 'A line has a price but no description. Describe it or remove it.'
+    : badRate ? 'Sales tax is a percent from 0 to 15, like 9.375.'
+    : checks.every((c) => c.empty) ? 'Add at least one line.' : '';
+  // Same check as the database (0078): an invoice cannot offer anything for a review or limit reviews.
+  const deal = reviewDeal([note, pay, ...rows.map((r) => r.description)].join('\n'));
+  const over = latest != null ? billedOther + sums.sub - Math.round(latest * 100) : 0;
   return (
     <form action={action} onSubmit={(e) => sendKeeping(e, action)} className="list">
       <input type="hidden" name="booking" value={booking} />
       {id && <input type="hidden" name="id" value={id} />}
-      <input type="hidden" name="items" value={JSON.stringify(lines)} />
+      {id && rev0 != null && <input type="hidden" name="rev" value={rev0} />}
+      {another && <input type="hidden" name="another" value="1" />}
+      {key0 && <input type="hidden" name="key" value={key0} />}
+      {/* the agreed price the lines were written for: sending is refused when a quote accepted meanwhile changed it */}
+      <input type="hidden" name="agreed" value={seen != null ? seen.toFixed(2) : ''} />
+      {changedHere && (
+        <div className="note" role="alert">
+          ⚠ {t('This draft was changed in another tab or by a teammate after you opened it. Saving here would overwrite their changes, so it is refused: open the draft again to see it as it is now (what you typed here is not kept).')}{' '}
+          <button type="button" className="btn ghost sm" onClick={() => window.location.reload()}>{t('Open the draft again')}</button>
+        </div>
+      )}
+      <input type="hidden" name="items" value={items} />
+      {agreedMoved && <div className="note" role="alert">⚠ {fromDraft
+        ? (latest != null && seen != null
+          ? t('The agreed price changed to {now} after this draft was saved (it was {was}). Check the lines before sending.', { now: usd(latest), was: usd(seen) })
+          : t('The agreed price of the job changed after this draft was saved. Check the lines before sending.'))
+        : (latest != null && seen != null
+          ? t('The agreed price of the job changed while this page was open: it is {now} now (it was {was}). Check the lines against it before sending.', { now: usd(latest), was: usd(seen) })
+          : t('The agreed price of the job changed while this page was open. Check the lines against it before sending.'))}{' '}
+        <button type="button" className="btn ghost sm" onClick={() => { setSeen(latest); setFromDraft(false); }}>{t('I checked the lines against the new price')}</button></div>}
       <div className="card formcard">
-        <h3 style={{ margin: 0 }}>{t('Lines')}</h3>
-        {lines.map((l, i) => (
-          <div key={i} className="invline">
-            <select className="inp" value={l.kind} onChange={(e) => set(i, { kind: e.target.value as Line['kind'] })} aria-label={t('Type')}>
-              {(['labor', 'material', 'fee', 'discount'] as const).map((k) => <option key={k} value={k}>{t(k === 'labor' ? 'Labor' : k === 'material' ? 'Material' : k === 'fee' ? 'Fee' : 'Discount / credit')}</option>)}
-            </select>
-            <input className="inp" value={l.description} onChange={(e) => set(i, { description: e.target.value })} placeholder={t('Description')} maxLength={140} aria-label={t('Description')} />
-            <input className="inp" type="number" min={0.25} step={0.25} value={l.qty} onChange={(e) => set(i, { qty: Number(e.target.value) })} aria-label={t('Qty')} />
-            <input className="inp" type="number" min={0} step={0.01} value={l.price} onChange={(e) => set(i, { price: Number(e.target.value) })} aria-label={t('Price')} />
-            <button type="button" className="btn ghost sm" onClick={() => setLines(lines.filter((_, k) => k !== i))} aria-label={t('Remove')}>✕</button>
+        <h2 style={{ margin: 0, fontSize: 18 }}>{t('Lines')}</h2>
+        {rows.map((l, i) => (
+          <div key={i} className="lnrow">
+            <div className="invline">
+              <select className="inp" value={l.kind} onChange={(e) => set(i, { kind: e.target.value as InvLine['kind'] })} aria-label={t('Type')}>
+                {INV_KINDS.map((k) => <option key={k} value={k}>{t(KIND_LABEL[k])}</option>)}
+              </select>
+              <input className="inp" value={l.description} onChange={(e) => set(i, { description: e.target.value })} placeholder={t('Description')} maxLength={120} aria-label={t('Description')} aria-invalid={checks[i].noName || undefined} lang="en" />
+              {/* quantity and price are read whole, never cut: the start of a pasted "$1,250.50   $200" is a sum too (Codex Part 6 review 17) */}
+              <input className="inp" inputMode="decimal" autoComplete="off" value={l.qty} onChange={(e) => set(i, { qty: e.target.value })} aria-label={t('Qty')} aria-invalid={checks[i].badQty || undefined} />
+              <input className="inp" inputMode="decimal" autoComplete="off" value={l.price} onChange={(e) => set(i, { price: e.target.value })} placeholder="$" aria-label={t('Price')} aria-invalid={checks[i].badPrice || undefined} />
+              <button type="button" className="btn ghost sm" onClick={() => setRows(rows.length > 1 ? rows.filter((_, k) => k !== i) : [{ kind: 'labor', description: '', qty: '1', price: '' }])} aria-label={t('Remove')}>✕</button>
+            </div>
+            {checks[i].badQty && <span className="err xs" role="alert">{t('Quantity: more than 0, at most 1,000, like 1.5.')}</span>}
+            {checks[i].badPrice && <span className="err xs" role="alert">{t('Type the price like 12.50.')}</span>}
+            {checks[i].noName && <span className="err xs" role="alert">{t('Describe this line: the client needs to see what the price is for.')}</span>}
           </div>
         ))}
         <div className="chips">
-          <button type="button" className="btn ghost sm" onClick={() => setLines([...lines, { kind: 'labor', description: '', qty: 1, price: 0 }])}>+ {t('Labor')}</button>
-          <button type="button" className="btn ghost sm" onClick={() => setLines([...lines, { kind: 'material', description: '', qty: 1, price: 0 }])}>+ {t('Material')}</button>
-          <button type="button" className="btn ghost sm" onClick={() => setLines([...lines, { kind: 'discount', description: t('Trip fee credit'), qty: 1, price: 0 }])}>+ {t('Discount / credit')}</button>
+          <button type="button" className="btn ghost sm" disabled={rows.length >= MAX_LINES} onClick={() => add('labor')}>+ {t('Labor')}</button>
+          <button type="button" className="btn ghost sm" disabled={rows.length >= MAX_LINES} onClick={() => add('material')}>+ {t('Material')}</button>
+          <button type="button" className="btn ghost sm" disabled={rows.length >= MAX_LINES} onClick={() => add('fee')}>+ {t('Fee')}</button>
+          <button type="button" className="btn ghost sm" disabled={rows.length >= MAX_LINES} onClick={() => add('discount', 'Trip fee credit')}>+ {t('Discount / credit')}</button>
         </div>
-        <label className="f" style={{ maxWidth: 260 }}>{t('Sales tax on materials, %')}<input className="inp" type="number" name="tax_rate" min={0} max={15} step={0.001} value={rate} onChange={(e) => setRate(Number(e.target.value))} /></label>
+        {rows.length >= MAX_LINES && <span className="mu xs">{t('An invoice can have at most 40 lines.')}</span>}
+        <label className="f" style={{ maxWidth: 260 }}>{t('Sales tax on materials, %')}<input className="inp" name="tax_rate" inputMode="decimal" autoComplete="off" value={rate} onChange={(e) => setRate(e.target.value)} aria-invalid={badRate || undefined} aria-describedby="tax-help" /></label>
+        {/* The rate depends on the city and district of the job: the state tax office (CDTFA) finds it by address. */}
+        <span className="mu xs" id="tax-help" style={{ marginTop: -4 }}>{t('The rate depends on the job address.')} <a href="https://maps.cdtfa.ca.gov/" target="_blank" rel="noreferrer">{t('Find it on the state tax site (CDTFA)')} ↗</a></span>
         <div className="brk">
-          <div><span>{t('Subtotal')}</span><b>{money(sums.sub)}</b></div>
-          <div><span>{t('Tax')}</span><b>{money(sums.tax)}</b></div>
-          <div><span><b>{t('Total')}</b></span><b>{money(sums.total)}</b></div>
+          <div><span>{t('Subtotal')}</span><b>{usd(sums.sub / 100)}</b></div>
+          <div><span>{t('Tax')}</span><b>{usd(sums.tax / 100)}</b></div>
+          <div><span><b>{t('Total')}</b></span><b>{usd(sums.total / 100)}</b></div>
         </div>
+        {latest != null && (over > 0
+          ? <span className="qwarn sm" role="status">⚠ {t('This is {over} above the agreed price of {agreed}. Send a change quote first, or explain the difference in the notes: the client will see it on the bill.', { over: usd(over / 100), agreed: usd(latest) })}</span>
+          : <span className="mu sm">{t('Agreed price of the job: {agreed} (before tax).', { agreed: usd(latest) })}</span>)}
       </div>
       <div className="card formcard">
-        <label className="f">{t('How the client can pay')}<textarea className="inp" name="payment" defaultValue={payment} maxLength={500} placeholder={t('E.g. Zelle to (650) 555-0100, or card link, or check payable to …')} style={{ minHeight: 70 }} /></label>
-        <label className="f">{t('Notes for the client')}<textarea className="inp" name="notes" defaultValue={notes} maxLength={1000} placeholder={t('Warranty, what was done, recommendations')} style={{ minHeight: 70 }} /></label>
+        <label className="f" style={{ maxWidth: 320 }}>{t('When is it due?')}
+          <select className="inp" name="due" defaultValue={String(due)}>
+            {DUE_DAYS.map((d) => <option key={d} value={d}>{d ? t('{n} days after it is sent', { n: d }) : t('When the client gets it')}</option>)}
+          </select>
+        </label>
+        <label className="f">{t('How the client can pay')}<textarea className="inp" name="payment" value={pay} onChange={(e) => setPay(e.target.value)} maxLength={500} placeholder={t('E.g. Zelle to (650) 555-0100, or card link, or check payable to …')} style={{ minHeight: 70 }} lang="en" /></label>
+        <label className="f">{t('Notes for the client')}<textarea className="inp" name="notes" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder={t('Warranty, what was done, recommendations')} style={{ minHeight: 70 }} lang="en" /></label>
       </div>
       {state?.error && <div className="err" role="alert">{t(state.error)}</div>}
+      {deal && <div className="err" role="alert">{t(DEAL_WHY[deal])}</div>}
+      {why && <span className="err xs" role="status">{t(why)}</span>}
       <div className="chips">
-        <button className="btn" name="send" value="1" disabled={pending}>{t('Send to client')}</button>
-        <button className="btn ghost" disabled={pending}>{t('Save draft')}</button>
+        <button className="btn" name="send" value="1" disabled={pending || Boolean(why) || Boolean(deal)}>{t('Send to client')}</button>
+        <button className="btn ghost" disabled={pending || Boolean(why) || Boolean(deal)}>{t('Save draft')}</button>
       </div>
+      <span className="mu xs">{t('A sent invoice cannot be changed: to correct it, void it and send a new one.')}</span>
       <span className="mu xs">{t('NovaFides does not take payments. The client pays you directly; mark the invoice paid when the money arrives.')}</span>
     </form>
   );

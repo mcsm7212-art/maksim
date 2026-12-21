@@ -9,12 +9,12 @@ import { addHelper, addTip, deleteTip, removeHelper, saveHelperNote, voteTip } f
 import { setColleagueChat, toggleColleague } from '@/app/account/work/actions';
 import { getMe } from '@/lib/auth';
 import { tradeLabel, type Trade } from '@/lib/catalog';
-import { getLang, getT } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 import { closedToMe, friendsFeed, myFriends, type Friend } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
-export const metadata = { title: 'My pro friends', robots: { index: false } };
+export const generateMetadata = titled('My pro friends', { robots: { index: false } });
 export const dynamic = 'force-dynamic';
 
 /** The pro's own corner: avatar, friends (who is online), friend requests, a feed and photos that only friends see. */

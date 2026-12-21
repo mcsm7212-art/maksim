@@ -5,10 +5,10 @@ import Figure from '@/components/Figure';
 import { tradeLabel } from '@/lib/catalog';
 import { getMe } from '@/lib/auth';
 import { getPro } from '@/lib/data';
-import { getT } from '@/lib/i18n';
+import { getT, titled } from '@/lib/i18n';
 import { addOutsideReview } from './actions';
 
-export const metadata = { title: 'Confirm a past job', robots: { index: false } };
+export const generateMetadata = titled('Confirm a past job', { robots: { index: false } });
 export const dynamic = 'force-dynamic';
 
 /** The link a pro gives to people they worked for before NovaFides: "Confirm the job and leave a review". */

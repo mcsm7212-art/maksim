@@ -7,14 +7,14 @@ import PrintButton from '@/components/PrintButton';
 import ShareLink from '@/components/ShareLink';
 import { getMe } from '@/lib/auth';
 import { serviceById } from '@/lib/catalog';
-import { getLang, getT } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
 import { addReminder, deleteReminder, doneReminder, quickReminder } from './actions';
 
-export const metadata = { title: 'My home' };
+export const generateMetadata = titled('My home');
 export const dynamic = 'force-dynamic';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */

@@ -1,5 +1,5 @@
-import { getT } from '@/lib/i18n';
-export const metadata = { title: 'Rules' };
+import { getT, titled } from '@/lib/i18n';
+export const generateMetadata = titled('Rules');
 export default async function Rules() {
   const tr = await getT();
   return (
@@ -7,7 +7,7 @@ export default async function Rules() {
       <div className="eyebrow">{tr("How NovaFides works")}</div><h2>{tr("Rules for clients and pros")}</h2>
       <h3>{tr("You choose who gets your request")}</h3><p className="mu">{tr("You see every pro, compare them and can ask up to three at once: each pro sees how many got the same request. Nobody else receives it, and the job goes to the one pro you choose. We never sell leads. Pros never pay per lead: when paid plans start, it will be one simple flat subscription.")}</p>
       <h3>{tr("What we check")}</h3><p className="mu">{tr("Each pro page shows what NovaFides checked and when. A new pro is shown right away with the label “New · not checked yet” until we review the profile; the page then lists what we checked (ID, license, insurance) with the date. A CSLB license is shown only after we check it in the official CSLB database; until then the pro takes only jobs under $1,000 total (labor and materials), with no permit. One person, one profile. Deleting a profile does not erase its reviews.")}</p>
-      <h3 id="reviews">{tr("Reviews")}</h3><p className="mu">{tr("Only clients with a finished booking can review. You rate five skills: punctuality, workmanship, cleanliness, communication and pricing transparency. Honest negative reviews are never removed. Pros may post one calm public reply of up to 600 characters. Reviews that are fake, abusive or not about the job can be reported to a moderator.")}</p>
+      <h3 id="reviews">{tr("Reviews")}</h3><p className="mu">{tr("Only clients with a finished job they confirmed can review, once per job. You choose an overall star rating; rating the five skills (punctuality, workmanship, cleanliness, communication and pricing transparency) is optional. Honest negative reviews are never removed. Pros may post one calm public reply of up to 600 characters, shown with its date. Reviews that are fake, abusive or not about the job can be reported to a moderator.")}</p>
       <h3 id="client-ratings">{tr("Pros rate clients too, privately")}</h3><p className="mu">{tr("After a finished job the pro rates the client on three points: kept agreements, access to the work area and payment. These ratings are never shown on public pages. The client's review of the pro is published once the pro has rated the client, or 14 days after the review was written, whichever comes first, so neither side writes in answer to the other.")}</p>
       <h3>{tr("How the rating works")}</h3>
       <ul className="mu" style={{ lineHeight: 1.6 }}>
@@ -17,6 +17,7 @@ export default async function Rules() {
         <li>{tr("If an author praises one pro and gives very low marks to several others that everyone else rates well, their reviews do not count until a moderator checks them.")}</li>
         <li>{tr("A low review where the problem was resolved with the pro counts 50%.")}</li>
         <li>{tr("Such reviews are shown in a separate section with the reason. A person makes the final decision.")}</li>
+        <li>{tr("The star average shows once three reviews count in it. Before that, a page shows how many reviews there are.")}</li>
         <li>{tr("Search order uses a cautious score: a pro with one 5-star review does not jump ahead of a pro with forty 4.9 reviews.")}</li>
         <li>{tr("Readers can mark a review as helpful.")}</li>
       </ul>

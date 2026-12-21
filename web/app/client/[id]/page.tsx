@@ -2,14 +2,14 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import ProjectCard from '@/components/ProjectCard';
 import { getMe } from '@/lib/auth';
-import { getLang, getT } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 import { listProjects } from '@/lib/projects';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
 import { deleteProject } from '@/app/projects/actions';
 
-export const metadata = { title: 'Client' };
+export const generateMetadata = titled('Client');
 export const dynamic = 'force-dynamic';
 
 /** A client's public card: first name + last initial, member since, finished jobs (count), confirmed projects, questions. No contacts or address. */

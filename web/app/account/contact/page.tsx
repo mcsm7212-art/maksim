@@ -1,12 +1,12 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
-import { getT } from '@/lib/i18n';
+import { getT, titled } from '@/lib/i18n';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { setEmail, setQuiet, unblock } from './actions';
 
-export const metadata = { title: 'Who can contact me', robots: { index: false } };
+export const generateMetadata = titled('Who can contact me', { robots: { index: false } });
 export const dynamic = 'force-dynamic';
 const H = (h: number) => `${h % 12 || 12}:00 ${h < 12 ? 'AM' : 'PM'}`;
 
@@ -47,7 +47,7 @@ export default async function Contact() {
       </form>
       <form action={setQuiet} className="card formcard" style={{ marginBottom: 18 }}>
         <b>🌙 {tr('Quiet hours')}{quiet ? `: ${H(p!.quiet_from!)} – ${H(p!.quiet_to!)}` : `: ${tr('off')}`}</b>
-        <span className="mu sm">{tr('No emails between these hours (Bay Area time). The notification still waits for you on the site.')}</span>
+        <span className="mu sm">{tr('No emails between these hours (Bay Area time). What comes in meanwhile arrives in one email when they end, and waits for you on the site.')}</span>
         <div className="chips" style={{ alignItems: 'center' }}>
           <select className="inp" name="from" defaultValue={quiet ? String(p!.quiet_from) : '21'} aria-label={tr('From')} style={{ width: 'auto' }}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{H(h)}</option>)}</select>
           <span className="mu">–</span>

@@ -33,8 +33,8 @@ export async function startChat(f: FormData) {
 export async function sendMessage(f: FormData) {
   const me = await getMe(); if (!me) redirect('/login?next=/messages');
   const id = String(f.get('id') ?? ''), body = String(f.get('body') ?? '').trim().slice(0, 4000);
-  const { ownPhotoUrl } = await import('@/lib/photos');
-  const photos = f.getAll('photo_url').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 6);
+  const { ownPhotoUrl, ownChatPhoto } = await import('@/lib/photos');
+  const photos = f.getAll('photo_url').map(String).filter((u) => ownChatPhoto(u, me.id) || ownPhotoUrl(u, me.id)).slice(0, 6);
   if (!body && !photos.length) return {};
   const sb = await supabaseServer();
   // A client without a name (sign-in asks none) gives it with the first message.
@@ -43,6 +43,8 @@ export async function sendMessage(f: FormData) {
   const rows = photos.length ? photos.map((photo_url, i) => ({ conversation_id: id, sender_id: me.id, body: i === 0 ? body : '', photo_url })) : [{ conversation_id: id, sender_id: me.id, body }];
   const { error } = await sb.from('messages').insert(rows);
   revalidatePath(`/messages/${id}`);
+  const deal = (await import('@/lib/text-rules')).dealError(error?.message);
+  if (deal) return { error: deal };
   if (error) return { error: error.message.startsWith('colleague chat closed') ? 'This pro does not take messages from colleagues right now.' : error.message.startsWith('neighbor chat closed') ? 'This neighbor is no longer available for chat.' : error.message.includes('not accepting messages') ? 'This person is not accepting messages right now.' : 'Could not send. Please try again.' };
   return {};
 }
@@ -138,6 +140,8 @@ export async function askHelp(f: FormData) {
   const note = String(f.get('note') ?? '').trim().slice(0, 600);
   if (note.length < 5) redirect(`${back}?help=short#help`);
   const sb = await supabaseServer();
+  // Without a contractor license nobody may be hired to help on the job (California B&P 7048): pass the job to a colleague instead.
+  if (!(await sb.rpc('pro_license_no', { p: me.id })).data) redirect(`${back}?help=license#help`);
   const target = await chatWith(sb, me.id, String(f.get('to') ?? ''));
   if (target && typeof target === 'object') redirect(`${back}?help=closed#help`);
   if (!target || target === conv) redirect(`${back}?help=pick#help`);

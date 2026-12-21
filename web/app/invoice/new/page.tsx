@@ -1,43 +1,93 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { randomUUID } from 'crypto';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { serviceById } from '@/lib/catalog';
-import { getLang, getT } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
+import { quoteLines, type InvLine } from '@/lib/invoices';
+import { usd } from '@/lib/money';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import InvoiceForm, { type Line } from './InvoiceForm';
+import { dateLabel } from '@/lib/time';
+import InvoiceForm from './InvoiceForm';
 
-export const metadata = { title: 'Invoice' };
+export const generateMetadata = titled('Invoice');
+const STATUS: Record<string, string> = { draft: 'Draft', sent: 'Awaiting payment', paid: 'Paid', void: 'Void' };
 
-export default async function NewInvoice({ searchParams }: { searchParams: Promise<{ booking?: string; edit?: string }> }) {
+export default async function NewInvoice({ searchParams }: { searchParams: Promise<{ booking?: string; edit?: string; another?: string }> }) {
   const tr = await getT(); const lang = await getLang();
-  if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('Invoice')}</h2><p className="mu">{tr('Demo mode.')}</p></div></section>;
+  if (!isLive()) return <section className="sec pad"><div className="in"><h1>{tr('Invoice')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const sp = await searchParams;
   // After sign-in, back to the same job's invoice or the same draft (not the account page).
   const me = await getMe();
   if (!me) { const q = sp.edit ? `?edit=${encodeURIComponent(sp.edit)}` : sp.booking ? `?booking=${encodeURIComponent(sp.booking)}` : ''; redirect(`/login?next=${encodeURIComponent(`/invoice/new${q}`)}`); }
   const sb = await supabaseServer();
-  let inv: Record<string, any> | null = null; // eslint-disable-line @typescript-eslint/no-explicit-any
+  let inv: Record<string, any> | null = null;
   if (sp.edit) {
     inv = (await sb.from('invoices').select('*').eq('id', sp.edit).maybeSingle()).data;
     if (!inv) notFound();
     if (inv.status !== 'draft') redirect(`/invoice/${inv.id}`);
   }
   const bookingId = inv?.booking_id ?? sp.booking;
-  const { data: b } = await sb.from('bookings').select('id, service_id, price_estimate, address, client:profiles!bookings_client_id_fkey(full_name)').eq('id', bookingId ?? '').maybeSingle();
+  const { data: b } = await sb.from('bookings').select('id, company_id, service_id, price_estimate, quote_id, address, starts_at, client:profiles!bookings_client_id_fkey(full_name)').eq('id', bookingId ?? '').maybeSingle();
   if (!b) notFound();
-  const { data: last } = await sb.from('invoices').select('payment_instructions, tax_rate').eq('created_by', me.id).order('created_at', { ascending: false }).limit(1).maybeSingle();
-  const name = svcName(serviceById(b.service_id ?? ''), lang) || tr('Estimate visit');
-  const initial: Line[] = inv?.items ?? [{ kind: 'labor', description: name, qty: 1, price: Number(b.price_estimate ?? 0) }];
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [{ data: jobInvs }, { data: acc }, { data: last }] = await Promise.all([
+    sb.from('invoices').select('id, number, status, total, subtotal, created_at').eq('booking_id', b.id).neq('status', 'void').order('created_at', { ascending: false }),
+    // The job's price as agreed: the newest accepted quote (an accepted change replaces the earlier price and lines).
+    sb.from('quotes').select('title, lines, total').eq('booking_id', b.id).eq('status', 'accepted').order('decided_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle(),
+    // How to pay and the tax rate come from this author's last invoice of the same side: the same company's jobs, or
+    // their own jobs (a pro's own Zelle never lands on a company's invoice, nor one company's on another's).
+    (b.company_id ? sb.from('invoices').select('payment_instructions, tax_rate').eq('company_id', b.company_id)
+      : sb.from('invoices').select('payment_instructions, tax_rate').is('company_id', null))
+      .eq('created_by', me.id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  const others = (jobInvs ?? []).filter((x: any) => x.id !== inv?.id);
+  const svc = serviceById(b.service_id ?? '');
+  const title: string = (acc as any)?.title || svcName(svc, lang) || tr('Service visit');
   const client = (b as any).client?.full_name || tr('Client');
+  const head = (
+    <>
+      <div className="eyebrow"><Link href={`/orders/${b.id}`}>{tr('Order')}</Link> · {tr('Invoice')}</div>
+      <h1>{inv ? tr('Edit invoice {n}', { n: inv.number }) : tr('New invoice')}</h1>
+      <p className="mu sm"><span lang="en">{title}</span> · {client}{b.starts_at ? ` · ${tr('Visit')}: ${dateLabel(b.starts_at, lang)}` : ''}{b.address ? ` · ${b.address}` : ''}</p>
+    </>
+  );
+  // One invoice per job: a job that has one shows it; a second one only when the pro means it.
+  if (!inv && others.length && sp.another !== '1') {
+    return (
+      <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
+        {head}
+        <div className="card formcard">
+          <b>{tr(others.length === 1 ? 'This job already has an invoice:' : 'This job already has invoices:')}</b>
+          <ul className="list" style={{ margin: 0, paddingLeft: 18 }}>
+            {others.map((x: any) => <li key={x.id}><Link href={`/invoice/${x.id}`}>{tr('Invoice')} {x.number}</Link> · {usd(Number(x.total))} · {tr(STATUS[x.status] ?? x.status)}</li>)}
+          </ul>
+          <span className="mu sm">{tr('To change a sent invoice, void it and send a new one. A second invoice is for separate work on the same job.')}</span>
+          <div className="chips"><Link className="btn ghost sm" href={`/invoice/new?booking=${b.id}&another=1`}>{tr('Add another invoice for this job')}</Link></div>
+        </div>
+      </div></section>
+    );
+  }
+  // A new invoice starts from what was agreed: the accepted quote's lines (one "Service visit" line only without a quote).
+  // Another invoice for the same job is for separate work: it starts with one empty line (the agreed work is billed).
+  const fromQuote = (acc as any)?.lines?.length ? quoteLines((acc as any).lines) : [];
+  const initial: InvLine[] = inv?.items ?? (others.length ? [{ kind: 'labor', description: '', qty: 1, price: 0 }]
+    : fromQuote.length ? fromQuote : [{ kind: 'labor', description: svc?.name ?? 'Service visit', qty: 1, price: Number(b.price_estimate ?? 0) }]);
+  // The agreed price counts only when it came from an accepted quote (a request's "from" price is an estimate).
+  const agreed = b.quote_id && b.price_estimate != null ? Number(b.price_estimate) : null;
+  const billedOther = others.filter((x: any) => x.status === 'sent' || x.status === 'paid').reduce((s: number, x: any) => s + Math.round(Number(x.subtotal) * 100), 0);
+  // A draft keeps the agreed price its lines were written for (none: the page that wrote it showed none). The form starts
+  // from it and says so when the job's agreed price is another one now (Codex Part 6 review 9).
+  const written = inv ? (inv.agreed != null ? Number(inv.agreed) : null) : undefined;
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
-      <div className="eyebrow"><Link href="/account">{tr('My account')}</Link> · {tr('Invoice')}</div>
-      <h2>{inv ? tr('Edit invoice {n}', { n: inv.number }) : tr('New invoice')}</h2>
-      <p className="mu sm">{name} · {client} · {b.address}</p>
-      <InvoiceForm booking={b.id} id={inv?.id} initial={initial} tax={Number(inv?.tax_rate ?? last?.tax_rate ?? 0)} notes={inv?.notes ?? ''} payment={inv?.payment_instructions ?? last?.payment_instructions ?? ''} />
+      {head}
+      <InvoiceForm booking={b.id} id={inv?.id} rev={inv?.rev ?? undefined} formKey={inv ? undefined : randomUUID()} another={!inv && others.length > 0} initial={initial}
+        tax={Number(inv ? inv.tax_rate : last?.tax_rate ?? 0)} due={Number(inv?.due_days ?? 0)}
+        notes={inv?.notes ?? ''} payment={inv ? inv.payment_instructions ?? '' : last?.payment_instructions ?? ''}
+        agreed={agreed} billedOther={billedOther} written={written} />
     </div></section>
   );
 }

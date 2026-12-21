@@ -6,11 +6,11 @@ import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
 import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
 import { listQuestions } from '@/lib/community';
-import { getLang, getT } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 import { isLive } from '@/lib/supabase/config';
 import { dateLabel } from '@/lib/time';
 
-export const metadata = { title: 'Ask the pros' };
+export const generateMetadata = titled('Ask the pros');
 export const dynamic = 'force-dynamic';
 
 export default async function Questions({ searchParams }: { searchParams: Promise<{ trade?: string; show?: string; q?: string }> }) {
