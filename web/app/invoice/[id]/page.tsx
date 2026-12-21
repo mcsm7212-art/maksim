@@ -119,11 +119,13 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
         <div className="invtable" tabIndex={0} role="region" aria-label={tr('Invoice lines')}>
           <table>
             <caption className="sr-only">{tr('Invoice lines')}</caption>
-            <thead><tr><th scope="col">{tr('Description')}</th><th scope="col" className="r">{tr('Qty')}</th><th scope="col" className="r">{tr('Price')}</th><th scope="col" className="r">{tr('Amount')}</th></tr></thead>
+            <thead><tr><th scope="col">{tr('Description')}</th><th scope="col" className="r qp">{tr('Qty')}</th><th scope="col" className="r qp">{tr('Price')}</th><th scope="col" className="r">{tr('Amount')}</th></tr></thead>
             <tbody>
+              {/* On a phone the quantity and price go under the description ("0.5 × $2.01") and the amount stays on the right,
+                  so no column is hidden sideways (globals.css .invtable) */}
               {(i.items as any[]).map((l, k) => (
-                <tr key={k}><td><span lang="en">{l.description}</span><br /><span className="mu xs">{tr(KIND_LABEL[l.kind as InvKind] ?? 'Fee')}</span></td>
-                  <td className="r">{Number(l.qty)}</td><td className="r">{usd(Math.abs(Number(l.price)))}</td><td className="r">{usd(lineCents(l) / 100)}</td></tr>
+                <tr key={k}><td><span lang="en">{l.description}</span><br /><span className="mu xs">{tr(KIND_LABEL[l.kind as InvKind] ?? 'Fee')}<span className="invqp"> · {Number(l.qty)} × {usd(Math.abs(Number(l.price)))}</span></span></td>
+                  <td className="r qp">{Number(l.qty)}</td><td className="r qp">{usd(Math.abs(Number(l.price)))}</td><td className="r">{usd(lineCents(l) / 100)}</td></tr>
               ))}
             </tbody>
           </table>

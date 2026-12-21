@@ -54,14 +54,21 @@ export async function sendQuote(_p: S, f: FormData): Promise<S> {
   // The send's own key (QuoteForm makes one per "Send quote"): the same send twice makes one quote (Codex Part 6 review 31).
   const submitKey = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(str(f, 'key')) ? str(f, 'key') : null;
   // The same send again (a page reloaded meanwhile, or another tab that sent this draft first) whose quote is already made:
-  // "Quote sent." before any other check, also when another quote was opened in the chat since (Codex Part 6 review 41).
-  if (submitKey) {
-    const { data: made } = await sb.from('quotes').select('id, booking_id').eq('conversation_id', conv).eq('pro_id', me.id).eq('submit_key', submitKey).limit(1);
-    if ((made ?? []).length) {
-      revalidatePath(`/messages/${conv}`); if (made![0].booking_id) revalidatePath(`/orders/${made![0].booking_id}`);
-      return { ok: 'Quote sent.' };
-    }
-  }
+  // "Quote sent." before any other check, also when another quote was opened in the chat since (Codex Part 6 review 41),
+  // and again before the question "new version or another job?" below, for a quote that another tab made with this key
+  // while this send was on its way between the two reads (Codex Part 6 review 42).
+  // (a read that fails says neither: "try again", and the form keeps this send's key, so the database gives back the quote
+  // if it was made after all (Codex Part 6 review 43))
+  const alreadySent = async (): Promise<S | null> => {
+    if (!submitKey) return null;
+    const { data: made, error: readErr } = await sb.from('quotes').select('id, booking_id').eq('conversation_id', conv).eq('pro_id', me.id).eq('submit_key', submitKey).limit(1);
+    if (readErr) return { error: 'Could not send. Please try again.' };
+    if (!(made ?? []).length) return null;
+    revalidatePath(`/messages/${conv}`); if (made![0].booking_id) revalidatePath(`/orders/${made![0].booking_id}`);
+    return { ok: 'Quote sent.' };
+  };
+  const sentBefore = await alreadySent();
+  if (sentBefore) return sentBefore;
   const kinds = f.getAll('kind').map(String), labels = f.getAll('label').map(String), amounts = f.getAll('amount').map(String);
   // Amounts are read like money ("12.50" and "12,50" are $12.50); nothing with a price is dropped without a word.
   const rows = kinds.map((k, i) => ({ kind: (k in LINE_KINDS ? k : 'other') as QuoteLine['kind'], label: (labels[i] ?? '').trim().slice(0, 80), amount: parseMoney(amounts[i] ?? '') }));
@@ -89,8 +96,11 @@ export async function sendQuote(_p: S, f: FormData): Promise<S> {
   if (!booking && !rep) {
     let others = sb.from('quotes').select('id').eq('conversation_id', conv).eq('status', 'sent').is('booking_id', null);
     if (submitKey) others = others.or(`submit_key.is.null,submit_key.neq.${submitKey}`);
-    const { data: open } = await others.limit(1);
-    if ((open ?? []).length) return { error: 'Choose whether this is a new version of the open quote or another job.' };
+    const { data: open, error: openErr } = await others.limit(1);
+    // (a read that fails is not "no other open quote": a quote never goes out as another job without the pro choosing,
+    // Codex Part 6 review 43)
+    if (openErr) return (await alreadySent()) ?? { error: 'Could not send. Please try again.' };
+    if ((open ?? []).length) return (await alreadySent()) ?? { error: 'Choose whether this is a new version of the open quote or another job.' };
   }
   const { error } = await sb.rpc('send_quote', { conv, title, lines, includes: str(f, 'includes') || null, notes: str(f, 'notes') || null,
     valid_until: validUntil, service, booking, dur: str(f, 'duration', 60) || null,

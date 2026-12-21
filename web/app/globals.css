@@ -57,6 +57,8 @@ h1,h2,h3{font-family:var(--fd);letter-spacing:-.02em;text-wrap:balance}
 .inp{width:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 13px;color:var(--ink)}
 .inp:focus{outline:none;border-color:var(--cu)}
 textarea.inp{min-height:96px;resize:vertical}
+/* the quote form's two boxes show their whole example text in each language: 4 lines on the narrowest phones (Codex Part 6 review 43) */
+@media (max-width:374px){.quoteform textarea.inp{min-height:118px}}
 /* Sign-in: 16px+ so an iPhone does not zoom the page; the code field is big and easy to read */
 .login-inp{font-size:17px}.login-code{font-size:24px;letter-spacing:.3em;font-variant-numeric:tabular-nums}
 .login-last{display:flex;flex-direction:column;gap:8px;align-items:stretch}
@@ -598,7 +600,10 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .invsum{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border:1px solid var(--line);border-radius:12px}
 .invbig{font-size:28px;line-height:1.1;font-variant-numeric:tabular-nums}
 .invtable{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
-.invtable table{min-width:420px}
+.invtable td:first-child{overflow-wrap:anywhere}
+.invtable .invqp{display:none}
+/* a phone: quantity and price under the description, the amount on the right; every column fits, nothing waits sideways */
+@media (max-width:480px){.invtable .qp{display:none}.invtable .invqp{display:inline}}
 .confirmstep{display:flex;flex-direction:column;gap:8px;padding:10px 12px;flex-basis:100%}
 .confirmstep b:focus{outline:none}
 .invcheck{display:flex;gap:8px;align-items:center;flex-basis:100%;min-height:44px}.invcheck input{width:20px;height:20px;flex:none;margin:0}
