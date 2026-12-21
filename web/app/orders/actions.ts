@@ -51,6 +51,17 @@ export async function sendQuote(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const conv = str(f, 'conv');
   const { me, sb } = await who(`/messages/${conv}`);
+  // The send's own key (QuoteForm makes one per "Send quote"): the same send twice makes one quote (Codex Part 6 review 31).
+  const submitKey = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(str(f, 'key')) ? str(f, 'key') : null;
+  // The same send again (a page reloaded meanwhile, or another tab that sent this draft first) whose quote is already made:
+  // "Quote sent." before any other check, also when another quote was opened in the chat since (Codex Part 6 review 41).
+  if (submitKey) {
+    const { data: made } = await sb.from('quotes').select('id, booking_id').eq('conversation_id', conv).eq('pro_id', me.id).eq('submit_key', submitKey).limit(1);
+    if ((made ?? []).length) {
+      revalidatePath(`/messages/${conv}`); if (made![0].booking_id) revalidatePath(`/orders/${made![0].booking_id}`);
+      return { ok: 'Quote sent.' };
+    }
+  }
   const kinds = f.getAll('kind').map(String), labels = f.getAll('label').map(String), amounts = f.getAll('amount').map(String);
   // Amounts are read like money ("12.50" and "12,50" are $12.50); nothing with a price is dropped without a word.
   const rows = kinds.map((k, i) => ({ kind: (k in LINE_KINDS ? k : 'other') as QuoteLine['kind'], label: (labels[i] ?? '').trim().slice(0, 80), amount: parseMoney(amounts[i] ?? '') }));
@@ -71,8 +82,6 @@ export async function sendQuote(_p: S, f: FormData): Promise<S> {
   if (!booking && !service && !['yes', 'no', 'unsure'].includes(pa) && !(await sb.rpc('pro_works_licensed', { p: me.id })).data) {
     return { error: 'Answer the question: does this job need a city building permit?' };
   }
-  // The send's own key (QuoteForm makes one per "Send quote"): the same send twice makes one quote (Codex Part 6 review 31).
-  const submitKey = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(str(f, 'key')) ? str(f, 'key') : null;
   // A quote for a new job while another new-job quote is open: the pro says whether it replaces that one or is another job.
   // The quote this same send already made (from a page reloaded meanwhile, or a second tab) is not that other quote: the
   // database gives it back.
