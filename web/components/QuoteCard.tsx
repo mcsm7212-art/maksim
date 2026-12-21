@@ -21,13 +21,20 @@ export type QuoteView = { id: string; conv: string; title: string; lines: QuoteL
 
 const signed = (l: QuoteLine) => (l.kind === 'discount' ? -1 : 1) * Number(l.amount);
 const key = (l: QuoteLine) => `${l.kind}|${String(l.label).trim().toLowerCase()}`;
-/** What changed against the version this one replaces: lines added, removed, and lines whose price changed. */
+/** What changed against the version this one replaces: lines added, removed, and lines whose price changed. Lines are
+ *  matched by kind and name; two lines of the same name ("Labor" $100 and "Labor" $200) are matched first by price, and
+ *  the rest in order, so an unchanged pair shows no change and a removed one shows as removed (Codex Part 6 review 31). */
 function changes(a: QuoteView, b: QuoteView) {
-  const was = new Map(a.lines.map((l) => [key(l), l])); const now = new Map(b.lines.map((l) => [key(l), l]));
+  const left = new Map<string, QuoteLine[]>();
+  for (const l of a.lines) left.set(key(l), [...(left.get(key(l)) ?? []), l]);
+  const was = new Map<QuoteLine, QuoteLine | null>(); // each line of this version: its line in the one before, or none (added)
+  for (const l of b.lines) { const xs = left.get(key(l)) ?? []; const i = xs.findIndex((o) => signed(o) === signed(l)); if (i >= 0) was.set(l, xs.splice(i, 1)[0]); }
+  for (const l of b.lines) if (!was.has(l)) was.set(l, left.get(key(l))?.shift() ?? null);
+  const kept = new Set(was.values());
   return {
-    added: b.lines.filter((l) => !was.has(key(l))),
-    removed: a.lines.filter((l) => !now.has(key(l))),
-    changed: b.lines.filter((l) => was.has(key(l)) && signed(was.get(key(l))!) !== signed(l)).map((l) => [was.get(key(l))!, l] as const),
+    added: b.lines.filter((l) => !was.get(l)),
+    removed: a.lines.filter((l) => !kept.has(l)),
+    changed: b.lines.flatMap((l) => { const o = was.get(l); return o && signed(o) !== signed(l) ? [[o, l] as const] : []; }),
   };
 }
 const REASONS: [string, string][] = [['price', 'The price is too high'], ['timing', 'The timing does not work'], ['found', 'I found another pro'], ['other', 'Another reason']];

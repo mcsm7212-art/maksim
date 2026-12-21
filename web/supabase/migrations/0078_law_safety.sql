@@ -224,11 +224,19 @@ grant execute on function public.chat_photo_visible(text) to authenticated, serv
 -- 4. "Does this job need a city building permit?" for a quote without a service: true, false, or null (not asked or
 -- "not sure"). send_quote keeps the answer; the license guard and the permit-job test read it.
 alter table public.quotes add column if not exists permit boolean;
+-- Each "Send quote" on the site has its own key, kept with the quote (as a booking request's and an invoice's, 0074 and
+-- 0076): the same send reaching the database again (a page reloaded, or a second tab, while the first was on its way, or
+-- an answer lost on the way back) gets back the quote it already made, not a second one the client could accept as well
+-- (Codex Part 6 review 31).
+alter table public.quotes add column if not exists submit_key uuid;
+create unique index if not exists quotes_submit_key on public.quotes (pro_id, submit_key) where submit_key is not null;
 
 drop function if exists public.send_quote(uuid, text, jsonb, text, text, date, text, uuid, text, uuid, boolean);
+drop function if exists public.send_quote(uuid, text, jsonb, text, text, date, text, uuid, text, uuid, boolean, boolean);
 create or replace function public.send_quote(conv uuid, title text, lines jsonb, includes text default null, notes text default null,
   valid_until date default null, service text default null, booking uuid default null,
-  dur text default null, replace_id uuid default null, separate boolean default false, permit boolean default null) returns uuid
+  dur text default null, replace_id uuid default null, separate boolean default false, permit boolean default null,
+  submit_key uuid default null) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare c public.conversations; b public.bookings; prev public.quotes; q_id uuid; tot numeric := 0; l jsonb; v int := 1;
   amt numeric; clean jsonb := '[]'::jsonb; d text := nullif(btrim(left(coalesce(dur, ''), 60)), '');
@@ -237,6 +245,11 @@ begin
   -- one quote at a time in a chat: the second of two quick sends waits here and then sees the first one
   select * into c from public.conversations where id = conv for update;
   if c.id is null or auth.uid() is null or c.pro_id is distinct from auth.uid() or c.peer_id is not null then raise exception 'not your chat'; end if;
+  -- the same send again (its key): the quote it made, whatever happened in the chat since (Codex Part 6 review 31)
+  if submit_key is not null then
+    select q.id into q_id from public.quotes q where q.pro_id = auth.uid() and q.conversation_id = conv and q.submit_key = send_quote.submit_key;
+    if q_id is not null then return q_id; end if;
+  end if;
   if jsonb_typeof(lines) is distinct from 'array' or jsonb_array_length(lines) not between 1 and 20 then raise exception 'quote needs 1 to 20 lines'; end if;
   for l in select * from jsonb_array_elements(lines) loop
     if jsonb_typeof(l) <> 'object' or coalesce(l->>'kind', '') not in ('labor', 'material', 'trip', 'urgent', 'discount', 'other')
@@ -286,10 +299,11 @@ begin
   -- was said to need a permit still needs one (the quote's license check and accept_quote read both). Otherwise the
   -- pro's answer stands as given when they were asked: "Not sure" after an earlier "No" is "Not sure", the card does
   -- not keep saying "No building permit needed, says the pro" (Codex Part 6 review 28); not asked, the answer before.
-  insert into public.quotes (conversation_id, booking_id, pro_id, client_id, service_id, title, lines, total, includes, notes, valid_until, version, replaces, duration, permit)
+  insert into public.quotes (conversation_id, booking_id, pro_id, client_id, service_id, title, lines, total, includes, notes, valid_until, version, replaces, duration, permit, submit_key)
     values (conv, booking, auth.uid(), c.client_id, coalesce(service, b.service_id, prev.service_id), t, clean, tot,
             nullif(btrim(send_quote.includes), ''), nullif(btrim(send_quote.notes), ''), send_quote.valid_until, v, prev.id, d,
-            case when send_quote.permit or prev.permit then true when asked then send_quote.permit else coalesce(send_quote.permit, prev.permit) end)
+            case when send_quote.permit or prev.permit then true when asked then send_quote.permit else coalesce(send_quote.permit, prev.permit) end,
+            send_quote.submit_key)
     returning id into q_id;
   -- A quote is the pro's answer: a quiet chat (a new client while the pro takes no new jobs, 0035) is a normal chat
   -- from now on, so the client's next message reaches the pro, as after a message of the pro's (Codex Part 6 review 24).
@@ -302,8 +316,8 @@ begin
   return q_id;
 end;
 $$;
-revoke execute on function public.send_quote(uuid, text, jsonb, text, text, date, text, uuid, text, uuid, boolean, boolean) from public, anon;
-grant execute on function public.send_quote(uuid, text, jsonb, text, text, date, text, uuid, text, uuid, boolean, boolean) to authenticated, service_role;
+revoke execute on function public.send_quote(uuid, text, jsonb, text, text, date, text, uuid, text, uuid, boolean, boolean, uuid) from public, anon;
+grant execute on function public.send_quote(uuid, text, jsonb, text, text, date, text, uuid, text, uuid, boolean, boolean, uuid) to authenticated, service_role;
 
 -- Did any earlier version of a quote (the one it replaces, and the ones before that) need a permit, by its service or
 -- by the pro's "Yes"? A pro without a valid license does not send a new version of such a quote, whatever service it

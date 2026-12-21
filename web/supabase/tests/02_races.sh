@@ -124,6 +124,9 @@
 #    fourth session keeps shut until the removal waits, so the removal surely started without it (Codex Part 6 review
 #    23). The two take one lock on the person first, so they go one at a time: no deadlock, both finish, the office's
 #    news is gone, and the visit's note is read and never emailed again on its own (0080).
+# 39) The same quote sent twice at the same moment (a page reloaded, or a second tab, while the first send was on its
+#    way: the form sends that send's key again): the second waits for the first and gets back the quote it made, so the
+#    client never sees two of the same quote and cannot accept both (Codex Part 6 review 31).
 # Each case proves that the two really overlapped: the second session checks, right before its own statement, that the
 # first one still holds its change open, and a third session sees the second one wait for the first one (the first one
 # is among the sessions that block it, pg_blocking_pids). Without that, on a
@@ -1229,3 +1232,18 @@ grep -q 'NO OVERLAP' "$T/w" "$T/x" && fail "the sessions did not overlap (machin
 grep -q 'ERROR' "$T/u" "$T/v" && fail "the session writing or holding a note failed: $(cat "$T/u" "$T/v")"
 left38 "a note written meanwhile" 9000000038023 9000000038022
 echo "ok  a manager taken off the team while marking their notes read: the two go one at a time, neither blocks the other (0080)"
+
+# 39) the same quote sent twice at the same moment (the same send key)
+K39=39393939-0000-4000-8000-000000000039
+sq39() { echo "select public.send_quote('$CV', 'Second job', '[{\"kind\":\"labor\",\"label\":\"Labor\",\"amount\":150}]', separate => true, submit_key => '$K39');"; }
+rm -f "${T:?}"/*.pid
+{ me a; as $MIKE; echo "begin;"; sq39; echo "select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $MIKE; sq39; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the second send did not wait for the first one:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "a send failed: $(cat "$T/w" "$T/x")"
+[ "$(q "select count(*) from public.quotes where submit_key = '$K39'")" = 1 ] || fail "the same send made two quotes"
+[ "$(tail -1 "$T/y")" = "$(q "select id from public.quotes where submit_key = '$K39'")" ] || fail "the second send did not get back the first one's quote: $(cat "$T/y")"
+echo "ok  the same quote sent twice at the same moment (a page reloaded or a second tab, the same key): the second waits and gets back the first one's quote, one quote (0078)"

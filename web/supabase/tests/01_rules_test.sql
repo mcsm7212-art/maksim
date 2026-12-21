@@ -5643,6 +5643,37 @@ select pg_temp.ok((select permit = false from public.quotes where id = :'q28_a')
   and (select permit = false and service_id = 'faucet-replacement' and status = 'replaced' from public.quotes where id = :'q28_b')
   and (select permit is null and version = 3 and status = 'sent' from public.quotes where id = :'q28_c'),
   'a "Not sure" in a new version is "Not sure", not the "No" before it; not asked (a service chosen), the answer before stays (0078)');
+-- The same send twice (its key): a page reloaded, or a second tab, while the first send was on its way gets back the
+-- quote the first one made, for another job and for a new version alike (the quote it replaced is closed by then); another
+-- send (another key) makes its own quote (Codex Part 6 review 31).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000c94', 'c94@x'), ('00000000-0000-0000-0000-000000000c95', 'c95@x');
+set session_replication_role = replica;
+insert into public.pros (id, slug, display_name, trade, status, accepting)
+  values ('00000000-0000-0000-0000-000000000c94', 'pro-c94', 'Pro C94', 'plumbing', 'verified', true);
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000000c95');
+insert into public.conversations (id, client_id, pro_id) values ('40000000-0000-0000-0000-000000000c94', auth.uid(), '00000000-0000-0000-0000-000000000c94');
+insert into public.messages (conversation_id, sender_id, body) values ('40000000-0000-0000-0000-000000000c94', auth.uid(), 'Two faucets drip.');
+select pg_temp.act('00000000-0000-0000-0000-000000000c94');
+select public.send_quote('40000000-0000-0000-0000-000000000c94', 'Kitchen faucet', '[{"kind":"labor","label":"Labor","amount":200}]', permit => false,
+  submit_key => 'c9400000-0000-4000-8000-000000000001') as a \gset q31_
+select public.send_quote('40000000-0000-0000-0000-000000000c94', 'Bath faucet', '[{"kind":"labor","label":"Labor","amount":180}]', permit => false,
+  separate => true, submit_key => 'c9400000-0000-4000-8000-000000000002') as b \gset q31_
+select public.send_quote('40000000-0000-0000-0000-000000000c94', 'Bath faucet', '[{"kind":"labor","label":"Labor","amount":180}]', permit => false,
+  separate => true, submit_key => 'c9400000-0000-4000-8000-000000000002') as c \gset q31_
+select public.send_quote('40000000-0000-0000-0000-000000000c94', 'Kitchen faucet', '[{"kind":"labor","label":"Labor","amount":210}]',
+  replace_id => :'q31_a', submit_key => 'c9400000-0000-4000-8000-000000000003') as d \gset q31_
+select public.send_quote('40000000-0000-0000-0000-000000000c94', 'Kitchen faucet', '[{"kind":"labor","label":"Labor","amount":210}]',
+  replace_id => :'q31_a', submit_key => 'c9400000-0000-4000-8000-000000000003') as e \gset q31_
+select public.send_quote('40000000-0000-0000-0000-000000000c94', 'Bath faucet', '[{"kind":"labor","label":"Labor","amount":180}]', permit => false,
+  separate => true, submit_key => 'c9400000-0000-4000-8000-000000000004') as f \gset q31_
+select pg_temp.act(null); reset role;
+select pg_temp.ok(:'q31_b' = :'q31_c' and :'q31_d' = :'q31_e' and :'q31_f' <> :'q31_b'
+  and (select count(*) = 4 from public.quotes where conversation_id = '40000000-0000-0000-0000-000000000c94')
+  and (select count(*) = 3 from public.quotes where conversation_id = '40000000-0000-0000-0000-000000000c94' and status = 'sent')
+  and (select status = 'replaced' from public.quotes where id = :'q31_a')
+  and (select version = 2 and total = 210 from public.quotes where id = :'q31_d'),
+  'the same send twice (its key) makes one quote: another job or a new version sent again gets back the quote it made; another key makes its own (0078)');
 -- The table rights are as on the live database (run.sh gives new tables none, as Supabase does now): a signed-in user
 -- writes a note's read mark only, and only reads quotes and the job address (0075, 0074, 0080).
 select pg_temp.ok(not has_column_privilege('authenticated', 'public.notifications', 'body', 'UPDATE')

@@ -71,16 +71,22 @@ export async function sendQuote(_p: S, f: FormData): Promise<S> {
   if (!booking && !service && !['yes', 'no', 'unsure'].includes(pa) && !(await sb.rpc('pro_works_licensed', { p: me.id })).data) {
     return { error: 'Answer the question: does this job need a city building permit?' };
   }
+  // The send's own key (QuoteForm makes one per "Send quote"): the same send twice makes one quote (Codex Part 6 review 31).
+  const submitKey = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(str(f, 'key')) ? str(f, 'key') : null;
   // A quote for a new job while another new-job quote is open: the pro says whether it replaces that one or is another job.
+  // The quote this same send already made (from a page reloaded meanwhile, or a second tab) is not that other quote: the
+  // database gives it back.
   const rep = str(f, 'replace');
   if (!booking && !rep) {
-    const { data: open } = await sb.from('quotes').select('id').eq('conversation_id', conv).eq('status', 'sent').is('booking_id', null).limit(1);
+    let others = sb.from('quotes').select('id').eq('conversation_id', conv).eq('status', 'sent').is('booking_id', null);
+    if (submitKey) others = others.or(`submit_key.is.null,submit_key.neq.${submitKey}`);
+    const { data: open } = await others.limit(1);
     if ((open ?? []).length) return { error: 'Choose whether this is a new version of the open quote or another job.' };
   }
   const { error } = await sb.rpc('send_quote', { conv, title, lines, includes: str(f, 'includes') || null, notes: str(f, 'notes') || null,
     valid_until: validUntil, service, booking, dur: str(f, 'duration', 60) || null,
     // No open quote was seen: another job. A quote sent meanwhile from another tab stays open too (never replaced unasked).
-    replace_id: !booking && /^[0-9a-f-]{36}$/i.test(rep) ? rep : null, separate: !booking && (rep === 'separate' || !rep), permit });
+    replace_id: !booking && /^[0-9a-f-]{36}$/i.test(rep) ? rep : null, separate: !booking && (rep === 'separate' || !rep), permit, submit_key: submitKey });
   if (error) return { error: quoteError(error.message) };
   revalidatePath(`/messages/${conv}`); if (booking) revalidatePath(`/orders/${booking}`);
   return { ok: 'Quote sent.' };
