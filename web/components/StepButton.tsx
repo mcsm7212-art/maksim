@@ -1,0 +1,126 @@
+'use client';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useLang, useT } from './I18n';
+import { ETA_MINUTES, LATE_MINUTES } from '@/lib/orders';
+
+/** Seconds a step waits for "Undo" before anything is sent (the client hears nothing about an undone step). */
+const UNDO_S = 6;
+type Step = 'on_the_way' | 'in_progress' | 'done';
+
+/** A moment as the client's note shows it ("Mon, Dec 21, 7:45 PM"): the same words as a time in a notification. */
+function stamp(ms: number, lang: string) {
+  return new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : lang === 'ru' ? 'ru-RU' : 'en-US',
+    { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles' }).format(new Date(ms));
+}
+
+async function post(body: Record<string, unknown>, keepalive = false): Promise<{ ok?: boolean; error?: string }> {
+  const r = await fetch('/api/job-step', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive });
+  const j = await r.json().catch(() => ({}));
+  return r.ok && !j.error ? { ok: true } : { error: j.error || 'Could not save. Check the connection and try again.' };
+}
+
+/**
+ * The job's next step as one big button. "On my way" first asks when the pro arrives and shows the exact note the client
+ * gets; then every step waits a few seconds with "Undo" before it is sent, announced in a live region. If the pro leaves
+ * the page during the wait, the step goes out at once as the page closes (keepalive), so a tap is never lost.
+ */
+export default function StepButton({ id, to, label, me }: { id: string; to: Step; label: string; me: string }) {
+  const t = useT(); const lang = useLang(); const router = useRouter();
+  const [phase, setPhase] = useState<'idle' | 'pick' | 'wait' | 'send' | 'sent'>('idle');
+  const [mins, setMins] = useState<number>(30); const [left, setLeft] = useState(UNDO_S); const [err, setErr] = useState('');
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null); const gone = useRef(false);
+  const body = useCallback(() => ({ id, to, eta: to === 'on_the_way' ? mins : null }), [id, to, mins]);
+
+  const send = useCallback(async (keepalive = false) => {
+    if (gone.current) return; gone.current = true;
+    if (timer.current) clearInterval(timer.current);
+    setPhase('send');
+    try {
+      const r = await post(body(), keepalive);
+      if (r.error) { gone.current = false; setErr(r.error); setPhase('idle'); return; }
+      setPhase('sent'); router.refresh();
+    } catch {
+      gone.current = false; setErr('No connection: nothing was sent. Try again when you have signal.'); setPhase('idle');
+    }
+  }, [body, router]);
+
+  const start = () => {
+    setErr(''); setLeft(UNDO_S); setPhase('wait'); gone.current = false;
+    if (timer.current) clearInterval(timer.current);
+    timer.current = setInterval(() => setLeft((s) => s - 1), 1000);
+  };
+  useEffect(() => { if (phase === 'wait' && left <= 0) void send(); }, [phase, left, send]);
+  const undo = () => { if (timer.current) clearInterval(timer.current); setPhase(to === 'on_the_way' ? 'pick' : 'idle'); };
+  // Leaving during the wait sends the step now instead of losing it: closing the page, the phone locked or another
+  // app opened (the timer would stop there), or a link inside the site (the button goes away without a pagehide).
+  useEffect(() => {
+    if (phase !== 'wait') return;
+    const flush = () => { void send(true); };
+    const hidden = () => { if (document.visibilityState === 'hidden') flush(); };
+    window.addEventListener('pagehide', flush); document.addEventListener('visibilitychange', hidden);
+    return () => { window.removeEventListener('pagehide', flush); document.removeEventListener('visibilitychange', hidden); };
+  }, [phase, send]);
+  const phaseRef = useRef(phase); const bodyRef = useRef(body);
+  useEffect(() => { phaseRef.current = phase; bodyRef.current = body; });
+  useEffect(() => () => {
+    if (timer.current) clearInterval(timer.current);
+    if (phaseRef.current === 'wait' && !gone.current) { gone.current = true; void post(bodyRef.current(), true).catch(() => {}); }
+  }, []);
+
+  const note = t('{a} is on the way: arriving in about {b} min, around {c}.', { a: me, b: mins, c: stamp(Date.now() + mins * 60e3, lang) });
+  const waitText = to === 'on_the_way' ? t('Telling the client you are on the way in {n} s…', { n: Math.max(0, left) })
+    : to === 'in_progress' ? t('Marking the work started in {n} s…', { n: Math.max(0, left) })
+    : t('Marking the job done in {n} s…', { n: Math.max(0, left) });
+  return (
+    <div className="stepbtn">
+      {phase === 'idle' && <button type="button" className="btn big-step" onClick={() => (to === 'on_the_way' ? setPhase('pick') : start())}>{label}</button>}
+      {phase === 'pick' && <div className="card eta-pick" role="group" aria-label={t('When do you arrive?')}>
+        <b>{t('When do you arrive?')}</b>
+        <div className="chips">{ETA_MINUTES.map((m) => <button key={m} type="button" className={`chip${m === mins ? ' on' : ''}`} aria-pressed={m === mins} onClick={() => setMins(m)}>{t('{n} min', { n: m })}</button>)}</div>
+        <span className="mu sm">{t('The client gets this note by email and on the order page (free):')}</span>
+        <q className="eta-note">{note}</q>
+        <div className="chips"><button type="button" className="btn" onClick={start}>{t('Send: on my way')}</button>
+          <button type="button" className="btn ghost sm" onClick={() => setPhase('idle')}>{t('Go back')}</button></div>
+      </div>}
+      <div role="status" aria-live="polite" className={phase === 'wait' || phase === 'send' || phase === 'sent' ? 'step-live' : 'sr-only'}>
+        {phase === 'wait' && <><span>{waitText}</span> <button type="button" className="btn sm" onClick={undo}>{t('Undo')}</button></>}
+        {phase === 'send' && t('Sending…')}
+        {phase === 'sent' && `✓ ${t(to === 'on_the_way' ? 'Sent: the client knows you are on the way.' : to === 'in_progress' ? 'Work started.' : 'Job marked done.')}`}
+      </div>
+      {err && <span className="err xs" role="alert">{t(err)}</span>}
+    </div>
+  );
+}
+
+/** "Running late": the pro picks how late, sees the new arrival time and the exact note, then sends it to the client. */
+export function LateButton({ id, base, me }: { id: string; base: string | null; me: string }) {
+  const t = useT(); const lang = useLang(); const router = useRouter();
+  const [open, setOpen] = useState(false); const [mins, setMins] = useState<number>(15);
+  const [state, setState] = useState<'idle' | 'send' | 'sent'>('idle'); const [err, setErr] = useState('');
+  const from = Math.max(base ? new Date(base).getTime() : Date.now(), Date.now());
+  const eta = stamp(from + mins * 60e3, lang);
+  const send = async () => {
+    setState('send'); setErr('');
+    try {
+      const r = await post({ id, kind: 'late', minutes: mins });
+      if (r.error) { setErr(r.error); setState('idle'); return; }
+      setState('sent'); setOpen(false); router.refresh();
+    } catch { setErr('No connection: nothing was sent. Try again when you have signal.'); setState('idle'); }
+  };
+  return (
+    <div className="latebtn">
+      {!open && <button type="button" className="btn ghost sm" onClick={() => { setOpen(true); setState('idle'); }}>⏱ {t('Running late')}</button>}
+      {open && <div className="card eta-pick" role="group" aria-label={t('How late?')}>
+        <b>{t('How late?')}</b>
+        <div className="chips">{LATE_MINUTES.map((m) => <button key={m} type="button" className={`chip${m === mins ? ' on' : ''}`} aria-pressed={m === mins} onClick={() => setMins(m)}>{t('{n} min', { n: m })}</button>)}</div>
+        <span className="mu sm">{t('The client gets this note by email and on the order page (free):')}</span>
+        <q className="eta-note">{t('{a} is running about {b} min late: new arrival around {c}.', { a: me, b: mins, c: eta })}</q>
+        <div className="chips"><button type="button" className="btn sm" disabled={state === 'send'} onClick={send}>{t('Send the new time')}</button>
+          <button type="button" className="btn ghost sm" onClick={() => setOpen(false)}>{t('Go back')}</button></div>
+      </div>}
+      <span role="status" aria-live="polite" className={state === 'sent' ? 'okmsg xs' : 'sr-only'}>{state === 'sent' ? `✓ ${t('Sent. New arrival around {c}.', { c: eta })}` : ''}</span>
+      {err && <span className="err xs" role="alert">{t(err)}</span>}
+    </div>
+  );
+}

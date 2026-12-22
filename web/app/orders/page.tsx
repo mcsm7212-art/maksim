@@ -49,7 +49,7 @@ export default async function Orders() {
               <span style={{ minWidth: 0 }}><span className={`ostatus ${ph.tone}`} style={{ fontSize: 14 }}>{tr(ph.text)}</span><br />
                 <b>{b.quote?.title || svcName(serviceById(b.service_id ?? ''), lang) || tr('Estimate visit')}</b>
                 <span className="mu sm"> · {role === 'client' ? (b.pro?.display_name ?? b.company?.name ?? '') : tr('Client')}{b.starts_at ? ` · ${slotLabel(b.starts_at, tr).join(' ')}` : ''}</span>
-                {role === 'pro' && b.status === 'requested' && <><br /><span className="wait-badge xs">⏰ {tr('waiting {t}', { t: waitFor(b.created_at, tr) })}</span></>}</span>
+                {role === 'pro' && b.status === 'requested' && <><br /><span className="wait-badge xs">⏰ {tr('waiting {t}', { t: waitFor(b.created_at, tr) })}</span> <span className="mu xs">· {tr('sent only to you · free')}</span></>}</span>
               {b.price_estimate != null && <b className="num" style={{ fontSize: 22 }}>${Number(b.price_estimate).toLocaleString('en-US')}</b>}
             </Link>); })}</div>
         </div>))}

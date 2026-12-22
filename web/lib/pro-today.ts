@@ -8,7 +8,7 @@ import { overdueDays } from './invoices';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Waiting = { conversation_id: string; client_id: string; client_name: string | null; since: string; quiet: boolean };
 export type TodayJob = { id: string; service_id: string | null; status: string; starts_at: string | null; created_at: string; address: string | null;
-  price_estimate: number | null; title: string | null; client: string | null };
+  price_estimate: number | null; title: string | null; client: string | null; eta_at: string | null };
 
 /** The client chats where the client spoke last, the longest wait first (database: pro_waiting_chats, 0082). The same list
  *  makes the number on Today, the marks in "Messages from clients" and the Messages tab, so they agree. */
@@ -33,9 +33,9 @@ export async function proToday(uid: string) {
   const dayStart = atPacific(n.y, n.m, n.d, 0).getTime(), dayEnd = atPacific(n.y, n.m, n.d + 1, 0).getTime();
   const today = pacificToday();
   const since7 = new Date(Date.now() - 7 * 864e5).toISOString();
-  const [{ data: open }, waiting, { data: quotes }, { data: invs }, { data: revs }, { data: done }, { data: paid }] = await Promise.all([
+  const [{ data: open }, waiting, { data: quotes }, { data: invs }, { data: revs }, { data: done }, { data: paid }, { data: mine }] = await Promise.all([
     // Every open job of the pro: requests, visits, the job under way (whatever day it started).
-    sb.from('bookings').select('id, service_id, status, starts_at, created_at, address, price_estimate, quote:quotes!bookings_quote_fk(title), client:profiles!bookings_client_id_fkey(full_name)')
+    sb.from('bookings').select('id, service_id, status, starts_at, created_at, address, price_estimate, eta_at, quote:quotes!bookings_quote_fk(title), client:profiles!bookings_client_id_fkey(full_name)')
       .eq('pro_id', uid).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).order('starts_at', { ascending: true, nullsFirst: false }).limit(200),
     waitingChats(),
     // Quotes the client has not answered yet (a quote past its "valid until" day can no longer be accepted).
@@ -50,9 +50,11 @@ export async function proToday(uid: string) {
     sb.from('bookings').select('id, service_id, done_at, quote:quotes!bookings_quote_fk(title), invoices(id, status)').eq('pro_id', uid).eq('status', 'done').is('company_id', null).gte('done_at', since7).order('done_at').limit(50),
     // Invoices the pro marked paid in the last 7 days (what came in lately, as the pro recorded it).
     sb.from('invoices').select('total').eq('pro_id', uid).is('company_id', null).eq('status', 'paid').gte('paid_at', since7).limit(500),
+    // the pro's name as the client's notes give it ("Pat B. is on the way…")
+    sb.from('pros').select('display_name').eq('id', uid).maybeSingle(),
   ]);
   const jobs: TodayJob[] = ((open ?? []) as any[]).map((b) => ({ id: b.id, service_id: b.service_id, status: b.status, starts_at: b.starts_at, created_at: b.created_at,
-    address: b.address, price_estimate: b.price_estimate == null ? null : Number(b.price_estimate), title: b.quote?.title ?? null, client: b.client?.full_name ?? null }));
+    address: b.address, price_estimate: b.price_estimate == null ? null : Number(b.price_estimate), title: b.quote?.title ?? null, client: b.client?.full_name ?? null, eta_at: b.eta_at ?? null }));
   const at = (j: TodayJob) => (j.starts_at ? new Date(j.starts_at).getTime() : Infinity);
   // The job of the moment: the one under way (started or on the way), else the next confirmed visit today.
   const going = jobs.filter((j) => j.status === 'in_progress' || j.status === 'on_the_way').sort((a, b) => at(a) - at(b));
@@ -63,6 +65,7 @@ export async function proToday(uid: string) {
   const money = ((invs ?? []) as any[]).map((v) => ({ ...v, client: v.client?.full_name ?? null, total: Number(v.total), late: overdueDays(v, today) }));
   const sum = (xs: { total: number | string }[]) => Math.round(xs.reduce((n, v) => n + Number(v.total) * 100, 0)) / 100;
   return {
+    me: String((mine as any)?.display_name ?? ''),
     current,
     // today's other visits (the current one is shown on its own), the next visit after today
     visits: todayVisits.filter((j) => j.id !== current?.id),

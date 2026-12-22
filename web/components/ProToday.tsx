@@ -1,8 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
-import ActionForm from './ActionForm';
 import MoneyCard from './MoneyCard';
-import { setStatus } from '@/app/account/actions';
+import StepButton, { LateButton } from './StepButton';
 import { serviceById } from '@/lib/catalog';
 import { FORMS, nForm, svcName, type Lang, type T } from '@/lib/i18n-core';
 import { HIDDEN_AMOUNT, usd } from '@/lib/money';
@@ -57,7 +56,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide }: { uid: s
   const cur = d.current;
 
   return <>
-    {cur && <NowJob j={cur} tr={tr} job={job(cur)} />}
+    {cur && <NowJob j={cur} tr={tr} job={job(cur)} me={d.me} />}
     {!cur && d.next && <Link className="card today-next" href={`/orders/${d.next.id}`}>{tr('Next visit')}: <b>{when(d.next.starts_at)}</b> · {job(d.next)}{first(d.next.client) && ` · ${first(d.next.client)}`}</Link>}
 
     <div className="today-cols">
@@ -91,8 +90,9 @@ export default async function ProToday({ uid, tr, lang, newPro, hide }: { uid: s
   </>;
 }
 
-/** The job of the moment: where and when, and its one next step as a big button (the other steps are on its page). */
-function NowJob({ j, tr, job }: { j: TodayJob; tr: T; job: string }) {
+/** The job of the moment: where and when, and its one next step as a big button (the other steps are on its page);
+ *  "On my way" asks the minutes and shows the client's note first, and each step waits for Undo before it is sent. */
+function NowJob({ j, tr, job, me }: { j: TodayJob; tr: T; job: string; me: string }) {
   const step: Record<string, [string, string, string]> = {
     confirmed: ['on_the_way', 'On my way', 'Next visit today'],
     on_the_way: ['in_progress', 'Start work', 'On the way'],
@@ -107,10 +107,14 @@ function NowJob({ j, tr, job }: { j: TodayJob; tr: T; job: string }) {
       <p className="mu sm" style={{ margin: 0 }}>{[first(j.client), j.address].filter(Boolean).join(' · ')}</p>
       {started && <p className="note sm" style={{ margin: 0 }}>{tr('Started on another day and not marked done yet.')}</p>}
       <div className="now-acts">
-        {to && <ActionForm action={setStatus} className="now-step"><input type="hidden" name="id" value={j.id} /><input type="hidden" name="status" value={to} />
-          <button className="btn big-step">{tr(label)}</button></ActionForm>}
+        {to && <div className="now-step"><StepButton key={`${j.id}-${j.status}`} id={j.id} to={to as 'on_the_way' | 'in_progress' | 'done'} label={tr(label)} me={me} /></div>}
         <Link className="btn ghost" href={`/orders/${j.id}`}>{tr('Open job')} →</Link>
       </div>
+      {/* on the way there: the free maps link and "Running late" (not once the work has started) */}
+      {j.status !== 'in_progress' && <div className="chips now-tools">
+        {j.address && <a className="btn ghost sm" href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(j.address)}`} target="_blank" rel="noopener noreferrer">🗺 {tr('Directions')}</a>}
+        <LateButton id={j.id} base={j.eta_at ?? j.starts_at} me={me} />
+      </div>}
     </section>
   );
 }

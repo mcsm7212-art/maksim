@@ -17,6 +17,10 @@ function watch(p){p.on('pageerror',e=>errs.push((p.__who||'page')+' '+p.url()+' 
    errs.push((p.__who||'page')+' '+p.url()+' console '+m.text().slice(0,200)+(u?' ('+u.slice(0,120)+')':'')+' [after: '+lastStep+']')});}
 let lastStep='start';const step=s=>{lastStep=s.slice(0,60);console.log('✓',s)};
 const IMG=n=>(process.env.IMG_DIR||__dirname)+'/'+n+'.jpg';
+// A job step from its big button: "On my way" asks the minutes first (30 is picked), then each step waits about six
+// seconds for Undo before it is sent and the page moves to the next one.
+async function jobStep(p,label,next){await p.click(`button.big-step:has-text("${label}")`);if(label==='On my way')await p.click('button:has-text("Send: on my way")');
+  await p.waitForSelector('.step-live button:has-text("Undo")');await p.waitForSelector('.step-live button:has-text("Undo")',{state:'detached',timeout:20000});await p.waitForSelector(next,{timeout:30000})}
 async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG('face'));await p.waitForFunction(()=>(document.querySelector('input[name=photo_override]')?.value||'').length>5,null,{timeout:90000})}
 (async()=>{sql('truncate auth.users, public.companies, public.notifications, public.photo_search_log cascade');sql("insert into storage.buckets (id, name, public) values ('photos','photos',true) on conflict do nothing");await fetch('http://127.0.0.1:54324/api/v1/messages',{method:'DELETE'});const b=await chromium.launch();
  // b.newPage() makes its page through b.newContext() too, so this covers every page
@@ -127,7 +131,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.goto(B+'/account');await s.click('.do-list a:has-text("Visit request")');await s.waitForURL(/orders\/[0-9a-f-]{36}/);const jobUrl=s.url();
  await s.click('button:has-text("Confirm visit")');await s.waitForSelector('button:has-text("On my way")');
  await s.setInputFiles('text=Add BEFORE photos >> xpath=ancestor::label//input',IMG('w1'));await s.waitForSelector('form:has(input[name=kind][value=before]) input[name=work_url]',{state:'attached'});await s.click('button:has-text("Save job photos")');await s.waitForTimeout(700);
- for(const [l,n] of [['On my way','Start work'],['Start work','Job done'],['Job done','Add AFTER photos']]){await s.click(`button:has-text("${l}")`);await s.waitForSelector(`text=${n}`)}
+ for(const [l,n] of [['On my way','button.big-step:has-text("Start work")'],['Start work','button.big-step:has-text("Job done")'],['Job done','text=Waiting for the client to confirm']]){await jobStep(s,l,n)}
  await s.setInputFiles('text=Add AFTER photos >> xpath=ancestor::label//input',IMG('w2'));await s.waitForSelector('form:has(input[name=kind][value=after]) input[name=work_url]',{state:'attached'});await s.click('button:has-text("Save job photos")');await s.waitForTimeout(700);
  console.log('  photos:',sql("select string_agg(kind||'='||n, ', ') from (select kind, count(*) n from pro_photos group by kind) x"));
  console.log('  status:',sql("select status from bookings where pro_id=(select id from pros where display_name='Max Solo')"),' jobs counter:',sql("select jobs_count from pro_services ps join pros p on p.id=ps.pro_id where p.display_name='Max Solo' and service_id='faucet-replacement'"));step('pro confirmed → started → done');
@@ -282,7 +286,8 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.fill('.quoteform textarea[name=includes]','Parts, cleanup, 1-year warranty on labor');await s.click('.quoteform button:has-text("Send quote")');await s.waitForSelector('text=Quote sent.');
  await c.goto(B+'/messages/'+conv);await c.waitForSelector('.quote >> text=$370.00');await c.click('.quote button:has-text("Accept quote")');await c.click('.quote button:has-text("Yes, accept")');await c.waitForURL(/\/orders\/[0-9a-f-]{36}/);const ourl=c.url();
  await c.waitForSelector('text=Price agreed: pick a time');await c.click('.day:not(:disabled) >> nth=0');await c.click('.daypick .tbtn label >> nth=0');await c.fill('input[name=address]','200 Elm St, San Carlos');await c.click('button:has-text("Send time to the pro")');await c.waitForSelector('text=Waiting for the pro to confirm the visit');
- await s.goto(ourl);for(const b of ['Confirm visit','On my way','Start work','Job done']){await s.click('button:has-text("'+b+'")');await s.waitForTimeout(700);}
+ await s.goto(ourl);await s.click('button:has-text("Confirm visit")');await s.waitForSelector('button.big-step:has-text("On my way")');
+ for(const [l,n] of [['On my way','button.big-step:has-text("Start work")'],['Start work','button.big-step:has-text("Job done")'],['Job done','text=Waiting for the client to confirm']]){await jobStep(s,l,n)}
  await s.waitForSelector('text=Waiting for the client to confirm');
  await c.goto(ourl);await c.click('button:has-text("Confirm the job is complete")');await c.waitForSelector('text=Job complete');
  if(sql("select price_estimate::int||' '||(client_confirmed_at is not null) from bookings where id='"+ourl.split('/').pop()+"'")!=='370 true')throw new Error('order not stored right');
@@ -837,7 +842,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await g.click('summary:has-text("Move the visit")');await g.click('details .day:not(:disabled) >> nth=1');await g.click('details .daypick .tbtn label >> nth=0');await g.click('button:has-text("Send the new time")');await g.waitForSelector('text=New time sent to the pro');
   if(sql("select starts_at from bookings where id='"+oid+"'")===t0)throw new Error('visit was not moved');
   for(const st of ['confirmed','in_progress'])sql("update bookings set status='"+st+"' where id='"+oid+"'");
-  await s.goto(B+'/orders/'+oid);await s.click('button:has-text("Job done")');await s.waitForSelector('select[name=days]');await s.selectOption('select[name=days]','90');await s.click('form:has(select[name=days]) button');await s.waitForSelector('text=until');
+  await s.goto(B+'/orders/'+oid);await jobStep(s,'Job done','select[name=days]');await s.selectOption('select[name=days]','90');await s.click('form:has(select[name=days]) button');await s.waitForSelector('text=until');
   await g.goto(B+'/orders/'+oid);await g.waitForSelector('text=Warranty on the work from the pro');
   sql("update bookings set done_at=now()-interval '6 days' where id='"+oid+"'");await g.reload();await g.waitForSelector('text=Confirmed by itself');await g.goto(B+'/my-home');await g.waitForSelector('text=Warranty until');
   // one note about the finished job (the #rate link), and one receipt for the request itself

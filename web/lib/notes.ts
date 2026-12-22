@@ -20,6 +20,9 @@ const PATTERNS: [RegExp, string][] = [
   [new RegExp(`^(.+) changed your technician: (.+) → (.+)\\. The visit: ${S}\\.$`), '{a} changed your technician: {b} → {c}. The visit: {d}.'],
   [new RegExp(`^(.+) set a new arrival time for your visit: ${S}\\.$`), '{a} set a new arrival time for your visit: {b}.'],
   [new RegExp(`^You have a new job assigned for ${S}\\.$`), 'You have a new job assigned for {a}.'],
+  // The visit day (0084): "On my way" with the arrival time, and "Running late" with the new one.
+  [new RegExp(`^(.+) is on the way: arriving in about (\\d+) min, around ${S}\\.$`), '{a} is on the way: arriving in about {b} min, around {c}.'],
+  [new RegExp(`^(.+) is running about (\\d+) min late: new arrival around ${S}\\.$`), '{a} is running about {b} min late: new arrival around {c}.'],
   [new RegExp(`^(.+) gave your visit for ${S} to another technician\\.$`), '{a} gave your visit for {b} to another technician.'],
   [/^(.+) gave one of your jobs to another technician\.$/, '{a} gave one of your jobs to another technician.'],
   [/^(.+) assigned (.+) to your visit\.$/, '{a} assigned {b} to your visit.'],

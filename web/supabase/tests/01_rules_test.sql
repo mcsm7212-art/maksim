@@ -5777,4 +5777,64 @@ select pg_temp.ok(:'r83_sent'::boolean and :'r83_off'::boolean
   and not has_function_privilege('anon', 'public.remind_invoice(uuid)', 'EXECUTE')
   and not has_function_privilege('anon', 'public.set_invoice_reminders(uuid, boolean)', 'EXECUTE'),
   'Money: the pro reminds now (one a day, five in all, not for a paid invoice) and switches automatic reminders off, which the reminder job then skips; strangers and the client cannot (0083)');
+-- The visit day (0084): "On my way" with the minutes keeps the arrival time on the job and tells the client the exact
+-- note the pro saw; "Running late" moves it (only before the work starts, once in 10 minutes, five times at most);
+-- starting the work clears it; only the job's pro (or its office) can, and never the client or a stranger.
+set session_replication_role = replica;
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000d84001', 'd84001@x'), ('00000000-0000-0000-0000-000000d84002', 'd84002@x'), ('00000000-0000-0000-0000-000000d84003', 'd84003@x');
+insert into public.profiles (id, full_name) values ('00000000-0000-0000-0000-000000d84001', 'Pro D84'), ('00000000-0000-0000-0000-000000d84002', 'Cleo Client'), ('00000000-0000-0000-0000-000000d84003', 'Sam Stranger');
+insert into public.pros (id, slug, display_name, trade, status, license_status, accepting) values ('00000000-0000-0000-0000-000000d84001', 'pro-d84001', 'Pro D84', 'plumbing', 'verified', 'none', true);
+insert into public.bookings (id, client_id, pro_id, starts_at, status, address) values
+  ('70000000-0000-0000-0000-000000d84011', '00000000-0000-0000-0000-000000d84002', '00000000-0000-0000-0000-000000d84001', now() + interval '2 hours', 'confirmed', '84 Test St, San Mateo'),
+  ('70000000-0000-0000-0000-000000d84012', '00000000-0000-0000-0000-000000d84002', '00000000-0000-0000-0000-000000d84001', now() + interval '5 hours', 'confirmed', '85 Test St, San Mateo'),
+  ('70000000-0000-0000-0000-000000d84013', '00000000-0000-0000-0000-000000d84002', '00000000-0000-0000-0000-000000d84001', now() - interval '1 hour', 'in_progress', '86 Test St, San Mateo');
+set session_replication_role = origin;
+create temp table m84 as select coalesce(max(id), 0) as id from public.notifications;
+grant select on m84 to authenticated, anon;
+-- a stranger and the client cannot send "on my way" or "running late"
+select pg_temp.act('00000000-0000-0000-0000-000000d84003');
+do $$ begin perform public.set_booking_status('70000000-0000-0000-0000-000000d84011', 'on_the_way', null, 30); raise exception 'FAIL: a stranger sent on my way';
+  exception when others then if sqlerrm not like 'not allowed%' then raise; end if; end $$;
+do $$ begin perform public.job_running_late('70000000-0000-0000-0000-000000d84012', 15); raise exception 'FAIL: a stranger sent running late';
+  exception when others then if sqlerrm not like 'not allowed%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-000000d84002');
+do $$ begin perform public.job_running_late('70000000-0000-0000-0000-000000d84012', 15); raise exception 'FAIL: the client sent running late';
+  exception when others then if sqlerrm not like 'not allowed%' then raise; end if; end $$;
+-- the pro: a wrong number of minutes is refused; "on my way" in 30 minutes keeps the time and says it
+select pg_temp.act('00000000-0000-0000-0000-000000d84001');
+do $$ begin perform public.set_booking_status('70000000-0000-0000-0000-000000d84011', 'on_the_way', null, 2); raise exception 'FAIL: on my way in 2 minutes';
+  exception when others then if sqlerrm not like 'bad arrival%' then raise; end if; end $$;
+do $$ begin perform public.set_booking_status('70000000-0000-0000-0000-000000d84012', 'in_progress', null, 30); raise exception 'FAIL: minutes on another step';
+  exception when others then if sqlerrm not like 'bad arrival%' then raise; end if; end $$;
+select public.set_booking_status('70000000-0000-0000-0000-000000d84011', 'on_the_way', null, 30);
+select (select eta_at between now() + interval '29 minutes' and now() + interval '31 minutes' from public.bookings where id = '70000000-0000-0000-0000-000000d84011') as eta \gset r84_
+-- running late on the other visit: 15 minutes after its time; not again within 10 minutes; not once the work started
+select public.job_running_late('70000000-0000-0000-0000-000000d84012', 15) as late_at \gset r84_
+do $$ begin perform public.job_running_late('70000000-0000-0000-0000-000000d84012', 15); raise exception 'FAIL: two late notes in a minute';
+  exception when others then if sqlerrm not like 'too soon%' then raise; end if; end $$;
+do $$ begin perform public.job_running_late('70000000-0000-0000-0000-000000d84012', 500); raise exception 'FAIL: late by 500 minutes';
+  exception when others then if sqlerrm not like 'bad arrival%' then raise; end if; end $$;
+do $$ begin perform public.job_running_late('70000000-0000-0000-0000-000000d84013', 15); raise exception 'FAIL: late note after the work started';
+  exception when others then if sqlerrm not like 'step changed%' then raise; end if; end $$;
+-- starting the work clears the arrival time
+select public.set_booking_status('70000000-0000-0000-0000-000000d84011', 'in_progress');
+select pg_temp.act(null); reset role;
+-- five late notes at most: four older ones are on file, the next one is refused
+insert into public.booking_events (booking_id, actor_id, type, payload, created_at)
+  select '70000000-0000-0000-0000-000000d84012', '00000000-0000-0000-0000-000000d84001', 'late', '{}'::jsonb, now() - make_interval(hours => g) from generate_series(1, 4) g;
+select pg_temp.act('00000000-0000-0000-0000-000000d84001');
+do $$ begin perform public.job_running_late('70000000-0000-0000-0000-000000d84012', 15); raise exception 'FAIL: a sixth late note';
+  exception when others then if sqlerrm not like 'too many late%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok(:'r84_eta'::boolean
+  and (select eta_at is null and status = 'in_progress' from public.bookings where id = '70000000-0000-0000-0000-000000d84011')
+  and (select eta_at = :'r84_late_at'::timestamptz and abs(extract(epoch from eta_at - (starts_at + interval '15 minutes'))) < 1 from public.bookings where id = '70000000-0000-0000-0000-000000d84012')
+  and (select count(*) = 1 from public.notifications where id > (select id from m84) and user_id = '00000000-0000-0000-0000-000000d84002' and link = '/orders/70000000-0000-0000-0000-000000d84011'
+         and body like 'Pro D84 is on the way: arriving in about 30 min, around ____-__-__ __:__.')
+  and (select count(*) = 1 from public.notifications where id > (select id from m84) and user_id = '00000000-0000-0000-0000-000000d84002' and link = '/orders/70000000-0000-0000-0000-000000d84012'
+         and body = format('Pro D84 is running about 15 min late: new arrival around %s.', public.pacific_stamp(:'r84_late_at'::timestamptz)))
+  and (select count(*) = 1 from public.booking_events where booking_id = '70000000-0000-0000-0000-000000d84011' and type = 'status' and payload = '{"status":"on_the_way","eta_min":30}'::jsonb)
+  and not has_function_privilege('anon', 'public.job_running_late(uuid, integer)', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.set_booking_status(uuid, text, timestamptz, integer)', 'EXECUTE'),
+  'Visit day: on my way keeps the arrival time and tells the client; running late moves it (once in 10 minutes, five at most, not after the start); starting clears it; strangers and the client cannot (0084)');
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

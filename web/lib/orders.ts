@@ -33,6 +33,14 @@ export function jobStepError(m: string): string {
   return 'Something went wrong. Please try again.';
 }
 
+/** Why "Running late" did not go out (database job_running_late, 0084), in words for the pro. */
+export function lateError(m: string): string {
+  if (/too many late/i.test(m)) return 'Five late notes went out for this visit. Write to the client in the chat instead.';
+  if (/too soon/i.test(m)) return 'A late note went out less than 10 minutes ago. Wait a little, or write in the chat.';
+  if (/bad arrival/i.test(m)) return 'Pick how many minutes late, then send again.';
+  return jobStepError(m);
+}
+
 /** A request nobody confirmed an hour before its time is closing (the database cancels it): no answer to a proposal. */
 export function requestClosing(b: { status: string; starts_at?: string | null }): boolean {
   return b.status === 'requested' && Boolean(b.starts_at) && new Date(b.starts_at as string).getTime() <= Date.now() + 36e5;
@@ -67,3 +75,7 @@ export function orderSteps(b: OrderLike & { quote_id?: string | null }, priced: 
 export type QuoteLine = { kind: 'labor' | 'material' | 'trip' | 'urgent' | 'discount' | 'other'; label: string; amount: number };
 export const LINE_KINDS: Record<QuoteLine['kind'], string> = { labor: 'Labor', material: 'Materials', trip: 'Trip / call-out', urgent: 'Urgency', discount: 'Discount', other: 'Other' };
 export const PROBLEM_KINDS = { no_show: 'Pro did not come', quality: 'Quality of the work', price: 'Price is different from the quote', damage: 'Something was damaged', behavior: 'Behavior', other: 'Something else' } as const;
+
+/** How many minutes until the pro arrives ("On my way") or how late they run ("Running late"): the choices offered. */
+export const ETA_MINUTES = [15, 30, 45, 60] as const;
+export const LATE_MINUTES = [10, 15, 30, 45, 60] as const;

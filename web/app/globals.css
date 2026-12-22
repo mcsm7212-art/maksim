@@ -2150,3 +2150,30 @@ main:focus{outline:none}
 .inv-rem{margin-top:14px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
 .inv-rem .chips{align-items:center}
 .money-all{display:inline-flex;align-items:center;min-height:44px;font-size:14px;align-self:flex-start}
+
+/* Part 7, package 3: the visit day. The next step is one big button; "On my way" and "Running late" open a small
+   panel with the minutes and the client's exact note; a step waits a few seconds with Undo before it is sent. */
+.steps{list-style:none;padding:0}
+ol.steps li{flex:1;min-width:90px;font-size:12px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);color:var(--mu);text-align:center}
+ol.steps li.done{border-color:rgba(60,203,127,.45);color:var(--ok)}
+ol.steps li.now{border-color:var(--cu);color:var(--ink);font-weight:600}
+.job-step{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.job-step .now-step{width:100%;flex:none} /* in this column the row rule's 220px basis would become height */
+.stepbtn{display:flex;flex-direction:column;gap:8px;width:100%}
+.eta-pick{display:flex;flex-direction:column;gap:10px;padding:14px;background:var(--card2)}
+.eta-pick .chip{min-height:44px;min-width:64px;font-size:15px}
+.eta-pick .btn:not(.sm){min-height:48px}
+.eta-note{display:block;padding:10px 12px;border-left:3px solid var(--cu);background:var(--card);border-radius:8px;font-size:14px;quotes:none}
+.step-live{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 14px;border:1px solid var(--cu);border-radius:12px;font-size:15px;background:var(--card)}
+.step-live .btn{min-height:44px;min-width:88px}
+.job-tools,.now-tools{margin-top:2px}
+.job-tools .btn,.now-tools .btn,.latebtn > .btn{min-height:44px}
+.latebtn{display:flex;flex-direction:column;gap:6px;flex:1 1 auto}
+.eta-line{font-size:15px}
+/* the cancel/decline question stays apart from the big step, so a hurried tap does not hit it */
+.cancel-ask textarea{width:100%}
+[data-theme="light"] .eta-pick{background:#F6F1EC}
+[data-theme="light"] .eta-note,[data-theme="light"] .step-live{background:#fff}
+/* touch targets of at least 44px on the pro's desk (the pause and online buttons, the contact settings link) */
+.desk-top .btn,.desk-top .btn.sm{min-height:44px}
+a.tap-link{display:inline-flex;align-items:center;min-height:44px;padding:4px 0}
