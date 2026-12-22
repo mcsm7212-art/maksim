@@ -22,7 +22,9 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   const phone = get('phone').slice(0, 30).replace(/[^\d+() .-]/g, '');
   // answers to the quick questions: only the ready-made English lines, never free text
   const qa = get('qa').split('\n').map((l) => l.trim()).filter((l) => /^[\w ?,.'"–:&()\/-]{3,160}$/.test(l)).slice(0, 4).join('\n');
-  const address = get('address').slice(0, 200), notes = [get('notes').slice(0, 2000), qa, phone.replace(/\D/g, '').length >= 10 ? `📞 ${phone}` : ''].filter(Boolean).join('\n');
+  // the client's own notes cannot carry the phone mark: only the phone field adds the last line "📞 …", which the
+  // "No connection" page turns into a Call button (lib/today-offline.ts)
+  const address = get('address').slice(0, 200), notes = [get('notes').replace(/📞/gu, '').slice(0, 2000), qa, phone.replace(/\D/g, '').length >= 10 ? `📞 ${phone}` : ''].filter(Boolean).join('\n');
   // A town the page offered (from the client's search, found by the same place list) counts like one of the short list.
   const city = CITIES.some((c) => c.name === get('city')) || (get('city') && placeOf(get('city'))?.name === get('city')) ? get('city') : '', zip = /^\d{5}$/.test(get('zip')) ? get('zip') : '';
   if (!proSlug && !companySlug) return { error: 'Choose a pro or a company.' };

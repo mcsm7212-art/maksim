@@ -5,32 +5,64 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>No connection · NovaFides</title>
-<!-- Shown by /sw.js when a page cannot load because there is no signal. Static on purpose: no personal page is kept on
-     the phone. The words follow the site's language cookie (or the phone's language). -->
+<!-- Shown by /sw.js when a page cannot load because there is no signal. The page itself is static: no personal page is kept
+     on the phone. For a pro it lists today's visits that the Today screen kept in this browser (key "nf_today", see
+     lib/today-offline.ts; forgotten on sign-out), with the words saved in the pro's language: the job under way first,
+     then the day's visits, then tomorrow's. Only while this browser is signed in to the pro who saved it (read from the
+     sign-in cookie, as signedInUid() there does; otherwise the list is forgotten). An open page draws the list again as
+     soon as it is forgotten or changed elsewhere (sign-out in another tab), and when the day changes or 3 days pass.
+     Every saved text is put in as text, never as markup. The other words follow the site's language cookie (or the
+     phone's language). -->
 <style>
-:root{color-scheme:dark;--bg:#14110f;--ink:#f4efe9;--mu:#c2b7ab;--cu:#d39a6a}
-@media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#f6f1ea;--ink:#1d1814;--mu:#5f554d;--cu:#b9783f}}
-:root.light{color-scheme:light;--bg:#f6f1ea;--ink:#1d1814;--mu:#5f554d;--cu:#b9783f}
-:root.dark{color-scheme:dark;--bg:#14110f;--ink:#f4efe9;--mu:#c2b7ab;--cu:#d39a6a}
-*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#14110f;--ink:#f4efe9;--mu:#c2b7ab;--cu:#d39a6a;--card:#1f1b18;--line:#3b342e}
+@media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#f6f1ea;--ink:#1d1814;--mu:#5f554d;--cu:#b9783f;--card:#fffaf4;--line:#d8cdc1}}
+:root.light{color-scheme:light;--bg:#f6f1ea;--ink:#1d1814;--mu:#5f554d;--cu:#b9783f;--card:#fffaf4;--line:#d8cdc1}
+:root.dark{color-scheme:dark;--bg:#14110f;--ink:#f4efe9;--mu:#c2b7ab;--cu:#d39a6a;--card:#1f1b18;--line:#3b342e}
+*{box-sizing:border-box;min-width:0}
 body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--ink);
   font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   padding:24px max(16px,env(safe-area-inset-right,0px)) 24px max(16px,env(safe-area-inset-left,0px))}
+body.list{align-items:flex-start}
 main{max-width:440px;width:100%}
 h1{font-size:30px;line-height:1.15;margin:10px 0 10px}
+h2{font-size:20px;line-height:1.2;margin:22px 0 8px}
 p{margin:0 0 12px;color:var(--mu)}
 button{min-height:48px;padding:0 22px;border-radius:12px;border:0;background:var(--cu);color:#1d1814;font:inherit;font-weight:700;cursor:pointer}
-button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+button:focus-visible,a:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 .ic{font-size:44px;line-height:1}
 .sm{font-size:14px;margin-top:14px}
+.off{font-weight:700;color:var(--ink);margin:0}
+.jobs{list-style:none;margin:12px 0 18px;padding:0;display:grid;gap:12px}
+.job{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.top{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;color:var(--mu);font-size:15px}
+.tm{color:var(--ink);font-size:17px;font-variant-numeric:tabular-nums}
+.jt{font-weight:700;font-size:19px;line-height:1.25;margin:4px 0 2px;overflow-wrap:anywhere}
+.who{overflow-wrap:anywhere}
+.nt{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;margin:8px 0 0}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:12px;background:var(--cu);color:#1d1814;font-weight:700;text-decoration:none;overflow-wrap:anywhere}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.small .job{padding:10px 14px}
+.small .jt{font-size:17px}
 </style>
 </head>
 <body>
 <main>
-  <div class="ic" aria-hidden="true">📶</div>
-  <h1 id="h">No connection</h1>
-  <p id="a">You are offline, so this page cannot load right now.</p>
-  <p id="b">Your jobs, orders and messages are kept safe on NovaFides.</p>
+  <div id="gen">
+    <div class="ic" aria-hidden="true">📶</div>
+    <h1 id="h">No connection</h1>
+    <p id="a">You are offline, so this page cannot load right now.</p>
+    <p id="b">Your jobs, orders and messages are kept safe on NovaFides.</p>
+  </div>
+  <div id="day" hidden>
+    <p class="off"><span aria-hidden="true">📶 </span><span id="dh">No connection</span></p>
+    <h1 id="dt"></h1>
+    <p id="dn"></p>
+    <p id="ds" class="sm" style="margin-top:0"></p>
+    <ul id="dl" class="jobs"></ul>
+    <h2 id="tt" hidden></h2>
+    <ul id="tl" class="jobs small" hidden></ul>
+  </div>
   <button id="r" type="button">Try again</button>
   <p id="c" class="sm" role="status">The page opens again by itself when the signal is back.</p>
 </main>
@@ -46,15 +78,105 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
   if (!T[l]) l = 'en';
   var x = T[l];
   document.documentElement.lang = l; document.title = x.t;
-  ['h', 'a', 'b', 'r', 'c'].forEach(function (k) { document.getElementById(k).textContent = x[k]; });
+  ['h', 'a', 'b', 'r', 'c', 'dh'].forEach(function (k) { document.getElementById(k).textContent = x[k === 'dh' ? 'h' : k]; });
   var th = document.cookie.match(/(?:^|; )theme=(light|dark)/);
   if (th) document.documentElement.className = th[1];
+
+  // A pro's visits kept by the Today screen (lib/today-offline.ts): today's list, and tomorrow's if it was kept too.
+  var KEY = 'nf_today', TZ = 'America/Los_Angeles', snap = null, shown = false;
+  // Who is signed in on this browser: the site's sign-in cookie (sb-…-auth-token, "base64-" and the session as base64url
+  // JSON, in parts .0 .1 … when long), as signedInUid() in lib/today-offline.ts reads it; '' for nobody or unreadable.
+  function b64(b) { var s = b.replace(/-/g, '+').replace(/_/g, '/'), bin = atob(s + '==='.slice((s.length + 3) % 4)), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new TextDecoder().decode(u); }
+  function owner() {
+    try {
+      var parts = {}, raw = '';
+      document.cookie.split(/;\s*/).forEach(function (kv) {
+        var i = kv.indexOf('='), m = i < 0 ? null : /^sb-[\w-]+-auth-token(?:\.(\d+))?$/.exec(kv.slice(0, i));
+        if (m) parts[m[1] === undefined ? 'one' : m[1]] = decodeURIComponent(kv.slice(i + 1));
+      });
+      if (parts.one !== undefined) raw = parts.one; else for (var n = 0; parts[n] !== undefined; n++) raw += parts[n];
+      if (raw.indexOf('base64-') === 0) raw = b64(raw.slice(7));
+      var s = JSON.parse(raw), id = s && s.user && s.user.id;
+      if (!id && s && typeof s.access_token === 'string') id = JSON.parse(b64(s.access_token.split('.')[1])).sub;
+      return typeof id === 'string' ? id : '';
+    } catch (e) { return ''; }
+  }
+  function raw() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
+  try { snap = JSON.parse(raw() || 'null'); } catch (e) { snap = null; }
+  function ymd(t) {
+    var p = {}; new Intl.DateTimeFormat('en-US', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(t)).forEach(function (q) { p[q.type] = q.value; });
+    return p.year + '-' + p.month + '-' + p.day;
+  }
+  function nextDay(d) { var a = d.split('-'); return new Date(Date.UTC(+a[0], +a[1] - 1, +a[2] + 1)).toISOString().slice(0, 10); }
+  function str(v) { return typeof v === 'string' ? v : ''; }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
+  var fresh = snap && snap.v === 1 && typeof snap.at === 'number' && snap.at > Date.now() - 3 * 864e5 && snap.at < Date.now() + 864e5 && snap.days && snap.w && typeof snap.uid === 'string' && snap.uid !== '' && owner() === snap.uid;
+  if (snap && !fresh) { try { localStorage.removeItem(KEY); } catch (e) { /* storage off */ } }
+  var today = ymd(Date.now()), W = fresh ? snap.w : null, D = fresh ? snap.days : null;
+  var going = fresh && Array.isArray(snap.going) ? snap.going : [];
+  // today's visits as kept (missing when the list was saved two days ago or more: then only the job under way, which
+  // shows on any day, and no "No visits today", since today's visits are not known)
+  var dayT = fresh && D[today] && Array.isArray(D[today].jobs) ? D[today] : null;
+  if (fresh && (dayT || going.length)) {
+    shown = true;
+    var loc = snap.lang === 'ru' ? 'ru-RU' : snap.lang === 'es' ? 'es-US' : 'en-US';
+    var job = function (j) {
+      var li = el('li', 'job'), top = el('div', 'top');
+      top.appendChild(el('b', 'tm', str(j.t))); if (str(j.st)) top.appendChild(el('span', '', str(j.st)));
+      li.appendChild(top); li.appendChild(el('div', 'jt', str(j.job)));
+      var who = [str(j.who), str(j.addr)].filter(Boolean).join(' · '); if (who) li.appendChild(el('div', 'who', who));
+      if (str(j.notes)) li.appendChild(el('p', 'nt', str(j.notes)));
+      var acts = el('div', 'acts');
+      if (/^\+?\d{7,15}$/.test(str(j.tel))) { var c = el('a', 'btn', '📞 ' + str(W.call) + (str(j.telText) ? ' ' + str(j.telText) : '')); c.href = 'tel:' + j.tel; acts.appendChild(c); }
+      if (str(j.addr)) { var g = el('a', 'btn ghost', '🗺 ' + str(W.dir)); g.href = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(j.addr); g.target = '_blank'; g.rel = 'noopener noreferrer'; acts.appendChild(g); }
+      if (acts.firstChild) li.appendChild(acts);
+      return li;
+    };
+    document.documentElement.lang = snap.lang === 'ru' || snap.lang === 'es' ? snap.lang : 'en';
+    document.title = str(W.today) + ' · ' + x.h;
+    document.getElementById('dt').textContent = str(W.today) + ' · ' + (dayT ? str(dayT.label) : new Intl.DateTimeFormat(loc, { weekday: 'short', month: 'short', day: 'numeric', timeZone: TZ }).format(new Date()));
+    document.getElementById('dn').textContent = str(W.offline);
+    var opt = ymd(snap.at) === today ? { hour: 'numeric', minute: '2-digit', timeZone: TZ } : { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: TZ };
+    document.getElementById('ds').textContent = str(W.saved).split('{t}').join(new Intl.DateTimeFormat(loc, opt).format(new Date(snap.at)));
+    var list = document.getElementById('dl');
+    going.forEach(function (j) { list.appendChild(job(j || {})); });
+    if (dayT && dayT.jobs.length) dayT.jobs.forEach(function (j) { list.appendChild(job(j || {})); });
+    else if (dayT && !going.length) list.appendChild(el('li', 'job', str(W.none)));
+    var tom = D[nextDay(today)];
+    if (tom && Array.isArray(tom.jobs) && tom.jobs.length) {
+      var tt = document.getElementById('tt'), tl = document.getElementById('tl');
+      tt.textContent = str(W.tomorrow) + ' · ' + str(tom.label); tt.hidden = false; tl.hidden = false;
+      tom.jobs.forEach(function (j) { tl.appendChild(job(j || {})); });
+    }
+    document.getElementById('gen').hidden = true; document.getElementById('day').hidden = false; document.body.className = 'list';
+  }
+
   function again() {
     if (navigator.onLine === false) { document.getElementById('c').textContent = x.w; return; }
     location.reload();
   }
   document.getElementById('r').addEventListener('click', again);
   window.addEventListener('online', function () { location.reload(); });
+  // The list on screen is drawn again from what is kept now as soon as it is forgotten or changed elsewhere (sign-out or
+  // Today in another tab), and, when the page is looked at again and every minute, if the sign-in changed, the day
+  // changed (an open page left overnight) or the list became older than 3 days.
+  // the clients' details leave the screen at once, before the page is drawn again (which can take a while on a weak signal)
+  function drop() {
+    shown = false;
+    document.getElementById('day').hidden = true; document.getElementById('gen').hidden = false; document.body.className = '';
+    ['dl', 'tl'].forEach(function (id) { var e = document.getElementById(id); while (e.firstChild) e.removeChild(e.firstChild); });
+    location.reload();
+  }
+  window.addEventListener('storage', function (e) { if (shown && (e.key === KEY || e.key === null)) drop(); });
+  function recheck() {
+    var now = null; try { now = JSON.parse(raw() || 'null'); } catch (e) { now = null; }
+    // a list kept but not shown (saved two days ago or more, with no job under way) still goes after 3 days
+    if (!shown) { if (now && !(Number(now.at) > Date.now() - 3 * 864e5)) { try { localStorage.removeItem(KEY); } catch (e) { /* storage off */ } } return; }
+    if (!now || now.at !== snap.at || owner() !== snap.uid || ymd(Date.now()) !== today || !(snap.at > Date.now() - 3 * 864e5)) drop();
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) recheck(); });
+  window.addEventListener('pageshow', recheck);
+  setInterval(recheck, 60000);
 })();
 </script>
 </body>

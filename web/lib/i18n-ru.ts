@@ -3449,5 +3449,8 @@ const RU: Record<string, string> = {
 "The client does not take messages from you now, so your words cannot be sent. Clear the box to decline without words.": "Клиент сейчас не принимает от вас сообщения, поэтому ваши слова не отправить. Очистите поле, чтобы отклонить без слов.",
 "Your calendar has more busy times than NovaFides can read: over 1,000 in the next 30 days. Your earlier busy times are kept.": "В вашем календаре больше занятого времени, чем NovaFides может прочитать: больше 1 000 записей на ближайшие 30 дней. Прежнее занятое время сохранено.",
 "Shown: the {n} oldest. Mark the paid ones paid to see the rest here.": "Показаны {n} самых старых. Отметьте оплаченные, чтобы увидеть здесь остальные.",
+"No visits today.": "Сегодня визитов нет.",
+"You are offline. These are the visits saved on this phone, so something may have changed since.": "Вы не в сети. Это визиты, сохранённые на телефоне, поэтому с тех пор что-то могло измениться.",
+"Saved: {t}": "Сохранено: {t}",
 };
 export default RU;

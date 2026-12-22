@@ -36,3 +36,12 @@ from scratch. One of them, a short address with no such pro (`/zz-not-real`), is
 calls `notFound()`, Next 15.5 sends an empty page (the live site too), so that one passes when the "not found" text shows
 without a hydration error; an address no page matches (`/zz/not/real`) is drawn on the server and checked like the rest. It guards the build-time React fix in `scripts/react-replay-fix.cjs` (`node scripts/react-replay-fix.cjs
 <file>` checks the patch on one React file).
+
+Today with no signal: `node today-offline.cjs` (production build only: the service worker that shows the "No connection"
+page registers only there). A pro's Today keeps today's and tomorrow's confirmed visits and the job under way on the phone;
+with the browser offline, any page shows them: time, job, the client's first name and initial, address, notes, a Call
+button for the phone the client gave (only the booking's last "📞" line) and directions, in the pro's language. It checks
+that requests, later visits and other pros' visits are not kept, that notes are shown as text, that the job under way
+still shows after midnight and two days later, that the list fits 320 px, that it is shown only to the pro signed in on
+that browser, and that it is forgotten on sign-out (an open "No connection" page too), when the sign-in ends (also with
+no signal), when a client or another pro signs in, and after 3 days. It does not wipe the database.

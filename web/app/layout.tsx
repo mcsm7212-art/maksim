@@ -7,6 +7,7 @@ import { getTheme } from '@/lib/theme';
 import BottomNav from '@/components/BottomNav';
 import DraftOwner from '@/components/DraftOwner';
 import OfflinePage from '@/components/OfflinePage';
+import TodayOwner from '@/components/TodayOwner';
 import { navKind } from '@/lib/mode';
 import { getMe } from '@/lib/auth';
 import { actionCount, officeCount } from '@/lib/order-count';
@@ -64,6 +65,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <I18nProvider lang={lang}>
         <a href="#main" className="skip">{t('Skip to content')}</a>
         <DraftOwner uid={me?.id ?? ''} />
+        <TodayOwner />
         <OfflinePage />
         <Header />
         <main className="wrap" id="main" tabIndex={-1}>{children}</main>

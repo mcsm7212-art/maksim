@@ -8,13 +8,46 @@ import { serviceById } from '@/lib/catalog';
 import { FORMS, nForm, svcName, type Lang, type T } from '@/lib/i18n-core';
 import { HIDDEN_AMOUNT, usd } from '@/lib/money';
 import { requestClosing } from '@/lib/orders';
-import { proToday, type TodayJob } from '@/lib/pro-today';
-import { slotLabel } from '@/lib/time';
+import { proToday, type KeptJob, type TodayJob } from '@/lib/pro-today';
+import { pacificDayPlus, pacificToday, shortDay, slotLabel } from '@/lib/time';
+import { phoneOfNotes, type OfflineDay, type OfflineJob, type OfflineToday } from '@/lib/today-offline';
 import { waitFor } from '@/lib/wait';
+import KeepToday from './KeepToday';
 
 /** How many lines of one kind Today shows before "and n more" (a busy day stays short). */
 const SHOW = 3;
 const first = (name: string | null | undefined) => String(name ?? '').trim().split(/\s+/)[0] || '';
+/** The client as the pro sees them on the job's page: "Ken T." */
+const shortName = (name: string | null | undefined) => { const n = String(name ?? '').trim().split(/\s+/); return n[0] ? `${n[0]}${n[1] ? ` ${n[1][0]}.` : ''}` : ''; };
+/** Notes kept on the phone stay short: the whole text is on the job's page. */
+const NOTES_MAX = 600;
+
+/** Today's and tomorrow's visits as the "No connection" page lists them (kept on the phone by KeepToday, package 7):
+ *  each text is ready to show, in the pro's language. The job under way (on the way or started) is kept apart with its
+ *  date written out, so it still shows first after midnight; the confirmed visits go under their day, with the time. */
+function keptDays(kept: KeptJob[], uid: string, tr: T, lang: Lang, job: (j: KeptJob) => string): OfflineToday {
+  const today = pacificToday(), tomorrow = pacificDayPlus(1);
+  const days: Record<string, OfflineDay> = { [today]: { label: shortDay(today, lang), jobs: [] }, [tomorrow]: { label: shortDay(tomorrow, lang), jobs: [] } };
+  const going: OfflineJob[] = [];
+  const ST: Record<string, string> = { confirmed: 'Confirmed', on_the_way: 'On the way', in_progress: 'Work in progress' };
+  for (const j of kept) {
+    const on = j.starts_at ? pacificToday(new Date(j.starts_at)) : '';
+    const under = j.status !== 'confirmed';
+    if (!under && !days[on]) continue;
+    const { text, tel, telText } = phoneOfNotes(j.notes);
+    const row: OfflineJob = {
+      t: !j.starts_at ? tr('Time to be agreed') : under ? `${shortDay(on, lang)} · ${slotLabel(j.starts_at, tr)[1]}` : slotLabel(j.starts_at, tr)[1],
+      job: job(j), who: shortName(j.client), addr: j.address ?? '',
+      notes: text.length > NOTES_MAX ? `${text.slice(0, NOTES_MAX).trimEnd()}…` : text, tel, telText, st: tr(ST[j.status] ?? ''),
+    };
+    if (under) going.push(row); else days[on].jobs.push(row);
+  }
+  return { v: 1, uid, at: Date.now(), lang, going, days, w: {
+    today: tr('Today'), tomorrow: tr('Tomorrow'), call: tr('Call'), dir: tr('Directions'), none: tr('No visits today.'),
+    offline: tr('You are offline. These are the visits saved on this phone, so something may have changed since.'),
+    saved: tr('Saved: {t}'),
+  } };
+}
 
 /**
  * The pro's day, first thing in the account (Today): the job of the moment with its one next step, then one "Do now"
@@ -58,6 +91,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, start }: {
   const cur = d.current;
 
   return <>
+    {d.kept && <KeepToday snap={keptDays(d.kept, uid, tr, lang, job)} />}
     {cur && <NowJob j={cur} tr={tr} job={job(cur)} me={d.me} />}
     {!cur && d.next && <Link className="card today-next" href={`/orders/${d.next.id}`}>{tr('Next visit')}: <b>{when(d.next.starts_at)}</b> · {job(d.next)}{first(d.next.client) && ` · ${first(d.next.client)}`}</Link>}
 

@@ -9,6 +9,9 @@ import { overdueDays } from './invoices';
 export type Waiting = { conversation_id: string; client_id: string; client_name: string | null; since: string; quiet: boolean };
 export type TodayJob = { id: string; service_id: string | null; status: string; starts_at: string | null; created_at: string; address: string | null;
   price_estimate: number | null; title: string | null; client: string | null; eta_at: string | null };
+/** A visit kept on the pro's phone for Today with no signal (lib/today-offline.ts), with the client's notes. */
+export type KeptJob = { id: string; service_id: string | null; status: string; starts_at: string | null; address: string | null; notes: string | null;
+  title: string | null; client: string | null };
 
 /** The client chats where the client spoke last, the longest wait first (database: pro_waiting_chats, 0082). The same list
  *  makes the number on Today, the marks in "Messages from clients" and the Messages tab, so they agree. */
@@ -31,9 +34,10 @@ export async function proToday(uid: string) {
   const sb = await supabaseServer();
   const n = pacificParts(new Date());
   const dayStart = atPacific(n.y, n.m, n.d, 0).getTime(), dayEnd = atPacific(n.y, n.m, n.d + 1, 0).getTime();
+  const day2End = atPacific(n.y, n.m, n.d + 2, 0).getTime();
   const today = pacificToday();
   const since7 = new Date(Date.now() - 7 * 864e5).toISOString();
-  const [{ data: open }, waiting, { data: quotes }, { data: invs }, { data: revs }, { data: done }, { data: totals }, { data: mine }] = await Promise.all([
+  const [{ data: open }, waiting, { data: quotes }, { data: invs }, { data: revs }, { data: done }, { data: totals }, { data: mine }, { data: kept, error: keptErr }] = await Promise.all([
     // Every open job of the pro: requests, visits, the job under way (whatever day it started).
     sb.from('bookings').select('id, service_id, status, starts_at, created_at, address, price_estimate, eta_at, quote:quotes!bookings_quote_fk(title), client:profiles!bookings_client_id_fkey(full_name)')
       .eq('pro_id', uid).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).order('starts_at', { ascending: true, nullsFirst: false }).limit(200),
@@ -54,6 +58,13 @@ export async function proToday(uid: string) {
     sb.rpc('my_invoice_totals'),
     // the pro's name as the client's notes give it ("Pat B. is on the way…")
     sb.from('pros').select('display_name').eq('id', uid).maybeSingle(),
+    // Today's and tomorrow's confirmed visits and the job under way (any day), with the client's notes: kept on the pro's
+    // phone so Today opens with no signal (the "No connection" page lists them; package 7). Not requests: before a visit
+    // is confirmed the pro sees only the area of the job.
+    sb.from('bookings').select('id, service_id, status, starts_at, address, notes, quote:quotes!bookings_quote_fk(title), client:profiles!bookings_client_id_fkey(full_name)')
+      .eq('pro_id', uid).in('status', ['confirmed', 'on_the_way', 'in_progress'])
+      .or(`status.neq.confirmed,and(starts_at.gte.${new Date(dayStart).toISOString()},starts_at.lt.${new Date(day2End).toISOString()})`)
+      .order('starts_at', { ascending: true, nullsFirst: false }).limit(40),
   ]);
   const jobs: TodayJob[] = ((open ?? []) as any[]).map((b) => ({ id: b.id, service_id: b.service_id, status: b.status, starts_at: b.starts_at, created_at: b.created_at,
     address: b.address, price_estimate: b.price_estimate == null ? null : Number(b.price_estimate), title: b.quote?.title ?? null, client: b.client?.full_name ?? null, eta_at: b.eta_at ?? null }));
@@ -89,6 +100,9 @@ export async function proToday(uid: string) {
     paid7: { total: tot ? Number(tot.paid7) : 0, count: tot ? Number(tot.paid7_n) : 0 },
     reviews: ((revs ?? []) as any[]).filter((r) => !(Array.isArray(r.review_replies) ? r.review_replies.length : r.review_replies)),
     toInvoice: ((done ?? []) as any[]).filter((b) => !(b.invoices ?? []).some((v: any) => v.status !== 'void')),
+    // null when the query failed: then the list already on the phone stays as it is (an empty one would replace it)
+    kept: keptErr || !kept ? null : (kept as any[]).map((b): KeptJob => ({ id: b.id, service_id: b.service_id, status: b.status, starts_at: b.starts_at, address: b.address,
+      notes: b.notes ?? null, title: b.quote?.title ?? null, client: b.client?.full_name ?? null })),
   };
 }
 export type Today = Awaited<ReturnType<typeof proToday>>;

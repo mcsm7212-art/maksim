@@ -3449,5 +3449,8 @@ const ES: Record<string, string> = {
 "The client does not take messages from you now, so your words cannot be sent. Clear the box to decline without words.": "El cliente no recibe mensajes suyos ahora, así que sus palabras no se pueden enviar. Borre el texto para rechazar sin mensaje.",
 "Your calendar has more busy times than NovaFides can read: over 1,000 in the next 30 days. Your earlier busy times are kept.": "Tu calendario tiene más horas ocupadas de las que NovaFides puede leer: más de 1,000 en los próximos 30 días. Se conservan tus horas ocupadas anteriores.",
 "Shown: the {n} oldest. Mark the paid ones paid to see the rest here.": "Se muestran las {n} más antiguas. Marca como pagadas las que ya cobraste para ver el resto aquí.",
+"No visits today.": "No hay visitas hoy.",
+"You are offline. These are the visits saved on this phone, so something may have changed since.": "No tiene conexión. Estas son las visitas guardadas en este teléfono, así que algo pudo cambiar desde entonces.",
+"Saved: {t}": "Guardado: {t}",
 };
 export default ES;
