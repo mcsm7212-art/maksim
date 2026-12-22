@@ -8,7 +8,8 @@ import { SERVICES, serviceById, usd } from '@/lib/catalog';
 import { usd as usdC } from '@/lib/money';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { dateLabel, prefLabel, slotLabel } from '@/lib/time';
+import { dateLabel, pacificToday, prefLabel, slotLabel } from '@/lib/time';
+import { invoiceStatus, invoiceWords } from '@/lib/invoices';
 import PhotoPicker from '@/components/PhotoPicker';
 import SubmitButton from '@/components/SubmitButton';
 import PhotoDetailsForm from '@/components/PhotoDetailsForm';
@@ -23,7 +24,7 @@ import { unread as unreadCounts } from '@/lib/unread';
 import { CITIES } from '@/lib/areas';
 import { requestClosing, swapNote } from '@/lib/orders';
 import { getLang, titled } from '@/lib/i18n';
-import { makeT, svcName, type T } from '@/lib/i18n-core';
+import { makeT, svcName, type Lang, type T } from '@/lib/i18n-core';
 import RateClientForm from '@/components/RateClientForm';
 import { navKind, workKind } from '@/lib/mode';
 import { addJobPart, addPhotos, answerSwap, deleteJobPart, deletePhoto, hideJobPhotos, publishJobPhotos, setEmailNotify, setOnline, setStatus, setUrgent } from './actions';
@@ -64,8 +65,11 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   ]);
   const { data: myRatings } = me.pro ? await sb.from('client_ratings').select('booking_id').eq('pro_id', me.id) : { data: [] as any[] };
   const rated = new Set((myRatings ?? []).map((r: any) => r.booking_id));
-  const { data: invs } = bookingIds.length ? await sb.from('invoices').select('id, number, status, total, booking_id, created_at').in('booking_id', bookingIds).neq('status', 'void').order('created_at', { ascending: false }) : { data: [] as any[] };
-  const invOf = (id: string) => (invs ?? []).find((x: any) => x.booking_id === id);
+  // Every live invoice of each job (a job can have several: "Add another invoice"), oldest first, with what the status
+  // needs: the due day (overdue) and the client's "I've paid".
+  const { data: invs } = bookingIds.length ? await sb.from('invoices').select('id, number, status, total, booking_id, created_at, issued_at, due_days, client_paid_at').in('booking_id', bookingIds).neq('status', 'void').order('created_at', { ascending: true }) : { data: [] as any[] };
+  const invsOf = (id: string) => (invs ?? []).filter((x: any) => x.booking_id === id);
+  const today = pacificToday();
   const photosOf = (id: string) => (jobPhotos ?? []).filter((p: any) => p.booking_id === id);
   const { data: parts } = me.pro && bookingIds.length ? await sb.from('job_parts').select('id, booking_id, brand, part_no, name, photo_url').eq('pro_id', me.id).in('booking_id', bookingIds) : { data: [] as any[] };
   const partsOf = (id: string) => (parts ?? []).filter((p: any) => p.booking_id === id);
@@ -114,7 +118,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         <NotesBox notes={(notes ?? []) as Note[]} unread={unread} open={false} tr={tr} lang={lang} />
         <ProChecks row={proRow} slug={me.pro.slug} photos={(portfolio ?? []).length} doneJobs={(jobs ?? []).filter((j: any) => j.status === 'done').length} tr={tr} lang={lang} />
         <div className="desk-links mu sm">
-          {!proRow?.company_id && proRow?.trade !== 'handyman' && <span>{tr('CSLB license')}: <b>{tr(proRow?.license_status === 'verified' ? 'checked' : proRow?.license_status === 'pending' ? 'being checked' : 'none')}</b> · <Link href="/account/profile#license">{tr('Change')}</Link></span>}
+          {!proRow?.company_id && proRow?.trade !== 'handyman' && <span>{tr('CSLB license')}: <b>{tr(proRow?.license_status === 'verified' ? 'checked' : proRow?.license_status === 'pending' ? 'being checked' : proRow?.license_status === 'expired' ? 'expired' : 'none')}</b> · <Link href="/account/profile#license">{tr(proRow?.license_status === 'expired' ? 'Renew' : 'Change')}</Link></span>}
           <Link className="di-link" href="/account/reviews"><img className="di" src="/icons/desk/reviews.webp" alt="" width={40} height={28} />{tr('My reviews')}</Link><Link className="di-link" href="/account/calendar"><img className="di" src="/icons/desk/calendar.webp" alt="" width={40} height={28} />{tr('Calendar')}</Link><Link className="di-link" href="/account/work"><img className="di" src="/icons/desk/settings.webp" alt="" width={40} height={28} />{tr('Settings')}</Link>
         </div>
         <div className="card bk urgent-set" style={{ marginBottom: 12 }}>
@@ -123,10 +127,10 @@ export default async function Account({ searchParams }: { searchParams: Promise<
               ? (proRow?.urgent_fee != null ? tr('Clients see you as ready for urgent calls while you are online. Urgent call-out: +${fee}.', { fee: Number(proRow.urgent_fee) }) : tr('Clients see you as ready for urgent calls while you are online.'))
               : tr('Turn on if you can come fast: you will show up first in “Urgent help” while you are online.')}</span></span></span>
           {proRow?.urgent_ok
-            ? <form action={setUrgent}><input type="hidden" name="take" value="0" /><button className="btn ghost sm">{tr('Turn off')}</button></form>
-            : <form action={setUrgent} className="chips"><input type="hidden" name="take" value="1" />
+            ? <ActionForm action={setUrgent}><input type="hidden" name="take" value="0" /><button className="btn ghost sm">{tr('Turn off')}</button></ActionForm>
+            : <ActionForm action={setUrgent} className="chips"><input type="hidden" name="take" value="1" />
                 <input className="inp" name="fee" inputMode="numeric" placeholder={tr('Extra fee, $ (optional)')} aria-label={tr('Extra fee for urgent call-out, $')} style={{ width: 190, padding: '7px 10px' }} />
-                <button className="btn sm">⚡ {tr('I take urgent calls')}</button></form>}
+                <button className="btn sm">⚡ {tr('I take urgent calls')}</button></ActionForm>}
         </div>
         <h3 className="di-h"><img className="di" src="/icons/desk/orders.webp" alt="" width={52} height={36} />{tr('My jobs')}</h3>
         <div className="list" style={{ marginBottom: 26 }}>
@@ -136,38 +140,41 @@ export default async function Account({ searchParams }: { searchParams: Promise<
                 <span className="mu sm">{when(b, tr)}{b.address ? ` · ${b.address}` : ''}{b.address && PRE.includes(b.status) ? ` (${tr('area: the exact address after you confirm')})` : ''}{b.client?.full_name ? ` · ${b.client.full_name}` : ''}</span>
                 {b.notes && <span className="mu xs" style={{ display: 'block' }}>“{b.notes}”</span>}</span>
               <span className="chips">
-                {b.status === 'requested' && <StatusBtn id={b.id} s="confirmed" l={tr('Confirm')} seen={b.starts_at} />}
+                {/* within the last hour the database no longer takes a confirm (the request closes by itself): no button then */}
+                {b.status === 'requested' && (requestClosing(b)
+                  ? <span className="mu xs">{tr('Too late to confirm: less than an hour is left. Write to the client to agree on a new time.')}</span>
+                  : <StatusBtn id={b.id} s="confirmed" l={tr('Confirm')} seen={b.starts_at} />)}
                 {b.status === 'confirmed' && <StatusBtn id={b.id} s="on_the_way" l={tr('On my way')} />}
                 {['confirmed', 'on_the_way'].includes(b.status) && <StatusBtn id={b.id} s="in_progress" l={tr('Start')} />}
                 {b.status === 'in_progress' && <StatusBtn id={b.id} s="done" l={tr('Done')} />}
               </span>
-              {['in_progress', 'done'].includes(b.status) && <div style={{ gridColumn: '1/-1' }}><InvoiceLink inv={invOf(b.id)} booking={b.id} tr={tr} biller /></div>}
+              {['in_progress', 'done'].includes(b.status) && <div style={{ gridColumn: '1/-1' }}><InvoiceLinks invs={invsOf(b.id)} booking={b.id} tr={tr} lang={lang} today={today} biller /></div>}
               {b.status === 'done' && !rated.has(b.id) && <RateClientForm booking={b.id} client={b.client_id} tr={tr} style={{ gridColumn: '1/-1' }} />}
               {['confirmed', 'on_the_way', 'in_progress', 'done'].includes(b.status) && <div style={{ gridColumn: '1/-1' }} className="list">
                 <JobPhotos photos={photosOf(b.id)} tr={tr} />
                 {photosOf(b.id).length > 0 && (photosOf(b.id).some((p: any) => p.client_hidden)
                   ? <span className="mu xs">{tr('The client asked to keep these photos private.')}</span>
-                  : <form action={publishJobPhotos} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="booking" value={b.id} /><input type="hidden" name="on" value={photosOf(b.id).some((p: any) => p.public) ? '0' : '1'} />
+                  : <ActionForm action={publishJobPhotos} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="booking" value={b.id} /><input type="hidden" name="on" value={photosOf(b.id).some((p: any) => p.public) ? '0' : '1'} />
                       <button className="btn ghost sm">{photosOf(b.id).some((p: any) => p.public) ? `✓ ${tr('Shown on my page')} · ${tr('Hide')}` : tr('Show these photos on my page')}</button>
-                      <span className="mu xs">{tr('Only if there are no faces, house numbers, addresses or personal items. Clients find you by photo search.')}</span></form>)}
+                      <span className="mu xs">{tr('Only if there are no faces, house numbers, addresses or personal items. Clients find you by photo search.')}</span></ActionForm>)}
                 {(b.status === 'in_progress' || b.status === 'done') && <div className="list" style={{ gap: 6 }}>
                   <b className="sm">🔩 {tr('Parts installed')}</b>
-                  {partsOf(b.id).map((x: any) => <form key={x.id} action={deleteJobPart} className="chips sm" style={{ alignItems: 'center' }}><input type="hidden" name="id" value={x.id} />
-                    <span>{[x.brand, x.part_no, x.name].filter(Boolean).join(' · ')}</span><button className="linkbtn xs">{tr('Delete')}</button></form>)}
-                  <form action={addJobPart} className="partform"><input type="hidden" name="booking" value={b.id} />
+                  {partsOf(b.id).map((x: any) => <ActionForm key={x.id} action={deleteJobPart} className="chips sm" style={{ alignItems: 'center' }}><input type="hidden" name="id" value={x.id} />
+                    <span>{[x.brand, x.part_no, x.name].filter(Boolean).join(' · ')}</span><button className="linkbtn xs">{tr('Delete')}</button></ActionForm>)}
+                  <ActionForm action={addJobPart} className="partform"><input type="hidden" name="booking" value={b.id} />
                     <input className="inp" name="brand" maxLength={40} placeholder={tr('Brand (e.g. Grohe)')} aria-label={tr('Brand')} />
                     <input className="inp" name="part_no" maxLength={40} placeholder={tr('Part number (e.g. 47678000)')} aria-label={tr('Part number')} />
                     <input className="inp" name="name" minLength={2} maxLength={120} required placeholder={tr('What part (e.g. shower cartridge)')} aria-label={tr('Part')} />
                     <PhotoPicker saved={partsOf(b.id).map((x: any) => x.photo_url).filter(Boolean)} name="part_photo" prefix="part" max={1} label={tr('Photo of the old part (optional)')} />
                     <SubmitButton className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Add part')}</SubmitButton>
-                    <span className="mu xs">{tr('Clients who photograph the same part will find you.')}</span></form>
+                    <span className="mu xs">{tr('Clients who photograph the same part will find you.')}</span></ActionForm>
                 </div>}
-                <form action={addPhotos} className="list">
+                <ActionForm action={addPhotos} className="list">
                   <input type="hidden" name="booking" value={b.id} /><input type="hidden" name="kind" value={b.status === 'done' || b.status === 'in_progress' ? 'after' : 'before'} />
                   {/* saved photos leave the picker, so BEFORE photos are not sent again as AFTER */}
                   <PhotoPicker saved={photosOf(b.id).map((x: any) => x.url)} name="work_url" prefix="job" max={8} label={tr(b.status === 'done' || b.status === 'in_progress' ? 'Add AFTER photos' : 'Add BEFORE photos')} />
                   <SubmitButton className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Save job photos')}</SubmitButton>
-                </form>
+                </ActionForm>
               </div>}
             </div>
           ))}
@@ -191,15 +198,15 @@ export default async function Account({ searchParams }: { searchParams: Promise<
                   {bits.length > 0 && <span className="mu sm">{bits.join(' · ')}</span>}
                   <details className="pd-edit"><summary className="btn ghost sm">{tr(head || p.caption || p.price != null ? 'Edit details' : 'Add details')}</summary>
                     <PhotoDetailsForm p={p} services={tradeSvcs} cities={CITIES.map((c) => c.name)} licensed={proRow?.trade !== 'handyman' && (Boolean(proRow?.company_id) || proRow?.license_status === 'verified')} /></details>
-                  <form action={deletePhoto}><input type="hidden" name="id" value={p.id} /><button className="btn ghost sm pd-del">{tr('Delete photo')}</button></form>
+                  <ActionForm action={deletePhoto}><input type="hidden" name="id" value={p.id} /><button className="btn ghost sm pd-del">{tr('Delete photo')}</button></ActionForm>
                 </div>
               </div>);
             })}</div></>}
           {/* saved photos leave the picker, so they are not sent again with the next ones */}
-          <form action={addPhotos} className="list"><PhotoPicker saved={(portfolio ?? []).map((x: any) => x.url)} name="work_url" prefix="work" max={24} label={tr('Add work photos')} />
+          <ActionForm action={addPhotos} className="list"><PhotoPicker saved={(portfolio ?? []).map((x: any) => x.url)} name="work_url" prefix="work" max={24} label={tr('Add work photos')} />
             <select className="inp" name="service" defaultValue="" style={{ width: 'auto' }} aria-label={tr('What job is this?')}><option value="">{tr('What job is this? (helps photo search)')}</option>
               {SERVICES.filter((s) => s.trade === proRow?.trade).map((s) => <option key={s.id} value={s.id}>{svcName(s, lang)}</option>)}</select>
-            <SubmitButton className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save photos')}</SubmitButton></form>
+            <SubmitButton className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save photos')}</SubmitButton></ActionForm>
         </div>
         </details>
       </>}
@@ -215,10 +222,10 @@ export default async function Account({ searchParams }: { searchParams: Promise<
               <span className="mu sm">{when(b, tr)}{b.company ? ` · ${b.company.name}` : ''}</span></div>
             {b.pro ? <div className="sm">{tr('Your pro')}: <Link href={`/pro/${b.pro.slug}`}><b>{b.pro.display_name}</b></Link>{b.chosen_by === 'office' && <span className="mu xs"> · {tr('assigned by the office')}</span>}</div>
               : <div className="mu sm">{tr('The office will assign a technician. You will see who is coming here.')}</div>}
-            {invOf(b.id) && <InvoiceLink inv={invOf(b.id)} booking={b.id} tr={tr} />}
+            {invsOf(b.id).length > 0 && <InvoiceLinks invs={invsOf(b.id)} booking={b.id} tr={tr} lang={lang} today={today} />}
             {photosOf(b.id).length > 0 && <JobPhotos photos={photosOf(b.id)} tr={tr} />}
-            {photosOf(b.id).some((p: any) => p.public) && <form action={hideJobPhotos} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="booking" value={b.id} />
-              <span className="mu xs">{tr('Your pro shows these photos on their page (no faces or addresses).')}</span><button className="btn ghost sm">{tr('Keep them private')}</button></form>}
+            {photosOf(b.id).some((p: any) => p.public) && <ActionForm action={hideJobPhotos} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="booking" value={b.id} />
+              <span className="mu xs">{tr('Your pro shows these photos on their page (no faces or addresses).')}</span><button className="btn ghost sm">{tr('Keep them private')}</button></ActionForm>}
             {b.proposed && !['done', 'cancelled', 'on_the_way', 'in_progress'].includes(b.status) && !requestClosing(b) && <div className="note">
               {tr('{company} asks to change your technician to', { company: b.company?.name ?? '' })} <Link href={`/pro/${b.proposed.slug}`}><b>{b.proposed.display_name}</b></Link>.
               <div className="chips" style={{ marginTop: 8 }}>
@@ -235,10 +242,10 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         ))}
         {!(mine ?? []).length && <div className="card empty">{tr('No bookings yet.')} <Link href="/search">{tr('Find a pro')}</Link></div>}
       </div>
-      <form action={setEmailNotify} className="card bk" style={{ marginTop: 18 }}>
+      <ActionForm action={setEmailNotify} className="card bk" style={{ marginTop: 18 }}>
         <span><b>✉ {tr('Email notifications')}: {emailOn ? tr('on') : tr('off')}</b><br /><span className="mu sm">{tr('New messages, requests, quotes and order steps come to your email, in the language you chose on the site. Likes and comments stay on the site.')}</span></span>
         <input type="hidden" name="on" value={emailOn ? '0' : '1'} /><button className={`btn sm${emailOn ? ' ghost' : ''}`}>{tr(emailOn ? 'Turn off' : 'Turn on')}</button>
-      </form>
+      </ActionForm>
       <p className="sm" style={{ marginTop: 8 }}><Link href="/account/contact">{tr('Who can contact me')} · {tr('Quiet hours')} · {tr('Blocked people')} →</Link></p>
     </div></section>
   );
@@ -264,8 +271,9 @@ function JobPhotos({ photos, tr }: { photos: { id: string; url: string; kind: st
   );
 }
 
-function InvoiceLink({ inv, booking, tr, biller }: { inv?: { id: string; number: string; status: string; total: number }; booking: string; tr: T; biller?: boolean }) {
-  if (!inv) return biller ? <Link className="btn ghost sm" href={`/invoice/new?booking=${booking}`}>{tr('Create invoice')}</Link> : null;
-  const st = tr(inv.status === 'draft' ? 'Draft' : inv.status === 'sent' ? 'Awaiting payment' : 'Paid');
-  return <Link className="btn ghost sm" href={`/invoice/${inv.id}`}>{tr('Invoice')} {inv.number} · {usdC(Number(inv.total))} · {st}</Link>;
+/** Every live invoice of a job, each with its status in words (overdue, the client says it is paid), not only the newest. */
+function InvoiceLinks({ invs, booking, tr, lang, today, biller }: { invs: { id: string; number: string; status: string; total: number; issued_at?: string | null; due_days?: number | null; client_paid_at?: string | null }[]; booking: string; tr: T; lang: Lang; today: string; biller?: boolean }) {
+  if (!invs.length) return biller ? <Link className="btn ghost sm" href={`/invoice/new?booking=${booking}`}>{tr('Create invoice')}</Link> : null;
+  return <span className="chips">{invs.map((inv) => { const st = invoiceStatus(inv, today); return (
+    <Link key={inv.id} className={`btn ghost sm wrapbtn inv-${st.tone}`} href={`/invoice/${inv.id}`}>{tr('Invoice')} {inv.number} · {usdC(Number(inv.total))} · <b>{invoiceWords(inv, today, lang, tr)}</b></Link>); })}</span>;
 }

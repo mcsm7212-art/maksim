@@ -17,13 +17,16 @@ async function pro() {
 const refreshPro = (slug: string) => { revalidatePath('/account/work'); revalidatePath('/account'); revalidatePath(`/pro/${slug}`); revalidatePath(`/${slug}`); revalidatePath('/search'); };
 
 /** Taking jobs, or a pause (optionally until a date). */
-export async function setAccepting(f: FormData) {
-  if (!isLive()) return;
+export async function setAccepting(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
   const { me, sb } = await pro();
   const take = f.get('take') === '1';
   const until = String(f.get('until') ?? '');
-  await sb.rpc('set_accepting', { take, until: !take && /^\d{4}-\d{2}-\d{2}$/.test(until) ? until : null });
+  if (!take && until && !/^\d{4}-\d{2}-\d{2}$/.test(until)) return { error: 'Pick the day from the calendar.' };
+  const { error } = await sb.rpc('set_accepting', { take, until: !take && until ? until : null });
+  if (error) return { error: 'Could not save. Check the connection and try again.' };
   refreshPro(me.pro!.slug);
+  return { ok: 'ok' };
 }
 
 /** Working days with their own hours. */

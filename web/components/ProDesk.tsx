@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
+import ActionForm from './ActionForm';
 import Figure from './Figure';
 import { setAccepting, toggleColleague } from '@/app/account/work/actions';
 import { setOnline } from '@/app/account/actions';
@@ -76,11 +77,11 @@ export default async function ProDesk({ me, row, tr, lang, find }: { me: { id: s
               : tr('New clients see a warning and their messages come without a notification; your clients write as usual.')}</span></span>
         </div>
         {accepting
-          ? <form action={setAccepting}><input type="hidden" name="take" value="0" /><button className="btn ghost">⏸ {tr('Stop taking jobs')}</button></form>
-          : <form action={setAccepting}><input type="hidden" name="take" value="1" /><button className="btn">▶ {tr('Take jobs')}</button></form>}
+          ? <ActionForm action={setAccepting}><input type="hidden" name="take" value="0" /><button className="btn ghost">⏸ {tr('Stop taking jobs')}</button></ActionForm>
+          : <ActionForm action={setAccepting}><input type="hidden" name="take" value="1" /><button className="btn">▶ {tr('Take jobs')}</button></ActionForm>}
         <div className="desk-row">
           {online
-            ? <form action={setOnline}><input type="hidden" name="hours" value={0} /><button className="btn ghost sm online-btn"><i className="dot-live" aria-hidden />{row?.online_area ? tr('Online in {city}', { city: row.online_area }) : tr('Online')}{row?.online_radius_mi ? ` · ${row.online_radius_mi} mi` : ''}{row?.online_live ? ' · 🚐' : ''} · {tr('go offline')}</button></form>
+            ? <ActionForm action={setOnline}><input type="hidden" name="hours" value={0} /><button className="btn ghost sm online-btn"><i className="dot-live" aria-hidden />{row?.online_area ? tr('Online in {city}', { city: row.online_area }) : tr('Online')}{row?.online_radius_mi ? ` · ${row.online_radius_mi} mi` : ''}{row?.online_live ? ' · 🚐' : ''} · {tr('go offline')}</button></ActionForm>
             : <GoOnline city={row?.online_area ?? row?.area ?? ''} radius={Number(row?.service_radius_mi ?? 10)} />}
           {online && row?.online_live && <OnlineTracker />}
           <Link className="btn ghost sm" href={`/pro/${me.pro.slug}`}>👁 {tr('My page as clients see it')}</Link>

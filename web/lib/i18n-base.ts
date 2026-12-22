@@ -33,6 +33,8 @@ export const FORMS = {
   jobs: { en: ['🔧 {n} job on NovaFides', '🔧 {n} jobs on NovaFides'], es: ['🔧 {n} trabajo en NovaFides', '🔧 {n} trabajos en NovaFides'], ru: ['🔧 {n} работа на NovaFides', '🔧 {n} работы на NovaFides', '🔧 {n} работ на NovaFides'] },
   suchJobs: { en: ['🔧 {n} such job on NovaFides', '🔧 {n} such jobs on NovaFides'], es: ['🔧 {n} trabajo así en NovaFides', '🔧 {n} trabajos así en NovaFides'], ru: ['🔧 {n} такая работа на NovaFides', '🔧 {n} такие работы на NovaFides', '🔧 {n} таких работ на NovaFides'] },
   liked: { en: ['👥 Liked by {n} client with picks like yours', '👥 Liked by {n} clients with picks like yours'], es: ['👥 Le gusta a {n} cliente con elecciones como las suyas', '👥 Les gusta a {n} clientes con elecciones como las suyas'], ru: ['👥 Нравится {n} клиенту с похожим выбором', '👥 Нравится {n} клиентам с похожим выбором', '👥 Нравится {n} клиентам с похожим выбором'] },
+  // An unpaid invoice past its due day (the pro's account page and job page).
+  late: { en: ['Overdue by {n} day', 'Overdue by {n} days'], es: ['Vencida hace {n} día', 'Vencida hace {n} días'], ru: ['Просрочен на {n} день', 'Просрочен на {n} дня', 'Просрочен на {n} дней'] },
   pros: { en: ['{n} pro', '{n} pros'], es: ['{n} profesional', '{n} profesionales'], ru: ['{n} мастер', '{n} мастера', '{n} мастеров'] },
   // Unread messages and quotes in one chat of the chat list.
   fresh: { en: ['{n} new', '{n} new'], es: ['{n} nuevo', '{n} nuevos'], ru: ['{n} новое', '{n} новых', '{n} новых'] },

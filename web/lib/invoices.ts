@@ -2,6 +2,8 @@
 // same numbers (public.invoice_before): a line is round(qty × price, 2), tax is round(materials × rate / 100, 2), both
 // rounded half away from zero. Here they are integer cents, so the form, the page, the print and the database agree.
 
+import { FORMS, nForm, type Lang, type T } from './i18n-base';
+
 export type InvKind = 'labor' | 'material' | 'fee' | 'discount';
 export type InvLine = { kind: InvKind; description: string; qty: number; price: number };
 export const INV_KINDS: InvKind[] = ['labor', 'material', 'fee', 'discount'];
@@ -67,6 +69,34 @@ export function dueDay(issuedAt: string | null | undefined, days: number | null 
   const [y, m, dd] = ymd.split('-').map(Number);
   const due = new Date(Date.UTC(y, m - 1, dd + days));
   return due.toISOString().slice(0, 10);
+}
+
+/** When the client is reminded about an unpaid invoice, the same day it counts as overdue on the pro's pages: its due
+ *  date, or, for an invoice due when it arrives, a week after it was sent (invoice_reminders in the database, 0076). */
+export function remindDay(issuedAt: string | null | undefined, days: number | null | undefined): string | null {
+  return dueDay(issuedAt, days && days > 0 ? days : 7);
+}
+type InvState = { status: string; issued_at?: string | null; due_days?: number | null; client_paid_at?: string | null };
+/** Whole days an unpaid sent invoice is past its due day (0: not overdue). `today` is a Pacific YYYY-MM-DD. */
+export function overdueDays(inv: InvState, today: string): number {
+  if (inv.status !== 'sent' || inv.client_paid_at) return 0;
+  const due = remindDay(inv.issued_at, inv.due_days);
+  if (!due || today <= due) return 0;
+  return Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${due}T00:00:00Z`)) / 864e5);
+}
+/** One honest status in words for an invoice, from the point of view of the person who sent it or got it. */
+export function invoiceStatus(inv: InvState, today: string): { text: string; days?: number; tone: 'ok' | 'p' | 'e' | 'n' } {
+  if (inv.status === 'draft') return { text: 'Draft', tone: 'n' };
+  if (inv.status === 'paid') return { text: 'Paid', tone: 'ok' };
+  if (inv.status === 'void') return { text: 'Void', tone: 'e' };
+  if (inv.client_paid_at) return { text: 'The client says it is paid', tone: 'p' };
+  const late = overdueDays(inv, today);
+  return late > 0 ? { text: 'Overdue', days: late, tone: 'e' } : { text: 'Awaiting payment', tone: 'p' };
+}
+/** The same status as words in the reader's language ("Overdue by 3 days" with the right word form). */
+export function invoiceWords(inv: InvState, today: string, lang: Lang, tr: T): string {
+  const st = invoiceStatus(inv, today);
+  return st.days ? nForm(st.days, lang, FORMS.late) : tr(st.text);
 }
 
 /** How the client says they paid (I've paid), as the database stores it. */

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import ActionForm from '@/components/ActionForm';
 import { redirect } from 'next/navigation';
 import { NoteLine, type Note } from '@/components/NotesBox';
 import { getMe } from '@/lib/auth';
@@ -29,7 +30,7 @@ export default async function Notifications({ searchParams }: { searchParams: Pr
       <div className="eyebrow"><Link href="/account">{tr('My account')}</Link></div>
       <h1>{tr('Notifications')}</h1>
       {unread > 0 && <div className="chips" style={{ alignItems: 'center', marginBottom: 10 }}><span className="badge cu">{tr('{n} new', { n: unread })}</span>
-        <form action={markRead}><button className="btn ghost sm">{tr('Mark read')}</button></form></div>}
+        <ActionForm action={markRead}><button className="btn ghost sm">{tr('Mark all as read')}</button></ActionForm></div>}
       {list.length
         ? <ul className="note-list card formcard">{list.map((n) => <NoteLine key={n.id} n={n} tr={tr} lang={lang} />)}</ul>
         : <p className="mu">{tr(before ? 'No older notifications.' : 'No notifications yet.')}</p>}

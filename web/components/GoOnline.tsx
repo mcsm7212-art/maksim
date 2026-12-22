@@ -7,12 +7,13 @@ import { useT } from './I18n';
 
 const ServiceAreaMap = dynamic(() => import('./ServiceAreaMap'), { ssr: false, loading: () => <div className="sa-map" /> });
 const RADII = [5, 10, 15, 25];
-const round = (n: number) => Math.round(n * 100) / 100; // about 1 km: the exact position never leaves the browser
+// To a grid of 0.03° (about 3 km): the exact position never leaves the browser, and the database rounds it again (0081).
+const round = (n: number) => Math.round(Math.round(n / 0.03) * 3) / 100;
 
 /** "Go online": where (my approximate location or a city), how far I go, for how long. Clients see an area, not a point. */
 export default function GoOnline({ city, radius = 10 }: { city: string; radius?: number }) {
   const t = useT();
-  const [open, setOpen] = useState(false); const [mode, setMode] = useState<'geo' | 'city'>('geo');
+  const [open, setOpen] = useState(false); const [mode, setMode] = useState<'geo' | 'city'>('city'); // a city first: the phone's location only when the pro picks it
   const [pt, setPt] = useState<{ lat: number; lng: number } | null>(null); const [town, setTown] = useState(CITIES.some((c) => c.name === city) ? city : CITIES[0].name);
   const [r, setR] = useState(RADII.includes(radius) ? radius : 10); const [hours, setHours] = useState(4); const [live, setLive] = useState(false);
   const [msg, setMsg] = useState<string | null>(null); const [busy, start] = useTransition(); const [finding, setFinding] = useState(false);
@@ -25,14 +26,21 @@ export default function GoOnline({ city, radius = 10 }: { city: string; radius?:
   useEffect(() => { if (open && mode === 'geo' && !pt && !finding) locate(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [open, mode]);
   const c = CITIES.find((x) => x.name === town)!;
   const center = mode === 'geo' ? pt : { lat: c.lat, lng: c.lon };
-  const go = () => start(async () => { if (!center) return; await goOnline({ hours, lat: center.lat, lng: center.lng, radius: r, live: mode === 'geo' && live, city: mode === 'city' ? town : null }); setOpen(false); });
+  // A save that did not go through says so here (the panel stays open with what was chosen), instead of closing quietly.
+  const go = () => start(async () => {
+    if (!center) return; setMsg(null);
+    const res = await goOnline({ hours, lat: center.lat, lng: center.lng, radius: r, live: mode === 'geo' && live, city: mode === 'city' ? town : null })
+      .catch(() => ({ error: 'Could not save. Check the connection and try again.' }));
+    if (res?.error) { setMsg(t(res.error)); return; }
+    setOpen(false);
+  });
 
   if (!open) return <button type="button" className="btn ghost sm" onClick={() => setOpen(true)}><i className="dot-live" aria-hidden /> {t('Go online')}</button>;
   return (
     <div className="card go-online">
       <b><i className="dot-live" aria-hidden /> {t('Go online: where are you working now?')}</b>
       <fieldset className="opt-set"><legend>{t('Where')}</legend>
-        <label><input type="radio" name="go_mode" checked={mode === 'geo'} onChange={() => setMode('geo')} /> <span><b>📍 {t('Use my location')}</b><br /><span className="mu xs">{t('Clients see only an approximate area (about a mile), never your exact position.')}</span></span></label>
+        <label><input type="radio" name="go_mode" checked={mode === 'geo'} onChange={() => setMode('geo')} /> <span><b>📍 {t('Use my location')}</b><br /><span className="mu xs">{t('Clients see only an approximate area (about 2 miles), never your exact position.')}</span></span></label>
         <label><input type="radio" name="go_mode" checked={mode === 'city'} onChange={() => setMode('city')} /> <span><b>{t('Choose a city')}</b></span></label>
         {mode === 'city' && <select className="inp" value={town} onChange={(e) => setTown(e.target.value)} aria-label={t('City you are in now')}>{CITIES.map((x) => <option key={x.name}>{x.name}</option>)}</select>}
         {mode === 'geo' && <label><input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} /> <span><b>🚐 {t('I am on the road: update my area')}</b><br /><span className="mu xs">{t('Works while your account page stays open on the phone. Close the page and the area stays where it was.')}</span></span></label>}
@@ -43,7 +51,7 @@ export default function GoOnline({ city, radius = 10 }: { city: string; radius?:
         {[2, 4, 8].map((x) => <button type="button" key={x} className="chip" aria-pressed={hours === x} onClick={() => setHours(x)}>{x} {t('h')}</button>)}</div>
       {center ? <ServiceAreaMap key={`${center.lat},${center.lng},${r}`} readOnly lat={center.lat} lng={center.lng} radius={r} /> : <div className="sa-map go-wait">{finding ? t('Finding your location…') : t('Allow location or choose a city.')}</div>}
       <span className="mu xs">{t('This circle is what clients see: the area where you take jobs now.')}</span>
-      {msg && <span className="err xs">{msg}</span>}
+      {msg && <span className="err xs" role="alert">{msg}</span>}
       <div className="chips"><button type="button" className="btn sm" disabled={!center || busy} onClick={go}>{busy ? t('Sending…') : t('Go online')}</button><button type="button" className="btn ghost sm" onClick={() => setOpen(false)}>{t('Cancel')}</button>
         {mode === 'geo' && !finding && <button type="button" className="btn ghost sm" onClick={locate}>↻ {t('Find me again')}</button>}</div>
     </div>

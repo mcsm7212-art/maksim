@@ -20,7 +20,11 @@ export default function ProChecks({ row, slug, photos, doneJobs, tr, lang }: { r
   const team = Boolean(row.company_id); // a technician works under the company's license
   const lic: string = row.license_status ?? 'none';
   const showLicense = !team && row.trade !== 'handyman';
-  const showChecks = pending || (showLicense && lic === 'pending');
+  // an expired license shows here too, by its name (it used to read as "none" on the dashboard)
+  const showChecks = pending || (showLicense && (lic === 'pending' || lic === 'expired'));
+  // Without a license (or as a handyman) the $1,000 rule always stands on the dashboard; the checks card says it when it shows.
+  const unlicensed = !team && (row.trade === 'handyman' || lic !== 'verified');
+  const ruleInChecks = showChecks && showLicense && lic !== 'verified';
   const date = (d?: string | null) => (d ? ` · ${dateLabel(d, lang)}` : '');
 
   const steps: { done: boolean; what: string; gives: string; href: string; open?: string }[] = [
@@ -34,6 +38,10 @@ export default function ProChecks({ row, slug, photos, doneJobs, tr, lang }: { r
   const done = steps.filter((s) => s.done).length;
 
   return <>
+    {unlicensed && !ruleInChecks && <p className="note sm lic-rule" style={{ margin: '0 0 12px' }}>{tr(row.trade === 'handyman'
+      ? 'Handyman work: jobs under $1,000 total (labor and materials), with no permit, working alone. Bigger jobs need a CSLB license.'
+      : 'No CSLB license: you take jobs under $1,000 total (labor and materials), with no permit, working alone.')}
+      {row.trade !== 'handyman' && <> <Link href="/account/profile#license">{tr('Add a license number')}</Link></>}</p>}
     {showChecks && <div className="card todo-card pro-checks" style={{ marginBottom: 12 }}>
       <b>{tr('Your checks')}</b> <span className="mu xs">{tr('NovaFides checks by hand, in the order profiles arrive. Any news about it comes to Notifications.')}</span>
       <ul className="chk-steps">

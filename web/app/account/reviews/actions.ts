@@ -39,12 +39,17 @@ export async function reportReview(_p: ReplyState, f: FormData): Promise<ReplySt
   return { ok: 'Sent to a moderator. The review stays up while it is checked.' };
 }
 
-export async function rateClient(f: FormData) {
+export async function rateClient(_p: unknown, f: FormData): Promise<{ error?: string; ok?: string }> {
   const me = await getMe(); if (!me) redirect('/login?next=/account');
-  const n = (k: string) => Math.min(5, Math.max(1, Number(s(f, k)) || 5));
+  // Each mark is chosen by the pro (no mark is filled in for them): 1 to 5.
+  const n = (k: string) => { const x = Number(s(f, k)); return Number.isInteger(x) && x >= 1 && x <= 5 ? x : null; };
+  const agreements = n('agreements'), access = n('access'), payment = n('payment');
+  if (agreements == null || access == null || payment == null) return { error: 'Choose a mark from 1 to 5 on each line.' };
   const sb = await supabaseServer();
   const booking = s(f, 'booking');
-  await sb.from('client_ratings').insert({ booking_id: booking, pro_id: me.id, client_id: s(f, 'client'), agreements: n('agreements'), access: n('access'), payment: n('payment') });
+  const { error } = await sb.from('client_ratings').insert({ booking_id: booking, pro_id: me.id, client_id: s(f, 'client'), agreements, access, payment });
+  if (error) return { error: error.code === '23505' ? 'You already rated this client for this job.' : 'Could not save the rating. Check the connection and try again.' };
   revalidatePath('/account'); revalidatePath('/account/reviews');
   if (/^[0-9a-f-]{36}$/i.test(booking)) revalidatePath(`/orders/${booking}`);
+  return { ok: 'ok' };
 }

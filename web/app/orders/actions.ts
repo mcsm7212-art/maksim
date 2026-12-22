@@ -183,10 +183,12 @@ export async function reschedule(_p: S, f: FormData): Promise<S> {
   return { ok: 'New time sent to the pro.' };
 }
 /** The pro states the warranty on the work. */
-export async function setWarranty(f: FormData) {
+export async function setWarranty(_p: unknown, f: FormData): Promise<{ error?: string; ok?: string }> {
   const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`);
-  await sb.rpc('set_warranty', { b_id: id, days: Math.max(0, Math.min(3650, Math.round(Number(str(f, 'days')) || 0))) });
+  const { error } = await sb.rpc('set_warranty', { b_id: id, days: Math.max(0, Math.min(3650, Math.round(Number(str(f, 'days')) || 0))) });
+  if (error) return { error: 'Could not save. Check the connection and try again.' };
   revalidatePath(`/orders/${id}`); revalidatePath('/my-home');
+  return { ok: 'Saved.' };
 }
 
 export async function confirmDone(f: FormData) {

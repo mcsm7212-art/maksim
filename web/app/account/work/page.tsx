@@ -73,10 +73,10 @@ export default async function Work() {
         <span><b>{accepting ? `● ${tr('Taking new jobs')}` : `⏸ ${tr('Not taking new jobs')}`}</b><br />
           <span className="mu sm">{accepting ? tr('Clients can book you and see your open times.') : p.paused_until ? tr('Paused until {date}. Clients can still message you.', { date: dateLabel(p.paused_until + 'T12:00:00', lang) }) : tr('Paused. Clients can still message you, but cannot book.')}</span></span>
         {accepting
-          ? <form action={setAccepting} className="chips"><input type="hidden" name="take" value="0" />
+          ? <ActionForm action={setAccepting} className="chips"><input type="hidden" name="take" value="0" />
               <label className="sm mu">{tr('until (optional)')} <input className="inp" type="date" name="until" min={today} style={{ width: 'auto', padding: '6px 8px' }} /></label>
-              <button className="btn ghost sm">⏸ {tr('Pause new jobs')}</button></form>
-          : <form action={setAccepting}><input type="hidden" name="take" value="1" /><button className="btn sm">▶ {tr('Take jobs again')}</button></form>}
+              <button className="btn ghost sm">⏸ {tr('Pause new jobs')}</button></ActionForm>
+          : <ActionForm action={setAccepting}><input type="hidden" name="take" value="1" /><button className="btn sm">▶ {tr('Take jobs again')}</button></ActionForm>}
       </div>
 
       <h3>{tr('My schedule')}</h3>

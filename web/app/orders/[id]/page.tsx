@@ -25,6 +25,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, inlineSlot, momentDayWords, pacificToday, slotLabel } from '@/lib/time';
 import { quoteViews } from '@/lib/quote-views';
 import { usd } from '@/lib/money';
+import { invoiceStatus, invoiceWords } from '@/lib/invoices';
 
 export const dynamic = 'force-dynamic';
 export async function generateMetadata() { return { title: makeT(await getLang())('Order details') }; }
@@ -87,6 +88,11 @@ export default async function Order({ params, searchParams }: { params: Promise<
   const again = o.pro?.slug ? `/book?${new URLSearchParams({ pro: o.pro.slug, ...(o.service_id ? { svc: o.service_id } : {}) })}` : null;
   const elsewhere = `/search${o.service_id ? `?svc=${encodeURIComponent(o.service_id)}` : ''}`;
   const svc = accepted?.title || refPhoto?.title || svcName(serviceById(o.service_id ?? ''), lang) || tr('Estimate visit');
+  // The pro of this job without a valid CSLB license for it (the one the database checks, 0078): the $1,000 rule
+  // stands next to the price, with a warning when the price comes near it.
+  const unlic = role === 'pro' && o.pro_id === me.id && o.status !== 'cancelled'
+    ? await sb.rpc('my_job_licensed', { bid: id }).then((r) => !r.error && r.data === false) : false;
+  const est = o.price_estimate != null ? Number(o.price_estimate) : null;
   const next: Record<string, [string, string]> = { requested: ['confirmed', 'Confirm visit'], confirmed: ['on_the_way', 'On my way'], on_the_way: ['in_progress', 'Start work'], in_progress: ['done', 'Job done'] };
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
@@ -113,7 +119,9 @@ export default async function Order({ params, searchParams }: { params: Promise<
           </div></div>}
         {o.status !== 'cancelled' && o.status !== 'assigning' && <div className="steps">{steps.map((s, i) => <span key={s} className={i < step ? 'done' : i === step ? 'now' : ''}>{i < step ? '✓ ' : ''}{tr(s)}</span>)}</div>}
         {o.price_estimate != null && !expired && <div className="sm">{tr(accepted || o.quote_id ? 'Agreed price' : 'Expected price')}: <b className="num" style={{ fontSize: 22 }}>{usd(Number(o.price_estimate))}</b>{!accepted && !o.quote_id && <span className="mu xs"> · {tr('the final price is in the quote before work starts')}</span>}</div>}
-        {o.status === 'requested' && o.starts_at && <span className="mu xs">{tr(role === 'client' ? 'If {name} does not confirm by {time}, the request closes by itself and you get a notification.' : 'Confirm by {time}, or the request closes by itself and the client gets a notification.', { name: who, time: inlineSlot(new Date(new Date(o.starts_at).getTime() - 36e5).toISOString(), tr, lang) })}</span>}
+        {unlic && <div className="note lic-rule" style={{ margin: 0 }}>{tr('No valid CSLB license for this job: it must stay under $1,000 total (labor and materials), with no permit, and you work alone.')}
+          {est != null && est >= 800 && <> <b>{tr(est >= 1000 ? 'This price is $1,000 or more: the job needs a license.' : 'This price is close to $1,000: if labor and materials reach $1,000, the job needs a license.')}</b></>}</div>}
+        {o.status === 'requested' && o.starts_at && !(role === 'pro' && requestClosing(o)) && <span className="mu xs">{tr(role === 'client' ? 'If {name} does not confirm by {time}, the request closes by itself and you get a notification.' : 'Confirm by {time}, or the request closes by itself and the client gets a notification.', { name: who, time: inlineSlot(new Date(new Date(o.starts_at).getTime() - 36e5).toISOString(), tr, lang) })}</span>}
         {role === 'client' && silent && <div className="note" style={{ margin: 0 }}>{tr('{name} has not answered for a day. You can wait, write in the chat, or cancel this request and book another pro.', { name: who })} <Link href={elsewhere}>{tr('Find another pro')} →</Link></div>}
         {expired && <div className="note" style={{ margin: 0 }}>{tr(role === 'client' ? '{name} did not confirm in time, so the request closed. Nothing is booked.' : 'This request closed: it was not confirmed in time. The time is free again.', { name: who })}
           {role === 'client' && <div className="chips" style={{ marginTop: 8 }}>{again && <Link className="btn sm" href={again}>{tr('Pick another time')}</Link>}<Link className="btn ghost sm" href={elsewhere}>{tr('Find another pro')}</Link></div>}</div>}
@@ -127,7 +135,8 @@ export default async function Order({ params, searchParams }: { params: Promise<
           <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Send time to the pro')}</button>
         </ActionForm>}
 
-        {role === 'pro' && next[o.status] && <div className="chips">
+        {role === 'pro' && o.status === 'requested' && requestClosing(o) && <div className="note" style={{ margin: 0 }}>{tr('Too late to confirm: less than an hour is left. Write to the client to agree on a new time.')}</div>}
+        {role === 'pro' && next[o.status] && !(o.status === 'requested' && requestClosing(o)) && <div className="chips">
           <ActionForm action={orderStatus}><input type="hidden" name="id" value={id} /><input type="hidden" name="status" value={next[o.status][0]} />{next[o.status][0] === 'confirmed' && o.starts_at && <input type="hidden" name="seen" value={o.starts_at} />}<button className="btn sm">{tr(next[o.status][1])}</button></ActionForm>
         </div>}
         {canMove && <details className="notes-box">
@@ -140,9 +149,9 @@ export default async function Order({ params, searchParams }: { params: Promise<
           </ActionForm>
         </details>}
         {['in_progress', 'done'].includes(o.status) && (role === 'pro'
-          ? <form action={setWarranty} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="id" value={id} />
+          ? <ActionForm action={setWarranty} okText keep className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="id" value={id} />
               <label className="sm">🛡 {tr('Warranty on my work')} <select className="inp" name="days" defaultValue={String(o.warranty_days ?? 0)} style={{ width: 'auto', padding: '6px 8px' }}>{WARRANTY.map(([d, l]) => <option key={d} value={d}>{tr(l)}</option>)}</select></label>
-              <button className="btn ghost sm">{tr('Save')}</button>{warUntil && <span className="mu xs">{tr('until {date}', { date: dateLabel(warUntil, lang) })}</span>}</form>
+              <button className="btn ghost sm">{tr('Save')}</button>{warUntil && <span className="mu xs">{tr('until {date}', { date: dateLabel(warUntil, lang) })}</span>}</ActionForm>
           : o.warranty_days ? <div className="sm">🛡 {tr('Warranty on the work from the pro')}: <b>{tr(WARRANTY.find(([d]) => d === o.warranty_days)?.[1] ?? '') || `${o.warranty_days} ${tr('days')}`}</b>{warUntil && <span className="mu"> · {tr('until {date}', { date: dateLabel(warUntil, lang) })}</span>}</div> : null)}
         {o.auto_confirmed && <span className="mu xs">✓ {tr('Confirmed by itself: the client did not answer for 5 days and no problem was reported.')}</span>}
         {/* The client rates the work after confirming it (a review of a job still in question would be early); the note
@@ -186,7 +195,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
         <div className="list">
           {(invs ?? []).map((v: any) => <Link key={v.id} href={`/invoice/${v.id}`} className="card" style={{ padding: 14, display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', textDecoration: 'none' }}>
             <span><b>{tr('Invoice')} {v.number}</b> · <span className="num">{usd(Number(v.total))}</span></span>
-            <span className={`badge ${v.status === 'paid' ? 'ok' : v.status === 'sent' ? 'p' : v.status === 'void' ? 'e' : 'n'}`}>{tr(v.status === 'draft' ? 'Draft' : v.status === 'sent' ? (v.client_paid_at ? 'The client says it is paid' : 'Awaiting payment') : v.status === 'paid' ? 'Paid' : 'Void')}</span>
+            <span className={`badge ${invoiceStatus(v, pacificToday()).tone}`}>{invoiceWords(v, pacificToday(), lang, tr)}</span>
           </Link>)}
           {role === 'pro' && ['in_progress', 'done'].includes(o.status) && ((invs ?? []).some((v: any) => v.status !== 'void')
             ? <Link className="xs" href={`/invoice/new?booking=${id}&another=1`}>{tr('Add another invoice for this job')}</Link>
