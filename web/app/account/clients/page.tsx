@@ -7,6 +7,7 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
 import { saveClientNote } from './actions';
+import KeptInput from '@/components/KeptInput';
 
 export const generateMetadata = titled('My clients', { robots: { index: false } });
 export const dynamic = 'force-dynamic';
@@ -15,7 +16,7 @@ type Row = { client_id: string; name: string; jobs: number; done: number; last_d
 /** The pro's own client book: everyone whose job the pro confirmed, with the job count, the last date and a private note. */
 export default async function Clients() {
   const tr = await getT(); const lang = await getLang();
-  if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('My clients')}</h2><p className="mu">{tr('Demo mode.')}</p></div></section>;
+  if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('My clients')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/account/clients');
   if (!me.pro) redirect('/account');
   const rows = (((await (await supabaseServer()).rpc('pro_clients')).data ?? []) as Row[]);
@@ -23,7 +24,7 @@ export default async function Clients() {
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
       <div className="eyebrow"><Link href="/account">{tr('My account')}</Link></div>
-      <h2>{tr('My clients')} <span className="mu" style={{ fontSize: '.6em' }}>{rows.length}</span></h2>
+      <h1 className="pt">{tr('My clients')} <span className="mu" style={{ fontSize: '.6em' }}>{rows.length}</span></h1>
       <p className="mu">{tr('Everyone whose job you confirmed. Notes are private: only you see them. Clients stay yours: you can always write to them here.')}{repeat > 0 ? ` ${tr('{n} came back more than once.', { n: repeat })}` : ''}</p>
       <div className="list">
         {rows.map((r) => (
@@ -34,7 +35,7 @@ export default async function Clients() {
               {r.conv && <Link className="btn ghost sm" href={`/messages/${r.conv}`}>💬 {tr('Message')}</Link>}
             </div>
             <ActionForm action={saveClientNote} className="chips" okText keep><input type="hidden" name="client" value={r.client_id} />
-              <input className="inp" name="note" defaultValue={r.note} maxLength={500} placeholder={tr('My note: gate code, pets, what was installed…')} aria-label={tr('My note')} style={{ flex: '1 1 260px' }} />
+              <KeptInput draft={`client_${r.client_id}`} className="inp" name="note" defaultValue={r.note} maxLength={500} placeholder={tr('My note: gate code, pets, what was installed…')} aria-label={tr('My note')} style={{ flex: '1 1 260px' }} />
               <button className="btn ghost sm">{tr('Save')}</button></ActionForm>
           </div>))}
         {!rows.length && <div className="card empty">{tr('No clients yet. A client appears here when you confirm their first visit.')}</div>}

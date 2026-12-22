@@ -1,5 +1,5 @@
 'use client';
-import { useActionState, useState } from 'react';
+import { useActionState, useEffect, useState } from 'react';
 import { toneCheck } from '@/lib/tone';
 import { DEAL_WHY, reviewDeal } from '@/lib/text-rules';
 import { reportReview, replyToReview } from './actions';
@@ -10,6 +10,11 @@ import { sendKeeping } from '@/lib/keep-form';
 export function ReplyForm({ review, waitUntil }: { review: string; waitUntil: string | null }) {
   const [state, action, pending] = useActionState(replyToReview, undefined); const tt = useT(); const lang = useLang();
   const [text, setText] = useState('');
+  // the unsaved reply stays in this browser (a reload or leaving the page does not lose it) until it is posted
+  const key = `nf_draft_review_${review}`;
+  useEffect(() => { try { const d = localStorage.getItem(key); if (d) setText(d); } catch { /* storage off */ } }, [key]);
+  useEffect(() => { if (state?.ok) try { localStorage.removeItem(key); } catch { /* storage off */ } }, [state, key]);
+  const change = (v: string) => { setText(v); try { if (v.trim()) localStorage.setItem(key, v); else localStorage.removeItem(key); } catch { /* storage off */ } };
   // Nothing offered for changing the review, no pressure (same check as the database, 0078); then the tone.
   const deal = reviewDeal(text);
   const hint = deal ? DEAL_WHY[deal] : text.length > 15 ? toneCheck(text) : null;
@@ -18,7 +23,7 @@ export function ReplyForm({ review, waitUntil }: { review: string; waitUntil: st
   return (
     <form action={action} onSubmit={(e) => sendKeeping(e, action)} className="list" style={{ gap: 8 }}>
       <input type="hidden" name="review" value={review} />
-      <textarea className="inp" name="body" maxLength={600} value={text} onChange={(e) => setText(e.target.value)} aria-label={tt('Your reply')} placeholder={tt('Thank the client, explain briefly what happened, say what you will do. One reply only.')} />
+      <textarea className="inp" name="body" maxLength={600} value={text} onChange={(e) => change(e.target.value)} aria-label={tt('Your reply')} placeholder={tt('Thank the client, explain briefly what happened, say what you will do. One reply only.')} />
       <span className="mu xs">{text.length}/600 {hint && <span className="err"> · {tt(hint)}</span>}</span>
       {state?.error && <div className="err" role="alert">{tt(state.error)}</div>}
       <button className="btn sm" disabled={pending || Boolean(hint)} style={{ alignSelf: 'flex-start' }}>{tt('Post reply')}</button>

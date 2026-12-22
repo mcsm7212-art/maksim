@@ -6,7 +6,8 @@ import { setOnline } from '@/app/account/actions';
 import GoOnline, { OnlineTracker } from './GoOnline';
 import { supabaseServer } from '@/lib/supabase/server';
 import { inlineSlot, pacificDayPlus, pacificToday, shortDay } from '@/lib/time';
-import type { T } from '@/lib/i18n-core';
+import { FORMS, nForm, type T } from '@/lib/i18n-core';
+import { showStars, STARS_MIN } from '@/lib/levels';
 
 /* eslint-disable @next/next/no-img-element */
 const Di = ({ n, size = 44 }: { n: string; size?: number }) => <img className="di" src={`/icons/desk/${n}.webp`} alt="" width={size} height={Math.round(size * 0.69)} loading="lazy" />;
@@ -15,7 +16,7 @@ const CALLBACK = '📞 Call-back request';
 /**
  * Taking jobs or not, and "Online now": the first row of Today, under its heading. What clients see is said in words.
  */
-export function DeskTop({ row, tr, lang }: { row: any; tr: T; lang: 'en' | 'es' | 'ru' }) {
+export function DeskTop({ row, tr, lang, rep }: { row: any; tr: T; lang: 'en' | 'es' | 'ru'; rep?: { rating: number | null; reviews: number; counted?: number; reply: number | null } }) {
   const today = pacificToday();
   const accepting = row?.accepting !== false || (row?.paused_until && row.paused_until <= today);
   const online = row?.online_until && new Date(row.online_until) > new Date();
@@ -31,7 +32,15 @@ export function DeskTop({ row, tr, lang }: { row: any; tr: T; lang: 'en' | 'es' 
             // A new profile is shown right away with a "New · not checked yet" label until the NovaFides check.
             ? tr('Your page is hidden from clients: it was not approved. Our message about it is in Notifications.')
             : accepting ? tr(row?.status === 'pending' ? 'Clients can book you and write to you. Your page shows “New · not checked yet” until our check.' : 'Clients can book you and write to you.')
-            : `${row?.paused_until ? tr('Back on {date}.', { date: shortDay(row.paused_until, lang) }) : tr('Until you turn it back on.')} ${tr(PAUSE)}`}</span></span>
+            : `${row?.paused_until ? tr('Back on {date}.', { date: shortDay(row.paused_until, lang) }) : tr('Until you turn it back on.')} ${tr(PAUSE)}`}</span>
+          {/* what clients see about the pro, in one line, with how it is counted one tap away */}
+          {rep && (rep.reviews > 0 || rep.reply != null) && <span className="desk-rep xs">
+            {/* the stars exactly as clients see them: only once enough reviews count */}
+            {showStars({ rating: rep.rating, reviewCount: rep.reviews, counted: rep.counted }) ? <>★ <b>{rep.rating!.toFixed(1)}</b> · {nForm(rep.reviews, lang, FORMS.reviewsN)}</>
+              : rep.reviews ? `${nForm(rep.reviews, lang, FORMS.reviewsN)} · ${tr('clients see stars once {n} reviews count', { n: STARS_MIN })}` : tr('No reviews yet')}
+            {' · '}{rep.reply != null ? tr('you usually reply in {t} (last 90 days)', { t: rep.reply < 60 ? tr('{n} min', { n: rep.reply }) : tr('{n} h', { n: Math.round(rep.reply / 60) }) }) : tr('your reply time shows after 3 chats with new clients')}
+            {' · '}<Link href="/account/reviews#how">{tr('how it is counted')}</Link></span>}
+          </span>
         </div>
         <div className="desk-row">
           {/* a pause picks its end right here: one tap on how long (the day the pro takes jobs again), or none */}

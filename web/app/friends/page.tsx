@@ -20,7 +20,7 @@ export const dynamic = 'force-dynamic';
 /** The pro's own corner: avatar, friends (who is online), friend requests, a feed and photos that only friends see. */
 export default async function Friends({ searchParams }: { searchParams: Promise<{ find?: string; tab?: string; v?: string; err?: string; ok?: string }> }) {
   const tr = await getT(); const lang = await getLang();
-  if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('My pro friends')}</h2><p className="mu">{tr('Demo mode.')}</p></div></section>;
+  if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('My pro friends')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/friends');
   if (!me.pro) redirect('/join/pro');
   const sp = await searchParams; const sb = await supabaseServer();
@@ -91,14 +91,14 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
         <span className="fr-me-ava"><Figure name={row?.display_name ?? me.name} accent={acc} photo={row?.photo_url} />{online && <i className="fr-on" title={tr('Online')} />}</span>
         <div className="fr-me-t">
           <div className="eyebrow">🛠 {tr('Pro Lounge')}</div>
-          <h2 style={{ margin: '2px 0' }}>{row?.display_name ?? me.name}</h2>
+          <h1 className="pt" style={{ margin: '2px 0' }}>{row?.display_name ?? me.name}</h1>
           <span className="mu sm">{label({ trade: row?.trade ?? 'plumbing', customTrade: row?.custom_trade })}{row?.area ? ` · ${row.area}` : ''}</span>
           <div className="fr-stats"><span><b>{friends.length}</b> {tr('friends')}</span><span><b>{mine.length}</b> {tr('posts')}</span><span><b>{privatePhotos.length}</b> {tr('photos for friends')}</span></div>
         </div>
         <span className="chips fr-me-btn"><Link className="btn ghost sm" href={`/pro/${me.pro.slug}`}>👁 {tr('My page as clients see it')}</Link><Link className="btn ghost sm" href="/account">{tr('My account')}</Link></span>
       </header>
 
-      <nav className="fr-tabs">
+      <nav className="fr-tabs" aria-label={tr('Pro network sections')}>
         <Link aria-current={tab === 'feed' ? 'page' : undefined} href="/friends">📰 {tr('Feed')}</Link>
         <Link aria-current={tab === 'friends' ? 'page' : undefined} href="/friends?tab=friends" className={incoming.length ? 'pulse-green' : undefined}>🤝 {tr('Friends')} <span className="mu">{friends.length}</span>{incoming.length > 0 && <span className="badge ok">+{incoming.length}</span>}</Link>
         <Link aria-current={tab === 'helpers' ? 'page' : undefined} href="/friends?tab=helpers">🧰 {tr('Pros I need')} <span className="mu">{helpers.length}</span></Link>
@@ -108,7 +108,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
       </nav>
 
       {tab === 'feed' && <div className="fr-grid">
-        <aside className="fr-side">
+        <section className="fr-side" aria-label={tr('Friends')}>
           <div className="card fr-box">
             <b><Link href="/friends?tab=friends">{tr('Friends')}</Link> <span className="mu sm">({friends.length})</span></b>
             {friends.slice(0, 8).map((f) => <Person key={f.id} f={f}>
@@ -117,11 +117,11 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
             {!friends.length && <span className="mu sm">{tr('No friends yet.')}</span>}
             <Link className="xs" href="/friends?tab=friends">{tr(friends.length > 8 ? 'All friends' : 'Find and add friends')} →</Link>
           </div>
-        </aside>
+        </section>
         {/* right: feed */}
-        <main className="fr-main">
+        <div className="fr-main">
           <PostForm friends />
-          <nav className="chips">
+          <nav className="chips" aria-label={tr('Which posts')}>
             <Link className="chip" aria-current={(view === 'feed') ? 'true' : undefined} href="/friends">{tr('All posts')}</Link>
             <Link className="chip" aria-current={(view === 'mine') ? 'true' : undefined} href="/friends?v=mine">{tr('My posts')}</Link>
             <Link className="chip" aria-current={(view === 'photos') ? 'true' : undefined} href="/friends?v=photos">🔒 {tr('My photos for friends')} ({privatePhotos.length})</Link>
@@ -134,7 +134,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
                 {shown.map((p) => <PostCard key={p.id} p={p} tr={tr} lang={lang} mine={p.pro.id === me.id} meId={me.id} path="/friends" />)}
                 {!shown.length && <div className="card empty">{tr('Nothing here yet. Write the first post: your friends will see it.')}</div>}
               </div>}
-        </main>
+        </div>
       </div>}
 
       {tab === 'friends' && <div className="fr-cols">

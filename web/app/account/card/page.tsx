@@ -15,7 +15,7 @@ export const generateMetadata = titled('My business card');
 
 export default async function CardPage() {
   const tr = await getT();
-  if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('My business card')}</h2><p className="mu">{tr('Demo mode.')}</p></div></section>;
+  if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('My business card')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe();
   if (!me) redirect('/login?next=/account/card');
   if (!me.pro) redirect('/account');
@@ -29,16 +29,16 @@ export default async function CardPage() {
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 860 }}>
       <div className="eyebrow"><Link href="/account">{tr('My account')}</Link> · {tr('Business card')}</div>
-      <h2>{tr('My business card')}</h2>
+      <h1 className="pt">{tr('My business card')}</h1>
 
       <div className="card formcard" style={{ marginBottom: 16 }}>
-        <h3 style={{ margin: 0 }}>1. {tr('Short address')}</h3>
+        <h2 className="h3" style={{ margin: 0 }}>1. {tr('Short address')}</h2>
         <div><a href={url} style={{ fontSize: 20, fontWeight: 700, color: 'var(--cu-l)' }}>{d.shortLabel}</a></div>
         <HandleForm current={pro.slug} host={site.replace(/^https?:\/\//, '')} />
       </div>
 
       <div className="card formcard" style={{ marginBottom: 16 }}>
-        <h3 style={{ margin: 0 }}>2. {tr('Card preview')}</h3>
+        <h2 className="h3" style={{ margin: 0 }}>2. {tr('Card preview')}</h2>
         {!pro.photoUrl && <div className="note">{tr('Add your real photo in “Edit profile”: cards with a face get more calls.')}</div>}
         <div className="cardpair"><CardFront d={d} /><CardBack d={d} /></div>
         <form action={saveCardPhone} className="row2" style={{ alignItems: 'end' }}>
@@ -48,7 +48,7 @@ export default async function CardPage() {
       </div>
 
       <div className="card formcard">
-        <h3 style={{ margin: 0 }}>3. {tr('Print and share')}</h3>
+        <h2 className="h3" style={{ margin: 0 }}>3. {tr('Print and share')}</h2>
         <div className="chips">
           <Link className="btn" href="/account/card/print" target="_blank">{tr('Print 10 cards (Letter sheet)')}</Link>
           <a className="btn ghost" href={`/api/qr/${pro.slug}?format=png`}>{tr('QR code for phone / Instagram (PNG)')}</a>

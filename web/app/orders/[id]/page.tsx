@@ -223,11 +223,11 @@ export default async function Order({ params, searchParams }: { params: Promise<
         </div>
       </div>
 
-      {(qs ?? []).length > 0 && <><h3 style={{ marginTop: 22 }}>{tr('Quote')}</h3>
+      {(qs ?? []).length > 0 && <><h2 className="h3" style={{ marginTop: 22 }}>{tr('Quote')}</h2>
         <div className="list">{quoteViews(qs ?? [], undefined, earlier).slice().reverse().map((q) => <QuoteCard key={q.id} role={role} mine={(qs ?? []).find((r: any) => r.id === q.id)?.pro_id === me.id} inOrder q={q} today={pacificToday()} back={`/orders/${id}`} />)}</div>
         {role === 'pro' && conv?.id && !['done', 'cancelled'].includes(o.status) && <p className="mu xs">{tr('Scope changed? Send a new version of the quote in the chat: the client accepts it and the agreed price updates.')}</p>}</>}
 
-      {((invs ?? []).length > 0 || (role === 'pro' && ['in_progress', 'done'].includes(o.status))) && <><h3 id="invoice" style={{ marginTop: 22, scrollMarginTop: 90 }}>{tr('Invoice')}</h3>
+      {((invs ?? []).length > 0 || (role === 'pro' && ['in_progress', 'done'].includes(o.status))) && <><h2 className="h3" id="invoice" style={{ marginTop: 22, scrollMarginTop: 90 }}>{tr('Invoice')}</h2>
         <div className="list">
           {(invs ?? []).map((v: any) => <Link key={v.id} href={`/invoice/${v.id}`} className="card" style={{ padding: 14, display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', textDecoration: 'none' }}>
             <span><b>{tr('Invoice')} {v.number}</b> · <span className="num">{usd(Number(v.total))}</span></span>
@@ -238,7 +238,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
             : <Link className="btn sm" style={{ alignSelf: 'flex-start' }} href={`/invoice/new?booking=${id}`}>{tr('Create invoice')}</Link>)}
         </div></>}
 
-      {(o.notes || (o.photos ?? []).length > 0 || refPhoto) && <><h3 style={{ marginTop: 22 }}>{tr('Request')}</h3>
+      {(o.notes || (o.photos ?? []).length > 0 || refPhoto) && <><h2 className="h3" style={{ marginTop: 22 }}>{tr('Request')}</h2>
         {refPhoto && <div className="card refwork" style={{ marginBottom: 12 }}>
           <a href={refPhoto.url} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={refPhoto.url} alt="" /></a>
           <span><span className="mu xs">{tr(role === 'pro' ? 'The client wants a job like this one from your photos' : 'You asked for a job like this one')}</span>
@@ -248,10 +248,10 @@ export default async function Order({ params, searchParams }: { params: Promise<
         {o.notes && <p className="sm" style={{ whiteSpace: 'pre-wrap', marginTop: 0 }}>{o.notes}</p>}
         {(o.photos ?? []).length > 0 && <div className="jobstrip">{o.photos.map((u: string) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" /></a>)}</div>}</>}
       {myWork ? <div style={{ marginTop: 22 }}><JobWork booking={id} status={o.status} photos={(photos ?? []) as any[]} parts={(parts ?? []) as any[]} tr={tr} /></div>
-        : (photos ?? []).length > 0 && <><h3 style={{ marginTop: 22 }}>{tr('Photos')}</h3>
+        : (photos ?? []).length > 0 && <><h2 className="h3" style={{ marginTop: 22 }}>{tr('Photos')}</h2>
         <div className="jobstrip">{(photos ?? []).map((p: any) => <a key={p.id} href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt={tr(p.kind === 'after' ? 'After' : 'Before')} /></a>)}</div></>}
 
-      <h3 style={{ marginTop: 22 }}>{tr('Is there a problem?')}</h3>
+      <h2 className="h3" style={{ marginTop: 22 }}>{tr('Is there a problem?')}</h2>
       {(problems ?? []).map((p: any) => <div key={p.id} className="card" style={{ padding: 14, marginBottom: 8 }}>
         <b className="sm">{tr(PROBLEM_KINDS[p.kind as keyof typeof PROBLEM_KINDS] ?? p.kind)}</b> <span className={`badge ${p.status === 'open' ? 'p' : 'ok'}`}>{tr(p.status === 'open' ? 'Under review' : 'Answered')}</span>
         <div className="sm" style={{ whiteSpace: 'pre-wrap' }}>{p.body}</div><div className="mu xs">{dateLabel(p.created_at, lang)}</div>

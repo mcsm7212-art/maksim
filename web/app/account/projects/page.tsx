@@ -15,9 +15,9 @@ export default async function ProProjects() {
   const [pending, done] = await Promise.all([listProjects({ proId: me.id, status: 'pending' }), listProjects({ proId: me.id })]);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 720 }}>
-      <div className="eyebrow">{tr('Free word of mouth')}</div><h2>📸 {tr('Client projects')}</h2>
+      <div className="eyebrow">{tr('Free word of mouth')}</div><h1 className="pt">📸 {tr('Client projects')}</h1>
       <p className="mu">{tr('Clients show finished work in their home and tag you. Confirm only jobs you really did: confirmed projects appear on your page and in the feed.')}</p>
-      <h3>{tr('Waiting for you')} ({pending.length})</h3>
+      <h2 className="h3">{tr('Waiting for you')} ({pending.length})</h2>
       <div className="list">
         {pending.map((p) => (
           <ProjectCard key={p.id} p={p} tr={tr} lang={lang}>
@@ -27,7 +27,7 @@ export default async function ProProjects() {
           </ProjectCard>))}
         {!pending.length && <div className="card empty">{tr('Nothing to confirm.')}</div>}
       </div>
-      {done.length > 0 && <><h3 style={{ marginTop: 24 }}>{tr('Confirmed')}</h3><div className="list">{done.map((p) => <ProjectCard key={p.id} p={p} tr={tr} lang={lang} />)}</div></>}
+      {done.length > 0 && <><h2 className="h3" style={{ marginTop: 24 }}>{tr('Confirmed')}</h2><div className="list">{done.map((p) => <ProjectCard key={p.id} p={p} tr={tr} lang={lang} />)}</div></>}
     </div></section>
   );
 }

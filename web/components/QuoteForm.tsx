@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { UndoBar, useUndo } from './Undo';
 import { sendQuote } from '@/app/orders/actions';
 import { LINE_KINDS, type QuoteLine } from '@/lib/orders';
 import { parseMoney, usd } from '@/lib/money';
@@ -623,6 +624,18 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, licen
     setEx({ ...ex, includes: n.includes, notes: n.notes, service: n.service, permit: n.permit, duration: n.duration, valid_until: n.valid_until }); };
   const swapQ = swap && swap === ex.replace ? openQuotes.find((o) => o.id === swap) : undefined;
   const set = (i: number, patch: Partial<Line>) => setLines(lines.map((l, k) => (k === i ? { ...l, ...patch } : l)));
+  // a removed line can be put back for 8 seconds (an empty one is simply gone)
+  const undo = useUndo<Line>();
+  const blankLine = (l: Line) => !l.label.trim() && !l.amt.trim();
+  const dropLine = (i: number) => {
+    const line = lines[i];
+    setLines(lines.length > 1 ? lines.filter((_, k) => k !== i) : FRESH.slice(0, 1));
+    if (blankLine(line)) undo.clear(); else undo.keep(line, i);
+  };
+  const putBackLine = () => {
+    const g = undo.take(); if (!g) return;
+    setLines((cur) => { const next = cur.length === 1 && blankLine(cur[0]) ? [] : [...cur]; if (next.length >= 20) return cur; next.splice(Math.min(g.at, next.length), 0, g.item); return next; });
+  };
   // The job or the quote this one was meant for can be gone by now (the job finished, cancelled or given to another
   // technician; the quote answered by the client): the chat refreshes, the choice would silently drop out of the form and
   // the quote would go out as a new job the client can accept. Sending waits until the pro chooses again.
@@ -683,11 +696,12 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, licen
             <input className="inp" name="label" value={l.label} onChange={(e) => set(i, { label: e.target.value })} maxLength={80} placeholder={t('Description')} aria-label={t('Description')} aria-invalid={noName[i] || undefined} />
             {/* read whole, never cut: the first 12 characters of a pasted "$1,250.50   $200" are a sum too (Codex Part 6 review 17) */}
             <input className="inp" name="amount" inputMode="decimal" autoComplete="off" value={l.amt} onChange={(e) => set(i, { amt: e.target.value })} placeholder="$" aria-label={t('Amount, $')} aria-invalid={badAmt[i] || undefined} />
-            <button type="button" className="linkbtn xs" onClick={() => setLines(lines.length > 1 ? lines.filter((_, k) => k !== i) : FRESH.slice(0, 1))} aria-label={t('Remove')}>✕</button>
+            <button type="button" className="linkbtn xs" onClick={() => dropLine(i)} aria-label={t('Remove line {n}', { n: i + 1 })}>✕</button>
           </div>
           {badAmt[i] && <span className="err xs" role="alert">{t('Type the amount like 12.50.')}</span>}
           {noName[i] && <span className="err xs" role="alert">{t('Describe this line: the client needs to see what the price is for.')}</span>}
         </div>))}
+      {undo.gone && <UndoBar text={t('Line removed: {what}', { what: undo.gone.item.label.trim() || t(LINE_KINDS[undo.gone.item.kind]) })} onUndo={putBackLine} />}
       <div className="chips" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <button type="button" className="btn ghost sm" onClick={() => setLines([...lines, { kind: 'other', label: '', amt: '' }])} disabled={lines.length >= 20}>+ {t('Add line')}</button>
         <b className="num" style={{ fontSize: 26 }}>{t('Total')}: {usd(total)}</b>

@@ -187,7 +187,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
       {oneBusiness && !invite && !edit && <div className="note">{tt('One-person business without a CSLB license: fill in your name as clients see it, then your business name. You do every job yourself: under $1,000 in total and without a permit.')}</div>}
       {companyName && <div className="note">{tt("You are joining")} <b>{companyName}</b> {tt("as a technician.")}{prefill?.name ? ` ${tt("The office filled in the basics: check them, add your real photo and your services.")}` : ""}</div>}
       <div className="card formcard" data-step={tt('About you')} style={{ scrollMarginTop: 150 }}>
-        <h3 style={{ margin: 0 }}>{tt("About you")}</h3>
+        <h2 className="h3" style={{ margin: 0 }}>{tt("About you")}</h2>
         <span className="mu xs">✎ {tt("Write your profile in English: most clients in the Bay Area read English.")}</span>
         {!edit && <div className="note xs">⏱ {tt('To create the profile you only need your name and trade. Photo, services, prices, map and work photos can be added now or later in your account.')}</div>}
         <div className="row2">
@@ -227,7 +227,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
         <label className="chk"><input type="checkbox" name="insured" defaultChecked={I?.insured} /> {tt("I carry liability insurance")}</label>
       </div>
       <div className="card formcard" data-step={tt('Service area on the map')} style={{ scrollMarginTop: 150 }}>
-        <h3 style={{ margin: 0 }}>{tt('Service area on the map')}</h3>
+        <h2 className="h3" style={{ margin: 0 }}>{tt('Service area on the map')}</h2>
         <span className="mu sm">{tt('Draw where you work: clients inside this area see you first.')}</span>
         <label className="f">{tt("Area you serve")} <span className="mu xs">({tt('fills in from the map, you can edit it')})</span><span className="fieldwrap"><input className="inp" name="area" ref={areaRef} onInput={() => { areaAuto.current = false; }} maxLength={60} placeholder="Redwood City" defaultValue={I?.area ?? prefill?.area} /><ClearBtn /></span><FieldNote err={textErr.area} hidden={textNote.includes('area')} /></label>
         <ServiceAreaMap polygon={I?.polygon} lat={I?.baseLat} lng={I?.baseLng} radius={I?.radius ?? 15} onTown={onTown} draftKey={`nf_draft_${edit ? 'pro-edit' : 'pro-new'}_map`} />
@@ -235,7 +235,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
       </div>
 
       <div className="card formcard" data-step={tt('Photo and page color')} style={{ scrollMarginTop: 150 }}>
-        <h3 style={{ margin: 0 }}>{tt("Photo and page color")}</h3>
+        <h2 className="h3" style={{ margin: 0 }}>{tt("Photo and page color")}</h2>
         <FigureField name={name} initialFigure={I?.figure ?? null} initialPhoto={I?.photo ?? null} accent={accent} draftKey={`nf_draft_${edit ? 'pro-edit' : 'pro-new'}_photo`}
           onAccent={(c) => setFigAccent(c)} onChange={({ figure: f, photo: p }) => { setFigure(f); setPhoto(p); if (!f) setFigAccent(null); }} bindMirror={(fn) => { mirrorFig.current = fn; }} onPreview={() => openPreview()} />
         <label className="f">{tt("Work-clothes color")}<span style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
@@ -245,14 +245,14 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
       </div>
 
       {!edit && <div className="card formcard" data-step={tt('Photos of your work')} style={{ scrollMarginTop: 150 }}>
-        <h3 style={{ margin: 0 }}>{tt("Photos of your work")}</h3>
+        <h2 className="h3" style={{ margin: 0 }}>{tt("Photos of your work")}</h2>
         <span className="mu sm">{tt("Add photos of jobs you have done, in any order: installs, repairs, before and after. Clients look at these first. You can add more later.")}</span>
         <PhotoPicker name="work_url" prefix="work" max={24} label={tt('Add work photos')} draftKey="nf_draft_pro-new_work" />
         <span className="mu xs">{tt("Only your own work. No faces of clients, house numbers or addresses in the photos.")}</span>
       </div>}
 
       {!edit && <div className="card formcard" data-step={tt('Your reviews on other sites')} style={{ scrollMarginTop: 150 }}>
-        <h3 style={{ margin: 0 }}>{tt('Your reviews on other sites')} <span className="mu sm">· {tt('optional')}</span></h3>
+        <h2 className="h3" style={{ margin: 0 }}>{tt('Your reviews on other sites')} <span className="mu sm">· {tt('optional')}</span></h2>
         <span className="mu sm">{tt('Already have reviews on Yelp, Google or Thumbtack? Paste the links: clients see buttons to your profiles there, so you do not start from zero. We show only links, never copy ratings. You can add them later too.')}</span>
         <div className="row2">
           {EXT_SITES.map((x) => <label key={x.key} className="f">{x.name}<input className="inp" name={`ext_${x.key}`} type="url" maxLength={400} placeholder={x.hint} /></label>)}
@@ -262,13 +262,15 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
 
 
       <div className="card formcard" data-step={tt('Services and your prices')} style={{ scrollMarginTop: 150 }}>
-        <h3 style={{ margin: 0 }}>{tt("Services and your prices")}</h3>
+        <h2 className="h3" style={{ margin: 0 }}>{tt("Services and your prices")}</h2>
         {trade !== 'other' && <span className="mu xs">{tt("Leave a price empty to use the Bay Area average. Recommended for new pros: about 5% under average until you have reviews.")}</span>}
         {licWait && <div className="note xs lic-note wait">⏳ {tt('Your license is being checked. Jobs marked “waiting” are saved now and shown to clients after the admin approves your license.')}</div>}
         {!licensed && !licWait && <div className="note xs lic-note">🔒 {tt('Jobs marked red need a CSLB license: your price is $1,000 or more (with materials), or the job needs a permit. Add your license number above, lower the price, or choose only the other jobs.')}</div>}
         {groups.map(([g, list]) => (
-          <details key={g} className="grp" open={I ? list.some((x) => x.id in I.services) : g === groups[0][0]}>
-            <summary>{groupName(list[0], lang)} <span className="mu xs">({list.length})</span><GroupAll /></summary>
+          // "Select all" sits beside the group heading, not inside it (a control inside the heading's tap area confuses screen readers)
+          <div key={g} className="grp-wrap"><GroupAll name={groupName(list[0], lang)} />
+          <details className="grp" open={I ? list.some((x) => x.id in I.services) : g === groups[0][0]}>
+            <summary>{groupName(list[0], lang)} <span className="mu xs">({list.length})</span></summary>
             {list.map((s) => (
               <div key={s.id} className={`sv-row${!licensed && needsLic(s) ? (licWait ? ' wait' : ' lic') : ''}`}>
                 {/* The whole name is the tap target, not just the 18px box (bots: too small on a phone). */}
@@ -279,13 +281,13 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
                 <input className="inp" type="number" name={`price_${s.id}`} min={1} defaultValue={I?.services[s.id] ?? undefined} placeholder={String(Math.round(marketMid(s)))} onInput={(e) => { const v = e.currentTarget.value; setPrices((c) => ({ ...c, [s.id]: v })); }} aria-label={`${svcName(s, lang)} ${tt('price')}`} />
               </div>
             ))}
-          </details>
+          </details></div>
         ))}
         <CustomServices key={trade === 'other' ? 'own' : 'std'} grouped={trade === 'other'} initial={I?.custom ?? []} licensed={licensed || licWait} waiting={licWait} draftKey={`nf_draft_${edit ? 'pro-edit' : 'pro-new'}_custom`} saved={state?.saved ? state : undefined} />
       </div>
 
       <div className="card formcard" data-step={tt('Working hours')} style={{ scrollMarginTop: 150 }}>
-        <h3 style={{ margin: 0 }}>{tt("Working hours")}</h3>
+        <h2 className="h3" style={{ margin: 0 }}>{tt("Working hours")}</h2>
         <span className="mu xs">{tt('Turn days on or off and set the hours for each day. Clients book only inside these hours.')}</span>
         <WeekHours initial={I?.hours ?? null} />
       </div>

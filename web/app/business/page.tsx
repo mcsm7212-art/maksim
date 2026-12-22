@@ -51,7 +51,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
     const clientPicks = !b.starts_at && Boolean(b.quote_id) && !String(b.address ?? '').trim();
     return { passed, late, closed, byClient, clientPicks, askTime: !clientPicks && !byClient && (!b.starts_at || passed || late) };
   };
-  if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr("Business")}</h2><p className="mu">{tr("Demo mode: the business office turns on when the database is connected.")}</p></div></section>;
+  if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr("Business")}</h1><p className="mu">{tr("Demo mode: the business office turns on when the database is connected.")}</p></div></section>;
   const me = await getMe();
   if (!me) redirect('/login?next=/business');
   const co = me.companies.find((c) => c.role !== 'technician');
@@ -101,7 +101,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
   return (
     <section className="sec pad"><div className="in">
       <AutoRefresh seconds={30} />
-      <div className="eyebrow">{tr("Business office")}</div><h2 style={{ marginBottom: 4 }}>{co.name}</h2>
+      <div className="eyebrow">{tr("Business office")}</div><h1 className="pt" style={{ marginBottom: 4 }}>{co.name}</h1>
       <p className="mu sm" style={{ marginTop: 0 }}>{co.status === 'verified' ? <>{tr('Public page:')} <Link href={`/company/${co.slug}`}>/company/{co.slug}</Link></> : tr('Waiting for license verification. Your page goes public after the check.')} · <Link href="/business/profile">{tr("Edit company page")}</Link></p>
       <Link href="/business/board" className="btn" style={{ marginBottom: 18 }}>{tr("Open day board")}</Link>
       {sp.error && <div className="err" role="alert">{tr(sp.error)}</div>}

@@ -21,7 +21,7 @@ const SHELVES = [['new', 'New'], ['mine', 'Client is waiting for me'], ['wait', 
 type Shelf = (typeof SHELVES)[number][0];
 export default async function Messages({ searchParams }: { searchParams: Promise<{ sent?: string; shelf?: string; got?: string; of?: string; before?: string; bid?: string }> }) {
   const lang = await getLang(); const tr = makeT(lang);
-  if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('Messages')}</h2><p className="mu">{tr('Demo mode: chat turns on when the database is connected.')}</p></div></section>;
+  if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Messages')}</h1><p className="mu">{tr('Demo mode: chat turns on when the database is connected.')}</p></div></section>;
   const me = await getMe();
   if (!me) redirect('/login?next=/messages');
   const sb = await supabaseServer();
@@ -80,7 +80,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   const rows = (data ?? []).filter((c: any) => !shelf || shelfOf.get(c.id) === shelf);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
-      <div className="eyebrow">{tr('Chat')}</div><h2>{tr('Messages')}</h2>
+      <div className="eyebrow">{tr('Chat')}</div><h1 className="pt">{tr('Messages')}</h1>
       {/* The social side, one tap from the Messages tab: pro friends and Pros I need, or neighbors for clients */}
       <nav className="chips social-strip" aria-label={tr('People')}>
         {me.pro

@@ -34,16 +34,16 @@ export default async function Work() {
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/account">{tr('My account')}</Link></div>
-      <h2>{tr('Work & chat settings')}</h2>
+      <h1 className="pt">{tr('Work & chat settings')}</h1>
 
-      <h3 id="calls" style={{ scrollMarginTop: 90 }}>{tr('Phone and calls')}</h3>
+      <h2 className="h3" id="calls" style={{ scrollMarginTop: 90 }}>{tr('Phone and calls')}</h2>
       <ActionForm action={saveContact} className="card formcard" style={{ marginBottom: 18 }} okText>
         <p className="mu sm" style={{ margin: 0 }}>{tr('Optional. If you add a number, clients see a “Call” button on your page. Without it, clients write to you or ask for a call back.')}</p>
         <CallSettings phone={p.public_phone ?? priv?.phone ?? ''} from={p.call_from === 'clients' ? 'clients' : 'all'} days={p.call_days ?? null} pause={p.call_pause !== false} hide={Boolean(p.hide_paused)} workText={callHoursText(workDays, tr)} />
         <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
       </ActionForm>
 
-      <h3 id="reviews-elsewhere">{tr('Reviews on other sites')}</h3>
+      <h2 className="h3" id="reviews-elsewhere">{tr('Reviews on other sites')}</h2>
       <ActionForm action={saveExtLinks} className="card formcard" style={{ marginBottom: 18 }} okText>
         <p className="mu sm" style={{ margin: 0 }}>{tr('Already have reviews on Yelp, Google or Thumbtack? Add the links: clients see buttons to your profiles there and can read your history. We show only links, never copy ratings.')}</p>
         {EXT_SITES.map((x) => <label key={x.key} className="f">{x.name}<input className="inp" name={x.key} type="url" defaultValue={p.ext_links?.[x.key] ?? ''} placeholder={x.hint} /></label>)}
@@ -51,7 +51,7 @@ export default async function Work() {
         <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
       </ActionForm>
 
-      <h3 id="terms" style={{ scrollMarginTop: 90 }}>{tr('My terms for clients')}</h3>
+      <h2 className="h3" id="terms" style={{ scrollMarginTop: 90 }}>{tr('My terms for clients')}</h2>
       <ActionForm action={saveTerms} className="card formcard" style={{ marginBottom: 18 }} okText>
         <label className="f">{tr('Auto-reply when a client writes (in English, optional)')}
           <textarea className="inp" name="auto_reply" maxLength={300} defaultValue={p.auto_reply ?? ''} placeholder={tr('e.g. Thanks for your message! I am on a job and will answer after 6pm.')} style={{ minHeight: 64 }} /></label>
@@ -61,14 +61,14 @@ export default async function Work() {
         <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
       </ActionForm>
 
-      <h3 id="replies" style={{ scrollMarginTop: 90 }}>{tr('Ready replies for the chat')} <span className="mu sm">({(snips ?? []).length}/10)</span></h3>
+      <h2 className="h3" id="replies" style={{ scrollMarginTop: 90 }}>{tr('Ready replies for the chat')} <span className="mu sm">({(snips ?? []).length}/10)</span></h2>
       <div className="card formcard" style={{ marginBottom: 18 }}>
         <span className="mu sm">{tr('Phrases you write often. In a chat with a client they are one tap away above the message box.')}</span>
         {(snips ?? []).map((x: any) => <form key={x.id} action={deleteSnippet} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="id" value={x.id} /><span className="sm" style={{ flex: 1, minWidth: 0 }}>{x.body}</span><button className="btn ghost sm" aria-label={tr('Remove')}>✕</button></form>)}
         {(snips ?? []).length < 10 && <ActionForm action={addSnippet} className="chips" okText><input className="inp" name="body" required minLength={2} maxLength={300} placeholder={tr('e.g. I can come tomorrow between 8 and 10 am.')} style={{ flex: '1 1 260px' }} /><button className="btn sm">+ {tr('Add')}</button></ActionForm>}
       </div>
 
-      <h3>{tr('New jobs')}</h3>
+      <h2 className="h3">{tr('New jobs')}</h2>
       <div className="card bk" style={{ marginBottom: 18 }}>
         <span><b>{accepting ? `● ${tr('Taking new jobs')}` : `⏸ ${tr('Not taking new jobs')}`}</b><br />
           <span className="mu sm">{accepting ? tr('Clients can book you and see your open times.')
@@ -81,7 +81,7 @@ export default async function Work() {
           : <ActionForm action={setAccepting}><input type="hidden" name="take" value="1" /><button className="btn sm">▶ {tr('Take jobs again')}</button></ActionForm>}
       </div>
 
-      <h3>{tr('My schedule')}</h3>
+      <h2 className="h3">{tr('My schedule')}</h2>
       <ActionForm action={saveSchedule} className="card formcard" style={{ marginBottom: 18 }} okText>
         <span className="mu sm">{tr('Choose your working days and hours for each day. Clients only see open times inside them.')}</span>
         <div className="sched">

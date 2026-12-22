@@ -40,16 +40,26 @@ export function visitStarts(y: number, m: number, d: number, rules: [number, num
   }
   return [...out].sort((a, b) => a[0] - b[0]).map(([ms, h]) => ({ ms, h }));
 }
-export function slotLabel(iso: string, tr: (s: string) => string = (s) => s): [string, string] {
+/** A clock time in the visitor's language: 24-hour in Russian ("19:05"), "7:05 PM" in English and Spanish. */
+export function clockText(h: number, min: number, lang: string = 'en'): string {
+  const mm = String(min).padStart(2, '0');
+  return lang === 'ru' ? `${h}:${mm}` : `${h % 12 || 12}:${mm} ${h < 12 ? 'AM' : 'PM'}`;
+}
+/** A day and month in numbers the way each language writes them: "21.12" in Russian, "21/12" in Spanish, "12/21" in English. */
+export function dayMonth(m: number, d: number, lang: string = 'en'): string {
+  return lang === 'ru' ? `${String(d).padStart(2, '0')}.${String(m).padStart(2, '0')}` : lang === 'es' ? `${d}/${m}` : `${m}/${d}`;
+}
+export function slotLabel(iso: string, tr: ((s: string) => string) & { lang?: string } = (s) => s, lang?: string): [string, string] {
+  const L = lang ?? tr.lang ?? 'en';
   const t = new Date(iso); const p = pacificParts(t); const n = pacificParts(new Date());
   const dd = Math.round((Date.UTC(p.y, p.m - 1, p.d) - Date.UTC(n.y, n.m - 1, n.d)) / 864e5);
-  const day = dd === 0 ? tr('Today') : dd === 1 ? tr('Tomorrow') : `${tr(WD[p.weekday])} ${p.m}/${p.d}`;
-  return [day, `${p.h % 12 || 12}:${String(p.min).padStart(2, '0')} ${p.h < 12 ? 'AM' : 'PM'}`];
+  const day = dd === 0 ? tr('Today') : dd === 1 ? tr('Tomorrow') : `${tr(WD[p.weekday])} ${dayMonth(p.m, p.d, L)}`;
+  return [day, clockText(p.h, p.min, L)];
 }
 /** A visit time inside a sentence ("by 1:00 PM tomorrow"): the clock first, then the day; "today" and "tomorrow" in lower
  *  case, and in Russian and Spanish the weekday too (those languages write it so; English keeps "Tue"). */
-export function inlineSlot(iso: string, tr: (s: string) => string = (s) => s, lang: string = 'en'): string {
-  const [day, clock] = slotLabel(iso, tr);
+export function inlineSlot(iso: string, tr: ((s: string) => string) & { lang?: string } = (s) => s, lang: string = tr.lang ?? 'en'): string {
+  const [day, clock] = slotLabel(iso, tr, lang);
   const low = day === tr('Today') || day === tr('Tomorrow') || lang !== 'en';
   return `${clock} ${low ? day.charAt(0).toLocaleLowerCase(lang) + day.slice(1) : day}`;
 }

@@ -345,7 +345,7 @@ export default async function ProPage({ params, searchParams }: Props) {
                 <div className="mu xs">{tr('Visit fee {fee}: if you hire the pro, it goes toward this total.', { fee: usd(pro.tripFee) })}{pro.urgent && pro.urgentFee ? ` · ${tr('Urgent visit +{fee}', { fee: usd(pro.urgentFee) })}` : ''} · <a href="#task">{tr('What is included')}</a></div></div>
             : fromPrice != null && fromPrice < 1e9 && <div><div className="mu">{tr('Starting at')}</div><div className="big num">{usd(fromPrice)}</div>{!fromOwn && <div className="mu xs">{tr('typical in the area')}</div>}</div>}
           <div className="contact" style={{ flex: 1 }}>
-            <h3>{tr('Contact {name}', { name: first })}</h3>
+            <h2 className="contact-h">{tr('Contact {name}', { name: first })}</h2>
             {pro.minJob ? <span className="mu sm">💵 {tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span> : null}
             <div className="cta2">
               {(pro.accepting || pro.isDemo) && <Link className="btn" href={bookHref()}>{tr('Request a time')} <Icon name="arrow" /></Link>}

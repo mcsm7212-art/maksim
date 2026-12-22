@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>No connection · NovaFides</title>
+<!-- Shown by /sw.js when a page cannot load because there is no signal. Static on purpose: no personal page is kept on
+     the phone. The words follow the site's language cookie (or the phone's language). -->
+<style>
+:root{color-scheme:dark;--bg:#14110f;--ink:#f4efe9;--mu:#c2b7ab;--cu:#d39a6a}
+@media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#f6f1ea;--ink:#1d1814;--mu:#5f554d;--cu:#b9783f}}
+:root.light{color-scheme:light;--bg:#f6f1ea;--ink:#1d1814;--mu:#5f554d;--cu:#b9783f}
+:root.dark{color-scheme:dark;--bg:#14110f;--ink:#f4efe9;--mu:#c2b7ab;--cu:#d39a6a}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--ink);
+  font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  padding:24px max(16px,env(safe-area-inset-right,0px)) 24px max(16px,env(safe-area-inset-left,0px))}
+main{max-width:440px;width:100%}
+h1{font-size:30px;line-height:1.15;margin:10px 0 10px}
+p{margin:0 0 12px;color:var(--mu)}
+button{min-height:48px;padding:0 22px;border-radius:12px;border:0;background:var(--cu);color:#1d1814;font:inherit;font-weight:700;cursor:pointer}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.ic{font-size:44px;line-height:1}
+.sm{font-size:14px;margin-top:14px}
+</style>
+</head>
+<body>
+<main>
+  <div class="ic" aria-hidden="true">📶</div>
+  <h1 id="h">No connection</h1>
+  <p id="a">You are offline, so this page cannot load right now.</p>
+  <p id="b">Your jobs, orders and messages are kept safe on NovaFides.</p>
+  <button id="r" type="button">Try again</button>
+  <p id="c" class="sm" role="status">The page opens again by itself when the signal is back.</p>
+</main>
+<script>
+(function () {
+  var T = {
+    en: { t: 'No connection · NovaFides', h: 'No connection', a: 'You are offline, so this page cannot load right now.', b: 'Your jobs, orders and messages are kept safe on NovaFides.', r: 'Try again', c: 'The page opens again by itself when the signal is back.', w: 'Still no connection. Trying again when the signal is back.' },
+    es: { t: 'Sin conexión · NovaFides', h: 'Sin conexión', a: 'No tiene conexión, así que esta página no puede cargarse ahora.', b: 'Sus trabajos, pedidos y mensajes están guardados en NovaFides.', r: 'Intentar de nuevo', c: 'La página se abre sola cuando vuelva la señal.', w: 'Todavía sin conexión. Se intentará de nuevo cuando vuelva la señal.' },
+    ru: { t: 'Нет связи · NovaFides', h: 'Нет связи', a: 'Вы не в сети, поэтому страница сейчас не открывается.', b: 'Ваши работы, заказы и сообщения сохранены в NovaFides.', r: 'Попробовать снова', c: 'Страница откроется сама, когда появится связь.', w: 'Связи всё ещё нет. Попробуем снова, когда она появится.' }
+  };
+  var m = document.cookie.match(/(?:^|; )lang=(en|es|ru)/);
+  var l = m ? m[1] : String(navigator.language || 'en').slice(0, 2).toLowerCase();
+  if (!T[l]) l = 'en';
+  var x = T[l];
+  document.documentElement.lang = l; document.title = x.t;
+  ['h', 'a', 'b', 'r', 'c'].forEach(function (k) { document.getElementById(k).textContent = x[k]; });
+  var th = document.cookie.match(/(?:^|; )theme=(light|dark)/);
+  if (th) document.documentElement.className = th[1];
+  function again() {
+    if (navigator.onLine === false) { document.getElementById('c').textContent = x.w; return; }
+    location.reload();
+  }
+  document.getElementById('r').addEventListener('click', again);
+  window.addEventListener('online', function () { location.reload(); });
+})();
+</script>
+</body>
+</html>

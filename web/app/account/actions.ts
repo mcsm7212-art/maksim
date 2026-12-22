@@ -161,12 +161,15 @@ export async function switchToCopies(id: string, from: string, to: string) {
   revalidatePath('/account'); revalidatePath(`/pro/${me.pro.slug}`); revalidatePath(`/${me.pro.slug}`); revalidatePath('/');
   return { ok: true };
 }
-export async function deletePhoto(_p: S, f: FormData): Promise<S> {
-  const { sb } = await need();
-  const { error } = await sb.from('pro_photos').delete().eq('id', s(f, 'id'));
+/** Deletes one work photo (sent by DeleteLater after its few seconds for "Undo"). */
+export async function deletePhotoNow(id: string): Promise<{ error?: string }> {
+  const { me, sb } = await need();
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { error: 'Not this photo.' };
+  const { data, error } = await sb.from('pro_photos').delete().eq('id', id).eq('pro_id', me.id).select('id');
   if (error) return { error: 'Could not delete the photo. Try again.' };
-  revalidatePath('/account');
-  return { ok: 'ok' };
+  if (!data?.length) return { error: 'Not this photo.' };
+  revalidatePath('/account'); if (me.pro) { revalidatePath(`/pro/${me.pro.slug}`); revalidatePath(`/${me.pro.slug}`); }
+  return {};
 }
 
 /** Full-height cutout for the pro page and its glow colour (picked from the clothes). Empty url removes the figure. */

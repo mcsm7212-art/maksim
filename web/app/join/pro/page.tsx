@@ -46,7 +46,7 @@ export default async function JoinPro({ searchParams }: { searchParams: Promise<
   if (prefill?.name) prefill = { ...prefill, nameClaims: claimsLicense(prefill.name) };
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
-      <div className="eyebrow">{tr(invite ? 'Technician' : biz === '1' ? 'One-person business' : 'Independent pro')}</div><h2>{tr("Create your pro profile")}</h2>
+      <div className="eyebrow">{tr(invite ? 'Technician' : biz === '1' ? 'One-person business' : 'Independent pro')}</div><h1 className="pt">{tr("Create your pro profile")}</h1>
       {problem && <div className="note" role="alert" style={{ margin: '0 0 14px' }}>
         <b>{tr(problem.manager ? 'This link is an office manager invite' : 'This team invite link cannot be used')}</b><br />
         {tr(problem.text, { company: problem.company })}{' '}

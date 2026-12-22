@@ -2,20 +2,21 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { getLang, getT, titled } from '@/lib/i18n';
-import { pacificToday, shortDay } from '@/lib/time';
+import { clockText, pacificToday, shortDay } from '@/lib/time';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { setEmail, setQuiet, unblock } from './actions';
 
 export const generateMetadata = titled('Who can contact me', { robots: { index: false } });
 export const dynamic = 'force-dynamic';
-const H = (h: number) => `${h % 12 || 12}:00 ${h < 12 ? 'AM' : 'PM'}`;
+
 
 /** One place for "who can reach me and how": emails and quiet hours, blocked people, and for pros the links to calls, terms and colleague chat. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export default async function Contact() {
   const tr = await getT(); const lang = await getLang();
-  if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('Who can contact me')}</h2><p className="mu">{tr('Demo mode.')}</p></div></section>;
+  const H = (h: number) => clockText(h, 0, lang); // 24-hour in Russian
+  if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Who can contact me')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/account/contact');
   const sb = await supabaseServer();
   const [{ data: p }, { data: blocks }, { data: pro }] = await Promise.all([
@@ -31,7 +32,7 @@ export default async function Contact() {
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 720 }}>
       <div className="eyebrow"><Link href="/account">{tr('My account')}</Link></div>
-      <h2>{tr('Who can contact me')}</h2>
+      <h1 className="pt">{tr('Who can contact me')}</h1>
       <p className="mu">{tr(me.pro ? 'Clients always write first: you never get messages from people you did not serve, unless they chose you. Here you decide the rest.' : 'Only pros you contacted yourself can write to you. Nobody else gets your email or phone.')}</p>
 
       {me.pro && <div className="list" style={{ marginBottom: 18 }}>
@@ -44,7 +45,7 @@ export default async function Contact() {
         <Row title={tr('Messages from other pros')} value={tr(pro?.colleague_chat === 'off' ? 'Nobody: colleague chat is off' : pro?.colleague_chat === 'contacts' ? 'Only colleagues from my list' : 'Any verified pro can message me')} href="/friends?tab=friends" />
       </div>}
 
-      <h3>{tr('Email notifications')}</h3>
+      <h2 className="h3">{tr('Email notifications')}</h2>
       <form action={setEmail} className="card bk" style={{ marginBottom: 10 }}>
         <span><b>✉ {emailOn ? tr('on') : tr('off')}</b><br /><span className="mu sm">{tr('New messages, requests, quotes and order steps come to your email, in the language you chose on the site. Likes and comments stay on the site.')}</span></span>
         <input type="hidden" name="on" value={emailOn ? '0' : '1'} /><button className={`btn sm${emailOn ? ' ghost' : ''}`}>{tr(emailOn ? 'Turn off' : 'Turn on')}</button>
@@ -61,7 +62,7 @@ export default async function Contact() {
         </div>
       </form>
 
-      <h3>{tr('Blocked people')} <span className="mu sm">({(blocks ?? []).length})</span></h3>
+      <h2 className="h3">{tr('Blocked people')} <span className="mu sm">({(blocks ?? []).length})</span></h2>
       <div className="list">
         {(blocks ?? []).map((b: any) => (
           <form key={b.blocked_id} action={unblock} className="card bk"><input type="hidden" name="id" value={b.blocked_id} />

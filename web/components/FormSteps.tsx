@@ -42,7 +42,7 @@ export default function FormSteps({ form }: { form: RefObject<HTMLFormElement | 
         {cur < steps.length - 1 && <button type="button" className="btn ghost sm wrapbtn" onClick={() => go(cur + 1)}>{t('Next')}: {steps[cur + 1].title} ↓</button>}
       </div>
       <div className="fsteps-dots">
-        {steps.map((s, i) => <button type="button" key={s.id} className={`${s.done ? 'done' : ''}${i === cur ? ' now' : ''}`} onClick={() => go(i)} title={`${i + 1}. ${s.title}${s.done ? ' ✓' : ''}`} aria-label={`${i + 1}. ${s.title}`} aria-current={i === cur ? 'step' : undefined}>{s.done ? '✓' : i + 1}</button>)}
+        {steps.map((s, i) => <button type="button" key={s.id} className={`${s.done ? 'done' : ''}${i === cur ? ' now' : ''}`} onClick={() => go(i)} title={`${i + 1}. ${s.title}${s.done ? ' ✓' : ''}`} aria-label={`${i + 1}. ${s.title}: ${s.done ? t('filled') : t('not filled yet')}`} aria-current={i === cur ? 'step' : undefined}>{s.done ? '✓' : i + 1}</button>)}
         <span className="mu xs">{t('{k} of {n} filled', { k: done, n: steps.length })}</span>
       </div>
     </nav>

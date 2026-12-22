@@ -11,6 +11,7 @@ import CopyLink from '@/components/CopyLink';
 import Stars from '@/components/Stars';
 import { ratedSkills, reviewStars, SKILL_NAMES, starText } from '@/lib/reviews';
 import { ReplyForm, ReportForm } from './ReviewTools';
+import { STARS_MIN } from '@/lib/levels';
 
 export const generateMetadata = titled('My reviews');
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -34,6 +35,12 @@ export default async function MyReviews() {
         {(outside ?? []).length > 0 && <span className="sm">{tr('Confirmed so far')}: <b>{(outside ?? []).length}</b> · <Link href={`/pro/${me.pro.slug}#outside`}>{tr('See on my page')} →</Link></span>}
       </div>
       <div className="chips" style={{ marginBottom: 12 }}><Link className="btn ghost sm" href={`/pro/${me.pro.slug}/passport`}>🪪 {tr('Pro passport')} →</Link></div>
+      {/* how the two figures on Today are counted (Today links here) */}
+      <section id="how" className="card formcard rep-how" style={{ marginBottom: 16 }} aria-labelledby="how-h">
+        <h2 id="how-h" className="rep-how-h">{tr('How your rating and reply time are counted')}</h2>
+        <p className="sm" style={{ margin: 0 }}><b>★ {tr('Rating')}</b>: {tr('the average of the overall stars in your published reviews; clients see the stars once {n} reviews count. Honest reviews stay visible, negative ones too. Unusual patterns count less, and a moderator checks them: a client who praises one pro and gives two other pros 2 stars or less does not count; a client much harsher or kinder than everyone else across three or more pros counts 25%. A low review about a problem you resolved with the client counts 50%. Reviews of work outside NovaFides do not change it.', { n: STARS_MIN })}</p>
+        <p className="sm" style={{ margin: 0 }}><b>💬 {tr('Reply time')}</b>: {tr('for each new client chat of the last 90 days, the time from the client’s first message to your first answer; the middle value is shown, from 3 chats on. Clients see it on your page as “Replies in about N minutes”.')}</p>
+      </section>
       <div className="list">
         {(reviews ?? []).map((r: any) => {
           const avg = reviewStars(r);

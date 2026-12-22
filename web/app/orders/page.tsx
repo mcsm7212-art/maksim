@@ -43,7 +43,7 @@ export default async function Orders() {
       {!rows.length && <div className="card empty">{tr('No orders yet.')} <Link href="/search">{tr('Find a pro')}</Link></div>}
       {groups.map((g) => g.list.length > 0 && (
         <div key={g.title} style={{ marginBottom: 20 }}>
-          <h3>{tr(g.title)} <span className="mu sm">({g.list.length})</span></h3>
+          <h2 className="h3">{tr(g.title)} <span className="mu sm">({g.list.length})</span></h2>
           <div className="list">{g.list.map((b) => { const role = b.client_id === me.id ? 'client' : 'pro'; const ph = orderPhrase(b, role); return (
             <Link key={b.id} href={`/orders/${b.id}`} className="card bk" style={{ textDecoration: 'none' }}>
               <span style={{ minWidth: 0 }}><span className={`ostatus ${ph.tone}`} style={{ fontSize: 14 }}>{tr(ph.text)}</span><br />

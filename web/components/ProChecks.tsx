@@ -6,6 +6,19 @@ import CopyLink from './CopyLink';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
+export type FirstStep = { done: boolean; what: string; gives: string; href: string; open?: string };
+
+/** The profile steps a new pro finishes, in order (Today names the first one not done yet). */
+export function firstSteps(row: Row, photos: number): FirstStep[] {
+  return [
+    { done: Boolean(row.photo_url), what: 'Your photo (full height, in work clothes)', gives: 'Clients see who will come.', href: '/account/profile' },
+    { done: Number(row.pro_services?.[0]?.count ?? 0) > 0, what: 'Services and your prices', gives: 'Clients see your prices and can book a job.', href: '/account/profile' },
+    { done: Boolean(row.service_polygon || row.base_lat != null), what: 'Service area on the map', gives: 'You show up in search for your area.', href: '/account/profile' },
+    { done: photos > 0, what: 'Photos of your work', gives: 'Clients see your work; with a price on a photo they can ask for the same job in one tap.', href: '#work-photos', open: 'work-photos' },
+    { done: Boolean(row.bio), what: 'Short intro (shown in search)', gives: 'Shown on your card in search.', href: '/account/profile' },
+    { done: Object.keys(row.ext_links ?? {}).length > 0, what: 'Links to your reviews on Yelp, Google or Thumbtack (Settings)', gives: 'Clients can read what people wrote about you elsewhere.', href: '/account/work' },
+  ];
+}
 
 /**
  * The new pro's start, in three cards (each shows only while it is needed):
@@ -27,14 +40,7 @@ export default function ProChecks({ row, slug, photos, doneJobs, tr, lang, fold 
   const ruleInChecks = showChecks && showLicense && lic !== 'verified';
   const date = (d?: string | null) => (d ? ` · ${dateLabel(d, lang)}` : '');
 
-  const steps: { done: boolean; what: string; gives: string; href: string; open?: string }[] = [
-    { done: Boolean(row.photo_url), what: 'Your photo (full height, in work clothes)', gives: 'Clients see who will come.', href: '/account/profile' },
-    { done: Number(row.pro_services?.[0]?.count ?? 0) > 0, what: 'Services and your prices', gives: 'Clients see your prices and can book a job.', href: '/account/profile' },
-    { done: Boolean(row.service_polygon || row.base_lat != null), what: 'Service area on the map', gives: 'You show up in search for your area.', href: '/account/profile' },
-    { done: photos > 0, what: 'Photos of your work', gives: 'Clients see your work; with a price on a photo they can ask for the same job in one tap.', href: '#work-photos', open: 'work-photos' },
-    { done: Boolean(row.bio), what: 'Short intro (shown in search)', gives: 'Shown on your card in search.', href: '/account/profile' },
-    { done: Object.keys(row.ext_links ?? {}).length > 0, what: 'Links to your reviews on Yelp, Google or Thumbtack (Settings)', gives: 'Clients can read what people wrote about you elsewhere.', href: '/account/work' },
-  ];
+  const steps = firstSteps(row, photos);
   const done = steps.filter((s) => s.done).length;
 
   return <>
@@ -56,26 +62,28 @@ export default function ProChecks({ row, slug, photos, doneJobs, tr, lang, fold 
       {pending && <p className="sm" style={{ margin: '0 0 4px' }}>{tr(row.accepting === false
         ? 'Already open to you: your page is in search with the label “New · not checked yet”. New jobs are paused: turn them on at the top when you are ready.'
         : 'Already open to you: your page is in search with the label “New · not checked yet”, and clients can book jobs under $1,000 and write to you.')}</p>}
+      {/* the one thing the pro can do while NovaFides checks: see the page clients see */}
+      {pending && <Link className="sm" href={`/pro/${slug}`}>{tr('See your page as clients see it')} →</Link>}
     </div>}
 
     {done < steps.length && (fold
       ? <details className="card todo-card" style={{ marginBottom: 12 }}><summary className="todo-sum">
           <b>{tr('Finish your profile')}: {tr('{a} of {b}', { a: done, b: steps.length })}</b>
-          <span className="prog" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done} aria-label={tr('Finish your profile')}><i style={{ width: `${Math.round((done / steps.length) * 100)}%` }} /></span>
+          <span className="prog" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done} aria-valuetext={tr('{a} of {b} done', { a: done, b: steps.length })} aria-label={tr('Finish your profile')}><i style={{ width: `${Math.round((done / steps.length) * 100)}%` }} /></span>
         </summary>
         <ul className="chk-steps">
           {steps.map((s) => <li key={s.what} className={s.done ? 'y' : 'w'}>
-            {s.done ? <s className="mu">{tr(s.what)}</s>
+            {s.done ? <s className="mu"><span className="sr-only">{tr('Done')}: </span>{tr(s.what)}</s>
               : <>{s.open ? <CheckChip target={s.open} className="lnk">{tr(s.what)}</CheckChip> : <Link href={s.href}>{tr(s.what)}</Link>} <span className="mu xs">· {tr(s.gives)}</span></>}
           </li>)}
         </ul>
       </details>
       : <div className="card todo-card" style={{ marginBottom: 12 }}>
       <b>{tr('Finish your profile')}: {tr('{a} of {b}', { a: done, b: steps.length })}</b>
-      <span className="prog" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done} aria-label={tr('Finish your profile')}><i style={{ width: `${Math.round((done / steps.length) * 100)}%` }} /></span>
+      <span className="prog" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done} aria-valuetext={tr('{a} of {b} done', { a: done, b: steps.length })} aria-label={tr('Finish your profile')}><i style={{ width: `${Math.round((done / steps.length) * 100)}%` }} /></span>
       <ul className="chk-steps">
         {steps.map((s) => <li key={s.what} className={s.done ? 'y' : 'w'}>
-          {s.done ? <s className="mu">{tr(s.what)}</s>
+          {s.done ? <s className="mu"><span className="sr-only">{tr('Done')}: </span>{tr(s.what)}</s>
             : <>{s.open ? <CheckChip target={s.open} className="lnk">{tr(s.what)}</CheckChip> : <Link href={s.href}>{tr(s.what)}</Link>} <span className="mu xs">· {tr(s.gives)}</span></>}
         </li>)}
       </ul>

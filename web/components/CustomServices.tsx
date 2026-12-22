@@ -93,7 +93,7 @@ export default function CustomServices({ initial, licensed, draftKey, grouped, w
   if (!grouped) return (
     <div className="custom-svcs" data-own-draft="" ref={box}>
       {edited}
-      <h4 className="cs-h">{t('Your own services')}</h4>
+      <h3 className="cs-h">{t('Your own services')}</h3>
       <span className="mu sm">{t('Jobs that are not in the list. Clients see them on your page and ask for an estimate.')}</span>
       {rows.map(row)}
       {rows.length < MAX && <button type="button" className="add-own" onClick={() => addJob(-1)}><i aria-hidden>+</i><b>{t('Add your own service')}</b></button>}
@@ -120,7 +120,7 @@ export default function CustomServices({ initial, licensed, draftKey, grouped, w
   return (
     <div className="custom-svcs" data-own-draft="" ref={box}>
       {edited}
-      <h4 className="cs-h">{t('Your jobs and prices')}</h4>
+      <h3 className="cs-h">{t('Your jobs and prices')}</h3>
       <span className="mu sm">{t('Your trade has no ready list, so make your own: add categories (e.g. Repairs, Installation) and the jobs in each, with your prices.')}</span>
       {cats.map(({ id, name: c }, k) => (
         <div key={id} className="cs-cat">

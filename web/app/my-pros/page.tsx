@@ -23,7 +23,7 @@ type Row = { id: string; slug: string; name: string; trade: Trade; photo: string
 
 export default async function MyPros() {
   const tr = await getT(); const lang = await getLang();
-  if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('My pros')}</h2><p className="mu">{tr('Demo mode: accounts turn on when the database is connected.')}</p></div></section>;
+  if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('My pros')}</h1><p className="mu">{tr('Demo mode: accounts turn on when the database is connected.')}</p></div></section>;
   const me = await getMe();
   if (!me) redirect('/login?next=/my-pros');
   const sb = await supabaseServer();
@@ -64,8 +64,8 @@ export default async function MyPros() {
   );
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
-      <div className="eyebrow">{tr('Your address book of trusted pros')}</div><h2>♥ {tr('My pros')}</h2>
-      <h3>{tr('Saved')} <span className="mu sm">({saved.length})</span></h3>
+      <div className="eyebrow">{tr('Your address book of trusted pros')}</div><h1 className="pt">♥ {tr('My pros')}</h1>
+      <h2 className="h3">{tr('Saved')} <span className="mu sm">({saved.length})</span></h2>
       <div className="list">{saved.map((r) => <Card key={r.id} r={r} />)}
         {!saved.length && <div className="card empty">{tr('Tap ♡ Save on a pro’s page: they appear here first, their new work shows in your feed, and they come first in your search.')}</div>}</div>
       {saved.length > 0 && <div className="card share-list" style={{ padding: 14, marginTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -79,8 +79,8 @@ export default async function MyPros() {
         </div> : <form action={shareList}><input type="hidden" name="on" value="1" /><button className="btn sm">{tr('Create a link')}</button></form>}
       </div>}
       <PeerPicks pros={simPros} counts={simMap} title={tr('You may also like')} note={tr('Pros that clients with picks like yours are happy with, in any trade. Shown only when at least 3 clients agree; nobody sees who.')} />
-      {history.length > 0 && <><h3 style={{ marginTop: 26 }}>{tr('Pros you booked')}</h3><div className="list">{history.map((r) => <Card key={r.id} r={r} />)}</div></>}
-      {hidden.length > 0 && <><h3 style={{ marginTop: 26 }}>{tr('Hidden')}</h3><p className="mu xs">{tr('These pros do not appear in your search.')}</p><div className="list">{hidden.map((r) => <Card key={r.id} r={r} />)}</div></>}
+      {history.length > 0 && <><h2 className="h3" style={{ marginTop: 26 }}>{tr('Pros you booked')}</h2><div className="list">{history.map((r) => <Card key={r.id} r={r} />)}</div></>}
+      {hidden.length > 0 && <><h2 className="h3" style={{ marginTop: 26 }}>{tr('Hidden')}</h2><p className="mu xs">{tr('These pros do not appear in your search.')}</p><div className="list">{hidden.map((r) => <Card key={r.id} r={r} />)}</div></>}
     </div></section>
   );
 }

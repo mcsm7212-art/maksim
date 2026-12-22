@@ -6,6 +6,7 @@ import { isLive } from '@/lib/supabase/config';
 import { uploadPhotos } from '@/lib/upload';
 import { sendForm } from '@/lib/keep-form';
 import { useT } from './I18n';
+import { UndoBar } from './Undo';
 
 /** Picks photos, uploads them right away, and puts their URLs into hidden inputs named `name`. */
 export default function PhotoPicker({ name, max = 1, prefix, label, onChange, required, draftKey, lazy, saved, disabled }: {
@@ -23,6 +24,23 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
   const [err, setErr] = useState<string | null>(null);
   // the ref holds the newest list at once (an upload that ends before the next render must not bring back a saved photo)
   const set = (next: typeof items) => { itemsRef.current = next; setItems(next); onChange?.(next.map((i) => i.preview)); };
+  // A tap on a photo removes it; "Undo" puts it back in its place for 8 seconds (a photo still uploading has no undo:
+  // its upload may end while it is out of the list).
+  const [undo, setUndo] = useState<{ it: (typeof items)[number]; at: number } | null>(null);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(undoTimer.current), []);
+  const remove = (it: (typeof items)[number]) => {
+    const at = itemsRef.current.indexOf(it);
+    set(itemsRef.current.filter((x) => x !== it));
+    clearTimeout(undoTimer.current);
+    if (it.up) { setUndo(null); return; }
+    setUndo({ it, at }); undoTimer.current = setTimeout(() => setUndo(null), 8000);
+  };
+  const putBack = () => {
+    const u = undo; setUndo(null); clearTimeout(undoTimer.current);
+    if (!u || itemsRef.current.length >= max) return;
+    const next = [...itemsRef.current]; next.splice(Math.min(u.at, next.length), 0, u.it); set(next);
+  };
   // Uploaded photos stay in the draft: they come back after a reload or a language switch (until the form is saved).
   const loaded = useRef(false);
   useEffect(() => {
@@ -150,14 +168,17 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
       {max > 1 && items.length > 0 && (
         <div className="works" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(84px,1fr))' }}>
           {items.map((it) => (
-            <button type="button" key={it.preview} disabled={disabled} className={`work${it.failed ? ' failed' : ''}`} onClick={() => set(itemsRef.current.filter((x) => x !== it))} title={t('Remove')}>
+            <button type="button" key={it.preview} disabled={disabled} className={`work${it.failed ? ' failed' : ''}`} onClick={() => remove(it)} title={t('Remove')}>
               <img src={it.preview} alt="" style={{ aspectRatio: '1', objectFit: 'cover' }} /><span className="xs mu">{it.up ? t('Uploading…') : it.failed ? t('Not uploaded yet · Remove') : t('Remove')}</span>
             </button>
           ))}
         </div>
       )}
+      {undo && <UndoBar text={t('Photo removed.')} onUndo={putBack} />}
+      {/* said aloud by screen readers when an upload starts and ends */}
+      <span className="sr-only" role="status">{busy ? t('Uploading…') : ''}</span>
       {items.filter((i) => i.url).map((i) => <input key={i.url} type="hidden" name={name} value={i.url} />)}
-      {err && <span className="err">{err}</span>}
+      {err && <span className="err" role="alert">{err}</span>}
     </div>
   );
 }

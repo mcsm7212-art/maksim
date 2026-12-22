@@ -27,4 +27,5 @@ export async function middleware(request: NextRequest) {
   await supabase.auth.getUser();
   return response;
 }
-export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|webp|svg|jpg)$).*)'] };
+// the "No connection" helper files are plain static files: no session work for them
+export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico|sw\\.js$|offline\\.html$|.*\\.(?:png|webp|svg|jpg)$).*)'] };

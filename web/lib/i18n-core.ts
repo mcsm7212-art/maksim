@@ -7,5 +7,5 @@ export * from './i18n-base';
 
 const EN: Record<string, string> = {};
 export function makeT(lang: Lang): T {
-  return tFrom(lang === 'es' ? ES : lang === 'ru' ? RU : EN);
+  return tFrom(lang === 'es' ? ES : lang === 'ru' ? RU : EN, lang);
 }

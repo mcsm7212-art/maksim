@@ -19,7 +19,7 @@ import { ownPhotoUrl } from '@/lib/photos';
 import ProDesk, { DeskStats, DeskTop } from '@/components/ProDesk';
 import { JobPhotos } from '@/components/JobWork';
 import ProToday from '@/components/ProToday';
-import ProChecks from '@/components/ProChecks';
+import ProChecks, { firstSteps } from '@/components/ProChecks';
 import NotesBox, { type Note } from '@/components/NotesBox';
 import { unread as unreadCounts } from '@/lib/unread';
 import { CITIES } from '@/lib/areas';
@@ -27,7 +27,8 @@ import { requestClosing, swapNote } from '@/lib/orders';
 import { getLang, titled } from '@/lib/i18n';
 import { makeT, svcName, type Lang, type T } from '@/lib/i18n-core';
 import { navKind, workKind } from '@/lib/mode';
-import { addPhotos, answerSwap, deletePhoto, hideJobPhotos, setEmailNotify, setStatus, setUrgent } from './actions';
+import { addPhotos, answerSwap, deletePhotoNow, hideJobPhotos, setEmailNotify, setStatus, setUrgent } from './actions';
+import DeleteLater, { DeleteLaterButton } from '@/components/DeleteLater';
 import { moneyHidden } from '@/lib/money-view';
 
 export const generateMetadata = titled('My account');
@@ -44,14 +45,16 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   if (!me) redirect('/login?next=/account');
   const sp = await searchParams;
   const sb = await supabaseServer();
-  const [{ data: notes }, { data: mine }, { count: openCount }, { count: doneCount }, { data: reviewed }, { data: proRow }] = await Promise.all([
+  const [{ data: notes }, { data: mine }, { count: openCount }, { count: doneCount }, { data: reviewed }, { data: proRow }, { data: repRow }] = await Promise.all([
     sb.from('notifications').select('*').eq('user_id', me.id).order('created_at', { ascending: false }).limit(8),
     sb.from('bookings').select(`*, pro:pros!bookings_pro_id_fkey(${PRO_FIELDS}), proposed:pros!bookings_swap_proposed_pro_fkey(${PRO_FIELDS}), company:companies(slug, name)`).eq('client_id', me.id).order('created_at', { ascending: false }).limit(30),
     // The pro's jobs are on Today (now), in Requests (all) and on each job's page: here only how many, for a new pro's start.
     me.pro ? sb.from('bookings').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).not('status', 'in', '(cancelled,done)') : Promise.resolve({ count: 0 }),
     me.pro ? sb.from('bookings').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).eq('status', 'done') : Promise.resolve({ count: 0 }),
     sb.from('reviews').select('booking_id').eq('client_id', me.id),
-    me.pro ? sb.from('pros').select('ext_links, accepting, paused_until, public_phone, call_from, online_until, online_area, online_radius_mi, online_live, service_radius_mi, area, status, license_status, urgent_ok, urgent_fee, trade, display_name, photo_url, bio, service_polygon, base_lat, license_no, license_auto, company_id, id_verified, id_checked_at, license_checked_at, pro_services(count)').eq('id', me.id).maybeSingle() : Promise.resolve({ data: null as any }),
+    me.pro ? sb.from('pros').select('ext_links, accepting, paused_until, public_phone, call_from, online_until, online_area, online_radius_mi, online_live, service_radius_mi, area, status, license_status, urgent_ok, urgent_fee, trade, display_name, photo_url, bio, service_polygon, base_lat, license_no, license_auto, company_id, id_verified, id_checked_at, license_checked_at, response_minutes, pro_services(count)').eq('id', me.id).maybeSingle() : Promise.resolve({ data: null as any }),
+    // the pro's rating as clients see it (weighted overall stars of published reviews)
+    me.pro ? sb.from('pro_stats').select('rating, reviews, counted').eq('pro_id', me.id).maybeSingle() : Promise.resolve({ data: null as any }),
   ]);
   // A pro with no jobs yet sees the first steps right under Today, instead of empty lists.
   const newPro = Boolean(me.pro) && !openCount && !doneCount;
@@ -82,7 +85,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
     const work = workKind(me); if (!work) return null;
     const hiring = (await navKind(me)) === 'client';
     return (
-      <form action="/mode" method="post" className="mode-switch" role="group" aria-label={tr('Mode')}>
+      <form action="/mode" method="post" className="mode-switch" aria-label={tr('Mode')}>
         <button name="to" value="work" aria-pressed={!hiring}>{tr(work === 'company' ? 'Company office' : 'Working as a pro')}</button>
         <button name="to" value="hire" aria-pressed={hiring}>{tr('Hiring')}</button>
       </form>
@@ -112,8 +115,8 @@ export default async function Account({ searchParams }: { searchParams: Promise<
       {!me.pro && <NotesBox notes={(notes ?? []) as Note[]} unread={unread} open={unread > 0} tr={tr} lang={lang} />}
 
       {me.pro && <>
-        <DeskTop row={proRow} tr={tr} lang={lang} />
-        <ProToday uid={me.id} tr={tr} lang={lang} newPro={newPro} hide={await moneyHidden()} />
+        <DeskTop row={proRow} tr={tr} lang={lang} rep={{ rating: repRow?.rating != null ? Number(repRow.rating) : null, reviews: Number(repRow?.reviews ?? 0), counted: repRow?.counted != null ? Number(repRow.counted) : undefined, reply: proRow?.response_minutes ?? null }} />
+        <ProToday uid={me.id} tr={tr} lang={lang} newPro={newPro} hide={await moneyHidden()} start={newPro && proRow ? (() => { const st = firstSteps(proRow, (portfolio ?? []).length); return { next: st.find((s) => !s.done) ?? null, done: st.filter((s) => s.done).length, of: st.length }; })() : undefined} />
         {/* a new pro: the first steps right under Today; later they sit lower (each card shows only while it is needed) */}
         {newPro && <div id="first-steps"><ProChecks row={proRow} slug={me.pro.slug} photos={(portfolio ?? []).length} doneJobs={doneCount ?? 0} tr={tr} lang={lang} /></div>}
         <ProDesk me={{ id: me.id, pro: { slug: me.pro.slug } }} row={proRow} tr={tr} after={<>
@@ -129,7 +132,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
               const head = p.title || (sv ? svcName(sv, lang) : '');
               const bits = [p.price != null ? usd(p.price) : '', p.city ?? '', monthLabel(p.done_month, lang)].filter(Boolean);
               return (
-              <div key={p.id} className="pd-row">
+              <DeleteLater key={p.id} run={deletePhotoNow.bind(null, p.id)} done="Photo deleted."><div className="pd-row">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <a href={`/${me.pro!.slug}?photo=${p.id}`} className="pd-thumb" aria-label={tr('See it as clients do')}><img src={thumbOf(p.url)} alt="" loading="lazy" /></a>
                 <div className="pd-sum">
@@ -137,9 +140,9 @@ export default async function Account({ searchParams }: { searchParams: Promise<
                   {bits.length > 0 && <span className="mu sm">{bits.join(' · ')}</span>}
                   <details className="pd-edit"><summary className="btn ghost sm">{tr(head || p.caption || p.price != null ? 'Edit details' : 'Add details')}</summary>
                     <PhotoDetailsForm p={p} services={tradeSvcs} cities={CITIES.map((c) => c.name)} licensed={proRow?.trade !== 'handyman' && (Boolean(proRow?.company_id) || proRow?.license_status === 'verified')} /></details>
-                  <ActionForm action={deletePhoto}><input type="hidden" name="id" value={p.id} /><button className="btn ghost sm pd-del">{tr('Delete photo')}</button></ActionForm>
+                  <DeleteLaterButton className="btn ghost sm pd-del" label={tr('Delete photo')} />
                 </div>
-              </div>);
+              </div></DeleteLater>);
             })}</div></>}
           {/* saved photos leave the picker, so they are not sent again with the next ones */}
           <ActionForm action={addPhotos} className="list"><PhotoPicker saved={(portfolio ?? []).map((x: any) => x.url)} name="work_url" prefix="work" max={24} label={tr('Add work photos')} />

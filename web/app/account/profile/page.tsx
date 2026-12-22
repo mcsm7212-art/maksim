@@ -12,7 +12,7 @@ import { leaveTeam } from '@/app/business/actions';
 export const generateMetadata = titled('Edit profile');
 export default async function EditProfile({ searchParams }: { searchParams: Promise<{ left?: string; error?: string }> }) {
   const tr = await getT();
-  if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr("Edit profile")}</h2><p className="mu">{tr("Demo mode.")}</p></div></section>;
+  if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr("Edit profile")}</h1><p className="mu">{tr("Demo mode.")}</p></div></section>;
   const me = await getMe();
   if (!me) redirect('/login?next=/account/profile');
   if (!me.pro) redirect('/join/pro');
@@ -36,7 +36,7 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
   };
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
-      <div className="eyebrow"><Link href="/account">{tr("My account")}</Link> {tr("· Profile")}</div><h2>{tr("Edit your profile")}</h2>
+      <div className="eyebrow"><Link href="/account">{tr("My account")}</Link> {tr("· Profile")}</div><h1 className="pt">{tr("Edit your profile")}</h1>
       <p className="mu sm">{tr("Work photos are on the")} <Link href="/account">{tr("account page")}</Link>. <Link href={`/pro/${p.slug}`}>{tr("View my public page")}</Link></p>
       {sp.left && <div className="okmsg" role="status">{tr('You left the team. You now work on your own: add your own license and hours if needed.')}</div>}
       {sp.error && <div className="err" role="alert">{sp.error}</div>}

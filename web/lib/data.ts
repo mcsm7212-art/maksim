@@ -5,7 +5,7 @@ import { nonLatin } from './clean-words';
 import { cache } from 'react';
 import { showDemo } from './demo-view';
 import { serviceById, type Tier, type Trade } from './catalog';
-import { atPacific, pacificParts, visitStarts } from './time';
+import { atPacific, pacificParts, visitStarts, clockText, dayMonth } from './time';
 import { accentFromUniform, baseFor } from './colors';
 import { DEMO_COMPANIES, DEMO_PROS } from './demo';
 import { byUpload } from './photo-info';
@@ -290,7 +290,8 @@ export function dayGrid(pro: Pro, days = 14, opts: { existing?: boolean } = {}):
 
 const WDN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 /** The day grid with labels in the reader's language, ready for the SlotPicker. */
-export function dayViews(pro: Pro, tr: (s: string) => string, days = 14, opts: { existing?: boolean } = {}) {
-  return dayGrid(pro, days, opts).map((d, i) => { const p = pacificParts(new Date(d.iso)); return { key: d.key, top: i === 0 ? tr('Today') : i === 1 ? tr('Tomorrow') : tr(WDN[p.weekday]), date: `${p.m}/${p.d}`, state: d.state,
-    slots: d.slots.map((x) => { const q = pacificParts(new Date(x)); return { iso: x, label: `${q.h % 12 || 12}:${String(q.min).padStart(2, '0')} ${q.h < 12 ? 'AM' : 'PM'}` }; }) }; });
+export function dayViews(pro: Pro, tr: ((s: string) => string) & { lang?: string }, days = 14, opts: { existing?: boolean } = {}) {
+  const L = tr.lang ?? 'en'; // 24-hour clock and "21.12" in Russian
+  return dayGrid(pro, days, opts).map((d, i) => { const p = pacificParts(new Date(d.iso)); return { key: d.key, top: i === 0 ? tr('Today') : i === 1 ? tr('Tomorrow') : tr(WDN[p.weekday]), date: dayMonth(p.m, p.d, L), state: d.state,
+    slots: d.slots.map((x) => { const q = pacificParts(new Date(x)); return { iso: x, label: clockText(q.h, q.min, L) }; }) }; });
 }

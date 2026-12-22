@@ -20,7 +20,7 @@ const values: Partial<Record<Lang, Value>> = {};
 export function I18nProvider({ lang, children }: { lang: Lang; children: React.ReactNode }) {
   // Wait for the dictionary before drawing, so the text matches what the server sent.
   const dict = got[lang] ?? use(load(lang));
-  const value = (values[lang] ??= { lang, t: tFrom(dict) });
+  const value = (values[lang] ??= { lang, t: tFrom(dict, lang) });
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 export function useLang() { return useContext(Ctx).lang; }

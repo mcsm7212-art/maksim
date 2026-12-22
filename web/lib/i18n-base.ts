@@ -5,15 +5,18 @@ import type { Service } from './catalog';
 export type Lang = 'en' | 'es' | 'ru';
 export const LANGS: { code: Lang; label: string }[] = [{ code: 'en', label: 'EN' }, { code: 'es', label: 'ES' }, { code: 'ru', label: 'RU' }];
 export const isLang = (x: unknown): x is Lang => x === 'en' || x === 'es' || x === 'ru';
-export type T = (s: string, v?: Record<string, string | number>) => string;
+/** A translate function; it also knows its language, so dates and clock times can follow it (24-hour in Russian). */
+export type T = ((s: string, v?: Record<string, string | number>) => string) & { lang?: Lang };
 
 /** A translate function over one language's dictionary ({} for English). */
-export function tFrom(d: Record<string, string>): T {
-  return (s, v) => {
+export function tFrom(d: Record<string, string>, lang: Lang = 'en'): T {
+  const t: T = (s, v) => {
     let r = d[s] ?? s;
     if (v) for (const [k, x] of Object.entries(v)) r = r.split(`{${k}}`).join(String(x));
     return r;
   };
+  t.lang = lang;
+  return t;
 }
 /** Service name in the chosen language (Russian from the catalog, Spanish from data/services-es.json). */
 export const svcName = (s: Pick<Service, 'name' | 'ru' | 'es'> | undefined, lang: Lang) => (!s ? '' : lang === 'ru' && s.ru ? s.ru : lang === 'es' && s.es ? s.es : s.name);
@@ -43,6 +46,7 @@ export const FORMS = {
   pros: { en: ['{n} pro', '{n} pros'], es: ['{n} profesional', '{n} profesionales'], ru: ['{n} мастер', '{n} мастера', '{n} мастеров'] },
   // The Calendar tab: visits in the next 7 days, and busy times read from the pro's own calendar.
   visits: { en: ['{n} visit', '{n} visits'], es: ['{n} visita', '{n} visitas'], ru: ['{n} визит', '{n} визита', '{n} визитов'] },
+  reviewsN: { en: ['{n} review', '{n} reviews'], es: ['{n} reseña', '{n} reseñas'], ru: ['{n} отзыв', '{n} отзыва', '{n} отзывов'] },
   busyBlocks: { en: ['{n} busy block ahead', '{n} busy blocks ahead'], es: ['{n} bloque ocupado por delante', '{n} bloques ocupados por delante'], ru: ['впереди {n} занятый отрезок', 'впереди {n} занятых отрезка', 'впереди {n} занятых отрезков'] },
   // Unread messages and quotes in one chat of the chat list.
   fresh: { en: ['{n} new', '{n} new'], es: ['{n} nuevo', '{n} nuevos'], ru: ['{n} новое', '{n} новых', '{n} новых'] },

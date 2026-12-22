@@ -10,5 +10,6 @@ export default function CopyLink({ url, label = 'Copy link' }: { url: string; la
     try { await navigator.clipboard.writeText(full); setDone(true); setTimeout(() => setDone(false), 2500); }
     catch { try { if (navigator.share) await navigator.share({ url: full }); } catch { /* cancelled */ } }
   };
-  return <button type="button" className="btn ghost sm" onClick={copy}>{done ? `✓ ${t('Link copied')}` : `⧉ ${t(label)}`}</button>;
+  // the new button text is also said aloud (a screen reader does not read a button that changes by itself)
+  return <><button type="button" className="btn ghost sm" onClick={copy}>{done ? `✓ ${t('Link copied')}` : `⧉ ${t(label)}`}</button><span className="sr-only" role="status">{done ? t('Link copied') : ''}</span></>;
 }

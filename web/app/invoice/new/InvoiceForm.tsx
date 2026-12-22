@@ -1,6 +1,7 @@
 'use client';
 import { useActionState, useEffect, useState } from 'react';
 import { useT } from '@/components/I18n';
+import { UndoBar, useUndo } from '@/components/Undo';
 import { saveInvoice } from '../actions';
 import { sendKeeping } from '@/lib/keep-form';
 import { DUE_DAYS, INV_KINDS, invoiceSums, KIND_LABEL, lineCents, MAX_LINES, twoDecimals, type InvLine } from '@/lib/invoices';
@@ -44,6 +45,18 @@ export default function InvoiceForm({ booking, id, rev, formKey, another, initia
   const [note, setNote] = useState(notes); const [pay, setPay] = useState(payment);
   const set = (i: number, patch: Partial<Row>) => setRows(rows.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   const add = (kind: InvLine['kind'], description = '') => setRows([...rows, { kind, description, qty: '1', price: '' }]);
+  // a removed line can be put back for 8 seconds (an empty one is simply gone)
+  const undo = useUndo<Row>();
+  const blank = (l: Row) => !l.description.trim() && !l.price.trim();
+  const drop = (i: number) => {
+    const row = rows[i];
+    setRows(rows.length > 1 ? rows.filter((_, k) => k !== i) : [{ kind: 'labor', description: '', qty: '1', price: '' }]);
+    if (blank(row)) undo.clear(); else undo.keep(row, i);
+  };
+  const putBack = () => {
+    const g = undo.take(); if (!g) return;
+    setRows((cur) => { const next = cur.length === 1 && blank(cur[0]) ? [] : [...cur]; if (next.length >= MAX_LINES) return cur; next.splice(Math.min(g.at, next.length), 0, g.item); return next; });
+  };
   // What each line says is wrong, as the server will say it: nothing is dropped or cut without a word.
   const checks = rows.map((r) => {
     const q = parseQty(r.qty), p = parseMoney(r.price), empty = !r.description.trim() && (!r.price.trim() || p === 0);
@@ -105,13 +118,14 @@ export default function InvoiceForm({ booking, id, rev, formKey, another, initia
               {/* quantity and price are read whole, never cut: the start of a pasted "$1,250.50   $200" is a sum too (Codex Part 6 review 17) */}
               <input className="inp" inputMode="decimal" autoComplete="off" value={l.qty} onChange={(e) => set(i, { qty: e.target.value })} aria-label={t('Qty')} aria-invalid={checks[i].badQty || undefined} />
               <input className="inp" inputMode="decimal" autoComplete="off" value={l.price} onChange={(e) => set(i, { price: e.target.value })} placeholder="$" aria-label={t('Price')} aria-invalid={checks[i].badPrice || undefined} />
-              <button type="button" className="btn ghost sm" onClick={() => setRows(rows.length > 1 ? rows.filter((_, k) => k !== i) : [{ kind: 'labor', description: '', qty: '1', price: '' }])} aria-label={t('Remove')}>✕</button>
+              <button type="button" className="btn ghost sm" onClick={() => drop(i)} aria-label={t('Remove line {n}', { n: i + 1 })}>✕</button>
             </div>
             {checks[i].badQty && <span className="err xs" role="alert">{t('Quantity: more than 0, at most 1,000, like 1.5.')}</span>}
             {checks[i].badPrice && <span className="err xs" role="alert">{t('Type the price like 12.50.')}</span>}
             {checks[i].noName && <span className="err xs" role="alert">{t('Describe this line: the client needs to see what the price is for.')}</span>}
           </div>
         ))}
+        {undo.gone && <UndoBar text={t('Line removed: {what}', { what: undo.gone.item.description.trim() || t(KIND_LABEL[undo.gone.item.kind]) })} onUndo={putBack} />}
         <div className="chips">
           <button type="button" className="btn ghost sm" disabled={rows.length >= MAX_LINES} onClick={() => add('labor')}>+ {t('Labor')}</button>
           <button type="button" className="btn ghost sm" disabled={rows.length >= MAX_LINES} onClick={() => add('material')}>+ {t('Material')}</button>

@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
 import MoneyCard from './MoneyCard';
+import CheckChip from './CheckChip';
+import type { FirstStep } from './ProChecks';
 import StepButton, { LateButton } from './StepButton';
 import { serviceById } from '@/lib/catalog';
 import { FORMS, nForm, svcName, type Lang, type T } from '@/lib/i18n-core';
@@ -20,7 +22,7 @@ const first = (name: string | null | undefined) => String(name ?? '').trim().spl
  * the lists themselves, so they match the tabs: requests to confirm are the Requests tab's, and waiting clients are the
  * chats where the client spoke last (pro_waiting_chats, also behind the Messages tab).
  */
-export default async function ProToday({ uid, tr, lang, newPro, hide }: { uid: string; tr: T; lang: Lang; newPro: boolean; hide: boolean }) {
+export default async function ProToday({ uid, tr, lang, newPro, hide, start }: { uid: string; tr: T; lang: Lang; newPro: boolean; hide: boolean; start?: { next: FirstStep | null; done: number; of: number } }) {
   const d = await proToday(uid);
   const amt = (n: number) => (hide ? HIDDEN_AMOUNT : usd(n));
   const job = (j: { service_id: string | null; title?: string | null }) => j.title || svcName(serviceById(j.service_id ?? ''), lang) || tr('Estimate visit');
@@ -71,6 +73,14 @@ export default async function ProToday({ uid, tr, lang, newPro, hide }: { uid: s
             : <span className="mu sm">{tr('and {n} more', { n: g.lines.length - SHOW })}</span>}</li>] : []),
         ])}
       </ul>
+        : newPro && start ? <div className="do-empty do-start">
+            <p className="sm" style={{ margin: 0 }}>{tr('New requests, messages and quotes will show up here. Clients find a full profile first.')}</p>
+            {/* the one next step, on the first screen, and how far the start is */}
+            {start.next && <p className="do-next" style={{ margin: 0 }}>{tr('Next step')}: {start.next.open
+              ? <CheckChip target={start.next.open} className="lnk">{tr(start.next.what)}</CheckChip>
+              : <Link href={start.next.href}>{tr(start.next.what)}</Link>} <span className="mu xs">· {tr(start.next.gives)}</span></p>}
+            <Link className="sm" href="#first-steps">{tr('First steps: {a} of {b} done', { a: start.done, b: start.of })} →</Link>
+          </div>
         : <p className="sm do-empty">{tr(newPro ? 'New requests, messages and quotes will show up here. Start with the steps below: clients find a full profile first.' : 'Nothing waits for you right now. New requests and messages show up here.')}{' '}
           <Link href={newPro ? '#first-steps' : '/account/calendar'}>{tr(newPro ? 'First steps' : 'See your visits')} →</Link></p>}
     </section>
