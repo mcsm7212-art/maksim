@@ -33,7 +33,7 @@ export async function proToday(uid: string) {
   const dayStart = atPacific(n.y, n.m, n.d, 0).getTime(), dayEnd = atPacific(n.y, n.m, n.d + 1, 0).getTime();
   const today = pacificToday();
   const since7 = new Date(Date.now() - 7 * 864e5).toISOString();
-  const [{ data: open }, waiting, { data: quotes }, { data: invs }, { data: revs }, { data: done }, { data: paid }, { data: mine }] = await Promise.all([
+  const [{ data: open }, waiting, { data: quotes }, { data: invs }, { data: revs }, { data: done }, { data: totals }, { data: mine }] = await Promise.all([
     // Every open job of the pro: requests, visits, the job under way (whatever day it started).
     sb.from('bookings').select('id, service_id, status, starts_at, created_at, address, price_estimate, eta_at, quote:quotes!bookings_quote_fk(title), client:profiles!bookings_client_id_fkey(full_name)')
       .eq('pro_id', uid).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).order('starts_at', { ascending: true, nullsFirst: false }).limit(200),
@@ -42,14 +42,16 @@ export async function proToday(uid: string) {
     sb.from('quotes').select('id, conversation_id, title, total, created_at, valid_until').eq('pro_id', uid).eq('status', 'sent').order('created_at').limit(50),
     // The pro's own unpaid invoices (a company's are the office's to follow).
     sb.from('invoices').select('id, number, total, status, booking_id, issued_at, due_days, client_paid_at, reminders, reminded_at, auto_remind, client:profiles!invoices_client_id_fkey(full_name)')
-      .eq('pro_id', uid).is('company_id', null).eq('status', 'sent').order('issued_at').limit(100),
-    // Reviews with no reply yet (the reviews the pro can see are the ones they can answer).
-    sb.from('reviews').select('id, overall, author_name, created_at, hidden, review_replies(review_id)').eq('pro_id', uid).eq('hidden', false).order('created_at').limit(50),
+      .eq('pro_id', uid).is('company_id', null).eq('status', 'sent').order('issued_at').limit(1000),
+    // Reviews with no reply yet (the reviews the pro can see are the ones they can answer): filtered in the query, so
+    // many answered reviews never push a new one out of the list.
+    sb.from('reviews').select('id, overall, author_name, created_at, hidden, review_replies(review_id)').eq('pro_id', uid).eq('hidden', false).is('review_replies', null).order('created_at').limit(50),
     // Jobs finished in the last 7 days with no invoice yet (the pro's own jobs: a company's office bills its jobs). Older
     // ones drop off: a job is often paid on the spot, and a list that never empties stops being read.
     sb.from('bookings').select('id, service_id, done_at, quote:quotes!bookings_quote_fk(title), invoices(id, status)').eq('pro_id', uid).eq('status', 'done').is('company_id', null).gte('done_at', since7).order('done_at').limit(50),
-    // Invoices the pro marked paid in the last 7 days (what came in lately, as the pro recorded it).
-    sb.from('invoices').select('total').eq('pro_id', uid).is('company_id', null).eq('status', 'paid').gte('paid_at', since7).limit(500),
+    // What is owed and what the pro marked paid in the last 7 days, summed in the database (a list stops at 1,000 rows,
+    // a sum must not; Codex Part 7 review 2).
+    sb.rpc('my_invoice_totals'),
     // the pro's name as the client's notes give it ("Pat B. is on the way…")
     sb.from('pros').select('display_name').eq('id', uid).maybeSingle(),
   ]);
@@ -64,6 +66,7 @@ export async function proToday(uid: string) {
   const requests = jobs.filter((j) => j.status === 'requested').sort((a, b) => at(a) - at(b));
   const money = ((invs ?? []) as any[]).map((v) => ({ ...v, client: v.client?.full_name ?? null, total: Number(v.total), late: overdueDays(v, today) }));
   const sum = (xs: { total: number | string }[]) => Math.round(xs.reduce((n, v) => n + Number(v.total) * 100, 0)) / 100;
+  const tot = totals && typeof totals === 'object' ? (totals as { owed: number | string; owed_n: number; paid7: number | string; paid7_n: number }) : null;
   return {
     me: String((mine as any)?.display_name ?? ''),
     current,
@@ -78,8 +81,9 @@ export async function proToday(uid: string) {
     claimed: money.filter((v) => v.client_paid_at),
     overdue: money.filter((v) => !v.client_paid_at && v.late > 0).sort((a, b) => b.late - a.late),
     unpaid: money,
-    owed: sum(money),
-    paid7: { total: sum((paid ?? []) as any[]), count: (paid ?? []).length },
+    owed: tot ? Number(tot.owed) : sum(money),
+    owedCount: tot ? Number(tot.owed_n) : money.length,
+    paid7: { total: tot ? Number(tot.paid7) : 0, count: tot ? Number(tot.paid7_n) : 0 },
     reviews: ((revs ?? []) as any[]).filter((r) => !(Array.isArray(r.review_replies) ? r.review_replies.length : r.review_replies)),
     toInvoice: ((done ?? []) as any[]).filter((b) => !(b.invoices ?? []).some((v: any) => v.status !== 'void')),
   };

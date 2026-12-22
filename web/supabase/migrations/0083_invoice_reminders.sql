@@ -4,21 +4,27 @@
 -- The automatic reminders of an invoice: on unless its sender switched them off.
 alter table public.invoices add column if not exists auto_remind boolean not null default true;
 
--- Gentle reminders about an unpaid invoice (rule I-6, 0076): on its due date (an invoice due when it arrives: a week
--- after it was sent) and once more a week later. Never more than two, and none once the invoice is paid or voided, the
--- client said they paid, or its sender switched them off. Run by deal_upkeep() (0078) every 15 minutes.
+-- Gentle reminders about an unpaid invoice (rule I-6, 0076): at the due moment (an invoice due when it arrives: a week
+-- after it was sent) and once more a week after it. A reminder that went out in the 24 hours before one of those moments,
+-- or after it (the pro's own "Remind now" included), stands for it: so a reminder sent early does not bring the automatic
+-- ones forward (Codex Part 7 review 1), one sent on the morning of the due day stands for that day's (review 2), there
+-- are at most two automatic ones, never two within a day, and five reminders in all, as "Remind now" counts. None once
+-- the invoice is paid or voided, the client said they paid, or its sender switched them off. The invoice page says when
+-- the next one goes out by the same rule (reminderPlan, lib/invoices.ts). Run by deal_upkeep() (0078) every 15 minutes.
 create or replace function public.invoice_reminders() returns int
 language plpgsql security definer set search_path = public as $$
 declare r public.invoices; n int := 0;
 begin
-  for r in select * from public.invoices i
-            where i.status = 'sent' and i.client_paid_at is null and i.issued_at is not null and i.reminders < 2 and i.auto_remind
-              and now() >= case when i.reminders = 0
-                                then i.issued_at + make_interval(days => case when coalesce(i.due_days, 0) > 0 then i.due_days else 7 end)
-                                else coalesce(i.reminded_at, i.issued_at) + interval '7 days' end
+  for r in select i.* from public.invoices i
+            cross join lateral (select i.issued_at + make_interval(days => case when coalesce(i.due_days, 0) > 0 then i.due_days else 7 end) as d1) d
+            -- the reminder moment that has come last: the due moment, or a week after it
+            cross join lateral (select case when now() >= d.d1 + interval '7 days' then d.d1 + interval '7 days' else d.d1 end as slot) m
+            where i.status = 'sent' and i.client_paid_at is null and i.issued_at is not null and i.reminders < 5 and i.auto_remind
+              and now() >= d.d1
+              and (i.reminded_at is null or (i.reminded_at < m.slot - interval '24 hours' and i.reminded_at <= now() - interval '24 hours'))
             -- in the order of their jobs: each update locks the job's row (invoice_before), and a technician's removal locks
             -- the jobs it gives back in that same order, so the two never each hold a job the other one needs
-            order by i.booking_id, i.id limit 200 for update skip locked loop
+            order by i.booking_id, i.id limit 200 for update of i skip locked loop
     perform set_config('nf.reminding', '1', true);
     update public.invoices set reminders = r.reminders + 1, reminded_at = now() where id = r.id;
     perform set_config('nf.reminding', '', true);
@@ -87,3 +93,20 @@ grant execute on function public.set_invoice_reminders(uuid, boolean) to authent
 
 -- Paid invoices of a pro by the day they were marked paid ("Paid in the last 7 days" on Today).
 create index if not exists invoices_pro_paid on public.invoices (pro_id, paid_at desc) where status = 'paid';
+
+-- What the pro's own invoices add up to, counted in the database (Codex Part 7 review 2): a list on a page stops at
+-- 1,000 rows, a sum must not. Owed: sent and not paid or voided (the ones the client says they paid included, until the
+-- pro marks them paid); paid in the last 7 and 30 days, by the day the pro marked them paid. A company's invoices are its
+-- office's to follow. Read with the pro's own rights (only their invoices are seen).
+create or replace function public.my_invoice_totals() returns jsonb
+language sql stable security invoker set search_path = public as $$
+  select jsonb_build_object(
+    'owed', coalesce(sum(total) filter (where status = 'sent'), 0),
+    'owed_n', count(*) filter (where status = 'sent'),
+    'paid7', coalesce(sum(total) filter (where status = 'paid' and paid_at >= now() - interval '7 days'), 0),
+    'paid7_n', count(*) filter (where status = 'paid' and paid_at >= now() - interval '7 days'),
+    'paid30', coalesce(sum(total) filter (where status = 'paid' and paid_at >= now() - interval '30 days'), 0))
+  from public.invoices where pro_id = auth.uid() and company_id is null;
+$$;
+revoke execute on function public.my_invoice_totals() from public, anon;
+grant execute on function public.my_invoice_totals() to authenticated;

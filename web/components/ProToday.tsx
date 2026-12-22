@@ -85,7 +85,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, start }: {
           <Link href={newPro ? '#first-steps' : '/account/calendar'}>{tr(newPro ? 'First steps' : 'See your visits')} →</Link></p>}
     </section>
 
-    {(d.visits.length > 0 || (cur && d.next) || d.unpaid.length > 0 || d.paid7.count > 0) && <div className="today-side">
+    {(d.visits.length > 0 || (cur && d.next) || d.owedCount > 0 || d.paid7.count > 0) && <div className="today-side">
     {(d.visits.length > 0 || (cur && d.next)) && <section className="card today-visits" aria-labelledby="visits-h">
       <h2 id="visits-h" className="do-h">{tr('Visits today')} <span className="mu sm">({d.todayCount})</span></h2>
       {d.visits.length > 0 && <ul className="today-list">{d.visits.slice(0, SHOW).map((v) => (
@@ -123,7 +123,7 @@ function NowJob({ j, tr, job, me }: { j: TodayJob; tr: T; job: string; me: strin
       {/* on the way there: the free maps link and "Running late" (not once the work has started) */}
       {j.status !== 'in_progress' && <div className="chips now-tools">
         {j.address && <a className="btn ghost sm" href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(j.address)}`} target="_blank" rel="noopener noreferrer">🗺 {tr('Directions')}</a>}
-        <LateButton id={j.id} base={j.eta_at ?? j.starts_at} me={me} />
+        <LateButton key={`${j.id}-${j.starts_at}`} id={j.id} base={j.eta_at ?? j.starts_at} me={me} />
       </div>}
     </section>
   );

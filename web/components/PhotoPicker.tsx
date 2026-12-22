@@ -37,8 +37,8 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
     setUndo({ it, at }); undoTimer.current = setTimeout(() => setUndo(null), 8000);
   };
   const putBack = () => {
-    const u = undo; setUndo(null); clearTimeout(undoTimer.current);
-    if (!u || itemsRef.current.length >= max) return;
+    const u = undo; if (!u || itemsRef.current.length >= max) return;
+    setUndo(null); clearTimeout(undoTimer.current);
     const next = [...itemsRef.current]; next.splice(Math.min(u.at, next.length), 0, u.it); set(next);
   };
   // Uploaded photos stay in the draft: they come back after a reload or a language switch (until the form is saved).
@@ -174,7 +174,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
           ))}
         </div>
       )}
-      {undo && <UndoBar text={t('Photo removed.')} onUndo={putBack} />}
+      {undo && <UndoBar text={t('Photo removed.')} onUndo={putBack} full={items.length >= max} />}
       {/* said aloud by screen readers when an upload starts and ends */}
       <span className="sr-only" role="status">{busy ? t('Uploading…') : ''}</span>
       {items.filter((i) => i.url).map((i) => <input key={i.url} type="hidden" name={name} value={i.url} />)}

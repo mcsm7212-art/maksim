@@ -32,6 +32,18 @@ async function fetchIcs(url: string): Promise<string> {
   throw new Error('too many redirects');
 }
 
+const MAX_BUSY = 2000; // as replace_pro_busy (0085)
+const TOO_MANY = 'Your calendar has more busy times than NovaFides can read: over 2,000 in the next 30 days. Your earlier busy times are kept.';
+/** Overlapping and touching busy times as one (a day of back-to-back events is one busy block). */
+function merged(rs: { start: Date; end: Date }[]): { start: Date; end: Date }[] {
+  const out: { start: Date; end: Date }[] = [];
+  for (const r of [...rs].sort((a, b) => a.start.getTime() - b.start.getTime())) {
+    const last = out[out.length - 1];
+    if (last && r.start.getTime() <= last.end.getTime()) { if (r.end > last.end) last.end = r.end; } else out.push({ start: r.start, end: r.end });
+  }
+  return out;
+}
+
 /** Why the calendar could not be read, in words for the pro (shown on the Calendar page, translated there). */
 function readError(m: string): string {
   if (/returned (404|410)/.test(m)) return 'Your calendar says this link does not exist. Copy the secret iCal address again.';
@@ -41,6 +53,7 @@ function readError(m: string): string {
   if (/redirect/.test(m)) return 'The calendar link leads somewhere unexpected. Copy the secret iCal address again.';
   if (/returned \d+/.test(m)) return 'Your calendar did not answer properly. Try again later.';
   if (/abort|timeout|timed out/i.test(m)) return 'Your calendar did not answer in time. Try again later.';
+  if (/too many busy times/.test(m)) return TOO_MANY;
   return 'Could not read your calendar. Check the connection and try again.';
 }
 
@@ -60,8 +73,10 @@ export async function syncBusy(proId: string, url: string): Promise<number> {
   let ranges: { start: Date; end: Date }[];
   try {
     const now = new Date(); const to = new Date(now.getTime() + 30 * 864e5);
-    ranges = busyRanges(await fetchIcs(safe), now, to).slice(0, 500);
+    ranges = merged(busyRanges(await fetchIcs(safe), now, to));
   } catch (e) { return fail(readError((e as Error).message)); }
+  // never cut short (the last days would look free): too many, and the old busy times stay (Codex Part 7 review 2)
+  if (ranges.length > MAX_BUSY) return fail(TOO_MANY);
   const { data, error } = await sb.rpc('replace_pro_busy', { blocks: ranges.map((r) => ({ s: r.start.toISOString(), e: r.end.toISOString() })) });
   if (error) return fail('Could not save the busy times. Try again in a minute.');
   return Number(data ?? ranges.length);

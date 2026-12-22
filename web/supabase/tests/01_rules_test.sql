@@ -4088,17 +4088,20 @@ select pg_temp.ok((select reminders = 1 and reminded_at > now() - interval '1 mi
          and body like 'Reminder: invoice NF-% from % ($80.00) is waiting for payment.')
   and (select count(*) = 0 from public.notifications where link = '/invoice/50000000-0000-0000-0000-0000000006b4' and body like 'Reminder:%'),
   'on the due date the client gets one gentle reminder (not two from two runs); none after the client said they paid (0076)');
+-- a week after the due date (sent 15 days ago, due in 7; the first reminder went out on the due date)
 set session_replication_role = replica;
-update public.invoices set reminded_at = now() - interval '8 days' where id = '50000000-0000-0000-0000-0000000006b3';
+update public.invoices set issued_at = now() - interval '15 days', reminded_at = now() - interval '8 days' where id = '50000000-0000-0000-0000-0000000006b3';
 set session_replication_role = origin;
 select public.invoice_reminders();
+select public.invoice_reminders();
+-- long after: both reminder days have passed and the last reminder went out after the second one
 set session_replication_role = replica;
-update public.invoices set reminded_at = now() - interval '8 days' where id = '50000000-0000-0000-0000-0000000006b3';
+update public.invoices set issued_at = now() - interval '60 days', reminded_at = now() - interval '30 days' where id = '50000000-0000-0000-0000-0000000006b3';
 set session_replication_role = origin;
 select public.invoice_reminders();
 select pg_temp.ok((select reminders = 2 from public.invoices where id = '50000000-0000-0000-0000-0000000006b3')
   and (select count(*) = 2 from public.notifications where link = '/invoice/50000000-0000-0000-0000-0000000006b3' and body like 'Reminder:%'),
-  'one more reminder a week later, and never more than two (0076)');
+  'one more reminder a week after the due date, and never more than two automatic ones (0076, 0083)');
 -- A quote that said "needs a permit" cannot be accepted once the pro's license has lapsed (accept_quote, 0078).
 select pg_temp.act('00000000-0000-0000-0000-0000000008a1');
 insert into q8 select 'permit2', public.send_quote('40000000-0000-0000-0000-0000000008f1', 'Add a gas line', '[{"kind":"labor","label":"Run the line","amount":400}]',
@@ -5790,6 +5793,51 @@ select pg_temp.ok(:'r83_sent'::boolean and :'r83_off'::boolean
   and not has_function_privilege('anon', 'public.remind_invoice(uuid)', 'EXECUTE')
   and not has_function_privilege('anon', 'public.set_invoice_reminders(uuid, boolean)', 'EXECUTE'),
   'Money: the pro reminds now (one a day, five in all, not for a paid invoice) and switches automatic reminders off, which the reminder job then skips; strangers and the client cannot (0083)');
+-- A reminder the pro sends early does not move the automatic ones: a net-30 invoice reminded by hand on day 2 gets no
+-- automatic reminder before its due date, one on the due date and one a week later (Codex Part 7 review 1).
+select pg_temp.act(null); reset role;
+set session_replication_role = replica;
+insert into public.invoices (id, number, booking_id, pro_id, client_id, created_by, items, subtotal, total, status, issued_at, due_days, reminders, reminded_at, auto_remind, extra) values
+  ('50000000-0000-0000-0000-000000d83026', 'NF-D83F', '70000000-0000-0000-0000-000000d83011', '00000000-0000-0000-0000-000000d83001', '00000000-0000-0000-0000-000000d83002', '00000000-0000-0000-0000-000000d83001', '[{"kind":"labor","description":"Labor","qty":1,"price":30}]', 30, 30, 'sent', now() - interval '9 days', 30, 1, now() - interval '7 days', true, true);
+set session_replication_role = origin;
+select public.invoice_reminders();
+select (select reminders from public.invoices where id = '50000000-0000-0000-0000-000000d83026') as early \gset r83f_
+set session_replication_role = replica;
+update public.invoices set issued_at = now() - interval '30 days 1 minute', reminded_at = now() - interval '28 days' where id = '50000000-0000-0000-0000-000000d83026';
+set session_replication_role = origin;
+select public.invoice_reminders();
+select public.invoice_reminders();
+select (select reminders from public.invoices where id = '50000000-0000-0000-0000-000000d83026') as due \gset r83f_
+set session_replication_role = replica;
+update public.invoices set issued_at = now() - interval '37 days 1 minute', reminded_at = now() - interval '7 days 1 minute' where id = '50000000-0000-0000-0000-000000d83026';
+set session_replication_role = origin;
+select public.invoice_reminders();
+select pg_temp.ok(:r83f_early = 1 and :r83f_due = 2
+  and (select reminders = 3 from public.invoices where id = '50000000-0000-0000-0000-000000d83026')
+  and (select count(*) = 2 from public.notifications where link = '/invoice/50000000-0000-0000-0000-000000d83026' and body like 'Reminder:%'),
+  'Money: an early reminder by hand does not bring the automatic ones forward: none before the due date, one on it, one a week later (0083)');
+-- sent in the evening, due in 7 days; the pro reminded by hand 23 hours before the due moment: that one stands for it
+select pg_temp.act(null); reset role;
+set session_replication_role = replica;
+insert into public.invoices (id, number, booking_id, pro_id, client_id, created_by, items, subtotal, total, status, issued_at, due_days, reminders, reminded_at, auto_remind, extra) values
+  ('50000000-0000-0000-0000-000000d83027', 'NF-D83G', '70000000-0000-0000-0000-000000d83011', '00000000-0000-0000-0000-000000d83001', '00000000-0000-0000-0000-000000d83002', '00000000-0000-0000-0000-000000d83001', '[{"kind":"labor","description":"Labor","qty":1,"price":20}]', 20, 20, 'sent', now() - interval '7 days 2 hours', 7, 1, now() - interval '25 hours', true, true);
+set session_replication_role = origin;
+select public.invoice_reminders();
+select pg_temp.ok((select reminders = 1 from public.invoices where id = '50000000-0000-0000-0000-000000d83027')
+  and (select count(*) = 0 from public.notifications where link = '/invoice/50000000-0000-0000-0000-000000d83027' and body like 'Reminder:%'),
+  'Money: a reminder sent by hand on the day before the due moment stands for the automatic one (0083)');
+-- the totals are counted in the database: owed is every sent invoice of the pro's own (not a company's)
+select pg_temp.act('00000000-0000-0000-0000-000000d83001');
+select public.my_invoice_totals() as tot \gset r83_
+select pg_temp.act('00000000-0000-0000-0000-000000d83003');
+select public.my_invoice_totals() as other \gset r83_
+select pg_temp.act(null); reset role;
+select pg_temp.ok((:'r83_tot'::jsonb->>'owed')::numeric = (select sum(total) from public.invoices where pro_id = '00000000-0000-0000-0000-000000d83001' and company_id is null and status = 'sent')
+  and (:'r83_tot'::jsonb->>'owed_n')::int = (select count(*) from public.invoices where pro_id = '00000000-0000-0000-0000-000000d83001' and company_id is null and status = 'sent')
+  and (:'r83_tot'::jsonb->>'owed_n')::int >= 6
+  and (:'r83_other'::jsonb->>'owed')::numeric = 0
+  and not has_function_privilege('anon', 'public.my_invoice_totals()', 'EXECUTE'),
+  'Money: what is owed is summed in the database, every unpaid invoice of the pro (no page limit); another user sees only their own (0083)');
 -- The visit day (0084): "On my way" with the minutes keeps the arrival time on the job and tells the client the exact
 -- note the pro saw; "Running late" moves it (only before the work starts, once in 10 minutes, five times at most);
 -- starting the work clears it; only the job's pro (or its office) can, and never the client or a stranger.
@@ -5834,7 +5882,8 @@ select public.set_booking_status('70000000-0000-0000-0000-000000d84011', 'in_pro
 select pg_temp.act(null); reset role;
 -- five late notes at most: four older ones are on file, the next one is refused
 insert into public.booking_events (booking_id, actor_id, type, payload, created_at)
-  select '70000000-0000-0000-0000-000000d84012', '00000000-0000-0000-0000-000000d84001', 'late', '{}'::jsonb, now() - make_interval(hours => g) from generate_series(1, 4) g;
+  select '70000000-0000-0000-0000-000000d84012', '00000000-0000-0000-0000-000000d84001', 'late',
+         jsonb_build_object('for', (select starts_at from public.bookings where id = '70000000-0000-0000-0000-000000d84012')), now() - make_interval(hours => g) from generate_series(1, 4) g;
 select pg_temp.act('00000000-0000-0000-0000-000000d84001');
 do $$ begin perform public.job_running_late('70000000-0000-0000-0000-000000d84012', 15); raise exception 'FAIL: a sixth late note';
   exception when others then if sqlerrm not like 'too many late%' then raise; end if; end $$;
@@ -5850,6 +5899,45 @@ select pg_temp.ok(:'r84_eta'::boolean
   and not has_function_privilege('anon', 'public.job_running_late(uuid, integer)', 'EXECUTE')
   and not has_function_privilege('anon', 'public.set_booking_status(uuid, text, timestamptz, integer)', 'EXECUTE'),
   'Visit day: on my way keeps the arrival time and tells the client; running late moves it (once in 10 minutes, five at most, not after the start); starting clears it; strangers and the client cannot (0084)');
+-- the visit moved to another day: the old arrival time goes, and late notes for the new time count from zero
+select pg_temp.act(null); reset role;
+update public.booking_events set created_at = created_at - interval '11 minutes' where booking_id = '70000000-0000-0000-0000-000000d84012' and type = 'late' and created_at > now() - interval '10 minutes';
+update public.bookings set starts_at = starts_at + interval '1 day' where id = '70000000-0000-0000-0000-000000d84012';
+select (select eta_at is null from public.bookings where id = '70000000-0000-0000-0000-000000d84012') as moved_clear \gset r84_
+select pg_temp.act('00000000-0000-0000-0000-000000d84001');
+select public.job_running_late('70000000-0000-0000-0000-000000d84012', 20) as late2 \gset r84_
+select pg_temp.act(null); reset role;
+select pg_temp.ok(:'r84_moved_clear'::boolean
+  and (select abs(extract(epoch from eta_at - (starts_at + interval '20 minutes'))) < 1 from public.bookings where id = '70000000-0000-0000-0000-000000d84012'),
+  'Visit day: a visit moved to another time (by anyone, an office too) forgets the old arrival time; a late note then counts from the new visit time and the five-note limit starts again (0084)');
+-- A pro declines a request with a few words: the words go into the chat once, a second tap sends nothing; a client who
+-- blocked the pro gets no words and the request stays open; a stranger cannot (decline_with_note, 0084).
+select pg_temp.act(null); reset role;
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, starts_at, status, address) values
+  ('70000000-0000-0000-0000-000000d84014', '00000000-0000-0000-0000-000000d84002', '00000000-0000-0000-0000-000000d84001', now() + interval '2 days', 'requested', '87 Test St, San Mateo'),
+  ('70000000-0000-0000-0000-000000d84015', '00000000-0000-0000-0000-000000d84003', '00000000-0000-0000-0000-000000d84001', now() + interval '3 days', 'requested', '88 Test St, San Mateo');
+insert into public.conversations (id, client_id, pro_id) values
+  ('40000000-0000-0000-0000-000000d84021', '00000000-0000-0000-0000-000000d84002', '00000000-0000-0000-0000-000000d84001'),
+  ('40000000-0000-0000-0000-000000d84022', '00000000-0000-0000-0000-000000d84003', '00000000-0000-0000-0000-000000d84001');
+insert into public.user_blocks (user_id, blocked_id) values ('00000000-0000-0000-0000-000000d84003', '00000000-0000-0000-0000-000000d84001');
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000d84003');
+do $$ begin perform public.decline_with_note('70000000-0000-0000-0000-000000d84014', null, 'Not me'); raise exception 'FAIL: a stranger declined';
+  exception when others then if sqlerrm like 'FAIL:%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-000000d84001');
+select public.decline_with_note('70000000-0000-0000-0000-000000d84014', null, '  Sorry, I am booked that week.  ') as chat1 \gset r84d_
+select public.decline_with_note('70000000-0000-0000-0000-000000d84014', null, '  Sorry, I am booked that week.  ') is null as again_null \gset r84d_
+do $$ begin perform public.decline_with_note('70000000-0000-0000-0000-000000d84015', null, 'Sorry, booked.'); raise exception 'FAIL: words sent to a client who blocked the pro';
+  exception when others then if sqlerrm not like 'not accepting messages%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select pg_temp.ok(:'r84d_chat1' = '40000000-0000-0000-0000-000000d84021' and :'r84d_again_null'::boolean
+  and (select status = 'cancelled' from public.bookings where id = '70000000-0000-0000-0000-000000d84014')
+  and (select count(*) = 1 from public.messages where conversation_id = '40000000-0000-0000-0000-000000d84021' and body = 'Sorry, I am booked that week.')
+  and (select status = 'requested' from public.bookings where id = '70000000-0000-0000-0000-000000d84015')
+  and (select count(*) = 0 from public.messages where conversation_id = '40000000-0000-0000-0000-000000d84022')
+  and not has_function_privilege('anon', 'public.decline_with_note(uuid, timestamp with time zone, text)', 'EXECUTE'),
+  'Decline with words: one step, the words go into the chat once (a second tap sends nothing); a client who blocked the pro gets none and the request stays open; strangers cannot (0084)');
 
 -- 0085 busy times from the pro's own calendar are replaced in one step; a bad save keeps the old ones
 select pg_temp.act(null); reset role;
@@ -5869,9 +5957,11 @@ do $$ begin perform public.replace_pro_busy(jsonb_build_array(jsonb_build_object
   exception when others then if sqlerrm not like 'bad busy times%' then raise; end if; end $$;
 do $$ begin perform public.replace_pro_busy(jsonb_build_array(jsonb_build_object('s', now(), 'e', now() + interval '20 days'))); raise exception 'FAIL: a 20-day block was saved';
   exception when others then if sqlerrm not like 'bad busy times%' then raise; end if; end $$;
-do $$ begin perform public.replace_pro_busy((select jsonb_agg(jsonb_build_object('s', now() + make_interval(hours => g), 'e', now() + make_interval(hours => g) + interval '30 minutes')) from generate_series(1, 501) g)); raise exception 'FAIL: 501 blocks were saved';
+do $$ begin perform public.replace_pro_busy((select jsonb_agg(jsonb_build_object('s', now() + make_interval(hours => g), 'e', now() + make_interval(hours => g) + interval '30 minutes')) from generate_series(1, 2001) g)); raise exception 'FAIL: 2001 blocks were saved';
   exception when others then if sqlerrm not like 'bad busy times%' then raise; end if; end $$;
 select pg_temp.ok((select count(*) from public.pro_busy where pro_id = auth.uid()) = 1, 'a bad save keeps the old busy times');
+select public.replace_pro_busy((select jsonb_agg(jsonb_build_object('s', now() + make_interval(mins => g * 20), 'e', now() + make_interval(mins => g * 20) + interval '10 minutes')) from generate_series(1, 2000) g)) as n2000 \gset r85_
+select pg_temp.ok(:r85_n2000 = 2000 and (select count(*) from public.pro_busy where pro_id = auth.uid()) = 2000, 'a full calendar of 2,000 busy times is saved whole (0085)');
 select pg_temp.ok((select public.replace_pro_busy(jsonb_build_array(jsonb_build_object('s', now() + interval '2 days', 'e', now() + interval '2 days 1 hour'),
     jsonb_build_object('s', now() + interval '4 days', 'e', now() + interval '4 days 3 hours')))) = 2, 'a good save returns the count');
 select pg_temp.ok((select count(*) from public.pro_busy where pro_id = auth.uid()) = 2

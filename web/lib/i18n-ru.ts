@@ -3444,5 +3444,9 @@ const RU: Record<string, string> = {
 "First steps: {a} of {b} done": "Первые шаги: готово {a} из {b}",
 "New requests, messages and quotes will show up here. Clients find a full profile first.": "Здесь появятся новые заявки, сообщения и сметы. Клиенты сначала находят заполненные профили.",
 "See your page as clients see it": "Посмотреть свою страницу глазами клиента",
+"The request is declined, but your words did not reach the client. Write to them in the chat.": "Заявка отклонена, но ваши слова не дошли до клиента. Напишите ему в чате.",
+"No room to put it back: the list is full.": "Некуда вернуть: список уже полный.",
+"The client does not take messages from you now, so your words cannot be sent. Clear the box to decline without words.": "Клиент сейчас не принимает от вас сообщения, поэтому ваши слова не отправить. Очистите поле, чтобы отклонить без слов.",
+"Your calendar has more busy times than NovaFides can read: over 2,000 in the next 30 days. Your earlier busy times are kept.": "В вашем календаре больше занятых промежутков, чем NovaFides может прочитать: больше 2 000 за 30 дней. Прежняя занятость сохранена.",
 };
 export default RU;

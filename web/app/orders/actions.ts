@@ -163,20 +163,19 @@ export async function pickTime(_p: S, f: FormData): Promise<S> {
 export async function orderStatus(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const id = str(f, 'id');
-  const { me, sb } = await who(`/orders/${id}`);
+  const { sb } = await who(`/orders/${id}`);
   // The confirm is for the time the pro saw on the page: if the client moved the visit meanwhile, the database refuses it.
   const seen = str(f, 'seen');
-  const { error } = await sb.rpc('set_booking_status', { b_id: id, new_status: str(f, 'status'), seen_start: seen || null });
+  const status = str(f, 'status');
+  // A pro declining a request can add a few words for the client: the database closes the request and puts the words
+  // in the job's chat in one step, once (a second tap sends nothing), or changes nothing and says why.
+  const reply = status === 'cancelled' ? str(f, 'reply', 1000) : '';
+  const { data: chat, error } = reply
+    ? await sb.rpc('decline_with_note', { b_id: id, seen: seen || null, note: reply })
+    : await sb.rpc('set_booking_status', { b_id: id, new_status: status, seen_start: seen || null });
   revalidatePath(`/orders/${id}`); revalidatePath('/orders'); revalidatePath('/account');
-  // A pro declining a request can add a few words for the client: sent in the job's chat once the request is closed.
-  const reply = str(f, 'reply', 1000);
-  if (!error && str(f, 'status') === 'cancelled' && reply) {
-    const { data: bk } = await sb.from('bookings').select('client_id, pro_id').eq('id', id).maybeSingle();
-    if (bk?.pro_id === me.id) {
-      const { data: c } = await sb.from('conversations').select('id').eq('client_id', bk.client_id).eq('pro_id', me.id).is('peer_id', null).maybeSingle();
-      if (c?.id) { await sb.from('messages').insert({ conversation_id: c.id, sender_id: me.id, body: reply }); revalidatePath(`/messages/${c.id}`); }
-    }
-  }
+  if (reply && typeof chat === 'string') revalidatePath(`/messages/${chat}`);
+  if (error && /not accepting messages/i.test(error.message)) return { error: 'The client does not take messages from you now, so your words cannot be sent. Clear the box to decline without words.' };
   // The pro sees why the job did not move (no valid license for it now, or the job is already closed).
   return error ? { error: jobStepError(error.message) } : { ok: 'ok' };
 }

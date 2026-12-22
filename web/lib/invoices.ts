@@ -112,15 +112,17 @@ export function reminderPlan(inv: RemState, tr: T, words: (iso: string) => strin
   { text: string; can: boolean; why: string | null } | null {
   if (inv.status !== 'sent' || inv.client_paid_at || !inv.issued_at) return null;
   const n = Number(inv.reminders ?? 0); const auto = inv.auto_remind !== false;
-  const last = inv.reminded_at ?? null;
-  // the next automatic one: on the due day (a week after it was sent, for an invoice due on receipt), then a week later
-  const nextMs = !auto || n >= 2 ? null
-    : n === 0 ? new Date(inv.issued_at).getTime() + (inv.due_days && inv.due_days > 0 ? inv.due_days : 7) * 864e5
-    : new Date(last ?? inv.issued_at).getTime() + 7 * 864e5;
+  const last = inv.reminded_at ?? null; const lastMs = last ? new Date(last).getTime() : null;
+  // the next automatic one: at the due moment (a week after it was sent, for an invoice due on receipt) and a week after
+  // it, each unless a reminder went out in the 24 hours before it or since; never within a day of the last one, five in all
+  const d1 = new Date(inv.issued_at).getTime() + (inv.due_days && inv.due_days > 0 ? inv.due_days : 7) * 864e5; const d2 = d1 + 7 * 864e5;
+  const covered = (slot: number) => lastMs != null && lastMs >= slot - 864e5;
+  const slot = !auto || n >= 5 ? null : now < d2 && !covered(d1) ? d1 : !covered(d2) ? d2 : null;
+  const nextMs = slot == null ? null : Math.max(slot, lastMs != null ? lastMs + 864e5 : 0);
   const next = nextMs == null ? '' : nextMs <= now ? tr('The next automatic one goes out soon.') : tr('The next automatic one goes out on {d}.', { d: words(new Date(nextMs).toISOString()) });
   const sent = n > 0 ? (last ? tr('{n} sent, the last on {d}.', { n, d: words(last) }) : tr('{n} sent.', { n })) : tr('None sent yet.');
   const text = !auto ? `${tr('Automatic reminders are off.')} ${sent}`
-    : n >= 2 ? `${sent} ${tr('No more automatic ones: two at most.')}`
+    : nextMs == null ? `${sent} ${tr('No more automatic ones: two at most.')}`
     : `${sent} ${next}`;
   const after = new Date(last ?? inv.issued_at).getTime() + 864e5;
   const can = n < 5 && after <= now;

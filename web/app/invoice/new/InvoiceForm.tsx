@@ -1,5 +1,5 @@
 'use client';
-import { useActionState, useEffect, useState } from 'react';
+import { Fragment, useActionState, useEffect, useState } from 'react';
 import { useT } from '@/components/I18n';
 import { UndoBar, useUndo } from '@/components/Undo';
 import { saveInvoice } from '../actions';
@@ -53,7 +53,9 @@ export default function InvoiceForm({ booking, id, rev, formKey, another, initia
     setRows(rows.length > 1 ? rows.filter((_, k) => k !== i) : [{ kind: 'labor', description: '', qty: '1', price: '' }]);
     if (blank(row)) undo.clear(); else undo.keep(row, i);
   };
+  const undoBar = undo.gone && <UndoBar text={t('Line removed: {what}', { what: undo.gone.item.description.trim() || t(KIND_LABEL[undo.gone.item.kind]) })} onUndo={() => putBack()} full={rows.length >= MAX_LINES} />;
   const putBack = () => {
+    if (rows.length >= MAX_LINES) return;
     const g = undo.take(); if (!g) return;
     setRows((cur) => { const next = cur.length === 1 && blank(cur[0]) ? [] : [...cur]; if (next.length >= MAX_LINES) return cur; next.splice(Math.min(g.at, next.length), 0, g.item); return next; });
   };
@@ -109,7 +111,10 @@ export default function InvoiceForm({ booking, id, rev, formKey, another, initia
       <div className="card formcard">
         <h2 style={{ margin: 0, fontSize: 18 }}>{t('Lines')}</h2>
         {rows.map((l, i) => (
-          <div key={i} className="lnrow">
+          <Fragment key={i}>
+          {/* "Line removed ↶ Undo" stands where the line was */}
+          {undo.gone?.at === i && undoBar}
+          <div className="lnrow">
             <div className="invline">
               <select className="inp" value={l.kind} onChange={(e) => set(i, { kind: e.target.value as InvLine['kind'] })} aria-label={t('Type')}>
                 {INV_KINDS.map((k) => <option key={k} value={k}>{t(KIND_LABEL[k])}</option>)}
@@ -124,8 +129,9 @@ export default function InvoiceForm({ booking, id, rev, formKey, another, initia
             {checks[i].badPrice && <span className="err xs" role="alert">{t('Type the price like 12.50.')}</span>}
             {checks[i].noName && <span className="err xs" role="alert">{t('Describe this line: the client needs to see what the price is for.')}</span>}
           </div>
+          </Fragment>
         ))}
-        {undo.gone && <UndoBar text={t('Line removed: {what}', { what: undo.gone.item.description.trim() || t(KIND_LABEL[undo.gone.item.kind]) })} onUndo={putBack} />}
+        {undo.gone && undo.gone.at >= rows.length && undoBar}
         <div className="chips">
           <button type="button" className="btn ghost sm" disabled={rows.length >= MAX_LINES} onClick={() => add('labor')}>+ {t('Labor')}</button>
           <button type="button" className="btn ghost sm" disabled={rows.length >= MAX_LINES} onClick={() => add('material')}>+ {t('Material')}</button>

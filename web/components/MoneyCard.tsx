@@ -10,7 +10,7 @@ import type { Today } from '@/lib/pro-today';
  * invoices; "Hide amounts" hides the sums on this device. NovaFides takes no payments: these are the pro's own records.
  */
 export default function MoneyCard({ d, tr, lang, hide }: { d: Today; tr: T; lang: Lang; hide: boolean }) {
-  if (!d.unpaid.length && !d.paid7.count) return null;
+  if (!d.owedCount && !d.paid7.count) return null;
   const amt = (n: number) => (hide ? HIDDEN_AMOUNT : usdShort(n));
   const late = d.overdue; const oldest = late[0];
   const lateSum = late.reduce((n, v) => n + v.total, 0);
@@ -20,7 +20,7 @@ export default function MoneyCard({ d, tr, lang, hide }: { d: Today; tr: T; lang
       <Link className="money-fig" href="/account/invoices">
         <span className="money-k">{tr('Owed to you')}</span>
         <b className="num">{amt(d.owed)}</b>
-        <span className="mu sm">{d.unpaid.length ? nForm(d.unpaid.length, lang, FORMS.invoices) : tr('nothing unpaid')}</span>
+        <span className="mu sm">{d.owedCount ? nForm(d.owedCount, lang, FORMS.invoices) : tr('nothing unpaid')}</span>
       </Link>
       {/* overdue in words (not by colour alone): one invoice by its number, several with the oldest one's days */}
       {oldest && <Link className="money-late" href={late.length === 1 ? `/invoice/${oldest.id}` : '/account/invoices'}>

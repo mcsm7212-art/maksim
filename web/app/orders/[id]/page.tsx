@@ -167,7 +167,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
         </div>}
         {(maps || (role === 'pro' && ['confirmed', 'on_the_way'].includes(o.status))) && <div className="chips job-tools">
           {maps && <a className="btn ghost sm" href={maps} target="_blank" rel="noopener noreferrer">🗺 {tr('Directions')}</a>}
-          {role === 'pro' && ['confirmed', 'on_the_way'].includes(o.status) && <LateButton id={id} base={o.eta_at ?? o.starts_at} me={meName} />}
+          {role === 'pro' && ['confirmed', 'on_the_way'].includes(o.status) && <LateButton key={`${id}-${o.starts_at}`} id={id} base={o.eta_at ?? o.starts_at} me={meName} />}
         </div>}
         {canMove && <details className="notes-box">
           <summary className="sm">🗓 {tr('Move the visit to another time')}</summary>

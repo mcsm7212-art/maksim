@@ -40,18 +40,23 @@ export default function DeleteLater({ run, done, children }: { run: () => Promis
   }, []);
   // the keyboard follows: to "Undo" when the row hides, back to the delete button when the row comes back
   useEffect(() => {
-    if (phase === 'wait') undoBtn.current?.focus({ preventScroll: true });
-    if (phase === 'shown' && back.current) { back.current = false; box.current?.querySelector<HTMLButtonElement>('[data-dl]')?.focus({ preventScroll: true }); }
+    if (phase === 'wait') undoBtn.current?.focus();
+    if (phase === 'shown' && back.current) { back.current = false; box.current?.querySelector<HTMLButtonElement>('[data-dl]')?.focus(); }
   }, [phase]);
   if (phase === 'gone') return null;
-  if (phase !== 'shown') return (
-    <div className="undo-bar">
+  const waiting = phase !== 'shown';
+  // The row stays on the page, only hidden, while the delete waits: "Undo" brings it back as it was, unsaved edits of
+  // its fields included (Codex Part 7 review 1).
+  return <Ctx.Provider value={() => { setErr(''); setLeft(WAIT_S); setPhase('wait'); }}>
+    {waiting && <div className="undo-bar">
       {/* said once; the seconds counting down are only shown */}
       <span role="status" id={id}>{phase === 'send' ? t('Deleting…') : t(done)}</span>
       {phase === 'wait' && <span className="mu xs" aria-hidden="true">{t('Undo within {n} s.', { n: left })}</span>}
       {phase === 'wait' && <button ref={undoBtn} type="button" className="btn ghost sm" aria-describedby={id} onClick={() => { back.current = true; setPhase('shown'); setLeft(WAIT_S); }}>↶ {t('Undo')}</button>}
-    </div>);
-  return <Ctx.Provider value={() => { setErr(''); setLeft(WAIT_S); setPhase('wait'); }}><div ref={box} style={{ display: 'contents' }}>{children}</div>{err && <span className="err xs" role="alert">{t(err)}</span>}</Ctx.Provider>;
+    </div>}
+    <div ref={box} style={{ display: waiting ? 'none' : 'contents' }}>{children}</div>
+    {err && <span className="err xs" role="alert">{t(err)}</span>}
+  </Ctx.Provider>;
 }
 
 /** The delete button inside a DeleteLater row. */

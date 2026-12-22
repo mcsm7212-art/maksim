@@ -15,10 +15,16 @@ export function useUndo<T>(ms = 8000) {
 
 /**
  * "Line removed. ↶ Undo": a screen reader says it too. The ✕ that was pressed is gone with its line, so the keyboard
- * moves to "Undo" (which also reads what was removed) instead of falling back to the top of the page.
+ * moves to "Undo" (which also reads what was removed) instead of falling back to the top of the page; the page scrolls
+ * to it when it is out of sight. `full`: the list has no room for it now (a line added since), said instead of
+ * silently doing nothing.
  */
-export function UndoBar({ text, onUndo }: { text: string; onUndo: () => void }) {
+export function UndoBar({ text, onUndo, full = false }: { text: string; onUndo: () => void; full?: boolean }) {
   const t = useT(); const id = useId(); const btn = useRef<HTMLButtonElement>(null);
-  useEffect(() => { btn.current?.focus({ preventScroll: true }); }, [text]);
-  return <div className="undo-bar" role="status"><span id={id}>{text}</span><button ref={btn} type="button" className="btn ghost sm" aria-describedby={id} onClick={onUndo}>↶ {t('Undo')}</button></div>;
+  const [noRoom, setNoRoom] = useState(false);
+  useEffect(() => { setNoRoom(false); btn.current?.focus(); }, [text]);
+  return <>
+    <div className="undo-bar" role="status"><span id={id}>{text}</span><button ref={btn} type="button" className="btn ghost sm" aria-describedby={id} onClick={() => (full ? setNoRoom(true) : onUndo())}>↶ {t('Undo')}</button></div>
+    {noRoom && full && <span className="err xs" role="alert">{t('No room to put it back: the list is full.')}</span>}
+  </>;
 }

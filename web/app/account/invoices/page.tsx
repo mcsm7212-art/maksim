@@ -25,9 +25,19 @@ export default async function InvoicesPage() {
   const me = await getMe(); if (!me) redirect('/login?next=/account/invoices');
   if (!me.pro) redirect('/account');
   const sb = await supabaseServer();
-  const { data } = await sb.from('invoices')
-    .select('id, number, total, status, issued_at, due_days, client_paid_at, paid_at, voided_at, created_at, reminders, reminded_at, auto_remind, sent_as, client:profiles!invoices_client_id_fkey(full_name)')
-    .eq('pro_id', me.id).is('company_id', null).order('created_at', { ascending: false }).limit(500);
+  // The unpaid invoices oldest first (an old debt never drops off the list), the drafts and the latest paid or voided
+  // ones on their own; what is owed and paid lately is summed in the database, whatever the lists show (Codex Part 7
+  // review 2: a list stops at 1,000 rows).
+  const cols = 'id, number, total, status, issued_at, due_days, client_paid_at, paid_at, voided_at, created_at, reminders, reminded_at, auto_remind, sent_as, client:profiles!invoices_client_id_fkey(full_name)';
+  const mine = () => sb.from('invoices').select(cols).eq('pro_id', me.id).is('company_id', null);
+  const [{ data: sent }, { data: draft }, { data: closed }, { data: totals }] = await Promise.all([
+    mine().eq('status', 'sent').order('issued_at', { ascending: true }).limit(1000),
+    mine().eq('status', 'draft').order('created_at', { ascending: false }).limit(200),
+    mine().in('status', ['paid', 'void']).order('created_at', { ascending: false }).limit(500),
+    sb.rpc('my_invoice_totals'),
+  ]);
+  const data = [...(sent ?? []), ...(draft ?? []), ...(closed ?? [])];
+  const tot = totals && typeof totals === 'object' ? (totals as { owed: number | string; owed_n: number; paid7: number | string; paid30: number | string }) : null;
   const hide = await moneyHidden();
   const today = pacificToday();
   const all = ((data ?? []) as any[]).map((v) => ({ ...v, total: Number(v.total), late: overdueDays(v, today),
@@ -41,6 +51,8 @@ export default async function InvoicesPage() {
   const sum = (xs: any[]) => xs.reduce((n, v) => n + v.total, 0);
   const amt = (n: number) => (hide ? HIDDEN_AMOUNT : usdShort(n));
   const since = (days: number) => paid.filter((v) => at(v.paid_at) >= Date.now() - days * 864e5);
+  const owed = tot ? Number(tot.owed) : sum(unpaid); const owedN = tot ? Number(tot.owed_n) : unpaid.length;
+  const paid7 = tot ? Number(tot.paid7) : sum(since(7)); const paid30 = tot ? Number(tot.paid30) : sum(since(30));
   const late = unpaid.filter((v) => v.late > 0 && !v.client_paid_at);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
@@ -49,12 +61,12 @@ export default async function InvoicesPage() {
       <p className="mu sm">{tr('Your own records: NovaFides takes no payments. Mark an invoice paid when the money arrives.')}</p>
 
       <div className="money-sum">
-        <div className="money-fig"><span className="money-k">{tr('Owed to you')}</span><b className="num">{amt(sum(unpaid))}</b><span className="mu sm">{unpaid.length ? nForm(unpaid.length, lang, FORMS.invoices) : tr('nothing unpaid')}</span></div>
+        <div className="money-fig"><span className="money-k">{tr('Owed to you')}</span><b className="num">{amt(owed)}</b><span className="mu sm">{owedN ? nForm(owedN, lang, FORMS.invoices) : tr('nothing unpaid')}</span></div>
         <div className="money-fig"><span className="money-k">{tr('Overdue')}</span><b className="num">{amt(sum(late))}</b><span className="mu sm">{late.length ? nForm(late.length, lang, FORMS.invoices) : tr('none')}</span></div>
-        <div className="money-fig"><span className="money-k">{tr('Paid in the last 7 days')}</span><b className="num">{amt(sum(since(7)))}</b><span className="mu sm">{tr('30 days')}: {amt(sum(since(30)))}</span></div>
+        <div className="money-fig"><span className="money-k">{tr('Paid in the last 7 days')}</span><b className="num">{amt(paid7)}</b><span className="mu sm">{tr('30 days')}: {amt(paid30)}</span></div>
       </div>
 
-      <h2 className="inv-h">{tr('Waiting for payment')} <span className="mu sm">({unpaid.length})</span></h2>
+      <h2 className="inv-h">{tr('Waiting for payment')} <span className="mu sm">({owedN})</span></h2>
       {unpaid.length ? <InvList xs={unpaid} tr={tr} lang={lang} today={today} hide={hide} /> : <p className="mu sm">{tr('No unpaid invoices.')}</p>}
 
       {drafts.length > 0 && <><h2 className="inv-h">{tr('Drafts, not sent')} <span className="mu sm">({drafts.length})</span></h2>

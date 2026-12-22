@@ -3444,5 +3444,9 @@ const ES: Record<string, string> = {
 "First steps: {a} of {b} done": "Primeros pasos: {a} de {b} hechos",
 "New requests, messages and quotes will show up here. Clients find a full profile first.": "Aquí aparecerán nuevas solicitudes, mensajes y presupuestos. Los clientes encuentran primero los perfiles completos.",
 "See your page as clients see it": "Ver su página como la ven los clientes",
+"The request is declined, but your words did not reach the client. Write to them in the chat.": "La solicitud fue rechazada, pero su mensaje no llegó al cliente. Escríbale en el chat.",
+"No room to put it back: the list is full.": "No hay espacio para devolverlo: la lista está llena.",
+"The client does not take messages from you now, so your words cannot be sent. Clear the box to decline without words.": "El cliente no recibe mensajes suyos ahora, así que sus palabras no se pueden enviar. Borre el texto para rechazar sin mensaje.",
+"Your calendar has more busy times than NovaFides can read: over 2,000 in the next 30 days. Your earlier busy times are kept.": "Su calendario tiene más horas ocupadas de las que NovaFides puede leer: más de 2,000 en los próximos 30 días. Se conservan sus horas ocupadas anteriores.",
 };
 export default ES;

@@ -14,10 +14,10 @@ function stamp(ms: number, lang: string) {
     { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles' }).format(new Date(ms));
 }
 
-async function post(body: Record<string, unknown>, keepalive = false): Promise<{ ok?: boolean; error?: string }> {
+async function post(body: Record<string, unknown>, keepalive = false): Promise<{ ok?: boolean; error?: string; eta?: string | null }> {
   const r = await fetch('/api/job-step', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive });
   const j = await r.json().catch(() => ({}));
-  return r.ok && !j.error ? { ok: true } : { error: j.error || 'Could not save. Check the connection and try again.' };
+  return r.ok && !j.error ? { ok: true, eta: typeof j.eta === 'string' ? j.eta : null } : { error: j.error || 'Could not save. Check the connection and try again.' };
 }
 
 /**
@@ -98,13 +98,17 @@ export function LateButton({ id, base, me }: { id: string; base: string | null; 
   const t = useT(); const lang = useLang(); const router = useRouter();
   const [open, setOpen] = useState(false); const [mins, setMins] = useState<number>(15);
   const [state, setState] = useState<'idle' | 'send' | 'sent'>('idle'); const [err, setErr] = useState('');
+  // the arrival time that went out: kept, as the page then reloads with it as the new base (Codex Part 7 review 1)
+  const [sentEta, setSentEta] = useState('');
   const from = Math.max(base ? new Date(base).getTime() : Date.now(), Date.now());
   const eta = stamp(from + mins * 60e3, lang);
   const send = async () => {
     setState('send'); setErr('');
+    const shown = eta;
     try {
       const r = await post({ id, kind: 'late', minutes: mins });
       if (r.error) { setErr(r.error); setState('idle'); return; }
+      setSentEta(r.eta ? stamp(new Date(r.eta).getTime(), lang) : shown);
       setState('sent'); setOpen(false); router.refresh();
     } catch { setErr('No connection: nothing was sent. Try again when you have signal.'); setState('idle'); }
   };
@@ -119,7 +123,7 @@ export function LateButton({ id, base, me }: { id: string; base: string | null; 
         <div className="chips"><button type="button" className="btn sm" disabled={state === 'send'} onClick={send}>{t('Send the new time')}</button>
           <button type="button" className="btn ghost sm" onClick={() => setOpen(false)}>{t('Go back')}</button></div>
       </div>}
-      <span role="status" aria-live="polite" className={state === 'sent' ? 'okmsg xs' : 'sr-only'}>{state === 'sent' ? `✓ ${t('Sent. New arrival around {c}.', { c: eta })}` : ''}</span>
+      <span role="status" aria-live="polite" className={state === 'sent' ? 'okmsg xs' : 'sr-only'}>{state === 'sent' ? `✓ ${t('Sent. New arrival around {c}.', { c: sentEta })}` : ''}</span>
       {err && <span className="err xs" role="alert">{t(err)}</span>}
     </div>
   );

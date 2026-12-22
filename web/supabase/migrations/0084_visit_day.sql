@@ -116,7 +116,10 @@ begin
   end if;
   if b.status not in ('confirmed', 'on_the_way') then raise exception 'step changed: the job is now %', b.status; end if;
   if minutes is null or minutes < 5 or minutes > 180 then raise exception 'bad arrival time'; end if;
-  if (select count(*) from public.booking_events e where e.booking_id = b_id and e.type = 'late') >= 5 then
+  -- five per visit time: each note keeps the visit time it was sent for, so a visit moved to another time (by the
+  -- client, the pro or a company office) starts counting again (Codex Part 7 review 2)
+  if (select count(*) from public.booking_events e where e.booking_id = b_id and e.type = 'late'
+        and (e.payload->>'for')::timestamptz is not distinct from b.starts_at) >= 5 then
     raise exception 'too many late notes: write to the client in the chat';
   end if;
   if exists (select 1 from public.booking_events e where e.booking_id = b_id and e.type = 'late' and e.created_at > now() - interval '10 minutes') then
@@ -124,7 +127,7 @@ begin
   end if;
   eta := greatest(coalesce(b.eta_at, b.starts_at, now()), now()) + make_interval(mins => minutes);
   update public.bookings set eta_at = eta where id = b_id;
-  insert into public.booking_events (booking_id, actor_id, type, payload) values (b_id, auth.uid(), 'late', jsonb_build_object('minutes', minutes, 'eta', eta));
+  insert into public.booking_events (booking_id, actor_id, type, payload) values (b_id, auth.uid(), 'late', jsonb_build_object('minutes', minutes, 'eta', eta, 'for', b.starts_at));
   who := case when b.pro_id is not null and auth.uid() = b.pro_id then public.public_name(b.pro_id)
               else coalesce((select name from public.companies where id = b.company_id), public.public_name(auth.uid())) end;
   perform public.notify(b.client_id, format('%s is running about %s min late: new arrival around %s.', who, minutes, public.pacific_stamp(eta)), '/orders/' || b_id);
@@ -133,3 +136,41 @@ end;
 $$;
 revoke execute on function public.job_running_late(uuid, int) from public, anon;
 grant execute on function public.job_running_late(uuid, int) to authenticated;
+
+-- A visit moved to another time forgets the arrival time given for the old one ("On my way" or "Running late"): the
+-- page and the next late note go by the new visit time (Codex Part 7 review 1).
+create or replace function public.bookings_eta_reset() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if new.starts_at is distinct from old.starts_at then new.eta_at := null; end if;
+  return new;
+end;
+$$;
+revoke execute on function public.bookings_eta_reset() from public, anon, authenticated;
+drop trigger if exists bookings_eta_reset on public.bookings;
+create trigger bookings_eta_reset before update of starts_at on public.bookings for each row execute function public.bookings_eta_reset();
+
+-- A pro declines a request with a few words for the client, in one step (Codex Part 7 review 2): the words go into the
+-- job's chat only when this decline closes the request; if they cannot be sent (the client takes no messages from the
+-- pro now), nothing changes and the pro is told why. Two taps at the same moment go one after the other, so the words
+-- are never sent twice. Who may cancel is checked by set_booking_status; the words are the job's own pro's (an office
+-- declining a company job declines it without them, as before). Run with the caller's own rights. Returns the chat the
+-- words went to, or null.
+create or replace function public.decline_with_note(b_id uuid, seen timestamptz, note text) returns uuid
+language plpgsql security invoker set search_path = public as $$
+declare st text; cl uuid; pr uuid; c uuid; words text := left(btrim(coalesce(note, '')), 1000);
+begin
+  perform pg_advisory_xact_lock(hashtextextended('decline:' || b_id::text, 0));
+  select b.status, b.client_id, b.pro_id into st, cl, pr from public.bookings b where b.id = b_id;
+  if st = 'cancelled' then return null; end if;
+  perform public.set_booking_status(b_id, 'cancelled', seen, null::int);
+  if words = '' or pr is distinct from auth.uid() then return null; end if;
+  select id into c from public.conversations where client_id = cl and pro_id = pr and peer_id is null;
+  if c is null then return null; end if;
+  insert into public.messages (conversation_id, sender_id, body) values (c, auth.uid(), words);
+  return c;
+end;
+$$;
+revoke execute on function public.decline_with_note(uuid, timestamptz, text) from public, anon;
+grant execute on function public.decline_with_note(uuid, timestamptz, text) to authenticated;
+
