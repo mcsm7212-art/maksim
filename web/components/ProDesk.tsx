@@ -5,7 +5,7 @@ import { setAccepting } from '@/app/account/work/actions';
 import { setOnline } from '@/app/account/actions';
 import GoOnline, { OnlineTracker } from './GoOnline';
 import { supabaseServer } from '@/lib/supabase/server';
-import { dateLabel } from '@/lib/time';
+import { inlineSlot, pacificDayPlus, pacificToday, shortDay } from '@/lib/time';
 import type { T } from '@/lib/i18n-core';
 
 /* eslint-disable @next/next/no-img-element */
@@ -16,9 +16,12 @@ const CALLBACK = '📞 Call-back request';
  * Taking jobs or not, and "Online now": the first row of Today, under its heading. What clients see is said in words.
  */
 export function DeskTop({ row, tr, lang }: { row: any; tr: T; lang: 'en' | 'es' | 'ru' }) {
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+  const today = pacificToday();
   const accepting = row?.accepting !== false || (row?.paused_until && row.paused_until <= today);
   const online = row?.online_until && new Date(row.online_until) > new Date();
+  // What a pause does, said plainly: no new requests (a quote already sent can still be accepted), booked visits and the
+  // pro's clients go on, new clients' first messages come without a notification.
+  const PAUSE = 'New clients see “not taking new jobs” and can only write (no notification to you). Booked visits, your clients’ chats and quotes you sent go on.';
   return (
       <div className={`card desk-top ${accepting ? 'on' : 'off'}`}>
         <div className="desk-acc"><Di n="accepting" size={48} />
@@ -28,15 +31,28 @@ export function DeskTop({ row, tr, lang }: { row: any; tr: T; lang: 'en' | 'es' 
             // A new profile is shown right away with a "New · not checked yet" label until the NovaFides check.
             ? tr('Your page is hidden from clients: it was not approved. Our message about it is in Notifications.')
             : accepting ? tr(row?.status === 'pending' ? 'Clients can book you and write to you. Your page shows “New · not checked yet” until our check.' : 'Clients can book you and write to you.')
-            : row?.paused_until ? tr('Until {date}. New clients see a warning and their messages come without a notification; your clients write as usual.', { date: dateLabel(row.paused_until + 'T12:00:00', lang) })
-              : tr('New clients see a warning and their messages come without a notification; your clients write as usual.')}</span></span>
+            : `${row?.paused_until ? tr('Back on {date}.', { date: shortDay(row.paused_until, lang) }) : tr('Until you turn it back on.')} ${tr(PAUSE)}`}</span></span>
         </div>
         <div className="desk-row">
+          {/* a pause picks its end right here: one tap on how long (the day the pro takes jobs again), or none */}
           {accepting
-            ? <ActionForm action={setAccepting}><input type="hidden" name="take" value="0" /><button className="btn ghost sm">⏸ {tr('Stop taking jobs')}</button></ActionForm>
+            ? <details className="pause-pick">
+                <summary className="btn ghost sm">⏸ {tr('Stop taking jobs')}</summary>
+                <ActionForm action={setAccepting} className="pause-form"><input type="hidden" name="take" value="0" />
+                  <span className="sm pause-q">{tr('How long?')}</span>
+                  <button className="btn ghost sm" name="until" value={pacificDayPlus(1)}>{tr('until tomorrow')}</button>
+                  <button className="btn ghost sm" name="until" value={pacificDayPlus(3)}>{tr('for 3 days')}</button>
+                  <button className="btn ghost sm" name="until" value={pacificDayPlus(7)}>{tr('for a week')}</button>
+                  <button className="btn ghost sm" name="until" value={pacificDayPlus(14)}>{tr('for 2 weeks')}</button>
+                  <button className="btn ghost sm" name="until" value="">{tr('until I turn it back on')}</button>
+                </ActionForm>
+              </details>
             : <ActionForm action={setAccepting}><input type="hidden" name="take" value="1" /><button className="btn sm">▶ {tr('Take jobs')}</button></ActionForm>}
+          {/* "Online now": where and until when, then a plain button to go offline */}
           {online
-            ? <ActionForm action={setOnline}><input type="hidden" name="hours" value={0} /><button className="btn ghost sm online-btn"><i className="dot-live" aria-hidden />{row?.online_area ? tr('Online in {city}', { city: row.online_area }) : tr('Online')}{row?.online_radius_mi ? ` · ${row.online_radius_mi} mi` : ''}{row?.online_live ? ' · 🚐' : ''} · {tr('go offline')}</button></ActionForm>
+            ? <div className="online-now"><span className="online-st"><i className="dot-live" aria-hidden /> <b>{row?.online_area ? tr('Online in {city}', { city: row.online_area }) : tr('Online')}</b>
+                <span className="mu xs"> · {tr('until {time}', { time: inlineSlot(row.online_until, tr, lang) })}{row?.online_radius_mi ? ` · ${row.online_radius_mi} mi` : ''}{row?.online_live ? ' · 🚐' : ''}</span></span>
+                <ActionForm action={setOnline}><input type="hidden" name="hours" value={0} /><button className="btn ghost sm">{tr('Go offline')}</button></ActionForm></div>
             : <GoOnline city={row?.online_area ?? row?.area ?? ''} radius={Number(row?.service_radius_mi ?? 10)} />}
           {online && row?.online_live && <OnlineTracker />}
         </div>

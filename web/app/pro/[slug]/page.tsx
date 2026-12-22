@@ -15,7 +15,7 @@ import { getPro, listPros, openSlots } from '@/lib/data';
 import type { Pro } from '@/lib/types';
 import { colorWord } from '@/lib/colors';
 import { JOBS_COUNTER_MIN, levelOf, showStars, showStats, STATS_MIN_JOBS, STATS_MIN_REVIEWS } from '@/lib/levels';
-import { dateLabel, slotLabel } from '@/lib/time';
+import { dateLabel, slotLabel, shortDay } from '@/lib/time';
 import { getLang } from '@/lib/i18n';
 import { getTheme } from '@/lib/theme';
 import { makeT, svcName, yearsWord } from '@/lib/i18n-core';
@@ -326,7 +326,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           </ul>
           <span className="mu xs">{tr('A check confirms the item at that date. It is not a guarantee of future work; if something goes wrong, use “Report a problem” in the order.')}</span>
         </details>
-        {!pro.accepting && !pro.isDemo && <div className="note" style={{ marginTop: 16 }}>{pro.pausedUntil ? tr('{name} is not taking new jobs until {date}. You can still send a message.', { name: first, date: dateLabel(pro.pausedUntil + 'T12:00:00', lang) }) : tr('{name} is not taking new jobs right now. You can still send a message.', { name: first })}</div>}
+        {!pro.accepting && !pro.isDemo && <div className="note" style={{ marginTop: 16 }}>{pro.pausedUntil ? tr('{name} is not taking new jobs right now: back on {date}. You can still send a message.', { name: first, date: shortDay(pro.pausedUntil, lang) }) : tr('{name} is not taking new jobs right now. You can still send a message.', { name: first })}</div>}
         {selSvc && selPrice != null && <details className="card taskinfo">
           <summary>{tr('What the price for “{job}” means', { job: svcName(selSvc, lang) })}</summary>
           <ul id="task">

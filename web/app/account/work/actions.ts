@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { pacificDayPlus, pacificToday } from '@/lib/time';
 import { EXT_SITES } from '@/lib/ext-sites';
 import { DEAL_WHY, dealError, reviewDeal } from '@/lib/text-rules';
 
@@ -23,8 +24,10 @@ export async function setAccepting(_p: S, f: FormData): Promise<S> {
   const take = f.get('take') === '1';
   const until = String(f.get('until') ?? '');
   if (!take && until && !/^\d{4}-\d{2}-\d{2}$/.test(until)) return { error: 'Pick the day from the calendar.' };
+  // the end of a pause is the day the pro takes jobs again: after today (a pause "until today" did nothing), within a year
+  if (!take && until && (until <= pacificToday() || until > pacificDayPlus(366))) return { error: 'Pick a day after today and within a year: on that day you take jobs again.' };
   const { error } = await sb.rpc('set_accepting', { take, until: !take && until ? until : null });
-  if (error) return { error: 'Could not save. Check the connection and try again.' };
+  if (error) return { error: /pause end date/.test(error.message) ? 'Pick a day after today and within a year: on that day you take jobs again.' : 'Could not save. Check the connection and try again.' };
   refreshPro(me.pro!.slug);
   return { ok: 'ok' };
 }

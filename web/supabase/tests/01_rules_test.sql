@@ -405,9 +405,22 @@ do $$ begin insert into public.bookings (client_id, company_id, pro_id, service_
 exception when others then if sqlerrm not like 'pro not accepting%' then raise; end if; end $$;
 select pg_temp.ok(true, 'a pro who paused jobs cannot be booked');
 select pg_temp.act('00000000-0000-0000-0000-0000000000a1');
-select public.set_accepting(false, (now() - interval '1 day')::date);
-select pg_temp.ok(public.pro_accepting(auth.uid()), 'a pause with an end date ends by itself');
+-- 0085: the end of a pause is the day the pro takes jobs again, so it is after today and within a year
+do $$ begin perform public.set_accepting(false, (now() at time zone 'America/Los_Angeles')::date); raise exception 'FAIL: a pause until today was saved';
+  exception when others then if sqlerrm not like 'pause end date%' then raise; end if; end $$;
+do $$ begin perform public.set_accepting(false, (now() at time zone 'America/Los_Angeles')::date - 1); raise exception 'FAIL: a pause until yesterday was saved';
+  exception when others then if sqlerrm not like 'pause end date%' then raise; end if; end $$;
+do $$ begin perform public.set_accepting(false, (now() at time zone 'America/Los_Angeles')::date + 400); raise exception 'FAIL: a pause over a year ahead was saved';
+  exception when others then if sqlerrm not like 'pause end date%' then raise; end if; end $$;
+select pg_temp.ok(true, 'a pause cannot end today, earlier or over a year ahead');
+select public.set_accepting(false, (now() at time zone 'America/Los_Angeles')::date + 1);
+select pg_temp.ok(not public.pro_accepting(auth.uid()), 'a pause until tomorrow stops new jobs today');
+select pg_temp.act(null); reset role;
+update public.pros set paused_until = (now() at time zone 'America/Los_Angeles')::date where id = '00000000-0000-0000-0000-0000000000a1';
+select pg_temp.act('00000000-0000-0000-0000-0000000000a1');
+select pg_temp.ok(public.pro_accepting(auth.uid()), 'a pause with an end date ends by itself on that day');
 select public.set_accepting(true, null);
+select pg_temp.ok((select accepting and paused_until is null from public.pros where id = auth.uid()), 'taking jobs again clears the end date');
 select pg_temp.act('00000000-0000-0000-0000-0000000000a2');
 update public.pros set colleague_chat = 'off' where id = auth.uid();
 select pg_temp.act('00000000-0000-0000-0000-0000000000a1');
@@ -5837,4 +5850,39 @@ select pg_temp.ok(:'r84_eta'::boolean
   and not has_function_privilege('anon', 'public.job_running_late(uuid, integer)', 'EXECUTE')
   and not has_function_privilege('anon', 'public.set_booking_status(uuid, text, timestamptz, integer)', 'EXECUTE'),
   'Visit day: on my way keeps the arrival time and tells the client; running late moves it (once in 10 minutes, five at most, not after the start); starting clears it; strangers and the client cannot (0084)');
+
+-- 0085 busy times from the pro's own calendar are replaced in one step; a bad save keeps the old ones
+select pg_temp.act(null); reset role;
+set session_replication_role = replica;
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000d85001', 'd85001@x'), ('00000000-0000-0000-0000-000000d85002', 'd85002@x');
+insert into public.profiles (id, full_name) values ('00000000-0000-0000-0000-000000d85001', 'Pro D85'), ('00000000-0000-0000-0000-000000d85002', 'Cara Client');
+insert into public.pros (id, slug, display_name, trade, status, license_status, accepting) values ('00000000-0000-0000-0000-000000d85001', 'pro-d85001', 'Pro D85', 'plumbing', 'verified', 'none', true);
+insert into public.pro_busy (pro_id, starts_at, ends_at) values ('00000000-0000-0000-0000-000000d85001', now() + interval '1 day', now() + interval '1 day 2 hours');
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000d85002');
+do $$ begin perform public.replace_pro_busy('[]'::jsonb); raise exception 'FAIL: a client replaced busy times';
+  exception when others then if sqlerrm not like 'not allowed%' then raise; end if; end $$;
+select pg_temp.ok(true, 'only a pro can replace busy times');
+select pg_temp.act('00000000-0000-0000-0000-000000d85001');
+do $$ begin perform public.replace_pro_busy(jsonb_build_array(jsonb_build_object('s', now() + interval '2 days', 'e', now() + interval '2 days 1 hour'),
+    jsonb_build_object('s', now() + interval '3 days', 'e', now() + interval '3 days'))); raise exception 'FAIL: a block with no length was saved';
+  exception when others then if sqlerrm not like 'bad busy times%' then raise; end if; end $$;
+do $$ begin perform public.replace_pro_busy(jsonb_build_array(jsonb_build_object('s', now(), 'e', now() + interval '20 days'))); raise exception 'FAIL: a 20-day block was saved';
+  exception when others then if sqlerrm not like 'bad busy times%' then raise; end if; end $$;
+do $$ begin perform public.replace_pro_busy((select jsonb_agg(jsonb_build_object('s', now() + make_interval(hours => g), 'e', now() + make_interval(hours => g) + interval '30 minutes')) from generate_series(1, 501) g)); raise exception 'FAIL: 501 blocks were saved';
+  exception when others then if sqlerrm not like 'bad busy times%' then raise; end if; end $$;
+select pg_temp.ok((select count(*) from public.pro_busy where pro_id = auth.uid()) = 1, 'a bad save keeps the old busy times');
+select pg_temp.ok((select public.replace_pro_busy(jsonb_build_array(jsonb_build_object('s', now() + interval '2 days', 'e', now() + interval '2 days 1 hour'),
+    jsonb_build_object('s', now() + interval '4 days', 'e', now() + interval '4 days 3 hours')))) = 2, 'a good save returns the count');
+select pg_temp.ok((select count(*) from public.pro_busy where pro_id = auth.uid()) = 2
+  and not exists (select 1 from public.pro_busy where pro_id = auth.uid() and starts_at < now() + interval '1 day 12 hours'), 'a good save replaces all old busy times');
+select pg_temp.ok((select busy_synced_at is not null and busy_tried_at is not null and busy_sync_error is null from public.pro_private where pro_id = auth.uid()), 'a good save stamps the read time and clears the error');
+select public.replace_pro_busy('[]'::jsonb) as n85 \gset r85_
+select pg_temp.ok(:r85_n85 = 0 and not exists (select 1 from public.pro_busy where pro_id = auth.uid()), 'an empty calendar clears busy times');
+select pg_temp.act(null);
+do $$ begin perform public.replace_pro_busy('[]'::jsonb); raise exception 'FAIL: anon replaced busy times';
+  exception when insufficient_privilege then null; end $$;
+select pg_temp.ok(true, 'visitors cannot call replace_pro_busy');
+reset role;
+
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

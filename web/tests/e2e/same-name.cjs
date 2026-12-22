@@ -52,10 +52,10 @@ async function newCompany(b, name, tag) {
     // A new profile is shown to clients right away with a "New · not checked yet" label; a not approved one is hidden.
     const desk = async (st, take = true) => { sql(`update pros set status='${st}', accepting=${take} where display_name='José Peña ${RUN}'`); await p.goto(B + '/account'); return (await p.locator('.desk-acc-t .mu').first().innerText()).trim(); };
     chk(/^Clients can book you.*shows “New · not checked yet” until our check/.test(await desk('pending')), 'new pro: "Clients can book you… your page shows New · not checked yet"');
-    chk(/^New clients see a warning/.test(await desk('pending', false)), 'new pro who paused jobs: "New clients see a warning"');
+    chk(/^Until you turn it back on\. New clients see “not taking new jobs” and can only write/.test(await desk('pending', false)), 'new pro who paused jobs: "Until you turn it back on. New clients see “not taking new jobs”…"');
     chk(/hidden from clients: it was not approved/.test(await desk('suspended')), 'not approved pro: "Your page is hidden from clients"');
     chk(/^Clients can book you/.test(await desk('verified')), 'verified pro: "Clients can book you"');
-    chk(/^New clients see a warning/.test(await desk('verified', false)), 'verified pro who paused jobs: "New clients see a warning"');
+    chk(/^Until you turn it back on\. New clients see “not taking new jobs” and can only write/.test(await desk('verified', false)), 'verified pro who paused jobs: "Until you turn it back on. New clients see “not taking new jobs”…"');
     await p.goto(B + '/join');
     chk(/No CSLB license yet\? You can take a job if its full price is under \$1,000 \(labor, materials and everything else\), it needs no permit, it is not part of a bigger job, and you hire no workers\./.test(await p.locator('main').innerText()), '/join states the $1,000 rule with all costs, no permit, no bigger job, no workers');
     await p.context().close();

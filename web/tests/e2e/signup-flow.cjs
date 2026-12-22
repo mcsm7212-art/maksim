@@ -54,7 +54,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.goto(B+'/account');await s.click('button:has-text("Go online")');await s.check('input[name=go_mode] >> nth=1');await s.selectOption('.go-online select','Redwood City');await s.click('.go-online .chip:has-text("15 mi")');await s.click('.go-online button.btn:has-text("Go online")');await s.waitForSelector('text=Online in Redwood City');if(sql("select (online_lat = 37.50)::text||'|'||online_radius_mi from pros where display_name='Max Solo'")!=='true|15')throw new Error('online place not saved rounded to the 3 km grid (0081)');
  const v=await b.newPage();await v.goto(B+'/online?city=Redwood%20City');await v.waitForSelector('text=Max Solo');if(!(await v.textContent('main')).includes('now in Redwood City'))throw new Error('map city missing');await v.screenshot({path:D+'e_online.png',fullPage:true});await v.close();step('pro went online in Redwood City → shown on the map');
  // calendar: import busy time (tomorrow 8-12) hides slots; feed link exports jobs
- await s.goto(B+'/account/calendar');await s.fill('input[name=url]','http://127.0.0.1:54398/basic.ics');await s.click('button:has-text("Save and sync")');await s.waitForSelector('text=1 busy blocks');
+ await s.goto(B+'/account/calendar');await s.fill('input[name=url]','http://127.0.0.1:54398/basic.ics');await s.click('button:has-text("Save and sync")');await s.waitForSelector('text=1 busy block ahead');
  const v2=await b.newPage();await v2.goto(B+'/pro/max-solo');const slotsTxt=await v2.textContent('.slots');await v2.close();
  if(/Tomorrow8:00 AM|8:00 AMTomorrow|10:00 AMTomorrow/.test(slotsTxt.replace(/\s+/g,'')))throw new Error('busy slot still offered: '+slotsTxt);
  step('imported busy time hides tomorrow morning slots');
@@ -977,7 +977,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.goto(B+'/max');await s.waitForSelector('.figcol .fig-sil.cut img');
  step('pro added a full-height photo in the profile form → background removed in the browser, mirrored, cropped with the frame (shadow under the shoes), kept after a language switch, previewed, saved; glow colour '+fa.slice(-7)+' from clothes, shown on the page');}
  // urgent calls
- await s.goto(B+'/account');if(!(await s.textContent('main')).includes('go offline')){await s.click('button:has-text("Go online")');await s.check('input[name=go_mode] >> nth=1');await s.click('.go-online button.btn:has-text("Go online")');await s.waitForSelector('text=go offline')}
+ await s.goto(B+'/account');if(!/go offline/i.test(await s.textContent('main'))){await s.click('button:has-text("Go online")');await s.check('input[name=go_mode] >> nth=1');await s.click('.go-online button.btn:has-text("Go online")');await s.waitForSelector('text=go offline')}
  await s.click('details.urgent-fold > summary');await s.fill('input[name=fee]','75');await s.click('button:has-text("I take urgent calls")');await s.waitForSelector('text=Urgent call-out: +$75');
  sql("update pros set online_until=now()+interval '2 hours' where display_name='Tom Tech'");
  await c.goto(B+'/');const hu=await c.textContent('.urg-stats a[href="/online?urgent=1"] b');const ho=await c.textContent('.urg-stats a[href="/online"] b');if(hu!=='1'||ho!=='2')throw new Error('home urgent counts wrong: '+hu+' '+ho);

@@ -86,3 +86,14 @@ export function momentDayWords(iso: string, lang: string = 'en'): string {
 export function todayWords(lang: string = 'en', now: Date = new Date()): string {
   return new Intl.DateTimeFormat(LOC(lang), { weekday: 'long', month: 'long', day: 'numeric', timeZone: TZ }).format(now);
 }
+
+/** A calendar day (YYYY-MM-DD) short, with its weekday: "Wed, Dec 23", "mié, 23 dic", "ср, 23 дек.". */
+export function shortDay(ymd: string, lang: string = 'en'): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd); if (!m) return ymd;
+  return new Intl.DateTimeFormat(LOC(lang), { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])));
+}
+/** The Bay Area day n days from today, as YYYY-MM-DD. */
+export function pacificDayPlus(n: number, now: Date = new Date()): string {
+  const p = pacificParts(now);
+  return new Date(Date.UTC(p.y, p.m - 1, p.d + n)).toISOString().slice(0, 10);
+}

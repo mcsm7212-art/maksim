@@ -32,18 +32,37 @@ async function fetchIcs(url: string): Promise<string> {
   throw new Error('too many redirects');
 }
 
-/** Re-imports busy ranges for the next 30 days from the pro's own calendar. Returns the number of busy blocks. */
+/** Why the calendar could not be read, in words for the pro (shown on the Calendar page, translated there). */
+function readError(m: string): string {
+  if (/returned (404|410)/.test(m)) return 'Your calendar says this link does not exist. Copy the secret iCal address again.';
+  if (/returned (401|403)/.test(m)) return 'Your calendar refused the link. Copy the secret iCal address again (it changes when you reset it).';
+  if (/not a calendar/.test(m)) return 'This link is not a calendar (iCal) address.';
+  if (/too large/.test(m)) return 'The calendar file is too large: over 3 MB.';
+  if (/redirect/.test(m)) return 'The calendar link leads somewhere unexpected. Copy the secret iCal address again.';
+  if (/returned \d+/.test(m)) return 'Your calendar did not answer properly. Try again later.';
+  if (/abort|timeout|timed out/i.test(m)) return 'Your calendar did not answer in time. Try again later.';
+  return 'Could not read your calendar. Check the connection and try again.';
+}
+
+/** Re-imports busy ranges for the next 30 days from the pro's own calendar. Returns the number of busy blocks, or -1.
+ *  The old blocks are replaced in one step by the database only after a good read: when the calendar cannot be read
+ *  or the save fails, they stay as they were and the error is kept to show (busy_synced_at = the last good read). */
 export async function syncBusy(proId: string, url: string): Promise<number> {
   const sb = await supabaseServer();
+  const fail = async (msg: string) => {
+    await sb.from('pro_private').update({ busy_tried_at: new Date().toISOString(), busy_sync_error: msg.slice(0, 200) }).eq('pro_id', proId);
+    return -1;
+  };
+  // the stored link is checked again before it is fetched (a pro can change their own row directly): only the calendar
+  // hosts above, over https
+  const safe = normalizeIcsUrl(url);
+  if (!safe) return fail('Use the secret iCal address from Google, Apple iCloud or Outlook calendar.');
+  let ranges: { start: Date; end: Date }[];
   try {
     const now = new Date(); const to = new Date(now.getTime() + 30 * 864e5);
-    const ranges = busyRanges(await fetchIcs(url), now, to).slice(0, 500);
-    await sb.from('pro_busy').delete().eq('pro_id', proId);
-    if (ranges.length) await sb.from('pro_busy').insert(ranges.map((r) => ({ pro_id: proId, starts_at: r.start.toISOString(), ends_at: r.end.toISOString() })));
-    await sb.from('pro_private').update({ busy_synced_at: now.toISOString(), busy_sync_error: null }).eq('pro_id', proId);
-    return ranges.length;
-  } catch (e) {
-    await sb.from('pro_private').update({ busy_synced_at: new Date().toISOString(), busy_sync_error: (e as Error).message.slice(0, 200) }).eq('pro_id', proId);
-    return -1;
-  }
+    ranges = busyRanges(await fetchIcs(safe), now, to).slice(0, 500);
+  } catch (e) { return fail(readError((e as Error).message)); }
+  const { data, error } = await sb.rpc('replace_pro_busy', { blocks: ranges.map((r) => ({ s: r.start.toISOString(), e: r.end.toISOString() })) });
+  if (error) return fail('Could not save the busy times. Try again in a minute.');
+  return Number(data ?? ranges.length);
 }

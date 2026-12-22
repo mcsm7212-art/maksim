@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
-import { getT, titled } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
+import { pacificToday, shortDay } from '@/lib/time';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { setEmail, setQuiet, unblock } from './actions';
@@ -13,14 +14,14 @@ const H = (h: number) => `${h % 12 || 12}:00 ${h < 12 ? 'AM' : 'PM'}`;
 /** One place for "who can reach me and how": emails and quiet hours, blocked people, and for pros the links to calls, terms and colleague chat. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export default async function Contact() {
-  const tr = await getT();
+  const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('Who can contact me')}</h2><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/account/contact');
   const sb = await supabaseServer();
   const [{ data: p }, { data: blocks }, { data: pro }] = await Promise.all([
     sb.from('profiles').select('email_notify, quiet_from, quiet_to').eq('id', me.id).maybeSingle(),
     sb.from('user_blocks').select('blocked_id, created_at').order('created_at', { ascending: false }),
-    me.pro ? sb.from('pros').select('accepting, public_phone, call_from, colleague_chat, auto_reply, min_job').eq('id', me.id).maybeSingle() : Promise.resolve({ data: null as any }),
+    me.pro ? sb.from('pros').select('accepting, paused_until, public_phone, call_from, colleague_chat, auto_reply, min_job').eq('id', me.id).maybeSingle() : Promise.resolve({ data: null as any }),
   ]);
   const names = new Map<string, string>();
   for (const b of blocks ?? []) names.set(b.blocked_id, (((await sb.rpc('public_name', { uid: b.blocked_id })).data as string) || tr('Person')));
@@ -34,7 +35,10 @@ export default async function Contact() {
       <p className="mu">{tr(me.pro ? 'Clients always write first: you never get messages from people you did not serve, unless they chose you. Here you decide the rest.' : 'Only pros you contacted yourself can write to you. Nobody else gets your email or phone.')}</p>
 
       {me.pro && <div className="list" style={{ marginBottom: 18 }}>
-        <Row title={tr('New jobs')} value={tr(pro?.accepting === false ? 'Paused: clients can write, but cannot book' : 'Open: clients can book and write')} href="/account/work" />
+        {/* a pause with an end date is over on that day (the database counts it so too) */}
+        <Row title={tr('New jobs')} value={pro?.accepting === false && !(pro?.paused_until && pro.paused_until <= pacificToday())
+          ? `${tr('Paused: clients can write, but cannot book')}${pro?.paused_until ? ` · ${tr('back on {date}', { date: shortDay(pro.paused_until, lang) })}` : ''}`
+          : tr('Open: clients can book and write')} href="/account/work" />
         <Row title={tr('Phone and calls')} value={tr(pro?.public_phone ? 'Everyone sees the Call button' : pro?.call_from === 'clients' ? 'Only my clients see my number' : 'No phone: clients write or ask for a call back')} href="/account/work#calls" />
         <Row title={tr('My terms for clients')} value={[pro?.auto_reply ? tr('Auto-reply is on') : tr('No auto-reply'), pro?.min_job ? tr('Takes jobs from {sum}', { sum: `$${pro.min_job}` }) : tr('No smallest job')].join(' · ')} href="/account/work#terms" />
         <Row title={tr('Messages from other pros')} value={tr(pro?.colleague_chat === 'off' ? 'Nobody: colleague chat is off' : pro?.colleague_chat === 'contacts' ? 'Only colleagues from my list' : 'Any verified pro can message me')} href="/friends?tab=friends" />

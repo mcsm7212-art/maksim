@@ -2177,3 +2177,38 @@ ol.steps li.now{border-color:var(--cu);color:var(--ink);font-weight:600}
 /* touch targets of at least 44px on the pro's desk (the pause and online buttons, the contact settings link) */
 .desk-top .btn,.desk-top .btn.sm{min-height:44px}
 a.tap-link{display:inline-flex;align-items:center;min-height:44px;padding:4px 0}
+
+/* Part 7, package 5: the Calendar tab opens on the pro's week (visits and busy times by day); sync settings below. */
+.sec h1.cal-h1{font-size:clamp(26px,4vw,34px);margin:4px 0 6px}
+.cal-week{display:grid;gap:10px;margin:10px 0 22px}
+.cal-day{display:flex;flex-direction:column;gap:6px;padding:14px 16px}
+.sec .cal-day h2.cal-dh{font-size:16px;margin:0 0 2px;text-transform:none;letter-spacing:0}
+.cal-row{display:grid;grid-template-columns:76px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:44px;padding:6px 8px;border-radius:10px;color:inherit;text-decoration:none;border:1px solid var(--line)}
+a.cal-row:hover{border-color:var(--cu)}
+.cal-row.s-requested{border-left:3px solid #E0A030}
+.cal-t{font-weight:700;font-size:14px}
+.cal-w{min-width:0;font-size:14px;overflow-wrap:anywhere}
+.cal-busy{grid-template-columns:76px minmax(0,1fr);border-style:dashed;background:transparent}
+.sec h2.cal-sync-h{font-size:clamp(20px,3vw,24px);margin:8px 0 10px}
+.cal-fresh{display:flex;flex-direction:column;gap:6px;margin-bottom:14px;padding:14px 16px}
+.cal-fresh.bad{border-color:color-mix(in srgb,#E0A030 60%,var(--line))}
+.cal-fresh form .btn{min-height:44px}
+.cal-import > summary{cursor:pointer;list-style:none;min-height:44px;display:flex;align-items:center}
+.cal-import > summary::-webkit-details-marker{display:none}
+.cal-import > summary::after{content:'▾';margin-left:auto;color:var(--mu)}
+.cal-import[open] > summary::after{content:'▴'}
+@media (max-width:420px){.cal-row{grid-template-columns:64px minmax(0,1fr)}.cal-row .badge{grid-column:2;justify-self:start}}
+/* the pause picks its end on Today; "Online now" says where and until when, with its own Go offline button */
+.pause-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pause-sel{width:auto;min-height:44px;padding:6px 10px;font-size:15px}
+.online-now{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.online-st{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:14px}
+.online-now .btn{min-height:44px}
+.pause-pick{display:inline-block}
+.pause-pick[open]{flex-basis:100%;width:100%}
+.pause-pick > summary{list-style:none;cursor:pointer;min-height:44px;display:inline-flex;align-items:center}
+.pause-pick > summary::-webkit-details-marker{display:none}
+.pause-pick[open] > summary{border-color:var(--cu)}
+.pause-pick .pause-form{flex-basis:100%;padding:8px 0 2px}
+.pause-pick .pause-form .btn{min-height:44px}
+.pause-q{font-weight:700;width:100%}

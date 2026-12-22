@@ -1,72 +1,219 @@
 // Minimal iCalendar (RFC 5545) reading and writing for calendar sync.
-import { atPacific, pacificParts } from './time';
+import { atPacific, TZ } from './time';
 
 const unfold = (text: string) => text.replace(/\r\n/g, '\n').replace(/\n[ \t]/g, '').split('\n');
 
 type Prop = { value: string; params: Record<string, string> };
 function prop(line: string): [string, Prop] {
-  const i = line.indexOf(':');
+  // the value starts at the first colon outside quotes (a quoted parameter may hold one: TZID="(UTC-08:00) Pacific Time")
+  let i = -1, q = false;
+  for (let k = 0; k < line.length; k++) { const c = line[k]; if (c === '"') q = !q; else if (c === ':' && !q) { i = k; break; } }
+  if (i < 0) i = line.indexOf(':');
   const head = line.slice(0, i); const value = line.slice(i + 1);
-  const [name, ...ps] = head.split(';');
+  const [name, ...ps] = head.match(/(?:[^;"]|"[^"]*")+/g) ?? [head];
   const params: Record<string, string> = {};
-  for (const p of ps) { const [k, v] = p.split('='); if (k) params[k.toUpperCase()] = (v ?? '').replace(/"/g, ''); }
+  for (const p of ps) { const e = p.indexOf('='); const k = e < 0 ? p : p.slice(0, e); if (k) params[k.toUpperCase()] = (e < 0 ? '' : p.slice(e + 1)).replace(/"/g, ''); }
   return [name.toUpperCase(), { value, params }];
 }
 
-/** Parses DTSTART/DTEND values: UTC (…Z), floating/TZID local time (treated as Bay Area time), or all-day dates. */
-function toDate(p: Prop): { date: Date; allDay: boolean } | null {
-  const m = p.value.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/);
-  if (!m) return null;
-  const [, y, mo, d, h, mi, s, z] = m;
-  if (h === undefined || p.params.VALUE === 'DATE') return { date: atPacific(+y, +mo, +d, 0), allDay: true };
-  if (z) return { date: new Date(Date.UTC(+y, +mo - 1, +d, +h, +mi, +s)), allDay: false };
-  return { date: atPacific(+y, +mo, +d, +h, +mi), allDay: false };
+// Time zones of event times: an IANA name (America/New_York) as it is, also inside a longer path some apps write
+// (/mozilla.org/…/America/New_York); Outlook's Windows names for the common zones; anything else, and times with no zone,
+// are read as Bay Area time (the pro's own).
+const WINDOWS: Record<string, string> = {
+  'pacific standard time': TZ, 'mountain standard time': 'America/Denver', 'us mountain standard time': 'America/Phoenix',
+  'central standard time': 'America/Chicago', 'eastern standard time': 'America/New_York', 'us eastern standard time': 'America/Indiana/Indianapolis',
+  'alaskan standard time': 'America/Anchorage', 'hawaiian standard time': 'Pacific/Honolulu', 'utc': 'UTC', 'coordinated universal time': 'UTC',
+  'gmt standard time': 'Europe/London', 'w. europe standard time': 'Europe/Berlin', 'romance standard time': 'Europe/Paris',
+  'central europe standard time': 'Europe/Budapest', 'e. europe standard time': 'Europe/Chisinau', 'russian standard time': 'Europe/Moscow',
+  'fle standard time': 'Europe/Kiev', 'israel standard time': 'Asia/Jerusalem', 'china standard time': 'Asia/Shanghai', 'tokyo standard time': 'Asia/Tokyo',
+};
+const zones = new Map<string, Intl.DateTimeFormat | null>();
+function zoneFormat(tz: string): Intl.DateTimeFormat | null {
+  if (!zones.has(tz)) {
+    let f: Intl.DateTimeFormat | null = null;
+    try { f = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }); } catch { f = null; }
+    zones.set(tz, f);
+  }
+  return zones.get(tz)!;
+}
+// Outlook's display names: "(UTC-08:00) Pacific Time (US & Canada)".
+const NAMED: [RegExp, string][] = [[/pacific time/i, TZ], [/arizona/i, 'America/Phoenix'], [/mountain time/i, 'America/Denver'], [/central time/i, 'America/Chicago'],
+  [/eastern time/i, 'America/New_York'], [/alaska/i, 'America/Anchorage'], [/hawaii/i, 'Pacific/Honolulu'], [/coordinated universal time|^\(?utc\)?$/i, 'UTC']];
+export function zoneOf(tzid?: string): string {
+  if (!tzid) return TZ;
+  const raw = tzid.trim();
+  const win = WINDOWS[raw.toLowerCase()]; if (win) return win;
+  if (zoneFormat(raw)) return raw;
+  const tail = raw.match(/[A-Za-z]+(?:\/[A-Za-z0-9_+-]+){1,2}$/)?.[0];
+  if (tail && zoneFormat(tail)) return tail;
+  return NAMED.find(([re]) => re.test(raw))?.[1] ?? TZ;
+}
+/** The moment of a wall-clock time in a time zone (day may overflow). Bay Area time uses the site's own rule. */
+function atZone(tz: string, y: number, m: number, d: number, h: number, min: number): Date {
+  if (tz === TZ) return atPacific(y, m, d, h, min);
+  if (tz === 'UTC') return new Date(Date.UTC(y, m - 1, d, h, min));
+  const f = zoneFormat(tz)!;
+  const off = (t: number) => { const p = Object.fromEntries(f.formatToParts(new Date(t)).map((x) => [x.type, x.value])); return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - t; };
+  const want = Date.UTC(y, m - 1, d, h, min);
+  const t1 = want - off(want); const t2 = want - off(t1);
+  return new Date(off(t2) === off(t1) ? t2 : Math.max(t1, t2));
+}
+
+/** A DTSTART/DTEND/EXDATE/RECURRENCE-ID value: UTC (…Z), a time in a zone (TZID) or floating (Bay Area time), or a date. */
+type When = { date: Date; allDay: boolean; y: number; m: number; d: number; h: number; mi: number; tz: string };
+function toDate(p: Prop, value: string = p.value): When | null {
+  const v = value.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/);
+  if (!v) return null;
+  const [, y, mo, d, h, mi, , z] = v;
+  if (h === undefined || p.params.VALUE === 'DATE') return { date: atPacific(+y, +mo, +d, 0), allDay: true, y: +y, m: +mo, d: +d, h: 0, mi: 0, tz: TZ };
+  const tz = z ? 'UTC' : zoneOf(p.params.TZID);
+  return { date: atZone(tz, +y, +mo, +d, +h, +mi), allDay: false, y: +y, m: +mo, d: +d, h: +h, mi: +mi, tz };
+}
+/** DURATION (P1D, PT1H30M, P1W) in ms. */
+function duration(v: string): number | null {
+  const m = v.match(/^\+?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/);
+  return m ? ((+(m[1] ?? 0) * 7 + +(m[2] ?? 0)) * 24 * 3600 + +(m[3] ?? 0) * 3600 + +(m[4] ?? 0) * 60 + +(m[5] ?? 0)) * 1000 : null;
 }
 
 const DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+// Calendar days as whole numbers (days since 1970-01-01), so repeats are counted without time zones.
+const dayNo = (y: number, m: number, d: number) => Math.round(Date.UTC(y, m - 1, d) / 864e5);
+const ymdOf = (n: number) => { const x = new Date(n * 864e5); return { y: x.getUTCFullYear(), m: x.getUTCMonth() + 1, d: x.getUTCDate() }; };
+const weekdayOf = (n: number) => (((n + 4) % 7) + 7) % 7;
+const daysIn = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
-/** Busy ranges between `from` and `to`. Supports single events and simple DAILY/WEEKLY repeats (INTERVAL, COUNT, UNTIL, BYDAY, EXDATE). */
+/** The days of one month a MONTHLY or YEARLY rule picks (BYMONTHDAY, BYDAY with or without 1st/2nd/last, BYSETPOS). */
+function monthDays(y: number, m: number, r: Record<string, string>, startDay: number): number[] {
+  const len = daysIn(y, m); const first = dayNo(y, m, 1);
+  let days: number[] = [];
+  const md = r.BYMONTHDAY ? r.BYMONTHDAY.split(',').map(Number).filter((v) => v && Math.abs(v) <= 31).map((v) => (v > 0 ? v : len + v + 1)).filter((v) => v >= 1 && v <= len) : null;
+  const bd = r.BYDAY ? r.BYDAY.split(',').map((t) => t.match(/^([+-]?\d{1,2})?(SU|MO|TU|WE|TH|FR|SA)$/)).filter(Boolean).map((t) => ({ n: t![1] ? +t![1] : 0, wd: DAYS.indexOf(t![2]) })) : null;
+  if (bd?.length) {
+    for (const { n, wd } of bd) {
+      const all: number[] = [];
+      for (let d = 1; d <= len; d++) if (weekdayOf(first + d - 1) === wd) all.push(d);
+      if (!n) days.push(...all); else { const pick = n > 0 ? all[n - 1] : all[all.length + n]; if (pick) days.push(pick); }
+    }
+    if (md) days = days.filter((d) => md.includes(d));
+  } else days = md ?? (startDay <= len ? [startDay] : []);
+  days = [...new Set(days)].sort((a, b) => a - b);
+  if (r.BYSETPOS) {
+    const pos = r.BYSETPOS.split(',').map(Number).filter(Boolean);
+    days = [...new Set(pos.map((p) => (p > 0 ? days[p - 1] : days[days.length + p])).filter((d): d is number => d !== undefined))].sort((a, b) => a - b);
+  }
+  return days.map((d) => first + d - 1);
+}
+
+/** Busy ranges between `from` and `to`. Single events and repeats (DAILY, WEEKLY, MONTHLY, YEARLY with INTERVAL, COUNT,
+ *  UNTIL, BYDAY, BYMONTHDAY, BYMONTH, BYSETPOS, WKST), however long ago they started; EXDATE, RDATE, and changed or
+ *  cancelled single times of a repeat (RECURRENCE-ID); times in any time zone. Free (TRANSPARENT) and cancelled
+ *  events are left out. */
 export function busyRanges(ics: string, from: Date, to: Date): { start: Date; end: Date }[] {
   const out: { start: Date; end: Date }[] = [];
-  let ev: Record<string, Prop[]> | null = null;
+  const events: Record<string, Prop[]>[] = [];
+  let ev: Record<string, Prop[]> | null = null; let depth = 0;
   for (const line of unfold(ics)) {
-    if (line === 'BEGIN:VEVENT') { ev = {}; continue; }
-    if (line === 'END:VEVENT' && ev) { expand(ev); ev = null; continue; }
-    if (ev && line.includes(':')) { const [n, p] = prop(line); (ev[n] ??= []).push(p); }
+    if (line === 'BEGIN:VEVENT') { ev = {}; depth = 0; continue; }
+    if (!ev) continue;
+    if (line === 'END:VEVENT') { events.push(ev); ev = null; continue; }
+    // alarms and other parts inside the event are not the event's own times
+    if (line.startsWith('BEGIN:')) { depth++; continue; }
+    if (line.startsWith('END:')) { depth = Math.max(0, depth - 1); continue; }
+    if (!depth && line.includes(':')) { const [n, p] = prop(line); (ev[n] ??= []).push(p); }
   }
-  function expand(e: Record<string, Prop[]>) {
-    if ((e.STATUS?.[0]?.value ?? '').toUpperCase() === 'CANCELLED') return;
-    if ((e.TRANSP?.[0]?.value ?? '').toUpperCase() === 'TRANSPARENT') return; // marked "free"
-    const s = e.DTSTART?.[0] && toDate(e.DTSTART[0]); if (!s) return;
+  // A changed or cancelled single time of a repeat comes as its own event (RECURRENCE-ID): the repeat leaves it out.
+  const moved = new Map<string, Set<number>>();
+  for (const e of events) {
+    const uid = e.UID?.[0]?.value; const rid = e['RECURRENCE-ID']?.[0];
+    const t = rid ? toDate(rid)?.date.getTime() : undefined;
+    if (uid && t !== undefined) { if (!moved.has(uid)) moved.set(uid, new Set()); moved.get(uid)!.add(t); }
+  }
+  const F = from.getTime(), T = to.getTime();
+  for (const e of events) {
+    if ((e.STATUS?.[0]?.value ?? '').toUpperCase() === 'CANCELLED') continue;
+    if ((e.TRANSP?.[0]?.value ?? '').toUpperCase() === 'TRANSPARENT') continue; // marked "free"
+    const s = e.DTSTART?.[0] && toDate(e.DTSTART[0]); if (!s) continue;
     const en = e.DTEND?.[0] && toDate(e.DTEND[0]);
-    const len = en ? en.date.getTime() - s.date.getTime() : s.allDay ? 864e5 : 36e5;
-    if (len <= 0 || len > 14 * 864e5) return;
-    const ex = new Set((e.EXDATE ?? []).flatMap((p) => p.value.split(',').map((v) => toDate({ value: v, params: p.params })?.date.getTime())));
-    const push = (t: number) => { if (!ex.has(t) && t + len > from.getTime() && t < to.getTime()) out.push({ start: new Date(t), end: new Date(t + len) }); };
+    const dur = e.DURATION?.[0] ? duration(e.DURATION[0].value) : null;
+    const len = en ? en.date.getTime() - s.date.getTime() : dur ?? (s.allDay ? 864e5 : 36e5);
+    if (len <= 0 || len > 14 * 864e5) continue;
+    const skip = new Set<number>(moved.get(e.UID?.[0]?.value ?? '') && !e['RECURRENCE-ID'] ? moved.get(e.UID![0].value)! : []);
+    const skipDays = new Set<number>(); // a date-only EXDATE on a repeat with a time leaves out that whole day
+    for (const p of e.EXDATE ?? []) for (const v of p.value.split(',')) {
+      const w = toDate(p, v); if (!w) continue;
+      if (w.allDay && !s.allDay) skipDays.add(dayNo(w.y, w.m, w.d)); else skip.add(w.date.getTime());
+    }
+    const push = (t: number, day?: number) => {
+      if (!skip.has(t) && (day === undefined || !skipDays.has(day)) && t + len > F && t < T && out.length < 2000) out.push({ start: new Date(t), end: new Date(t + len) });
+    };
+    for (const p of e.RDATE ?? []) for (const v of p.value.split(',')) { const w = toDate(p, v); if (w) push(w.date.getTime()); }
     const rule = e.RRULE?.[0]?.value;
-    if (!rule) return push(s.date.getTime());
-    const r = Object.fromEntries(rule.split(';').map((kv) => kv.split('=')));
-    if (r.FREQ !== 'DAILY' && r.FREQ !== 'WEEKLY') return push(s.date.getTime()); // other repeats: first occurrence only
-    const interval = Math.max(1, Number(r.INTERVAL) || 1);
-    const until = r.UNTIL ? toDate({ value: r.UNTIL, params: {} })?.date.getTime() ?? Infinity : Infinity;
-    const count = Number(r.COUNT) || Infinity;
-    const byday = r.BYDAY ? r.BYDAY.split(',').map((d: string) => DAYS.indexOf(d.slice(-2))) : null;
-    const p0 = pacificParts(s.date);
-    let n = 0;
-    for (let days = 0; days < 800 && n < count; days++) {
-      // Same Bay Area wall-clock time each day, so daylight-saving changes do not shift the hour.
-      const d = s.allDay ? atPacific(p0.y, p0.m, p0.d + days, 0) : atPacific(p0.y, p0.m, p0.d + days, p0.h, p0.min);
-      const t = d.getTime();
-      if (t > until || t > to.getTime()) break;
-      const wd = pacificParts(d).weekday;
-      let hit: boolean;
-      if (r.FREQ === 'DAILY') hit = days % interval === 0;
-      else hit = Math.floor(days / 7) % interval === 0 && (byday ? byday.includes(wd) : days % 7 === 0);
-      if (!hit) continue;
-      n++; push(t);
+    if (!rule || e['RECURRENCE-ID']) { push(s.date.getTime()); continue; }
+    const r: Record<string, string> = Object.fromEntries(rule.toUpperCase().split(';').map((kv) => kv.split('=')).filter((kv) => kv.length === 2));
+    // other repeats (hourly, by week number or day of the year, several times a day): the first time only
+    if (!['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].includes(r.FREQ) || r.BYWEEKNO || r.BYYEARDAY || r.BYHOUR || r.BYMINUTE || r.BYSECOND) { push(s.date.getTime()); continue; }
+    const interval = Math.max(1, Math.min(1000, Number(r.INTERVAL) || 1));
+    const count = Number(r.COUNT) > 0 ? Number(r.COUNT) : Infinity;
+    let until = Infinity;
+    if (r.UNTIL) { const u = toDate({ value: r.UNTIL, params: {} }); if (u) until = u.allDay ? atZone(s.tz, u.y, u.m, u.d, 23, 59).getTime() : r.UNTIL.endsWith('Z') ? u.date.getTime() : atZone(s.tz, u.y, u.m, u.d, u.h, u.mi).getTime(); }
+    const months = r.BYMONTH ? [...new Set(r.BYMONTH.split(',').map(Number).filter((m) => m >= 1 && m <= 12))].sort((a, b) => a - b) : null;
+    const wds = r.BYDAY ? r.BYDAY.split(',').map((t) => DAYS.indexOf(t.slice(-2))).filter((d) => d >= 0) : null;
+    const start = dayNo(s.y, s.m, s.d);
+    // The last day whose time could still fall in the window (a day ahead for time zones), in the event's own days.
+    const lastDay = Math.floor(T / 864e5) + 2;
+    const at = (n: number) => { const q = ymdOf(n); return (s.allDay ? atPacific(q.y, q.m, q.d, 0) : atZone(s.tz, q.y, q.m, q.d, s.h, s.mi)).getTime(); };
+    const firstUseful = Math.floor((F - len) / 864e5) - 2; // days before this cannot reach the window
+    let n = 0; let done = false;
+    // Each day the rule gives, in order: counted (COUNT) even before the window; only days near the window are turned
+    // into moments (that needs the time zone rules), so a repeat started years ago costs little.
+    const take = (day: number) => {
+      if (day < start || done) return;
+      if (n >= count || day > lastDay) { done = true; return; }
+      n++;
+      if (day < firstUseful) return;
+      const t = at(day);
+      if (t > until) { done = true; return; }
+      push(t, day);
+    };
+    if (r.FREQ === 'DAILY') {
+      for (let k = 0, day = start; k < 60000 && !done; k++, day += interval) {
+        if (until !== Infinity && day > Math.floor(until / 864e5) + 2) break;
+        const q = ymdOf(day);
+        if (months && !months.includes(q.m)) continue;
+        if (wds && !wds.includes(weekdayOf(day))) continue;
+        if (r.BYMONTHDAY && !monthDays(q.y, q.m, { BYMONTHDAY: r.BYMONTHDAY }, q.d).includes(day)) continue;
+        take(day);
+      }
+    } else if (r.FREQ === 'WEEKLY') {
+      const wkst = Math.max(0, DAYS.indexOf(r.WKST ?? 'MO'));
+      const week0 = start - ((weekdayOf(start) - wkst + 7) % 7);
+      const picks = (wds?.length ? wds : [weekdayOf(start)]).map((wd) => (wd - wkst + 7) % 7).sort((a, b) => a - b);
+      for (let w = 0; w < 10000 && !done; w += interval) {
+        if (week0 + w * 7 > lastDay || (until !== Infinity && week0 + w * 7 > Math.floor(until / 864e5) + 2)) break;
+        for (const off of picks) {
+          const day = week0 + w * 7 + off;
+          if (months && !months.includes(ymdOf(day).m)) continue;
+          take(day); if (done) break;
+        }
+      }
+    } else {
+      const yearly = r.FREQ === 'YEARLY';
+      for (let k = 0; k < (yearly ? 400 : 2400) && !done; k += interval) {
+        const ys = yearly ? [s.y + k] : [s.y + Math.floor((s.m - 1 + k) / 12)];
+        const firstOfPeriod = yearly ? dayNo(ys[0], 1, 1) : dayNo(ys[0], ((s.m - 1 + k) % 12) + 1, 1);
+        if (firstOfPeriod > lastDay || (until !== Infinity && firstOfPeriod > Math.floor(until / 864e5) + 2)) break;
+        const ms = yearly ? (months ?? [s.m]) : [((s.m - 1 + k) % 12) + 1];
+        for (const m of ms) {
+          if (!yearly && months && !months.includes(m)) continue;
+          // a yearly rule without months or days repeats the start's date; with BYDAY and no BYMONTH it is not read
+          if (yearly && r.BYDAY && !months) { take(start); done = true; break; }
+          for (const day of monthDays(ys[0], m, r, s.d)) { take(day); if (done) break; }
+          if (done) break;
+        }
+      }
     }
   }
-  return out;
+  return out.sort((a, b) => a.start.getTime() - b.start.getTime());
 }
 
 const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');

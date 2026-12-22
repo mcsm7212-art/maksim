@@ -41,6 +41,9 @@ export const FORMS = {
   // Reminders about an unpaid invoice that went out to the client (automatic ones and the pro's "Remind now").
   reminders: { en: ['{n} reminder sent', '{n} reminders sent'], es: ['{n} recordatorio enviado', '{n} recordatorios enviados'], ru: ['отправлено напоминаний: {n}', 'отправлено напоминаний: {n}', 'отправлено напоминаний: {n}'] },
   pros: { en: ['{n} pro', '{n} pros'], es: ['{n} profesional', '{n} profesionales'], ru: ['{n} мастер', '{n} мастера', '{n} мастеров'] },
+  // The Calendar tab: visits in the next 7 days, and busy times read from the pro's own calendar.
+  visits: { en: ['{n} visit', '{n} visits'], es: ['{n} visita', '{n} visitas'], ru: ['{n} визит', '{n} визита', '{n} визитов'] },
+  busyBlocks: { en: ['{n} busy block ahead', '{n} busy blocks ahead'], es: ['{n} bloque ocupado por delante', '{n} bloques ocupados por delante'], ru: ['впереди {n} занятый отрезок', 'впереди {n} занятых отрезка', 'впереди {n} занятых отрезков'] },
   // Unread messages and quotes in one chat of the chat list.
   fresh: { en: ['{n} new', '{n} new'], es: ['{n} nuevo', '{n} nuevos'], ru: ['{n} новое', '{n} новых', '{n} новых'] },
   more: { en: ['+{n} pro', '+{n} pros'], es: ['+{n} profesional', '+{n} profesionales'], ru: ['ещё {n} мастер', 'ещё {n} мастера', 'ещё {n} мастеров'] },

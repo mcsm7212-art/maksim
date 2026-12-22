@@ -8,7 +8,7 @@ import { getMe } from '@/lib/auth';
 import { EXT_SITES } from '@/lib/ext-sites';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { supabaseServer } from '@/lib/supabase/server';
-import { dateLabel } from '@/lib/time';
+import { pacificDayPlus, pacificToday, shortDay } from '@/lib/time';
 
 export const generateMetadata = titled('Work & chat settings');
 export const dynamic = 'force-dynamic';
@@ -28,7 +28,7 @@ export default async function Work() {
   const p: any = pRow ?? {};
   const { data: snips } = await sb.from('pro_snippets').select('id, body').order('id');
   const workDays = Object.fromEntries((rules ?? []).map((r: any) => [r.weekday, { start: r.start_time.slice(0, 5), end: r.end_time.slice(0, 5) }]));
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+  const today = pacificToday();
   const accepting = p.accepting || (p.paused_until && p.paused_until <= today);
   const rule = (d: number) => (rules ?? []).find((r: any) => r.weekday === d);
   return (
@@ -71,10 +71,12 @@ export default async function Work() {
       <h3>{tr('New jobs')}</h3>
       <div className="card bk" style={{ marginBottom: 18 }}>
         <span><b>{accepting ? `● ${tr('Taking new jobs')}` : `⏸ ${tr('Not taking new jobs')}`}</b><br />
-          <span className="mu sm">{accepting ? tr('Clients can book you and see your open times.') : p.paused_until ? tr('Paused until {date}. Clients can still message you.', { date: dateLabel(p.paused_until + 'T12:00:00', lang) }) : tr('Paused. Clients can still message you, but cannot book.')}</span></span>
+          <span className="mu sm">{accepting ? tr('Clients can book you and see your open times.')
+            : `${p.paused_until ? tr('Back on {date}.', { date: shortDay(p.paused_until, lang) }) : tr('Until you turn it back on.')} ${tr('New clients see “not taking new jobs” and can only write (no notification to you). Booked visits, your clients’ chats and quotes you sent go on.')}`}</span></span>
         {accepting
           ? <ActionForm action={setAccepting} className="chips"><input type="hidden" name="take" value="0" />
-              <label className="sm mu">{tr('until (optional)')} <input className="inp" type="date" name="until" min={today} style={{ width: 'auto', padding: '6px 8px' }} /></label>
+              {/* the day the pro takes jobs again: tomorrow at the earliest */}
+              <label className="sm mu">{tr('back on (optional)')} <input className="inp" type="date" name="until" min={pacificDayPlus(1)} max={pacificDayPlus(366)} style={{ width: 'auto', padding: '6px 8px' }} /></label>
               <button className="btn ghost sm">⏸ {tr('Pause new jobs')}</button></ActionForm>
           : <ActionForm action={setAccepting}><input type="hidden" name="take" value="1" /><button className="btn sm">▶ {tr('Take jobs again')}</button></ActionForm>}
       </div>

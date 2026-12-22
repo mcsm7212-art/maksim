@@ -3,10 +3,13 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { syncBusy } from '@/lib/calendar-sync';
+import { serviceById } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
+import { FORMS, nForm, svcName } from '@/lib/i18n-core';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { dateLabel } from '@/lib/time';
+import { atPacific, dateLabel, pacificParts, slotLabel } from '@/lib/time';
+import { waitFor } from '@/lib/wait';
 import { makeFeedLink, saveBusyLink, syncNow } from './actions';
 
 export const generateMetadata = titled('Calendar');
@@ -19,23 +22,82 @@ export default async function CalendarPage() {
   if (!me.pro) redirect('/account');
   const sb = await supabaseServer();
   let { data: priv } = await sb.from('pro_private').select('*').eq('pro_id', me.id).maybeSingle();
-  // Re-import busy times when the last sync is older than 30 minutes.
-  if (priv?.busy_ics_url && (!priv.busy_synced_at || Date.now() - new Date(priv.busy_synced_at).getTime() > 30 * 6e4)) {
+  // Re-read busy times when the last try is older than 30 minutes (a failed try waits too, so a broken link is not
+  // fetched on every visit).
+  const tried = priv?.busy_tried_at ?? priv?.busy_synced_at;
+  if (priv?.busy_ics_url && (!tried || Date.now() - new Date(tried).getTime() > 30 * 6e4)) {
     await syncBusy(me.id, priv.busy_ics_url);
-    priv = (await sb.from('pro_private').select('*').eq('pro_id', me.id).maybeSingle()).data;
+    // a different query on purpose: the same request twice in one page render returns the first (memoized) answer
+    priv = (await sb.from('pro_private').select('pro_id, calendar_token, busy_ics_url, busy_synced_at, busy_tried_at, busy_sync_error').eq('pro_id', me.id).maybeSingle()).data;
   }
-  const { count } = await sb.from('pro_busy').select('id', { count: 'exact', head: true }).eq('pro_id', me.id);
+  // The pro's week: visits from the start of today to the end of the 7th day (Bay Area days), and busy times from
+  // their own calendar in the same days.
+  const n = pacificParts(new Date());
+  const from = atPacific(n.y, n.m, n.d, 0).toISOString(); const until = atPacific(n.y, n.m, n.d + 8, 0).toISOString();
+  const [{ data: jobs }, { data: busy }, { count }] = await Promise.all([
+    sb.from('bookings').select('id, service_id, status, starts_at, address, quote:quotes!bookings_quote_fk(title), client:profiles!bookings_client_id_fkey(full_name)')
+      .eq('pro_id', me.id).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).gte('starts_at', from).lt('starts_at', until).order('starts_at').limit(100),
+    sb.from('pro_busy').select('starts_at, ends_at').eq('pro_id', me.id).lt('starts_at', until).gt('ends_at', from).order('starts_at').limit(200),
+    sb.from('pro_busy').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).gt('ends_at', new Date().toISOString()),
+  ]);
+  type Item = { key: string; at: string; node: React.ReactNode };
+  const dayOf = (iso: string) => { const p = pacificParts(new Date(iso)); return Math.round((Date.UTC(p.y, p.m - 1, p.d) - Date.UTC(n.y, n.m - 1, n.d)) / 864e5); };
+  const clock = (iso: string) => slotLabel(iso, tr)[1];
+  const STATE: Record<string, [string, string]> = { requested: ['Needs your OK', 'p'], confirmed: ['Confirmed', 'ok'], on_the_way: ['On the way', 'ok'], in_progress: ['In progress', 'ok'] };
+  const days = new Map<number, Item[]>();
+  const add = (d: number, it: Item) => { if (d < 0 || d > 7) return; if (!days.has(d)) days.set(d, []); days.get(d)!.push(it); };
+  for (const j of (jobs ?? []) as any[]) {
+    const first = String(j.client?.full_name ?? '').trim().split(/\s+/)[0];
+    const name = j.quote?.title || svcName(serviceById(j.service_id ?? ''), lang) || tr('Estimate visit');
+    const [state, tone] = STATE[j.status] ?? ['', 'n'];
+    add(dayOf(j.starts_at), { key: j.id, at: j.starts_at, node: <Link className={`cal-row s-${j.status}`} href={`/orders/${j.id}`}>
+      <span className="cal-t num">{clock(j.starts_at)}</span>
+      <span className="cal-w"><b>{name}</b>{first && ` · ${first}`}{j.address && <span className="mu xs"> · {String(j.address).split(',').slice(-2, -1)[0]?.trim() || j.address}</span>}</span>
+      <span className={`badge ${tone}`}>{tr(state)}</span></Link> });
+  }
+  for (const b of (busy ?? []) as any[]) {
+    const d0 = Math.max(0, dayOf(b.starts_at));
+    add(d0, { key: `b${b.starts_at}`, at: b.starts_at, node: <div className="cal-row cal-busy">
+      <span className="cal-t num">{dayOf(b.starts_at) < d0 ? '…' : clock(b.starts_at)}</span>
+      <span className="cal-w mu">{tr('Busy in your own calendar')} · {tr('until {time}', { time: dayOf(b.ends_at) === d0 ? clock(b.ends_at) : `${slotLabel(b.ends_at, tr)[0]} ${clock(b.ends_at)}` })}</span></div> });
+  }
+  const visits = (jobs ?? []).length; const waiting = (jobs ?? []).filter((j: any) => j.status === 'requested').length;
+  const dayName = (d: number) => d === 0 ? tr('Today') : d === 1 ? tr('Tomorrow') : slotLabel(atPacific(n.y, n.m, n.d + d, 12).toISOString(), tr)[0];
+  const shown = [0, 1, ...[2, 3, 4, 5, 6, 7].filter((d) => days.has(d))];
+  // how fresh the busy times from the pro's own calendar are
+  const good = priv?.busy_synced_at as string | null | undefined;
   const h = await headers();
   const origin = process.env.NEXT_PUBLIC_SITE_URL || `${h.get('x-forwarded-proto') ?? 'https'}://${h.get('host')}`;
   const feed = priv?.calendar_token ? `${origin}/api/cal/${priv.calendar_token}.ics` : null;
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
-      <div className="eyebrow"><Link href="/account">{tr('My account')}</Link> · {tr('Calendar')}</div>
-      <h2>{tr('Calendar sync')}</h2>
+      <div className="eyebrow"><Link href="/account">{tr('Today')}</Link> · {tr('Calendar')}</div>
+      <h1 className="cal-h1">{tr('Calendar')}</h1>
+      <p className="mu sm" style={{ marginTop: 0 }}>{visits
+        ? `${tr('Next 7 days')}: ${nForm(visits, lang, FORMS.visits)}${waiting ? ` · ${tr('waiting for your OK: {n}', { n: waiting })}` : ''}`
+        : tr('Nothing booked in the next 7 days.')}</p>
+      <div className="cal-week">
+        {shown.map((d) => { const items = (days.get(d) ?? []).sort((a, b) => a.at.localeCompare(b.at)); return (
+          <section key={d} className="card cal-day" aria-labelledby={`cal-d${d}`}>
+            <h2 id={`cal-d${d}`} className="cal-dh">{dayName(d)}</h2>
+            {items.length ? items.map((it) => <div key={it.key}>{it.node}</div>) : <p className="mu sm" style={{ margin: 0 }}>{tr('Nothing booked')}</p>}
+          </section>); })}
+      </div>
+
+      <h2 id="sync" className="cal-sync-h">{tr('Calendar sync')}</h2>
+      {priv?.busy_ics_url && <div className={`card cal-fresh ${priv?.busy_sync_error ? 'bad' : ''}`} role="status">
+        {priv?.busy_sync_error
+          ? <><b>⚠ {tr('Busy times were not updated')}</b> <span className="mu sm">({tr('{t} ago', { t: waitFor(priv.busy_tried_at ?? priv.busy_synced_at ?? new Date().toISOString(), tr) })})</span>
+              <span className="sm">{tr(priv.busy_sync_error)}</span>
+              <span className="mu sm">{good ? tr('Busy times from the last good read ({t} ago) are kept, so your free times stay as they were.', { t: waitFor(good, tr) }) : tr('No busy times were read yet.')}</span></>
+          : <><b>✓ {tr('Busy times from your calendar: {n}', { n: nForm(count ?? 0, lang, FORMS.busyBlocks) })}</b>
+              <span className="mu sm">{good ? tr('Last updated {t} ago. It updates when you open this page (every 30 minutes at most) or press Sync now.', { t: waitFor(good, tr) }) : ''}</span></>}
+        <form action={syncNow}><button className="btn ghost sm">↻ {tr('Sync now')}</button></form>
+      </div>}
 
       <div className="card formcard" style={{ marginBottom: 16 }}>
         <h3 style={{ margin: 0 }}>1. {tr('NovaFides jobs in your phone calendar')}</h3>
-        <p className="mu sm" style={{ margin: 0 }}>{tr('Subscribe once: new and changed jobs appear in your Google, Apple or Outlook calendar automatically (calendar apps check every 15 minutes to a few hours).')}</p>
+        <p className="mu sm" style={{ margin: 0 }}>{tr('Subscribe once: new and changed jobs appear in your Google, Apple or Outlook calendar by themselves.')} {tr('Apple Calendar checks the link about every 15 minutes; Google Calendar refreshes it only every few hours, sometimes once a day, so a new job can show up there late.')}</p>
         {feed ? <>
           <code style={{ wordBreak: 'break-all', padding: 10, border: '1px solid var(--line)', borderRadius: 10 }}>{feed}</code>
           <div className="chips"><a className="btn sm" href={feed.replace(/^https?:/, 'webcal:')}>{tr('Open in Apple Calendar')}</a>
@@ -45,8 +107,8 @@ export default async function CalendarPage() {
         </> : <form action={makeFeedLink}><button className="btn">{tr('Create my calendar link')}</button></form>}
       </div>
 
-      <div className="card formcard">
-        <h3 style={{ margin: 0 }}>2. {tr('Block busy time from your own calendar')}</h3>
+      <details className="card formcard cal-import" open={!priv?.busy_ics_url}>
+        <summary><h3 style={{ margin: 0, display: 'inline' }}>2. {tr('Block busy time from your own calendar')}</h3></summary>
         <p className="mu sm" style={{ margin: 0 }}>{tr('Paste the secret iCal address of your calendar. Times when you are busy there disappear from your free slots on NovaFides. We store only the times, not the titles.')}</p>
         <details className="grp"><summary>{tr('Where to find the secret address')}</summary>
           <p className="sm">{tr('Google Calendar (on a computer): Settings → your calendar → Integrate calendar → “Secret address in iCal format”.')}</p>
@@ -54,13 +116,12 @@ export default async function CalendarPage() {
           <p className="sm">{tr('Outlook: Settings → Calendar → Shared calendars → Publish a calendar → ICS link.')}</p>
         </details>
         <form action={saveBusyLink} className="list">
-          <input className="inp" name="url" defaultValue={priv?.busy_ics_url ?? ''} placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" />
+          <input className="inp" name="url" defaultValue={priv?.busy_ics_url ?? ''} placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" aria-label={tr('Secret iCal address of your calendar')} />
           <div className="chips"><button className="btn sm">{tr('Save and sync')}</button></div>
         </form>
-        {priv?.busy_ics_url && <form action={syncNow}><button className="btn ghost sm">{tr('Sync now')}</button></form>}
-        {priv?.busy_synced_at && <span className="mu sm">{tr('Last sync')}: {dateLabel(priv.busy_synced_at, lang)} {new Date(priv.busy_synced_at).toLocaleTimeString(lang === 'ru' ? 'ru-RU' : 'en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' })} · {tr('{n} busy blocks in the next 30 days', { n: count ?? 0 })}</span>}
-        {priv?.busy_sync_error && <span className="err">{tr(priv.busy_sync_error)}</span>}
-      </div>
+        {!priv?.busy_ics_url && priv?.busy_sync_error && <span className="err">{tr(priv.busy_sync_error)}</span>}
+        {good && <span className="mu xs">{tr('Last good read')}: {dateLabel(good, lang)} {slotLabel(good, tr)[1]}</span>}
+      </details>
     </div></section>
   );
 }
