@@ -37,7 +37,7 @@ export default async function CalendarPage() {
   const [{ data: jobs }, { data: busy }, { count }] = await Promise.all([
     sb.from('bookings').select('id, service_id, status, starts_at, address, quote:quotes!bookings_quote_fk(title), client:profiles!bookings_client_id_fkey(full_name)')
       .eq('pro_id', me.id).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).gte('starts_at', from).lt('starts_at', until).order('starts_at').limit(100),
-    sb.from('pro_busy').select('starts_at, ends_at').eq('pro_id', me.id).lt('starts_at', until).gt('ends_at', from).order('starts_at').limit(200),
+    sb.from('pro_busy').select('starts_at, ends_at').eq('pro_id', me.id).lt('starts_at', until).gt('ends_at', from).order('starts_at').limit(1000),
     sb.from('pro_busy').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).gt('ends_at', new Date().toISOString()),
   ]);
   type Item = { key: string; at: string; node: React.ReactNode };

@@ -3,9 +3,10 @@
 -- 1) Busy times from the pro's own calendar are replaced in one step: a failed read or a failed save keeps the old ones
 --    (before, they were deleted first, so an error left the pro with no busy times at all). busy_synced_at is now the
 --    last good read and busy_tried_at the last try, so the page can say "updated 12 min ago" or what went wrong. Up to
---    2,000 busy times (the next 30 days, touching ones merged by the site): a calendar with many short events is read
---    whole, and a longer list is refused with the old busy times kept, never cut short (the last days would look free;
---    Codex Part 7 review 2).
+--    1,000 busy times (the next 30 days, touching ones joined by the site and long ones cut into pieces of 14 days at
+--    most): a calendar with many short events is read whole, and a longer list is refused with the old busy times kept,
+--    never cut short (the last days would look free; Codex Part 7 review 2). Not more: the API gives at most 1,000 rows,
+--    so the pro's own week could not show them all (Codex Part 7 review 3).
 alter table public.pro_private add column if not exists busy_tried_at timestamptz;
 
 create or replace function public.replace_pro_busy(blocks jsonb) returns int
@@ -13,7 +14,7 @@ language plpgsql security definer set search_path = public as $$
 declare me uuid := auth.uid(); n int;
 begin
   if me is null or not exists (select 1 from public.pros where id = me) then raise exception 'not allowed'; end if;
-  if blocks is null or jsonb_typeof(blocks) <> 'array' or jsonb_array_length(blocks) > 2000 then raise exception 'bad busy times'; end if;
+  if blocks is null or jsonb_typeof(blocks) <> 'array' or jsonb_array_length(blocks) > 1000 then raise exception 'bad busy times'; end if;
   -- every block is checked before anything changes: a bad one stops the whole save and the old blocks stay
   if exists (select 1 from jsonb_array_elements(blocks) b
              where (b->>'s') is null or (b->>'e') is null or (b->>'e')::timestamptz <= (b->>'s')::timestamptz

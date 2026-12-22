@@ -3447,6 +3447,7 @@ const ES: Record<string, string> = {
 "The request is declined, but your words did not reach the client. Write to them in the chat.": "La solicitud fue rechazada, pero su mensaje no llegó al cliente. Escríbale en el chat.",
 "No room to put it back: the list is full.": "No hay espacio para devolverlo: la lista está llena.",
 "The client does not take messages from you now, so your words cannot be sent. Clear the box to decline without words.": "El cliente no recibe mensajes suyos ahora, así que sus palabras no se pueden enviar. Borre el texto para rechazar sin mensaje.",
-"Your calendar has more busy times than NovaFides can read: over 2,000 in the next 30 days. Your earlier busy times are kept.": "Su calendario tiene más horas ocupadas de las que NovaFides puede leer: más de 2,000 en los próximos 30 días. Se conservan sus horas ocupadas anteriores.",
+"Your calendar has more busy times than NovaFides can read: over 1,000 in the next 30 days. Your earlier busy times are kept.": "Tu calendario tiene más horas ocupadas de las que NovaFides puede leer: más de 1,000 en los próximos 30 días. Se conservan tus horas ocupadas anteriores.",
+"Shown: the {n} oldest. Mark the paid ones paid to see the rest here.": "Se muestran las {n} más antiguas. Marca como pagadas las que ya cobraste para ver el resto aquí.",
 };
 export default ES;

@@ -66,7 +66,7 @@ export async function proToday(uid: string) {
   const requests = jobs.filter((j) => j.status === 'requested').sort((a, b) => at(a) - at(b));
   const money = ((invs ?? []) as any[]).map((v) => ({ ...v, client: v.client?.full_name ?? null, total: Number(v.total), late: overdueDays(v, today) }));
   const sum = (xs: { total: number | string }[]) => Math.round(xs.reduce((n, v) => n + Number(v.total) * 100, 0)) / 100;
-  const tot = totals && typeof totals === 'object' ? (totals as { owed: number | string; owed_n: number; paid7: number | string; paid7_n: number }) : null;
+  const tot = totals && typeof totals === 'object' ? (totals as { owed: number | string; owed_n: number; late?: number | string; late_n?: number; paid7: number | string; paid7_n: number }) : null;
   return {
     me: String((mine as any)?.display_name ?? ''),
     current,
@@ -80,6 +80,9 @@ export async function proToday(uid: string) {
     quotes: ((quotes ?? []) as any[]).filter((q) => !q.valid_until || q.valid_until >= today).map((q) => ({ ...q, total: Number(q.total) })),
     claimed: money.filter((v) => v.client_paid_at),
     overdue: money.filter((v) => !v.client_paid_at && v.late > 0).sort((a, b) => b.late - a.late),
+    // the overdue sum and count from the database too (the list above stops at the oldest 1,000 unpaid)
+    overdueSum: tot?.late != null ? Number(tot.late) : null,
+    overdueCount: tot?.late_n != null ? Number(tot.late_n) : null,
     unpaid: money,
     owed: tot ? Number(tot.owed) : sum(money),
     owedCount: tot ? Number(tot.owed_n) : money.length,

@@ -45,6 +45,8 @@ h1,h2,h3{font-family:var(--fd);letter-spacing:-.02em;text-wrap:balance}
 .chip{border:1px solid var(--line);background:var(--card);color:var(--mu);border-radius:99px;padding:7px 12px;font-size:13.5px;white-space:nowrap}
 .chip[aria-pressed="true"],.chip[aria-current="true"],.chip[aria-current="page"],.chip.is-on{border-color:var(--cu);color:var(--ink);background:#22170F}
 .chips{display:flex;gap:8px;flex-wrap:wrap}
+/* a button longer than the row (a long translation on a small phone) wraps its words instead of widening the page */
+.chips>.btn{white-space:normal;max-width:100%}
 .seg{display:inline-flex;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:3px}
 .seg a{text-decoration:none;display:inline-block}
 .seg button,.seg a{border:0;background:none;color:var(--mu);font-size:13.5px;padding:7px 12px;border-radius:9px}
@@ -301,8 +303,8 @@ footer.ft{border-top:1px solid var(--line);margin-top:40px;padding-block:28px 40
 /* app additions */
 .wrap{min-height:60vh}
 .formcard{padding:22px;display:flex;flex-direction:column;gap:14px}
-.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-@media (max-width:620px){.row2{grid-template-columns:1fr}}
+.row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media (max-width:620px){.row2{grid-template-columns:minmax(0,1fr)}}
 .err{color:#FFB4A6;font-size:14px}
 .okmsg{color:#9BE3BC;font-size:14px}
 .note{border-left:3px solid var(--cu);background:#1A1512;padding:12px 14px;border-radius:0 12px 12px 0;font-size:14px}
@@ -611,9 +613,9 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .invcheck{display:flex;gap:8px;align-items:center;flex-basis:100%;min-height:44px}.invcheck input{width:20px;height:20px;flex:none;margin:0}
 @media (max-width:560px){.qline{grid-template-columns:1fr 90px 24px}.qline select{grid-column:1/-1}}
 .steps{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0 2px}
-.steps span{flex:1;min-width:90px;font-size:11px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);color:var(--mu);text-align:center}
-.steps span.done{border-color:rgba(60,203,127,.45);color:var(--ok)}
-.steps span.now{border-color:var(--cu);color:var(--ink)}
+.steps>span{flex:1;min-width:90px;font-size:11px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);color:var(--mu);text-align:center}
+.steps>span.done{border-color:rgba(60,203,127,.45);color:var(--ok)}
+.steps>span.now{border-color:var(--cu);color:var(--ink)}
 .ostatus{font-size:18px;font-weight:700}
 .ostatus.act{color:var(--cu-l)}.ostatus.ok{color:var(--ok)}.ostatus.off{color:var(--mu)}
 .slotpick{display:flex;flex-wrap:wrap;gap:6px}
@@ -924,7 +926,9 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .acct-menu::before{content:"";position:absolute;left:0;right:0;top:-10px;height:10px}
 /* trade picker: four big buttons instead of a dropdown */
 .trade-pick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-@media (max-width:620px){.trade-pick{grid-template-columns:1fr 1fr}}
+/* two columns on a phone, one on the smallest (a long trade name in Russian or Spanish never widens the page) */
+@media (max-width:620px){.trade-pick{grid-template-columns:repeat(2,minmax(0,1fr))}.trade-pick label{padding:10px 8px;gap:6px;min-width:0;overflow-wrap:anywhere}}
+@media (max-width:360px){.trade-pick{grid-template-columns:minmax(0,1fr)}}
 .trade-pick label{display:flex;align-items:center;gap:8px;padding:12px;border:1px solid var(--line);border-radius:12px;cursor:pointer;font-size:14px;background:var(--card2);transition:border-color .15s ease,background-color .15s ease}
 .trade-pick label:hover{border-color:color-mix(in srgb,var(--cu-l,#C08A62) 50%,var(--line))}
 .trade-pick input{position:absolute;opacity:0;pointer-events:none}
@@ -1204,6 +1208,7 @@ details.grp:not([open]):has(.sv-row.lic input[type=checkbox]:checked){animation:
 
 /* working hours: one row per day */
 .week-hours{display:flex;flex-direction:column;gap:8px}
+.week-hours>.btn{white-space:normal;max-width:100%;text-align:left}
 .wh-row{display:grid;grid-template-columns:84px minmax(0,140px) auto minmax(0,140px) 1fr;align-items:center;gap:8px}
 .wh-row.off{grid-template-columns:84px 1fr}
 .wh-row .inp{padding:8px 10px}
@@ -1661,7 +1666,7 @@ form[data-guest-wait] button:not([type=button]){display:none}
 /* Said by a screen reader on every move ("Photo 4 of 12: After · Kitchen faucet"), not shown. */
 .phv-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
 /* Read by screen readers, not shown (a table's corner cell, a label next to an icon). */
-.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+.sr-only{position:absolute;width:1px;height:1px;min-width:0!important;max-width:1px!important;margin:-1px;padding:0!important;border:0!important;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
 .phv-top{display:flex;align-items:center;gap:6px;padding:8px 10px;padding-top:max(8px,env(safe-area-inset-top))}
 .phv-count{margin-right:auto;font-size:14px;color:#D4CBC1;font-variant-numeric:tabular-nums;padding-left:4px;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .phv-c-short{display:none}

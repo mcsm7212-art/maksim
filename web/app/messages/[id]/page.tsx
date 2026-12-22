@@ -124,7 +124,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
             <span className="mu xs">{tr(blocked ? 'You blocked this person: their messages are not accepted.' : 'They will not be told. Their new messages will not be accepted.')}</span></form>
           <ActionForm action={reportUser} className="list" style={{ gap: 8 }} okText>
             <input type="hidden" name="conv" value={id} />
-            <label className="sm">{tr('Report to NovaFides')} <select className="inp" name="kind" defaultValue={spx.report === 'scam' ? 'scam' : ''} required style={{ width: 'auto', padding: '6px 8px' }}><option value="" disabled>{tr('What happened?')}</option>
+            <label className="sm">{tr('Report to NovaFides')} <select className="inp" name="kind" defaultValue={spx.report === 'scam' ? 'scam' : ''} required style={{ width: 'auto', maxWidth: '100%', padding: '6px 8px' }}><option value="" disabled>{tr('What happened?')}</option>
               {[['rude', 'Insults or threats'], ['spam', 'Advertising or spam'], ['scam', 'Asks for money, gift cards or codes'], ['unsafe', 'Unsafe behavior'], ['other', 'Something else']].map(([k, l]) => <option key={k} value={k}>{tr(l)}</option>)}</select></label>
             <textarea className="inp" name="details" maxLength={1000} placeholder={tr('A few words about what happened (optional)')} style={{ minHeight: 56 }} />
             <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Submit report')}</button>

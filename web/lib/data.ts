@@ -179,8 +179,10 @@ export const getPro = cache(async (slug: string): Promise<Pro | null> => {
   if (!data) return null;
   const stats = await statsFor([data.id]);
   const pro = mapPro(data, stats.get(data.id));
-  const { data: busy, error: busyErr } = await sb.rpc('pro_busy_ranges', { p_id: data.id });
-  pro.busy = (busy ?? []).map((b: Row) => ({ start: b.starts_at, end: b.ends_at }));
+  // One row with all the pro's booked and busy times of the next 15 days in a list (0072; the booking calendar shows 14):
+  // a row per busy time would be cut without a word at the API's 1,000 rows (Codex Part 7 review 3).
+  const { data: busy, error: busyErr } = await sb.rpc('pros_busy_ranges', { p_ids: [data.id] });
+  pro.busy = ((busy ?? []) as { ranges: [string, string][] | null }[]).flatMap((r) => (r.ranges ?? []).map(([start, end]) => ({ start, end })));
   // Times that could not be read are not offered (as in the search list): no booking on top of a busy time.
   if (busyErr) pro.busyUnknown = true;
   return pro;

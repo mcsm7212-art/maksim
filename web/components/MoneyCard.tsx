@@ -13,7 +13,9 @@ export default function MoneyCard({ d, tr, lang, hide }: { d: Today; tr: T; lang
   if (!d.owedCount && !d.paid7.count) return null;
   const amt = (n: number) => (hide ? HIDDEN_AMOUNT : usdShort(n));
   const late = d.overdue; const oldest = late[0];
-  const lateSum = late.reduce((n, v) => n + v.total, 0);
+  // counted in the database when it can (every unpaid invoice), else from the list
+  const lateN = d.overdueCount ?? late.length;
+  const lateSum = d.overdueSum ?? late.reduce((n, v) => n + v.total, 0);
   return (
     <section className="card money-card" aria-labelledby="money-h">
       <div className="money-top"><h2 id="money-h" className="do-h">{tr('Money')}</h2><MoneyToggle hidden={hide} tr={tr} /></div>
@@ -22,11 +24,12 @@ export default function MoneyCard({ d, tr, lang, hide }: { d: Today; tr: T; lang
         <b className="num">{amt(d.owed)}</b>
         <span className="mu sm">{d.owedCount ? nForm(d.owedCount, lang, FORMS.invoices) : tr('nothing unpaid')}</span>
       </Link>
-      {/* overdue in words (not by colour alone): one invoice by its number, several with the oldest one's days */}
-      {oldest && <Link className="money-late" href={late.length === 1 ? `/invoice/${oldest.id}` : '/account/invoices'}>
-        ⚠ {late.length === 1
+      {/* overdue in words (not by colour alone): one invoice by its number, several with the oldest one's days; shown
+          whenever the database counts one, also when none of them is among the invoices read for the page */}
+      {lateN > 0 && <Link className="money-late" href={lateN === 1 && oldest ? `/invoice/${oldest.id}` : '/account/invoices'}>
+        ⚠ {lateN === 1 && oldest
           ? <><b>{nForm(oldest.late, lang, FORMS.late)}</b>: {tr('Invoice')} {oldest.number} · {amt(lateSum)}</>
-          : <><b>{tr('Overdue')}</b>: {nForm(late.length, lang, FORMS.invoices)} · {amt(lateSum)} · {nForm(oldest.late, lang, FORMS.lateOld)}</>}
+          : <><b>{tr('Overdue')}</b>: {nForm(lateN, lang, FORMS.invoices)} · {amt(lateSum)}{oldest ? <> · {nForm(oldest.late, lang, FORMS.lateOld)}</> : null}</>}
       </Link>}
       <Link className="money-fig" href="/account/invoices#paid">
         <span className="money-k">{tr('Paid in the last 7 days')}</span>

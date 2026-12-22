@@ -3447,6 +3447,7 @@ const RU: Record<string, string> = {
 "The request is declined, but your words did not reach the client. Write to them in the chat.": "Заявка отклонена, но ваши слова не дошли до клиента. Напишите ему в чате.",
 "No room to put it back: the list is full.": "Некуда вернуть: список уже полный.",
 "The client does not take messages from you now, so your words cannot be sent. Clear the box to decline without words.": "Клиент сейчас не принимает от вас сообщения, поэтому ваши слова не отправить. Очистите поле, чтобы отклонить без слов.",
-"Your calendar has more busy times than NovaFides can read: over 2,000 in the next 30 days. Your earlier busy times are kept.": "В вашем календаре больше занятых промежутков, чем NovaFides может прочитать: больше 2 000 за 30 дней. Прежняя занятость сохранена.",
+"Your calendar has more busy times than NovaFides can read: over 1,000 in the next 30 days. Your earlier busy times are kept.": "В вашем календаре больше занятого времени, чем NovaFides может прочитать: больше 1 000 записей на ближайшие 30 дней. Прежнее занятое время сохранено.",
+"Shown: the {n} oldest. Mark the paid ones paid to see the rest here.": "Показаны {n} самых старых. Отметьте оплаченные, чтобы увидеть здесь остальные.",
 };
 export default RU;

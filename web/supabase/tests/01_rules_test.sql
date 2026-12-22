@@ -5835,9 +5835,26 @@ select pg_temp.act(null); reset role;
 select pg_temp.ok((:'r83_tot'::jsonb->>'owed')::numeric = (select sum(total) from public.invoices where pro_id = '00000000-0000-0000-0000-000000d83001' and company_id is null and status = 'sent')
   and (:'r83_tot'::jsonb->>'owed_n')::int = (select count(*) from public.invoices where pro_id = '00000000-0000-0000-0000-000000d83001' and company_id is null and status = 'sent')
   and (:'r83_tot'::jsonb->>'owed_n')::int >= 6
+  and (:'r83_tot'::jsonb->>'late')::numeric = (select sum(total) from public.invoices where pro_id = '00000000-0000-0000-0000-000000d83001' and company_id is null and status = 'sent'
+        and client_paid_at is null and (issued_at at time zone 'America/Los_Angeles')::date + case when coalesce(due_days, 0) > 0 then due_days else 7 end < (now() at time zone 'America/Los_Angeles')::date)
+  and (:'r83_tot'::jsonb->>'late_n')::int between 3 and (:'r83_tot'::jsonb->>'owed_n')::int - 1
   and (:'r83_other'::jsonb->>'owed')::numeric = 0
   and not has_function_privilege('anon', 'public.my_invoice_totals()', 'EXECUTE'),
-  'Money: what is owed is summed in the database, every unpaid invoice of the pro (no page limit); another user sees only their own (0083)');
+  'Money: what is owed is summed in the database, every unpaid invoice of the pro (no page limit), and the overdue part too; another user sees only their own (0083)');
+-- an overdue invoice the client says they paid is still owed, but no longer overdue (as on the pages)
+set session_replication_role = replica;
+update public.invoices set client_paid_at = now() where id = '50000000-0000-0000-0000-000000d83021';
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000d83001');
+select public.my_invoice_totals() as tot2 \gset r83_
+select pg_temp.act(null); reset role;
+select pg_temp.ok((:'r83_tot2'::jsonb->>'late_n')::int = (:'r83_tot'::jsonb->>'late_n')::int - 1
+  and (:'r83_tot2'::jsonb->>'late')::numeric = (:'r83_tot'::jsonb->>'late')::numeric - 380
+  and (:'r83_tot2'::jsonb->>'owed_n')::int = (:'r83_tot'::jsonb->>'owed_n')::int,
+  'Money: an overdue invoice the client says they paid stays owed but is not counted overdue (0083)');
+set session_replication_role = replica;
+update public.invoices set client_paid_at = null where id = '50000000-0000-0000-0000-000000d83021';
+set session_replication_role = origin;
 -- The visit day (0084): "On my way" with the minutes keeps the arrival time on the job and tells the client the exact
 -- note the pro saw; "Running late" moves it (only before the work starts, once in 10 minutes, five times at most);
 -- starting the work clears it; only the job's pro (or its office) can, and never the client or a stranger.
@@ -5957,11 +5974,11 @@ do $$ begin perform public.replace_pro_busy(jsonb_build_array(jsonb_build_object
   exception when others then if sqlerrm not like 'bad busy times%' then raise; end if; end $$;
 do $$ begin perform public.replace_pro_busy(jsonb_build_array(jsonb_build_object('s', now(), 'e', now() + interval '20 days'))); raise exception 'FAIL: a 20-day block was saved';
   exception when others then if sqlerrm not like 'bad busy times%' then raise; end if; end $$;
-do $$ begin perform public.replace_pro_busy((select jsonb_agg(jsonb_build_object('s', now() + make_interval(hours => g), 'e', now() + make_interval(hours => g) + interval '30 minutes')) from generate_series(1, 2001) g)); raise exception 'FAIL: 2001 blocks were saved';
+do $$ begin perform public.replace_pro_busy((select jsonb_agg(jsonb_build_object('s', now() + make_interval(hours => g), 'e', now() + make_interval(hours => g) + interval '30 minutes')) from generate_series(1, 1001) g)); raise exception 'FAIL: 1001 blocks were saved';
   exception when others then if sqlerrm not like 'bad busy times%' then raise; end if; end $$;
 select pg_temp.ok((select count(*) from public.pro_busy where pro_id = auth.uid()) = 1, 'a bad save keeps the old busy times');
-select public.replace_pro_busy((select jsonb_agg(jsonb_build_object('s', now() + make_interval(mins => g * 20), 'e', now() + make_interval(mins => g * 20) + interval '10 minutes')) from generate_series(1, 2000) g)) as n2000 \gset r85_
-select pg_temp.ok(:r85_n2000 = 2000 and (select count(*) from public.pro_busy where pro_id = auth.uid()) = 2000, 'a full calendar of 2,000 busy times is saved whole (0085)');
+select public.replace_pro_busy((select jsonb_agg(jsonb_build_object('s', now() + make_interval(mins => g * 20), 'e', now() + make_interval(mins => g * 20) + interval '10 minutes')) from generate_series(1, 1000) g)) as n1000 \gset r85_
+select pg_temp.ok(:r85_n1000 = 1000 and (select count(*) from public.pro_busy where pro_id = auth.uid()) = 1000, 'a full calendar of 1,000 busy times is saved whole (0085)');
 select pg_temp.ok((select public.replace_pro_busy(jsonb_build_array(jsonb_build_object('s', now() + interval '2 days', 'e', now() + interval '2 days 1 hour'),
     jsonb_build_object('s', now() + interval '4 days', 'e', now() + interval '4 days 3 hours')))) = 2, 'a good save returns the count');
 select pg_temp.ok((select count(*) from public.pro_busy where pro_id = auth.uid()) = 2

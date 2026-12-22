@@ -62,6 +62,9 @@ begin
    where id = b_id;
   insert into public.booking_events (booking_id, actor_id, type, payload) values (b_id, auth.uid(), 'status',
     jsonb_build_object('status', new_status) || case when eta_min is not null then jsonb_build_object('eta_min', eta_min) else '{}'::jsonb end);
+  -- this call moved the job (for the rest of this transaction only): decline_with_note sends its words only with a
+  -- cancel it made itself (Codex Part 7 review 4)
+  perform set_config('nf.status_set', b_id::text || ':' || new_status, true);
   if new_status = 'done' and b.service_id is not null and b.pro_id is not null then
     perform set_config('nf.trusted', '1', true);
     insert into public.pro_services (pro_id, service_id, jobs_count) values (b.pro_id, b.service_id, 1)
@@ -153,7 +156,8 @@ create trigger bookings_eta_reset before update of starts_at on public.bookings 
 -- A pro declines a request with a few words for the client, in one step (Codex Part 7 review 2): the words go into the
 -- job's chat only when this decline closes the request; if they cannot be sent (the client takes no messages from the
 -- pro now), nothing changes and the pro is told why. Two taps at the same moment go one after the other, so the words
--- are never sent twice. Who may cancel is checked by set_booking_status; the words are the job's own pro's (an office
+-- are never sent twice; a client who cancels at that very moment (or the request closing by itself) closes it first,
+-- and then the client gets no words as if the pro had declined (Codex Part 7 review 3). Who may cancel is checked by set_booking_status; the words are the job's own pro's (an office
 -- declining a company job declines it without them, as before). Run with the caller's own rights. Returns the chat the
 -- words went to, or null.
 create or replace function public.decline_with_note(b_id uuid, seen timestamptz, note text) returns uuid
@@ -165,6 +169,13 @@ begin
   if st = 'cancelled' then return null; end if;
   perform public.set_booking_status(b_id, 'cancelled', seen, null::int);
   if words = '' or pr is distinct from auth.uid() then return null; end if;
+  -- the status read above may be old by now: set_booking_status may have waited for another step on the job (the
+  -- client's cancel, or this pro's own plain decline in another tab) and found it closed, changing nothing; the words
+  -- go only with the cancel this call made, which set_booking_status marks for this transaction (Codex Part 7 reviews
+  -- 3 and 4)
+  if coalesce(current_setting('nf.status_set', true), '') <> b_id::text || ':cancelled' then
+    return null;
+  end if;
   select id into c from public.conversations where client_id = cl and pro_id = pr and peer_id is null;
   if c is null then return null; end if;
   insert into public.messages (conversation_id, sender_id, body) values (c, auth.uid(), words);

@@ -1,5 +1,5 @@
 import 'server-only';
-import { busyRanges } from './ics';
+import { busyBlocks, busyRanges } from './ics';
 import { supabaseServer } from './supabase/server';
 
 // Calendar hosts we accept for importing busy times (the secret iCal addresses of Google, Apple and Outlook calendars).
@@ -32,17 +32,8 @@ async function fetchIcs(url: string): Promise<string> {
   throw new Error('too many redirects');
 }
 
-const MAX_BUSY = 2000; // as replace_pro_busy (0085)
-const TOO_MANY = 'Your calendar has more busy times than NovaFides can read: over 2,000 in the next 30 days. Your earlier busy times are kept.';
-/** Overlapping and touching busy times as one (a day of back-to-back events is one busy block). */
-function merged(rs: { start: Date; end: Date }[]): { start: Date; end: Date }[] {
-  const out: { start: Date; end: Date }[] = [];
-  for (const r of [...rs].sort((a, b) => a.start.getTime() - b.start.getTime())) {
-    const last = out[out.length - 1];
-    if (last && r.start.getTime() <= last.end.getTime()) { if (r.end > last.end) last.end = r.end; } else out.push({ start: r.start, end: r.end });
-  }
-  return out;
-}
+const MAX_BUSY = 1000; // as replace_pro_busy (0085): the API gives at most 1,000 rows, so the pro's week can show them all
+const TOO_MANY = 'Your calendar has more busy times than NovaFides can read: over 1,000 in the next 30 days. Your earlier busy times are kept.';
 
 /** Why the calendar could not be read, in words for the pro (shown on the Calendar page, translated there). */
 function readError(m: string): string {
@@ -73,7 +64,10 @@ export async function syncBusy(proId: string, url: string): Promise<number> {
   let ranges: { start: Date; end: Date }[];
   try {
     const now = new Date(); const to = new Date(now.getTime() + 30 * 864e5);
-    ranges = merged(busyRanges(await fetchIcs(safe), now, to));
+    // only the part inside the 30 days is kept (a vacation of months is 30 days of busy pieces, not hundreds)
+    ranges = busyBlocks(busyRanges(await fetchIcs(safe), now, to)
+      .map((r) => ({ start: new Date(Math.max(r.start.getTime(), now.getTime())), end: new Date(Math.min(r.end.getTime(), to.getTime())) }))
+      .filter((r) => r.end > r.start));
   } catch (e) { return fail(readError((e as Error).message)); }
   // never cut short (the last days would look free): too many, and the old busy times stay (Codex Part 7 review 2)
   if (ranges.length > MAX_BUSY) return fail(TOO_MANY);

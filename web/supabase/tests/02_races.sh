@@ -127,6 +127,12 @@
 # 39) The same quote sent twice at the same moment (a page reloaded, or a second tab, while the first send was on its
 #    way: the form sends that send's key again): the second waits for the first and gets back the quote it made, so the
 #    client never sees two of the same quote and cannot accept both (Codex Part 6 review 31).
+# 40) A client cancels a request at the moment its pro declines it with a few words (Codex Part 7 review 3): the decline
+#    waits for the client's cancel and then finds the request closed, so the client never gets the pro's words as if the
+#    pro had declined; nothing fails either.
+# 41) A pro declines a request in one tab and declines it with a few words in another at the same moment (Codex Part 7
+#    review 4): the second waits for the first, finds the request closed by the other step and sends no words, so the
+#    words never go with a decline they did not make; nothing fails either.
 # Each case proves that the two really overlapped: the second session checks, right before its own statement, that the
 # first one still holds its change open, and a third session sees the second one wait for the first one (the first one
 # is among the sessions that block it, pg_blocking_pids). Without that, on a
@@ -1247,3 +1253,39 @@ grep -q 'ERROR' "$T/w" "$T/x" && fail "a send failed: $(cat "$T/w" "$T/x")"
 [ "$(q "select count(*) from public.quotes where submit_key = '$K39'")" = 1 ] || fail "the same send made two quotes"
 [ "$(tail -1 "$T/y")" = "$(q "select id from public.quotes where submit_key = '$K39'")" ] || fail "the second send did not get back the first one's quote: $(cat "$T/y")"
 echo "ok  the same quote sent twice at the same moment (a page reloaded or a second tab, the same key): the second waits and gets back the first one's quote, one quote (0078)"
+
+# 40) a client cancels a request at the moment its pro declines it with a few words
+rm -f "${T:?}"/*.pid
+{ as $UC; book $UC $MIKE "$(at 12 16)"; } | $P >/dev/null
+B=$(q "select id from public.bookings where client_id = '$UC' and pro_id = '$MIKE' and starts_at = $(at 12 16)")
+[ -n "$B" ] || fail "could not make the request for case 40"
+N40=$(q "select count(*) from public.messages where conversation_id = '$CV'")
+{ me a; as $UC; echo "begin; select public.set_booking_status('$B', 'cancelled'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $MIKE; echo "select coalesce(public.decline_with_note('$B', null, 'Sorry, I am booked that day.')::text, 'no words');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the decline did not wait for the client's cancel:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the cancel or the decline failed: $(cat "$T/w" "$T/x")"
+[ "$(q "select status from public.bookings where id = '$B'")" = cancelled ] || fail "the request is not cancelled"
+[ "$(tail -1 "$T/y")" = 'no words' ] || fail "the decline said it sent the words: $(cat "$T/y")"
+[ "$(q "select count(*) from public.messages where conversation_id = '$CV'")" = "$N40" ] || fail "the pro's words went to the client who had cancelled the request"
+echo "ok  a client cancels a request at the moment its pro declines it with words: the decline waits, finds it closed and sends no words (0084)"
+
+# 41) a pro declines a request in one tab and declines it with words in another at the same moment
+rm -f "${T:?}"/*.pid
+{ as $UC; book $UC $MIKE "$(at 12 18)"; } | $P >/dev/null
+B=$(q "select id from public.bookings where client_id = '$UC' and pro_id = '$MIKE' and starts_at = $(at 12 18)")
+[ -n "$B" ] || fail "could not make the request for case 41"
+N41=$(q "select count(*) from public.messages where conversation_id = '$CV'")
+{ me a; as $MIKE; echo "begin; select public.set_booking_status('$B', 'cancelled'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $MIKE; echo "select coalesce(public.decline_with_note('$B', null, 'Sorry, I am booked that day.')::text, 'no words');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the decline with words did not wait for the other decline:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "a decline failed: $(cat "$T/w" "$T/x")"
+[ "$(q "select status from public.bookings where id = '$B'")" = cancelled ] || fail "the request is not cancelled"
+[ "$(tail -1 "$T/y")" = 'no words' ] || fail "the second decline said it sent the words: $(cat "$T/y")"
+[ "$(q "select count(*) from public.messages where conversation_id = '$CV'")" = "$N41" ] || fail "words went with a decline the call did not make"
+echo "ok  a pro declines a request in two tabs at the same moment, once with words: the second waits, finds it closed and sends no words (0084)"

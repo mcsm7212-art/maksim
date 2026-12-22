@@ -94,15 +94,21 @@ grant execute on function public.set_invoice_reminders(uuid, boolean) to authent
 -- Paid invoices of a pro by the day they were marked paid ("Paid in the last 7 days" on Today).
 create index if not exists invoices_pro_paid on public.invoices (pro_id, paid_at desc) where status = 'paid';
 
--- What the pro's own invoices add up to, counted in the database (Codex Part 7 review 2): a list on a page stops at
--- 1,000 rows, a sum must not. Owed: sent and not paid or voided (the ones the client says they paid included, until the
--- pro marks them paid); paid in the last 7 and 30 days, by the day the pro marked them paid. A company's invoices are its
--- office's to follow. Read with the pro's own rights (only their invoices are seen).
+-- What the pro's own invoices add up to, counted in the database (Codex Part 7 reviews 2 and 3): a list on a page stops
+-- at 1,000 rows, a sum must not. Owed: sent and not paid or voided (the ones the client says they paid included, until
+-- the pro marks them paid). Overdue: the owed ones past their due day, by the rule of the pages (overdueDays): Bay Area
+-- days, a week after it was sent for one due on arrival, and not the ones the client says they paid. Paid in the last 7
+-- and 30 days, by the day the pro marked them paid. A company's invoices are its office's to follow. Read with the pro's
+-- own rights (only their invoices are seen).
 create or replace function public.my_invoice_totals() returns jsonb
 language sql stable security invoker set search_path = public as $$
   select jsonb_build_object(
     'owed', coalesce(sum(total) filter (where status = 'sent'), 0),
     'owed_n', count(*) filter (where status = 'sent'),
+    'late', coalesce(sum(total) filter (where status = 'sent' and client_paid_at is null and (issued_at at time zone 'America/Los_Angeles')::date
+      + case when coalesce(due_days, 0) > 0 then due_days else 7 end < (now() at time zone 'America/Los_Angeles')::date), 0),
+    'late_n', count(*) filter (where status = 'sent' and client_paid_at is null and (issued_at at time zone 'America/Los_Angeles')::date
+      + case when coalesce(due_days, 0) > 0 then due_days else 7 end < (now() at time zone 'America/Los_Angeles')::date),
     'paid7', coalesce(sum(total) filter (where status = 'paid' and paid_at >= now() - interval '7 days'), 0),
     'paid7_n', count(*) filter (where status = 'paid' and paid_at >= now() - interval '7 days'),
     'paid30', coalesce(sum(total) filter (where status = 'paid' and paid_at >= now() - interval '30 days'), 0))

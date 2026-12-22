@@ -37,7 +37,7 @@ export default async function InvoicesPage() {
     sb.rpc('my_invoice_totals'),
   ]);
   const data = [...(sent ?? []), ...(draft ?? []), ...(closed ?? [])];
-  const tot = totals && typeof totals === 'object' ? (totals as { owed: number | string; owed_n: number; paid7: number | string; paid30: number | string }) : null;
+  const tot = totals && typeof totals === 'object' ? (totals as { owed: number | string; owed_n: number; late?: number | string; late_n?: number; paid7: number | string; paid30: number | string }) : null;
   const hide = await moneyHidden();
   const today = pacificToday();
   const all = ((data ?? []) as any[]).map((v) => ({ ...v, total: Number(v.total), late: overdueDays(v, today),
@@ -54,6 +54,7 @@ export default async function InvoicesPage() {
   const owed = tot ? Number(tot.owed) : sum(unpaid); const owedN = tot ? Number(tot.owed_n) : unpaid.length;
   const paid7 = tot ? Number(tot.paid7) : sum(since(7)); const paid30 = tot ? Number(tot.paid30) : sum(since(30));
   const late = unpaid.filter((v) => v.late > 0 && !v.client_paid_at);
+  const lateSum = tot?.late != null ? Number(tot.late) : sum(late); const lateN = tot?.late_n != null ? Number(tot.late_n) : late.length;
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
       <div className="eyebrow"><Link href="/account">{tr('Today')}</Link> · {tr('My invoices')}</div>
@@ -62,12 +63,14 @@ export default async function InvoicesPage() {
 
       <div className="money-sum">
         <div className="money-fig"><span className="money-k">{tr('Owed to you')}</span><b className="num">{amt(owed)}</b><span className="mu sm">{owedN ? nForm(owedN, lang, FORMS.invoices) : tr('nothing unpaid')}</span></div>
-        <div className="money-fig"><span className="money-k">{tr('Overdue')}</span><b className="num">{amt(sum(late))}</b><span className="mu sm">{late.length ? nForm(late.length, lang, FORMS.invoices) : tr('none')}</span></div>
+        <div className="money-fig"><span className="money-k">{tr('Overdue')}</span><b className="num">{amt(lateSum)}</b><span className="mu sm">{lateN ? nForm(lateN, lang, FORMS.invoices) : tr('none')}</span></div>
         <div className="money-fig"><span className="money-k">{tr('Paid in the last 7 days')}</span><b className="num">{amt(paid7)}</b><span className="mu sm">{tr('30 days')}: {amt(paid30)}</span></div>
       </div>
 
       <h2 className="inv-h">{tr('Waiting for payment')} <span className="mu sm">({owedN})</span></h2>
       {unpaid.length ? <InvList xs={unpaid} tr={tr} lang={lang} today={today} hide={hide} /> : <p className="mu sm">{tr('No unpaid invoices.')}</p>}
+      {/* the list shows the oldest 1,000; the sums above count them all */}
+      {owedN > unpaid.length && unpaid.length > 0 && <p className="mu xs">{tr('Shown: the {n} oldest. Mark the paid ones paid to see the rest here.', { n: unpaid.length })}</p>}
 
       {drafts.length > 0 && <><h2 className="inv-h">{tr('Drafts, not sent')} <span className="mu sm">({drafts.length})</span></h2>
         <InvList xs={drafts} tr={tr} lang={lang} today={today} hide={hide} /></>}
