@@ -37,3 +37,8 @@ export const cents = (n: number) => Math.sign(n) * Math.round(Math.abs(n) * 100 
 
 /** "$1,250.00" on every page and in every language (es and ru pages show dollars the US way too). */
 export const usd = (n: number) => (n < 0 ? '−$' : '$') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** A sum as people say it: "$1,050", with cents only when there are some ("$1,050.50"), for totals on Today. */
+export const usdShort = (n: number) => { const c = cents(n); return (c < 0 ? '−$' : '$') + Math.abs(c).toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(c) ? 0 : 2, maximumFractionDigits: 2 }); };
+/** In place of an amount when the pro hid the amounts on their pages (someone next to them sees the phone). */
+export const HIDDEN_AMOUNT = '$ •••';

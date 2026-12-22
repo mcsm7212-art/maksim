@@ -5725,4 +5725,56 @@ select pg_temp.ok(:'w82_ids' = '40000000-0000-0000-0000-000000d82011' and :w82_s
   and not has_function_privilege('anon', 'public.pro_waiting_chats()', 'EXECUTE')
   and not has_function_privilege('anon', 'public.pro_chat_badge()', 'EXECUTE'),
   'Today: a client waits when they spoke last (a quote answers too); friend chats, blocked people, automatic messages and other pros'' chats do not count; the Messages tab counts each chat once; an order''s "#rate" notice is read with it (0082)');
+-- Money owed (0083): the pro sends a reminder now (one a day, five in all, only while the invoice waits for payment) and
+-- switches the automatic ones off; only whoever bills the job can; the reminder job skips an invoice whose reminders are off.
+set session_replication_role = replica;
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000d83001', 'd83001@x'), ('00000000-0000-0000-0000-000000d83002', 'd83002@x'), ('00000000-0000-0000-0000-000000d83003', 'd83003@x');
+insert into public.profiles (id, full_name) values ('00000000-0000-0000-0000-000000d83001', 'Pro D83'), ('00000000-0000-0000-0000-000000d83002', 'Cara Client'), ('00000000-0000-0000-0000-000000d83003', 'Sam Stranger');
+insert into public.pros (id, slug, display_name, trade, status, license_status, accepting) values ('00000000-0000-0000-0000-000000d83001', 'pro-d83001', 'Pro D83', 'plumbing', 'verified', 'none', true);
+insert into public.bookings (id, client_id, pro_id, starts_at, status) values ('70000000-0000-0000-0000-000000d83011', '00000000-0000-0000-0000-000000d83002', '00000000-0000-0000-0000-000000d83001', now() - interval '25 days', 'done');
+insert into public.invoices (id, number, booking_id, pro_id, client_id, created_by, items, subtotal, total, status, issued_at, due_days, reminders, reminded_at, auto_remind, extra) values
+  ('50000000-0000-0000-0000-000000d83021', 'NF-D83A', '70000000-0000-0000-0000-000000d83011', '00000000-0000-0000-0000-000000d83001', '00000000-0000-0000-0000-000000d83002', '00000000-0000-0000-0000-000000d83001', '[{"kind":"labor","description":"Labor","qty":1,"price":380}]', 380, 380, 'sent', now() - interval '20 days', 7, 2, now() - interval '3 days', true, false),
+  ('50000000-0000-0000-0000-000000d83022', 'NF-D83B', '70000000-0000-0000-0000-000000d83011', '00000000-0000-0000-0000-000000d83001', '00000000-0000-0000-0000-000000d83002', '00000000-0000-0000-0000-000000d83001', '[{"kind":"labor","description":"Labor","qty":1,"price":90}]', 90, 90, 'sent', now() - interval '2 hours', 0, 0, null, true, true),
+  ('50000000-0000-0000-0000-000000d83023', 'NF-D83C', '70000000-0000-0000-0000-000000d83011', '00000000-0000-0000-0000-000000d83001', '00000000-0000-0000-0000-000000d83002', '00000000-0000-0000-0000-000000d83001', '[{"kind":"labor","description":"Labor","qty":1,"price":50}]', 50, 50, 'paid', now() - interval '9 days', 7, 0, null, true, true),
+  ('50000000-0000-0000-0000-000000d83024', 'NF-D83D', '70000000-0000-0000-0000-000000d83011', '00000000-0000-0000-0000-000000d83001', '00000000-0000-0000-0000-000000d83002', '00000000-0000-0000-0000-000000d83001', '[{"kind":"labor","description":"Labor","qty":1,"price":70}]', 70, 70, 'sent', now() - interval '30 days', 0, 0, null, true, true),
+  ('50000000-0000-0000-0000-000000d83025', 'NF-D83E', '70000000-0000-0000-0000-000000d83011', '00000000-0000-0000-0000-000000d83001', '00000000-0000-0000-0000-000000d83002', '00000000-0000-0000-0000-000000d83001', '[{"kind":"labor","description":"Labor","qty":1,"price":60}]', 60, 60, 'sent', now() - interval '40 days', 0, 5, now() - interval '5 days', true, true);
+set session_replication_role = origin;
+create temp table m83 as select coalesce(max(id), 0) as id from public.notifications;
+grant select on m83 to authenticated, anon;
+-- a stranger and the client cannot remind or switch reminders
+select pg_temp.act('00000000-0000-0000-0000-000000d83003');
+do $$ begin perform public.remind_invoice('50000000-0000-0000-0000-000000d83021'); raise exception 'FAIL: a stranger reminded the client';
+  exception when insufficient_privilege then null; end $$;
+do $$ begin perform public.set_invoice_reminders('50000000-0000-0000-0000-000000d83021', false); raise exception 'FAIL: a stranger switched reminders off';
+  exception when insufficient_privilege then null; end $$;
+select pg_temp.act('00000000-0000-0000-0000-000000d83002');
+do $$ begin perform public.remind_invoice('50000000-0000-0000-0000-000000d83021'); raise exception 'FAIL: the client reminded themselves';
+  exception when insufficient_privilege then null; end $$;
+-- the pro: a reminder now on the overdue invoice; not twice in a day, not for a fresh, a paid or a sixth one
+select pg_temp.act('00000000-0000-0000-0000-000000d83001');
+select public.remind_invoice('50000000-0000-0000-0000-000000d83021') is not null as sent \gset r83_
+do $$ begin perform public.remind_invoice('50000000-0000-0000-0000-000000d83021'); raise exception 'FAIL: two reminders in a day';
+  exception when others then if sqlerrm not like 'too soon%' then raise; end if; end $$;
+do $$ begin perform public.remind_invoice('50000000-0000-0000-0000-000000d83022'); raise exception 'FAIL: a reminder hours after the invoice went out';
+  exception when others then if sqlerrm not like 'too soon%' then raise; end if; end $$;
+do $$ begin perform public.remind_invoice('50000000-0000-0000-0000-000000d83023'); raise exception 'FAIL: a reminder about a paid invoice';
+  exception when others then if sqlerrm not like 'not waiting%' then raise; end if; end $$;
+do $$ begin perform public.remind_invoice('50000000-0000-0000-0000-000000d83025'); raise exception 'FAIL: a sixth reminder';
+  exception when others then if sqlerrm not like 'too many%' then raise; end if; end $$;
+-- automatic reminders off for one invoice; the paid one cannot be switched
+select public.set_invoice_reminders('50000000-0000-0000-0000-000000d83024', false) = false as off \gset r83_
+do $$ begin perform public.set_invoice_reminders('50000000-0000-0000-0000-000000d83023', false); raise exception 'FAIL: switched reminders of a paid invoice';
+  exception when others then if sqlerrm not like 'not waiting%' then raise; end if; end $$;
+select pg_temp.act(null); reset role;
+select public.invoice_reminders();
+select pg_temp.ok(:'r83_sent'::boolean and :'r83_off'::boolean
+  and (select reminders = 3 and reminded_at > now() - interval '1 minute' from public.invoices where id = '50000000-0000-0000-0000-000000d83021')
+  and (select count(*) = 1 from public.notifications where id > (select id from m83) and user_id = '00000000-0000-0000-0000-000000d83002' and link = '/invoice/50000000-0000-0000-0000-000000d83021'
+         and body = 'Reminder: invoice NF-D83A from Pro D83 ($380.00) is waiting for payment.')
+  and (select reminders = 0 and not auto_remind from public.invoices where id = '50000000-0000-0000-0000-000000d83024')
+  and (select count(*) = 0 from public.notifications where id > (select id from m83) and link = '/invoice/50000000-0000-0000-0000-000000d83024')
+  and (select reminders = 5 from public.invoices where id = '50000000-0000-0000-0000-000000d83025')
+  and not has_function_privilege('anon', 'public.remind_invoice(uuid)', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.set_invoice_reminders(uuid, boolean)', 'EXECUTE'),
+  'Money: the pro reminds now (one a day, five in all, not for a paid invoice) and switches automatic reminders off, which the reminder job then skips; strangers and the client cannot (0083)');
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

@@ -1,10 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
 import ActionForm from './ActionForm';
+import MoneyCard from './MoneyCard';
 import { setStatus } from '@/app/account/actions';
 import { serviceById } from '@/lib/catalog';
 import { FORMS, nForm, svcName, type Lang, type T } from '@/lib/i18n-core';
-import { usd } from '@/lib/money';
+import { HIDDEN_AMOUNT, usd } from '@/lib/money';
 import { requestClosing } from '@/lib/orders';
 import { proToday, type TodayJob } from '@/lib/pro-today';
 import { slotLabel } from '@/lib/time';
@@ -20,8 +21,9 @@ const first = (name: string | null | undefined) => String(name ?? '').trim().spl
  * the lists themselves, so they match the tabs: requests to confirm are the Requests tab's, and waiting clients are the
  * chats where the client spoke last (pro_waiting_chats, also behind the Messages tab).
  */
-export default async function ProToday({ uid, tr, lang, newPro }: { uid: string; tr: T; lang: Lang; newPro: boolean }) {
+export default async function ProToday({ uid, tr, lang, newPro, hide }: { uid: string; tr: T; lang: Lang; newPro: boolean; hide: boolean }) {
   const d = await proToday(uid);
+  const amt = (n: number) => (hide ? HIDDEN_AMOUNT : usd(n));
   const job = (j: { service_id: string | null; title?: string | null }) => j.title || svcName(serviceById(j.service_id ?? ''), lang) || tr('Estimate visit');
   const when = (iso: string | null) => (iso ? slotLabel(iso, tr).join(' · ') : tr('Time to be agreed'));
 
@@ -38,16 +40,18 @@ export default async function ProToday({ uid, tr, lang, newPro }: { uid: string;
       hot: Date.now() - new Date(w.since).getTime() > 36e5,
       text: <>{tr('{name} is waiting for your reply', { name: first(w.client_name) || tr('A client') })}</>,
       note: `${tr('waiting {t}', { t: waitFor(w.since, tr) })}${w.quiet ? ` · 🔕 ${tr('while paused')}` : ''}` })) },
-    { id: 'overdue', lines: d.overdue.map((v) => ({ key: v.id, href: `/invoice/${v.id}`, kind: tr('Invoice'), hot: true,
-      text: <>{tr('Invoice')} {v.number} · {usd(v.total)}</>, note: nForm(v.late, lang, FORMS.late) })) },
+    // what the reminders did so far, so the pro decides whether to remind now (on the invoice's page)
+    { id: 'overdue', lines: d.overdue.map((v) => ({ key: v.id, href: `/invoice/${v.id}#reminders`, kind: tr('Invoice'), hot: true,
+      text: <>{tr('Invoice')} {v.number} · {amt(v.total)}{first(v.client) && ` · ${first(v.client)}`}</>,
+      note: `${nForm(v.late, lang, FORMS.late)} · ${v.auto_remind === false ? `🔕 ${tr('reminders off')}` : v.reminders ? nForm(v.reminders, lang, FORMS.reminders) : tr('no reminder sent yet')}` })) },
     { id: 'claimed', lines: d.claimed.map((v) => ({ key: v.id, href: `/invoice/${v.id}`, kind: tr('Invoice'), hot: true,
-      text: <>{tr('Invoice')} {v.number} · {usd(v.total)}: {tr('the client says it is paid')}</>, note: tr('Check and mark it paid') })) },
+      text: <>{tr('Invoice')} {v.number} · {amt(v.total)}: {tr('the client says it is paid')}</>, note: tr('Check and mark it paid') })) },
     { id: 'invoice', more: ['/orders', 'All requests'], lines: d.toInvoice.map((b: any) => ({ key: b.id, href: `/orders/${b.id}#invoice`, kind: tr('To invoice'),
       text: <><b>{job({ service_id: b.service_id, title: b.quote?.title })}</b> · {tr('done')} {slotLabel(b.done_at, tr)[0]}</>, note: tr('Create invoice') })) },
     { id: 'reviews', more: ['/account/reviews', 'All reviews'], lines: d.reviews.map((r: any) => ({ key: r.id, href: `/account/reviews#r-${r.id}`, kind: tr('Review'),
       text: <>{tr('Review from {name}', { name: first(r.author_name) || tr('a client') })}{r.overall ? ` · ${'★'.repeat(Math.round(r.overall))}` : ''}</>, note: tr('Reply') })) },
     { id: 'quotes', more: ['/messages', 'All messages'], lines: d.quotes.map((q) => ({ key: q.id, href: `/messages/${q.conversation_id}`, kind: tr('Quote'),
-      text: <>“{q.title}” · {usd(q.total)}</>, note: tr('no answer yet · {t}', { t: waitFor(q.created_at, tr) }) })) },
+      text: <>“{q.title}” · {amt(q.total)}</>, note: tr('no answer yet · {t}', { t: waitFor(q.created_at, tr) }) })) },
   ];
   const total = groups.reduce((n, g) => n + g.lines.length, 0);
   const cur = d.current;
@@ -72,6 +76,7 @@ export default async function ProToday({ uid, tr, lang, newPro }: { uid: string;
           <Link href={newPro ? '#first-steps' : '/account/calendar'}>{tr(newPro ? 'First steps' : 'See your visits')} →</Link></p>}
     </section>
 
+    {(d.visits.length > 0 || (cur && d.next) || d.unpaid.length > 0 || d.paid7.count > 0) && <div className="today-side">
     {(d.visits.length > 0 || (cur && d.next)) && <section className="card today-visits" aria-labelledby="visits-h">
       <h2 id="visits-h" className="do-h">{tr('Visits today')} <span className="mu sm">({d.todayCount})</span></h2>
       {d.visits.length > 0 && <ul className="today-list">{d.visits.slice(0, SHOW).map((v) => (
@@ -80,6 +85,8 @@ export default async function ProToday({ uid, tr, lang, newPro }: { uid: string;
       {d.visits.length > SHOW && <Link className="sm" href="/account/calendar">{tr('See all ({n})', { n: d.visits.length })} →</Link>}
       {d.next && <Link className="today-next" href={`/orders/${d.next.id}`}>{tr('Next visit')}: <b>{when(d.next.starts_at)}</b> · {job(d.next)}</Link>}
     </section>}
+    <MoneyCard d={d} tr={tr} lang={lang} hide={hide} />
+    </div>}
     </div>
   </>;
 }

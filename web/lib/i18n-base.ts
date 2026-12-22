@@ -35,6 +35,11 @@ export const FORMS = {
   liked: { en: ['👥 Liked by {n} client with picks like yours', '👥 Liked by {n} clients with picks like yours'], es: ['👥 Le gusta a {n} cliente con elecciones como las suyas', '👥 Les gusta a {n} clientes con elecciones como las suyas'], ru: ['👥 Нравится {n} клиенту с похожим выбором', '👥 Нравится {n} клиентам с похожим выбором', '👥 Нравится {n} клиентам с похожим выбором'] },
   // An unpaid invoice past its due day (the pro's account page and job page).
   late: { en: ['Overdue by {n} day', 'Overdue by {n} days'], es: ['Vencida hace {n} día', 'Vencida hace {n} días'], ru: ['Просрочен на {n} день', 'Просрочен на {n} дня', 'Просрочен на {n} дней'] },
+  // The oldest of several overdue invoices (Money on Today): "the oldest by 13 days".
+  lateOld: { en: ['the oldest by {n} day', 'the oldest by {n} days'], es: ['la más antigua, hace {n} día', 'la más antigua, hace {n} días'], ru: ['самый старый — на {n} день', 'самый старый — на {n} дня', 'самый старый — на {n} дней'] },
+  invoices: { en: ['{n} invoice', '{n} invoices'], es: ['{n} factura', '{n} facturas'], ru: ['{n} счёт', '{n} счёта', '{n} счетов'] },
+  // Reminders about an unpaid invoice that went out to the client (automatic ones and the pro's "Remind now").
+  reminders: { en: ['{n} reminder sent', '{n} reminders sent'], es: ['{n} recordatorio enviado', '{n} recordatorios enviados'], ru: ['отправлено напоминаний: {n}', 'отправлено напоминаний: {n}', 'отправлено напоминаний: {n}'] },
   pros: { en: ['{n} pro', '{n} pros'], es: ['{n} profesional', '{n} profesionales'], ru: ['{n} мастер', '{n} мастера', '{n} мастеров'] },
   // Unread messages and quotes in one chat of the chat list.
   fresh: { en: ['{n} new', '{n} new'], es: ['{n} nuevo', '{n} nuevos'], ru: ['{n} новое', '{n} новых', '{n} новых'] },

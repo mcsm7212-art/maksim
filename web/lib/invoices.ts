@@ -101,3 +101,30 @@ export function invoiceWords(inv: InvState, today: string, lang: Lang, tr: T): s
 
 /** How the client says they paid (I've paid), as the database stores it. */
 export const PAID_HOW: [string, string][] = [['zelle', 'Zelle'], ['venmo', 'Venmo'], ['cash', 'Cash'], ['check', 'Paper check'], ['card', 'Card'], ['transfer', 'Bank transfer'], ['other', 'Other']];
+
+type RemState = { status: string; issued_at?: string | null; due_days?: number | null; client_paid_at?: string | null;
+  reminders?: number | null; reminded_at?: string | null; auto_remind?: boolean | null };
+/** The reminders of an unpaid invoice as its sender sees them, by the database's rules (invoice_reminders and
+ *  remind_invoice, 0083): what went out, what goes out next on its own, and whether "Remind now" can go now (one a day,
+ *  five in all). `words` turns a moment into a day in the reader's language, `clock` into a time and day ("9:15 PM
+ *  tomorrow"). Null when nothing is waited for. */
+export function reminderPlan(inv: RemState, tr: T, words: (iso: string) => string, clock: (iso: string) => string, now: number = Date.now()):
+  { text: string; can: boolean; why: string | null } | null {
+  if (inv.status !== 'sent' || inv.client_paid_at || !inv.issued_at) return null;
+  const n = Number(inv.reminders ?? 0); const auto = inv.auto_remind !== false;
+  const last = inv.reminded_at ?? null;
+  // the next automatic one: on the due day (a week after it was sent, for an invoice due on receipt), then a week later
+  const nextMs = !auto || n >= 2 ? null
+    : n === 0 ? new Date(inv.issued_at).getTime() + (inv.due_days && inv.due_days > 0 ? inv.due_days : 7) * 864e5
+    : new Date(last ?? inv.issued_at).getTime() + 7 * 864e5;
+  const next = nextMs == null ? '' : nextMs <= now ? tr('The next automatic one goes out soon.') : tr('The next automatic one goes out on {d}.', { d: words(new Date(nextMs).toISOString()) });
+  const sent = n > 0 ? (last ? tr('{n} sent, the last on {d}.', { n, d: words(last) }) : tr('{n} sent.', { n })) : tr('None sent yet.');
+  const text = !auto ? `${tr('Automatic reminders are off.')} ${sent}`
+    : n >= 2 ? `${sent} ${tr('No more automatic ones: two at most.')}`
+    : `${sent} ${next}`;
+  const after = new Date(last ?? inv.issued_at).getTime() + 864e5;
+  const can = n < 5 && after <= now;
+  const why = can ? null : n >= 5 ? tr('Five reminders went out. Write to the client in the job’s chat instead.')
+    : tr('One reminder a day: the next one can go out after {d}.', { d: clock(new Date(after).toISOString()) });
+  return { text, can, why };
+}

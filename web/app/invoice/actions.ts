@@ -150,3 +150,24 @@ export async function clientPaid(f: FormData) {
   if (error) redirect(`/invoice/${id}?err=${error.message.includes('not waiting') ? 'stale' : 'failed'}`);
   redirect(`/invoice/${id}?ok=told`);
 }
+
+/** "Remind now": the client gets a short note about the unpaid invoice now (database remind_invoice, 0083: one a day,
+ *  five in all, only while the invoice waits for payment). */
+export async function remindNow(f: FormData) {
+  const me = await getMe(); const id = String(f.get('id') ?? '');
+  if (!me) redirect(`/login?next=${encodeURIComponent(`/invoice/${id}`)}`);
+  const { error } = await (await supabaseServer()).rpc('remind_invoice', { inv: id });
+  revalidatePath(`/invoice/${id}`); revalidatePath('/account'); revalidatePath('/account/invoices');
+  if (error) redirect(`/invoice/${id}?err=${remindError(error.message)}`);
+  redirect(`/invoice/${id}?ok=reminded`);
+}
+/** Automatic reminders off (a payment plan, a client who is a friend) or on again, for one invoice. */
+export async function setAutoRemind(f: FormData) {
+  const me = await getMe(); const id = String(f.get('id') ?? ''); const on = f.get('on') === '1';
+  if (!me) redirect(`/login?next=${encodeURIComponent(`/invoice/${id}`)}`);
+  const { error } = await (await supabaseServer()).rpc('set_invoice_reminders', { inv: id, auto: on });
+  revalidatePath(`/invoice/${id}`); revalidatePath('/account'); revalidatePath('/account/invoices');
+  if (error) redirect(`/invoice/${id}?err=${remindError(error.message)}`);
+  redirect(`/invoice/${id}?ok=${on ? 'auto-on' : 'auto-off'}`);
+}
+const remindError = (m: string) => (m.includes('too soon') ? 'soon' : m.includes('too many') ? 'many' : m.includes('not waiting') ? 'stale' : m.includes('permission denied') ? 'denied' : 'failed');

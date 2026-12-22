@@ -1,5 +1,6 @@
 'use server';
 import { revalidatePath } from 'next/cache';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { namesMatch } from '@/lib/names';
@@ -247,4 +248,12 @@ export async function setEmailNotify(_p: S, f: FormData): Promise<S> {
   if (error) return { error: AGAIN };
   revalidatePath('/account');
   return { ok: 'ok' };
+}
+
+/** "Hide amounts" / "Show amounts" on the pro's money pages: kept on this device for a year (cookie nf_hide_money). */
+export async function setMoneyView(f: FormData) {
+  const c = await cookies();
+  if (s(f, 'hide') === '1') c.set('nf_hide_money', '1', { path: '/', maxAge: 31536000, sameSite: 'lax' });
+  else c.delete('nf_hide_money');
+  revalidatePath('/account'); revalidatePath('/account/invoices');
 }

@@ -7,13 +7,13 @@ import { getLang, getT } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { dateLabel, dayWords, momentDayWords } from '@/lib/time';
+import { dateLabel, dayWords, inlineSlot, momentDayWords } from '@/lib/time';
 import { claimsLicense, cslbNo } from '@/lib/claims';
-import { dueDay, KIND_LABEL, lineCents, PAID_HOW, type InvKind } from '@/lib/invoices';
+import { dueDay, KIND_LABEL, lineCents, PAID_HOW, reminderPlan, type InvKind } from '@/lib/invoices';
 import { usd } from '@/lib/money';
 import PrintButton from '@/components/PrintButton';
 import ConfirmStep from '@/components/ConfirmStep';
-import { clientPaid, markPaid, sendInvoice, voidInvoice } from '../actions';
+import { clientPaid, markPaid, remindNow, sendInvoice, setAutoRemind, voidInvoice } from '../actions';
 
 export async function generateMetadata() { return { title: makeT(await getLang())('Invoice') }; }
 const STATUS_COLOR: Record<string, string> = { draft: 'n', sent: 'p', paid: 'ok', void: 'e' };
@@ -23,6 +23,13 @@ const ERR: Record<string, string> = {
   failed: 'The invoice was not changed. Please try again.',
   denied: 'You cannot bill this job.',
   agreed: 'The agreed price of the job changed while this page was open. Check the lines against the new price, then send again.',
+  soon: 'A reminder went out less than a day ago. One reminder a day at most.',
+  many: 'Five reminders went out already. Write to the client in the job’s chat instead.',
+};
+const OK: Record<string, string> = {
+  reminded: 'Reminder sent to the client.',
+  'auto-off': 'Automatic reminders are off for this invoice.',
+  'auto-on': 'Automatic reminders are on again for this invoice.',
 };
 
 export default async function InvoicePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ err?: string; ok?: string }> }) {
@@ -89,11 +96,14 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const moved = written !== undefined && written !== agreed;
   const paidHow = PAID_HOW.find(([k]) => k === i.client_paid_how)?.[1];
   const ask = conv?.id ? `/messages/${conv.id}?inv=${i.id}` : '/messages';
+  // Reminders about the unpaid invoice, for whoever bills the job: what went out, what goes next, "Remind now" (0083).
+  const rem = isClient ? null : reminderPlan(i, tr, (iso) => momentDayWords(iso, lang), (iso) => inlineSlot(iso, tr, lang));
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
       <div className="noprint eyebrow"><Link href={`/orders/${i.booking_id}`}>{tr('Order')}</Link> · {tr('Invoice')}</div>
       {err && <div className="note noprint" role="alert" style={{ marginTop: 10 }}>⚠ {tr(ERR[err] ?? ERR.failed)}</div>}
       {ok === 'told' && <div className="note noprint" role="status" style={{ marginTop: 10 }}>✓ {tr('The pro was told that you paid. They mark the invoice paid when the money arrives.')}</div>}
+      {ok && OK[ok] && !isClient && <div className="note noprint" role="status" style={{ marginTop: 10 }}>✓ {tr(OK[ok])}</div>}
       <div className="card formcard inv" style={{ marginTop: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
           <div>
@@ -154,6 +164,17 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
         {/* "pay the pro directly" only where money is still asked: a void or paid invoice says no payment is due */}
         <div className="mu xs">{['draft', 'sent'].includes(i.status) ? tr('Booked through NovaFides Marketplace. NovaFides does not take payments; pay the pro directly as shown above.') : tr('Booked through NovaFides Marketplace. NovaFides does not take payments.')}</div>
       </div>
+      {rem && <div className="card inv-rem noprint" id="reminders">
+        <b>{tr('Reminders to the client')}</b>
+        <p className="sm" style={{ margin: 0 }}>{rem.text}</p>
+        <div className="chips">
+          {rem.can ? <ConfirmStep key={`remind-${i.id}-${i.reminders ?? 0}`} action={remindNow} fields={{ id: i.id }} className="btn ghost sm" label={`🔔 ${tr('Remind now')}`}
+            ask={tr('Send the client a reminder about invoice {n} now?', { n: i.number })} note={tr('They get a short note with a link to this invoice. One reminder a day at most.')} yes={tr('Yes, remind')} />
+            : <span className="mu sm">{rem.why}</span>}
+          <form action={setAutoRemind}><input type="hidden" name="id" value={i.id} /><input type="hidden" name="on" value={i.auto_remind === false ? '1' : '0'} />
+            <button className="btn ghost sm">{tr(i.auto_remind === false ? 'Turn on automatic reminders' : 'Turn off automatic reminders')}</button></form>
+        </div>
+      </div>}
       <div className="chips noprint" style={{ marginTop: 14 }}>
         <PrintButton label={tr('Print / save as PDF')} />
         {!isClient && i.status === 'draft' && <><Link className="btn ghost" href={`/invoice/new?edit=${i.id}`}>{tr('Edit')}</Link>

@@ -28,6 +28,7 @@ import { getLang, titled } from '@/lib/i18n';
 import { makeT, svcName, type Lang, type T } from '@/lib/i18n-core';
 import { navKind, workKind } from '@/lib/mode';
 import { addPhotos, answerSwap, deletePhoto, hideJobPhotos, setEmailNotify, setStatus, setUrgent } from './actions';
+import { moneyHidden } from '@/lib/money-view';
 
 export const generateMetadata = titled('My account');
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -112,7 +113,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
 
       {me.pro && <>
         <DeskTop row={proRow} tr={tr} lang={lang} />
-        <ProToday uid={me.id} tr={tr} lang={lang} newPro={newPro} />
+        <ProToday uid={me.id} tr={tr} lang={lang} newPro={newPro} hide={await moneyHidden()} />
         {/* a new pro: the first steps right under Today; later they sit lower (each card shows only while it is needed) */}
         {newPro && <div id="first-steps"><ProChecks row={proRow} slug={me.pro.slug} photos={(portfolio ?? []).length} doneJobs={doneCount ?? 0} tr={tr} lang={lang} /></div>}
         <ProDesk me={{ id: me.id, pro: { slug: me.pro.slug } }} row={proRow} tr={tr} after={<>

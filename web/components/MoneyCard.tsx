@@ -1,0 +1,39 @@
+import Link from 'next/link';
+import MoneyToggle from './MoneyToggle';
+import { FORMS, nForm, type Lang, type T } from '@/lib/i18n-core';
+import { HIDDEN_AMOUNT, usdShort } from '@/lib/money';
+import type { Today } from '@/lib/pro-today';
+
+/**
+ * Money on Today: what clients owe the pro (every sent invoice not marked paid), the overdue part in words with the
+ * oldest one's days (never by colour alone), and what the pro marked paid in the last 7 days. Each figure opens the
+ * invoices; "Hide amounts" hides the sums on this device. NovaFides takes no payments: these are the pro's own records.
+ */
+export default function MoneyCard({ d, tr, lang, hide }: { d: Today; tr: T; lang: Lang; hide: boolean }) {
+  if (!d.unpaid.length && !d.paid7.count) return null;
+  const amt = (n: number) => (hide ? HIDDEN_AMOUNT : usdShort(n));
+  const late = d.overdue; const oldest = late[0];
+  const lateSum = late.reduce((n, v) => n + v.total, 0);
+  return (
+    <section className="card money-card" aria-labelledby="money-h">
+      <div className="money-top"><h2 id="money-h" className="do-h">{tr('Money')}</h2><MoneyToggle hidden={hide} tr={tr} /></div>
+      <Link className="money-fig" href="/account/invoices">
+        <span className="money-k">{tr('Owed to you')}</span>
+        <b className="num">{amt(d.owed)}</b>
+        <span className="mu sm">{d.unpaid.length ? nForm(d.unpaid.length, lang, FORMS.invoices) : tr('nothing unpaid')}</span>
+      </Link>
+      {/* overdue in words (not by colour alone): one invoice by its number, several with the oldest one's days */}
+      {oldest && <Link className="money-late" href={late.length === 1 ? `/invoice/${oldest.id}` : '/account/invoices'}>
+        ⚠ {late.length === 1
+          ? <><b>{nForm(oldest.late, lang, FORMS.late)}</b>: {tr('Invoice')} {oldest.number} · {amt(lateSum)}</>
+          : <><b>{tr('Overdue')}</b>: {nForm(late.length, lang, FORMS.invoices)} · {amt(lateSum)} · {nForm(oldest.late, lang, FORMS.lateOld)}</>}
+      </Link>}
+      <Link className="money-fig" href="/account/invoices#paid">
+        <span className="money-k">{tr('Paid in the last 7 days')}</span>
+        <b className="num">{amt(d.paid7.total)}</b>
+        <span className="mu sm">{d.paid7.count ? tr('marked paid by you: {n}', { n: d.paid7.count }) : tr('none marked paid')}</span>
+      </Link>
+      <Link className="money-all" href="/account/invoices">{tr('All invoices')} →</Link>
+    </section>
+  );
+}

@@ -102,6 +102,7 @@ export default async function ProDesk({ me, row, tr, after }: { me: { id: string
       {/* everything else is one tap away */}
       <nav className="desk-links mu sm" aria-label={tr('More')}>
         <Link className="di-link" href="/account/reviews"><Di n="reviews" size={40} />{tr('My reviews')}</Link>
+        <Link className="di-link" href="/account/invoices"><Di n="orders" size={40} />{tr('My invoices')}</Link>
         <Link className="di-link" href="/account/clients"><Di n="friends" size={40} />{tr('My clients')}</Link>
         <Link className="di-link" href="/friends"><Di n="friends" size={40} />{tr('My pro friends')}{friendNews > 0 && <span className="friend-news" title={tr('New from your pro friends')}><i className="dot-live" aria-hidden /> {friendNews}</span>}</Link>
         <Link className="di-link" href="/account/contact"><Di n="profile" size={40} />{tr('How clients reach you')}</Link>
