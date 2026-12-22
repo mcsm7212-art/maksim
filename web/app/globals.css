@@ -2087,3 +2087,42 @@ main:focus{outline:none}
 @media (max-width:760px){body:has(.composer textarea:focus) .bnav{display:none}body:has(.composer textarea:focus) .composer{bottom:var(--kb,0px)}}
 /* A printed chat: the messages and quotes only, no buttons, boxes or menus. */
 @media print{.chat-page :is(button,.btn,textarea,input,select,details,.composer,.newmsg,.qstep,.confirmstep),.bnav{display:none!important}.chat-page .card{break-inside:avoid}}
+/* Part 7, package 2: the pro's Today on one screen (components/ProToday.tsx) */
+.today-head{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;margin:0 0 12px}
+.today-head h1{margin:0;font-size:clamp(26px,6vw,34px);line-height:1.1}
+.now-job{margin-bottom:12px;padding:16px 18px;border-width:1.5px;border-color:var(--cu);display:flex;flex-direction:column;gap:6px}
+.now-job.s-in_progress,.now-job.s-on_the_way{background:linear-gradient(100deg,color-mix(in srgb,var(--cu) 14%,transparent),transparent 70%),var(--card)}
+.now-top{display:flex;justify-content:space-between;gap:4px 10px;flex-wrap:wrap;font-size:13.5px}
+.now-k{font-weight:700;color:var(--cu-l)}
+.now-job h2{margin:0;font-size:20px;line-height:1.2}
+.now-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;align-items:center}
+.now-step{flex:1 1 220px}
+.btn.big-step{width:100%;min-height:52px;font-size:17px;justify-content:center}
+.today-next{display:block;margin:0 0 12px;padding:12px 16px;color:var(--ink);text-decoration:none}
+.today-visits .today-next{margin:10px 0 0;padding:0;font-size:14px}
+.do-now,.today-visits{margin-bottom:12px;padding:14px 16px;min-width:0}
+.do-h{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:18px}
+.do-n{min-width:24px;height:24px;padding:0 7px;border-radius:99px;background:var(--cu);color:#1A110A;font-size:13px;display:inline-grid;place-items:center}
+.do-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.do-list a{display:flex;flex-direction:column;gap:1px;padding:8px 12px;border-radius:10px;background:var(--card2);color:var(--ink);text-decoration:none;min-height:44px;border-left:3px solid transparent}
+.do-list a.hot{border-left-color:var(--cu)}
+.do-t{min-width:0;overflow-wrap:anywhere;font-size:15px}
+.do-s{font-size:12.5px;color:var(--mu)}
+.do-list a.hot .do-w{color:var(--cu-l);font-weight:600}
+.do-more{padding:2px 12px;font-size:14px}
+.do-empty{margin:0}
+@media (min-width:900px){.today-cols{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:12px;align-items:start}.today-cols>:only-child{grid-column:1/-1}}
+.desk-grid.one{grid-template-columns:minmax(0,1fr)}
+.acct-end{margin-top:18px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.acct-name{margin:6px 0}
+.job-work h2{margin:0;font-size:18px}
+.desk-top{grid-template-columns:minmax(0,1fr)}
+.desk-top .desk-row form{display:inline-flex}
+.now-step{flex:1 1 150px}
+.urgent-fold summary{cursor:pointer;list-style:none;min-height:44px;align-items:center}
+.urgent-fold summary::-webkit-details-marker{display:none}
+.todo-sum{cursor:pointer;display:flex;flex-direction:column;gap:6px;min-height:44px}
+.sec .do-h{font-size:20px;margin:0 0 8px}
+.sec .now-job h2{font-size:20px;margin:0}
+.sec .job-work h2{font-size:18px;margin:0}
+.sec .acct-end .acct-name{font-size:22px}

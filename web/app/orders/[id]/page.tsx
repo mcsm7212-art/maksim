@@ -8,6 +8,7 @@ import QuoteCard from '@/components/QuoteCard';
 import NextSteps from '@/components/NextSteps';
 import QuickReview, { SkillSelects, StarRadios } from '@/components/QuickReview';
 import RateClientForm from '@/components/RateClientForm';
+import JobWork from '@/components/JobWork';
 import Stars from '@/components/Stars';
 import { ratedSkills, reviewIsPublic, reviewStars, SKILL_NAMES, starText } from '@/lib/reviews';
 import { confirmDone, orderStatus, pickTime, reportProblem, reschedule, setWarranty, updateReview } from '../actions';
@@ -39,6 +40,8 @@ export default async function Order({ params, searchParams }: { params: Promise<
   const me = await getMe(); if (!me) redirect(`/login?next=/orders/${id}`);
   const tr = await getT(); const lang = await getLang(); const sb = await supabaseServer();
   if (isLive()) await sb.rpc('auto_confirm_done'); // jobs the client left unanswered for 5 days
+  // Opening the order reads its notifications ("#rate" and other parts of this page too), as opening a chat does.
+  await sb.rpc('mark_notes_read', { p_link: `/orders/${id}` });
   const { data: b } = await sb.from('bookings').select('*, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url), proposed:pros!bookings_swap_proposed_pro_fkey(id, slug, display_name), company:companies(name, slug)').eq('id', id).maybeSingle();
   if (!b) notFound();
   const o = b as any;
@@ -47,7 +50,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
     sb.from('quotes').select('*').eq('booking_id', id).order('created_at'),
     sb.from('problems').select('*').eq('booking_id', id).order('created_at'),
     o.pro_id ? sb.from('conversations').select('id').eq('client_id', o.client_id).eq('pro_id', o.pro_id).is('peer_id', null).maybeSingle() : Promise.resolve({ data: null }),
-    sb.from('pro_photos').select('id, url, kind').eq('booking_id', id),
+    sb.from('pro_photos').select('id, url, kind, public, client_hidden').eq('booking_id', id),
     sb.from('booking_events').select('type, created_at').eq('booking_id', id).order('created_at'),
     // The client's own full address (kept apart from the order until the visit is confirmed).
     role === 'client' ? sb.from('booking_address').select('address').eq('booking_id', id).maybeSingle() : Promise.resolve({ data: null }),
@@ -93,6 +96,9 @@ export default async function Order({ params, searchParams }: { params: Promise<
   const unlic = role === 'pro' && o.pro_id === me.id && o.status !== 'cancelled'
     ? await sb.rpc('my_job_licensed', { bid: id }).then((r) => !r.error && r.data === false) : false;
   const est = o.price_estimate != null ? Number(o.price_estimate) : null;
+  // The pro's own work on the job (photos, parts): it lives here, on the job's page, from the confirmed visit on.
+  const myWork = role === 'pro' && o.pro_id === me.id && ['confirmed', 'on_the_way', 'in_progress', 'done'].includes(o.status);
+  const { data: parts } = myWork ? await sb.from('job_parts').select('id, brand, part_no, name, photo_url').eq('pro_id', me.id).eq('booking_id', id).order('id') : { data: [] as any[] };
   const next: Record<string, [string, string]> = { requested: ['confirmed', 'Confirm visit'], confirmed: ['on_the_way', 'On my way'], on_the_way: ['in_progress', 'Start work'], in_progress: ['done', 'Job done'] };
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
@@ -191,7 +197,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
         <div className="list">{quoteViews(qs ?? [], undefined, earlier).slice().reverse().map((q) => <QuoteCard key={q.id} role={role} mine={(qs ?? []).find((r: any) => r.id === q.id)?.pro_id === me.id} inOrder q={q} today={pacificToday()} back={`/orders/${id}`} />)}</div>
         {role === 'pro' && conv?.id && !['done', 'cancelled'].includes(o.status) && <p className="mu xs">{tr('Scope changed? Send a new version of the quote in the chat: the client accepts it and the agreed price updates.')}</p>}</>}
 
-      {((invs ?? []).length > 0 || (role === 'pro' && ['in_progress', 'done'].includes(o.status))) && <><h3 style={{ marginTop: 22 }}>{tr('Invoice')}</h3>
+      {((invs ?? []).length > 0 || (role === 'pro' && ['in_progress', 'done'].includes(o.status))) && <><h3 id="invoice" style={{ marginTop: 22, scrollMarginTop: 90 }}>{tr('Invoice')}</h3>
         <div className="list">
           {(invs ?? []).map((v: any) => <Link key={v.id} href={`/invoice/${v.id}`} className="card" style={{ padding: 14, display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', textDecoration: 'none' }}>
             <span><b>{tr('Invoice')} {v.number}</b> · <span className="num">{usd(Number(v.total))}</span></span>
@@ -211,8 +217,9 @@ export default async function Order({ params, searchParams }: { params: Promise<
         </div>}
         {o.notes && <p className="sm" style={{ whiteSpace: 'pre-wrap', marginTop: 0 }}>{o.notes}</p>}
         {(o.photos ?? []).length > 0 && <div className="jobstrip">{o.photos.map((u: string) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" /></a>)}</div>}</>}
-      {(photos ?? []).length > 0 && <><h3 style={{ marginTop: 22 }}>{tr('Photos')}</h3>
-        <div className="jobstrip">{(photos ?? []).map((p: any) => <a key={p.id} href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt={p.kind} /></a>)}</div></>}
+      {myWork ? <div style={{ marginTop: 22 }}><JobWork booking={id} status={o.status} photos={(photos ?? []) as any[]} parts={(parts ?? []) as any[]} tr={tr} /></div>
+        : (photos ?? []).length > 0 && <><h3 style={{ marginTop: 22 }}>{tr('Photos')}</h3>
+        <div className="jobstrip">{(photos ?? []).map((p: any) => <a key={p.id} href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt={tr(p.kind === 'after' ? 'After' : 'Before')} /></a>)}</div></>}
 
       <h3 style={{ marginTop: 22 }}>{tr('Is there a problem?')}</h3>
       {(problems ?? []).map((p: any) => <div key={p.id} className="card" style={{ padding: 14, marginBottom: 8 }}>

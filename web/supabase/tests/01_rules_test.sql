@@ -820,12 +820,12 @@ select pg_temp.ok((select count(*) from public.pro_client_phone) = 1, 'my client
 select pg_temp.act('00000000-0000-0000-0000-0000000000c2');
 select pg_temp.ok((select count(*) from public.pro_client_phone) = 0, 'a stranger does not see the clients-only phone');
 
--- 0041 online spot: the saved place is rounded (about 1 km), going offline clears it
+-- 0041 online spot: the saved place is rounded (to a 0.03° grid, about 3 km, since 0081), going offline clears it
 select pg_temp.act('00000000-0000-0000-0000-0000000000b2');
 select public.set_online_spot(4, 37.563412, -122.325587, 10, true, 'San Mateo');
-select pg_temp.ok((select online_lat = 37.56 and online_lng = -122.33 and online_radius_mi = 10 and online_live and online_until > now() from public.pros where id = auth.uid()), 'online place is saved rounded');
+select pg_temp.ok((select online_lat = 37.56 and online_lng = -122.34 and online_radius_mi = 10 and online_live and online_until > now() from public.pros where id = auth.uid()), 'online place is saved rounded to about 3 km (0081)');
 select public.move_online_spot(37.4852, -122.2364, 'Redwood City');
-select pg_temp.ok((select online_lat = 37.49 and online_area = 'Redwood City' from public.pros where id = auth.uid()), 'the area moves while driving');
+select pg_temp.ok((select online_lat = 37.50 and online_area = 'Redwood City' from public.pros where id = auth.uid()), 'the area moves while driving');
 select public.set_online_spot(0);
 select pg_temp.ok((select online_lat is null and online_until is null and not online_live from public.pros where id = auth.uid()), 'going offline clears the place');
 
@@ -5683,4 +5683,46 @@ select pg_temp.ok(not has_column_privilege('authenticated', 'public.notification
   and not has_table_privilege('authenticated', 'public.booking_address', 'UPDATE')
   and not has_table_privilege('anon', 'public.app_config', 'SELECT'),
   'table rights are as on the live database: a note''s read mark only, quotes and job addresses read-only, site settings closed');
+-- Today on one screen (0082): a client waits for the pro when their last own message (not an automatic one) is newer
+-- than the pro's last answer, a message or a quote; chats started by another pro, people the pro blocked and other pros'
+-- chats do not count. The Messages tab counts waiting chats and chats with an unopened notice, each chat once. Opening an
+-- order reads its notices with "#" parts too ("/orders/<id>#rate"), and only that order's.
+set session_replication_role = replica;
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000d82001', 'd82001@x'), ('00000000-0000-0000-0000-000000d82002', 'd82002@x'), ('00000000-0000-0000-0000-000000d82003', 'd82003@x'), ('00000000-0000-0000-0000-000000d82004', 'd82004@x'),
+  ('00000000-0000-0000-0000-000000d82005', 'd82005@x'), ('00000000-0000-0000-0000-000000d82006', 'd82006@x'), ('00000000-0000-0000-0000-000000d82007', 'd82007@x');
+insert into public.profiles (id, full_name) values ('00000000-0000-0000-0000-000000d82001', 'Pro D82'), ('00000000-0000-0000-0000-000000d82002', 'Ann Waiting'), ('00000000-0000-0000-0000-000000d82003', 'Bob Quoted'), ('00000000-0000-0000-0000-000000d82004', 'Friend Pro'),
+  ('00000000-0000-0000-0000-000000d82005', 'Blocked Guy'), ('00000000-0000-0000-0000-000000d82006', 'Auto Only'), ('00000000-0000-0000-0000-000000d82007', 'Answered Al');
+insert into public.pros (id, slug, display_name, trade, status, license_status, accepting) values
+  ('00000000-0000-0000-0000-000000d82001', 'pro-d82001', 'Pro D82', 'plumbing', 'verified', 'none', true), ('00000000-0000-0000-0000-000000d82004', 'pro-d82004', 'Friend Pro', 'plumbing', 'verified', 'none', true);
+insert into public.conversations (id, client_id, pro_id) values ('40000000-0000-0000-0000-000000d82011', '00000000-0000-0000-0000-000000d82002', '00000000-0000-0000-0000-000000d82001'), ('40000000-0000-0000-0000-000000d82012', '00000000-0000-0000-0000-000000d82003', '00000000-0000-0000-0000-000000d82001'), ('40000000-0000-0000-0000-000000d82013', '00000000-0000-0000-0000-000000d82004', '00000000-0000-0000-0000-000000d82001'),
+  ('40000000-0000-0000-0000-000000d82014', '00000000-0000-0000-0000-000000d82005', '00000000-0000-0000-0000-000000d82001'), ('40000000-0000-0000-0000-000000d82015', '00000000-0000-0000-0000-000000d82006', '00000000-0000-0000-0000-000000d82001'), ('40000000-0000-0000-0000-000000d82016', '00000000-0000-0000-0000-000000d82007', '00000000-0000-0000-0000-000000d82001');
+insert into public.messages (conversation_id, sender_id, body, created_at, auto) values
+  ('40000000-0000-0000-0000-000000d82011', '00000000-0000-0000-0000-000000d82002', 'Hi, a leak under the sink.', now() - interval '3 hours', false),
+  ('40000000-0000-0000-0000-000000d82011', '00000000-0000-0000-0000-000000d82001', 'Hello, I can come tomorrow.', now() - interval '2 hours', false),
+  ('40000000-0000-0000-0000-000000d82011', '00000000-0000-0000-0000-000000d82002', 'Thursday morning instead?', now() - interval '90 minutes', false),
+  ('40000000-0000-0000-0000-000000d82012', '00000000-0000-0000-0000-000000d82003', 'How much for a faucet?', now() - interval '5 hours', false),
+  ('40000000-0000-0000-0000-000000d82013', '00000000-0000-0000-0000-000000d82004', 'Hey, need a hand Friday?', now() - interval '1 hour', false),
+  ('40000000-0000-0000-0000-000000d82014', '00000000-0000-0000-0000-000000d82005', 'Buy my stuff', now() - interval '1 hour', false),
+  ('40000000-0000-0000-0000-000000d82015', '00000000-0000-0000-0000-000000d82006', 'Automatic hello', now() - interval '1 hour', true),
+  ('40000000-0000-0000-0000-000000d82016', '00000000-0000-0000-0000-000000d82007', 'Can you come?', now() - interval '4 hours', false),
+  ('40000000-0000-0000-0000-000000d82016', '00000000-0000-0000-0000-000000d82001', 'Yes, at 10.', now() - interval '3 hours', false);
+insert into public.quotes (conversation_id, pro_id, client_id, title, created_at) values ('40000000-0000-0000-0000-000000d82012', '00000000-0000-0000-0000-000000d82001', '00000000-0000-0000-0000-000000d82003', 'Faucet replacement', now() - interval '4 hours');
+insert into public.user_blocks (user_id, blocked_id) values ('00000000-0000-0000-0000-000000d82001', '00000000-0000-0000-0000-000000d82005');
+insert into public.notifications (user_id, body, link) values ('00000000-0000-0000-0000-000000d82001', 'New message', '/messages/40000000-0000-0000-0000-000000d82013'), ('00000000-0000-0000-0000-000000d82001', 'New message', '/messages/40000000-0000-0000-0000-000000d82011'),
+  ('00000000-0000-0000-0000-000000d82001', 'The client rated you', '/orders/70000000-0000-0000-0000-000000d82021#rate'), ('00000000-0000-0000-0000-000000d82001', 'Another order', '/orders/70000000-0000-0000-0000-000000d82022');
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000d82001');
+select coalesce((select string_agg(conversation_id::text, ',') from public.pro_waiting_chats()), '') as ids,
+  (select count(*) from public.pro_waiting_chats() w where w.client_name = 'Ann Waiting'
+     and w.since = (select max(created_at) from public.messages where conversation_id = '40000000-0000-0000-0000-000000d82011' and sender_id = '00000000-0000-0000-0000-000000d82002')) as since,
+  public.pro_chat_badge() as badge, public.mark_notes_read('/orders/70000000-0000-0000-0000-000000d82021') as rd \gset w82_
+select pg_temp.act('00000000-0000-0000-0000-000000d82002');
+select (select count(*) from public.pro_waiting_chats()) as other, public.pro_chat_badge() as obadge \gset w82_
+select pg_temp.act(null); reset role;
+select pg_temp.ok(:'w82_ids' = '40000000-0000-0000-0000-000000d82011' and :w82_since = 1 and :w82_badge = 2 and :w82_rd = 1 and :w82_other = 0 and :w82_obadge = 0
+  and (select read_at is not null from public.notifications where link = '/orders/70000000-0000-0000-0000-000000d82021#rate')
+  and (select read_at is null from public.notifications where link = '/orders/70000000-0000-0000-0000-000000d82022')
+  and not has_function_privilege('anon', 'public.pro_waiting_chats()', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.pro_chat_badge()', 'EXECUTE'),
+  'Today: a client waits when they spoke last (a quote answers too); friend chats, blocked people, automatic messages and other pros'' chats do not count; the Messages tab counts each chat once; an order''s "#rate" notice is read with it (0082)');
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

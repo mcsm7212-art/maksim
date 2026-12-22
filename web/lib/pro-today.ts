@@ -1,0 +1,78 @@
+import 'server-only';
+import { cache } from 'react';
+import { isLive } from './supabase/config';
+import { supabaseServer } from './supabase/server';
+import { atPacific, pacificParts, pacificToday } from './time';
+import { overdueDays } from './invoices';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export type Waiting = { conversation_id: string; client_id: string; client_name: string | null; since: string; quiet: boolean };
+export type TodayJob = { id: string; service_id: string | null; status: string; starts_at: string | null; created_at: string; address: string | null;
+  price_estimate: number | null; title: string | null; client: string | null };
+
+/** The client chats where the client spoke last, the longest wait first (database: pro_waiting_chats, 0082). The same list
+ *  makes the number on Today, the marks in "Messages from clients" and the Messages tab, so they agree. */
+export const waitingChats = cache(async (): Promise<Waiting[]> => {
+  if (!isLive()) return [];
+  const { data } = await (await supabaseServer()).rpc('pro_waiting_chats');
+  return (data ?? []) as Waiting[];
+});
+
+/** The number on a pro's Messages tab: chats where the client waits for a reply, and chats with a notice not opened yet,
+ *  each chat once (database: pro_chat_badge, 0082). */
+export const proChatBadge = cache(async (): Promise<number> => {
+  if (!isLive()) return 0;
+  const { data } = await (await supabaseServer()).rpc('pro_chat_badge');
+  return Number(data ?? 0) || 0;
+});
+
+/** What the pro's Today needs, in one round of small queries: open jobs, waiting clients, money and reviews to answer. */
+export async function proToday(uid: string) {
+  const sb = await supabaseServer();
+  const n = pacificParts(new Date());
+  const dayStart = atPacific(n.y, n.m, n.d, 0).getTime(), dayEnd = atPacific(n.y, n.m, n.d + 1, 0).getTime();
+  const today = pacificToday();
+  const since7 = new Date(Date.now() - 7 * 864e5).toISOString();
+  const [{ data: open }, waiting, { data: quotes }, { data: invs }, { data: revs }, { data: done }] = await Promise.all([
+    // Every open job of the pro: requests, visits, the job under way (whatever day it started).
+    sb.from('bookings').select('id, service_id, status, starts_at, created_at, address, price_estimate, quote:quotes!bookings_quote_fk(title), client:profiles!bookings_client_id_fkey(full_name)')
+      .eq('pro_id', uid).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).order('starts_at', { ascending: true, nullsFirst: false }).limit(200),
+    waitingChats(),
+    // Quotes the client has not answered yet (a quote past its "valid until" day can no longer be accepted).
+    sb.from('quotes').select('id, conversation_id, title, total, created_at, valid_until').eq('pro_id', uid).eq('status', 'sent').order('created_at').limit(50),
+    // The pro's own unpaid invoices (a company's are the office's to follow).
+    sb.from('invoices').select('id, number, total, status, booking_id, issued_at, due_days, client_paid_at, reminders, reminded_at').eq('pro_id', uid).is('company_id', null).eq('status', 'sent').order('issued_at').limit(100),
+    // Reviews with no reply yet (the reviews the pro can see are the ones they can answer).
+    sb.from('reviews').select('id, overall, author_name, created_at, hidden, review_replies(review_id)').eq('pro_id', uid).eq('hidden', false).order('created_at').limit(50),
+    // Jobs finished in the last 7 days with no invoice yet (the pro's own jobs: a company's office bills its jobs). Older
+    // ones drop off: a job is often paid on the spot, and a list that never empties stops being read.
+    sb.from('bookings').select('id, service_id, done_at, quote:quotes!bookings_quote_fk(title), invoices(id, status)').eq('pro_id', uid).eq('status', 'done').is('company_id', null).gte('done_at', since7).order('done_at').limit(50),
+  ]);
+  const jobs: TodayJob[] = ((open ?? []) as any[]).map((b) => ({ id: b.id, service_id: b.service_id, status: b.status, starts_at: b.starts_at, created_at: b.created_at,
+    address: b.address, price_estimate: b.price_estimate == null ? null : Number(b.price_estimate), title: b.quote?.title ?? null, client: b.client?.full_name ?? null }));
+  const at = (j: TodayJob) => (j.starts_at ? new Date(j.starts_at).getTime() : Infinity);
+  // The job of the moment: the one under way (started or on the way), else the next confirmed visit today.
+  const going = jobs.filter((j) => j.status === 'in_progress' || j.status === 'on_the_way').sort((a, b) => at(a) - at(b));
+  const todayVisits = jobs.filter((j) => ['confirmed', 'on_the_way', 'in_progress'].includes(j.status) && at(j) >= dayStart && at(j) < dayEnd).sort((a, b) => at(a) - at(b));
+  const current = going[0] ?? todayVisits.find((j) => j.status === 'confirmed') ?? null;
+  const later = jobs.filter((j) => j.status === 'confirmed' && at(j) >= dayEnd).sort((a, b) => at(a) - at(b));
+  const requests = jobs.filter((j) => j.status === 'requested').sort((a, b) => at(a) - at(b));
+  const money = ((invs ?? []) as any[]).map((v) => ({ ...v, total: Number(v.total), late: overdueDays(v, today) }));
+  return {
+    current,
+    // today's other visits (the current one is shown on its own), the next visit after today
+    visits: todayVisits.filter((j) => j.id !== current?.id),
+    todayCount: todayVisits.length,
+    next: later[0] ?? null,
+    openCount: jobs.length,
+    requests,
+    waiting,
+    quotes: ((quotes ?? []) as any[]).filter((q) => !q.valid_until || q.valid_until >= today).map((q) => ({ ...q, total: Number(q.total) })),
+    claimed: money.filter((v) => v.client_paid_at),
+    overdue: money.filter((v) => !v.client_paid_at && v.late > 0).sort((a, b) => b.late - a.late),
+    unpaid: money,
+    reviews: ((revs ?? []) as any[]).filter((r) => !(Array.isArray(r.review_replies) ? r.review_replies.length : r.review_replies)),
+    toInvoice: ((done ?? []) as any[]).filter((b) => !(b.invoices ?? []).some((v: any) => v.status !== 'void')),
+  };
+}
+export type Today = Awaited<ReturnType<typeof proToday>>;

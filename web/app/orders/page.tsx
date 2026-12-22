@@ -8,6 +8,8 @@ import { orderPhrase } from '@/lib/orders';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { slotLabel } from '@/lib/time';
+import { navKind } from '@/lib/mode';
+import { waitFor } from '@/lib/wait';
 
 export const generateMetadata = titled('Orders');
 export const dynamic = 'force-dynamic';
@@ -27,14 +29,16 @@ export default async function Orders() {
   ]);
   const rows = [...(open ?? []), ...(past ?? [])] as any[];
   const groups = [
-    { title: 'Needs your action', list: rows.filter((b) => orderPhrase(b, b.client_id === me.id ? 'client' : 'pro').tone === 'act') },
+    // what waits for me, the longest wait first
+    { title: 'Needs your action', list: rows.filter((b) => orderPhrase(b, b.client_id === me.id ? 'client' : 'pro').tone === 'act').sort((a, b) => a.created_at.localeCompare(b.created_at)) },
     { title: 'In progress', list: rows.filter((b) => ['wait', 'ok'].includes(orderPhrase(b, b.client_id === me.id ? 'client' : 'pro').tone) && !(b.status === 'done' && b.client_confirmed_at)) },
     { title: 'Finished', list: rows.filter((b) => b.status === 'cancelled' || (b.status === 'done' && b.client_confirmed_at)) },
   ];
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow">{tr('What was agreed, when, and what is next')}</div>
-      <h1 className="pt">{tr('Orders')}</h1>
+      {/* a working pro reaches this page from the "Requests" tab: the page says the same */}
+      <h1 className="pt">{tr((await navKind(me)) === 'pro' ? 'Requests' : 'Orders')}</h1>
       {rows.some((b) => b.client_id === me.id && b.status === 'done') && <p className="sm" style={{ margin: '-6px 0 14px' }}><Link href="/my-home">🏠 {tr('My home')}</Link> <span className="mu xs">· {tr('finished jobs, installed parts and warranties')}</span></p>}
       {!rows.length && <div className="card empty">{tr('No orders yet.')} <Link href="/search">{tr('Find a pro')}</Link></div>}
       {groups.map((g) => g.list.length > 0 && (
@@ -44,7 +48,8 @@ export default async function Orders() {
             <Link key={b.id} href={`/orders/${b.id}`} className="card bk" style={{ textDecoration: 'none' }}>
               <span style={{ minWidth: 0 }}><span className={`ostatus ${ph.tone}`} style={{ fontSize: 14 }}>{tr(ph.text)}</span><br />
                 <b>{b.quote?.title || svcName(serviceById(b.service_id ?? ''), lang) || tr('Estimate visit')}</b>
-                <span className="mu sm"> · {role === 'client' ? (b.pro?.display_name ?? b.company?.name ?? '') : tr('Client')}{b.starts_at ? ` · ${slotLabel(b.starts_at, tr).join(' ')}` : ''}</span></span>
+                <span className="mu sm"> · {role === 'client' ? (b.pro?.display_name ?? b.company?.name ?? '') : tr('Client')}{b.starts_at ? ` · ${slotLabel(b.starts_at, tr).join(' ')}` : ''}</span>
+                {role === 'pro' && b.status === 'requested' && <><br /><span className="wait-badge xs">⏰ {tr('waiting {t}', { t: waitFor(b.created_at, tr) })}</span></>}</span>
               {b.price_estimate != null && <b className="num" style={{ fontSize: 22 }}>${Number(b.price_estimate).toLocaleString('en-US')}</b>}
             </Link>); })}</div>
         </div>))}

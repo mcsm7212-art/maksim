@@ -124,9 +124,10 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.reload();await s.waitForSelector('img[alt=Photo]');step('client and pro chatted, photo sent in chat');await c.screenshot({path:D+'e_chat.png',fullPage:true});
  await c.goto(B+'/pro/max-solo?svc=faucet-replacement');await c.click('.slots a >> nth=0');await c.fill('input[name=address]','100 Main St, Redwood City');await c.click('button:has-text("Send booking request")');await c.waitForURL(/orders\/[0-9a-f-]{36}/);await c.goto(B+'/account');step('client booked solo pro for a slot');
  // pro flows job to done
- await s.goto(B+'/account');await s.click('button:has-text("Confirm")');await s.waitForTimeout(700);
+ await s.goto(B+'/account');await s.click('.do-list a:has-text("Visit request")');await s.waitForURL(/orders\/[0-9a-f-]{36}/);const jobUrl=s.url();
+ await s.click('button:has-text("Confirm visit")');await s.waitForSelector('button:has-text("On my way")');
  await s.setInputFiles('text=Add BEFORE photos >> xpath=ancestor::label//input',IMG('w1'));await s.waitForSelector('form:has(input[name=kind][value=before]) input[name=work_url]',{state:'attached'});await s.click('button:has-text("Save job photos")');await s.waitForTimeout(700);
- for(const l of ['Start','Done']){await s.click(`button:has-text("${l}")`);await s.waitForTimeout(700)}
+ for(const [l,n] of [['On my way','Start work'],['Start work','Job done'],['Job done','Add AFTER photos']]){await s.click(`button:has-text("${l}")`);await s.waitForSelector(`text=${n}`)}
  await s.setInputFiles('text=Add AFTER photos >> xpath=ancestor::label//input',IMG('w2'));await s.waitForSelector('form:has(input[name=kind][value=after]) input[name=work_url]',{state:'attached'});await s.click('button:has-text("Save job photos")');await s.waitForTimeout(700);
  console.log('  photos:',sql("select string_agg(kind||'='||n, ', ') from (select kind, count(*) n from pro_photos group by kind) x"));
  console.log('  status:',sql("select status from bookings where pro_id=(select id from pros where display_name='Max Solo')"),' jobs counter:',sql("select jobs_count from pro_services ps join pros p on p.id=ps.pro_id where p.display_name='Max Solo' and service_id='faucet-replacement'"));step('pro confirmed → started → done');
@@ -146,7 +147,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await c.fill('form.quick-review textarea[name=body]','On time, clean, fair price.');await c.click('form.quick-review button:has-text("Post review")');await c.waitForSelector('text=your review is saved');
  if(sql("select overall||'-'||cleanliness||'-'||coalesce(punctuality::text,'none')||'-'||author_name from reviews where booking_id='"+doneB+"'")!=='5-4-none-Anna C.')throw new Error('review not saved as chosen: '+sql("select overall||'-'||cleanliness||'-'||coalesce(punctuality::text,'none')||'-'||author_name from reviews where booking_id='"+doneB+"'"));
  console.log('  review:',sql("select author_name||' '||overall||' '||cleanliness||' '||service_id from reviews"));step('client confirmed the job, then posted a review (no star chosen at the start, a post without one is stopped with a message, skills optional)');
- await s.goto(B+'/account');await s.click('button:has-text("Save rating")');await s.waitForTimeout(800);
+ await s.goto(B+'/orders/'+doneB);for(const k of ['agreements','access','payment'])await s.selectOption(`#rate-client select[name=${k}]`,'5');await s.click('button:has-text("Save rating")');await s.waitForTimeout(800);
  if(sql("select publish_at<=now() from reviews")!=='t')throw new Error('review not published after both rated');step('pro rated client → review published');
  await s.goto(B+'/account/reviews');await s.fill('textarea[name=body]','Thank you Anna! Glad the new faucet works well.');await s.click('button:has-text("Post reply")');await s.waitForTimeout(1500);await s.screenshot({path:D+'e_reply.png',fullPage:true});await s.waitForSelector('.reply:has-text("Glad the new faucet")',{timeout:5000});
  await c.goto(B+'/pro/max-solo');await c.waitForSelector('text=Glad the new faucet');step('reply shows on the public page');
@@ -159,7 +160,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await a.goto(B+'/admin');await a.waitForSelector('text=Suspicious review patterns');await a.goto(B+'/rules');await a.waitForSelector('text=How the rating works');
  step('a reader marks the review helpful (count 1); admin has the suspicious-pattern queue; rules explain the rating');
  // invoice: pro bills the job (labor from the booking + a material line with 9.375% tax), sends, client opens, pro marks paid
- await s.goto(B+'/account');await s.click('a:has-text("Create invoice")');await s.waitForURL(/invoice\/new/);
+ await s.goto(B+'/account');await s.click('.do-list a:has-text("To invoice")');await s.waitForURL(/orders\/[0-9a-f-]{36}#invoice/);await s.click('main a.btn:has-text("Create invoice")');await s.waitForURL(/invoice\/new/);
  await s.click('button:has-text("+ Material")');const rows=s.locator('.invline');await rows.nth(1).locator('input').nth(0).fill('Moen faucet');await rows.nth(1).locator('input').nth(2).fill('150');
  await s.fill('input[name=tax_rate]','9.375');await s.fill('textarea[name=payment]','Zelle to Max Solo');await s.click('button:has-text("Send to client")');await s.waitForURL(/invoice\/[0-9a-f-]{36}$/);
  const total=sql("select total from invoices");if(total!==String((400+150+14.06).toFixed(2)))throw new Error('invoice total '+total);
@@ -225,7 +226,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await nc.fill('textarea[name=body]','Hello, can you come next week?');await nc.click('button:has-text("Send")');await nc.waitForSelector('text=Hello, can you come next week?');
   if(sql("select quiet::text from conversations c join pros p on p.id=c.pro_id join auth.users u on u.id=c.client_id where p.slug='max' and u.email='newc@test.local'")!=='true')throw new Error('chat from a new client is not quiet');
   if(sql("select count(*) from notifications n join pros p on p.id=n.user_id where p.slug='max'")!==n0)throw new Error('the pro was notified while paused');
-  await s.goto(B+'/account');await s.waitForSelector('.desk-top.off');await s.waitForSelector('.desk-msg:has-text("while paused")');}
+  await s.goto(B+'/account');await s.waitForSelector('.desk-top.off');await s.waitForSelector('.do-list a:has-text("while paused")');}
  await s.click('.desk-top button:has-text("Take jobs")');await s.waitForSelector('.desk-top.on');
  await s.goto(B+'/account/work');await s.fill('input[name=yelp]','https://evil.example/biz/max');await s.click('form:has(input[name=yelp]) button');await s.waitForSelector('form:has(input[name=yelp]) .err');
  await s.fill('input[name=yelp]','https://www.yelp.com/biz/max-solo-plumbing-redwood-city');await s.click('form:has(input[name=yelp]) button');await s.waitForSelector('form:has(input[name=yelp]) .okmsg');
@@ -252,7 +253,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  const cs=await c.goto(B+'/search?trade=construction');if(!(await c.textContent('main')).includes('Construction'))throw new Error('construction search');
  step('construction is a fourth trade on the home page and in search');
  // photo search: pro shows job photos, client searches by photo, client can hide photos of their home
- await s.goto(B+'/account');await s.click('button:has-text("Show these photos on my page")');await s.waitForSelector('button:has-text("Shown on my page")');
+ await s.goto(jobUrl);await s.click('button:has-text("Show these photos on my page")');await s.waitForSelector('button:has-text("Shown on my page")');
  if(sql("select count(*) from pro_photos where public and service_id='faucet-replacement'")!=='2')throw new Error('job photos not public/tagged: '+sql("select count(*) from pro_photos where public"));
  await c.goto(B+'/');await c.click('.sbox-cam');await c.waitForURL(/\/photo/);await c.setInputFiles('.photosearch input[type=file]',IMG('w2'));await c.waitForURL(/\/photo\?svc=/);
  await c.waitForSelector('text=Pros who do this');const ph=await c.textContent('main');if(!ph.includes('Max Solo')||!ph.includes('Water is leaking')||!ph.includes('Looks urgent'))throw new Error('photo search results wrong');
@@ -261,7 +262,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  if(sql("select count(*) from pro_photos where public")!=='0')throw new Error('client could not hide job photos');
  step('photo search: Max showed his before/after photos, client found him by a photo of the leak; client then hid the photos of their home');
  // find a part: Max records the part he installed; a client photographs the same part
- await s.goto(B+'/account');await s.fill('.partform input[name=brand]','Grohe');await s.fill('.partform input[name=part_no]','47 678 000');await s.fill('.partform input[name=name]','Pressure balance shower cartridge');
+ await s.goto(jobUrl);await s.fill('.partform input[name=brand]','Grohe');await s.fill('.partform input[name=part_no]','47 678 000');await s.fill('.partform input[name=name]','Pressure balance shower cartridge');
  await s.click('.partform button:has-text("Add part")');await s.waitForSelector('text=47 678 000');
  await c.goto(B+'/photo?mode=part');await c.setInputFiles('.photosearch input[type=file]',IMG('w1'));await c.waitForSelector('text=Pros who installed this part');
  const pt=await c.textContent('main');if(!pt.includes('47678000')||!pt.includes('Max Solo')||!pt.includes('Same part number'))throw new Error('part search wrong');

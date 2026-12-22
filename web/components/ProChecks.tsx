@@ -13,7 +13,7 @@ type Row = Record<string, any>;
  *  2) "Finish your profile": n of N with a bar; every step says what it gives and links to where it is done.
  *  3) "Your first jobs": the link to share and a few habits that bring the first clients.
  */
-export default function ProChecks({ row, slug, photos, doneJobs, tr, lang }: { row: Row | null; slug: string; photos: number; doneJobs: number; tr: T; lang: Lang }) {
+export default function ProChecks({ row, slug, photos, doneJobs, tr, lang, fold }: { row: Row | null; slug: string; photos: number; doneJobs: number; tr: T; lang: Lang; fold?: boolean }) {
   // A profile that was not approved is hidden: the dashboard says so, and nothing here applies.
   if (!row || row.status === 'suspended') return null;
   const pending = row.status === 'pending';
@@ -58,7 +58,19 @@ export default function ProChecks({ row, slug, photos, doneJobs, tr, lang }: { r
         : 'Already open to you: your page is in search with the label “New · not checked yet”, and clients can book jobs under $1,000 and write to you.')}</p>}
     </div>}
 
-    {done < steps.length && <div className="card todo-card" style={{ marginBottom: 12 }}>
+    {done < steps.length && (fold
+      ? <details className="card todo-card" style={{ marginBottom: 12 }}><summary className="todo-sum">
+          <b>{tr('Finish your profile')}: {tr('{a} of {b}', { a: done, b: steps.length })}</b>
+          <span className="prog" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done} aria-label={tr('Finish your profile')}><i style={{ width: `${Math.round((done / steps.length) * 100)}%` }} /></span>
+        </summary>
+        <ul className="chk-steps">
+          {steps.map((s) => <li key={s.what} className={s.done ? 'y' : 'w'}>
+            {s.done ? <s className="mu">{tr(s.what)}</s>
+              : <>{s.open ? <CheckChip target={s.open} className="lnk">{tr(s.what)}</CheckChip> : <Link href={s.href}>{tr(s.what)}</Link>} <span className="mu xs">· {tr(s.gives)}</span></>}
+          </li>)}
+        </ul>
+      </details>
+      : <div className="card todo-card" style={{ marginBottom: 12 }}>
       <b>{tr('Finish your profile')}: {tr('{a} of {b}', { a: done, b: steps.length })}</b>
       <span className="prog" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done} aria-label={tr('Finish your profile')}><i style={{ width: `${Math.round((done / steps.length) * 100)}%` }} /></span>
       <ul className="chk-steps">
@@ -67,8 +79,7 @@ export default function ProChecks({ row, slug, photos, doneJobs, tr, lang }: { r
             : <>{s.open ? <CheckChip target={s.open} className="lnk">{tr(s.what)}</CheckChip> : <Link href={s.href}>{tr(s.what)}</Link>} <span className="mu xs">· {tr(s.gives)}</span></>}
         </li>)}
       </ul>
-    </div>}
-
+    </div>)}
     {doneJobs < 3 && <div className="card todo-card first-jobs" style={{ marginBottom: 12 }}>
       <b>{tr('Your first jobs')}</b>
       <ul>

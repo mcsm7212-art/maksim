@@ -81,3 +81,8 @@ export function momentDayWords(iso: string, lang: string = 'en'): string {
   const d = new Date(iso); if (Number.isNaN(d.getTime())) return '';
   return new Intl.DateTimeFormat(LOC(lang), { year: 'numeric', month: 'long', day: 'numeric', timeZone: TZ }).format(d);
 }
+/** Today in the Bay Area with its weekday, for the pro's Today heading: "Monday, December 21", "lunes, 21 de diciembre",
+ *  "понедельник, 21 декабря". */
+export function todayWords(lang: string = 'en', now: Date = new Date()): string {
+  return new Intl.DateTimeFormat(LOC(lang), { weekday: 'long', month: 'long', day: 'numeric', timeZone: TZ }).format(now);
+}

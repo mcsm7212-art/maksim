@@ -40,7 +40,7 @@ export default async function MyReviews() {
           const reply = Array.isArray(r.review_replies) ? r.review_replies[0] : r.review_replies;
           const skills = ratedSkills(r);
           return (
-            <div key={r.id} className="card formcard">
+            <div key={r.id} id={`r-${r.id}`} className="card formcard" style={{ scrollMarginTop: 90 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><b>{r.author_name}</b><Stars n={avg} label={tr('{n} of 5 stars', { n: starText(avg) })} /></div>
               <div className="mu xs">{svcName(serviceById(r.service_id ?? ''), lang) || tr('Service')} · {dateLabel(r.created_at, lang)}{skills.length > 0 && ` · ${skills.map(([k, v]) => `${tr(SKILL_NAMES[k])} ${v}`).join(', ')}`}{r.updated_once && ` · ${tr('updated after the problem was solved')}`}{r.hidden && ` · ${tr('hidden by moderator')}`}</div>
               {Number(r.weight ?? 1) < 1 && <div className="rv-why">{tr('Counts {p}% in your rating', { p: Math.round(Number(r.weight) * 100) })}{r.weight_reason === 'resolved' ? ` — ${tr('the problem was resolved with you')}` : ` — ${tr('this author rates very differently from other clients; a moderator checks it')}`}</div>}

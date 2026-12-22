@@ -68,7 +68,8 @@ export default function BottomNav({ kind, act, msgs = 0 }: { kind: Kind; act: nu
   const at = (h: string) => { const [base, part] = h.split('#'); return path === base && (part ? hash === `#${part}` : !list.some(([o]) => o.startsWith(`${base}#`) && hash === `#${o.split('#')[1]}`)); };
   // "page" on the tab of this very page, "true" on the tab of its section (a pro page under Search, an order under Orders).
   const current = (h: string, also?: string[]) => (at(h) ? 'page' as const : h.includes('#') || best < 0 || match(h, also) !== best || list.some(([o]) => at(o)) ? undefined : 'true' as const);
-  const badge = (label: string, n: number) => (label === 'Messages' ? t('Messages, {n} unread', { n }) : t('{what}: {n} waiting for you', { what: t(label), n }));
+  // A pro's Messages number counts chats waiting for them (the client spoke last, or something new in it), not notices.
+  const badge = (label: string, n: number) => (label === 'Messages' ? (kind === 'pro' ? t('Messages: {n} chats waiting for you', { n }) : t('Messages, {n} unread', { n })) : t('{what}: {n} waiting for you', { what: t(label), n }));
   return (
     <nav className="bnav" aria-label={t('Sections')} ref={bar} style={{ ['--tabs' as string]: list.length }}>
       {list.map(([h, ic, label, n, also]) => (
@@ -76,7 +77,7 @@ export default function BottomNav({ kind, act, msgs = 0 }: { kind: Kind; act: nu
         <Link key={h} href={h === '/login' ? loginHref(path) : h} prefetch={h === '/urgent' ? false : undefined} onClick={tap(h)}
           aria-current={current(h, also)} aria-label={n ? badge(label, n) : undefined}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{I[ic]}</svg>
-          <span>{t(label)}</span>{n ? <i aria-hidden>{n > 9 ? '9+' : n}</i> : null}
+          <span>{t(label)}</span>{n ? <i aria-hidden>{n > 99 ? '99+' : n}</i> : null}
         </Link>))}
     </nav>
   );

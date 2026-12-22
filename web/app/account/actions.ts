@@ -113,7 +113,7 @@ export async function addPhotos(_p: S, f: FormData): Promise<S> {
     const { error } = await sb.from('pro_photos').insert(urls.map((url) => ({ pro_id: me.id, url, kind, booking_id: kind === 'portfolio' ? null : booking, ...(service ? { service_id: service } : {}) })));
     if (error) return { error: 'Could not save the photos. Check the connection and try again.' };
   }
-  revalidatePath('/account');
+  revalidatePath('/account'); if (booking) revalidatePath(`/orders/${booking}`);
   return { ok: 'ok' };
 }
 /** The pro adds job details to one of their work photos: what was done, the price, where, when, and so on. */
@@ -187,7 +187,7 @@ export async function publishJobPhotos(_p: S, f: FormData): Promise<S> {
   const { me, sb } = await need();
   const { error } = await sb.from('pro_photos').update({ public: f.get('on') === '1' }).eq('pro_id', me.id).eq('booking_id', s(f, 'booking'));
   if (error) return { error: AGAIN };
-  revalidatePath('/account'); if (me.pro) { revalidatePath(`/pro/${me.pro.slug}`); revalidatePath(`/${me.pro.slug}`); }
+  revalidatePath('/account'); revalidatePath(`/orders/${s(f, 'booking')}`); if (me.pro) { revalidatePath(`/pro/${me.pro.slug}`); revalidatePath(`/${me.pro.slug}`); }
   return { ok: 'ok' };
 }
 /** The client of a job keeps its photos private for good. */
@@ -206,18 +206,18 @@ export async function addJobPart(_p: S, f: FormData): Promise<S> {
   if (name.length < 2) return { error: 'Write what part it is, for example: shower cartridge.' };
   const photo = s(f, 'part_photo');
   // the same part photo sent twice (a double tap, a retry) makes one part
-  if (photo && (await sb.from('job_parts').select('id').eq('pro_id', me.id).eq('photo_url', photo).limit(1)).data?.length) { revalidatePath('/account'); return { ok: 'ok' }; }
+  if (photo && (await sb.from('job_parts').select('id').eq('pro_id', me.id).eq('photo_url', photo).limit(1)).data?.length) { revalidatePath(`/orders/${s(f, 'booking')}`); return { ok: 'ok' }; }
   const { error } = await sb.from('job_parts').insert({ booking_id: s(f, 'booking'), pro_id: me.id, brand: s(f, 'brand').trim().slice(0, 40) || null,
     part_no: s(f, 'part_no').trim().slice(0, 40) || null, name, photo_url: photo && ownPhotoUrl(photo, me.id) ? photo : null });
   if (error) return { error: 'Could not save the part. Check the connection and try again.' };
-  revalidatePath('/account');
+  revalidatePath(`/orders/${s(f, 'booking')}`);
   return { ok: 'ok' };
 }
 export async function deleteJobPart(_p: S, f: FormData): Promise<S> {
   const { sb } = await need();
   const { error } = await sb.from('job_parts').delete().eq('id', Number(f.get('id')));
   if (error) return { error: 'Could not delete the part. Try again.' };
-  revalidatePath('/account');
+  if (s(f, 'booking')) revalidatePath(`/orders/${s(f, 'booking')}`);
   return { ok: 'ok' };
 }
 

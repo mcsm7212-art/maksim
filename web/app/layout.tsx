@@ -10,6 +10,7 @@ import { navKind } from '@/lib/mode';
 import { getMe } from '@/lib/auth';
 import { actionCount, officeCount } from '@/lib/order-count';
 import { unread } from '@/lib/unread';
+import { proChatBadge } from '@/lib/pro-today';
 import { SITE } from '@/lib/seo';
 import { CONTACT_EMAIL } from '@/lib/legal-short';
 import { Inter, Sora, Oswald, Barlow_Condensed } from 'next/font/google';
@@ -48,7 +49,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // The office's Jobs tab counts the jobs waiting for the office; everyone else's counts the orders waiting for them.
   const office = kind === 'company' ? me?.companies.find((c) => c.role !== 'technician') : undefined;
   const act = !me ? 0 : office ? await officeCount(office.id) : await actionCount(me.id);
-  const msgs = me ? (await unread(me.id)).msgs : 0;
+  // A pro's Messages tab counts the chats waiting for them, the same list as on Today (0082); others count unread chat notices.
+  const msgs = !me ? 0 : kind === 'pro' && me.pro ? await proChatBadge() : (await unread(me.id)).msgs;
   return (
     <html lang={lang} data-theme={theme} className={FONTS} suppressHydrationWarning>
       <head>

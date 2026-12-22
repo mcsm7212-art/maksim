@@ -1,52 +1,109 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
+import ActionForm from './ActionForm';
+import { setStatus } from '@/app/account/actions';
 import { serviceById } from '@/lib/catalog';
-import { svcName, type Lang, type T } from '@/lib/i18n-core';
-import { supabaseServer } from '@/lib/supabase/server';
-import { atPacific, pacificParts, slotLabel } from '@/lib/time';
+import { FORMS, nForm, svcName, type Lang, type T } from '@/lib/i18n-core';
+import { usd } from '@/lib/money';
+import { requestClosing } from '@/lib/orders';
+import { proToday, type TodayJob } from '@/lib/pro-today';
+import { slotLabel } from '@/lib/time';
+import { waitFor } from '@/lib/wait';
+
+/** How many lines of one kind Today shows before "and n more" (a busy day stays short). */
+const SHOW = 3;
+const first = (name: string | null | undefined) => String(name ?? '').trim().split(/\s+/)[0] || '';
 
 /**
- * The pro's day at a glance, first thing in the account: visits today (Bay Area time), visits that still
- * need the pro's confirmation and chats where the last word is the client's. A quote counts as an answer.
+ * The pro's day, first thing in the account (Today): the job of the moment with its one next step, then one "Do now"
+ * list of everything that waits for the pro (oldest and most urgent first), then today's other visits. Numbers here are
+ * the lists themselves, so they match the tabs: requests to confirm are the Requests tab's, and waiting clients are the
+ * chats where the client spoke last (pro_waiting_chats, also behind the Messages tab).
  */
-export default async function ProToday({ uid, tr, lang }: { uid: string; tr: T; lang: Lang }) {
-  const sb = await supabaseServer();
-  const n = pacificParts(new Date());
-  const from = atPacific(n.y, n.m, n.d, 0).toISOString(); const to = atPacific(n.y, n.m, n.d + 1, 0).toISOString();
-  const [{ data: visits }, { count: toConfirm }, { data: convs }, { data: nextUp }] = await Promise.all([
-    sb.from('bookings').select('id, service_id, starts_at, status, client:profiles!bookings_client_id_fkey(full_name)')
-      .eq('pro_id', uid).in('status', ['confirmed', 'on_the_way', 'in_progress']).gte('starts_at', from).lt('starts_at', to).order('starts_at'),
-    sb.from('bookings').select('id', { count: 'exact', head: true }).eq('pro_id', uid).eq('status', 'requested'),
-    sb.from('conversations').select('id, messages(sender_id, created_at, auto), quotes(created_at)')
-      .eq('pro_id', uid).is('peer_id', null).order('last_message_at', { ascending: false }).limit(50),
-    // With no visits today the card opens on the nearest one.
-    sb.from('bookings').select('id, service_id, starts_at').eq('pro_id', uid).in('status', ['confirmed', 'on_the_way']).gte('starts_at', to).order('starts_at').limit(1),
-  ]);
-  const waiting = (convs ?? []).filter((c: any) => {
-    const real = (c.messages ?? []).filter((m: any) => !m.auto);
-    const theirs = real.filter((m: any) => m.sender_id !== uid).map((m: any) => String(m.created_at)).sort().at(-1);
-    const mine = [...real.filter((m: any) => m.sender_id === uid).map((m: any) => String(m.created_at)), ...(c.quotes ?? []).map((q: any) => String(q.created_at))].sort().at(-1) ?? '';
-    return Boolean(theirs) && theirs! > mine;
-  }).length;
-  const list = (visits ?? []) as any[];
-  const day = new Date().toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: 'America/Los_Angeles', weekday: 'long', month: 'long', day: 'numeric' });
-  const tiles: [string, number, string, boolean][] = [
-    ['/account/calendar', list.length, 'Visits today', false],
-    ['/orders', toConfirm ?? 0, 'Visits to confirm', (toConfirm ?? 0) > 0],
-    ['/messages', waiting, 'Clients waiting for a reply', waiting > 0],
+export default async function ProToday({ uid, tr, lang, newPro }: { uid: string; tr: T; lang: Lang; newPro: boolean }) {
+  const d = await proToday(uid);
+  const job = (j: { service_id: string | null; title?: string | null }) => j.title || svcName(serviceById(j.service_id ?? ''), lang) || tr('Estimate visit');
+  const when = (iso: string | null) => (iso ? slotLabel(iso, tr).join(' · ') : tr('Time to be agreed'));
+
+  type Line = { key: string; href: string; kind: string; text: React.ReactNode; note?: React.ReactNode; hot?: boolean };
+  type Group = { id: string; lines: Line[]; more?: [string, string] };
+  const groups: Group[] = [
+    { id: 'requests', more: ['/orders', 'All requests'], lines: d.requests.map((r) => {
+      const soon = r.starts_at && new Date(r.starts_at).getTime() - Date.now() < 2 * 36e5;
+      return { key: r.id, href: `/orders/${r.id}`, kind: tr('Visit request'), hot: Boolean(soon),
+        text: <><b>{job(r)}</b> · {when(r.starts_at)}{first(r.client) && ` · ${first(r.client)}`}</>,
+        note: `${requestClosing(r) ? tr('Too late to confirm: write to the client') : soon ? tr('Needs your OK: starts in less than 2 hours') : tr('Needs your OK')} · ${tr('waiting {t}', { t: waitFor(r.created_at, tr) })}` };
+    }) },
+    { id: 'waiting', more: ['/messages', 'All messages'], lines: d.waiting.map((w) => ({ key: w.conversation_id, href: `/messages/${w.conversation_id}`, kind: tr('Chat'),
+      hot: Date.now() - new Date(w.since).getTime() > 36e5,
+      text: <>{tr('{name} is waiting for your reply', { name: first(w.client_name) || tr('A client') })}</>,
+      note: `${tr('waiting {t}', { t: waitFor(w.since, tr) })}${w.quiet ? ` · 🔕 ${tr('while paused')}` : ''}` })) },
+    { id: 'overdue', lines: d.overdue.map((v) => ({ key: v.id, href: `/invoice/${v.id}`, kind: tr('Invoice'), hot: true,
+      text: <>{tr('Invoice')} {v.number} · {usd(v.total)}</>, note: nForm(v.late, lang, FORMS.late) })) },
+    { id: 'claimed', lines: d.claimed.map((v) => ({ key: v.id, href: `/invoice/${v.id}`, kind: tr('Invoice'), hot: true,
+      text: <>{tr('Invoice')} {v.number} · {usd(v.total)}: {tr('the client says it is paid')}</>, note: tr('Check and mark it paid') })) },
+    { id: 'invoice', more: ['/orders', 'All requests'], lines: d.toInvoice.map((b: any) => ({ key: b.id, href: `/orders/${b.id}#invoice`, kind: tr('To invoice'),
+      text: <><b>{job({ service_id: b.service_id, title: b.quote?.title })}</b> · {tr('done')} {slotLabel(b.done_at, tr)[0]}</>, note: tr('Create invoice') })) },
+    { id: 'reviews', more: ['/account/reviews', 'All reviews'], lines: d.reviews.map((r: any) => ({ key: r.id, href: `/account/reviews#r-${r.id}`, kind: tr('Review'),
+      text: <>{tr('Review from {name}', { name: first(r.author_name) || tr('a client') })}{r.overall ? ` · ${'★'.repeat(Math.round(r.overall))}` : ''}</>, note: tr('Reply') })) },
+    { id: 'quotes', more: ['/messages', 'All messages'], lines: d.quotes.map((q) => ({ key: q.id, href: `/messages/${q.conversation_id}`, kind: tr('Quote'),
+      text: <>“{q.title}” · {usd(q.total)}</>, note: tr('no answer yet · {t}', { t: waitFor(q.created_at, tr) }) })) },
   ];
-  return (
-    <div className="card today-card" id="today">
-      <div className="today-h"><b>{tr('Today')}</b> <span className="mu xs">{day}</span></div>
-      <div className="today-tiles">
-        {tiles.map(([href, num, label, hot]) => <Link key={label} href={href} className={hot ? 'hot' : undefined}><b className="num">{num}</b><span>{tr(label)}</span></Link>)}
-      </div>
-      {list.length > 0 && <ul className="today-list">{list.map((v) => (
-        <li key={v.id}><Link href={`/orders/${v.id}`}><span className="num">{slotLabel(v.starts_at, tr)[1]}</span>
-          <span>{svcName(serviceById(v.service_id ?? ''), lang) || tr('Estimate visit')}</span>
-          <span className="mu">{String(v.client?.full_name ?? '').split(' ')[0]}</span></Link></li>))}</ul>}
-      {!list.length && (nextUp ?? [])[0] && <Link className="today-next" href={`/orders/${(nextUp as any[])[0].id}`}>{tr('Next visit')}: <b>{slotLabel((nextUp as any[])[0].starts_at, tr).join(' ')}</b> · {svcName(serviceById((nextUp as any[])[0].service_id ?? ''), lang) || tr('Estimate visit')}</Link>}
-      {!list.length && !(nextUp ?? []).length && !toConfirm && !waiting && <span className="mu sm">{tr('Nothing waits for you right now. New requests and messages show up here.')}</span>}
+  const total = groups.reduce((n, g) => n + g.lines.length, 0);
+  const cur = d.current;
+
+  return <>
+    {cur && <NowJob j={cur} tr={tr} job={job(cur)} />}
+    {!cur && d.next && <Link className="card today-next" href={`/orders/${d.next.id}`}>{tr('Next visit')}: <b>{when(d.next.starts_at)}</b> · {job(d.next)}{first(d.next.client) && ` · ${first(d.next.client)}`}</Link>}
+
+    <div className="today-cols">
+    <section className="card do-now" aria-labelledby="do-now-h">
+      <h2 id="do-now-h" className="do-h">{tr('Do now')} {total > 0 && <span className="do-n">{total}</span>}</h2>
+      {total > 0 ? <ul className="do-list">
+        {groups.flatMap((g) => [
+          ...g.lines.slice(0, SHOW).map((l) => <li key={`${g.id}-${l.key}`}><Link href={l.href} className={l.hot ? 'hot' : undefined}>
+            <span className="do-t">{l.text}</span><span className="do-s"><span className="do-k">{l.kind}</span>{l.note && <> · <span className="do-w">{l.note}</span></>}</span></Link></li>),
+          ...(g.lines.length > SHOW ? [<li key={`${g.id}-more`} className="do-more">{g.more
+            ? <Link href={g.more[0]}>{tr('and {n} more', { n: g.lines.length - SHOW })} · {tr(g.more[1])} →</Link>
+            : <span className="mu sm">{tr('and {n} more', { n: g.lines.length - SHOW })}</span>}</li>] : []),
+        ])}
+      </ul>
+        : <p className="sm do-empty">{tr(newPro ? 'New requests, messages and quotes will show up here. Start with the steps below: clients find a full profile first.' : 'Nothing waits for you right now. New requests and messages show up here.')}{' '}
+          <Link href={newPro ? '#first-steps' : '/account/calendar'}>{tr(newPro ? 'First steps' : 'See your visits')} →</Link></p>}
+    </section>
+
+    {(d.visits.length > 0 || (cur && d.next)) && <section className="card today-visits" aria-labelledby="visits-h">
+      <h2 id="visits-h" className="do-h">{tr('Visits today')} <span className="mu sm">({d.todayCount})</span></h2>
+      {d.visits.length > 0 && <ul className="today-list">{d.visits.slice(0, SHOW).map((v) => (
+        <li key={v.id}><Link href={`/orders/${v.id}`}><span className="num">{v.starts_at ? slotLabel(v.starts_at, tr)[1] : ''}</span>
+          <span>{job(v)}</span><span className="mu">{first(v.client)}</span></Link></li>))}</ul>}
+      {d.visits.length > SHOW && <Link className="sm" href="/account/calendar">{tr('See all ({n})', { n: d.visits.length })} →</Link>}
+      {d.next && <Link className="today-next" href={`/orders/${d.next.id}`}>{tr('Next visit')}: <b>{when(d.next.starts_at)}</b> · {job(d.next)}</Link>}
+    </section>}
     </div>
+  </>;
+}
+
+/** The job of the moment: where and when, and its one next step as a big button (the other steps are on its page). */
+function NowJob({ j, tr, job }: { j: TodayJob; tr: T; job: string }) {
+  const step: Record<string, [string, string, string]> = {
+    confirmed: ['on_the_way', 'On my way', 'Next visit today'],
+    on_the_way: ['in_progress', 'Start work', 'On the way'],
+    in_progress: ['done', 'Job done', 'Work in progress'],
+  };
+  const [to, label, head] = step[j.status] ?? ['', '', ''];
+  const started = j.status === 'in_progress' && j.starts_at && new Date(j.starts_at).getTime() < Date.now() - 864e5;
+  return (
+    <section className={`card now-job s-${j.status}`} aria-labelledby="now-h">
+      <div className="now-top"><span className="now-k">{tr(head)}</span>{j.starts_at && <span className="num">{slotLabel(j.starts_at, tr).join(' · ')}</span>}</div>
+      <h2 id="now-h">{job}</h2>
+      <p className="mu sm" style={{ margin: 0 }}>{[first(j.client), j.address].filter(Boolean).join(' · ')}</p>
+      {started && <p className="note sm" style={{ margin: 0 }}>{tr('Started on another day and not marked done yet.')}</p>}
+      <div className="now-acts">
+        {to && <ActionForm action={setStatus} className="now-step"><input type="hidden" name="id" value={j.id} /><input type="hidden" name="status" value={to} />
+          <button className="btn big-step">{tr(label)}</button></ActionForm>}
+        <Link className="btn ghost" href={`/orders/${j.id}`}>{tr('Open job')} →</Link>
+      </div>
+    </section>
   );
 }
