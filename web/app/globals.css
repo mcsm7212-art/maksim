@@ -1821,7 +1821,8 @@ form[data-guest-wait] button:not([type=button]){display:none}
 .pd-form{display:flex;flex-direction:column;gap:10px}
 .pd-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .pd-check{display:flex;gap:8px;align-items:center;font-size:14px;padding-block:6px}
-.pd-del{color:var(--mu)}
+/* the delete button keeps its own size, as "Edit details" above it (a button straight in this column would stretch across it) */
+.pd-del{color:var(--mu);align-self:flex-start}
 @media (max-width:620px){.pd-row{grid-template-columns:72px minmax(0,1fr)}.pd-two{grid-template-columns:minmax(0,1fr)}
   .pd-edit .pd-form{margin-left:-84px;width:calc(100% + 84px)} /* on a phone the open form uses the whole card width, not the column next to the photo */}
 
