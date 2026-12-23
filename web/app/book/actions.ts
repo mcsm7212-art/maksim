@@ -75,7 +75,7 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
     if (svc && refPhoto?.service_id === svc.id && refPhoto.price != null) price = Number(refPhoto.price); // the price the pro showed for that job
     else if (svc) {
       const { data: ps } = await sb.from('pro_services').select('price').eq('pro_id', pro.id).eq('service_id', svc.id).eq('active', true).maybeSingle();
-      price = roundPrice(Number(ps?.price ?? marketMid(svc)));
+      price = ps?.price != null ? Number(ps.price) : roundPrice(marketMid(svc)); // the pro's own price exactly, as the page shows it
     }
     // California: without a CSLB license only jobs under $1,000 with no permit (the same rule as search and the booking page).
     // A license NovaFides checked: the pro's own, or the company's once the company is checked (same function as the database rule).

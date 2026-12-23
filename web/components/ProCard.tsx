@@ -10,11 +10,12 @@ import { showStars } from '@/lib/levels';
 import { slotLabel } from '@/lib/time';
 import { proPoint } from '@/lib/geo';
 
-/** The pro's own price for a job, or the Bay Area typical price when the pro has not set one. One price, no levels. */
+/** The pro's own price for a job, exactly as the pro set it ($129 stays $129), or the Bay Area typical price (an
+ *  average, rounded) when the pro has not set one. One price, no levels. The database counts it the same way (0086). */
 export function priceFor(pro: Pro, serviceId: string, _tier?: unknown): number | null {
   const s = serviceById(serviceId); if (!s) return null;
   const own = pro.services.find((x) => x.id === serviceId)?.price;
-  return roundPrice(own ?? marketMid(s));
+  return own ?? roundPrice(marketMid(s));
 }
 /** The least this job costs with the pro: the price above, or the pro's smallest job when that is higher. The license
  *  rule ($1,000 or more needs a CSLB license) and price comparisons use it, so a high minimum cannot slip past them. */

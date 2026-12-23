@@ -1131,8 +1131,9 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await c.goto(B+'/orders/'+cb);await c.click('button:has-text("Confirm the job is complete")');await c.waitForSelector('form.quick-review');await c.click('form.quick-review > .star-pick label >> nth=3');await c.click('form.quick-review summary:has-text("Rate each skill")');await c.selectOption('form.quick-review select[name=punctuality]','4');await c.click('.qr-office .star-pick label >> nth=4');await c.click('.quick-review button:has-text("Post review")');await c.waitForSelector('text=your review is saved');
   if(sql("select office_score||'|'||punctuality from reviews where booking_id='"+cb+"'")!=='5|4')throw new Error('office score not saved apart from the technician');
   sql("update reviews set publish_at=now()-interval '1 minute' where booking_id='"+cb+"'");
-  await c.goto(B+'/company/'+sql("select slug from companies where name='Peninsula Pipe Co'"));const ct2=await c.textContent('.tchips');if(!ct2.includes('Office · 1 rating')||!ct2.includes('Technicians')||ct2.includes('Office ★'))throw new Error('company page lacks a separate office rating (one rating: the count, no average yet): '+ct2);
-  {const tm=ct2.match(/Technicians( ★ [\d.]+)? · (\d+) reviews?/);if(!tm||Boolean(tm[1])!==(Number(tm[2])>=3))throw new Error('technicians chip: the average shows only from 3 reviews: '+ct2);}
+  await c.goto(B+'/company/'+sql("select slug from companies where name='Peninsula Pipe Co'"));const cards=await c.$$eval('.co-scores > .card',(els)=>els.map((e)=>e.textContent.replace(/\s+/g,' ').trim()));const off=cards.find((t)=>t.startsWith('Office')),tech=cards.find((t)=>t.startsWith('Technicians'));
+  if(!off||!off.includes('1 rating')||off.includes('★'))throw new Error('company page lacks a separate office rating (one rating: the count, no average yet): '+cards.join(' | '));
+  {const tm=tech&&tech.match(/(\d+) reviews?/);if(!tm||/★/.test(tech)!==(Number(tm[1])>=3))throw new Error('technicians score: the average shows only from 3 reviews: '+cards.join(' | '));}
   step('company job: Anna rates Tom 4★ and the office 5★ separately; the company page shows Office and Technicians apart');}
  // moderation journal
  await a.goto(B+'/admin');await a.waitForSelector('.admin-log');const jl=await a.textContent('.admin-log');

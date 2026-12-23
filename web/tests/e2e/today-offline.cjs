@@ -69,7 +69,8 @@ const at = (n, hm) => `(((now() at time zone 'America/Los_Angeles')::date + ${n}
     // the client wrote a neighbour's number in the notes; the booking form added the client's own phone as the last line
     book(P, 'confirmed', at(0, '11:00'), 'faucet-replacement', '12 Oak St, San Mateo, CA 94401', 'Back gate code 1234\n📞 (650) 555-0111\n<img src=x onerror="window.__x=1">\n📞 (650) 555-0142');
     book(P, 'confirmed', at(1, '09:00'), 'running-toilet-repair', '40 Elm Ave, Redwood City, CA 94061', 'TOMORROW-NOTE');
-    book(P, 'requested', "now() + interval '3 hours'", 'running-toilet-repair', 'San Mateo', 'REQUEST-ONLY', 'office');
+    // (tomorrow 14:00: within the two days Today keeps, and never on Pat's 11:00 or 9:00 visits, whatever the time of the run)
+    book(P, 'requested', at(1, '14:00'), 'running-toilet-repair', 'San Mateo', 'REQUEST-ONLY', 'office');
     book(P, 'confirmed', at(3, '10:00'), 'running-toilet-repair', '9 Far Rd, Daly City, CA 94014', 'LATER-ONLY');
     book(O, 'confirmed', at(0, '13:00'), 'faucet-replacement', '77 Not Pat St, San Mateo, CA 94401', 'OTHER-PRO-ONLY');
     book(P, 'in_progress', at(-1, '16:00'), 'sink-tub-or-shower-drain-clearing', '5 Pine Ct, Foster City, CA 94404', 'UNDER-WAY-NOTE');

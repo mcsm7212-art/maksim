@@ -64,6 +64,8 @@ export function inlineSlot(iso: string, tr: ((s: string) => string) & { lang?: s
   return `${clock} ${low ? day.charAt(0).toLocaleLowerCase(lang) + day.slice(1) : day}`;
 }
 export const dateLabel = (iso: string, lang: string = 'en') => new Date(iso).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric', year: 'numeric' });
+/** The month of a check, for a short label: "Dec 2026" (Spanish "dic 2026", Russian "декабрь 2026 г."). */
+export const monthLabel = (iso: string, lang: string = 'en') => new Date(iso).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: lang === 'ru' ? 'long' : 'short', year: 'numeric' });
 /** The preferred day as the client meant it when sending: "tomorrow" counts from the day of the request, not from today
  *  (a request sent yesterday for "today" shows yesterday's date, so the office sees the wish has passed). */
 export function prefLabel(pref: string | null | undefined, created: string | null | undefined, tr: (s: string, v?: Record<string, string | number>) => string): string {

@@ -28,7 +28,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
   if (me.role !== 'admin') redirect('/');
   const sb = await supabaseServer();
   const [{ data: pros }, { data: cos }, { data: reports }, { count: live }, { data: problems }, { data: flagged }] = await Promise.all([
-    sb.from('pros').select('id, slug, display_name, business_name, trade, license_no, license_auto, photo_url, area, years_exp, insured, insurance_claimed, created_at, company:companies(name, license_no)').eq('status', 'pending').order('created_at'),
+    sb.from('pros').select('id, slug, display_name, business_name, trade, license_no, license_auto, photo_url, area, years_exp, insured, insurance_claimed, insurance_kind, created_at, company:companies(name, license_no)').eq('status', 'pending').order('created_at'),
     sb.from('companies').select('id, slug, name, trade, license_no, city, owner_id, created_at').eq('status', 'pending').order('created_at'),
     sb.from('review_reports').select('id, reason, details, created_at, review:reviews(id, body, overall, punctuality, workmanship, cleanliness, communication, pricing, author_name, pro:pros(display_name, slug))').eq('status', 'open').order('created_at'),
     sb.from('pros').select('id', { count: 'exact', head: true }).eq('status', 'verified'),
@@ -55,6 +55,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       {licNote === 'format' && <p className="card sm" role="alert">{tr('This is not a CSLB license number (it has 5 to 8 digits), so the company was not approved. Ask the company for its license number.')}</p>}
       {sp.review === 'busy' && <p className="card sm" role="alert">{tr('The review was not hidden, and nothing else was changed. Please try again.')}</p>}
       {sp.review === 'failed' && <p className="card sm" role="alert">{tr('The decision was not saved, and nothing was changed. Please try again.')}</p>}
+      {licNote === 'insurance-kind' && <p className="card sm" role="alert">{tr('Choose the kind of insurance you saw: the pro page names it. Nothing was saved.')}</p>}
       {licNote === 'format-pro' && <p className="card sm" role="alert">{tr('This is not a CSLB license number (it has 5 to 8 digits), so the license was not confirmed. Ask the pro for the license number.')}</p>}
       <p className="mu sm">{tr('{n} verified pros live. Check each license on the CSLB site before approving.', { n: live ?? 0 })}</p>
       <p className="sm"><a href="/lounge?kind=idea">{tr('Ideas for the site from pros')}</a>: {tr('{n} waiting for your answer', { n: ideasOpen ?? 0 })}</p>
@@ -106,6 +107,13 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
                 {p.license_no && <><CslbMark a={p.license_auto} admin proName={p.display_name} /><br /></>}<label className="chk"><input type="checkbox" name="license_ok" defaultChecked={!lic || p.license_auto?.result === 'ok'} /> {tr("License active and name matches")}</label>
                 <label className="chk"><input type="checkbox" name="id_ok" /> {tr("ID matches photo")}</label>
                 <label className="chk"><input type="checkbox" name="insured_ok" defaultChecked={p.insured} /> {tr("Insurance seen")}{p.insurance_claimed && <span className="mu xs"> · {tr("the pro says they are insured")}</span>}</label>
+                {/* The kind of insurance on the document: the public page names it ("Liability insurance · seen Dec 2026"). */}
+                <select className="inp" name="insurance_kind" defaultValue={p.insurance_kind ?? ''} aria-label={tr('Kind of insurance seen')} style={{ maxWidth: 260 }}>
+                  <option value="">{tr('Kind of insurance seen')}</option>
+                  <option value="liability">{tr('General liability')}</option>
+                  <option value="workers_comp">{tr('Workers’ compensation')}</option>
+                  <option value="both">{tr('General liability and workers’ compensation')}</option>
+                </select>
               </div>
               <input className="inp" name="reason" placeholder={tr('Reason if rejecting (sent to the pro)')} />
               <div className="chips"><button className="btn sm">{tr("Approve")}</button><button className="btn ghost sm" formAction={rejectPro}>{tr("Reject")}</button></div>

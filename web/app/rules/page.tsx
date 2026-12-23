@@ -21,6 +21,15 @@ export default async function Rules() {
         <li>{tr("Search order uses a cautious score: a pro with one 5-star review does not jump ahead of a pro with forty 4.9 reviews.")}</li>
         <li>{tr("Readers can mark a review as helpful.")}</li>
       </ul>
+      {/* The level on a pro page links here: what counts, and that it cannot be bought (lib/levels.ts levelOf). */}
+      <h3 id="levels">{tr("Pro levels")}</h3>
+      <ul className="mu" style={{ lineHeight: 1.6 }}>
+        <li>{tr("A level shows once a pro has 20 finished NovaFides jobs and 10 reviews.")}</li>
+        <li>{tr("Rising Pro: the first level.")}</li>
+        <li>{tr("Silver Pro: 60 or more jobs on NovaFides and a rating of 4.6 or higher.")}</li>
+        <li>{tr("Gold Specialist: 150 or more jobs on NovaFides and a rating of 4.8 or higher.")}</li>
+        <li>{tr("Only jobs finished through NovaFides and their reviews count. A level cannot be bought.")}</li>
+      </ul>
       <h3 id="license">{tr("License shown everywhere")}</h3><p className="mu">{tr("A pro with a checked CSLB license shows the number in the profile, in posts and in every quote, with a link to the state record. A pro without a license is marked “No contractor license” and cannot send a quote of $1,000 or more.")}</p>
       <h3 id="messages">{tr("Messages")}</h3>
       <ul className="mu" style={{ lineHeight: 1.6 }}>

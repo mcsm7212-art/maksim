@@ -92,6 +92,8 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
     const s = serviceById(id); const v = photoJob?.id === id && photoJob.price != null ? photoJob.price : s ? (pro ? priceFor(pro, id) : roundPrice(marketMid(s))) : null;
     return v == null ? null : Math.max(v, pro?.minJob ?? 0);
   };
+  // Whether that price is the pro's (a photo's price, a price the pro set, or the pro's smallest job), not the usual one.
+  const ownPrice = (id: string) => Boolean(pro && ((photoJob?.id === id && photoJob.price != null) || pro.services.find((x) => x.id === id)?.price != null || ((pro.minJob ?? 0) > 0 && (price(id) ?? 0) <= (pro.minJob ?? 0))));
   const optName = (s: Service) => photoJob?.id === s.id ? `📷 ${photoJob.title}` : svcName(s, lang);
   const demo = pro?.isDemo;
   const paused = Boolean(pro && !pro.isDemo && !pro.accepting && !estimate);
@@ -161,7 +163,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(sp.ref && !blocked && (refPost || refPhoto) ? { ref: sp.ref } : {}), key: randomUUID() }}
         summary={{ mode, to: name, svc: svc?.id, t: sp.t, trip: pro ? tr('{fee}, credited if you hire', { fee: usd(pro.tripFee) }) : tr('Set by the company'),
           urgent: pro?.urgent && pro.urgentFee ? `+${usd(pro.urgentFee)}` : undefined,
-          services: Object.fromEntries(svcOptions.map((s) => [s.id, { name: optName(s), price: price(s.id) }])),
+          services: Object.fromEntries(svcOptions.map((s) => [s.id, { name: optName(s), price: price(s.id), own: ownPrice(s.id) }])),
           slots: Object.fromEntries(slots.map((x) => [x, slotLabel(x, tr).join(' · ')])) }}
         guest={guest} askName={askName} live={isLive()} ctaOther={tr('Send to {name}', { name: name.split(' ')[0] })}
         when={whenStep} where={whereStep} whereOther={cityStep(2)}>

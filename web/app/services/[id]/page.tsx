@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import ProCard, { jobPrice } from '@/components/ProCard';
-import { licenseNeeded, roundPrice, serviceById, SERVICES, TRADES, usd } from '@/lib/catalog';
+import { licenseNeeded, serviceById, SERVICES, TRADES, usd } from '@/lib/catalog';
 import { listPros } from '@/lib/data';
 import { getLang } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
@@ -33,7 +33,7 @@ export default async function ServicePage({ params }: Props) {
   // The site publishes the page; the work is done by independent pros, so NovaFides is the publisher, not the provider.
   // Offers are listed only when real pros on the page take this job, priced from their own prices (never the usual Bay
   // Area price shown for a pro who has not set one, nor a demo or paused pro); a smallest job above the price counts.
-  const prices = pros.filter((p) => !p.isDemo && p.accepting).flatMap((p) => { const own = p.services.find((x) => x.id === s.id)?.price; return own != null ? [Math.max(roundPrice(own), p.minJob ?? 0)] : []; });
+  const prices = pros.filter((p) => !p.isDemo && p.accepting).flatMap((p) => { const own = p.services.find((x) => x.id === s.id)?.price; return own != null ? [Math.max(own, p.minJob ?? 0)] : []; });
   const ld = { '@context': 'https://schema.org', '@type': 'WebPage', name: `${s.name} in the Bay Area`, url: `${SITE}/services/${s.id}`,
     publisher: { '@type': 'Organization', name: 'NovaFides Marketplace', url: SITE },
     about: { '@type': 'Service', name: s.name, serviceType: TRADES[s.trade].name, areaServed: 'San Francisco Bay Area',

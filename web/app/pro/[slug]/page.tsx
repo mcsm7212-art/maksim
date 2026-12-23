@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import Figure from '@/components/Figure';
 import Icon from '@/components/Icon';
 import BackToResults from '@/components/BackToResults';
-import { jobPrice, priceFor } from '@/components/ProCard';
+import { jobPrice, mayTake, priceFor } from '@/components/ProCard';
 import SkillPassport, { type SkillRow } from '@/components/SkillPassport';
 import Stars from '@/components/Stars';
 import { starText } from '@/lib/reviews';
@@ -13,12 +13,13 @@ import { startChat } from '@/app/messages/actions';
 import { canTakeJob, serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
 import { getPro, listPros, openSlots } from '@/lib/data';
 import type { Pro } from '@/lib/types';
+import { INSURANCE } from '@/lib/insurance';
 import { colorWord } from '@/lib/colors';
 import { JOBS_COUNTER_MIN, levelOf, showStars, showStats, STATS_MIN_JOBS, STATS_MIN_REVIEWS } from '@/lib/levels';
-import { dateLabel, slotLabel, shortDay } from '@/lib/time';
+import { dateLabel, monthLabel, slotLabel, shortDay } from '@/lib/time';
 import { getLang } from '@/lib/i18n';
 import { getTheme } from '@/lib/theme';
-import { makeT, svcName, yearsWord } from '@/lib/i18n-core';
+import { FORMS, makeT, nForm, svcName, yearsWord } from '@/lib/i18n-core';
 import { SERVICES } from '@/lib/catalog';
 import { mediumOf } from '@/lib/photo-info';
 import SaveButton from '@/components/SaveButton';
@@ -47,6 +48,7 @@ import { callHoursText, callsOpenNow } from '@/lib/calls';
 import LicenseTag from '@/components/LicenseTag';
 import CheckChip from '@/components/CheckChip';
 import ViewPing from '@/components/ViewPing';
+import { callName, tradeLine } from '@/lib/display-name';
 
 /** Letters in the longest word of the big heading (+1 for the dot), so the font can shrink to fit a phone. */
 const longWord = (...lines: string[]) => Math.max(8, ...lines.join(' ').split(/\s+/).map((w) => w.length)) + 1;
@@ -88,6 +90,8 @@ export async function generateMetadata({ params, searchParams }: Props) {
   };
 }
 const LD_TYPE: Record<string, string> = { plumbing: 'Plumber', electrical: 'Electrician', handyman: 'HomeAndConstructionBusiness', construction: 'GeneralContractor' };
+// CSLB's guide for clients ("What you should know before you hire a contractor"), in English and in Spanish.
+const CSLB_GUIDE = { en: 'https://www2.cslb.ca.gov/Resources/GuidesAndPublications/WYSKbro_ENG0525_ADA.pdf', es: 'https://www.cslb.ca.gov/Resources/GuidesAndPublications/WYSKbro_ES0525_ADA.pdf' };
 
 const siteMarks = {
   yelp: <path fill="#e00707" d="M10 12 4 3Q8 0 12 1v10Zm-2 2-6-2-1 6 7-2Zm2 4-4 5h7l-1-5Zm5-2 2 6 5-4-6-4Zm0-4 7-2-3-5-5 5Z" />,
@@ -104,9 +108,13 @@ export default async function ProPage({ params, searchParams }: Props) {
   if (!pro) notFound();
   const lang = await getLang(); const tr = makeT(lang); const theme = await getTheme();
   const svcLabel = (name: string) => svcName(SERVICES.find((x) => x.name === name), lang) || name;
-  const svcId = sp.svc && pro.services.some((s) => s.id === sp.svc) ? sp.svc : undefined;
+  // The jobs offered here: a job that needs a CSLB license the pro does not have now (it expired, or the pro left a licensed
+  // company) is not offered, as in search and on the booking page.
+  const offered = pro.services.filter((s) => mayTake(pro, s.id));
+  const svcId = sp.svc && offered.some((s) => s.id === sp.svc) ? sp.svc : undefined;
   const slots = openSlots(pro).slice(0, 14);
-  const first = pro.name.split(' ')[0];
+  // The name a client would use: a business-like display name whole ("Contact Bay Test Plumbing"), a person's first name.
+  const first = callName(pro.name);
   const showJobs = pro.jobs >= JOBS_COUNTER_MIN;
   const sites = extList(pro.extLinks);
   const serviceArea = pro.serviceArea && !pro.serviceArea.polygon
@@ -114,14 +122,28 @@ export default async function ProPage({ params, searchParams }: Props) {
     : pro.area;
   const stats = showStats(pro);
   const { data: outside } = isLive() && !pro.isDemo ? await (await supabaseServer()).from('outside_reviews').select('id, author_name, rating, job, body, job_year, created_at').eq('pro_id', pro.id).eq('hidden', false).order('created_at', { ascending: false }).limit(40) : { data: [] as any[] };
-  const fromPrice = pro.services.length ? Math.min(...pro.services.map((x) => priceFor(pro, x.id) ?? 1e9)) : null;
-  // Whether that lowest price is the pro's own (an own price wins a tie) or the usual Bay Area price (said under it).
-  const fromOwn = fromPrice != null && pro.services.some((x) => x.price != null && priceFor(pro, x.id) === fromPrice);
+  // "Starting at" is the least a job costs with the pro: the pro's smallest job counts ($129 with a $300 minimum is $300).
+  const fromPrice = offered.length ? Math.min(...offered.map((x) => jobPrice(pro, x.id) ?? 1e9)) : null;
+  // Whether that lowest price is the pro's own (an own price or minimum wins a tie) or the usual Bay Area price (said under it).
+  const fromOwn = fromPrice != null && offered.some((x) => (x.price != null || (pro.minJob ?? 0) >= fromPrice) && jobPrice(pro, x.id) === fromPrice);
+  // "Popular" only when it is true: a pro with real NovaFides history whose jobs were done here; else "Starting prices".
+  const popular = showJobs && offered.some((x) => x.jobs > 0);
+  // Said next to the first price and in the price list: the visit fee is part of what a client pays.
+  const feeLine = pro.tripFee > 0 ? tr('Visit fee {fee}, credited if you hire.', { fee: usd(pro.tripFee) }) : tr('No visit fee.');
+  // Insurance is said only with its kind (data.ts gives `insured` only with a kind recorded).
+  const ins = pro.verified.insured && pro.insuranceKind ? INSURANCE[pro.insuranceKind] : null;
+  // A price the pro did not set is the usual Bay Area price: said so, so it never passes for this pro's offer.
+  const areaPrice = tr('typical in the area, not this pro’s price');
+  // The trade, said once, as a role: "Independent plumber", "Electrician at Test Valley Electric", or the business name
+  // (with the role only when the name does not already say the trade). A business name is the pro's own words.
+  const tl = tradeLine(pro);
+  const line = pro.company || !pro.businessName ? tr(tl.key, tl.vars) : tl.key;
+  const role = tl.role ? tr(tl.role) : '';
   const [me, saves, saved, posts, colleagues, projects] = await Promise.all([getMe(), mySaves(), saveCount(pro.id), postsOf(pro.id), colleaguesOf(pro.id), listProjects({ proId: pro.id, limit: 6 })]);
   // Not taking jobs: a new client is asked before writing (clients the pro already knows are not asked).
   const knownClient = me && isLive() && !pro.isDemo ? Boolean((await (await supabaseServer()).from('conversations').select('id').eq('client_id', me.id).eq('pro_id', pro.id).limit(1)).data?.length) : false;
   const pausedAsk = !pro.accepting && !pro.isDemo && !knownClient && me?.id !== pro.id
-    ? tr('{name} is not taking new jobs right now and may not answer soon. Do you still want to write?', { name: pro.name.split(' ')[0] }) : null;
+    ? tr('{name} is not taking new jobs right now and may not answer soon. Do you still want to write?', { name: first }) : null;
   // Phone: public, or (for "only my clients") read through the rule that lets clients with a confirmed job see it.
   // Who holds the checked license and for which work, as the state record shows it.
   const licInfo = isLive() && !pro.isDemo && pro.license ? ((await (await supabaseServer()).rpc('license_public', { no: pro.license })).data?.[0] as { name: string; classes: string[]; expires: string | null } | undefined) : undefined;
@@ -131,6 +153,9 @@ export default async function ProPage({ params, searchParams }: Props) {
   const callText = callHoursText(callDays, tr); const callOpen = callsOpenNow(callDays);
   const callsPaused = !pro.isDemo && !pro.accepting && pro.callPause !== false;
   const own = isLive() ? (((await (await supabaseServer()).from('pro_custom_services').select('name, price, category').eq('pro_id', pro.id).order('id')).data ?? []) as { name: string; price: number | null; category: string | null }[]) : [];
+  // The pro's own jobs that the pro may take now: one of $1,000 or more needs a CSLB license (it may have expired, or the
+  // pro may have left a licensed company), as for the jobs from the list.
+  const ownShown = own.filter((c) => (pro.trade !== 'handyman' && Boolean(pro.license)) || Math.max(Number(c.price ?? 0), pro.minJob ?? 0) < 1000);
   const alsoMap = pro.isDemo ? new Map<string, number>() : await alsoChosen(pro.id, 6);
   const alsoPros = alsoMap.size ? (await listPros()).filter((p) => alsoMap.has(p.id)).sort((a, b) => (alsoMap.get(b.id) ?? 0) - (alsoMap.get(a.id) ?? 0)) : [];
   const voted = new Set<string>();
@@ -177,12 +202,24 @@ export default async function ProPage({ params, searchParams }: Props) {
   const myRec = me?.pro && !isOwner ? (await (await supabaseServer()).from('pro_recommendations').select('colleague_id').eq('pro_id', me.id).eq('colleague_id', pro.id).maybeSingle()).data : null;
   const bookHref = (t?: string) => `/book?pro=${pro.slug}${svcId ? `&svc=${svcId}` : ''}${t ? `&t=${encodeURIComponent(t)}` : ''}`;
   const estHref = `/book?pro=${pro.slug}&estimate=1${svcId ? `&svc=${svcId}` : ''}`;
+  // An estimate for one of the pro's own jobs: the client describes it (a job chosen before is not carried over).
+  const ownEstHref = `/book?pro=${pro.slug}&estimate=1`;
   const q = (patch: Record<string, string>) => `/pro/${pro.slug}?${new URLSearchParams({ ...(svcId ? { svc: svcId } : {}), ...patch })}`;
-  const selSvc = svcId ? serviceById(svcId) : undefined; const selPrice = svcId ? priceFor(pro, svcId) : null;
-  // The pro's own price, or the usual Bay Area price for a job they have not priced (said under the number, as on the card).
-  const selOwn = Boolean(selSvc && pro.services.find((x) => x.id === selSvc.id)?.price != null);
+  // A job's price with this pro, everywhere on the page: the pro's own price or the usual Bay Area price, raised to the
+  // pro's smallest job ($129 with a $300 minimum is $300); `raised` when the minimum set it, `own` when the number is the
+  // pro's (their price or their minimum), not the usual one (said under it, as on the card).
+  const priceOf = (id: string) => {
+    const list = priceFor(pro, id), v = jobPrice(pro, id);
+    const raised = v != null && list != null && v > list;
+    return { v, raised, own: raised || pro.services.find((x) => x.id === id)?.price != null };
+  };
+  const selSvc = svcId ? serviceById(svcId) : undefined;
+  const sel = svcId ? priceOf(svcId) : null; const selPrice = sel?.v ?? null;
+  const selOwn = Boolean(selSvc && sel?.own); const selRaised = Boolean(sel?.raised);
   // What a client would pay another pro for this job: their price, or their smallest job when that is higher.
   const peerPrice = (p: Pro) => (selSvc ? jobPrice(p, selSvc.id) : null) ?? p.minJob ?? 0;
+  // Whether that price is the peer's own (a price or a smallest job they set), not the usual Bay Area price.
+  const peerOwn = (p: Pro) => Boolean(selSvc && (p.services.find((x) => x.id === selSvc.id)?.price != null || (p.minJob ?? 0) >= peerPrice(p)));
   // Switch pros and keep the task (audit p6): others who do this job, in price order; the arrows keep the scroll place.
   const peers = selSvc && selPrice != null && !isOwner
     // Only pros who offer this job and may take it (a permit job or one over $1,000 needs a license), as in search.
@@ -222,69 +259,59 @@ export default async function ProPage({ params, searchParams }: Props) {
         {!isOwner && <div className="backrow"><BackToResults fallback={`/search?trade=${pro.trade}${selSvc ? `&svc=${selSvc.id}` : ''}`} /></div>}
         <div className="ph3 phero2 pf-hero">
           <div style={{ minWidth: 0 }}>
-            <div className="eyerow"><i />{tr('Your pro. Their reputation.')}</div>
             <h1 className="pname">{pro.name}</h1>
-            {/* The owner's rule: a new pro is shown at once, and the label is seen at once (first screen, phone and desktop).
-                California asks that a pro without a contractor license says so where they advertise: that label stands
-                right under the name, above the big business name, so a long business name (up to four lines) never
-                pushes it below the first screen of a short laptop window. */}
-            {(pro.unchecked || (!pro.isDemo && !pro.license)) && <div className="hchip htop">
+            {/* The first screen says who this is, what they do, what it costs and whether to trust them (Part 8). Right under
+                the name: the license line California asks for wherever a contractor advertises (the CSLB number linked to the
+                state record, with the month NovaFides checked it; a technician's company license; "No contractor license";
+                or "New · not checked yet"), then the rating with its count. Both stand above the big business name, so a long
+                business name (up to four lines) never pushes them below the first screen of a short laptop window. */}
+            {(pro.unchecked || !pro.isDemo) && <div className="hchip htop">
               {pro.unchecked && <CheckChip target="checked" className="tchip unchk">{tr('New · not checked yet')}</CheckChip>}
-              {!pro.isDemo && !pro.license && <LicenseTag license={null} state={pro.licenseState} tr={tr} className="tchip lic-tag" />}
+              {!pro.isDemo && <LicenseTag license={pro.license} state={pro.licenseState} tr={tr} className="tchip lic-tag" company={pro.licenseFrom === 'company'} />}
+              {!pro.isDemo && pro.license && pro.checkedAt.license && <span className="hchk">{tr('license checked {date}', { date: monthLabel(pro.checkedAt.license, lang) })}</span>}
             </div>}
+            {/* The stars drawn match the average (4.4 draws four), and it shows from three reviews, as everywhere else. */}
+            <a className="hrate" href="#reviews">{showStars(pro)
+              ? <><Stars n={pro.rating!} label={tr('{n} of 5 stars', { n: pro.rating!.toFixed(1) })} /> <b className="num">{pro.rating!.toFixed(1)}</b> · {nForm(pro.reviewCount, lang, FORMS.reviewsN)}</>
+              : pro.reviewCount > 0 ? nForm(pro.reviewCount, lang, FORMS.reviewsN) : tr('No reviews yet')}</a>
             {pro.company
-              ? <Link className="pco" style={{ ['--pl' as string]: longWord(pro.company.name, tr(tradeLabel(pro))) }} href={`/company/${pro.company.slug}`}>{pro.company.name.toUpperCase()}<br />{tr(tradeLabel(pro)).toUpperCase()}<b>.</b></Link>
-              : pro.businessName
-                ? <span className="pco" style={{ ['--pl' as string]: longWord(pro.businessName, tr(tradeLabel(pro))) }}>{pro.businessName.toUpperCase()}<br />{tr(tradeLabel(pro)).toUpperCase()}<b>.</b></span>
-              : (() => { const l2 = pro.trade === 'other' ? (pro.customTrade ?? '').toUpperCase() : tr(({ plumbing: 'PLUMBING', electrical: 'ELECTRICAL', handyman: 'HANDYMAN', construction: 'CONSTRUCTION' } as const)[pro.trade]); return <span className="pco" style={{ ['--pl' as string]: longWord(tr('INDEPENDENT'), l2) }}>{tr('INDEPENDENT')}<br />{l2}<b>.</b></span>; })()}
-            <p className="ptag">{tr('Behind every rating is a job.')}<br />{tr('Behind every job is a person.')}</p>
+              ? <Link className="pco" style={{ ['--pl' as string]: longWord(line) }} href={`/company/${pro.company.slug}`}>{line.toUpperCase()}<b>.</b></Link>
+              : <span className="pco" style={{ ['--pl' as string]: longWord(line, role) }}>{line.toUpperCase()}{role && <><br />{role.toUpperCase()}</>}<b>.</b></span>}
             {pro.area && <div className="locline"><Icon name="pin" size={18} /> {pro.area} · San Francisco Bay Area</div>}
+            {/* Laptop and tablet: the two main buttons on the first screen (a phone has them in the bar at the bottom). */}
+            <div className="hero-cta">
+              {(pro.accepting || pro.isDemo) && <Link className="btn" href={bookHref()}>{tr('Request a time')} <Icon name="arrow" /></Link>}
+              {pro.isDemo ? <Link className="btn ghost" href={`/callback?pro=${pro.slug}&msg=1`}><Icon name="chat" /> {tr('Message {name}', { name: first })}</Link>
+                : <form action={startChat} data-nav><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton ask={pausedAsk} className={pro.accepting ? 'btn ghost' : 'btn'}><Icon name="chat" /> {tr('Message {name}', { name: first })}</ConfirmButton></form>}
+            </div>
           </div>
           <div className="pf-details">
-            {sites.length > 0 ? (
-              <div className="card ext-box pf-sites">
-                <b>{tr('Reviews on other sites')}</b>
-                <div className="pf-links">
-                  {sites.map(({ key, name, url }) => (
-                    <a key={key} href={url} target="_blank" rel="noopener noreferrer nofollow">
-                      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">{siteMarks[key]}</svg>
-                      {name} <span aria-hidden="true">↗</span>
-                    </a>
-                  ))}
-                </div>
-                <span className="mu xs">
-                  {pro.extCheckedAt ? `✓ ${tr('NovaFides checked that these profiles belong to this pro.')}` : tr('Links added by the pro; NovaFides has not checked them yet.')}
-                  {' '}{tr('Ratings there are not ours: open the site to see them.')}
-                </span>
-              </div>
-            ) : isOwner && (
-              <Link className="pf-add" href="/account/work">{tr('Add your Yelp, Google or Thumbtack links so clients can read your reviews')}</Link>
-            )}
             {showJobs && <FlipCounter jobs={pro.jobs} />}
             {pro.online && <div className="onl"><span className="dot" />{pro.onlineArea ? tr('Online in {city}', { city: pro.onlineArea }) : tr('Online now')}{pro.onlineSpot ? ` · ${tr('takes jobs within {n} mi', { n: pro.onlineSpot.radius })}` : ''}</div>}
             {pro.urgent && <div className="badge urg" style={{ marginTop: 8 }}>⚡ {pro.urgentFee ? tr('Takes urgent calls · +${fee} call-out', { fee: pro.urgentFee }) : tr('Takes urgent calls')}</div>}
+            {/* The level says how it is earned (only from NovaFides jobs and ratings): the rules page lists what counts. */}
             {stats
-              ? <div className="hexlvl"><i /><div><small>{tr('Pro level')}</small><b style={{ color: 'var(--cu-l)' }}>{tr(levelOf(pro.jobs, pro.rating).n)}</b></div></div>
+              ? <Link className="hexlvl" href="/rules#levels" title={tr(levelOf(pro.jobs, pro.rating).rule)}><i /><div><small>{tr('Pro level')} · {tr('how it is earned')}</small><b style={{ color: 'var(--cu-l)' }}>{tr(levelOf(pro.jobs, pro.rating).n)}</b></div></Link>
               : null}
             {selSvc && selPrice != null
               ? <div className="yourtask">
                   <small>{tr('Your task')} · <Link href={`/pro/${pro.slug}#prices`} scroll={false}>{tr('Change')}</Link></small>
                   <span className="yt-row"><b>{svcName(selSvc, lang)}</b><b className="num">≈ {usd(selPrice)}</b></span>
-                  {!selOwn && <span className="mu xs">{tr('typical in the area')}</span>}
-                  {/* The pro's smallest job above this price: said here, as on the card (a peer link shows that amount). */}
-                  {pro.minJob != null && pro.minJob > selPrice && <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span>}
-                  <span className="xs">{tr('Visit fee {fee}: if you hire the pro, it goes toward this total.', { fee: usd(pro.tripFee) })}</span>
+                  {!selOwn && <span className="mu xs">{areaPrice}</span>}
+                  {/* The price is the pro's smallest job: said why, as on the card. */}
+                  {selRaised && pro.minJob != null && <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span>}
+                  <span className="xs">{pro.tripFee > 0 ? tr('Visit fee {fee}: if you hire the pro, it goes toward this total.', { fee: usd(pro.tripFee) }) : tr('No visit fee.')}</span>
                   {slots[0] && (pro.accepting || pro.isDemo) && <span className="xs">🕑 {slotLabel(slots[0], tr).join(', ')} · {tr('the pro confirms the time')}</span>}
                   <a className="xs" href="#task">{tr('What is included')} →</a>
                   {nextPeer && <span className="yt-switch" role="group" aria-label={tr('Other pros for this job')}>
-                    {prevPeer ? <Link scroll={false} href={`/pro/${prevPeer.slug}?svc=${selSvc.id}`}>‹ {prevPeer.name.split(' ')[0]} <span className="num">≈ {usd(peerPrice(prevPeer))}</span></Link> : <span />}
+                    {prevPeer ? <Link scroll={false} href={`/pro/${prevPeer.slug}?svc=${selSvc.id}`}>‹ {callName(prevPeer.name)} <span className="num">≈ {usd(peerPrice(prevPeer))}</span>{!peerOwn(prevPeer) && <small className="mu"> {tr('typical price')}</small>}</Link> : <span />}
                     <span className="mu xs">{at + 1} / {n}</span>
-                    <Link scroll={false} href={`/pro/${nextPeer.slug}?svc=${selSvc.id}`}>{nextPeer.name.split(' ')[0]} <span className="num">≈ {usd(peerPrice(nextPeer))}</span> ›</Link>
+                    <Link scroll={false} href={`/pro/${nextPeer.slug}?svc=${selSvc.id}`}>{callName(nextPeer.name)} <span className="num">≈ {usd(peerPrice(nextPeer))}</span>{!peerOwn(nextPeer) && <small className="mu"> {tr('typical price')}</small>} ›</Link>
                   </span>}
                 </div>
-              : <HeroJobs title={tr('Popular jobs')} from={tr('from')} typical={tr('typical in the area')} jobs={[...pro.services].sort((a, b) => (b.jobs ?? 0) - (a.jobs ?? 0)).slice(0, 3).flatMap((x) => {
-              const sv = serviceById(x.id); const p = priceFor(pro, x.id); return sv && p ? [{ id: x.id, name: svcName(sv, lang), price: p, est: x.price == null, href: `/book?pro=${pro.slug}&svc=${x.id}` }] : [];
-            }).concat(own.filter((c) => c.price != null).map((c, i) => ({ id: `own-${i}`, name: c.name, price: Number(c.price), est: false, href: estHref }))).slice(0, 3)} />}
+              : <HeroJobs title={tr(popular ? 'Popular jobs' : 'Starting prices')} from={tr('from')} typical={areaPrice} note={feeLine} jobs={[...offered].sort((a, b) => (b.jobs ?? 0) - (a.jobs ?? 0)).slice(0, 3).flatMap((x) => {
+              const sv = serviceById(x.id); const p = jobPrice(pro, x.id); return sv && p ? [{ id: x.id, name: svcName(sv, lang), price: p, est: x.price == null && p > (pro.minJob ?? 0), href: pro.accepting || pro.isDemo ? `/book?pro=${pro.slug}&svc=${x.id}` : undefined }] : [];
+            }).concat(ownShown.filter((c) => c.price != null).map((c, i) => ({ id: `own-${i}`, name: c.name, price: Math.max(Number(c.price), pro.minJob ?? 0), est: false, href: pro.accepting || pro.isDemo ? ownEstHref : undefined }))).slice(0, 3)} />}
           </div>
           <div className="figcol">
             <div className="lbl">{tr(tradeLabel(pro)).toUpperCase()} / {tr(colorWord(pro.accent))}</div>
@@ -292,21 +319,21 @@ export default async function ProPage({ params, searchParams }: Props) {
           </div>
         </div>
 
-        <div className="kp3">
+        {/* The figures: stars drawn as the average is (4.4 draws four), and a figure that is not known is left out (never "—"). */}
+        <div className="kp3" style={{ gridTemplateColumns: `repeat(${1 + (pro.years > 0 ? 1 : 0) + (pro.responseMin != null ? 1 : 0)},minmax(0,1fr))` }}>
           <div>{showStars(pro)
-            ? <><span className="num">{pro.rating!.toFixed(1)}</span><small><span className="stars">★★★★★</span><br />{tr(pro.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: pro.reviewCount })}</small></>
-            : pro.reviewCount > 0 ? <><span className="num">{pro.reviewCount}</span><small>{tr(pro.reviewCount > 1 ? 'reviews' : 'review')}<br />{tr('The average shows from 3 reviews')}</small></>
+            ? <><span className="num">{pro.rating!.toFixed(1)}</span><small><Stars n={pro.rating!} label={tr('{n} of 5 stars', { n: pro.rating!.toFixed(1) })} /><br />{nForm(pro.reviewCount, lang, FORMS.reviewsN)}</small></>
+            : pro.reviewCount > 0 ? <><span className="num">{pro.reviewCount}</span><small>{nForm(pro.reviewCount, lang, FORMS.reviewsN).replace(/^\d+\s*/, '')}<br />{tr('The average shows from 3 reviews')}</small></>
             : <><span className="num" style={{ fontSize: 'clamp(20px,4.4vw,30px)' }}>{tr('New to NovaFides')}</span><small>{tr('No reviews yet')}</small></>}</div>
-          <div><span className="num">{pro.years || '—'}</span><small>{yearsWord(pro.years || 5, lang)}<br />{tr('reported by the pro')}</small></div>
-          <div><span className="num">{pro.responseMin ?? '—'}{pro.responseMin != null && <span style={{ fontSize: '.45em' }}> {tr('min')}</span>}</span><small>{tr('typical response')}</small></div>
+          {pro.years > 0 && <div><span className="num">{pro.years}</span><small>{yearsWord(pro.years, lang)}<br />{tr('reported by the pro')}</small></div>}
+          {pro.responseMin != null && <div><span className="num">{pro.responseMin}<span style={{ fontSize: '.45em' }}> {tr('min')}</span></span><small>{tr('typical response')}</small></div>}
         </div>
 
+        {/* Each check says when, and opens "What NovaFides checked" below (the license is under the name, linked to CSLB). */}
         <div className="tchips">
-          {!pro.isDemo && pro.license && <LicenseTag license={pro.license} state={pro.licenseState} tr={tr} className="tchip lic-tag" company={pro.licenseFrom === 'company'} />}
-          {pro.verified.id && <span className="tchip">{tr('ID checked')}</span>}
-          {pro.verified.insured && <span className="tchip">{tr('Insurance checked')}</span>}
+          {pro.verified.id && <CheckChip target="checked" className="tchip">{tr('ID checked')}{pro.checkedAt.id ? ` · ${monthLabel(pro.checkedAt.id, lang)}` : ''}</CheckChip>}
+          {ins && <CheckChip target="checked" className="tchip">{tr(ins.chip)}{pro.checkedAt.insured ? ` · ${tr('seen {date}', { date: monthLabel(pro.checkedAt.insured, lang) })}` : ''}</CheckChip>}
           {pro.languages.length > 0 && <span className="tchip">{pro.languages.join(', ')}</span>}
-          {pro.company && <span className="tchip">{tr('Technician at')} {pro.company.name}</span>}
         </div>
 
         <details className="card trustinfo" id="checked">
@@ -320,7 +347,7 @@ export default async function ProPage({ params, searchParams }: Props) {
               : pro.company ? tr('no contractor license: only jobs under $1,000 total (labor and materials), with no permit')
               : tr('no contractor license: only jobs under $1,000 total (labor and materials), with no permit, done by {name} alone', { name: first })}</li>}
             <li className={pro.verified.id ? 'y' : 'n'}><b>{tr('Identity')}</b>: {pro.verified.id ? <>{tr('a NovaFides admin compared the photo with a government ID')}{pro.checkedAt.id && ` · ${dateLabel(pro.checkedAt.id, lang)}`}</> : tr('not checked yet')}</li>
-            <li className={pro.verified.insured ? 'y' : 'n'}><b>{tr('Insurance')}</b>: {pro.verified.insured ? <>{tr('a NovaFides admin saw the insurance document')}{pro.checkedAt.insured && ` · ${dateLabel(pro.checkedAt.insured, lang)}`}</> : tr('not confirmed')}</li>
+            <li className={ins ? 'y' : 'n'}><b>{tr('Insurance')}</b>: {ins ? <>{tr(ins.seen)}{pro.checkedAt.insured && ` · ${dateLabel(pro.checkedAt.insured, lang)}`}</> : tr('not confirmed')}</li>
             <li className="i"><b>{tr('Reviews')}</b>: {tr('only from clients with a finished NovaFides job; a review is never removed for being negative')}</li>
             <li className="i"><b>{tr('Experience and skills')}</b>: {tr('written by the pro')}</li>
           </ul>
@@ -333,7 +360,7 @@ export default async function ProPage({ params, searchParams }: Props) {
             <li>{pro.services.find((x) => x.id === selSvc.id)?.price != null
               ? tr('≈ {price} is what {name} usually charges for this job. The exact price comes in a quote before work starts, and it changes only if you accept a new quote.', { price: usd(selPrice), name: first })
               : tr('≈ {price} is the typical Bay Area price for this job: {name} has not set an own price for it. The exact price comes in a quote before work starts, and it changes only if you accept a new quote.', { price: usd(selPrice), name: first })}</li>
-            <li>{tr('Visit fee {fee}: if you hire the pro, it goes toward this total. If after the visit you decide not to do the work, you pay only the visit fee.', { fee: usd(pro.tripFee) })}</li>
+            <li>{pro.tripFee > 0 ? tr('Visit fee {fee}: if you hire the pro, it goes toward this total. If after the visit you decide not to do the work, you pay only the visit fee.', { fee: usd(pro.tripFee) }) : tr('No visit fee.')}</li>
             {pro.urgent && pro.urgentFee ? <li>{tr('Urgent visit +{fee}', { fee: usd(pro.urgentFee) })}</li> : null}
             <li>{tr('What can change the price')}: {PRICE_FACTORS[selSvc.trade].map((f) => tr(f)).join('; ')}.</li>
             {!pro.license && <li>{tr('Without a checked CSLB license this pro takes only jobs under $1,000 total (labor and materials) with no permit. If the job turns out bigger, the pro must say so before starting.')}</li>}
@@ -341,9 +368,9 @@ export default async function ProPage({ params, searchParams }: Props) {
         </details>}
         <div className="pricebox2">
           {selSvc && selPrice != null
-            ? <div className="selprice"><div className="mu">{svcName(selSvc, lang)}</div><div className="big num">≈ {usd(selPrice)}</div>{!selOwn && <div className="mu xs">{tr('typical in the area')}</div>}{pro.minJob != null && pro.minJob > selPrice && <div className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</div>}
-                <div className="mu xs">{tr('Visit fee {fee}: if you hire the pro, it goes toward this total.', { fee: usd(pro.tripFee) })}{pro.urgent && pro.urgentFee ? ` · ${tr('Urgent visit +{fee}', { fee: usd(pro.urgentFee) })}` : ''} · <a href="#task">{tr('What is included')}</a></div></div>
-            : fromPrice != null && fromPrice < 1e9 && <div><div className="mu">{tr('Starting at')}</div><div className="big num">{usd(fromPrice)}</div>{!fromOwn && <div className="mu xs">{tr('typical in the area')}</div>}</div>}
+            ? <div className="selprice"><div className="mu">{svcName(selSvc, lang)}</div><div className="big num">≈ {usd(selPrice)}</div>{!selOwn && <div className="mu xs">{areaPrice}</div>}{selRaised && pro.minJob != null && <div className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</div>}
+                <div className="mu xs">{pro.tripFee > 0 ? tr('Visit fee {fee}: if you hire the pro, it goes toward this total.', { fee: usd(pro.tripFee) }) : tr('No visit fee.')}{pro.urgent && pro.urgentFee ? ` · ${tr('Urgent visit +{fee}', { fee: usd(pro.urgentFee) })}` : ''} · <a href="#task">{tr('What is included')}</a></div></div>
+            : fromPrice != null && fromPrice < 1e9 && <div><div className="mu">{tr('Starting at')}</div><div className="big num">{usd(fromPrice)}</div>{!fromOwn && <div className="mu xs">{areaPrice}</div>}<div className="mu xs">{feeLine}</div></div>}
           <div className="contact" style={{ flex: 1 }}>
             <h2 className="contact-h">{tr('Contact {name}', { name: first })}</h2>
             {pro.minJob ? <span className="mu sm">💵 {tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span> : null}
@@ -362,6 +389,8 @@ export default async function ProPage({ params, searchParams }: Props) {
               {callsPaused && (phone || pro.callFrom === 'clients') && <div className="callrow"><span className="mu sm">📵 {tr('{name} is not taking calls right now. Write a message: the answer comes when {name} is back.', { name: first })}</span></div>}
             </div>
             <p className="mu xs" style={{ margin: '8px 0 0' }}>{tr('Estimate: describe the problem and add photos, the pro answers in the chat. Call back: leave your number and when it is convenient.')}</p>
+            {/* California's rules for hiring a contractor, from CSLB's guide for clients (B&P 7159); older clients need them most. */}
+            <p className="rights xs"><b>{tr('Your rights when hiring')}</b>: {tr('get a written contract; the down payment is at most 10% of the price or $1,000, whichever is less; most home improvement contracts can be canceled within 3 business days (5 if you are 65 or older).')} <a href={lang === 'es' ? CSLB_GUIDE.es : CSLB_GUIDE.en} target="_blank" rel="noreferrer">{tr('CSLB guide for clients')} ↗</a></p>
           </div>
         </div>
         <div className="chips" style={{ marginTop: 12 }}>
@@ -413,7 +442,7 @@ export default async function ProPage({ params, searchParams }: Props) {
             {pro.languages.length > 0 && <li><Ic3d name="chat" size={30} /><span>{tr('Languages')}: {pro.languages.join(', ')}</span></li>}
             {serviceArea && <li><Ic3d name="location" size={30} /><span>{tr('Service area')}: {serviceArea}</span></li>}
             {!pro.isDemo && <li><Ic3d name="verified" size={30} /><LicenseTag license={pro.license} state={pro.licenseState} tr={tr} company={pro.licenseFrom === 'company'} /></li>}
-            {pro.verified.insured && <li><Ic3d name="verified" size={30} />{tr('Insurance checked')}</li>}
+            {ins && <li><Ic3d name="verified" size={30} />{tr(ins.chip)}</li>}
             {pro.responseMin != null && <li><Ic3d name="chat" size={30} />{tr('Replies in about {n} minutes', { n: pro.responseMin })}</li>}
             {pro.memberSince && !pro.isDemo && <li><Ic3d name="calendar" size={30} />{tr('On NovaFides since {date}', { date: dateLabel(pro.memberSince, lang) })}</li>}
             {pro.photos.length > 0 && <li><Ic3d name="photo-search" size={30} /><span>{tr('Work photos')}: {pro.photos.length}</span></li>}
@@ -455,7 +484,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           <div className="colls">{colleagues.map((c) => (
             <div key={c.id} className="card coll" style={{ ['--acc' as string]: c.accent }}>
               <a href={`/${c.slug}`} className="ava"><Figure name={c.name} accent={c.accent} photo={c.photoUrl} /></a>
-              <span style={{ minWidth: 0 }}><a href={`/${c.slug}`}><b>{c.name}</b></a><br /><span className="mu xs">{tr(TRADES[c.trade as keyof typeof TRADES]?.name ?? '')}{c.note ? ` · “${c.note}”` : ''}</span></span>
+              <span style={{ minWidth: 0 }}><a href={`/${c.slug}`}><b>{c.name}</b></a><br /><span className="mu xs">{tr(TRADES[c.trade as keyof typeof TRADES]?.name ?? '')}{c.note ? ` · “${c.note}”` : ''}</span><br /><LicenseTag license={c.license} state={c.licenseState} tr={tr} company={c.company} className="lic-tag xs" /></span>
               {isOwner && <form action={unrecommendPro} style={{ marginLeft: 'auto' }}><input type="hidden" name="colleague" value={c.id} /><input type="hidden" name="path" value={`/${pro.slug}`} /><button className="btn ghost sm" aria-label={tr('Remove')}>✕</button></form>}
             </div>))}</div>
         </div>}
@@ -471,15 +500,22 @@ export default async function ProPage({ params, searchParams }: Props) {
 
         <div className="blk" id="prices">
           <h2>{tr('Services and prices')}</h2>
-          <p className="mu xs" style={{ margin: '4px 0 6px' }}>{tr('Typical price for the job. The exact price is in the quote before work starts.')} {tr('Trip fee {fee}, credited if you hire.', { fee: usd(pro.tripFee) })}</p>
-          {pro.services.map((s) => {
+          <p className="mu xs" style={{ margin: '4px 0 6px' }}>{tr(offered.some((s) => s.price != null) || ownShown.some((c) => c.price != null)
+            ? 'Prices set by {name}. The exact price comes in a written quote before work starts.'
+            : '{name} has not set own prices yet: these are typical Bay Area prices. The exact price comes in a written quote before work starts.', { name: first })} {feeLine}</p>
+          {offered.map((s) => {
             const sv = serviceById(s.id); if (!sv) return null;
-            return <Link key={s.id} className="prow" href={q({ svc: s.id })} scroll={false} aria-current={s.id === svcId}><span>{svcName(sv, lang)}{showJobs && s.jobs > 0 && <small className="mu"> · {tr('{n} done', { n: s.jobs })}</small>}</span><b>{usd(priceFor(pro, s.id) ?? 0)}{s.price == null && <small className="mu" style={{ fontWeight: 400 }}> · {tr('typical in the area')}</small>}</b></Link>;
+            return <Link key={s.id} className="prow" href={q({ svc: s.id })} scroll={false} aria-current={s.id === svcId}><span>{svcName(sv, lang)}{showJobs && s.jobs > 0 && <small className="mu"> · {tr('{n} done', { n: s.jobs })}</small>}</span><b>{usd(priceOf(s.id).v ?? 0)}{priceOf(s.id).raised ? <small className="mu prow-note">{tr('the pro’s smallest job')}</small> : s.price == null && <small className="mu prow-note">{areaPrice}</small>}</b></Link>;
           })}
           {/* the pro's own jobs, in their own categories (a pro with their own trade has only these) */}
-          {[...new Set(own.map((c) => c.category ?? ''))].map((cat) => <div key={cat || '-'}>
+          {[...new Set(ownShown.map((c) => c.category ?? ''))].map((cat) => <div key={`cat:${cat}`}>
             {cat && <h3 className="own-cat">{cat}</h3>}
-            {own.filter((c) => (c.category ?? '') === cat).map((c) => <Link key={c.name} className="prow" href={estHref}><span>{c.name}</span><b>{c.price != null ? usd(Number(c.price)) : tr('In the quote')}</b></Link>)}
+            {ownShown.filter((c) => (c.category ?? '') === cat).map((c, i) => {
+              const v = c.price != null ? Math.max(Number(c.price), pro.minJob ?? 0) : null;
+              const inner = <><span>{c.name}</span><b>{v != null ? usd(v) : tr('In the quote')}{v != null && v > Number(c.price) && <small className="mu prow-note">{tr('the pro’s smallest job')}</small>}</b></>;
+              // A paused pro takes no new requests: the job is listed without a link.
+              return pro.accepting || pro.isDemo ? <Link key={`${i}:${c.name}`} className="prow" href={ownEstHref}>{inner}</Link> : <div key={`${i}:${c.name}`} className="prow">{inner}</div>;
+            })}
           </div>)}
         </div>
 
@@ -502,7 +538,10 @@ export default async function ProPage({ params, searchParams }: Props) {
         </div>}
 
         <div className="blk" id="reviews" style={{ scrollMarginTop: 90 }}>
+          {/* The site's two lines about reputation stand here, by the reviews (Part 8: below the facts, not above them). */}
+          <div className="eyerow"><i />{tr('Your pro. Their reputation.')}</div>
           <h2 className="h-ic"><Ic3d name="reviews" size={40} />{tr('Reviews')} <small>{pro.reviewCount}</small></h2>
+          <p className="ptag">{tr('Behind every rating is a job.')} {tr('Behind every job is a person.')}</p>
           {/* The average with how many reviews it comes from, on one line, and how many reviews have each number of stars
               (a bar opens only those reviews). Only from three reviews that count, like the stars everywhere else. */}
           {showStars(pro) && <div className="rsum">
@@ -527,12 +566,47 @@ export default async function ProPage({ params, searchParams }: Props) {
             <summary>{tr('Reviews that count less in the rating ({n})', { n: lessRv.length })}</summary>
             <div className="list" style={{ marginTop: 10 }}>{lessRv.map((r) => reviewCard(r))}</div>
           </details>}
-          <div className="list">
-            {!pro.reviews.length && <p className="mu">{tr('No reviews yet. Reviews come only from clients who booked {name} here.', { name: first })}</p>}
-          </div>
+          {/* No reviews yet: why, what is already checked (with dates), and the next step (Part 8). */}
+          {!pro.reviews.length && <div className="card rv-empty">
+            <b>{tr('No reviews yet')}</b>
+            <p className="mu sm">{tr('Reviews come only from clients who booked {name} here, so a pro starts with none.', { name: first })}</p>
+            <ul className="sm">
+              {pro.unchecked && <li>{tr('New profile: NovaFides has not checked it yet.')}</li>}
+              {!pro.isDemo && <li>{pro.license
+                ? pro.licenseFrom === 'company' ? tr('Works under the company license CSLB #{n}', { n: pro.license })
+                  : pro.checkedAt.license ? tr('CSLB license #{n} checked {date}', { n: pro.license, date: dateLabel(pro.checkedAt.license, lang) }) : tr('CSLB license #{n} checked', { n: pro.license })
+                : tr(pro.licenseState === 'pending' ? 'License not checked yet · jobs under $1,000' : pro.licenseState === 'expired' ? 'License expired · jobs under $1,000' : 'No contractor license · jobs under $1,000')}</li>}
+              <li>{pro.verified.id ? (pro.checkedAt.id ? tr('ID checked {date}', { date: dateLabel(pro.checkedAt.id, lang) }) : tr('ID checked')) : tr('ID not checked yet')}</li>
+              {ins && <li>{tr(ins.chip)}{pro.checkedAt.insured ? ` · ${dateLabel(pro.checkedAt.insured, lang)}` : ''}</li>}
+            </ul>
+            {(outside ?? []).length > 0 && <a className="sm" href="#outside">{tr('Jobs outside NovaFides confirmed by past clients')} ↓</a>}
+            {(pro.accepting || pro.isDemo) && <div className="chips"><Link className="btn sm" href={bookHref()}>{tr('Request a time')}</Link><Link className="btn ghost sm" href={estHref}>{tr('Ask for estimate')}</Link></div>}
+          </div>}
           {/* Progress to detailed scores is the owner's business (audit p9): clients see the reviews and jobs that exist now. */}
           {!stats && isOwner && <p className="mu xs" style={{ marginTop: 14 }}>{tr('Only you see this: level and detailed skill scores appear after {jobs} jobs and {reviews} reviews on NovaFides.', { jobs: STATS_MIN_JOBS, reviews: STATS_MIN_REVIEWS })}</p>}
         </div>
+        {/* Reviews on other sites come after our own record and reviews (Part 8): links only, never their stars. */}
+        {sites.length > 0 ? (
+          <div className="blk">
+            <div className="card ext-box pf-sites">
+              <b>{tr('Reviews on other sites')}</b>
+              <div className="pf-links">
+                {sites.map(({ key, name, url }) => (
+                  <a key={key} href={url} target="_blank" rel="noopener noreferrer nofollow">
+                    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">{siteMarks[key]}</svg>
+                    {name} <span aria-hidden="true">↗</span>
+                  </a>
+                ))}
+              </div>
+              <span className="mu xs">
+                {pro.extCheckedAt ? `✓ ${tr('NovaFides checked that these profiles belong to this pro.')}` : tr('Links added by the pro; NovaFides has not checked them yet.')}
+                {' '}{tr('Ratings there are not ours: open the site to see them.')}
+              </span>
+            </div>
+          </div>
+        ) : isOwner && (
+          <Link className="pf-add" href="/account/work">{tr('Add your Yelp, Google or Thumbtack links so clients can read your reviews')}</Link>
+        )}
         {(outside ?? []).length > 0 && <div className="blk" id="outside" style={{ scrollMarginTop: 90 }}>
           <h2>{tr('Work outside NovaFides')} <small>{(outside ?? []).length}</small></h2>
           <p className="mu xs" style={{ marginTop: -6 }}>{tr('Past clients of {name} confirmed these jobs themselves. They were not booked here, so they are kept apart and do not count in the rating.', { name: first })}</p>
@@ -544,7 +618,7 @@ export default async function ProPage({ params, searchParams }: Props) {
       </div></div>
       <div className="stick3">
         {/* The license state stays whole at the end of the line (California asks the ad to say it): on a phone held sideways the label under the name is below this bar. */}
-        <span className="mu xs s3-line"><span className="s3-who">{pro.name}{selSvc ? ` · ${svcName(selSvc, lang)}` : ''}</span>{selPrice != null ? <span className="s3-keep">{'\u00a0· '}<b className="num">≈ {usd(selPrice)}</b></span> : <span className="s3-more">{'\u00a0· '}{showStars(pro) ? `★ ${pro.rating!.toFixed(1)}` : pro.reviewCount > 0 ? tr(pro.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: pro.reviewCount }) : tr('New to NovaFides')}</span>}{!pro.isDemo && !pro.license && <span className={`s3-lic ${pro.licenseState === 'pending' ? 'wait' : 'none'}`}>{'\u00a0· '}{tr(pro.licenseState === 'pending' ? 'License not checked yet' : pro.licenseState === 'expired' ? 'License expired' : 'No contractor license')}</span>}</span>
+        <span className="mu xs s3-line"><span className="s3-who">{pro.name}{selSvc ? ` · ${svcName(selSvc, lang)}` : ''}</span>{selPrice != null ? <span className="s3-keep">{'\u00a0· '}<b className="num">≈ {usd(selPrice)}</b>{!selOwn && <> {tr('typical price')}</>}</span> : <span className="s3-more">{'\u00a0· '}{showStars(pro) ? `★ ${pro.rating!.toFixed(1)}` : pro.reviewCount > 0 ? tr(pro.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: pro.reviewCount }) : tr('New to NovaFides')}</span>}{!pro.isDemo && !pro.license && <span className={`s3-lic ${pro.licenseState === 'pending' ? 'wait' : 'none'}`}>{'\u00a0· '}{tr(pro.licenseState === 'pending' ? 'License not checked yet' : pro.licenseState === 'expired' ? 'License expired' : 'No contractor license')}</span>}</span>
         <div className="s3-btns">
           {!pro.isDemo && <form action={startChat} data-nav><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton ask={pausedAsk} className={pro.accepting ? 'btn ghost' : 'btn'}>{tr('Message')}</ConfirmButton></form>}
           {(pro.isDemo || pro.accepting) && <Link className="btn" href={bookHref()}>{tr('Request a time')}</Link>}

@@ -12,7 +12,7 @@ import { byUpload } from './photo-info';
 import { reviewIsPublic, reviewStars } from './reviews';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
-import type { Base, Company, Pro, Review } from './types';
+import type { Base, Company, InsuranceKind, Pro, Review } from './types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -21,8 +21,18 @@ function mapCompany(c: Row): Company {
   return {
     id: c.id, slug: c.slug, name: c.name, trade: c.trade, accent: c.accent, base: c.base_theme as Base,
     city: c.city ?? '', license: cslbNo(c.license_no), since: c.since_year, warrantyMonths: c.warranty_months ?? 0,
-    about: c.about ?? '', logoUrl: c.logo_url, rating: null, reviewCount: 0,
+    about: c.about ?? '', logoUrl: c.logo_url, rating: null, reviewCount: 0, licenseState: cslbNo(c.license_no) ? 'verified' : 'none',
   };
+}
+
+/** A company's rating is its checked technicians' (each technician's average weighs as many reviews as count in it, so a
+ *  review with weight 0 adds nothing). The same numbers on the companies list and on the company page. */
+function teamScore(c: Company, team: Pro[]): Company {
+  const rated = team.filter((t) => t.rating != null);
+  c.reviewCount = team.reduce((n, t) => n + t.reviewCount, 0);
+  c.counted = rated.reduce((n, t) => n + (t.counted ?? t.reviewCount), 0);
+  c.rating = c.counted ? Math.round((rated.reduce((n, t) => n + (t.rating ?? 0) * (t.counted ?? t.reviewCount), 0) / c.counted) * 100) / 100 : null;
+  return c;
 }
 
 const PRO_SELECT = `*, company:companies(*), pro_photos(id, url, caption, kind, created_at, public, title, price, city, done_month, duration, warranty, permit, materials, service_id), pro_services(service_id, price, jobs_count, active), availability_rules(weekday, start_time, end_time),
@@ -38,6 +48,7 @@ export function clientArea(p: Row | null | undefined): string {
 }
 
 function mapPro(p: Row, stats?: Row): Pro {
+  const insuranceKind = p.insured && ['liability', 'workers_comp', 'both'].includes(p.insurance_kind) ? p.insurance_kind as InsuranceKind : null;
   const company = p.company ? mapCompany(p.company) : null;
   if (company && p.company.status !== 'verified') company.license = null; // a company license counts only after NovaFides checked the company
   const accent = company ? company.accent : p.accent || accentFromUniform(p.uniform_color);
@@ -79,9 +90,12 @@ function mapPro(p: Row, stats?: Row): Pro {
     languages: texts(p.languages).filter((x) => x.trim() && !claimsLicense(x) && !lookAlikeLetters(x)), license,
     // "License checked" is the license the pro works under (filters, Compare and the card say the same), the own one or
     // a checked company's; the check date belongs to the pro's own license only (a company has no date of its own here).
-    verified: { license: Boolean(license), id: p.id_verified, insured: p.insured }, licenseFrom, inCompany: Boolean(p.company_id),
+    // An insurance check is said only with its kind (California: "insured" names the kind of insurance): without a kind
+    // recorded, the page claims no insurance at all.
+    verified: { license: Boolean(license), id: p.id_verified, insured: Boolean(insuranceKind) }, licenseFrom, inCompany: Boolean(p.company_id),
     licenseState: company?.license ? 'verified' : (['verified', 'pending', 'expired'].includes(p.license_status) ? p.license_status : 'none'),
     checkedAt: { license: licenseFrom === 'own' ? p.license_checked_at ?? null : null, id: p.id_checked_at ?? null, insured: p.insurance_checked_at ?? null },
+    insuranceKind,
     unchecked: p.status === 'pending' && !p.is_demo,
     photoUrl: p.photo_url, figureUrl: p.figure_url ?? null, uniform: p.uniform_color, accent, base: company ? company.base : baseFor(accent),
     online: onlineNow,
@@ -125,7 +139,7 @@ const acceptingNow = () => `accepting.is.null,accepting.eq.true,paused_until.lte
 
 /** `online`: only pros online right now, picked in the query itself (the list stops at 200, and the pros online may be past that).
  *  `urgent`: only pros online now who take urgent calls, picked the same way. */
-export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: string | null; tier?: Tier | null; companySlug?: string; online?: boolean; urgent?: boolean } = {}): Promise<Pro[]> => {
+export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: string | null; tier?: Tier | null; companySlug?: string; inCompany?: boolean; online?: boolean; urgent?: boolean } = {}): Promise<Pro[]> => {
   let pros: Pro[];
   if (!isLive()) pros = opts.urgent ? [] : DEMO_PROS; // like anyUrgentPro(): without the database nobody is on call
   else {
@@ -135,7 +149,15 @@ export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: s
     if (opts.trade) q = q.eq('trade', opts.trade);
     if (opts.online || opts.urgent) q = q.eq('is_demo', false).gt('online_until', new Date().toISOString()); // the same test as `online` in mapPro
     if (opts.urgent) q = q.eq('urgent_ok', true).or(acceptingNow()); // and as `urgent`: takes urgent calls, not paused
-    const { data, error } = await q.limit(200);
+    // A company's team is asked for by the company, so the list of 200 never leaves a technician out.
+    if (opts.companySlug) {
+      const { data: co } = await sb.from('companies').select('id').eq('slug', opts.companySlug).maybeSingle();
+      if (!co) return [];
+      q = q.eq('company_id', co.id);
+    }
+    if (opts.inCompany) q = q.not('company_id', 'is', null);
+    // (company teams are counted whole: their ratings add up every technician of every company on the list)
+    const { data, error } = await q.limit(opts.inCompany || opts.companySlug ? 2000 : 200);
     if (error) throw error;
     const stats = await statsFor((data ?? []).map((p) => p.id));
     pros = (data ?? []).map((p) => mapPro(p, stats.get(p.id)));
@@ -147,7 +169,8 @@ export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: s
     (!opts.tier || p.tiers.includes(opts.tier)) &&
     // A company page shows (and rates by) only the technicians NovaFides checked, like the office board.
     (!opts.companySlug || (p.company?.slug === opts.companySlug && !p.unchecked)) &&
-    (Boolean(opts.companySlug) || p.accepting || !p.hidePaused)); // paused pros who asked for it are not shown to new clients
+    (!opts.inCompany || (Boolean(p.company) && !p.unchecked)) && // every company's checked technicians (companies list)
+    (Boolean(opts.companySlug || opts.inCompany) || p.accepting || !p.hidePaused)); // paused pros who asked for it are not shown to new clients
 });
 
 /** Is a real pro taking urgent calls right now? Its own small query: the list of pros stops at 200, and the one pro
@@ -192,7 +215,9 @@ export const listCompanies = cache(async (): Promise<Company[]> => {
   if (!isLive()) return DEMO_COMPANIES;
   const sb = await supabaseServer();
   const { data } = await sb.from('companies').select('*').eq('status', 'verified');
-  return (data ?? []).map(mapCompany);
+  // Each card shows its team's rating, as the company page does (checked technicians only, paused ones included).
+  const pros = await listPros({ inCompany: true });
+  return (data ?? []).map((row) => teamScore(mapCompany(row), pros.filter((p) => p.company?.slug === row.slug)));
 });
 
 export const getCompany = cache(async (slug: string): Promise<Company | null> => {
@@ -203,14 +228,8 @@ export const getCompany = cache(async (slug: string): Promise<Company | null> =>
   const c = mapCompany(data);
   // Only the company's own people (and admins) can open it before NovaFides checks it: even to them its number is not
   // "License verified" yet (the same rule as a technician's card).
-  if (data.status !== 'verified') c.license = null;
-  const team = await listPros({ companySlug: slug });
-  const rated = team.filter((t) => t.rating != null);
-  c.reviewCount = rated.reduce((n, t) => n + t.reviewCount, 0);
-  c.counted = rated.reduce((n, t) => n + (t.counted ?? t.reviewCount), 0);
-  // Each technician's average weighs as many reviews as count in it (a review with weight 0 adds nothing).
-  c.rating = c.counted ? Math.round((rated.reduce((n, t) => n + (t.rating ?? 0) * (t.counted ?? t.reviewCount), 0) / c.counted) * 100) / 100 : null;
-  return c;
+  if (data.status !== 'verified') { c.license = null; c.licenseState = cslbNo(data.license_no) ? 'pending' : 'none'; }
+  return teamScore(c, await listPros({ companySlug: slug }));
 });
 
 /** List cards carry no booked times (busy is empty). Where a count, a filter or a card says "free", the pros it would

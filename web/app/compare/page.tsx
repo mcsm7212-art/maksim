@@ -11,6 +11,7 @@ import { getLang } from '@/lib/i18n';
 import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
 import { slotLabel, TZ } from '@/lib/time';
 import type { Pro } from '@/lib/types';
+import { INSURANCE } from '@/lib/insurance';
 
 export async function generateMetadata() { return { title: makeT(await getLang())('Compare pros') }; }
 type SP = Promise<Record<string, string | string[] | undefined>>;
@@ -124,7 +125,8 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
       : p.verified.license ? yes(true, p.checkedAt.license)
       : !TRADES[p.trade].license ? <span className="mu xs">{tr('Not required for small jobs')}</span> : yes(false))],
     [tr('ID checked'), (p) => yes(p.verified.id, p.checkedAt.id)],
-    [tr('Insurance checked'), (p) => yes(p.verified.insured, p.checkedAt.insured)],
+    // Insurance is named by its kind (California), with the month it was seen; without a kind recorded, none is claimed.
+    [tr('Insurance'), (p) => (p.verified.insured && p.insuranceKind ? <span className="tchip">✓ {tr(INSURANCE[p.insuranceKind].chip)}{p.checkedAt.insured ? ` · ${new Date(p.checkedAt.insured).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', year: 'numeric' })}` : ''}</span> : yes(false))],
     [tr('Next free time'), (p) => { if (!offers(p)) return <span className="mu xs">{cant(p)}</span>; if (p.busyUnknown && p.accepting && !p.isDemo) return <span className="mu xs">{tr('Open times could not be checked: ask the pro')}</span>; const s = slotOf(p); return s ? <>{slotLabel(s, tr).join(' ')}{star(win.soon === p.id)}</> : <span className="mu xs">{tr(p.isDemo ? 'Demo profile' : !p.accepting ? 'Not taking jobs now' : 'No open time this week')}</span>; }],
     [tr('Working hours'), (p) => (p.availability.length ? <>{hoursLines(p).map((l, i) => <span key={l} className={i ? 'mu xs' : undefined} style={{ display: 'block' }}>{l}</span>)}</> : ask(p))],
     [tr('Limits'), (p) => { const l = limits(p); return l.length ? <ul className="cmp-limits">{l.map((x) => <li key={x}>{x}</li>)}</ul> : <span className="mu xs">{tr('None compared with the others')}</span>; }],

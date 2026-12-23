@@ -10,7 +10,10 @@ export type PostTag = 'work' | 'tip' | 'question' | 'partner';
 export const POST_TAGS: Record<PostTag, string> = { work: 'Finished work', tip: 'Tip', question: 'Question', partner: 'Looking for a partner' };
 export type PostView = { id: string; body: string; photos: string[]; createdAt: string; likes: number; liked: boolean; comments: CommentView[]; tag: PostTag; pinned: boolean; audience: 'public' | 'friends';
   pro: { id: string; slug: string; name: string; photoUrl: string | null; accent: string; trade: string; license: string | null; licenseCo?: boolean } };
-export type Colleague = { id: string; slug: string; name: string; trade: string; photoUrl: string | null; accent: string; note: string | null };
+/** `license`: the license the colleague works under (their own checked one, or a checked company's), as on their page;
+ *  `licenseState` says why there is none (being checked, expired, or no license). */
+export type Colleague = { id: string; slug: string; name: string; trade: string; photoUrl: string | null; accent: string; note: string | null;
+  license: string | null; licenseState: 'verified' | 'pending' | 'expired' | 'none'; company: boolean };
 
 /** The signed-in user's saved / hidden pros: pro_id → status. */
 export const mySaves = cache(async (): Promise<Map<string, 'saved' | 'hidden'>> => {
@@ -73,12 +76,19 @@ export async function postById(id: string): Promise<PostView | null> {
 export async function colleaguesOf(proId: string): Promise<Colleague[]> {
   if (!isLive()) return [];
   const { data } = await (await supabaseServer()).from('pro_recommendations')
-    .select('note, colleague:pros!pro_recommendations_colleague_id_fkey(id, slug, display_name, trade, photo_url, accent, status)')
+    .select('note, colleague:pros!pro_recommendations_colleague_id_fkey(id, slug, display_name, trade, photo_url, accent, status, license_no, license_status, company:companies(license_no, status))')
     .eq('pro_id', proId).order('created_at');
-  return (data ?? []).filter((r: any) => r.colleague && r.colleague.status === 'verified').map((r: any) => ({
-    id: r.colleague.id, slug: r.colleague.slug, name: r.colleague.display_name, trade: r.colleague.trade,
-    photoUrl: r.colleague.photo_url, accent: r.colleague.accent ?? '#B57A50', note: r.note,
-  }));
+  return (data ?? []).filter((r: any) => r.colleague && r.colleague.status === 'verified').map((r: any) => {
+    // The same rule as the colleague's own page (mapPro): a checked company's license, else the pro's own checked one.
+    const co = r.colleague.company?.status === 'verified' ? cslbNo(r.colleague.company.license_no) : null;
+    const own = r.colleague.license_status === 'verified' ? cslbNo(r.colleague.license_no) : null;
+    const st = r.colleague.license_status;
+    return {
+      id: r.colleague.id, slug: r.colleague.slug, name: r.colleague.display_name, trade: r.colleague.trade,
+      photoUrl: r.colleague.photo_url, accent: r.colleague.accent ?? '#B57A50', note: r.note,
+      license: co ?? own, licenseState: co || own ? 'verified' : st === 'pending' || st === 'expired' ? st : 'none', company: Boolean(co),
+    };
+  });
 }
 
 export async function popularIds(lim = 6): Promise<string[]> {

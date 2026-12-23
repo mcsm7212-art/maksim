@@ -47,6 +47,9 @@ export const FORMS = {
   // The Calendar tab: visits in the next 7 days, and busy times read from the pro's own calendar.
   visits: { en: ['{n} visit', '{n} visits'], es: ['{n} visita', '{n} visitas'], ru: ['{n} визит', '{n} визита', '{n} визитов'] },
   reviewsN: { en: ['{n} review', '{n} reviews'], es: ['{n} reseña', '{n} reseñas'], ru: ['{n} отзыв', '{n} отзыва', '{n} отзывов'] },
+  // A company page: its checked technicians, and the office's own ratings (how visits were organized).
+  techs: { en: ['{n} technician', '{n} technicians'], es: ['{n} técnico', '{n} técnicos'], ru: ['{n} мастер', '{n} мастера', '{n} мастеров'] },
+  ratings: { en: ['{n} rating', '{n} ratings'], es: ['{n} calificación', '{n} calificaciones'], ru: ['{n} оценка', '{n} оценки', '{n} оценок'] },
   busyBlocks: { en: ['{n} busy block ahead', '{n} busy blocks ahead'], es: ['{n} bloque ocupado por delante', '{n} bloques ocupados por delante'], ru: ['впереди {n} занятый отрезок', 'впереди {n} занятых отрезка', 'впереди {n} занятых отрезков'] },
   // Unread messages and quotes in one chat of the chat list.
   fresh: { en: ['{n} new', '{n} new'], es: ['{n} nuevo', '{n} nuevos'], ru: ['{n} новое', '{n} новых', '{n} новых'] },

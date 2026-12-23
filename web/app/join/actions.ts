@@ -111,7 +111,7 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   // Only name, trade and the agreement are needed to sign up; the rest can be filled in later in the account.
   const services = [...f.keys()].filter((k) => k.startsWith('svc_')).map((k) => k.slice(4))
     .filter((id) => serviceById(id)?.trade === trade)
-    .map((id) => { const v = Number(str(f, `price_${id}`)); return { service_id: id, price: v > 0 ? v : null }; });
+    .map((id) => { const v = Number(str(f, `price_${id}`)); return { service_id: id, price: v > 0 ? Math.round(v) : null }; });
 
   if (name.length < 3) return { error: 'Enter your name as clients will see it.' };
   if (!Object.hasOwn(TRADES, trade)) return { error: 'Choose your trade.' };
@@ -206,7 +206,7 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
   const tiers = ['standard'] as Tier[]; // one price per job; levels are no longer used
   const services = [...f.keys()].filter((k) => k.startsWith('svc_')).map((k) => k.slice(4))
     .filter((id) => serviceById(id)?.trade === trade)
-    .map((id) => { const v = Number(str(f, `price_${id}`)); return { service_id: id, price: v > 0 ? v : null }; });
+    .map((id) => { const v = Number(str(f, `price_${id}`)); return { service_id: id, price: v > 0 ? Math.round(v) : null }; });
   if (name.length < 3) return { error: 'Enter your name as clients will see it.' };
   if (hoursOf(f, null).some((h) => h.end_time <= h.start_time)) return { error: 'Set your working days and hours.' };
   const wp2 = wordsProblem(f); if (wp2) return { error: wp2 };

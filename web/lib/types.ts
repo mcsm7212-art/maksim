@@ -1,6 +1,9 @@
 import type { WorkPhoto } from './photo-info';
 import type { Tier, Trade } from './catalog';
 
+/** The insurance documents an admin saw: general liability, workers' compensation, or both. */
+export type InsuranceKind = 'liability' | 'workers_comp' | 'both';
+
 export type Base = 'dark' | 'graphite' | 'light' | 'teal';
 
 export interface Company {
@@ -12,6 +15,8 @@ export interface Company {
   base: Base;
   city: string;
   license: string | null;
+  /** 'pending': a license number NovaFides has not checked yet (only the company's own people see such a page). */
+  licenseState?: 'verified' | 'pending' | 'none';
   since: number | null;
   warrantyMonths: number;
   about: string;
@@ -93,6 +98,8 @@ export interface Pro {
   licenseState: 'verified' | 'pending' | 'expired' | 'none';
   /** When NovaFides checked each item (ISO), if known */
   checkedAt: { license: string | null; id: string | null; insured: string | null };
+  /** The kind of insurance the admin saw (0086), named next to it: "Liability insurance". Null when not known. */
+  insuranceKind?: InsuranceKind | null;
   /** New profile that NovaFides has not checked yet: shown to clients with a "New · not checked yet" label. */
   unchecked?: boolean;
   photoUrl: string | null;

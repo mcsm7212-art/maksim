@@ -104,7 +104,11 @@ async function reviewPro(f: FormData, ok: boolean) {
   if (ok && licOk && lic && !cslbNo(lic)) redirect('/admin?lic=format-pro');
   const badLicense = ok && !licOk && Boolean(lic) && !cur?.company_id;
   if (ok) {
-    const row = { status: 'verified', license_status: licOk && lic ? 'verified' : 'none', id_verified: Boolean(f.get('id_ok')), insured: Boolean(f.get('insured_ok')), license_checked_at: new Date().toISOString() };
+    // The kind of insurance the admin saw goes with "Insurance seen": the page names it (California), so insurance is not
+    // confirmed without one. The database clears the kind when there is no insurance (0086).
+    const kind = s(f, 'insurance_kind'); const insured = Boolean(f.get('insured_ok'));
+    if (insured && !['liability', 'workers_comp', 'both'].includes(kind)) redirect('/admin?lic=insurance-kind');
+    const row = { status: 'verified', license_status: licOk && lic ? 'verified' : 'none', id_verified: Boolean(f.get('id_ok')), insured, insurance_kind: insured ? kind : null, license_checked_at: new Date().toISOString() };
     if (!(await ifLicense(() => sb.from('pros').update(row).eq('id', id), lic))) redirect(CHANGED);
   } else await sb.from('pros').update({ status: 'suspended' }).eq('id', id);
   if (badLicense) await dropLicense(sb, id, lic);

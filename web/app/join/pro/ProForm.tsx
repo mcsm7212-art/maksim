@@ -124,7 +124,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
     const f = new FormData(formRef.current ?? undefined); const v = (k: string) => String(f.get(k) ?? '');
     const own = f.getAll('custom_name').map(String).map((n, i) => ({ id: `own-${i}`, name: n.trim(), price: Number(f.getAll('custom_price')[i]) || 0 })).filter((x) => x.name.length >= 3 && x.price > 0);
     const jobs = SERVICES.filter((x) => x.trade === trade && f.get(`svc_${x.id}`))
-      .map((x) => ({ id: x.id, name: svcName(x, lang), price: roundPrice(Number(v(`price_${x.id}`)) || marketMid(x)) })).concat(own).slice(0, 3);
+      .map((x) => ({ id: x.id, name: svcName(x, lang), price: Number(v(`price_${x.id}`)) || roundPrice(marketMid(x)) })).concat(own).slice(0, 3);
     // As clients see it: text that claims a license there is no check for is left out (like on the pro's page).
     // Unchanged skills are shown as saved, one tag each (a skill saved another way may hold a comma).
     const seen = (x: string) => (canClaim || !textClaimsLicense(x) ? x : '');

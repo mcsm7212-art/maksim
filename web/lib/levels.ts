@@ -14,5 +14,5 @@ export const showStars = (p: { rating: number | null; reviewCount: number; count
 export function levelOf(jobs: number, rating: number | null) {
   if (jobs >= 150 && (rating ?? 0) >= 4.8) return { n: 'Gold Specialist', rule: '150+ jobs on NovaFides, rating 4.8+' };
   if (jobs >= 60 && (rating ?? 0) >= 4.6) return { n: 'Silver Pro', rule: '60+ jobs, rating 4.6+' };
-  return { n: 'Rising Pro', rule: 'Fewer than 60 jobs on NovaFides' };
+  return { n: 'Rising Pro', rule: 'The first level. Silver Pro: 60+ jobs, rating 4.6+' };
 }

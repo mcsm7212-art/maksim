@@ -1,24 +1,31 @@
 import Link from 'next/link';
 import Ic3d from '@/components/Ic3d';
+import LicenseTag from '@/components/LicenseTag';
 import { TRADES } from '@/lib/catalog';
 import { listCompanies } from '@/lib/data';
-import { getT, titled } from '@/lib/i18n';
+import { getLang, titled } from '@/lib/i18n';
+import { FORMS, makeT, nForm } from '@/lib/i18n-core';
 import { showStars } from '@/lib/levels';
 
 export const generateMetadata = titled('Companies');
 export default async function Companies() {
-  const list = await listCompanies(); const tr = await getT();
+  const [list, lang] = await Promise.all([listCompanies(), getLang()]); const tr = makeT(lang);
+  // "Licensed companies" only while every company listed has a checked license (one without may be listed, marked).
+  const allLicensed = list.length > 0 && list.every((c) => c.license);
   return (
     <section className="sec pad"><div className="in">
-      <div className="eyebrow">{tr('Licensed companies')}</div><h2 className="h-ic"><Ic3d name="company" size={54} />{tr('Companies')}</h2>
+      <div className="eyebrow">{tr(allLicensed ? 'Licensed companies' : 'Bay Area companies')}</div><h2 className="h-ic"><Ic3d name="company" size={54} />{tr('Companies')}</h2>
       <p className="mu">{tr('Chat with the office, pick a specific technician, or let the office assign one.')}</p>
       <div className="grid3" style={{ marginTop: 16 }}>
         {list.map((c) => (
           <Link key={c.id} href={`/company/${c.slug}`} className="card trade" style={{ ['--acc' as string]: c.accent }}>
             <span className="cmono" style={{ width: 52, height: 52, fontSize: 20, borderRadius: 14 }}>{c.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>
             <h3>{c.name}</h3>
-            <span className="mu sm">{tr(TRADES[c.trade].name)} · {c.city}{c.since ? ` · ${tr('since {y}', { y: c.since })}` : ''}</span>
-            {showStars(c) && <span className="badge cu" style={{ alignSelf: 'flex-start' }}>★ {c.rating!.toFixed(2)} · {tr('{n} reviews', { n: c.reviewCount })}</span>}
+            <span className="mu sm">{[tr(TRADES[c.trade].name), c.city, c.since ? tr('since {y}', { y: c.since }) : ''].filter(Boolean).join(' · ')}</span>
+            {/* The license line on every card (plain text: the card is one link); the team's rating from 3 reviews. */}
+            <LicenseTag license={c.license} state={c.licenseState ?? (c.license ? 'verified' : 'none')} tr={tr} plain className="lic-tag xs" />
+            {showStars(c) ? <span className="badge cu" style={{ alignSelf: 'flex-start' }}>★ {c.rating!.toFixed(1)} · {nForm(c.reviewCount, lang, FORMS.reviewsN)}</span>
+              : c.reviewCount > 0 ? <span className="mu xs">{nForm(c.reviewCount, lang, FORMS.reviewsN)}</span> : null}
           </Link>
         ))}
         {!list.length && <div className="card empty">{tr('No companies yet.')} <Link href="/join/company">{tr('Run a company? Add it free')} →</Link></div>}
