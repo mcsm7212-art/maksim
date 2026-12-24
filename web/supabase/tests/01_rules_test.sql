@@ -6554,8 +6554,8 @@ select pg_temp.ok((select created_at > now() - interval '1 minute' from public.m
 select pg_temp.act('00000000-0000-0000-0000-000000d92001');
 insert into public.posts (pro_id, body, tag, created_at) values (auth.uid(), 'From the future', 'work', '2030-01-01');
 select pg_temp.ok((select created_at < now() + interval '1 minute' from public.posts where pro_id = auth.uid()), 'a post cannot be dated ahead to stay first in the feed (0092)');
-update public.posts set created_at = '2030-01-01', body = 'Changed' where pro_id = auth.uid();
-select pg_temp.ok((select created_at < now() + interval '1 minute' and body = 'Changed' from public.posts where pro_id = auth.uid()), 'a change of a post is saved and leaves its date alone (0092)');
+update public.posts set pinned = true where pro_id = auth.uid();
+select pg_temp.ok((select created_at < now() + interval '1 minute' and pinned from public.posts where pro_id = auth.uid()), 'a change of a post is saved and leaves its date alone (0092)');
 update public.pros set created_at = '2015-01-01' where id = auth.uid();
 select pg_temp.ok((select created_at > now() - interval '1 hour' from public.pros where id = auth.uid()), 'a pro cannot join the site in the past (0092)');
 reset role;
@@ -6563,11 +6563,11 @@ reset role;
 insert into public.posts (pro_id, body, tag, created_at) values ('00000000-0000-0000-0000-000000d92001', 'Brought by the site', 'work', '2026-01-05');
 select pg_temp.ok((select created_at = '2026-01-05' from public.posts where body = 'Brought by the site'), 'what the site itself brings keeps its date (0092)');
 select pg_temp.act('00000000-0000-0000-0000-000000d92001');
-update public.posts set body = 'Brought and edited', created_at = now() where body = 'Brought by the site';
-select pg_temp.ok((select created_at = '2026-01-05' from public.posts where body = 'Brought and edited'), 'an edit of an older record keeps exactly its first date: it does not climb to the top of the feed (0092)');
+update public.posts set pinned = false where pro_id = auth.uid(); update public.posts set pinned = true where body = 'Brought by the site';
+select pg_temp.ok((select created_at = '2026-01-05' from public.posts where body = 'Brought by the site'), 'an edit of an older record keeps exactly its first date: it does not climb to the top of the feed (0092)');
 reset role;
-update public.posts set created_at = '2026-01-06' where body = 'Brought and edited';
-select pg_temp.ok((select created_at = '2026-01-06' from public.posts where body = 'Brought and edited'), 'the owner of the database can repair a date (0092)');
+update public.posts set created_at = '2026-01-06' where body = 'Brought by the site';
+select pg_temp.ok((select created_at = '2026-01-06' from public.posts where body = 'Brought by the site'), 'the owner of the database can repair a date (0092)');
 -- (on Supabase this role has these rights already; here they last for one transaction)
 begin; alter role service_role bypassrls; grant all on all tables in schema public to service_role; grant execute on all functions in schema public to service_role; set local role service_role;
 insert into public.posts (pro_id, body, tag, created_at) values ('00000000-0000-0000-0000-000000d92001', 'Brought with the service key', 'work', '2026-01-07');
@@ -6759,6 +6759,264 @@ update public.neighbor_settings set street = '1234 5th Ave #12' where user_id = 
 select pg_temp.ok((select street from public.neighbor_settings where user_id = auth.uid()) = '5th Ave', 'a change is checked too, and "5th Ave" keeps its number (0093)');
 select pg_temp.ok((select bool_and(public.street_only(a) is not distinct from b) from (values ('1234 Elm St','Elm St'),('Highway 1','Highway 1'),('12 Hwy 101 Apt B','Hwy 101'),('2500 El Camino Real, Unit B2','El Camino Real'),('Avenue 64','Avenue 64'),
   ('Elm Avenue 1234','Elm Avenue'),('Calle 24','Calle 24'),('ул. Ленина 5, кв. 12','ул. Ленина'),('1234 1/2 Oak Grove Ave.','Oak Grove Ave.'),('Elm St, 94061','Elm St'),('22nd St','22nd St'),('D Street','D Street'),('1234',null),('',null),(null,null)) v(a, b)), 'house, flat and ZIP numbers go, names that are numbers stay (0093)');
+reset role;
+
+-- 0094: open texts, reports, removed with a reason and back, one block for everything, smaller rights
+reset role;
+insert into auth.users (id, email, raw_user_meta_data)
+ select ('00000000-0000-0000-0000-000000d94' || lpad(i::text, 3, '0'))::uuid, 'p94-' || i || '@x', jsonb_build_object('role', 'client', 'full_name', 'Person' || chr(64 + i) || ' Ninetyfour') from generate_series(1, 9) i;
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-000000d94099', 'ad94@x', '{"role":"client","full_name":"Owner Of The Site"}');
+set session_replication_role = replica;
+update public.profiles set role = 'pro' where id between '00000000-0000-0000-0000-000000d94001' and '00000000-0000-0000-0000-000000d94006';
+update public.profiles set role = 'admin' where id = '00000000-0000-0000-0000-000000d94099';
+insert into public.pros (id, slug, display_name, trade, status)
+ select ('00000000-0000-0000-0000-000000d94' || lpad(i::text, 3, '0'))::uuid, 'pro94-' || i, 'Pro94 ' || chr(64 + i), 'plumbing', 'verified' from generate_series(1, 6) i;
+set session_replication_role = origin;
+create function pg_temp.p94(i int) returns uuid language sql immutable as $f$ select ('00000000-0000-0000-0000-000000d94' || lpad(i::text, 3, '0'))::uuid $f$;
+-- the statement must be refused, in these words
+create function pg_temp.refused(q text, want text) returns boolean language plpgsql as $f$
+begin
+  execute q;
+  raise exception 'FAIL: went through: %', q;
+exception when others then
+  if sqlerrm like 'FAIL:%' then raise; end if;
+  if sqlerrm not like want then raise exception 'FAIL: % gave "%", not "%"', q, sqlerrm, want; end if;
+  return true;
+end $f$;
+grant execute on function pg_temp.p94(int), pg_temp.refused(text, text) to authenticated, anon;
+select pg_temp.hours(pg_temp.p94(1));
+
+-- texts that others read. People 1-6 are pros, 7-9 clients, 99 the owner of the site
+select pg_temp.act(pg_temp.p94(1)::text);
+select pg_temp.ok(pg_temp.refused($q$insert into public.posts (pro_id, body, tag) values (auth.uid(), 'New heater. Call me 650-555-0199', 'work')$q$, 'open text: phone%')
+  and pg_temp.refused($q$insert into public.posts (pro_id, body, tag) values (auth.uid(), 'Done at 1234 Elm Street', 'work')$q$, 'open text: address%')
+  and pg_temp.refused($q$insert into public.lounge_posts (pro_id, kind, body) values (auth.uid(), 'talk', 'What a shit day')$q$, 'open text: words%'), 'a post and a Lounge post with a phone, an address or a rude word are refused (0094)');
+insert into public.posts (id, pro_id, body, tag) values ('94000000-0000-0000-0000-000000000001', auth.uid(), 'Replaced a 50 gallon water heater in San Carlos, 200 amp panel next door', 'work'),
+  ('94000000-0000-0000-0000-000000000002', auth.uid(), 'Second job of the day', 'work');
+insert into public.posts (id, pro_id, body, tag, audience, photos) values ('94000000-0000-0000-0000-000000000003', auth.uid(), 'Only friends see the new van', 'work', 'friends', '{https://x.test/van.jpg}');
+insert into public.lounge_posts (id, pro_id, kind, body) values ('94000000-0000-0000-0000-0000000000a1', auth.uid(), 'talk', 'Who sells a good threader?');
+select pg_temp.ok((select count(*) from public.posts where pro_id = auth.uid()) = 3, 'numbers of the trade pass: gallons, amps, a city (0094)');
+select pg_temp.act(pg_temp.p94(7)::text);
+select pg_temp.ok(pg_temp.refused($q$insert into public.questions (user_id, title, body) values (auth.uid(), 'Call me at 650 555 0199 please', 'x')$q$, 'open text: phone%')
+  and pg_temp.refused($q$insert into public.questions (user_id, title, body) values (auth.uid(), 'My sink leaks again', 'Write to kim@example.com')$q$, 'open text: email%')
+  and pg_temp.refused($q$insert into public.post_comments (post_id, user_id, body) values ('94000000-0000-0000-0000-000000000001', auth.uid(), 'I live at 77 Park Blvd')$q$, 'open text: address%')
+  and pg_temp.refused($q$insert into public.client_projects (client_id, pro_id, body, photos) values (auth.uid(), pg_temp.p94(1), 'fucking great', '{https://x.test/a.jpg}')$q$, 'open text: words%')
+  and pg_temp.refused($q$insert into public.neighbor_settings (user_id, open, city, about) values (auth.uid(), true, 'San Carlos', 'Text me 650.555.0199')$q$, 'open text: phone%'), 'the same for a question (its title too), a comment, a project and a neighbor''s words about themselves (0094)');
+insert into public.questions (id, user_id, title, body, trade) values ('94000000-0000-0000-0000-0000000000b1', auth.uid(), 'Is a 40 gallon tank enough for four?', 'PG&E at 1-800-743-5000 did not know.', 'plumbing');
+insert into public.client_projects (id, client_id, pro_id, body, photos) values ('94000000-0000-0000-0000-0000000000c1', auth.uid(), pg_temp.p94(1), 'New heater', '{https://x.test/h.jpg}');
+insert into public.post_comments (post_id, user_id, body) values ('94000000-0000-0000-0000-000000000001', auth.uid(), 'Looks clean, how long did it take?');
+select pg_temp.act(pg_temp.p94(2)::text);
+select pg_temp.ok(pg_temp.refused($q$insert into public.answers (question_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000b1', auth.uid(), 'Call me: (650) 555-0199')$q$, 'open text: phone%')
+  and pg_temp.refused($q$insert into public.lounge_replies (post_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000a1', auth.uid(), 'Come to 500 Old County Rd')$q$, 'open text: address%')
+  and pg_temp.refused($q$insert into public.pro_recommendations (pro_id, colleague_id, note) values (auth.uid(), pg_temp.p94(3), 'Call 650-555-0199')$q$, 'open text: phone%'), 'and for an answer, a Lounge reply and the words with a recommendation (0094)');
+insert into public.answers (question_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000b1', auth.uid(), 'For four people take 50 gallons.');
+insert into public.lounge_replies (post_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000a1', auth.uid(), 'The supply house in San Carlos has them');
+create temp table chat94 as select public.open_pro_chat(pg_temp.p94(1)) as id; grant select on chat94 to authenticated;
+insert into public.messages (conversation_id, sender_id, body) select id, auth.uid(), 'Call me 650-555-0199, I am at 1234 Elm St' from chat94;
+select pg_temp.ok(true, 'a private chat is left alone: two people may give each other a phone and an address (0094)');
+reset role;
+set session_replication_role = replica;
+insert into public.posts (id, pro_id, body, tag) values ('94000000-0000-0000-0000-000000000004', pg_temp.p94(1), 'An old post with 650-555-0199', 'work');
+set session_replication_role = origin;
+select pg_temp.act(pg_temp.p94(1)::text);
+update public.posts set pinned = true where id = '94000000-0000-0000-0000-000000000004';
+select pg_temp.ok((select pinned from public.posts where id = '94000000-0000-0000-0000-000000000004'), 'an old text is not looked at again until it is changed (0094)');
+select pg_temp.ok((select bool_and(public.open_text(a) is not distinct from b) from (values ('It cost 455 dollars', null), ('sh1t happens', 'words'), ('Вы страхуете работу?', null), ('Иди нахуй', 'words'), ('тел. 555-0199', 'phone'),
+  ('Model 2319456789, is it still made?', null), ('Highway 92 to Ralston Ave', null), ('1200 El Camino Real', 'address'), ('', null), (null, null)) v(a, b)), 'what is stopped and what passes: scripts/check-open-text.mts asks about many more (0094)');
+
+-- reports
+select pg_temp.act(pg_temp.p94(8)::text);
+insert into public.user_reports (what, thing_id, kind, body, target_id, copy, link, status, resolution) values ('post', '94000000-0000-0000-0000-000000000001', 'spam', 'Looks like an ad', pg_temp.p94(5), 'forged', '/forged', 'closed', 'forged');
+select pg_temp.ok((select count(*) from public.user_reports) = 0, 'the one who reports does not read the notes about it (0094)');
+select pg_temp.ok(pg_temp.refused($q$insert into public.user_reports (what, thing_id, kind) values ('post', '94000000-0000-0000-0000-000000000001', 'rude')$q$, '%user_reports_once%')
+  and pg_temp.refused($q$insert into public.user_reports (what, thing_id, kind) values ('post', '94000000-0000-0000-0000-000000000003', 'rude')$q$, '%row-level security%')
+  and pg_temp.refused($q$insert into public.user_reports (what, thing_id, kind) values ('lounge', '94000000-0000-0000-0000-0000000000a1', 'rude')$q$, '%row-level security%')
+  and pg_temp.refused($q$insert into public.user_reports (what, thing_id, kind) values ('post', 'x', 'rude')$q$, 'report: not found%')
+  and pg_temp.refused($q$insert into public.user_reports (reporter_id, what, thing_id, kind) values (pg_temp.p94(9), 'post', '94000000-0000-0000-0000-000000000002', 'rude')$q$, '%row-level security%'), 'once for a record, only what this person may read, only in their own name (0094)');
+select pg_temp.act(pg_temp.p94(1)::text);
+select pg_temp.ok(pg_temp.refused($q$insert into public.user_reports (what, thing_id, kind) values ('post', '94000000-0000-0000-0000-000000000001', 'rude')$q$, 'report: your own%') and (select count(*) from public.user_reports) = 0, 'nobody reports their own post, and the author does not see the report (0094)');
+insert into public.user_reports (what, thing_id, kind) select 'comment', id::text, 'rude' from public.post_comments where post_id = '94000000-0000-0000-0000-000000000001';
+select pg_temp.act(pg_temp.p94(9)::text);
+insert into public.user_reports (what, thing_id, kind) values ('post', '94000000-0000-0000-0000-000000000001', 'rude');
+do $$ begin for i in 1..9 loop
+  perform set_config('role', 'postgres', false);
+  insert into public.questions (id, user_id, title) values (('94000000-0000-0000-0000-0000000001' || lpad(i::text, 2, '0'))::uuid, case when i < 5 then pg_temp.p94(7) else pg_temp.p94(8) end, 'Question for the limit ' || i);
+  perform pg_temp.act(pg_temp.p94(9)::text);
+  insert into public.user_reports (what, thing_id, kind) values ('question', '94000000-0000-0000-0000-0000000001' || lpad(i::text, 2, '0'), 'spam');
+end loop; end $$;
+select pg_temp.ok(pg_temp.refused($q$insert into public.user_reports (what, thing_id, kind) values ('question', '94000000-0000-0000-0000-0000000000b1', 'spam')$q$, 'report limit: 10 per day%'), 'ten reports a day (0094)');
+reset role;
+select pg_temp.ok((select target_id = pg_temp.p94(1) and copy like 'Replaced a 50 gallon%' and link = '/feed/94000000-0000-0000-0000-000000000001' and status = 'open' and resolution is null from public.user_reports where reporter_id = pg_temp.p94(8)), 'who is reported and what it said is filled in by the database, not by the sender (0094)');
+select pg_temp.ok((select count(*) from public.notifications where user_id = pg_temp.p94(99) and body = 'New report: a post.' and link = '/admin') = 1, 'two people report one post: the owner of the site gets one note (0094)');
+
+-- removed with a reason
+select pg_temp.ok(not public.is_admin() is true, 'nobody acts here');
+select pg_temp.act(pg_temp.p94(8)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.remove_thing('post', '94000000-0000-0000-0000-000000000001', 'spam')$q$, 'not allowed%')
+  and pg_temp.refused($q$select public.keep_thing('post', '94000000-0000-0000-0000-000000000001')$q$, 'not allowed%')
+  and pg_temp.refused($q$select public.thing('post', '94000000-0000-0000-0000-000000000003')$q$, 'permission denied%')
+  and pg_temp.refused($q$select public.hide_thing('post', '94000000-0000-0000-0000-000000000001', true)$q$, 'permission denied%'), 'only the owner of the site removes, and nobody reads a record around its rights (0094)');
+select pg_temp.act(pg_temp.p94(99)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.remove_thing('comment', '1', 'because')$q$, 'thing: pick a reason%') and pg_temp.refused($q$select public.remove_thing('comment', '1', 'other', ' ')$q$, 'thing: say why%')
+  and pg_temp.refused($q$select public.remove_thing('post', '94000000-0000-0000-0000-0000000000ff', 'rude')$q$, 'thing: not found%'), 'a removal has a reason; "something else" has words (0094)');
+create temp table c94 as select id::text as id from public.post_comments where post_id = '94000000-0000-0000-0000-000000000001'; grant select on c94 to authenticated, anon;
+create temp table r94 as select public.remove_thing('comment', (select id from c94), 'rude', 'Please keep to the job.') as id; grant select on r94 to authenticated, anon;
+select pg_temp.ok((select count(*) from public.post_comments where id::text = (select id from c94)) = 0 and (select count(*) from public.user_reports where status = 'open' and what = 'comment') = 0
+  and exists (select 1 from public.admin_log where action = 'Removed: comment' and note = 'rude: Please keep to the job.'), 'the comment is gone from the pages, its report is closed, the journal has the reason (0094)');
+select pg_temp.ok(pg_temp.refused(format($q$select public.remove_thing('comment', %L, 'rude')$q$, (select id from c94)), 'thing: removed already%'), 'nothing is removed twice (0094)');
+select pg_temp.act(pg_temp.p94(1)::text);
+select pg_temp.ok((select count(*) from public.post_comments where post_id = '94000000-0000-0000-0000-000000000001') = 0 and (select count(*) from public.removed_things) = 0
+  and exists (select 1 from public.notifications where user_id = auth.uid() and body = 'Thank you for your report. What you reported was removed.'), 'the owner of the post does not see it either; the one who reported hears what happened (0094)');
+select pg_temp.act(pg_temp.p94(7)::text);
+select pg_temp.ok((select body = 'Looks clean, how long did it take?' and reason = 'rude' and words = 'Please keep to the job.' and decision is null from public.removed_things)
+  and exists (select 1 from public.notifications where user_id = auth.uid() and body = 'Your comment was removed. See why.' and link = '/account/removed#r-' || (select id from r94)), 'the author reads the text, the reason and the owner''s words (0094)');
+select pg_temp.ok(pg_temp.refused($q$update public.removed_things set decision = 'back'$q$, 'permission denied%') and pg_temp.refused(format($q$select public.decide_removed(%L, true)$q$, (select id from r94)), 'not allowed%'), 'and does not put it back themselves (0094)');
+select public.ask_again((select id from r94), 'I only asked about the time.');
+select pg_temp.ok(pg_temp.refused(format($q$select public.ask_again(%L, 'Again')$q$, (select id from r94)), 'thing: asked already%'), 'the author asks to look again once (0094)');
+select pg_temp.act(pg_temp.p94(8)::text);
+select pg_temp.ok(pg_temp.refused(format($q$select public.ask_again(%L, 'Not mine')$q$, (select id from r94)), 'thing: asked already%'), 'nobody asks for somebody else (0094)');
+select pg_temp.act(pg_temp.p94(99)::text);
+select pg_temp.ok(exists (select 1 from public.notifications where user_id = auth.uid() and body = 'An author asks you to look again at a removed record.' and link = '/admin'), 'the owner of the site is told (0094)');
+select public.decide_removed((select id from r94), false, 'It was the second time.');
+select pg_temp.ok((select decision = 'stays' and answer = 'It was the second time.' from public.removed_things where id = (select id from r94)) and (select count(*) from public.post_comments where id::text = (select id from c94)) = 0, 'a second look may leave it removed, with an answer (0094)');
+select public.decide_removed((select id from r94), true);
+select pg_temp.ok((select count(*) from public.post_comments where id::text = (select id from c94)) = 1, 'or put it back whole (0094)');
+select pg_temp.ok(pg_temp.refused(format($q$select public.decide_removed(%L, false)$q$, (select id from r94)), 'thing: not found%'), 'what is back is not "left removed" (0094)');
+reset role;
+select pg_temp.ok((select array_agg(body order by id) from public.notifications where user_id = pg_temp.p94(7) and body like '%comment %') = '{"Your comment was removed. See why.","We looked again. Your comment stays removed.","Your comment is back on the site."}', 'the author hears of each decision (0094)');
+
+-- the best answer, a better second answer, and the first one back
+select pg_temp.act(pg_temp.p94(7)::text);
+create temp table a94 as select id from public.answers where question_id = '94000000-0000-0000-0000-0000000000b1'; grant select on a94 to authenticated, anon;
+select public.mark_best('94000000-0000-0000-0000-0000000000b1', (select id from a94));
+select pg_temp.act(pg_temp.p94(99)::text);
+create temp table ra94 as select public.remove_thing('answer', (select id::text from a94), 'unsafe', 'No vent, no advice.') as id; grant select on ra94 to authenticated;
+select pg_temp.ok((select best_answer_id is null from public.questions where id = '94000000-0000-0000-0000-0000000000b1'), 'a removed answer is not the best one any more (0094)');
+select pg_temp.act(pg_temp.p94(2)::text);
+insert into public.answers (question_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000b1', auth.uid(), 'Take 50 gallons and check the vent.');
+select pg_temp.ok(pg_temp.refused($q$insert into public.answers (question_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000b1', auth.uid(), 'And a third')$q$, '%answers_one_per_pro%'), 'the pro writes a better answer instead of a removed one, still one per question (0094)');
+select pg_temp.act(pg_temp.p94(99)::text);
+select pg_temp.ok(pg_temp.refused(format($q$select public.decide_removed(%L, true)$q$, (select id from ra94)), 'thing: another answer%'), 'the old one does not come back next to the new one (0094)');
+delete from public.answers where question_id = '94000000-0000-0000-0000-0000000000b1' and pro_id = pg_temp.p94(2);
+select public.decide_removed((select id from ra94), true);
+select pg_temp.ok((select best_answer_id = (select id from a94) from public.questions where id = '94000000-0000-0000-0000-0000000000b1'), 'back again, and the best one again (0094)');
+
+-- a removed question, post, project take what is under them along
+create temp table rq94 as select public.remove_thing('question', '94000000-0000-0000-0000-0000000000b1', 'spam') as id;
+create temp table rp94 as select public.remove_thing('post', '94000000-0000-0000-0000-000000000001', 'spam') as id;
+create temp table rl94 as select public.remove_thing('lounge', '94000000-0000-0000-0000-0000000000a1', 'spam') as id;
+select pg_temp.ok((select count(*) from public.notifications where user_id = pg_temp.p94(99)) = 0 is not true, 'the owner of the site has notes');
+select pg_temp.act(null);
+select pg_temp.ok((select count(*) from public.questions where id = '94000000-0000-0000-0000-0000000000b1') + (select count(*) from public.answers where question_id = '94000000-0000-0000-0000-0000000000b1')
+  + (select count(*) from public.posts where id = '94000000-0000-0000-0000-000000000001') + (select count(*) from public.post_comments where post_id = '94000000-0000-0000-0000-000000000001') = 0, 'a guest reads neither a removed question or post nor what is under it (0094)');
+select pg_temp.act(pg_temp.p94(3)::text);
+select pg_temp.ok((select count(*) from public.lounge_posts where id = '94000000-0000-0000-0000-0000000000a1') + (select count(*) from public.lounge_replies where post_id = '94000000-0000-0000-0000-0000000000a1') = 0, 'the same in the Lounge (0094)');
+select pg_temp.ok(pg_temp.refused($q$insert into public.answers (question_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000b1', auth.uid(), 'Late answer')$q$, '%row-level security%')
+  and pg_temp.refused($q$insert into public.post_comments (post_id, user_id, body) values ('94000000-0000-0000-0000-000000000001', auth.uid(), 'Late comment')$q$, '%row-level security%')
+  and pg_temp.refused($q$insert into public.lounge_replies (post_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000a1', auth.uid(), 'Late reply')$q$, '%row-level security%')
+  and pg_temp.refused($q$insert into public.post_likes (post_id, user_id) values ('94000000-0000-0000-0000-000000000001', auth.uid())$q$, '%row-level security%')
+  and pg_temp.refused($q$insert into public.post_comments (post_id, user_id, body) values ('94000000-0000-0000-0000-000000000003', auth.uid(), 'A stranger under a post for friends')$q$, '%row-level security%'), 'nobody writes under what they may not read (0094)');
+select pg_temp.act(pg_temp.p94(7)::text);
+select pg_temp.ok(pg_temp.refused(format($q$select public.mark_best('94000000-0000-0000-0000-0000000000b1', %s)$q$, (select id from a94)), 'not your question%'), 'a removed question has no best answer to pick (0094)');
+select pg_temp.act(pg_temp.p94(1)::text);
+select public.decide_project('94000000-0000-0000-0000-0000000000c1', true);
+select pg_temp.act(null);
+select pg_temp.ok((select projects = 1 from public.client_card(pg_temp.p94(7))) and (select count(*) from public.client_projects where id = '94000000-0000-0000-0000-0000000000c1') = 1, 'a confirmed project counts on the client''s page');
+select pg_temp.act(pg_temp.p94(99)::text);
+create temp table rj94 as select public.remove_thing('project', '94000000-0000-0000-0000-0000000000c1', 'private') as id;
+select pg_temp.act(null);
+select pg_temp.ok((select projects = 0 from public.client_card(pg_temp.p94(7))) and (select count(*) from public.client_projects where id = '94000000-0000-0000-0000-0000000000c1') = 0, 'a removed one does not (0094)');
+select pg_temp.act(pg_temp.p94(99)::text);
+select public.decide_removed((select id from rq94), true), public.decide_removed((select id from rp94), true), public.decide_removed((select id from rl94), true), public.decide_removed((select id from rj94), true);
+select pg_temp.act(null);
+select pg_temp.ok((select count(*) from public.answers where question_id = '94000000-0000-0000-0000-0000000000b1') = 1 and (select count(*) from public.post_comments where post_id = '94000000-0000-0000-0000-000000000001') = 1, 'put back with everything under it (0094)');
+
+-- "it stays": the report is closed and the reporter is told
+select pg_temp.act(pg_temp.p94(8)::text);
+insert into public.user_reports (what, thing_id, kind) values ('post', '94000000-0000-0000-0000-000000000002', 'rude');
+select pg_temp.act(pg_temp.p94(99)::text);
+select public.keep_thing('post', '94000000-0000-0000-0000-000000000002', 'Nothing rude here');
+select pg_temp.ok((select status = 'closed' and resolution = 'Stays: Nothing rude here' from public.user_reports where what = 'post' and thing_id = '94000000-0000-0000-0000-000000000002')
+  and (select count(*) from public.posts where id = '94000000-0000-0000-0000-000000000002') = 1, 'a record that breaks no rule stays (0094)');
+select pg_temp.act(pg_temp.p94(8)::text);
+select pg_temp.ok(exists (select 1 from public.notifications where user_id = auth.uid() and link = '/feed/94000000-0000-0000-0000-000000000002' and body like 'We looked at your report. It does not break the rules%'), 'and the one who reported reads so (0094)');
+
+-- one block
+select pg_temp.act(pg_temp.p94(2)::text);
+insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p94(1));
+insert into public.posts (id, pro_id, body, tag) values ('94000000-0000-0000-0000-000000000021', auth.uid(), 'A post of the blocked one', 'work');
+insert into public.post_comments (post_id, user_id, body) values ('94000000-0000-0000-0000-000000000002', auth.uid(), 'Written before the block');
+insert into public.lounge_posts (id, pro_id, kind, body) values ('94000000-0000-0000-0000-0000000000a2', auth.uid(), 'talk', 'A Lounge post of the blocked one');
+select pg_temp.act(pg_temp.p94(1)::text);
+insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p94(2));
+insert into public.neighbor_settings (user_id, open, city, scope) values (auth.uid(), true, 'San Carlos', 'city');
+select pg_temp.act(pg_temp.p94(2)::text);
+insert into public.neighbor_settings (user_id, open, city, scope) values (auth.uid(), true, 'San Carlos', 'city');
+reset role;
+select pg_temp.ok(public.neighbors_match(pg_temp.p94(1), pg_temp.p94(2)), 'they are neighbors before the block');
+select pg_temp.act(pg_temp.p94(1)::text);
+insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p94(2));
+select pg_temp.ok((select count(*) from public.posts where pro_id = pg_temp.p94(2)) = 0 and (select count(*) from public.lounge_posts where pro_id = pg_temp.p94(2)) = 0 and (select count(*) from public.answers where pro_id = pg_temp.p94(2)) = 0,
+  'I do not see what the person I blocked writes (0094)');
+select pg_temp.ok((select count(*) from public.post_comments where user_id = pg_temp.p94(2)) = 1, 'only what they wrote under my own post, to delete or report it (0094)');
+select pg_temp.ok(pg_temp.refused($q$insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p94(2))$q$, 'friends: you blocked this person%'), 'and do not ask them to be friends');
+reset role;
+select pg_temp.ok((select count(*) from public.pro_contacts where pg_temp.p94(1) in (pro_id, colleague_id) and pg_temp.p94(2) in (pro_id, colleague_id)) = 0, 'a block ends the friendship on both sides (0094)');
+select pg_temp.ok(not public.neighbors_match(pg_temp.p94(1), pg_temp.p94(2)) and not public.neighbors_match(pg_temp.p94(2), pg_temp.p94(1)), 'and they are not neighbors for each other (0094)');
+insert into public.questions (id, user_id, title) values ('94000000-0000-0000-0000-0000000000b2', pg_temp.p94(1), 'A question of the one who blocked');
+select pg_temp.act(pg_temp.p94(2)::text);
+select pg_temp.ok((select count(*) from public.posts where pro_id = pg_temp.p94(1) and audience = 'public') = 3, 'the blocked one still reads what is open to everybody (0094)');
+select pg_temp.ok(pg_temp.refused($q$insert into public.post_comments (post_id, user_id, body) values ('94000000-0000-0000-0000-000000000002', auth.uid(), 'Still here')$q$, 'blocked: not available%')
+  and pg_temp.refused($q$insert into public.post_likes (post_id, user_id) values ('94000000-0000-0000-0000-000000000002', auth.uid())$q$, 'blocked: not available%')
+  and pg_temp.refused($q$insert into public.answers (question_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000b2', auth.uid(), 'Still here')$q$, 'blocked: not available%')
+  and pg_temp.refused($q$insert into public.lounge_replies (post_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000a1', auth.uid(), 'Still here')$q$, 'blocked: not available%')
+  and pg_temp.refused($q$insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p94(1))$q$, 'friends: not taking requests%')
+  and pg_temp.refused($q$insert into public.messages (conversation_id, sender_id, body) select id, auth.uid(), 'Still here' from chat94$q$, 'not accepting messages%'), 'but writes nothing to the one who blocked: comment, like, answer, Lounge reply, friend request, chat (0094)');
+-- a client the pro blocked: no project, no new request; a visit already agreed and what the pro writes down stay
+select pg_temp.act(pg_temp.p94(1)::text);
+insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p94(8));
+select pg_temp.act(pg_temp.p94(8)::text);
+select pg_temp.ok(pg_temp.refused($q$insert into public.bookings (client_id, pro_id, starts_at, address) values (auth.uid(), pg_temp.p94(1), pg_temp.slot(3, 10), '4 Elm St, San Carlos, CA 94070')$q$, 'blocked: not available%')
+  and pg_temp.refused($q$insert into public.client_projects (client_id, pro_id, body, photos) values (auth.uid(), pg_temp.p94(1), 'New sink', '{https://x.test/s.jpg}')$q$, 'blocked: not available%')
+  and pg_temp.refused($q$insert into public.work_requests (client_id, pro_id) values (auth.uid(), pg_temp.p94(1))$q$, 'blocked: not available%'), 'a blocked client sends no new request and no project (0094)');
+select pg_temp.act(pg_temp.p94(9)::text);
+insert into public.bookings (client_id, pro_id, starts_at, address) values (auth.uid(), pg_temp.p94(1), pg_temp.slot(3, 10), '4 Elm St, San Carlos, CA 94070');
+insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p94(1));
+select pg_temp.ok((select count(*) from public.bookings where client_id = auth.uid() and status = 'requested') = 1, 'another client books as before, and a later block leaves the visit (0094)');
+select pg_temp.ok(pg_temp.refused($q$insert into public.bookings (client_id, pro_id, starts_at, address) values (auth.uid(), pg_temp.p94(1), pg_temp.slot(4, 10), '4 Elm St, San Carlos, CA 94070')$q$, 'blocked: you blocked this person%'), 'who blocked a pro is told so, instead of booking them (0094)');
+-- unblocked: everything is as before, except the friendship
+select pg_temp.act(pg_temp.p94(1)::text);
+delete from public.user_blocks where user_id = auth.uid();
+select pg_temp.ok((select count(*) from public.posts where pro_id = pg_temp.p94(2)) = 1, 'unblocked: their posts are back (0094)');
+insert into public.neighbor_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p94(3));
+select pg_temp.ok((select count(*) from public.user_blocks where blocked_id = pg_temp.p94(3)) = 1, 'the old neighbors page and the one list are the same (0094)');
+delete from public.neighbor_blocks where user_id = auth.uid();
+select pg_temp.ok((select count(*) from public.user_blocks where blocked_id = pg_temp.p94(3)) = 0, 'both ways (0094)');
+
+-- smaller rights
+select pg_temp.act(pg_temp.p94(3)::text);
+insert into public.post_likes (post_id, user_id) values ('94000000-0000-0000-0000-000000000002', auth.uid());
+insert into public.answer_votes (answer_id, user_id) select id, auth.uid() from a94;
+select pg_temp.act(pg_temp.p94(4)::text);
+select pg_temp.ok((select count(*) from public.post_likes) + (select count(*) from public.answer_votes) = 0 and (select p.like_count from public.posts p where p.id = '94000000-0000-0000-0000-000000000002') = 1 and (select a.helpful_count from public.answers a where a.id = (select id from a94)) = 1,
+  'how many liked it is shown, who did is not (0094)');
+select pg_temp.act(null);
+select pg_temp.ok((select p.like_count from public.posts p where p.id = '94000000-0000-0000-0000-000000000002') = 1, 'the same number for a guest (0094)');
+select pg_temp.act(pg_temp.p94(1)::text);
+select pg_temp.ok(pg_temp.refused($q$update public.posts set body = 'Changed after a hundred likes' where pro_id = auth.uid()$q$, 'permission denied%') and pg_temp.refused($q$update public.posts set hidden_at = null where pro_id = auth.uid()$q$, 'permission denied%'), 'a post is not rewritten or unhidden behind the page''s back (0094)');
+update public.pros set online_until = now() + interval '30 days' where id = auth.uid();
+select pg_temp.ok((select online_until between now() + interval '11 hours' and now() + interval '13 hours' from public.pros where id = auth.uid()), '"online" lasts 12 hours at most (0094)');
+
+-- a deleted account leaves no copies
+select pg_temp.act(pg_temp.p94(3)::text);
+insert into public.user_reports (what, thing_id, kind, body) values ('question', '94000000-0000-0000-0000-000000000105', 'spam', 'My words');
+select pg_temp.act(pg_temp.p94(99)::text);
+create temp table rd94 as select public.remove_thing('question', '94000000-0000-0000-0000-000000000105', 'spam') as id;
+select pg_temp.act(pg_temp.p94(8)::text);
+select public.delete_my_account();
+reset role;
+select pg_temp.ok((select body = '' and photos = '{}' from public.removed_things where id = (select id from rd94)) and not exists (select 1 from public.user_reports where target_id = pg_temp.p94(8) and copy is not null)
+  and not exists (select 1 from public.user_reports where reporter_id = pg_temp.p94(8) and body <> ''), 'a deleted account leaves no copy of its words with the reports (0094)');
 reset role;
 
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

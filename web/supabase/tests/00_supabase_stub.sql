@@ -3,7 +3,9 @@ do $$ begin create role anon nologin; exception when duplicate_object then null;
 do $$ begin create role authenticated nologin; exception when duplicate_object then null; end $$;
 do $$ begin create role service_role nologin; exception when duplicate_object then null; end $$;
 create schema auth;
-create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}');
+create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}', phone text, email_change text, phone_change text, banned_until timestamptz);
+-- what the deletion of an account cleans on the sign-in side
+create table auth.identities (user_id uuid); create table auth.one_time_tokens (user_id uuid); create table auth.refresh_tokens (user_id text); create table auth.sessions (user_id uuid);
 create function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 grant usage on schema auth to anon, authenticated;

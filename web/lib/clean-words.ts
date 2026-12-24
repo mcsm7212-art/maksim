@@ -1,15 +1,25 @@
 import { CLAIM_ERROR, HANDLE_CLAIM_ERROR, LANG_CLAIM_ERROR, LETTERS_ERROR, NAME_CLAIM_ERROR, TEXT_CLAIM_ERROR, TEXT_LETTERS_ERROR, TRADE_CLAIM_ERROR } from './claims';
 
-// Same rule as public.bad_text() in the database (migration 0033): rude words in English, Spanish and Russian,
+// Same rule as public.bad_text() in the database (migrations 0033 and 0094): rude words in English, Spanish and Russian,
 // also with tricks like sh1t or f*ck. Used to warn in the form; the database refuses them anyway.
-const ANY = /(fuck|shit|bitch|cunt|asshole|whore|nigg|fagg|porn|pussy|motherf|mierda|chingad|pendej|cabron|maricon|хуй|хуе|хуя|пизд|бляд|блят|шлюх|дерьм|говн|залуп|пидор|пидар|гандон|pizd|blyad|blyat|pidor|zalup)/;
-const WORD = /(^|[^a-zа-я])(cock|cocks|sex|sexy|anal|cum|tits|boobs?|penis|vagina|rape|slut|bastard|retard|nude|ass|puta|puto|culo|verga|joto|pinche|жоп[аыуе]|сук[аи]|мудак|мраз[ьи]|еба[лт]|ебл[аио]|zhop[ae]|suka)($|[^a-zа-я])/;
-const START = /(^|[^a-zа-я])(ебан|заеб|уеб|выеб|отъеб)/;
-const plain = (s: string) => ANY.test(s) || WORD.test(s) || START.test(s);
+// The lists are kept letter for letter as in the database: scripts/check-open-text.mts compares them.
+/** Anywhere in a word: no ordinary word has these inside ("Matsushita" and "niggling" are looked at). */
+export const RUDE_ANY = '(fuck|shit(?!a)|bitch|cunt(?!h)|asshole|whore|nigg(?!l)|fagg|porn|pussy|motherf|mierda|chingad|pendej|cabron|maricon|пизд|шлюх|дерьм|говн|залуп|пидор|пидар|гандон|pizd|blyad|blyat|pidor|zalup)';
+/** Whole words only ("sex bolt" is a door bolt, "bastard file" is a file). */
+export const RUDE_WORD = '(^|[^a-zа-я])(cock|cocks|sex(?![ -]bolt)|sexy|anal|cum|tits|boobs?|penis|vagina|rape|slut|bastard(?![ -](file|cut|rasp|saw|thread))|retard|nude|ass|puta|puto|culo|verga|joto|pinche|жоп[аыуе]|сук[аи]|мудак|мраз[ьи]|еба[лт]|ебл[аио]|zhop[ae]|suka)($|[^a-zа-я])';
+/** At the start of a word: "страхуем" (we insure) and "ослаблять" (to loosen) are ordinary words with the same letters inside. */
+export const RUDE_START = '(^|[^a-zа-я])(ебан|заеб|уеб|выеб|отъеб|выбляд|бля([дт]|$|[^а-я])|(на|по|ни|до|о|а|за|от)?ху[йяеию])';
+/** Valves are called so: ball cock, sill cock, stopcock, petcock. */
+export const VALVES = '(ball|sill|stop|pet|bib|gas|curb|corporation|drain|hose|air|water|shut-?off|cut-?off)[ -]?cocks?';
+/** Plain numbers are not letters in disguise: "455 dollars" is not "ass dollars". */
+export const PLAIN_NUMBER = '(^|[^a-z0-9@$!|*])[0-9][0-9.,]*(?![a-z0-9@$!|*])';
+const ANY = new RegExp(RUDE_ANY), WORD = new RegExp(RUDE_WORD), START = new RegExp(RUDE_START), VALVE = new RegExp(VALVES, 'g'), NUMBER = new RegExp(PLAIN_NUMBER, 'g');
+const plain = (s: string) => { const t = s.replace(VALVE, ' '); return ANY.test(t) || WORD.test(t) || START.test(t); };
 
 export function badText(t: string | null | undefined): boolean {
   const map: Record<string, string> = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '@': 'a', $: 's', '5': 's', '!': 'i', '|': 'i' };
-  const s = (t ?? '').replace(/[0134@$5!|]/g, (c) => map[c]).toLowerCase().replace(/ё/g, 'е');
+  const flat: Record<string, string> = { ё: 'е', á: 'a', é: 'e', í: 'i', ó: 'o', ú: 'u', ü: 'u', ñ: 'n' };
+  const s = (t ?? '').toLowerCase().replace(NUMBER, ' ').replace(/[0134@$5!|]/g, (c) => map[c]).replace(/[ёáéíóúüñ]/g, (c) => flat[c]);
   return ['u', 'i', 'a', 'o', 'e'].some((v) => plain(s.replace(/\*/g, v)));
 }
 /** Letters that are not Latin (Cyrillic, Greek, Hebrew, Arabic, Indic, Thai, Chinese, Japanese, Korean). Accents are fine. */
