@@ -48,7 +48,7 @@ export interface ProInitial {
 }
 
 
-export default function ProForm({ invite, companyName, initial, prefill, oneBusiness }: { invite?: string; companyName?: string; initial?: ProInitial; prefill?: { name?: string; trade?: string; area?: string; years?: number; nameClaims?: boolean }; oneBusiness?: boolean }) {
+export default function ProForm({ invite, companyName, initial, prefill, oneBusiness, friend }: { /** the colleague whose link brought the pro here */ friend?: { code: string; name: string }; invite?: string; companyName?: string; initial?: ProInitial; prefill?: { name?: string; trade?: string; area?: string; years?: number; nameClaims?: boolean }; oneBusiness?: boolean }) {
   const edit = Boolean(initial); const tt = useT(); const lang = useLang();
   const [state, action, pending] = useActionState(edit ? updatePro : registerPro, undefined);
   const [trade, setTrade] = useState<Trade>(initial?.trade ?? (prefill?.trade as Trade | undefined) ?? 'plumbing');
@@ -185,6 +185,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
     <form ref={formRef} action={action} onSubmit={(e) => sendKeeping(e, action)} data-flush className="list" onInput={() => setTimeout(recheck, 0)} onChange={() => setTimeout(recheck, 0)}>
       <FormSteps form={formRef} />
       {invite && <input type="hidden" name="invite" value={invite} />}
+      {friend && !edit && <div className="note"><b>{tt('{name} invited you.', { name: friend.name })}</b><label className="chk" style={{ marginTop: 6 }}><input type="checkbox" name="by" value={friend.code} defaultChecked /> {tt('Be friends with {name} when my profile is checked', { name: friend.name.split(' ')[0] })}</label></div>}
       {oneBusiness && !invite && !edit && <div className="note">{tt('One-person business without a CSLB license: fill in your name as clients see it, then your business name. You do every job yourself: under $1,000 in total and without a permit.')}</div>}
       {companyName && <div className="note">{tt("You are joining")} <b>{companyName}</b> {tt("as a technician.")}{prefill?.name ? ` ${tt("The office filled in the basics: check them, add your real photo and your services.")}` : ""}</div>}
       <div className="card formcard" data-step={tt('About you')} style={{ scrollMarginTop: 150 }}>

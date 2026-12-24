@@ -1269,6 +1269,13 @@ a.desk-msg:hover{border-color:var(--cu-l,#C08A62)}
 .fr-row .chips{align-items:center}.fr-row .confirmstep{flex:1 1 100%}
 .fr-row:target{outline:2px solid var(--acc);outline-offset:6px}
 .fr-now{color:#3FB27F}
+.fr-common{font-weight:600}
+.fr-find{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:8px}.fr-find input[type=search],.fr-find button:last-child{grid-column:1/-1}.fr-find select{min-width:0;font-size:14px;padding-inline:10px}.fr-find .btn{justify-content:center}
+@media (max-width:360px){.fr-find{grid-template-columns:minmax(0,1fr)}}
+.fr-near{margin-top:4px}
+.fr-qr summary{cursor:pointer;width:fit-content;padding-block:3px}.fr-qr>div{display:flex;flex-direction:column;gap:8px;align-items:flex-start;padding-top:8px}
+.fr-qr-c{width:190px;max-width:100%;background:#fff;border-radius:12px;padding:8px}.fr-qr-c svg{display:block;width:100%;height:auto}
+.fr-url{overflow-wrap:anywhere;user-select:all}
 .fr .fr-h{margin:0;font-size:16.5px;line-height:1.35}
 .fr-name .tap{padding-block:0;min-height:24px;display:inline-flex;align-items:center}
 .fr-ask{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin-top:12px}
@@ -1285,7 +1292,8 @@ a.desk-msg:hover{border-color:var(--cu-l,#C08A62)}
 .fr-tabs a{display:inline-flex;align-items:center;gap:6px;padding:10px 16px;border-radius:12px 12px 0 0;text-decoration:none;color:var(--mu);font-weight:600;border:1px solid transparent;border-bottom:0;transition:color .15s ease,background .15s ease}
 .fr-tabs a:hover{color:var(--ink);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .fr-tabs a[aria-current=page]{color:var(--ink);background:var(--card);border-color:color-mix(in srgb,var(--acc) 55%,transparent);box-shadow:0 -2px 14px color-mix(in srgb,var(--acc) 18%,transparent)}
-.fr-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;align-items:start}
+.fr-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+@media (max-width:860px){.fr-cols{grid-template-columns:minmax(0,1fr)}}
 .fr-helper{display:flex;flex-direction:column;gap:6px;padding:8px 0;border-top:1px solid var(--line,rgba(255,255,255,.08))}
 .fr-note{display:flex;gap:6px;padding-left:50px}.fr-note .inp{flex:1;min-width:0;font-size:13.5px}
 @media (max-width:560px){.fr-note{padding-left:0}}

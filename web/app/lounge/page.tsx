@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import ConfirmStep from '@/components/ConfirmStep';
+import NoMessages from '@/components/NoMessages';
 import OpenText from '@/components/OpenText';
 import PhotoGrid from '@/components/PhotoGrid';
 import PhotoPicker from '@/components/PhotoPicker';
@@ -15,6 +16,7 @@ import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
 import { loungeFeed, loungeOpen } from '@/lib/community';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { mayInvite } from '@/lib/job-invites';
+import { closedToMe } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { dateLabel, pacificDayPlus, pacificToday, shortDay } from '@/lib/time';
 
@@ -29,7 +31,7 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
   const kind = (await searchParams).kind; const admin = me?.role === 'admin';
   const ok = !isLive() || me?.pro?.status === 'verified' || me?.role === 'admin';
   const [posts, may] = ok ? await Promise.all([loungeFeed(kind, me?.id), me?.pro?.status === 'verified' ? mayInvite(me.id) : null]) : [[], null];
-  const today = pacificToday();
+  const today = pacificToday(); const closed = await closedToMe([...new Set(posts.map((p) => p.proId))]);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow">{tr('For verified pros only')}</div>
@@ -76,7 +78,7 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
                   : <span className="chip">▲ <b>{p.votes}</b></span>)}
                 {p.kind === 'idea' && me?.role === 'admin' && (['planned', 'done', 'later'] as const).map((s) => (
                   <form key={s} action={ideaStatus}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="status" value={p.ideaStatus === s ? '' : s} /><button className="btn ghost sm" aria-pressed={p.ideaStatus === s}>{tr(STATUS[s])}</button></form>))}
-                {p.slug && p.proId !== me?.id && <form action={startChat} data-nav><input type="hidden" name="pro" value={p.slug} /><button className="btn ghost sm">{tr('Message {name}', { name: p.name.split(' ')[0] })}</button></form>}
+                {p.slug && p.proId !== me?.id && (closed.has(p.proId) ? <NoMessages tr={tr} /> : <form action={startChat} data-nav><input type="hidden" name="pro" value={p.slug} /><button className="btn ghost sm">{tr('Message {name}', { name: p.name.split(' ')[0] })}</button></form>)}
                 {p.proId === me?.id && ['help', 'handoff'].includes(p.kind) && <form action={loungeFound}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="found" value={p.foundAt ? '0' : '1'} />
                   <button className="btn ghost sm">{p.foundAt ? tr('Still looking') : `✓ ${tr(p.kind === 'handoff' ? 'Already passed' : 'Already found')}`}</button></form>}
                 {p.proId === me?.id && <ConfirmStep action={loungeDelete} fields={{ id: p.id }} label={tr('Delete')} ask={tr('Delete this post?')} note={tr('The replies go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}

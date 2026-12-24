@@ -10,6 +10,7 @@ import { HIDDEN_AMOUNT, usd } from '@/lib/money';
 import { requestClosing } from '@/lib/orders';
 import { invitePlace, myInvites, type InviteWith } from '@/lib/job-invites';
 import { proToday, type KeptJob, type TodayJob } from '@/lib/pro-today';
+import { friendAsks } from '@/lib/social';
 import { pacificDayPlus, pacificToday, shortDay, slotLabel } from '@/lib/time';
 import { phoneOfNotes, type OfflineDay, type OfflineJob, type OfflineToday } from '@/lib/today-offline';
 import { waitFor } from '@/lib/wait';
@@ -61,7 +62,7 @@ function keptDays(kept: KeptJob[], uid: string, tr: T, lang: Lang, job: (j: Kept
 export default async function ProToday({ uid, tr, lang, newPro, hide, start, team }: { uid: string; tr: T; lang: Lang; newPro: boolean; hide: boolean; start?: { next: FirstStep | null; done: number; of: number };
   /** the company a technician works for: its name and a way to reach its office stay on top of Today */
   team?: { id: string; slug: string; name: string } | null }) {
-  const [d, invites, office] = await Promise.all([proToday(uid), myInvites().then((x) => x.open),
+  const [d, invites, asks, office] = await Promise.all([proToday(uid), myInvites().then((x) => x.open), friendAsks(),
     team ? supabaseServer().then((sb) => sb.from('company_private').select('office_phone').eq('company_id', team.id).maybeSingle()).then((r) => (r.data as any)?.office_phone ?? null) : Promise.resolve(null)]);
   const officeTel = office ? String(office).replace(/[^\d+]/g, '') : '';
   const amt = (n: number) => (hide ? HIDDEN_AMOUNT : usd(n));
@@ -108,6 +109,9 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, start, tea
       text: <>{tr('Review from {name}', { name: first(r.author_name) || tr('a client') })}{r.overall ? ` · ${'★'.repeat(Math.round(r.overall))}` : ''}</>, note: tr('Reply') })) },
     { id: 'quotes', more: ['/messages', 'All messages'], lines: d.quotes.map((q) => ({ key: q.id, href: `/messages/${q.conversation_id}`, kind: tr('Quote'),
       text: <>“{q.title}” · {amt(q.total)}</>, note: tr('no answer yet · {t}', { t: waitFor(q.created_at, tr) }) })) },
+    // last: it holds nobody's work up
+    { id: 'friends', more: ['/friends?tab=friends', 'All friend requests'], lines: asks.map((a) => ({ key: a.id, href: `/friends?tab=friends#r-${a.id}`, kind: tr('Friend request'),
+      text: <b>{tr('{a} wants to add you as a friend.', { a: a.name })}</b>, note: tr('waiting {t}', { t: waitFor(a.since, tr) }) })) },
   ];
   const total = groups.reduce((n, g) => n + g.lines.length, 0);
   const cur = d.current;

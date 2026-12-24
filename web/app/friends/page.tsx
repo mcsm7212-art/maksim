@@ -6,13 +6,15 @@ import Figure from '@/components/Figure';
 import PostCard from '@/components/PostCard';
 import PostForm from '@/components/PostForm';
 import { addHelper, addTip, deleteTip, removeHelper, saveHelperNote, voteTip } from './actions';
+import FindPro from './FindPro';
 import FriendsTab, { ChatButton, MateButtons } from './FriendsTab';
 import Person from './Person';
 import { getMe } from '@/lib/auth';
 import { tradeLabel, type Trade } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nWord } from '@/lib/i18n-base';
-import { asFriend, closedToMe, FRIEND_COLS, friendsFeed, myFriends, myPostCounts } from '@/lib/social';
+import { findHref, findPros } from '@/lib/find-pros';
+import { asFriend, closedToMe, FRIEND_COLS, friendsFeed, myFriends, myPostCounts, proHints } from '@/lib/social';
 import { myInvites } from '@/lib/job-invites';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -21,7 +23,7 @@ export const generateMetadata = titled('My pro friends', { robots: { index: fals
 export const dynamic = 'force-dynamic';
 
 /** The pro's own corner: avatar, friends (who is online), friend requests, a feed and photos that only friends see. */
-export default async function Friends({ searchParams }: { searchParams: Promise<{ find?: string; tab?: string; v?: string; err?: string; ok?: string; say?: string; before?: string }> }) {
+export default async function Friends({ searchParams }: { searchParams: Promise<{ find?: string; trade?: string; city?: string; tab?: string; v?: string; err?: string; ok?: string; say?: string; before?: string }> }) {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('My pro friends')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/friends');
@@ -48,18 +50,18 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   const feedHref = (b?: string | null) => { const q = new URLSearchParams({ ...(view === 'mine' ? { v: 'mine' } : {}), ...(b ? { before: b } : {}) }); return `/friends${q.size ? `?${q}` : ''}`; };
   // The friends tab is open: the notes that lead here are read.
   if (tab === 'friends') await sb.rpc('mark_notes_read', { p_link: '/friends?tab=friends' });
-  const find = (sp.find ?? '').trim();
-  const { data: hits } = find.length >= 2 && (tab === 'friends' || tab === 'helpers')
-    ? await sb.from('pros').select(FRIEND_COLS).eq('status', 'verified').eq('is_demo', false).neq('id', me.id).ilike('display_name', `%${find.replace(/[%_]/g, '')}%`).order('display_name').limit(20)
-    : { data: null as any[] | null };
-  const found = hits ? (hits as any[]).map((p) => asFriend(p, 'outgoing')) : null;
-
   // Pros I need: my private list (any trade), with my note
   const { data: hRows } = await sb.from('pro_helpers').select('helper_id, note, created_at').order('created_at');
   const hIds = (hRows ?? []).map((h) => h.helper_id);
   const { data: hPros } = hIds.length ? await sb.from('pros').select(FRIEND_COLS).in('id', hIds) : { data: [] as any[] };
   const helpers = (hRows ?? []).flatMap((h) => { const p = (hPros ?? []).find((x: any) => x.id === h.helper_id); return p ? [{ note: h.note as string, f: asFriend(p, 'outgoing') }] : []; });
   const helperSet = new Set(hIds);
+  // Pros to add: the ones asked for, or the closest who are not in my list yet; and friends in common with the ones who ask me.
+  const q = { text: String(sp.find ?? '').trim().slice(0, 60), trade: String(sp.trade ?? '').slice(0, 60), city: String(sp.city ?? '').slice(0, 60) };
+  const [search, hints] = await Promise.all([
+    tab === 'friends' || tab === 'helpers' ? findPros({ uid: me.id, q, skip: tab === 'helpers' ? helperSet : new Set(all.map((f) => f.id)), others: tab === 'helpers', tr }) : null,
+    tab === 'friends' ? proHints(incoming.map((f) => f.id)) : new Map(),
+  ]);
   // Pros who take no messages from other pros: say that instead of a button that leads nowhere.
   const noChat = await closedToMe([...friends.map((f) => f.id), ...hIds]);
   const byTrade = new Map<string, typeof helpers>();
@@ -131,18 +133,14 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
         </div>
       </div>}
 
-      {tab === 'friends' && <FriendsTab all={all} invites={invites} noChat={noChat} find={find} found={found} chatMode={row?.colleague_chat ?? 'all'} say={sp.say} chatSaved={sp.ok === 'chat'} tr={tr} />}
+      {tab === 'friends' && <FriendsTab all={all} invites={invites} noChat={noChat} q={q} search={search!} hints={hints} checked={me.pro.status === 'verified'} chatMode={row?.colleague_chat ?? 'all'} say={sp.say} saved={sp.ok} tr={tr} lang={lang} />}
 
       {tab === 'helpers' && <div className="fr-main">
         <div className="card fr-box">
           <b>🧰 {tr('Pros I need')}</b>
           <span className="mu sm">{tr('Your private list of pros from other trades: an electrician, a tile setter, a roofer you trust. Keep them here so you never lose them. Only you see this list, and the pro does not have to add you back.')}</span>
-          <form className="chips" action="/friends" method="get"><input type="hidden" name="tab" value="helpers" /><input className="inp" name="find" defaultValue={find} placeholder={tr('Find a pro by name')} aria-label={tr('Find a pro by name')} style={{ flex: '1 1 200px' }} /><button className="btn ghost sm">{tr('Find')}</button></form>
-          {found?.map((f) => (
-            <Person key={f.id} f={f} tr={tr}>
-              {helperSet.has(f.id) ? <span className="mu xs">✓ {tr('In your list')}</span> : <form action={addHelper}><input type="hidden" name="id" value={f.id} /><button className="btn sm" aria-label={`${tr('Add to my list')}: ${f.name}`}>+ {tr('Add to my list')}</button></form>}
-            </Person>))}
-          {found && !found.length && <span className="mu sm">{tr('Nobody found by that name.')}</span>}
+          <FindPro tab="helpers" q={q} s={search!} bring={me.pro.status === 'verified'} tr={tr} lang={lang} act={(f) => (helperSet.has(f.id) ? <span className="mu xs">✓ {tr('In your list')}</span>
+            : <form action={addHelper}><input type="hidden" name="id" value={f.id} /><input type="hidden" name="back" value={findHref('helpers', q)} /><button className="btn ghost sm" aria-label={`${tr('Add to my list')}: ${f.name}`}>+ {tr('Add to my list')}</button></form>)} />
         </div>
         {[...byTrade.entries()].map(([k, list]) => (
           <div key={k} className="card fr-box">
@@ -156,7 +154,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
                 <form action={saveHelperNote} className="fr-note"><input type="hidden" name="id" value={f.id} /><input className="inp" name="note" defaultValue={note} maxLength={200} placeholder={tr('My note: e.g. good with panels, call after 5pm')} aria-label={tr('My note')} /><button className="btn ghost sm">{tr('Save')}</button>{sp.ok === f.id && <span className="okmsg xs" role="status">✓ {tr('Saved.')}</span>}</form>
               </div>))}
           </div>))}
-        {!helpers.length && <div className="card empty">{tr('Your list is empty. Find a pro by name above and add them.')}</div>}
+        {!helpers.length && <div className="card empty">{tr('Your list is empty. Find a pro above and add them.')}</div>}
       </div>}
 
       {(tab === 'stores' || tab === 'tools') && <div className="fr-main">

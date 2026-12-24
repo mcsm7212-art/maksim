@@ -75,6 +75,10 @@ export const FORMS = {
   fresh: { en: ['{n} new', '{n} new'], es: ['{n} nuevo', '{n} nuevos'], ru: ['{n} новое', '{n} новых', '{n} новых'] },
   // The social pages: friends, posts, answers, projects, people who asked after seeing a work.
   friends: { en: ['{n} friend', '{n} friends'], es: ['{n} amigo', '{n} amigos'], ru: ['{n} друг', '{n} друга', '{n} друзей'] },
+  common: { en: ['{n} friend in common', '{n} friends in common'], es: ['{n} amigo en común', '{n} amigos en común'], ru: ['{n} общий друг', '{n} общих друга', '{n} общих друзей'] },
+  // Colleagues who joined by the pro's own link; how far a pro is from a town that was searched ({city} is filled in after).
+  cameBy: { en: ['{n} colleague came by your link', '{n} colleagues came by your link'], es: ['{n} colega llegó por su enlace', '{n} colegas llegaron por su enlace'], ru: ['По вашей ссылке пришёл {n} коллега', 'По вашей ссылке пришли {n} коллеги', 'По вашей ссылке пришли {n} коллег'] },
+  miFrom: { en: ['{n} mi from {city}', '{n} mi from {city}'], es: ['A {n} mi de {city}', 'A {n} mi de {city}'], ru: ['{n} миля от {city}', '{n} мили от {city}', '{n} миль от {city}'] },
   posts: { en: ['{n} post', '{n} posts'], es: ['{n} publicación', '{n} publicaciones'], ru: ['{n} запись', '{n} записи', '{n} записей'] },
   friendPhotos: { en: ['{n} photo for friends', '{n} photos for friends'], es: ['{n} foto para amigos', '{n} fotos para amigos'], ru: ['{n} фото для друзей', '{n} фото для друзей', '{n} фото для друзей'] },
   answers: { en: ['{n} answer', '{n} answers'], es: ['{n} respuesta', '{n} respuestas'], ru: ['{n} ответ', '{n} ответа', '{n} ответов'] },

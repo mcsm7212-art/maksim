@@ -47,6 +47,19 @@ export async function GET(req: Request) {
     all('comments', (a, b) => sb.from('post_comments').select('id, post_id, body, created_at').eq('user_id', me.id).order('created_at').order('id').range(a, b)),
     all('saved_searches', (a, b) => sb.from('saved_searches').select('id, trade, city, created_at').eq('user_id', me.id).order('created_at').order('id').range(a, b)),
   ]);
+  // a pro's own side of the site: friends and requests, the list of useful pros with the notes, invites to a job both ways
+  const WHO = 'display_name, slug';
+  const [mates, useful, invites] = !me.pro ? [] : await Promise.all([
+    all('friends', (a, b) => sb.rpc('my_friends').range(a, b)),
+    all('useful_pros', (a, b) => sb.from('pro_helpers').select(`helper_id, note, created_at, pro:pros!pro_helpers_helper_id_fkey(${WHO})`).eq('pro_id', me.id).order('created_at').order('helper_id').range(a, b)),
+    all('job_invites', (a, b) => sb.from('job_invites').select(`id, starts_at, hours, city, task, pay, status, answer_note, answered_at, closed_at, close_note, created_at, from:pros!job_invites_from_id_fkey(${WHO}), to:pros!job_invites_to_id_fkey(${WHO})`).order('created_at').order('id').range(a, b)),
+  ]);
+  const names = new Map<string, any>();
+  for (let i = 0; i < (mates ?? []).length; i += 200) {
+    const part = mates!.slice(i, i + 200).map((m: any) => m.pro_id as string);
+    for (const p of await all('friends', (a, b) => sb.from('pros').select(`id, ${WHO}`).in('id', part).order('id').range(a, b))) names.set(p.id, { display_name: p.display_name, slug: p.slug });
+  }
+  const friends = mates?.map(({ pro_id, ...m }: any) => ({ ...m, pro: names.get(pro_id) ?? null }));
   // the messages of those chats, 50 chats at a time, each batch read page by page
   const ids = convs.map((c: any) => c.id as string);
   const messages: any[] = [];
@@ -73,6 +86,7 @@ export async function GET(req: Request) {
     chats: convs.map((c: any) => ({ ...c, messages: byChat.get(c.id) ?? [] })),
     reviews, jobs_before_novafides: outside, saved_pros: saves, shared_lists: lists, reminders, notifications: notes,
     problem_reports: problems, questions, comments, saved_searches: searches,
+    ...(me.pro ? { friends, useful_pros: useful, job_invites: invites } : {}),
   };
   return new NextResponse(JSON.stringify(out, null, 2), { headers: {
     'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',

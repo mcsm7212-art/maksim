@@ -33,7 +33,7 @@ export const generateMetadata = titled('My account');
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const PRO_FIELDS = 'id, slug, display_name, accent, photo_url';
 
-export default async function Account({ searchParams }: { searchParams: Promise<{ booked?: string; joined?: string; find?: string; team?: string; left?: string; swap?: string; own?: string }> }) {
+export default async function Account({ searchParams }: { searchParams: Promise<{ booked?: string; joined?: string; find?: string; team?: string; left?: string; swap?: string; own?: string; mate?: string }> }) {
   const lang = await getLang(); const tr = makeT(lang);
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('My account')}</h2><p className="mu">{tr('Demo mode: accounts turn on when the database is connected.')}</p></div></section>;
   const me = await getMe();
@@ -101,6 +101,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
       {sp.booked && <div className="note" style={{ marginBottom: 14 }}>{tr('Request sent. You will get a notification when it is confirmed.')}</div>}
       {sp.swap && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr(swapNote(sp.swap))}</div>}
       {sp.joined === 'pro' && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>{tr('Profile created. Clients can already find you: your page is marked “New · not checked yet” until we check your ID and license.')}</div>}
+      {sp.mate && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>🤝 {tr('When your profile is checked, you and the colleague who invited you are friends.')}</div>}
       {sp.joined === 'pro' && sp.team && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr('Your profile is saved, but you did not join the team: the invite link stopped working ({why}). Ask the office for a new link and open it while signed in.', { why: tr(({ used: 'someone else already used it', expired: 'it expired', missing: 'it does not exist', member: 'you are already on this team', other_office: 'you are in another company office', unchecked: 'the company’s license is still being checked' } as Record<string, string>)[sp.team] ?? 'it could not be used') })}</div>}
       {sp.own === 'failed' && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr('Your profile is saved, but your own services were not. Open Edit profile and add them again.')}</div>}
       {sp.joined === 'team' && (() => { const team = me.companies.find((c) => c.role === 'technician'); return team && <div className="note" style={{ marginBottom: 14 }}>✅ {tr(team.status === 'verified' ? 'You joined {company} as a technician. Its office can now see your schedule and assign you jobs; you work under the company’s license.' : 'You joined {company} as a technician. Its office can now see your schedule. Jobs come through the office and you work under the company’s license once NovaFides has checked the company.', { company: team.name })}{me.pro?.status !== 'verified' ? ` ${tr('Clients already see your page, marked “New · not checked yet” until we check your ID.')}` : ''}</div>; })()}

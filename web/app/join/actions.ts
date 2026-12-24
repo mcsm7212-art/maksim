@@ -181,8 +181,10 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   if (work.length) await sb.from('pro_photos').insert(work.map((url) => ({ pro_id: me.id, url })));
   await sb.from('availability_rules').insert(hoursOf(f, [1, 2, 3, 4, 5]).map((h) => ({ ...h, pro_id: me.id })));
   if (me.role === 'client') await sb.rpc('become', { new_role: 'pro' });
-  if (joinErr) redirect(`/account?joined=pro&team=${encodeURIComponent(joinErr.message.replace(/^invite /, ''))}${own}`);
-  redirect((joined ? '/account?joined=team' : '/account?joined=pro') + own);
+  // Came by a colleague's link: friends on the day the profile is checked (a link that stopped working changes nothing).
+  const by = str(f, 'by', 20), mate = by && !(await sb.rpc('accept_pro_link', { c: by })).error ? '&mate=1' : '';
+  if (joinErr) redirect(`/account?joined=pro&team=${encodeURIComponent(joinErr.message.replace(/^invite /, ''))}${own}${mate}`);
+  redirect((joined ? '/account?joined=team' : '/account?joined=pro') + own + mate);
 }
 
 // Working hours from the form: each day may have its own hours (start_N / end_N), else the common start / end.

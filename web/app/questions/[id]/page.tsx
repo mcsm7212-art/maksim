@@ -6,6 +6,7 @@ import DangerNote from '@/components/DangerNote';
 import Figure from '@/components/Figure';
 import GasAlert from '@/components/GasAlert';
 import LicenseTag from '@/components/LicenseTag';
+import NoMessages from '@/components/NoMessages';
 import OpenText from '@/components/OpenText';
 import PhotoGrid from '@/components/PhotoGrid';
 import ReportLink from '@/components/ReportLink';
@@ -17,6 +18,7 @@ import { getQuestion } from '@/lib/community';
 import { worstDanger } from '@/lib/danger';
 import { getLang, getT } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-base';
+import { closedToMe } from '@/lib/social';
 import { dateLabel } from '@/lib/time';
 
 export const dynamic = 'force-dynamic';
@@ -29,6 +31,7 @@ export default async function Question({ params }: { params: Promise<{ id: strin
   const mineQ = me?.id === q.userId; const admin = me?.role === 'admin';
   const risk = worstDanger(q.title, q.body); // a gas smell, fire or a burst pipe: what to do first stands above everything
   const canAnswer = me?.pro?.status === 'verified' && !answers.some((a) => a.proId === me.id) && !mineQ;
+  const closed = await closedToMe(answers.map((a) => a.proId)); // for another pro only: a client can always write
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/questions">{tr('Ask the pros')}</Link></div>
@@ -60,7 +63,7 @@ export default async function Question({ params }: { params: Promise<{ id: strin
                   <button className="btn ghost sm">{a.id === q.bestId ? tr('Unmark best') : `★ ${tr('Best answer')}`}</button></form>}
                 {a.slug && me?.id !== a.proId && <>
                   <Link className="btn ghost sm" href={`/book?pro=${a.slug}`}>{tr('Book {name}', { name: a.name.split(' ')[0] })}</Link>
-                  <form action={startChat} data-nav><input type="hidden" name="pro" value={a.slug} /><button className="btn ghost sm">{tr('Message')}</button></form>
+                  {closed.has(a.proId) ? <NoMessages tr={tr} /> : <form action={startChat} data-nav><input type="hidden" name="pro" value={a.slug} /><button className="btn ghost sm">{tr('Message')}</button></form>}
                 </>}
                 {me?.id === a.proId && <ConfirmStep action={deleteAnswer} fields={{ question: q.id, id: String(a.id) }} label={tr('Delete')} ask={tr('Delete this answer?')} note={tr('Its votes go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
               </div>

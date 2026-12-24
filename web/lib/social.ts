@@ -101,12 +101,40 @@ export type FriendKind = 'friend' | 'incoming' | 'outgoing' | 'declined';
 /** `phone`: the number the pro shows to everyone, while they take calls (a number for clients only is not here: the site
  *  promises that only clients see it). */
 export type Friend = { id: string; slug: string; name: string; trade: string; customTrade: string | null; photoUrl: string | null; accent: string; area: string | null; online: boolean; phone: string | null; kind: FriendKind } & LicenseInfo;
-/** Who is who for me: pro id → kind (database: my_friends, 0093). Read once per page. */
-export const friendKinds = cache(async (): Promise<Map<string, FriendKind>> => {
-  if (!isLive()) return new Map();
+/** Who is who for me, and since when (database: my_friends, 0098). Read once per page. */
+const friendRows = cache(async (): Promise<{ id: string; kind: FriendKind; since: string }[]> => {
+  if (!isLive()) return [];
   const { data } = await (await supabaseServer()).rpc('my_friends');
-  return new Map(((data ?? []) as any[]).map((r) => [r.pro_id as string, r.kind as FriendKind]));
+  return ((data ?? []) as any[]).map((r) => ({ id: r.pro_id, kind: r.kind, since: r.since }));
 });
+export async function friendKinds(): Promise<Map<string, FriendKind>> { return new Map((await friendRows()).map((r) => [r.id, r.kind])); }
+/** Requests that wait for my answer, the oldest first (Today). */
+export async function friendAsks(): Promise<{ id: string; name: string; since: string }[]> {
+  const asks = (await friendRows()).filter((r) => r.kind === 'incoming').sort((a, b) => a.since.localeCompare(b.since)); if (!asks.length) return [];
+  const { data } = await (await supabaseServer()).from('pros').select('id, display_name').in('id', asks.map((r) => r.id));
+  return asks.flatMap((r) => { const p = (data ?? []).find((x) => x.id === r.id); return p ? [{ id: r.id, name: p.display_name as string, since: r.since }] : []; });
+}
+/** Friends we have in common with these pros (database: pro_hints, 0098): how many, and the first two by name. A pro who is
+ *  not in the answer is not offered anywhere (a block between us, or a stopped profile). */
+export type Hint = { common: number; names: string[] };
+export async function proHints(ids: string[]): Promise<Map<string, Hint>> {
+  if (!isLive() || !ids.length) return new Map();
+  const { data } = await (await supabaseServer()).rpc('pro_hints', { ids: ids.slice(0, 100) });
+  return new Map(((data ?? []) as any[]).map((r) => [r.pro_id as string, { common: r.common, names: r.names ?? [] }]));
+}
+/** My own link for a colleague who is not on the site yet, and how many came by it; null until my profile is checked. */
+export async function myProLink(): Promise<{ code: string; came: number } | null> {
+  if (!isLive()) return null;
+  const { data } = await (await supabaseServer()).rpc('my_pro_link'); const r = (data as any[] | null)?.[0];
+  return r ? { code: r.code, came: r.came } : null;
+}
+/** Whose link it is, as anyone sees that pro; null when the link does not work. */
+export async function proOfLink(code: string): Promise<Friend | null> {
+  if (!isLive() || !/^[a-z0-9]{10}$/i.test(code)) return null;
+  const sb = await supabaseServer(); const { data: id } = await sb.rpc('pro_link_from', { c: code }); if (!id) return null;
+  const { data: p } = await sb.from('pros').select(FRIEND_COLS).eq('id', id).maybeSingle();
+  return p ? asFriend(p, (await friendKinds()).get(id) ?? 'outgoing') : null;
+}
 export const FRIEND_COLS = 'id, slug, display_name, trade, custom_trade, photo_url, accent, area, online_until, public_phone, accepting, paused_until, call_pause, ' + LICENSE_COLS;
 /** Calls are off while the pro is paused, unless they chose to take them then (the same rule as on their page). */
 const takesCalls = (p: any) => p.call_pause === false || p.accepting !== false || Boolean(p.paused_until && p.paused_until <= pacificToday());

@@ -17,7 +17,7 @@ export const soundKey = (w: string) => plainName(w).replace(/shch/g, 'sch').repl
 // The same name in another alphabet or its everyday short form, where the sound key alone does not meet: one line, one name.
 const SAME = ['jose хосе pepe', 'juan хуан', 'jorge хорхе', 'jesus хесус', 'javier хавьер', 'julio хулио', 'jaime хайме', 'angel анхель', 'guillermo гильермо memo', 'francisco paco pancho',
   'john джон jon', 'james джеймс jim jimmy джим', 'michael майкл mike майк', 'william уильям вильям bill билл', 'robert bob боб', 'george джордж', 'joseph джозеф joe джо', 'jack джек', 'jason джейсон', 'steven stephen steve стивен стив',
-  'thomas томас tom том', 'andrew эндрю andy энди', 'charles чарльз чарли', 'matthew мэтью matt мэтт', 'david дэвид dave дейв', 'daniel дэниел даниэль dan дэн', 'anthony tony тони энтони', 'edward эдвард ed эд',
+  'thomas томас tom том', 'andrew эндрю andy энди drew дрю', 'charles чарльз чарли', 'matthew мэтью matt мэтт', 'david дэвид dave дейв', 'daniel дэниел даниэль dan дэн', 'anthony tony тони энтони', 'edward эдвард ed эд',
   'alexander aleksandr александр саша sasha alex алекс', 'aleksey alexey alexei алексей леша lyosha', 'mikhail михаил миша misha', 'dmitry dmitri дмитрий дима dima', 'sergey sergei сергей сережа', 'evgeny yevgeny evgeniy yevgeniy евгений женя zhenya',
   'vladimir владимир вова volodymyr vova', 'nikolay nikolai mykola николай коля kolya', 'pavel павел паша pasha pavlo', 'yuri yuriy юрий юра yura', 'ivan иван ваня vanya', 'konstantin константин костя kostya', 'maksim maxim maksym максим макс max'];
 const NAME = new Map<string, number>(); SAME.forEach((l, i) => l.split(' ').forEach((w) => NAME.set(soundKey(w), i)));

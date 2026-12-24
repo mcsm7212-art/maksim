@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { proOfLink } from '@/lib/social';
 import ProForm from './ProForm';
 import { TRADE_KEYS } from '@/lib/catalog';
 import Link from 'next/link';
@@ -12,9 +13,10 @@ import { joinMeta } from '../meta';
 import { claimsLicense } from '@/lib/claims';
 
 export const generateMetadata = () => joinMeta('Create pro profile', '/join/pro');
-export default async function JoinPro({ searchParams }: { searchParams: Promise<{ invite?: string; biz?: string }> }) {
+export default async function JoinPro({ searchParams }: { searchParams: Promise<{ invite?: string; biz?: string; by?: string }> }) {
   const tr = await getT();
-  const { invite: asked, biz } = await searchParams;
+  const { invite: asked, biz, by } = await searchParams;
+  let friend: { code: string; name: string } | undefined; // came by a colleague's link (0098)
   let invite: string | undefined;
   let problem: { text: string; company: string; manager?: boolean } | undefined;
   let companyName: string | undefined;
@@ -22,8 +24,9 @@ export default async function JoinPro({ searchParams }: { searchParams: Promise<
   if (!isLive()) invite = asked;
   else {
     const me = await getMe();
-    if (!me) redirect(`/login?next=${encodeURIComponent(`/join/pro${asked ? `?invite=${asked}` : biz === '1' ? '?biz=1' : ''}`)}`);
-    if (me.pro) redirect('/account');
+    if (!me) redirect(`/login?next=${encodeURIComponent(`/join/pro${asked ? `?invite=${asked}` : by ? `?by=${by}` : biz === '1' ? '?biz=1' : ''}`)}`);
+    if (me.pro) redirect(by ? `/join/by/${encodeURIComponent(by)}` : '/account');
+    const from = by ? await proOfLink(by) : null; if (from) friend = { code: by!, name: from.name };
     if (me.name && !me.name.includes('@')) prefill = { name: me.name }; // the name given when signing in
     // The form joins a team only with a link that still works for this person; otherwise say why and sign up alone.
     const st = asked ? ((await (await supabaseServer()).rpc('invite_status', { invite_code: asked })).data ?? { state: 'missing' }) as InviteStatus : null;
@@ -52,7 +55,7 @@ export default async function JoinPro({ searchParams }: { searchParams: Promise<
         {tr(problem.text, { company: problem.company })}{' '}
         {problem.manager ? <Link href={`/invite/${asked}`}>{tr('Open the invite')}</Link> : tr('You can still sign up below as an independent pro.')}
       </div>}
-      <ProForm invite={invite} companyName={companyName} prefill={prefill} oneBusiness={biz === '1'} />
+      <ProForm invite={invite} companyName={companyName} prefill={prefill} oneBusiness={biz === '1'} friend={friend} />
     </div></section>
   );
 }

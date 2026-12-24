@@ -1,19 +1,23 @@
 import Link from 'next/link';
 import ConfirmStep from '@/components/ConfirmStep';
 import FriendButtons from '@/components/FriendButtons';
+import NoMessages from '@/components/NoMessages';
 import { startChat } from '@/app/messages/actions';
 import { setColleagueChat } from '@/app/account/work/actions';
-import type { T } from '@/lib/i18n-base';
+import type { Lang, T } from '@/lib/i18n-base';
+import { findHref, type ProQuery, type ProSearch } from '@/lib/find-pros';
 import { FRIEND_SAY } from '@/lib/friend-say';
-import type { Friend } from '@/lib/social';
+import type { Friend, Hint } from '@/lib/social';
 import type { InviteWith } from '@/lib/job-invites';
 import { removeFriend } from './actions';
+import BringPro from './BringPro';
+import FindPro, { InCommon } from './FindPro';
 import JobInvites from './JobInvites';
 import Person from './Person';
 
 /** Write to a pro; a pro who takes no messages from other pros has a plain line instead of a button that leads nowhere. */
 export function ChatButton({ f, closed, tr }: { f: Friend; closed: boolean; tr: T }) {
-  return closed ? <span className="mu xs">🔕 {tr('Takes no messages')}</span>
+  return closed ? <NoMessages tr={tr} />
     : <form action={startChat} data-nav><input type="hidden" name="pro" value={f.slug} /><button className="btn ghost sm" aria-label={`${tr('Message')}: ${f.name}`}>💬 {tr('Message')}</button></form>;
 }
 
@@ -26,23 +30,25 @@ export function MateButtons({ f, closed, tr }: { f: Friend; closed: boolean; tr:
   </>;
 }
 
-/** Friends: requests to me (yes or no), my friends, requests I sent, pros to add, and who may write to me. */
-export default function FriendsTab({ all, invites, noChat, find, found, chatMode, say, chatSaved, tr }: {
-  all: Friend[]; invites: { open: InviteWith[]; past: InviteWith[] }; noChat: Set<string>; find: string; found: Friend[] | null; chatMode: string; say?: string; chatSaved: boolean; tr: T;
+/** Friends: on the left the people I have (requests to me, job invites, friends), on the right the ones to add (a search, my link,
+ *  requests I sent) and who may write to me. A phone shows the two one after the other. */
+export default function FriendsTab({ all, invites, noChat, q, search, hints, checked, chatMode, say, saved, tr, lang }: {
+  all: Friend[]; invites: { open: InviteWith[]; past: InviteWith[] }; noChat: Set<string>; q: ProQuery; search: ProSearch; hints: Map<string, Hint>; checked: boolean; chatMode: string; say?: string; saved?: string; tr: T; lang: Lang;
 }) {
   const of = (k: Friend['kind']) => all.filter((f) => f.kind === k);
   const friends = of('friend'), incoming = of('incoming'), outgoing = of('outgoing'), declined = of('declined');
   const known = new Map(all.map((f) => [f.id, f.kind]));
   const said = say ? FRIEND_SAY[say] : undefined;
   const first = (f: Friend) => f.name.split(' ')[0];
-  const back = find ? `/friends?${new URLSearchParams({ tab: 'friends', find })}` : '/friends';
+  const back = findHref('friends', q);
   return (
     <div className="fr-cols">
       {said && <p id="fr-say" className={`fr-say ${said.ok ? 'okmsg sm' : 'err sm'}`} role="status">{said.ok ? '✓ ' : ''}{tr(said.text)}</p>}
 
+      <div className="fr-side">
       {incoming.length > 0 && <div className="card fr-box pulse-green">
         <h2 className="fr-h">{tr('Friend requests')} <span className="badge ok">{incoming.length}</span></h2>
-        {incoming.map((f) => <Person key={f.id} f={f} tr={tr} id={`r-${f.id}`}><FriendButtons id={f.id} name={f.name} kind="incoming" back={back} tr={tr} /></Person>)}
+        {incoming.map((f) => <Person key={f.id} f={f} tr={tr} id={`r-${f.id}`} note={<InCommon h={hints.get(f.id)} tr={tr} lang={lang} />}><FriendButtons id={f.id} name={f.name} kind="incoming" back={back} tr={tr} /></Person>)}
       </div>}
 
       <JobInvites {...invites} tr={tr} />
@@ -55,16 +61,17 @@ export default function FriendsTab({ all, invites, noChat, find, found, chatMode
             <ConfirmStep action={removeFriend} fields={{ id: f.id, back }} label={tr('Remove')} ask={tr('Remove {name} from your friends?', { name: f.name })}
               note={tr('You stop seeing each other’s posts for friends. {name} is not told.', { name: first(f) })} yes={tr('Yes, remove')} className="linkbtn xs mu" />
           </Person>))}
-        {!friends.length && <span className="mu sm">{tr('No friends yet. Find a pro below and add them: when they accept, you are friends.')}</span>}
+        {!friends.length && <span className="mu sm">{tr('No friends yet. Find a pro and add them: when they accept, you are friends.')}</span>}
       </div>
 
-      <div className="card fr-box">
-        <h2 className="fr-h">{tr('Find a pro')}</h2>
-        <form className="chips" action="/friends" method="get"><input type="hidden" name="tab" value="friends" /><input className="inp" name="find" defaultValue={find} placeholder={tr('Find a pro by name')} aria-label={tr('Find a pro by name')} style={{ flex: '1 1 140px' }} /><button className="btn ghost sm">{tr('Find')}</button></form>
-        {found?.map((f) => { const k = known.get(f.id); return (
-          <Person key={f.id} f={f} tr={tr}>{k === 'friend' ? <span className="mu xs">✓ {tr('Friend')}</span> : <FriendButtons id={f.id} name={f.name} kind={k} back={back} tr={tr} />}</Person>); })}
-        {found && !found.length && <span className="mu sm">{tr('Nobody found by that name.')}</span>}
       </div>
+      <div className="fr-side">
+      <div className="card fr-box" id="find">
+        <h2 className="fr-h">{tr('Find a pro')}</h2>
+        <FindPro tab="friends" q={q} s={search} bring={checked} tr={tr} lang={lang} act={(f) => { const k = known.get(f.id); return k === 'friend' ? <span className="mu xs">✓ {tr('Friend')}</span> : <FriendButtons id={f.id} name={f.name} kind={k} back={back} tr={tr} />; }} />
+      </div>
+
+      {checked && <BringPro fresh={saved === 'link'} tr={tr} lang={lang} />}
 
       {outgoing.length > 0 && <div className="card fr-box">
         <h2 className="fr-h">{tr('Requests you sent')} <span className="mu sm">({outgoing.length})</span></h2>
@@ -82,8 +89,9 @@ export default function FriendsTab({ all, invites, noChat, find, found, chatMode
           <label key={v} className="sm" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="radio" name="mode" value={v} defaultChecked={chatMode === v} /> {tr(l)}</label>))}
         <span className="mu xs">{tr('Clients can always message you. Turning this off also stops replies in old chats with other pros.')}</span>
         <input type="hidden" name="back" value="/friends?tab=friends&ok=chat" />
-        <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><button className="btn sm">{tr('Save')}</button>{chatSaved && <span className="okmsg xs" role="status">✓ {tr('Saved.')}</span>}</span>
+        <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><button className="btn sm">{tr('Save')}</button>{saved === 'chat' && <span className="okmsg xs" role="status">✓ {tr('Saved.')}</span>}</span>
       </form>
+      </div>
     </div>
   );
 }

@@ -145,7 +145,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ e
               </span>}
               {!i.gone && <code style={{ wordBreak: 'break-all' }} className="xs">{origin}/invite/{i.code}</code>}</span>
             <span className="chips">
-              {!i.gone && <InviteShare url={`${origin}/invite/${i.code}`} company={co.name} who={i.pf.name.split(' ')[0] || undefined} />}
+              {!i.gone && <InviteShare url={`${origin}/invite/${i.code}`} title={`${co.name} · NovaFides`} text={`${i.pf.name ? `${i.pf.name.split(' ')[0]}, ` : ''}${tr('join {company} on NovaFides: open the link, sign in with your email and check your profile.', { company: co.name })}`} />}
               <form action={cancelInvite}><input type="hidden" name="code" value={i.code} /><button className="btn ghost sm">{tr(i.gone ? 'Remove' : 'Cancel the link')}</button></form>
             </span>
           </div>))}

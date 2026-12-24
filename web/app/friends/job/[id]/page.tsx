@@ -3,16 +3,16 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import ConfirmStep from '@/components/ConfirmStep';
-import { startChat } from '@/app/messages/actions';
 import { getMe } from '@/lib/auth';
 import { serviceById } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm, svcName } from '@/lib/i18n-core';
 import { inviteById, inviteEnd, invitePlace, inviteState, inviteWhen } from '@/lib/job-invites';
-import { asFriend, FRIEND_COLS } from '@/lib/social';
+import { asFriend, closedToMe, FRIEND_COLS } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { inlineSlot, slotLabel, todayWords } from '@/lib/time';
+import { ChatButton } from '../../FriendsTab';
 import Person from '../../Person';
 import { answerInvite, closeInvite } from '../actions';
 
@@ -41,7 +41,7 @@ export default async function InviteView({ params, searchParams }: { params: Pro
     mine && v.bookingId ? sb.from('bookings').select('id, service_id, quote:quotes!bookings_quote_fk(title)').eq('id', v.bookingId).maybeSingle() : Promise.resolve({ data: null }),
   ]);
   const f = p ? asFriend(p as any, 'friend') : null; const name = f?.name ?? tr('A colleague'); const first = name.split(' ')[0];
-  const st = inviteState(v, mine, name, tr);
+  const st = inviteState(v, mine, name, tr); const noChat = (await closedToMe([other])).has(other);
   // a helper without a license reads what the law allows them (their own or their company's license: pro_license_no)
   const licensed = mine || Boolean((await sb.rpc('pro_license_no', { p: me.id })).data);
   const clock = (iso: string) => slotLabel(iso, tr)[1];
@@ -59,7 +59,7 @@ export default async function InviteView({ params, searchParams }: { params: Pro
         <span><span className={`badge ${st.tone}`}>{st.text}</span></span>
         {v.moved && asked && <p className="note sm" style={{ margin: 0 }}>🗓 {tr(mine ? 'The visit moved, so {name} is asked about the new time.' : 'The visit moved. This is the new time: can you still come?', { name: first })}</p>}
         {f && <Person f={f} tr={tr}>
-          <form action={startChat} data-nav><input type="hidden" name="pro" value={f.slug} /><button className="btn ghost sm">💬 {tr('Message')}</button></form>
+          <ChatButton f={f} closed={noChat} tr={tr} />
           {agreed && tel && !mine && <a className="btn ghost sm" href={`tel:${tel}`}>📞 {tr('Call')} <span className="num">{phone}</span></a>}
         </Person>}
         <dl className="inv-facts">

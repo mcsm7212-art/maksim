@@ -10,7 +10,7 @@ export default function Person({ f, tr, children, note, id }: { f: Friend; tr: T
   return (
     <div className="fr-row" id={id} style={{ ['--acc' as string]: f.accent }}>
       <Link href={`/${f.slug}`} className="post-ava fr-ava" tabIndex={-1} aria-hidden><Figure name={f.name} accent={f.accent} photo={f.photoUrl} />{f.online && <i className="fr-on" />}</Link>
-      <span className="fr-name"><Link className="tap" href={`/${f.slug}`}><b>{f.name}</b></Link>{f.online && <span className="xs fr-now"> · {tr('Online')}</span>}
+      <span className="fr-name"><span><Link className="tap" href={`/${f.slug}`}><b>{f.name}</b></Link>{f.online && <span className="xs fr-now"> · {tr('Online')}</span>}</span>
         <span className="mu xs">{tr(tradeLabel({ trade: f.trade as Trade, customTrade: f.customTrade }))}{f.area ? ` · ${f.area}` : ''}</span>
         <LicenseTag license={f.license} state={f.state} company={f.company} tr={tr} className="lic-tag xs" plain />
         {note}</span>

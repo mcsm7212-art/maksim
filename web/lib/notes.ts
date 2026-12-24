@@ -93,6 +93,10 @@ const PATTERNS: [RegExp, string][] = [
   [/^(.+) confirmed your project\. It is now public\.$/, '{a} confirmed your project. It is now public.'],
   [/^(.+) did not confirm your project\.$/, '{a} did not confirm your project.'],
   [/^New verified pro on NovaFides: (.+)\.$/, 'New verified pro on NovaFides: {a}.'],
+  // A colleague's personal link (0098).
+  [/^(.+) joined NovaFides by your link\. You are friends now\.$/, '{a} joined NovaFides by your link. You are friends now.'],
+  [/^(.+) opened your link\. You are friends now\.$/, '{a} opened your link. You are friends now.'],
+  [/^You and (.+) are friends now\.$/, 'You and {a} are friends now.'],
   // Booking steps (0073): who and when.
   [new RegExp(`^New booking request from (.+) for ${S}\\.$`), 'New booking request from {a} for {b}.'],
   [new RegExp(`^Request sent to (.+) for ${S}\\. It is not confirmed yet: you will get a notification when they confirm\\.$`), 'Request sent to {a} for {b}. It is not confirmed yet: you will get a notification when they confirm.'],

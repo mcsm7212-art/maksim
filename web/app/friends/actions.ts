@@ -12,12 +12,19 @@ async function pro() {
   return { me, sb: await supabaseServer() };
 }
 
+/** The pro's own page, when the button was pressed there. */
+const proPage = (back: string) => { const p = new URL(back, 'http://x').pathname; return /^\/pro\/[\w-]+$/.test(p) ? p : null; };
+/** The friends page with the search that was on it (a name, a trade, a city), so the list stays after a button. */
+function searchOf(back: string, tab: 'friends' | 'helpers'): URLSearchParams {
+  const from = new URL(back, 'http://x').searchParams, q = new URLSearchParams({ tab });
+  for (const k of ['find', 'trade', 'city']) { const v = from.get(k); if (v) q.set(k, v.slice(0, 60)); }
+  return q;
+}
 /** Back to where the button was pressed (the friends page with its search, or the pro's own page), with one word about
  *  what happened: FRIEND_SAY in lib/friend-say.ts has the sentence. */
 function backTo(f: FormData, say: string): never {
-  const u = new URL(String(f.get('back') || '/friends'), 'http://x'); const page = /^\/pro\/[\w-]+$/.test(u.pathname) ? u.pathname : null;
-  const q = new URLSearchParams();
-  if (!page) { q.set('tab', 'friends'); for (const k of ['find', 'trade', 'city']) { const v = u.searchParams.get(k); if (v) q.set(k, v.slice(0, 60)); } }
+  const back = String(f.get('back') || '/friends'), page = proPage(back);
+  const q = page ? new URLSearchParams() : searchOf(back, 'friends');
   q.set(page ? 'friend' : 'say', say);
   revalidatePath('/friends'); if (page) revalidatePath(page);
   redirect(`${page ?? '/friends'}?${q}#${page ? 'me-tools' : 'fr-say'}`);
@@ -51,8 +58,14 @@ export async function addHelper(f: FormData) {
   const id = String(f.get('id')); if (id === me.id) return;
   await sb.from('pro_helpers').upsert({ pro_id: me.id, helper_id: id }, { onConflict: 'pro_id,helper_id', ignoreDuplicates: true });
   revalidatePath('/friends');
-  const back = String(f.get('back') ?? ''); // added from the pro's own page: stay there
-  redirect(/^\/pro\/[\w-]+$/.test(back) ? `${back}?helper=1#me-tools` : '/friends?tab=helpers');
+  const back = String(f.get('back') || '/friends'), page = proPage(back); // added from the pro's own page: stay there
+  redirect(page ? `${page}?helper=1#me-tools` : `/friends?${searchOf(back, 'helpers')}`);
+}
+/** A new personal link for a colleague: the old one stops working. */
+export async function newProLink() {
+  if (!isLive()) return; const { sb } = await pro();
+  await sb.rpc('my_pro_link', { fresh: true });
+  revalidatePath('/friends'); redirect('/friends?tab=friends&ok=link#bring');
 }
 export async function removeHelper(f: FormData) {
   if (!isLive()) return; const { me, sb } = await pro();
