@@ -30,7 +30,21 @@ const no = ['Can you fix the toilet?', 'Капает кран на кухне', 
 for (const [w, id] of yes) { const h = askedBeyond(w, free); if (!h) fail(`no note: ${w}`); else if (h.id !== id) console.log(`  other job: ${w} → ${h.id} (expected ${id})`); }
 for (const w of no) { const h = askedBeyond(w, free); if (h) fail(`wrong note: ${w} → ${h.id}`); }
 for (const [w] of yes) if (askedBeyond(w, lic)) fail(`a licensed pro got a note: ${w}`);
-// 3) The pro's own price and smallest job count, as in the search list.
+// 3) A chat (`talk`): most sentences ask for no work, and the wish may stand in the words next to the thing.
+const chat: Asked = { ...free, talk: true };
+const asked: [string, string][] = [
+  ['Can you also change the water heater?', 'tank-water-heater-replacement'], ['поменять вотер хитер', 'tank-water-heater-replacement'], ['¿Puede cambiar también el calentador?', 'tank-water-heater-replacement'],
+  ['Can you replace the toilet and the water heater?', 'tank-water-heater-replacement'], ['Поменяйте унитаз и бойлер', 'tank-water-heater-replacement'], ['Cambiar el inodoro y el calentador de agua', 'tank-water-heater-replacement'],
+  ['Our heater is old. Can you replace it?', 'tank-water-heater-replacement'], ['Бойлер старый, можете поменять?', 'tank-water-heater-replacement'], ['El calentador ya es viejo, ¿puede cambiarlo?', 'tank-water-heater-replacement'],
+  ['Our water heater died, can you put in a new one?', 'tank-water-heater-replacement'], ['Can you install new windows?', 'window-replacement'], ['Крыша протекает, сделаете?', 'roof-repair'], ['Can you put a car charger in the garage?', 'level-2-ev-charger-installation'],
+];
+const quiet = ['Thank you, the desk looks great.', 'Thanks a lot', 'Great job, thanks', 'How much do you charge?', 'How much do you charge to install a faucet?', 'I have a new phone number', 'This is a new address', 'We just moved into a new house', 'The new owner moved in', 'Happy New Year!',
+  'Мы живём в новом доме', 'С Новым годом!', 'Пришлите счёт', 'По счёту NF-1002:', 'Счётчик на улице', 'Поменяйте смеситель, счётчик в подвале', 'Tengo un número nuevo', 'Nos mudamos a una casa nueva', 'El medidor está afuera', '¡Feliz Año Nuevo!',
+  'The kitchen was remodeled last year', 'We remodeled the bathroom two years ago', 'Remodelamos el baño el año pasado', 'Крышу делали в прошлом году', 'The roof is fine, please fix the door', 'Park next to the roof entrance', 'There is a blue Tesla in the driveway', "It's a gated community, tell them my name",
+  'We have a new water heater, it works fine', 'У нас новый бойлер', 'The water heater is fine. Can you change the day?', 'Бойлер работает, можем поменять время?', 'The main shutoff is by the meter', ...no];
+for (const [w, id] of asked) { const h = askedBeyond(w, chat); if (h?.id !== id) fail(`chat: ${w} → ${h?.id ?? 'no note'} (expected ${id})`); }
+for (const w of quiet) { const h = askedBeyond(w, chat); if (h) fail(`chat, wrong note: ${w} → ${h.id}`); }
+// 4) The pro's own price and smallest job count, as in the search list.
 if (!askedBeyond('replace the kitchen faucet', { ...free, prices: { 'faucet-replacement': 1200 } })) fail('own price of $1,200: a note');
 if (askedBeyond('replace the kitchen faucet', { ...free, prices: { 'faucet-replacement': 210 } })) fail('own price of $210: no note');
 console.log(bad ? `${bad} FAILED` : 'all passed'); process.exit(bad ? 1 : 0);

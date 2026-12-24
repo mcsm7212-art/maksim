@@ -1,20 +1,27 @@
 'use client';
 import Disclaimer from '@/components/Disclaimer';
-import { startTransition, useActionState, useState } from 'react';
+import { startTransition, useActionState, useEffect, useRef, useState } from 'react';
 import { askEstimate } from './actions';
 import { useT } from '@/components/I18n';
 import PhotoPicker from '@/components/PhotoPicker';
 import GuestGate from '@/components/GuestGate';
 import GasAlert from '@/components/GasAlert';
+import LicenseNote, { type NotePro } from '@/components/LicenseNote';
 import { gasDanger } from '@/lib/danger';
 
-/** "Compare offers": the client describes the job once and picks up to 3 pros by name. Nobody else gets it. */
-export default function AskForm({ pros, cities, initial, guest, askName = false, next, photoFirst = false, city = '', zip = '', none }: { askName?: boolean; pros: { slug: string; name: string; sub: string }[]; cities: string[]; initial?: string; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; none?: string }) {
+/** Someone who can get the request. `note`: the public facts of a pro without a contractor license, else null. */
+type Person = { slug: string; name: string; sub: string; note: NotePro | null };
+/** "Compare offers": the client describes the job once and picks up to 3 pros by name. Nobody else gets it. `lines`: as in
+ *  the search list, an independent pro or a company with its technicians; `why`: why only some of the pros are here. */
+export default function AskForm({ lines, cities, initial, guest, askName = false, next, photoFirst = false, city = '', zip = '', none, why }: { askName?: boolean; lines: { key: string; co: { name: string; sub: string } | null; team: Person[] }[]; cities: string[]; initial?: string; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; none?: string; why?: string }) {
   const [state, action, pending] = useActionState(askEstimate, undefined);
   const [picked, setPicked] = useState<string[]>([]); const t = useT();
-  const names = pros.filter((p) => picked.includes(p.slug)).map((p) => p.name);
+  const names = lines.flatMap((l) => l.team).filter((p) => picked.includes(p.slug)).map((p) => p.name);
   const [miss, setMiss] = useState(false);
   const [gas, setGas] = useState(() => gasDanger(initial));
+  // What is typed, for the note under a picked pro; words typed before the page's script loaded are read too.
+  const [words, setWords] = useState(initial ?? ''); const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { setWords(box.current?.value ?? ''); }, []);
   const [photoErr, setPhotoErr] = useState(false); const [flushing, setFlushing] = useState(false);
   // No area yet: point at the city field right away instead of a round trip and an error under the button.
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -33,10 +40,21 @@ export default function AskForm({ pros, cities, initial, guest, askName = false,
       setPhotoErr(false); const fd = new FormData(form); startTransition(() => action(fd));
     })();
   };
+  // One person to pick: a card of their own, or a row in their company's card. The note stands beside the label, not in it:
+  // a tap on its link must not tick the box.
+  const person = (p: Person, inCo: boolean) => (
+    <div key={p.slug} className="list" style={{ gap: 6 }}>
+      <label className={inCo ? 'bk' : 'card bk'} style={{ cursor: 'pointer', gridTemplateColumns: 'minmax(0,1fr) auto', ...(inCo ? { padding: '8px 0', borderTop: '1px solid var(--line)' } : {}) }}>
+        <span><b>{p.name}</b><br /><span className="mu sm">{p.sub}</span></span>
+        <input type="checkbox" name="pro" value={p.slug} checked={picked.includes(p.slug)} disabled={!picked.includes(p.slug) && picked.length >= 3}
+          onChange={(e) => setPicked(e.target.checked ? [...picked, p.slug] : picked.filter((x) => x !== p.slug))} style={{ width: 20, height: 20, accentColor: 'var(--cu)' }} />
+      </label>
+      {p.note && picked.includes(p.slug) && <LicenseNote words={words} pro={p.note} />}
+    </div>);
   return (
     <form action={action} className="list" onSubmit={onSubmit} data-flush>
       {photoFirst && <PhotoPicker name="photo_url" prefix="request" max={6} label={t('Add a photo to your request')} lazy={guest} />}
-      <label className="f">{t('What needs doing?')}<textarea className="inp" name="text" required defaultValue={initial} onInput={(e) => setGas(gasDanger(e.currentTarget.value))} placeholder={t('E.g. water stain on the ceiling under the upstairs bathroom, appeared last week.')} /></label>
+      <label className="f">{t('What needs doing?')}<textarea ref={box} className="inp" name="text" required defaultValue={initial} onInput={(e) => { setWords(e.currentTarget.value); setGas(gasDanger(e.currentTarget.value)); }} placeholder={t('E.g. water stain on the ceiling under the upstairs bathroom, appeared last week.')} /></label>
       {gas && <GasAlert t={t} more />}
       {!photoFirst && <PhotoPicker name="photo_url" prefix="request" max={6} label={t('Add photos of the problem')} lazy={guest} />}
       <div className="chips">
@@ -44,16 +62,14 @@ export default function AskForm({ pros, cities, initial, guest, askName = false,
         <input className="inp" name="zip" inputMode="numeric" maxLength={5} placeholder="ZIP" aria-label="ZIP" style={{ width: 110 }} defaultValue={zip} aria-invalid={miss || undefined} onInput={() => setMiss(false)} />
       </div>
       {miss && <div className="err" role="alert">{t('Choose your city or enter a ZIP code.')}</div>}
-      {!pros.length ? <div className="note" role="status">{none ?? t('Nobody chosen yet. We never send your request to anyone you did not choose.')}</div> : <>
+      {!lines.length ? <div className="note" role="status">{none ?? t('Nobody chosen yet. We never send your request to anyone you did not choose.')}</div> : <>
       <b>{t('Choose who gets it (up to 3)')} ({picked.length}/3)</b>
+      {why && <span className="mu sm">{why}</span>}
       <div className="list">
-        {pros.map((p) => (
-          <label key={p.slug} className="card bk" style={{ cursor: 'pointer' }}>
-            <span><b>{p.name}</b><br /><span className="mu sm">{p.sub}</span></span>
-            <input type="checkbox" name="pro" value={p.slug} checked={picked.includes(p.slug)} disabled={!picked.includes(p.slug) && picked.length >= 3}
-              onChange={(e) => setPicked(e.target.checked ? [...picked, p.slug] : picked.filter((x) => x !== p.slug))} style={{ width: 20, height: 20, accentColor: 'var(--cu)' }} />
-          </label>
-        ))}
+        {lines.map((l) => !l.co ? person(l.team[0], false) : <div key={l.key} className="card" role="group" aria-label={l.co.name} style={{ padding: '16px 16px 8px' }}>
+          <b>{l.co.name}</b> <span className="badge co">{t('Company')}</span><br /><span className="mu sm">{l.co.sub}</span>
+          <div style={{ marginTop: 8 }}>{l.team.map((p) => person(p, true))}</div>
+        </div>)}
       </div>
       <div className="note" style={{ margin: 0 }}>{names.length ? <>{t('Goes only to')}: <b>{names.join(', ')}</b></> : t('Nobody chosen yet. We never send your request to anyone you did not choose.')}</div>
       {photoErr && <div className="err" role="alert">{t('The photos did not upload. Check the connection and press Send again, or remove the photos and send without them.')}</div>}

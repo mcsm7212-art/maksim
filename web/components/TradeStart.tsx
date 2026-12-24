@@ -6,7 +6,7 @@ export type Who = 'all' | 'co' | 'solo';
 const KINDS: Who[] = ['all', 'co', 'solo'];
 
 /**
- * "Straight to the best": the client knows whom they need (an electrician) and starts from companies, from independent
+ * "Who do you need?": the client knows whom to look for (an electrician) and starts from companies, from independent
  * pros, or from everybody. One tap on a trade opens its list. The switch is three radio buttons and every tile is a
  * plain link for each choice (globals.css shows the chosen set), so it all works before the script has loaded.
  */

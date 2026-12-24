@@ -3,13 +3,28 @@ import Ic3d from '@/components/Ic3d';
 import LicenseTag from '@/components/LicenseTag';
 import { TRADES } from '@/lib/catalog';
 import { listCompanies } from '@/lib/data';
+import { miles, placeOf } from '@/lib/geo';
 import { getLang, titled } from '@/lib/i18n';
 import { FORMS, makeT, nForm } from '@/lib/i18n-core';
 import { showStars } from '@/lib/levels';
+import { getLoc } from '@/lib/loc';
+import { inOrder } from '@/lib/rank';
+import { pacificToday } from '@/lib/time';
+import type { Company } from '@/lib/types';
+
+/** What the order of the results needs to know about a company: its team's rating and how far its city is. */
+function standing(c: Company, pt: { lat: number; lng: number } | null) {
+  const at = pt ? placeOf(c.city) : null; const n = c.counted ?? c.reviewCount;
+  return { id: c.id, demo: false, open: true, comes: true, rating: c.rating, reviewCount: c.reviewCount, counted: c.counted, mi: pt && at ? miles(pt, at) : null,
+    rankScore: n ? (3 * 4.2 + (c.rating ?? 0) * n) / (3 + n) : null, soon: null, price: null };
+}
 
 export const generateMetadata = titled('Companies');
 export default async function Companies() {
-  const [list, lang] = await Promise.all([listCompanies(), getLang()]); const tr = makeT(lang);
+  const [all, lang, loc] = await Promise.all([listCompanies(), getLang(), getLoc()]); const tr = makeT(lang);
+  // The order of every list of the site: a good reputation first, then the nearest to the client, never a paid place.
+  const order = inOrder('best', pacificToday());
+  const list = all.map((c) => ({ c, r: standing(c, loc.pt) })).sort((a, b) => order(a.r, b.r)).map((x) => x.c);
   // "Licensed companies" only while every company listed has a checked license (one without may be listed, marked).
   const allLicensed = list.length > 0 && list.every((c) => c.license);
   return (

@@ -65,7 +65,6 @@ export const houseMore = (lang: Lang) => MORE.map((m) => ({ id: m.id, n: m.n[li(
 export type HouseSpot = {
   /** kitchen.sink */ at: string; room: { id: string; n: string }; thing: { id: string; n: string; tr?: Trade; g?: string };
   /** The problem that was tapped, in the client's words; e: its job is only the closest one (types.ts). */ p?: { id: string; s: string; n: string; d?: Danger; h?: string; e?: 1 | 2 };
-  /** Other problems of the same thing, for a tap to the next list. */ others: { id: string; s: string; n: string }[];
 };
 /** What ?h= says: "kitchen.sink" or "kitchen.sink.drip". Anything unknown gives null, and the page works without it. */
 export function houseSpot(h: string | string[] | undefined, lang: Lang): HouseSpot | null {
@@ -75,6 +74,5 @@ export function houseSpot(h: string | string[] | undefined, lang: Lang): HouseSp
   return {
     at: `${room.id}.${thing.id}`, room: { id: room.id, n: room.n[i] }, thing: { id: thing.id, n: thing.n[i], tr: tradeOf(thing), g: thing.g },
     p: q && { id: q.id, s: q.s, n: q.n[i], d: q.d, h: q.h?.[i], e: q.e },
-    others: thing.p.filter((x) => x !== q).map((x) => ({ id: x.id, s: x.s, n: x.n[i] })),
   };
 }

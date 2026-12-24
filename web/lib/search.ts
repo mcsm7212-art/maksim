@@ -12,6 +12,7 @@ export const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е').normaliz
 const RU_END = /(иями|ями|ами|ого|его|ому|ему|ыми|ими|ией|ия|ие|ий|ый|ой|ая|яя|ое|ее|ые|ых|их|ую|юю|ом|ем|ам|ям|ах|ях|ов|ев|ей|ет|ит|ут|ют|ат|ят|ла|ло|ли|ть|ти|а|я|о|е|и|ы|у|ю|ь|й)$/;
 const STOP = new Set(['the', 'and', 'for', 'with', 'my', 'is', 'in', 'of', 'a', 'to', 'it', 'on', 'not', 'de', 'la', 'el', 'en', 'los', 'las', 'del', 'mi', 'que', 'se', 'no', 'por', 'con', 'una', 'un', 'y', 'у', 'в', 'на', 'и', 'с', 'не', 'по', 'под', 'из', 'для', 'мне', 'меня', 'нужно', 'надо', 'need', 'help', 'please', 'necesito', 'ayuda']);
 export function stem(w: string): string {
+  if (w.startsWith('кроват')) return 'кроват'; // "кровать" (a bed) cut to "кров" would also be "кровля" (a roof)
   if (/[а-я]/.test(w)) { let s = w; for (let i = 0; i < 2 && s.length > 4 && RU_END.test(s); i++) s = s.replace(RU_END, ''); return s; }
   let s = w;
   if (s.length > 5 && s.endsWith('ing')) s = s.slice(0, -3);
@@ -70,7 +71,7 @@ const C: Concept[] = [
   { k: 'roof', t: ['roof', 'крыш', 'кровл', 'кровельщик', 'руф', 'techo', 'tejado'], s: { 'roof-repair': 6 } },
   { k: 'roofer', t: ['roofer', 'кровельщик', 'techador'], s: { 'roof-repair': 4 } }, // "кров…" alone is also a bed
   { k: 'ceiling', t: ['ceiling', 'потолок', 'потолк', 'cielo raso'], s: {} },
-  { k: 'window', t: ['window', 'окно', 'окна', 'окон', 'ventan'], s: { 'window-replacement': 4, 'window-and-door-screen-repair': 3 } },
+  { k: 'window', t: ['window', 'окно', 'окна', 'окон', 'ventan'], s: { 'window-replacement': 2, 'window-and-door-screen-repair': 2 } },
   { k: 'tile', t: ['tile', 'tiler', 'плитка', 'плитку', 'плитки', 'плиточник', 'кафел', 'azulej', 'loseta'], s: { 'tile-replacement-a-few-tiles': 5, 'grout-repair-and-regrouting': 4 } },
   { k: 'wood', t: ['carpenter', 'carpentry', 'плотник', 'столяр', 'carpinter'], s: { 'small-repairs-hourly': 4, 'baseboard-and-trim-repair': 3, 'cabinet-door-and-drawer-fixes': 3, 'door-repair-and-adjustment': 3 } },
   { k: 'smoke', t: ['smoke detector', 'smoke alarm', 'detector', 'датчик дым', 'детектор', 'смок', 'пищит', 'detector de humo', 'alarma'], s: { 'battery-smoke-detector-replacement': 4, 'hardwired-smoke-and-co-detectors': 3 } },
@@ -139,10 +140,16 @@ const REPAIR = ['repair', 'fix', 'почин', 'ремонт', 'отремонт
 export const asksNew = (query: string) => { const qs = stems(query); return REPLACE.some((t) => qs.some((w) => same(w, stem(norm(t))))); };
 
 export type Hit<S> = { s: S; score: number };
+// The names of the jobs and the trigger words are cut to stems once and kept: a phone reads what is typed after every pause.
+type Cut = { name: string[]; group: string[]; en: string; ru: string; es: string };
+const CUT = new WeakMap<Searchable, Cut>();
+const cutOf = (s: Searchable): Cut => { let c = CUT.get(s); if (!c) { c = { name: stems(`${s.name} ${s.ru} ${s.es}`), group: stems(`${s.group} ${s.groupRu} ${s.groupEs}`), en: norm(s.name), ru: norm(s.ru), es: norm(s.es) }; CUT.set(s, c); } return c; };
+const TRIG = new Map<string, string>();
+const trig = (t: string) => { let x = TRIG.get(t); if (x === undefined) { x = t.includes(' ') ? norm(t) : stem(norm(t)); TRIG.set(t, x); } return x; };
 export function rankExact<S extends Searchable>(services: S[], query: string): Hit<S>[] {
   const q = norm(query); if (!q) return [];
   const qs = stems(query);
-  const has = (trigger: string) => (trigger.includes(' ') ? q.includes(norm(trigger)) : qs.some((w) => same(w, stem(norm(trigger)))));
+  const has = (trigger: string) => (trigger.includes(' ') ? q.includes(trig(trigger)) : qs.some((w) => same(w, trig(trigger))));
   const found = new Set(C.filter((c) => c.t.some(has)).map((c) => c.k));
   const wantsReplace = REPLACE.some(has); if (wantsReplace) found.add('new');
   const wantsRepair = REPAIR.some(has);
@@ -153,13 +160,12 @@ export function rankExact<S extends Searchable>(services: S[], query: string): H
   for (const c of COMBO) if (c.need.every((k) => found.has(k))) Object.entries(c.s).forEach(([id, n]) => add(id, n));
   return services.map((s) => {
     let sc = bonus.get(s.id) ?? 0;
-    const name = stems(`${s.name} ${s.ru} ${s.es}`), group = stems(`${s.group} ${s.groupRu} ${s.groupEs}`);
+    const { name, group, en, ru, es } = cutOf(s);
     for (const w of qs) { if (w.length < 3) continue; if (name.some((x) => same(w, x))) sc += 3; else if (group.some((x) => same(w, x))) sc += 1; }
-    if (norm(s.name) === q || norm(s.ru) === q || norm(s.es) === q) sc += 10;
+    if (en === q || ru === q || es === q) sc += 10;
     if (sc > 0) {
-      const n = norm(s.name);
-      if (wantsReplace && /replace|installation|install|new/.test(n)) sc += 3;
-      if (wantsRepair && /repair|clearing|troubleshoot|fix|detection/.test(n)) sc += 3;
+      if (wantsReplace && /replace|installation|install|new/.test(en)) sc += 3;
+      if (wantsRepair && /repair|clearing|troubleshoot|fix|detection/.test(en)) sc += 3;
     }
     return { s, score: sc };
   }).filter((h) => h.score > 0).sort((a, b) => b.score - a.score);

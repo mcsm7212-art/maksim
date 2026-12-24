@@ -1,10 +1,10 @@
 import Link from 'next/link';
 import { extList } from '@/lib/ext-sites';
-import { canTakeJob, marketMid, roundPrice, serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
+import { canTakeJob, marketMid, priceUnit, roundPrice, serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
 import type { Pro } from '@/lib/types';
 import Figure from './Figure';
 import { getLang } from '@/lib/i18n';
-import { FORMS, makeT, nForm } from '@/lib/i18n-core';
+import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
 import { showStars } from '@/lib/levels';
 import { slotLabel } from '@/lib/time';
 import { proPoint } from '@/lib/geo';
@@ -31,11 +31,13 @@ export function mayTake(pro: Pro, serviceId: string): boolean {
 /** The price the pro set for this job, or null when they set none. A list of pros shows only this (the owner's rule,
  *  24 Dec 2026): the usual Bay Area price is nobody's offer, it stays in the license rule above. */
 export const proPrice = (pro: Pro, serviceId: string): number | null => pro.services.find((x) => x.id === serviceId)?.price ?? null;
-/** The lowest price the pro set for a job they may take, or null. */
-export function lowestOwn(pro: Pro): number | null {
-  const own = pro.services.filter((x) => x.price != null && mayTake(pro, x.id)).map((x) => x.price as number);
-  return own.length ? Math.min(...own) : null;
+/** The lowest price the pro set for a job they may take, with that job, or null. */
+export function lowestJob(pro: Pro): { id: string; price: number } | null {
+  let low: { id: string; price: number } | null = null;
+  for (const x of pro.services) if (x.price != null && (!low || x.price < low.price) && mayTake(pro, x.id)) low = { id: x.id, price: x.price };
+  return low;
 }
+export const lowestOwn = (pro: Pro): number | null => lowestJob(pro)?.price ?? null;
 /** What a client pays at least by the pro's own prices: a $129 job from a pro whose smallest job is $300 is $300. */
 export const atLeast = (pro: Pro, v: number | null): number | null => (v == null ? null : Math.max(v, pro.minJob ?? 0));
 
@@ -44,10 +46,12 @@ export const atLeast = (pro: Pro, v: number | null): number | null => (v == null
 /** `extra`: a small control of the list on the card (Compare), above the card's own link. */
 export default async function ProCard({ pro, serviceId, saved, reasons, next, showNext, extra }: { pro: Pro; serviceId?: string | null; saved?: boolean; reasons?: string[]; next?: string | null; showNext?: boolean; extra?: React.ReactNode }) {
   const lang = await getLang(); const tr = makeT(lang);
-  const price = serviceId ? proPrice(pro, serviceId) : lowestOwn(pro);
+  // Without a job searched the card names the job of the lowest price: "from $90 · Faucet replacement".
+  const low = serviceId ? null : lowestJob(pro), own = serviceId ? proPrice(pro, serviceId) : low?.price ?? null, price = atLeast(pro, own);
+  const job = serviceById(serviceId ?? low?.id ?? ''), unit = priceUnit(job), per = unit ? ` ${tr(unit)}` : '';
   const q = new URLSearchParams(); if (serviceId) q.set('svc', serviceId);
   // At most four marks, the ones a client decides by first: what the pro may legally take, whether NovaFides checked
-  // the profile, the reviews; then the client's own mark and the work photos (the profile shows everything).
+  // the profile, the reviews; then the client's own mark. The pro's text (English only) and photos are on the profile.
   const badges = [
     pro.license ? <span key="lic" className="badge ok" title={`CSLB #${pro.license}`}>CSLB #{pro.license}{pro.licenseFrom === 'company' ? ` · ${tr('company license')}` : ''}</span>
       : <span key="lic" className="badge n" title={tr('Without a CSLB license: jobs under $1,000 with materials, no permit')}>{tr(pro.licenseState === 'pending' ? 'License not checked yet · jobs under $1,000' : pro.licenseState === 'expired' ? 'License expired · jobs under $1,000' : 'No contractor license · jobs under $1,000')}</span>,
@@ -55,7 +59,6 @@ export default async function ProCard({ pro, serviceId, saved, reasons, next, sh
     showStars(pro) ? <span key="rev" className="badge cu">★ {pro.rating!.toFixed(1)} · {pro.reviewCount}</span> : pro.reviewCount > 0 ? <span key="rev" className="badge n">{tr(pro.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: pro.reviewCount })}</span> : !pro.unchecked && <span key="rev" className="badge n">{tr('New')}</span>,
     saved && <span key="mine" className="badge cu">♥ {tr('My pro')}</span>,
     pro.reviewCount === 0 && extList(pro.extLinks).length > 0 && <span key="ext" className="badge n" title={tr('Reviews on other sites')}>{tr('Reviews on')} {extList(pro.extLinks).map((x) => x.name).join(', ')}</span>,
-    pro.photos.length > 0 && <span key="ph" className="badge n">{nForm(pro.photos.length, lang, FORMS.photos)}</span>,
   ].filter(Boolean).slice(0, Math.min(4, 5 - Number(Boolean(pro.online)) - Number(Boolean(pro.urgent))));
   // When the pro is free: the fact clients choose by (a paused pro or a demo has its own label instead).
   // Booked times that could not be read are not "no open time": the card says they could not be checked.
@@ -72,17 +75,16 @@ export default async function ProCard({ pro, serviceId, saved, reasons, next, sh
         </span>
         {/* A technician of a company being checked is no "Independent": the card says they work in a company. */}
         <span className="mu sm" style={{ display: 'block' }}>{tr(tradeLabel(pro))} · {pro.company ? pro.company.name : pro.inCompany ? tr('Technician at a company') : pro.businessName ?? tr('Independent')}{pro.area ? ` · ${pro.area}` : proPoint(pro) ? '' : ` · ${tr('Area not listed')}`}{pro.years ? ` · ${nForm(pro.years, lang, FORMS.yrs)}` : ''}</span>
-        {pro.bio && <span lang="en" className="sm" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', marginTop: 4 }}>{pro.bio}</span>}
         <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>{badges}</span>
         {freeLine}
         {reasons && reasons.length > 0 && <span className="why xs">{reasons.map((r) => <span key={r}>{r}</span>)}</span>}
       </span>
       <span className="side">
         {price == null ? <span className="mu sm">{tr('Price on request')}</span>
-          : serviceId ? <span className="pc-price"><span className="price">{usd(price)}</span> <span className="mu xs">{tr('pro’s own price')}</span></span>
-          : <span className="mu sm">{tr('from')} <b className="price" style={{ fontSize: 17 }}>{usd(price)}</b></span>}
-        {/* The pro's smallest job is above the price shown: said here, not first on the profile. */}
-        {pro.minJob != null && pro.minJob > (price ?? 0) && <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span>}
+          : serviceId ? <span className="pc-price"><span className="price">{usd(price)}</span>{per} <span className="mu xs">{tr('pro’s own price')}</span></span>
+          : <span className="mu sm pc-from">{tr('from')} <b className="price">{usd(price)}</b>{per}{job && ` · ${svcName(job, lang)}`}</span>}
+        {/* The pro's smallest job is above their price: the number is that job, and the card says why, not first the profile. */}
+        {pro.minJob != null && pro.minJob > (own ?? 0) && <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span>}
         {/* The visit fee before any contact, only when the pro set one: it goes toward the job if the client hires them. */}
         {!pro.isDemo && pro.tripFee != null && <span className="mu xs">{pro.tripFee > 0 ? tr('Visit {fee} · counts toward the job', { fee: usd(pro.tripFee) }) : tr('No visit fee.')}</span>}
       </span>

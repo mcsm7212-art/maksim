@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import type { HouseApi, HouseText } from './engine';
+import { rowsOf } from './rows';
 import type { Guide, HouseData, Problem, Room, Thing } from './types';
 import './house.css';
 
@@ -15,7 +16,7 @@ const loadHouse = (lang: string) => (cache[lang] ??= fetch(`/api/house/${lang}`)
 type Props = {
   lang: string; /** the room drawn by the server: the kitchen, or the one in ?h= */ first: Room; /** the thing in ?h= */ open?: string;
   rooms: { id: string; n: string }[]; labels: Record<string, string>; guides: Guide[]; /** jobs no room shows: outside, the whole house */ more: { id: string; n: string; l: { id: string; n: string }[] }[];
-  text: HouseText & { title: string; hint: string; picture: string; list: string; prev: string; next: string; /** nothing in the picture fits */ not: string; all: string };
+  text: HouseText & { title: string; hint: string; picture: string; list: string; prev: string; next: string; /** nothing in the picture fits */ not: string };
 };
 /** Every problem is a link to its list of companies and pros. */
 const listHref = (room: string, thing: Thing, p: Problem) => `/search?svc=${p.s}&h=${room}.${thing.id}.${p.id}`;
@@ -30,6 +31,7 @@ const listHref = (room: string, thing: Thing, p: Problem) => `/search?svc=${p.s}
 export default function House({ lang, first, open, rooms, labels, guides, more, text }: Props) {
   const router = useRouter(); const box = useRef<HTMLDivElement>(null); const api = useRef<HouseApi | null>(null);
   const [room, setRoom] = useState(first); const [busy, setBusy] = useState<string | null>(null);
+  /** The moving part has loaded and opens things by itself. */ const [live, setLive] = useState(false);
   // Very big text (a setting of the phone): the words outgrow the small picture, so they stand under it instead.
   const dots = useRef<HTMLUListElement>(null); const [big, setBig] = useState(false);
   useEffect(() => {
@@ -62,7 +64,7 @@ export default function House({ lang, first, open, rooms, labels, guides, more, 
         words: (r, z, q) => router.push(`/search?${new URLSearchParams({ q, ...(z.tr ? { trade: z.tr } : {}), h: `${r}.${z.id}` })}`),
         room: (r, b) => { if (r) setRoom(r); setBusy(b); },
       });
-      const [h, g] = now(); if (h) api.current.show(h, g);
+      const [h, g] = now(); if (h) api.current.show(h, g); setLive(true);
       window.addEventListener('popstate', onPop);
     }).catch(() => { /* the links under the picture still work */ });
     return () => { dead = true; window.removeEventListener('popstate', onPop); api.current?.destroy(); api.current = null; };
@@ -108,14 +110,14 @@ export default function House({ lang, first, open, rooms, labels, guides, more, 
         <div className="hs-pane" hidden />
       </div></div>
       <div className="pad hs-under"><div className="in">
+        {/* Until the script is here (a slow phone, or none at all) a thing opens as a page: its rows in words, each a link to the list. */}
+        {picked && !live && <div className="card hs-nojs"><b>{picked.n}</b>{rowsOf(picked).map((g) => <div key={g.h ?? '-'}>{g.h && <span className="mu sm">{text[g.h]}</span>}<ul>{g.l.map(({ p }) => <li key={p.id}><a href={listHref(first.id, picked, p)}>{p.n}</a></li>)}</ul></div>)}</div>}
         <nav className="hs-rooms" aria-label={text.list} data-inpage>
           {rooms.map((r) => (
             <a key={r.id} href={`/?h=${r.id}#house`} aria-current={room.id === r.id ? 'true' : undefined} aria-busy={busy === r.id || undefined} onClick={tap(r.id)} onPointerEnter={warm} onFocus={warm}>
               <img src={`${DIR}${r.id}-s.webp`} alt="" width={240} height={135} loading="lazy" draggable={false} /><b>{r.n}</b>
             </a>))}
         </nav>
-        {/* Without the script a thing opens as a page: its problems in words, each a link to the list. */}
-        {picked && <noscript><div className="card hs-nojs"><b>{picked.n}</b><span className="mu sm">{text.pick}</span><ul>{picked.p.map((p) => <li key={p.id}><a href={listHref(first.id, picked, p)}>{p.n}</a></li>)}</ul></div></noscript>}
         {/* Wide screen: all things of the room. Phone: those that have no word on the picture ("m" is on it already). */}
         <div className="hs-more" data-inpage>
           <b className="hs-also">{labels[`also-${room.id}`]}</b>
@@ -125,7 +127,6 @@ export default function House({ lang, first, open, rooms, labels, guides, more, 
         </div>
         <div className="hs-out"><b>{text.not}</b>
           {more.map((m) => <details key={m.id} name="hs-out"><summary>{m.n}</summary><ul>{m.l.map((s) => <li key={s.id}><Link href={`/search?svc=${s.id}&new=1`} prefetch={false}>{s.n}</Link></li>)}</ul></details>)}
-          <Link href="/services" className="hs-alljobs">{text.all} →</Link>
         </div>
       </div></div>
     </section>

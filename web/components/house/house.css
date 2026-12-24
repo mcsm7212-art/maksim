@@ -81,7 +81,9 @@ html.hs-lock,html.hs-lock body{overflow:hidden}
 .hs-pane{position:absolute;z-index:5;right:18px;top:18px;width:368px;max-height:calc(100% - 36px);overflow:auto;background:var(--pane);border:1px solid var(--line);border-radius:18px;padding:20px 22px;box-shadow:0 20px 60px #0009;scrollbar-width:thin}
 .hs-pane h2{font-family:var(--fb);font-size:24px;line-height:1.14;letter-spacing:-.02em;margin:4px 44px 6px 0}.hs-pane p{margin:0 0 14px;color:var(--mu);font-size:15px}
 .hs-stu .hs-x{position:absolute;right:12px;top:12px;width:44px;height:44px;border-radius:12px;font-size:26px;line-height:1;text-align:center}.hs-stu .hs-x:hover{background:#ffffff20}
-.hs-list{display:grid;gap:6px;margin-top:12px}
+.hs-list{display:grid;gap:6px;margin-top:12px}.hs-pane h3{margin:16px 2px 0;font-size:15px;font-weight:600;color:var(--mu)}.hs-pane h3+.hs-list{margin-top:7px}.hs-list+.hs-list{margin-top:6px}
+/* the number that a point and its row share on a phone (a wide screen has the words on the picture) */
+.hs-no em{display:none;font-style:normal;font-weight:700;font-size:16px;line-height:1}
 .hs-stu .hs-row{display:flex;align-items:center;gap:11px;min-height:50px;padding:7px 14px 7px 9px;border-radius:12px;background:#ffffff0f;width:100%;font-size:16px}.hs-stu .hs-row:hover{background:#ffffff21}
 .hs-row b{flex:1;font-weight:600;min-width:0}.hs-row .hs-ic{width:32px;height:32px;box-shadow:none}.hs-go{font-style:normal;color:var(--mu);font-size:22px;line-height:1}.hs-stu .hs-row.g{background:#5b1f1899}
 .hs-steps{margin:10px 0 14px;padding:0;list-style:none;counter-reset:n;display:grid;gap:8px}.hs-steps li{counter-increment:n;display:grid;grid-template-columns:34px minmax(0,1fr);gap:12px;align-items:start;font-size:16px;line-height:1.42;padding:8px;border-radius:12px}
@@ -100,13 +102,13 @@ html.hs-lock,html.hs-lock body{overflow:hidden}
 .hs-things{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
 .hs-things a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);text-decoration:none;font-size:14.5px;font-weight:500;white-space:nowrap}
 .hs-things a:hover,.hs-rooms a:hover{border-color:var(--cu-l)}.hs-also{display:none}
-/* what no room shows: two lists that open in place, and the page of all jobs */
+/* what no room shows: two lists that open in place */
 .hs-out{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 18px;margin-top:12px;font-size:15px}.hs-out>b{color:var(--mu);font-weight:600}
-.hs-out summary,.hs-alljobs{display:inline-block;padding:9px 0;line-height:22px;color:var(--ink);cursor:pointer;list-style:none;text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--cu-l) 55%,transparent);text-underline-offset:4px}
+.hs-out summary{display:inline-block;padding:9px 0;line-height:22px;color:var(--ink);cursor:pointer;list-style:none;text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--cu-l) 55%,transparent);text-underline-offset:4px}
 .hs-out summary::-webkit-details-marker{display:none}.hs-out summary::after{content:" ▾";display:inline-block;padding-left:4px;color:var(--cu-l)}.hs-out details[open]{flex:1 1 100%}.hs-out details[open] summary::after{content:" ▴"}
 .hs-out ul{list-style:none;margin:2px 0 10px;padding:0;columns:300px auto;column-gap:22px}.hs-out li{break-inside:avoid}.hs-out li a{display:block;padding:8px 0;line-height:1.35;color:var(--ink);text-decoration:none;border-bottom:1px solid var(--line)}.hs-out li a:hover{color:var(--cu-l)}
 .hs-all{margin:4px 0 0}.hs-all a{display:inline-flex;align-items:center;min-height:44px;color:var(--cu-l);font-weight:600;font-size:15px}
-.hs-nojs{padding:14px 16px;margin-top:12px}.hs-nojs b{display:block;font-size:18px}.hs-nojs ul{margin:8px 0 0;padding:0;list-style:none}.hs-nojs li a{display:block;padding:10px 0}
+.hs-nojs{padding:14px 16px;margin-bottom:12px}.hs-nojs b{display:block;font-size:18px}.hs-nojs span{display:block;margin-top:10px}.hs-nojs ul{margin:4px 0 0;padding:0;list-style:none}.hs-nojs li a{display:block;padding:10px 0}
 @media (max-width:900px){
 .house{padding-top:14px}.house-top h2{font-size:clamp(18px,4.6vw,24px);line-height:1.25;margin-bottom:8px}
 .hs-hold{height:auto}.hs-stu{height:auto;overflow:visible}
@@ -114,7 +116,7 @@ html.hs-lock,html.hs-lock body{overflow:hidden}
 .hs-stu.hs-full{overflow-y:auto;overscroll-behavior:contain;padding-top:env(safe-area-inset-top,0px)}.hs-full .hs-st{position:sticky;top:0;z-index:4;aspect-ratio:auto;height:46vh;height:46dvh}
 .hs-full .hs-bk{top:12px;left:12px;min-height:44px;font-size:15px;padding:0 14px}
 .hs-pane{position:relative;inset:auto;width:auto;max-height:none;overflow:visible;border-radius:0;border:0;background:#141113;box-shadow:none;padding:18px 16px max(26px,env(safe-area-inset-bottom,0px))}.hs-stu .hs-x{top:14px}
-.hs-low{display:none}.hs-pin b{font-size:13.5px;padding:5px 9px}.hs-ic{width:32px;height:32px}
+.hs-low{display:none}.hs-pin b{display:none;font-size:13.5px;padding:5px 9px}.hs-pin.on b{display:block}.hs-ic{width:32px;height:32px}.hs-no svg{display:none}.hs-no em{display:block}
 .hs-tx{font-size:calc(13.5px*var(--u,1)*var(--a,1));stroke-width:calc(4px*var(--u,1)*var(--a,1))}.hs-sp b{font-size:13.5px;padding:5px 9px}
 /* the things that have no word on the picture, as a line of links */
 .hs-more{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px;margin-top:8px;font-size:15px}.hs-also{display:inline;font-weight:600;color:var(--mu);padding:7px 0}
@@ -124,8 +126,8 @@ html.hs-lock,html.hs-lock body{overflow:hidden}
 @media (min-width:601px) and (max-width:900px){.hs-full .hs-st{height:58vh;height:58dvh}}
 @media (min-width:761px) and (max-width:900px){.hs-dots{--k:1.35}.hs-dots b{font-size:15px;line-height:28px}}
 
-@media (max-width:600px){.hs-pin b{display:none}.hs-pin.on b{display:block}.hs-rooms{gap:6px}.hs-rooms img{height:44px}.hs-rooms b{font-size:clamp(11.5px,3.05vw,12.5px)}}
+@media (max-width:600px){.hs-rooms{gap:6px}.hs-rooms img{height:44px}.hs-rooms b{font-size:clamp(11.5px,3.05vw,12.5px)}}
 /* a phone on its side: the photo on the left, the words on the right */
 @media (max-width:900px) and (orientation:landscape) and (max-height:500px){.hs-stu.hs-full{display:grid;grid-template-columns:52% 48%;align-items:start}.hs-full .hs-st{height:100vh;height:100dvh}}
 @media (prefers-reduced-motion:reduce){.hs-stu *,.hs-stu *::before,.hs-stu *::after{animation-duration:.01s!important;animation-delay:0s!important;animation-iteration-count:1!important;transition:none!important}}
-@media (max-width:349px){.hs-dots{--k:.9}.hs-dots b{padding:0 6px;font-size:12.5px}.hs-rooms{grid-template-columns:repeat(3,minmax(0,1fr))}.hs-rooms b{font-size:12.5px}}
+@media (max-width:349px){.hs-pins .hs-ic{width:28px;height:28px}.hs-pins .hs-no em{font-size:14.5px}.hs-dots{--k:.9}.hs-dots b{padding:0 5px;font-size:12px;line-height:22px}.hs-rooms{grid-template-columns:repeat(3,minmax(0,1fr))}.hs-rooms b{font-size:12.5px}}

@@ -98,10 +98,6 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu
 .trade h3{margin:0;font-size:22px}
 .trade .ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:#22170F;color:var(--cu-l)}
 .trade:hover{border-color:var(--cu)}
-.trust{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-@media (max-width:860px){.trust{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.trust div{padding:14px;font-size:13.5px}
-.trust b{display:block;font-size:14.5px;margin-bottom:2px}
 .steps{counter-reset:s}
 .steps div{padding:16px}
 .steps b{display:block;margin-bottom:4px}
@@ -715,7 +711,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .steps3{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;counter-reset:st}
 .steps3 li{padding:18px;display:flex;flex-direction:column;gap:6px;position:relative;counter-increment:st}
 .steps3 li::after{content:counter(st);position:absolute;right:16px;top:12px;font-size:34px;font-weight:800;color:var(--line)}
-.steps3 .ic,.trust .ic,.procta .ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--card2);color:var(--cu-l,#C08A62);margin-bottom:4px}
+.steps3 .ic,.procta .ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--card2);color:var(--cu-l,#C08A62);margin-bottom:4px}
 @media (max-width:760px){.steps3{grid-template-columns:1fr}}
 .sec-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .figrow{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(170px,1fr);gap:12px;overflow-x:auto;padding:4px 2px 10px;scroll-snap-type:x mandatory;scrollbar-width:thin}
@@ -724,8 +720,6 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .fc-stage{position:relative;height:230px;display:block;margin-bottom:8px;background:radial-gradient(55% 55% at 50% 55%,color-mix(in srgb,var(--acc) 28%,transparent),transparent 72%),linear-gradient(180deg,transparent 78%,rgba(255,255,255,.03));border-bottom:1px solid color-mix(in srgb,var(--acc) 35%,var(--line))}
 .fc-stage img{position:absolute;left:50%;bottom:6px;height:94%;transform:translateX(-50%);filter:drop-shadow(0 10px 14px rgba(0,0,0,.45));transition:transform .25s ease}
 .figcard:hover .fc-stage img{transform:translateX(-50%) translateY(-4px) scale(1.02)}
-.trust div{padding:18px;font-size:14px;display:flex;flex-direction:column;gap:6px}
-.trust b{font-size:15.5px}
 .procta{margin-top:16px;display:flex;gap:18px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:20px;border-color:color-mix(in srgb,var(--cu-l,#C08A62) 45%,var(--line))}
 .procta>div{display:flex;flex-direction:column;gap:6px;max-width:68ch}
 .procta b{font-size:19px}
@@ -767,7 +761,6 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 /* ===== search: sort, filters, reasons, compare ===== */
 .sctl{display:flex;gap:10px 14px;align-items:flex-start;flex-wrap:wrap;margin-top:16px}
 .sctl-sort{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--mu)}
-.sctl-sort select{width:auto;padding:8px 10px;font-size:14px}
 .sctl-f{flex:1 1 320px;min-width:0}
 .sctl-f>summary{cursor:pointer;display:inline-flex;align-items:center;padding:8px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px;list-style:none}
 .sctl-f>summary::-webkit-details-marker{display:none}
@@ -791,7 +784,6 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
   .trade-row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:4px;margin-left:-2px}
   .trade-row::-webkit-scrollbar{display:none}.trade-row .chip{flex:none}
 }
-.sctl-why summary{cursor:pointer;color:var(--mu)}.sctl-why[open] summary{margin-bottom:4px}
 .chip .cnt{opacity:.75;font-size:.9em;margin-left:4px}.chip:disabled{opacity:.45;cursor:default}
 .pc-wrap{position:relative}
 .cmp-t{position:absolute;right:12px;bottom:10px;display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--mu);background:var(--card);padding:3px 8px;min-height:34px;border-radius:8px;border:1px solid var(--line);cursor:pointer;z-index:2}
@@ -1390,7 +1382,7 @@ form:has(.guest-wait) button:not([type=button]){display:none}
 /* the same for Safari before 15.4 (no :has): its own rule, as a list with :has would be dropped there whole */
 form[data-guest-wait] button:not([type=button]){display:none}
 .guest-go{align-self:stretch}
-.sctl-sort{flex-wrap:wrap}.sctl-why{flex-basis:100%;margin-top:-4px}
+.sctl-sort{flex-wrap:wrap}
 .svc-q{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px dashed var(--line);border-radius:12px}
 
 .desk-stats{gap:6px 16px}.desk-stats b{font-size:15px}
@@ -1903,14 +1895,14 @@ form[data-guest-wait] button:not([type=button]){display:none}
 .sbox .sbox-go,.sbox .sbox-cam{height:44px}
 /* phones: while typing, the keyboard covers the bottom bar anyway; hiding it leaves the room to the suggestions */
 @media (max-width:760px){body:has(.sbox input:focus) .bnav{display:none}body:has(.sbox input:focus){padding-bottom:0}}
-/* the first screen of the home page holds all three ways in: the search, straight to the best of a trade, the house */
+/* the first screen of the home page holds all three ways in: the search, the best of a trade, the house */
 .home .hero{padding-block:26px 8px}.home .hero h1{font-size:clamp(27px,3.8vw,44px);line-height:1.1;margin:0 0 4px}.home .hero-sub{font-size:16px}
 .home .sbox{max-width:none;margin-top:14px}
 /* a returning client: open requests and whom they hired before, one plain line each */
 .home .hmine{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;max-width:none;min-height:40px;margin:0;font-size:15px;color:var(--mu);text-decoration:none}
 .hmine b{font-weight:600;color:var(--ink)}.hmine a{display:inline-flex;align-items:center;min-height:36px;color:var(--ink);text-decoration:underline;text-decoration-color:var(--cu-l);text-underline-offset:4px}
 .hmine+h1{padding-top:8px}
-/* straight to the best of a trade: companies, independent pros or everybody. Radio buttons, each with its own set of links, so it works before the script (TradeStart.tsx) */
+/* who do you need: companies, independent pros or everybody. Radio buttons, each with its own set of links, so it works before the script (TradeStart.tsx) */
 .tstart{margin-top:22px}.tstart-top{display:flex;align-items:center;justify-content:space-between;gap:4px 14px;flex-wrap:wrap}
 .tstart h2{font-size:clamp(18px,2vw,23px);margin:0;line-height:1.25}
 .tstart fieldset{border:0;margin:0;padding:0;min-width:0}
@@ -1935,12 +1927,15 @@ form[data-guest-wait] button:not([type=button]){display:none}
   .tstart{margin-top:12px}.tstart .seg{max-width:none;margin:6px 0}.tstart .seg label{min-height:36px;padding:3px 6px;font-size:13.5px}
   .tstart-t{flex-direction:column;justify-content:center;gap:3px;min-height:66px;padding:6px 3px;text-align:center}.tstart-t b{font-size:12.5px;line-height:1.15;overflow-wrap:anywhere}.tstart-t .ic3d{width:30px;height:30px}
 }
+/* "Сантехники" in a quarter of a 360 px screen */
+@media (max-width:379px){.tstart-t{padding:6px 1px}.tstart-t b{font-size:12px}}
 .home .urg-gas{margin:14px auto 0}
 .hask{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 18px;padding:16px 18px;margin-top:12px;color:var(--ink);text-decoration:none}.hask>span:first-child{flex:1 1 260px;min-width:0}
 /* the state license office stays in the footer of every other page (the owner's rule: no license talk on the home page) */
 body:has(.home) .ft-cslb{display:none}
-.trust.trust3{grid-template-columns:repeat(3,minmax(0,1fr))}
-@media (max-width:760px){.trust.trust3{grid-template-columns:1fr}}
+/* why NovaFides: three short lines in one card (three columns on a wide screen) */
+.why3{list-style:none;margin:0;padding:16px 18px;display:grid;gap:12px;font-size:15px;line-height:1.4}.why3 li{display:flex;gap:10px;align-items:flex-start}.why3 svg{flex:none;margin-top:1px;color:var(--cu-l)}
+@media (min-width:761px){.why3{grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;padding:20px 22px}}
 /* gas: 911 first, both numbers dial with one tap */
 .urg-gas{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:15px;line-height:1.45;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--red) 12%,transparent);border:1px solid color-mix(in srgb,var(--red) 45%,transparent)}
 .urg-gas b{color:var(--ink)}
@@ -1988,10 +1983,6 @@ main:focus{outline:none}
    go offline") wrap instead of widening the page. */
 @media (max-width:760px){.desk-top{grid-template-columns:minmax(0,1fr)}.desk-top .desk-row .btn,.desk-top form .btn{white-space:normal;text-align:left;max-width:100%}}
 /* Search results header: the count and "How is this order chosen?" share one line. */
-.res-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;margin-top:14px}
-.res-head .res-count{margin:0}
-.res-head .sctl-why{flex-basis:auto;margin-top:0}
-.res-head .sctl-why[open]{flex-basis:100%}
 /* The closed filter line says which choices are on; a long list ends in "…". */
 .sctl-f>summary{max-width:100%}
 /* Filters that are on, beside the closed Filters button: each one off with one tap, Clear filters always in view */
@@ -2451,25 +2442,26 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 .sctl-four .chip{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;min-height:48px;min-width:0;padding:4px 14px;border-radius:12px;line-height:1.2;text-align:center;white-space:normal}
 .sctl-four .chip span{font-size:14px}.sctl-four .chip small{font-size:12px;color:var(--mu);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .sctl-four .chip[aria-current="true"] small{color:inherit}
-.sctl-sort select{min-height:44px}.sctl-f>summary{min-height:44px}
+.sctl-f>summary{min-height:44px}
+/* under the four orders: what the order goes by, and at the end of the same line the filters */
+.sctl-end{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;flex:1 1 100%;min-width:0}.sctl-why{flex:1 1 0;min-width:180px;margin:0;line-height:1.35}
 .where1{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
 .where1 label{font-size:14.5px}.where1>span{display:flex;gap:6px;flex:1 1 260px;min-width:0;max-width:420px}
 .where1 .inp{flex:1 1 auto;min-width:0;min-height:44px}.where1 .btn{flex:none;min-height:44px}
 /* From the house picture: the way back to the same thing. */
 .from-house{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0 0 4px}.from-house a{display:inline-flex;align-items:center;min-height:32px}
 .job-line{margin:2px 0 0}.mine-line{margin:8px 0 0}.more-lines{justify-self:center}
-.sctl-sort select{max-width:112px}
 /* Parts of the list, and those of the trade who do not list the job. */
 .sfold-head h1.pt{margin:0}.sfold-box{margin-top:12px}
 .sec .res-part{margin:14px 0 0;font-size:15px;font-weight:600;color:var(--mu)}
 .res-ask{margin-top:26px}.res-ask h2,.named h2{font-size:18px;margin:0 0 4px}.res-ask .list,.named .list{margin-top:10px}
 .named{margin-top:18px}.alike{margin-top:14px}.ask-one{align-self:flex-start;margin:2px 0 4px 6px}
 .no-trade{margin-top:14px;padding:16px 18px}.no-trade h2{font-size:20px;margin:0 0 6px}.no-trade p{margin:6px 0 8px}.no-trade .res-foot{margin-top:12px}
-.res-more{display:flex;flex-wrap:wrap;gap:0 14px;margin:18px 0 0;line-height:1.4}.res-more>*{padding:6px 0}.res-more a{color:var(--ink);text-decoration-color:var(--cu-l);text-underline-offset:4px}
 .res-foot{display:flex;flex-wrap:wrap;gap:4px 20px;margin:20px 0 0}.res-foot a{display:inline-flex;align-items:center;min-height:32px}
 /* A company in the list: its logo or letters stand where a pro has a portrait. */
 .pc-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.pc-badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
-.pc-about{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:4px}
+/* a price with the job it is for: "from $90 · Faucet replacement" */
+.pc-from .price{font-size:17px}@media (min-width:621px){.pc-from{max-width:210px}}
 .badge.co{color:var(--ink);border-color:var(--cu)}
 .pc-co .fig{display:grid;place-items:center;background:var(--card2);border:1px solid var(--line)}
 .pc-logo{width:100%;height:100%;object-fit:contain;padding:8px}
@@ -2478,7 +2470,7 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 .sfold:not(.fold)~.sctl .where1:not(.asked){display:none}
 @media (min-width:761px){.sctl .where1:not(.asked){display:none}}
 @media (max-width:760px){
-  .srch.sec{padding-top:14px}.res-count.dup{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.res-head{margin-top:8px}
+  .srch.sec{padding-top:14px}.res-count.dup{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .sctl{gap:8px;margin-top:12px}.sctl-kind{display:flex;flex:1 1 100%}.sctl .sctl-kind>*{flex:1 1 auto;padding:6px 6px;font-size:14px}
   .sctl-sort{display:contents}.sctl-four{flex:1 1 100%}.sctl-four .chip{padding:4px 2px}.sctl-four .chip span{font-size:13.5px}
   .where1{padding:10px}.where1>span{max-width:none;flex-basis:100%}

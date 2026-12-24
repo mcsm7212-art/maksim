@@ -1,133 +1,134 @@
 {"rooms":[
 {"id":"kitchen","n":["Kitchen","Cocina","Кухня"],"z":[
  {"id":"sink","n":["Faucet and sink","Grifo y fregadero","Кран и мойка"],"w":[["Faucet, sink","Grifo","Кран, мойка"],49.2,48,58,0],"x":822,"y":500,"b":[[700,415,906,745]],"m":1,"o":[618,412,918,772],"q":[600,537,916,802],"g":"sink","p":[
+  {"id":"faucet","k":1,"s":"faucet-replacement","n":["Replace the faucet","Cambiar el grifo","Заменить кран"],"i":"swap","at":[806,500],"v":[740,405,890,545],"l":1},
   {"id":"drip","e":1,"s":"faucet-replacement","n":["Faucet drips","El grifo gotea","Капает кран"],"i":"drop","at":[846,448],"v":[770,405,920,545],"w":[846,458,530],"fx":"water"},
   {"id":"clog","s":"sink-tub-or-shower-drain-clearing","n":["Clogged, water does not drain","Tapado, el agua no baja","Засор, вода не уходит"],"i":"clog","at":[735,545],"v":[690,500,915,620],"l":1,"h":["Do not pour drain cleaner: it damages pipes and is dangerous for the pro.","No use destapacaños químico: daña las tuberías y es peligroso para el profesional.","Не лейте химию от засоров: она портит трубы и опасна для мастера."]},
   {"id":"under","s":"under-sink-leak-repair","n":["Leaks under the sink","Gotea bajo el fregadero","Течёт под мойкой"],"i":"drop","at":[850,694],"v":[790,620,915,745],"w":[850,688,722],"fx":"water","d":"water"},
-  {"id":"faucet","s":"faucet-replacement","n":["Replace the faucet","Cambiar el grifo","Заменить кран"],"i":"swap","at":[806,500],"v":[740,405,890,545],"l":1},
   {"id":"disposal-hum","s":"garbage-disposal-repair","n":["Disposal hums but does not spin","El triturador zumba y no gira","Измельчитель гудит, но не крутит"],"i":"sound","at":[776,652],"v":[740,598,850,712],"fx":"sound","l":1,"h":["Turn it off and keep your hand out. Usually something is stuck inside.","Apáguelo y no meta la mano. Casi siempre hay algo atorado adentro.","Выключите его и не суйте руку внутрь. Обычно там что-то застряло."]},
   {"id":"disposal-leak","s":"garbage-disposal-repair","n":["Disposal leaks","El triturador gotea","Течёт измельчитель"],"i":"drop","at":[795,708],"v":[730,600,870,740],"w":[795,694,722],"fx":"water","l":1,"d":"water"},
-  {"id":"disposal-new","s":"garbage-disposal-installation","n":["Replace the disposal","Cambiar el triturador","Заменить измельчитель"],"i":"swap","at":[806,598],"v":[740,598,850,712]},
   {"id":"hose","s":"under-sink-leak-repair","n":["Dishwasher hose leaks","Gotea la manguera del lavavajillas","Подтекает шланг посудомойки"],"i":"drop","at":[868,625],"v":[800,598,915,735],"w":[822,642,720],"fx":"water"},
-  {"id":"trap","e":2,"s":"under-sink-leak-repair","n":["Replace the drain trap","Cambiar el sifón","Заменить сифон"],"i":"swap","at":[862,656],"v":[810,625,915,715]},
-  {"id":"valves","s":"shut-off-valve-replacement","n":["Replace the shut-off valves","Cambiar las llaves de paso","Заменить запорные краны"],"i":"swap","at":[727,676],"v":[700,600,790,712],"l":1},
-  {"id":"sink","s":"kitchen-sink-installation","n":["Replace the sink","Cambiar el fregadero","Заменить мойку"],"i":"swap","at":[888,560],"v":[690,500,915,620]},
-  {"id":"filter","s":"reverse-osmosis-system","n":["Add a drinking water filter","Poner filtro para agua de beber","Поставить фильтр для питьевой воды"],"i":"plus","at":[724,622],"v":[700,590,830,730],"l":1}
+  {"id":"disposal-new","k":2,"s":"garbage-disposal-installation","n":["Replace the disposal","Cambiar el triturador","Заменить измельчитель"],"i":"swap","at":[806,598],"v":[740,598,850,712]},
+  {"id":"trap","k":2,"e":2,"s":"under-sink-leak-repair","n":["Replace the drain trap","Cambiar el sifón","Заменить сифон"],"i":"swap","at":[862,656],"v":[810,625,915,715]},
+  {"id":"valves","k":2,"s":"shut-off-valve-replacement","n":["Replace the shut-off valves","Cambiar las llaves de paso","Заменить запорные краны"],"i":"swap","at":[727,676],"v":[700,600,790,712],"l":1},
+  {"id":"sink","k":2,"s":"kitchen-sink-installation","n":["Replace the sink","Cambiar el fregadero","Заменить мойку"],"i":"swap","at":[888,560],"v":[690,500,915,620]},
+  {"id":"filter","k":2,"s":"reverse-osmosis-system","n":["Add a drinking water filter","Poner filtro para agua de beber","Поставить фильтр для питьевой воды"],"i":"plus","at":[724,622],"v":[700,590,830,730],"l":1}
  ]},
  {"id":"dishwasher","n":["Dishwasher","Lavavajillas","Посудомойка"],"w":[["Dishwasher","Lavavajillas","Посудомойка"],58.9,68,-16,22],"na":1,"x":985,"y":650,"b":[[917,543,1066,750]],"m":1,"o":[912,538,1090,778],"q":[914,537,1102,805],"g":"dish","p":[
+  {"id":"new","k":1,"s":"dishwasher-installation","n":["Replace or hook up a new one","Cambiar o conectar uno nuevo","Заменить или подключить новую"],"i":"swap","at":[1056,588]},
   {"id":"leak","s":"under-sink-leak-repair","n":["Leaks on the floor","Gotea al piso","Течёт на пол"],"i":"drop","at":[926,762],"v":[880,640,1110,825],"w":[930,752,786],"fx":"water","l":1,"d":"water"},
-  {"id":"drain","s":"sink-tub-or-shower-drain-clearing","n":["Does not drain","No desagua","Не сливает воду"],"i":"clog","at":[994,704],"h":["First rinse the filter at the bottom. If the sink drains slowly too, the shared drain is clogged.","Primero enjuague el filtro del fondo. Si el fregadero también baja despacio, está tapado el desagüe que comparten.","Сначала промойте фильтр на дне. Если и мойка уходит медленно, забит их общий слив."]},
-  {"id":"new","s":"dishwasher-installation","n":["Replace or hook up a new one","Cambiar o conectar uno nuevo","Заменить или подключить новую"],"i":"swap","at":[1056,588]}
+  {"id":"drain","s":"sink-tub-or-shower-drain-clearing","n":["Does not drain","No desagua","Не сливает воду"],"i":"clog","at":[994,704],"h":["First rinse the filter at the bottom. If the sink drains slowly too, the shared drain is clogged.","Primero enjuague el filtro del fondo. Si el fregadero también baja despacio, está tapado el desagüe que comparten.","Сначала промойте фильтр на дне. Если и мойка уходит медленно, забит их общий слив."]}
  ]},
  {"id":"fridge","n":["Fridge","Refrigerador","Холодильник"],"w":[["Fridge","Refrigerador","Холодильник"],17.9,49.9,15,-22],"na":1,"x":240,"y":600,"b":[[186,300,427,752]],"m":1,"o":[118,290,476,756],"q":[70,277,565,805],"g":"fridge","p":[
+  {"id":"line","k":1,"s":"fridge-water-line-ice-maker","n":["Connect water to the ice maker","Conectar agua para el hielo","Подвести воду для льда"],"i":"plus","at":[228,398],"l":1},
   {"id":"leak","s":"fridge-water-line-ice-maker","n":["Water leaks from it","Sale agua","Течёт вода"],"i":"drop","at":[340,712],"v":[150,600,480,800],"w":[340,706,760],"fx":"water","d":"water"},
-  {"id":"noice","s":"fridge-water-line-ice-maker","n":["Does not make ice","No hace hielo","Не делает лёд"],"i":"snow","at":[224,350],"l":1},
-  {"id":"line","s":"fridge-water-line-ice-maker","n":["Connect water to the ice maker","Conectar agua para el hielo","Подвести воду для льда"],"i":"plus","at":[228,398],"l":1}
+  {"id":"noice","s":"fridge-water-line-ice-maker","n":["Does not make ice","No hace hielo","Не делает лёд"],"i":"snow","at":[224,350],"l":1}
  ]},
  {"id":"microwave","n":["Microwave","Microondas","Микроволновка"],"na":1,"x":505,"y":377,"b":[[441,332,572,422]],"p":[
-  {"id":"new","e":2,"s":"small-repairs-hourly","n":["Install a built-in one","Instalar uno empotrado","Установить встроенную"],"i":"plus"}
+  {"id":"new","k":1,"e":2,"s":"small-repairs-hourly","n":["Install a built-in one","Instalar uno empotrado","Установить встроенную"],"i":"plus"}
  ]},
  {"id":"range","n":["Stove and oven","Estufa y horno","Плита и духовка"],"w":[["Stove","Estufa","Плита"],78.9,63.8,38,0],"na":1,"x":1316,"y":580,"b":[[1206,512,1427,750]],"m":1,"o":[1206,508,1456,756],"q":[1212,512,1475,795],"p":[
-  {"id":"gas","s":"gas-leak-detection-and-repair","n":["Smells like gas","Huele a gas","Пахнет газом"],"i":"gas","at":[1390,517],"d":"gas"},
-  {"id":"hookup","s":"gas-appliance-hookup-range-dryer","n":["Connect a gas stove","Conectar una estufa de gas","Подключить газовую плиту"],"i":"flame","at":[1412,690]},
-  {"id":"electric","s":"240v-appliance-circuit-range-dryer-oven","n":["Connect an electric stove","Conectar una estufa eléctrica","Подключить электрическую плиту"],"i":"plus","at":[1250,665],"l":1}
+  {"id":"hookup","k":1,"s":"gas-appliance-hookup-range-dryer","n":["Connect a gas stove","Conectar una estufa de gas","Подключить газовую плиту"],"i":"flame","at":[1412,690]},
+  {"id":"electric","k":1,"s":"240v-appliance-circuit-range-dryer-oven","n":["Connect an electric stove","Conectar una estufa eléctrica","Подключить электрическую плиту"],"i":"plus","at":[1250,665],"l":1},
+  {"id":"gas","s":"gas-leak-detection-and-repair","n":["Smells like gas","Huele a gas","Пахнет газом"],"i":"gas","at":[1390,517],"d":"gas"}
  ]},
  {"id":"hood","n":["Range hood","Campana","Вытяжка"],"w":[["Hood","Campana","Вытяжка"],77.8,31.9,-48,0],"x":1312,"y":250,"b":[[1250,142,1337,320],[1213,318,1412,356]],"m":1,"p":[
-  {"id":"new","e":2,"s":"small-repairs-hourly","n":["Install or replace","Instalar o cambiar","Установить или заменить"],"i":"swap"},
+  {"id":"new","k":1,"e":2,"s":"small-repairs-hourly","n":["Install or replace","Instalar o cambiar","Установить или заменить"],"i":"swap"},
   {"id":"dead","s":"electrical-diagnostic-visit","n":["Does not turn on","No enciende","Не включается"],"i":"power"},
   {"id":"weak","e":2,"s":"small-repairs-hourly","n":["Does not pull the smoke out","No saca el humo","Плохо тянет"],"i":"wrench"},
   {"id":"loud","e":2,"s":"small-repairs-hourly","n":["Loud","Hace mucho ruido","Сильно шумит"],"i":"sound"}
  ]},
  {"id":"outlet","n":["Outlet","Enchufe","Розетка"],"w":[["Outlet","Enchufe","Розетка"],31,51.2,10,22],"x":518,"y":482,"b":[[500,462,536,502]],"m":1,"g":"breaker","p":[
+  {"id":"new","k":1,"s":"outlet-replacement","n":["Replace the outlet","Cambiar el enchufe","Заменить розетку"],"i":"swap"},
   {"id":"spark","s":"sparking-outlet-or-burning-smell","n":["Sparks or smells burnt","Echa chispas o huele a quemado","Искрит или пахнет гарью"],"i":"bolt","fx":"spark","d":"elec"},
   {"id":"dead","s":"troubleshooting-tripping-breaker-partial-outage","n":["No power","No tiene corriente","Нет питания"],"i":"power"},
-  {"id":"new","s":"outlet-replacement","n":["Replace the outlet","Cambiar el enchufe","Заменить розетку"],"i":"swap"},
-  {"id":"gfci","s":"gfci-outlet-installation","n":["Install a GFCI outlet","Instalar un enchufe GFCI","Поставить розетку с защитой (GFCI)"],"i":"plus"},
-  {"id":"add","s":"new-outlet-new-wire-run","n":["Add an outlet","Agregar un enchufe","Добавить розетку"],"i":"plus"}
+  {"id":"gfci","k":2,"s":"gfci-outlet-installation","n":["Install a GFCI outlet","Instalar un enchufe GFCI","Поставить розетку с защитой (GFCI)"],"i":"plus"},
+  {"id":"add","k":2,"s":"new-outlet-new-wire-run","n":["Add an outlet","Agregar un enchufe","Добавить розетку"],"i":"plus"}
  ]},
  {"id":"switch","n":["Light switch","Interruptor","Выключатель"],"x":140,"y":470,"b":[[118,450,162,492]],"g":"breaker","p":[
+  {"id":"new","k":1,"s":"light-switch-or-dimmer-replacement","n":["Replace the switch","Cambiar el interruptor","Заменить выключатель"],"i":"swap"},
   {"id":"spark","s":"sparking-outlet-or-burning-smell","n":["Sparks or gets hot","Echa chispas o se calienta","Искрит или греется"],"i":"bolt","fx":"spark","d":"elec"},
   {"id":"dead","s":"light-switch-or-dimmer-replacement","n":["Does not work","No funciona","Не работает"],"i":"power"},
   {"id":"stuck","s":"light-switch-or-dimmer-replacement","n":["Switch sticks","Se atora","Клавиша заедает"],"i":"door"},
-  {"id":"dimmer","s":"light-switch-or-dimmer-replacement","n":["Install a dimmer","Instalar un regulador de luz","Установить диммер"],"i":"plus"}
+  {"id":"dimmer","k":2,"s":"light-switch-or-dimmer-replacement","n":["Install a dimmer","Instalar un regulador de luz","Установить диммер"],"i":"plus"}
  ]},
  {"id":"pendant","n":["Hanging lights","Lámparas colgantes","Подвесные лампы"],"x":1034,"y":305,"b":[[994,116,1074,326],[578,116,658,326]],"p":[
+  {"id":"new","k":1,"s":"light-fixture-replacement","n":["Hang a new light","Colgar una lámpara nueva","Повесить новую лампу"],"i":"plus"},
   {"id":"dead","s":"electrical-diagnostic-visit","n":["Does not turn on","No enciende","Не включается"],"i":"power"},
-  {"id":"flicker","s":"electrical-diagnostic-visit","n":["Light flickers","La luz parpadea","Свет мигает"],"i":"power","fx":"spark"},
-  {"id":"new","s":"light-fixture-replacement","n":["Hang a new light","Colgar una lámpara nueva","Повесить новую лампу"],"i":"plus"}
+  {"id":"flicker","s":"electrical-diagnostic-visit","n":["Light flickers","La luz parpadea","Свет мигает"],"i":"power","fx":"spark"}
  ]},
  {"id":"lighting","n":["Ceiling lights","Luces del techo","Свет на потолке"],"x":528,"y":77,"b":[[500,64,556,90],[1112,64,1170,90]],"p":[
+  {"id":"new","k":1,"s":"light-fixture-replacement","n":["Replace the lights","Cambiar las lámparas","Заменить светильники"],"i":"plus"},
   {"id":"flicker","s":"electrical-diagnostic-visit","n":["Lights flicker","La luz parpadea","Свет мигает"],"i":"power","fx":"spark"},
   {"id":"dead","s":"electrical-diagnostic-visit","n":["Lights do not turn on","La luz no enciende","Свет не включается"],"i":"power"},
-  {"id":"new","s":"light-fixture-replacement","n":["Replace the lights","Cambiar las lámparas","Заменить светильники"],"i":"plus"},
-  {"id":"add","s":"recessed-lighting","n":["Add recessed lights","Poner luces empotradas","Добавить точечные светильники"],"i":"plus"},
-  {"id":"under","s":"under-cabinet-lighting","n":["Light under the cabinets","Luz bajo los gabinetes","Подсветка под шкафами"],"i":"plus"}
+  {"id":"add","k":2,"s":"recessed-lighting","n":["Add recessed lights","Poner luces empotradas","Добавить точечные светильники"],"i":"plus"},
+  {"id":"under","k":2,"s":"under-cabinet-lighting","n":["Light under the cabinets","Luz bajo los gabinetes","Подсветка под шкафами"],"i":"plus"}
  ]},
  {"id":"cabinets","n":["Cabinets and drawers","Gabinetes y cajones","Шкафы и ящики"],"x":1144,"y":300,"b":[[1074,147,1215,430],[440,148,582,330],[177,136,438,298],[1370,147,1543,430],[1070,540,1230,747],[432,540,640,747]],"p":[
+  {"id":"hang","k":1,"s":"wall-cabinet-mounting","n":["Hang cabinets","Colgar gabinetes","Повесить шкафы"],"i":"plus"},
   {"id":"door","s":"cabinet-door-and-drawer-fixes","n":["Door is crooked","La puerta está chueca","Дверца перекосилась"],"i":"door"},
   {"id":"drawer","s":"cabinet-door-and-drawer-fixes","n":["Drawer sticks","El cajón se atora","Заедает ящик"],"i":"door"},
-  {"id":"handles","s":"cabinet-door-and-drawer-fixes","n":["Replace the handles","Cambiar las jaladeras","Заменить ручки"],"i":"swap"},
-  {"id":"hang","s":"wall-cabinet-mounting","n":["Hang cabinets","Colgar gabinetes","Повесить шкафы"],"i":"plus"}
+  {"id":"handles","k":2,"s":"cabinet-door-and-drawer-fixes","n":["Replace the handles","Cambiar las jaladeras","Заменить ручки"],"i":"swap"}
  ]},
  {"id":"window","n":["Window","Ventana","Окно"],"x":910,"y":330,"b":[[655,208,1001,490]],"p":[
+  {"id":"new","k":1,"s":"window-replacement","n":["Replace the window","Cambiar la ventana","Заменить окно"],"i":"plus"},
   {"id":"draft","s":"weatherstripping","n":["Drafty","Entra aire","Дует из окна"],"i":"wrench","fx":"cold"},
-  {"id":"stuck","e":2,"s":"small-repairs-hourly","n":["Does not close","No cierra","Не закрывается"],"i":"door"},
-  {"id":"new","s":"window-replacement","n":["Replace the window","Cambiar la ventana","Заменить окно"],"i":"plus"}
+  {"id":"stuck","e":2,"s":"small-repairs-hourly","n":["Does not close","No cierra","Не закрывается"],"i":"door"}
  ]},
  {"id":"splash","n":["Wall tile","Azulejos de la pared","Плитка на стене"],"x":1312,"y":440,"b":[[1215,358,1515,508]],"p":[
   {"id":"crack","s":"tile-replacement-a-few-tiles","n":["Cracked tile","Azulejo roto","Треснула плитка"],"i":"crack"},
-  {"id":"grout","s":"grout-repair-and-regrouting","n":["Redo the grout","Renovar la boquilla","Обновить затирку"],"i":"wrench"}
+  {"id":"grout","k":2,"s":"grout-repair-and-regrouting","n":["Redo the grout","Renovar la boquilla","Обновить затирку"],"i":"wrench"}
  ]},
  {"id":"counter","n":["Countertop","Cubierta de cocina","Столешница"],"x":1140,"y":532,"b":[[906,522,1232,542],[432,522,700,542],[1425,522,1558,542]],"p":[
-  {"id":"seal","s":"caulking-kitchen-bath-windows","n":["Seal the edge around the sink","Sellar el borde del fregadero","Заделать стык с мойкой"],"i":"wrench"},
-  {"id":"new","e":2,"s":"kitchen-remodel","n":["Replace the countertop","Cambiar la cubierta","Заменить столешницу"],"i":"swap"}
+  {"id":"new","k":1,"e":2,"s":"kitchen-remodel","n":["Replace the countertop","Cambiar la cubierta","Заменить столешницу"],"i":"swap"},
+  {"id":"seal","k":2,"s":"caulking-kitchen-bath-windows","n":["Seal the edge around the sink","Sellar el borde del fregadero","Заделать стык с мойкой"],"i":"wrench"}
  ]},
  {"id":"kitchenAll","n":["Whole kitchen","Toda la cocina","Кухня целиком"],"x":1490,"y":650,"b":[[1427,540,1557,747]],"p":[
-  {"id":"remodel","s":"kitchen-remodel","n":["Remodel the kitchen","Remodelar la cocina","Ремонт всей кухни"],"i":"swap"},
-  {"id":"cabinets","e":2,"s":"kitchen-remodel","n":["New cabinets","Gabinetes nuevos","Новые шкафы"],"i":"swap"},
-  {"id":"move","e":2,"s":"kitchen-remodel","n":["Move the sink or the stove","Mover el fregadero o la estufa","Перенести мойку или плиту"],"i":"wrench"}
+  {"id":"remodel","k":2,"s":"kitchen-remodel","n":["Remodel the kitchen","Remodelar la cocina","Ремонт всей кухни"],"i":"swap"},
+  {"id":"cabinets","k":2,"e":2,"s":"kitchen-remodel","n":["New cabinets","Gabinetes nuevos","Новые шкафы"],"i":"swap"},
+  {"id":"move","k":2,"e":2,"s":"kitchen-remodel","n":["Move the sink or the stove","Mover el fregadero o la estufa","Перенести мойку или плиту"],"i":"wrench"}
  ]},
  {"id":"floor","n":["Floor","Piso","Пол"],"x":560,"y":860,"b":[[0,770,1672,941]],"p":[
+  {"id":"new","k":1,"s":"flooring-installation-per-room","n":["Install a new floor","Poner piso nuevo","Постелить новый пол"],"i":"swap"},
   {"id":"squeak","s":"squeaky-floor-fix","n":["Squeaks","Rechina","Скрипит"],"i":"sound"},
   {"id":"swollen","s":"leak-detection","n":["Swollen from water","Se hinchó por agua","Вздулся от воды"],"i":"crack","h":["Swollen floor usually means water underneath: find the leak before you change the floor.","Un piso hinchado suele tener agua debajo: primero busque la fuga y después cambie el piso.","Обычно под вздувшимся полом вода: сначала найдите течь, потом меняйте пол."]},
-  {"id":"loose","e":1,"s":"flooring-installation-per-room","n":["Boards are loose or cracked","Tablas sueltas o rotas","Доски отошли или треснули"],"i":"crack"},
-  {"id":"new","s":"flooring-installation-per-room","n":["Install a new floor","Poner piso nuevo","Постелить новый пол"],"i":"swap"}
+  {"id":"loose","e":1,"s":"flooring-installation-per-room","n":["Boards are loose or cracked","Tablas sueltas o rotas","Доски отошли или треснули"],"i":"crack"}
  ]}
 ]},
 {"id":"bathroom","n":["Bathroom","Baño","Ванная"],"z":[
  {"id":"toilet","n":["Toilet","Inodoro","Унитаз"],"w":[["Toilet","Inodoro","Унитаз"],35.9,59.5,-46,0],"x":601,"y":601,"b":[[538,508,674,632],[524,612,656,780]],"m":1,"cu":{"n":"toilet","a":3.1,"x":336.48,"y":495.23,"d":"open","v":{"open":[622,36,1048,392],"low":[622,36,1048,392],"leak":[416,706,1222,926]}},"o":[475.2,504.9,736.5,795.2],"q2":[524,500,697,762],"g":"toilet","p":[
+  {"id":"new","k":1,"s":"toilet-installation-replacement","n":["Replace the toilet","Cambiar el inodoro","Заменить унитаз"],"i":"swap","at":[660.4,669.4],"cv":""},
   {"id":"clog","s":"clogged-toilet","n":["Clogged","Está tapado","Засорился"],"i":"clog","at":[562.3,648.1],"v":[500,500,700,700],"l":1,"rm":1,"rat":[590,640],"h":["Do not flush again, so it does not overflow.","No descargue otra vez, para que no se desborde.","Не смывайте ещё раз, чтобы вода не пошла через край."]},
   {"id":"runs","s":"running-toilet-repair","n":["Keeps running","No para de correr","Вода течёт без остановки"],"i":"drop","at":[638.4,603.6],"v":[517.1,503,701,630.7],"ov":"tRun","h":["Usually the flapper at the bottom of the tank does not seal, or the fill valve does not shut off.","Casi siempre el tapón de goma (flapper) no sella o la válvula de llenado no cierra.","Обычно не держит клапан внизу бачка (flapper) или не отключается наливной клапан (fill valve)."]},
   {"id":"noflush","s":"running-toilet-repair","n":["Does not flush","No descarga","Не смывает"],"i":"wrench","at":[641,558.5],"v":[517.1,503,701,630.7],"ov":"tFlush","h":["Usually the chain came off or the flapper at the bottom of the tank wore out.","Casi siempre se soltó la cadena o se gastó el tapón de goma (flapper) del tanque.","Чаще всего соскочила цепочка или износился клапан внизу бачка (flapper)."]},
-  {"id":"new","s":"toilet-installation-replacement","n":["Replace the toilet","Cambiar el inodoro","Заменить унитаз"],"i":"swap","at":[660.4,669.4],"cv":""},
   {"id":"nofill","s":"running-toilet-repair","n":["Tank does not fill","El tanque no se llena","Бачок не набирается"],"i":"wrench","at":[573.3,561.7],"v":[517.1,503,701,630.7],"l":1,"ov":"tFill","cv":"low","h":["Check that the valve at the wall is open. If it is, the fill valve is usually the cause.","Revise que la llave de la pared esté abierta. Si lo está, suele fallar la válvula de llenado.","Проверьте, открыт ли кран у стены. Если открыт, чаще всего виноват наливной клапан (fill valve)."]},
   {"id":"base","s":"toilet-reseal-wax-ring","n":["Water around the base","Agua en la base","Вода у основания"],"i":"drop","at":[643.6,764.9],"v":[465.5,675.9,736.5,796.8],"cv":"leak","d":"water"},
   {"id":"rocks","s":"toilet-reseal-wax-ring","n":["Rocks","Se mueve","Качается"],"i":"crack","at":[567.5,745.5],"v":[497.8,675.9,717.1,792],"l":1,"cv":"","h":["Better not use it: rocking breaks the seal underneath, and water gets on the floor.","Mejor no lo use: al moverse se rompe el sello de abajo y el agua sale al piso.","Лучше не пользуйтесь: от качания рвётся уплотнение снизу, и вода идёт на пол."]},
   {"id":"hose","s":"shut-off-valve-replacement","n":["Valve or hose leaks","Gotea la llave o la manguera","Подтекает кран или шланг"],"i":"drop","at":[493.3,675.9],"v":[446.2,637.2,581.6,753.3],"w":[494.5,683.6,733.3],"fx":"water","l":1,"cv":""},
-  {"id":"bidet","s":"bidet-seat-installation","n":["Install a bidet seat","Instalar un asiento bidé","Поставить биде-крышку"],"i":"plus","at":[655.8,630.7],"v":[517.1,601.7,694.5,714.6],"cv":""}
+  {"id":"bidet","k":2,"s":"bidet-seat-installation","n":["Install a bidet seat","Instalar un asiento bidé","Поставить биде-крышку"],"i":"plus","at":[655.8,630.7],"v":[517.1,601.7,694.5,714.6],"cv":""}
  ]},
  {"id":"basin","n":["Faucet and sink","Grifo y lavabo","Кран и раковина"],"w":[["Faucet, sink","Grifo, lavabo","Кран, раковина"],54.5,49.9,57,25],"x":912,"y":500,"b":[[735,410,1090,684]],"m":1,"o":[694,404,1138,726],"q":[698,535,1133,722],"g":"sinkB","p":[
+  {"id":"faucet","k":1,"s":"faucet-replacement","n":["Replace the faucet","Cambiar el grifo","Заменить кран"],"i":"swap","at":[914,476],"v":[800,400,1000,540]},
   {"id":"drip","e":1,"s":"faucet-replacement","n":["Faucet drips","El grifo gotea","Капает кран"],"i":"drop","at":[888,444],"v":[800,400,1000,540],"w":[889,444,488],"fx":"water","l":1},
   {"id":"clog","s":"sink-tub-or-shower-drain-clearing","n":["Clogged, water does not drain","Tapado, el agua no baja","Засор, вода не уходит"],"i":"clog","at":[862,500],"v":[800,440,1000,660],"l":1,"h":["Do not pour drain cleaner: it damages pipes and is dangerous for the pro.","No use destapacaños químico: daña las tuberías y es peligroso para el profesional.","Не лейте химию от засоров: она портит трубы и опасна для мастера."]},
   {"id":"under","s":"under-sink-leak-repair","n":["Leaks under the sink","Gotea bajo el lavabo","Течёт под раковиной"],"i":"drop","at":[918,650],"v":[790,536,1040,696],"w":[920,648,662],"fx":"water","d":"water"},
   {"id":"weak","s":"plumbing-diagnostic-visit","n":["Weak water pressure","Sale poca agua","Слабый напор"],"i":"gauge","at":[906,404],"v":[800,400,1000,540]},
-  {"id":"faucet","s":"faucet-replacement","n":["Replace the faucet","Cambiar el grifo","Заменить кран"],"i":"swap","at":[914,476],"v":[800,400,1000,540]},
-  {"id":"trap","e":2,"s":"under-sink-leak-repair","n":["Replace the drain trap","Cambiar el sifón","Заменить сифон"],"i":"swap","at":[948,612],"v":[850,540,1000,680]},
-  {"id":"valves","s":"shut-off-valve-replacement","n":["Replace the shut-off valves","Cambiar las llaves de paso","Заменить запорные краны"],"i":"swap","at":[845,610],"v":[780,540,1060,690],"l":1},
-  {"id":"sink","s":"bathroom-vanity-and-sink-installation","n":["Replace the sink","Cambiar el lavabo","Заменить раковину"],"i":"swap","at":[962,513],"v":[800,400,1020,560]},
   {"id":"swollen","s":"under-sink-leak-repair","n":["Vanity is swollen","El mueble se hinchó","Разбухла тумба"],"i":"crack","at":[732,662],"l":1,"h":["Swollen wood means water: stop the leak first.","Si la madera se hinchó, hay agua: primero hay que parar la fuga.","Дерево разбухает от воды: сначала нужно убрать течь."]},
-  {"id":"vanity","s":"bathroom-vanity-and-sink-installation","n":["Replace the vanity","Cambiar el mueble","Заменить тумбу"],"i":"swap","at":[1112,692]}
+  {"id":"trap","k":2,"e":2,"s":"under-sink-leak-repair","n":["Replace the drain trap","Cambiar el sifón","Заменить сифон"],"i":"swap","at":[948,612],"v":[850,540,1000,680]},
+  {"id":"valves","k":2,"s":"shut-off-valve-replacement","n":["Replace the shut-off valves","Cambiar las llaves de paso","Заменить запорные краны"],"i":"swap","at":[845,610],"v":[780,540,1060,690],"l":1},
+  {"id":"sink","k":2,"s":"bathroom-vanity-and-sink-installation","n":["Replace the sink","Cambiar el lavabo","Заменить раковину"],"i":"swap","at":[962,513],"v":[800,400,1020,560]},
+  {"id":"vanity","k":2,"s":"bathroom-vanity-and-sink-installation","n":["Replace the vanity","Cambiar el mueble","Заменить тумбу"],"i":"swap","at":[1112,692]}
  ]},
  {"id":"shower","n":["Shower faucet","Grifo de la ducha","Кран душа"],"w":[["Shower","Regadera","Душ"],83.3,48.2,-48,0],"x":1393,"y":454,"b":[[1343,418,1430,507],[1286,428,1344,601]],"m":1,"o":[1282,216,1496,600],"q":[1350,416,1424,490],"p":[
+  {"id":"new","k":1,"s":"shower-valve-cartridge-replacement","n":["Replace the cartridge or valve","Cambiar el cartucho o la válvula","Заменить картридж или смеситель"],"i":"swap","at":[1402,440],"v":[1330,400,1446,506]},
   {"id":"stuck-on","s":"shower-valve-cartridge-replacement","n":["Water does not shut off","El agua no se cierra","Вода не выключается"],"i":"drop","at":[1424,214],"v":[1300,130,1560,420],"w":[1424,212,770],"fx":"water","l":1},
   {"id":"temp","s":"shower-valve-cartridge-replacement","n":["Temperature cannot be set","No se regula la temperatura","Не регулируется температура"],"i":"therm","at":[1372,432],"v":[1330,400,1446,506],"l":1},
-  {"id":"leak","s":"shower-valve-cartridge-replacement","n":["Leaks from the handle","Gotea por la manija","Течёт из-под ручки"],"i":"drop","at":[1405,470],"v":[1330,400,1446,506]},
-  {"id":"new","s":"shower-valve-cartridge-replacement","n":["Replace the cartridge or valve","Cambiar el cartucho o la válvula","Заменить картридж или смеситель"],"i":"swap","at":[1402,440],"v":[1330,400,1446,506]}
+  {"id":"leak","s":"shower-valve-cartridge-replacement","n":["Leaks from the handle","Gotea por la manija","Течёт из-под ручки"],"i":"drop","at":[1405,470],"v":[1330,400,1446,506]}
  ]},
  {"id":"showerhead","n":["Showerhead","Regadera","Душевая лейка"],"x":1424,"y":194,"b":[[1333,147,1486,226],[1287,224,1342,424]],"p":[
+  {"id":"new","k":1,"s":"showerhead-or-handheld-shower-install","n":["Replace the showerhead","Cambiar la regadera","Заменить лейку"],"i":"swap"},
   {"id":"weak","e":1,"s":"showerhead-or-handheld-shower-install","n":["Weak water pressure","Sale poca agua","Слабый напор"],"i":"gauge"},
-  {"id":"sprays","e":1,"s":"showerhead-or-handheld-shower-install","n":["Sprays sideways","Salpica a los lados","Брызгает в стороны"],"i":"drop"},
-  {"id":"new","s":"showerhead-or-handheld-shower-install","n":["Replace the showerhead","Cambiar la regadera","Заменить лейку"],"i":"swap"}
+  {"id":"sprays","e":1,"s":"showerhead-or-handheld-shower-install","n":["Sprays sideways","Salpica a los lados","Брызгает в стороны"],"i":"drop"}
  ]},
  {"id":"drain","n":["Shower drain","Desagüe de la ducha","Слив душа"],"w":[["Drain","Desagüe","Слив"],85.6,82.7,-46,0],"x":1431,"y":778,"b":[[1371,740,1482,823]],"m":1,"p":[
   {"id":"pool","s":"sink-tub-or-shower-drain-clearing","n":["Water pools","Se junta el agua","Скапливается вода"],"i":"clog","h":["Do not pour drain cleaner: it damages pipes and is dangerous for the pro.","No use destapacaños químico: daña las tuberías y es peligroso para el profesional.","Не лейте химию от засоров: она портит трубы и опасна для мастера."]},
@@ -135,321 +136,325 @@
   {"id":"backup","s":"main-sewer-line-clearing","n":["Water comes up from the drain","El agua sube por el desagüe","Вода поднимается из слива"],"i":"clog","v":[1230,690,1640,830],"d":"sewer"}
  ]},
  {"id":"bathTub","n":["Bathtub","Tina","Ванна"],"w":[["Bathtub","Tina","Ванна"],14.4,73.3,9,22],"x":240,"y":703,"b":[[104,581,401,829],[404,581,439,678],[108,828,275,867]],"m":1,"p":[
+  {"id":"new","k":1,"s":"bathtub-or-shower-installation","n":["Install or replace a tub","Instalar o cambiar la tina","Установить или заменить ванну"],"i":"swap"},
   {"id":"slow","s":"sink-tub-or-shower-drain-clearing","n":["Drains slowly","El agua baja despacio","Вода уходит медленно"],"i":"clog","h":["Do not pour drain cleaner: it damages pipes and is dangerous for the pro.","No use destapacaños químico: daña las tuberías y es peligroso para el profesional.","Не лейте химию от засоров: она портит трубы и опасна для мастера."]},
-  {"id":"leak","s":"pipe-leak-repair","n":["Drain or overflow leaks","Gotea el desagüe o el rebosadero","Течёт слив или перелив"],"i":"drop"},
-  {"id":"new","s":"bathtub-or-shower-installation","n":["Install or replace a tub","Instalar o cambiar la tina","Установить или заменить ванну"],"i":"swap"}
+  {"id":"leak","s":"pipe-leak-repair","n":["Drain or overflow leaks","Gotea el desagüe o el rebosadero","Течёт слив или перелив"],"i":"drop"}
  ]},
  {"id":"tubFaucet","n":["Tub faucet","Grifo de la tina","Кран ванны"],"x":82,"y":523,"b":[[26,417,176,577],[28,576,111,890]],"p":[
+  {"id":"new","k":1,"e":2,"s":"shower-valve-cartridge-replacement","n":["Install or replace the faucet","Instalar o cambiar el grifo","Установить или заменить кран"],"i":"swap"},
   {"id":"drip","s":"shower-valve-cartridge-replacement","n":["Spout drips","El caño gotea","Капает излив"],"i":"drop","fx":"water"},
   {"id":"weak","s":"plumbing-diagnostic-visit","n":["Weak water pressure","Sale poca agua","Слабый напор"],"i":"gauge"},
-  {"id":"hand","e":1,"s":"showerhead-or-handheld-shower-install","n":["Hand shower does not work","La ducha de mano no funciona","Не работает ручной душ"],"i":"power"},
-  {"id":"new","e":2,"s":"shower-valve-cartridge-replacement","n":["Install or replace the faucet","Instalar o cambiar el grifo","Установить или заменить кран"],"i":"swap"}
+  {"id":"hand","e":1,"s":"showerhead-or-handheld-shower-install","n":["Hand shower does not work","La ducha de mano no funciona","Не работает ручной душ"],"i":"power"}
  ]},
  {"id":"outlet","n":["Outlet","Enchufe","Розетка"],"x":743,"y":462,"b":[[702,420,773,506]],"g":"breaker","p":[
+  {"id":"new","k":1,"s":"outlet-replacement","n":["Replace the outlet","Cambiar el enchufe","Заменить розетку"],"i":"swap"},
   {"id":"spark","s":"sparking-outlet-or-burning-smell","n":["Sparks or smells burnt","Echa chispas o huele a quemado","Искрит или пахнет гарью"],"i":"bolt","fx":"spark","d":"elec"},
   {"id":"dead","s":"troubleshooting-tripping-breaker-partial-outage","n":["No power","No tiene corriente","Нет питания"],"i":"power"},
   {"id":"loose","e":1,"s":"outlet-replacement","n":["Loose in the wall","Está flojo","Шатается"],"i":"crack"},
   {"id":"reset","e":1,"s":"gfci-outlet-installation","n":["Reset button does not work","El botón Reset no funciona","Кнопка Reset не срабатывает"],"i":"power"},
-  {"id":"new","s":"outlet-replacement","n":["Replace the outlet","Cambiar el enchufe","Заменить розетку"],"i":"swap"},
-  {"id":"add","s":"new-outlet-new-wire-run","n":["Add an outlet","Agregar un enchufe","Добавить розетку"],"i":"plus"}
+  {"id":"add","k":2,"s":"new-outlet-new-wire-run","n":["Add an outlet","Agregar un enchufe","Добавить розетку"],"i":"plus"}
  ]},
  {"id":"switch","n":["Light switch","Interruptor","Выключатель"],"x":1122,"y":459,"b":[[1086,411,1167,494]],"g":"breaker","p":[
+  {"id":"new","k":1,"s":"light-switch-or-dimmer-replacement","n":["Replace the switch","Cambiar el interruptor","Заменить выключатель"],"i":"swap"},
   {"id":"spark","s":"sparking-outlet-or-burning-smell","n":["Sparks or gets hot","Echa chispas o se calienta","Искрит или греется"],"i":"bolt","fx":"spark","d":"elec"},
   {"id":"dead","s":"light-switch-or-dimmer-replacement","n":["Does not work","No funciona","Не работает"],"i":"power"},
   {"id":"stuck","s":"light-switch-or-dimmer-replacement","n":["Switch sticks","Se atora","Клавиша заедает"],"i":"door"},
-  {"id":"dimmer","s":"light-switch-or-dimmer-replacement","n":["Install a dimmer","Instalar un regulador de luz","Установить диммер"],"i":"plus"}
+  {"id":"dimmer","k":2,"s":"light-switch-or-dimmer-replacement","n":["Install a dimmer","Instalar un regulador de luz","Установить диммер"],"i":"plus"}
  ]},
  {"id":"sconce","n":["Wall lights","Luces de pared","Бра у зеркала"],"x":1058,"y":305,"b":[[1028,251,1091,381],[706,245,764,380]],"p":[
+  {"id":"new","k":1,"s":"light-fixture-replacement","n":["Replace the wall light","Cambiar la lámpara","Заменить бра"],"i":"swap"},
   {"id":"dead","s":"electrical-diagnostic-visit","n":["One light is out","Una lámpara no enciende","Не горит один светильник"],"i":"wrench"},
   {"id":"flicker","s":"electrical-diagnostic-visit","n":["Light flickers","La luz parpadea","Свет мигает"],"i":"power","fx":"spark"},
-  {"id":"new","s":"light-fixture-replacement","n":["Replace the wall light","Cambiar la lámpara","Заменить бра"],"i":"swap"},
-  {"id":"mirror","s":"light-fixture-replacement","n":["Install mirror lighting","Instalar luz de espejo","Установить подсветку зеркала"],"i":"plus"}
+  {"id":"mirror","k":2,"s":"light-fixture-replacement","n":["Install mirror lighting","Instalar luz de espejo","Установить подсветку зеркала"],"i":"plus"}
  ]},
  {"id":"lighting","n":["Ceiling lights","Luces del techo","Свет на потолке"],"x":660,"y":69,"b":[[601,23,711,110],[1292,27,1416,116]],"p":[
+  {"id":"new","k":1,"s":"light-fixture-replacement","n":["Replace the lights","Cambiar las lámparas","Заменить светильники"],"i":"plus"},
   {"id":"flicker","s":"electrical-diagnostic-visit","n":["Lights flicker","La luz parpadea","Свет мигает"],"i":"power","fx":"spark"},
   {"id":"dead","s":"electrical-diagnostic-visit","n":["Lights do not turn on","La luz no enciende","Свет не включается"],"i":"power"},
-  {"id":"new","s":"light-fixture-replacement","n":["Replace the lights","Cambiar las lámparas","Заменить светильники"],"i":"plus"},
-  {"id":"add","s":"recessed-lighting","n":["Add recessed lights","Poner luces empotradas","Добавить точечные светильники"],"i":"plus"}
+  {"id":"add","k":2,"s":"recessed-lighting","n":["Add recessed lights","Poner luces empotradas","Добавить точечные светильники"],"i":"plus"}
  ]},
  {"id":"exhaust","n":["Bathroom fan","Extractor del baño","Вытяжка"],"x":918,"y":65,"b":[[849,16,993,106]],"p":[
+  {"id":"new","k":1,"e":2,"s":"small-repairs-hourly","n":["Install or replace","Instalar o cambiar","Установить или заменить"],"i":"swap"},
   {"id":"dead","s":"electrical-diagnostic-visit","n":["Does not turn on","No enciende","Не включается"],"i":"power"},
   {"id":"loud","e":2,"s":"small-repairs-hourly","n":["Loud","Hace mucho ruido","Громко гудит"],"i":"sound"},
   {"id":"weak","e":2,"s":"small-repairs-hourly","n":["Does not clear the steam","No saca la humedad","Плохо удаляет влагу"],"i":"wrench"},
-  {"id":"clean","e":2,"s":"small-repairs-hourly","n":["Clean the fan","Limpiar el extractor","Почистить вытяжку"],"i":"clean"}
+  {"id":"clean","k":2,"e":2,"s":"small-repairs-hourly","n":["Clean the fan","Limpiar el extractor","Почистить вытяжку"],"i":"clean"}
  ]},
  {"id":"mirror","n":["Mirror","Espejo","Зеркало"],"x":889,"y":293,"b":[[773,206,1021,411]],"p":[
-  {"id":"new","s":"pictures-mirrors-and-art-hanging","n":["Hang a new mirror","Colgar un espejo nuevo","Повесить новое зеркало"],"i":"plus"},
+  {"id":"new","k":1,"s":"pictures-mirrors-and-art-hanging","n":["Hang a new mirror","Colgar un espejo nuevo","Повесить новое зеркало"],"i":"plus"},
   {"id":"loose","s":"pictures-mirrors-and-art-hanging","n":["Loose","Está flojo","Шатается"],"i":"crack"}
  ]},
  {"id":"towelWarmer","n":["Towel warmer","Calentador de toallas","Полотенцесушитель"],"x":369,"y":308,"b":[[284,221,467,550]],"p":[
+  {"id":"hookup","k":1,"e":2,"s":"new-outlet-new-wire-run","n":["Connect an electric one","Conectar uno eléctrico","Подключить электрический"],"i":"plus"},
   {"id":"cold","s":"electrical-diagnostic-visit","n":["Does not heat","No calienta","Не нагревается"],"i":"wrench"},
-  {"id":"loose","e":2,"s":"small-repairs-hourly","n":["Loose on the wall","Está flojo","Крепление шатается"],"i":"crack"},
-  {"id":"hookup","e":2,"s":"new-outlet-new-wire-run","n":["Connect an electric one","Conectar uno eléctrico","Подключить электрический"],"i":"plus"}
+  {"id":"loose","e":2,"s":"small-repairs-hourly","n":["Loose on the wall","Está flojo","Крепление шатается"],"i":"crack"}
  ]},
  {"id":"glass","n":["Shower glass","Vidrio de la ducha","Стекло душа"],"x":1227,"y":565,"b":[[1174,165,1276,739]],"p":[
   {"id":"leak","e":2,"s":"tub-and-shower-re-caulking","n":["Water seeps out underneath","Se sale el agua por abajo","Вода подтекает снизу"],"i":"drop"},
   {"id":"loose","e":2,"s":"small-repairs-hourly","n":["Glass is loose","El vidrio está flojo","Стекло шатается"],"i":"crack"}
  ]},
  {"id":"caulk","n":["Caulk","Silicón","Герметик"],"x":1238,"y":735,"b":[[1167,709,1350,776],[1250,811,1639,857]],"p":[
-  {"id":"tub","s":"tub-and-shower-re-caulking","n":["Re-caulk around the tub","Resellar alrededor de la tina","Обновить шов вокруг ванны"],"i":"wrench"},
-  {"id":"shower","s":"tub-and-shower-re-caulking","n":["Re-caulk the shower","Resellar la ducha","Заменить герметик в душе"],"i":"swap"},
-  {"id":"sink","s":"caulking-kitchen-bath-windows","n":["Seal the edge at the sink","Sellar el borde del lavabo","Заделать стык у раковины"],"i":"wrench"}
+  {"id":"tub","k":2,"s":"tub-and-shower-re-caulking","n":["Re-caulk around the tub","Resellar alrededor de la tina","Обновить шов вокруг ванны"],"i":"wrench"},
+  {"id":"shower","k":2,"s":"tub-and-shower-re-caulking","n":["Re-caulk the shower","Resellar la ducha","Заменить герметик в душе"],"i":"swap"},
+  {"id":"sink","k":2,"s":"caulking-kitchen-bath-windows","n":["Seal the edge at the sink","Sellar el borde del lavabo","Заделать стык у раковины"],"i":"wrench"}
  ]},
  {"id":"tile","n":["Tile","Azulejos","Плитка"],"x":1532,"y":592,"b":[[1440,440,1672,732],[236,111,683,219],[473,225,702,508],[1488,157,1672,311]],"p":[
   {"id":"crack","s":"tile-replacement-a-few-tiles","n":["Cracked tile","Azulejo roto","Треснула плитка"],"i":"crack"},
   {"id":"loose","s":"tile-replacement-a-few-tiles","n":["Loose tile","Azulejo suelto","Плитка отходит"],"i":"crack"},
-  {"id":"grout","s":"grout-repair-and-regrouting","n":["Redo the grout","Renovar la boquilla","Обновить затирку"],"i":"wrench"}
+  {"id":"grout","k":2,"s":"grout-repair-and-regrouting","n":["Redo the grout","Renovar la boquilla","Обновить затирку"],"i":"wrench"}
  ]},
  {"id":"window","n":["Window","Ventana","Окно"],"x":91,"y":178,"b":[[0,72,178,313]],"p":[
+  {"id":"new","k":1,"s":"window-replacement","n":["Replace the window","Cambiar la ventana","Заменить окно"],"i":"swap"},
   {"id":"draft","s":"weatherstripping","n":["Drafty","Entra aire","Дует из окна"],"i":"wrench","fx":"cold"},
   {"id":"stuck","e":2,"s":"small-repairs-hourly","n":["Does not close","No cierra","Не закрывается"],"i":"door"},
-  {"id":"screen","s":"window-and-door-screen-repair","n":["Repair the screen","Reparar el mosquitero","Починить москитную сетку"],"i":"swap"},
-  {"id":"new","s":"window-replacement","n":["Replace the window","Cambiar la ventana","Заменить окно"],"i":"swap"}
+  {"id":"screen","k":2,"s":"window-and-door-screen-repair","n":["Repair the screen","Reparar el mosquitero","Починить москитную сетку"],"i":"swap"}
  ]},
  {"id":"bathAll","n":["Whole bathroom","Todo el baño","Ванная целиком"],"x":1120,"y":828,"b":[],"p":[
-  {"id":"remodel","s":"bathroom-remodel","n":["Remodel the bathroom","Remodelar el baño","Ремонт всей ванной"],"i":"swap"},
-  {"id":"shower","s":"bathtub-or-shower-installation","n":["Replace the tub with a shower","Cambiar la tina por ducha","Заменить ванну на душ"],"i":"swap"},
-  {"id":"move","e":2,"s":"bathroom-remodel","n":["Move the plumbing","Mover la plomería","Перенести сантехнику"],"i":"wrench"}
+  {"id":"remodel","k":2,"s":"bathroom-remodel","n":["Remodel the bathroom","Remodelar el baño","Ремонт всей ванной"],"i":"swap"},
+  {"id":"shower","k":2,"s":"bathtub-or-shower-installation","n":["Replace the tub with a shower","Cambiar la tina por ducha","Заменить ванну на душ"],"i":"swap"},
+  {"id":"move","k":2,"e":2,"s":"bathroom-remodel","n":["Move the plumbing","Mover la plomería","Перенести сантехнику"],"i":"wrench"}
  ]}
 ]},
 {"id":"living-room","n":["Living room","Sala","Гостиная"],"z":[
  {"id":"tv","n":["TV","Televisor","Телевизор"],"w":[["TV","TV","Телевизор"],54.7,35.1,-13,-22],"x":914,"y":368,"b":[[739,261,1092,476]],"m":1,"p":[
-  {"id":"mount","s":"tv-wall-mounting","n":["Mount it on the wall","Montarlo en la pared","Повесить на стену"],"i":"plus"},
-  {"id":"wires","e":2,"s":"tv-wall-mounting","n":["Hide the wires","Ocultar los cables","Спрятать провода"],"i":"wrench"},
-  {"id":"bracket","e":2,"s":"tv-wall-mounting","n":["Secure the bracket","Asegurar el soporte","Закрепить кронштейн"],"i":"wrench"}
+  {"id":"mount","k":2,"s":"tv-wall-mounting","n":["Mount it on the wall","Montarlo en la pared","Повесить на стену"],"i":"plus"},
+  {"id":"wires","k":2,"e":2,"s":"tv-wall-mounting","n":["Hide the wires","Ocultar los cables","Спрятать провода"],"i":"wrench"},
+  {"id":"bracket","k":2,"e":2,"s":"tv-wall-mounting","n":["Secure the bracket","Asegurar el soporte","Закрепить кронштейн"],"i":"wrench"}
  ]},
  {"id":"curtains","n":["Curtains","Cortinas","Шторы и карниз"],"x":190,"y":241,"b":[[122,126,273,672],[263,110,611,154]],"p":[
-  {"id":"rod","s":"curtain-rods-and-blinds","n":["Install a curtain rod","Instalar la barra","Установить карниз"],"i":"plus"},
-  {"id":"hang","s":"curtain-rods-and-blinds","n":["Hang curtains","Colgar cortinas","Повесить шторы"],"i":"plus"},
-  {"id":"loose","s":"curtain-rods-and-blinds","n":["Fix a loose rod","Asegurar la barra floja","Закрепить карниз"],"i":"crack"}
+  {"id":"rod","k":2,"s":"curtain-rods-and-blinds","n":["Install a curtain rod","Instalar la barra","Установить карниз"],"i":"plus"},
+  {"id":"hang","k":2,"s":"curtain-rods-and-blinds","n":["Hang curtains","Colgar cortinas","Повесить шторы"],"i":"plus"},
+  {"id":"loose","k":2,"s":"curtain-rods-and-blinds","n":["Fix a loose rod","Asegurar la barra floja","Закрепить карниз"],"i":"crack"}
  ]},
  {"id":"window","n":["Window","Ventana","Окно"],"w":[["Window","Ventana","Окно"],27,35.1,-44,0],"x":451,"y":296,"b":[[274,155,591,524]],"m":1,"p":[
+  {"id":"new","k":1,"s":"window-replacement","n":["Replace the window","Cambiar la ventana","Заменить окно"],"i":"swap"},
   {"id":"draft","s":"weatherstripping","n":["Drafty","Entra aire","Дует из окна"],"i":"wrench","fx":"cold"},
   {"id":"stuck","e":2,"s":"small-repairs-hourly","n":["Does not close","No cierra","Не закрывается"],"i":"door"},
-  {"id":"screen","s":"window-and-door-screen-repair","n":["Repair the screen","Reparar el mosquitero","Починить москитную сетку"],"i":"swap"},
-  {"id":"new","s":"window-replacement","n":["Replace the window","Cambiar la ventana","Заменить окно"],"i":"swap"}
+  {"id":"screen","k":2,"s":"window-and-door-screen-repair","n":["Repair the screen","Reparar el mosquitero","Починить москитную сетку"],"i":"swap"}
  ]},
  {"id":"thermostat","n":["Thermostat","Termostato","Термостат"],"w":[["Thermostat","Termostato","Термостат"],72.8,38.3,13,-22],"x":1217,"y":360,"b":[[1175,318,1260,403]],"m":1,"p":[
-  {"id":"dark","s":"electrical-diagnostic-visit","n":["Screen is blank","La pantalla está apagada","Экран погас"],"i":"power","h":["Check the batteries first.","Revise primero las pilas.","Сначала проверьте батарейки."]},
-  {"id":"smart","s":"smart-thermostat-installation","n":["Install a smart thermostat","Instalar un termostato inteligente","Установить умный термостат"],"i":"plus"}
+  {"id":"smart","k":1,"s":"smart-thermostat-installation","n":["Install a smart thermostat","Instalar un termostato inteligente","Установить умный термостат"],"i":"plus"},
+  {"id":"dark","s":"electrical-diagnostic-visit","n":["Screen is blank","La pantalla está apagada","Экран погас"],"i":"power","h":["Check the batteries first.","Revise primero las pilas.","Сначала проверьте батарейки."]}
  ]},
  {"id":"outlet","n":["Outlet","Enchufe","Розетка"],"x":1315,"y":614,"b":[[1263,579,1371,651]],"g":"breaker","p":[
+  {"id":"new","k":1,"s":"outlet-replacement","n":["Replace the outlet","Cambiar el enchufe","Заменить розетку"],"i":"swap"},
   {"id":"spark","s":"sparking-outlet-or-burning-smell","n":["Sparks or smells burnt","Echa chispas o huele a quemado","Искрит или пахнет гарью"],"i":"bolt","fx":"spark","d":"elec"},
   {"id":"dead","s":"troubleshooting-tripping-breaker-partial-outage","n":["No power","No tiene corriente","Нет питания"],"i":"power"},
   {"id":"loose","e":1,"s":"outlet-replacement","n":["Loose in the wall","Está flojo","Шатается"],"i":"crack"},
   {"id":"reset","e":1,"s":"gfci-outlet-installation","n":["Reset button does not work","El botón Reset no funciona","Кнопка Reset не срабатывает"],"i":"power"},
-  {"id":"new","s":"outlet-replacement","n":["Replace the outlet","Cambiar el enchufe","Заменить розетку"],"i":"swap"},
-  {"id":"add","s":"new-outlet-new-wire-run","n":["Add an outlet","Agregar un enchufe","Добавить розетку"],"i":"plus"},
-  {"id":"usb","s":"usb-or-smart-outlet","n":["USB or smart outlet","Enchufe USB o inteligente","Розетка с USB или умная"],"i":"plus"}
+  {"id":"add","k":2,"s":"new-outlet-new-wire-run","n":["Add an outlet","Agregar un enchufe","Добавить розетку"],"i":"plus"},
+  {"id":"usb","k":2,"s":"usb-or-smart-outlet","n":["USB or smart outlet","Enchufe USB o inteligente","Розетка с USB или умная"],"i":"plus"}
  ]},
  {"id":"lighting","n":["Ceiling lights","Luces del techo","Свет на потолке"],"x":1267,"y":55,"b":[[1208,14,1336,96],[216,8,337,99]],"p":[
+  {"id":"new","k":1,"s":"light-fixture-replacement","n":["Replace the lights","Cambiar las lámparas","Заменить светильники"],"i":"plus"},
   {"id":"flicker","s":"electrical-diagnostic-visit","n":["Lights flicker","La luz parpadea","Свет мигает"],"i":"power","fx":"spark"},
   {"id":"dead","s":"electrical-diagnostic-visit","n":["Lights do not turn on","La luz no enciende","Свет не включается"],"i":"power"},
-  {"id":"new","s":"light-fixture-replacement","n":["Replace the lights","Cambiar las lámparas","Заменить светильники"],"i":"plus"},
-  {"id":"add","s":"recessed-lighting","n":["Add recessed lights","Poner luces empotradas","Добавить точечные светильники"],"i":"plus"},
-  {"id":"chandelier","s":"chandelier-installation","n":["Hang a chandelier","Colgar un candelabro","Повесить люстру"],"i":"plus"},
-  {"id":"fan","s":"ceiling-fan-installation","n":["Install a ceiling fan","Instalar un ventilador de techo","Поставить потолочный вентилятор"],"i":"plus"}
+  {"id":"add","k":2,"s":"recessed-lighting","n":["Add recessed lights","Poner luces empotradas","Добавить точечные светильники"],"i":"plus"},
+  {"id":"chandelier","k":2,"s":"chandelier-installation","n":["Hang a chandelier","Colgar un candelabro","Повесить люстру"],"i":"plus"},
+  {"id":"fan","k":2,"s":"ceiling-fan-installation","n":["Install a ceiling fan","Instalar un ventilador de techo","Поставить потолочный вентилятор"],"i":"plus"}
  ]},
  {"id":"wall","n":["Wall","Pared","Стена"],"w":[["Wall","Pared","Стена"],79.1,53.1,-37,0],"x":1322,"y":491,"b":[[1246,430,1398,563],[1091,142,1442,304],[1104,417,1243,512]],"m":1,"p":[
-  {"id":"hole","s":"drywall-patch-and-repair","n":["Patch a hole","Tapar un agujero","Заделать дыру"],"i":"crack"},
-  {"id":"crack","s":"drywall-patch-and-repair","n":["Fix a crack","Reparar una grieta","Убрать трещину"],"i":"crack"},
-  {"id":"board","s":"drywall-patch-and-repair","n":["Replace damaged drywall","Cambiar drywall dañado","Заменить повреждённый гипсокартон"],"i":"swap"},
-  {"id":"paint","s":"paint-touch-up-one-wall-or-room","n":["Paint the wall","Pintar la pared","Покрасить стену"],"i":"paint"}
+  {"id":"hole","k":2,"s":"drywall-patch-and-repair","n":["Patch a hole","Tapar un agujero","Заделать дыру"],"i":"crack"},
+  {"id":"crack","k":2,"s":"drywall-patch-and-repair","n":["Fix a crack","Reparar una grieta","Убрать трещину"],"i":"crack"},
+  {"id":"board","k":2,"s":"drywall-patch-and-repair","n":["Replace damaged drywall","Cambiar drywall dañado","Заменить повреждённый гипсокартон"],"i":"swap"},
+  {"id":"paint","k":2,"s":"paint-touch-up-one-wall-or-room","n":["Paint the wall","Pintar la pared","Покрасить стену"],"i":"paint"}
  ]},
  {"id":"ceiling","n":["Ceiling","Techo interior","Потолок"],"x":619,"y":54,"b":[[349,0,1155,105]],"p":[
-  {"id":"leak","s":"drywall-patch-and-repair","n":["Repair after a leak","Reparar después de una fuga","Восстановить после протечки"],"i":"wrench","h":["Find and stop the leak first, or the stain will come back.","Primero hay que encontrar y parar la fuga, o la mancha regresará.","Сначала найдите и уберите течь, иначе пятно вернётся."]},
-  {"id":"crack","s":"drywall-patch-and-repair","n":["Fix a crack","Reparar una grieta","Заделать трещину"],"i":"crack"},
-  {"id":"hole","s":"drywall-patch-and-repair","n":["Patch a hole","Tapar un agujero","Заделать дыру"],"i":"crack"},
-  {"id":"paint","s":"paint-touch-up-one-wall-or-room","n":["Paint the ceiling","Pintar el techo","Покрасить потолок"],"i":"paint"}
+  {"id":"leak","k":2,"s":"drywall-patch-and-repair","n":["Repair after a leak","Reparar después de una fuga","Восстановить после протечки"],"i":"wrench","h":["Find and stop the leak first, or the stain will come back.","Primero hay que encontrar y parar la fuga, o la mancha regresará.","Сначала найдите и уберите течь, иначе пятно вернётся."]},
+  {"id":"crack","k":2,"s":"drywall-patch-and-repair","n":["Fix a crack","Reparar una grieta","Заделать трещину"],"i":"crack"},
+  {"id":"hole","k":2,"s":"drywall-patch-and-repair","n":["Patch a hole","Tapar un agujero","Заделать дыру"],"i":"crack"},
+  {"id":"paint","k":2,"s":"paint-touch-up-one-wall-or-room","n":["Paint the ceiling","Pintar el techo","Покрасить потолок"],"i":"paint"}
  ]},
  {"id":"bookcase","n":["Bookcase","Librero","Стеллаж"],"x":1529,"y":480,"b":[[1443,227,1672,708]],"p":[
-  {"id":"build","s":"furniture-assembly","n":["Assemble a bookcase","Armar un librero","Собрать стеллаж"],"i":"wrench"},
-  {"id":"anchor","e":2,"s":"shelves-installation","n":["Anchor it to the wall","Fijarlo a la pared","Прикрепить к стене"],"i":"wrench"},
-  {"id":"sag","e":2,"s":"shelves-installation","n":["Replace a sagging shelf","Cambiar una repisa vencida","Заменить прогнувшуюся полку"],"i":"swap"},
-  {"id":"add","s":"shelves-installation","n":["Add shelves","Agregar repisas","Добавить полки"],"i":"plus"}
+  {"id":"build","k":2,"s":"furniture-assembly","n":["Assemble a bookcase","Armar un librero","Собрать стеллаж"],"i":"wrench"},
+  {"id":"anchor","k":2,"e":2,"s":"shelves-installation","n":["Anchor it to the wall","Fijarlo a la pared","Прикрепить к стене"],"i":"wrench"},
+  {"id":"sag","k":2,"e":2,"s":"shelves-installation","n":["Replace a sagging shelf","Cambiar una repisa vencida","Заменить прогнувшуюся полку"],"i":"swap"},
+  {"id":"add","k":2,"s":"shelves-installation","n":["Add shelves","Agregar repisas","Добавить полки"],"i":"plus"}
  ]},
  {"id":"cabinetMedia","n":["TV stand","Mueble de TV","Тумба под ТВ"],"x":1056,"y":605,"b":[[660,534,1172,682]],"p":[
-  {"id":"build","s":"furniture-assembly","n":["Assemble it","Armarlo","Собрать тумбу"],"i":"wrench"},
-  {"id":"door","s":"cabinet-door-and-drawer-fixes","n":["Adjust the doors","Ajustar las puertas","Отрегулировать дверцы"],"i":"door"},
-  {"id":"drawer","s":"cabinet-door-and-drawer-fixes","n":["Fix a drawer","Reparar un cajón","Починить ящик"],"i":"wrench"}
+  {"id":"build","k":2,"s":"furniture-assembly","n":["Assemble it","Armarlo","Собрать тумбу"],"i":"wrench"},
+  {"id":"door","k":2,"s":"cabinet-door-and-drawer-fixes","n":["Adjust the doors","Ajustar las puertas","Отрегулировать дверцы"],"i":"door"},
+  {"id":"drawer","k":2,"s":"cabinet-door-and-drawer-fixes","n":["Fix a drawer","Reparar un cajón","Починить ящик"],"i":"wrench"}
  ]},
  {"id":"sofa","n":["Sofa","Sofá","Диван"],"w":[["Sofa","Sofá","Диван"],42.1,91,39,0],"x":704,"y":856,"b":[[269,767,1455,941],[209,836,288,941],[1453,820,1602,941]],"m":1,"p":[
-  {"id":"build","s":"furniture-assembly","n":["Assemble the sofa","Armar el sofá","Собрать диван"],"i":"wrench"},
-  {"id":"frame","e":2,"s":"small-repairs-hourly","n":["Fix the frame or legs","Reparar la estructura o las patas","Починить каркас или ножки"],"i":"wrench"}
+  {"id":"build","k":2,"s":"furniture-assembly","n":["Assemble the sofa","Armar el sofá","Собрать диван"],"i":"wrench"},
+  {"id":"frame","k":2,"e":2,"s":"small-repairs-hourly","n":["Fix the frame or legs","Reparar la estructura o las patas","Починить каркас или ножки"],"i":"wrench"}
  ]},
  {"id":"floor","n":["Floor","Piso","Пол"],"x":131,"y":799,"b":[[49,718,315,813],[15,816,190,941],[1491,731,1671,813]],"p":[
+  {"id":"new","k":1,"s":"flooring-installation-per-room","n":["Install a new floor","Poner piso nuevo","Постелить новый пол"],"i":"swap"},
   {"id":"squeak","s":"squeaky-floor-fix","n":["Squeaks","Rechina","Скрипит"],"i":"sound"},
   {"id":"swollen","s":"leak-detection","n":["Swollen from water","Se hinchó por agua","Вздулся от воды"],"i":"crack","h":["Swollen floor usually means water underneath: find the leak before you change the floor.","Un piso hinchado suele tener agua debajo: primero busque la fuga y después cambie el piso.","Обычно под вздувшимся полом вода: сначала найдите течь, потом меняйте пол."]},
-  {"id":"loose","e":1,"s":"flooring-installation-per-room","n":["Boards are loose or cracked","Tablas sueltas o rotas","Доски отошли или треснули"],"i":"crack"},
-  {"id":"new","s":"flooring-installation-per-room","n":["Install a new floor","Poner piso nuevo","Постелить новый пол"],"i":"swap"}
+  {"id":"loose","e":1,"s":"flooring-installation-per-room","n":["Boards are loose or cracked","Tablas sueltas o rotas","Доски отошли или треснули"],"i":"crack"}
  ]},
  {"id":"baseboards","n":["Baseboards","Zócalos","Плинтусы"],"x":399,"y":664,"b":[[278,634,596,698],[1173,646,1441,684]],"p":[
-  {"id":"loose","s":"baseboard-and-trim-repair","n":["Fix a loose baseboard","Fijar un zócalo suelto","Закрепить отошедший плинтус"],"i":"wrench"},
-  {"id":"part","s":"baseboard-and-trim-repair","n":["Replace a damaged piece","Cambiar un tramo dañado","Заменить повреждённый кусок"],"i":"swap"},
-  {"id":"new","e":2,"s":"baseboard-and-trim-repair","n":["Install baseboards","Instalar zócalos","Установить плинтусы"],"i":"plus"},
-  {"id":"paint","s":"paint-touch-up-one-wall-or-room","n":["Paint the baseboards","Pintar los zócalos","Покрасить плинтусы"],"i":"paint"}
+  {"id":"loose","k":2,"s":"baseboard-and-trim-repair","n":["Fix a loose baseboard","Fijar un zócalo suelto","Закрепить отошедший плинтус"],"i":"wrench"},
+  {"id":"part","k":2,"s":"baseboard-and-trim-repair","n":["Replace a damaged piece","Cambiar un tramo dañado","Заменить повреждённый кусок"],"i":"swap"},
+  {"id":"new","k":2,"e":2,"s":"baseboard-and-trim-repair","n":["Install baseboards","Instalar zócalos","Установить плинтусы"],"i":"plus"},
+  {"id":"paint","k":2,"s":"paint-touch-up-one-wall-or-room","n":["Paint the baseboards","Pintar los zócalos","Покрасить плинтусы"],"i":"paint"}
  ]}
 ]},
 {"id":"entryway","n":["Entryway","Entrada","Прихожая"],"nav":[{"id":"to-living-room","to":"living-room","x":256,"y":774,"b":[[34,641,481,941]]},{"id":"to-garage","to":"garage","x":825,"y":473,"b":[[610,202,1063,689]]},{"id":"to-bathroom","to":"bathroom","x":1565,"y":490,"b":[[1462,187,1672,718]]}],"z":[
  {"id":"door","n":["Door","Puerta","Дверь"],"w":[["Door","Puerta","Дверь"],77.2,49.9,39,0],"x":1264,"y":338,"b":[[1174,233,1359,412],[1215,413,1361,639]],"m":1,"p":[
+  {"id":"new","k":1,"e":2,"s":"interior-door-replacement-pre-hung","n":["Replace the door","Cambiar la puerta","Заменить дверь"],"i":"swap"},
   {"id":"drags","s":"door-repair-and-adjustment","n":["Drags on the floor","Roza el piso","Задевает пол"],"i":"door"},
   {"id":"gap","s":"door-repair-and-adjustment","n":["Does not close tight","No cierra bien","Неплотно закрывается"],"i":"door"},
   {"id":"hinges","s":"door-repair-and-adjustment","n":["Sags on its hinges","Está caída de las bisagras","Просела на петлях"],"i":"door"},
   {"id":"draft","s":"weatherstripping","n":["Drafty","Entra aire","Дует из-под двери"],"i":"cold"},
-  {"id":"bell","s":"video-doorbell-installation","n":["Install a video doorbell","Instalar un timbre con video","Установить видеозвонок"],"i":"plus"},
-  {"id":"bell-fix","s":"electrical-diagnostic-visit","n":["Doorbell does not work","El timbre no funciona","Не работает звонок"],"i":"power"}
+  {"id":"bell-fix","s":"electrical-diagnostic-visit","n":["Doorbell does not work","El timbre no funciona","Не работает звонок"],"i":"power"},
+  {"id":"bell","k":2,"s":"video-doorbell-installation","n":["Install a video doorbell","Instalar un timbre con video","Установить видеозвонок"],"i":"plus"}
  ]},
  {"id":"lock","n":["Door lock","Cerradura","Дверной замок"],"w":[["Lock","Cerradura","Замок"],71.3,53.6,-50,0],"x":1192,"y":504,"b":[[1156,411,1213,540]],"m":1,"p":[
+  {"id":"new","k":1,"s":"door-lock-and-hardware-replacement","n":["Replace the lock","Cambiar la cerradura","Заменить замок"],"i":"swap"},
   {"id":"key","e":1,"s":"door-lock-and-hardware-replacement","n":["Key sticks","La llave se atora","Заедает ключ"],"i":"lock"},
   {"id":"open","e":1,"s":"door-lock-and-hardware-replacement","n":["Door does not lock","La puerta no cierra con llave","Дверь не запирается"],"i":"lock"},
-  {"id":"new","s":"door-lock-and-hardware-replacement","n":["Replace the lock","Cambiar la cerradura","Заменить замок"],"i":"swap"},
-  {"id":"smart","s":"door-lock-and-hardware-replacement","n":["Install a smart lock","Instalar una cerradura inteligente","Установить умный замок"],"i":"plus"}
+  {"id":"smart","k":2,"s":"door-lock-and-hardware-replacement","n":["Install a smart lock","Instalar una cerradura inteligente","Установить умный замок"],"i":"plus"}
  ]},
  {"id":"panel","n":["Breaker panel","Panel de breakers","Электрощиток"],"w":[["Breaker panel","Panel eléctrico","Щиток"],28.3,38.8,68,0],"x":473,"y":365,"b":[[392,264,535,452]],"m":1,"g":"breaker","p":[
+  {"id":"new","k":1,"e":2,"s":"panel-upgrade-100a-to-200a","n":["Replace the panel","Cambiar el panel","Заменить щиток"],"i":"swap","at":[485,419]},
   {"id":"hot","s":"sparking-outlet-or-burning-smell","n":["Hot, sparking or buzzing","Se calienta, echa chispas o zumba","Греется, искрит или гудит"],"i":"bolt","at":[485,320],"fx":"spark","d":"elec"},
   {"id":"trips","s":"troubleshooting-tripping-breaker-partial-outage","n":["A breaker keeps tripping","Un breaker salta","Выбивает автомат"],"i":"power","at":[485,353],"fx":"spark","h":["Do not keep switching the breaker back on: the wiring may be overheating.","No vuelva a subir el breaker una y otra vez: el cableado puede estar calentándose.","Не включайте автомат снова и снова: проводка может греться."]},
   {"id":"partial","s":"troubleshooting-tripping-breaker-partial-outage","n":["Part of the house has no power","Parte de la casa sin luz","Часть дома без света"],"i":"power","at":[485,386]},
-  {"id":"line","s":"new-dedicated-circuit","n":["Add a circuit","Agregar un circuito","Добавить линию"],"i":"plus","at":[485,287]},
-  {"id":"new","e":2,"s":"panel-upgrade-100a-to-200a","n":["Replace the panel","Cambiar el panel","Заменить щиток"],"i":"swap","at":[485,419]}
+  {"id":"line","k":2,"s":"new-dedicated-circuit","n":["Add a circuit","Agregar un circuito","Добавить линию"],"i":"plus","at":[485,287]}
  ]},
  {"id":"smoke","n":["Smoke detector","Detector de humo","Датчик дыма"],"w":[["Smoke detector","Detector de humo","Датчик дыма"],49.7,7.3,-19,22],"x":831,"y":69,"b":[[776,15,891,111]],"m":1,"p":[
+  {"id":"new","k":1,"s":"hardwired-smoke-and-co-detectors","n":["Install or replace a detector","Instalar o cambiar el detector","Установить или заменить датчик"],"i":"swap"},
   {"id":"beep","s":"battery-smoke-detector-replacement","n":["Beeps now and then","Pita de vez en cuando","Время от времени пищит"],"i":"sound","h":["One short beep a minute usually means a low battery.","Un pitido corto por minuto suele indicar batería baja.","Короткий писк раз в минуту обычно значит, что села батарейка."]},
-  {"id":"battery","s":"battery-smoke-detector-replacement","n":["Replace the battery","Cambiar la batería","Заменить батарею"],"i":"swap"},
-  {"id":"new","s":"hardwired-smoke-and-co-detectors","n":["Install or replace a detector","Instalar o cambiar el detector","Установить или заменить датчик"],"i":"swap"}
+  {"id":"battery","k":2,"s":"battery-smoke-detector-replacement","n":["Replace the battery","Cambiar la batería","Заменить батарею"],"i":"swap"}
  ]},
  {"id":"switch","n":["Light switch","Interruptor","Выключатель"],"x":1119,"y":446,"b":[[1094,415,1153,471]],"g":"breaker","p":[
+  {"id":"new","k":1,"s":"light-switch-or-dimmer-replacement","n":["Replace the switch","Cambiar el interruptor","Заменить выключатель"],"i":"swap"},
   {"id":"spark","s":"sparking-outlet-or-burning-smell","n":["Sparks or gets hot","Echa chispas o se calienta","Искрит или греется"],"i":"bolt","fx":"spark","d":"elec"},
   {"id":"dead","s":"light-switch-or-dimmer-replacement","n":["Does not work","No funciona","Не работает"],"i":"power"},
   {"id":"stuck","s":"light-switch-or-dimmer-replacement","n":["Switch sticks","Se atora","Клавиша заедает"],"i":"door"},
-  {"id":"dimmer","s":"light-switch-or-dimmer-replacement","n":["Install a dimmer","Instalar un regulador de luz","Установить диммер"],"i":"plus"},
-  {"id":"smart","s":"smart-switch-installation","n":["Install a smart switch","Instalar un interruptor inteligente","Поставить умный выключатель"],"i":"plus"}
+  {"id":"dimmer","k":2,"s":"light-switch-or-dimmer-replacement","n":["Install a dimmer","Instalar un regulador de luz","Установить диммер"],"i":"plus"},
+  {"id":"smart","k":2,"s":"smart-switch-installation","n":["Install a smart switch","Instalar un interruptor inteligente","Поставить умный выключатель"],"i":"plus"}
  ]},
  {"id":"lighting","n":["Ceiling lights","Luces del techo","Свет на потолке"],"x":294,"y":44,"b":[[223,0,364,95],[917,0,1054,90]],"p":[
+  {"id":"new","k":1,"s":"light-fixture-replacement","n":["Replace the lights","Cambiar las lámparas","Заменить светильники"],"i":"plus"},
   {"id":"flicker","s":"electrical-diagnostic-visit","n":["Lights flicker","La luz parpadea","Свет мигает"],"i":"power","fx":"spark"},
   {"id":"dead","s":"electrical-diagnostic-visit","n":["Lights do not turn on","La luz no enciende","Свет не включается"],"i":"power"},
-  {"id":"new","s":"light-fixture-replacement","n":["Replace the lights","Cambiar las lámparas","Заменить светильники"],"i":"plus"},
-  {"id":"add","s":"recessed-lighting","n":["Add recessed lights","Poner luces empotradas","Добавить точечные светильники"],"i":"plus"}
+  {"id":"add","k":2,"s":"recessed-lighting","n":["Add recessed lights","Poner luces empotradas","Добавить точечные светильники"],"i":"plus"}
  ]},
  {"id":"wall","n":["Wall","Pared","Стена"],"x":407,"y":550,"b":[[287,461,584,647],[283,124,583,254]],"p":[
-  {"id":"hole","s":"drywall-patch-and-repair","n":["Patch a hole","Tapar un agujero","Заделать дыру"],"i":"crack"},
-  {"id":"crack","s":"drywall-patch-and-repair","n":["Fix a crack","Reparar una grieta","Убрать трещину"],"i":"crack"},
-  {"id":"board","s":"drywall-patch-and-repair","n":["Replace damaged drywall","Cambiar drywall dañado","Заменить повреждённый гипсокартон"],"i":"swap"},
-  {"id":"paint","s":"paint-touch-up-one-wall-or-room","n":["Paint the wall","Pintar la pared","Покрасить стену"],"i":"paint"}
+  {"id":"hole","k":2,"s":"drywall-patch-and-repair","n":["Patch a hole","Tapar un agujero","Заделать дыру"],"i":"crack"},
+  {"id":"crack","k":2,"s":"drywall-patch-and-repair","n":["Fix a crack","Reparar una grieta","Убрать трещину"],"i":"crack"},
+  {"id":"board","k":2,"s":"drywall-patch-and-repair","n":["Replace damaged drywall","Cambiar drywall dañado","Заменить повреждённый гипсокартон"],"i":"swap"},
+  {"id":"paint","k":2,"s":"paint-touch-up-one-wall-or-room","n":["Paint the wall","Pintar la pared","Покрасить стену"],"i":"paint"}
  ]},
  {"id":"bookcase","n":["Bookcase","Librero","Стеллаж"],"x":126,"y":433,"b":[[1,249,277,635]],"p":[
-  {"id":"build","s":"furniture-assembly","n":["Assemble a bookcase","Armar un librero","Собрать стеллаж"],"i":"wrench"},
-  {"id":"anchor","e":2,"s":"shelves-installation","n":["Anchor it to the wall","Fijarlo a la pared","Прикрепить к стене"],"i":"wrench"},
-  {"id":"sag","e":2,"s":"shelves-installation","n":["Replace a sagging shelf","Cambiar una repisa vencida","Заменить прогнувшуюся полку"],"i":"swap"},
-  {"id":"add","s":"shelves-installation","n":["Add shelves","Agregar repisas","Добавить полки"],"i":"plus"}
+  {"id":"build","k":2,"s":"furniture-assembly","n":["Assemble a bookcase","Armar un librero","Собрать стеллаж"],"i":"wrench"},
+  {"id":"anchor","k":2,"e":2,"s":"shelves-installation","n":["Anchor it to the wall","Fijarlo a la pared","Прикрепить к стене"],"i":"wrench"},
+  {"id":"sag","k":2,"e":2,"s":"shelves-installation","n":["Replace a sagging shelf","Cambiar una repisa vencida","Заменить прогнувшуюся полку"],"i":"swap"},
+  {"id":"add","k":2,"s":"shelves-installation","n":["Add shelves","Agregar repisas","Добавить полки"],"i":"plus"}
  ]},
  {"id":"floor","n":["Floor","Piso","Пол"],"x":685,"y":761,"b":[[491,713,1133,818]],"p":[
+  {"id":"new","k":1,"s":"flooring-installation-per-room","n":["Install a new floor","Poner piso nuevo","Постелить новый пол"],"i":"swap"},
   {"id":"squeak","s":"squeaky-floor-fix","n":["Squeaks","Rechina","Скрипит"],"i":"sound"},
   {"id":"swollen","s":"leak-detection","n":["Swollen from water","Se hinchó por agua","Вздулся от воды"],"i":"crack","h":["Swollen floor usually means water underneath: find the leak before you change the floor.","Un piso hinchado suele tener agua debajo: primero busque la fuga y después cambie el piso.","Обычно под вздувшимся полом вода: сначала найдите течь, потом меняйте пол."]},
-  {"id":"loose","e":1,"s":"flooring-installation-per-room","n":["Boards are loose or cracked","Tablas sueltas o rotas","Доски отошли или треснули"],"i":"crack"},
-  {"id":"new","s":"flooring-installation-per-room","n":["Install a new floor","Poner piso nuevo","Постелить новый пол"],"i":"swap"}
+  {"id":"loose","e":1,"s":"flooring-installation-per-room","n":["Boards are loose or cracked","Tablas sueltas o rotas","Доски отошли или треснули"],"i":"crack"}
  ]},
  {"id":"baseboards","n":["Baseboards","Zócalos","Плинтусы"],"x":524,"y":696,"b":[[456,668,599,710]],"p":[
-  {"id":"loose","s":"baseboard-and-trim-repair","n":["Fix a loose baseboard","Fijar un zócalo suelto","Закрепить отошедший плинтус"],"i":"wrench"},
-  {"id":"part","s":"baseboard-and-trim-repair","n":["Replace a damaged piece","Cambiar un tramo dañado","Заменить повреждённый кусок"],"i":"swap"},
-  {"id":"new","e":2,"s":"baseboard-and-trim-repair","n":["Install baseboards","Instalar zócalos","Установить плинтусы"],"i":"plus"},
-  {"id":"paint","s":"paint-touch-up-one-wall-or-room","n":["Paint the baseboards","Pintar los zócalos","Покрасить плинтусы"],"i":"paint"}
+  {"id":"loose","k":2,"s":"baseboard-and-trim-repair","n":["Fix a loose baseboard","Fijar un zócalo suelto","Закрепить отошедший плинтус"],"i":"wrench"},
+  {"id":"part","k":2,"s":"baseboard-and-trim-repair","n":["Replace a damaged piece","Cambiar un tramo dañado","Заменить повреждённый кусок"],"i":"swap"},
+  {"id":"new","k":2,"e":2,"s":"baseboard-and-trim-repair","n":["Install baseboards","Instalar zócalos","Установить плинтусы"],"i":"plus"},
+  {"id":"paint","k":2,"s":"paint-touch-up-one-wall-or-room","n":["Paint the baseboards","Pintar los zócalos","Покрасить плинтусы"],"i":"paint"}
  ]}
 ]},
 {"id":"garage","n":["Garage","Garaje","Гараж"],"z":[
  {"id":"heater","n":["Water heater","Calentador de agua","Водонагреватель"],"w":[["Water heater","Calentador","Водонагреватель"],87.2,51,-40,-23],"x":1458,"y":450,"b":[[1379,300,1545,690],[1552,136,1620,250],[1362,655,1560,778],[1545,560,1600,650]],"m":1,"cu":{"n":"heater","a":1.4,"x":868.14,"y":109.14,"d":"open","v":{"open":[776,644,888,718],"off":[776,644,888,718]}},"o":[1225.3,114.9,1653.9,762.7],"q":[1448,618,1508,664],"g":"heater","p":[
+  {"id":"tank","k":1,"s":"tank-water-heater-replacement","n":["Replace the water heater","Cambiar el calentador","Заменить водонагреватель"],"i":"swap","at":[1395,500],"l":1},
+  {"id":"tankless","k":1,"s":"tankless-water-heater-installation","n":["Install a tankless heater","Instalar uno sin tanque","Поставить проточный (tankless)"],"i":"plus","at":[1535.3,433.4]},
+  {"id":"gas","s":"gas-leak-detection-and-repair","n":["Smells like gas","Huele a gas","Пахнет газом"],"i":"gas","at":[1282.4,444.9],"l":1,"d":"gas"},
   {"id":"cold","s":"water-heater-repair","n":["No hot water","No hay agua caliente","Нет горячей воды"],"i":"cold","at":[1385.3,330.6],"l":1,"cv":"off","h":["On a gas tank heater the pilot light often goes out.","En un calentador de gas con tanque es común que se apague el piloto.","У газового бака часто гаснет запальник."]},
   {"id":"little","s":"water-heater-repair","n":["Not enough hot water","Sale poca agua caliente","Мало горячей воды"],"i":"cold","at":[1535.3,392]},
   {"id":"under","s":"water-heater-repair","n":["Water under the tank","Agua debajo del tanque","Вода под баком"],"i":"drop","at":[1439.6,680.6],"v":[1225.3,509.1,1711,777],"w":[1511,636.3,744.9],"fx":"water","l":1,"d":"water"},
-  {"id":"gas","s":"gas-leak-detection-and-repair","n":["Smells like gas","Huele a gas","Пахнет газом"],"i":"gas","at":[1282.4,444.9],"l":1,"d":"gas"},
-  {"id":"tank","s":"tank-water-heater-replacement","n":["Replace the water heater","Cambiar el calentador","Заменить водонагреватель"],"i":"swap","at":[1535.3,433.4]},
-  {"id":"tankless","s":"tankless-water-heater-installation","n":["Install a tankless heater","Instalar uno sin tanque","Поставить проточный (tankless)"],"i":"plus","at":[1535.3,433.4]},
   {"id":"pilot","s":"water-heater-repair","n":["Pilot light goes out","Se apaga el piloto","Гаснет запальник"],"i":"flame","at":[1483.9,596.3],"v":[1325.3,509.1,1611,652],"cv":"off","h":["Often it is the thermocouple, which is replaced separately.","Muchas veces es el termopar, que se cambia aparte.","Часто виновата термопара, её меняют отдельно."]},
   {"id":"tp","s":"water-heater-repair","n":["Side valve drips","Gotea la válvula lateral","Капает клапан сбоку"],"i":"drop","at":[1614.6,673.4],"v":[1411,302,1753.9,766.3],"w":[1614.6,680.6,737.7],"fx":"water","h":["This is the safety valve (T&P). Do not plug the pipe: the valve keeps the tank from bursting.","Es la válvula de seguridad (T&P). No tape el tubo: la válvula evita que el tanque explote.","Это предохранительный клапан (T&P). Не глушите трубу: клапан защищает бак от взрыва."]},
   {"id":"noise","s":"water-heater-repair","n":["Rumbles or knocks","Hace ruido o golpea","Шумит, стучит"],"i":"sound","at":[1535.3,529.1],"fx":"sound","h":["Usually it is sediment at the bottom of the tank. Flushing helps.","Casi siempre es sedimento en el fondo del tanque. Ayuda lavarlo por dentro.","Обычно это осадок на дне бака, помогает промывка."]},
   {"id":"rust","s":"water-heater-repair","n":["Rusty water","Agua oxidada","Ржавая вода"],"i":"rust","at":[1535.3,480.6],"h":["Only the hot water is rusty: usually it is the tank. The cold water too: it is the pipes.","Si solo la caliente sale oxidada, suele ser el tanque. Si también la fría, son las tuberías.","Ржавая только горячая: дело обычно в баке. Ржавая и холодная: в трубах."]},
-  {"id":"flush","e":2,"s":"water-heater-repair","n":["Flush the tank","Limpiar el sedimento del tanque","Промыть бак от осадка"],"i":"clean","at":[1383.9,586.3],"v":[1296.7,509.1,1582.4,652],"l":1},
-  {"id":"expansion","s":"expansion-tank-installation","n":["Install an expansion tank","Instalar tanque de expansión","Поставить расширительный бак"],"i":"swap","at":[1585.3,279.1],"v":[1411,116.3,1725.3,344.9],"h":["Needed when a pressure regulator stands where water enters the house: heated water has nowhere to expand.","Hace falta si hay un regulador de presión en la entrada de agua: el agua al calentarse no tiene adónde expandirse.","Он нужен, если на входе в дом стоит регулятор давления: воде при нагреве некуда расширяться."]},
-  {"id":"pump","s":"hot-water-recirculation-pump","n":["Install a recirculation pump","Instalar bomba de recirculación","Поставить насос рециркуляции"],"i":"plus","at":[1401,177.7],"v":[1268.1,116.3,1582.4,344.9],"l":1,"h":["Hot water comes at once: no waiting and no cold water down the drain.","El agua caliente sale enseguida, sin esperar ni tirar agua fría.","Горячая вода идёт сразу, не нужно ждать и сливать холодную."]},
-  {"id":"seismic","s":"seismic-gas-shut-off-valve","n":["Earthquake gas valve","Válvula sísmica de gas","Сейсмический клапан на газ"],"i":"plus","at":[1251,386.3],"v":[1139.6,323.4,1439.6,609.1],"l":1,"h":["It shuts off the gas by itself in a strong earthquake.","Corta el gas solo en un terremoto fuerte.","Сам перекроет газ при сильном землетрясении."]}
+  {"id":"flush","k":2,"e":2,"s":"water-heater-repair","n":["Flush the tank","Limpiar el sedimento del tanque","Промыть бак от осадка"],"i":"clean","at":[1383.9,586.3],"v":[1296.7,509.1,1582.4,652],"l":1},
+  {"id":"expansion","k":2,"s":"expansion-tank-installation","n":["Install an expansion tank","Instalar tanque de expansión","Поставить расширительный бак"],"i":"swap","at":[1585.3,279.1],"v":[1411,116.3,1725.3,344.9],"h":["Needed when a pressure regulator stands where water enters the house: heated water has nowhere to expand.","Hace falta si hay un regulador de presión en la entrada de agua: el agua al calentarse no tiene adónde expandirse.","Он нужен, если на входе в дом стоит регулятор давления: воде при нагреве некуда расширяться."]},
+  {"id":"pump","k":2,"s":"hot-water-recirculation-pump","n":["Install a recirculation pump","Instalar bomba de recirculación","Поставить насос рециркуляции"],"i":"plus","at":[1401,177.7],"v":[1268.1,116.3,1582.4,344.9],"l":1,"h":["Hot water comes at once: no waiting and no cold water down the drain.","El agua caliente sale enseguida, sin esperar ni tirar agua fría.","Горячая вода идёт сразу, не нужно ждать и сливать холодную."]},
+  {"id":"seismic","k":2,"s":"seismic-gas-shut-off-valve","n":["Earthquake gas valve","Válvula sísmica de gas","Сейсмический клапан на газ"],"i":"plus","at":[1251,386.3],"v":[1139.6,323.4,1439.6,609.1],"l":1,"h":["It shuts off the gas by itself in a strong earthquake.","Corta el gas solo en un terremoto fuerte.","Сам перекроет газ при сильном землетрясении."]}
  ]},
  {"id":"pipes","n":["Pipes and valves","Tuberías y llaves","Трубы и краны"],"x":1409,"y":214,"b":[[1362,160,1422,302],[1503,124,1546,302],[1340,306,1366,712]],"o":[1318,110,1640,330],"g":"main","p":[
   {"id":"burst","s":"burst-pipe-emergency","n":["Pipe burst","Se reventó un tubo","Прорвало трубу"],"i":"drop","at":[1409,226],"v":[1310,140,1520,330],"w":[1409,226,470],"fx":"burst","l":1,"d":"water"},
   {"id":"leak","s":"pipe-leak-repair","n":["A joint leaks","Gotea una unión","Подтекает соединение"],"i":"drop","at":[1518,246],"v":[1440,130,1620,320],"w":[1514,256,300],"fx":"water"},
   {"id":"knock","s":"plumbing-diagnostic-visit","n":["Pipes knock","Las tuberías golpean","Стучит в трубах"],"i":"sound","at":[1390,170],"fx":"sound","l":1,"h":["Usually it is water hammer: a pro adds an arrestor or a pressure regulator.","Suele ser golpe de ariete: se pone un amortiguador o un regulador de presión.","Обычно это гидроудар: ставят гаситель или регулятор давления."]},
-  {"id":"valve","s":"shut-off-valve-replacement","n":["Replace a shut-off valve","Cambiar una llave de paso","Заменить запорный кран"],"i":"swap","at":[1526,186],"v":[1440,130,1620,320]},
-  {"id":"piece","e":2,"s":"pipe-leak-repair","n":["Replace a section of pipe","Cambiar un tramo de tubería","Заменить кусок трубы"],"i":"swap","at":[1409,280],"l":1}
+  {"id":"valve","k":2,"s":"shut-off-valve-replacement","n":["Replace a shut-off valve","Cambiar una llave de paso","Заменить запорный кран"],"i":"swap","at":[1526,186],"v":[1440,130,1620,320]},
+  {"id":"piece","k":2,"e":2,"s":"pipe-leak-repair","n":["Replace a section of pipe","Cambiar un tramo de tubería","Заменить кусок трубы"],"i":"swap","at":[1409,280],"l":1}
  ]},
  {"id":"washer","n":["Washer","Lavadora","Стиральная машина"],"w":[["Washer","Lavadora","Стиральная"],54.7,68,30,24],"na":1,"x":914,"y":640,"b":[[811,502,1021,772],[716,398,796,466]],"m":1,"o":[706,392,1026,780],"q":[758,538,1010,738],"g":"washer","p":[
+  {"id":"new","k":1,"s":"washing-machine-hookup","n":["Hook up or replace","Conectar o cambiar","Подключить или заменить"],"i":"swap","at":[752,406],"v":[700,380,840,620],"l":1},
   {"id":"leak","e":2,"s":"washing-machine-hookup","n":["Leaks on the floor","Gotea al piso","Течёт на пол"],"i":"drop","at":[870,742],"v":[740,560,1060,810],"w":[880,716,768],"fx":"water","l":1,"d":"water"},
   {"id":"hose","e":2,"s":"washing-machine-hookup","n":["Hose or valve leaks","Gotea la manguera o la llave","Течёт шланг или кран"],"i":"drop","at":[771,462],"v":[690,380,850,620],"w":[776,520,756],"fx":"water","l":1},
-  {"id":"drain","s":"sink-tub-or-shower-drain-clearing","n":["Does not drain","No desagua","Не сливает воду"],"i":"clog","at":[912,690],"h":["First clean the pump filter at the bottom, behind a small door. If water comes back up from the wall pipe, the drain is clogged.","Primero limpie el filtro de la bomba, abajo, detrás de una puertita. Si el agua regresa por el tubo de la pared, está tapado el desagüe.","Сначала прочистите фильтр насоса внизу, за маленькой дверцей. Если вода поднимается из трубы в стене, забит слив."]},
-  {"id":"new","s":"washing-machine-hookup","n":["Hook up or replace","Conectar o cambiar","Подключить или заменить"],"i":"swap","at":[752,406],"v":[700,380,840,620],"l":1}
+  {"id":"drain","s":"sink-tub-or-shower-drain-clearing","n":["Does not drain","No desagua","Не сливает воду"],"i":"clog","at":[912,690],"h":["First clean the pump filter at the bottom, behind a small door. If water comes back up from the wall pipe, the drain is clogged.","Primero limpie el filtro de la bomba, abajo, detrás de una puertita. Si el agua regresa por el tubo de la pared, está tapado el desagüe.","Сначала прочистите фильтр насоса внизу, за маленькой дверцей. Если вода поднимается из трубы в стене, забит слив."]}
  ]},
  {"id":"dryer","n":["Dryer","Secadora","Сушилка"],"w":[["Dryer","Secadora","Сушилка"],54.7,39.5,-42,10],"na":1,"x":914,"y":372,"b":[[811,238,1019,500]],"m":1,"o":[800,226,1096,508],"q":[820,260,1096,472],"p":[
-  {"id":"slow","e":2,"s":"small-repairs-hourly","n":["Takes too long to dry","Tarda mucho en secar","Долго сушит"],"i":"wrench","at":[860,336],"l":1,"h":["The vent duct is often clogged. Lint in it can catch fire: clean it once a year.","Muchas veces está tapado el ducto. La pelusa puede incendiarse: límpielo una vez al año.","Часто забита вытяжная труба. Пух в ней может загореться, чистить её нужно раз в год."]},
-  {"id":"vent","e":2,"s":"small-repairs-hourly","n":["Clean the vent duct","Limpiar el ducto","Прочистить вытяжную трубу"],"i":"clean","at":[830,272],"l":1,"h":["The vent duct is often clogged. Lint in it can catch fire: clean it once a year.","Muchas veces está tapado el ducto. La pelusa puede incendiarse: límpielo una vez al año.","Часто забита вытяжная труба. Пух в ней может загореться, чистить её нужно раз в год."]},
+  {"id":"gas","k":1,"s":"gas-appliance-hookup-range-dryer","n":["Connect a gas dryer","Conectar una secadora de gas","Подключить газовую сушилку"],"i":"flame","at":[850,476],"l":1},
+  {"id":"electric","k":1,"s":"240v-appliance-circuit-range-dryer-oven","n":["Connect an electric dryer","Conectar una secadora eléctrica","Подключить электрическую сушилку"],"i":"plus"},
   {"id":"burn","s":"sparking-outlet-or-burning-smell","n":["Smells burnt","Huele a quemado","Пахнет гарью"],"i":"bolt","at":[930,300],"fx":"smell","d":"elec"},
-  {"id":"gas","s":"gas-appliance-hookup-range-dryer","n":["Connect a gas dryer","Conectar una secadora de gas","Подключить газовую сушилку"],"i":"flame","at":[850,476],"l":1},
-  {"id":"electric","s":"240v-appliance-circuit-range-dryer-oven","n":["Connect an electric dryer","Conectar una secadora eléctrica","Подключить электрическую сушилку"],"i":"plus"}
+  {"id":"slow","e":2,"s":"small-repairs-hourly","n":["Takes too long to dry","Tarda mucho en secar","Долго сушит"],"i":"wrench","at":[860,336],"l":1,"h":["The vent duct is often clogged. Lint in it can catch fire: clean it once a year.","Muchas veces está tapado el ducto. La pelusa puede incendiarse: límpielo una vez al año.","Часто забита вытяжная труба. Пух в ней может загореться, чистить её нужно раз в год."]},
+  {"id":"vent","k":2,"e":2,"s":"small-repairs-hourly","n":["Clean the vent duct","Limpiar el ducto","Прочистить вытяжную трубу"],"i":"clean","at":[830,272],"l":1,"h":["The vent duct is often clogged. Lint in it can catch fire: clean it once a year.","Muchas veces está tapado el ducto. La pelusa puede incendiarse: límpielo una vez al año.","Часто забита вытяжная труба. Пух в ней может загореться, чистить её нужно раз в год."]}
  ]},
  {"id":"softener","n":["Water softener","Suavizador de agua","Умягчитель воды"],"w":[["Softener","Suavizador","Умягчитель"],67,59.5,54,6],"x":1120,"y":468,"b":[[1083,280,1166,770],[1170,510,1300,770]],"m":1,"cu":{"n":"softener","a":1.73,"x":663.73,"y":246.03,"d":"","v":{"filter":[396,30,634,604]}},"o":[773.6,254.1,1380.5,780.7],"q":[1166,502,1308,558],"g":"bypass","p":[
+  {"id":"new","k":1,"s":"water-filtration-or-softener-installation","n":["Install or replace","Instalar o cambiar","Установить или заменить"],"i":"swap","at":[1292.6,685.3]},
   {"id":"hard","s":"plumbing-diagnostic-visit","n":["Water is still hard","El agua sigue dura","Вода остаётся жёсткой"],"i":"hard","at":[1089.2,500.4],"l":1,"h":["Check the salt first: without it the water is not softened.","Revise primero la sal: sin ella el agua no se suaviza.","Сначала проверьте соль: без неё вода не смягчается."]},
   {"id":"salt","s":"plumbing-diagnostic-visit","n":["Salt level does not drop","La sal no baja","Соль не убывает"],"i":"salt","at":[1292.6,587.1],"v":[1137.7,465.7,1357.4,639.1],"h":["Often the salt has crusted over on top, with empty space under it. Break the crust with a broom handle, but do not hit the walls of the tank.","Muchas veces la sal formó una costra arriba y abajo está vacío. Rómpala con el palo de una escoba, sin golpear las paredes del tanque.","Часто соль слежалась сверху коркой, а под ней пусто. Разбейте корку ручкой швабры, по стенкам бака не стучите."]},
   {"id":"leak","s":"pipe-leak-repair","n":["A joint leaks","Gotea una unión","Подтекает соединение"],"i":"drop","at":[1168.9,345.5],"v":[1033.7,280.7,1288,442.6],"w":[1167.8,354.7,419.4],"fx":"water"},
   {"id":"body","s":"plumbing-diagnostic-visit","n":["The tank leaks","Gotea el tanque","Подтекает корпус"],"i":"drop","at":[1092.6,737.4],"v":[975.9,616,1311.1,786.5],"w":[1103,735.1,770.9],"fx":"water","l":1},
   {"id":"drains","s":"plumbing-diagnostic-visit","n":["Water keeps running to the drain","El agua se va al desagüe sin parar","Вода постоянно уходит в слив"],"i":"clog","at":[1098.4,380.1],"v":[1033.7,280.7,1241.8,436.8],"l":1},
-  {"id":"service","s":"plumbing-diagnostic-visit","n":["Check and service it","Revisión y servicio","Проверить и обслужить"],"i":"wrench","at":[1155.1,382.5],"v":[1033.7,280.7,1241.8,436.8],"h":["The pro checks the salt and the settings, washes the salt tank, cleans the injector and looks over the connections. It is needed every 6 to 12 months.","El profesional revisa la sal y el ajuste, lava el tanque de sal, limpia el inyector y revisa las uniones. Hace falta cada 6 a 12 meses.","Мастер проверит соль и настройки, промоет солевой бак, прочистит инжектор и осмотрит соединения. Это нужно раз в 6–12 месяцев."]},
-  {"id":"filter","s":"water-filtration-or-softener-installation","n":["Add a filter before it","Poner un filtro antes","Поставить фильтр перед ним"],"i":"plus","at":[960.8,308.5],"v":[837.1,251.8,1218.6,604.4],"l":1,"cv":"filter","h":["It catches sand and rust before the softener. The cartridge is changed every 3 to 6 months.","Detiene la arena y el óxido antes del suavizador. El cartucho se cambia cada 3 a 6 meses.","Он задерживает песок и ржавчину до умягчителя. Картридж меняют раз в 3–6 месяцев."]},
-  {"id":"new","s":"water-filtration-or-softener-installation","n":["Install or replace","Instalar o cambiar","Установить или заменить"],"i":"swap","at":[1292.6,685.3]}
+  {"id":"service","k":2,"s":"plumbing-diagnostic-visit","n":["Check and service it","Revisión y servicio","Проверить и обслужить"],"i":"wrench","at":[1155.1,382.5],"v":[1033.7,280.7,1241.8,436.8],"h":["The pro checks the salt and the settings, washes the salt tank, cleans the injector and looks over the connections. It is needed every 6 to 12 months.","El profesional revisa la sal y el ajuste, lava el tanque de sal, limpia el inyector y revisa las uniones. Hace falta cada 6 a 12 meses.","Мастер проверит соль и настройки, промоет солевой бак, прочистит инжектор и осмотрит соединения. Это нужно раз в 6–12 месяцев."]},
+  {"id":"filter","k":2,"s":"water-filtration-or-softener-installation","n":["Add a filter before it","Poner un filtro antes","Поставить фильтр перед ним"],"i":"plus","at":[960.8,308.5],"v":[837.1,251.8,1218.6,604.4],"l":1,"cv":"filter","h":["It catches sand and rust before the softener. The cartridge is changed every 3 to 6 months.","Detiene la arena y el óxido antes del suavizador. El cartucho se cambia cada 3 a 6 meses.","Он задерживает песок и ржавчину до умягчителя. Картридж меняют раз в 3–6 месяцев."]}
  ]},
  {"id":"utilitySink","n":["Garage sink","Fregadero del garaje","Раковина в гараже"],"w":[["Sink","Fregadero","Раковина"],39.8,59.5,-12,22],"x":677,"y":559,"b":[[524,376,750,778]],"m":1,"o":[518,370,758,790],"g":"sinkG","p":[
+  {"id":"faucet","k":1,"s":"faucet-replacement","n":["Replace the faucet","Cambiar el grifo","Заменить кран"],"i":"swap","at":[676,470],"v":[560,370,740,540]},
   {"id":"drip","e":1,"s":"faucet-replacement","n":["Faucet drips","El grifo gotea","Капает кран"],"i":"drop","at":[630,438],"v":[560,370,740,540],"w":[630,442,508],"fx":"water","l":1},
   {"id":"clog","s":"sink-tub-or-shower-drain-clearing","n":["Clogged, water does not drain","Tapado, el agua no baja","Засор, вода не уходит"],"i":"clog","at":[560,512],"l":1,"h":["Do not pour drain cleaner: it damages pipes and is dangerous for the pro.","No use destapacaños químico: daña las tuberías y es peligroso para el profesional.","Не лейте химию от засоров: она портит трубы и опасна для мастера."]},
   {"id":"under","s":"under-sink-leak-repair","n":["Leaks under the sink","Gotea por abajo","Течёт под раковиной"],"i":"drop","at":[640,690],"v":[520,590,770,810],"w":[645,698,772],"fx":"water","l":1,"d":"water"},
-  {"id":"faucet","s":"faucet-replacement","n":["Replace the faucet","Cambiar el grifo","Заменить кран"],"i":"swap","at":[676,470],"v":[560,370,740,540]},
-  {"id":"trap","e":2,"s":"under-sink-leak-repair","n":["Replace the drain trap","Cambiar el sifón","Заменить сифон"],"i":"swap","at":[660,662],"v":[580,600,720,730]},
-  {"id":"sink","e":2,"s":"kitchen-sink-installation","n":["Replace the sink","Cambiar el fregadero","Заменить раковину"],"i":"swap","at":[716,570]}
+  {"id":"trap","k":2,"e":2,"s":"under-sink-leak-repair","n":["Replace the drain trap","Cambiar el sifón","Заменить сифон"],"i":"swap","at":[660,662],"v":[580,600,720,730]},
+  {"id":"sink","k":2,"e":2,"s":"kitchen-sink-installation","n":["Replace the sink","Cambiar el fregadero","Заменить раковину"],"i":"swap","at":[716,570]}
  ]},
  {"id":"panel","n":["Breaker panel","Panel de breakers","Электрощиток"],"w":[["Breaker panel","Panel eléctrico","Щиток"],14.4,39.9,16,-46],"x":240,"y":375,"b":[[161,262,317,542]],"m":1,"g":"breaker","p":[
+  {"id":"new","k":1,"e":2,"s":"panel-upgrade-100a-to-200a","n":["Replace the panel","Cambiar el panel","Заменить щиток"],"i":"swap","at":[262,480]},
   {"id":"hot","s":"sparking-outlet-or-burning-smell","n":["Hot, sparking or buzzing","Se calienta, echa chispas o zumba","Греется, искрит или гудит"],"i":"bolt","at":[262,335],"fx":"spark","d":"elec"},
   {"id":"trips","s":"troubleshooting-tripping-breaker-partial-outage","n":["A breaker keeps tripping","Un breaker salta","Выбивает автомат"],"i":"power","at":[262,382],"fx":"spark","h":["Do not keep switching the breaker back on: the wiring may be overheating.","No vuelva a subir el breaker una y otra vez: el cableado puede estar calentándose.","Не включайте автомат снова и снова: проводка может греться."]},
   {"id":"partial","s":"troubleshooting-tripping-breaker-partial-outage","n":["Part of the house has no power","Parte de la casa sin luz","Часть дома без света"],"i":"power","at":[262,430]},
-  {"id":"line","s":"new-dedicated-circuit","n":["Add a circuit","Agregar un circuito","Добавить линию"],"i":"plus","at":[262,288]},
-  {"id":"new","e":2,"s":"panel-upgrade-100a-to-200a","n":["Replace the panel","Cambiar el panel","Заменить щиток"],"i":"swap","at":[262,480]}
+  {"id":"line","k":2,"s":"new-dedicated-circuit","n":["Add a circuit","Agregar un circuito","Добавить линию"],"i":"plus","at":[262,288]}
  ]},
  {"id":"ev","n":["EV charger","Cargador de auto","Зарядка для машины"],"w":[["EV charger","Cargador","Зарядка"],28.2,42.5,28,-23],"x":471,"y":397,"b":[[373,350,519,636]],"m":1,"p":[
+  {"id":"new","k":1,"s":"level-2-ev-charger-installation","n":["Install a charger","Instalar un cargador","Установить зарядку"],"i":"plus"},
   {"id":"dead","s":"electrical-diagnostic-visit","n":["Does not start charging","No empieza a cargar","Зарядка не начинается"],"i":"power"},
   {"id":"stops","s":"electrical-diagnostic-visit","n":["Charging stops","La carga se corta","Зарядка прерывается"],"i":"power"},
-  {"id":"new","s":"level-2-ev-charger-installation","n":["Install a charger","Instalar un cargador","Установить зарядку"],"i":"plus"},
-  {"id":"panel","s":"ev-charger-with-panel-upgrade","n":["Charger and a new panel","Cargador y panel nuevo","Зарядка и новый щиток"],"i":"swap"}
+  {"id":"panel","k":2,"s":"ev-charger-with-panel-upgrade","n":["Charger and a new panel","Cargador y panel nuevo","Зарядка и новый щиток"],"i":"swap"}
  ]},
  {"id":"outlet","n":["Outlet","Enchufe","Розетка"],"x":347,"y":447,"b":[[318,388,370,487]],"g":"breaker","p":[
+  {"id":"new","k":1,"s":"outlet-replacement","n":["Replace the outlet","Cambiar el enchufe","Заменить розетку"],"i":"swap"},
   {"id":"spark","s":"sparking-outlet-or-burning-smell","n":["Sparks or smells burnt","Echa chispas o huele a quemado","Искрит или пахнет гарью"],"i":"bolt","fx":"spark","d":"elec"},
   {"id":"dead","s":"troubleshooting-tripping-breaker-partial-outage","n":["No power","No tiene corriente","Нет питания"],"i":"power"},
   {"id":"loose","e":1,"s":"outlet-replacement","n":["Loose in the wall","Está flojo","Шатается"],"i":"crack"},
   {"id":"reset","e":1,"s":"gfci-outlet-installation","n":["Reset button does not work","El botón Reset no funciona","Кнопка Reset не срабатывает"],"i":"power"},
-  {"id":"new","s":"outlet-replacement","n":["Replace the outlet","Cambiar el enchufe","Заменить розетку"],"i":"swap"},
-  {"id":"add","s":"new-outlet-new-wire-run","n":["Add an outlet","Agregar un enchufe","Добавить розетку"],"i":"plus"}
+  {"id":"add","k":2,"s":"new-outlet-new-wire-run","n":["Add an outlet","Agregar un enchufe","Добавить розетку"],"i":"plus"}
  ]},
  {"id":"vent","n":["Water heater vent","Tiro del calentador","Дымоход водонагревателя"],"x":1465,"y":135,"b":[[1425,63,1491,300]],"p":[
-  {"id":"draft","e":2,"s":"water-heater-repair","n":["Check the draft","Revisar el tiro","Проверить тягу"],"i":"wrench","h":["This pipe takes burnt gas out of the house. If the carbon monoxide alarm sounds, go outside and call 911.","Este tubo saca de la casa el gas quemado. Si suena la alarma de monóxido de carbono, salga y llame al 911.","Эта труба выводит сгоревший газ из дома. Если сработал датчик угарного газа, выйдите на улицу и звоните 911."]},
-  {"id":"part","e":2,"s":"water-heater-repair","n":["Replace a damaged piece","Cambiar un tramo dañado","Заменить повреждённый кусок"],"i":"swap","h":["This pipe takes burnt gas out of the house. If the carbon monoxide alarm sounds, go outside and call 911.","Este tubo saca de la casa el gas quemado. Si suena la alarma de monóxido de carbono, salga y llame al 911.","Эта труба выводит сгоревший газ из дома. Если сработал датчик угарного газа, выйдите на улицу и звоните 911."]}
+  {"id":"draft","k":2,"e":2,"s":"water-heater-repair","n":["Check the draft","Revisar el tiro","Проверить тягу"],"i":"wrench","h":["This pipe takes burnt gas out of the house. If the carbon monoxide alarm sounds, go outside and call 911.","Este tubo saca de la casa el gas quemado. Si suena la alarma de monóxido de carbono, salga y llame al 911.","Эта труба выводит сгоревший газ из дома. Если сработал датчик угарного газа, выйдите на улицу и звоните 911."]},
+  {"id":"part","k":2,"e":2,"s":"water-heater-repair","n":["Replace a damaged piece","Cambiar un tramo dañado","Заменить повреждённый кусок"],"i":"swap","h":["This pipe takes burnt gas out of the house. If the carbon monoxide alarm sounds, go outside and call 911.","Este tubo saca de la casa el gas quemado. Si suena la alarma de monóxido de carbono, salga y llame al 911.","Эта труба выводит сгоревший газ из дома. Если сработал датчик угарного газа, выйдите на улицу и звоните 911."]}
  ]},
  {"id":"lighting","n":["Ceiling lights","Luces del techo","Свет на потолке"],"x":901,"y":74,"b":[[685,25,1148,114]],"p":[
+  {"id":"new","k":1,"s":"light-fixture-replacement","n":["Replace the lights","Cambiar las lámparas","Заменить светильники"],"i":"plus"},
   {"id":"flicker","s":"electrical-diagnostic-visit","n":["Lights flicker","La luz parpadea","Свет мигает"],"i":"power","fx":"spark"},
   {"id":"dead","s":"electrical-diagnostic-visit","n":["Lights do not turn on","La luz no enciende","Свет не включается"],"i":"power"},
-  {"id":"new","s":"light-fixture-replacement","n":["Replace the lights","Cambiar las lámparas","Заменить светильники"],"i":"plus"},
-  {"id":"add","s":"recessed-lighting","n":["Add recessed lights","Poner luces empotradas","Добавить точечные светильники"],"i":"plus"}
+  {"id":"add","k":2,"s":"recessed-lighting","n":["Add recessed lights","Poner luces empotradas","Добавить точечные светильники"],"i":"plus"}
  ]},
  {"id":"garageWall","n":["Garage wall","Pared del garaje","Стена гаража"],"x":643,"y":216,"b":[[511,135,1088,307],[136,139,456,258],[1223,128,1342,504],[144,645,511,740]],"p":[
-  {"id":"hole","s":"drywall-patch-and-repair","n":["Patch a hole","Tapar un agujero","Заделать дыру"],"i":"crack"},
-  {"id":"crack","s":"drywall-patch-and-repair","n":["Fix a crack","Reparar una grieta","Убрать трещину"],"i":"crack"},
-  {"id":"board","s":"drywall-patch-and-repair","n":["Replace damaged drywall","Cambiar drywall dañado","Заменить повреждённый гипсокартон"],"i":"swap"},
-  {"id":"paint","s":"paint-touch-up-one-wall-or-room","n":["Paint the wall","Pintar la pared","Покрасить стену"],"i":"paint"}
+  {"id":"hole","k":2,"s":"drywall-patch-and-repair","n":["Patch a hole","Tapar un agujero","Заделать дыру"],"i":"crack"},
+  {"id":"crack","k":2,"s":"drywall-patch-and-repair","n":["Fix a crack","Reparar una grieta","Убрать трещину"],"i":"crack"},
+  {"id":"board","k":2,"s":"drywall-patch-and-repair","n":["Replace damaged drywall","Cambiar drywall dañado","Заменить повреждённый гипсокартон"],"i":"swap"},
+  {"id":"paint","k":2,"s":"paint-touch-up-one-wall-or-room","n":["Paint the wall","Pintar la pared","Покрасить стену"],"i":"paint"}
  ]},
  {"id":"garageFloor","n":["Garage floor","Piso del garaje","Пол гаража"],"x":556,"y":845,"b":[[8,792,850,941]],"p":[
-  {"id":"crack","e":2,"s":"small-repairs-hourly","n":["Fill cracks in the concrete","Rellenar grietas del concreto","Заделать трещины в бетоне"],"i":"crack"},
-  {"id":"wash","s":"pressure-washing","n":["Wash off oil stains","Quitar manchas de aceite","Отмыть масляные пятна"],"i":"clean"}
+  {"id":"crack","k":2,"e":2,"s":"small-repairs-hourly","n":["Fill cracks in the concrete","Rellenar grietas del concreto","Заделать трещины в бетоне"],"i":"crack"},
+  {"id":"wash","k":2,"s":"pressure-washing","n":["Wash off oil stains","Quitar manchas de aceite","Отмыть масляные пятна"],"i":"clean"}
  ]}
 ]}
 ],"guides":[

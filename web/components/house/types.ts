@@ -8,6 +8,7 @@ export type Problem = {
   fx?: 'water' | 'burst' | 'spark' | 'cold' | 'sound' | 'smell'; /** label to the left of the point */ l?: 1;
   /** drawing over the photo */ ov?: string; /** state of the close-up photo */ cv?: string;
   /** shown in the room, not in the close-up */ rm?: 1; rat?: [number, number]; d?: Danger;
+  /** 1: replaces or installs the thing itself, the first row; 2: other work; none: something is broken (rows.ts) */ k?: 1 | 2;
   /** the job is only the closest one of the catalog. 1: something is broken and the job is a replacement; 2: no such job in the list */ e?: 1 | 2;
 };
 /** A close-up photo that lies over the room: x, y and how many times smaller it is there. */

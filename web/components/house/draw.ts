@@ -22,9 +22,10 @@ const ICONS: Record<string, [string, string, string]> = {
   salt: [W, '#5b6b78', line('M4 13h6v6H4zM12 13h6v6h-6zM8 5h6v6H8z', 1.8)], hard: [W, '#5b6b78', line('M12 3l7 6-7 12L5 9zM5 9h14M9 9l3 12 3-12', 1.6)],
   pen: [W, DK, line('M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19z')], valve: [RD, W, line('M12 12v9M7 21h10M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0M12 3v5M5.5 6.500l3 3M18.500 6.500l-3 3', 2)],
 };
-export const iconHtml = (k: string, size = 22) => {
+/** `no`: the number of its row. A phone shows it instead of the drawing: the point in the picture has no room for a word. */
+export const iconHtml = (k: string, size = 22, no = 0) => {
   const [b, c, d] = ICONS[k] ?? ICONS.wrench;
-  return `<i class="hs-ic" style="background:${b};color:${c}"><svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${d}</svg></i>`;
+  return `<i class="hs-ic${no ? ' hs-no' : ''}" aria-hidden="true" style="background:${b};color:${c}"><svg viewBox="0 0 24 24" width="${size}" height="${size}">${d}</svg>${no ? `<em>${no}</em>` : ''}</i>`;
 };
 
 const ring = (x: number, y: number, r: number) => `<circle class="hs-ring" cx="${x}" cy="${y}" r="${r}"/>`;

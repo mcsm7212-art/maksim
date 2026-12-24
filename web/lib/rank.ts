@@ -4,18 +4,19 @@
  * who pays, who is online or who joined earlier. Pure and shared by the page and the tests.
  */
 import { showStars } from './levels';
-import type { Sort } from './discovery';
+import type { Sort } from './search-ui';
 
 export type Standing = { rating: number | null; reviewCount: number; counted?: number; /** the careful rating (0077): few reviews pull it to 4.2 */ rankScore?: number | null;
   /** The profile is new and NovaFides has not checked it yet. */ unchecked?: boolean };
 /** The average as the card shows it (4.46 is "4.5"), or null while there are too few reviews to show stars. */
 export const shownStars = (s: Standing): number | null => (showStars(s) ? Number(s.rating!.toFixed(1)) : null);
 /** The reputation, in four steps. 3: well rated (stars are shown, 4.5 or more). 2: checked, with no reviews yet or an
- *  average rating. 1: not checked by NovaFides yet, whatever the reviews say. 0: badly rated (under 4.0, or the very first
- *  reviews are bad). So a new checked pro stands above a badly rated one and below a proven one. */
+ *  average rating. 1: not checked by NovaFides yet, whatever the reviews say, or the very first reviews are bad (one
+ *  angry client is not yet a reputation). 0: badly rated: the stars are shown and under 4.0. So a new checked pro stands
+ *  above a badly rated one and below a proven one. */
 export function step(s: Standing): 0 | 1 | 2 | 3 {
-  const a = shownStars(s); const bad = a != null ? a < 4 : (s.rankScore ?? 4.2) < 3.8;
-  return bad ? 0 : s.unchecked ? 1 : a != null && a >= 4.5 ? 3 : 2;
+  const a = shownStars(s); if (a != null && a < 4) return 0;
+  return s.unchecked || (a == null && (s.rankScore ?? 4.2) < 3.8) ? 1 : a != null && a >= 4.5 ? 3 : 2;
 }
 
 export type Ranked = Standing & {
@@ -23,7 +24,6 @@ export type Ranked = Standing & {
   /** Comes to the client's place: the pro's area covers it, or is not drawn and the pro is within 25 miles, or no place was given. */ comes: boolean;
   mi: number | null; /** the first free time shown (ms) */ soon: number | null;
   /** The pro's own price for the job, not below their smallest job; null when the pro set none. */ price: number | null;
-  reply: number | null; jobs: number; similar: number;
 };
 /** The pro's area covers the place (true), does not (false), or is not drawn (null). */
 export const comesTo = (cov: boolean | null, mi: number | null, place: boolean) => !place || cov === true || (cov === null && (mi == null || mi <= 25));
@@ -38,9 +38,6 @@ const turn = (id: string, day: string) => { let h = 2166136261; for (const c of 
 
 const FIRST: Record<Sort, Cmp> = {
   best: () => 0, near: up(mile), soon: up((r) => r.soon), price: up((r) => r.price),
-  // Pros whose stars show come first, so a pro with one happy review never tops rated ones.
-  rating: (a, b) => Number(showStars(b)) - Number(showStars(a)) || careful(b) - careful(a),
-  fast: up((r) => r.reply), jobs: (a, b) => b.jobs - a.jobs, similar: (a, b) => b.similar - a.similar,
 };
 /** In every order: real pros before demo profiles, those taking jobs before paused ones, those who come to the client's
  *  place before the rest; then the client's choice; then the reputation, the distance and the exact rating. */

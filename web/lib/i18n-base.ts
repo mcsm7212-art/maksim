@@ -67,6 +67,9 @@ export const FORMS = {
   miles: { en: ['{n} mi', '{n} mi'], es: ['{n} mi', '{n} mi'], ru: ['{n} миля', '{n} мили', '{n} миль'] },
   ratings: { en: ['{n} rating', '{n} ratings'], es: ['{n} calificación', '{n} calificaciones'], ru: ['{n} оценка', '{n} оценки', '{n} оценок'] },
   busyBlocks: { en: ['{n} busy block ahead', '{n} busy blocks ahead'], es: ['{n} bloque ocupado por delante', '{n} bloques ocupados por delante'], ru: ['впереди {n} занятый отрезок', 'впереди {n} занятых отрезка', 'впереди {n} занятых отрезков'] },
+  // The line at the top of the home page for a returning client: "Your requests: 2 open · 1 new message".
+  openReqs: { en: ['{n} open', '{n} open'], es: ['{n} abierta', '{n} abiertas'], ru: ['{n} открытая', '{n} открытые', '{n} открытых'] },
+  newMsgs: { en: ['{n} new message', '{n} new messages'], es: ['{n} mensaje nuevo', '{n} mensajes nuevos'], ru: ['{n} новое сообщение', '{n} новых сообщения', '{n} новых сообщений'] },
   // Unread messages and quotes in one chat of the chat list.
   fresh: { en: ['{n} new', '{n} new'], es: ['{n} nuevo', '{n} nuevos'], ru: ['{n} новое', '{n} новых', '{n} новых'] },
   more: { en: ['+{n} pro', '+{n} pros'], es: ['+{n} profesional', '+{n} profesionales'], ru: ['ещё {n} мастер', 'ещё {n} мастера', 'ещё {n} мастеров'] },

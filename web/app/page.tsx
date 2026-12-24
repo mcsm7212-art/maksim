@@ -7,6 +7,7 @@ import { getMe } from '@/lib/auth';
 import { TRADE_KEYS, type Trade } from '@/lib/catalog';
 import { houseGuideNames, houseLabels, houseMore, houseRoom, houseRoomNames, HOUSE_FIRST } from '@/lib/house';
 import { getLang, getT } from '@/lib/i18n';
+import { FORMS, nForm } from '@/lib/i18n-core';
 import { getLoc } from '@/lib/loc';
 import { navKind } from '@/lib/mode';
 import { clientOpenCount } from '@/lib/order-count';
@@ -19,7 +20,7 @@ import { visionEnabled } from '@/lib/vision';
 /** Whom to look for, in one short word (en, es, ru): it has to fit a quarter of a phone screen. \u00AD: where a long word may break. */
 const TILE: Partial<Record<Trade, [string, string, string]>> = {
   plumbing: ['Plumbers', 'Plomeros', 'Сантехники'], electrical: ['Electri\u00ADcians', 'Electri\u00ADcistas', 'Электрики'],
-  handyman: ['Handymen', 'Manteni\u00ADmiento', 'Мастера на\u00A0все руки'], construction: ['Construc\u00ADtion', 'Construc\u00ADción', 'Строители'],
+  handyman: ['Handymen', 'Handyman', 'Мастера на\u00A0все руки'], construction: ['Construc\u00ADtion', 'Construc\u00ADción', 'Строители'],
 };
 
 /** The companies and pros of the client's finished jobs, newest first: one tap opens a new request to them (a company job goes to its office). */
@@ -40,7 +41,7 @@ async function hiredBefore(id: string) {
 
 /**
  * The client's home page. Three ways to a pro, all on the first phone screen, and nothing else to decide here: the
- * search (a problem, or a pro or a company by name), straight to the best of a trade (companies or independent pros),
+ * search (a problem, or a pro or a company by name), the best of a trade (companies or independent pros),
  * and the house picture (tap a thing, tap what is wrong). No pros, no photos of their work, no prices and nothing about
  * licenses on this page: they are in the lists and on the profiles (the owner's rules, 24 Dec 2026).
  */
@@ -56,7 +57,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
     <div className="home">
       <section className="hero pad"><div className="in">
         {mine && (mine.open > 0 || mine.msgs > 0) && <Link href={mine.open > 0 ? '/orders' : '/messages'} className="hmine">
-          <b>{t('Your requests')}</b><span>{[mine.open > 0 ? t('{n} open', { n: mine.open }) : '', mine.msgs > 0 ? t('{n} new messages', { n: mine.msgs }) : ''].filter(Boolean).join(' · ')} →</span>
+          <b>{t('Your requests')}</b><span>{[mine.open > 0 ? nForm(mine.open, lang, FORMS.openReqs) : '', mine.msgs > 0 ? nForm(mine.msgs, lang, FORMS.newMsgs) : ''].filter(Boolean).join(' · ')} →</span>
         </Link>}
         {mine && mine.hired.length > 0 && <p className="hmine"><b>{t('Book again')}:</b>
           {mine.hired.map((x) => <Link key={x.key} href={x.again} aria-label={`${t('Book again')}: ${x.name}`}>{x.name}</Link>)}
@@ -65,7 +66,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         <h1>{t('What happened at home?')}</h1>
         <p className="hero-sub">{t('Free for clients · San Francisco to San Jose')}</p>
         <SearchBox loc={loc.text} vision={visionEnabled()} />
-        <TradeStart title={t('Straight to the best')} label={t('Whom to show first')} who={{ all: t('All'), co: t('Companies'), solo: t('Independent pros') }} trades={TRADE_KEYS.map((k) => ({ id: k, name: TILE[k]?.[lang === 'ru' ? 2 : lang === 'es' ? 1 : 0] ?? t(k) }))}>
+        <TradeStart title={t('Who do you need?')} label={t('Whom to show first')} who={{ all: t('All'), co: t('Companies'), solo: t('Independent pros') }} trades={TRADE_KEYS.map((k) => ({ id: k, name: TILE[k]?.[lang === 'ru' ? 2 : lang === 'es' ? 1 : 0] ?? t(k) }))}>
           {/* /urgent only decides where to go at the tap (who is on call now): no prefetch, which would ask the database. */}
           <Link href="/urgent" prefetch={false} className="hero-urgent">⚡ {t('Urgent')}</Link>
         </TradeStart>
@@ -74,9 +75,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
       <House lang={lang} first={room} open={h[1]} rooms={houseRoomNames(lang)} labels={houseLabels(lang)} guides={houseGuideNames(lang)} more={houseMore(lang)} text={{
         title: t('Or tap what broke in the house'),
         hint: t('Tap what needs fixing'), picture: t('A picture of the room: tap a thing in it'), list: t('Rooms'),
-        back: t('Back'), close: t('Close'), prev: t('Look left'), next: t('Look right'), pick: t('What is wrong?'), na: t('Nobody on the site repairs the machine itself yet.'),
+        back: t('Back'), close: t('Close'), prev: t('Look left'), next: t('Look right'), pick: t('What is wrong?'), more: t('Other work'), na: t('Nobody on the site repairs the machine itself yet.'),
         other: t('Something else, in my own words'), otherAsk: t('What is wrong? In your own words'), otherHint: t('For example: it hums when I turn it on'),
-        find: t('Find a pro'), looking: t('Looking for pros…'), done: t('Done'), mainValve: t('It does not hold or does not turn: the main valve'), not: t('Not in the picture?'), all: t('See all jobs'),
+        find: t('Find a pro'), looking: t('Looking for pros…'), done: t('Done'), mainValve: t('It does not hold or does not turn: the main valve'), not: t('Not in the picture?'),
       }} />
 
       {/* Gas, the way PG&E says it: leave, then call from outside. Both numbers dial with one tap. */}
@@ -94,11 +95,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
 
       <section className="sec pad"><div className="in">
         <h2>{t('Why NovaFides')}</h2>
-        <div className="trust trust3">
-          <div className="card"><span className="ic"><Icon name="pin" size={20} /></span><b>{t('Only the pros you pick')}</b><span className="mu">{t('Only they see your request. Pros do not pay us for your contact.')}</span></div>
-          <div className="card"><span className="ic"><Icon name="shield" size={20} /></span><b>{t('Places are never sold')}</b><span className="mu">{t('Good reviews first, then the distance.')}</span></div>
-          <div className="card"><span className="ic"><Icon name="spark" size={20} /></span><b>{t('Honest reviews')}</b><span className="mu">{t('A review is written after a finished job. We do not remove one for being negative.')}</span></div>
-        </div>
+        <ul className="card why3">
+          <li><Icon name="pin" size={20} /><span>{t('Only the pros you pick see your request. They do not pay us for your contact.')}</span></li>
+          <li><Icon name="shield" size={20} /><span>{t('Places in the list are never sold.')}</span></li>
+          <li><Icon name="spark" size={20} /><span>{t('Reviews come only after a finished job. We do not remove one for being negative.')}</span></li>
+        </ul>
       </div></section>
     </div>
   );

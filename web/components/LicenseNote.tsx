@@ -27,7 +27,7 @@ export default function LicenseNote({ words, pro }: { words: string; pro: NotePr
   }, [words, pro, watch, lang]);
   return (
     <div role="status" className="lic-ask-live">
-      {watch && job && <p className="note sm lic-ask">{t('Looks like you also mean “{job}”. In California it needs a contractor license, so {name} can’t take it. The rest you can agree on here.', { job: job.name, name: pro!.name })}{' '}
+      {watch && job && <p className="note sm lic-ask">{t('Looks like “{job}”. In California it needs a contractor license, so {name} can’t take it.', { job: job.name, name: pro!.name })}{' '}
         <Link href={`/search?svc=${job.id}`}>{t('Who can take it')} →</Link></p>}
     </div>
   );

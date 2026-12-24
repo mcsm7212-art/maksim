@@ -2,6 +2,7 @@
 // thing with its problems, and shut-off guides. It draws straight into the page (sixty times a second while the camera
 // flies), so React only mounts it, tells it what the address asks for and hears what was picked.
 import { iconHtml, overlay, PICS } from './draw';
+import { rowsOf } from './rows';
 import type { Box, Door, Guide, HouseData, Problem, Room, Thing } from './types';
 
 const IW = 1672, IH = 941; // the room photo
@@ -18,7 +19,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 type Cam = { x: number; y: number; k: number };
 type View = 'home' | 'thing' | 'guide' | 'other' | 'wait';
-export type HouseText = { back: string; close: string; pick: string; /** nobody on the site repairs this machine */ na: string; other: string; otherAsk: string; otherHint: string; find: string; looking: string; done: string; mainValve: string };
+export type HouseText = { back: string; close: string; /** over the broken rows */ pick: string; /** over other work */ more: string; /** nobody on the site repairs this machine */ na: string; other: string; otherAsk: string; otherHint: string; find: string; looking: string; done: string; mainValve: string };
 export type HouseOpts = {
   first: Room; labels: Record<string, string>; guides: Guide[]; text: HouseText;
   /** All rooms and guides in the visitor's language (one small download, kept for the visit). */
@@ -199,7 +200,7 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
     if (z) bk.setAttribute('aria-label', `${o.text.back}: ${v !== 'thing' ? z.n : o.labels[`all-${room}`] ?? ''}`);
     if (key !== pinsFor && v !== 'guide') {
       pinsFor = key; const gd = z?.g ? data.guides.find((x) => x.id === z.g) : null;
-      pinsEl.innerHTML = z ? z.p.map((p, i) => `<a class="hs-pin${p.d ? ' u' : ''}" href="${esc(o.href(room, z, p))}" data-p="${i}" style="animation-delay:${still ? 0 : 0.35 + i * 0.04}s">${iconHtml(p.i)}<b>${esc(p.n)}</b></a>`).join('')
+      pinsEl.innerHTML = z ? z.p.map((p, i) => `<a class="hs-pin${p.d ? ' u' : ''}" href="${esc(o.href(room, z, p))}" data-p="${i}" aria-label="${esc(p.n)}" style="animation-delay:${still ? 0 : 0.35 + i * 0.04}s">${iconHtml(p.i, 22, i + 1)}<b>${esc(p.n)}</b></a>`).join('')
         + `<span class="hs-low">${gd ? `<button type="button" class="hs-pin ot" data-guide="${gd.id}">${iconHtml('valve', 18)}<b>${esc(gd.t)}</b></button>` : ''}<button type="button" class="hs-pin ot" data-other><b>${esc(o.text.other)}</b></button>${z.na ? `<span class="hs-na">${esc(o.text.na)}</span>` : ''}</span>` : '';
     }
     pinsEl.classList.toggle('hs-solo', Boolean(z) && v !== 'thing'); pinsEl.hidden = v === 'guide' || v === 'other';
@@ -254,11 +255,11 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   }
 
   /* ---------- the panel ---------- */
-  const row = (attr: string, icon: string, text: string, href = '') => { const t = href ? 'a' : 'button'; return `<${t} ${href ? `href="${esc(href)}"` : 'type="button"'} class="hs-row${attr.includes('guide') ? ' g' : ''}" ${attr}>${iconHtml(icon, 18)}<b>${esc(text)}</b><i class="hs-go" aria-hidden="true">›</i></${t}>`; };
+  const row = (attr: string, icon: string, text: string, href = '', no = 0) => { const t = href ? 'a' : 'button'; return `<${t} ${href ? `href="${esc(href)}"` : 'type="button"'} class="hs-row${attr.includes('guide') ? ' g' : ''}" ${attr}>${iconHtml(icon, 18, no)}<b>${esc(text)}</b><i class="hs-go" aria-hidden="true">›</i></${t}>`; };
   function paneHtml(): string {
     if (v === 'thing' && thing) {
       const gd = thing.g ? data.guides.find((x) => x.id === thing!.g) : null;
-      return `<h2 tabindex="-1">${esc(thing.n)}</h2><p>${esc(o.text.pick)}</p><div class="hs-list">${thing.p.map((p, i) => row(`data-p="${i}"`, p.i, p.n, o.href(room, thing!, p))).join('')}${row('data-other', 'pen', o.text.other)}${gd ? row(`data-guide="${gd.id}"`, 'valve', gd.t) : ''}</div>${thing.na ? `<p class="hs-na">${esc(o.text.na)}</p>` : ''}`;
+      return `<h2 tabindex="-1">${esc(thing.n)}</h2>${rowsOf(thing).map((g) => `${g.h ? `<h3>${esc(o.text[g.h])}</h3>` : ''}<div class="hs-list">${g.l.map(({ p, i }) => row(`data-p="${i}"`, p.i, p.n, o.href(room, thing!, p), i + 1)).join('')}</div>`).join('')}<div class="hs-list">${row('data-other', 'pen', o.text.other)}${gd ? row(`data-guide="${gd.id}"`, 'valve', gd.t) : ''}</div>${thing.na ? `<p class="hs-na">${esc(o.text.na)}</p>` : ''}`;
     }
     if (v === 'other' && thing) return `<button type="button" class="hs-x" data-back aria-label="${esc(o.text.close)}">×</button><form class="hs-own"><h2 tabindex="-1">${esc(thing.n)}</h2><label for="hs-own-q">${esc(o.text.otherAsk)}</label><input id="hs-own-q" class="hs-q" type="text" maxlength="120" autocomplete="off" enterkeyhint="search" placeholder="${esc(o.text.otherHint)}"><button type="submit" class="hs-do">${esc(o.text.find)}</button></form>`;
     if (v === 'wait' && thing && prob) return `<h2 tabindex="-1">${esc(prob.n)}</h2><p class="hs-busy" role="status">${esc(o.text.looking)}</p>`;
@@ -345,12 +346,22 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
       list.forEach((s) => { s.b.hidden = true; });
       if (thing && v !== 'guide') {
         const z = thing, bb = thingBox(z), c = z.p.length, cy = sy((bb[1] + bb[3]) / 2), lo = big ? 96 : 80, hiY = H - (big ? 84 : 28), gap = c > 1 ? Math.min(big ? 50 : 40, (hiY - lo) / (c - 1)) : 0, half = (gap * (c - 1)) / 2, c0 = Math.max(lo + half, Math.min(hiY - half, cy)), bw = bk.offsetWidth + 30;
-        z.p.forEach((p, i) => {
-          const b = pinsEl.children[i] as HTMLElement | undefined; if (!b) return; const w = b.offsetWidth || 150, m = p === prob && p.rat && v !== 'thing' ? p.rat : p.at;
-          const x = Math.max(24, Math.min(R - 24, sx(m ? m[0] : (bb[0] + bb[2]) / 2))), fr = x + w <= R - 6, fl = x - w >= 4, left = p.l ? fl || (!fr && x > R - x) : !fr && (fl || x > R - x);
-          let y = m ? Math.max(26, Math.min(H - 26, sy(m[1]))) : c0 + (i - (c - 1) / 2) * gap; if (y < 92 && (left ? x - w : x) < bw) y = 94;
-          b.classList.toggle('l', left); b.style.transform = `translate(${left ? Math.max(22, x - w + 36) : Math.min(x, Math.max(22, R - w + 12))}px,${y}px)`;
+        const at = z.p.map((p, i) => {
+          const b = pinsEl.children[i] as HTMLElement | undefined, w = b?.offsetWidth || 150, m = p === prob && p.rat && v !== 'thing' ? p.rat : p.at;
+          return { b, w, l: p.l, x: Math.max(24, Math.min(R - 24, sx(m ? m[0] : (bb[0] + bb[2]) / 2))), y: m ? Math.max(26, Math.min(H - 26, sy(m[1]))) : c0 + (i - (c - 1) / 2) * gap };
         });
+        // A phone shows only the numbers: points that would cover each other (or lie under the way back) move a little apart.
+        if (v === 'thing' && at.every((p) => p.w < 44)) for (let r = 0; r < 16; r++) at.forEach((p, i) => {
+          if (p.y < 80 && p.x - 18 < bw) p.y = 80;
+          at.slice(i + 1).forEach((q) => {
+            const dx = q.x - p.x || 0.1, dy = q.y - p.y, d = Math.hypot(dx, dy), m = d < 35 ? (35 - d) / 2 / d : 0; if (!m) return;
+            p.x = Math.max(20, p.x - dx * m); p.y = Math.max(22, p.y - dy * m); q.x = Math.min(R - 20, q.x + dx * m); q.y = Math.min(H - 22, q.y + dy * m);
+          });
+        });
+        for (const { b, w, l, x, y } of at) {
+          if (!b) continue; const fr = x + w <= R - 6, fl = x - w >= 4, left = l ? fl || (!fr && x > R - x) : !fr && (fl || x > R - x);
+          b.classList.toggle('l', left); b.style.transform = `translate(${left ? Math.max(22, x - w + 36) : Math.min(x, Math.max(22, R - w + 12))}px,${y < 78 && (left ? x - w : x) < bw ? 80 : y}px)`;
+        }
       }
     }
     const c = clamp(cam), hw = R / 2 / cam.k, no = v !== 'home'; al.hidden = no || c.x - hw < 45; ar.hidden = no || c.x + hw > IW - 45;

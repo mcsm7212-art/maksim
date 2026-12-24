@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useT } from './I18n';
-import { DAY_FILTERS, FILTER_GROUPS, FILTER_LABEL, KIND_FILTERS, MAIN_SORTS, PRICE_CAPS, SORT_LABEL } from '@/lib/search-ui';
+import { DAY_FILTERS, FILTER_GROUPS, FILTER_LABEL, KIND_FILTERS, PRICE_CAPS, SORT_LABEL, SORTS } from '@/lib/search-ui';
 
 type Pick = { sort: string; f: string[]; lang: string; max: string };
 const isKind = (f: string) => KIND_FILTERS.includes(f);
@@ -29,9 +29,10 @@ type Props = {
   /** How many lines there are of each kind with the other choices on. */ kinds: { all: number; co: number; solo: number };
   /** What stands first in each of the four orders: "★ 4.9", "3 mi", "Today", "$129". */ says?: Record<string, string>;
   /** The client's place is known; `loc` is what they typed, found or not. */ place: boolean; loc?: string; /** nobody in the list set a price */ noPrice?: boolean;
+  /** What the order goes by, in one sentence (none with one line or no line). */ rule?: string;
 };
 /** Who is shown, in what order, and the filters. The order and the filters are remembered for next time. */
-export default function SearchControls({ sort, filters, langs, lang, max, hasPrice, few = false, restored = false, counts = {}, langCounts = {}, priceCounts = {}, kinds, says = {}, place, loc = '', noPrice = false }: Props) {
+export default function SearchControls({ sort, filters, langs, lang, max, hasPrice, few = false, restored = false, counts = {}, langCounts = {}, priceCounts = {}, kinds, says = {}, place, loc = '', noPrice = false, rule }: Props) {
   const t = useT(); const router = useRouter(); const path = usePathname(); const sp = useSearchParams();
   // What the client picked while the page is still answering: a second tap builds on the first one (two quick taps on
   // License and Insurance keep both), and the chips show the choice at once.
@@ -133,16 +134,14 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
       {/* With one line or none there is nothing to put first: only the filters stay. Each of the four orders says what
           stands first in it, so the client sees the answer before the tap. */}
       {!few && <div className="sctl-sort" role="group" aria-label={t('Show first')}>
-        <div className="sctl-four">{MAIN_SORTS.map((k) => { const off = k === 'price' && noPrice && now.sort !== 'price';
+        <div className="sctl-four">{SORTS.map((k) => { const off = k === 'price' && noPrice && now.sort !== 'price';
           return off ? <span key={k} className="chip off" aria-disabled="true" title={t('Nobody here has set a price yet')}><span>{t(SORT_LABEL[k])}</span><small>{t('no prices yet')}</small></span>
             : <a key={k} className="chip" aria-current={now.sort === k ? 'true' : undefined} {...byOrder(k)}><span>{t(SORT_LABEL[k])}</span>{say[k] ? <small>{say[k]}</small> : null}</a>; })}</div>
-        <select className="inp" value={MAIN_SORTS.includes(now.sort) ? '' : now.sort} onChange={(e) => go({ sort: e.target.value || 'best' })} aria-label={t('More ways to sort')}>
-          <option value="">{t('More')}…</option>
-          {Object.entries(SORT_LABEL).filter(([k]) => !MAIN_SORTS.includes(k)).map(([k, v]) => <option key={k} value={k}>{t(v)}</option>)}
-        </select>
       </div>}
-      {/* Closed until the client opens it (open, it pushed the pros below the first phone screen); the line itself
-          says which choices are on. */}
+      <div className="sctl-end">
+      {rule && <p className="mu xs sctl-why">{rule}</p>}
+      {/* At the end of the line that says what the order goes by. Closed until the client opens it (open, it pushed the
+          pros below the first phone screen); the line itself says which choices are on. */}
       <details className="sctl-f" open={open} onToggle={(e) => { const o = e.currentTarget.open; openFor = o ? here : null; if (o !== open) setOpen(o); }}>
         <summary ref={sumRef}>{t('Filters')}{count > 0 && <span className="cnt">{count}</span>}</summary>
         {FILTER_GROUPS.map(([g, items]) => (
@@ -164,6 +163,7 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
         {offs.map((x) => <button type="button" key={x.k} className="chip is-on" aria-label={t('Remove filter: {name}', { name: x.label })} onClick={(e) => drop(e, x.off)}>{x.label} <span aria-hidden="true">✕</span></button>)}
         <button type="button" className="linkbtn xs" onClick={clearAll}>{t('Clear filters')}</button>
       </div>}
+      </div>
     </div>
   );
 }
