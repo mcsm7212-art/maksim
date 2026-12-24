@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
+import LawBox from '@/components/LawBox';
 import ActionForm from '@/components/ActionForm';
 import ConfirmStep from '@/components/ConfirmStep';
 import DropKept from '@/components/DropKept';
@@ -82,9 +83,10 @@ export default async function InviteView({ params, searchParams }: { params: Pro
 
         {!mine && asked && <>
           {clash.length > 0 && <div className="note sm" role="status" style={{ margin: 0 }}>⚠ {tr('You already have something at that time')}: {clash.join('; ')}</div>}
-          {lic !== 'ok' && <p className="note law sm" style={{ margin: 0 }}>⚖️ {tr(lic === 'pending'
+          {lic !== 'ok' && <LawBox word={tr('What the law says')} text={tr(lic === 'pending'
             ? 'NovaFides is still checking your contractor license. You may take this job as a subcontractor only if the license is active at CSLB (California Business and Professions Code 7118).'
-            : 'You have no active contractor license. If the whole job costs $1,000 or more or needs a building permit, you may come only as {name}’s employee: under their direction and for wages through payroll, not as a subcontractor (California Business and Professions Code 7048, 7053, 7118). If you have your own business, ask CSLB or a lawyer first.', { name: first })}</p>}
+            : 'You have no active contractor license. If the whole job costs $1,000 or more or needs a building permit, you may come only as {name}’s employee, not as a subcontractor.', { name: first })}
+            more={lic === 'pending' ? undefined : tr('An employee works under the direction of the pro who invited them and gets wages through payroll (California Business and Professions Code 7048, 7053, 7118). If you have your own business, ask CSLB or a lawyer first.')} />}
           <ActionForm action={answerInvite} className="list" style={{ gap: 10 }} keep>
             <input type="hidden" name="id" value={v.id} /><input type="hidden" name="seen" value={v.startsAt} />
             {/* (a text box: in a one-line field the Enter key would press the first button, "Yes") */}

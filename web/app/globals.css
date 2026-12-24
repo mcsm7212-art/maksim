@@ -2053,6 +2053,7 @@ main:focus{outline:none}
 .note.scam-tip{border-left-color:#E0A84A;margin-top:6px;text-align:left}
 .note.scam-tip a{color:inherit;text-decoration:underline;display:inline-block;padding:2px 0}
 .note.law{margin-top:6px}
+.law-more{margin-top:8px}.law-more summary{cursor:pointer;text-decoration:underline;text-underline-offset:3px;width:fit-content;min-height:24px}.law-more span{display:block;margin-top:6px}
 .permitq legend{margin-bottom:4px}
 /* Part 6, package 5: notifications open their page */
 .note-list{list-style:none;margin:8px 0;padding:0;display:flex;flex-direction:column;gap:6px}
@@ -2578,7 +2579,7 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 .cmt,.ans,.lpost{scroll-margin-top:90px}
 .cmt:target,.ans:target,.lpost:target,.rep-card:target{outline:2px solid var(--acc);outline-offset:6px;border-radius:8px}
 /* invite a colleague to a job (/friends/invite, /friends/job/…) */
-.inv-when{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.inv-when .inp{width:100%;min-width:0}.inv-day{padding:10px 0;font-size:15px;color:var(--ink)}
+.inv-when{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.inv-when .inp{width:100%;min-width:0}.inv-day{padding:10px 0;font-size:15px;color:var(--ink)}.inv-when>div.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu)}
 .inv-facts{margin:0;display:flex;flex-direction:column;gap:10px}.inv-facts>div{display:grid;grid-template-columns:110px minmax(0,1fr);gap:2px 12px}
 .inv-facts dt{color:var(--mu);font-size:13px;padding-top:1px}.inv-facts dd{margin:0;overflow-wrap:anywhere}
 @media (max-width:420px){.inv-facts>div{grid-template-columns:minmax(0,1fr)}}
