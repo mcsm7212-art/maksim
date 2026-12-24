@@ -6511,6 +6511,20 @@ select pg_temp.act('00000000-0000-0000-0000-000000d91006');
 do $$ begin insert into public.conversations (client_id, pro_id) values (auth.uid(), '00000000-0000-0000-0000-000000d91005'); raise exception 'FAIL: a new account opened an eleventh chat today';
   exception when others then if sqlerrm not like 'too many new chats today%' then raise; end if; end $$;
 select pg_temp.ok(true, 'the new account itself still opens ten chats a day at most (0091)');
+-- with nine chats of its own and the one its pro opened, a tenth of its own still fits; the one after it does not
+reset role; delete from public.conversations where id = (select id from public.conversations where client_id = '00000000-0000-0000-0000-000000d91006' and pro_id::text not like '%d9100_' order by id limit 1);
+select pg_temp.act('00000000-0000-0000-0000-000000d91006');
+insert into public.conversations (client_id, pro_id) values (auth.uid(), '00000000-0000-0000-0000-000000d91005');
+do $$ begin insert into public.conversations (client_id, pro_id) values (auth.uid(), (select id from public.pros p where p.status = 'verified' and not exists (select 1 from public.conversations c where c.client_id = auth.uid() and c.pro_id = p.id) order by p.id limit 1)); raise exception 'FAIL: a new account opened an eleventh chat of its own today';
+  exception when others then if sqlerrm not like 'too many new chats today%' then raise; end if; end $$;
+select pg_temp.ok(true, 'a chat with a pro whom the new client had asked for a job is not one of the ten (0091)');
+-- and the client writes to a pro they have asked for a job also after the ten
+reset role; set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, address) select '70000000-0000-0000-0000-000000d91020', '00000000-0000-0000-0000-000000d91006', p.id, 'clogged-toilet', 'requested', 'client', '1 Test St, San Mateo, CA 94401'
+ from public.pros p where p.status = 'verified' and not exists (select 1 from public.conversations c where c.client_id = '00000000-0000-0000-0000-000000d91006' and c.pro_id = p.id) order by p.id limit 1;
+set session_replication_role = origin; select pg_temp.act('00000000-0000-0000-0000-000000d91006');
+insert into public.conversations (client_id, pro_id) select auth.uid(), pro_id from public.bookings where id = '70000000-0000-0000-0000-000000d91020';
+select pg_temp.ok((select count(*) from public.conversations c join public.bookings b on b.client_id = c.client_id and b.pro_id = c.pro_id where b.id = '70000000-0000-0000-0000-000000d91020') = 1, 'after ten new chats the new client still writes to a pro they have asked for a job (0091)');
 select pg_temp.act(null); reset role;
 
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

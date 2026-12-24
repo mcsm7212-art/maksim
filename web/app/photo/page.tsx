@@ -40,9 +40,11 @@ export default async function Photo({ searchParams }: { searchParams: Promise<{ 
   // As in the results: a company is one line, a good reputation comes first, then the nearest. Each line stands once, for
   // the likeliest of these jobs it does; its photos of these jobs are under it.
   const linesOf = await linesFor(pros, ids.length ? (await getLoc()).pt : null); const order = inOrder('best', pacificToday()); const seen = new Set<string>();
+  // Of a company, the photos of one technician: the button under them asks that one, by the first photo.
+  const photosOf = (team: { p: Pro }[]) => { const by = team.find((c) => photos.get(c.p.id)?.length)?.p; return by ? photos.get(by.id)!.slice(0, 4).map((ph) => ({ ...ph, by: by.slug })) : []; };
   const list = ids.flatMap((id) => linesOf({ svc: id, keep: (p) => does(p, id) }).map((l) => ({ l, id })))
     .filter(({ l }) => !seen.has(l.key) && Boolean(seen.add(l.key))).sort((a, b) => order(a.l, b.l)).slice(0, 20)
-    .map((x) => ({ ...x, shots: x.l.team.flatMap((c) => (photos.get(c.p.id) ?? []).map((ph) => ({ ...ph, by: c.p.slug }))).slice(0, 4), done: x.l.team.some((c) => c.p.jobs >= JOBS_COUNTER_MIN) ? x.l.team.reduce((n, c) => n + jobs(c.p), 0) : 0 }));
+    .map((x) => ({ ...x, shots: photosOf(x.l.team), done: x.l.team.some((c) => c.p.jobs >= JOBS_COUNTER_MIN) ? x.l.team.reduce((n, c) => n + jobs(c.p), 0) : 0 }));
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 860 }}>
       <div className="eyebrow">{tr('Like Google Lens, for home repairs')}</div>
