@@ -6560,8 +6560,24 @@ reset role;
 -- the site's own side keeps the dates it brings: an owner's repair, a job moved from another system
 insert into public.posts (pro_id, body, tag, created_at) values ('00000000-0000-0000-0000-000000d92001', 'Brought by the site', 'work', '2026-01-05');
 select pg_temp.ok((select created_at = '2026-01-05' from public.posts where body = 'Brought by the site'), 'what the site itself brings keeps its date (0092)');
+select pg_temp.act('00000000-0000-0000-0000-000000d92001');
+update public.posts set body = 'Brought and edited', created_at = now() where body = 'Brought by the site';
+select pg_temp.ok((select created_at = '2026-01-05' from public.posts where body = 'Brought and edited'), 'an edit of an older record keeps exactly its first date: it does not climb to the top of the feed (0092)');
+reset role;
+update public.posts set created_at = '2026-01-06' where body = 'Brought and edited';
+select pg_temp.ok((select created_at = '2026-01-06' from public.posts where body = 'Brought and edited'), 'the owner of the database can repair a date (0092)');
+-- (on Supabase this role has these rights already; here they last for one transaction)
+begin; alter role service_role bypassrls; grant all on all tables in schema public to service_role; grant execute on all functions in schema public to service_role; set local role service_role;
+insert into public.posts (pro_id, body, tag, created_at) values ('00000000-0000-0000-0000-000000d92001', 'Brought with the service key', 'work', '2026-01-07');
+select pg_temp.ok((select created_at = '2026-01-07' from public.posts where body = 'Brought with the service key'), 'the service key keeps the date it gives (0092)');
+rollback;
 select pg_temp.ok(not exists (select 1 from information_schema.columns c join information_schema.tables b using (table_schema, table_name)
   where c.table_schema = 'public' and b.table_type = 'BASE TABLE' and c.column_name = 'created_at'
-    and not exists (select 1 from pg_trigger g where g.tgrelid = format('public.%I', c.table_name)::regclass and g.tgname = 'a_created_at')), 'every table with a date has this guard: a new table needs the a_created_at trigger too (0092)');
+    -- 23 = before, for each row, on insert and on update
+    and not exists (select 1 from pg_trigger g where g.tgrelid = format('public.%I', c.table_name)::regclass and g.tgname = 'a_created_at'
+      and g.tgfoid = 'public.keep_created_at()'::regprocedure and g.tgtype = 23 and g.tgenabled = 'O')), 'every table with a date has this guard, switched on, for new and changed records: a new table needs the a_created_at trigger too (0092)');
+select pg_temp.ok(not exists (select 1 from pg_trigger g join pg_class c on c.oid = g.tgrelid join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and not g.tgisinternal and g.tgtype & 2 = 2 and g.tgtype & 1 = 1 and g.tgname < 'a_created_at'
+    and exists (select 1 from pg_trigger d where d.tgrelid = g.tgrelid and d.tgname = 'a_created_at')), 'no other check of a new record runs before its date is put right (0092)');
 
 \echo rule tests in one session passed (run.sh runs the two-session ones next)
