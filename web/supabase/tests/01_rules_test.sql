@@ -7082,4 +7082,229 @@ select pg_temp.act(null);
 select pg_temp.ok(pg_temp.refused($q$select public.closed_photo_visible('x')$q$, 'permission denied%') and pg_temp.refused($q$select public.loose_photos('{}')$q$, 'permission denied%'), 'a guest cannot even ask (0095)');
 reset role;
 
+
+
+
+-- 0097: a colleague invited to a job: who may, the words, the answer, the address, both calendars, the visit it is for
+reset role;
+create function pg_temp.p97(n int) returns uuid language sql immutable as $$ select ('97000000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.last97(a int) returns text language sql stable as $$ select body || ' ' || coalesce(link, '') from public.notifications where user_id = pg_temp.p97(a) order by id desc limit 1 $$;
+create function pg_temp.notes97(a int) returns int language sql stable as $$ select count(*)::int from public.notifications where user_id = pg_temp.p97(a) $$;
+create function pg_temp.busy97(p uuid, t timestamptz) returns boolean language sql stable as $$ select exists (select 1 from public.pro_busy_ranges(p) r where r.starts_at < t + interval '2 hours' and r.ends_at > t) $$;
+grant execute on function pg_temp.p97(int), pg_temp.busy97(uuid, timestamptz) to authenticated, anon;
+insert into auth.users (id, email, raw_user_meta_data) select pg_temp.p97(n), 'p97-' || n || '@t.co', jsonb_build_object('full_name', 'Invite Person' || n) from generate_series(1, 9) n;
+insert into auth.users (id, email, raw_user_meta_data) values (pg_temp.p97(99), 'p97-admin@t.co', '{"full_name":"Invite Admin"}');
+set session_replication_role = replica;
+update public.profiles set role = 'admin' where id = pg_temp.p97(99);
+update public.profiles set role = 'pro' where id in (select pg_temp.p97(n) from generate_series(1, 7) n);
+insert into public.companies (id, slug, name, trade, owner_id, status, license_no) values ('97000000-0000-0000-0000-0000000000c1', 'p97-co', 'Ninety Seven Co', 'plumbing', pg_temp.p97(6), 'verified', '1097001');
+insert into public.company_members (company_id, profile_id, role) values ('97000000-0000-0000-0000-0000000000c1', pg_temp.p97(6), 'owner'), ('97000000-0000-0000-0000-0000000000c1', pg_temp.p97(5), 'technician');
+-- 1 and 2 have a license of their own, 3 and 4 none, 5 is a technician and 6 the owner of a licensed company, 7 is not checked yet, 8 and 9 are clients
+insert into public.pros (id, slug, display_name, trade, status, license_status, license_no, accepting, company_id)
+  select pg_temp.p97(n), 'invite-pro-' || n, 'Invite Pro' || n, 'plumbing', case when n = 7 then 'pending' else 'verified' end,
+         case when n in (1, 2) then 'verified' else 'none' end, case when n in (1, 2) then '109701' || n end, true,
+         case when n in (5, 6) then '97000000-0000-0000-0000-0000000000c1'::uuid end from generate_series(1, 7) n;
+set session_replication_role = origin;
+select pg_temp.hours(pg_temp.p97(1)), pg_temp.hours(pg_temp.p97(3));
+create temp table t97 (k text primary key, id uuid); grant select, insert on t97 to authenticated;
+
+-- who may invite, and whom
+select pg_temp.act(pg_temp.p97(4)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(2), pg_temp.slot(3, 9), 3, 'San Mateo', 'Help carry a water heater', '$150', '1 Test St, San Mateo')$q$, 'invite: license'), 'no license: nobody may be hired to help (0097)');
+select pg_temp.act(pg_temp.p97(5)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(2), pg_temp.slot(3, 9), 3, 'San Mateo', 'Help carry a water heater', '$150', '1 Test St, San Mateo')$q$, 'invite: ask the office'), 'a technician of a company: the office decides (0097)');
+select pg_temp.act(pg_temp.p97(7)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(2), pg_temp.slot(3, 9), 3, 'San Mateo', 'Help carry a water heater', '$150', '1 Test St, San Mateo')$q$, 'invite: only checked pros'), 'a pro who is not checked yet invites nobody (0097)');
+select pg_temp.act(pg_temp.p97(8)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(2), pg_temp.slot(3, 9), 3, 'San Mateo', 'Help carry a water heater', '$150', '1 Test St, San Mateo')$q$, 'invite: only checked pros'), 'nor does a client (0097)');
+select pg_temp.act(pg_temp.p97(6)::text);
+select pg_temp.ok(public.invite_to_job(pg_temp.p97(2), pg_temp.slot(9, 9), 3, 'San Mateo', 'Help carry a water heater', '$150', '1 Test St, San Mateo') is not null, 'the owner of a licensed company invites (0097)');
+select pg_temp.act(null);
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(2), now() + interval '1 day', 3, 'San Mateo', 'Help me', '$150', '1 Test St')$q$, 'permission denied%') and pg_temp.refused($q$select public.answer_job_invite(pg_temp.p97(1), true)$q$, 'permission denied%')
+  and pg_temp.refused($q$select * from public.invite_place(pg_temp.p97(1))$q$, 'permission denied%') and pg_temp.refused($q$select count(*) from public.job_invites$q$, 'permission denied%'), 'a guest cannot even ask (0097)');
+select pg_temp.act(pg_temp.p97(1)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(7), pg_temp.slot(3, 9), 3, 'San Mateo', 'Help me', '$150', '1 Test St')$q$, 'invite: pick a checked pro')
+  and pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(8), pg_temp.slot(3, 9), 3, 'San Mateo', 'Help me', '$150', '1 Test St')$q$, 'invite: pick a checked pro')
+  and pg_temp.refused($q$select public.invite_to_job(auth.uid(), pg_temp.slot(3, 9), 3, 'San Mateo', 'Help me', '$150', '1 Test St')$q$, 'invite: pick a checked pro'), 'only another checked pro can be invited (0097)');
+
+-- the words and the time
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(2), pg_temp.slot(3, 9), 3, 'San Mateo', 'Help me, the client is at 650-555-0199', '$150', '1 Test St')$q$, 'open text: phone')
+  and pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(2), pg_temp.slot(3, 9), 3, 'San Mateo', 'Come to 123 Main St and help me', '$150', '1 Test St')$q$, 'open text: address'), 'no phone and no address in the words read before the answer (0097)');
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(2), pg_temp.slot(3, 9), 3, 'San Mateo', 'Help me', ' ', '1 Test St')$q$, 'invite: fill in')
+  and pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(2), pg_temp.slot(3, 9), 3, 'San Mateo', 'Help me', '$150', '')$q$, 'invite: address')
+  and pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(2), pg_temp.slot(3, 9), 3, 'San Mateo', 'Help me', '$150', '1 Test St', '555')$q$, 'invite: phone'), 'the pay and the address are named, a phone has its area code (0097)');
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(2), now() - interval '1 hour', 3, 'San Mateo', 'Help me', '$150', '1 Test St')$q$, 'invite: pick a time ahead')
+  and pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(2), now() + interval '200 days', 3, 'San Mateo', 'Help me', '$150', '1 Test St')$q$, 'invite: too far ahead')
+  and pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(2), pg_temp.slot(3, 9), 13, 'San Mateo', 'Help me', '$150', '1 Test St')$q$, 'invite: pick a time'), 'a time ahead, within half a year, up to 12 hours (0097)');
+
+-- an invite, and what the colleague sees of it before the answer
+insert into t97 select 'a', public.invite_to_job(pg_temp.p97(2), pg_temp.slot(3, 10), 4, 'San Mateo', 'Help carry a 75-gallon water heater up the stairs', '$200 for the morning', '1 Test St, San Mateo', '(650) 555-0101');
+select pg_temp.ok((select address || '|' || phone from public.invite_place((select id from t97 where k = 'a'))) = '1 Test St, San Mateo|(650) 555-0101', 'the inviter sees the address they wrote (0097)');
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(2), pg_temp.slot(3, 13), 2, 'San Mateo', 'Help me again', '$150', '1 Test St')$q$, 'invite: already asked'), 'one open invite for the same hours (0097)');
+select pg_temp.ok(pg_temp.refused($q$insert into public.job_invites (from_id, to_id, starts_at, city, task, pay) values (auth.uid(), pg_temp.p97(3), now() + interval '1 day', 'San Mateo', 'Help me', '$1')$q$, 'permission denied%')
+  and pg_temp.refused($q$update public.job_invites set status = 'yes'$q$, 'permission denied%') and pg_temp.refused($q$select * from public.job_invite_place$q$, 'permission denied%'), 'the tables are written by the functions only, the address is read by nobody directly (0097)');
+reset role;
+select pg_temp.ok(pg_temp.last97(2) = 'Invite Pro1 invites you to a job on ' || public.pacific_stamp(pg_temp.slot(3, 10)) || '. /friends/job/' || (select id from t97 where k = 'a'), 'the colleague hears who, when and where to answer (0097)');
+select pg_temp.act(pg_temp.p97(2)::text);
+select pg_temp.ok((select task || '|' || pay || '|' || city || '|' || hours || '|' || status from public.job_invites where id = (select id from t97 where k = 'a')) = 'Help carry a 75-gallon water heater up the stairs|$200 for the morning|San Mateo|4|asked'
+  and not exists (select 1 from public.invite_place((select id from t97 where k = 'a'))), 'they read the job and the pay, not the address (0097)');
+select pg_temp.ok(not pg_temp.busy97(auth.uid(), pg_temp.slot(3, 10)), 'an invite without an answer takes nobody''s time (0097)');
+select pg_temp.act(pg_temp.p97(3)::text);
+select pg_temp.ok(not exists (select 1 from public.job_invites) and not exists (select 1 from public.invite_place((select id from t97 where k = 'a')))
+  and pg_temp.refused($q$select public.answer_job_invite((select id from t97 where k = 'a'), true)$q$, 'invite: not found') and pg_temp.refused($q$select public.close_job_invite((select id from t97 where k = 'a'))$q$, 'invite: not found'), 'another pro sees none of it and answers for nobody (0097)');
+
+-- the answer
+select pg_temp.act(pg_temp.p97(2)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.answer_job_invite((select id from t97 where k = 'a'), true, '', pg_temp.slot(3, 12))$q$, 'invite: changed'), 'an answer to another time than the one asked does not count (0097)');
+select pg_temp.ok(pg_temp.refused($q$select public.close_job_invite((select id from t97 where k = 'a'))$q$, 'invite: not found'), 'the invited pro answers, they do not take the invite back (0097)');
+select public.answer_job_invite((select id from t97 where k = 'a'), true, 'See you there', pg_temp.slot(3, 10));
+select pg_temp.ok((select address || '|' || phone from public.invite_place((select id from t97 where k = 'a'))) = '1 Test St, San Mateo|(650) 555-0101', 'after "Yes" the address and the phone open (0097)');
+select pg_temp.ok(pg_temp.refused($q$select public.answer_job_invite((select id from t97 where k = 'a'), false)$q$, 'invite: already answered'), 'one answer (0097)');
+select pg_temp.ok(pg_temp.busy97(pg_temp.p97(1), pg_temp.slot(3, 12)) and pg_temp.busy97(pg_temp.p97(2), pg_temp.slot(3, 12)) and not pg_temp.busy97(pg_temp.p97(2), pg_temp.slot(3, 14)), 'the hours are taken in both calendars (0097)');
+select pg_temp.act(pg_temp.p97(9)::text);
+select pg_temp.ok(pg_temp.refused($q$insert into public.bookings (client_id, pro_id, service_id, starts_at, address, status) values (auth.uid(), pg_temp.p97(1), 'water-heater-repair', pg_temp.slot(3, 12), '5 Late St, San Mateo, CA 94401', 'requested')$q$, 'visit time: that time was just taken'), 'no client can book them (0097)');
+select pg_temp.act(pg_temp.p97(2)::text);
+select pg_temp.ok(pg_temp.refused($q$select invite_id from public.pro_busy$q$, 'permission denied%') and pg_temp.refused($q$select * from public.pro_busy$q$, 'permission denied%')
+  and (select count(*) from public.pro_busy where pro_id = auth.uid() and from_invite) = 1, 'which invite took them is not told (0097)');
+select public.replace_pro_busy(jsonb_build_array(jsonb_build_object('s', now() + interval '20 days', 'e', now() + interval '20 days 1 hour')));
+delete from public.pro_busy where pro_id = auth.uid();
+select pg_temp.ok(pg_temp.busy97(auth.uid(), pg_temp.slot(3, 10)) and not pg_temp.busy97(auth.uid(), now() + interval '20 days'), 'the sync with their own calendar and its end leave the promised hours (0097)');
+select pg_temp.ok(pg_temp.refused($q$insert into public.pro_busy (pro_id, starts_at, ends_at, invite_id) values (auth.uid(), now(), now() + interval '1 hour', (select id from t97 where k = 'a'))$q$, 'new row violates row-level security%'), 'nobody writes such hours by hand (0097)');
+reset role;
+select pg_temp.ok(pg_temp.last97(1) = 'Invite Pro2 will come to the job on ' || public.pacific_stamp(pg_temp.slot(3, 10)) || '. /friends/job/' || (select id from t97 where k = 'a')
+  and (select answer_note from public.job_invites where id = (select id from t97 where k = 'a')) = 'See you there', 'the inviter hears the "Yes" (0097)');
+insert into public.pro_private (pro_id, calendar_token) values (pg_temp.p97(1), 'tok97-aaaaaaaaaaaaaaaaaaaaaaaa'), (pg_temp.p97(2), 'tok97-bbbbbbbbbbbbbbbbbbbbbbbb')
+  on conflict (pro_id) do update set calendar_token = excluded.calendar_token;
+select pg_temp.act(null);
+select pg_temp.ok((select kind || '|' || address || '|' || client_name || '|' || hours || '|' || status from public.calendar_feed('tok97-bbbbbbbbbbbbbbbbbbbbbbbb')) = 'help|1 Test St, San Mateo|Invite Pro1|4|confirmed'
+  and (select kind || '|' || address || '|' || client_name || '|' || hours from public.calendar_feed('tok97-aaaaaaaaaaaaaaaaaaaaaaaa')) = 'host|1 Test St, San Mateo|Invite Pro2|4', 'both phones'' calendars show the job (0097)');
+-- after the job the address closes for the helper
+reset role;
+set session_replication_role = replica; update public.job_invites set starts_at = now() - interval '4 days' where id = (select id from t97 where k = 'a'); set session_replication_role = origin;
+select pg_temp.act(pg_temp.p97(2)::text);
+select pg_temp.ok(not exists (select 1 from public.invite_place((select id from t97 where k = 'a'))) and pg_temp.refused($q$select public.close_job_invite((select id from t97 where k = 'a'))$q$, 'invite: too late'), 'three days after the job the address closes for the helper; a past job is not called off (0097)');
+select pg_temp.act(null);
+select pg_temp.ok((select address is null from public.calendar_feed('tok97-bbbbbbbbbbbbbbbbbbbbbbbb')) and (select address is not null from public.calendar_feed('tok97-aaaaaaaaaaaaaaaaaaaaaaaa')), 'in the feed as well (0097)');
+
+-- "can't come after all", "no", taken back, called off
+select pg_temp.act(pg_temp.p97(1)::text);
+insert into t97 select 'b', public.invite_to_job(pg_temp.p97(3), pg_temp.slot(4, 9), 2, 'Belmont', 'Second pair of hands for a tub', '$120', '2 Test St, Belmont');
+insert into t97 select 'c', public.invite_to_job(pg_temp.p97(3), pg_temp.slot(5, 9), 2, 'Belmont', 'Second pair of hands for a tub', '$120', '2 Test St, Belmont');
+insert into t97 select 'd', public.invite_to_job(pg_temp.p97(2), pg_temp.slot(5, 9), 2, 'Belmont', 'Second pair of hands for a tub', '$120', '2 Test St, Belmont');
+select pg_temp.act(pg_temp.p97(3)::text);
+select public.answer_job_invite((select id from t97 where k = 'b'), true), public.answer_job_invite((select id from t97 where k = 'c'), false, 'Working in Fremont that day');
+reset role;
+select pg_temp.ok(pg_temp.last97(1) = 'Invite Pro3 cannot come to the job on ' || public.pacific_stamp(pg_temp.slot(5, 9)) || '. /friends/job/' || (select id from t97 where k = 'c')
+  and not pg_temp.busy97(pg_temp.p97(3), pg_temp.slot(5, 9)) and pg_temp.busy97(pg_temp.p97(3), pg_temp.slot(4, 9)), 'a "Can''t make it" is told and takes no time (0097)');
+select pg_temp.act(pg_temp.p97(3)::text);
+select public.close_job_invite((select id from t97 where k = 'b'), 'My van broke down');
+reset role;
+select pg_temp.ok(pg_temp.last97(1) = 'Invite Pro3 cannot come to the job on ' || public.pacific_stamp(pg_temp.slot(4, 9)) || ' after all. /friends/job/' || (select id from t97 where k = 'b')
+  and (select status || '|' || close_note || '|' || (closed_by = pg_temp.p97(3)) from public.job_invites where id = (select id from t97 where k = 'b')) = 'cancelled|My van broke down|true'
+  and not pg_temp.busy97(pg_temp.p97(3), pg_temp.slot(4, 9)) and not pg_temp.busy97(pg_temp.p97(1), pg_temp.slot(4, 9)), 'a helper who cannot come after all: told at once, the hours are free again (0097)');
+select pg_temp.notes97(2) as was \gset n97_
+select pg_temp.act(pg_temp.p97(1)::text);
+select public.close_job_invite((select id from t97 where k = 'd'));
+reset role;
+select pg_temp.ok((select status from public.job_invites where id = (select id from t97 where k = 'd')) = 'withdrawn' and pg_temp.notes97(2) = :n97_was, 'an invite taken back before the answer sends no note (0097)');
+select pg_temp.act(pg_temp.p97(2)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.answer_job_invite((select id from t97 where k = 'd'), true)$q$, 'invite: already closed'), 'and can no longer be answered (0097)');
+select pg_temp.act(pg_temp.p97(1)::text);
+insert into t97 select 'e', public.invite_to_job(pg_temp.p97(2), pg_temp.slot(6, 9), 2, 'Belmont', 'Second pair of hands for a tub', '$120', '2 Test St, Belmont');
+select pg_temp.act(pg_temp.p97(2)::text); select public.answer_job_invite((select id from t97 where k = 'e'), true);
+select pg_temp.act(pg_temp.p97(1)::text); select public.close_job_invite((select id from t97 where k = 'e'), 'The client moved out');
+select pg_temp.ok(pg_temp.refused($q$select public.close_job_invite((select id from t97 where k = 'e'))$q$, 'invite: already closed'), 'called off once (0097)');
+reset role;
+select pg_temp.ok(pg_temp.last97(2) = 'Invite Pro1 called off the job on ' || public.pacific_stamp(pg_temp.slot(6, 9)) || '. /friends/job/' || (select id from t97 where k = 'e'), 'a promised job that is off is told about (0097)');
+
+-- help for a visit booked on the site
+select pg_temp.act(pg_temp.p97(8)::text);
+insert into public.bookings (id, client_id, pro_id, service_id, starts_at, address, status) values ('97000000-0000-0000-0000-0000000000b1', auth.uid(), pg_temp.p97(1), 'water-heater-repair', pg_temp.slot(7, 10), '77 Visit Ave, San Mateo, CA 94401', 'requested');
+select pg_temp.act(pg_temp.p97(1)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(3), pg_temp.slot(7, 10), 2, 'San Mateo', 'Help with a heater', '$120', '', '', '97000000-0000-0000-0000-0000000000b1')$q$, 'invite: pick a confirmed visit'), 'no help for a visit that is not confirmed (0097)');
+select public.set_booking_status('97000000-0000-0000-0000-0000000000b1', 'confirmed', pg_temp.slot(7, 10));
+select pg_temp.act(pg_temp.p97(2)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(3), pg_temp.slot(7, 10), 2, 'San Mateo', 'Help with a heater', '$120', '', '', '97000000-0000-0000-0000-0000000000b1')$q$, 'invite: pick a confirmed visit'), 'nor for another pro''s visit (0097)');
+select pg_temp.act(pg_temp.p97(1)::text);
+insert into t97 select 'v', public.invite_to_job(pg_temp.p97(3), pg_temp.slot(7, 11), 3, 'San Mateo', 'Help with a heater', '$120', 'ignored', '', '97000000-0000-0000-0000-0000000000b1');
+select pg_temp.act(pg_temp.p97(3)::text);
+select pg_temp.ok(not exists (select 1 from public.invite_place((select id from t97 where k = 'v'))) and not exists (select 1 from public.bookings), 'the helper sees neither the address nor the visit (0097)');
+select public.answer_job_invite((select id from t97 where k = 'v'), true);
+select pg_temp.ok((select address from public.invite_place((select id from t97 where k = 'v'))) = '77 Visit Ave, San Mateo, CA 94401', 'after "Yes" the address of the visit (0097)');
+reset role;
+select pg_temp.ok(pg_temp.last97(8) = 'Invite Pro1 will bring a helper to your visit on ' || public.pacific_stamp(pg_temp.slot(7, 10)) || ': Invite Pro3. /orders/97000000-0000-0000-0000-0000000000b1', 'the client hears who comes along (0097)');
+select pg_temp.ok((select count(*) from public.pro_busy where invite_id = (select id from t97 where k = 'v')) = 1 and pg_temp.busy97(pg_temp.p97(3), pg_temp.slot(7, 12)), 'the helper''s hours are taken; the pro''s are, by the visit itself (0097)');
+select pg_temp.act(pg_temp.p97(8)::text);
+select pg_temp.ok((select pro_id from public.visit_helpers('97000000-0000-0000-0000-0000000000b1')) = pg_temp.p97(3) and not exists (select 1 from public.job_invites), 'the client sees who comes, not what is paid (0097)');
+select pg_temp.act(pg_temp.p97(9)::text);
+select pg_temp.ok(not exists (select 1 from public.visit_helpers('97000000-0000-0000-0000-0000000000b1')), 'another client does not (0097)');
+-- the client moves the visit: the help moves by as much, and is asked about again
+select pg_temp.act(pg_temp.p97(8)::text);
+select public.reschedule_booking('97000000-0000-0000-0000-0000000000b1', pg_temp.slot(8, 12));
+select pg_temp.ok(not exists (select 1 from public.visit_helpers('97000000-0000-0000-0000-0000000000b1')), 'after a move nobody is promised until they say yes again (0097)');
+reset role;
+select pg_temp.ok((select status || '|' || moved || '|' || (starts_at = pg_temp.slot(8, 13)) from public.job_invites where id = (select id from t97 where k = 'v')) = 'asked|true|true'
+  and not pg_temp.busy97(pg_temp.p97(3), pg_temp.slot(7, 12)) and not pg_temp.busy97(pg_temp.p97(3), pg_temp.slot(8, 14))
+  and pg_temp.last97(3) = 'Invite Pro1 moved the job to ' || public.pacific_stamp(pg_temp.slot(8, 13)) || '. Can you still come? /friends/job/' || (select id from t97 where k = 'v'), 'the helper is asked about the new time (0097)');
+select pg_temp.act(pg_temp.p97(3)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.answer_job_invite((select id from t97 where k = 'v'), true, '', pg_temp.slot(7, 11))$q$, 'invite: changed'), 'a "Yes" from a page with the old time does not count (0097)');
+select public.answer_job_invite((select id from t97 where k = 'v'), true, '', pg_temp.slot(8, 13));
+-- the visit is cancelled: the help is off
+select pg_temp.act(pg_temp.p97(8)::text);
+select public.set_booking_status('97000000-0000-0000-0000-0000000000b1', 'cancelled');
+reset role;
+select pg_temp.ok((select status || '|' || (closed_by is null) from public.job_invites where id = (select id from t97 where k = 'v')) = 'cancelled|true' and not pg_temp.busy97(pg_temp.p97(3), pg_temp.slot(8, 14))
+  and pg_temp.last97(3) = 'Invite Pro1 called off the job on ' || public.pacific_stamp(pg_temp.slot(8, 13)) || '. /friends/job/' || (select id from t97 where k = 'v'), 'the client cancels the visit: the helper hears it and is free (0097)');
+
+-- blocks, "no messages from other pros", a stopped profile
+select pg_temp.act(pg_temp.p97(1)::text);
+insert into t97 select 'x', public.invite_to_job(pg_temp.p97(2), pg_temp.slot(10, 9), 2, 'Belmont', 'Second pair of hands for a tub', '$120', '2 Test St, Belmont');
+select pg_temp.act(pg_temp.p97(2)::text); select public.answer_job_invite((select id from t97 where k = 'x'), true);
+insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p97(1));
+reset role;
+select pg_temp.ok((select status from public.job_invites where id = (select id from t97 where k = 'x')) = 'cancelled' and not pg_temp.busy97(pg_temp.p97(1), pg_temp.slot(10, 9))
+  and pg_temp.last97(1) = 'Invite Pro2 cannot come to the job on ' || public.pacific_stamp(pg_temp.slot(10, 9)) || ' after all. /friends/job/' || (select id from t97 where k = 'x'), 'a block ends the promised job, in the usual words (0097)');
+select pg_temp.act(pg_temp.p97(1)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(2), pg_temp.slot(11, 9), 2, 'Belmont', 'Help with a tub', '$120', '2 Test St')$q$, 'invite: not taking invites'), 'a pro who blocked me takes no invites from me (0097)');
+select pg_temp.act(pg_temp.p97(2)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(1), pg_temp.slot(11, 9), 2, 'Belmont', 'Help with a tub', '$120', '2 Test St')$q$, 'blocked: you blocked this person'), 'nor do I invite whom I blocked (0097)');
+delete from public.user_blocks where user_id = auth.uid();
+reset role; update public.pros set colleague_chat = 'contacts' where id = pg_temp.p97(3);
+select pg_temp.act(pg_temp.p97(2)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(3), pg_temp.slot(11, 9), 2, 'Belmont', 'Help with a tub', '$120', '2 Test St')$q$, 'invite: not taking invites'), '"only my friends write to me" covers invites (0097)');
+reset role; update public.pros set colleague_chat = 'all' where id = pg_temp.p97(3);
+select pg_temp.act(pg_temp.p97(2)::text);
+insert into t97 select 'y', public.invite_to_job(pg_temp.p97(3), pg_temp.slot(11, 9), 2, 'Belmont', 'Help with a tub', '$120', '2 Test St');
+select pg_temp.act(pg_temp.p97(3)::text); select public.answer_job_invite((select id from t97 where k = 'y'), true);
+select pg_temp.act(pg_temp.p97(99)::text);
+update public.pros set status = 'suspended' where id = pg_temp.p97(3);
+reset role;
+select pg_temp.ok((select status from public.pros where id = pg_temp.p97(3)) = 'suspended' and (select status from public.job_invites where id = (select id from t97 where k = 'y')) = 'cancelled'
+  and pg_temp.last97(2) like 'Invite Pro3 cannot come to the job on % after all. /friends/job/%', 'a stopped profile: the promised job is off and the inviter knows (0097)');
+
+-- limits: 15 a day, 5 a day to one pro
+insert into public.job_invites (from_id, to_id, starts_at, city, task, pay, status) select pg_temp.p97(2), pg_temp.p97(6), now() + make_interval(days => g), 'Belmont', 'Help with a tub', '$1', 'withdrawn' from generate_series(1, 5) g;
+select pg_temp.act(pg_temp.p97(2)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(6), pg_temp.slot(12, 9), 2, 'Belmont', 'Help with a tub', '$120', '2 Test St')$q$, 'invite limit: 5 per pro'), 'five invites a day to one pro (0097)');
+reset role;
+insert into public.job_invites (from_id, to_id, starts_at, city, task, pay, status) select pg_temp.p97(2), pg_temp.p97(5), now() + make_interval(days => g), 'Belmont', 'Help with a tub', '$1', 'withdrawn' from generate_series(1, 9) g;
+select pg_temp.act(pg_temp.p97(2)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(1), pg_temp.slot(12, 9), 2, 'Belmont', 'Help with a tub', '$120', '2 Test St')$q$, 'invite limit: 15 per day'), 'fifteen a day in all (0097)');
+
+-- the Lounge: a day for "Need a hand", and "already found"
+select pg_temp.act(pg_temp.p97(1)::text);
+select pg_temp.ok(pg_temp.refused($q$insert into public.lounge_posts (pro_id, kind, body, need_on) values (auth.uid(), 'help', 'Need a second electrician', '2020-01-01')$q$, 'lounge: pick a day ahead'), 'a day that is over is refused (0097)');
+insert into public.lounge_posts (id, pro_id, kind, body, need_on, found_at) values ('97000000-0000-0000-0000-0000000000d1', auth.uid(), 'help', 'Need a second electrician', (now() at time zone 'America/Los_Angeles')::date + 5, now()),
+  ('97000000-0000-0000-0000-0000000000d2', auth.uid(), 'talk', 'Good morning', (now() at time zone 'America/Los_Angeles')::date + 5, null);
+select pg_temp.ok((select need_on is not null and found_at is null from public.lounge_posts where id = '97000000-0000-0000-0000-0000000000d1') and (select need_on is null from public.lounge_posts where id = '97000000-0000-0000-0000-0000000000d2'), 'the day stays with a request for help only, and a new one is open (0097)');
+select public.lounge_found('97000000-0000-0000-0000-0000000000d1', true), public.lounge_found('97000000-0000-0000-0000-0000000000d2', true);
+select pg_temp.ok((select found_at is not null from public.lounge_posts where id = '97000000-0000-0000-0000-0000000000d1') and (select found_at is null from public.lounge_posts where id = '97000000-0000-0000-0000-0000000000d2'), 'its writer marks it as found (0097)');
+select pg_temp.act(pg_temp.p97(2)::text);
+select public.lounge_found('97000000-0000-0000-0000-0000000000d1', false);
+select pg_temp.ok((select found_at is not null from public.lounge_posts where id = '97000000-0000-0000-0000-0000000000d1'), 'nobody else opens it again (0097)');
+select pg_temp.act(pg_temp.p97(1)::text); select public.lounge_found('97000000-0000-0000-0000-0000000000d1', false);
+select pg_temp.ok((select found_at is null from public.lounge_posts where id = '97000000-0000-0000-0000-0000000000d1'), 'the writer does (0097)');
+reset role;
+select pg_temp.ok(public.note_emailable('/friends/job/x', 'any') and public.note_one_page('/friends/job/x') and not public.note_emailable('/friends?tab=friends', 'any') and not public.note_one_page('/friends?tab=friends'), 'an invite goes by email, a friend request does not (0097)');
+
 \echo rule tests in one session passed (run.sh runs the two-session ones next)
