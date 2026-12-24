@@ -5,9 +5,9 @@ import { notFound } from 'next/navigation';
 import { randomUUID } from 'crypto';
 import Figure from '@/components/Figure';
 import PhotoPicker from '@/components/PhotoPicker';
-import { atLeast, priceFor, proPrice } from '@/components/ProCard';
+import { atLeast, mayTake, priceFor, proPrice } from '@/components/ProCard';
 import { CITIES } from '@/lib/areas';
-import { licenseNeeded, marketMid, photoNeedsLicense, SERVICES, serviceById, usd, type Service } from '@/lib/catalog';
+import { canTakeJob, licenseNeeded, marketMid, photoNeedsLicense, SERVICES, serviceById, usd, type Service } from '@/lib/catalog';
 import { GAS_SERVICES } from '@/lib/danger';
 import GasAlert from '@/components/GasAlert';
 import AddressInput from '@/components/AddressInput';
@@ -15,7 +15,7 @@ import AskText from '@/components/AskText';
 import SlotPicker from '@/components/SlotPicker';
 import SvcQuestions from '@/components/SvcQuestions';
 import { getMe } from '@/lib/auth';
-import { dayViews, getCompany, getPro } from '@/lib/data';
+import { dayViews, getCompany, getPro, listPros } from '@/lib/data';
 import { callName } from '@/lib/display-name';
 import { slotLabel } from '@/lib/time';
 import BookForm, { OTHER } from './BookForm';
@@ -79,7 +79,12 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   // list); when the pro set none it is "this kind of job usually costs", so the usual price never reads as this pro's.
   const ownWanted = wanted && pro ? (refPhoto?.service_id === wanted.id && refPhoto.price != null ? refPhoto.price : proPrice(pro, wanted.id)) : null;
   const blockWhy = !blocked ? null : minLic ? 'min' : refPhoto?.permit || lookFor?.permit ? 'permit' : Number(photoLic ? refPhoto?.price : ownWanted) > 0 ? 'price' : 'usual';
-  const proSvcs = pro ? pro.services.map((s) => serviceById(s.id)!).filter(Boolean) : tradeSvcs;
+  // The list offers only jobs they may take: one that needs a license stays out when there is none, also a job the pro has in
+  // their own list (the database refuses such a request). A company without a license offers what its people may take, as on
+  // its own page: the office could give the rest to nobody.
+  const crew = company && !company.license ? await listPros({ companySlug: company.slug }) : [];
+  const proSvcs = pro ? pro.services.filter((s) => mayTake(pro, s.id)).map((s) => serviceById(s.id)!)
+    : tradeSvcs.filter((s) => company!.license || (crew.length ? crew.some((p) => mayTake(p, s.id)) : canTakeJob(company!, s)));
   // A job from the pro's own photo is offered even if it is missing from the pro's price list.
   // The job from the photo is shown the way the pro named and priced it, first in the list and already chosen.
   const photoJob = refPhoto && svc && refPhoto.service_id === svc.id && (refPhoto.title || refPhoto.price != null) ? { id: svc.id, title: refPhoto.title || svcName(svc, lang), price: refPhoto.price as number | null } : null;
@@ -109,8 +114,9 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const price = (id: string) => (pro ? atLeast(pro, photoJob?.id === id && photoJob.price != null ? photoJob.price : proPrice(pro, id)) : null);
   const priced = svcOptions.filter((s) => price(s.id) != null).map((s) => s.id);
   // Under the client's words: "it needs a contractor license, so {name} can't take it" (components/LicenseNote), by the
-  // same prices as in the list. Not when the page has already said above that a job cannot be booked with this pro.
-  const notePro = pro && !licensed && !blocked ? { name: first, trade: pro.trade, license: pro.license, minJob: pro.minJob, prices: Object.fromEntries(priced.map((id) => [id, price(id)!])) } : null;
+  // prices the pro set, also for the jobs left out of the list (it is their $1,200 that asks for a license). Not when the
+  // page has already said above that a job cannot be booked with this pro.
+  const notePro = pro && !licensed && !blocked ? { name: first, trade: pro.trade, license: pro.license, minJob: pro.minJob, prices: Object.fromEntries([...new Set([...pro.services.map((s) => s.id), ...priced])].flatMap((id) => (price(id) != null ? [[id, price(id)!]] : []))) } : null;
   const optName = (s: Service) => photoJob?.id === s.id ? `📷 ${photoJob.title}` : svcName(s, lang);
   const demo = pro?.isDemo;
   const paused = Boolean(pro && !pro.isDemo && !pro.accepting && !estimate);
@@ -118,8 +124,10 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   // The city or ZIP typed in the search comes along; a town outside the short list is added to it.
   const loc = await getLoc();
   const cityNames = [...(loc.city && !CITIES.some((c) => c.name === loc.city) ? [loc.city] : []), ...CITIES.map((c) => c.name)];
+  // The steps below have keys although they are not a list: on a long page (a company with all jobs of its trade) they reach
+  // the browser in pieces, and React then takes them for a list without keys and warns.
   const cityStep = (n: number) => (
-    <div className="card step">
+    <div key="city" className="card step">
       <h2><i>{n}</i>{tr('Where')}</h2>
       <div className="chips">
         <select className="inp" name="city" defaultValue={loc.city ?? ''} data-base={loc.city ?? ''} style={{ width: 'auto' }} aria-label={tr('City')}><option value="">{tr('City')}…</option>{cityNames.map((c) => <option key={c} value={c}>{c}</option>)}</select>
@@ -129,7 +137,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       </div>
     </div>);
   const whenStep = mode === 'estimate' ? null : (
-    <div className="card step">
+    <div key="when" className="card step">
       <h2><i>2</i>{tr('When')} <Ic3d name="calendar" size={30} className="h3-ic" /></h2>
       {pro ? <SlotPicker days={days} picked={sp.t} /> : (
         <div className="tbtn">
@@ -138,7 +146,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       {pro && <Link className="xs tap" href={`/book?${new URLSearchParams({ pro: pro.slug, estimate: '1', ...(svc ? { svc: svc.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}) })}`}>{tr('Need to discuss first? Ask for an estimate instead')} →</Link>}
     </div>);
   const whereStep = mode === 'estimate' ? cityStep(2) : (
-    <div className="card step">
+    <div key="where" className="card step">
       <h2><i>3</i>{tr('Address')}</h2>
       <AddressInput required placeholder={tr('Street, city')} initial={againAddr || undefined} />
       {againAddr && <span className="mu xs">{tr('The address of your last visit is filled in. Change it if the job is somewhere else.')}</span>}
@@ -153,7 +161,8 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       {pro && <div className="card pc" style={{ marginBottom: 16 }}>
         <span className="fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>
         <span><b>{pro.name}</b><br /><span className="mu sm">{pro.company?.name ?? pro.businessName ?? tr('Independent pro')}{showStars(pro) ? ` · ★ ${pro.rating!.toFixed(1)}` : ''}</span></span>
-        <Link href={`/pro/${pro.slug}`} className="btn ghost sm side">{tr('Profile')}</Link>
+        {/* On a phone this column is the whole row of the card: the button keeps its own width there. */}
+        <Link href={`/pro/${pro.slug}`} className="btn ghost sm side" style={{ justifySelf: 'start' }}>{tr('Profile')}</Link>
       </div>}
       {/* California: before a client books a pro without a checked license, say plainly what that pro may take. */}
       {pro && !pro.license && !blocked && !pro.isDemo && <div className="note lic-note" role="note" style={{ marginBottom: 16 }}>{pro.unchecked ? `${tr('New on NovaFides, not checked yet.')} ` : ''}{tr(pro.licenseState === 'pending'
@@ -185,7 +194,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
           slots: Object.fromEntries(slots.map((x) => [x, slotLabel(x, tr).join(' · ')])) }}
         guest={guest} askName={askName} live={isLive()} ctaOther={tr('Send to {name}', { name: first })}
         when={whenStep} where={whereStep} whereOther={cityStep(2)}>
-        <div className="card step">
+        <div key="what" className="card step">
           <h2><i>1</i>{tr('What needs doing')}</h2>
           <select className="inp" name="svc" defaultValue={svc?.id ?? ''} data-link={svc?.id ?? ''} aria-label={tr('What needs doing')}>
             <option value="">{estimate ? tr('Not sure / not in the list') : tr('Choose a service')}</option>
@@ -197,7 +206,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
           <SvcQuestions initial={svc?.id} priced={priced.filter((id) => price(id) !== pro?.minJob)} />
           <AskText pro={notePro} className="inp" name="notes" maxLength={2000} aria-label={tr('Describe the problem')} placeholder={tr('What happened, where in the house, since when. E.g. “Water drips under the kitchen sink when the dishwasher runs.”')} style={{ minHeight: 80 }} />
           <PhotoPicker name="photo_url" prefix="request" max={6} label={tr('Add photos of the problem')} lazy={guest} />
-          <span className="mu xs">{tr('Photos help the pro understand the job before coming. No faces or house numbers, please.')}</span>
+          <span className="mu xs">{tr('Take one photo of the whole place, one of the problem up close, and one of the label with the brand, if there is one.')} {tr('Photos help the pro understand the job before coming. No faces or house numbers, please.')}</span>
         </div>
 
       </BookForm>}

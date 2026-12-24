@@ -42,7 +42,7 @@ export default async function Header() {
             <span><b>Nova<span>Fides</span></b><small>MARKETPLACE</small></span>
           </Link>
           <nav className="nav" aria-label="Main">
-            <NavLink href="/search" also={['/pro', '/services', '/near', '/compare']}>{t('Find a pro')}</NavLink>
+            <NavLink href="/search" also={['/pro', '/company', '/companies', '/services', '/near', '/compare']}>{t('Find a pro')}</NavLink>
             {site.show.online && <NavLink href="/online">● {t('Online now')}</NavLink>}
             {site.show.questions && <NavLink href="/questions">{t('Questions')}</NavLink>}
             {!me && <NavLink href="/join">{t('For pros & companies')}</NavLink>}
@@ -73,7 +73,7 @@ export default async function Header() {
             <ThemeToggle initial={theme} />
             <Suspense><LangSwitch /></Suspense>
             <MoreMenu>
-              <Link2 href="/search" className="mm in-nav nh-search" data-also="/pro /services /near /compare"><Ic3d name="handyman" size={38} /><span><b>{t('Find a pro')}</b><small>{t('Search by job, symptom or trade')}</small></span></Link2>
+              <Link2 href="/search" className="mm in-nav nh-search" data-also="/pro /company /services /near /compare"><Ic3d name="handyman" size={38} /><span><b>{t('Find a pro')}</b><small>{t('Search by job, symptom or trade')}</small></span></Link2>
               {/* An empty list says "nobody is here": the item appears with the first checked company (its page still opens). */}
               {site.show.companies && <Link2 href="/companies" className="mm"><Ic3d name="company" size={38} /><span><b>{t('Companies')}</b><small>{t('Companies and their teams')}</small></span></Link2>}
               {site.show.online && <Link2 href="/online" className="mm in-nav nh-online"><Ic3d name="location" size={38} /><span><b>{t('Online now')} <i className="dot-live" /></b><small>{t('Pros on the site right now, by city')}</small></span></Link2>}

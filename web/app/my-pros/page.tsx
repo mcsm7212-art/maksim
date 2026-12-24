@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import Figure from '@/components/Figure';
 import SaveButton from '@/components/SaveButton';
+import { inTurn } from '@/components/LineCard';
 import CopyLink from '@/components/CopyLink';
 import { shareList } from './actions';
 import { getMe } from '@/lib/auth';
@@ -12,6 +13,7 @@ import { mySaves } from '@/lib/social';
 import PeerPicks from '@/components/PeerPicks';
 import { similarPicks } from '@/lib/discovery';
 import { clientArea, listPros } from '@/lib/data';
+import { getLoc } from '@/lib/loc';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
@@ -50,7 +52,9 @@ export default async function MyPros() {
   const history = all.filter((r) => !r.status);
   const hidden = all.filter((r) => r.status === 'hidden');
   const simMap = await similarPicks(null, 8);
-  const simPros = simMap.size ? (await listPros()).filter((p) => simMap.has(p.id)).sort((a, b) => (simMap.get(b.id) ?? 0) - (simMap.get(a.id) ?? 0)) : [];
+  // In the order of every list of pros on the site (a good reputation first, then the nearest); how many clients chose
+  // each one is said on the card.
+  const simPros = simMap.size ? inTurn((await listPros()).filter((p) => simMap.has(p.id)), (await getLoc()).pt) : [];
 
   const Card = ({ r }: { r: Row }) => (
     <div className="card bk" style={{ ['--acc' as string]: r.accent }}>

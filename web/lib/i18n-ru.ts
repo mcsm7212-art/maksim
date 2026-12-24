@@ -4015,5 +4015,6 @@ const RU: Record<string, string> = {
 "Problem, pro or company": "Проблема, мастер, компания",
 "Take one photo of the whole place, one of the problem up close, and one of the label with the brand, if there is one.": "Снимите место целиком, саму проблему вблизи и наклейку с маркой, если она есть.",
 "A client who taps “Ask for a job like this” gets this job already chosen, with the price you set here or in your list. Without a price they read that it comes in the quote before work starts.": "Когда клиент нажмёт «Хочу такую же работу», в заявке уже будут выбраны эта работа и ваша цена: отсюда или из вашего списка. Без цены он прочтёт, что она придёт в смете до начала работы.",
+"You blocked this client, so the chat cannot open. Unblock them in “Who can contact me” first.": "Вы заблокировали этого клиента, поэтому чат не открывается. Сначала разблокируйте его в разделе «Кто может со мной связаться».",
 };
 export default RU;

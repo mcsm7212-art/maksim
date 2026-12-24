@@ -337,7 +337,7 @@ export default async function ProPage({ params, searchParams }: Props) {
               ? <><Stars n={pro.rating!} label={tr('{n} of 5 stars', { n: pro.rating!.toFixed(1) })} /> <b className="num">{pro.rating!.toFixed(1)}</b> · {nForm(pro.reviewCount, lang, FORMS.reviewsN)}</>
               : pro.reviewCount > 0 ? nForm(pro.reviewCount, lang, FORMS.reviewsN) : tr('No reviews yet')}</a>
             {pro.company
-              ? <Link className="pco" style={{ ['--pl' as string]: longWord(line) }} href={`/company/${pro.company.slug}`}>{line.toUpperCase()}<b>.</b></Link>
+              ? <Link className="pco" style={{ ['--pl' as string]: longWord(line) }} href={`/company/${pro.company.slug}${selSvc ?? asked ? `?svc=${(selSvc ?? asked)!.id}` : ''}`}>{line.toUpperCase()}<b>.</b></Link>
               : <span className="pco" style={{ ['--pl' as string]: longWord(line, role) }}>{line.toUpperCase()}{role && <><br />{role.toUpperCase()}</>}<b>.</b></span>}
             {pro.area && <div className="locline"><Icon name="pin" size={18} /> {pro.area} · San Francisco Bay Area</div>}
             {/* Laptop and tablet: the two main buttons on the first screen (a phone has them in the bar at the bottom). */}

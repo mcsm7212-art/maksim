@@ -245,7 +245,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
           <dt>{t('Job')}</dt><dd>{other ? t('Not in the list: described by you') : svc?.name ?? <span className="mu">{t('Not chosen: the pro will help')}</span>}</dd>
           <dt>{t('Price')}</dt><dd>{svc?.price != null ? <>${svc.price.toLocaleString('en-US')} <span className="mu xs">{t('pro’s own price')}</span></>
             : <span className="mu">{t(other ? 'The pro answers with a price' : mode === 'company' ? 'The company sends it in a quote before work starts' : 'Comes in the quote before work starts')}</span>}</dd>
-          <dt>{t('Trip fee')}</dt><dd>{summary.trip}</dd>
+          <dt>{t('Visit fee')}</dt><dd>{summary.trip}</dd>
           {summary.urgent && <><dt>{t('Urgent visit')}</dt><dd>{summary.urgent}</dd></>}
           {other ? <><dt>{t('When')}</dt><dd><span className="mu">{t('After the pro answers')}</span></dd></>
             : whenTxt !== null && <><dt>{t('When')}</dt><dd>{whenTxt || <span className="mu">{t('Pick a time above')}</span>}</dd></>}
