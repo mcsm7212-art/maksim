@@ -30,10 +30,14 @@ $$;
 revoke all on function public.between_pros(public.conversations) from public, anon;
 grant execute on function public.between_pros(public.conversations) to authenticated;
 create index if not exists work_requests_pair_idx on public.work_requests (client_id, pro_id);
--- Chats that already have a quote in them were about work: they stay client chats.
+-- Chats that already have a quote in them were about work, and so were those with a request sent from the forms (the old
+-- pages wrote down only some of them; they begin with these signs): they stay client chats. 0099 asks this once more.
 insert into public.work_requests (client_id, pro_id, conversation_id)
 select distinct on (c.client_id, c.pro_id) c.client_id, c.pro_id, c.id from public.conversations c
- where c.pro_id is not null and c.peer_id is null and exists (select 1 from public.quotes q where q.conversation_id = c.id)
+ where c.pro_id is not null and c.peer_id is null
+   and (exists (select 1 from public.quotes q where q.conversation_id = c.id)
+     or (exists (select 1 from public.pros x where x.id = c.client_id)
+       and exists (select 1 from public.messages m where m.conversation_id = c.id and m.sender_id = c.client_id and (m.body like '📋 %' or m.body like '📞 Call-back request%'))))
    and not exists (select 1 from public.work_requests w where w.client_id = c.client_id and w.pro_id = c.pro_id);
 
 -- The chat with a pro: the one we already have, whoever opened it, else a new one. Two people who tap "Message" at the
@@ -169,19 +173,22 @@ $$;
 revoke all on function public.blocked_between(uuid, uuid) from public, anon, authenticated;
 
 -- pro_contacts says who added whom (both rows: friends). This keeps what happened to a request: when it was sent (the
--- daily limit counts these, so taking a request back and sending it again wins nothing), when the other was told, and
--- whether they declined. Nobody reads it but the functions here.
+-- daily limit counts these, so taking a request back and sending it again wins nothing), when the other was told, whether
+-- they declined, and whether "to" ended the friendship. Nobody reads it but the functions here.
 create table if not exists public.friend_asks (
   from_id uuid not null references public.pros(id) on delete cascade,
   to_id uuid not null references public.pros(id) on delete cascade,
   asked_at timestamptz not null default now(),
   told_at timestamptz,
   declined_at timestamptz,
+  ended_at timestamptz,
   primary key (from_id, to_id),
   check (from_id <> to_id)
 );
 create index if not exists friend_asks_day_idx on public.friend_asks (from_id, asked_at desc);
 create index if not exists friend_asks_to_idx on public.friend_asks (to_id) where declined_at is not null;
+-- "who added me" is asked on Today, the friends page and every page of a pro
+create index if not exists pro_contacts_colleague_idx on public.pro_contacts (colleague_id);
 alter table public.friend_asks enable row level security;
 revoke all on public.friend_asks from anon, authenticated;
 
@@ -215,7 +222,7 @@ declare a public.friend_asks;
 begin
   if exists (select 1 from public.pro_contacts where pro_id = new.colleague_id and colleague_id = new.pro_id) then
     -- friends now: nothing is declined any more, and the note about the request has done its work
-    update public.friend_asks set declined_at = null
+    update public.friend_asks set declined_at = null, ended_at = null
      where (from_id = new.pro_id and to_id = new.colleague_id) or (from_id = new.colleague_id and to_id = new.pro_id);
     update public.notifications set read_at = now() where user_id = new.pro_id and read_at is null and link = '/friends?tab=friends#r-' || new.colleague_id;
     if auth.uid() = new.pro_id then
@@ -237,6 +244,7 @@ $$;
 -- The other one is not told.
 create or replace function public.remove_friend(other uuid) returns void
 language plpgsql security definer set search_path = public as $$
+declare friends boolean := exists (select 1 from public.pro_contacts where pro_id = other and colleague_id = auth.uid());
 begin
   if auth.uid() is null then raise exception 'not signed in'; end if;
   if not exists (select 1 from public.pro_contacts where pro_id = auth.uid() and colleague_id = other) then return; end if;
@@ -244,6 +252,11 @@ begin
   -- a request taken back leaves no note behind that opens an empty list (and a new one is told about again)
   delete from public.notifications where user_id = other and read_at is null and link = '/friends?tab=friends#r-' || auth.uid();
   if found then update public.friend_asks set told_at = null where from_id = auth.uid() and to_id = other; end if;
+  -- I ended a friendship: my personal link, if they still have it, does not bring it back by itself (0098)
+  if friends then
+    insert into public.friend_asks (from_id, to_id, asked_at, ended_at) values (other, auth.uid(), now() - interval '1 day', now())
+      on conflict (from_id, to_id) do update set ended_at = now();
+  end if;
 end;
 $$;
 revoke all on function public.remove_friend(uuid) from public, anon;

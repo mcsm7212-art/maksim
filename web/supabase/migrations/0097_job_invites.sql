@@ -107,6 +107,8 @@ begin
     if b.id is null or b.status not in ('confirmed', 'on_the_way', 'in_progress') or b.starts_at is null then raise exception 'invite: pick a confirmed visit'; end if;
     -- my personal visit goes under my own license: the one of a company I run does not cover it
     if public.job_license_no(me, b) is null then raise exception 'invite: license'; end if;
+    -- the client blocked this colleague, or the other way round: they do not come to that home (why is not said)
+    if public.blocked_between(b.client_id, who) then raise exception 'invite: not for this visit'; end if;
     -- the client hears who comes on the day of the visit: help for it is for that day
     if (starts at time zone 'America/Los_Angeles')::date <> (b.starts_at at time zone 'America/Los_Angeles')::date then raise exception 'invite: the day of the visit'; end if;
     addr := '';
@@ -119,8 +121,8 @@ begin
     raise exception 'invite: already asked';
   end if;
   if (select count(*) from public.job_invites v where v.from_id = me and v.created_at > now() - interval '1 day') >= 15 then raise exception 'invite limit: 15 per day'; end if;
-  -- a working week for one colleague
-  if (select count(*) from public.job_invites v where v.from_id = me and v.to_id = who and v.created_at > now() - interval '1 day') >= 5 then raise exception 'invite limit: 5 per pro'; end if;
+  -- a working week for one colleague (one taken back or answered with "no" does not count: its day can be asked again)
+  if (select count(*) from public.job_invites v where v.from_id = me and v.to_id = who and v.status in ('asked', 'yes') and v.created_at > now() - interval '1 day') >= 5 then raise exception 'invite limit: 5 per pro'; end if;
   insert into public.job_invites (from_id, to_id, starts_at, hours, city, task, pay, booking_id)
     values (me, who, starts, hrs, town, invite_to_job.task, invite_to_job.pay, b.id) returning id into new_id;
   insert into public.job_invite_place (invite_id, address, phone) values (new_id, addr, tel);
@@ -143,7 +145,8 @@ begin
   if v.starts_at <= now() then raise exception 'invite: too late'; end if;
   if yes and (not public.is_verified_pro(me) or not public.is_verified_pro(v.from_id)) then raise exception 'invite: only checked pros'; end if;
   -- the inviter's license ended meanwhile, or the visit is over (one that just moved may still wait for its pro's "Confirm")
-  if yes and (not public.may_hire(v.from_id) or (v.booking_id is not null and (b.id is null or b.status in ('cancelled', 'done') or public.job_license_no(v.from_id, b) is null))) then
+  if yes and (not public.may_hire(v.from_id) or (v.booking_id is not null and (b.id is null or b.status in ('cancelled', 'done') or public.job_license_no(v.from_id, b) is null
+      or public.blocked_between(b.client_id, me)))) then
     raise exception 'invite: no longer open';
   end if;
   update public.job_invites set status = case when yes then 'yes' else 'no' end, answer_note = left(btrim(coalesce(words, '')), 300), answered_at = now() where id = i;
@@ -229,12 +232,25 @@ create trigger bookings_invites after update of status, starts_at, pro_id on pub
   execute function public.invites_follow_visit();
 
 -- A block, or a profile that is no longer checked, ends the open invites. A job somebody counted on is told about in the
--- same words as always; that there is a block is not said.
+-- same words as always; that there is a block is not said. The client of a visit and the helper who was to come along
+-- count too: the address closes at once, both pros and the client hear that this helper does not come.
 create or replace function public.invites_end() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare v public.job_invites; a uuid; z uuid;
 begin
-  if tg_table_name = 'user_blocks' then a := new.user_id; z := new.blocked_id; else a := new.id; end if;
+  if tg_table_name = 'user_blocks' then
+    a := new.user_id; z := new.blocked_id;
+    for v in select i.* from public.job_invites i join public.bookings b on b.id = i.booking_id
+               where i.status in ('asked', 'yes') and i.starts_at + make_interval(hours => i.hours) > now()
+                 and ((b.client_id = a and i.to_id = z) or (b.client_id = z and i.to_id = a)) order by i.id for update of i loop
+      perform public.close_invite(v, case when v.to_id = a then a end, '');
+      if v.to_id <> a then
+        perform public.notify(v.from_id, public.public_name(v.to_id) || ' cannot come to the job on ' || public.pacific_stamp(v.starts_at)
+          || case when v.status = 'yes' then ' after all.' else '.' end, '/friends/job/' || v.id);
+      end if;
+    end loop;
+  else a := new.id;
+  end if;
   for v in select * from public.job_invites where status in ('asked', 'yes') and starts_at + make_interval(hours => hours) > now()
              and ((from_id = a and (z is null or to_id = z)) or (to_id = a and (z is null or from_id = z))) order by id for update loop
     perform public.close_invite(v, a, '');
@@ -267,7 +283,12 @@ alter table public.pro_busy add column if not exists invite_id uuid references p
 alter table public.pro_busy add column if not exists from_invite boolean generated always as (invite_id is not null) stored;
 create index if not exists pro_busy_invite_idx on public.pro_busy (invite_id) where invite_id is not null;
 revoke select on public.pro_busy from anon, authenticated;
-grant select (id, pro_id, starts_at, ends_at, from_invite) on public.pro_busy to anon, authenticated;
+grant select (id, pro_id, starts_at, ends_at, from_invite) on public.pro_busy to authenticated;
+-- The rows themselves are for the pro and for the office of their company: anyone else would see from the equal hours who
+-- works with whom. The public calendars ask pro_busy_ranges(), which gives one pro's taken times and nothing more.
+drop policy if exists pro_busy_read on public.pro_busy;
+create policy pro_busy_read on public.pro_busy for select using (pro_id = auth.uid()
+  or exists (select 1 from public.company_members m where m.profile_id = pro_busy.pro_id and public.is_company_staff(m.company_id)));
 drop policy if exists pro_busy_write on public.pro_busy;
 create policy pro_busy_write on public.pro_busy for all using (pro_id = auth.uid() and invite_id is null) with check (pro_id = auth.uid() and invite_id is null);
 

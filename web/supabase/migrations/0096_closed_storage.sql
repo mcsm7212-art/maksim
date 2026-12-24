@@ -12,5 +12,7 @@ create policy closed_photos_write_own on storage.objects for insert to authentic
     and name ~ '^[0-9a-f-]{36}/(post|lounge)-[0-9]{12,14}-[a-z0-9]{5}\.jpg$'
     and exists (select 1 from public.pros p where p.id = auth.uid()));
 drop policy if exists closed_photos_delete_own on storage.objects;
+-- one's own file, once no record and no open report holds it: a reported photo waits for the moderator (0095)
 create policy closed_photos_delete_own on storage.objects for delete to authenticated
-  using (bucket_id = 'closed' and (storage.foldername(name))[1] = auth.uid()::text);
+  using (bucket_id = 'closed' and (storage.foldername(name))[1] = auth.uid()::text
+    and exists (select 1 from public.loose_photos(array['/closed-photo/' || name])));

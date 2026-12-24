@@ -6634,9 +6634,11 @@ select pg_temp.act(pg_temp.p93(2)::text);
 select pg_temp.ok((select count(*) from public.pro_waiting_chats() where client_id = pg_temp.p93(3)) = 1, 'and waits for an answer as a client does (0093)');
 select public.send_quote((select id from public.conversations where client_id = pg_temp.p93(3) and pro_id = auth.uid()), 'House repipe', '[{"kind":"labor","label":"Work","amount":"500"}]', null, null, null, null, null, null, null, false, false, null);
 select pg_temp.ok((select count(*) from public.quotes where client_id = pg_temp.p93(3) and pro_id = auth.uid()) = 1, 'and gets a quote (0093)');
--- a quote does not open a closed door: in a chat of colleagues it changes nothing
-select public.send_quote((select id from chat93), 'Not asked for', '[{"kind":"labor","label":"Work","amount":"1"}]', null, null, null, null, null, null, null, false, false, null);
-select pg_temp.ok((select c.between_pros from public.conversations c where c.id = (select id from chat93)), 'a quote nobody asked for does not make a colleague a client (0093)');
+-- a quote does not open a closed door: a colleague who asked for no work gets none
+do $$ begin perform public.send_quote((select id from chat93), 'Not asked for', '[{"kind":"labor","label":"Work","amount":"1"}]', null, null, null, null, null, null, null, false, false, null);
+  raise exception 'FAIL: a quote to a colleague who asked for no work';
+  exception when others then if sqlerrm not like 'not your client chat%' then raise; end if; end $$;
+select pg_temp.ok((select c.between_pros from public.conversations c where c.id = (select id from chat93)) and not exists (select 1 from public.quotes where conversation_id = (select id from chat93)), 'a quote nobody asked for does not reach a colleague (0093, 0094)');
 update public.pros set colleague_chat = 'all' where id = auth.uid();
 reset role; update public.pros set status = 'suspended' where id = pg_temp.p93(1); select pg_temp.act(pg_temp.p93(2)::text);
 select pg_temp.ok((select c.between_pros from public.conversations c where c.id = (select id from chat93)), 'a stopped pro stays a colleague in the old chat (0093)');
@@ -6949,6 +6951,23 @@ select pg_temp.ok((select status = 'closed' and resolution = 'Stays: Nothing rud
   and (select count(*) from public.posts where id = '94000000-0000-0000-0000-000000000002') = 1, 'a record that breaks no rule stays (0094)');
 select pg_temp.act(pg_temp.p94(8)::text);
 select pg_temp.ok(exists (select 1 from public.notifications where user_id = auth.uid() and link = '/feed/94000000-0000-0000-0000-000000000002' and body like 'We looked at your report. It does not break the rules%'), 'and the one who reported reads so (0094)');
+select pg_temp.ok(public.my_report('post', '94000000-0000-0000-0000-000000000002') = 'closed' and public.my_report('post', '94000000-0000-0000-0000-000000000003') is null, 'my own report on it is known to be decided (0094)');
+-- its writer deletes it before anybody looks: the one who reported hears that, not "it breaks no rule"
+select pg_temp.act(pg_temp.p94(2)::text);
+insert into public.posts (id, pro_id, body, tag) values ('94000000-0000-0000-0000-000000000031', auth.uid(), 'Something its writer takes down', 'work');
+select pg_temp.act(pg_temp.p94(7)::text);
+insert into public.user_reports (what, thing_id, kind) values ('post', '94000000-0000-0000-0000-000000000031', 'rude');
+select pg_temp.ok(public.my_report('post', '94000000-0000-0000-0000-000000000031') = 'open', '(it waits)');
+select pg_temp.act(pg_temp.p94(8)::text);
+select pg_temp.ok(public.my_report('post', '94000000-0000-0000-0000-000000000031') is null, 'a report of somebody else is not mine to know (0094)');
+select pg_temp.act(pg_temp.p94(2)::text);
+delete from public.posts where id = '94000000-0000-0000-0000-000000000031';
+select pg_temp.act(pg_temp.p94(99)::text);
+select public.keep_thing('post', '94000000-0000-0000-0000-000000000031');
+select pg_temp.ok((select status = 'closed' and resolution = 'Deleted by the writer' from public.user_reports where thing_id = '94000000-0000-0000-0000-000000000031')
+  and exists (select 1 from public.admin_log where action = 'Report closed: the writer deleted it'), 'a report on a record its writer deleted is closed as such (0094)');
+select pg_temp.act(pg_temp.p94(7)::text);
+select pg_temp.ok((select body || link from public.notifications where user_id = auth.uid() order by id desc limit 1) = 'Thank you for your report. The writer deleted it before we looked./rules#community', 'and the one who reported reads what happened (0094)');
 
 -- one block
 select pg_temp.act(pg_temp.p94(2)::text);
@@ -6961,7 +6980,17 @@ insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_te
 insert into public.neighbor_settings (user_id, open, city, scope) values (auth.uid(), true, 'San Carlos', 'city');
 select pg_temp.act(pg_temp.p94(2)::text);
 insert into public.neighbor_settings (user_id, open, city, scope) values (auth.uid(), true, 'San Carlos', 'city');
+-- "I recommend this colleague": told once in a month, however often it is taken down and written again
+insert into public.pro_recommendations (pro_id, colleague_id, note) values (auth.uid(), pg_temp.p94(1), 'Neat work');
+delete from public.pro_recommendations where pro_id = auth.uid();
+insert into public.pro_recommendations (pro_id, colleague_id, note) values (auth.uid(), pg_temp.p94(1), 'Neat work');
 reset role;
+select pg_temp.ok((select count(*) from public.notifications where user_id = pg_temp.p94(1) and body = 'Pro94 B recommends you on their page.') = 1, 'one note about a recommendation (0094)');
+-- a client's chat with pro 1, and a job of theirs that is agreed
+set session_replication_role = replica;
+insert into public.conversations (id, client_id, pro_id) values ('94000000-0000-0000-0000-0000000000e1', pg_temp.p94(9), pg_temp.p94(1));
+insert into public.bookings (id, client_id, pro_id, starts_at, address, status) values ('94000000-0000-0000-0000-0000000000e2', pg_temp.p94(9), pg_temp.p94(1), now() + interval '30 days', '4 Elm St, San Carlos, CA 94070', 'confirmed');
+set session_replication_role = origin;
 select pg_temp.ok(public.neighbors_match(pg_temp.p94(1), pg_temp.p94(2)), 'they are neighbors before the block');
 select pg_temp.act(pg_temp.p94(1)::text);
 insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p94(2));
@@ -6980,7 +7009,8 @@ select pg_temp.ok(pg_temp.refused($q$insert into public.post_comments (post_id, 
   and pg_temp.refused($q$insert into public.answers (question_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000b2', auth.uid(), 'Still here')$q$, 'blocked: not available%')
   and pg_temp.refused($q$insert into public.lounge_replies (post_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000a1', auth.uid(), 'Still here')$q$, 'blocked: not available%')
   and pg_temp.refused($q$insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p94(1))$q$, 'friends: not taking requests%')
-  and pg_temp.refused($q$insert into public.messages (conversation_id, sender_id, body) select id, auth.uid(), 'Still here' from chat94$q$, 'not accepting messages%'), 'but writes nothing to the one who blocked: comment, like, answer, Lounge reply, friend request, chat (0094)');
+  and not exists (select 1 from public.pro_recommendations where pro_id = auth.uid()) and pg_temp.refused($q$insert into public.pro_recommendations (pro_id, colleague_id, note) values (auth.uid(), pg_temp.p94(1), 'A word about you')$q$, 'blocked: not available%')
+  and pg_temp.refused($q$insert into public.messages (conversation_id, sender_id, body) select id, auth.uid(), 'Still here' from chat94$q$, 'not accepting messages%'), 'but writes nothing to the one who blocked: comment, like, answer, Lounge reply, friend request, recommendation, chat (0094)');
 -- a client the pro blocked: no project, no new request; a visit already agreed and what the pro writes down stay
 select pg_temp.act(pg_temp.p94(1)::text);
 insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p94(8));
@@ -6992,6 +7022,14 @@ select pg_temp.act(pg_temp.p94(9)::text);
 insert into public.bookings (client_id, pro_id, starts_at, address) values (auth.uid(), pg_temp.p94(1), pg_temp.slot(3, 10), '4 Elm St, San Carlos, CA 94070');
 insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p94(1));
 select pg_temp.ok((select count(*) from public.bookings where client_id = auth.uid() and status = 'requested') = 1, 'another client books as before, and a later block leaves the visit (0094)');
+-- the pro they blocked: no quote and no "take my colleague" go around the block; a change to the job that is agreed does
+select pg_temp.act(pg_temp.p94(1)::text);
+insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p94(3));
+select pg_temp.ok(pg_temp.refused($q$select public.send_quote('94000000-0000-0000-0000-0000000000e1', 'Please answer me', '[{"kind":"labor","label":"Work","amount":"1"}]', null, null, null, null, null, null, null, false, false, null)$q$, 'blocked: not available%')
+  and pg_temp.refused($q$select public.offer_handoff('94000000-0000-0000-0000-0000000000e1', pg_temp.p94(3), 'Why do you not answer?')$q$, 'blocked: not available%'), 'a pro the client blocked sends them no quote and no suggestion of a colleague (0094)');
+reset role;
+insert into public.quotes (conversation_id, booking_id, pro_id, client_id, title, lines, total, status, version) values ('94000000-0000-0000-0000-0000000000e1', '94000000-0000-0000-0000-0000000000e2', pg_temp.p94(1), pg_temp.p94(9), 'A new valve too', '[{"kind":"labor","label":"Valve","amount":"90"}]', 90, 'sent', 1);
+select pg_temp.ok((select count(*) from public.quotes where booking_id = '94000000-0000-0000-0000-0000000000e2') = 1, 'a change to a job they agreed on is still sent (0094)');
 -- the project of a client I blocked is not shown to me, and is to everybody else
 select pg_temp.act(pg_temp.p94(8)::text);
 insert into public.client_projects (id, client_id, pro_id, body, photos) values ('94000000-0000-0000-0000-0000000000c9', auth.uid(), pg_temp.p94(3), 'A new sink', '{https://x.test/o.jpg}');
@@ -7012,6 +7050,8 @@ select pg_temp.ok(pg_temp.refused($q$insert into public.bookings (client_id, pro
 select pg_temp.act(pg_temp.p94(1)::text);
 delete from public.user_blocks where user_id = auth.uid();
 select pg_temp.ok((select count(*) from public.posts where pro_id = pg_temp.p94(2)) = 1, 'unblocked: their posts are back (0094)');
+reset role;
+select pg_temp.ok((select ended_at is not null from public.friend_asks where from_id = pg_temp.p94(2) and to_id = pg_temp.p94(1)), 'the friendship the block ended is not brought back by a link alone (0094)');
 insert into public.neighbor_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p94(3));
 select pg_temp.ok((select count(*) from public.user_blocks where blocked_id = pg_temp.p94(3)) = 1, 'the old neighbors page and the one list are the same (0094)');
 delete from public.neighbor_blocks where user_id = auth.uid();
@@ -7024,12 +7064,24 @@ insert into public.answer_votes (answer_id, user_id) select id, auth.uid() from 
 select pg_temp.act(pg_temp.p94(4)::text);
 select pg_temp.ok((select count(*) from public.post_likes) + (select count(*) from public.answer_votes) = 0 and (select p.like_count from public.posts p where p.id = '94000000-0000-0000-0000-000000000002') = 1 and (select a.helpful_count from public.answers a where a.id = (select id from a94)) = 1,
   'how many liked it is shown, who did is not (0094)');
+select pg_temp.ok((select q.answer_count from public.questions q where q.id = '94000000-0000-0000-0000-0000000000b1') = 1 and (select q.answer_count from public.questions q where q.id = '94000000-0000-0000-0000-0000000000b2') = 0, 'how many answers a question has (0094)');
 select pg_temp.act(null);
 select pg_temp.ok((select p.like_count from public.posts p where p.id = '94000000-0000-0000-0000-000000000002') = 1, 'the same number for a guest (0094)');
 select pg_temp.act(pg_temp.p94(1)::text);
 select pg_temp.ok(pg_temp.refused($q$update public.posts set body = 'Changed after a hundred likes' where pro_id = auth.uid()$q$, 'permission denied%') and pg_temp.refused($q$update public.posts set hidden_at = null where pro_id = auth.uid()$q$, 'permission denied%'), 'a post is not rewritten or unhidden behind the page''s back (0094)');
 update public.pros set online_until = now() + interval '30 days' where id = auth.uid();
 select pg_temp.ok((select online_until between now() + interval '11 hours' and now() + interval '13 hours' from public.pros where id = auth.uid()), '"online" lasts 12 hours at most (0094)');
+
+-- a post for friends: both are pros the owner of the site has checked and not stopped
+reset role;
+insert into public.pro_contacts (pro_id, colleague_id) values (pg_temp.p94(1), pg_temp.p94(5)), (pg_temp.p94(5), pg_temp.p94(1));
+select pg_temp.act(pg_temp.p94(5)::text);
+select pg_temp.ok((select count(*) from public.posts where id = '94000000-0000-0000-0000-000000000003') = 1, 'a friend reads the post for friends');
+reset role; update public.pros set status = 'suspended' where id = pg_temp.p94(5); select pg_temp.act(pg_temp.p94(5)::text);
+select pg_temp.ok((select count(*) from public.posts where id = '94000000-0000-0000-0000-000000000003') = 0, 'a friend the owner of the site stopped does not (0094)');
+reset role; update public.pros set status = 'verified' where id = pg_temp.p94(5); update public.pros set status = 'suspended' where id = pg_temp.p94(1); select pg_temp.act(pg_temp.p94(5)::text);
+select pg_temp.ok((select count(*) from public.posts where id = '94000000-0000-0000-0000-000000000003') = 0, 'nor does anybody read there one who was stopped (0094)');
+reset role; update public.pros set status = 'verified' where id = pg_temp.p94(1);
 
 -- a deleted account leaves no copies
 select pg_temp.act(pg_temp.p94(3)::text);
@@ -7089,7 +7141,9 @@ select pg_temp.act(pg_temp.p95(1)::text);
 select pg_temp.ok((select count(*) from public.loose_photos(array['/closed-photo/' || pg_temp.f95(1, 'lounge')])) = 1, 'the report is closed: it may go as well (0095)');
 select pg_temp.ok(pg_temp.refused($q$insert into public.posts (pro_id, body, photos) values (auth.uid(), 'Look', array[null]::text[])$q$, '%posts_photos_whole%')
   and pg_temp.refused($q$insert into public.lounge_posts (pro_id, kind, body, photos) values (auth.uid(), 'talk', 'Look', array[null]::text[])$q$, '%lounge_posts_photos_whole%')
-  and pg_temp.refused($q$insert into public.questions (user_id, title, body, photos) values (auth.uid(), 'Why does it drip', 'It drips all night', array[null]::text[])$q$, '%questions_photos_whole%'), 'no empty places among the photos: the page of the record could not be drawn (0095)');
+  and pg_temp.refused($q$insert into public.questions (user_id, title, body, photos) values (auth.uid(), 'Why does it drip', 'It drips all night', array[null]::text[])$q$, '%questions_photos_whole%')
+  and pg_temp.refused($q$insert into public.posts (pro_id, body, photos) values (auth.uid(), 'Look', array[array['https://x.test/a.jpg'], array['https://x.test/b.jpg']])$q$, '%posts_photos_whole%'), 'no empty places among the photos and no list inside the list: the page of the record could not be drawn (0095)');
+select pg_temp.ok(public.photos_whole('{}') and public.photos_whole(array['a', 'b']) and not public.photos_whole(array['a', null]) and not public.photos_whole(array[array['a'], array['b']]), 'what a whole list of photos is (0095)');
 select pg_temp.act(null);
 select pg_temp.ok(pg_temp.refused($q$select public.closed_photo_visible('x')$q$, 'permission denied%') and pg_temp.refused($q$select public.loose_photos('{}')$q$, 'permission denied%'), 'a guest cannot even ask (0095)');
 reset role;
@@ -7177,7 +7231,7 @@ select pg_temp.act(pg_temp.p97(9)::text);
 select pg_temp.ok(pg_temp.refused($q$insert into public.bookings (client_id, pro_id, service_id, starts_at, address, status) values (auth.uid(), pg_temp.p97(1), 'water-heater-repair', pg_temp.slot(3, 12), '5 Late St, San Mateo, CA 94401', 'requested')$q$, 'visit time: that time was just taken'), 'no client can book them (0097)');
 select pg_temp.act(pg_temp.p97(2)::text);
 select pg_temp.ok(pg_temp.refused($q$select invite_id from public.pro_busy$q$, 'permission denied%') and pg_temp.refused($q$select * from public.pro_busy$q$, 'permission denied%')
-  and (select count(*) from public.pro_busy where pro_id = auth.uid() and from_invite) = 1, 'which invite took them is not told (0097)');
+  and (select count(*) from public.pro_busy where from_invite) = 1, 'which invite took them is not told, and the rows of others are not read: equal hours would tell who works with whom (0097)');
 select public.replace_pro_busy(jsonb_build_array(jsonb_build_object('s', now() + interval '20 days', 'e', now() + interval '20 days 1 hour')));
 delete from public.pro_busy where pro_id = auth.uid();
 select pg_temp.ok(pg_temp.busy97(auth.uid(), pg_temp.slot(3, 10)) and not pg_temp.busy97(auth.uid(), now() + interval '20 days'), 'the sync with their own calendar and its end leave the promised hours (0097)');
@@ -7317,6 +7371,38 @@ reset role;
 select pg_temp.ok((select status || '|' || (closed_by is null) from public.job_invites where id = (select id from t97 where k = 'v')) = 'cancelled|true' and not pg_temp.busy97(pg_temp.p97(3), pg_temp.slot(8, 14))
   and pg_temp.last97(3) = 'Invite Pro1 called off the job on ' || public.pacific_stamp(pg_temp.slot(8, 13)) || '. /friends/job/' || (select id from t97 where k = 'v'), 'the client cancels the visit: the helper hears it and is free (0097)');
 
+-- a helper the client has blocked (or who blocked the client) does not come to that home, and learns no address
+set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, service_id, starts_at, address, status) values ('97000000-0000-0000-0000-0000000000b3', pg_temp.p97(8), pg_temp.p97(1), 'water-heater-repair', pg_temp.slot(9, 10), '79 Visit Ave, San Mateo, CA 94401', 'confirmed');
+set session_replication_role = origin;
+select pg_temp.act(pg_temp.p97(8)::text); insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p97(4));
+select pg_temp.act(pg_temp.p97(1)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(4), pg_temp.slot(9, 10), 2, 'San Mateo', 'Help with a heater', '$120', '', '', '97000000-0000-0000-0000-0000000000b3')$q$, 'invite: not for this visit')
+  and public.invite_to_job(pg_temp.p97(4), pg_temp.slot(9, 14), 2, 'San Mateo', 'Help with a tub', '$120', '3 Test St') is not null, 'a pro the client blocked is not invited to that visit; to another job they are (0097)');
+insert into t97 select 'ba', public.invite_to_job(pg_temp.p97(3), pg_temp.slot(9, 10), 2, 'San Mateo', 'Help with a heater', '$120', '', '', '97000000-0000-0000-0000-0000000000b3');
+insert into t97 select 'bb', public.invite_to_job(pg_temp.p97(2), pg_temp.slot(9, 10), 2, 'San Mateo', 'Help with a heater', '$120', '', '', '97000000-0000-0000-0000-0000000000b3');
+select pg_temp.act(pg_temp.p97(3)::text); select public.answer_job_invite((select id from t97 where k = 'ba'), true);
+select pg_temp.ok((select address from public.invite_place((select id from t97 where k = 'ba'))) = '79 Visit Ave, San Mateo, CA 94401', '(the helper has the address)');
+-- a block that went in past the trigger (an old one, or one in the same second): the answer asks once more
+reset role; set session_replication_role = replica; insert into public.user_blocks (user_id, blocked_id) values (pg_temp.p97(2), pg_temp.p97(8)); set session_replication_role = origin;
+select pg_temp.act(pg_temp.p97(2)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.answer_job_invite((select id from t97 where k = 'bb'), true)$q$, 'invite: no longer open'), 'nobody says yes to the home of a client they blocked (0097)');
+reset role; set session_replication_role = replica; delete from public.user_blocks where user_id = pg_temp.p97(2); set session_replication_role = origin;
+select pg_temp.act(pg_temp.p97(8)::text); insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p97(3));
+reset role;
+select pg_temp.ok((select status || '|' || (closed_by is null) || '|' || close_note from public.job_invites where id = (select id from t97 where k = 'ba')) = 'cancelled|true|'
+  and not pg_temp.busy97(pg_temp.p97(3), pg_temp.slot(9, 10)), 'the client blocks the helper: the help is off, and who ended it is not written down (0097)');
+select pg_temp.ok(pg_temp.last97(1) = 'Invite Pro3 cannot come to the job on ' || public.pacific_stamp(pg_temp.slot(9, 10)) || ' after all. /friends/job/' || (select id from t97 where k = 'ba')
+  and pg_temp.last97(3) = 'Invite Pro1 called off the job on ' || public.pacific_stamp(pg_temp.slot(9, 10)) || '. /friends/job/' || (select id from t97 where k = 'ba')
+  and pg_temp.last97(8) = 'Invite Pro1 will come to your visit on ' || public.pacific_stamp(pg_temp.slot(9, 10)) || ' without Invite Pro3. /orders/97000000-0000-0000-0000-0000000000b3', 'all three hear it in the usual words (0097)');
+select pg_temp.act(pg_temp.p97(3)::text);
+select pg_temp.ok(not exists (select 1 from public.invite_place((select id from t97 where k = 'ba'))), 'the address is closed for them at once (0097)');
+select pg_temp.act(pg_temp.p97(2)::text); insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p97(8));
+reset role;
+select pg_temp.ok((select status || '|' || (closed_by = pg_temp.p97(2)) from public.job_invites where id = (select id from t97 where k = 'bb')) = 'no|true'
+  and pg_temp.last97(1) = 'Invite Pro2 cannot come to the job on ' || public.pacific_stamp(pg_temp.slot(9, 10)) || '. /friends/job/' || (select id from t97 where k = 'bb'), 'the helper blocks the client: a "Can''t make it", in the usual words (0097)');
+delete from public.user_blocks where pg_temp.p97(8) in (user_id, blocked_id);
+
 -- blocks, "no messages from other pros", a stopped profile
 select pg_temp.act(pg_temp.p97(1)::text);
 insert into t97 select 'x', public.invite_to_job(pg_temp.p97(2), pg_temp.slot(10, 9), 2, 'Belmont', 'Second pair of hands for a tub', '$120', '2 Test St, Belmont');
@@ -7344,9 +7430,10 @@ select pg_temp.ok((select status from public.pros where id = pg_temp.p97(3)) = '
   and pg_temp.last97(2) like 'Invite Pro3 cannot come to the job on % after all. /friends/job/%', 'a stopped profile: the promised job is off and the inviter knows (0097)');
 
 -- limits: 15 a day, 5 a day to one pro
-insert into public.job_invites (from_id, to_id, starts_at, city, task, pay, status) select pg_temp.p97(2), pg_temp.p97(6), now() + make_interval(days => g), 'Belmont', 'Help with a tub', '$1', 'withdrawn' from generate_series(1, 5) g;
+insert into public.job_invites (from_id, to_id, starts_at, city, task, pay, status) select pg_temp.p97(2), pg_temp.p97(6), now() + make_interval(days => g), 'Belmont', 'Help with a tub', '$1', case when g = 5 then 'withdrawn' else 'asked' end from generate_series(1, 5) g;
 select pg_temp.act(pg_temp.p97(2)::text);
-select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(6), pg_temp.slot(12, 9), 2, 'Belmont', 'Help with a tub', '$120', '2 Test St')$q$, 'invite limit: 5 per pro'), 'five invites a day to one pro (0097)');
+select pg_temp.ok(public.invite_to_job(pg_temp.p97(6), pg_temp.slot(12, 9), 2, 'Belmont', 'Help with a tub', '$120', '2 Test St') is not null, 'an invite taken back does not count: the fifth day of the week can be asked again (0097)');
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(6), pg_temp.slot(13, 9), 2, 'Belmont', 'Help with a tub', '$120', '2 Test St')$q$, 'invite limit: 5 per pro'), 'five invites a day to one pro (0097)');
 reset role;
 insert into public.job_invites (from_id, to_id, starts_at, city, task, pay, status) select pg_temp.p97(2), pg_temp.p97(5), now() + make_interval(days => g), 'Belmont', 'Help with a tub', '$1', 'withdrawn' from generate_series(1, 9) g;
 select pg_temp.act(pg_temp.p97(2)::text);
@@ -7458,6 +7545,55 @@ select pg_temp.act(pg_temp.p98(99)::text);
 update public.pros set status = 'verified' where id = pg_temp.p98(10);
 reset role;
 select pg_temp.ok(not pg_temp.friends98(10, 1) and not exists (select 1 from public.pro_link_yes where pro_id = pg_temp.p98(10)), 'a block made while waiting holds (0098)');
+
+-- the link brings a friend once: after a friendship that ended, or a request that was declined, it only asks
+select pg_temp.act(pg_temp.p98(5)::text);
+select pg_temp.ok(public.accept_pro_link((select v from t98 where k = 'new')) = 'friends', '(still friends)');
+select public.remove_friend(pg_temp.p98(1));
+select pg_temp.ok(public.accept_pro_link((select v from t98 where k = 'new')) = 'asked' and public.accept_pro_link((select v from t98 where k = 'new')) = 'asked', 'I left, and open the same link again: a request (0098)');
+reset role;
+select pg_temp.ok(not pg_temp.friends98(5, 1) and pg_temp.notes98(1, 'Friend Pro5 opened your link%') = 1 and pg_temp.notes98(1, 'Friend Pro5 wants to add you as a friend.') = 1, 'one more note, not one for each time (0098)');
+select pg_temp.act(pg_temp.p98(1)::text);
+insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p98(5));
+select public.remove_friend(pg_temp.p98(4)), public.remove_friend(pg_temp.p98(2));
+select pg_temp.act(pg_temp.p98(2)::text);
+select pg_temp.ok(public.accept_pro_link((select v from t98 where k = 'new')) = 'asked', 'the owner of the link removed me: the link does not bring me back by itself (0098)');
+select pg_temp.act(pg_temp.p98(1)::text);
+select public.decline_friend(pg_temp.p98(2));
+select pg_temp.act(pg_temp.p98(2)::text);
+select public.remove_friend(pg_temp.p98(1));
+select pg_temp.ok(public.accept_pro_link((select v from t98 where k = 'new')) = 'asked', 'nor after a request that was declined (0098)');
+reset role;
+select pg_temp.ok(not pg_temp.friends98(2, 1) and pg_temp.friends98(5, 1) and not exists (select 1 from public.friend_asks where declined_at is not null and pg_temp.p98(5) in (from_id, to_id)) and not exists (select 1 from public.friend_asks where ended_at is not null and pg_temp.p98(5) in (from_id, to_id)),
+  'friends again by an answer: what ended before is forgotten (0098)');
+select pg_temp.act(pg_temp.p98(1)::text);
+insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p98(2));
+select pg_temp.ok((select count(*) from public.my_friends()) >= 0, '(the list opens)');
+
+-- a new link: whoever said yes on the old one and still waits for the check asks again
+reset role; set session_replication_role = replica;
+insert into public.pros (id, slug, display_name, trade, status) values (pg_temp.p98(12), 'friend-pro-12', 'Friend Pro12', 'plumbing', 'pending');
+set session_replication_role = origin;
+select pg_temp.act(pg_temp.p98(3)::text); insert into t98 select 'three', code from public.my_pro_link();
+select pg_temp.act(pg_temp.p98(12)::text);
+select pg_temp.ok(public.accept_pro_link((select v from t98 where k = 'three')) = 'waits', '(waits for the check)');
+select pg_temp.act(pg_temp.p98(3)::text); select count(*) from public.my_pro_link(true);
+select pg_temp.act(pg_temp.p98(99)::text); update public.pros set status = 'verified' where id = pg_temp.p98(12);
+reset role;
+select pg_temp.ok(not pg_temp.friends98(12, 3) and not exists (select 1 from public.pro_link_yes where pro_id = pg_temp.p98(12)), 'a new link closes the old one for those who wait, too (0098)');
+-- the pro whose link it is was stopped on the day of the check, and is back later
+reset role; set session_replication_role = replica; update public.pros set status = 'pending' where id = pg_temp.p98(12); set session_replication_role = origin;
+insert into t98 select 'three2', code from public.pro_links where pro_id = pg_temp.p98(3);
+select pg_temp.act(pg_temp.p98(12)::text);
+select pg_temp.ok(public.accept_pro_link((select v from t98 where k = 'three2')) = 'waits', '(waits again)');
+select pg_temp.act(pg_temp.p98(99)::text);
+update public.pros set status = 'suspended' where id = pg_temp.p98(3);
+update public.pros set status = 'verified' where id = pg_temp.p98(12);
+reset role;
+select pg_temp.ok(not pg_temp.friends98(12, 3), 'nobody becomes a friend of a stopped pro (0098)');
+select pg_temp.act(pg_temp.p98(99)::text); update public.pros set status = 'verified' where id = pg_temp.p98(3);
+reset role;
+select pg_temp.ok(pg_temp.friends98(12, 3), 'the pro is back: now they are friends (0098)');
 
 -- a stopped pro's link
 select pg_temp.act(pg_temp.p98(11)::text);

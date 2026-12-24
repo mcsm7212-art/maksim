@@ -3,7 +3,8 @@
 --  1. my_friends() also says since when: a request on "Today" shows how long it waits.
 --  2. The friends two pros have in common stand on a request and next to a pro who was found: only my own friends are named.
 --  3. A pro has one personal link (and its QR code) for a colleague. Whoever opens it and says yes becomes their friend: at
---     once when that pro is checked already, else on the day the owner checks the new profile.
+--     once when that pro is checked already, else on the day the owner checks the new profile. It does so once: after a
+--     friendship that ended, or a request that was declined, the same link sends an ordinary friend request.
 
 -- 1. Who is who for me, and since when ----------------------------------------------------------------------------------
 
@@ -76,6 +77,8 @@ declare me uuid := auth.uid(); abc constant text := 'ABCDEFGHJKMNPQRSTVWXYZ23456
 begin
   if not public.is_verified_pro(me) then raise exception 'link: only checked pros'; end if;
   for i in 0..9 loop c := c || substr(abc, get_byte(b, i) % 30 + 1, 1); end loop;
+  -- a new link closes the old one for those too who said yes on it and still wait for the check
+  if fresh then delete from public.pro_link_yes y where y.by_id = me and y.done_at is null; end if;
   insert into public.pro_links as l (pro_id, code) values (me, c)
     on conflict (pro_id) do update set code = case when fresh then excluded.code else l.code end, made_at = case when fresh then now() else l.made_at end;
   return query select l.code, (select count(*)::int from public.pro_link_yes y where y.by_id = me and y.done_at is not null) from public.pro_links l where l.pro_id = me;
@@ -115,7 +118,8 @@ end;
 $$;
 revoke all on function public.link_friends(uuid) from public, anon, authenticated;
 
--- "Yes, be friends" on somebody's link: 'friends' (now), or 'waits' (my profile is being checked).
+-- "Yes, be friends" on somebody's link: 'friends' (now), 'waits' (my profile is being checked), or 'asked' (we were friends
+-- before, or they declined me: they get a request and answer it like any other, with its limits).
 create or replace function public.accept_pro_link(c text) returns text
 language plpgsql security definer set search_path = public as $$
 declare me uuid := auth.uid(); other uuid := public.pro_link_from(c); st text;
@@ -128,7 +132,14 @@ begin
   if st is null or st not in ('pending', 'verified') then raise exception 'link: pros only'; end if;
   if exists (select 1 from public.user_blocks where user_id = me and blocked_id = other) then raise exception 'friends: you blocked this person'; end if;
   if public.blocked_between(me, other) then raise exception 'friends: not taking requests'; end if;
-  insert into public.pro_link_yes (pro_id, by_id) values (me, other) on conflict (pro_id, by_id) do update set said_at = now(), done_at = null;
+  if public.are_friends(me, other) then return 'friends'; end if;
+  if exists (select 1 from public.pro_link_yes y where y.pro_id = me and y.by_id = other and y.done_at is not null)
+     or exists (select 1 from public.friend_asks a where a.from_id = me and a.to_id = other and (a.declined_at is not null or a.ended_at is not null)) then
+    if not exists (select 1 from public.pro_contacts where pro_id = me and colleague_id = other) then insert into public.pro_contacts (pro_id, colleague_id) values (me, other); end if;
+    -- they had asked me meanwhile: then this was the answer
+    return case when public.are_friends(me, other) then 'friends' else 'asked' end;
+  end if;
+  insert into public.pro_link_yes (pro_id, by_id) values (me, other) on conflict (pro_id, by_id) do update set said_at = now();
   if st = 'verified' then perform public.link_friends(me); return 'friends'; end if;
   return 'waits';
 end;
@@ -138,7 +149,12 @@ grant execute on function public.accept_pro_link(text) to authenticated;
 
 create or replace function public.pros_link_friends() returns trigger
 language plpgsql security definer set search_path = public as $$
-begin perform public.link_friends(new.id); return null; end;
+begin
+  perform public.link_friends(new.id);
+  -- and those who said yes on this pro's own link and were checked while this pro was stopped
+  perform public.link_friends(y.pro_id) from public.pro_link_yes y where y.by_id = new.id and y.done_at is null and public.is_verified_pro(y.pro_id);
+  return null;
+end;
 $$;
 drop trigger if exists pros_link_friends on public.pros;
 create trigger pros_link_friends after update of status on public.pros for each row
@@ -151,7 +167,7 @@ declare a public.friend_asks;
 begin
   if exists (select 1 from public.pro_contacts where pro_id = new.colleague_id and colleague_id = new.pro_id) then
     -- friends now: nothing is declined any more, and the note about the request has done its work
-    update public.friend_asks set declined_at = null
+    update public.friend_asks set declined_at = null, ended_at = null
      where (from_id = new.pro_id and to_id = new.colleague_id) or (from_id = new.colleague_id and to_id = new.pro_id);
     update public.notifications set read_at = now() where user_id = new.pro_id and read_at is null and link = '/friends?tab=friends#r-' || new.colleague_id;
     if auth.uid() = new.pro_id and not exists (select 1 from public.pro_link_yes y where y.done_at is null and ((y.pro_id = new.pro_id and y.by_id = new.colleague_id) or (y.pro_id = new.colleague_id and y.by_id = new.pro_id))) then

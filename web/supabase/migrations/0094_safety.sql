@@ -114,7 +114,8 @@ grant execute on function public.i_blocked(uuid) to anon, authenticated;
 drop policy if exists posts_read on public.posts;
 create policy posts_read on public.posts for select using (hidden_at is null and (pro_id = auth.uid() or public.is_admin()
   or (((audience = 'public' and exists (select 1 from public.pros p where p.id = posts.pro_id and p.status = 'verified'))
-    or (audience = 'friends' and public.is_friend(pro_id))) and not public.i_blocked(pro_id))));
+    -- both are checked pros: one the owner of the site stopped neither reads the friends' posts nor is read there
+    or (audience = 'friends' and (select public.is_verified_pro(auth.uid())) and public.is_friend(pro_id) and public.is_verified_pro(pro_id))) and not public.i_blocked(pro_id))));
 drop policy if exists post_comments_read on public.post_comments;
 create policy post_comments_read on public.post_comments for select using (hidden_at is null and exists (
   select 1 from public.posts p where p.id = post_comments.post_id and (p.pro_id = auth.uid() or public.is_admin() or not public.i_blocked(post_comments.user_id))));
@@ -360,18 +361,29 @@ revoke all on function public.hide_thing(text, text, boolean) from public, anon,
 -- The open reports on a record get their answer; each reporter hears it once.
 create or replace function public.close_reports(w text, i text, removed boolean, note text) returns void
 language plpgsql security definer set search_path = public as $$
+declare gone boolean := not removed and not exists (select 1 from public.thing(w, i)); -- its writer deleted it meanwhile
 begin
   with done as (
-    update public.user_reports set status = 'closed', resolution = left(case when removed then 'Removed' else 'Stays' end || case when btrim(coalesce(note, '')) <> '' then ': ' || btrim(note) else '' end, 500)
+    update public.user_reports set status = 'closed', resolution = left(case when removed then 'Removed' when gone then 'Deleted by the writer' else 'Stays' end
+        || case when btrim(coalesce(note, '')) <> '' then ': ' || btrim(note) else '' end, 500)
      where what = w and thing_id = i and status = 'open' returning reporter_id, link)
   insert into public.notifications (user_id, body, link)
     select distinct on (reporter_id) reporter_id, case when removed then 'Thank you for your report. What you reported was removed.'
+      when gone then 'Thank you for your report. The writer deleted it before we looked.'
       else 'We looked at your report. It does not break the rules, so it stays on the site. You can block this person.' end,
-      case when removed then '/rules#community' else link end
+      case when removed or gone then '/rules#community' else link end
       from done where reporter_id is distinct from auth.uid();
 end;
 $$;
 revoke all on function public.close_reports(text, text, boolean, text) from public, anon, authenticated;
+
+-- My own earlier report on a record: 'open' (nobody has looked yet), 'closed' (decided), or nothing.
+create or replace function public.my_report(w text, i text) returns text
+language sql stable security definer set search_path = public as $$
+  select r.status from public.user_reports r where r.reporter_id = auth.uid() and r.what = w and r.thing_id = i and w <> 'chat' limit 1;
+$$;
+revoke all on function public.my_report(text, text) from public, anon;
+grant execute on function public.my_report(text, text) to authenticated;
 
 create or replace function public.remove_thing(w text, i text, why text, words text default '') returns uuid
 language plpgsql security definer set search_path = public as $$
@@ -407,7 +419,8 @@ begin
   select target_id into who from public.user_reports where what = w and thing_id = i and status = 'open' limit 1;
   if who is null then return; end if;
   perform public.close_reports(w, i, false, note);
-  insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), 'Report closed: it stays', left(public.public_name(who), 200), nullif(left(btrim(coalesce(note, '')), 500), ''));
+  insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), case when exists (select 1 from public.thing(w, i)) then 'Report closed: it stays' else 'Report closed: the writer deleted it' end,
+    left(public.public_name(who), 200), nullif(left(btrim(coalesce(note, '')), 500), ''));
 end;
 $$;
 revoke all on function public.keep_thing(text, text, text) from public, anon;
@@ -474,6 +487,13 @@ begin
   elsif tg_table_name = 'answer_votes' then perform public.refuse_blocked(new.user_id, (select a.pro_id from public.answers a where a.id = new.answer_id));
   elsif tg_table_name = 'lounge_replies' then perform public.refuse_blocked(new.pro_id, (select p.pro_id from public.lounge_posts p where p.id = new.post_id));
   elsif tg_table_name in ('client_projects', 'work_requests') then perform public.refuse_blocked(new.client_id, new.pro_id);
+  elsif tg_table_name = 'pro_recommendations' then perform public.refuse_blocked(new.pro_id, new.colleague_id);
+  -- a quote and "I suggest this colleague" carry words and a note: they do not go around a block (a change to a job that
+  -- is agreed already does go through), and a quote does not go to a colleague in a chat of two pros
+  elsif tg_table_name = 'handoffs' then perform public.refuse_blocked(new.from_pro, new.client_id);
+  elsif tg_table_name = 'quotes' and new.booking_id is null then
+    perform public.refuse_blocked(new.pro_id, new.client_id);
+    if exists (select 1 from public.conversations c where c.id = new.conversation_id and public.is_colleague_chat(c)) then raise exception 'not your client chat'; end if;
   end if;
   return new;
 end;
@@ -486,6 +506,9 @@ create trigger b_block_guard before insert on public.answer_votes for each row e
 create trigger b_block_guard before insert on public.lounge_replies for each row execute function public.block_guard();
 create trigger b_block_guard before insert on public.client_projects for each row execute function public.block_guard();
 create trigger b_block_guard before insert on public.work_requests for each row execute function public.block_guard();
+create trigger b_block_guard before insert on public.pro_recommendations for each row execute function public.block_guard();
+create trigger b_block_guard before insert on public.handoffs for each row execute function public.block_guard();
+create trigger b_block_guard before insert on public.quotes for each row execute function public.block_guard();
 
 -- A new job request between two people, one of whom blocked the other. Visits already agreed, a quote that is being
 -- accepted and what a pro or an office writes down themselves are left alone.
@@ -503,17 +526,45 @@ $$;
 revoke all on function public.booking_block_guard() from public, anon, authenticated;
 create trigger bookings_block_guard before insert on public.bookings for each row execute function public.booking_block_guard();
 
--- Friends no more, in both directions, and the note about a request goes with it.
+-- Friends no more, in both directions; the note about a request and what the two wrote about each other on their pages
+-- ("I recommend") go with it.
 create or replace function public.block_after() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   delete from public.pro_contacts where (pro_id = new.user_id and colleague_id = new.blocked_id) or (pro_id = new.blocked_id and colleague_id = new.user_id);
+  if found then -- after the block is lifted a personal link does not bring the friendship back by itself (0098)
+    insert into public.friend_asks (from_id, to_id, asked_at, ended_at) values (new.blocked_id, new.user_id, now() - interval '1 day', now())
+      on conflict (from_id, to_id) do update set ended_at = now();
+  end if;
+  delete from public.pro_recommendations where (pro_id = new.user_id and colleague_id = new.blocked_id) or (pro_id = new.blocked_id and colleague_id = new.user_id);
   delete from public.notifications where read_at is null and ((user_id = new.user_id and link = '/friends?tab=friends#r-' || new.blocked_id) or (user_id = new.blocked_id and link = '/friends?tab=friends#r-' || new.user_id));
   return null;
 end;
 $$;
 revoke all on function public.block_after() from public, anon, authenticated;
 create trigger user_blocks_after after insert on public.user_blocks for each row execute function public.block_after();
+
+-- "Recommends you on their page" is told once in a month: taken down and written again it does not ring again and again.
+create or replace function public.limit_recs() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare note text := format('%s recommends you on their page.', (select display_name from public.pros where id = new.pro_id));
+begin
+  -- only a pro NovaFides has checked vouches for colleagues (the site asks the same)
+  if not exists (select 1 from public.pros where id = new.pro_id and status = 'verified') then
+    raise exception 'only checked pros can recommend colleagues';
+  end if;
+  if (select count(*) from public.pro_recommendations where pro_id = new.pro_id) >= 12 then
+    raise exception 'recommendation limit: 12 colleagues';
+  end if;
+  if not exists (select 1 from public.pros where id = new.colleague_id and status = 'verified') then
+    raise exception 'only verified pros can be recommended';
+  end if;
+  if not exists (select 1 from public.notifications n where n.user_id = new.colleague_id and n.body = note and n.created_at > now() - interval '30 days') then
+    perform public.notify(new.colleague_id, note, '/account');
+  end if;
+  return new;
+end;
+$$;
 
 -- Neighbors had a list of their own: the same people go to the one list. The old table is kept in step for the minutes
 -- while the old pages are still open; the new pages do not use it.
@@ -541,22 +592,22 @@ $$;
 
 -- 6. Smaller rights --------------------------------------------------------------------------------------------------
 
--- Pages show how many people liked a post; the list of who did is read by nobody (each person sees their own like).
+-- Pages show how many people liked a post, not who (0099 closes the lists: each person sees their own like).
 create or replace function public.like_count(p public.posts) returns integer
 language sql stable security definer set search_path = public as $$ select count(*)::int from public.post_likes where post_id = p.id $$;
 create or replace function public.helpful_count(a public.answers) returns integer
 language sql stable security definer set search_path = public as $$ select count(*)::int from public.answer_votes where answer_id = a.id $$;
 create or replace function public.vote_count(p public.lounge_posts) returns integer
 language sql stable security definer set search_path = public as $$ select count(*)::int from public.lounge_votes where post_id = p.id $$;
-revoke all on function public.like_count(public.posts), public.helpful_count(public.answers), public.vote_count(public.lounge_posts) from public, anon;
-grant execute on function public.like_count(public.posts), public.helpful_count(public.answers) to anon, authenticated;
+-- How many answers a question has, as this person reads it: counted in one step, not answer by answer through the rules.
+create or replace function public.answer_count(q public.questions) returns integer
+language sql stable security definer set search_path = public as $$
+  select count(*)::int from public.answers a where a.question_id = q.id and a.hidden_at is null
+    and (q.user_id = auth.uid() or not exists (select 1 from public.user_blocks b where b.user_id = auth.uid() and b.blocked_id = a.pro_id));
+$$;
+revoke all on function public.like_count(public.posts), public.helpful_count(public.answers), public.answer_count(public.questions), public.vote_count(public.lounge_posts) from public, anon;
+grant execute on function public.like_count(public.posts), public.helpful_count(public.answers), public.answer_count(public.questions) to anon, authenticated;
 grant execute on function public.vote_count(public.lounge_posts) to authenticated;
-drop policy if exists post_likes_read on public.post_likes;
-create policy post_likes_read on public.post_likes for select using (user_id = auth.uid());
-drop policy if exists answer_votes_read on public.answer_votes;
-create policy answer_votes_read on public.answer_votes for select using (user_id = auth.uid());
-drop policy if exists lounge_votes_read on public.lounge_votes;
-create policy lounge_votes_read on public.lounge_votes for select using (pro_id = auth.uid());
 
 -- The page of a post changes one thing: whether it is pinned.
 revoke update on public.posts, public.post_likes from anon, authenticated;

@@ -19,15 +19,23 @@ revoke execute on function public.closed_photo_visible(text) from public, anon;
 grant execute on function public.closed_photo_visible(text) to authenticated, service_role;
 create index if not exists lounge_posts_pro_idx on public.lounge_posts (pro_id, created_at desc);
 
--- An empty place in a list of photos (only a call past the forms makes one) stops the page that shows the record.
-update public.posts set photos = array_remove(photos, null) where array_position(photos, null) is not null;
-update public.questions set photos = array_remove(photos, null) where array_position(photos, null) is not null;
-update public.lounge_posts set photos = array_remove(photos, null) where array_position(photos, null) is not null;
-update public.client_projects set photos = array_remove(photos, null) where array_position(photos, null) is not null and cardinality(array_remove(photos, null)) > 0;
-alter table public.posts drop constraint if exists posts_photos_whole, add constraint posts_photos_whole check (array_position(photos, null) is null);
-alter table public.questions drop constraint if exists questions_photos_whole, add constraint questions_photos_whole check (array_position(photos, null) is null);
-alter table public.lounge_posts drop constraint if exists lounge_posts_photos_whole, add constraint lounge_posts_photos_whole check (array_position(photos, null) is null);
-alter table public.client_projects drop constraint if exists client_projects_photos_whole, add constraint client_projects_photos_whole check (array_position(photos, null) is null) not valid;
+-- An empty place in a list of photos, or a list inside a list (only a call past the forms makes one), stops the page that
+-- shows the record. What stands there now is put right where the record keeps its sense; one that would be left with
+-- nothing stays as it is (the pages skip what is no address), so no odd row can stop this file.
+create or replace function public.photos_whole(p text[]) returns boolean
+language sql immutable set search_path = public as $$
+  select case when coalesce(array_ndims(p), 1) > 1 then false else array_position(p, null) is null end;
+$$;
+grant execute on function public.photos_whole(text[]) to anon, authenticated, service_role; -- whoever writes a record asks it
+update public.posts set photos = array(select u from unnest(photos) u where u is not null) where not public.photos_whole(photos)
+  and (btrim(body) <> '' or exists (select 1 from unnest(photos) u where u is not null));
+update public.questions set photos = array(select u from unnest(photos) u where u is not null) where not public.photos_whole(photos);
+update public.lounge_posts set photos = array(select u from unnest(photos) u where u is not null) where not public.photos_whole(photos);
+update public.client_projects set photos = array(select u from unnest(photos) u where u is not null) where not public.photos_whole(photos) and exists (select 1 from unnest(photos) u where u is not null);
+alter table public.posts drop constraint if exists posts_photos_whole, add constraint posts_photos_whole check (public.photos_whole(photos)) not valid;
+alter table public.questions drop constraint if exists questions_photos_whole, add constraint questions_photos_whole check (public.photos_whole(photos)) not valid;
+alter table public.lounge_posts drop constraint if exists lounge_posts_photos_whole, add constraint lounge_posts_photos_whole check (public.photos_whole(photos)) not valid;
+alter table public.client_projects drop constraint if exists client_projects_photos_whole, add constraint client_projects_photos_whole check (public.photos_whole(photos)) not valid;
 
 -- "Its photos go too": after a person deletes a post, a question, a project or a Lounge post, the site deletes the files
 -- as well. Which of them may go: the person's own, uploaded for such a record, and not held by any of their records any more,
