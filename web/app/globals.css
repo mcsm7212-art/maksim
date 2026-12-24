@@ -264,6 +264,7 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu
 .stick3 .s3-line>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* the name gives way first to the rating, then to itself; the price and the license state never shrink */
 .stick3 .s3-who{flex:0 1 auto}.stick3 .s3-more{flex:0 8 auto}.stick3 .s3-keep,.stick3 .s3-lic{flex:none}
+.stick3 .s3-desk{display:none}
 .stick3 .s3-lic.none{color:var(--ink)}.stick3 .s3-lic.wait{color:var(--cu-l)}
 .stick3 .s3-line b{color:var(--ink);font-size:13px}
 .stick3 .s3-btns{display:flex;gap:10px;flex:1;min-width:0}
@@ -472,6 +473,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .pricebox2{display:flex;gap:20px;align-items:center;flex-wrap:wrap;margin-top:18px}
 .pricebox2 .big{font-size:clamp(38px,8vw,52px);line-height:1}
 .pricebox2 .cta2{max-width:520px}
+.pricebox2>.contact{flex:1}
 @media (max-width:760px){.pricebox2{align-items:stretch}.pricebox2 .cta2{max-width:none}}
 .figmaker-grid{display:grid;grid-template-columns:240px minmax(0,1fr);gap:16px;align-items:start}
 .figmaker-stage{position:relative;height:380px;border-radius:14px;overflow:hidden;background:#0C0C0E;border:1px solid var(--line);display:grid;place-items:center}
@@ -2269,3 +2271,83 @@ a.hexlvl:hover small{text-decoration:underline}
 /* The usual-price note under a price in the price list: its own line, so the job name keeps its width on a phone. */
 .prow b{text-align:right}
 .prow .prow-note{display:block;font-weight:400;white-space:normal;max-width:13em;margin-left:auto;line-height:1.3}
+
+/* Part 8, packages 4-6: reviews, a shorter page, accessibility, speed, sharing */
+/* Section headings with an icon start at the left edge; a count goes to the right (DT-3). */
+.blk h2.h-ic{justify-content:flex-start}
+.blk h2.h-ic small{margin-left:auto}
+/* Links to the page's parts, under the checks (DT-3). */
+.pf-toc{display:flex;gap:6px;margin-top:14px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.pf-toc::-webkit-scrollbar{display:none}
+.pf-toc a{flex:none;display:inline-flex;align-items:center;gap:5px;min-height:44px;padding:0 13px;border:1px solid var(--pline,var(--line));border-radius:999px;color:var(--ink);text-decoration:none;font-size:14.5px}
+.pf-toc a:hover{border-color:var(--acc)}
+.pf-toc small{color:var(--pmu,var(--mu));font-size:12.5px}
+/* Big contact buttons on a phone: one per line, full width (AC-1). */
+@media (max-width:560px){.pricebox2>.contact{flex:1 1 100%}.contact .cta2{grid-template-columns:minmax(0,1fr);gap:8px}.contact .cta2 .btn{padding:11px 16px;min-height:48px}.contact .cta2>.btn:first-child{min-height:52px}.cta2 .cta-hint{margin:-2px 0 0}}
+/* The hiring rights fold under one line (DT-4). */
+details.rights>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px;list-style:none}
+details.rights>summary::-webkit-details-marker{display:none}
+details.rights>summary::after{content:'▾';color:var(--mu)}
+details.rights[open]>summary::after{content:'▴'}
+.rights-t{margin:0 0 4px}
+.rights-t::first-letter{text-transform:uppercase}
+/* About: the skills sit in the same card (DT-4). */
+.pf-skills{margin-top:16px}
+.pf-skills h3{margin:0 0 8px;font-size:15px}
+/* Service area: the words first, then the ZIP check, the map on a tap (DT-2). */
+.area-t{margin:0 0 4px;font-size:16px}
+.area-towns{margin:0 0 12px}
+.zipbox{display:flex;flex-direction:column;gap:6px;max-width:440px}
+.zip-row{display:flex;gap:8px}
+.zip-row .inp{flex:1;min-width:0;font-size:16px;min-height:44px}
+.zip-row .btn{min-height:44px}
+.zip-ans{margin:0}
+.zip-ans.yes{color:var(--ok)}
+.zip-ans.ask{color:var(--cu-l)}
+.zip-top{display:flex;align-items:center;justify-content:space-between;gap:6px 10px;flex-wrap:wrap}
+.area-map-btn{min-height:44px}
+.area-map{margin-top:12px}
+.area-map-wait{height:300px;border-radius:14px;background:rgba(127,127,127,.12)}
+/* Work photos on a phone: one row to swipe, the next photo peeking at the edge (DT-4). */
+@media (max-width:620px){
+  .pf-photos .works{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:10px;margin:0 -16px;padding:0 16px 8px;scroll-padding:0 16px}
+  .pf-photos .work{flex:0 0 min(44%,200px);scroll-snap-align:start}
+}
+/* The skill rows stay compact on a phone (DT-4). */
+@media (max-width:560px){.pf-hero~.blk{margin-top:24px}.sk3{gap:6px}.sk3 button{padding:9px 14px}.sk3 .r1{gap:10px}.sk3 .r1 .num{font-size:28px}.sk3 .r1 small{margin-bottom:3px}.pf-facts li{min-height:44px}.rv{padding:14px;gap:6px}}
+/* Reviews: the newest review's month next to the count; the rest open with one button (RV-3, RV-5). */
+.rsum-new::before{content:' · '}
+.rsum-new{white-space:nowrap}
+.rv-foot{display:flex;justify-content:space-between;align-items:center;gap:6px 10px;flex-wrap:wrap}
+.rv-foot .helpful{margin-left:auto}
+/* A phone: the average and the count beside the bars, as on app stores (DT-4). */
+@media (max-width:560px){.rsum{grid-template-columns:minmax(96px,30%) minmax(0,1fr);gap:8px 12px;align-items:start}.rsum-t{font-size:14px}.rsum-t .num{display:block;margin:0 0 4px}.rsum-new{display:block;white-space:normal;margin-top:2px}.rsum-new::before{content:none}}
+.rv-pin{margin-top:14px}
+.rv-pin>p{margin:0 0 6px}
+.rv-more{margin-top:14px}
+.rv-more>summary{list-style:none;cursor:pointer;width:100%;justify-content:center;min-height:48px}
+.rv-more>summary::-webkit-details-marker{display:none}
+.rv-more:not([open]) .rv-close,.rv-more[open] .rv-open{display:none}
+.rv-more>.list{margin-top:12px}
+/* The online dot stands still for people who turned motion off (AX-3). */
+@media (prefers-reduced-motion:reduce){.onl .dot,.fr-on{animation:none}}
+/* A laptop: the booking bar comes up once the page's own buttons are out of sight (AC-4). */
+@media (min-width:761px){
+  .stick3[data-show]{display:flex;flex-wrap:nowrap;padding-left:max(24px,calc((100vw - 1040px)/2 + 16px));padding-right:max(24px,calc((100vw - 1040px)/2 + 16px))}
+  .stick3[data-show] .s3-line{flex:1 1 0;font-size:14px}
+  .stick3[data-show] .s3-btns{flex:0 0 min(420px,46%)}
+  .stick3 .s3-desk{display:inline}
+  html:has(.stick3[data-show]){scroll-padding-bottom:96px}
+}
+@media (min-width:761px) and (prefers-reduced-motion:no-preference){.stick3[data-show]{animation:s3up .2s ease-out}@keyframes s3up{from{transform:translateY(100%)}}}
+/* The pro's card with the QR code, to show on a phone or print (AC-5). */
+.qrcard-h{font-size:clamp(24px,4vw,32px);margin:6px 0 14px}
+.qrcard{display:grid;grid-template-columns:auto minmax(0,1fr);gap:22px;align-items:center;padding:22px;margin-bottom:14px}
+.qrcard .qr{width:180px;height:180px;background:#fff;border-radius:12px;padding:8px}
+.qrcard .qr svg{display:block;width:100%;height:100%}
+.qrcard-t{display:flex;flex-direction:column;gap:4px;min-width:0;overflow-wrap:anywhere}
+.qrcard-name{font-family:var(--fd);font-size:clamp(22px,4vw,30px);line-height:1.1}
+.qrcard-lic{font-size:14px;white-space:normal}
+.qrcard-url{font-weight:600;margin-top:6px}
+@media (max-width:480px){.qrcard{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center}.qrcard-t{align-items:center}.qrcard .qr{width:220px;height:220px}}
+@media print{body:has(.qrcard-page) :is(.bar,footer,.bnav){display:none!important}.qrcard{border:1px solid #000;background:#fff;box-shadow:none;break-inside:avoid}.qrcard *{color:#000!important}}

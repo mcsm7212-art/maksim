@@ -61,5 +61,5 @@ export default function BackToResults({ fallback }: { fallback: string }) {
         const f = fromList();
         if (f?.exact) history.go(-f.steps); else router.push(f?.url ?? list);
       }}>← {t('Back to results')}</a>
-    : <Link className="backlink" href={fallback}>{t('Find other pros')} →</Link>;
+    : <Link className="backlink" href={fallback}>← {t('Find other pros')}</Link>;
 }

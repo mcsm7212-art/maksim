@@ -48,7 +48,7 @@ export default function ProPreview({ d, onClose, onMirror, busy }: { d: PreviewD
             </div>
             {(d.bio || d.experience) && <div className="blk"><h2>{t('About {name}', { name: (d.name || '').split(' ')[0] || t('Your name') })}</h2>
               {d.bio && <p style={{ margin: '0 0 10px' }}>{d.bio}</p>}{d.experience && <p className="mu" style={{ margin: 0 }}>{d.experience}</p>}</div>}
-            {skills.length > 0 && <div className="blk"><h2>{t('Skills')}</h2><div className="tags">{skills.map((s) => <span key={s}>{s}</span>)}</div></div>}
+            {skills.length > 0 && <div className="blk"><h2>{t('Skills')}</h2><div className="tags" lang="en">{skills.map((s) => <span key={s}>{s}</span>)}</div></div>}
           </div></div>
         </div>
         {!d.figure && <p className="mu xs" style={{ margin: '10px 4px 0' }}>{t('Tip: add a full-height photo, and your page shows you standing in the glow of your clothes colour.')}</p>}

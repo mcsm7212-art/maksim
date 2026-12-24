@@ -479,8 +479,11 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.click('button:has-text("Save changes")');await s.waitForTimeout(1500);
  if(sql("select jsonb_array_length(service_polygon)||' '||(service_radius_mi>10)::text from pros where display_name='Max Solo'")!=='9 true')throw new Error('service area not saved: '+sql("select service_polygon, service_radius_mi from pros where display_name='Max Solo'"));
  await c.goto(B+'/search?sf=1&loc=94061');await c.waitForSelector('.why:has-text("Works in your area")');
- await c.goto(B+'/max');await c.waitForSelector('.sa.ro .leaflet-container');
- step('Max drew his service area on the map (Redwood City, made bigger, added a corner point) → a client in 94061 sees “Works in your area”; the area shows on his page');
+ // His page says the area in words first and loads the map only on a tap (Part 8: speed); the ZIP box answers from the same area.
+ await c.goto(B+'/max');await c.waitForSelector('#area .area-t');if(await c.$('.leaflet-container'))throw new Error('the map loaded before it was asked for');
+ await c.fill('#zipq','94061');await c.click('.zip-row button');await c.waitForSelector('.zip-ans.yes');
+ await c.click('.area-map-btn');await c.waitForSelector('.sa.ro .leaflet-container');
+ step('Max drew his service area on the map (Redwood City, made bigger, added a corner point) → a client in 94061 sees “Works in your area”; his page says the area in words, answers “yes” for 94061 and shows the map on a tap');
  for(const u of ['/robots.txt','/sitemap.xml','/manifest.webmanifest','/services','/services/faucet-replacement','/near/redwood-city']){const r=await c.goto(B+u);if(r.status()!==200)throw new Error('page '+u+' '+r.status())}
  await c.goto(B+'/max');if(!(await c.content()).includes('application/ld+json'))throw new Error('no structured data on pro page');
  step('Google: robots, sitemap, app manifest, service and city pages, structured data on the pro page');
@@ -1114,7 +1117,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
    const an3=await b.newPage();await an3.goto(B+'/pro/max');const pg3=await an3.content();
    if(pg3.includes('Licen\ua731ed'))throw new Error('pro page shows an online place with look-alike letters');
    if(pg3.includes('Licensed and bonded plumber'))throw new Error('pro page (or its Google data) shows a language that claims a license');
-   if(!(await an3.textContent('main')).includes('Languages: English'))throw new Error('pro page lost the honest language');
+   if(!(await an3.textContent('.tchips')).includes('English'))throw new Error('pro page lost the honest language');
    // a Cyrillic letter that looks like a Latin "c" (U+0441) hides the online place too (a Codex find)
    sql("update pros set online_area='San Jose \u00b7 Li\u0441ensed plumber' where slug='max'");await an3.goto(B+'/pro/max');
    if((await an3.content()).includes('Li\u0441ensed'))throw new Error('pro page shows an online place with a Cyrillic look-alike letter');

@@ -47,6 +47,13 @@ export const FORMS = {
   // The Calendar tab: visits in the next 7 days, and busy times read from the pro's own calendar.
   visits: { en: ['{n} visit', '{n} visits'], es: ['{n} visita', '{n} visitas'], ru: ['{n} визит', '{n} визита', '{n} визитов'] },
   reviewsN: { en: ['{n} review', '{n} reviews'], es: ['{n} reseña', '{n} reseñas'], ru: ['{n} отзыв', '{n} отзыва', '{n} отзывов'] },
+  // A pro page shows the 5 newest reviews first; this opens the rest (shown only from 7 reviews).
+  allReviews: { en: ['Show {n} review', 'Show all {n} reviews'], es: ['Ver {n} reseña', 'Ver las {n} reseñas'], ru: ['Показать все отзывы: {n}', 'Показать все {n} отзыва', 'Показать все {n} отзывов'] },
+  // A pro's service area in words; {city} is filled in after (the pro's town, in English).
+  withinMi: { en: ['Within {n} mile of {city}.', 'Within {n} miles of {city}.'], es: ['Hasta {n} milla de {city}.', 'Hasta {n} millas de {city}.'], ru: ['В пределах {n} мили от {city}.', 'В пределах {n} миль от {city}.', 'В пределах {n} миль от {city}.'] },
+  withinMiOnly: { en: ['Within {n} mile.', 'Within {n} miles.'], es: ['Hasta {n} milla.', 'Hasta {n} millas.'], ru: ['В пределах {n} мили.', 'В пределах {n} миль.', 'В пределах {n} миль.'] },
+  // How fast a pro usually answers a new client's first message.
+  replyMin: { en: ['Replies in about {n} minute', 'Replies in about {n} minutes'], es: ['Responde en aproximadamente {n} minuto', 'Responde en unos {n} minutos'], ru: ['Отвечает примерно за {n} минуту', 'Отвечает примерно за {n} минуты', 'Отвечает примерно за {n} минут'] },
   // A company page: its checked technicians, and the office's own ratings (how visits were organized).
   techs: { en: ['{n} technician', '{n} technicians'], es: ['{n} técnico', '{n} técnicos'], ru: ['{n} мастер', '{n} мастера', '{n} мастеров'] },
   ratings: { en: ['{n} rating', '{n} ratings'], es: ['{n} calificación', '{n} calificaciones'], ru: ['{n} оценка', '{n} оценки', '{n} оценок'] },

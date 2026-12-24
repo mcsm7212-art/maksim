@@ -27,7 +27,10 @@ import ConfirmButton from '@/components/ConfirmButton';
 import { extList } from '@/lib/ext-sites';
 import HelpfulButton from '@/components/HelpfulButton';
 import PeerPicks from '@/components/PeerPicks';
-import ServiceAreaMap from '@/components/ServiceAreaMap';
+import AreaCheck from '@/components/AreaCheck';
+import StickyBar from '@/components/StickyBar';
+import { CITIES } from '@/lib/areas';
+import { inPolygon, miles, nameAt, placeOf } from '@/lib/geo';
 import ProjectCard from '@/components/ProjectCard';
 import FlipCounter from '@/components/FlipCounter';
 import HeroJobs from '@/components/HeroJobs';
@@ -117,9 +120,31 @@ export default async function ProPage({ params, searchParams }: Props) {
   const first = callName(pro.name);
   const showJobs = pro.jobs >= JOBS_COUNTER_MIN;
   const sites = extList(pro.extLinks);
-  const serviceArea = pro.serviceArea && !pro.serviceArea.polygon
-    ? tr('Travels up to {n} mi{from}', { n: pro.serviceArea.radius, from: pro.area ? ` · ${pro.area}` : '' })
-    : pro.area;
+  // The service area in words (Part 8, DT-2): how far from where, and the known Bay Area cities inside it.
+  // What reaches the browser is only the public shape: the center rounded to 0.01° (as before), and a drawn area moved so
+  // its middle sits on that rounded point. A pro's saved point is the middle of the drawn area, and an area made with
+  // "My location" is a ring around the pro's own spot: unmoved, it would show where the pro lives.
+  const sa = pro.serviceArea;
+  const c0 = sa ? { lat: +sa.lat.toFixed(2), lng: +sa.lng.toFixed(2) } : null;
+  const drawn = sa?.polygon && sa.polygon.length >= 3 ? sa.polygon : null;
+  const pubPoly: [number, number][] | null = drawn && sa && c0 ? drawn.map(([a, b]) => [+(a + c0.lat - sa.lat).toFixed(4), +(b + c0.lng - sa.lng).toFixed(4)]) : null;
+  // A drawn area that is a ring (as "My location" or a town search makes it: 8 corners) is said as a circle: "Within 15
+  // miles of …". Its corners and the middles of its sides are all about as far from the center; a rectangle's are not.
+  const ringR = drawn && sa && drawn.length >= 8 ? (() => {
+    const ds = drawn.flatMap(([a, b], i) => { const [c, d] = drawn[(i + 1) % drawn.length]; return [miles(sa, { lat: a, lng: b }), miles(sa, { lat: (a + c) / 2, lng: (b + d) / 2 })]; });
+    const lo = Math.min(...ds), hi = Math.max(...ds), r = Math.round(hi);
+    return lo > 0 && lo / hi >= 0.87 && r >= 1 ? r : null;
+  })() : null;
+  // Said around the town the pro typed when it is near the center; otherwise around the town at the rounded center.
+  const typedTown = pro.area ? placeOf(pro.area) : null;
+  const hub = c0 && (!typedTown || miles(typedTown, c0) > 5) ? nameAt(c0.lat, c0.lng) ?? pro.area : pro.area;
+  const reach = drawn ? ringR : sa?.radius ?? null;
+  const areaLine = !sa ? '' : reach == null ? tr('The area {name} marked on the map.', { name: first })
+    : hub ? nForm(reach, lang, FORMS.withinMi).split('{city}').join(hub) : nForm(reach, lang, FORMS.withinMiOnly);
+  // Known cities inside the real area (worked out here; only their names reach the page), the center's town first.
+  const areaTowns = sa && c0 ? CITIES.map((c) => ({ name: c.name, pt: { lat: c.lat, lng: c.lon }, d: miles(c0, { lat: c.lat, lng: c.lon }) }))
+    .filter((c) => (drawn ? inPolygon(c.pt, drawn) : miles(sa, c.pt) <= sa.radius + 0.5))
+    .sort((a, b) => Number(b.name === hub) - Number(a.name === hub) || a.d - b.d).slice(0, 8).map((c) => c.name) : [];
   const stats = showStats(pro);
   const { data: outside } = isLive() && !pro.isDemo ? await (await supabaseServer()).from('outside_reviews').select('id, author_name, rating, job, body, job_year, created_at').eq('pro_id', pro.id).eq('hidden', false).order('created_at', { ascending: false }).limit(40) : { data: [] as any[] };
   // "Starting at" is the least a job costs with the pro: the pro's smallest job counts ($129 with a $300 minimum is $300).
@@ -173,11 +198,12 @@ export default async function ProPage({ params, searchParams }: Props) {
     return (
       <div key={r.id} className="card rv" data-review={r.id}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><b>{r.who}</b><Stars n={r.stars} label={tr('{n} of 5 stars', { n: starText(r.stars) })} /></div>
-        <div className="mu xs">{svcLabel(r.service)} · {dateLabel(r.date, lang)}{r.resolved && <span className="badge ok" style={{ marginLeft: 8 }}>{tr('Resolved with the pro')}</span>}</div>
         {r.why && WHY[r.why] && <div className="rv-why">{tr(WHY[r.why])}</div>}
         {r.text && <div>{r.text}</div>}
-        {r.reply && <div className="reply"><b className="xs acc-t" style={{ display: 'block' }}>{tr('Reply from {name}', { name: first })}{r.replyDate ? ` · ${dateLabel(r.replyDate, lang)}` : ''}</b>{r.reply}</div>}
-        <div style={{ marginTop: 8 }}><HelpfulButton reviewId={r.id} count={r.helpful ?? 0} voted={voted.has(r.id)} back={`/${pro.slug}`} disabled={me?.id === pro.id} /></div>
+        {/* The job and the date share one row with "Helpful" (Part 8: a shorter card), before the pro's reply. */}
+        <div className="rv-foot"><span className="mu xs">{svcLabel(r.service)} · {dateLabel(r.date, lang)}{r.resolved && <span className="badge ok" style={{ marginLeft: 8 }}>{tr('Resolved with the pro')}</span>}</span>
+          <HelpfulButton reviewId={r.id} count={r.helpful ?? 0} voted={voted.has(r.id)} back={`/${pro.slug}`} disabled={me?.id === pro.id} /></div>
+        {r.reply && <div className="reply" lang="en"><b className="xs acc-t" style={{ display: 'block' }} lang={lang}>{tr('Reply from {name}', { name: first })}{r.replyDate ? ` · ${dateLabel(r.replyDate, lang)}` : ''}</b>{r.reply}</div>}
       </div>
     );
   };
@@ -195,6 +221,13 @@ export default async function ProPage({ params, searchParams }: Props) {
   };
   const starCounts = pro.starCounts ?? [5, 4, 3, 2, 1].map((k) => pro.reviews.filter((r) => Math.round(r.stars) === k).length);
   const fullRv = inView(pro.reviews.filter((r) => (r.weight ?? 1) >= 1)), lessRv = inView(pro.reviews.filter((r) => (r.weight ?? 1) < 1));
+  // The 5 first in the chosen order (Part 8, RV-3), the rest one tap away and never removed. In the default order the
+  // newest review of 3 stars or fewer is always on view, so a low review is never tucked behind the button (LW-2).
+  const RV_FIRST = 5;
+  const firstRv = fullRv.length > RV_FIRST + 1 ? fullRv.slice(0, RV_FIRST) : fullRv;
+  const pinRv = firstRv.length < fullRv.length && rsort === 'new' && !rstars && !firstRv.some((r) => r.stars <= 3) ? fullRv.slice(RV_FIRST).find((r) => r.stars <= 3) ?? null : null;
+  const restRv = fullRv.filter((r) => !firstRv.includes(r) && r !== pinRv);
+  const newest = pro.reviews.reduce<string | null>((m, r) => (!m || r.date > m ? r.date : m), null);
   const isOwner = me?.id === pro.id;
   const isColleague = me?.pro && !isOwner ? Boolean((await (await supabaseServer()).from('pro_contacts').select('colleague_id').eq('pro_id', me.id).eq('colleague_id', pro.id).maybeSingle()).data) : false;
   const inHelpers = me?.pro && !isOwner ? Boolean((await (await supabaseServer()).from('pro_helpers').select('helper_id').eq('pro_id', me.id).eq('helper_id', pro.id).maybeSingle()).data) : false;
@@ -236,7 +269,7 @@ export default async function ProPage({ params, searchParams }: Props) {
     { key: 'p', name: tr('Punctuality'), icon: 'clock', score: sk.punctuality, desc: tr('Arrives within the agreed time window and warns in advance about any change.'), sample: tr('{n}% on-time score', { n: Math.round((sk.punctuality ?? 0) * 20) }) },
     { key: 'q', name: tr('Workmanship'), icon: 'tool', score: sk.workmanship, desc: tr('Work done right the first time, to code, and explained clearly.'), sample: showJobs ? tr('{n} verified jobs on NovaFides', { n: pro.jobs }) : '' },
     { key: 'c', name: tr('Cleanliness'), icon: 'spark', score: sk.cleanliness, desc: tr('Protects floors and furniture and leaves the space cleaner than before.'), sample: tr('Rated {n} of 5', { n: (sk.cleanliness ?? 0).toFixed(1) }) },
-    { key: 'r', name: tr('Communication'), icon: 'chat', score: sk.communication, desc: tr('Clear updates before, during and after the visit.'), sample: pro.responseMin ? tr('Replies in about {n} minutes', { n: pro.responseMin }) : '' },
+    { key: 'r', name: tr('Communication'), icon: 'chat', score: sk.communication, desc: tr('Clear updates before, during and after the visit.'), sample: pro.responseMin ? nForm(pro.responseMin, lang, FORMS.replyMin) : '' },
     { key: 't', name: tr('Pricing transparency'), icon: 'tag', score: sk.pricing, desc: tr('The final bill matches the quote. No surprise fees.'), sample: tr('Rated {n} of 5', { n: (sk.pricing ?? 0).toFixed(1) }) },
   ] : []).filter((r): r is SkillRow => r.score != null);
 
@@ -311,11 +344,11 @@ export default async function ProPage({ params, searchParams }: Props) {
                 </div>
               : <HeroJobs title={tr(popular ? 'Popular jobs' : 'Starting prices')} from={tr('from')} typical={areaPrice} note={feeLine} jobs={[...offered].sort((a, b) => (b.jobs ?? 0) - (a.jobs ?? 0)).slice(0, 3).flatMap((x) => {
               const sv = serviceById(x.id); const p = jobPrice(pro, x.id); return sv && p ? [{ id: x.id, name: svcName(sv, lang), price: p, est: x.price == null && p > (pro.minJob ?? 0), href: pro.accepting || pro.isDemo ? `/book?pro=${pro.slug}&svc=${x.id}` : undefined }] : [];
-            }).concat(ownShown.filter((c) => c.price != null).map((c, i) => ({ id: `own-${i}`, name: c.name, price: Math.max(Number(c.price), pro.minJob ?? 0), est: false, href: pro.accepting || pro.isDemo ? ownEstHref : undefined }))).slice(0, 3)} />}
+            }).concat(ownShown.filter((c) => c.price != null).map((c, i) => ({ id: `own-${i}`, name: c.name, own: true, price: Math.max(Number(c.price), pro.minJob ?? 0), est: false, href: pro.accepting || pro.isDemo ? ownEstHref : undefined }))).slice(0, 3)} />}
           </div>
           <div className="figcol">
             <div className="lbl">{tr(tradeLabel(pro)).toUpperCase()} / {tr(colorWord(pro.accent))}</div>
-            <Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} figure={pro.figureUrl} big />
+            <Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} figure={pro.figureUrl} big soon={tr('photo coming soon')} />
           </div>
         </div>
 
@@ -333,8 +366,15 @@ export default async function ProPage({ params, searchParams }: Props) {
         <div className="tchips">
           {pro.verified.id && <CheckChip target="checked" className="tchip">{tr('ID checked')}{pro.checkedAt.id ? ` · ${monthLabel(pro.checkedAt.id, lang)}` : ''}</CheckChip>}
           {ins && <CheckChip target="checked" className="tchip">{tr(ins.chip)}{pro.checkedAt.insured ? ` · ${tr('seen {date}', { date: monthLabel(pro.checkedAt.insured, lang) })}` : ''}</CheckChip>}
-          {pro.languages.length > 0 && <span className="tchip">{pro.languages.join(', ')}</span>}
+          {pro.languages.length > 0 && <span className="tchip" lang="en">{pro.languages.join(', ')}</span>}
         </div>
+        {/* Links to the parts clients look for, near the top (Part 8, DT-3): one row, only the parts this page has. */}
+        <nav className="pf-toc" aria-label={tr('On this page')}>
+          {(offered.length > 0 || ownShown.length > 0) && <a href="#prices">{tr('Prices')}</a>}
+          {pro.photos.length > 0 && <a href="#photos">{tr('Photos')} <small>{pro.photos.length}</small></a>}
+          <a href="#reviews">{tr('Reviews')}{pro.reviewCount > 0 && <> <small>{pro.reviewCount}</small></>}</a>
+          {pro.serviceArea && <a href="#area">{tr('Area')}</a>}
+        </nav>
 
         <details className="card trustinfo" id="checked">
           <summary className="sum-ic"><Ic3d name="verified" size={30} />{tr('What NovaFides checked')}</summary>
@@ -371,7 +411,7 @@ export default async function ProPage({ params, searchParams }: Props) {
             ? <div className="selprice"><div className="mu">{svcName(selSvc, lang)}</div><div className="big num">≈ {usd(selPrice)}</div>{!selOwn && <div className="mu xs">{areaPrice}</div>}{selRaised && pro.minJob != null && <div className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</div>}
                 <div className="mu xs">{pro.tripFee > 0 ? tr('Visit fee {fee}: if you hire the pro, it goes toward this total.', { fee: usd(pro.tripFee) }) : tr('No visit fee.')}{pro.urgent && pro.urgentFee ? ` · ${tr('Urgent visit +{fee}', { fee: usd(pro.urgentFee) })}` : ''} · <a href="#task">{tr('What is included')}</a></div></div>
             : fromPrice != null && fromPrice < 1e9 && <div><div className="mu">{tr('Starting at')}</div><div className="big num">{usd(fromPrice)}</div>{!fromOwn && <div className="mu xs">{areaPrice}</div>}<div className="mu xs">{feeLine}</div></div>}
-          <div className="contact" style={{ flex: 1 }}>
+          <div className="contact">
             <h2 className="contact-h">{tr('Contact {name}', { name: first })}</h2>
             {pro.minJob ? <span className="mu sm">💵 {tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span> : null}
             <div className="cta2">
@@ -390,7 +430,8 @@ export default async function ProPage({ params, searchParams }: Props) {
             </div>
             <p className="mu xs" style={{ margin: '8px 0 0' }}>{tr('Estimate: describe the problem and add photos, the pro answers in the chat. Call back: leave your number and when it is convenient.')}</p>
             {/* California's rules for hiring a contractor, from CSLB's guide for clients (B&P 7159); older clients need them most. */}
-            <p className="rights xs"><b>{tr('Your rights when hiring')}</b>: {tr('get a written contract; the down payment is at most 10% of the price or $1,000, whichever is less; most home improvement contracts can be canceled within 3 business days (5 if you are 65 or older).')} <a href={lang === 'es' ? CSLB_GUIDE.es : CSLB_GUIDE.en} target="_blank" rel="noreferrer">{tr('CSLB guide for clients')} ↗</a></p>
+            {/* Folded, so the contact block stays short on a phone (Part 8, DT-4); one tap opens it. */}
+            <details className="rights xs"><summary><b>{tr('Your rights when hiring')}</b></summary><p className="rights-t">{tr('get a written contract; the down payment is at most 10% of the price or $1,000, whichever is less; most home improvement contracts can be canceled within 3 business days (5 if you are 65 or older).')} <a href={lang === 'es' ? CSLB_GUIDE.es : CSLB_GUIDE.en} target="_blank" rel="noreferrer">{tr('CSLB guide for clients')} ↗</a></p></details>
           </div>
         </div>
         <div className="chips" style={{ marginTop: 12 }}>
@@ -402,7 +443,7 @@ export default async function ProPage({ params, searchParams }: Props) {
             ? <Link className="btn sm" href="/friends?tab=helpers">✓ {tr('In my Pros I need')}</Link>
             : <form action={addHelper}><input type="hidden" name="id" value={pro.id} /><input type="hidden" name="back" value={`/pro/${pro.slug}`} /><button className="btn ghost sm" title={tr('Your private list: keep this pro for future jobs without adding them as a friend.')}>🧰 {tr('Add to Pros I need')}</button></form>)}
           <a className="btn ghost sm" href={`/api/vcard/${pro.slug}`}>{tr('Save to contacts')}</a>
-          <a className="btn ghost sm" href={`/api/qr/${pro.slug}?format=png`}>{tr('QR code')}</a>
+          <Link className="btn ghost sm" href={`/pro/${pro.slug}/card`}>{tr('QR code')}</Link>
         </div>
         {sp.helper === '1' && <p className="okmsg sm" role="status" id="me-tools">✓ {tr('Saved in your Pros I need. Find them any time in My pro friends → Pros I need.')}</p>}
         {me && !isOwner && !pro.isDemo && <details className="send-pro" id="send" open={Boolean(sp.sent)}>
@@ -437,31 +478,25 @@ export default async function ProPage({ params, searchParams }: Props) {
               {pro.experience && <p lang="en" className="mu">{pro.experience}</p>}
             </div>
           </div>
-          <ul className="pf-facts sm">
-            {pro.years > 0 && <li><Ic3d name="handyman" size={30} /><span>{pro.years} {yearsWord(pro.years, lang)} <small className="mu">({tr('reported by the pro')})</small></span></li>}
-            {pro.languages.length > 0 && <li><Ic3d name="chat" size={30} /><span>{tr('Languages')}: {pro.languages.join(', ')}</span></li>}
-            {serviceArea && <li><Ic3d name="location" size={30} /><span>{tr('Service area')}: {serviceArea}</span></li>}
-            {!pro.isDemo && <li><Ic3d name="verified" size={30} /><LicenseTag license={pro.license} state={pro.licenseState} tr={tr} company={pro.licenseFrom === 'company'} /></li>}
-            {ins && <li><Ic3d name="verified" size={30} />{tr(ins.chip)}</li>}
-            {pro.responseMin != null && <li><Ic3d name="chat" size={30} />{tr('Replies in about {n} minutes', { n: pro.responseMin })}</li>}
-            {pro.memberSince && !pro.isDemo && <li><Ic3d name="calendar" size={30} />{tr('On NovaFides since {date}', { date: dateLabel(pro.memberSince, lang) })}</li>}
-            {pro.photos.length > 0 && <li><Ic3d name="photo-search" size={30} /><span>{tr('Work photos')}: {pro.photos.length}</span></li>}
-          </ul>
+          {/* Only facts the page does not already show above (years and reply time are in the figures, the license
+              under the name, insurance and languages in the chips, the area and the photos in their own parts): Part 8, DT-4. */}
+          {pro.memberSince && !pro.isDemo && <ul className="pf-facts sm">
+            <li><Ic3d name="calendar" size={30} />{tr('On NovaFides since {date}', { date: dateLabel(pro.memberSince, lang) })}</li>
+          </ul>}
+          {/* The pro's own words: marked English for screen readers in the Spanish and Russian interface (AX-2). */}
+          {pro.skillTags.length > 0 && <div className="pf-skills"><h3>{tr('Skills')}</h3><div className="tags" lang="en">{pro.skillTags.map((t) => <span key={t}>{t}</span>)}</div></div>}
         </section>
 
-        {pro.serviceArea && <div className="blk">
+        {pro.serviceArea && <div className="blk" id="area">
           <h2 className="h-ic"><Ic3d name="location" size={40} />{tr('Service area')}</h2>
-          <p className="mu sm" style={{ margin: '0 0 10px' }}>{serviceArea}</p>
-          {/* The area the pro drew (or a circle around a rounded center): never the pro's exact address. */}
-          <ServiceAreaMap readOnly polygon={pro.serviceArea.polygon} lat={+pro.serviceArea.lat.toFixed(2)} lng={+pro.serviceArea.lng.toFixed(2)} radius={pro.serviceArea.radius} />
+          {/* The area in words first; the map loads only when asked (Part 8, DT-2). The ZIP check uses the same area as the
+              map (a circle around a rounded center, or the shape the pro drew): never the pro's exact address. */}
+          <p className="area-t">{areaLine}</p>
+          {areaTowns.length > 0 && <p className="mu sm area-towns">{tr('Cities include {list}.', { list: areaTowns.join(', ') })}</p>}
+          <AreaCheck slug={pro.slug} lat={c0!.lat} lng={c0!.lng} radius={pro.serviceArea.radius} polygon={pubPoly} who={first} />
         </div>}
 
-        {pro.skillTags.length > 0 && <div className="blk">
-          <h2>{tr('Skills')}</h2>
-          <div className="tags">{pro.skillTags.map((t) => <span key={t}>{t}</span>)}</div>
-        </div>}
-
-        <div className="blk">
+        <div className="blk pf-photos" id="photos">
           <h2>{tr('Work photos')} <small>{tr(pro.photos.length === 1 ? '{n} photo' : '{n} photos', { n: pro.photos.length })}</small></h2>
           {pro.photos.length ? <WorkPhotos photos={pro.photos} proName={pro.name} askSlug={!pro.isDemo && pro.accepting && me?.id !== pro.id ? pro.slug : null} licensed={pro.trade !== 'handyman' && Boolean(pro.license)}
             ownPrices={Object.fromEntries(pro.services.map((s) => [s.id, priceFor(pro, s.id)]).filter((e) => e[1] != null))} paused={!pro.isDemo && !pro.accepting && me?.id !== pro.id} /> : <p className="mu">{tr('No work photos yet.')}</p>}
@@ -483,7 +518,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           {isOwner && !colleagues.length && <p className="mu sm">{tr('Open another pro’s page and press “Recommend” to vouch for a colleague you trust: an electrician, a handyman, a drain specialist.')}</p>}
           <div className="colls">{colleagues.map((c) => (
             <div key={c.id} className="card coll" style={{ ['--acc' as string]: c.accent }}>
-              <a href={`/${c.slug}`} className="ava"><Figure name={c.name} accent={c.accent} photo={c.photoUrl} /></a>
+              <a href={`/${c.slug}`} className="ava"><Figure name={c.name} accent={c.accent} photo={c.photoUrl} soon={tr('photo coming soon')} /></a>
               <span style={{ minWidth: 0 }}><a href={`/${c.slug}`}><b>{c.name}</b></a><br /><span className="mu xs">{tr(TRADES[c.trade as keyof typeof TRADES]?.name ?? '')}{c.note ? ` · “${c.note}”` : ''}</span><br /><LicenseTag license={c.license} state={c.licenseState} tr={tr} company={c.company} className="lic-tag xs" /></span>
               {isOwner && <form action={unrecommendPro} style={{ marginLeft: 'auto' }}><input type="hidden" name="colleague" value={c.id} /><input type="hidden" name="path" value={`/${pro.slug}`} /><button className="btn ghost sm" aria-label={tr('Remove')}>✕</button></form>}
             </div>))}</div>
@@ -509,10 +544,10 @@ export default async function ProPage({ params, searchParams }: Props) {
           })}
           {/* the pro's own jobs, in their own categories (a pro with their own trade has only these) */}
           {[...new Set(ownShown.map((c) => c.category ?? ''))].map((cat) => <div key={`cat:${cat}`}>
-            {cat && <h3 className="own-cat">{cat}</h3>}
+            {cat && <h3 className="own-cat" lang="en">{cat}</h3>}
             {ownShown.filter((c) => (c.category ?? '') === cat).map((c, i) => {
               const v = c.price != null ? Math.max(Number(c.price), pro.minJob ?? 0) : null;
-              const inner = <><span>{c.name}</span><b>{v != null ? usd(v) : tr('In the quote')}{v != null && v > Number(c.price) && <small className="mu prow-note">{tr('the pro’s smallest job')}</small>}</b></>;
+              const inner = <><span lang="en">{c.name}</span><b>{v != null ? usd(v) : tr('In the quote')}{v != null && v > Number(c.price) && <small className="mu prow-note">{tr('the pro’s smallest job')}</small>}</b></>;
               // A paused pro takes no new requests: the job is listed without a link.
               return pro.accepting || pro.isDemo ? <Link key={`${i}:${c.name}`} className="prow" href={ownEstHref}>{inner}</Link> : <div key={`${i}:${c.name}`} className="prow">{inner}</div>;
             })}
@@ -527,14 +562,11 @@ export default async function ProPage({ params, searchParams }: Props) {
           </div>
         </div>
 
-        {stats && <div className="blk">
-          <h2>{tr('NovaFides record')}</h2>
-          <div className={showJobs ? "kp3" : "kp3 pf-pair"} style={{ marginTop: 0 }}>
-            <div><span className="num">{pro.rating?.toFixed(2)}</span><small>{tr('Rating')} · {tr('{n} reviews', { n: pro.reviewCount })}</small></div>
-            {showJobs && <div><span className="num">{pro.jobs}</span><small>{tr('Jobs on NovaFides')}</small></div>}
-            <div><span className="num" style={{ fontSize: 'clamp(22px,5vw,32px)' }}>{tr(levelOf(pro.jobs, pro.rating).n)}</span><small>{tr('Level')}</small></div>
-          </div>
-          <SkillPassport rows={rows} />
+        {/* Scores by skill from the reviews. The rating, the jobs and the level are said once, in the figures at the top
+            (Part 8: one precision, 4.4, and a shorter page); each row opens with a tap. */}
+        {stats && rows.length > 0 && <div className="blk">
+          <h2>{tr('NovaFides record')} <small>{tr('from client reviews')}</small></h2>
+          <SkillPassport rows={rows} closed />
         </div>}
 
         <div className="blk" id="reviews" style={{ scrollMarginTop: 90 }}>
@@ -545,7 +577,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           {/* The average with how many reviews it comes from, on one line, and how many reviews have each number of stars
               (a bar opens only those reviews). Only from three reviews that count, like the stars everywhere else. */}
           {showStars(pro) && <div className="rsum">
-            <p className="rsum-t"><b className="num">{pro.rating!.toFixed(1)}</b> {tr('out of 5')} · {tr(pro.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: pro.reviewCount })}</p>
+            <p className="rsum-t"><b className="num">{pro.rating!.toFixed(1)}</b> {tr('out of 5')} · {tr(pro.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: pro.reviewCount })}{newest && <span className="rsum-new">{tr('newest review {date}', { date: monthLabel(newest, lang) })}</span>}</p>
             <div className="rbars">{[5, 4, 3, 2, 1].map((k) => { const c = starCounts[5 - k] ?? 0; return (
               <Link key={k} className={`rbar${rstars === k ? ' on' : ''}`} href={rq({ rstars: rstars === k ? '' : String(k) })} scroll={false}
                 aria-label={tr(c === 1 ? 'Rated {k} of 5: {n} review' : 'Rated {k} of 5: {n} reviews', { k, n: c })} aria-current={rstars === k ? 'true' : undefined}>
@@ -559,8 +591,13 @@ export default async function ProPage({ params, searchParams }: Props) {
             {rstars > 0 && <Link className="chip on" href={rq({ rstars: '' })} scroll={false}>{tr(rstars === 1 ? 'Only 1 star' : 'Only {k} stars', { k: rstars })} ✕</Link>}
           </div>}
           <div className="list">
-            {fullRv.map((r) => reviewCard(r))}
+            {firstRv.map((r) => reviewCard(r))}
           </div>
+          {pinRv && <div className="rv-pin"><p className="mu xs">{tr('The newest review with 3 stars or fewer')}</p>{reviewCard(pinRv)}</div>}
+          {restRv.length > 0 && <details className="rv-more">
+            <summary className="btn ghost"><span className="rv-open">{nForm(fullRv.length, lang, FORMS.allReviews)}</span><span className="rv-close">{tr('Show fewer reviews')}</span></summary>
+            <div className="list">{restRv.map((r) => reviewCard(r))}</div>
+          </details>}
           {rstars > 0 && !fullRv.length && !lessRv.length && <p className="mu">{tr('No reviews with this number of stars.')}</p>}
           {lessRv.length > 0 && <details className="rv-less">
             <summary>{tr('Reviews that count less in the rating ({n})', { n: lessRv.length })}</summary>
@@ -592,7 +629,7 @@ export default async function ProPage({ params, searchParams }: Props) {
               <b>{tr('Reviews on other sites')}</b>
               <div className="pf-links">
                 {sites.map(({ key, name, url }) => (
-                  <a key={key} href={url} target="_blank" rel="noopener noreferrer nofollow">
+                  <a key={key} href={url} target="_blank" rel="ugc nofollow noopener noreferrer">
                     <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">{siteMarks[key]}</svg>
                     {name} <span aria-hidden="true">↗</span>
                   </a>
@@ -616,14 +653,14 @@ export default async function ProPage({ params, searchParams }: Props) {
         </div>}
         {alsoPros.length > 0 && <div className="blk"><PeerPicks pros={alsoPros} counts={alsoMap} title={tr('Clients who chose {name} also choose', { name: first })} note={tr('Counted from finished jobs, saves and high ratings. Shown only when at least 3 clients agree.')} /></div>}
       </div></div>
-      <div className="stick3">
+      <StickyBar>
         {/* The license state stays whole at the end of the line (California asks the ad to say it): on a phone held sideways the label under the name is below this bar. */}
-        <span className="mu xs s3-line"><span className="s3-who">{pro.name}{selSvc ? ` · ${svcName(selSvc, lang)}` : ''}</span>{selPrice != null ? <span className="s3-keep">{'\u00a0· '}<b className="num">≈ {usd(selPrice)}</b>{!selOwn && <> {tr('typical price')}</>}</span> : <span className="s3-more">{'\u00a0· '}{showStars(pro) ? `★ ${pro.rating!.toFixed(1)}` : pro.reviewCount > 0 ? tr(pro.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: pro.reviewCount }) : tr('New to NovaFides')}</span>}{!pro.isDemo && !pro.license && <span className={`s3-lic ${pro.licenseState === 'pending' ? 'wait' : 'none'}`}>{'\u00a0· '}{tr(pro.licenseState === 'pending' ? 'License not checked yet' : pro.licenseState === 'expired' ? 'License expired' : 'No contractor license')}</span>}</span>
+        <span className="mu xs s3-line"><span className="s3-who">{pro.name}{selSvc ? ` · ${svcName(selSvc, lang)}` : ''}</span>{selPrice != null ? <span className="s3-keep">{'\u00a0· '}<b className="num">≈ {usd(selPrice)}</b>{!selOwn && <> {tr('typical price')}</>}</span> : <span className="s3-more">{'\u00a0· '}{showStars(pro) ? `★ ${pro.rating!.toFixed(1)}` : pro.reviewCount > 0 ? tr(pro.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: pro.reviewCount }) : tr('New to NovaFides')}</span>}{!pro.isDemo && pro.license && <span className="s3-lic s3-desk">{'\u00a0· '}CSLB #{pro.license}{pro.licenseFrom === 'company' ? ` · ${tr('company license')}` : ''}</span>}{!pro.isDemo && !pro.license && <span className={`s3-lic ${pro.licenseState === 'pending' ? 'wait' : 'none'}`}>{'\u00a0· '}{tr(pro.licenseState === 'pending' ? 'License not checked yet' : pro.licenseState === 'expired' ? 'License expired' : 'No contractor license')}</span>}</span>
         <div className="s3-btns">
           {!pro.isDemo && <form action={startChat} data-nav><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton ask={pausedAsk} className={pro.accepting ? 'btn ghost' : 'btn'}>{tr('Message')}</ConfirmButton></form>}
           {(pro.isDemo || pro.accepting) && <Link className="btn" href={bookHref()}>{tr('Request a time')}</Link>}
         </div>
-      </div>
+      </StickyBar>
     </div>
   );
 }

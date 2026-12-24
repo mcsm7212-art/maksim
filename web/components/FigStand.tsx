@@ -55,7 +55,7 @@ export default function FigStand({ src, alt, eager }: { src: string; alt: string
             {st.feet.map((f, i) => <i key={i} className="ffoot" aria-hidden style={{ left: `${f.l}%`, width: `${f.w}%`, top: `${f.y}%` }} />)}
           </>
         : <i className="fshadow" aria-hidden />}
-      <img ref={ref} src={src} alt={alt} loading={eager ? 'eager' : 'lazy'} crossOrigin={cors ? 'anonymous' : undefined} onLoad={(e) => { if (cors) measure(e.currentTarget); }}
+      <img ref={ref} src={src} alt={alt} loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : undefined} crossOrigin={cors ? 'anonymous' : undefined} onLoad={(e) => { if (cors) measure(e.currentTarget); }}
         onError={() => setCors(false) /* the photo host does not allow reading it: just show it, with the plain shadow */} />
     </span>
   );

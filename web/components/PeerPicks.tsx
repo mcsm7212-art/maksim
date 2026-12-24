@@ -18,7 +18,7 @@ export default async function PeerPicks({ pros, counts, title, note }: { pros: P
       <div className="figrow">
         {pros.map((p) => (
           <Link key={p.id} href={`/${p.slug}`} className="card figcard" style={{ ['--acc' as string]: p.accent }}>
-            <span className="fc-stage">{p.figureUrl ? <img src={p.figureUrl} alt="" loading="lazy" /> : <span className="fc-photo"><Figure name={p.name} accent={p.accent} photo={p.photoUrl} /></span>}</span>
+            <span className="fc-stage">{p.figureUrl ? <img src={p.figureUrl} alt="" loading="lazy" /> : <span className="fc-photo"><Figure name={p.name} accent={p.accent} photo={p.photoUrl} alt="" /></span>}</span>
             <b>{p.name}</b>
             <span className="mu xs">{tr(TRADES[p.trade].name)}{p.area ? ` · ${p.area}` : ''}</span>
             {/* California: the license line goes wherever a contractor is shown (plain text: the card is one link). */}

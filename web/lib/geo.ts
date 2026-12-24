@@ -60,6 +60,25 @@ export function covers(p: { serviceArea?: { lat: number; lng: number; radius: nu
   if (poly && poly.length >= 3) return inPolygon(pt, poly);
   return miles(p.serviceArea, pt) <= p.serviceArea.radius + 0.5;
 }
+/** Miles from a point to the nearest side of a polygon of [lat, lng] points (flat map: fine for a few miles). */
+function toEdge(pt: { lat: number; lng: number }, poly: [number, number][]): number {
+  const kx = 69 * Math.cos((pt.lat * Math.PI) / 180), ky = 69;
+  let best = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const ax = (poly[j][1] - pt.lng) * kx, ay = (poly[j][0] - pt.lat) * ky, bx = (poly[i][1] - pt.lng) * kx, by = (poly[i][0] - pt.lat) * ky;
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+    const t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
+    best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+  }
+  return best;
+}
+/** "Do you work in my ZIP?" for a pro's service area: yes by the same rule search uses ("Works in your area"), "ask" up
+ *  to 3 miles past the edge, else no. */
+export function areaVerdict(sa: { lat: number; lng: number; radius: number; polygon?: [number, number][] | null }, pt: { lat: number; lng: number }): 'yes' | 'ask' | 'no' {
+  const poly = sa.polygon && sa.polygon.length >= 3 ? sa.polygon : null;
+  if (poly ? inPolygon(pt, poly) : miles(sa, pt) <= sa.radius + 0.5) return 'yes';
+  return (poly ? toEdge(pt, poly) : miles(sa, pt) - sa.radius) <= 3 ? 'ask' : 'no';
+}
 /** Ray casting: is the point inside the polygon of [lat, lng] points? */
 export function inPolygon(pt: { lat: number; lng: number }, poly: [number, number][]): boolean {
   let inside = false;

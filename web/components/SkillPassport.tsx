@@ -3,8 +3,9 @@ import { useState } from 'react';
 import Icon from './Icon';
 
 export interface SkillRow { key: string; name: string; icon: string; score: number; desc: string; sample: string }
-export default function SkillPassport({ rows }: { rows: SkillRow[] }) {
-  const [open, setOpen] = useState<string | null>(rows[0]?.key ?? null);
+/** `closed`: every row starts folded (the pro page, where the page is kept short); otherwise the first row is open. */
+export default function SkillPassport({ rows, closed = false }: { rows: SkillRow[]; closed?: boolean }) {
+  const [open, setOpen] = useState<string | null>(closed ? null : rows[0]?.key ?? null);
   return (
     <div className="sk3">
       {rows.map((r) => (
