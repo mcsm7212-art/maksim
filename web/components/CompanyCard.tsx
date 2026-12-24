@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { priceUnit, serviceById, TRADES, usd } from '@/lib/catalog';
+import { perPiece, priceUnit, serviceById, TRADES, usd } from '@/lib/catalog';
 import { getLang } from '@/lib/i18n';
 import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
 import { showStars } from '@/lib/levels';
@@ -19,6 +19,8 @@ export default async function CompanyCard({ co, techs, rating, reviewCount, coun
 }) {
   const lang = await getLang(); const tr = makeT(lang); const svc = serviceId ? serviceById(serviceId) : undefined;
   const job = svc ?? (priceJob ? serviceById(priceJob) : undefined), unit = priceUnit(job), per = unit ? ` ${tr(unit)}` : '';
+  // As on a pro's card (atLeast): not less than that technician's smallest job, except a price per hour or per piece.
+  const sum = price == null ? 0 : perPiece(job) ? price : Math.max(price, minJob ?? 0);
   const when = next ? tr('Free {when}', { when: slotLabel(next, tr).join(' ') }) : tr(busyUnknown ? 'Open times could not be checked: ask the office' : 'No open time this week: ask for a time');
   return (
     <div className="card pc pc-co" style={{ ['--acc' as string]: co.accent }}>
@@ -38,8 +40,8 @@ export default async function CompanyCard({ co, techs, rating, reviewCount, coun
       </span>
       <span className="side">
         {price == null ? <span className="mu sm">{tr('Price on request')}</span>
-          : svc ? <span className="pc-price">{lead && <span className="mu sm">{tr('from')} </span>}<span className="price">{usd(Math.max(price, minJob ?? 0))}</span>{per} <span className="mu xs">{tr('technician’s own price')}</span></span>
-          : <span className="mu sm pc-from">{tr('from')} <b className="price">{usd(Math.max(price, minJob ?? 0))}</b>{per}{job && ` · ${svcName(job, lang)}`}</span>}
+          : svc ? <span className="pc-price">{lead && <span className="mu sm">{tr('from')} </span>}<span className="price">{usd(sum)}</span>{per} <span className="mu xs">{tr('technician’s own price')}</span></span>
+          : <span className="mu sm pc-from">{tr('from')} <b className="price">{usd(sum)}</b>{per}{job && ` · ${svcName(job, lang)}`}</span>}
         {minJob != null && minJob > (price ?? 0) && <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(minJob) })}</span>}
       </span>
     </div>

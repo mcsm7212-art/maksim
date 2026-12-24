@@ -12,7 +12,7 @@ import { getLang, getT, titled } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import { clientBill } from '@/lib/invoices';
 import { usd, usdShort } from '@/lib/money';
-import { namedPrice, ownPriceWords, priceKind } from '@/lib/order-price';
+import { namedPrice, ownPriceWords, priceFrom, priceKind } from '@/lib/order-price';
 import { bookAgainHref } from '@/lib/orders';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -99,7 +99,7 @@ export default async function MyHome() {
           const warRemOn = Boolean(warOn && warRemDay && warRemDay > today && !(rems ?? []).some((r: any) => r.booking_id === j.id && r.due === warRemDay));
           const who = p?.display_name ?? j.company?.name ?? '';
           // the agreed price, or the pro's own price (said so); a price nobody named is not shown: what was paid is in the bills
-          const price = namedPrice(j); const priceLine = price == null ? '' : ` · ${usdShort(price)}${priceKind(j) === 'own' ? ` (${tr(ownPriceWords('client', Boolean(j.company_id)))})` : ''}`;
+          const price = namedPrice(j); const priceLine = price == null ? '' : ` · ${priceFrom(j) ? `${tr('from')} ` : ''}${usdShort(price)}${priceKind(j) === 'own' ? ` (${tr(ownPriceWords('client', Boolean(j.company_id)))})` : ''}`;
           return (
             <article key={j.id} className="card homejob" style={{ ['--acc' as string]: p?.accent ?? '#B57A50' }}>
               <div className="homejob-head">

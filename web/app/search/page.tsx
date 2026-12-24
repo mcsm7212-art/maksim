@@ -11,7 +11,7 @@ import SearchControls from '@/components/SearchControls';
 import SearchFold from '@/components/SearchFold';
 import { saveSearch, unsaveSearch } from '@/app/social/actions';
 import { getMe } from '@/lib/auth';
-import { canTakeJob, searchRanked, serviceById, TRADES, typoFix, usd, type Service, type Trade, TRADE_KEYS } from '@/lib/catalog';
+import { canTakeJob, priceUnit, searchRanked, serviceById, TRADES, typoFix, usd, type Service, type Trade, TRADE_KEYS } from '@/lib/catalog';
 import { companyScores, getCompany, listPros, withBusy } from '@/lib/data';
 import { dangerOf, GAS_SERVICES, worstDanger } from '@/lib/danger';
 import { holdsName } from '@/lib/find-typing';
@@ -111,9 +111,23 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // Words that surely name a job read as that job. A name typed whole (or almost) stands above it; when the words are
   // no sure job, the people with that name are the answer, and no long list of strangers follows them.
   const sureJob = matches.length > 0 && !fixed && confident(searchRanked(sp.q ?? '', trade, 7, exact)) && !holdsName(sp.q!, hits);
-  const named = hits.filter((h) => h.fit >= 3 || (h.fit === 2 && (!matches.length || Boolean(fixed)))); const onlyNames = named.length > 0 && !sureJob;
-  const alike = !named.length && !sureJob ? hits.slice(0, 3) : [];
-  if (noTrade && !named.length) return <NoTrade q={sp.q!} loc={loc.text} jobs={matches.slice(0, 3)} lang={lang} />;
+  const named = hits.filter((h) => h.fit >= 3 || (h.fit === 2 && (!matches.length || Boolean(fixed))));
+  // People and companies found by the name that was typed: full cards, in the order of how well the name fits. The choices
+  // over the list do not touch them, so each says its first free time. Somebody this client hid stands here too, with a word
+  // about it: hiding keeps them out of the lists, and here they were asked for by name.
+  const nameCards = await namedLines(named);
+  async function namedLines(list: NameHit[]) {
+    const cand = (p: (typeof found)[number]) => candidate(p, { pt: loc.pt, fav: saves.get(p.id) === 'saved', pick: (slots) => slots[0] ?? null });
+    const ids = list.filter((h) => h.kind === 'pro').map((h) => h.id); const people = ids.length ? await withBusy(await listPros({ ids })) : [];
+    return (await Promise.all(list.map(async (h) => {
+      if (h.kind === 'pro') { const p = people.find((x) => x.id === h.id); return p ? { key: h.id, pro: cand(p), hid: saves.get(p.id) === 'hidden' } : null; }
+      const co = await getCompany(h.slug); if (!co) return null; const team = await withBusy((await listPros({ companySlug: h.slug })).filter((p) => !p.unchecked && (p.accepting || !p.hidePaused)));
+      return { key: h.id, co, line: toLines(team.map((p) => cand(p)), new Map([[co.id, { rating: co.rating, reviewCount: co.reviewCount, counted: co.counted ?? co.reviewCount }]]), { place })[0] ?? null };
+    }))).filter((x): x is NonNullable<typeof x> => Boolean(x));
+  }
+  const onlyNames = nameCards.length > 0 && !sureJob;
+  const alike = !nameCards.length && !sureJob ? hits.filter((h) => !named.includes(h) && saves.get(h.id) !== 'hidden').slice(0, 3) : [];
+  if (noTrade && !nameCards.length) return <NoTrade q={sp.q!} loc={loc.text} jobs={matches.slice(0, 3)} lang={lang} />;
   if (sp.today && !sp.f) sp.f = 'today';
   // Sort and filters: from the address, or the visitor's last choice (remembered in a cookie). A search started from the
   // home page (new=1, or a tap in the house) always opens clean: the best first and nobody hidden.
@@ -162,6 +176,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const before: Cand[] = busy.map((p) => asCand(p, svc?.id));
   // The stars the client sees: a company line shows its whole team's rating, so the filter goes by that one too.
   const stars = (c: Cand) => { const k = lineKey(c.p); const s = isCompany(k) ? scores.get(c.p.company!.id) : c.p; return s ? shownStars(s) : null; };
+  const under = (r: Cand, cap: number) => r.price != null && Math.max(r.price, r.p.minJob ?? 0) <= cap;
   // One test per choice, so the page can also say how many each choice is hiding (the other choices stay on).
   const tests: Record<string, (r: Cand) => boolean> = {
     today: (r) => r.slots.some((x) => dayOff(x) === 0), tomorrow: (r) => r.slots.some((x) => dayOff(x) === 1), weekend: (r) => r.slots.some(weekend),
@@ -172,7 +187,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
     r45: (r) => (stars(r) ?? 0) >= 4.5, photos: (r) => r.p.photos.length > 0, area: (r) => r.cov === true, mine: (r) => r.fav,
     lang: (r) => r.p.languages.includes(pick.lang ?? ''),
     // Only a price the pro set, and their smallest job counts: "$150" from a pro who takes jobs from $500 is not under $200.
-    max: (r) => r.price != null && r.price <= (max ?? Infinity),
+    max: (r) => under(r, max ?? Infinity),
   };
   // "Works in my area" needs a place: without one it would hide everybody, so it waits for a city or ZIP.
   const areaWaits = has('area') && !place;
@@ -221,14 +236,14 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const dayDoubt = before.some(calUnknown);
   for (const k of Object.keys(tests)) if (k !== 'lang' && k !== 'max' && !KIND_FILTERS.includes(k) && !active.includes(k) && !(k === 'area' && !place) && !(dayDoubt && (dayOn || DAY_FILTERS.includes(k)))) counts[k] = countLines(before.filter((r) => pass(r, DAY_FILTERS.includes(k) ? dayOn : undefined) && tests[k](r)));
   const langCounts: Record<string, number> = dayDoubt && dayOn ? {} : Object.fromEntries(langs.map((l) => [l, countLines(before.filter((r) => pass(r, 'lang') && r.p.languages.includes(l)))]));
-  const priceCounts: Record<string, number> = svc && !(dayDoubt && dayOn) ? Object.fromEntries(PRICE_CAPS.map((m) => [m, countLines(before.filter((r) => pass(r, 'max') && r.price != null && r.price <= Number(m)))])) : {};
+  const priceCounts: Record<string, number> = svc && !(dayDoubt && dayOn) ? Object.fromEntries(PRICE_CAPS.map((m) => [m, countLines(before.filter((r) => pass(r, 'max') && under(r, Number(m))))])) : {};
   // Each of the four orders says what it puts first, before the tap: the rating, the distance, the day, the price.
-  const says: Record<string, string> = {};
+  const says: Record<string, string> = {}; const unit = priceUnit(svc);
   for (const k of SORTS) {
     if (k === 'price' && !svc) { if (before.some((c) => c.price != null)) says.price = tr('pick a job'); continue; }
     const top = (k === by ? lines : linesBy(k)).find((l) => !l.demo); if (!top) continue; const s = shownStars(top);
     const v = k === 'best' ? (s != null ? `★ ${s.toFixed(1)}` : '') : k === 'near' ? (!place || top.d == null ? '' : top.d < 1 ? tr('<1 mi') : nForm(top.d, lang, FORMS.miles))
-      : k === 'soon' ? (top.shown ? slotLabel(top.shown, tr)[0] : '') : top.price != null ? usd(top.price) : '';
+      : k === 'soon' ? (top.shown ? slotLabel(top.shown, tr)[0] : '') : top.price != null ? [usd(top.price), unit && tr(unit)].filter(Boolean).join(' ') : '';
     if (v) says[k] = v;
   }
   // Nobody free today: pros on urgent call right now, with the other choices kept.
@@ -241,7 +256,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
     watching = Boolean((await q.limit(1)).data?.length);
   }
   const link = (patch: Record<string, string | null>) => {
-    const p = new URLSearchParams(Object.entries(sp).filter(([, v]) => v) as [string, string][]);
+    const p = new URLSearchParams(Object.entries(sp).filter(([k, v]) => v && k !== 'edit') as [string, string][]);
     Object.entries(patch).forEach(([k, v]) => (v ? p.set(k, v) : p.delete(k)));
     return `/search?${p}`;
   };
@@ -271,16 +286,6 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
     const rest = near.flat().filter((p) => !p.isDemo && p.accepting && saves.get(p.id) !== 'hidden' && !taken.has(lineKey(p)) && !p.services.some((x) => x.id === svc.id) && !p.servicesOff?.includes(svc.id) && canTakeJob(p, svc, jobPrice(p, svc.id)));
     const [free, sc2] = await Promise.all([withBusy(rest), scoresOf(rest)]);
     others = toLines(free.map((p) => asCand(p)), sc2, { place }).filter((l) => l.comes).sort(inOrder('best', day)).slice(0, 5);
-  }
-  // People and companies found by the name that was typed: full cards, in the order of how well the name fits.
-  const nameCards = await namedLines(named, asCand);
-  async function namedLines(list: NameHit[], cand: typeof asCand) {
-    const ids = list.filter((h) => h.kind === 'pro').map((h) => h.id); const people = ids.length ? await withBusy(await listPros({ ids })) : [];
-    return (await Promise.all(list.map(async (h) => {
-      if (h.kind === 'pro') { const p = people.find((x) => x.id === h.id); return p && saves.get(p.id) !== 'hidden' ? { key: h.id, pro: cand(p) } : null; }
-      const co = await getCompany(h.slug); if (!co) return null; const team = await withBusy((await listPros({ companySlug: h.slug })).filter((p) => !p.unchecked && saves.get(p.id) !== 'hidden'));
-      return { key: h.id, co, line: toLines(team.map((p) => cand(p)), new Map([[co.id, { rating: co.rating, reviewCount: co.reviewCount, counted: co.counted ?? co.reviewCount }]]), { place })[0] ?? null };
-    }))).filter((x): x is NonNullable<typeof x> => Boolean(x));
   }
   const card = (l: Line, job?: string, extra?: React.ReactNode) => (l.co
     ? <CompanyCard co={l.co} techs={l.team.length} rating={l.rating} reviewCount={l.reviewCount} counted={l.counted} serviceId={job} price={l.own} priceJob={l.ownJob} minJob={l.minJob} lead={l.lead} d={l.d} next={l.shown} busyUnknown={l.busyUnknown} open={l.open} online={l.online} urgent={l.urgent} saved={l.fav} reasons={why(l)} />
@@ -323,7 +328,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
           plumbing job) search every trade. */}
       {/* On a phone the box folds into "Change" once a search is made (a job, words, a trade, a day or a filter), so the
           first pros show on the first screen; the bare search page keeps the full box. */}
-      <SearchFold key={[svc ? svc.id : sp.q ?? '', sp.trade ?? '', loc.text ?? '', svc || sp.q || sp.trade || sp.today || sp.online || sp.f || sp.sort || sp.ask || sp.lang ? 'f' : 'o'].join('|')} folded={Boolean(svc || sp.q || sp.trade || sp.today || sp.online || sp.f || sp.sort || sp.ask || sp.lang)} summary={(svc ? svcName(svc, lang) : sp.q) ? [svc ? svcName(svc, lang) : sp.q, loc.text].filter(Boolean).join(' · ') : tr('Search by job, symptom or trade')}
+      <SearchFold key={[svc ? svc.id : sp.q ?? '', sp.trade ?? '', loc.text ?? '', svc || sp.q || sp.trade || sp.today || sp.online || sp.f || sp.sort || sp.ask || sp.lang ? 'f' : 'o', sp.edit ?? ''].join('|')} folded={!sp.edit && Boolean(svc || sp.q || sp.trade || sp.today || sp.online || sp.f || sp.sort || sp.ask || sp.lang)} href={link({ edit: '1' })} summary={(svc ? svcName(svc, lang) : sp.q) ? [svc ? svcName(svc, lang) : sp.q, loc.text].filter(Boolean).join(' · ') : tr('Search by job, symptom or trade')}
         head={<h1 className="pt">{onlyNames ? `“${sp.q!.slice(0, 60)}”` : spot?.p?.n ?? head.what}{head.where && !onlyNames && <span className="pt-where"> · {head.where}</span>}</h1>}
         between={<>{jobLine && <p className="mu sm job-line">{jobLine}</p>}
           {danger === 'gas' && <GasAlert t={tr} more />}
@@ -340,7 +345,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
       {nameCards.length > 0 && <section className="named" aria-labelledby="named-h">
         <h2 id="named-h">{tr('Found by name')}</h2>
         <div className="list">{nameCards.map((x) => <div key={x.key} className="pc-wrap">{'pro' in x && x.pro
-          ? <ProCard pro={x.pro.p} saved={x.pro.fav} next={x.pro.shown} showNext />
+          ? <><ProCard pro={x.pro.p} saved={x.pro.fav} next={x.pro.shown} showNext />{x.hid && <p className="mu xs hid-line">{tr('You hid this pro: they do not show in your lists.')} <Link href="/my-pros">{tr('My pros')} →</Link></p>}</>
           : 'co' in x && x.co ? <CompanyCard co={x.co} techs={x.line?.team.length ?? 0} rating={x.co.rating} reviewCount={x.co.reviewCount} counted={x.co.counted} price={x.line?.own ?? null} minJob={x.line?.minJob} lead={x.line?.lead} d={x.line?.d} next={x.line?.shown} busyUnknown={x.line?.busyUnknown} open={x.line ? x.line.open : true} online={x.line?.online} urgent={x.line?.urgent} /> : null}</div>)}</div>
         {onlyNames && <p className="mu sm">{tr('Not who you meant?')} <Link href={link({ names: '0' })}>{matches.length ? tr('Search jobs for “{q}”', { q: sp.q! }) : tr('See all pros')} →</Link></p>}
       </section>}

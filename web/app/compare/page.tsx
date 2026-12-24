@@ -3,8 +3,8 @@ import Link from 'next/link';
 import Figure from '@/components/Figure';
 import CompareNav from '@/components/CompareNav';
 import { startChat } from '@/app/messages/actions';
-import { atLeast, jobPrice, lowestOwn, proPrice } from '@/components/ProCard';
-import { canTakeJob, serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
+import { atLeast, jobPrice, lowestJob, proPrice } from '@/components/ProCard';
+import { canTakeJob, priceUnit, serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
 import { getPro, openSlots, resolveHandle } from '@/lib/data';
 import { showDemo } from '@/lib/demo-view';
 import { getLang } from '@/lib/i18n';
@@ -36,14 +36,16 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   const minBlocked = (p: Pro) => (p.minJob ?? 0) >= 1000 && !(p.trade !== 'handyman' && Boolean(p.license));
   const offers = (p: Pro) => (svc ? does(p) && canTakeJob(p, svc, jobPrice(p, svc.id)) : !minBlocked(p));
   // Only prices the pros set themselves (the card says the same); a pro without one: "Price on request".
-  const priceInfo = (p: Pro): number | null => (svc ? (offers(p) ? proPrice(p, svc.id) : null) : lowestOwn(p));
+  const priceInfo = (p: Pro): number | null => (svc ? (offers(p) ? proPrice(p, svc.id) : null) : lowestJob(p)?.price ?? null);
+  // What that price is for: an hour or one piece; without a job, the job it belongs to.
+  const perOf = (p: Pro) => { const u = priceUnit(svc ?? serviceById(lowestJob(p)?.id ?? '')); return u ? ` ${tr(u)}` : ''; };
   // Who leads on what (audit p7). A mark only where the pros differ, so a tie gives nobody a star. Only pros who can
   // take the job lead on anything (a pro who does not do it, or may not take it, never wins "Free soonest" or "Best
   // rated" for it), and the price compared is what the client would really pay: a $150 price from a pro whose smallest
   // job is $500 is $500.
   // A paused pro leads on nothing (they take no job now).
   const can = (p: Pro) => !p.isDemo && p.accepting && offers(p);
-  const priceOf = (p: Pro) => atLeast(p, priceInfo(p));
+  const priceOf = (p: Pro) => (svc ? atLeast(p, priceInfo(p), svc.id) : null); // without a job the lowest prices are of different jobs: nobody leads
   const slotOf = (p: Pro) => (p.isDemo ? null : openSlots(p, 7)[0] ?? null);
   // alone: the only pro with a value still leads (the only one with free time this week is the soonest).
   const lead = (val: (p: Pro) => number | null, low: boolean, alone = false) => {
@@ -107,7 +109,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   const rows: [string, (p: Pro) => React.ReactNode][] = [
     [tr('Trade'), (p) => <>{tr(tradeLabel(p))}<br /><span className="mu xs">{p.company ? p.company.name : p.inCompany ? tr('Technician at a company') : p.businessName ?? tr('Independent')}{p.area ? ` · ${p.area}` : ''}</span>{p.unchecked && <><br /><span className="badge p">{tr('New · not checked yet')}</span></>}</>],
     [tr('Rating'), (p) => (showStars(p) ? <>★ {p.rating!.toFixed(1)} <span className="mu xs">· {tr(p.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: p.reviewCount })}</span>{star(win.rating === p.id)}</> : <span className="mu">{p.reviewCount > 0 ? tr(p.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: p.reviewCount }) : tr('No reviews yet')}</span>)],
-    [svc ? svcName(svc, lang) : tr('Price'), (p) => { const v = priceInfo(p); if (!offers(p)) return <span className="cmp-no">{cant(p)}</span>; return v != null ? <><b className="num">{svc ? '' : `${tr('from')} `}{usd(v)}</b>{p.minJob != null && p.minJob > v && <><br /><span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(p.minJob) })}</span></>}{star(win.price === p.id)}</> : <span className="mu">{tr('Price on request')}</span>; }],
+    [svc ? svcName(svc, lang) : tr('Price'), (p) => { const v = priceInfo(p); if (!offers(p)) return <span className="cmp-no">{cant(p)}</span>; return v != null ? <><b className="num">{svc ? '' : `${tr('from')} `}{usd(v)}</b>{perOf(p)}{!svc && <span className="mu xs"> · {svcName(serviceById(lowestJob(p)!.id), lang)}</span>}{p.minJob != null && p.minJob > v && <><br /><span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(p.minJob) })}</span></>}{star(win.price === p.id)}</> : <span className="mu">{tr('Price on request')}</span>; }],
     [tr('Visit fee'), (p) => (p.tripFee == null ? ask(p) : p.tripFee > 0 ? <>{usd(p.tripFee)}<br /><span className="mu xs">{tr('goes toward the job if you hire')}</span></> : <>{tr('No visit fee.')}</>)],
     [tr('Urgent visit'), (p) => (p.urgent ? (p.urgentFee ? `+${usd(p.urgentFee)}` : tr('No extra fee')) : <span className="mu xs">{tr('No urgent calls')}</span>)],
     // The license the pro works under, as on the card and in the "License checked" filter: a technician's comes from

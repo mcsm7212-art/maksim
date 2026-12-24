@@ -786,6 +786,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 }
 .chip .cnt{opacity:.75;font-size:.9em;margin-left:4px}.chip:disabled{opacity:.45;cursor:default}
 .pc-wrap{position:relative}
+.hid-line{margin:6px 4px 0}
 .cmp-t{position:absolute;right:12px;bottom:10px;display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--mu);background:var(--card);padding:3px 8px;min-height:34px;border-radius:8px;border:1px solid var(--line);cursor:pointer;z-index:2}
 .cmp-t.on{color:var(--ink);border-color:color-mix(in srgb,var(--cu-l,#C08A62) 60%,var(--line))}
 .cmp-t input{margin:0}
@@ -1525,7 +1526,7 @@ form[data-guest-wait] button:not([type=button]){display:none}
   /* Two pro columns in view, also at 320 px: the label column is 84 px, each pro column half of the rest (a third pro
      is a swipe away). Buttons wrap so a column can be that narrow; old phones without container units use the screen. */
   .cmp-table th,.cmp-table td{padding:9px 8px}
-  .cmp-table tbody th{width:84px;min-width:84px}
+  .cmp-table tbody th{width:84px;min-width:84px;padding-inline:6px 4px;overflow-wrap:anywhere;hyphens:auto} /* a long word must not widen it: the first pro's column would slide under it */
   .cmp-table thead th[data-col],.cmp-table td{width:calc((100vw - 120px) / 2);min-width:calc((100vw - 120px) / 2);width:calc((100cqw - 84px) / 2);min-width:calc((100cqw - 84px) / 2);scroll-snap-align:start}
   .cmp-table .btn{white-space:normal;text-align:center;padding-inline:10px}
   .cmp-table .cmp-win{white-space:normal}

@@ -37,7 +37,7 @@ import { dateLabel, dayWords, inlineSlot, momentDayWords, pacificDayPlus, pacifi
 import { quoteViews } from '@/lib/quote-views';
 import { phoneOfNotes } from '@/lib/today-offline';
 import { usd, usdShort } from '@/lib/money';
-import { beforeWork, namedPrice, noPriceWords, priceKind, quoteWaits } from '@/lib/order-price';
+import { beforeWork, namedPrice, noPriceWords, priceFrom, priceKind, quoteWaits } from '@/lib/order-price';
 import { invoiceStatus, invoiceWords } from '@/lib/invoices';
 
 export const dynamic = 'force-dynamic';
@@ -230,11 +230,11 @@ export default async function Order({ params, searchParams }: { params: Promise<
           ? tr('{name} arrives around {time}.', { name: who, time: inlineSlot(eta, tr, lang) })
           : tr('The client was told you arrive around {time}.', { time: inlineSlot(eta, tr, lang) })}</div>}
         {role === 'pro' && o.status === 'requested' && o.pro_id === me.id && <div className="mu sm">✓ {tr('This request was sent only to you, not to other pros. It is free: there is no fee for it.')}</div>}
-        {est != null && !expired && <div className="sm">{tr(priceLabel)}: <b className="num" style={{ fontSize: 22 }}>{kind === 'own' ? usdShort(est) : usd(est)}</b>{kind === 'own' && beforeWork(o.status) && <span className="mu xs"> · {tr('the final price is in the quote before work starts')}</span>}</div>}
+        {est != null && !expired && <div className="sm">{tr(priceLabel)}: <b className="num" style={{ fontSize: 22 }}>{kind === 'own' && priceFrom(o) && <small className="mu sm">{tr('from')} </small>}{kind === 'own' ? usdShort(est) : usd(est)}</b>{kind === 'own' && beforeWork(o.status) && <span className="mu xs"> · {tr('the final price is in the quote before work starts')}</span>}</div>}
         {/* nobody named a price: the client reads where it comes from, the pro that a quote is due. It goes out in the chat with
             the client: the one they have, or the pro opens it here (0091). A company's client writes to the office from here, to
             the technician only from the technician's page, so a company job without that chat says how to get one. */}
-        {noPrice && <div className="sm">{tr(noPrice)}{mineAsPro && !waits && (conv?.id ? <> <Link href={`/messages/${conv.id}`}>{tr('Open the chat')} →</Link></>
+        {noPrice && <div className="sm">{tr(noPrice)}{mineAsPro && !waits && (conv?.id ? <> <Link href={`/messages/${conv.id}?job=${id}`}>{tr('Open the chat')} →</Link></>
           : o.company_id ? <span className="mu xs" style={{ display: 'block' }}>{tr('A quote goes out in the chat, and you have no chat with this client yet: ask them to write to you from your page.')}</span>
           : <ActionForm action={openJobChat} className="list" style={{ gap: 6, marginTop: 8 }}><input type="hidden" name="id" value={id} />
               <button className="btn ghost sm" style={{ alignSelf: 'flex-start', minHeight: 44 }}>{tr('Open the chat')}</button></ActionForm>)}</div>}
@@ -338,8 +338,9 @@ export default async function Order({ params, searchParams }: { params: Promise<
             <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Update review')}</button></ActionForm></details>}
         {rateHere && <div className="card formcard" id="rate-client"><RateClientForm booking={id} client={o.client_id} tr={tr} /></div>}
         <div className="chips">
-          {chatId ? <Link className="btn ghost sm" href={`/messages/${chatId}`}>💬 {tr('Chat')}</Link>
-            : chatTo && <form action={startChat}>{Object.entries(chatTo).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}<button className="btn ghost sm">💬 {tr('Write to {name}', { name: chatName })}</button></form>}
+          {chatId ? <Link className="btn ghost sm" href={`/messages/${chatId}${mineAsPro && !['done', 'cancelled'].includes(o.status) ? `?job=${id}` : ''}`}>💬 {tr('Chat')}</Link>
+            : chatTo ? <form action={startChat}>{Object.entries(chatTo).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}<button className="btn ghost sm">💬 {tr('Write to {name}', { name: chatName })}</button></form>
+            : mineAsPro && !o.company_id && !noPrice && !['done', 'cancelled'].includes(o.status) && <ActionForm action={openJobChat}><input type="hidden" name="id" value={id} /><button className="btn ghost sm">💬 {tr('Write to {name}', { name: clientName || tr('Client') })}</button></ActionForm>}
           {bookAgain && <Link className="btn sm" href={bookAgain}>{tr('Book again')}</Link>}
           {asClient && o.status === 'done' && <PrintButton className="btn ghost sm noprint" label={`🖨 ${tr('Print or save as PDF')}`} />}
           {['confirmed', 'on_the_way', 'in_progress'].includes(o.status) && o.starts_at && <a className="btn ghost sm" href={`/orders/${id}/ics`}>📅 {tr('Add to calendar')}</a>}

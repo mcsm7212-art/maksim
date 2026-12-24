@@ -1,6 +1,7 @@
 // What a page may say about the price of a job. A request to a pro who set no price still keeps a number, the usual one of
 // the area, because the license rule ($1,000 and more) needs it; it is marked price_usual (0090). Nobody named that number,
 // so no page shows it: these words stand in its place until there is a quote. No server code here.
+import { perPiece, serviceById } from './catalog';
 export type PricedJob = { status: string; service_id?: string | null; price_estimate?: number | string | null; quote_id?: string | null; price_usual?: boolean | null };
 
 /** Whose number it is: 'agreed' = the quote the client accepted, 'own' = a price the pro set (in the list or on a work
@@ -8,6 +9,8 @@ export type PricedJob = { status: string; service_id?: string | null; price_esti
  *  A job without a type has no price in any list, so a number on it without a quote is nobody's either. */
 export const priceKind = (b: Omit<PricedJob, 'status'>): 'agreed' | 'own' | null =>
   (b.price_estimate == null ? null : b.quote_id ? 'agreed' : b.price_usual || b.service_id === null ? null : 'own');
+/** The pro's own price is for an hour or for one piece ("$80 per hour"), so the whole job costs at least that: the pages say "from". */
+export const priceFrom = (b: Omit<PricedJob, 'status'>): boolean => priceKind(b) === 'own' && perPiece(serviceById(b.service_id ?? ''));
 /** The number the pages may show, or null. */
 export const namedPrice = (b: Omit<PricedJob, 'status'>): number | null => (priceKind(b) ? Number(b.price_estimate) : null);
 /** The work has not started: the quote can still come before it, so the page may promise that. */

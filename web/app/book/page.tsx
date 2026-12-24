@@ -7,7 +7,7 @@ import Figure from '@/components/Figure';
 import PhotoPicker from '@/components/PhotoPicker';
 import { atLeast, mayTake, priceFor, proPrice } from '@/components/ProCard';
 import { CITIES } from '@/lib/areas';
-import { canTakeJob, licenseNeeded, marketMid, photoNeedsLicense, SERVICES, serviceById, usd, type Service } from '@/lib/catalog';
+import { canTakeJob, licenseNeeded, marketMid, photoNeedsLicense, priceUnit, SERVICES, serviceById, usd, type Service } from '@/lib/catalog';
 import { GAS_SERVICES } from '@/lib/danger';
 import GasAlert from '@/components/GasAlert';
 import AddressInput from '@/components/AddressInput';
@@ -111,7 +111,10 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   // The price of a job here is only the pro's own (the owner's rule, 24 Dec 2026): the one on their photo of this job or in
   // their list, as the request will carry it ($150 with a $500 smallest job is $500). None set: the job is just its name
   // and the summary says the price comes in the quote. A company: never a number, nobody of its team has named one yet.
-  const price = (id: string) => (pro ? atLeast(pro, photoJob?.id === id && photoJob.price != null ? photoJob.price : proPrice(pro, id)) : null);
+  // The price of the job on the pro's photo is the whole job's. A price per hour or per piece says so (`per`).
+  const onPhoto = (id: string) => photoJob?.id === id && photoJob.price != null;
+  const price = (id: string) => (pro ? (onPhoto(id) ? atLeast(pro, photoJob!.price, null) : atLeast(pro, proPrice(pro, id), id)) : null);
+  const per = (id: string) => { const u = onPhoto(id) ? null : priceUnit(serviceById(id)); return u ? ` ${tr(u)}` : ''; };
   const priced = svcOptions.filter((s) => price(s.id) != null).map((s) => s.id);
   // Under the client's words: "it needs a contractor license, so {name} can't take it" (components/LicenseNote), by the
   // prices the pro set, also for the jobs left out of the list (it is their $1,200 that asks for a license). Not when the
@@ -190,7 +193,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(sp.ref && !blocked && (refPost || refPhoto) ? { ref: sp.ref } : {}), key: randomUUID() }}
         summary={{ mode, to: name, svc: svc?.id, t: sp.t, trip: !pro ? tr('Set by the company') : pro.tripFee == null ? tr('Not set: ask before the visit') : pro.tripFee > 0 ? tr('{fee}, credited if you hire', { fee: usd(pro.tripFee) }) : tr('No visit fee.'),
           urgent: pro?.urgent && pro.urgentFee ? `+${usd(pro.urgentFee)}` : undefined,
-          services: Object.fromEntries(svcOptions.map((s) => [s.id, { name: optName(s), price: price(s.id) }])),
+          services: Object.fromEntries(svcOptions.map((s) => [s.id, { name: optName(s), price: price(s.id), per: per(s.id) }])),
           slots: Object.fromEntries(slots.map((x) => [x, slotLabel(x, tr).join(' · ')])) }}
         guest={guest} askName={askName} live={isLive()} ctaOther={tr('Send to {name}', { name: first })}
         when={whenStep} where={whereStep} whereOther={cityStep(2)}>
@@ -198,7 +201,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
           <h2><i>1</i>{tr('What needs doing')}</h2>
           <select className="inp" name="svc" defaultValue={svc?.id ?? ''} data-link={svc?.id ?? ''} aria-label={tr('What needs doing')}>
             <option value="">{estimate ? tr('Not sure / not in the list') : tr('Choose a service')}</option>
-            {svcOptions.map((s) => <option key={s.id} value={s.id}>{optName(s)}{price(s.id) != null ? ` · ${usd(price(s.id)!)}` : ''}</option>)}
+            {svcOptions.map((s) => <option key={s.id} value={s.id}>{optName(s)}{price(s.id) != null ? ` · ${usd(price(s.id)!)}${per(s.id)}` : ''}</option>)}
             {mode === 'book' && <option value={OTHER}>✍ {tr('My job is not in the list: I will describe it')}</option>}
           </select>
           {pro?.minJob ? <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span> : null}

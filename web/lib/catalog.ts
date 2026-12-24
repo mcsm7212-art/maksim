@@ -59,6 +59,9 @@ export const usd = (n: number) => '$' + Math.round(n).toLocaleString('en-US');
 export const marketMid = (s: Service) => (s.lo + s.hi) / 2;
 /** What a price is for when it is not for the whole job: "$85 per hour" (words to translate), else null. */
 export const priceUnit = (s?: Service): string | null => (!s || s.unit === 'job' ? null : s.unit === 'visit' ? 'per visit' : s.unit === 'per device' ? 'each' : s.unit);
+/** The price is for an hour or for one piece ("$80 per hour", "$150 each"), not for the whole job. The pro's smallest job is then said
+ *  beside it and never stands in its place: a smallest job of $200 does not make an hour cost $200. */
+export const perPiece = (s?: Service): boolean => Boolean(s) && s!.unit !== 'job' && s!.unit !== 'visit';
 /** California: a CSLB license is needed when the job (labor + materials) is $1,000 or more, or needs a permit. Uses the pro's own price; the market average if none is set. */
 export const licenseNeeded = (s: Service, price?: number | null) => s.permit || (price && price > 0 ? price : marketMid(s)) >= 1000;
 /** Can this pro take the job? A CSLB license in a licensed trade (not handyman) covers it; without one only jobs under $1,000 with no permit. Same rule as search. */

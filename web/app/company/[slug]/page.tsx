@@ -8,7 +8,7 @@ import LicenseTag from '@/components/LicenseTag';
 import { inTurn } from '@/components/LineCard';
 import ProCard, { atLeast, mayTake, proPrice } from '@/components/ProCard';
 import Stars from '@/components/Stars';
-import { canTakeJob, serviceById, SERVICES, TRADES, usd } from '@/lib/catalog';
+import { canTakeJob, priceUnit, serviceById, SERVICES, TRADES, usd } from '@/lib/catalog';
 import { getMe } from '@/lib/auth';
 import { getCompany, listPros } from '@/lib/data';
 import { startChat } from '@/app/messages/actions';
@@ -33,12 +33,12 @@ const LD_TYPE: Record<string, string> = { plumbing: 'Plumber', electrical: 'Elec
 const licText = (c: { license: string | null; licenseState?: string }) => c.license ? `CSLB #${c.license}.`
   : c.licenseState === 'pending' ? 'License not checked yet: jobs under $1,000.' : 'No contractor license: jobs under $1,000.';
 
-/** Of these technicians, the one whose own price for the job is the lowest, with what a client pays at least by it; null
- *  when none of them set a price. `min`: that number is the technician's smallest job, which is above their price. */
-function cheapest(team: Pro[], id: string): { pro: Pro; price: number; min: boolean } | null {
+/** Of these technicians, the one whose own price for the job is the lowest, with the number that stands for it; null when
+ *  none of them set a price. `min`: the technician's smallest job, when it is above their price. */
+function cheapest(team: Pro[], id: string): { pro: Pro; price: number; min: number | null } | null {
   return team.flatMap((pro) => {
-    const price = atLeast(pro, proPrice(pro, id));
-    return price == null ? [] : [{ pro, price, min: price > (pro.services.find((x) => x.id === id)?.price ?? price) }];
+    const own = proPrice(pro, id), price = atLeast(pro, own, id);
+    return price == null ? [] : [{ pro, price, min: pro.minJob != null && pro.minJob > own! ? pro.minJob : null }];
   }).sort((a, b) => a.price - b.price)[0] ?? null;
 }
 
@@ -61,6 +61,8 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   if (!c) notFound();
   const [people, lang, theme, loc, me] = await Promise.all([listPros({ companySlug: slug }), getLang(), getTheme(), getLoc(), getMe()]);
   const tr = makeT(lang);
+  // What a price is for when it is not the whole job: " per hour".
+  const per = (id: string) => { const u = priceUnit(serviceById(id)); return u ? ` ${tr(u)}` : ''; };
   // The team in the order of every list of the site: a good reputation first, then the nearest to the client.
   const team = inTurn(people, loc.pt);
   // The office has its own score (how the visit was organized), apart from the technicians' work. Published reviews only (RLS).
@@ -116,8 +118,8 @@ export default async function CompanyPage({ params, searchParams }: Props) {
       <h2 id="co-job-h">{svcName(svc, lang)}</h2>
       {able.length > 0 ? <>
         <div className="co-job-price">
-          {price ? <span><span className="mu sm">{tr('from')}</span> <b className="price">{usd(price.price)}</b> <span className="mu xs">{tr('technician’s own price')}</span></span> : <b>{tr('Price on request')}</b>}
-          {price?.min && <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(price.price) })}</span>}
+          {price ? <span><span className="mu sm">{tr('from')}</span> <b className="price">{usd(price.price)}</b>{per(svc.id)} <span className="mu xs">{tr('technician’s own price')}</span></span> : <b>{tr('Price on request')}</b>}
+          {price?.min != null && <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(price.min) })}</span>}
           {!price && <Link className="xs" href={`/services/${svc.id}`}>{tr('What this job usually costs')}&nbsp;→</Link>}
         </div>
         <span className="mu sm co-who">{solo ? <b>{tr('Who comes: {name}', { name: solo.name })}</b> : nForm(able.length, lang, FORMS.techsDo)}{!ready.length && bookable.length > 0 && ` · ${tr('Not taking new jobs right now')}`}</span>
@@ -244,8 +246,8 @@ export default async function CompanyPage({ params, searchParams }: Props) {
             <div className="card co-prices">
               {prices.map((p) => (
                 <Link key={p.id} href={`/book?pro=${p.pro.slug}&svc=${p.id}`}>
-                  <span>{p.name}<br /><span className="mu xs">{tr('price set by {name}', { name: p.pro.name })}{p.min ? ` · ${tr('Takes jobs from {sum}', { sum: usd(p.price) })}` : ''}</span></span>
-                  <b className="num">{tr('from')} {usd(p.price)}</b>
+                  <span>{p.name}<br /><span className="mu xs">{tr('price set by {name}', { name: p.pro.name })}{p.min != null ? ` · ${tr('Takes jobs from {sum}', { sum: usd(p.min) })}` : ''}</span></span>
+                  <b className="num">{tr('from')} {usd(p.price)}{per(p.id)}</b>
                 </Link>
               ))}
             </div>

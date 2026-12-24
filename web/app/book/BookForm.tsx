@@ -10,7 +10,7 @@ import { sendForm } from '@/lib/keep-form';
 import { sendError, verifyError } from '@/lib/code-msg';
 
 // `price` of a job: only one the pro set themselves (page.tsx), else null.
-type Summary = { mode: 'book' | 'estimate' | 'company'; to: string; svc?: string; t?: string; services: Record<string, { name: string; price: number | null }>; slots: Record<string, string>; trip: string; urgent?: string };
+type Summary = { mode: 'book' | 'estimate' | 'company'; to: string; svc?: string; t?: string; services: Record<string, { name: string; price: number | null; /** " per hour": the price is not the whole job's */ per?: string }>; slots: Record<string, string>; trip: string; urgent?: string };
 export const OTHER = '__other';
 
 /**
@@ -243,7 +243,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
         <dl>
           <dt>{t('Goes only to')}</dt><dd>{summary.to}</dd>
           <dt>{t('Job')}</dt><dd>{other ? t('Not in the list: described by you') : svc?.name ?? <span className="mu">{t('Not chosen: the pro will help')}</span>}</dd>
-          <dt>{t('Price')}</dt><dd>{svc?.price != null ? <>${svc.price.toLocaleString('en-US')} <span className="mu xs">{t('pro’s own price')}</span></>
+          <dt>{t('Price')}</dt><dd>{svc?.price != null ? <>${svc.price.toLocaleString('en-US')}{svc.per} <span className="mu xs">{t('pro’s own price')}</span></>
             : <span className="mu">{t(other ? 'The pro answers with a price' : mode === 'company' ? 'The company sends it in a quote before work starts' : 'Comes in the quote before work starts')}</span>}</dd>
           <dt>{t('Visit fee')}</dt><dd>{summary.trip}</dd>
           {summary.urgent && <><dt>{t('Urgent visit')}</dt><dd>{summary.urgent}</dd></>}

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { extList } from '@/lib/ext-sites';
-import { canTakeJob, marketMid, priceUnit, roundPrice, serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
+import { canTakeJob, marketMid, perPiece, priceUnit, roundPrice, serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
 import type { Pro } from '@/lib/types';
 import Figure from './Figure';
 import { getLang } from '@/lib/i18n';
@@ -37,9 +37,9 @@ export function lowestJob(pro: Pro): { id: string; price: number } | null {
   for (const x of pro.services) if (x.price != null && (!low || x.price < low.price) && mayTake(pro, x.id)) low = { id: x.id, price: x.price };
   return low;
 }
-export const lowestOwn = (pro: Pro): number | null => lowestJob(pro)?.price ?? null;
-/** What a client pays at least by the pro's own prices: a $129 job from a pro whose smallest job is $300 is $300. */
-export const atLeast = (pro: Pro, v: number | null): number | null => (v == null ? null : Math.max(v, pro.minJob ?? 0));
+/** The number that stands for the pro's own price `v` of this job: a $129 job from a pro whose smallest job is $300 is $300.
+ *  A price per hour or per piece stays as the pro set it (`perPiece`). `serviceId`: null for a job in the pro's own words. */
+export const atLeast = (pro: Pro, v: number | null, serviceId: string | null): number | null => (v == null ? null : perPiece(serviceById(serviceId ?? '')) ? v : Math.max(v, pro.minJob ?? 0));
 
 /** `next`: the pro's first free time for this search (a day filter picks one on that day); with `showNext` the card
  *  always says when the pro is free, or that there is no open time this week. */
@@ -47,7 +47,7 @@ export const atLeast = (pro: Pro, v: number | null): number | null => (v == null
 export default async function ProCard({ pro, serviceId, saved, reasons, next, showNext, extra }: { pro: Pro; serviceId?: string | null; saved?: boolean; reasons?: string[]; next?: string | null; showNext?: boolean; extra?: React.ReactNode }) {
   const lang = await getLang(); const tr = makeT(lang);
   // Without a job searched the card names the job of the lowest price: "from $90 · Faucet replacement".
-  const low = serviceId ? null : lowestJob(pro), own = serviceId ? proPrice(pro, serviceId) : low?.price ?? null, price = atLeast(pro, own);
+  const low = serviceId ? null : lowestJob(pro), own = serviceId ? proPrice(pro, serviceId) : low?.price ?? null, price = atLeast(pro, own, serviceId ?? low?.id ?? null);
   const job = serviceById(serviceId ?? low?.id ?? ''), unit = priceUnit(job), per = unit ? ` ${tr(unit)}` : '';
   const q = new URLSearchParams(); if (serviceId) q.set('svc', serviceId);
   // At most four marks, the ones a client decides by first: what the pro may legally take, whether NovaFides checked

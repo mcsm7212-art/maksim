@@ -24,7 +24,7 @@ export type HouseOpts = {
   first: Room; labels: Record<string, string>; guides: Guide[]; text: HouseText;
   /** All rooms and guides in the visitor's language (one small download, kept for the visit). */
   load: () => Promise<HouseData>;
-  /** The address follows the picture: ?h=kitchen.sink, and &g=sink for a guide (g=other: the client's own words). */
+  /** The address follows the picture: ?h=kitchen for a room, ?h=kitchen.sink for a thing, and &g=sink for a guide (g=other: the client's own words). */
   address: (h: string | null, g: string | null, how: 'push' | 'swap' | 'back') => void;
   /** The list of pros for a problem (a real link: a new tab works too), and going there. */
   href: (room: string, thing: Thing, p: Problem) => string;
@@ -296,7 +296,7 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   /** What the address says: a room's thing, a guide over it, or the whole room. */
   async function show(h: string | null, gid: string | null) {
     const my = ++turnNo, [r, id] = (h ?? '').split('.');
-    if (!r || !id) { if (backTo && backTo !== room && !(await enter(backTo, my))) return; return home(); }
+    if (!id) { const to = r || o.first.id; if (to !== room && !(await enter(to, my))) return; return home(); }
     const from = thing && `${backTo ?? room}.${thing.id}` === `${r}.${id}`;
     if (!(gid && from) && !(await enter(r, my))) return;
     if (!from || !gid) { backTo = null; const z = thingIn(r, id); if (!z) return home(); if (z !== thing || v !== 'thing') openThing(z); }
@@ -304,7 +304,7 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   }
   const here = () => (thing ? `${backTo ?? room}.${thing.id}` : null);
   const goThing = (z: Thing) => { turnNo++; o.address(`${room}.${z.id}`, null, thing ? 'swap' : 'push'); openThing(z); };
-  const goBack = () => { if (v === 'home') return; if (v === 'guide' || v === 'other') o.address(here(), null, 'back'); else o.address(null, null, 'back'); };
+  const goBack = () => { if (v === 'home') return; if (v === 'guide' || v === 'other') o.address(here(), null, 'back'); else o.address(backTo ?? room, null, 'back'); };
   function pickProblem(i: number) {
     const z = thing, p = z?.p[i]; if (!z || !p || v !== 'thing') return;
     turnNo++; hp = null; prob = p; v = 'wait'; draw(false); zoom(probBox(z, p), z, true); fx(p.fx ?? null, z, p); o.go(o.href(room, z, p));
@@ -327,7 +327,7 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
     e.preventDefault(); const f = pane.querySelector<HTMLInputElement>('input'), t = f?.value.trim() ?? ''; if (!f || !thing) return;
     if (t.length < 2) f.focus(); else o.words(room, thing, t);
   }, sig);
-  async function enterRoom(r: string) { const my = ++turnNo; if (v !== 'home') { thing = prob = null; guide = null; backTo = null; v = 'home'; } fx(null); if (await enter(r, my)) { draw(false); wideView(); } }
+  async function enterRoom(r: string) { const my = ++turnNo; if (v !== 'home') { thing = prob = null; guide = null; backTo = null; v = 'home'; } fx(null); if (await enter(r, my)) { draw(false); wideView(); o.address(r, null, 'swap'); } }
 
   /* ---------- drawing a frame ---------- */
   function paint(n: number) {

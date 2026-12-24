@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useT } from './I18n';
 import { DAY_FILTERS, FILTER_GROUPS, FILTER_LABEL, KIND_FILTERS, PRICE_CAPS, SORT_LABEL, SORTS } from '@/lib/search-ui';
@@ -63,7 +63,7 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
     const set = (k: string, v: string) => (v ? p.set(k, v) : p.delete(k));
     set('sort', next.sort === 'best' ? '' : next.sort); set('f', next.f.join(',')); set('lang', next.lang); set('max', next.max);
     // "today=1" (from Urgent or the home page) only turns Today on once; from here the filters say it, so Today can go off.
-    p.delete('today'); p.set('sf', '1');
+    p.delete('today'); p.delete('edit'); p.set('sf', '1');
     return p;
   };
   const go = (patch: Partial<Pick>) => {
@@ -81,12 +81,22 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
     e.preventDefault(); go(patch);
   } });
   // One day at a time: Today, Tomorrow and Weekend replace each other (the page keeps only one).
-  const toggle = (f: string) => {
+  const flip = (f: string) => {
     const s = new Set(now.f);
     if (s.has(f)) s.delete(f);
     else { if (DAY_FILTERS.includes(f)) for (const d of DAY_FILTERS) s.delete(d); s.add(f); }
-    go({ f: [...s] });
+    return [...s];
   };
+  // The filters are the buttons of plain forms, a form for each row: a tap before the page's script has loaded sends the
+  // choice too (`value` is what that button leaves of `name`, everything else goes along as it is).
+  const row = (name: 'f' | 'lang' | 'max', label: string, chips: ReactNode) => (
+    <form key={label} className="sctl-row" role="group" aria-label={t(label)} action={path} method="get">
+      {[...address(now).entries()].filter(([k]) => k !== name).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+      <span className="mu xs">{t(label)}</span>{chips}
+    </form>);
+  // A filter that would leave nobody is greyed out, with its 0: no tap into an empty page.
+  const chip = (k: string, text: string, on: boolean, n: number | undefined, name: 'f' | 'lang' | 'max', patch: Partial<Pick>) => (
+    <button key={k} name={name} value={name === 'f' ? patch.f!.join(',') : patch[name]} className="chip" aria-pressed={on} disabled={n === 0} onClick={(e) => { e.preventDefault(); go(patch); }}>{text}{n != null && <span className="cnt">{n}</span>}</button>);
   const kind = now.f.find(isKind) ?? 'all'; const kindOnly = now.f.filter(isKind); const fs = now.f.filter((f) => !isKind(f));
   // On a wide screen the place is asked in the search box above; this line shows there only after a tap on "Nearest".
   useEffect(() => { if (nearAsked) whereRef.current?.focus(); }, [nearAsked]);
@@ -98,20 +108,20 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
   };
   const count = fs.length + (now.lang ? 1 : 0) + (now.max ? 1 : 0);
   // The choices that are on, each with its own way off (shown outside the panel, so nothing has to be opened first).
-  const offs: { k: string; label: string; off: () => void }[] = [
-    ...fs.map((k) => ({ k, label: t(FILTER_LABEL[k] ?? k), off: () => toggle(k) })),
-    ...(now.lang ? [{ k: 'lang', label: now.lang, off: () => go({ lang: '' }) }] : []),
-    ...(now.max ? [{ k: 'max', label: `≤ $${Number(now.max).toLocaleString('en-US')}`, off: () => go({ max: '' }) }] : []),
+  const offs: { k: string; label: string; patch: Partial<Pick> }[] = [
+    ...fs.map((k) => ({ k, label: t(FILTER_LABEL[k] ?? k), patch: { f: flip(k) } })),
+    ...(now.lang ? [{ k: 'lang', label: now.lang, patch: { lang: '' } }] : []),
+    ...(now.max ? [{ k: 'max', label: `≤ $${Number(now.max).toLocaleString('en-US')}`, patch: { max: '' } }] : []),
   ];
-  const clear = () => go({ f: kindOnly, lang: '', max: '' });
+  const clear = to({ f: kindOnly, lang: '', max: '' });
   // A choice turned off here leaves the row: the focus moves to the one that takes its place, else to "Filters".
-  const drop = (e: MouseEvent<HTMLButtonElement>, off: () => void) => {
+  const drop = (e: MouseEvent<HTMLAnchorElement>, off: (e: MouseEvent<HTMLAnchorElement>) => void) => {
     const row = e.currentTarget.parentElement; const chips = () => (row?.isConnected ? [...row.querySelectorAll<HTMLElement>('.chip')] : []);
     const i = chips().indexOf(e.currentTarget);
-    off();
+    off(e); if (!e.defaultPrevented) return; // a new tab
     requestAnimationFrame(() => { const left = chips(); (left[i] ?? left[i - 1] ?? sumRef.current)?.focus(); });
   };
-  const clearAll = () => { clear(); requestAnimationFrame(() => sumRef.current?.focus()); };
+  const clearAll = (e: MouseEvent<HTMLAnchorElement>) => { clear.onClick(e); if (e.defaultPrevented) requestAnimationFrame(() => sumRef.current?.focus()); };
   const KINDS: [string, string, number][] = [['all', 'All', kinds.all], ['co', 'Companies', kinds.co], ['solo', 'Independent pros', kinds.solo]];
   return (
     <div className="sctl">
@@ -144,24 +154,15 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
           pros below the first phone screen); the line itself says which choices are on. */}
       <details className="sctl-f" open={open} onToggle={(e) => { const o = e.currentTarget.open; openFor = o ? here : null; if (o !== open) setOpen(o); }}>
         <summary ref={sumRef}>{t('Filters')}{count > 0 && <span className="cnt">{count}</span>}</summary>
-        {FILTER_GROUPS.map(([g, items]) => (
-          <div key={g} className="sctl-row" role="group" aria-label={t(g)}><span className="mu xs">{t(g)}</span>
-            {items.map(([k, v]) => { const on = now.f.includes(k); const n = on ? undefined : cnt[k];
-              // A filter that would leave nobody is greyed out, with its 0: no tap into an empty page.
-              return <button type="button" key={k} className="chip" aria-pressed={on} disabled={n === 0} onClick={() => toggle(k)}>{t(v)}{n != null && <span className="cnt">{n}</span>}</button>; })}
-          </div>))}
+        {FILTER_GROUPS.map(([g, items]) => row('f', g, items.map(([k, v]) => { const on = now.f.includes(k); return chip(k, t(v), on, on ? undefined : cnt[k], 'f', { f: flip(k) }); })))}
         {/* Also with one language only, and always with the chosen one, so it can be turned off again. */}
-        {(langs.length > 0 || now.lang) && <div className="sctl-row" role="group" aria-label={t('Language')}><span className="mu xs">{t('Language')}</span>
-          {(now.lang && !langs.includes(now.lang) ? [...langs, now.lang] : langs).map((l) => { const on = now.lang === l; const n = on ? undefined : lcnt[l];
-            return <button type="button" key={l} className="chip" aria-pressed={on} disabled={n === 0} onClick={() => go({ lang: on ? '' : l })}>{l}{n != null && <span className="cnt">{n}</span>}</button>; })}</div>}
-        {hasPrice && <div className="sctl-row" role="group" aria-label={t('Price up to')}><span className="mu xs">{t('Price up to')}</span>
-          {PRICE_CAPS.map((m) => { const on = now.max === m; const n = on ? undefined : pcnt[m];
-            return <button type="button" key={m} className="chip" aria-pressed={on} disabled={n === 0} onClick={() => go({ max: on ? '' : m })}>${Number(m).toLocaleString('en-US')}{n != null && <span className="cnt">{n}</span>}</button>; })}</div>}
+        {(langs.length > 0 || now.lang) && row('lang', 'Language', (now.lang && !langs.includes(now.lang) ? [...langs, now.lang] : langs).map((l) => { const on = now.lang === l; return chip(l, l, on, on ? undefined : lcnt[l], 'lang', { lang: on ? '' : l }); }))}
+        {hasPrice && row('max', 'Price up to', PRICE_CAPS.map((m) => { const on = now.max === m; return chip(m, `$${Number(m).toLocaleString('en-US')}`, on, on ? undefined : pcnt[m], 'max', { max: on ? '' : m }); }))}
       </details>
       {/* What is on, outside the panel: each choice off with one tap, or all of them at once. */}
       {offs.length > 0 && <div className="sctl-applied" role="group" aria-label={t('Filters on')}>
-        {offs.map((x) => <button type="button" key={x.k} className="chip is-on" aria-label={t('Remove filter: {name}', { name: x.label })} onClick={(e) => drop(e, x.off)}>{x.label} <span aria-hidden="true">✕</span></button>)}
-        <button type="button" className="linkbtn xs" onClick={clearAll}>{t('Clear filters')}</button>
+        {offs.map((x) => { const a = to(x.patch); return <a key={x.k} className="chip is-on" aria-label={t('Remove filter: {name}', { name: x.label })} href={a.href} onClick={(e) => drop(e, a.onClick)}>{x.label} <span aria-hidden="true">✕</span></a>; })}
+        <a className="linkbtn xs" href={clear.href} onClick={clearAll}>{t('Clear filters')}</a>
       </div>}
       </div>
     </div>

@@ -8,14 +8,14 @@ import type { Company, Pro } from './types';
 
 /** One person who may do the job, with what the list needs to know about them for this client. */
 export type Cand = { p: Pro; /** miles, exact and rounded */ dr: number | null; d: number | null; cov: boolean | null; slots: string[]; shown: string | null;
-  /** The pro's own price for the job (without a job: their lowest, and `ownJob` is the job it is for), and what a client pays at least by it. */ own: number | null; ownJob: string | null; price: number | null; jobs: number; fav: boolean };
+  /** The pro's own price for the job (without a job: their lowest, and `ownJob` is the job it is for), and the number the card shows for it (atLeast). */ own: number | null; ownJob: string | null; price: number | null; jobs: number; fav: boolean };
 
 type Place = { lat: number; lng: number } | null;
 export function candidate(p: Pro, o: { pt: Place; svc?: string; fav: boolean; pick: (slots: string[]) => string | null }): Cand {
   const slots = openSlots(p, 7); const from = o.pt ? proPoint(p) : null; const dr = o.pt && from ? miles(o.pt, from) : null;
   const low = o.svc ? null : lowestJob(p), own = o.svc ? proPrice(p, o.svc) : low?.price ?? null;
   // Sorted by the exact distance within the rules of lib/rank; only the card rounds it.
-  return { p, dr, d: dr != null ? Math.round(dr) : null, cov: covers(p, o.pt), slots, shown: o.pick(slots), own, ownJob: low?.id ?? null, price: atLeast(p, own),
+  return { p, dr, d: dr != null ? Math.round(dr) : null, cov: covers(p, o.pt), slots, shown: o.pick(slots), own, ownJob: low?.id ?? null, price: atLeast(p, own, o.svc ?? low?.id ?? null),
     jobs: o.svc ? (p.services.find((x) => x.id === o.svc)?.jobs ?? 0) : p.jobs, fav: o.fav };
 }
 

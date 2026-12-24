@@ -8,7 +8,7 @@ import { getLang, getT, titled } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import { clientBill } from '@/lib/invoices';
 import { usd, usdShort } from '@/lib/money';
-import { namedPrice, noPriceWords, ownPriceWords, priceKind, quoteWaits } from '@/lib/order-price';
+import { namedPrice, noPriceWords, ownPriceWords, priceFrom, priceKind, quoteWaits } from '@/lib/order-price';
 import { bookAgainHref, orderPhrase } from '@/lib/orders';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -102,7 +102,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
           {bills.map((v: any) => { const st = clientBill(v, today, lang, tr); return <span key={v.id} className="obill sm">🧾 {tr('Bill')} <span className="num">{usd(Number(v.total))}</span> <span className={`badge ${st.tone}`}>{st.tone === 'e' ? '⚠ ' : ''}{st.text}</span></span>; })}
           {role === 'pro' && b.status === 'requested' && <><br /><span className="wait-badge xs">⏰ {tr('waiting {t}', { t: waitFor(b.created_at, tr) })}</span> <span className="mu xs">· {tr('sent only to you · free')}</span></>}</span>
         {(price != null || step) && <span className="ocard-end">
-          {price != null && <span className="ocard-sum"><b className="num" style={{ fontSize: 22 }}>{usdShort(price)}</b>{priceKind(b) === 'own' && <small className="mu xs">{tr(ownPriceWords(reader, Boolean(b.company_id)))}</small>}</span>}
+          {price != null && <span className="ocard-sum"><b className="num" style={{ fontSize: 22 }}>{priceFrom(b) && <small className="mu sm">{tr('from')} </small>}{usdShort(price)}</b>{priceKind(b) === 'own' && <small className="mu xs">{tr(ownPriceWords(reader, Boolean(b.company_id)))}</small>}</span>}
           {(step || again) && <span className="ocard-btns">
             {step && <Link className={`btn sm${step.label === 'Book again' ? ' ghost' : ''}`} href={step.href}>{tr(step.label)}</Link>}
             {again && <Link className="btn ghost sm" href={again}>{tr('Book again')}</Link>}</span>}
