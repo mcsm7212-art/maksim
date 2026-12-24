@@ -146,13 +146,15 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         </div>
         </details>
         <DeskStats tr={tr} />
+        {/* a company's technician does not turn on urgent calls with a fee of their own (the office sets the prices);
+            one that is already on stays here, so it can be turned off */}
         {proRow?.urgent_ok
           ? <div className="card bk urgent-set" style={{ marginBottom: 12 }}>
               <span className="di-row"><img className="di" src="/icons/desk/urgent.webp" alt="" width={44} height={30} /><span><b>{tr('Urgent calls')}: {tr('on')}</b><br />
                 <span className="mu sm">{proRow?.urgent_fee != null ? tr('Clients see you as ready for urgent calls while you are online. Urgent call-out: +${fee}.', { fee: Number(proRow.urgent_fee) }) : tr('Clients see you as ready for urgent calls while you are online.')}</span></span></span>
               <ActionForm action={setUrgent}><input type="hidden" name="take" value="0" /><button className="btn ghost sm">{tr('Turn off')}</button></ActionForm>
             </div>
-          : <details className="card urgent-set urgent-fold" style={{ marginBottom: 12 }}>
+          : !teamOf && <details className="card urgent-set urgent-fold" style={{ marginBottom: 12 }}>
               <summary className="di-row"><img className="di" src="/icons/desk/urgent.webp" alt="" width={44} height={30} /><span><b>{tr('Urgent calls')}: {tr('off')}</b> <span className="mu sm">· {tr('Turn on')}</span></span></summary>
               <p className="mu sm" style={{ margin: '8px 0' }}>{tr('Turn on if you can come fast: you will show up first in “Urgent help” while you are online.')}</p>
               <ActionForm action={setUrgent} className="chips"><input type="hidden" name="take" value="1" />

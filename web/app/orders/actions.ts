@@ -172,7 +172,9 @@ export async function orderStatus(_p: S, f: FormData): Promise<S> {
   const reply = status === 'cancelled' ? str(f, 'reply', 1000) : '';
   const { data: chat, error } = reply
     ? await sb.rpc('decline_with_note', { b_id: id, seen: seen || null, note: reply })
-    : await sb.rpc('set_booking_status', { b_id: id, new_status: status, seen_start: seen || null });
+    : await sb.rpc('set_booking_status', { b_id: id, new_status: status, seen_start: seen || null,
+      // the office's page also carries the technician it showed (an out-of-date page changes nothing)
+      ...(/^[0-9a-f-]{36}$/i.test(str(f, 'seen_pro', 40)) ? { seen_pro: str(f, 'seen_pro', 40) } : {}) });
   revalidatePath(`/orders/${id}`); revalidatePath('/orders'); revalidatePath('/account');
   if (reply && typeof chat === 'string') revalidatePath(`/messages/${chat}`);
   if (error && /not accepting messages/i.test(error.message)) return { error: 'The client does not take messages from you now, so your words cannot be sent. Clear the box to decline without words.' };
@@ -194,7 +196,9 @@ export async function cantMakeIt(_p: S, f: FormData): Promise<S> {
 export async function askOtherTech(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`);
-  const { error } = await sb.rpc('ask_other_tech', { b_id: id, note: str(f, 'note', 500) });
+  // the technician the page showed: once the office has given the visit to someone else, an old page asks nothing
+  const shown = str(f, 'seen_pro', 40);
+  const { error } = await sb.rpc('ask_other_tech', { b_id: id, note: str(f, 'note', 500), seen_pro: /^[0-9a-f-]{36}$/i.test(shown) ? shown : null });
   revalidatePath(`/orders/${id}`); revalidatePath('/business'); revalidatePath('/business/board');
   return error ? { error: officeAskError(error.message) } : { ok: 'Sent to the office. You get a notification when it answers.' };
 }

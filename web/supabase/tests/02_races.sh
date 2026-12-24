@@ -1291,3 +1291,36 @@ grep -q 'ERROR' "$T/w" "$T/x" && fail "a decline failed: $(cat "$T/w" "$T/x")"
 [ "$(tail -1 "$T/y")" = 'no words' ] || fail "the second decline said it sent the words: $(cat "$T/y")"
 [ "$(q "select count(*) from public.messages where conversation_id = '$CV'")" = "$N41" ] || fail "words went with a decline the call did not make"
 echo "ok  a pro declines a request in two tabs at the same moment, once with words: the second waits, finds it closed and sends no words (0084)"
+
+# 42) the office gives a visit to another technician (the client asked for one) at the moment another office user keeps
+# the technician: keeping waits for the change and finds the ask settled, so the client never hears both "kept your
+# technician" and "your technician changed"; the other way round, the change waits and, with no ask open any more, it is
+# a proposal the client answers (0088)
+rm -f "${T:?}"/*.pid
+q "set session_replication_role = replica; insert into public.company_members (company_id, profile_id, role) values ('$CO', '$TECH', 'technician'), ('$CO', '$TECH2', 'technician') on conflict do nothing; update public.pros set company_id = '$CO', status = 'verified' where id in ('$TECH', '$TECH2');" >/dev/null
+B=$(q "set session_replication_role = replica; insert into public.bookings (client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$UC', '$TECH', '$CO', 'faucet-replacement', 'confirmed', 'client', 350, '42 Race St, San Mateo, CA 94401', $(at 14 10)) returning id;")
+[ -n "$B" ] || fail "could not make the visit for case 42"
+R=$(q "set session_replication_role = replica; insert into public.office_requests (booking_id, company_id, kind, author_id, note) values ('$B', '$CO', 'other_tech', '$UC', '') returning id;")
+{ me a; as $OWNER; echo "begin; select public.office_assign('$B', '$TECH2', null, $(at 14 10), '$TECH'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $OWNER; echo "select public.close_office_request('$R');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "keeping the technician did not wait for the change:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the change or keeping failed: $(cat "$T/w" "$T/x")"
+[ "$(q "select pro_id from public.bookings where id = '$B'")" = "$TECH2" ] || fail "the visit did not go to the other technician"
+[ "$(q "select count(*) from public.notifications where user_id = '$UC' and body like '%kept your technician%' and created_at > now() - interval '2 minutes'")" = 0 ] \
+  || fail "the client heard \"kept your technician\" after the office changed the technician"
+rm -f "${T:?}"/*.pid
+B=$(q "set session_replication_role = replica; insert into public.bookings (client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$UC', '$TECH', '$CO', 'faucet-replacement', 'confirmed', 'client', 350, '42 Race St, San Mateo, CA 94401', $(at 15 10)) returning id;")
+R=$(q "set session_replication_role = replica; insert into public.office_requests (booking_id, company_id, kind, author_id, note) values ('$B', '$CO', 'other_tech', '$UC', '') returning id;")
+{ me a; as $OWNER; echo "begin; select public.close_office_request('$R'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $OWNER; echo "select public.office_assign('$B', '$TECH2', null, $(at 15 10), '$TECH');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the change did not wait for keeping the technician:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "keeping or the change failed: $(cat "$T/w" "$T/x")"
+[ "$(q "select pro_id || ',' || coalesce(swap_proposed_pro::text, 'none') from public.bookings where id = '$B'")" = "$TECH,$TECH2" ] \
+  || fail "with the ask settled the change was not a proposal: $(q "select pro_id || ',' || coalesce(swap_proposed_pro::text, 'none') from public.bookings where id = '$B'")"
+echo "ok  the office changes the technician the client asked to change at the moment another office user keeps them: one waits for the other, and the client never hears both (0088)"

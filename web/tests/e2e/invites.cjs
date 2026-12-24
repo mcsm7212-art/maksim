@@ -120,10 +120,10 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     sql(`update companies set status='verified' where id='${A}'`);
 
     // 5. Manager invites: owner only, for one email, the owner approves.
-    await olga.goto(B + '/business');
+    await olga.goto(B + '/business/team');
     chk(await olga.locator('summary:has-text("Invite an office manager")').count() === 1 && await olga.locator('button:has-text("New manager invite")').count() === 0, 'owner sees "Invite an office manager" (with an email), no blank manager link');
     await olga.click('summary:has-text("Invite an office manager")'); await olga.fill('input[name=email]', em('mia').toUpperCase()); await olga.click('button:has-text("Create the manager invite")');
-    await olga.waitForTimeout(800); await olga.goto(B + '/business');
+    await olga.waitForTimeout(800); await olga.goto(B + '/business/team');
     const m1 = sql(`select code from company_invites where company_id='${A}' and role='manager'`);
     chk(m1 && sql(`select email from company_invites where code='${m1}'`) === em('mia'), 'manager invite saved for that one email (lower case)');
     chk((await main(olga)).includes('only for ' + em('mia')), 'office shows who the manager link is for');
@@ -141,12 +141,13 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     chk(sql(`select count(*) from company_members where profile_id='${uid('mia')}'`) === '0', 'no office access before approval');
     await mia.goto(B + '/invite/' + m1); chk(/Waiting for the owner of Alpha Plumbing/.test(await main(mia)), 'link again: "waiting for the owner"');
     chk(sql(`select count(*) from notifications where user_id='${uid('olga')}' and body like 'Mia Manager accepted your manager invite to Alpha Plumbing%'`) === '1', 'owner is told to approve');
-    await olga.goto(B + '/business'); t = await main(olga);
+    await olga.goto(B + '/business'); chk(/Managers waiting for your answer: 1/.test(await main(olga)), 'the office page says a manager waits for the owner (Team page)');
+    await olga.goto(B + '/business/team'); t = await main(olga);
     chk(/Mia Manager/.test(t) && /waits for your answer/.test(t), 'office shows Mia waiting with Approve / Decline', t);
     await olga.click('.wait-mgr button:has-text("Approve")'); await olga.waitForURL(/manager=yes/);
     chk(sql(`select role from company_members where profile_id='${uid('mia')}' and company_id='${A}'`) === 'manager', 'approved: Mia is a manager');
     await mia.goto(B + '/business'); chk(/business/.test(mia.url()) && /Alpha Plumbing/.test(await main(mia)), 'Mia opens the office');
-    chk(await mia.locator('summary:has-text("Invite an office manager")').count() === 0, 'a manager does not see "Invite an office manager"');
+    await mia.goto(B + '/business/team'); chk(/Mia Manager/.test(await main(mia)) && await mia.locator('summary:has-text("Invite an office manager")').count() === 0, 'a manager does not see "Invite an office manager"');
     chk(!sqlAs(uid('mia'), `insert into company_invites (company_id, role, email) values ('${A}','manager','y@test.local')`).ok, 'a manager cannot make a manager invite through the API');
     // a manager cannot take the owner off the team behind the site's back
     sqlAs(uid('mia'), `delete from company_members where company_id='${A}' and profile_id='${uid('olga')}'`);
@@ -154,7 +155,7 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     // declined manager
     const m2 = inv(Bc, 'manager', em('cara'));
     await cara.goto(B + '/invite/' + m2); await cara.click('button:has-text("Accept and send to the owner")'); await cara.waitForURL(/joined=wait/);
-    await bob.goto(B + '/business'); await bob.click('.wait-mgr button:has-text("Decline")'); await bob.waitForURL(/manager=no/);
+    await bob.goto(B + '/business/team'); await bob.click('.wait-mgr button:has-text("Decline")'); await bob.waitForURL(/manager=no/);
     chk(sql(`select count(*) from company_members where profile_id='${uid('cara')}'`) === '0' && sql(`select count(*) from notifications where user_id='${uid('cara')}' and body like 'The owner of Bravo Rooter declined%'`) === '1', 'declined: no access, Cara is told');
     // after Codex's review: staff cannot hand the company to someone else; managers do not see manager invites
     chk(!sqlAs(uid('mia'), `update companies set owner_id='${uid('mia')}' where id='${A}'`).ok && sql(`select owner_id from companies where id='${A}'`) === uid('olga'), 'a manager cannot change who owns the company');
@@ -162,15 +163,15 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     let twoTeams = true; try { sql(`insert into company_members (company_id, profile_id, role) values ('${A}','${uid('ivan')}','technician')`); } catch { twoTeams = false; }
     chk(!twoTeams, 'the database keeps a technician on one team only');
     // a manager leaves the office (no pro profile needed)
-    await mia.goto(B + '/business'); await mia.click('summary:has-text("Leave Alpha Plumbing")'); await mia.click('button:has-text("Leave the company")');
+    await mia.goto(B + '/business/team'); await mia.click('summary:has-text("Leave Alpha Plumbing")'); await mia.click('button:has-text("Leave the company")');
     await mia.waitForURL(/left=office/);
     chk(sql(`select count(*) from company_members where profile_id='${uid('mia')}'`) === '0' && sql(`select count(*) from notifications where user_id='${uid('olga')}' and body like 'Mia Manager left the Alpha Plumbing team%'`) === '1', 'a manager leaves the office; the owner is told');
     // one office per person: accepted manager invites from both companies, only the first approval works
     const pa = inv(A, 'manager', em('pat')), pb = inv(Bc, 'manager', em('pat'));
     const pat = await user(b, em('pat'), 'Pat Office');
     for (const c of [pa, pb]) { await pat.goto(B + '/invite/' + c); await pat.click('button:has-text("Accept and send to the owner")'); await pat.waitForURL(/joined=wait/); }
-    await olga.goto(B + '/business'); await olga.click('.wait-mgr:has-text("Pat Office") button:has-text("Approve")'); await olga.waitForURL(/manager=yes/);
-    await bob.goto(B + '/business'); await bob.click('.wait-mgr:has-text("Pat Office") button:has-text("Approve")'); await bob.waitForURL(/error=/); await bob.waitForSelector('.err');
+    await olga.goto(B + '/business/team'); await olga.click('.wait-mgr:has-text("Pat Office") button:has-text("Approve")'); await olga.waitForURL(/manager=yes/);
+    await bob.goto(B + '/business/team'); await bob.click('.wait-mgr:has-text("Pat Office") button:has-text("Approve")'); await bob.waitForURL(/error=/); await bob.waitForSelector('.err');
     chk(/already works in another company office/.test(await main(bob)) && sql(`select string_agg(role, ',') from company_members where profile_id='${uid('pat')}'`) === 'manager', 'second approval refused: Pat manages one office only', await main(bob));
 
     // 6. Technicians join only once NovaFides has checked the company's license: while Alpha is being checked again,
@@ -178,7 +179,7 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     const a3 = inv(A, 'technician');
     sql(`update companies set status='pending' where id='${A}'`);
     chk(!sqlAs(uid('olga'), `insert into company_invites (company_id, role) values ('${A}','technician')`).ok, 'while the license is being checked, the office cannot make a technician link');
-    await olga.goto(B + '/business'); t = await main(olga);
+    await olga.goto(B + '/business/team'); t = await main(olga);
     chk(/You can invite technicians after NovaFides checks your CSLB license/.test(t) && await olga.locator('button:has-text("New technician invite")').count() === 0
       && await olga.locator('summary:has-text("Add a technician")').count() === 0, 'the office page says technicians come after the license check: no link button, no "Add a technician"', t);
     chk(!t.includes('/invite/' + a3) && !t.includes('/invite/' + a2), 'technician links made before are not offered while the license is being checked', t);
@@ -188,7 +189,7 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     await nina.goto(B + '/join/pro?invite=' + a3); t = await main(nina);
     chk(/Technicians join Alpha Plumbing after NovaFides checks its CSLB license/.test(t) && await nina.locator('input[name=invite]').count() === 0, 'sign-up with that link: the exact reason ("after NovaFides checks its CSLB license") is shown, the form signs up alone', t);
     sql(`update companies set status='verified' where id='${A}'`);
-    await olga.goto(B + '/business'); t = await main(olga);
+    await olga.goto(B + '/business/team'); t = await main(olga);
     chk(t.includes('/invite/' + a3) && await olga.locator('summary:has-text("Add a technician")').count() === 1, 'once checked again the office sees its technician links and "Add a technician" again', t);
     // 7. Once checked again: a person without a pro profile with a technician link goes to the sign-up form and joins at the end.
     await nina.goto(B + '/invite/' + a3); await nina.waitForURL(/join\/pro\?invite/); t = await main(nina);

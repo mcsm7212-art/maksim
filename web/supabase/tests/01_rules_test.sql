@@ -6110,6 +6110,14 @@ select public.office_assign('70000000-0000-0000-0000-000000d88002', '00000000-00
 select pg_temp.ok(:'a88_r2' = 'reassigned' and (select pro_id = '00000000-0000-0000-0000-000000d88003' and status = 'confirmed' and swap_proposed_pro is null from public.bookings where id = '70000000-0000-0000-0000-000000d88002')
   and not exists (select 1 from public.office_requests where booking_id = '70000000-0000-0000-0000-000000d88002' and closed_at is null),
   'after the client asked, the office''s pick applies at once (no second approval) and settles the ask (0088)');
+-- a client's page from before that change asks about the technician who is no longer on the visit: refused (it would
+-- let the office's next pick replace the new technician at once)
+select pg_temp.act('00000000-0000-0000-0000-000000d88004');
+do $$ begin perform public.ask_other_tech('70000000-0000-0000-0000-000000d88002', 'x', '00000000-0000-0000-0000-000000d88002');
+  raise exception 'FAIL: the client asked about a technician no longer on the visit';
+  exception when others then if sqlerrm not like 'technician changed%' then raise; end if; end $$;
+select pg_temp.ok(not exists (select 1 from public.office_requests where booking_id = '70000000-0000-0000-0000-000000d88002' and closed_at is null),
+  'an ask from a page that showed the old technician is refused (0088)');
 
 -- 5. The office cancels: the technician hears it, the client may write to the office.
 select pg_temp.act('00000000-0000-0000-0000-000000d88001');
@@ -6169,6 +6177,20 @@ select pg_temp.ok((select closed_at is not null from public.office_requests wher
   and exists (select 1 from public.notifications where user_id = '00000000-0000-0000-0000-000000d88002' and body like 'Harbor Test Co keeps you on the visit for %.'),
   'the office keeps the technician on the visit: the request is settled and the technician hears it');
 
+-- 10b. The client moving the visit leaves the technician's "can't make it" open (their problem is still there); a new
+-- time from the office settles it.
+select pg_temp.act('00000000-0000-0000-0000-000000d88002');
+select public.cant_make_it('70000000-0000-0000-0000-000000d88004', 'Dentist that morning');
+select pg_temp.act('00000000-0000-0000-0000-000000d88004');
+select public.reschedule_booking('70000000-0000-0000-0000-000000d88004', pg_temp.slot(3, 16));
+select pg_temp.act('00000000-0000-0000-0000-000000d88001');
+select pg_temp.ok((select count(*) from public.office_requests where booking_id = '70000000-0000-0000-0000-000000d88004' and kind = 'cant_make' and closed_at is null) = 1,
+  'the client moving the visit leaves the technician''s "can''t make it" open for the office (0088)');
+select public.office_assign('70000000-0000-0000-0000-000000d88004', '00000000-0000-0000-0000-000000d88002', pg_temp.slot(3, 18), pg_temp.slot(3, 16), '00000000-0000-0000-0000-000000d88002');
+select pg_temp.ok(not exists (select 1 from public.office_requests where booking_id = '70000000-0000-0000-0000-000000d88004' and closed_at is null),
+  'a new time from the office settles it (0088)');
+reset role;
+
 -- 11. The upkeep tells the office once about a visit nobody set off for.
 select public.booking_upkeep(); select public.booking_upkeep();
 select pg_temp.ok((select count(*) from public.notifications where user_id = '00000000-0000-0000-0000-000000d88001' and body like 'Tom Tech has not set off for the visit at %.') = 1,
@@ -6183,7 +6205,7 @@ reset role;
 select pg_temp.ok((select opened_at is null from public.company_invites where code = 'd88invite0001') and (select opened_at is not null from public.company_invites where code = 'd88invite0002'),
   'an office member opening their own team''s link does not count as the invited person (0088)');
 select pg_temp.act(null);
-select pg_temp.ok((select public.invite_preview('d88invite0001')) = '{"company": "Harbor Test Co", "inviter": "Olga", "role": "technician", "state": "valid"}'::jsonb
+select pg_temp.ok((select public.invite_preview('d88invite0001')) = '{"company": "Harbor Test Co", "inviter": "Olga", "role": "technician", "state": "valid", "prepared": false}'::jsonb
   and public.invite_preview('nope') is null, 'a visitor with the link sees the company, who invites and whether the link works; a wrong code shows nothing (0088)');
 select pg_temp.act('00000000-0000-0000-0000-000000d88001');
 insert into public.company_invites (company_id, role) values ('10000000-0000-0000-0000-000000d88001', 'technician') returning created_by = auth.uid() as mine \gset i88_
@@ -6210,6 +6232,12 @@ insert into public.messages (conversation_id, sender_id, body, created_at) value
 set session_replication_role = origin;
 select pg_temp.act(null);
 select pg_temp.ok(public.invite_preview('d88invite0002')->>'state' = 'expired', 'an expired invite link says so before signing in (0088)');
+-- a link with a profile the office filled in says so (only that it is prepared, not the name or anything in it)
+reset role;
+update public.company_invites set prefill = '{"name": "Nina Newtech", "trade": "plumber", "area": "San Mateo"}' where code = 'd88invite0001';
+select pg_temp.act(null);
+select pg_temp.ok((public.invite_preview('d88invite0001')->>'prepared')::boolean and public.invite_preview('d88invite0001')::text not like '%Nina%'
+  and not (public.invite_preview('d88invite0002')->>'prepared')::boolean, 'the link page says whether the office prepared the profile, without showing what it holds (0088)');
 
 select pg_temp.act('00000000-0000-0000-0000-000000d88005');
 select pg_temp.ok((select count(*) from public.visit_history('70000000-0000-0000-0000-000000d88001') h where h.actor_role = 'client' and h.type = 'rescheduled') = 1
@@ -6217,6 +6245,19 @@ select pg_temp.ok((select count(*) from public.visit_history('70000000-0000-0000
   and (select count(*) from public.visit_history('70000000-0000-0000-0000-000000d88001') h where h.actor_role = 'technician' and h.actor = 'Tom Tech') = 1
   and (select count(*) from public.visit_history('70000000-0000-0000-0000-000000d88001') h where h.actor_role = 'site' and h.type = 'reminded') = 1,
   'the office reads a visit''s history: who did what, as client, office, technician or NovaFides (0088)');
+-- a step keeps the role it was made in: Tom made manager later still shows as the technician for it
+reset role;
+insert into public.booking_events (booking_id, actor_id, type, payload, actor_role) values ('70000000-0000-0000-0000-000000d88001', '00000000-0000-0000-0000-000000d88002', 'photos', '{}', 'office');
+set session_replication_role = replica;
+update public.company_members set role = 'manager' where profile_id = '00000000-0000-0000-0000-000000d88002';
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000d88005');
+select pg_temp.ok((select actor_role from public.visit_history('70000000-0000-0000-0000-000000d88001') h where h.type = 'photos') = 'technician',
+  'a step keeps the role it was made in, whatever the role is later, and an insert cannot set it (0088)');
+reset role;
+set session_replication_role = replica;
+update public.company_members set role = 'technician' where profile_id = '00000000-0000-0000-0000-000000d88002';
+set session_replication_role = origin;
 select pg_temp.act('00000000-0000-0000-0000-000000d88002');
 select pg_temp.ok((select count(*) from public.visit_history('70000000-0000-0000-0000-000000d88001')) = 0, 'a technician does not read the office''s visit history (0088)');
 select pg_temp.act('00000000-0000-0000-0000-000000d88004');

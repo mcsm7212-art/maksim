@@ -35,7 +35,7 @@ export default async function Invite({ params, searchParams }: { params: Promise
   // Before signing in, the person sees whose invite it is and whether it still works (not a bare sign-in form).
   if (!me) {
     const { data } = await (await supabaseServer()).rpc('invite_preview', { invite_code: code });
-    const pv = (data ?? null) as { company: string; inviter: string | null; role: string; state: 'valid' | 'used' | 'expired' } | null;
+    const pv = (data ?? null) as { company: string; inviter: string | null; role: string; state: 'valid' | 'used' | 'expired'; prepared?: boolean } | null;
     const company = pv?.company ?? '';
     return (
       <section className="sec pad"><div className="in" style={{ maxWidth: 560 }}>
@@ -50,7 +50,7 @@ export default async function Invite({ params, searchParams }: { params: Promise
               : 'As a technician you get visits from the office of {company} on your phone. Your reviews and job counts stay yours, also if you leave.', { company })}</p>
             <ol className="sm" style={{ paddingLeft: 18 }}>
               <li>{tr('Sign in with your own email: we send a sign-in link, no password.')}</li>
-              <li>{tr(pv.role === 'manager' ? 'Accept the invite: the owner approves it, then the office opens to you.' : 'Check your pro profile: your name, a real photo and your services.')}</li>
+              <li>{tr(pv.role === 'manager' ? 'Accept the invite: the owner approves it, then the office opens to you.' : pv.prepared ? 'Check the profile your office prepared: your name, a real photo and your services.' : 'Check your pro profile: your name, a real photo and your services.')}</li>
               {pv.role !== 'manager' && <li>{tr('Join the team: the office sees it right away.')}</li>}
             </ol>
             <p><Link className="btn" href={`/login?next=${encodeURIComponent(`/invite/${code}`)}`}>{tr('Sign in to accept')}</Link></p>
@@ -82,7 +82,7 @@ export default async function Invite({ params, searchParams }: { params: Promise
       <p className="mu">{office
         ? tr('Send it to the person you are inviting: they open it and sign in with their own email. You do not need to open it yourself.')
         : tr('Nothing else to do: the office of {company} can already assign you jobs.', { company })}</p>
-      {office ? <p><Link className="btn ghost sm" href="/business#team">{tr('Back to the office')}</Link></p> : back}
+      {office ? <p><Link className="btn ghost sm" href="/business/team">{tr('Back to the office')}</Link></p> : back}
     </>);
   }
   if (st.state === 'waiting') return box(tr('Waiting for the owner of {company}', { company }), <>

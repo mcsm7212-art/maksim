@@ -10,7 +10,7 @@ import { serviceById } from '@/lib/catalog';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { atPacific, pacificParts, prefLabel, slotLabel } from '@/lib/time';
-import { assignOptions, dayWindows, lateness, milesTo, quickSlots, teamPlan, timing, type PlanTech } from '@/lib/office';
+import { assignOptions, clientPhone, dayWindows, lateness, milesTo, quickSlots, teamPlan, timing, type PlanTech } from '@/lib/office';
 import { tooEarly } from '@/lib/orders';
 import AssignForm from '@/components/AssignForm';
 import AutoRefresh from '@/components/AutoRefresh';
@@ -83,8 +83,9 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
     const tm = timing(b, now);
     const asked = asks.some((q) => q.booking_id === b.id && q.kind === 'other_tech');
     const proposal = Boolean(b.pro_id) && tm.byClient && !asked;
-    const timeMode = tm.clientPicks || proposal ? 'none' : tm.askTime ? 'required' : 'optional';
-    return <AssignForm id={b.id} seen={b.starts_at ?? null} shown={b.pro_id ?? ''} techs={assignOptions(plan, b, tr, timeMode !== 'none' && !asked)} back={here}
+    const timeMode = tm.clientPicks || proposal ? 'none' : tm.askTime || tm.passed || tm.late ? 'required' : 'optional';
+    // keyed by the technician and time: a change by someone else starts the form again (see the office page)
+    return <AssignForm key={`${b.pro_id ?? ''}|${b.starts_at ?? ''}`} id={b.id} seen={b.starts_at ?? null} shown={b.pro_id ?? ''} techs={assignOptions(plan, b, tr, timeMode !== 'none' && !asked)} back={here}
       label={tr(b.pro_id ? (proposal ? 'Propose another technician' : 'Technician (keep or change)') : 'Assign technician')} choose={tr('Choose…')} time={timeMode}
       timeLabel={tr(tm.passed ? 'New arrival time (the old one has passed)' : tm.late ? 'New arrival time (agreed with the client)' : tm.askTime ? 'Arrival time' : 'New arrival time (empty keeps the time)')}
       min={nowLocal} slots={tm.clientPicks ? [] : slots} at={b.starts_at ? new Date(b.starts_at).getTime() : null} button={tr(proposal ? 'Send proposal' : 'Save')} words={words} />;
@@ -102,11 +103,12 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
     const mi = tech && ['confirmed', 'on_the_way'].includes(b.status) ? milesTo(tech, b.address) : null;
     const ask = asks.filter((q) => q.booking_id === b.id);
     const bills = invsOf(b.id);
+    const ph = clientPhone(b); // the phone the client gave with the booking (the office calls about the visit)
     return (
       <div className={`card bjob${late ? ' bjob-late' : ''}`} style={{ borderLeft: `4px solid ${late ? 'var(--cu)' : color}` }}>
         <div className="bjob-top"><b className="sm">{b.starts_at ? clock(b.starts_at) : tr('No time yet')}</b><span className="xs"><span aria-hidden="true" style={{ color }}>● </span>{tr(label)}</span></div>
         <Link className="sm" href={`/orders/${b.id}`}>{svc(b.service_id)}</Link>
-        <span className="mu xs">{b.address}{b.client?.full_name ? ` · ${b.client.full_name}` : ''}{b.client?.phone ? ` · ${b.client.phone}` : ''}</span>
+        <span className="mu xs">{b.address}{b.client?.full_name ? ` · ${b.client.full_name}` : ''}{ph.tel ? <> · <a href={`tel:${ph.tel}`}>📞 {ph.text}</a></> : null}</span>
         {/* where the visit is now: set off, at work, finished (from the technician's own buttons) */}
         {b.status === 'on_the_way' && <span className="xs">🚗 {tr('On the way since {t}', { t: b.on_way_at ? clock(b.on_way_at) : '—' })}{b.eta_at ? ` · ${tr('arrives around {t}', { t: clock(b.eta_at) })}` : ''}</span>}
         {b.status === 'in_progress' && <span className="xs">🔧 {tr('Working since {t}', { t: b.started_at ? clock(b.started_at) : '—' })}</span>}
@@ -165,7 +167,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
         <h2 className="h3" style={{ margin: 0 }}>{tr('Waiting for a technician')}</h2>
         {(queue ?? []).filter((b: any) => !b.starts_at || (new Date(b.starts_at) >= r.start && new Date(b.starts_at) < r.end)).map((b: any) => (
           <div key={b.id} className="list" style={{ borderTop: '1px solid var(--line)', paddingTop: 10, gap: 6 }}>
-            <span className="sm"><Link href={`/orders/${b.id}`}>{svc(b.service_id)}</Link>{b.address ? ` · ${b.address}` : ''}<br /><span className="mu xs">{b.client?.full_name || tr('Client')} · {b.starts_at ? `${tr("Client's time")}: ${slotLabel(b.starts_at, tr).join(' · ')}` : `${tr('Preferred')}: ${prefLabel(b.day_pref, b.created_at, tr)}`}</span></span>
+            <span className="sm"><Link href={`/orders/${b.id}`}>{svc(b.service_id)}</Link>{b.address ? ` · ${b.address}` : ''}<br /><span className="mu xs">{b.client?.full_name || tr('Client')} · {timing(b, now).clientPicks ? tr('The client picks the time and address') : b.starts_at ? `${tr("Client's time")}: ${slotLabel(b.starts_at, tr).join(' · ')}` : `${tr('Preferred')}: ${prefLabel(b.day_pref, b.created_at, tr)}`}</span></span>
             {assignBox(b)}
           </div>
         ))}
@@ -198,8 +200,10 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
         {Array.from({ length: 7 }, (_, i) => r.dayAt(i)).map((d) => {
           const list = jobs.filter((b) => { const t = new Date(b.starts_at).getTime(); return t >= d.start.getTime() && t < d.end.getTime(); });
           const team = people.filter((t) => t.onTeam && t.status === 'verified');
-          const free = team.filter((t) => !list.some((b) => b.pro_id === t.id) && dayWindows(t, d.y, d.m, d.d).state !== 'off');
-          const off = team.filter((t) => dayWindows(t, d.y, d.m, d.d).state === 'off' && !list.some((b) => b.pro_id === t.id));
+          // free: an hour or more left within their hours that day, after visits (their own ones too) and calendar blocks;
+          // a past day or one with no hours set shows nobody as free
+          const free = team.filter((t) => { const w = dayWindows(t, d.y, d.m, d.d, now); return w.state === 'open' && w.free.length > 0; });
+          const off = team.filter((t) => dayWindows(t, d.y, d.m, d.d, now).state === 'off' && !list.some((b) => b.pro_id === t.id));
           return (
             <div key={d.key} className="card wday">
               <h2 className="h3" style={{ margin: 0 }}><Link href={`/business/board?day=${d.key}`}>{d.start.toLocaleDateString(L, { timeZone: 'America/Los_Angeles', weekday: 'short', month: 'short', day: 'numeric' })}</Link></h2>

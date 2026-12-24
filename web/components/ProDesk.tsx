@@ -61,6 +61,8 @@ export function DeskTop({ row, tr, lang, rep }: { row: any; tr: T; lang: 'en' | 
           {online
             ? <div className="online-now"><span className="online-st"><i className="dot-live" aria-hidden /> <b>{row?.online_area ? tr('Online in {city}', { city: row.online_area }) : tr('Online')}</b>
                 <span className="mu xs"> · {tr('until {time}', { time: inlineSlot(row.online_until, tr, lang) })}{row?.online_radius_mi ? ` · ${row.online_radius_mi} mi` : ''}{row?.online_live ? ' · 🚐' : ''}</span></span>
+                {/* who sees the place: clients an approximate area (GoOnline rounds it), the office the miles to its visits */}
+                <span className="mu xs" style={{ display: 'block', flexBasis: '100%' }}>{tr(row?.company_id ? 'Clients see only your area, never your exact position. Your office sees about how far you are from your visits.' : 'Clients see only your area, never your exact position.')}</span>
                 <ActionForm action={setOnline}><input type="hidden" name="hours" value={0} /><button className="btn ghost sm">{tr('Go offline')}</button></ActionForm></div>
             : <GoOnline city={row?.online_area ?? row?.area ?? ''} radius={Number(row?.service_radius_mi ?? 10)} />}
           {online && row?.online_live && <OnlineTracker />}

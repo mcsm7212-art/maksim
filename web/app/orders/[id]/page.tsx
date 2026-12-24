@@ -53,7 +53,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
   if (isLive()) await sb.rpc('auto_confirm_done'); // jobs the client left unanswered for 5 days
   // Opening the order reads its notifications ("#rate" and other parts of this page too), as opening a chat does.
   await sb.rpc('mark_notes_read', { p_link: `/orders/${id}` });
-  const { data: b } = await sb.from('bookings').select('*, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url, accent, license_no, license_status), proposed:pros!bookings_swap_proposed_pro_fkey(id, slug, display_name), company:companies(name, slug, license_no, status), client:profiles!bookings_client_id_fkey(full_name)').eq('id', id).maybeSingle();
+  const { data: b } = await sb.from('bookings').select('*, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url, accent, license_no, license_status), proposed:pros!bookings_swap_proposed_pro_fkey(id, slug, display_name), company:companies(name, slug, license_no, status), client:profiles!bookings_client_id_fkey(full_name, phone)').eq('id', id).maybeSingle();
   if (!b) notFound();
   const o = b as any;
   const role = o.client_id === me.id ? 'client' : 'pro';
@@ -71,7 +71,12 @@ export default async function Order({ params, searchParams }: { params: Promise<
   // The technician opened a visit given to them: the office sees "seen" (once; 0088).
   if (role === 'pro' && o.pro_id === me.id && !o.tech_seen_at && !['done', 'cancelled'].includes(o.status)) await sb.rpc('visit_seen', { b_id: id });
   // The phone the client gave with the request: a Call button for the pro and the office (it is in the request too).
-  const phone = role === 'pro' && ['requested', 'confirmed', 'on_the_way', 'in_progress'].includes(o.status) ? phoneOfNotes(o.notes) : null;
+  // Else the phone on the client's profile, the one the office sees on its day board (lib/office clientPhone).
+  const phone = role === 'pro' && ['requested', 'confirmed', 'on_the_way', 'in_progress'].includes(o.status) ? (() => {
+    const p = phoneOfNotes(o.notes); if (p.tel) return p;
+    const raw = String(o.client?.phone ?? '').trim(); const d = raw.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');
+    return /^\+?\d{7,15}$/.test(d) ? { ...p, tel: d, telText: raw } : p;
+  })() : null;
   // "On my way" opens on the day of the visit (the database refuses it days early, 0088).
   const early = o.status === 'confirmed' && tooEarly(o.starts_at);
   const [{ data: qs }, { data: problems }, { data: conv }, { data: photos }, { data: evs }, { data: addr }, { data: invs }] = await Promise.all([
@@ -241,10 +246,11 @@ export default async function Order({ params, searchParams }: { params: Promise<
         {/* the one next step, big; "On my way" asks the minutes and shows the client's note, steps wait for Undo */}
         {role === 'pro' && next[o.status] && !(o.status === 'requested' && requestClosing(o)) && <div className="job-step">
           {o.status === 'requested'
-            ? <ActionForm action={orderStatus} className="now-step"><input type="hidden" name="id" value={id} /><input type="hidden" name="status" value="confirmed" />{o.starts_at && <input type="hidden" name="seen" value={o.starts_at} />}
+            ? <ActionForm action={orderStatus} className="now-step"><input type="hidden" name="id" value={id} /><input type="hidden" name="status" value="confirmed" />{o.starts_at && <input type="hidden" name="seen" value={o.starts_at} />}{o.pro_id && <input type="hidden" name="seen_pro" value={o.pro_id} />}
                 <button className="btn big-step">{o.starts_at ? `${tr('Confirm visit')} · ${slotLabel(o.starts_at, tr).join(' · ')}` : tr('Confirm visit')}</button></ActionForm>
             : early ? <p className="mu sm" style={{ margin: 0 }}>🗓 {tr('“On my way” opens on the day of the visit.')}</p>
-            : <StepButton key={o.status} id={id} to={next[o.status][0] as 'on_the_way' | 'in_progress' | 'done'} label={tr(next[o.status][1])} me={meName} />}
+            : <StepButton key={o.status} id={id} to={next[o.status][0] as 'on_the_way' | 'in_progress' | 'done'} label={tr(next[o.status][1])} me={meName}
+                seenPro={o.pro_id ?? null} />}
         </div>}
         {(maps || phone?.tel || (role === 'pro' && ['confirmed', 'on_the_way'].includes(o.status) && !early)) && <div className="chips job-tools">
           {maps && <a className="btn ghost sm" href={maps} target="_blank" rel="noopener noreferrer">🗺 {tr('Directions')}</a>}
@@ -268,6 +274,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
             <summary className="sm">🔄 {tr('I want another technician')}</summary>
             <ActionForm action={askOtherTech} className="list" style={{ gap: 8, marginTop: 8 }} okText>
               <input type="hidden" name="id" value={id} />
+              {o.pro_id && <input type="hidden" name="seen_pro" value={o.pro_id} />}
               <label className="f">{tr('Why? (optional: only the office sees it)')}<textarea className="inp" name="note" maxLength={500} style={{ minHeight: 60 }} /></label>
               <span className="mu xs">{tr('{company} gets your request and picks another technician for this visit. {name} does not see your request.', { company: o.company?.name ?? tr('The office'), name: proFirst || tr('The technician') })}</span>
               <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Ask the office')}</button>
@@ -324,7 +331,9 @@ export default async function Order({ params, searchParams }: { params: Promise<
           {bookAgain && <Link className="btn sm" href={bookAgain}>{tr('Book again')}</Link>}
           {asClient && o.status === 'done' && <PrintButton className="btn ghost sm noprint" label={`🖨 ${tr('Print or save as PDF')}`} />}
           {['confirmed', 'on_the_way', 'in_progress'].includes(o.status) && o.starts_at && <a className="btn ghost sm" href={`/orders/${id}/ics`}>📅 {tr('Add to calendar')}</a>}
-          {!coTech && (['needs_time', 'requested', 'confirmed'].includes(o.status) || (role === 'client' && o.status === 'assigning')) && <CancelOrder action={orderStatus} id={id}
+          {/* the office also cancels a visit the technician has set off for (the client called it off) */}
+          {!coTech && (['needs_time', 'requested', 'confirmed'].includes(o.status) || (role === 'client' && o.status === 'assigning')
+            || (staff && ['assigning', 'on_the_way'].includes(o.status))) && <CancelOrder action={orderStatus} id={id}
             {...(role === 'pro' && o.status === 'requested' ? {
               label: 'Decline request', yes: 'Yes, decline', no: 'Do not decline',
               question: tr('Decline the request from {name}? They get a notification right away and can book another pro.', { name: clientName || tr('the client') }),

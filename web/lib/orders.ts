@@ -40,6 +40,7 @@ export function jobStepError(m: string): string {
 export function officeAskError(m: string): string {
   if (/no technician yet/i.test(m)) return 'The office has not assigned a technician yet.';
   if (/step changed/i.test(m)) return 'This visit has changed since the page was opened. Reload the page to see where it stands now.';
+  if (/technician changed/i.test(m)) return 'The office has already given this visit to another technician. Reload the page to see who comes now.';
   if (/not allowed/i.test(m)) return 'This visit is no longer yours to ask about. Reload the page to see it as it is now.';
   return 'Something went wrong. Please try again.';
 }

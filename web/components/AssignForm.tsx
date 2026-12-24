@@ -1,7 +1,7 @@
 'use client';
 import { useMemo, useState } from 'react';
 import { assign } from '@/app/business/actions';
-import { atPacific } from '@/lib/time';
+import { atPacific, pacificParts } from '@/lib/time';
 
 /** One technician in the list: the line the office reads, and their visits, calendar blocks and hours for the warning. */
 export type AssignTech = { id: string; label: string; visits: [number, number][]; busy: [number, number][]; hours: { wd: number; s: number; e: number }[] };
@@ -44,11 +44,14 @@ export default function AssignForm({ id, seen, shown, label, choose, techs, time
     if (tech.visits.some(([a, b]) => a < t + VISIT_MS && t < b)) return words.visit.replace('{name}', name);
     if (tech.busy.some(([a, b]) => a < t + VISIT_MS && t < b)) return words.calendar.replace('{name}', name);
     if (tech.hours.length) {
-      const wd = mo ? mo.wd : new Date(t).getDay();
-      const mins = mo ? mo.min : new Date(t).getHours() * 60 + new Date(t).getMinutes();
+      // the time typed, else the visit's own time (it stays): its weekday and minutes in Bay Area time, wherever the
+      // office's computer is
+      const p = mo ? null : pacificParts(new Date(t));
+      const wd = mo ? mo.wd : p!.weekday;
+      const mins = mo ? mo.min : p!.h * 60 + p!.min;
       const day = tech.hours.filter((h) => h.wd === wd);
-      if (mo && !day.length) return words.off.replace('{name}', name);
-      if (mo && !day.some((h) => h.s <= mins && mins + 120 <= h.e)) return words.hours.replace('{name}', name);
+      if (!day.length) return words.off.replace('{name}', name);
+      if (!day.some((h) => h.s <= mins && mins + 120 <= h.e)) return words.hours.replace('{name}', name);
     }
     return '';
   }, [pro, when, techs, at, words]);

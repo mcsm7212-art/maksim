@@ -2,6 +2,7 @@ import 'server-only';
 import { atPacific, pacificParts } from './time';
 import { miles, placeOf } from './geo';
 import type { supabaseServer } from './supabase/server';
+import { phoneOfNotes } from '@/lib/today-offline';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type SB = Awaited<ReturnType<typeof supabaseServer>>;
@@ -28,37 +29,63 @@ export type PlanTech = {
 
 const toMin = (hm: string) => { const [h, m] = String(hm).split(':').map(Number); return (h || 0) * 60 + (m || 0); };
 
+/** All rows of a read, page by page: the API gives at most 1000 rows a call, so a long read would be cut without a word
+ *  (a busy team's visits over a few weeks). At most 10 pages. A first page that fails gives nothing, as a single read
+ *  would; a later page that fails stops with an error, so a sum of only the first pages never shows as the whole. */
+export async function allRows<R>(page: (a: number, b: number) => PromiseLike<{ data: R[] | null; error?: unknown }>): Promise<R[]> {
+  const out: R[] = [];
+  for (let i = 0; i < 10; i++) {
+    const { data, error } = await page(i * 1000, i * 1000 + 999);
+    if (error && i > 0) throw new Error('Could not read every row. Reload the page.');
+    out.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+
 /** The company's technicians (and anyone else on the given visits, such as a technician who left during a visit) with
- *  what the office needs to plan from `from` to `to`. All read with the office's own rights. */
+ *  what the office needs to plan from `from` to `to`. Read with the office's own rights, plus the busy times every
+ *  page of the site already shows for a pro (pros_busy_ranges: times only, for the next 15 days): a technician's own
+ *  visits from outside the company count as busy too. */
 export async function teamPlan(sb: SB, coId: string, from: Date, to: Date, extraIds: string[] = []): Promise<PlanTech[]> {
   const extra = [...new Set(extraIds.filter((x) => /^[0-9a-f-]{36}$/i.test(x)))];
   const { data: pros } = await sb.from('pros')
-    .select('id, display_name, slug, status, company_id, online_until, online_area, online_live, online_lat, online_lng, base_lat, base_lng, area, pro_services(service_id), availability_rules(weekday, start_time, end_time)')
+    .select('id, display_name, slug, status, company_id, online_until, online_area, online_live, online_lat, online_lng, base_lat, base_lng, area, pro_services(service_id, active), availability_rules(weekday, start_time, end_time)')
     .or(`company_id.eq.${coId}${extra.length ? `,id.in.(${extra.join(',')})` : ''}`).order('display_name');
   const list = ((pros ?? []) as any[]).filter((p) => p.status !== 'suspended' || extra.includes(p.id));
   const ids = list.map((p) => p.id);
   if (!ids.length) return [];
   const span0 = new Date(from.getTime() - VISIT_MS).toISOString(), span1 = to.toISOString();
-  const [{ data: vs }, { data: bz }] = await Promise.all([
-    sb.from('bookings').select('id, pro_id, starts_at, status').in('pro_id', ids).not('status', 'in', '(cancelled)')
-      .gte('starts_at', span0).lt('starts_at', span1).limit(2000),
-    sb.from('pro_busy').select('pro_id, starts_at, ends_at').in('pro_id', ids).lt('starts_at', span1).gt('ends_at', from.toISOString()).limit(2000),
+  const [vs, bz, { data: other }] = await Promise.all([
+    allRows<any>((a, b) => sb.from('bookings').select('id, pro_id, starts_at, status').in('pro_id', ids).not('status', 'in', '(cancelled)')
+      .gte('starts_at', span0).lt('starts_at', span1).order('starts_at').order('id').range(a, b)),
+    allRows<any>((a, b) => sb.from('pro_busy').select('pro_id, starts_at, ends_at').in('pro_id', ids).lt('starts_at', span1).gt('ends_at', from.toISOString())
+      .order('starts_at').order('pro_id').range(a, b)),
+    sb.rpc('pros_busy_ranges', { p_ids: ids }),
   ]);
+  // busy times the office cannot read itself (the technician's own visits outside the company): any range that is not
+  // one of the visits or calendar times read above
+  const otherOf = new Map<string, [number, number][]>(((other ?? []) as { pro_id: string; ranges: [string, string][] }[]).map((r) => [r.pro_id,
+    (r.ranges ?? []).map(([a, b]) => [new Date(a).getTime(), new Date(b).getTime()] as [number, number])]));
   const now = Date.now();
   return list.map((p): PlanTech => {
     const online = Boolean(p.online_until && new Date(p.online_until).getTime() > now);
     const spot = online && p.online_lat != null && p.online_lng != null ? { lat: Number(p.online_lat), lng: Number(p.online_lng) } : null;
     const base = p.base_lat != null && p.base_lng != null ? { lat: Number(p.base_lat), lng: Number(p.base_lng) } : null;
     const typed = placeOf(online ? p.online_area : null) ?? placeOf(p.area);
+    const own = vs.filter((b) => b.pro_id === p.id && b.starts_at);
+    const cal = bz.filter((b) => b.pro_id === p.id).map((b) => [new Date(b.starts_at).getTime(), new Date(b.ends_at).getTime()] as [number, number]);
     return {
       id: p.id, name: p.display_name, slug: p.slug, status: p.status, onTeam: p.company_id === coId,
       online, onlineArea: online ? p.online_area ?? null : null, onlineLive: Boolean(p.online_live),
       point: spot ?? base ?? (typed ? { lat: typed.lat, lng: typed.lng } : null),
       pointKind: spot ? (p.online_live ? 'live' : 'online') : base ? 'base' : typed ? 'area' : null,
-      services: ((p.pro_services ?? []) as any[]).map((x) => x.service_id),
+      // only the services they do now (one turned off keeps its row and job count)
+      services: ((p.pro_services ?? []) as any[]).filter((x) => x.active !== false).map((x) => x.service_id),
       hours: ((p.availability_rules ?? []) as any[]).map((a) => ({ wd: a.weekday, s: toMin(a.start_time), e: toMin(a.end_time) })),
-      visits: ((vs ?? []) as any[]).filter((b) => b.pro_id === p.id && b.starts_at).map((b) => ({ id: b.id, at: new Date(b.starts_at).getTime(), status: b.status })),
-      busy: ((bz ?? []) as any[]).filter((b) => b.pro_id === p.id).map((b) => [new Date(b.starts_at).getTime(), new Date(b.ends_at).getTime()] as [number, number]),
+      visits: own.map((b) => ({ id: b.id, at: new Date(b.starts_at).getTime(), status: b.status })),
+      busy: [...cal, ...(otherOf.get(p.id) ?? []).filter(([a, b]) => !own.some((v) => new Date(v.starts_at).getTime() === a)
+        && !cal.some(([x, y]) => x === a && y === b))],
     };
   });
 }
@@ -77,10 +104,10 @@ export function freeAt(tech: PlanTech, t: number, except?: string): FreeState {
   return day.some((h) => h.s <= m && m + 120 <= h.e) ? 'free' : 'hours';
 }
 
-/** The visits a technician has on one Pacific day (not cancelled). */
-export function visitsOn(tech: PlanTech, y: number, m: number, d: number): number {
+/** The visits a technician has on one Pacific day (not cancelled), leaving out the visit `except`. */
+export function visitsOn(tech: PlanTech, y: number, m: number, d: number, except?: string): number {
   const a = atPacific(y, m, d, 0).getTime(), b = atPacific(y, m, d + 1, 0).getTime();
-  return tech.visits.filter((v) => v.at >= a && v.at < b && v.status !== 'cancelled').length;
+  return tech.visits.filter((v) => v.id !== except && v.at >= a && v.at < b && v.status !== 'cancelled').length;
 }
 
 /** A technician's day: 'off' (no hours that weekday), 'unknown' (no hours set at all), or the free windows of an hour
@@ -138,7 +165,7 @@ export function assignOptions(techs: PlanTech[], b: { id: string; starts_at: str
   const STATE: Record<FreeState, string> = { free: 'free then', visit: 'has a visit then', calendar: 'busy in their calendar then', off: 'day off', hours: 'outside their hours' };
   const rows = techs.filter((t) => t.onTeam && t.status === 'verified' && (t.id !== b.pro_id || keep)).map((t) => {
     const st = at != null ? freeAt(t, at, b.id) : null;
-    const n = p ? visitsOn(t, p.y, p.m, p.d) - (t.id === b.pro_id ? 1 : 0) : null;
+    const n = p ? visitsOn(t, p.y, p.m, p.d, b.id) : null;
     const fits = Boolean(b.service_id) && t.services.includes(b.service_id as string);
     const mi = milesTo(t, b.address);
     const bits = [t.name, t.id === b.pro_id ? tr('on this visit now') : '', st ? tr(STATE[st]) : '',
@@ -185,4 +212,14 @@ export function timing(b: any, now: number = Date.now()) {
   const byClient = Boolean(b.pro ?? b.pro_id) && b.chosen_by === 'client';
   const clientPicks = !b.starts_at && Boolean(b.quote_id) && !String(b.address ?? '').trim();
   return { passed, late, closed, byClient, clientPicks, askTime: !clientPicks && !byClient && (!b.starts_at || passed || late) };
+}
+
+/** The client's phone for a visit: the one they gave with the booking (the booking form adds it as the last line of the
+ *  notes, "📞 (650) 555-0123"), else the one on their profile. The notes come back without that line. */
+export function clientPhone(b: { notes?: string | null; client?: { phone?: string | null } | null }): { notes: string; tel: string; text: string } {
+  const p = phoneOfNotes(b?.notes);
+  if (p.tel) return { notes: p.text, tel: p.tel, text: p.telText };
+  const raw = String(b?.client?.phone ?? '').trim();
+  const d = raw.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');
+  return /^\+?\d{7,15}$/.test(d) ? { notes: p.text, tel: d, text: raw } : { notes: p.text, tel: '', text: '' };
 }

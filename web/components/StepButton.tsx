@@ -25,12 +25,14 @@ async function post(body: Record<string, unknown>, keepalive = false): Promise<{
  * gets; then every step waits a few seconds with "Undo" before it is sent, announced in a live region. If the pro leaves
  * the page during the wait, the step goes out at once as the page closes (keepalive), so a tap is never lost.
  */
-export default function StepButton({ id, to, label, me }: { id: string; to: Step; label: string; me: string }) {
+/** `seenPro`: the technician the page showed (the office's page): a step from a page that is out of date (the office gave
+ *  the visit to someone else meanwhile) changes nothing. */
+export default function StepButton({ id, to, label, me, seenPro }: { id: string; to: Step; label: string; me: string; seenPro?: string | null }) {
   const t = useT(); const lang = useLang(); const router = useRouter();
   const [phase, setPhase] = useState<'idle' | 'pick' | 'wait' | 'send' | 'sent'>('idle');
   const [mins, setMins] = useState<number>(30); const [left, setLeft] = useState(UNDO_S); const [err, setErr] = useState('');
   const timer = useRef<ReturnType<typeof setInterval> | null>(null); const gone = useRef(false);
-  const body = useCallback(() => ({ id, to, eta: to === 'on_the_way' ? mins : null }), [id, to, mins]);
+  const body = useCallback(() => ({ id, to, eta: to === 'on_the_way' ? mins : null, ...(seenPro ? { seen_pro: seenPro } : {}) }), [id, to, mins, seenPro]);
 
   const send = useCallback(async (keepalive = false) => {
     if (gone.current) return; gone.current = true;

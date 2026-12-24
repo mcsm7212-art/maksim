@@ -29,7 +29,7 @@ const HUB = ['/my-home', '/friends', '/neighbors'];
  */
 function items(kind: Kind, act: number, msgs: number): Item[] {
   if (kind === 'pro') return [['/account', 'sun', 'Today'], ['/orders', 'orders', 'Requests', act], ['/account/calendar', 'cal', 'Calendar'], ['/messages', 'chat', 'Messages', msgs], ['/account/profile', 'me', 'Profile', undefined, HUB]];
-  if (kind === 'company') return [['/business', 'orders', 'Jobs', act], ['/business/board', 'cal', 'Schedule'], ['/business#team', 'team', 'Team'], ['/messages', 'chat', 'Messages', msgs], ['/business/profile', 'co', 'Company']];
+  if (kind === 'company') return [['/business', 'orders', 'Jobs', act], ['/business/board', 'cal', 'Schedule'], ['/business/team', 'team', 'Team'], ['/messages', 'chat', 'Messages', msgs], ['/business/profile', 'co', 'Company']];
   const find: Item = ['/', 'find', 'Search', undefined, ['/search', '/pro', '/services', '/near', '/compare']];
   // A guest has nothing saved, no messages and no orders yet: the tabs a first visit needs (owner's choice, 18 Dec 2026).
   if (kind === 'guest') return [find, ['/urgent', 'bolt', 'Urgent', undefined, ['/online']], ['/questions', 'ask', 'Questions'], ['/login', 'me', 'Sign in']];
@@ -38,15 +38,16 @@ function items(kind: Kind, act: number, msgs: number): Item[] {
 export default function BottomNav({ kind, act, msgs = 0 }: { kind: Kind; act: number; msgs?: number }) {
   const t = useT(); const path = usePathname(); const router = useRouter();
   const list = items(kind, act, msgs);
-  // The office's Team tab is a part of the Jobs page (/business#team): it is the current tab while that part is open.
+  // A tab may open a part of a page (/page#part): it is the current tab while that part is open (none does now: the
+  // office's Team tab has its own page, /business/team).
   const [hash, setHash] = useState('');
   useEffect(() => {
     const read = () => setHash(location.hash);
     read(); window.addEventListener('popstate', read); window.addEventListener('hashchange', read);
     return () => { window.removeEventListener('popstate', read); window.removeEventListener('hashchange', read); };
   }, [path]);
-  // A plain tap on a tab says which part of the page is open: Team sets #team, every other tab clears it (Jobs after Team
-  // is the same page without the part). A tap with a modifier key opens a new tab or window and changes nothing here.
+  // A plain tap on a tab says which part of the page is open: a part's tab sets its #part, every other tab clears it.
+  // A tap with a modifier key opens a new tab or window and changes nothing here.
   const tap = (h: string) => (e: React.MouseEvent) => {
     if (h === '/login') return withQuery(e, path, router.push);
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

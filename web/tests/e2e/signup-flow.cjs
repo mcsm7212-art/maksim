@@ -19,6 +19,10 @@ let lastStep='start';const step=s=>{lastStep=s.slice(0,60);console.log('✓',s)}
 const IMG=n=>(process.env.IMG_DIR||__dirname)+'/'+n+'.jpg';
 // A job step from its big button: "On my way" asks the minutes first (30 is picked), then each step waits about six
 // seconds for Undo before it is sent and the page moves to the next one.
+// "On my way" opens on the visit's own day or within 3 hours before it (0088): a run late in the evening books the first
+// free time tomorrow, so such a visit is moved to two hours from now before its technician starts it (a request can be
+// confirmed until an hour before its time)
+const soonVisit=(id)=>sql(`update bookings set starts_at=now()+interval '2 hours' where id='${id}' and starts_at>now()+interval '3 hours' and (starts_at at time zone 'America/Los_Angeles')::date>(now() at time zone 'America/Los_Angeles')::date`);
 async function jobStep(p,label,next){await p.click(`button.big-step:has-text("${label}")`);if(label==='On my way')await p.click('button:has-text("Send: on my way")');
   await p.waitForSelector('.step-live button:has-text("Undo")');await p.waitForSelector('.step-live button:has-text("Undo")',{state:'detached',timeout:20000});await p.waitForSelector(next,{timeout:30000})}
 async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG('face'));await p.waitForFunction(()=>(document.querySelector('input[name=photo_override]')?.value||'').length>5,null,{timeout:90000})}
@@ -35,7 +39,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  const a=await user(b,'admin@test.local','Ada Admin');sql("update profiles set role='admin' where id=(select id from auth.users where email='admin@test.local')");
  await a.goto(B+'/admin');await a.click('form:has-text("Peninsula Pipe Co") button:has-text("Approve")');await a.waitForTimeout(800);
  if(sql("select status from companies")!=='verified')throw new Error('admin approve company failed');step('admin approved the company with a button');
- await o.reload();await o.click('button:has-text("New technician invite")');await o.waitForSelector('code');const inv=(await o.textContent('code')).trim();step('invite link '+inv);
+ await o.goto(B+'/business/team');await o.click('button:has-text("New technician invite")');await o.waitForSelector('code');const inv=(await o.textContent('code')).trim();step('invite link '+inv);
  // technician
  const t=await user(b,'tech@test.local','Tom Tech',true);await t.goto(inv);await t.waitForURL(/join\/pro\?invite/);
  await t.fill('input[name=name]','Tom Tech');await avatar(t);await t.check('input[name=svc_faucet-replacement]');await t.check('input[name=agree]');await t.click('button:has-text("Create my profile")');await t.waitForURL(/account/);if(sql("select count(*) from company_invites where opened_at is not null and used_by is not null")!=='1')throw new Error('invite stage "signed in with the link" not recorded');step('technician joined through invite (the office sees: signed in with the link → joined)');
@@ -67,17 +71,22 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  // the order itself, opened again later (not only right after sending), says the office picks the technician
  await c.goto(c.url().split('?')[0]);if(!(await c.content()).includes('The office will assign a technician'))throw new Error('no pending assignment shown');step('client requested a visit, waits for assignment');
  // office assigns
- await o.goto(B+'/business');await o.selectOption('select[name=pro]',{label:'Tom Tech'});await o.fill('input[name=time]','2030-03-04T10:00');await o.click('button:has-text("Save")');await o.waitForTimeout(800);
+ const tomId=sql("select id from pros where display_name='Tom Tech'");
+ {await o.goto(B+'/business');const af=o.locator('details.bd-change').first();await af.locator('summary').click();await af.locator('select[name=pro]').selectOption(tomId);await af.locator('input[name=time]').fill('2030-03-04T10:00');await af.locator('button:has-text("Save")').click();await o.waitForTimeout(800);}
  await c.reload();const ct=await c.content();if(!ct.includes('Tom Tech')||!ct.includes('assigned by the office'))throw new Error('assigned tech not visible to client');step('office assigned Tom → client sees him + notification');
  await c.screenshot({path:D+'e_client.png',fullPage:true});
  // day board: second visit request assigned for today, then moved through statuses from the board
  await c.goto(B+'/company/peninsula-pipe-co');await c.click('text=Request a visit');await c.fill('input[name=address]','200 Elm St, San Carlos');await c.click('button:has-text("Request a visit")');await c.waitForURL(/orders\/[0-9a-f-]{36}/);await c.goto(B+'/account');
- // 23:00 today, or tomorrow when the run starts late in the evening (the office can only pick a time in the future)
+ // 23:00 today, or 00:30 tomorrow when the run starts late in the evening (the office can only pick a time in the future,
+ // and "On the way" opens on the visit's day or within 3 hours before it)
  const pd=(ms)=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date(ms));
  const late=Number(new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour:'2-digit',hourCycle:'h23'}).format(new Date()))>=22;
  const today=pd(Date.now()),day=late?pd(Date.now()+864e5):today;
- await o.goto(B+'/business/board');await o.waitForSelector('text=Waiting for a technician (1)');
- await o.selectOption('.formcard select[name=pro]',{label:'Tom Tech'});await o.fill('.formcard input[name=time]',day+'T23:00');await o.click('button:has-text("Assign")');await o.waitForTimeout(900);
+ await o.goto(B+'/business/board');await o.waitForSelector('h2:has-text("Waiting for a technician")');
+ // (found by its id: until a technician confirms, the office sees only the area, not the street)
+ {const eb=sql("select b.id from bookings b join booking_address a on a.booking_id=b.id where a.address like '200 Elm St%' order by b.created_at desc limit 1");
+  const qr=o.locator('.formcard .list:has(a[href="/orders/'+eb+'"])');if((await qr.count())!==1)throw new Error('the waiting visit is not on the board');
+  await qr.locator('select[name=pro]').selectOption(tomId);await qr.locator('input[name=time]').fill(day+(late?'T00:30':'T23:00'));await qr.locator('button:has-text("Save")').click();await o.waitForTimeout(900);}
  if(late)await o.goto(B+'/business/board?day='+day);else await o.reload();const col=o.locator('.bcol:has-text("Tom Tech")');if(!(await col.textContent()).includes('200 Elm St'))throw new Error('job not in Tom column');
  await col.locator('button:has-text("On the way")').click();await o.waitForTimeout(800);await o.reload();
  if(!(await o.locator('.bcol:has-text("Tom Tech")').textContent()).includes('Start'))throw new Error('status not updated on board');
@@ -88,9 +97,11 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   const cv=sql(`select id from conversations where client_id='${cl}' limit 1`)||sql(`with x as (insert into conversations (client_id, pro_id) values ('${cl}','${tom}') returning id) select id from x`);
   const q=sql(`with x as (insert into quotes (conversation_id, pro_id, client_id, service_id, title, total, status) values ('${cv}','${tom}','${cl}','faucet-replacement','Faucet swap',350,'accepted') returning id) select id from x`);
   sql(`select set_config('nf.accepting_quote','${q}',false); insert into bookings (client_id, company_id, service_id, status, chosen_by, price_estimate, quote_id) values ('${cl}','${co}','faucet-replacement','assigning','office',350,'${q}')`);
-  await o.goto(B+'/business/board');const qf=o.locator('.formcard form:has-text("The client picks the time and address")');await qf.waitFor();
+  const qb=sql(`select id from bookings where quote_id='${q}'`);
+  await o.goto(B+'/business/board');const qf=o.locator('.formcard .list:has(a[href="/orders/'+qb+'"])');await qf.waitFor();
+  if(!(await qf.textContent()).includes('The client picks the time and address'))throw new Error('the board does not say the client picks the time');
   if(await qf.locator('input[name=time]').count())throw new Error('board asks for a time the client picks');
-  await qf.locator('select[name=pro]').selectOption({label:'Tom Tech'});await qf.locator('button:has-text("Assign")').click();await o.waitForTimeout(900);await o.reload();
+  await qf.locator('select[name=pro]').selectOption(tomId);await qf.locator('button:has-text("Save")').click();await o.waitForTimeout(900);await o.reload();
   await o.waitForSelector('text=Waiting for the client to pick a time (1)');if(!(await o.locator('.formcard:has-text("Waiting for the client to pick a time")').textContent()).includes('Tom Tech'))throw new Error('waiting job shows no technician');
   if(sql(`select status||'/'||coalesce(starts_at::text,'none') from bookings where quote_id='${q}'`)!=='needs_time/none')throw new Error('quoted job is not waiting for the client');
   sql(`update bookings set status='cancelled' where quote_id='${q}'`);
@@ -127,7 +138,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await c.reload();await c.waitForSelector('text=pick any open time');
  await c.setInputFiles('.composer input[type=file]',IMG('w1'));await c.waitForSelector('input[name=photo_url]',{state:'attached'});await c.fill('textarea[name=body]','This is the faucet.');await c.click('button:has-text("Send")');await c.waitForTimeout(1000);
  await s.reload();await s.waitForSelector('img[alt=Photo]');step('client and pro chatted, photo sent in chat');await c.screenshot({path:D+'e_chat.png',fullPage:true});
- await c.goto(B+'/pro/max-solo?svc=faucet-replacement');await c.click('.slots a >> nth=0');await c.fill('input[name=address]','100 Main St, Redwood City');await c.click('button:has-text("Send booking request")');await c.waitForURL(/orders\/[0-9a-f-]{36}/);await c.goto(B+'/account');step('client booked solo pro for a slot');
+ await c.goto(B+'/pro/max-solo?svc=faucet-replacement');await c.click('.slots a >> nth=0');await c.fill('input[name=address]','100 Main St, Redwood City');await c.click('button:has-text("Send booking request")');await c.waitForURL(/orders\/[0-9a-f-]{36}/);soonVisit(c.url().match(/orders\/([0-9a-f-]{36})/)[1]);await c.goto(B+'/account');step('client booked solo pro for a slot');
  // pro flows job to done
  await s.goto(B+'/account');await s.click('.do-list a:has-text("Visit request")');await s.waitForURL(/orders\/[0-9a-f-]{36}/);const jobUrl=s.url();
  await s.click('button:has-text("Confirm visit")');await s.waitForSelector('button:has-text("On my way")');
@@ -286,7 +297,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.fill('.quoteform .qline >> nth=1 >> input[name=label]','Grohe cartridge 47678000');await s.fill('.quoteform .qline >> nth=1 >> input[name=amount]','120');
  await s.fill('.quoteform textarea[name=includes]','Parts, cleanup, 1-year warranty on labor');await s.click('.quoteform button:has-text("Send quote")');await s.waitForSelector('text=Quote sent.');
  await c.goto(B+'/messages/'+conv);await c.waitForSelector('.quote >> text=$370.00');await c.click('.quote button:has-text("Accept quote")');await c.click('.quote button:has-text("Yes, accept")');await c.waitForURL(/\/orders\/[0-9a-f-]{36}/);const ourl=c.url();
- await c.waitForSelector('text=Price agreed: pick a time');await c.click('.day:not(:disabled) >> nth=0');await c.click('.daypick .tbtn label >> nth=0');await c.fill('input[name=address]','200 Elm St, San Carlos');await c.click('button:has-text("Send time to the pro")');await c.waitForSelector('text=Waiting for the pro to confirm the visit');
+ await c.waitForSelector('text=Price agreed: pick a time');await c.click('.day:not(:disabled) >> nth=0');await c.click('.daypick .tbtn label >> nth=0');await c.fill('input[name=address]','200 Elm St, San Carlos');await c.click('button:has-text("Send time to the pro")');await c.waitForSelector('text=Waiting for the pro to confirm the visit');soonVisit(ourl.match(/orders\/([0-9a-f-]{36})/)[1]);
  await s.goto(ourl);await s.click('button:has-text("Confirm visit")');await s.waitForSelector('button.big-step:has-text("On my way")');
  for(const [l,n] of [['On my way','button.big-step:has-text("Start work")'],['Start work','button.big-step:has-text("Job done")'],['Job done','text=Waiting for the client to confirm']]){await jobStep(s,l,n)}
  await s.waitForSelector('text=Waiting for the client to confirm');
@@ -329,7 +340,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  step('client shared a project with photos → Max confirmed it was his job → it shows in the feed and on his page');
  await c.goto(B+'/callback?pro=max');await c.fill('input[name=phone]','(650) 555-0177');await c.fill('textarea[name=problem]','Water heater leaks from the bottom.');await c.click('form.formcard button.btn');await c.waitForURL(/\/messages\/.*sent=callback/);
  if(!sql("select body from messages where body like '%Call-back request%'").includes('555-0177'))throw new Error('callback not in chat');
- await o.goto(B+'/business');await o.click('summary:has-text("Add a technician")');await o.fill('details input[name=name]','Joe Prefill');await o.selectOption('details select[name=trade]','electrical');await o.fill('details input[name=area]','San Carlos');await o.click('button:has-text("Create the invite link")');await o.waitForTimeout(1000);
+ await o.goto(B+'/business/team');await o.click('summary:has-text("Add a technician")');await o.fill('details input[name=name]','Joe Prefill');await o.selectOption('details select[name=trade]','electrical');await o.fill('details input[name=area]','San Carlos');await o.click('button:has-text("Create the invite link")');await o.waitForTimeout(1000);
  if(sql("select prefill->>'name' from company_invites where prefill->>'name' is not null")!=='Joe Prefill')throw new Error('prefilled invite missing');
  await o.waitForSelector('.card:has-text("Joe Prefill") a[href^="sms:"]');
  step('client asked Max for a call back (phone + time in the chat); the office added a technician with a prefilled profile and an SMS/email link');
@@ -1154,12 +1165,13 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  // a technician leaves: the office removes Tom → office access closes, his open company visit goes back to the office, Anna is told
  {const tid=sql("select id from pros where display_name='Tom Tech'"),cid=sql("select id from companies where name='Peninsula Pipe Co'"),aid=sql("select id from profiles where full_name='Anna Client'");
   const ob=sql("insert into bookings (client_id, company_id, pro_id, status, chosen_by, starts_at, address) values ('"+aid+"','"+cid+"','"+tid+"','confirmed','client',now()+interval '9 days','12 Leave St') returning id").split('\n')[0];
-  await o.goto(B+'/business#team');const row=o.locator('#team ~ .list .card:has-text("Tom Tech")');await row.locator('.rm-member summary').click();await row.locator('button:has-text("Remove from team")').click();
+  await o.goto(B+'/business/team');const row=o.locator('#team ~ .list .card:has-text("Tom Tech")');await row.locator('.rm-member summary').click();await row.locator('button:has-text("Remove from team")').click();
   await o.waitForSelector('text=Their office access is closed');
   if(sql("select count(*) from company_members where profile_id='"+tid+"'")!=='0'||sql("select company_id is null from pros where id='"+tid+"'")!=='t')throw new Error('Tom still on the team');
   if(sql("select status||'|'||(pro_id is null) from bookings where id='"+ob+"'")!=='assigning|true')throw new Error('open visit not back to the office');
   if(sql("select count(*) from notifications where user_id='"+aid+"' and body like 'Your technician is no longer with Peninsula Pipe Co%'")!=='1')throw new Error('client not told');
   // back in Open jobs (found by its id), and until a technician confirms it again the office sees only the area
+  await o.goto(B+'/business');
   {const card=o.locator('#jobs ~ .list .card:has(input[name=id][value="'+ob+'"])');if(!(await card.count()))throw new Error('visit not in Open jobs');
    if((await o.textContent('main')).includes('12 Leave St'))throw new Error('the street shows before a technician confirms again');
    if(!(await card.textContent()).includes('area: the exact address once the visit is confirmed'))throw new Error('no area note on the waiting visit');

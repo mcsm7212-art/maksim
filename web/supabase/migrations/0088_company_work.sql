@@ -79,7 +79,10 @@ grant execute on function public.cant_make_it(uuid, text) to authenticated;
 
 -- The client of a company visit asks the office for another technician, before the visit is under way. The office
 -- hears it; its next pick of a technician for the visit applies at once (office_assign).
-create or replace function public.ask_other_tech(b_id uuid, note text) returns void
+-- seen_pro: the technician the client's page showed. The office may have changed it meanwhile: the ask would then be
+-- about a technician the client never saw, and it lets the office's next pick apply at once.
+drop function if exists public.ask_other_tech(uuid, text);
+create or replace function public.ask_other_tech(b_id uuid, note text, seen_pro uuid default null) returns void
 language plpgsql security definer set search_path = public as $$
 declare b public.bookings; words text := left(btrim(coalesce(note, '')), 500); who text;
 begin
@@ -88,6 +91,9 @@ begin
     raise exception 'not allowed';
   end if;
   if b.pro_id is null then raise exception 'no technician yet: the office has not assigned one'; end if;
+  if seen_pro is not null and b.pro_id is distinct from seen_pro then
+    raise exception 'technician changed: the office gave the visit to another technician';
+  end if;
   if b.status not in ('needs_time', 'requested', 'confirmed') then raise exception 'step changed: the job is now %', b.status; end if;
   if exists (select 1 from public.office_requests r where r.booking_id = b_id and r.kind = 'other_tech' and r.closed_at is null) then
     return;
@@ -100,20 +106,25 @@ begin
     from public.company_members m where m.company_id = b.company_id and m.role in ('owner', 'manager');
 end;
 $$;
-revoke execute on function public.ask_other_tech(uuid, text) from public, anon;
-grant execute on function public.ask_other_tech(uuid, text) to authenticated;
+revoke execute on function public.ask_other_tech(uuid, text, uuid) from public, anon;
+grant execute on function public.ask_other_tech(uuid, text, uuid) to authenticated;
 
 -- The office settles a request without changing the visit (it talked to the technician, or keeps the technician the
 -- client chose): the one who asked hears it.
 create or replace function public.close_office_request(req uuid) returns void
 language plpgsql security definer set search_path = public as $$
-declare r public.office_requests; b public.bookings; co text;
+declare r public.office_requests; b public.bookings; co text; bid uuid; cid uuid;
 begin
+  select booking_id, company_id into bid, cid from public.office_requests where id = req;
+  if bid is null or auth.uid() is null or not public.is_company_staff(cid) then raise exception 'not allowed'; end if;
+  -- The visit's row first, then the request's: the order office_assign and the request triggers take them in. Another
+  -- office user giving the visit to someone else at this moment finishes first and settles the request (this then
+  -- changes nothing), or waits for this and sees no open ask (its pick is then a proposal to the client). Without it
+  -- both went through: the client heard "kept your technician" and "your technician changed" at once.
+  select * into b from public.bookings where id = bid for update;
   select * into r from public.office_requests where id = req for update;
-  if r.id is null or auth.uid() is null or not public.is_company_staff(r.company_id) then raise exception 'not allowed'; end if;
   if r.closed_at is not null then return; end if;
   update public.office_requests set closed_at = now(), closed_by = auth.uid() where id = req;
-  select * into b from public.bookings where id = r.booking_id;
   select coalesce(name, 'The office') into co from public.companies where id = r.company_id;
   if r.kind = 'cant_make' and b.pro_id = r.author_id and b.status not in ('done', 'cancelled') then
     perform public.notify(r.author_id, case when b.starts_at is null then format('%s keeps you on the job.', co)
@@ -128,14 +139,16 @@ grant execute on function public.close_office_request(uuid) to authenticated;
 
 -- 2. ----------------------------------------------------------------------------------------------------------------
 -- A request is settled by what the office does with the visit: another technician, a cancel, or the work going ahead
--- (on the way, started, done) settles both kinds; a new time settles "can't make it".
+-- (on the way, started, done) settles both kinds; a new time from the office settles "can't make it" (one the client
+-- moves or picks does not: the technician's problem is still open, and the office hears the move anyway).
 create or replace function public.office_requests_settle() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   if new.pro_id is distinct from old.pro_id
      or (new.status is distinct from old.status and new.status in ('on_the_way', 'in_progress', 'done', 'cancelled')) then
     update public.office_requests set closed_at = now(), closed_by = auth.uid() where booking_id = new.id and closed_at is null;
-  elsif new.starts_at is distinct from old.starts_at then
+  elsif new.starts_at is distinct from old.starts_at and auth.uid() is not null and new.company_id is not null
+        and auth.uid() is distinct from new.client_id and public.is_company_staff(new.company_id) then
     update public.office_requests set closed_at = now(), closed_by = auth.uid() where booking_id = new.id and kind = 'cant_make' and closed_at is null;
   end if;
   return null;
@@ -574,6 +587,10 @@ begin
               and not exists (select 1 from public.booking_events e where e.booking_id = b.id and e.type = 'late_start'
                                 and (e.payload->>'for')::timestamptz = b.starts_at)
             for update of b skip locked loop
+    -- checked again with the visit held (as the reminders above): an upkeep run at the same moment may have sent it
+    -- after this run's list was made
+    continue when exists (select 1 from public.booking_events e where e.booking_id = r.id and e.type = 'late_start'
+                            and (e.payload->>'for')::timestamptz = r.starts_at);
     insert into public.booking_events (booking_id, actor_id, type, payload) values (r.id, null, 'late_start', jsonb_build_object('for', r.starts_at));
     perform public.notify(m.profile_id, format('%s has not set off for the visit at %s.', coalesce(public.public_name(r.pro_id), 'The technician'), public.pacific_stamp(r.starts_at)), '/business/board')
       from public.company_members m where m.company_id = r.company_id and m.role in ('owner', 'manager') and m.profile_id is distinct from r.pro_id;
@@ -596,12 +613,13 @@ $$;
 
 -- 10. Invite links keep who made them (the office sees it), and the link page names the company and who invites
 -- before the person signs in: only for the link's own code, with the company's name, the first name of who made it,
--- the role and whether the link still works.
+-- the role, whether the link still works and whether the office filled in the technician's profile (not what it holds).
 alter table public.company_invites alter column created_by set default auth.uid();
 create or replace function public.invite_preview(invite_code text) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('company', c.name, 'inviter', nullif(split_part(coalesce(nullif(public.public_name(i.created_by), 'NovaFides member'), ''), ' ', 1), ''),
-           'role', i.role, 'state', case when i.used_by is not null then 'used' when i.expires_at <= now() then 'expired' else 'valid' end)
+           'role', i.role, 'state', case when i.used_by is not null then 'used' when i.expires_at <= now() then 'expired' else 'valid' end,
+           'prepared', coalesce(length(btrim(i.prefill->>'name')), 0) >= 3)
     from public.company_invites i join public.companies c on c.id = i.company_id
    where i.code = invite_code;
 $$;
@@ -611,11 +629,33 @@ grant execute on function public.invite_preview(text) to anon, authenticated;
 -- 11. The visit's history for its office: each step with who made it (the client, a technician, the office or the
 -- site itself), so the office sees who assigned the technician, who moved the time and who marked the job done. Only the
 -- company's owner and managers; names as the site shows them anywhere else.
+-- The role is kept with each step when it is made (booking_events.actor_role): a technician made manager later, or one
+-- who left the team, still shows as the technician for the steps they made then. Older steps take today's role.
+alter table public.booking_events add column if not exists actor_role text;
+create or replace function public.booking_events_role() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare b public.bookings;
+begin
+  new.actor_role := null; -- never what the insert says: worked out here
+  if new.actor_id is null then return new; end if;
+  select * into b from public.bookings where id = new.booking_id;
+  if b.company_id is null then return new; end if;
+  new.actor_role := case when new.actor_id = b.client_id then 'client'
+    -- a technician leaving the team on their own: their team row is gone by the time their visits are given back
+    when new.type = 'tech_left' and new.actor_id::text = new.payload->>'from' then 'technician'
+    else coalesce((select case when m.role = 'technician' then 'technician' else 'office' end from public.company_members m
+                    where m.company_id = b.company_id and m.profile_id = new.actor_id), 'other') end;
+  return new;
+end;
+$$;
+revoke execute on function public.booking_events_role() from public, anon, authenticated;
+drop trigger if exists booking_events_role on public.booking_events;
+create trigger booking_events_role before insert on public.booking_events for each row execute function public.booking_events_role();
 create or replace function public.visit_history(b_id uuid) returns table (type text, created_at timestamptz, payload jsonb, actor text, actor_role text)
 language sql stable security definer set search_path = public as $$
   select e.type, e.created_at, e.payload,
          case when e.actor_id is not null then public.public_name(e.actor_id) end,
-         case when e.actor_id is null then 'site' when e.actor_id = b.client_id then 'client'
+         case when e.actor_id is null then 'site' when e.actor_role is not null then e.actor_role when e.actor_id = b.client_id then 'client'
               else coalesce((select case when m.role = 'technician' then 'technician' else 'office' end from public.company_members m
                               where m.company_id = b.company_id and m.profile_id = e.actor_id), 'other') end
     from public.bookings b join public.booking_events e on e.booking_id = b.id

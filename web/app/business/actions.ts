@@ -6,7 +6,7 @@ import { TEAM_WAITS } from '@/lib/invites';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
-import { atPacific } from '@/lib/time';
+import { atPacific, pacificParts } from '@/lib/time';
 import { safePath } from '@/lib/safe-path';
 
 // datetime-local value "2026-11-16T14:00" is Bay Area wall-clock time
@@ -39,9 +39,15 @@ async function need() { const me = await getMe(); if (!me) redirect('/login?next
 export async function assign(f: FormData) {
   const sb = await need();
   const t = s(f, 'time');
+  const back0 = safePath(s(f, 'back'), '/business'); const to0 = back0.startsWith('/business') ? back0 : '/business';
+  // A wall-clock time the spring clock change skips (2:30 AM that Sunday) does not exist: say so, never move it quietly.
+  const iso = t ? fromLocal(t) : null;
+  if (t && (!iso || (() => { const p = pacificParts(new Date(iso)); const m = t.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/)!;
+    return p.y !== +m[1] || p.m !== +m[2] || p.d !== +m[3] || p.h !== +m[4] || p.min !== +m[5]; })()))
+    redirect(`${to0}${to0.includes('?') ? '&' : '?'}error=${encodeURIComponent('That time does not exist: the clocks move forward then. Pick another time.')}${to0 === '/business' ? '#jobs' : ''}`);
   // The visit time the office saw: keeping it confirms the client's request only if the client has not moved it since.
   // The technician the page showed ('' for none) too: a save from a page that is out of date changes nothing.
-  const { error } = await sb.rpc('office_assign', { b_id: s(f, 'id'), new_pro: s(f, 'pro'), new_start: t ? fromLocal(t) : null, seen_start: s(f, 'seen') || null,
+  const { error } = await sb.rpc('office_assign', { b_id: s(f, 'id'), new_pro: s(f, 'pro'), new_start: iso, seen_start: s(f, 'seen') || null,
     seen_pro: f.has('shown') ? s(f, 'shown') : null });
   // The day board sends its own address back, so an error shows where the office pressed Save.
   const back = safePath(s(f, 'back'), '/business');
@@ -54,10 +60,10 @@ async function createInvite(f: FormData, role: 'technician' | 'manager') {
   const sb = await need();
   // A manager invite works only for the one email the owner names (office access is a lot of trust).
   const email = role === 'manager' ? s(f, 'email').trim().toLowerCase().slice(0, 120) : null;
-  if (role === 'manager' && !EMAIL.test(email ?? '')) redirect('/business?error=' + encodeURIComponent('Enter the email the new manager signs in with.') + '#team');
+  if (role === 'manager' && !EMAIL.test(email ?? '')) redirect('/business/team?error=' + encodeURIComponent('Enter the email the new manager signs in with.'));
   const { error } = await sb.from('company_invites').insert({ company_id: s(f, 'company'), role, email });
-  if (error) redirect('/business?error=' + encodeURIComponent(role === 'manager' ? 'Only the owner can invite a manager.' : await techInviteError(sb, s(f, 'company'))) + '#team');
-  revalidatePath('/business');
+  if (error) redirect('/business/team?error=' + encodeURIComponent(role === 'manager' ? 'Only the owner can invite a manager.' : await techInviteError(sb, s(f, 'company'))));
+  revalidatePath('/business'); revalidatePath('/business/team');
 }
 // Technicians join only once NovaFides has checked the company's CSLB license (the database refuses the link before).
 async function techInviteError(sb: Awaited<ReturnType<typeof supabaseServer>>, company: string) {
@@ -72,9 +78,9 @@ export async function answerManager(f: FormData) {
   const sb = await need();
   const yes = s(f, 'answer') === 'yes';
   const { error } = await sb.rpc('answer_manager', { invite_code: s(f, 'code'), yes });
-  if (error) redirect('/business?error=' + encodeURIComponent(/another office/.test(error.message) ? 'This person already works in another company office, so they cannot be your manager. Decline the request.' : 'Could not save the answer. Reload the page and try again.') + '#team');
-  revalidatePath('/business');
-  redirect(`/business?manager=${yes ? 'yes' : 'no'}#team`);
+  if (error) redirect('/business/team?error=' + encodeURIComponent(/another office/.test(error.message) ? 'This person already works in another company office, so they cannot be your manager. Decline the request.' : 'Could not save the answer. Reload the page and try again.'));
+  revalidatePath('/business'); revalidatePath('/business/team');
+  redirect(`/business/team?manager=${yes ? 'yes' : 'no'}`);
 }
 
 // The office fills in a technician's profile; the technician gets a link, checks it, adds a photo and joins.
@@ -82,23 +88,23 @@ export async function addTechnician(f: FormData) {
   const sb = await need();
   const trade = ['plumbing', 'electrical', 'handyman', 'construction'].includes(s(f, 'trade')) ? s(f, 'trade') : 'plumbing';
   const prefill = { name: s(f, 'name').trim().slice(0, 60), trade, area: s(f, 'area').trim().slice(0, 60), years: Math.max(0, Math.min(60, Number(s(f, 'years')) || 0)) };
-  if (prefill.name.length < 3) redirect('/business?error=' + encodeURIComponent('Enter the technician’s name.'));
-  if (nonLatin(prefill.name + ' ' + prefill.area)) redirect('/business?error=' + encodeURIComponent(ENGLISH_ONLY));
+  if (prefill.name.length < 3) redirect('/business/team?error=' + encodeURIComponent('Enter the technician’s name.'));
+  if (nonLatin(prefill.name + ' ' + prefill.area)) redirect('/business/team?error=' + encodeURIComponent(ENGLISH_ONLY));
   // The technician's name is a person's name: it never says "licensed" (the company's checked license shows instead).
-  if (oddLetters(prefill.name)) redirect('/business?error=' + encodeURIComponent(LETTERS_ERROR) + '#team');
-  if (claimsLicense(prefill.name)) redirect('/business?error=' + encodeURIComponent(NAME_CLAIM_ERROR) + '#team');
+  if (oddLetters(prefill.name)) redirect('/business/team?error=' + encodeURIComponent(LETTERS_ERROR));
+  if (claimsLicense(prefill.name)) redirect('/business/team?error=' + encodeURIComponent(NAME_CLAIM_ERROR));
   const { error } = await sb.from('company_invites').insert({ company_id: s(f, 'company'), role: 'technician', prefill });
-  if (error) redirect('/business?error=' + encodeURIComponent(await techInviteError(sb, s(f, 'company'))) + '#team');
-  revalidatePath('/business');
+  if (error) redirect('/business/team?error=' + encodeURIComponent(await techInviteError(sb, s(f, 'company'))));
+  revalidatePath('/business'); revalidatePath('/business/team');
 }
 
 // Remove someone from the team: office access closes at once, their open visits come back to Open jobs.
 export async function removeMember(f: FormData) {
   const sb = await need();
   const { error } = await sb.rpc('company_remove_member', { cid: s(f, 'company'), member: s(f, 'member') });
-  if (error) redirect(`/business?error=${encodeURIComponent(error.message)}`);
-  revalidatePath('/business'); revalidatePath('/business/board');
-  redirect('/business?removed=1#team');
+  if (error) redirect(`/business/team?error=${encodeURIComponent(error.message)}`);
+  revalidatePath('/business'); revalidatePath('/business/team'); revalidatePath('/business/board');
+  redirect('/business/team?removed=1');
 }
 
 // A manager leaves the company office (a manager may have no pro profile, so this lives in the office).
@@ -107,8 +113,8 @@ export async function leaveOffice(f: FormData) {
   if (!me) redirect('/login?next=/business');
   const sb = await supabaseServer();
   const { error } = await sb.rpc('company_remove_member', { cid: s(f, 'company'), member: me.id });
-  if (error) redirect('/business?error=' + encodeURIComponent('Could not leave the company. Reload the page and try again.') + '#team');
-  revalidatePath('/account'); revalidatePath('/business');
+  if (error) redirect('/business/team?error=' + encodeURIComponent('Could not leave the company. Reload the page and try again.'));
+  revalidatePath('/account'); revalidatePath('/business'); revalidatePath('/business/team');
   redirect('/account?left=office');
 }
 
@@ -119,7 +125,7 @@ export async function leaveTeam(f: FormData) {
   const sb = await supabaseServer();
   const { error } = await sb.rpc('company_remove_member', { cid: s(f, 'company'), member: me.id });
   if (error) redirect(`/account/profile?error=${encodeURIComponent(error.message)}`);
-  revalidatePath('/account'); revalidatePath('/business');
+  revalidatePath('/account'); revalidatePath('/business'); revalidatePath('/business/team');
   redirect('/account/profile?left=1');
 }
 
@@ -127,8 +133,8 @@ export async function leaveTeam(f: FormData) {
 export async function cancelInvite(f: FormData) {
   const sb = await need();
   const { data, error } = await sb.from('company_invites').delete().eq('code', s(f, 'code')).is('used_by', null).select('code');
-  if (error || !data?.length) redirect('/business?error=' + encodeURIComponent('Could not cancel the link. Reload the page and try again.') + '#team');
-  revalidatePath('/business');
+  if (error || !data?.length) redirect('/business/team?error=' + encodeURIComponent('Could not cancel the link. Reload the page and try again.'));
+  revalidatePath('/business'); revalidatePath('/business/team');
 }
 
 // The office's phone for its own technicians ("Call the office" on their Today screen). Only the team reads it.
@@ -141,6 +147,6 @@ export async function saveOfficePhone(_p: { error?: string; ok?: string } | unde
     ? await sb.from('company_private').upsert({ company_id: company, office_phone: phone, updated_at: new Date().toISOString() })
     : await sb.from('company_private').delete().eq('company_id', company);
   if (error) return { error: 'Could not save. Please try again.' };
-  revalidatePath('/business'); revalidatePath('/account');
+  revalidatePath('/business'); revalidatePath('/business/team'); revalidatePath('/account');
   return { ok: phone ? 'Saved: your technicians see “Call the office” now.' : 'Removed: your technicians no longer see an office phone.' };
 }

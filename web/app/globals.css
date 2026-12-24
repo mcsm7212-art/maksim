@@ -304,6 +304,7 @@ footer.ft{border-top:1px solid var(--line);margin-top:40px;padding-block:28px 40
 /* app additions */
 .wrap{min-height:60vh}
 .formcard{padding:22px;display:flex;flex-direction:column;gap:14px}
+details.formcard:not([open]){gap:0}
 .row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 @media (max-width:620px){.row2{grid-template-columns:minmax(0,1fr)}}
 .err{color:#FFB4A6;font-size:14px}
@@ -2450,7 +2451,7 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 .office-bar .chips{flex-wrap:wrap}
 .office-now{margin:0 0 18px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .office-now-list{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 14px}
-.office-now-list a{font-weight:600;font-size:14.5px}
+.office-now-list a{font-weight:600;font-size:14.5px;display:inline-block;padding-block:3px}
 .office-now-list a.hot{color:var(--warn)}
 [data-theme="light"] .office-now-list a.hot,[data-theme="light"] .late-t{color:#8A5000}
 .office-ask{border-color:rgba(240,160,75,.45)}
@@ -2459,11 +2460,13 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 .assign-form{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-start}
 .assign-form>.f{flex:1 1 220px;min-width:0}
 .assign-form .btn{flex:none;align-self:flex-end}
+/* a phone: each field on its own line and Save under them (not squeezed beside the time and its quick times) */
+@media (max-width:480px){.assign-form>.f{flex-basis:100%}.assign-form .btn{align-self:flex-start}}
 .assign-slots{flex-wrap:wrap;margin-top:6px}
 .assign-slots .chip{padding:6px 10px;font-size:13px}
 .assign-warn{flex-basis:100%}
 .rev-low{border-color:rgba(229,96,77,.5)}
-.inv-gone{opacity:.8;border-style:dashed}
+.inv-gone{border-style:dashed}
 .more-box>summary{list-style:none;cursor:pointer;display:inline-flex}
 .more-box>summary::-webkit-details-marker{display:none}
 .roles-memo li{margin:4px 0}
@@ -2478,7 +2481,11 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 .bjob{padding:12px;display:flex;flex-direction:column;gap:4px;min-width:0}
 .bjob-top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .bjob .assign-form{margin-top:8px}
-.bd-change>summary{cursor:pointer;margin-top:4px}
+/* tap targets of at least 24 px, without moving the text around them */
+.bjob > a{min-height:24px;padding-block:2px}
+.bcol-head a,.eyebrow a{display:inline-block;padding-block:4px;margin-block:-4px}
+.bd-change>summary{cursor:pointer;margin-top:4px;min-height:24px;padding-block:3px}
+.job-card h3 a,.rev-meta a{display:inline-block;padding-block:3px}
 .week{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:12px;align-items:start}
 .wday{padding:12px;display:flex;flex-direction:column;gap:6px;min-width:0}
 .wday .h3{font-size:16px}
