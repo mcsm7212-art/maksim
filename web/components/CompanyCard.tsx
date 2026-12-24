@@ -8,13 +8,17 @@ import type { Company } from '@/lib/types';
 
 /**
  * A company in a list of pros: one line for the whole team, next to independent pros. It says who it is, its license, its
- * team's rating, when somebody is free and the lowest price a technician set; the technicians themselves are on its page.
+ * team's rating, and the offer of one technician (who is meant is said: the nearest, the first free or the cheapest):
+ * how far, when free, at what price. The technicians themselves are on its page.
  */
-export default async function CompanyCard({ co, techs, rating, reviewCount, counted, serviceId, price, minJob, next, busyUnknown, open = true, online, urgent, saved, reasons }: {
-  co: Company; /** technicians who fit the search */ techs: number; rating: number | null; reviewCount: number; counted?: number; serviceId?: string | null; price: number | null; /** the smallest job of the one with that price */ minJob?: number | null;
+const LEAD = { near: 'Nearest technician: {what}', soon: 'First free technician: {what}', price: 'Technician with the lowest price: {what}' };
+export default async function CompanyCard({ co, techs, rating, reviewCount, counted, serviceId, price, minJob, lead, d, next, busyUnknown, open = true, online, urgent, saved, reasons }: {
+  co: Company; /** technicians who fit the search */ techs: number; rating: number | null; reviewCount: number; counted?: number; serviceId?: string | null; /** this technician's own price */ price: number | null; /** their smallest job */ minJob?: number | null;
+  /** which technician the distance, the time and the price belong to; null: the only one */ lead?: 'near' | 'soon' | 'price' | null; /** miles to them */ d?: number | null;
   next?: string | null; busyUnknown?: boolean; /** somebody takes jobs now */ open?: boolean; online?: boolean; urgent?: boolean; saved?: boolean; reasons?: string[];
 }) {
   const lang = await getLang(); const tr = makeT(lang); const svc = serviceId ? serviceById(serviceId) : undefined;
+  const when = next ? tr('Free {when}', { when: slotLabel(next, tr).join(' ') }) : tr(busyUnknown ? 'Open times could not be checked: ask the office' : 'No open time this week: ask for a time');
   return (
     <div className="card pc pc-co" style={{ ['--acc' as string]: co.accent }}>
       <span className="fig">{co.logoUrl ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={co.logoUrl} alt="" className="pc-logo" loading="lazy" />
@@ -29,12 +33,12 @@ export default async function CompanyCard({ co, techs, rating, reviewCount, coun
           {showStars({ rating, reviewCount, counted }) ? <span className="badge cu">★ {rating!.toFixed(1)} · {reviewCount}</span> : <span className="badge n">{reviewCount > 0 ? tr(reviewCount > 1 ? '{n} reviews' : '{n} review', { n: reviewCount }) : tr('New')}</span>}
           {saved && <span className="badge cu">♥ {tr('My pro')}</span>}
         </span>
-        {open && techs > 0 && <span className={`pc-next xs${next ? '' : ' mu'}`}>📅 {next ? tr('Free {when}', { when: slotLabel(next, tr).join(' ') }) : tr(busyUnknown ? 'Open times could not be checked: ask the office' : 'No open time this week: ask for a time')}</span>}
+        {open && techs > 0 && <span className={`pc-next xs${next ? '' : ' mu'}`}>📅 {lead ? tr(LEAD[lead], { what: [d == null ? '' : d < 1 ? tr('<1 mi') : nForm(d, lang, FORMS.miles), when.charAt(0).toLocaleLowerCase(lang) + when.slice(1)].filter(Boolean).join(' · ') }) : when}</span>}
         {reasons && reasons.length > 0 && <span className="why xs">{reasons.map((r) => <span key={r}>{r}</span>)}</span>}
       </span>
       <span className="side">
         {price == null ? <span className="mu sm">{tr('Price on request')}</span>
-          : <span className="pc-price"><span className="mu sm">{tr('from')}</span> <span className="price">{usd(price)}</span>{svc && <> <span className="mu xs">{tr('technician’s own price')}</span></>}</span>}
+          : <span className="pc-price">{!svc && <span className="mu sm">{tr('from')} </span>}<span className="price">{usd(price)}</span>{svc && <> <span className="mu xs">{tr(lead ? 'this technician’s own price' : 'technician’s own price')}</span></>}</span>}
         {minJob != null && minJob > (price ?? 0) && <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(minJob) })}</span>}
       </span>
     </div>

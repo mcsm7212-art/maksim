@@ -74,6 +74,11 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
     if (to === q) setMine(null);
     router.replace(`${path}?${to}`, { scroll: false });
   };
+  // The switch and the four orders are links: they work before the page's script has loaded, and in a new tab too.
+  const to = (patch: Partial<Pick>) => ({ href: `${path}?${address({ ...now, ...patch })}`, onClick: (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault(); go(patch);
+  } });
   // One day at a time: Today, Tomorrow and Weekend replace each other (the page keeps only one).
   const toggle = (f: string) => {
     const s = new Set(now.f);
@@ -84,10 +89,7 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
   const kind = now.f.find(isKind) ?? 'all'; const kindOnly = now.f.filter(isKind); const fs = now.f.filter((f) => !isKind(f));
   // On a wide screen the place is asked in the search box above; this line shows there only after a tap on "Nearest".
   useEffect(() => { if (nearAsked) whereRef.current?.focus(); }, [nearAsked]);
-  const pickSort = (k: string) => {
-    if (k === 'near' && !place) { setNearAsked(true); whereRef.current?.focus(); return; }
-    go({ sort: k });
-  };
+  const byOrder = (k: string) => { const a = to({ sort: k }); return k !== 'near' || place ? a : { ...a, onClick: (e: MouseEvent<HTMLAnchorElement>) => { e.preventDefault(); setNearAsked(true); whereRef.current?.focus(); } }; };
   const askPlace: Pick = nearAsked ? { ...now, sort: 'near' } : now;
   const goPlace = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault(); const v = whereRef.current?.value.trim().slice(0, 40) ?? ''; if (!v) { whereRef.current?.focus(); return; }
@@ -122,7 +124,9 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
       </form>}
       {/* Whom to show: the same people, a company as one line for its whole team. */}
       {(kinds.all > 1 || kind !== 'all') && <div className="seg sctl-kind" role="group" aria-label={t('Whom to show')}>
-        {KINDS.map(([k, v, n]) => <button type="button" key={k} aria-pressed={kind === k} disabled={kind !== k && k !== 'all' && n === 0} onClick={() => go({ f: [...fs, ...(k === 'all' ? [] : [k])] })}>{t(v)}{!mine && <span className="cnt">{n}</span>}</button>)}
+        {KINDS.map(([k, v, n]) => { const inside = <>{t(v)}{!mine && <span className="cnt">{n}</span>}</>;
+          return kind !== k && k !== 'all' && n === 0 ? <span key={k} className="off" aria-disabled="true">{inside}</span>
+            : <a key={k} aria-current={kind === k ? 'true' : undefined} {...to({ f: [...fs, ...(k === 'all' ? [] : [k])] })}>{inside}</a>; })}
       </div>}
       {/* Choices kept from the last visit can hide pros without the visitor knowing why: say so, with a reset. */}
       {restored && <p className="mu xs sctl-restored" role="status">{t('Your sort and filters from last time are on.')} <button type="button" className="linkbtn xs" onClick={() => go({ sort: 'best', f: kindOnly, lang: '', max: '' })}>{t('Reset')}</button></p>}
@@ -130,8 +134,8 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
           stands first in it, so the client sees the answer before the tap. */}
       {!few && <div className="sctl-sort" role="group" aria-label={t('Show first')}>
         <div className="sctl-four">{MAIN_SORTS.map((k) => { const off = k === 'price' && noPrice && now.sort !== 'price';
-          return <button type="button" key={k} className="chip" aria-pressed={now.sort === k} disabled={off} title={off ? t('Nobody here has set a price yet') : undefined} onClick={() => pickSort(k)}>
-            <span>{t(SORT_LABEL[k])}</span>{off ? <small>{t('no prices yet')}</small> : say[k] ? <small>{say[k]}</small> : null}</button>; })}</div>
+          return off ? <span key={k} className="chip off" aria-disabled="true" title={t('Nobody here has set a price yet')}><span>{t(SORT_LABEL[k])}</span><small>{t('no prices yet')}</small></span>
+            : <a key={k} className="chip" aria-current={now.sort === k ? 'true' : undefined} {...byOrder(k)}><span>{t(SORT_LABEL[k])}</span>{say[k] ? <small>{say[k]}</small> : null}</a>; })}</div>
         <select className="inp" value={MAIN_SORTS.includes(now.sort) ? '' : now.sort} onChange={(e) => go({ sort: e.target.value || 'best' })} aria-label={t('More ways to sort')}>
           <option value="">{t('More')}…</option>
           {Object.entries(SORT_LABEL).filter(([k]) => !MAIN_SORTS.includes(k)).map(([k, v]) => <option key={k} value={k}>{t(v)}</option>)}

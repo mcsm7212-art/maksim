@@ -15,13 +15,24 @@ export const CITIES: { name: string; lat: number; lon: number }[] = [
 ];
 /** Lower case without accents: "San José" is found as San Jose. */
 export const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-/** Finds the city named in free text like "Redwood City" or "near San Mateo". */
-export function cityOf(text: string | null | undefined): string | null {
-  const t = fold(text ?? '');
-  if (!t) return null;
-  const hit = [...CITIES].sort((a, b) => b.name.length - a.name.length).find((c) => t.includes(c.name.toLowerCase()));
-  return hit?.name ?? (/\bsf\b/.test(t) ? 'San Francisco' : /\bsj\b/.test(t) ? 'San Jose' : null);
+// The same cities as people write them in Russian ("Сан-Матео", "в Окленде"); the longer names first.
+const RU: [string, string][] = [
+  ['южный сан франциско', 'South San Francisco'], ['саут сан франциско', 'South San Francisco'], ['сан франциско', 'San Francisco'], ['дейли сити', 'Daly City'], ['дэйли сити', 'Daly City'], ['дали сити', 'Daly City'],
+  ['сан бруно', 'San Bruno'], ['милбрей', 'Millbrae'], ['милбрэй', 'Millbrae'], ['миллбрей', 'Millbrae'], ['бурлингейм', 'Burlingame'], ['берлингейм', 'Burlingame'], ['сан матео', 'San Mateo'], ['санматео', 'San Mateo'], ['фостер сити', 'Foster City'],
+  ['белмонт', 'Belmont'], ['бельмонт', 'Belmont'], ['сан карлос', 'San Carlos'], ['редвуд сити', 'Redwood City'], ['редвуд', 'Redwood City'], ['менло парк', 'Menlo Park'], ['пало альто', 'Palo Alto'], ['лос альтос', 'Los Altos'],
+  ['маунтин вью', 'Mountain View'], ['маунтен вью', 'Mountain View'], ['маунтинвью', 'Mountain View'], ['саннивейл', 'Sunnyvale'], ['санивейл', 'Sunnyvale'], ['саннивэйл', 'Sunnyvale'], ['санта клара', 'Santa Clara'], ['купертино', 'Cupertino'],
+  ['сан хосе', 'San Jose'], ['санхосе', 'San Jose'], ['милпитас', 'Milpitas'], ['фримонт', 'Fremont'], ['фремонт', 'Fremont'], ['хейворд', 'Hayward'], ['хэйворд', 'Hayward'], ['окленд', 'Oakland'], ['оклэнд', 'Oakland'], ['хаф мун бей', 'Half Moon Bay'], ['хаф мун бэй', 'Half Moon Bay'],
+];
+/** The Bay Area city named in free text, and the words that name it ("в Сан-Матео" → San Mateo, "сан матео"). */
+export function cityIn(text: string | null | undefined): { name: string; words: string } | null {
+  const t = fold(text ?? '').replace(/[-‐-―]/g, ' ').replace(/\s+/g, ' '); if (!t.trim()) return null;
+  const hit = [...CITIES].sort((a, b) => b.name.length - a.name.length).find((c) => t.includes(c.name.toLowerCase())); if (hit) return { name: hit.name, words: hit.name.toLowerCase() };
+  const short = t.match(/\b(sf|sj)\b/)?.[1]; if (short) return { name: short === 'sf' ? 'San Francisco' : 'San Jose', words: short };
+  if (!/[а-я]/.test(t)) return null;
+  const ru = RU.find(([w]) => ` ${t}`.includes(` ${fold(w)}`)); return ru ? { name: ru[1], words: fold(ru[0]) } : null;
 }
+/** Finds the city named in free text like "Redwood City", "near San Mateo" or "Сан-Хосе". */
+export const cityOf = (text: string | null | undefined): string | null => cityIn(text)?.name ?? null;
 
 // Common Bay Area ZIP codes → the nearest city above (ranges are inclusive).
 const ZIPS: [number, number, string][] = [

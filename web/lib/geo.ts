@@ -1,6 +1,6 @@
 import 'server-only';
 import zipcodes from 'zipcodes';
-import { CITIES, fold } from './areas';
+import { CITIES, cityIn } from './areas';
 
 export type Place = { lat: number; lng: number; name: string };
 const US = (zipcodes as unknown as { states: { abbr: Record<string, string>; full: Record<string, string> } }).states;
@@ -28,7 +28,7 @@ export function placeOf(text: string | null | undefined): Place | null {
   const f = m ? null : t.match(FULL);
   const st = m && m[1].trim().length >= 3 && STATES.has(m[2].toUpperCase()) ? m[2].toUpperCase()
     : f && f[1].trim().length >= 3 ? (US.full[f[2].toUpperCase().replace(/\s+/g, ' ')] ?? 'CA') : 'CA';
-  const known = st !== 'CA' ? undefined : [...CITIES].sort((a, b) => b.name.length - a.name.length).find((c) => fold(t).includes(fold(c.name)));
+  const city = st !== 'CA' ? null : cityIn(t), known = city && CITIES.find((c) => c.name === city.name);
   if (known) return { lat: known.lat, lng: known.lon, name: known.name };
   const name = (m ? m[1] : f && st !== 'CA' ? f[1] : t).replace(/,?\s*(california)\.?$/i, '').trim();
   const hits = name.length >= 3 ? zipcodes.lookupByName(name, st) : [];
