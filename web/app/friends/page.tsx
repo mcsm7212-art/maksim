@@ -63,7 +63,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
     tab === 'friends' ? proHints(incoming.map((f) => f.id)) : new Map(),
   ]);
   // Pros who take no messages from other pros: say that instead of a button that leads nowhere.
-  const noChat = await closedToMe([...friends.map((f) => f.id), ...hIds]);
+  const shut = await closedToMe([...friends.map((f) => f.id), ...hIds]);
   const byTrade = new Map<string, typeof helpers>();
   for (const h of helpers) { const k = label(h.f); byTrade.set(k, [...(byTrade.get(k) ?? []), h]); }
 
@@ -108,7 +108,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
         <section className="fr-side" aria-label={tr('Friends')}>
           <div className="card fr-box">
             <b><Link href="/friends?tab=friends">{tr('Friends')}</Link> <span className="mu sm">({friends.length})</span></b>
-            {friends.slice(0, 8).map((f) => <Person key={f.id} f={f} tr={tr}><ChatButton f={f} closed={noChat.has(f.id)} tr={tr} /></Person>)}
+            {friends.slice(0, 8).map((f) => <Person key={f.id} f={f} tr={tr}><ChatButton f={f} closed={shut.chat.has(f.id)} tr={tr} /></Person>)}
             {!friends.length && <span className="mu sm">{tr('No friends yet.')}</span>}
             <Link className="xs" href="/friends?tab=friends">{tr(friends.length > 8 ? 'All friends' : 'Find and add friends')} →</Link>
           </div>
@@ -133,7 +133,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
         </div>
       </div>}
 
-      {tab === 'friends' && <FriendsTab all={all} invites={invites} noChat={noChat} q={q} search={search!} hints={hints} checked={me.pro.status === 'verified'} chatMode={row?.colleague_chat ?? 'all'} say={sp.say} saved={sp.ok} tr={tr} lang={lang} />}
+      {tab === 'friends' && <FriendsTab all={all} invites={invites} shut={shut} q={q} search={search!} hints={hints} checked={me.pro.status === 'verified'} chatMode={row?.colleague_chat ?? 'all'} say={sp.say} saved={sp.ok} tr={tr} lang={lang} />}
 
       {tab === 'helpers' && <div className="fr-main">
         <div className="card fr-box">
@@ -148,7 +148,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
             {list.map(({ f, note }) => (
               <div key={f.id} className="fr-helper">
                 <Person f={f} tr={tr}>
-                  <MateButtons f={f} closed={noChat.has(f.id)} tr={tr} />
+                  <MateButtons f={f} shut={shut} tr={tr} />
                   <ConfirmStep action={removeHelper} fields={{ id: f.id }} label={tr('Remove')} ask={tr('Remove {name} from this list?', { name: f.name })} note={tr('Your note about them goes too.')} yes={tr('Yes, remove')} className="linkbtn xs mu" />
                 </Person>
                 <form action={saveHelperNote} className="fr-note"><input type="hidden" name="id" value={f.id} /><input className="inp" name="note" defaultValue={note} maxLength={200} placeholder={tr('My note: e.g. good with panels, call after 5pm')} aria-label={tr('My note')} /><button className="btn ghost sm">{tr('Save')}</button>{sp.ok === f.id && <span className="okmsg xs" role="status">✓ {tr('Saved.')}</span>}</form>

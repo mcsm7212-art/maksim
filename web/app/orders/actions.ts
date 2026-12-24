@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { blockedSay } from '@/lib/things';
 import { jobStepError, LINE_KINDS, officeAskError, PROBLEM_KINDS, type QuoteLine } from '@/lib/orders';
 import { parseMoney } from '@/lib/money';
 import { safePath } from '@/lib/safe-path';
@@ -32,7 +33,8 @@ const nice = (m: string) => {
 
 /** Why the database refused a quote, in words for the pro. */
 function quoteError(m: string): string {
-  const deal = dealError(m); if (deal) return deal;
+  const no = dealError(m) ?? blockedSay(m); if (no) return no;
+  if (m.includes('not your client chat')) return 'This is a chat between two pros. A quote goes to a client, in the chat with that client.';
   if (m.includes('total below zero')) return 'The discount is bigger than the total.';
   if (m.includes('needs a permit')) return 'This job needs a permit, so it needs a CSLB license. Without one you can only quote jobs under $1,000 with no permit. Add your license in “Edit profile”.';
   if (m.includes('license needed')) return 'Without a CSLB license you can only quote jobs under $1,000 in total (labor and materials). Lower the total or add your license in “Edit profile”.';

@@ -5,7 +5,7 @@ import Person from '@/app/friends/Person';
 import { getMe } from '@/lib/auth';
 import { FRIEND_SAY } from '@/lib/friend-say';
 import { getT } from '@/lib/i18n';
-import { proOfLink } from '@/lib/social';
+import { friendKinds, proOfLink } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
@@ -17,14 +17,16 @@ export async function generateMetadata({ params }: P): Promise<Metadata> {
   return { title: f ? tr('{name} invites you to NovaFides', { name: f.name }) : tr('Invite link'), robots: { index: false } };
 }
 
-/** "Yes, be friends": a checked pro is a friend at once, a new one on the day of the check (database: accept_pro_link). */
+/** "Yes, be friends": a checked pro is a friend at once, a new one on the day of the check. After one of the two removed
+ *  the other, or declined, the link makes no friends by itself: it sends a request (database: accept_pro_link). */
 async function accept(form: FormData) {
   'use server';
   if (!isLive()) return; const code = String(form.get('code')); const me = await getMe();
   if (!me) redirect(`/login?next=${encodeURIComponent(`/join/by/${code}`)}`);
   const { data, error } = await (await supabaseServer()).rpc('accept_pro_link', { c: code }); const m = error?.message ?? '';
   if (data === 'friends') redirect('/friends?tab=friends&say=friends#fr-say');
-  redirect(`/join/by/${encodeURIComponent(code)}?say=${data === 'waits' ? 'waits' : m.includes('you blocked') ? 'blocked' : m.includes('not taking') ? 'closed' : 'error'}`);
+  redirect(`/join/by/${encodeURIComponent(code)}?say=${data === 'waits' ? 'waits' : data === 'asked' ? 'sent' : m.includes('you blocked') ? 'blocked' : m.includes('not taking') ? 'closed'
+    : m.includes('only checked pros') ? 'checked' : m.includes('friend limit') ? 'limit' : 'error'}`);
 }
 
 /** A colleague's personal link (0098): who invites, what happens next, and one button for each kind of visitor. */
@@ -40,12 +42,14 @@ export default async function JoinBy({ params, searchParams }: P) {
   if (me?.pro) {
     const checked = me.pro.status === 'verified';
     if (me.pro.slug === f.slug) return wrap(tr('This is your own link'), <><p className="mu">{tr('Send it to a colleague who is not on NovaFides yet. You do not need to open it yourself.')}</p><p><Link className="btn" href="/friends?tab=friends#bring">{tr('Back to my friends')}</Link></p></>);
+    const sent = say === 'sent' && (await friendKinds()).get(f.id) === 'outgoing';
     if (f.kind === 'friend') return wrap(tr('You and {name} are friends already', { name: first }), <>{card}<p><Link className="btn" href="/friends?tab=friends">{tr('My pro friends')}</Link></p></>);
     return wrap(tr('{name} invites you to be friends', { name: f.name }), <>{card}
-      {say === 'waits' ? <p className="okmsg" role="status">✓ {tr('Saved. When your profile is checked, you and {name} are friends.', { name: first })} <Link href="/account">{tr('My account')} →</Link></p> : <>
+      {say === 'waits' ? <p className="okmsg" role="status">✓ {tr('Saved. When your profile is checked, you and {name} are friends.', { name: first })} <Link href="/account">{tr('My account')} →</Link></p>
+      : sent ? <p className="okmsg" role="status">✓ {tr(FRIEND_SAY.sent.text)} <Link href="/friends?tab=friends">{tr('My pro friends')} →</Link></p> : <>
         <p className="mu">{tr(checked ? 'Friends see each other’s posts for friends. You can remove a friend any time.' : 'Your profile is being checked. You are friends as soon as the check is done.')}</p>
         <form action={accept}><input type="hidden" name="code" value={code} /><button className="btn">{tr('Be friends with {name}', { name: first })}</button></form>
-        {said && <p className="err sm" role="alert">{tr(said.text)}</p>}</>}
+        {said && !said.ok && <p className="err sm" role="alert">{tr(said.text)}</p>}</>}
     </>);
   }
   return wrap(tr('{name} invites you to NovaFides', { name: f.name }), <>{card}

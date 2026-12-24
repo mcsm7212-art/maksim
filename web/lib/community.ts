@@ -21,10 +21,10 @@ const mapQ = (r: any): QuestionRow => ({ id: r.id, userId: r.user_id, name: r.au
 export async function listQuestions(opts: { trade?: string | null; mine?: boolean; unanswered?: boolean } = {}, limit = 40): Promise<QuestionRow[]> {
   if (!isLive()) return [];
   const sb = await supabaseServer();
-  // "Waiting for an answer" is asked of the database (nobody = no answers at all): among the newest questions only, an old
-  // one that nobody answered would never show up here.
-  let q = sb.from('questions').select('*, answers!answers_question_id_fkey(count)' + (opts.unanswered ? ', nobody:answers!answers_question_id_fkey()' : '')).order('created_at', { ascending: false }).limit(limit);
-  if (opts.unanswered) q = q.is('nobody', null);
+  // "Waiting for an answer" is asked of the database (answer_count, 0094): among the newest questions only, an old one that
+  // nobody answered would never show up here.
+  let q = sb.from('questions').select('*, answers!answers_question_id_fkey(count)').order('created_at', { ascending: false }).limit(limit);
+  if (opts.unanswered) q = q.eq('answer_count', 0);
   if (opts.trade) q = q.eq('trade', opts.trade);
   if (opts.mine) { const me = await getMe(); if (!me) return []; q = q.eq('user_id', me.id); }
   return ((await q).data ?? []).map(mapQ);
@@ -61,11 +61,16 @@ export async function loungeOne(id: string, meId?: string | null): Promise<Loung
 export async function loungeFeed(kind?: string | null, meId?: string | null, limit = 40): Promise<LoungePost[]> {
   if (!isLive()) return [];
   const sb = await supabaseServer();
-  let q = sb.from('lounge_posts').select(LOUNGE).order('created_at', { ascending: false }).limit(limit);
-  if (kind && ['talk', 'help', 'handoff', 'idea'].includes(kind)) q = q.eq('kind', kind);
-  const rows = ((await q).data ?? []).map(loungeRow(meId));
-  // requests for a hand and jobs to pass: the ones still open first (not settled, the day not passed)
-  if (kind === 'help' || kind === 'handoff') return [...rows.filter(loungeOpen), ...rows.filter((r) => !loungeOpen(r))];
+  const base = () => sb.from('lounge_posts').select(LOUNGE).order('created_at', { ascending: false }).limit(limit);
+  // Requests for a hand and jobs to pass: the ones still open first (not settled, the day not passed). Asked for by
+  // themselves: many newer ones that are settled must not push an open one out of the list.
+  if (kind === 'help' || kind === 'handoff') {
+    const today = pacificToday();
+    const [open, old] = await Promise.all([base().eq('kind', kind).is('found_at', null).or(`need_on.is.null,need_on.gte.${today}`),
+      base().eq('kind', kind).or(`found_at.not.is.null,need_on.lt.${today}`)]);
+    return [...(open.data ?? []), ...(old.data ?? [])].slice(0, limit).map(loungeRow(meId));
+  }
+  const rows = ((await (kind && ['talk', 'idea'].includes(kind) ? base().eq('kind', kind) : base())).data ?? []).map(loungeRow(meId));
   // ideas: the most wanted first
   return kind === 'idea' ? rows.sort((a, b) => b.votes - a.votes || b.createdAt.localeCompare(a.createdAt)) : rows;
 }

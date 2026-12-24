@@ -5,6 +5,7 @@ import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { saveFirstName } from '@/lib/first-name';
+import { blockedSay } from '@/lib/things';
 
 /** Why a chat with this person does not open: they take no messages from other pros, or one of the two blocked the other. */
 const closed = (m: string) => m.startsWith('colleague chat closed') || m.startsWith('neighbor chat closed') || m.includes('not accepting messages');
@@ -25,7 +26,8 @@ export async function startChat(f: FormData) {
   if (target.id === me.id) redirect('/messages');
   if (pro) {
     const { data: chat, error } = await sb.rpc('open_pro_chat', { p: target.id });
-    if (error || !chat) redirect(`${back}?chat=${error && closed(error.message) ? 'closed' : 'error'}`);
+    // "takes no messages from other pros" is for a colleague only; a client a pro blocked reads that the chat did not open
+    if (error || !chat) redirect(`${back}?chat=${error?.message.startsWith('colleague chat closed') ? 'closed' : 'error'}`);
     redirect(`/messages/${chat}`);
   }
   const { data: found } = await sb.from('conversations').select('id').eq('client_id', me.id).eq('company_id', target.id).is('pro_id', null).maybeSingle();
@@ -83,7 +85,7 @@ export async function offerHandoff(_p: { error?: string; ok?: string } | undefin
   const conv = String(f.get('conv') ?? ''); const colleague = String(f.get('colleague') ?? '');
   if (!colleague) return { error: 'Pick a colleague.' };
   const { error } = await (await supabaseServer()).rpc('offer_handoff', { conv, colleague, words: String(f.get('note') ?? '').slice(0, 600) });
-  if (error) return { error: /polite/.test(error.message) ? 'Please keep it polite.' : /limit/.test(error.message) ? 'You can pass up to 10 jobs a day.' : /already/.test(error.message) ? 'The client has not answered your last suggestion yet.' : 'Could not send. Pick a verified colleague from your list.' };
+  if (error) return { error: /polite/.test(error.message) ? 'Please keep it polite.' : /limit/.test(error.message) ? 'You can pass up to 10 jobs a day.' : /already/.test(error.message) ? 'The client has not answered your last suggestion yet.' : blockedSay(error.message) ?? 'Could not send. Pick a verified colleague from your list.' };
   revalidatePath(`/messages/${conv}`);
   return { ok: 'Sent. The client decides.' };
 }

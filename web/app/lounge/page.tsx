@@ -34,7 +34,9 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
   const [list, may] = ok ? await Promise.all([loungeFeed(kind, me?.id), me?.pro?.status === 'verified' ? mayInvite(me.id) : null]) : [[], null];
   // The one a notification or a report opens (?id=): on top when it is older than the newest ones shown here.
   const one = ok && id && !list.some((p) => p.id === id) ? await loungeOne(id, me?.id) : null; const posts = one ? [one, ...list] : list;
-  const today = pacificToday(); const closed = await closedToMe([...new Set(posts.map((p) => p.proId))]);
+  // who takes no messages, and, of the pros who answered my own requests for a hand, who takes no invites
+  const { chat: closed, mate: noInvite } = await closedToMe([...new Set(posts.flatMap((p) => [p.proId, ...(p.kind === 'help' && p.proId === me?.id ? p.replies.map((r) => r.proId) : [])]))]);
+  const today = pacificToday();
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow">{tr('For verified pros only')}</div>
@@ -48,8 +50,8 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
           <div className="chips">{(Object.keys(KINDS) as (keyof typeof KINDS)[]).map((k, i) => (
             <label key={k} className="chip" style={{ cursor: 'pointer' }}><input type="radio" name="kind" value={k} defaultChecked={kind ? k === kind : i === 0} style={{ marginRight: 6 }} />{tr(KINDS[k])}</label>))}</div>
           {/* what California law says about these two, right at the choice (shown with it: .only-help, .only-handoff) */}
-          <p className="note law sm only-help" style={{ margin: 0 }}>⚖️ {tr(may === 'license' ? 'Without a contractor license you may do small jobs only, and with no hired helper (California Business and Professions Code 7048). Offer the whole job under “Passing a job”, or ask for advice under “Talk shop”.'
-            : 'For work that needs a license, a helper without one may come only as your employee: under your direction and for wages through payroll, not as a subcontractor (California Business and Professions Code 7053, 7118).')}</p>
+          <p className="note law sm only-help" style={{ margin: 0 }}>⚖️ {may === 'pending' && <>{tr('NovaFides is still checking your contractor license. The invite form opens after the check.')} </>}{tr(may === 'license' ? 'For contractor work: without a contractor license you may do small jobs only, and with no hired helper (California Business and Professions Code 7048). Offer the whole job under “Passing a job”, or ask for advice under “Talk shop”.'
+            : 'If the whole job costs $1,000 or more or needs a building permit, a helper without a license may come only as your employee: under your direction and for wages through payroll, not as a subcontractor (California Business and Professions Code 7048, 7053, 7118).')}</p>
           <p className="note law sm only-handoff" style={{ margin: 0 }}>⚖️ {tr('Ask your client first. A job of $1,000 or more, or one that needs a permit, may go only to a pro with a contractor license.')}</p>
           <textarea className="inp" name="body" maxLength={1500} required style={{ minHeight: 80 }} placeholder={tr('E.g. “Panel upgrade in Belmont next Tuesday, need a second electrician for half a day.”')} />
           <OpenText say="No client names or addresses here. Agree on details in private messages." />
@@ -92,7 +94,7 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
                   <div key={r.id} id={`r-${r.id}`} className="cmt"><span>{r.slug ? <Link href={`/${r.slug}`}><b>{r.name}</b></Link> : <b>{r.name}</b>} <span style={{ whiteSpace: 'pre-wrap' }}>{r.body}</span></span>
                     <span className="mu2 xs">{dateLabel(r.createdAt, lang)}{r.proId === me?.id && <> · <ConfirmStep action={loungeDelete} fields={{ reply: String(r.id) }} label={tr('Delete')} ask={tr('Delete this reply?')} yes={tr('Yes, delete')} className="linkbtn" /></>}
                       {/* my own request for a hand: whoever answered can be invited right here, with the day and the words filled in */}
-                      {p.kind === 'help' && p.proId === me?.id && may === 'yes' && r.proId !== me?.id && r.slug && loungeOpen(p) && p.replies.findIndex((x) => x.proId === r.proId) === i && <> · <Link href={`/friends/invite?to=${r.slug}&post=${p.id}`}>🗓 {tr('Invite to this job')}</Link></>}
+                      {p.kind === 'help' && p.proId === me?.id && may === 'yes' && r.proId !== me?.id && r.slug && loungeOpen(p) && p.replies.findIndex((x) => x.proId === r.proId) === i && !noInvite.has(r.proId) && <> · <Link href={`/friends/invite?to=${r.slug}&post=${p.id}`}>🗓 {tr('Invite to this job')}</Link></>}
                       {r.proId !== me?.id && <> · <ReportLink what="reply" id={r.id} tr={tr} admin={admin} /></>}</span></div>
                 ))}
                 {me?.pro && <ActionForm action={loungeReply} className="cmt-form"><input type="hidden" name="post" value={p.id} />

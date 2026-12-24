@@ -42,7 +42,7 @@ export default async function Contact() {
           : tr('Open: clients can book and write')} href="/account/work" />
         <Row title={tr('Phone and calls')} value={tr(pro?.public_phone ? 'Everyone sees the Call button' : pro?.call_from === 'clients' ? 'Only my clients see my number' : 'No phone: clients write or ask for a call back')} href="/account/work#calls" />
         <Row title={tr('My terms for clients')} value={[pro?.auto_reply ? tr('Auto-reply is on') : tr('No auto-reply'), pro?.min_job ? tr('Takes jobs from {sum}', { sum: `$${pro.min_job}` }) : tr('No smallest job')].join(' · ')} href="/account/work#terms" />
-        <Row title={tr('Messages from other pros')} value={tr(pro?.colleague_chat === 'off' ? 'Nobody: colleague chat is off' : pro?.colleague_chat === 'contacts' ? 'Only colleagues from my list' : 'Any verified pro can message me')} href="/friends?tab=friends" />
+        <Row title={tr('Messages from other pros')} value={tr(pro?.colleague_chat === 'off' ? 'Nobody: messages from other pros are off' : pro?.colleague_chat === 'contacts' ? 'Only my friends and pros I asked to be friends' : 'Any verified pro can message me')} href="/friends?tab=friends" />
       </div>}
 
       <h2 className="h3">{tr('Email notifications')}</h2>

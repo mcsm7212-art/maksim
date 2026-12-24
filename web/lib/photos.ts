@@ -17,6 +17,8 @@ export const ownClosedPhoto = (ref: string, uid: string) => ref.startsWith(`${CL
 /** The storage path of a closed photo address, or null when it is not one. */
 export const closedPhotoPath = (parts: string[]) => { const p = parts.join('/'); return CLOSED_PATH.test(p) ? p : null; };
 /** The photos of a record other people see: only files of our own storage. An address of another site, written past the
- *  forms, is not shown: that site would learn who looks, and could change the picture after the post was read. */
-export const ourPhotos = (urls: string[] | null | undefined): string[] =>
-  (urls ?? []).filter((u) => typeof u === 'string' && (u.startsWith(`${SUPABASE_URL}/storage/v1/object/public/photos/`) || u.startsWith(CLOSED)));
+ *  forms, is not shown: that site would learn who looks, and could change the picture after the post was read. Nor is an
+ *  address that climbs out of the folder of photos ("..", also written as %2e): it would open another page of this site. */
+export const ourPhotos = (urls: (string | null)[] | null | undefined): string[] =>
+  (urls ?? []).filter((u): u is string => typeof u === 'string' && (u.startsWith(CLOSED) ? CLOSED_PATH.test(u.slice(CLOSED.length))
+    : u.startsWith(`${SUPABASE_URL}/storage/v1/object/public/photos/`) && !/\.\.|%2e|\\/i.test(u)));

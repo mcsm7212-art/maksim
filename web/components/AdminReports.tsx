@@ -10,7 +10,8 @@ import ModerateThing, { type ThingReport } from './ModerateThing';
 import PhotoGrid from './PhotoGrid';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-type Group = { key: string; what: Thing; id: string; author: string; authorId: string; body: string; photos: string[]; link: string | null; reports: ThingReport[] };
+type Group = { key: string; what: Thing; id: string; author: string; authorId: string; body: string; photos: string[]; link: string | null; reports: ThingReport[]; /** the writer deleted it meanwhile */ gone?: boolean };
+const TABLE: Record<Thing, string> = { post: 'posts', comment: 'post_comments', question: 'questions', answer: 'answers', lounge: 'lounge_posts', reply: 'lounge_replies', project: 'client_projects' };
 export type OpenReports = { groups: Group[]; chats: any[]; again: any[]; removed: any[]; failed: boolean };
 
 /** Everything people reported and what was removed, for the owner of the site: read once for the page and its counts. */
@@ -31,7 +32,14 @@ export async function openReports(): Promise<OpenReports> {
     g.reports.push({ id: x.id, kind: x.kind, words: x.body ?? '', name: x.reporter?.full_name || '—', at: x.created_at });
     groups.set(key, g);
   }
-  return { groups: [...groups.values()].sort((a, b) => b.reports.length - a.reports.length), chats, again: (again.data ?? []) as any[], removed: ((removed.data ?? []) as any[]).filter((x) => !(x.objection && !x.decision)), failed: Boolean(r.error || again.error || removed.error) };
+  // Which of them are still there: one question per kind of record; when one fails, nothing is said about that kind.
+  const list = [...groups.values()];
+  await Promise.all([...new Set(list.map((g) => g.what))].map(async (what) => {
+    const of = list.filter((g) => g.what === what);
+    const { data, error } = await sb.from(TABLE[what]).select('id').in('id', of.map((g) => g.id));
+    if (!error) { const there = new Set(((data ?? []) as any[]).map((x) => String(x.id))); for (const g of of) g.gone = !there.has(g.id); }
+  }));
+  return { groups: list.sort((a, b) => b.reports.length - a.reports.length), chats, again: (again.data ?? []) as any[], removed: ((removed.data ?? []) as any[]).filter((x) => !(x.objection && !x.decision)), failed: Boolean(r.error || again.error || removed.error) };
 }
 
 /** "Reports from people" on /admin: one place for records and chats, then the second looks and what was removed. */
@@ -44,10 +52,10 @@ export default function AdminReports({ d, tr, lang }: { d: OpenReports; tr: T; l
     <div className="list">
       {d.groups.map((g) => (
         <div key={g.key} className="card formcard rep-card">
-          <span><b>{tr(THING_SAY[g.what].name)}</b> · {g.author} {g.reports.length > 1 && <span className="badge e">{tr('Reported by {n} people', { n: g.reports.length })}</span>}{g.link && <> · <Link className="tap" href={g.link} target="_blank">{tr('Open it')} ↗</Link></>}</span>
+          <span><b>{tr(THING_SAY[g.what].name)}</b> · {g.author} {g.reports.length > 1 && <span className="badge e">{tr('Reported by {n} people', { n: g.reports.length })}</span>}{g.link && !g.gone && <> · <Link className="tap" href={g.link} target="_blank">{tr('Open it')} ↗</Link></>}</span>
           {g.body && <blockquote className="rep-text rep-was">{g.body}</blockquote>}
           <PhotoGrid photos={g.photos} tr={tr} />
-          <ModerateThing what={g.what} id={g.id} reports={g.reports} tr={tr} lang={lang} />
+          <ModerateThing what={g.what} id={g.id} reports={g.reports} gone={g.gone} tr={tr} lang={lang} />
         </div>))}
       {d.chats.map((r) => (
         <div key={r.id} className="card formcard rep-card">

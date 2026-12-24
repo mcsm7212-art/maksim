@@ -50,4 +50,5 @@ export async function blockPerson(f: FormData) {
     else await sb.from('user_blocks').delete().eq('user_id', me.id).eq('blocked_id', id);
   }
   for (const p of [back.split(/[?#]/)[0], '/account/contact', '/friends', '/messages', '/neighbors', '/feed', '/questions', '/lounge']) revalidatePath(p);
+  if (f.get('go') === '1') redirect(back);
 }

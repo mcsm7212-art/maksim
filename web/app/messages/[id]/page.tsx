@@ -1,5 +1,5 @@
 import ActionForm from '@/components/ActionForm';
-import { BLOCK_STOPS } from '@/components/BlockPerson';
+import { blockSay } from '@/components/BlockPerson';
 import { answerHandoff, blockUser, offerHandoff, reportUser, withdrawHandoff } from '../actions';
 import { InviteLine } from '@/app/friends/JobInvites';
 import { SITE } from '@/lib/seo';
@@ -137,7 +137,8 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   const prefill = about && about.client_id === me.id && about.client_id === cc.client_id ? `${tr('About invoice {n}:', { n: about.number })} ` : undefined;
   // "Need a hand on this job?" in a chat with a client: may I bring a helper (0097), and my confirmed visit with this client
   const mayHelp = iAmPro && isClientChat ? await mayInvite(me.id) : null;
-  const helpVisit = mayHelp === 'yes' ? ((await sb.from('bookings').select('id').eq('pro_id', me.id).eq('client_id', cc.client_id).is('company_id', null).in('status', ['confirmed', 'on_the_way', 'in_progress']).order('starts_at').limit(1)).data?.[0]?.id as string | undefined) : undefined;
+  const helpVisit = mayHelp === 'yes' ? ((await sb.from('bookings').select('id').eq('pro_id', me.id).eq('client_id', cc.client_id).is('company_id', null).in('status', ['confirmed', 'on_the_way', 'in_progress'])
+    .gt('starts_at', new Date(Date.now() - 6 * 36e5).toISOString()).order('starts_at').limit(1)).data?.[0]?.id as string | undefined) : undefined; // (one that was never closed is not the next one)
   const otherId = ((await sb.rpc('chat_other', { cid: id, me: me.id })).data as string | null) ?? null;
   const blocked = otherId ? Boolean((await sb.from('user_blocks').select('blocked_id').eq('blocked_id', otherId).maybeSingle()).data) : false;
   const iAmClient = cc.client_id === me.id;
@@ -173,7 +174,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
         <div className="list" style={{ gap: 10, marginTop: 8 }}>
           <form action={blockUser} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="conv" value={id} /><input type="hidden" name="on" value={blocked ? '0' : '1'} />
             <button className="btn ghost sm">{blocked ? `✓ ${tr('Unblock')}` : `🚫 ${tr('Block {name}', { name: other })}`}</button>
-            <span className="mu xs">{tr(blocked ? 'You blocked this person: they cannot write to you, comment on your posts, ask to be friends or send you new requests.' : BLOCK_STOPS)}</span></form>
+            <span className="mu xs">{blocked ? tr('You blocked this person: they cannot write to you, comment on your posts, ask to be friends or send you new requests.') : blockSay(tr, colleagueChat)}</span></form>
           <ActionForm action={reportUser} className="list" style={{ gap: 8 }} okText>
             <input type="hidden" name="conv" value={id} />
             <label className="sm">{tr('Report to NovaFides')} <select className="inp" name="kind" defaultValue={spx.report === 'scam' ? 'scam' : ''} required style={{ width: 'auto', maxWidth: '100%', padding: '6px 8px' }}><option value="" disabled>{tr('What happened?')}</option>
@@ -210,7 +211,8 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
       {/* Bringing a helper: only a pro with a contractor license, or who runs a licensed company, may (7048); a technician's office decides. */}
       {mayHelp && <details className="notes-box help-box" id="help">
           <summary className="xs mu">🧰 {tr('Need a hand on this job?')}</summary>
-          {mayHelp === 'license' ? <p className="sm" style={{ marginTop: 8 }}>{tr('Without a contractor license the job must stay under $1,000, with no building permit and no hired helper (California Business and Professions Code 7048). If it needs more hands, pass it to a colleague: “Cannot take it?” above.')}</p>
+          {mayHelp === 'pending' ? <p className="sm" style={{ marginTop: 8 }}>{tr('NovaFides is still checking your contractor license. The invite form opens after the check.')}</p>
+            : mayHelp === 'license' ? <p className="sm" style={{ marginTop: 8 }}>{tr('For contractor work: without a contractor license the job must stay under $1,000, with no building permit and no hired helper (California Business and Professions Code 7048). If it needs more hands, pass it to a colleague: “Cannot take it?” above.')}</p>
             : mayHelp === 'office' ? <p className="sm" style={{ marginTop: 8 }}>{tr('You work under your company’s license, so its office decides who comes to its jobs. Write to the office what help you need and when.')}</p>
             : <div className="list" style={{ gap: 8, marginTop: 8 }}>
                 <span className="sm">{tr('Invite a colleague: day, time, what to do and the pay. They answer “Yes” or “Can’t make it”, and see the address only after a “Yes”.')} {helpVisit && tr('Your client then sees who comes with you.')}</span>

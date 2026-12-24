@@ -77,7 +77,7 @@ export async function recommendPro(_p: SocialState, f: FormData): Promise<Social
   const me = await signedIn('/'); if (!me?.pro || me.pro.status !== 'verified') return { error: 'Could not send. Please try again.' };
   const note = String(f.get('note') ?? '').trim().slice(0, 140) || null; const bad = openTextError(note); if (bad) return { error: bad };
   const { error } = await (await supabaseServer()).from('pro_recommendations').insert({ pro_id: me.id, colleague_id: String(f.get('colleague')), note });
-  if (error && error.code !== '23505') return { error: openRefusal(error.message) ?? 'Could not send. Please try again.' };
+  if (error && error.code !== '23505') return { error: openRefusal(error.message) ?? blockedSay(error.message) ?? (error.message.includes('recommendation limit') ? 'You recommend 12 colleagues already, the most there can be. Take one back first.' : 'Could not send. Please try again.') };
   refresh(String(f.get('path') ?? '/'), `/pro/${me.pro.slug}`, `/${me.pro.slug}`);
   return { ok: 'ok' };
 }

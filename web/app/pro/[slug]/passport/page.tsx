@@ -8,6 +8,7 @@ import ShareLink from '@/components/ShareLink';
 import { serviceById, tradeLabel } from '@/lib/catalog';
 import { getPro } from '@/lib/data';
 import { getLang, getT } from '@/lib/i18n';
+import { FORMS, nWord } from '@/lib/i18n-base';
 import { svcName } from '@/lib/i18n-core';
 import { JOBS_COUNTER_MIN } from '@/lib/levels';
 import { isLive } from '@/lib/supabase/config';
@@ -52,7 +53,7 @@ export default async function PassportPage({ params }: { params: Promise<{ slug:
             {showJobs && cell(pp.jobs, tr('finished jobs'))}
             {cell(pp.reviews, tr(pp.reviews === 1 ? 'review' : 'reviews'))}
             {cell(pp.repeat_clients, tr('clients who came back'))}
-            {cell(pp.colleagues, tr('pros who added this pro as a friend'))}
+            {cell(pp.colleagues, nWord(pp.colleagues, lang, FORMS.addedBy))}
             {showJobs && pp.warranty_jobs > 0 && cell(pp.warranty_jobs, tr('jobs with a warranty from the pro'))}
           </div>
           {since && <p className="mu sm">{tr('On NovaFides since {date}', { date: dateLabel(since, lang) })}{pp.last_day ? ` · ${tr('last job')}: ${dateLabel(pp.last_day + 'T12:00:00', lang)}` : ''}</p>}

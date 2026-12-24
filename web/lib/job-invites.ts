@@ -3,6 +3,7 @@ import { getMe } from './auth';
 import { asFriend, FRIEND_COLS, type Friend } from './social';
 import { openRefusal } from './open-text';
 import type { T } from './i18n-base';
+import { LICENSE_COLS, licenseOf } from './license-of';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
 import { slotLabel } from './time';
@@ -67,10 +68,12 @@ export async function invitePlace(id: string): Promise<{ address: string; phone:
   const r = (data as any[] | null)?.[0]; return r ? { address: r.address ?? '', phone: r.phone ?? '' } : null;
 }
 /** May I bring a helper, and if not, why: a license is needed (7048), or my company's office decides. */
-export async function mayInvite(uid: string): Promise<'yes' | 'office' | 'license'> {
+export async function mayInvite(uid: string): Promise<'yes' | 'office' | 'license' | 'pending'> {
   const sb = await supabaseServer();
   const [{ data: ok }, { data: lic }] = await Promise.all([sb.rpc('may_hire', { p: uid }), sb.rpc('pro_license_no', { p: uid })]);
-  return ok ? 'yes' : lic ? 'office' : 'license';
+  if (ok || lic) return ok ? 'yes' : 'office';
+  // a license number NovaFides is still checking is not "no license": the page says so
+  return licenseOf((await sb.from('pros').select(LICENSE_COLS).eq('id', uid).maybeSingle()).data).state === 'pending' ? 'pending' : 'license';
 }
 
 /** What an invite is at now, in two words, for the one who reads it. */
@@ -80,7 +83,10 @@ export function inviteState(v: JobInvite, mine: boolean, name: string, tr: T, no
   if (v.status === 'asked') return past ? { text: tr('No answer in time'), tone: 'n' } : mine ? { text: tr('No answer yet'), tone: 'p' } : { text: tr('Needs your answer'), tone: 'p' };
   if (v.status === 'yes') return past ? { text: tr('The day has passed'), tone: 'n' } : { text: mine ? tr('{name} is coming', { name: first }) : tr('You said yes'), tone: 'ok' };
   if (v.status === 'no') return { text: mine ? tr('{name} can’t make it', { name: first }) : tr('You said you can’t make it'), tone: mine ? 'e' : 'n' };
-  return v.status === 'withdrawn' ? { text: tr('Taken back'), tone: 'n' } : { text: tr('Called off'), tone: 'e' };
+  // closed by nobody of the two: the visit was cancelled, moved to another pro or is over
+  if (v.status === 'withdrawn') return { text: tr(v.closedBy ? 'Taken back' : 'Closed: nobody needs to come'), tone: 'n' };
+  if (v.closedBy === v.toId) return { text: mine ? tr('{name} can’t come after all', { name: first }) : tr('You said you can’t come after all'), tone: mine ? 'e' : 'n' };
+  return { text: tr(mine && v.closedBy ? 'You called it off' : 'Called off'), tone: mine && v.closedBy ? 'n' : 'e' };
 }
 /** "Tue 12/30 · 8:00 AM–12:00 PM" */
 export function inviteWhen(v: Pick<JobInvite, 'startsAt' | 'hours'>, tr: T): string {
@@ -92,7 +98,7 @@ const SAY: [RegExp, string][] = [
   [/invite: only checked pros/, 'Job invites open once your profile is checked.'],
   [/invite: pick a checked pro/, 'Pick who you invite.'],
   [/invite: not taking invites/, 'This pro does not take messages or invites from other pros right now.'],
-  [/invite: license/, 'Without a contractor license you may do small jobs only, and with no hired helper. Pass the job to a colleague instead.'],
+  [/invite: license/, 'For contractor work: without a contractor license you may do small jobs only, and with no hired helper. Pass the job to a colleague instead.'],
   [/invite: ask the office/, 'Your company’s office decides who comes to its jobs. Write to the office.'],
   [/invite: fill in/, 'Write what to do and the pay, a few words each.'],
   [/invite: pick a time ahead/, 'This time has passed. Pick a later one.'],
@@ -101,6 +107,7 @@ const SAY: [RegExp, string][] = [
   [/invite: phone/, 'Write the phone with its area code, or leave it empty.'],
   [/invite: the day of the visit/, 'Help for a visit is for the day of that visit. For another day press “It is another job”.'],
   [/invite: no longer open/, 'This job is no longer open. Write to the colleague who invited you.'],
+  [/invite: not for this visit/, 'This colleague cannot be invited to this visit. Pick somebody else.'],
   [/invite: pick a confirmed visit/, 'You can invite a colleague to your own visit once it is confirmed.'],
   [/invite: address/, 'Write the address with the city, e.g. 12 Oak St, San Mateo.'],
   [/invite: already asked/, 'You already invited this pro for these hours. The invite is on your Friends page.'],

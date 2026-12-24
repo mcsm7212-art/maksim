@@ -76,6 +76,8 @@ export const FORMS = {
   // The social pages: friends, posts, answers, projects, people who asked after seeing a work.
   friends: { en: ['{n} friend', '{n} friends'], es: ['{n} amigo', '{n} amigos'], ru: ['{n} друг', '{n} друга', '{n} друзей'] },
   common: { en: ['{n} friend in common', '{n} friends in common'], es: ['{n} amigo en común', '{n} amigos en común'], ru: ['{n} общий друг', '{n} общих друга', '{n} общих друзей'] },
+  // The public record of a pro: the number stands apart, over these words.
+  addedBy: { en: ['pro added this pro as a friend', 'pros added this pro as a friend'], es: ['profesional agregó este perfil a sus amigos', 'profesionales agregaron este perfil a sus amigos'], ru: ['мастер добавил в друзья', 'мастера добавили в друзья', 'мастеров добавили в друзья'] },
   // Colleagues who joined by the pro's own link; how far a pro is from a town that was searched ({city} is filled in after).
   cameBy: { en: ['{n} colleague came by your link', '{n} colleagues came by your link'], es: ['{n} colega llegó por su enlace', '{n} colegas llegaron por su enlace'], ru: ['По вашей ссылке пришёл {n} коллега', 'По вашей ссылке пришли {n} коллеги', 'По вашей ссылке пришли {n} коллег'] },
   miFrom: { en: ['{n} mi from {city}', '{n} mi from {city}'], es: ['A {n} mi de {city}', 'A {n} mi de {city}'], ru: ['{n} миля от {city}', '{n} мили от {city}', '{n} миль от {city}'] },

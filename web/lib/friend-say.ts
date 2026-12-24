@@ -6,6 +6,7 @@ export const FRIEND_SAY: Record<string, { ok: boolean; text: string }> = {
   removed: { ok: true, text: 'Removed from your friends. The other person is not told.' },
   taken: { ok: true, text: 'Request taken back.' },
   checked: { ok: false, text: 'Friend requests open once your profile is checked.' },
+  unchecked: { ok: false, text: 'NovaFides has not checked this profile yet. You can add this pro after the check.' },
   blocked: { ok: false, text: 'You blocked this person. To add them, unblock them first.' },
   closed: { ok: false, text: 'This pro does not take friend requests right now.' },
   limit: { ok: false, text: 'That is 20 friend requests today, the most for one day. You can go on tomorrow.' },

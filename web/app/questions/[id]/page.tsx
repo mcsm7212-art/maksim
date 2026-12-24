@@ -31,7 +31,7 @@ export default async function Question({ params }: { params: Promise<{ id: strin
   const mineQ = me?.id === q.userId; const admin = me?.role === 'admin';
   const risk = worstDanger(q.title, q.body); // a gas smell, fire or a burst pipe: what to do first stands above everything
   const canAnswer = me?.pro?.status === 'verified' && !answers.some((a) => a.proId === me.id) && !mineQ;
-  const closed = await closedToMe(answers.map((a) => a.proId)); // for another pro only: a client can always write
+  const { chat: closed } = await closedToMe(answers.map((a) => a.proId)); // for another pro only: a client can always write
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/questions">{tr('Ask the pros')}</Link></div>

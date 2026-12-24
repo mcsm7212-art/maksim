@@ -13,7 +13,7 @@ import { inviteById, invitePlace, mayInvite } from '@/lib/job-invites';
 import { asFriend, closedToMe, FRIEND_COLS, myFriends, type Friend } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { clockText, pacificDayPlus, pacificParts, pacificToday, slotLabel } from '@/lib/time';
+import { atPacific, clockText, pacificDayPlus, pacificParts, pacificToday, slotLabel } from '@/lib/time';
 import { sendInvite } from '../job/actions';
 import Person from '../Person';
 import WhoPicker, { LawNote, type WhoGroup } from './WhoPicker';
@@ -22,6 +22,9 @@ export const generateMetadata = titled('Invite a colleague to a job', { robots: 
 export const dynamic = 'force-dynamic';
 const HOURS = [1, 2, 3, 4, 6, 8];
 const uuid = (s?: string) => (s && /^[0-9a-f-]{36}$/.test(s) ? s : null);
+/** What a line of the list and the note of the law say about a colleague's license. */
+const licWord = (f: Friend) => (f.license ? `CSLB #${f.license}` : f.state === 'pending' ? 'License not checked yet' : f.state === 'expired' ? 'License expired' : 'no license');
+const licState = (f: Friend) => (f.license ? 'ok' : f.state === 'pending' ? 'pending' : 'none');
 
 /** Ask a colleague to help on a job: who, day and time, how long, what to do, the pay. Opened from a friend's row, a pro's
  *  page, a chat, one's own visit (?job=), one's request in the Lounge (?post=) or an earlier invite (?again=). */
@@ -33,9 +36,11 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
   if (!me.pro) redirect('/join/pro');
   const sb = await supabaseServer(); const checked = me.pro.status === 'verified';
   const slug = typeof sp.to === 'string' && /^[\w-]{1,80}$/.test(sp.to) ? sp.to : null;
-  const [may, all, { data: target }] = await Promise.all([mayInvite(me.id), myFriends(),
-    slug ? sb.from('pros').select(FRIEND_COLS).eq('slug', slug).eq('status', 'verified').eq('is_demo', false).neq('id', me.id).maybeSingle() : Promise.resolve({ data: null })]);
-  const to = target ? asFriend(target as any, 'outgoing') : null;
+  const [may, all, { data: target }, { data: self }, prev] = await Promise.all([mayInvite(me.id), myFriends(),
+    slug ? sb.from('pros').select(`is_demo, ${FRIEND_COLS}`).eq('slug', slug).maybeSingle() : Promise.resolve({ data: null }),
+    sb.from('pros').select('public_phone').eq('id', me.id).maybeSingle(),
+    uuid(sp.again) ? inviteById(sp.again!) : null]);
+  const to = target && !(target as any).is_demo && (target as any).id !== me.id ? asFriend(target as any, 'outgoing') : null;
   const head = <><div className="eyebrow"><Link href="/friends?tab=friends">{tr('My pro friends')}</Link></div>
     <h1 className="pt" style={{ marginBottom: 6 }}>{tr('Invite a colleague to a job')}</h1></>;
   const chat = to && <form action={startChat} data-nav><input type="hidden" name="pro" value={to.slug} /><button className="btn ghost sm">💬 {tr('Message {name}', { name: to.name.split(' ')[0] })}</button></form>;
@@ -43,8 +48,9 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
 
   if (!checked) return page(<div className="card empty">{tr('Job invites open once your profile is checked.')}</div>);
   // Who may not hire: what the law says, and what one can do instead.
-  if (may === 'license') return page(<div className="card formcard" id="law">
-    <p style={{ margin: 0 }}>⚖️ {tr('Without a contractor license you may do small jobs only: under $1,000 in all, with no building permit and no hired helper (California Business and Professions Code 7048). That is why there is no invite form here.')}</p>
+  if (may === 'license' || may === 'pending') return page(<div className="card formcard" id="law">
+    <p style={{ margin: 0 }}>⚖️ {tr(may === 'pending' ? 'NovaFides is still checking your contractor license. The invite form opens after the check.'
+      : 'For contractor work: without a contractor license you may do small jobs only, under $1,000 in all, with no building permit and no hired helper (California Business and Professions Code 7048). That is why there is no invite form here.')}</p>
     <b>{tr('What you can do')}</b>
     <ul className="law-ways">
       <li>{tr('Pass the job to a colleague: open the chat with the client and press “Cannot take it? Pass the job to a colleague”. The client is asked first.')} <Link href="/messages">{tr('Messages')} →</Link></li>
@@ -62,55 +68,61 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
     </div>);
   }
 
+  const keep = (o: Record<string, string | null>) => { const q = new URLSearchParams(query); for (const [k, v] of Object.entries(o)) { if (v) q.set(k, v); else q.delete(k); } return `/friends/invite${q.size ? `?${q}` : ''}`; };
+  // The pro this was opened for: the form never picks somebody else silently, it says why not this one.
+  const notThis = (why: string) => page(<div className="card formcard">{to && <Person f={to} tr={tr} />}
+    <p className="mu sm" style={{ margin: 0 }}>{why}</p><div className="chips"><Link className="btn sm" href={keep({ to: null })}>{tr('Pick somebody else')}</Link></div></div>);
+  if (sp.to && !to) return notThis(tr('This pro cannot be invited: the page is closed, or it is your own.'));
+  if (to && !to.checked) return notThis(tr('NovaFides has not checked this profile yet. You can invite {name} to a job after the check.', { name: to.name.split(' ')[0] }));
+
   // What the form starts with: my visit, my request in the Lounge, or an earlier invite.
-  const today = pacificToday();
-  const [{ data: rows }, prev, { data: post }, { data: mine }, { data: prof }] = await Promise.all([
-    // My own confirmed visits (a company's visits are its office's to staff).
-    sb.from('bookings').select('id, service_id, starts_at, address, quote:quotes!bookings_quote_fk(title), client:profiles!bookings_client_id_fkey(full_name)').eq('pro_id', me.id).is('company_id', null)
-      .in('status', ['confirmed', 'on_the_way', 'in_progress']).gt('starts_at', new Date(Date.now() - 6 * 36e5).toISOString()).order('starts_at').limit(30),
-    uuid(sp.again) ? inviteById(sp.again!) : null,
+  const today = pacificToday(); const old = prev && prev.fromId === me.id ? prev : null; const asked = uuid(sp.job) ?? old?.bookingId ?? null;
+  // My own confirmed visits (a company's visits are its office's to staff).
+  const own = () => sb.from('bookings').select('id, service_id, starts_at, address, quote:quotes!bookings_quote_fk(title), client:profiles!bookings_client_id_fkey(full_name)').eq('pro_id', me.id).is('company_id', null).in('status', ['confirmed', 'on_the_way', 'in_progress']);
+  const now = pacificParts(new Date());
+  const [{ data: rows }, { data: one }, { data: post }, { data: prof }] = await Promise.all([
+    own().gt('starts_at', new Date(Date.now() - 6 * 36e5).toISOString()).order('starts_at').limit(30),
+    // the visit this was opened from is read by itself: neither a long list nor a visit that began this morning hides it
+    asked ? own().eq('id', asked).gte('starts_at', atPacific(now.y, now.m, now.d, 0).toISOString()).maybeSingle() : Promise.resolve({ data: null }),
     uuid(sp.post) ? sb.from('lounge_posts').select('body, city, need_on').eq('id', sp.post!).eq('pro_id', me.id).maybeSingle() : Promise.resolve({ data: null }),
-    sb.from('pros').select('public_phone').eq('id', me.id).maybeSingle(),
     sb.from('profiles').select('phone').eq('id', me.id).maybeSingle(),
   ]);
-  const old = prev && prev.fromId === me.id ? prev : null;
-  const visits = ((rows ?? []) as any[]).map((b) => ({ id: b.id as string, at: b.starts_at as string, address: String(b.address ?? ''), name: (b.quote?.title || svcName(serviceById(b.service_id ?? ''), lang) || tr('Estimate visit')) as string,
-    client: String(b.client?.full_name ?? '').trim().split(/\s+/)[0] }));
-  const asked = uuid(sp.job) ?? old?.bookingId ?? null; const visit = visits.find((v) => v.id === asked) ?? null;
+  const asVisit = (b: any) => ({ id: b.id as string, at: b.starts_at as string, address: String(b.address ?? ''), name: (b.quote?.title || svcName(serviceById(b.service_id ?? ''), lang) || tr('Estimate visit')) as string,
+    client: String(b.client?.full_name ?? '').trim().split(/\s+/)[0] });
+  const visits = ((rows ?? []) as any[]).map(asVisit), visit = one ? asVisit(one) : null;
   const place = old && !visit ? await invitePlace(old.id) : null;
-  // help for a visit is for the day of the visit (0097); the time of an earlier invite is kept when it still fits
+  // help for a visit is for the day of the visit (0097); the time of an earlier invite is kept when it still fits; for a
+  // visit that has begun, the next half hour
   const from = old && new Date(old.startsAt) > new Date() ? new Date(old.startsAt) : null; const dayOf = (iso: string) => pacificToday(new Date(iso));
-  const start = visit ? (from && dayOf(old!.startsAt) === dayOf(visit.at) ? from : new Date(visit.at)) : from;
+  const soon = new Date(Math.ceil((Date.now() + 6e4) / 18e5) * 18e5);
+  const start = !visit ? from : from && dayOf(old!.startsAt) === dayOf(visit.at) ? from : new Date(visit.at) <= new Date() && dayOf(soon.toISOString()) === dayOf(visit.at) ? soon : new Date(visit.at);
   const at = start ? pacificParts(start) : null; const day = at ? pacificToday(start!) : post?.need_on && post.need_on >= today ? String(post.need_on) : '';
   const hhmm = (h: number, m: number) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
   const time = at ? hhmm(at.h, at.min) : '08:00';
   const times = Array.from({ length: 34 }, (_, i) => hhmm(5 + Math.floor(i / 2), (i % 2) * 30)); if (!times.includes(time)) times.push(time);
   const hours = old?.hours ?? 4;
-  const phone = place?.phone || mine?.public_phone || prof?.phone || '';
+  const phone = place?.phone || self?.public_phone || prof?.phone || '';
 
   // Whom I can ask: my friends and Pros I need, except those who take no messages from other pros.
-  const { data: helpers } = await sb.from('pro_helpers').select(`helper:pros!pro_helpers_helper_id_fkey(status, ${FRIEND_COLS})`).eq('pro_id', me.id).limit(200);
-  const friends = all.filter((f) => f.kind === 'friend');
+  const { data: helpers } = await sb.from('pro_helpers').select(`helper:pros!pro_helpers_helper_id_fkey(${FRIEND_COLS})`).eq('pro_id', me.id).limit(200);
+  const friends = all.filter((f) => f.kind === 'friend' && f.checked);
   const need = ((helpers ?? []) as any[]).map((h) => h.helper).filter((p) => p?.status === 'verified' && !friends.some((f) => f.id === p.id)).map((p) => asFriend(p, 'outgoing'));
-  const closed = await closedToMe([...friends, ...need, ...(to ? [to] : [])].map((f) => f.id));
-  const line = (f: Friend) => ({ id: f.id, name: f.name, licensed: Boolean(f.license),
-    about: `${tr(tradeLabel({ trade: f.trade as Trade, customTrade: f.customTrade }))} · ${f.license ? `CSLB #${f.license}` : tr('no license')}` });
+  const { mate: closed } = await closedToMe([...friends, ...need, ...(to ? [to] : [])].map((f) => f.id));
+  const line = (f: Friend): WhoGroup['people'][number] => ({ id: f.id, name: f.name, state: licState(f), about: `${tr(tradeLabel({ trade: f.trade as Trade, customTrade: f.customTrade }))} · ${tr(licWord(f))}` });
   const groups: WhoGroup[] = [{ label: tr('Friends'), people: friends.filter((f) => !closed.has(f.id)).map(line) }, { label: tr('Pros I need'), people: need.filter((f) => !closed.has(f.id)).map(line) }];
-  const keep = (o: Record<string, string | null>) => { const q = new URLSearchParams(query); for (const [k, v] of Object.entries(o)) { if (v) q.set(k, v); else q.delete(k); } return `/friends/invite${q.size ? `?${q}` : ''}`; };
   const when = (iso: string) => slotLabel(iso, tr).join(' · ');
 
-  if (to && closed.has(to.id)) return page(<div className="card formcard"><Person f={to} tr={tr} />
-    <p className="mu sm" style={{ margin: 0 }}>🔕 {tr('This pro does not take messages or invites from other pros right now.')}</p><div className="chips"><Link className="btn sm" href={keep({ to: null })}>{tr('Pick somebody else')}</Link></div></div>);
+  if (to && closed.has(to.id)) return notThis(`🔕 ${tr('This pro does not take messages or invites from other pros right now.')}`);
   if (!to && !groups.some((g) => g.people.length)) return page(<div className="card empty">{tr('Add a pro to your friends or to Pros I need first. Then you can invite them to a job.')}
     <div className="chips" style={{ marginTop: 10 }}><Link className="btn sm" href="/friends?tab=friends">{tr('Find a pro')}</Link><Link className="btn ghost sm" href="/lounge?kind=help">{tr('Ask all pros in the Lounge')}</Link></div></div>);
 
   return page(<>
     <p className="mu sm" style={{ marginTop: 0 }}>{tr('They answer “Yes” or “Can’t make it”. After a “Yes” the job stands in both calendars, and they see the address and your phone.')}</p>
-    {asked && !visit && <p className="note sm">{tr('This visit is not confirmed yet, or your company’s office staffs it. You can fill in the day and the address yourself.')}</p>}
+    {asked && !visit && <p className="note sm">{tr('Nobody can be invited to this visit now: it is not confirmed yet, its day has passed, or your company’s office staffs it. You can fill in the day and the address yourself.')}</p>}
     <ActionForm action={sendInvite} className="card formcard" keep>
       {to ? <><input type="hidden" name="who" value={to.id} />
           <Person f={to} tr={tr}><Link className="xs" href={keep({ to: null })}>{tr('Pick somebody else')}</Link></Person>
-          {!to.license && <LawNote name={to.name.split(' ')[0]} />}</>
+          <LawNote name={to.name.split(' ')[0]} state={licState(to)} /></>
         : <WhoPicker groups={groups} />}
 
       {visit ? <div className="note sm" style={{ margin: 0 }}><input type="hidden" name="visit" value={visit.id} />
@@ -122,7 +134,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
       <div className="inv-when">
         {visit ? <div className="f">{tr('Day')}<b className="inv-day">{slotLabel(visit.at, tr)[0]}</b><input type="hidden" name="day" value={day} /></div>
           : <label className="f">{tr('Day')}<input className="inp" type="date" name="day" required min={today} max={pacificDayPlus(180)} defaultValue={day} /></label>}
-        <label className="f">{tr('Start time')}<select className="inp" name="at" defaultValue={time}>{times.sort().map((x) => <option key={x} value={x}>{clockText(+x.slice(0, 2), +x.slice(3), lang)}</option>)}</select></label>
+        <label className="f">{tr('Start time')}<select key={time} className="inp" name="at" defaultValue={time}>{times.sort().map((x) => <option key={x} value={x}>{clockText(+x.slice(0, 2), +x.slice(3), lang)}</option>)}</select></label>
         <label className="f">{tr('How long')}<select className="inp" name="hours" defaultValue={String(hours)}>{[...new Set([...HOURS, hours])].sort((a, b) => a - b).map((h) => <option key={h} value={h}>{nForm(h, lang, FORMS.hours)}</option>)}</select></label>
       </div>
       <label className="f">{tr('What to do')}<textarea className="inp" name="task" required minLength={5} maxLength={600} style={{ minHeight: 84 }} defaultValue={old?.task ?? String(post?.body ?? '').slice(0, 600)} placeholder={tr('E.g. “Help carry a 75-gallon water heater up the stairs and connect it. Bring your own gloves.”')} /></label>

@@ -10,6 +10,7 @@ type Field = HTMLInputElement | HTMLTextAreaElement;
  *  database look by the same rules again (lib/open-text.ts, migration 0094). The short rules with a link stand here too: at
  *  once, or, in the one-line forms under every post (`quiet`), from the first touch. */
 export default function OpenText({ names = 'body', say = 'Other people read this: be kind, no phones, emails or street addresses.', quiet }: { /** the fields to look at, with spaces between */ names?: string; say?: string; quiet?: boolean }) {
+  // (the rules open in a tab of their own: what is typed here, and the picked photos, stay)
   const t = useT(); const id = useId(); const box = useRef<HTMLDivElement>(null);
   const [bad, setBad] = useState<OpenProblem | null>(null); const [seen, setSeen] = useState(!quiet);
   useEffect(() => {
@@ -40,7 +41,7 @@ export default function OpenText({ names = 'body', say = 'Other people read this
   return (
     <div ref={box} className="open-say">
       <span id={id} role="status" className="err sm">{bad && t(OPEN_SAY[bad])}</span>
-      {seen && <span className="mu xs">{t(say)} <Link href="/rules#community" prefetch={false}>{t('Short rules')}</Link></span>}
+      {seen && <span className="mu xs">{t(say)} <Link href="/rules#community" prefetch={false} target="_blank">{t('Short rules')} ↗</Link></span>}
     </div>
   );
 }

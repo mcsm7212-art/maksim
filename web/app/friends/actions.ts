@@ -36,7 +36,7 @@ export async function addFriend(f: FormData) {
   const { error } = await sb.from('pro_contacts').insert({ pro_id: me.id, colleague_id: id });
   const m = error?.message ?? '';
   backTo(f, !error || error.code === '23505' ? (was && was !== 'outgoing' ? 'friends' : 'sent')
-    : m.includes('only checked pros') ? 'checked' : m.includes('you blocked') ? 'blocked' : m.includes('not taking') ? 'closed' : m.includes('friend limit') ? 'limit' : 'error');
+    : m.includes('only checked pros') ? 'checked' : m.includes('pick a checked pro') ? 'unchecked' : m.includes('you blocked') ? 'blocked' : m.includes('not taking') ? 'closed' : m.includes('friend limit') ? 'limit' : 'error');
 }
 /** "Decline": the request leaves my list; the sender is not told. */
 export async function declineFriend(f: FormData) {
@@ -44,12 +44,12 @@ export async function declineFriend(f: FormData) {
   const { error } = await sb.rpc('decline_friend', { other: String(f.get('id')) });
   backTo(f, error ? 'error' : 'declined');
 }
-/** Remove a friend, or take my request back: both sides are cleared, so nothing comes back as a new request. */
+/** Remove a friend, or take my request back: both sides are cleared, so nothing comes back as a new request. The button
+ *  itself says which of the two it was (`was`): after a second tap there is nothing left to look at. */
 export async function removeFriend(f: FormData) {
   if (!isLive()) return; const { sb } = await pro();
-  const id = String(f.get('id')); const was = (await friendKinds()).get(id);
-  const { error } = await sb.rpc('remove_friend', { other: id });
-  backTo(f, error ? 'error' : was === 'outgoing' ? 'taken' : 'removed');
+  const { error } = await sb.rpc('remove_friend', { other: String(f.get('id')) });
+  backTo(f, error ? 'error' : f.get('was') === 'friend' ? 'removed' : 'taken');
 }
 
 // "Pros I need": my private list of pros from any trade. Only I see it.

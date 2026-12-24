@@ -21,11 +21,12 @@ export default function FindPro({ tab, q, s, act, bring, tr, lang }: { tab: 'fri
   return <>
     <form className="fr-find" action="/friends" method="get" role="search">
       <input type="hidden" name="tab" value={tab} />
-      <input className="inp" name="find" type="search" defaultValue={q.text} maxLength={60} placeholder={tr('Name, trade or city')} aria-label={tr('Name, trade or city')} />
-      <select className="inp" name="trade" defaultValue={q.trade} aria-label={tr('Trade')}><option value="">{tr('Any trade')}</option>
+      <input key={`f-${q.text}`} className="inp" name="find" type="search" defaultValue={q.text} maxLength={60} placeholder={tr('Name, trade or city')} aria-label={tr('Name, trade or city')} />
+      {/* (keys: without a reload of the page a list would keep its earlier choice after "Clear") */}
+      <select key={`t-${q.trade}`} className="inp" name="trade" defaultValue={q.trade} aria-label={tr('Trade')}><option value="">{tr('Any trade')}</option>
         {TRADE_KEYS.map((t) => <option key={t} value={t}>{tr(TRADES[t].name)}</option>)}
         {s.own.map((o) => <option key={o} value={`${OWN}${o}`}>{tr(o)}</option>)}</select>
-      <select className="inp" name="city" defaultValue={q.city} aria-label={tr('City')}><option value="">{tr('Any city')}</option>{CITIES.map((c) => <option key={c.name}>{c.name}</option>)}</select>
+      <select key={`c-${q.city}`} className="inp" name="city" defaultValue={q.city} aria-label={tr('City')}><option value="">{tr('Any city')}</option>{CITIES.map((c) => <option key={c.name}>{c.name}</option>)}</select>
       <button className="btn sm">{tr('Find')}</button>
       {s.found && <Link className="btn ghost sm" href={`/friends?tab=${tab}`}>{tr('Clear')}</Link>}
     </form>

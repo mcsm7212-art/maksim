@@ -54,7 +54,8 @@ export async function sendInvite(_p: S, f: FormData): Promise<S> {
 export async function answerInvite(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const id = uuid(str(f, 'id')); if (!id) return { error: 'This invite is closed already.' };
-  const { error } = await (await supabaseServer()).rpc('answer_job_invite', { i: id, yes: str(f, 'yes') === '1', words: str(f, 'words', 300), seen: str(f, 'seen', 40) || null });
+  const said = str(f, 'yes') || str(f, 'pressed'); if (said !== '1' && said !== '0') return { error: 'Press “Yes, I’ll come” or “Can’t make it”.' };
+  const { error } = await (await supabaseServer()).rpc('answer_job_invite', { i: id, yes: said === '1', words: str(f, 'words', 300), seen: str(f, 'seen', 40) || null });
   revalidatePath(`/friends/job/${id}`); revalidatePath('/friends');
   return error ? { error: inviteRefusal(error.message) } : { ok: 'ok' };
 }

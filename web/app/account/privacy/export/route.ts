@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getMe } from '@/lib/auth';
+import { SITE } from '@/lib/seo';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { pacificToday } from '@/lib/time';
@@ -35,7 +36,7 @@ export async function GET(req: Request) {
     all('job_addresses', (a, b) => sb.from('booking_address').select('booking_id, address, updated_at, booking:bookings!inner(client_id)').eq('booking.client_id', me.id).order('booking_id').range(a, b)),
     all('quotes', (a, b) => sb.from('quotes').select('id, booking_id, title, lines, total, includes, notes, valid_until, status, created_at, decided_at').eq('client_id', me.id).order('created_at').order('id').range(a, b)),
     all('bills', (a, b) => sb.from('invoices').select('id, booking_id, number, status, items, subtotal, tax, total, issued_at, due_days, client_paid_at, client_paid_how, paid_at, voided_at, sent_as').eq('client_id', me.id).neq('status', 'draft').order('created_at').order('id').range(a, b)),
-    all('chats', (a, b) => sb.from('conversations').select('id, booking_id, created_at, pro:pros(display_name), company:companies(name)').or(`client_id.eq.${me.id},peer_id.eq.${me.id}`).order('created_at').order('id').range(a, b)),
+    all('chats', (a, b) => sb.from('conversations').select('id, booking_id, created_at, pro:pros(display_name), company:companies(name)').or(`client_id.eq.${me.id},peer_id.eq.${me.id}${me.pro ? `,and(pro_id.eq.${me.id},between_pros.is.true)` : ''}`).order('created_at').order('id').range(a, b)),
     all('reviews', (a, b) => sb.from('reviews').select('id, booking_id, author_name, punctuality, workmanship, cleanliness, communication, pricing, overall, body, created_at').eq('client_id', me.id).order('created_at').order('id').range(a, b)),
     all('jobs_before_novafides', (a, b) => sb.from('outside_reviews').select('id, author_name, rating, job, body, job_year, created_at').eq('client_id', me.id).order('created_at').order('id').range(a, b)),
     all('saved_pros', (a, b) => sb.from('pro_saves').select('pro_id, status, created_at').eq('user_id', me.id).order('created_at').order('pro_id').range(a, b)),
@@ -47,13 +48,33 @@ export async function GET(req: Request) {
     all('comments', (a, b) => sb.from('post_comments').select('id, post_id, body, created_at').eq('user_id', me.id).order('created_at').order('id').range(a, b)),
     all('saved_searches', (a, b) => sb.from('saved_searches').select('id, trade, city, created_at').eq('user_id', me.id).order('created_at').order('id').range(a, b)),
   ]);
-  // a pro's own side of the site: friends and requests, the list of useful pros with the notes, invites to a job both ways
+  // who I blocked, and what of mine was removed from the site, with the reason
+  const [blocks, removed] = await Promise.all([
+    all('blocked_people', (a, b) => sb.from('user_blocks').select('blocked_id, created_at').eq('user_id', me.id).order('created_at').order('blocked_id').range(a, b)),
+    all('removed_records', (a, b) => sb.from('removed_things').select('what, body, photos, reason, words, objection, objected_at, decision, answer, decided_at, created_at').eq('author_id', me.id).order('created_at').order('id').range(a, b)),
+  ]);
+  const blocked: any[] = [];
+  for (let i = 0; i < blocks.length; i += 20) blocked.push(...await Promise.all(blocks.slice(i, i + 20).map(async (x: any) => ({ name: (await sb.rpc('public_name', { uid: x.blocked_id })).data ?? null, created_at: x.created_at }))));
+  // a pro's own side of the site: what they wrote, friends and requests, the list of useful pros with the notes, invites to
+  // a job both ways (with the address and the phone, as long as the person may see them), the personal link
   const WHO = 'display_name, slug';
-  const [mates, useful, invites] = !me.pro ? [] : await Promise.all([
+  const [posts, answers, lounge, replies] = !me.pro ? [] : await Promise.all([
+    all('posts', (a, b) => sb.from('posts').select('id, body, photos, tag, audience, created_at').eq('pro_id', me.id).order('created_at').order('id').range(a, b)),
+    all('answers', (a, b) => sb.from('answers').select('id, question_id, body, created_at').eq('pro_id', me.id).order('created_at').order('id').range(a, b)),
+    all('lounge_posts', (a, b) => sb.from('lounge_posts').select('id, kind, trade, city, body, photos, need_on, found_at, created_at').eq('pro_id', me.id).order('created_at').order('id').range(a, b)),
+    all('lounge_replies', (a, b) => sb.from('lounge_replies').select('id, post_id, body, created_at').eq('pro_id', me.id).order('created_at').order('id').range(a, b)),
+  ]);
+  const [mates, useful, invites, link] = !me.pro ? [] : await Promise.all([
     all('friends', (a, b) => sb.rpc('my_friends').range(a, b)),
     all('useful_pros', (a, b) => sb.from('pro_helpers').select(`helper_id, note, created_at, pro:pros!pro_helpers_helper_id_fkey(${WHO})`).eq('pro_id', me.id).order('created_at').order('helper_id').range(a, b)),
     all('job_invites', (a, b) => sb.from('job_invites').select(`id, starts_at, hours, city, task, pay, status, answer_note, answered_at, closed_at, close_note, created_at, from:pros!job_invites_from_id_fkey(${WHO}), to:pros!job_invites_to_id_fkey(${WHO})`).order('created_at').order('id').range(a, b)),
+    me.pro.status === 'verified' ? sb.rpc('my_pro_link') : null,
   ]);
+  if (link?.error) incomplete.push('personal_link');
+  for (let i = 0; i < (invites ?? []).length; i += 20) await Promise.all(invites!.slice(i, i + 20).map(async (v: any) => {
+    const { data, error } = await sb.rpc('invite_place', { i: v.id });
+    if (error && !incomplete.includes('job_invites')) incomplete.push('job_invites'); else if (data?.[0]) Object.assign(v, { address: data[0].address, phone: data[0].phone });
+  }));
   const names = new Map<string, any>();
   for (let i = 0; i < (mates ?? []).length; i += 200) {
     const part = mates!.slice(i, i + 200).map((m: any) => m.pro_id as string);
@@ -77,7 +98,7 @@ export async function GET(req: Request) {
     ? { ...o, price_estimate: null, price_note: 'The pro had set no price for this job.' }
     : { ...o, price_estimate, quote_id }));
   const out = {
-    about: 'A copy of the data NovaFides keeps about you, made when you asked for it. Dates are in UTC.',
+    about: 'A copy of the data NovaFides keeps about you, made when you asked for it. Dates are in UTC. Reports you sent to the team are not in this file: write to support@novafides.pro to get them.',
     made_at: new Date().toISOString(),
     // lists that could not be read whole this time (download again later): empty when the copy is complete
     incomplete: [...new Set(incomplete)],
@@ -85,8 +106,9 @@ export async function GET(req: Request) {
     orders, job_addresses: addresses.map((a: any) => ({ booking_id: a.booking_id, address: a.address, updated_at: a.updated_at })), quotes, bills: invoices,
     chats: convs.map((c: any) => ({ ...c, messages: byChat.get(c.id) ?? [] })),
     reviews, jobs_before_novafides: outside, saved_pros: saves, shared_lists: lists, reminders, notifications: notes,
-    problem_reports: problems, questions, comments, saved_searches: searches,
-    ...(me.pro ? { friends, useful_pros: useful, job_invites: invites } : {}),
+    problem_reports: problems, questions, comments, saved_searches: searches, blocked_people: blocked, removed_records: removed,
+    ...(me.pro ? { posts, answers, lounge_posts: lounge, lounge_replies: replies, friends, useful_pros: useful, job_invites: invites,
+      personal_link: link?.data?.[0] ? `${SITE}/join/by/${link.data[0].code}` : null } : {}),
   };
   return new NextResponse(JSON.stringify(out, null, 2), { headers: {
     'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',

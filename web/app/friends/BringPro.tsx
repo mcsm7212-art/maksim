@@ -22,7 +22,7 @@ export default async function BringPro({ said, tr, lang }: { /** after "Make a n
       {link.came > 0 && <span className="sm">✓ {nForm(link.came, lang, FORMS.cameBy)}</span>}
       {said === 'nolink' && <span className="err xs" role="alert">{tr('Could not save. Try again.')}</span>}
       {said === 'link' && <span className="okmsg xs" role="status">✓ {tr('This is your new link. The old one and its QR code stopped working.')}</span>}
-      <span className="mu xs"><ConfirmStep action={newProLink} fields={{}} label={tr('Make a new link')} ask={tr('Make a new link?')} note={tr('The old link and its QR code stop working.')} yes={tr('Yes, make a new one')} className="linkbtn" /></span>
+      <span className="mu xs"><ConfirmStep key={link.code} action={newProLink} fields={{}} label={tr('Make a new link')} ask={tr('Make a new link?')} note={tr('The old link and its QR code stop working. A colleague who used it and still waits for the check has to open the new one.')} yes={tr('Yes, make a new one')} className="linkbtn" /></span>
     </div>
   );
 }

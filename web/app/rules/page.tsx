@@ -1,3 +1,4 @@
+import { BLOCK_PROS } from '@/components/BlockPerson';
 import { getT, titled } from '@/lib/i18n';
 export const generateMetadata = titled('Rules');
 export default async function Rules() {
@@ -48,7 +49,7 @@ export default async function Rules() {
         <li>{tr("Give only safe advice. A gas smell, sparks, smoke or a burst pipe: safety and 911 first, comments later.")}</li>
         <li>{tr("Press “Report” beside anything that breaks these rules. A person, not a program, looks at it within 3 business days. The writer does not learn who reported it.")}</li>
         <li>{tr("If something of yours is removed, you see the reason and can ask once to look again. A person answers within 3 business days.")}</li>
-        <li>{tr("You can block a person: on their page, in a chat or when you report them. They are not told. They can no longer write to you, comment on your posts, answer your questions, ask to be friends or send you new requests. Visits already booked stay.")}</li>
+        <li>{tr("You can block a person: on their page, in a chat or when you report them. They are not told. They can no longer write to you, comment on your posts, answer your questions, ask to be friends or send you new requests. Visits already booked stay.")} {tr(BLOCK_PROS)}</li>
       </ul>
       <h3 id="problems">{tr("If something goes wrong")}</h3>
       <ul className="mu" style={{ lineHeight: 1.6 }}>

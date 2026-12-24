@@ -259,8 +259,8 @@ export default async function ProPage({ params, searchParams }: Props) {
   const isOwner = me?.id === pro.id;
   const say = sp.friend ? FRIEND_SAY[sp.friend] : undefined;
   const friendKind = me?.pro && !isOwner ? (await friendKinds()).get(pro.id) : undefined;
-  // a pro who takes no messages from other pros takes no job invites either (their own setting)
-  const noMates = me?.pro && !isOwner && !pro.isDemo ? (await closedToMe([pro.id])).has(pro.id) : false;
+  // a pro who takes no messages from other pros takes no job invites either (their own setting); as their client I still write
+  const shut = me?.pro && !isOwner && !pro.isDemo ? await closedToMe([pro.id]) : null; const noMates = Boolean(shut?.chat.has(pro.id));
   const inHelpers = me?.pro && !isOwner ? Boolean((await (await supabaseServer()).from('pro_helpers').select('helper_id').eq('pro_id', me.id).eq('helper_id', pro.id).maybeSingle()).data) : false;
   const targets = me && !isOwner && !pro.isDemo ? await sendTargets(pro.id) : [];
   const myRec = me?.pro && !isOwner ? (await (await supabaseServer()).from('pro_recommendations').select('colleague_id').eq('pro_id', me.id).eq('colleague_id', pro.id).maybeSingle()).data : null;
@@ -479,15 +479,15 @@ export default async function ProPage({ params, searchParams }: Props) {
             <details className="rights xs"><summary><b>{tr('Your rights when hiring')}</b></summary><p className="rights-t">{tr('get a written contract; the down payment is at most 10% of the price or $1,000, whichever is less; most home improvement contracts can be canceled within 3 business days (5 if you are 65 or older).')} <a href={lang === 'es' ? CSLB_GUIDE.es : CSLB_GUIDE.en} target="_blank" rel="noreferrer">{tr('CSLB guide for clients')} ↗</a></p></details>
           </div>
         </div>
-        {me?.pro?.status === 'verified' && friendKind === 'incoming' && <div className="note fr-ask"><span>🤝 {tr('{a} wants to add you as a friend.', { a: first })}</span><FriendButtons id={pro.id} name={first} kind="incoming" back={`/pro/${pro.slug}`} tr={tr} /></div>}
+        {me?.pro?.status === 'verified' && friendKind === 'incoming' && <div className="note fr-ask"><span>🤝 {tr('{a} wants to add you as a friend.', { a: first })}</span><FriendButtons id={pro.id} name={first} kind="incoming" checked={!pro.unchecked} back={`/pro/${pro.slug}`} tr={tr} /></div>}
         <div className="chips" style={{ marginTop: 12 }}>
           {!isOwner && <SaveButton proId={pro.id} initial={saves.get(pro.id) ?? null} count={saved} />}
-          {me?.pro?.status === 'verified' && !isOwner && !pro.isDemo && friendKind !== 'incoming' && <FriendButtons id={pro.id} name={first} kind={friendKind} back={`/pro/${pro.slug}`} tr={tr} />}
+          {me?.pro?.status === 'verified' && !isOwner && !pro.isDemo && friendKind !== 'incoming' && <FriendButtons id={pro.id} name={first} kind={friendKind} checked={!pro.unchecked} back={`/pro/${pro.slug}`} tr={tr} />}
           {isOwner && saved > 0 && <span className="badge cu">♥ {nForm(saved, lang, FORMS.savedYou)}</span>}
           {me?.pro?.status === 'verified' && !isOwner && (inHelpers
             ? <Link className="btn sm" href="/friends?tab=helpers">✓ {tr('In my Pros I need')}</Link>
             : <form action={addHelper}><input type="hidden" name="id" value={pro.id} /><input type="hidden" name="back" value={`/pro/${pro.slug}`} /><button className="btn ghost sm" title={tr('Your private list: keep this pro for future jobs without adding them as a friend.')}>🧰 {tr('Add to Pros I need')}</button></form>)}
-          {me?.pro?.status === 'verified' && !isOwner && !pro.isDemo && !noMates && !iBlocked && <Link className="btn ghost sm" href={`/friends/invite?to=${pro.slug}`}>🗓 {tr('Invite to a job')}</Link>}
+          {me?.pro?.status === 'verified' && !isOwner && !pro.isDemo && !pro.unchecked && !shut?.mate.has(pro.id) && !iBlocked && <Link className="btn ghost sm" href={`/friends/invite?to=${pro.slug}`}>🗓 {tr('Invite to a job')}</Link>}
           <a className="btn ghost sm" href={`/api/vcard/${pro.slug}`}>{tr('Save to contacts')}</a>
           <Link className="btn ghost sm" href={`/pro/${pro.slug}/card`}>{tr('QR code')}</Link>
         </div>
@@ -513,7 +513,7 @@ export default async function ProPage({ params, searchParams }: Props) {
         {sp.chat === 'error' && <p className="note">{tr('The chat could not be opened: this pro is not accepting messages right now, or you opened too many new chats today.')}</p>}
         {sp.chat === 'closed' && <p className="note">{tr('{name} does not take messages from other pros right now.', { name: first })}</p>}
         {sp.chat === 'demo' && <p className="note">{tr('Demo mode: chat turns on when the database is connected.')}</p>}
-        {me && !isOwner && !pro.isDemo && <div className="pf-block" id="block"><BlockPerson id={pro.id} name={first} blocked={iBlocked} back={`/pro/${pro.slug}`} tr={tr} /></div>}
+        {me && !isOwner && !pro.isDemo && <div className="pf-block" id="block"><BlockPerson id={pro.id} name={first} blocked={iBlocked} back={`/pro/${pro.slug}`} pros={Boolean(me.pro)} tr={tr} /></div>}
 
         <section className="blk card pf-about">
           <div className="pf-intro">
