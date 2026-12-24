@@ -1108,7 +1108,6 @@ const ES: Record<string, string> = {
 "Where": "Dónde",
 "Your request, area and photos go to the pro in a chat. The pro answers there or sends a quote you can accept.": "Su solicitud, zona y fotos llegan al profesional en un chat. Le responde allí o envía un presupuesto que puede aceptar.",
 "{fee}, credited if you hire": "{fee}, se descuenta si lo contrata",
-"{n} requests from this work": "{n} solicitudes por este trabajo",
 "Request sent. The office picks a technician; you will see who is coming here.": "Solicitud enviada. La oficina elige a un técnico; aquí verá quién va.",
 "Request sent. This is not a confirmed visit yet: the pro confirms the time and you get a notification.": "Solicitud enviada. Aún no es una visita confirmada: el profesional confirma la hora y usted recibe un aviso.",
 "Every review stays visible. A review counts less in the rating only when its author follows an unusual pattern, and a moderator checks it.": "Todas las reseñas siguen visibles. Una reseña cuenta menos en la calificación solo cuando su autor sigue un patrón inusual, y un moderador la revisa.",
@@ -4337,5 +4336,6 @@ const ES: Record<string, string> = {
 "An employee works under your direction, gets wages through payroll and is covered by your workers’ compensation (California Business and Professions Code 7048, 7053, 7118, 7157). If {name} has their own business, ask CSLB or a lawyer first.": "Una persona empleada trabaja bajo la dirección de usted, cobra un salario por nómina y está cubierta por el seguro de compensación laboral de usted (workers’ compensation). California, Business and Professions Code 7048, 7053, 7118, 7157. Si {name} tiene su propio negocio, pregunte primero a CSLB o a un abogado.",
 "You have no active contractor license. If the whole job costs $1,000 or more or needs a building permit, you may come only as {name}’s employee, not as a subcontractor.": "Usted no tiene una licencia de contratista activa. Si el trabajo completo cuesta $1,000 o más, o necesita permiso de construcción, solo puede ir como personal empleado de {name}, no como subcontratista.",
 "An employee works under the direction of the pro who invited them and gets wages through payroll (California Business and Professions Code 7048, 7053, 7118). If you have your own business, ask CSLB or a lawyer first.": "Una persona empleada trabaja bajo la dirección de quien la invitó y cobra un salario por nómina (California, Business and Professions Code 7048, 7053, 7118). Si usted tiene su propio negocio, pregunte primero a CSLB o a un abogado.",
+"We updated our Privacy Policy: it now says what the site keeps about friends, job invites, reports and blocked people.": "Actualizamos nuestra Política de privacidad: ahora dice qué guarda el sitio sobre amigos, invitaciones a trabajos, denuncias y personas bloqueadas.",
 };
 export default ES;

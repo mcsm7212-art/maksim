@@ -1108,7 +1108,6 @@ const RU: Record<string, string> = {
 "Where": "Где",
 "Your request, area and photos go to the pro in a chat. The pro answers there or sends a quote you can accept.": "Заявка, район и фото уйдут мастеру в чат. Он ответит там или пришлёт смету, которую можно принять.",
 "{fee}, credited if you hire": "{fee}, засчитывается, если заказываете работу",
-"{n} requests from this work": "запросов по этой работе: {n}",
 "Request sent. The office picks a technician; you will see who is coming here.": "Заявка отправлена. Офис выберет мастера — здесь вы увидите, кто приедет.",
 "Request sent. This is not a confirmed visit yet: the pro confirms the time and you get a notification.": "Заявка отправлена. Это ещё не подтверждённый визит: мастер подтвердит время, придёт уведомление.",
 "Every review stays visible. A review counts less in the rating only when its author follows an unusual pattern, and a moderator checks it.": "Все отзывы остаются на виду. Отзыв меньше влияет на рейтинг, только если у автора необычная закономерность, и это проверяет модератор.",
@@ -4337,5 +4336,6 @@ const RU: Record<string, string> = {
 "An employee works under your direction, gets wages through payroll and is covered by your workers’ compensation (California Business and Professions Code 7048, 7053, 7118, 7157). If {name} has their own business, ask CSLB or a lawyer first.": "Сотрудник работает под вашим руководством, получает зарплату через payroll и защищён вашей страховкой workers’ compensation (Калифорния, Business and Professions Code 7048, 7053, 7118, 7157). Если {name} работает на себя, сначала спросите CSLB или юриста.",
 "You have no active contractor license. If the whole job costs $1,000 or more or needs a building permit, you may come only as {name}’s employee, not as a subcontractor.": "У вас нет действующей лицензии подрядчика. Если вся работа стоит $1,000 и больше или требует разрешения на строительство, вы можете прийти только как сотрудник того, кто вас позвал, а не как субподрядчик.",
 "An employee works under the direction of the pro who invited them and gets wages through payroll (California Business and Professions Code 7048, 7053, 7118). If you have your own business, ask CSLB or a lawyer first.": "Сотрудник работает под руководством того, кто его позвал, и получает зарплату через payroll (Калифорния, Business and Professions Code 7048, 7053, 7118). Если вы работаете на себя, сначала спросите CSLB или юриста.",
+"We updated our Privacy Policy: it now says what the site keeps about friends, job invites, reports and blocked people.": "Мы обновили политику конфиденциальности: теперь в ней сказано, что сайт хранит о друзьях, приглашениях на работу, жалобах и заблокированных людях.",
 };
 export default RU;
