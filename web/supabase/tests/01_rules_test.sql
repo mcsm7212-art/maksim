@@ -859,6 +859,8 @@ select pg_temp.ok((select online_lat is null and online_until is null and not on
 select pg_temp.act(null); reset role;
 update public.pros set response_minutes = null where id = '00000000-0000-0000-0000-0000000000b2';
 delete from public.conversations where pro_id = '00000000-0000-0000-0000-0000000000b2';
+-- (the third is a pro who asks for work: a client here, not a colleague, 0093)
+insert into public.work_requests (client_id, pro_id) values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000b2');
 do $$ declare cv uuid; k int; who uuid[] := array['00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000a1']::uuid[]; begin
   for k in 1..3 loop
     insert into public.conversations (client_id, pro_id) values (who[k], '00000000-0000-0000-0000-0000000000b2') returning id into cv;
@@ -6579,5 +6581,184 @@ select pg_temp.ok(not exists (select 1 from information_schema.columns c join in
 select pg_temp.ok(not exists (select 1 from pg_trigger g join pg_class c on c.oid = g.tgrelid join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and not g.tgisinternal and g.tgtype & 2 = 2 and g.tgtype & 1 = 1 and g.tgname < 'a_created_at'
     and exists (select 1 from pg_trigger d where d.tgrelid = g.tgrelid and d.tgname = 'a_created_at')), 'no other check of a new record runs before its date is put right (0092)');
+
+-- 0093: friends, one chat for two pros, notes about posts, a street without its number
+reset role;
+insert into auth.users (id, email, raw_user_meta_data)
+ select ('00000000-0000-0000-0000-000000d93' || lpad(i::text, 3, '0'))::uuid, 'p93-' || i || '@x', jsonb_build_object('role', 'client', 'full_name', 'Pro ' || i || ' Ninetythree') from generate_series(1, 30) i;
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-000000d93900', 'c93@x', '{"role":"client","full_name":"Kim Client"}');
+set session_replication_role = replica;
+update public.profiles set role = 'pro' where id::text like '00000000-0000-0000-0000-000000d930%';
+insert into public.pros (id, slug, display_name, trade, status)
+ select ('00000000-0000-0000-0000-000000d93' || lpad(i::text, 3, '0'))::uuid, 'pro93-' || i, 'Pro93 ' || chr(64 + i), 'plumbing', case when i = 4 then 'pending' else 'verified' end from generate_series(1, 26) i;
+insert into public.pros (id, slug, display_name, trade, status)
+ select ('00000000-0000-0000-0000-000000d93' || lpad(i::text, 3, '0'))::uuid, 'pro93-' || i, 'Pro93 Z' || chr(38 + i), 'plumbing', 'verified' from generate_series(27, 30) i;
+set session_replication_role = origin;
+create function pg_temp.p93(i int) returns uuid language sql immutable as $f$ select ('00000000-0000-0000-0000-000000d93' || lpad(i::text, 3, '0'))::uuid $f$;
+create function pg_temp.kind93(i int) returns text language sql as $f$ select kind from public.my_friends() where pro_id = ('00000000-0000-0000-0000-000000d93' || lpad(i::text, 3, '0'))::uuid $f$;
+grant execute on function pg_temp.p93(int), pg_temp.kind93(int) to authenticated;
+
+-- one chat
+select pg_temp.act(pg_temp.p93(1)::text);
+create temp table chat93 as select public.open_pro_chat(pg_temp.p93(2)) as id; grant select, insert on chat93 to authenticated;
+insert into public.messages (conversation_id, sender_id, body) values ((select id from chat93), auth.uid(), 'Hi, need a hand on Friday?');
+select pg_temp.act(pg_temp.p93(2)::text);
+select pg_temp.ok(public.open_pro_chat(pg_temp.p93(1)) = (select id from chat93) and (select count(*) from public.conversations where client_id in (pg_temp.p93(1), pg_temp.p93(2)) and pro_id in (pg_temp.p93(1), pg_temp.p93(2))) = 1,
+  'two pros have one chat, whoever writes first (0093)');
+select pg_temp.ok((select c.between_pros from public.conversations c where c.id = (select id from chat93)), 'it is a chat of colleagues for the other one too (0093)');
+select pg_temp.ok((select count(*) from public.pro_waiting_chats()) = 0 and not (select quiet from public.conversations where id = (select id from chat93)), 'a colleague who writes is not a client who waits (0093)');
+do $$ begin perform public.offer_handoff((select id from chat93), pg_temp.p93(3), 'x'); raise exception 'FAIL: a colleague was passed on as a client';
+  exception when others then if sqlerrm not like 'not your client chat%' then raise; end if; end $$;
+select pg_temp.ok(true, 'a chat of colleagues has no "pass this job on" (0093)');
+do $$ begin perform public.open_pro_chat(auth.uid()); raise exception 'FAIL: a chat with oneself';
+  exception when others then if sqlerrm not like 'nobody to write to%' then raise; end if; end $$;
+do $$ begin perform public.is_colleague_chat(c) from public.conversations c limit 1; raise exception 'FAIL: the rule behind the pages is open to everyone';
+  exception when insufficient_privilege then null; end $$;
+select pg_temp.act('00000000-0000-0000-0000-000000d93900');
+select pg_temp.ok((select count(*) from public.conversations where id = (select id from chat93)) = 0, 'nobody else sees their chat (0093)');
+insert into public.conversations (client_id, pro_id) values (auth.uid(), pg_temp.p93(2));
+insert into public.messages (conversation_id, sender_id, body) select id, auth.uid(), 'My sink leaks' from public.conversations where client_id = auth.uid();
+select pg_temp.ok((select not c.between_pros from public.conversations c where c.client_id = auth.uid()), 'a client''s chat is not a chat of colleagues (0093)');
+select pg_temp.act(pg_temp.p93(2)::text);
+select pg_temp.ok((select count(*) from public.pro_waiting_chats()) = 1 and (public.pro_stats()->>'chats')::int = 1, 'the client waits, and only the client counts as a new chat (0093)');
+-- a pro who asks for work is a client: also when the other takes no messages from colleagues
+update public.pros set colleague_chat = 'off' where id = auth.uid();
+select pg_temp.act(pg_temp.p93(3)::text);
+do $$ begin perform public.open_pro_chat(pg_temp.p93(2)); raise exception 'FAIL: wrote to a pro who takes no messages from colleagues';
+  exception when others then if sqlerrm not like 'colleague chat closed%' then raise; end if; end $$;
+insert into public.work_requests (client_id, pro_id) values (auth.uid(), pg_temp.p93(2));
+select public.open_pro_chat(pg_temp.p93(2)) as w93 \gset
+insert into public.messages (conversation_id, sender_id, body) values (:'w93', auth.uid(), 'Estimate for my own house, please');
+select pg_temp.ok((select not c.between_pros from public.conversations c where c.client_id = auth.uid() and c.pro_id = pg_temp.p93(2)), 'a pro who asks another pro for work is a client there (0093)');
+select pg_temp.act(pg_temp.p93(2)::text);
+select pg_temp.ok((select count(*) from public.pro_waiting_chats() where client_id = pg_temp.p93(3)) = 1, 'and waits for an answer as a client does (0093)');
+select public.send_quote((select id from public.conversations where client_id = pg_temp.p93(3) and pro_id = auth.uid()), 'House repipe', '[{"kind":"labor","label":"Work","amount":"500"}]', null, null, null, null, null, null, null, false, false, null);
+select pg_temp.ok((select count(*) from public.quotes where client_id = pg_temp.p93(3) and pro_id = auth.uid()) = 1, 'and gets a quote (0093)');
+-- a quote does not open a closed door: in a chat of colleagues it changes nothing
+select public.send_quote((select id from chat93), 'Not asked for', '[{"kind":"labor","label":"Work","amount":"1"}]', null, null, null, null, null, null, null, false, false, null);
+select pg_temp.ok((select c.between_pros from public.conversations c where c.id = (select id from chat93)), 'a quote nobody asked for does not make a colleague a client (0093)');
+update public.pros set colleague_chat = 'all' where id = auth.uid();
+reset role; update public.pros set status = 'suspended' where id = pg_temp.p93(1); select pg_temp.act(pg_temp.p93(2)::text);
+select pg_temp.ok((select c.between_pros from public.conversations c where c.id = (select id from chat93)), 'a stopped pro stays a colleague in the old chat (0093)');
+reset role; update public.pros set status = 'verified' where id = pg_temp.p93(1);
+-- a job passed on to a pro, by a client who is a pro, too
+select pg_temp.act(pg_temp.p93(5)::text);
+insert into public.work_requests (client_id, pro_id) values (auth.uid(), pg_temp.p93(6));
+select public.open_pro_chat(pg_temp.p93(6)) as c93 \gset
+select pg_temp.act(pg_temp.p93(6)::text);
+insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p93(7));
+select public.offer_handoff(:'c93', pg_temp.p93(7), 'Water heater');
+reset role; update public.pros set colleague_chat = 'off' where id = pg_temp.p93(7);
+select pg_temp.act(pg_temp.p93(5)::text);
+select public.answer_handoff((select id from public.handoffs where client_id = auth.uid() and status = 'asked'), true) as n93 \gset
+select pg_temp.ok((select not c.between_pros from public.conversations c where c.id = :'n93'), 'a job passed on is a client''s job for the new pro, also when the client is a pro (0093)');
+-- how fast a pro answers is about clients
+reset role; delete from public.messages where conversation_id in (select id from public.conversations where pro_id = pg_temp.p93(8)); 
+insert into public.conversations (id, client_id, pro_id) select ('90000000-0000-0000-0000-0000009300' || lpad(i::text, 2, '0'))::uuid, pg_temp.p93(8 + i), pg_temp.p93(8) from generate_series(1, 4) i;
+insert into public.messages (conversation_id, sender_id, body, created_at) select id, client_id, 'hi', now() - interval '10 minutes' from public.conversations where pro_id = pg_temp.p93(8);
+select pg_temp.act(pg_temp.p93(8)::text);
+insert into public.messages (conversation_id, sender_id, body) select id, auth.uid(), 'hello' from public.conversations where pro_id = auth.uid();
+select pg_temp.ok((select response_minutes is null from public.pros where id = auth.uid()), 'answers to colleagues do not make "replies in … minutes" for clients (0093)');
+
+-- friends
+select pg_temp.act(pg_temp.p93(4)::text);
+do $$ begin insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p93(1)); raise exception 'FAIL: a page still being checked sent a friend request';
+  exception when others then if sqlerrm not like 'friends: only checked pros%' then raise; end if; end $$;
+select pg_temp.act(pg_temp.p93(1)::text);
+do $$ begin insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p93(4)); raise exception 'FAIL: a request to a page still being checked';
+  exception when others then if sqlerrm not like 'friends: pick a checked pro%' then raise; end if; end $$;
+select pg_temp.ok(true, 'friend requests go from checked pros to checked pros (0093)');
+insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p93(2));
+select pg_temp.ok(pg_temp.kind93(2) = 'outgoing', 'I asked: the request waits (0093)');
+do $$ begin perform 1 from public.friend_asks; raise exception 'FAIL: the list of requests can be read past the pages';
+  exception when insufficient_privilege then null; end $$;
+select pg_temp.act(pg_temp.p93(2)::text);
+select pg_temp.ok(pg_temp.kind93(1) = 'incoming' and (select count(*) from public.notifications where user_id = auth.uid() and body = 'Pro93 A wants to add you as a friend.' and link = '/friends?tab=friends#r-' || pg_temp.p93(1)) = 1, 'the other one gets one note, which opens this request (0093)');
+insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p93(1));
+select pg_temp.ok(pg_temp.kind93(1) = 'friend' and public.is_friend(pg_temp.p93(1)) and (select read_at is not null from public.notifications where user_id = auth.uid() and body = 'Pro93 A wants to add you as a friend.'), 'accepted: friends, and the note about the request is done (0093)');
+select pg_temp.act(pg_temp.p93(1)::text);
+select pg_temp.ok((select count(*) from public.notifications where user_id = auth.uid() and body = 'Pro93 B accepted your friend request.') = 1, 'the one who asked hears that it is accepted (0093)');
+select public.remove_friend(pg_temp.p93(2));
+select pg_temp.ok(pg_temp.kind93(2) is null, 'a removed friend is gone from my list (0093)');
+select pg_temp.act(pg_temp.p93(2)::text);
+select pg_temp.ok(pg_temp.kind93(1) is null and (select count(*) from public.notifications where user_id = auth.uid() and body like '%remove%') = 0, 'and does not come back as a request; the other one is not told (0093)');
+-- a request taken back and sent again is told about once: no string of notes
+select pg_temp.act(pg_temp.p93(1)::text);
+insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p93(2));
+select public.remove_friend(pg_temp.p93(2));
+insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p93(2));
+reset role;
+select pg_temp.ok((select count(*) from public.notifications where user_id = pg_temp.p93(2) and body = 'Pro93 A wants to add you as a friend.') = 1, 'asked again within a month: no second note (0093)');
+select pg_temp.act(pg_temp.p93(1)::text);
+insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p93(12));
+select public.remove_friend(pg_temp.p93(12)); insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p93(12));
+reset role;
+select pg_temp.ok((select count(*) from public.notifications where user_id = pg_temp.p93(12) and read_at is null and link like '/friends%') = 1, 'a request taken back before it was read leaves no note; the new one is told about (0093)');
+-- "no": the request stays away, and the sender only sees that it waits
+select pg_temp.act(pg_temp.p93(2)::text);
+select public.decline_friend(pg_temp.p93(1));
+select pg_temp.ok(pg_temp.kind93(1) = 'declined', 'a declined request leaves the list of requests (0093)');
+select pg_temp.act(pg_temp.p93(1)::text);
+select pg_temp.ok(pg_temp.kind93(2) = 'outgoing' and (select count(*) from public.notifications where user_id = auth.uid() and (body ilike '%declin%' or body like 'Pro93 B did not%')) = 0, 'the sender is not told "no": the request still waits (0093)');
+select public.remove_friend(pg_temp.p93(2)); insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p93(2));
+select pg_temp.act(pg_temp.p93(2)::text);
+select pg_temp.ok(pg_temp.kind93(1) = 'declined', 'asking again does not go around a "no" (0093)');
+insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p93(1));
+select pg_temp.ok(pg_temp.kind93(1) = 'friend', 'who declined can still add the sender: friends at once (0093)');
+select public.decline_friend(pg_temp.p93(1));
+select pg_temp.ok(pg_temp.kind93(1) = 'friend', '"Decline" pressed on an old page does not end a friendship (0093)');
+select pg_temp.act(pg_temp.p93(3)::text);
+select public.remove_friend(pg_temp.p93(2)); select public.decline_friend(pg_temp.p93(2));
+select pg_temp.act(pg_temp.p93(2)::text);
+select pg_temp.ok(pg_temp.kind93(1) = 'friend' and pg_temp.kind93(3) is null, 'a stranger changes nothing in my friends (0093)');
+-- a block works both ways
+insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p93(13));
+do $$ begin insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p93(13)); raise exception 'FAIL: a request to a person I blocked';
+  exception when others then if sqlerrm not like 'friends: you blocked this person%' then raise; end if; end $$;
+select pg_temp.act(pg_temp.p93(13)::text);
+do $$ begin insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p93(2)); raise exception 'FAIL: a blocked person sent a friend request';
+  exception when others then if sqlerrm not like 'friends: not taking requests%' then raise; end if; end $$;
+select pg_temp.ok(true, 'no friend requests between people when one blocked the other (0093)');
+-- twenty new requests a day; taking them back does not give new ones, and accepting is not counted
+select pg_temp.act(pg_temp.p93(14)::text);
+insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p93(30));
+select pg_temp.act(pg_temp.p93(30)::text);
+do $$ declare i int; n int := 0; begin
+  foreach i in array array[1,2,3,5,6,7,8,9,10,11,12,13,15,16,17,18,19,20,21,22] loop insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p93(i)); n := n + 1; end loop;
+  if n <> 20 then raise exception 'FAIL: twenty requests expected'; end if;
+end $$;
+select public.remove_friend(pg_temp.p93(1));
+do $$ begin insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p93(23)); raise exception 'FAIL: a twenty-first friend request in a day';
+  exception when others then if sqlerrm not like 'friend limit%' then raise; end if; end $$;
+insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p93(14));
+insert into public.pro_contacts (pro_id, colleague_id) values (auth.uid(), pg_temp.p93(1));
+select pg_temp.ok(pg_temp.kind93(14) = 'friend', 'twenty friend requests a day; an answer to a request still goes through (0093)');
+
+-- notes about posts: A (1) and B (2) are friends; the client saved A's page
+select pg_temp.act('00000000-0000-0000-0000-000000d93900');
+insert into public.pro_saves (user_id, pro_id, status) values (auth.uid(), pg_temp.p93(1), 'saved');
+select pg_temp.act(pg_temp.p93(1)::text);
+insert into public.posts (id, pro_id, body, audience) values ('50000000-0000-0000-0000-000000d93001', auth.uid(), 'Only for friends', 'friends');
+insert into public.posts (id, pro_id, body) values ('50000000-0000-0000-0000-000000d93002', auth.uid(), 'For everybody');
+select pg_temp.act(pg_temp.p93(4)::text);
+insert into public.posts (pro_id, body) values (auth.uid(), 'Still being checked');
+reset role;
+insert into public.pro_saves (user_id, pro_id, status) values ('00000000-0000-0000-0000-000000d93900', pg_temp.p93(4), 'saved') on conflict do nothing;
+select pg_temp.act(pg_temp.p93(4)::text); insert into public.posts (pro_id, body) values (auth.uid(), 'Still being checked, again'); reset role;
+select pg_temp.ok((select array_agg(user_id || link order by 1) from public.notifications where body = 'Pro93 A shared a post with friends.') = array[pg_temp.p93(2) || '/feed/50000000-0000-0000-0000-000000d93001'],
+  'a post for friends is told about to friends only, and the note opens this post (0093)');
+select pg_temp.ok((select array_agg(user_id || link order by 1) from public.notifications where body = 'New post from Pro93 A.') = array['00000000-0000-0000-0000-000000d93900/feed/50000000-0000-0000-0000-000000d93002'],
+  'a public post is told about to those who saved the page, and the note opens this post (0093)');
+select pg_temp.ok((select count(*) from public.notifications where body like 'New post from Pro93 D%') = 0, 'nobody is told about a post they cannot see yet (0093)');
+
+-- a street without its number
+select pg_temp.act('00000000-0000-0000-0000-000000d93900');
+insert into public.neighbor_settings (user_id, open, city, street) values (auth.uid(), true, 'San Mateo', 'Elm Street 1234, apt 5');
+select pg_temp.ok((select street from public.neighbor_settings where user_id = auth.uid()) = 'Elm Street', 'a house number typed after the street is not kept (0093)');
+update public.neighbor_settings set street = '1234 5th Ave #12' where user_id = auth.uid();
+select pg_temp.ok((select street from public.neighbor_settings where user_id = auth.uid()) = '5th Ave', 'a change is checked too, and "5th Ave" keeps its number (0093)');
+select pg_temp.ok((select bool_and(public.street_only(a) is not distinct from b) from (values ('1234 Elm St','Elm St'),('Highway 1','Highway 1'),('12 Hwy 101 Apt B','Hwy 101'),('2500 El Camino Real, Unit B2','El Camino Real'),('Avenue 64','Avenue 64'),
+  ('Elm Avenue 1234','Elm Avenue'),('Calle 24','Calle 24'),('ул. Ленина 5, кв. 12','ул. Ленина'),('1234 1/2 Oak Grove Ave.','Oak Grove Ave.'),('Elm St, 94061','Elm St'),('22nd St','22nd St'),('D Street','D Street'),('1234',null),('',null),(null,null)) v(a, b)), 'house, flat and ZIP numbers go, names that are numbers stay (0093)');
+reset role;
 
 \echo rule tests in one session passed (run.sh runs the two-session ones next)
