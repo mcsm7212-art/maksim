@@ -6527,4 +6527,41 @@ insert into public.conversations (client_id, pro_id) select auth.uid(), pro_id f
 select pg_temp.ok((select count(*) from public.conversations c join public.bookings b on b.client_id = c.client_id and b.pro_id = c.pro_id where b.id = '70000000-0000-0000-0000-000000d91020') = 1, 'after ten new chats the new client still writes to a pro they have asked for a job (0091)');
 select pg_temp.act(null); reset role;
 
+-- 0092: the date of a record is the database's own, whatever a person sends past the pages
+reset role;
+insert into auth.users (id, email, raw_user_meta_data) values
+ ('00000000-0000-0000-0000-000000d92001','p92@x','{"role":"client","full_name":"Date Pro"}'),
+ ('00000000-0000-0000-0000-000000d92002','c92@x','{"role":"client","full_name":"Date Client"}');
+set session_replication_role = replica;
+update public.profiles set role = 'pro' where id = '00000000-0000-0000-0000-000000d92001';
+insert into public.pros (id, slug, display_name, trade, status) values ('00000000-0000-0000-0000-000000d92001', 'date-pro', 'Date Pro', 'plumbing', 'verified');
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000d92002');
+do $$ begin for i in 1..5 loop insert into public.questions (user_id, title, body, created_at) values (auth.uid(), 'Dated question ' || i, 'x', now() - interval '3 days'); end loop; end $$;
+select pg_temp.ok((select count(*) from public.questions where user_id = auth.uid() and created_at > now() - interval '1 minute') = 5, 'a question sent with an old date gets the time of writing (0092)');
+do $$ begin insert into public.questions (user_id, title, body, created_at) values (auth.uid(), 'Dated question 6', 'x', now() - interval '3 days'); raise exception 'FAIL: a sixth question a day went in with an old date';
+  exception when others then if sqlerrm not like 'question limit%' then raise; end if; end $$;
+select pg_temp.ok(true, 'an old date does not go around the five questions a day (0092)');
+update public.profiles set created_at = '2015-01-01' where id = auth.uid();
+select pg_temp.ok((select created_at > now() - interval '1 hour' from public.profiles where id = auth.uid()), 'nobody makes their account older: "On NovaFides since" and the limit of a new account stay true (0092)');
+create temp table c92 as with x as (insert into public.conversations (client_id, pro_id, created_at, last_message_at) values (auth.uid(), '00000000-0000-0000-0000-000000d92001', '2030-01-01', '2030-01-01') returning id, created_at, last_message_at) select * from x;
+grant select on c92 to authenticated;
+select pg_temp.ok((select created_at < now() + interval '1 minute' and last_message_at < now() + interval '1 minute' from c92), 'a new chat cannot stand first for years (0092)');
+insert into public.messages (conversation_id, sender_id, body, created_at) values ((select id from c92), auth.uid(), 'I told you last week', now() - interval '7 days');
+select pg_temp.ok((select created_at > now() - interval '1 minute' from public.messages where conversation_id = (select id from c92)), 'a chat message carries the time it was written, not the one that was sent with it (0092)');
+select pg_temp.act('00000000-0000-0000-0000-000000d92001');
+insert into public.posts (pro_id, body, tag, created_at) values (auth.uid(), 'From the future', 'work', '2030-01-01');
+select pg_temp.ok((select created_at < now() + interval '1 minute' from public.posts where pro_id = auth.uid()), 'a post cannot be dated ahead to stay first in the feed (0092)');
+update public.posts set created_at = '2030-01-01', body = 'Changed' where pro_id = auth.uid();
+select pg_temp.ok((select created_at < now() + interval '1 minute' and body = 'Changed' from public.posts where pro_id = auth.uid()), 'a change of a post is saved and leaves its date alone (0092)');
+update public.pros set created_at = '2015-01-01' where id = auth.uid();
+select pg_temp.ok((select created_at > now() - interval '1 hour' from public.pros where id = auth.uid()), 'a pro cannot join the site in the past (0092)');
+reset role;
+-- the site's own side keeps the dates it brings: an owner's repair, a job moved from another system
+insert into public.posts (pro_id, body, tag, created_at) values ('00000000-0000-0000-0000-000000d92001', 'Brought by the site', 'work', '2026-01-05');
+select pg_temp.ok((select created_at = '2026-01-05' from public.posts where body = 'Brought by the site'), 'what the site itself brings keeps its date (0092)');
+select pg_temp.ok(not exists (select 1 from information_schema.columns c join information_schema.tables b using (table_schema, table_name)
+  where c.table_schema = 'public' and b.table_type = 'BASE TABLE' and c.column_name = 'created_at'
+    and not exists (select 1 from pg_trigger g where g.tgrelid = format('public.%I', c.table_name)::regclass and g.tgname = 'a_created_at')), 'every table with a date has this guard: a new table needs the a_created_at trigger too (0092)');
+
 \echo rule tests in one session passed (run.sh runs the two-session ones next)
