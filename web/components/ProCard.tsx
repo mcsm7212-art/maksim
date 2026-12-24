@@ -87,6 +87,7 @@ export default async function ProCard({ pro, serviceId, saved, reasons, next, sh
         {pro.minJob != null && pro.minJob > (own ?? 0) && <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span>}
         {/* The visit fee before any contact, only when the pro set one: it goes toward the job if the client hires them. */}
         {!pro.isDemo && pro.tripFee != null && <span className="mu xs">{pro.tripFee > 0 ? tr('Visit {fee} · counts toward the job', { fee: usd(pro.tripFee) }) : tr('No visit fee.')}</span>}
+        {extra}
       </span>
     </div>
   );

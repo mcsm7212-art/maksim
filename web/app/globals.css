@@ -804,7 +804,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .peer{margin-top:26px}
 .proj-head{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .pc-wrap{display:flex;flex-direction:column;gap:4px}
-.pc-wrap .cmp-t{position:relative}
+.pc-wrap .cmp-t{position:relative;right:auto;bottom:auto}
 .pc-price{white-space:nowrap}
 .cmp-space{height:70px}
 
