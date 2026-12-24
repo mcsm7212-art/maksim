@@ -16,7 +16,7 @@ import LicenseTag from '@/components/LicenseTag';
 import PrintButton from '@/components/PrintButton';
 import SaveButton from '@/components/SaveButton';
 import { ratedSkills, reviewIsPublic, reviewStars, SKILL_NAMES, starText } from '@/lib/reviews';
-import { askOtherTech, cantMakeIt, closeOfficeRequest, confirmDone, orderStatus, pickTime, reportProblem, reschedule, setWarranty, updateReview } from '../actions';
+import { askOtherTech, cantMakeIt, closeOfficeRequest, confirmDone, openJobChat, orderStatus, pickTime, reportProblem, reschedule, setWarranty, updateReview } from '../actions';
 import VisitHistory from '@/components/VisitHistory';
 import { answerSwap, hideJobPhotos } from '@/app/account/actions';
 import { startChat } from '@/app/messages/actions';
@@ -232,10 +232,12 @@ export default async function Order({ params, searchParams }: { params: Promise<
         {role === 'pro' && o.status === 'requested' && o.pro_id === me.id && <div className="mu sm">✓ {tr('This request was sent only to you, not to other pros. It is free: there is no fee for it.')}</div>}
         {est != null && !expired && <div className="sm">{tr(priceLabel)}: <b className="num" style={{ fontSize: 22 }}>{kind === 'own' ? usdShort(est) : usd(est)}</b>{kind === 'own' && beforeWork(o.status) && <span className="mu xs"> · {tr('the final price is in the quote before work starts')}</span>}</div>}
         {/* nobody named a price: the client reads where it comes from, the pro that a quote is due. It goes out in the chat with
-            the client, which only the client can open (a company's client writes to the office from here, to the technician
-            from the technician's page), so a job without that chat says how to get one. */}
+            the client: the one they have, or the pro opens it here (0091). A company's client writes to the office from here, to
+            the technician only from the technician's page, so a company job without that chat says how to get one. */}
         {noPrice && <div className="sm">{tr(noPrice)}{mineAsPro && !waits && (conv?.id ? <> <Link href={`/messages/${conv.id}`}>{tr('Open the chat')} →</Link></>
-          : <span className="mu xs" style={{ display: 'block' }}>{tr('A quote goes out in the chat, and you have no chat with this client yet: ask them to write to you from your page.')}</span>)}</div>}
+          : o.company_id ? <span className="mu xs" style={{ display: 'block' }}>{tr('A quote goes out in the chat, and you have no chat with this client yet: ask them to write to you from your page.')}</span>
+          : <ActionForm action={openJobChat} className="list" style={{ gap: 6, marginTop: 8 }}><input type="hidden" name="id" value={id} />
+              <button className="btn ghost sm" style={{ alignSelf: 'flex-start', minHeight: 44 }}>{tr('Open the chat')}</button></ActionForm>)}</div>}
         {unlic && <div className="note lic-rule" style={{ margin: 0 }}>{tr('No valid CSLB license for this job: it must stay under $1,000 total (labor and materials), with no permit, and you work alone.')}
           {est != null && est >= 800 && <> <b>{tr(est >= 1000 ? 'This price is $1,000 or more: the job needs a license.' : 'This price is close to $1,000: if labor and materials reach $1,000, the job needs a license.')}</b></>}</div>}
         {o.status === 'requested' && o.starts_at && !(role === 'pro' && requestClosing(o)) && <span className="mu xs">{tr(role === 'client' ? 'If {name} does not confirm by {time}, the request closes by itself and you get a notification.' : 'Confirm by {time}, or the request closes by itself and the client gets a notification.', { name: who, time: inlineSlot(new Date(new Date(o.starts_at).getTime() - 36e5).toISOString(), tr, lang) })}</span>}

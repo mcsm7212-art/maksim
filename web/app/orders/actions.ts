@@ -45,6 +45,22 @@ function quoteError(m: string): string {
 }
 /** The page a quote button came from (the order or the chat), on this site only. */
 const backTo = (f: FormData, conv: string) => safePath(str(f, 'back', 300), `/messages/${conv}`);
+/** Why the chat with the client of a job did not open (open_job_chat, 0091), in words for the pro. */
+function chatError(m: string): string {
+  if (m.includes('not accepting messages')) return 'This person is not accepting messages right now.';
+  if (m.includes('you blocked this client')) return 'You blocked this client, so the chat cannot open. Unblock them in “Who can contact me” first.';
+  if (m.includes('page not approved')) return 'Your page is hidden from clients: it was not approved. Our message about it is in Notifications.';
+  return jobStepError(m);
+}
+
+/** The pro opens the chat with the client of their own open job: a quote goes out in a chat, and a request from the booking form has none. */
+export async function openJobChat(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`);
+  const { data: chat, error } = await sb.rpc('open_job_chat', { b_id: id });
+  if (error || !chat) return { error: chatError(error?.message ?? '') };
+  revalidatePath(`/orders/${id}`); redirect(`/messages/${chat}`);
+}
 
 /** Pro sends a quote in a chat (or a new version for an existing job). */
 export async function sendQuote(_p: S, f: FormData): Promise<S> {

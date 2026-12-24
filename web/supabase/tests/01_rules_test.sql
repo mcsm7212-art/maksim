@@ -6295,4 +6295,194 @@ select pg_temp.act('00000000-0000-0000-0000-000000d88005');
 select pg_temp.ok((select count(*) from public.office_waiting_chats('10000000-0000-0000-0000-000000d88001')) = 0, 'a chat the office answered no longer waits (0088)');
 select pg_temp.act(null); reset role;
 
+-- 0089 a visit fee is the pro's own choice: nobody has one until they set it; empty ("not set"), 0 ("no visit fee") and a
+-- sum are three answers
+select pg_temp.act(null); reset role;
+set session_replication_role = replica;
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000d89001', 'd89001@x'), ('00000000-0000-0000-0000-000000d89002', 'd89002@x');
+insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-000000d89001', 'Fay Fee', 'pro'), ('00000000-0000-0000-0000-000000d89002', 'Ned Neighbor', 'pro');
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000d89002');
+insert into public.pros (id, slug, display_name, trade) values (auth.uid(), 'pro-d89002', 'Ned Neighbor', 'plumbing');
+select pg_temp.act('00000000-0000-0000-0000-000000d89001');
+insert into public.pros (id, slug, display_name, trade) values (auth.uid(), 'pro-d89001', 'Fay Fee', 'plumbing');
+select pg_temp.ok((select trip_fee is null from public.pros where id = auth.uid()), 'a new pro has no visit fee: the site names none for them (0089)');
+select public.set_pro_terms('I am on a job. I will answer after 6pm.', 150, 95.50);
+select pg_temp.ok((select trip_fee = 95.50 and min_job = 150 and auto_reply like 'I am on a job%' from public.pros where id = auth.uid())
+  and (select trip_fee is null from public.pros where id = '00000000-0000-0000-0000-000000d89002'), 'a pro sets the visit fee with the other terms, for themselves only (0089)');
+-- bad values change nothing, not even the other terms sent with them
+do $$ begin perform public.set_pro_terms('Another reply.', 200, -1); raise exception 'FAIL: a visit fee below zero was saved';
+  exception when others then if sqlerrm not like 'visit fee is out of range%' then raise; end if; end $$;
+do $$ begin perform public.set_pro_terms('Another reply.', 200, 1000.01); raise exception 'FAIL: a visit fee over $1,000 was saved';
+  exception when others then if sqlerrm not like 'visit fee is out of range%' then raise; end if; end $$;
+do $$ begin perform public.set_pro_terms('Отвечу вечером', 200, 50); raise exception 'FAIL: the three-part terms skipped the check of the auto-reply';
+  exception when others then if sqlerrm not like '%english only%' then raise; end if; end $$;
+select pg_temp.ok((select trip_fee = 95.50 and min_job = 150 and auto_reply like 'I am on a job%' from public.pros where id = auth.uid()),
+  'a visit fee below 0 or over $1,000, or an auto-reply that is refused, saves nothing (0089)');
+-- a page opened before the change saves the two older terms and leaves the fee as it is
+select public.set_pro_terms('Back at 5pm.', 180);
+select pg_temp.ok((select trip_fee = 95.50 and min_job = 180 and auto_reply = 'Back at 5pm.' from public.pros where id = auth.uid()), 'the terms without a visit fee still save, and the fee stays as it was (0089)');
+select public.set_pro_terms('Back at 5pm.', 180, 0);
+select pg_temp.ok((select trip_fee is not null and trip_fee = 0 from public.pros where id = auth.uid()), '0 is an answer of its own: no visit fee (0089)');
+select public.set_pro_terms('Back at 5pm.', 180, 1000);
+select public.set_pro_terms('Back at 5pm.', 180, null);
+select pg_temp.ok((select trip_fee is null and min_job = 180 from public.pros where id = auth.uid()), 'an empty visit fee takes it away again: not set (0089)');
+select pg_temp.act(null);
+do $$ begin perform public.set_pro_terms('Hi', 100, 50); raise exception 'FAIL: a visitor called the terms';
+  exception when insufficient_privilege then null; end $$;
+reset role;
+do $$ begin update public.pros set trip_fee = 1200 where id = '00000000-0000-0000-0000-000000d89001'; raise exception 'FAIL: the table took a visit fee of $1,200';
+  exception when check_violation then null; end $$;
+select pg_temp.ok(not has_function_privilege('anon', 'public.set_pro_terms(text, integer, numeric)', 'EXECUTE') and has_function_privilege('authenticated', 'public.set_pro_terms(text, integer, numeric)', 'EXECUTE'),
+  'a visitor cannot set terms, and the table itself keeps a visit fee between 0 and $1,000 (0089)');
+
+-- 0090 a request says whether its price is the pro's: without one the usual price of the area stays for the license rule,
+-- marked price_usual, and the pages show no number
+set session_replication_role = replica;
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000d90001', 'd90001@x'), ('00000000-0000-0000-0000-000000d90002', 'd90002@x'), ('00000000-0000-0000-0000-000000d90003', 'd90003@x');
+insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-000000d90001', 'Pia Priced', 'pro'), ('00000000-0000-0000-0000-000000d90002', 'Cora Client', 'client'), ('00000000-0000-0000-0000-000000d90003', 'Olin Owner', 'company');
+insert into public.pros (id, slug, display_name, trade, status, license_status, accepting) values ('00000000-0000-0000-0000-000000d90001', 'pro-d90001', 'Pia Priced', 'plumbing', 'verified', 'none', true);
+select pg_temp.hours('00000000-0000-0000-0000-000000d90001');
+insert into public.companies (id, slug, name, trade, owner_id, status, license_no) values ('10000000-0000-0000-0000-000000d90001', 'd90-co', 'Ninety Test Co', 'plumbing', '00000000-0000-0000-0000-000000d90003', 'verified', '1090001');
+insert into public.company_members (company_id, profile_id, role) values ('10000000-0000-0000-0000-000000d90001', '00000000-0000-0000-0000-000000d90003', 'owner');
+-- a price for the faucet; the clogged toilet is in the list with no price; a work photo names a price for the wax ring
+insert into public.pro_services (pro_id, service_id, price) values ('00000000-0000-0000-0000-000000d90001', 'faucet-replacement', 210), ('00000000-0000-0000-0000-000000d90001', 'clogged-toilet', null),
+ ('00000000-0000-0000-0000-000000d90001', 'toilet-reseal-wax-ring', null), ('00000000-0000-0000-0000-000000d90001', 'running-toilet-repair', null);
+insert into public.pro_photos (id, pro_id, url, title, price, permit, service_id) values
+ ('60000000-0000-0000-0000-000000d90001', '00000000-0000-0000-0000-000000d90001', '/1.jpg', 'New wax ring', 260, false, 'toilet-reseal-wax-ring');
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000d90002');
+-- what the request itself says about the mark never counts
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, address, price_estimate, price_usual) values
+ ('70000000-0000-0000-0000-000000d90001', auth.uid(), '00000000-0000-0000-0000-000000d90001', 'clogged-toilet', 'requested', 'client', pg_temp.slot(1, 10), '1 Test St, San Mateo, CA 94401', 230, false);
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, address, price_estimate, price_usual) values
+ ('70000000-0000-0000-0000-000000d90002', auth.uid(), '00000000-0000-0000-0000-000000d90001', 'faucet-replacement', 'requested', 'client', pg_temp.slot(2, 10), '1 Test St, San Mateo, CA 94401', 210, true);
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, address, price_estimate, ref_photo_id, price_usual) values
+ ('70000000-0000-0000-0000-000000d90003', auth.uid(), '00000000-0000-0000-0000-000000d90001', 'toilet-reseal-wax-ring', 'requested', 'client', pg_temp.slot(3, 10), '1 Test St, San Mateo, CA 94401', 260, '60000000-0000-0000-0000-000000d90001', true);
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, address, ref_photo_id) values
+ ('70000000-0000-0000-0000-000000d90004', auth.uid(), '00000000-0000-0000-0000-000000d90001', 'running-toilet-repair', 'requested', 'client', pg_temp.slot(4, 10), '1 Test St, San Mateo, CA 94401', '60000000-0000-0000-0000-000000d90001');
+insert into public.bookings (id, client_id, company_id, service_id, status, chosen_by, day_pref, address, price_usual) values
+ ('70000000-0000-0000-0000-000000d90005', auth.uid(), '10000000-0000-0000-0000-000000d90001', 'faucet-replacement', 'assigning', 'office', 'week', '1 Test St, San Mateo, CA 94401', false);
+insert into public.bookings (id, client_id, pro_id, status, chosen_by, starts_at, address) values
+ ('70000000-0000-0000-0000-000000d90006', auth.uid(), '00000000-0000-0000-0000-000000d90001', 'requested', 'client', pg_temp.slot(5, 10), '1 Test St, San Mateo, CA 94401');
+select pg_temp.ok((select price_usual and quote_id is null and price_estimate > 0 from public.bookings where id = '70000000-0000-0000-0000-000000d90001'),
+  'a job the pro set no price for: the number is marked as the usual one, whatever the request says (0090)');
+select pg_temp.ok((select not price_usual and price_estimate = 210 from public.bookings where id = '70000000-0000-0000-0000-000000d90002'), 'the pro''s own price is not marked, whatever the request says (0090)');
+select pg_temp.ok((select not price_usual and price_estimate = 260 from public.bookings where id = '70000000-0000-0000-0000-000000d90003')
+  and (select price_usual from public.bookings where id = '70000000-0000-0000-0000-000000d90004'), 'a price on the pro''s photo of the same job is the pro''s price; a photo of another job names none (0090)');
+select pg_temp.ok((select price_usual and pro_id is null from public.bookings where id = '70000000-0000-0000-0000-000000d90005'), 'a request to a company: nobody there named a price yet (0090)');
+select pg_temp.ok((select price_estimate is null and not price_usual from public.bookings where id = '70000000-0000-0000-0000-000000d90006'), 'an estimate visit has no number to mark (0090)');
+-- the mark is the database's: the client and the pro cannot change it afterwards
+update public.bookings set price_usual = false where id = '70000000-0000-0000-0000-000000d90001';
+select pg_temp.act('00000000-0000-0000-0000-000000d90001');
+update public.bookings set price_usual = false where id = '70000000-0000-0000-0000-000000d90001';
+select pg_temp.ok((select price_usual from public.bookings where id = '70000000-0000-0000-0000-000000d90001'), 'neither the client nor the pro can take the mark off (0090)');
+-- a quote names the price: for the job that began without one (the pages look at the quote first), and for a new job
+select pg_temp.act('00000000-0000-0000-0000-000000d90002');
+insert into public.conversations (id, client_id, pro_id) values ('40000000-0000-0000-0000-000000d90001', auth.uid(), '00000000-0000-0000-0000-000000d90001');
+select pg_temp.act('00000000-0000-0000-0000-000000d90001');
+select public.send_quote('40000000-0000-0000-0000-000000d90001', 'Clear the toilet', '[{"kind":"labor","label":"Labor","amount":185}]', booking => '70000000-0000-0000-0000-000000d90001');
+select public.send_quote('40000000-0000-0000-0000-000000d90001', 'Clear the shower drain', '[{"kind":"labor","label":"Labor","amount":170}]', permit => false, separate => true);
+select pg_temp.act('00000000-0000-0000-0000-000000d90002');
+select public.accept_quote((select id from public.quotes where conversation_id = '40000000-0000-0000-0000-000000d90001' and title = 'Clear the toilet'));
+select public.accept_quote((select id from public.quotes where conversation_id = '40000000-0000-0000-0000-000000d90001' and title = 'Clear the shower drain'));
+select pg_temp.ok((select b.price_estimate = 185 and b.quote_id = q.id from public.bookings b join public.quotes q on q.booking_id = b.id where b.id = '70000000-0000-0000-0000-000000d90001')
+  and (select not b.price_usual and b.price_estimate = 170 and b.quote_id = q.id from public.quotes q join public.bookings b on b.id = q.booking_id
+       where q.conversation_id = '40000000-0000-0000-0000-000000d90001' and q.title = 'Clear the shower drain'),
+  'an accepted quote is the price: its total replaces the usual one, and a job made from a quote is not marked (0090)');
+select pg_temp.act(null); reset role;
+
+-- 0091 the pro opens the chat with the client of their own open job (a quote goes out only in a chat), and "My clients"
+-- adds up only the prices the pro named
+set session_replication_role = replica;
+insert into auth.users (id, email) select ('00000000-0000-0000-0000-000000d9100' || n)::uuid, 'd9100' || n || '@x' from generate_series(1, 7) n;
+insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-000000d91001', 'Paula Plumber', 'pro'), ('00000000-0000-0000-0000-000000d91002', 'Cleo Client', 'client'),
+ ('00000000-0000-0000-0000-000000d91003', 'Otto Office', 'company'), ('00000000-0000-0000-0000-000000d91004', 'Tess Tech', 'pro'), ('00000000-0000-0000-0000-000000d91005', 'Rita Rival', 'pro'),
+ ('00000000-0000-0000-0000-000000d91006', 'Nick New', 'client'), ('00000000-0000-0000-0000-000000d91007', 'Hal Hidden', 'pro');
+insert into public.companies (id, slug, name, trade, owner_id, status, license_no) values ('10000000-0000-0000-0000-000000d91001', 'd91-co', 'Ninety One Test Co', 'plumbing', '00000000-0000-0000-0000-000000d91003', 'verified', '1091001');
+insert into public.pros (id, slug, display_name, trade, status, license_status, accepting, company_id) values
+ ('00000000-0000-0000-0000-000000d91001', 'pro-d91001', 'Paula Plumber', 'plumbing', 'verified', 'none', true, null), ('00000000-0000-0000-0000-000000d91004', 'pro-d91004', 'Tess Tech', 'plumbing', 'verified', 'none', true, '10000000-0000-0000-0000-000000d91001'),
+ ('00000000-0000-0000-0000-000000d91005', 'pro-d91005', 'Rita Rival', 'plumbing', 'verified', 'none', true, null), ('00000000-0000-0000-0000-000000d91007', 'pro-d91007', 'Hal Hidden', 'plumbing', 'suspended', 'none', true, null);
+update public.pros set colleague_chat = 'off' where id = '00000000-0000-0000-0000-000000d91001';
+insert into public.company_members (company_id, profile_id, role) values ('10000000-0000-0000-0000-000000d91001', '00000000-0000-0000-0000-000000d91003', 'owner'), ('10000000-0000-0000-0000-000000d91001', '00000000-0000-0000-0000-000000d91004', 'technician');
+select pg_temp.hours('00000000-0000-0000-0000-000000d91001');
+insert into public.pro_services (pro_id, service_id, price) values ('00000000-0000-0000-0000-000000d91001', 'clogged-toilet', null);
+-- of Cleo with Paula: two finished jobs (Paula's own price; nobody named one) and a cancelled one; a company's visit; two
+-- jobs of a pro who was not approved; a job of a client who opened ten chats today; one of a colleague, though Paula
+-- takes no messages from colleagues; and one with oneself (from before that was refused)
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, starts_at, address, price_estimate, price_usual)
+ select ('70000000-0000-0000-0000-000000d9100' || n)::uuid, ('00000000-0000-0000-0000-000000d9100' || cl)::uuid, ('00000000-0000-0000-0000-000000d9100' || pr)::uuid,
+   case when pr = 4 then '10000000-0000-0000-0000-000000d91001'::uuid end, svc, st, 'client', now() + make_interval(days => d), '1 Test St, San Mateo, CA 94401', price, usual
+ from (values (2, 2, 1, 'faucet-replacement', 'done', -20, 210, false), (3, 2, 1, 'toilet-reseal-wax-ring', 'done', -10, 330, true), (4, 2, 1, 'clogged-toilet', 'cancelled', 9, 230, true),
+   (5, 2, 4, 'clogged-toilet', 'confirmed', 5, 230, true), (6, 2, 7, 'clogged-toilet', 'requested', 5, 230, true), (7, 2, 7, 'clogged-toilet', 'confirmed', 6, 230, true),
+   (8, 6, 1, 'clogged-toilet', 'confirmed', 7, 230, true), (9, 5, 1, 'clogged-toilet', 'confirmed', 8, 230, true), (0, 1, 1, 'clogged-toilet', 'confirmed', 9, 230, true)) v (n, cl, pr, svc, st, d, price, usual);
+insert into public.conversations (client_id, pro_id) select '00000000-0000-0000-0000-000000d91006', p.id from public.pros p where p.id::text not like '%d9100_' order by p.id limit 10;
+set session_replication_role = origin;
+create function pg_temp.job91(n int) returns uuid language sql as $f$ select ('70000000-0000-0000-0000-000000d910' || lpad(n::text, 2, '0'))::uuid $f$;
+create function pg_temp.no_chat(n int, words text) returns boolean language plpgsql as $f$ begin perform public.open_job_chat(pg_temp.job91(n)); return false; exception when others then return sqlerrm like words || '%'; end $f$;
+create function pg_temp.chats91() returns int language sql security definer as $f$ select count(*)::int from public.conversations where client_id = '00000000-0000-0000-0000-000000d91002' and pro_id = '00000000-0000-0000-0000-000000d91001' $f$;
+-- a request from the booking form for a job without the pro's price: "the price comes in the quote", and there is no chat
+select pg_temp.act('00000000-0000-0000-0000-000000d91002');
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, address) values
+ (pg_temp.job91(1), auth.uid(), '00000000-0000-0000-0000-000000d91001', 'clogged-toilet', 'requested', 'client', pg_temp.slot(3, 10), '1 Test St, San Mateo, CA 94401');
+select pg_temp.ok((select price_usual from public.bookings where id = pg_temp.job91(1)) and pg_temp.chats91() = 0, 'a request whose price comes in the quote starts without a chat (0091)');
+select pg_temp.ok(pg_temp.no_chat(1, 'not your job'), 'the client of the job writes from the pro''s page as before, not through the pro''s button (0091)');
+select pg_temp.act('00000000-0000-0000-0000-000000d91005');
+select pg_temp.ok(pg_temp.no_chat(1, 'not your job') and pg_temp.no_chat(99, 'not your job'), 'another pro opens no chat with the client of someone else''s job, nor for a job that does not exist (0091)');
+do $$ begin insert into public.conversations (client_id, pro_id) values ('00000000-0000-0000-0000-000000d91002', auth.uid()); raise exception 'FAIL: a pro started a chat with a person who asked them nothing';
+  exception when insufficient_privilege then null; end $$;
+select pg_temp.act(null);
+do $$ begin perform public.open_job_chat(pg_temp.job91(1)); raise exception 'FAIL: a visitor opened the chat of a job';
+  exception when insufficient_privilege then null; end $$;
+reset role;
+select pg_temp.ok(not has_function_privilege('anon', 'public.open_job_chat(uuid)', 'EXECUTE') and has_function_privilege('authenticated', 'public.open_job_chat(uuid)', 'EXECUTE'), 'a visitor opens no chat (0091)');
+select pg_temp.act('00000000-0000-0000-0000-000000d91001');
+select pg_temp.ok(pg_temp.no_chat(2, 'this job is closed') and pg_temp.no_chat(4, 'this job is closed') and pg_temp.no_chat(0, 'not your job'), 'no chat for a finished or a cancelled job, nor for a job with oneself (0091)');
+select pg_temp.act('00000000-0000-0000-0000-000000d91004');
+select pg_temp.ok(pg_temp.no_chat(5, 'company job'), 'a company technician opens no chat of their own with the company''s client (0091)');
+select pg_temp.act('00000000-0000-0000-0000-000000d91007');
+select pg_temp.ok(pg_temp.no_chat(6, 'page not approved') and public.open_job_chat(pg_temp.job91(7)) is not null, 'a pro who was not approved: no chat for a request they cannot confirm, a chat for a visit agreed before (0091)');
+-- blocked, either way: no chat, and the pro is not told that the client blocked them
+select pg_temp.act('00000000-0000-0000-0000-000000d91002');
+insert into public.user_blocks (blocked_id) values ('00000000-0000-0000-0000-000000d91001');
+select pg_temp.act('00000000-0000-0000-0000-000000d91001');
+select pg_temp.ok(pg_temp.no_chat(1, 'not accepting messages'), 'a client who blocked the pro gets no chat from them (0091)');
+insert into public.user_blocks (blocked_id) values ('00000000-0000-0000-0000-000000d91002');
+select pg_temp.act('00000000-0000-0000-0000-000000d91002');
+delete from public.user_blocks where blocked_id = '00000000-0000-0000-0000-000000d91001';
+-- "Hide" only keeps a pro out of the client's lists: the visit they asked for goes on
+insert into public.pro_saves (user_id, pro_id, status) values (auth.uid(), '00000000-0000-0000-0000-000000d91001', 'hidden');
+select pg_temp.act('00000000-0000-0000-0000-000000d91001');
+select pg_temp.ok(pg_temp.no_chat(1, 'you blocked this client') and pg_temp.chats91() = 0, 'a pro who blocked the client takes the block off first (0091)');
+delete from public.user_blocks where blocked_id = '00000000-0000-0000-0000-000000d91002';
+create temp table c91 as select public.open_job_chat(pg_temp.job91(1)) as cid;
+select pg_temp.ok((select c.client_id = '00000000-0000-0000-0000-000000d91002' and c.pro_id = auth.uid() and c.company_id is null and c.peer_id is null and not c.quiet from public.conversations c where c.id = (select cid from c91)),
+  'the pro of an open job gets the chat with its client, also when the client hid them from the search (0091)');
+select pg_temp.ok(public.open_job_chat(pg_temp.job91(1)) = (select cid from c91) and pg_temp.chats91() = 1, 'the second time it is the same chat (0091)');
+select pg_temp.ok(public.open_job_chat(pg_temp.job91(9)) is not null, 'a pro who takes no messages from colleagues still opens the chat of a job a colleague asked for (0091)');
+select pg_temp.act('00000000-0000-0000-0000-000000d91002');
+select pg_temp.ok((select count(*) from public.conversations where id = (select cid from c91)) = 1 and (select count(*) from public.notifications where link = '/messages/' || (select cid from c91)) = 0, 'the client sees the chat, and hears nothing while it is empty (0091)');
+-- the quote for the job goes out in it
+select pg_temp.act('00000000-0000-0000-0000-000000d91001');
+select pg_temp.ok((select total = 210 and jobs = 2 and done = 2 from public.pro_clients() where client_id = '00000000-0000-0000-0000-000000d91002'), 'My clients: the usual price of the area is not money the client brought (0091)');
+select public.send_quote((select cid from c91), 'Clear the toilet', '[{"kind":"labor","label":"Labor","amount":185}]', booking => pg_temp.job91(1));
+insert into public.messages (conversation_id, sender_id, body) select cid, auth.uid(), 'The price is in the quote above.' from c91;
+select pg_temp.act('00000000-0000-0000-0000-000000d91002');
+select public.accept_quote((select id from public.quotes where conversation_id = (select cid from c91) and booking_id = pg_temp.job91(1)));
+insert into public.messages (conversation_id, sender_id, body) select cid, auth.uid(), 'Agreed, see you then.' from c91;
+select pg_temp.ok((select price_estimate = 185 and quote_id is not null from public.bookings where id = pg_temp.job91(1)) and (select count(*) from public.notifications where link = '/messages/' || (select cid from c91)) > 0,
+  'the client gets the quote in the chat the pro opened, accepts it and answers (0091)');
+reset role; set session_replication_role = replica;
+update public.bookings set status = 'done', done_at = now() where id = pg_temp.job91(1);
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000d91001');
+select pg_temp.ok((select total = 395 and jobs = 3 and done = 3 and conv = (select cid from c91) from public.pro_clients() where client_id = '00000000-0000-0000-0000-000000d91002'), 'My clients: the pro''s own price and the total of a quote count (0091)');
+-- ten new chats a day is the limit of the new account that opens them, not of a pro who answers its request
+select pg_temp.ok(public.open_job_chat(pg_temp.job91(8)) is not null, 'the pro opens the chat of a new client''s job, however many chats that client opened today (0091)');
+select pg_temp.act('00000000-0000-0000-0000-000000d91006');
+do $$ begin insert into public.conversations (client_id, pro_id) values (auth.uid(), '00000000-0000-0000-0000-000000d91005'); raise exception 'FAIL: a new account opened an eleventh chat today';
+  exception when others then if sqlerrm not like 'too many new chats today%' then raise; end if; end $$;
+select pg_temp.ok(true, 'the new account itself still opens ten chats a day at most (0091)');
+select pg_temp.act(null); reset role;
+
 \echo rule tests in one session passed (run.sh runs the two-session ones next)
