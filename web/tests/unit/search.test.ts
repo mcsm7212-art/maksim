@@ -1,5 +1,7 @@
 // Everyday queries in three languages must find the right job in the top 3. Run: npx tsx tests/unit/search.test.ts
 import { SERVICES, searchRanked } from '../../lib/catalog';
+import { confident } from '../../lib/search';
+import { nobodyFor, whoAsked } from '../../lib/who-asked';
 const CASES: [string, string][] = [
   // English
   ['leak under sink', 'under-sink-leak-repair'], ['leaking faucet', 'faucet-replacement'], ['dripping tap', 'faucet-replacement'], ['clogged toilet', 'clogged-toilet'],
@@ -47,4 +49,57 @@ for (const [q, id] of FIRST) { const top = searchRanked(q, null, 3); if (top[0]?
 const NONE = ['We just moved into a new house', 'Мы живём в новом доме', 'Nos mudamos a una casa nueva', 'I have a 2 bedroom house', 'новый', 'replace'];
 for (const q of NONE) { const top = searchRanked(q, null, 3); if (top.length) { fail++; console.log('NOT NOTHING', JSON.stringify(q), '→', top.map((h) => h.s.id).join(', ')); } }
 console.log(`${FIRST.length} words that name one job, ${NONE.length} that name none`);
+// A part of a thing is not the whole thing: "replace the toilet flapper" is no new toilet, "dryer vent cleaning" no ceiling
+// fan. The search may be sure (Enter then opens that list at once) only of one of the jobs named here. 'ask': it must ask;
+// 'none': nobody here does it, and the page says so. To ask where a job is named is allowed too, if that job is offered.
+const PARTS: [string, string[]][] = [
+  ['running-toilet-repair', ['replace toilet flapper', 'toilet flapper', 'fix toilet flapper', 'replace toilet fill valve', 'toilet fill valve', 'replace flush valve', 'toilet handle broken', 'replace toilet handle', 'toilet tank lever', 'replace toilet float', 'заменить клапан в бачке', 'поменять поплавок унитаза', 'заменить арматуру бачка', 'сломалась кнопка слива унитаза', 'поменять кнопку на бачке', 'ремонт бачка унитаза', 'cambiar flotador del inodoro', 'cambiar sapo del inodoro', 'cambiar la palanca del inodoro', 'cambiar válvula de llenado del inodoro']],
+  ['ask', ['replace toilet seat', 'toilet seat broken', 'toilet seat', 'new toilet seat', 'toilet lid broken', 'cambiar asiento de inodoro', 'asiento del inodoro roto', 'tapa del inodoro', 'cambiar tapa de inodoro', 'заменить сиденье унитаза', 'заменить крышку унитаза', 'сломалась крышка унитаза', 'поменять стульчак', 'установить крышку унитаза', 'bathroom exhaust fan', 'install bathroom exhaust fan', 'replace bathroom fan', 'вытяжной вентилятор в ванной', 'shower door replacement', 'replace shower door', 'shower door glass', 'заменить дверь душевой', 'cambiar puerta de ducha', 'replace light bulb', 'change light bulb', 'поменять лампочку', 'cambiar foco', 'replace sink stopper', 'replace supply line', 'garbage disposal']],
+  ['bidet-seat-installation', ['bidet seat', 'install bidet toilet seat', 'установить биде крышку', 'instalar asiento bidé']],
+  ['toilet-reseal-wax-ring', ['replace toilet wax ring', 'toilet wax seal', 'cambiar anillo de cera', 'заменить восковое кольцо унитаза']],
+  ['toilet-reseal-wax-ring|running-toilet-repair|ask', ['toilet leaking at the base']],
+  ['toilet-installation-replacement', ['replace toilet', 'замена унитаза', 'cambiar inodoro', 'new toilet', 'install new toilet', 'поставить новый унитаз']],
+  ['none', ['dryer vent cleaning', 'clean dryer vent', 'почистить вентиляцию сушилки', 'прочистить воздуховод сушилки', 'limpiar ducto de secadora', 'limpieza de ductos', 'duct cleaning', 'air duct cleaning', 'clean ducts', 'чистка вентиляции', 'garage door', 'garage door spring']],
+  ['none|ask', ['dryer vent', 'bathroom vent cleaning', 'vent cleaning']],
+  ['ceiling-fan-installation', ['ceiling fan', 'install ceiling fan', 'потолочный вентилятор', 'ventilador de techo']],
+  ['hvac-filter-replacement', ['hvac filter replacement', 'заменить фильтр вентиляции']],
+  ['window-replacement', ['ventana nueva', 'cambiar ventana']],
+  ['window-replacement|ask', ['ventana rota']],
+  ['shower-valve-cartridge-replacement', ['replace shower handle', 'replace shower cartridge']],
+  ['curtain-rods-and-blinds', ['replace shower curtain rod', 'карниз для ванной', 'повесить карниз', 'barra de cortina de baño', 'window blinds', 'install blinds']],
+  ['curtain-rods-and-blinds|ask', ['install shower rod']],
+  ['showerhead-or-handheld-shower-install', ['replace shower head', 'new shower head']],
+  ['bathtub-or-shower-installation', ['install new shower']],
+  ['faucet-replacement', ['replace faucet cartridge', 'replace kitchen faucet']],
+  ['faucet-replacement|ask', ['replace faucet aerator']],
+  ['faucet-replacement|shower-valve-cartridge-replacement|ask', ['заменить картридж смесителя']],
+  ['window-and-door-screen-repair', ['replace window screen', 'window screen torn', 'заменить москитную сетку', 'поменять сетку на окне', 'cambiar mosquitero', 'cambiar malla de la ventana']],
+  ['window-and-door-screen-repair|ask', ['new screen door']],
+  ['door-repair-and-adjustment', ['replace door hinge', 'door hinge broken', 'поменять петли на двери', 'cambiar bisagras de la puerta']],
+  ['door-lock-and-hardware-replacement', ['replace door knob', 'door handle broken', 'replace door handle', 'сломалась ручка двери', 'заменить дверную ручку', 'cambiar manija de la puerta', 'perilla de la puerta']],
+  ['cabinet-door-and-drawer-fixes', ['replace cabinet hinge', 'kitchen cabinet hinge', 'петля кухонного шкафа', 'bisagra de gabinete']],
+  ['cabinet-door-and-drawer-fixes|ask', ['cabinet handles', 'replace drawer slide']],
+  ['water-heater-repair', ['replace water heater anode', 'water heater thermocouple', 'water heater element', 'replace water heater element', 'заменить тэн бойлера', 'заменить анод водонагревателя', 'cambiar ánodo del calentador', 'cambiar resistencia del calentador']],
+  ['tank-water-heater-replacement', ['replace water heater', 'замена бойлера', 'cambiar calentador']],
+  ['light-switch-or-dimmer-replacement|ask', ['replace garbage disposal switch']],
+  ['battery-smoke-detector-replacement', ['replace smoke detector battery', 'поменять батарейку в датчике дыма']],
+  ['outlet-replacement|ask', ['outlet cover']],
+  ['light-switch-or-dimmer-replacement', ['replace light switch']],
+  ['ask|electrical-diagnostic-visit', ['ceiling fan light not working']],
+  ['under-sink-leak-repair', ['replace p-trap']],
+  ['kitchen-sink-installation', ['replace kitchen sink']],
+  ['ask|faucet-replacement', ['sink sprayer']],
+  ['garbage-disposal-installation', ['replace garbage disposal']],
+  ['tile-replacement-a-few-tiles', ['floor tile cracked']],
+  ['ask|flooring-installation-per-room', ['replace carpet']],
+  ['ask|fence-and-gate-repair', ['fence board']],
+  ['deck-board-replacement-small-area', ['deck board']],
+];
+let parts = 0;
+for (const [want, list] of PARTS) for (const q of list) {
+  parts++; const hits = searchRanked(q, null, 7), w = want.split('|');
+  const got = nobodyFor(q) ? 'none' : whoAsked(q) ? 'who' : confident(hits) ? hits[0].s.id : 'ask';
+  if (!w.includes(got) && !(got === 'ask' && hits.slice(0, 3).some((h) => w.includes(h.s.id)))) { fail++; console.log('PART', JSON.stringify(q), '→', got, '| want', want); }
+}
+console.log(`${parts} phrases about parts of things`);
 process.exit(fail ? 1 : 0);
