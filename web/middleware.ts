@@ -27,5 +27,6 @@ export async function middleware(request: NextRequest) {
   await supabase.auth.getUser();
   return response;
 }
-// the "No connection" helper files are plain static files: no session work for them
-export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico|sw\\.js$|offline\\.html$|.*\\.(?:png|webp|svg|jpg)$).*)'] };
+// The "No connection" helper files are plain static files, and the names for the search box are the same for everybody:
+// no session work for them.
+export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico|sw\\.js$|offline\\.html$|api/find$|.*\\.(?:png|webp|svg|jpg)$).*)'] };

@@ -1922,8 +1922,8 @@ form[data-guest-wait] button:not([type=button]){display:none}
 @media (max-width:760px){
   .home .hero{padding-block:12px 4px}.home .hero-sub{font-size:clamp(13px,3.45vw,14.5px);line-height:1.35;text-wrap:balance}
   /* two rows: the words and the camera, the place and the button */
-  .home .sbox{margin-top:10px;gap:0 6px}.home .sbox-q{flex:1 1 calc(100% - 96px)}.home .sbox-cam{order:1;width:44px;padding:0;justify-content:center}.home .sbox-cam span{display:none}
-  .home .sbox-loc{order:2;flex:1 1 calc(100% - 170px)}.home .sbox-go{order:3;flex:0 0 auto;min-width:104px}
+  .home .sbox{margin-top:10px;gap:0 6px}.home .sbox>svg{display:none}.home .sbox-q{flex:1 1 calc(100% - 52px)}.home .sbox-q .inp{padding-left:10px!important}.home .sbox-cam{order:1;width:44px;padding:0;justify-content:center}.home .sbox-cam span{display:none}
+  .home .sbox-loc{order:2;flex:1 1 0;padding-left:10px}.home .sbox-go{order:3;flex:0 0 auto;min-width:96px}
   .tstart{margin-top:12px}.tstart .seg{max-width:none;margin:6px 0}.tstart .seg label{min-height:36px;padding:3px 6px;font-size:13.5px}
   .tstart-t{flex-direction:column;justify-content:center;gap:3px;min-height:66px;padding:6px 3px;text-align:center}.tstart-t b{font-size:12.5px;line-height:1.15;overflow-wrap:anywhere}.tstart-t .ic3d{width:30px;height:30px}
 }
@@ -2521,4 +2521,6 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 .sugg-n b{font-weight:600;overflow-wrap:anywhere}.sugg-who{display:flex;flex-wrap:wrap;align-items:center;gap:3px 8px}
 @media (min-width:761px){.sugg{max-height:min(52vh,440px)}.sugg button.sugg-n{flex-direction:row;align-items:center;justify-content:space-between;gap:10px;min-height:44px}}
 .nh-go{display:flex;flex-wrap:wrap;gap:0 20px;margin:0 0 -10px}.nh-go a{display:inline-flex;align-items:center;min-height:44px}
-.sbox .inp:placeholder-shown{text-overflow:ellipsis} /* a very narrow phone: "Leaky faucet or…", not a letter cut in half */
+.sbox .inp:placeholder-shown{text-overflow:ellipsis} /* a very narrow phone: "Problem, pro or…", not a letter cut in half */
+@media (max-width:760px){.sbox .inp::placeholder{font-size:15px}}@media (max-width:349px){.sbox .inp::placeholder{font-size:13.5px}}
+.sugg .sugg-all b{font-weight:600}

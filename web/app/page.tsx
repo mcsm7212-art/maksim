@@ -65,7 +65,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         </p>}
         <h1>{t('What happened at home?')}</h1>
         <p className="hero-sub">{t('Free for clients · San Francisco to San Jose')}</p>
-        <SearchBox loc={loc.text} vision={visionEnabled()} />
+        <SearchBox loc={loc.text} vision={visionEnabled()} fresh />
         <TradeStart title={t('Who do you need?')} label={t('Whom to show first')} who={{ all: t('All'), co: t('Companies'), solo: t('Independent pros') }} trades={TRADE_KEYS.map((k) => ({ id: k, name: TILE[k]?.[lang === 'ru' ? 2 : lang === 'es' ? 1 : 0] ?? t(k) }))}>
           {/* /urgent only decides where to go at the tap (who is on call now): no prefetch, which would ask the database. */}
           <Link href="/urgent" prefetch={false} className="hero-urgent">⚡ {t('Urgent')}</Link>

@@ -9,11 +9,12 @@ export type Searchable = { id: string; trade: string; name: string; ru: string; 
 /** Lower case, no accents (й becomes и), only letters and digits, single spaces. */
 export const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zа-я0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
-const RU_END = /(иями|ями|ами|ого|его|ому|ему|ыми|ими|ией|ия|ие|ий|ый|ой|ая|яя|ое|ее|ые|ых|их|ую|юю|ом|ем|ам|ям|ах|ях|ов|ев|ей|ет|ит|ут|ют|ат|ят|ла|ло|ли|ть|ти|а|я|о|е|и|ы|у|ю|ь|й)$/;
+// norm() writes й as и, so "новый" comes here as "новыи".
+const RU_END = /(иями|ями|ами|ого|его|ому|ему|ыми|ими|иеи|ия|ие|ии|ыи|ои|ая|яя|ое|ее|ые|ых|их|ую|юю|ом|ем|ам|ям|ах|ях|ов|ев|еи|ет|ит|ут|ют|ат|ят|ла|ло|ли|ть|ти|а|я|о|е|и|ы|у|ю|ь)$/;
 const STOP = new Set(['the', 'and', 'for', 'with', 'my', 'is', 'in', 'of', 'a', 'to', 'it', 'on', 'not', 'de', 'la', 'el', 'en', 'los', 'las', 'del', 'mi', 'que', 'se', 'no', 'por', 'con', 'una', 'un', 'y', 'у', 'в', 'на', 'и', 'с', 'не', 'по', 'под', 'из', 'для', 'мне', 'меня', 'нужно', 'надо', 'need', 'help', 'please', 'necesito', 'ayuda']);
 export function stem(w: string): string {
   if (w.startsWith('кроват')) return 'кроват'; // "кровать" (a bed) cut to "кров" would also be "кровля" (a roof)
-  if (/[а-я]/.test(w)) { let s = w; for (let i = 0; i < 2 && s.length > 4 && RU_END.test(s); i++) s = s.replace(RU_END, ''); return s; }
+  if (/[а-я]/.test(w)) { let s = w; for (let i = 0; i < 2 && s.length > 4 && RU_END.test(s); i++) s = s.replace(RU_END, ''); return s.length === 4 ? s.replace(/[аеиоуыюяь]$/, '') : s; }
   let s = w;
   if (s.length > 5 && s.endsWith('ing')) s = s.slice(0, -3);
   else if (s.length > 4 && s.endsWith('ed')) s = s.slice(0, -2);
@@ -23,7 +24,9 @@ export function stem(w: string): string {
   return s;
 }
 const stems = (s: string) => norm(s).split(' ').filter((w) => w.length > 1 && !STOP.has(w)).map(stem).filter((w) => w.length >= 2);
-const same = (a: string, b: string) => a === b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a)));
+// Words that only begin alike: a doorbell is no door, "wash the driveway" no washer.
+const APART = new Set(['doorbell door', 'wash washer', 'showerhead shower']);
+const same = (a: string, b: string) => a === b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a)) && !APART.has(`${a} ${b}`) && !APART.has(`${b} ${a}`));
 
 // Everyday concepts → services. Triggers are stems (any of them). `need` = another concept that must also be present.
 type Concept = { k: string; t: string[]; s: Record<string, number>; need?: string[] };
@@ -32,7 +35,7 @@ const C: Concept[] = [
   { k: 'faucet', t: ['faucet', 'tap', 'смесител', 'кран', 'фасет', 'фосет', 'фаусет', 'grifo', 'llave', 'mezclador'], s: { 'faucet-replacement': 6 } },
   { k: 'sink', t: ['sink', 'раковин', 'мойк', 'умывальник', 'синк', 'fregader', 'lavab', 'lavaman', 'tarja'], s: { 'kitchen-sink-installation': 2, 'under-sink-leak-repair': 1 } },
   { k: 'toilet', t: ['toilet', 'унитаз', 'бачок', 'бачк', 'тойлет', 'туалет', 'inodor', 'excusad', 'taza', 'bano'], s: { 'toilet-installation-replacement': 3, 'running-toilet-repair': 3 } },
-  { k: 'heater', t: ['heater', 'boiler', 'hot water', 'горячая вода', 'горячую воду', 'бойлер', 'водонагревател', 'нагревател', 'хитер', 'хиттер', 'вотерхитер', 'calentador', 'boiler', 'agua caliente', 'tankles', 'проточн', 'танклес', 'тенклес'], s: { 'water-heater-repair': 5, 'tank-water-heater-replacement': 3 } },
+  { k: 'heater', t: ['heater', 'boiler', 'hot water', 'горячая вода', 'горячую воду', 'бойлер', 'водонагревател', 'нагревател', 'хитер', 'хиттер', 'вотерхитер', 'calentador', 'газовая колонк', 'газовую колонк', 'boiler', 'agua caliente', 'tankles', 'проточн', 'танклес', 'тенклес'], s: { 'water-heater-repair': 5, 'tank-water-heater-replacement': 3 } },
   { k: 'pipe', t: ['pipe', 'труб', 'пайп', 'tuberi', 'tubo', 'cano'], s: { 'pipe-leak-repair': 4 } },
   { k: 'mainline', t: ['main line', 'main water', 'water main', 'water service', 'service line', 'meter', 'счетчик', 'счётчик', 'митер', 'мейн', 'маин', 'от счетчик', 'linea principal', 'línea principal', 'medidor', 'toma principal'], s: { 'water-service-line-replacement-meter-to-house': 8 } },
   { k: 'drain', t: ['drain', 'слив', 'сток', 'канализац', 'дрейн', 'desague', 'drenaj', 'cañeri'], s: { 'sink-tub-or-shower-drain-clearing': 4 } },
@@ -47,9 +50,9 @@ const C: Concept[] = [
   { k: 'switch', t: ['switch', 'dimmer', 'выключател', 'диммер', 'свитч', 'apagador', 'interruptor'], s: { 'light-switch-or-dimmer-replacement': 6 } },
   { k: 'light', t: ['light', 'lamp', 'fixture', 'светильник', 'свет', 'лампа', 'люстр', 'lampara', 'luz', 'foco'], s: { 'light-fixture-replacement': 5, 'recessed-lighting': 1 } },
   { k: 'fan', t: ['fan', 'вентилятор', 'ventilador'], s: { 'ceiling-fan-installation': 6 } },
-  { k: 'breaker', t: ['breaker', 'автомат', 'пробк', 'брейкер', 'брекер', 'панел', 'выбива', 'щиток', 'щит', 'panel', 'breaker', 'pastilla', 'interruptor automatic', 'tablero'], s: { 'troubleshooting-tripping-breaker-partial-outage': 6, 'breaker-replacement': 3, 'panel-upgrade-100a-to-200a': 1 } },
+  { k: 'breaker', t: ['breaker', 'автомат', 'пробк', 'брейкер', 'брекер', 'панел', 'выбива', 'щиток', 'щит', 'электрощит', 'предохранител', 'panel', 'breaker', 'fuse', 'pastilla', 'interruptor automatic', 'tablero', 'fusible'], s: { 'troubleshooting-tripping-breaker-partial-outage': 6, 'breaker-replacement': 3, 'panel-upgrade-100a-to-200a': 1 } },
   { k: 'ev', t: ['ev', 'tesla', 'charger', 'зарядк', 'электромобил', 'cargador', 'electric car', 'carro electric', 'auto electric'], s: { 'level-2-ev-charger-installation': 6 } },
-  { k: 'power', t: ['power', 'нет свет', 'электричеств', 'no hay luz', 'sin luz', 'electricidad', 'outage'], s: { 'troubleshooting-tripping-breaker-partial-outage': 6 } },
+  { k: 'power', t: ['power', 'нет свет', 'без свет', 'без электр', 'электричеств', 'no hay luz', 'sin luz', 'electricidad', 'outage'], s: { 'troubleshooting-tripping-breaker-partial-outage': 6 } },
   { k: 'tv', t: ['tv', 'television', 'телевизор', 'тв', 'televis', 'tele'], s: { 'tv-wall-mounting': 6 } },
   { k: 'furniture', t: ['furniture', 'ikea', 'мебел', 'шкаф', 'кроват', 'mueble', 'armar', 'cama'], s: { 'furniture-assembly': 5, 'bed-or-wardrobe-assembly': 3 } },
   { k: 'shelf', t: ['shelf', 'shelv', 'полк', 'repisa', 'estant'], s: { 'shelves-installation': 6 } },
@@ -61,7 +64,10 @@ const C: Concept[] = [
   { k: 'kitchen', t: ['kitchen', 'кухн', 'cocina'], s: { 'kitchen-remodel': 2 } },
   { k: 'bathroom', t: ['bathroom', 'ванн', 'туалет', 'bano'], s: { 'bathroom-remodel': 2 } },
   { k: 'new', t: [], s: {} }, // filled from REPLACE below: "new", "change", "поставить", "cambiar"
-  { k: 'panel', t: ['panel', 'щиток', 'щитк', 'щит', 'панел', 'tablero', '200 amp', '200a', '200 ампер', '200 а'], s: {} },
+  { k: 'panel', t: ['panel', 'щиток', 'щитк', 'щит', 'электрощит', 'панел', 'tablero', '200 amp', '200a', '200 ампер', '200 а', 'breaker box', 'fuse box', 'caja de breaker', 'caja de fusible', 'caja electric', 'centro de carga', 'load center'], s: {} },
+  // The panel itself is named ("breaker panel"), or one breaker in it («автомат в щитке»).
+  { k: 'panelbox', t: ['breaker panel', 'breaker box', 'fuse box', 'electrical panel', 'electric panel', 'электрощит', 'электрическ щит', 'panel electric', 'tablero electric', 'caja de breaker', 'caja de fusible', 'caja electric', 'centro de carga', 'load center'], s: {} },
+  { k: 'onebreaker', t: ['автомат', 'пробк', 'брейкер', 'брекер', 'pastilla', 'a breaker', 'breaker in', 'breaker switch', 'bad breaker'], s: {} },
   { k: 'tankless', t: ['tankles', 'проточн', 'sin tanque', 'танклес', 'тенклес'], s: { 'tankless-water-heater-installation': 6 } },
   { k: 'repipe', t: ['repip', 're pipe', 'all the pipes', 'all pipes', 'все труб', 'всех труб', 'todas las tuberias', 'toda la tuberia'], s: { 'whole-house-repipe-pex-copper': 9 } },
   { k: 'gasline', t: ['gas line', 'gas pipe', 'провести газ', 'подвести газ', 'проложить газ', 'газовую линию', 'газовую трубу', 'газовая линия', 'linea de gas', 'tuberia de gas'], s: { 'gas-line-installation-extension': 9 } },
@@ -76,6 +82,19 @@ const C: Concept[] = [
   { k: 'wood', t: ['carpenter', 'carpentry', 'плотник', 'столяр', 'carpinter'], s: { 'small-repairs-hourly': 4, 'baseboard-and-trim-repair': 3, 'cabinet-door-and-drawer-fixes': 3, 'door-repair-and-adjustment': 3 } },
   { k: 'smoke', t: ['smoke detector', 'smoke alarm', 'detector', 'датчик дым', 'детектор', 'смок', 'пищит', 'detector de humo', 'alarma'], s: { 'battery-smoke-detector-replacement': 4, 'hardwired-smoke-and-co-detectors': 3 } },
   { k: 'wholehome', t: ['ремонт квартир', 'ремонт дома', 'ремонт в квартир', 'home remodel', 'house remodel', 'home renovation', 'remodelar casa', 'remodelar la casa', 'remodelacion de casa'], s: { 'kitchen-remodel': 8, 'bathroom-remodel': 8, 'flooring-installation-per-room': 7, 'drywall-installation-whole-room': 6 } },
+  { k: 'doorbell', t: ['doorbell', 'door bell', 'дверной звонок', 'дверного звонка', 'видеозвон', 'timbre'], s: { 'video-doorbell-installation': 5, 'electrical-diagnostic-visit': 5 } },
+  { k: 'showerhead', t: ['showerhead', 'shower head', 'лейк', 'cabezal de ducha', 'cabezal de la ducha', 'cabeza de la ducha', 'regadera de mano'], s: { 'showerhead-or-handheld-shower-install': 12 } },
+  { k: 'gasappl', t: ['gas stove', 'gas range', 'gas dryer', 'gas cooktop', 'gas oven', 'газовая плита', 'газовую плиту', 'газовой плиты', 'газовая сушилка', 'газовую сушилку', 'estufa de gas', 'secadora de gas', 'horno de gas'], s: {} },
+  { k: 'elecappl', t: ['electric dryer', 'electric range', 'electric stove', 'electric oven', 'электрическую сушилк', 'электрическая сушилк', 'электросушилк', 'электроплит', 'электрическую плит', 'secadora electric', 'estufa electric', 'horno electric'], s: { '240v-appliance-circuit-range-dryer-oven': 12 } },
+  { k: 'crack', t: ['crack', 'трещин', 'треснул', 'griet'], s: { 'drywall-patch-and-repair': 2 } },
+  { k: 'trap', t: ['p trap', 'sink trap', 'сифон', 'sifon'], s: { 'under-sink-leak-repair': 7 } },
+  { k: 'floor', t: ['floor', 'flooring', 'пол', 'ламинат', 'паркет', 'piso'], s: {} },
+  { k: 'ice', t: ['ice maker', 'icemaker', 'ice', 'лед', 'льд', 'льдогенератор', 'hielo'], s: { 'fridge-water-line-ice-maker': 6 } },
+  { k: 'caulk', t: ['caulk', 'recaulk', 'герметик', 'силикон', 'sellador', 'silicon'], s: { 'caulking-kitchen-bath-windows': 6, 'tub-and-shower-re-caulking': 5 } },
+  { k: 'drinking', t: ['drinking water', 'water filter', 'питьев', 'фильтр для вод', 'agua potable', 'filtro de agua', 'filtro para agua'], s: { 'reverse-osmosis-system': 7, 'water-filtration-or-softener-installation': 6 } },
+  { k: 'smells', t: ['smells', 'пахнет', 'воняет', 'huele', 'huelo', 'huelen'], s: {} }, // known words: "huele" is no typo of "hielo"
+  { k: 'water', t: ['water', 'вода', 'agua'], s: {} },
+  { k: 'gassensor', t: ['датчик газа', 'датчик утечки газа', 'сигнализатор газа', 'gas detector', 'gas alarm', 'gas sensor', 'detector de gas', 'sensor de gas'], s: { 'hardwired-smoke-and-co-detectors': 8 } },
   // problems / symptoms
   // a trade word alone ("plumber", "сантехник", "electricista"): that trade's diagnostic visit leads, so the search shows its pros
   { k: 'plumber', t: ['plumber', 'plumbing', 'сантехник', 'пламбер', 'plomer', 'fontaner'], s: { 'plumbing-diagnostic-visit': 4 } },
@@ -89,7 +108,7 @@ const C: Concept[] = [
     'gurgl', 'булька', 'бульк', 'gorgote', 'gorgoteo'],
     s: { 'sink-tub-or-shower-drain-clearing': 5 } },
   // several drains at once, or water coming up in the tub when the toilet flushes: the main sewer line
-  { k: 'mainsewer', t: ['all drains', 'all the drains', 'every drain', 'several drains', 'multiple drains', 'when i flush', 'when we flush', 'when flushing', 'when the toilet flushes',
+  { k: 'mainsewer', t: ['comes up', 'comes back up', 'coming up', 'поднимается из слив', 'лезет из слив', 'sale del desague', 'sube por el desague', 'all drains', 'all the drains', 'every drain', 'several drains', 'multiple drains', 'when i flush', 'when we flush', 'when flushing', 'when the toilet flushes',
     'все слив', 'несколько слив', 'когда смыва', 'при смыве', 'todos los desagues', 'varios desagues', 'cuando jalo', 'cuando le jalo', 'al jalar'], s: { 'main-sewer-line-clearing': 14, 'sewer-camera-inspection': 3 } },
   { k: 'pwash', t: ['pressure wash', 'power wash', 'высокого давления', 'мойка давлен', 'мойк керхер', 'керхер', 'lavado a presion', 'hidrolavad'], s: { 'pressure-washing': 12 } },
   { k: 'generator', t: ['generator', 'генератор', 'generador'], s: { 'generator-transfer-switch-or-interlock': 6 } },
@@ -97,20 +116,44 @@ const C: Concept[] = [
   // low water pressure: first find out why (one tap or the whole house), then maybe the pressure regulator
   { k: 'pressure', t: ['water pressure', 'pressure is low', 'low pressure', 'weak pressure', 'напор', 'давление вод', 'presion de agua', 'presion del agua', 'poca presion', 'baja presion'],
     s: { 'plumbing-diagnostic-visit': 8, 'pressure-regulator-prv-replacement': 6 } },
+  { k: 'more', t: ['add', 'another', 'extra outlet', 'additional', 'one more', 'добав', 'дополнительн', 'еще одн', 'agreg', 'anadir', 'otro', 'adicional'], s: {} },
+  { k: 'flicker', t: ['flicker', 'blink', 'dim', 'мига', 'мерца', 'моргает', 'parpad', 'parpade'], s: {} },
+  { k: 'dead', t: ['not turn on', 'wont turn on', 'won t turn on', 'doesn t turn on', 'not work', 'doesn t work', 'not working', 'is out', 'are out', 'не включа', 'не работа', 'не горит', 'no enciende', 'no prende', 'no funciona'], s: {} },
+  { k: 'hookup', t: ['connect', 'hook', 'hookup', 'подключ', 'conect'], s: {} },
+  { k: 'noise', t: ['knock', 'bang', 'rattl', 'noise', 'noisy', 'loud', 'стуч', 'гудят', 'гудит', 'шумят', 'шумит', 'golpe', 'ruido'], s: {} },
   { k: 'running', t: ['running', 'runs', 'не набира', 'постоянно теч', 'не перестает', 'no para'], s: { 'running-toilet-repair': 4 } },
-  { k: 'nohot', t: ['no hot', 'нет горяч', 'не грее', 'холодн', 'no calienta', 'sin agua caliente', 'no hay agua caliente', 'agua fria'], s: { 'water-heater-repair': 10 } },
+  { k: 'nohot', t: ['no hot', 'not enough hot', 'out of hot', 'нет горяч', 'мало горяч', 'не хватает горяч', 'pilot light', 'запальник', 'poca agua caliente', 'piloto', 'не грее', 'холодн', 'no calienta', 'sin agua caliente', 'no hay agua caliente', 'agua fria'], s: { 'water-heater-repair': 10 } },
   { k: 'spark', t: ['spark', 'burn', 'smell', 'искрит', 'искр', 'гар', 'горит', 'дым', 'chispa', 'quemad', 'olor'], s: { 'sparking-outlet-or-burning-smell': 6 } },
-  { k: 'burst', t: ['burst', 'flood', 'прорв', 'лопнул', 'потоп', 'залив', 'revent', 'inund'], s: { 'burst-pipe-emergency': 7 } },
+  { k: 'rusty', t: ['rusty water', 'brown water', 'ржавая вод', 'agua oxidada', 'agua cafe'], s: { 'plumbing-diagnostic-visit': 7, 'water-heater-repair': 5 } },
+  { k: 'burst', t: ['filling with water', 'water everywhere', 'вода везде', 'agua por todas partes', 'burst', 'flood', 'прорв', 'лопнул', 'потоп', 'залив', 'revent', 'inund'], s: { 'burst-pipe-emergency': 7 } },
   { k: 'remodel', t: ['remodel', 'renovat', 'ремонт под ключ', 'реконструкц', 'remodel', 'renovac'], s: { 'kitchen-remodel': 3, 'bathroom-remodel': 3 } },
 ];
 // Object + symptom combinations that point to one exact job.
 const COMBO: { need: string[]; s: Record<string, number> }[] = [
+  { need: ['floor', 'new'], s: { 'flooring-installation-per-room': 6 } },
+  { need: ['floor', 'leak'], s: { 'leak-detection': 6, 'pipe-leak-repair': 4 } },
+  { need: ['window', 'new'], s: { 'window-replacement': 5 } },
+  { need: ['caulk', 'shower'], s: { 'tub-and-shower-re-caulking': 10 } },
+  { need: ['caulk', 'tub'], s: { 'tub-and-shower-re-caulking': 8 } },
+  { need: ['water', 'ceiling'], s: { 'leak-detection': 8, 'pipe-leak-repair': 7, 'roof-repair': 6 } },
+  { need: ['doorbell', 'dead'], s: { 'electrical-diagnostic-visit': 8 } },
+  { need: ['power', 'light'], s: { 'troubleshooting-tripping-breaker-partial-outage': 6 } },
+  { need: ['outlet', 'more'], s: { 'new-outlet-new-wire-run': 12 } },
+  { need: ['light', 'flicker'], s: { 'electrical-diagnostic-visit': 14 } },
+  { need: ['light', 'dead'], s: { 'electrical-diagnostic-visit': 9 } },
+  { need: ['gasappl', 'hookup'], s: { 'gas-appliance-hookup-range-dryer': 14 } },
+  { need: ['gasappl', 'new'], s: { 'gas-appliance-hookup-range-dryer': 12 } },
+  { need: ['paint', 'roof'], s: { 'paint-touch-up-one-wall-or-room': 9 } }, // "techo" is a ceiling too
+  { need: ['pipe', 'noise'], s: { 'plumbing-diagnostic-visit': 10 } },
+  { need: ['burst', 'new'], s: { 'leak-detection': 5 } }, // a flood sensor to install: ask, no emergency
   { need: ['panel', 'new'], s: { 'panel-upgrade-100a-to-200a': 9 } },
+  { need: ['panelbox', 'new'], s: { 'panel-upgrade-100a-to-200a': 12 } },
+  { need: ['onebreaker', 'new'], s: { 'breaker-replacement': 8 } },
   { need: ['heater', 'new'], s: { 'tank-water-heater-replacement': 4 } },
   { need: ['deck', 'build'], s: { 'deck-building': 8 } },
   { need: ['deck', 'new'], s: { 'deck-building': 5 } },
   { need: ['leak', 'sink'], s: { 'under-sink-leak-repair': 14 } },
-  { need: ['leak', 'faucet'], s: { 'faucet-replacement': 8, 'under-sink-leak-repair': 6 } },
+  { need: ['leak', 'faucet'], s: { 'faucet-replacement': 11, 'under-sink-leak-repair': 6 } },
   { need: ['leak', 'toilet'], s: { 'running-toilet-repair': 8, 'toilet-reseal-wax-ring': 7 } },
   { need: ['leak', 'heater'], s: { 'water-heater-repair': 8, 'tank-water-heater-replacement': 6 } },
   { need: ['leak', 'pipe'], s: { 'pipe-leak-repair': 10 } },
@@ -134,6 +177,7 @@ const COMBO: { need: string[]; s: Record<string, number> }[] = [
   { need: ['gas', 'spark'], s: { 'gas-leak-detection-and-repair': 10 } },
 ];
 const REPLACE = ['replac', 'new', 'install', 'chang', 'swap', 'upgrad', 'замен', 'нов', 'постав', 'установ', 'помен', 'сменит', 'cambi', 'nuev', 'instal', 'reemplaz', 'poner'];
+const ANYWHERE = ['house', 'home', 'дом', 'casa', 'hogar', 'water', 'вода', 'agua'];
 const REPAIR = ['repair', 'fix', 'почин', 'ремонт', 'отремонт', 'устран', 'arregl', 'repar', 'compon'];
 
 /** The words ask for something new or replaced ("change the water heater", "поставить розетку"), not only name a thing. */
@@ -158,11 +202,15 @@ export function rankExact<S extends Searchable>(services: S[], query: string): H
   const add = (id: string, n: number) => { if (ids.has(id)) bonus.set(id, (bonus.get(id) ?? 0) + n); };
   for (const c of C) if (found.has(c.k)) Object.entries(c.s).forEach(([id, n]) => add(id, n));
   for (const c of COMBO) if (c.need.every((k) => found.has(k))) Object.entries(c.s).forEach(([id, n]) => add(id, n));
+  // "Replace", "new", "repair", "house", "water" stand in many names: alone they are no job ("замена унитаза" is not
+  // "Замена смесителя", "a new house" no water line).
+  const weak = new Set(qs.filter((w) => [...REPLACE, ...REPAIR, ...ANYWHERE].some((t) => same(w, trig(t)))));
   return services.map((s) => {
-    let sc = bonus.get(s.id) ?? 0;
+    let sc = bonus.get(s.id) ?? 0, own = sc > 0;
     const { name, group, en, ru, es } = cutOf(s);
-    for (const w of qs) { if (w.length < 3) continue; if (name.some((x) => same(w, x))) sc += 3; else if (group.some((x) => same(w, x))) sc += 1; }
-    if (en === q || ru === q || es === q) sc += 10;
+    for (const w of qs) { if (w.length < 3) continue; if (name.some((x) => same(w, x))) { sc += 3; own ||= !weak.has(w); } else if (group.some((x) => same(w, x))) { sc += 1; own ||= !weak.has(w); } }
+    if (en === q || ru === q || es === q) { sc += 10; own = true; }
+    if (!own) return { s, score: 0 };
     if (sc > 0) {
       if (wantsReplace && /replace|installation|install|new/.test(en)) sc += 3;
       if (wantsRepair && /repair|clearing|troubleshoot|fix|detection/.test(en)) sc += 3;

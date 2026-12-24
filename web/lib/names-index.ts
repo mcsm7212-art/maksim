@@ -42,20 +42,25 @@ const load = unstable_cache(async (): Promise<Entry[]> => {
   return out;
 }, ['public-names-1'], { revalidate: 60 });
 
-/** Pros and companies whose name fits the typed words, the closest first. A paused pro who asked not to be listed is left out. */
-export async function findByName(typed: string, limit = 8): Promise<NameHit[]> {
+/**
+ * Pros and companies whose name fits the typed words, the closest first. A paused pro who asked not to be listed is left
+ * out, and so is a technician found only by the company's name when the company is here: one line for its whole team.
+ * `forAll`: the same answer whoever asks (no demo profiles, nobody's account is read), and names that cannot be read are an error.
+ */
+export async function findByName(typed: string, limit = 8, forAll = false): Promise<NameHit[]> {
   const q = typed.trim().slice(0, 80); if (q.length < 2) return [];
-  const demo = await showDemo();
+  const demo = !forAll && await showDemo();
   let all: Entry[] = [];
   if (!isLive()) all = [...DEMO_COMPANIES.map((c) => ({ kind: 'co' as const, id: c.id, slug: c.slug, name: c.name, trade: c.trade, custom: null, firm: null, area: c.city, fresh: false, demo: false, off: false, until: null, hide: false })),
     ...DEMO_PROS.map((p) => ({ kind: 'pro' as const, id: p.id, slug: p.slug, name: p.name, trade: p.trade, custom: null, firm: p.company?.name ?? p.businessName ?? null, area: p.area, fresh: false, demo: false, off: !p.accepting, until: null, hide: false }))];
-  else try { all = await load(); } catch { return []; /* the names could not be read: the search by problem still works */ }
+  else try { all = await load(); } catch (e) { if (forAll) throw e; return []; /* the names could not be read: the search by problem still works */ }
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
   const out: NameHit[] = [];
   for (const { demo: d, off, until, hide, ...e } of all) {
     const paused = off && !(until && until <= today); if ((d && !demo) || (paused && hide)) continue;
     const fit = nameFit(q, [e.name, e.kind === 'pro' ? e.firm : null]); if (fit) out.push({ ...e, paused, fit });
   }
-  // The closest first; a company before its technicians (its name is in theirs); then by name.
-  return out.sort((a, b) => b.fit - a.fit || Number(b.kind === 'co') - Number(a.kind === 'co') || Number(a.paused) - Number(b.paused) || a.name.localeCompare(b.name)).slice(0, limit);
+  const cos = new Set(out.filter((h) => h.kind === 'co').map((h) => h.name));
+  // The closest first; a company before its technicians; then by name.
+  return out.filter((h) => h.kind === 'co' || !h.firm || !cos.has(h.firm) || nameFit(q, [h.name]) > 0).sort((a, b) => b.fit - a.fit || Number(b.kind === 'co') - Number(a.kind === 'co') || Number(a.paused) - Number(b.paused) || a.name.localeCompare(b.name)).slice(0, limit);
 }
