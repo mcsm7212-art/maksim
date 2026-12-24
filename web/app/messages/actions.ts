@@ -133,21 +133,3 @@ export async function sendProTo(f: FormData) {
   if (error) redirect(`${back}?sent=${closed(error.message) ? 'closed' : 'error'}#send`);
   redirect(`/messages/${conv}`);
 }
-
-/** A pro asks a friend or a pro from their list to help on a job. Only the pro's own words go: no client name, phone or address. */
-export async function askHelp(f: FormData) {
-  const me = await getMe(); if (!me?.pro) redirect('/account');
-  const conv = String(f.get('conv') ?? ''); const back = `/messages/${conv}`;
-  const note = String(f.get('note') ?? '').trim().slice(0, 600);
-  if (note.length < 5) redirect(`${back}?help=short#help`);
-  const sb = await supabaseServer();
-  // Without a contractor license nobody may be hired to help on the job (California B&P 7048): pass the job to a colleague instead.
-  if (!(await sb.rpc('pro_license_no', { p: me.id })).data) redirect(`${back}?help=license#help`);
-  const target = await chatWith(sb, me.id, String(f.get('to') ?? ''));
-  if (target && typeof target === 'object') redirect(`${back}?help=closed#help`);
-  if (!target || target === conv) redirect(`${back}?help=pick#help`);
-  const { getT } = await import('@/lib/i18n'); const tr = await getT();
-  const { error } = await sb.from('messages').insert({ conversation_id: target, sender_id: me.id, body: `🧰 ${tr('Can you help me on a job?')}\n${note}` });
-  if (error) redirect(`${back}?help=${closed(error.message) ? 'closed' : 'error'}#help`);
-  redirect(`/messages/${target}?sent=help`);
-}

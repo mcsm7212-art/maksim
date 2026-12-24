@@ -23,8 +23,10 @@ import { startChat } from '@/app/messages/actions';
 import { cslbNo } from '@/lib/claims';
 import { showStars } from '@/lib/levels';
 import { mySaves } from '@/lib/social';
+import { invitesOfVisit, mayInvite, visitHelpers } from '@/lib/job-invites';
+import { InviteLine } from '@/app/friends/JobInvites';
 import { getMe } from '@/lib/auth';
-import { serviceById } from '@/lib/catalog';
+import { serviceById, tradeLabel, type Trade } from '@/lib/catalog';
 import AddressInput from '@/components/AddressInput';
 import SlotPicker from '@/components/SlotPicker';
 import { dayViews, getPro } from '@/lib/data';
@@ -156,6 +158,11 @@ export default async function Order({ params, searchParams }: { params: Promise<
     !conv?.id && o.company_id ? sb.from('conversations').select('id').eq('client_id', o.client_id).eq('company_id', o.company_id).is('peer_id', null).maybeSingle() : Promise.resolve({ data: null }),
     o.pro ? mySaves() : Promise.resolve(new Map<string, 'saved' | 'hidden'>()),
   ]) : [{ data: null }, { data: [] }, { data: null }, new Map<string, 'saved' | 'hidden'>()];
+  // A colleague who comes along (0097): the client sees who, once they said yes; the pro of an own visit sees every invite
+  // of it, and may ask one while the visit is ahead (with a contractor license; a company's visit is its office's to staff).
+  const ownVisit = mineAsPro && !o.company_id && ['confirmed', 'on_the_way', 'in_progress'].includes(o.status);
+  const [helpers, invites, bring] = await Promise.all([asClient && o.pro_id && !['cancelled', 'assigning', 'needs_time'].includes(o.status) ? visitHelpers(id) : Promise.resolve([]),
+    mineAsPro && !o.company_id ? invitesOfVisit(id) : Promise.resolve([]), ownVisit ? mayInvite(me.id) : Promise.resolve(null)]);
   const stat = statRes.data as any; const clientParts = (partsRes.data ?? []) as any[];
   const chatId: string | null = conv?.id ?? (coConvRes.data as any)?.id ?? null;
   // No chat yet (a booking made straight from the form opens none): the client can still write from here.
@@ -189,6 +196,11 @@ export default async function Order({ params, searchParams }: { params: Promise<
             : <span className="mu xs">{rep && rep.reviewCount > 0 ? nForm(rep.reviewCount, lang, FORMS.reviewsN) : tr('No reviews yet')}</span>}
             <LicenseTag license={proLic} state={proLic ? 'verified' : ((o.pro.license_status ?? 'none') as 'verified' | 'pending' | 'expired' | 'none')} company={Boolean(coLic)} tr={tr} className="lic-tag xs" /></span></span>
         {o.status === 'done' && <span className="opro-save noprint"><SaveButton proId={o.pro.id} initial={saves.get(o.pro.id) ?? null} count={0} compact /></span>}
+      </div>}
+      {helpers.length > 0 && <div className="card opro-also">
+        <b className="sm">🤝 {tr(helpers.length > 1 ? 'Colleagues come along' : 'A colleague comes along')}</b>
+        {helpers.map(({ f }) => <span key={f.id} className="sm"><Link href={`/pro/${f.slug}`}><b>{f.name}</b></Link> · {tr(tradeLabel({ trade: f.trade as Trade, customTrade: f.customTrade }))} <LicenseTag license={f.license} state={f.state} company={f.company} tr={tr} className="lic-tag xs" /></span>)}
+        <span className="mu xs">{tr('Your pro asked for this help. The helper knows the day, the address and the job.')}</span>
       </div>}
       {/* a company's order before the office picks the technician: who is coming shows here later */}
       {asClient && !o.pro && o.company_id && ['assigning', 'requested'].includes(o.status) && <div className="card opro opro-wait">
@@ -268,6 +280,10 @@ export default async function Order({ params, searchParams }: { params: Promise<
           {maps && <a className="btn ghost sm" href={maps} target="_blank" rel="noopener noreferrer">🗺 {tr('Directions')}</a>}
           {phone?.tel && <a className="btn ghost sm" href={`tel:${phone.tel}`}>📞 {tr('Call the client')} <span className="num">{phone.telText}</span></a>}
           {role === 'pro' && ['confirmed', 'on_the_way'].includes(o.status) && !early && <LateButton key={`${id}-${o.starts_at}`} id={id} base={o.eta_at ?? o.starts_at} me={meName} />}
+        </div>}
+        {(invites.length > 0 || bring === 'yes') && <div className="list" id="help" style={{ gap: 8, scrollMarginTop: 90 }}>
+          {invites.map((v) => <InviteLine key={v.id} v={v} tr={tr} />)}
+          {bring === 'yes' && <Link className="btn ghost sm" style={{ alignSelf: 'flex-start' }} href={`/friends/invite?job=${id}`}>🗓 {tr(invites.length ? 'Invite one more colleague' : 'Invite a colleague to this visit')}</Link>}
         </div>}
         {coTech && ['needs_time', 'requested', 'confirmed', 'on_the_way'].includes(o.status) && (myReq('cant_make')
           ? <div className="note" role="status" style={{ margin: 0 }}>✓ {tr('You told the office you can’t make it ({time}). The visit stays yours until the office decides: another technician, another time, or a cancel.', { time: inlineSlot(myReq('cant_make')!.created_at, tr, lang) })}</div>

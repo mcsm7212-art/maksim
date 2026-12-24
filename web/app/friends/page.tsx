@@ -6,13 +6,14 @@ import Figure from '@/components/Figure';
 import PostCard from '@/components/PostCard';
 import PostForm from '@/components/PostForm';
 import { addHelper, addTip, deleteTip, removeHelper, saveHelperNote, voteTip } from './actions';
-import FriendsTab, { ChatButton } from './FriendsTab';
+import FriendsTab, { ChatButton, MateButtons } from './FriendsTab';
 import Person from './Person';
 import { getMe } from '@/lib/auth';
 import { tradeLabel, type Trade } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nWord } from '@/lib/i18n-base';
 import { asFriend, closedToMe, FRIEND_COLS, friendsFeed, myFriends, myPostCounts } from '@/lib/social';
+import { myInvites } from '@/lib/job-invites';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
@@ -39,8 +40,10 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   const view = sp.tab === 'photos' || sp.v === 'photos' ? 'photos' : sp.tab === 'mine' || sp.v === 'mine' ? 'mine' : 'feed';
   // The numbers are counted in the database; the feed itself comes a page at a time ("Older posts").
   const PAGE = 20; const before = sp.before && !Number.isNaN(Date.parse(sp.before)) ? sp.before : null;
-  const [counts, page] = await Promise.all([myPostCounts(me.id),
+  const [counts, invites, page] = await Promise.all([myPostCounts(me.id), myInvites({ past: tab === 'friends' ? 10 : 0 }),
     tab === 'feed' && view !== 'photos' ? friendsFeed(view === 'mine' ? [me.id] : [me.id, ...friends.map((f) => f.id)], { before, limit: PAGE + 1 }) : []]);
+  // what waits for me on the Friends tab: requests to be friends, and job invites I have not answered
+  const news = incoming.length + invites.open.filter((v) => !v.mine && v.status === 'asked').length;
   const shown = page.slice(0, PAGE); const older = page.length > PAGE ? shown[PAGE - 1].createdAt : null;
   const feedHref = (b?: string | null) => { const q = new URLSearchParams({ ...(view === 'mine' ? { v: 'mine' } : {}), ...(b ? { before: b } : {}) }); return `/friends${q.size ? `?${q}` : ''}`; };
   // The friends tab is open: the notes that lead here are read.
@@ -92,7 +95,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
 
       <nav className="fr-tabs" aria-label={tr('Pro network sections')}>
         <Link aria-current={tab === 'feed' ? 'page' : undefined} href="/friends">📰 {tr('Feed')}</Link>
-        <Link aria-current={tab === 'friends' ? 'page' : undefined} href="/friends?tab=friends" className={incoming.length ? 'pulse-green' : undefined}>🤝 {tr('Friends')} <span className="mu">{friends.length}</span>{incoming.length > 0 && <span className="badge ok">+{incoming.length}</span>}</Link>
+        <Link aria-current={tab === 'friends' ? 'page' : undefined} href="/friends?tab=friends" className={news ? 'pulse-green' : undefined}>🤝 {tr('Friends')} <span className="mu">{friends.length}</span>{news > 0 && <span className="badge ok">+{news}</span>}</Link>
         <Link aria-current={tab === 'helpers' ? 'page' : undefined} href="/friends?tab=helpers">🧰 {tr('Pros I need')} <span className="mu">{helpers.length}</span></Link>
         <Link aria-current={tab === 'stores' ? 'page' : undefined} href="/friends?tab=stores">🏪 {tr('Stores')}</Link>
         <Link aria-current={tab === 'tools' ? 'page' : undefined} href="/friends?tab=tools">🔧 {tr('Tools')}</Link>
@@ -128,7 +131,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
         </div>
       </div>}
 
-      {tab === 'friends' && <FriendsTab all={all} noChat={noChat} find={find} found={found} chatMode={row?.colleague_chat ?? 'all'} say={sp.say} chatSaved={sp.ok === 'chat'} tr={tr} />}
+      {tab === 'friends' && <FriendsTab all={all} invites={invites} noChat={noChat} find={find} found={found} chatMode={row?.colleague_chat ?? 'all'} say={sp.say} chatSaved={sp.ok === 'chat'} tr={tr} />}
 
       {tab === 'helpers' && <div className="fr-main">
         <div className="card fr-box">
@@ -147,7 +150,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
             {list.map(({ f, note }) => (
               <div key={f.id} className="fr-helper">
                 <Person f={f} tr={tr}>
-                  <ChatButton f={f} closed={noChat.has(f.id)} tr={tr} />
+                  <MateButtons f={f} closed={noChat.has(f.id)} tr={tr} />
                   <ConfirmStep action={removeHelper} fields={{ id: f.id }} label={tr('Remove')} ask={tr('Remove {name} from this list?', { name: f.name })} note={tr('Your note about them goes too.')} yes={tr('Yes, remove')} className="linkbtn xs mu" />
                 </Person>
                 <form action={saveHelperNote} className="fr-note"><input type="hidden" name="id" value={f.id} /><input className="inp" name="note" defaultValue={note} maxLength={200} placeholder={tr('My note: e.g. good with panels, call after 5pm')} aria-label={tr('My note')} /><button className="btn ghost sm">{tr('Save')}</button>{sp.ok === f.id && <span className="okmsg xs" role="status">✓ {tr('Saved.')}</span>}</form>

@@ -1,12 +1,13 @@
 import ActionForm from '@/components/ActionForm';
 import { BLOCK_STOPS } from '@/components/BlockPerson';
-import { answerHandoff, askHelp, blockUser, offerHandoff, reportUser, withdrawHandoff } from '../actions';
-import { sendTargets } from '@/lib/social';
+import { answerHandoff, blockUser, offerHandoff, reportUser, withdrawHandoff } from '../actions';
+import { InviteLine } from '@/app/friends/JobInvites';
 import { SITE } from '@/lib/seo';
 import NextSteps from '@/components/NextSteps';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
+import { invitesWith, mayInvite } from '@/lib/job-invites';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import Thread from './Thread';
@@ -35,13 +36,13 @@ const loadChat = cache(async (id: string) => {
   const me = await getMe(); if (!me) return null;
   const sb = await supabaseServer();
   const { data: c } = await sb.from('conversations')
-    .select('id, client_id, pro_id, company_id, peer_id, between_pros, pro:pros(display_name, slug), company:companies(name, slug), client:profiles!conversations_client_id_fkey(full_name)')
+    .select('id, client_id, pro_id, company_id, peer_id, between_pros, pro:pros(id, display_name, slug), company:companies(name, slug), client:profiles!conversations_client_id_fkey(full_name)')
     .eq('id', id).maybeSingle();
   if (!c) return null;
   const cc = c as any;
   // A chat of two pros with no work between them (between_pros, 0093: the database says which, and its rules read the same
   // answer). Who opened it does not matter: each side sees the other one's name and page, and nobody is "the client".
-  if (cc.between_pros && cc.client_id !== me.id) cc.mate = (await sb.from('pros').select('display_name, slug').eq('id', cc.client_id).maybeSingle()).data;
+  if (cc.between_pros && cc.client_id !== me.id) cc.mate = (await sb.from('pros').select('id, display_name, slug').eq('id', cc.client_id).maybeSingle()).data;
   const other = cc.client_id === me.id ? cc.peer_id : cc.client_id;
   const peerName = cc.peer_id || (cc.between_pros && cc.client_id !== me.id && !cc.mate) ? ((await sb.rpc('public_name', { uid: other })).data as string) : cc.mate?.display_name ?? null;
   return { me, cc, peerName };
@@ -83,7 +84,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const x = isLive() ? await loadChat(id) : null;
   return { title: x ? tr('Chat with {name}', { name: otherOf(x.cc, x.me.id, x.peerName, tr) }) : tr('Chat') };
 }
-export default async function Chat({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string; sent?: string; help?: string; inv?: string; report?: string; job?: string | string[] }> }) {
+export default async function Chat({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string; sent?: string; inv?: string; report?: string; job?: string | string[] }> }) {
   if (!isLive()) redirect('/messages');
   const me = await getMe();
   const { id } = await params;
@@ -134,9 +135,9 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   // "Question about this bill?" opens this chat with the invoice named in the box (the client's own invoice only).
   const about = spx.inv && /^[0-9a-f-]{36}$/.test(spx.inv) ? ((await sb.from('invoices').select('number, client_id').eq('id', spx.inv).maybeSingle()).data as any) : null;
   const prefill = about && about.client_id === me.id && about.client_id === cc.client_id ? `${tr('About invoice {n}:', { n: about.number })} ` : undefined;
-  // "Ask a pro you know to help": friends and Pros I need, for a pro in a chat with a client
-  const people = iAmPro && isClientChat ? (await sendTargets()).filter((x) => x.group !== 'neighbors') : [];
-  const E: Record<string, string> = { short: 'Write what the job is, in a few words.', pick: 'Pick who gets it.', closed: 'This pro does not take messages from other pros right now.', error: 'Could not send. Please try again.', license: 'Without a contractor license you may not hire anyone to help on a job. Pass the job to a colleague instead.' };
+  // "Need a hand on this job?" in a chat with a client: may I bring a helper (0097), and my confirmed visit with this client
+  const mayHelp = iAmPro && isClientChat ? await mayInvite(me.id) : null;
+  const helpVisit = mayHelp === 'yes' ? ((await sb.from('bookings').select('id').eq('pro_id', me.id).eq('client_id', cc.client_id).is('company_id', null).in('status', ['confirmed', 'on_the_way', 'in_progress']).order('starts_at').limit(1)).data?.[0]?.id as string | undefined) : undefined;
   const otherId = ((await sb.rpc('chat_other', { cid: id, me: me.id })).data as string | null) ?? null;
   const blocked = otherId ? Boolean((await sb.from('user_blocks').select('blocked_id').eq('blocked_id', otherId).maybeSingle()).data) : false;
   const iAmClient = cc.client_id === me.id;
@@ -157,12 +158,15 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   const target = colleagueChat ? (mate ? { page: `/pro/${mate.slug}`, book: null } : null)
     : cc.peer_id || !iAmClient ? null : cc.pro ? { page: `/pro/${cc.pro.slug}`, book: `pro=${cc.pro.slug}` }
     : cc.company ? { page: `/company/${cc.company.slug}`, book: `company=${cc.company.slug}` } : null;
+  // Two pros: the jobs they invited each other to, and a new invite.
+  const jobs = mate?.id && me.pro?.status === 'verified' ? await invitesWith(mate.id) : [];
   return (
     <section className="sec pad chat-page"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/messages">{tr('Messages')}</Link></div>
       <h1 className="pt" style={{ marginBottom: 4 }}>{other}</h1>
       {target && <p className="sm chat-peer" style={{ marginTop: 0 }}><Link href={target.page}>{tr('Profile')}</Link>{target.book && <> · <Link href={`/book?${target.book}`}>{tr('Book')}</Link></>}</p>}
-      {colleagueChat && <p className="mu xs" style={{ marginTop: 0 }}>{tr('Chat between pros.')} <Link href="/friends?tab=friends">{tr('My pro friends')}</Link></p>}
+      {colleagueChat && <p className="mu xs" style={{ marginTop: 0 }}>{tr('Chat between pros.')} <Link href="/friends?tab=friends">{tr('My pro friends')}</Link>{mate && me.pro?.status === 'verified' && !blocked && <> · <Link href={`/friends/invite?to=${mate.slug}`}>🗓 {tr('Invite to a job')}</Link></>}</p>}
+      {jobs.length > 0 && <div className="list chat-jobs" style={{ gap: 6 }}>{jobs.map((v) => <InviteLine key={v.id} v={v} tr={tr} />)}</div>}
       {cc.peer_id && <p className="mu xs" style={{ marginTop: 0 }}>{tr('Neighbor chat.')} <Link href="/neighbors">{tr('Neighbors')}</Link></p>}
       {otherId && <details className="notes-box chat-safety" id="report" open={spx.report === 'scam'}>
         <summary className="xs mu">⋯ {tr('Block or report')}</summary>
@@ -203,25 +207,16 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
           <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Ask the client')}</button>
         </ActionForm> : <p className="mu sm">{tr('Add a pro to your friends first: open their page and press “Add as a friend”.')}</p>}
       </details>}
-      {iAmPro && isClientChat && !licensed && <details className="notes-box help-box" id="help" open={Boolean(spx.help)}>
+      {/* Bringing a helper: only a pro with a contractor license, or who runs a licensed company, may (7048); a technician's office decides. */}
+      {mayHelp && <details className="notes-box help-box" id="help">
           <summary className="xs mu">🧰 {tr('Need a hand on this job?')}</summary>
-          <p className="sm" style={{ marginTop: 8 }}>{tr('Without a contractor license you may not hire anyone to do or help with the job (California Business and Professions Code 7048), and the job must stay under $1,000 with no building permit. If it needs more hands, pass it to a colleague: “Cannot take it?” above.')}</p>
-          {spx.help && E[spx.help] && <p className="err sm">{tr(E[spx.help])}</p>}
+          {mayHelp === 'license' ? <p className="sm" style={{ marginTop: 8 }}>{tr('Without a contractor license you may not hire anyone to do or help with the job (California Business and Professions Code 7048), and the job must stay under $1,000 with no building permit. If it needs more hands, pass it to a colleague: “Cannot take it?” above.')}</p>
+            : mayHelp === 'office' ? <p className="sm" style={{ marginTop: 8 }}>{tr('You work under your company’s license, so its office decides who comes to its jobs. Write to the office what help you need and when.')}</p>
+            : <div className="list" style={{ gap: 8, marginTop: 8 }}>
+                <span className="sm">{tr('Invite a colleague: day, time, what to do and the pay. They answer “Yes” or “Can’t make it”, and see the address only after a “Yes”.')} {helpVisit && tr('Your client then sees who comes with you.')}</span>
+                <Link className="btn ghost sm" style={{ alignSelf: 'flex-start' }} href={`/friends/invite${helpVisit ? `?job=${helpVisit}` : ''}`}>{tr('Invite a colleague to a job')} →</Link>
+              </div>}
         </details>}
-      {iAmPro && isClientChat && licensed && <details className="notes-box help-box" id="help" open={Boolean(spx.help)}>
-          <summary className="xs mu">🧰 {tr('Need a hand? Ask a pro you know to help on this job')}</summary>
-          {people.length ? <form action={askHelp} className="list" style={{ gap: 8, marginTop: 8 }}>
-            <input type="hidden" name="conv" value={id} />
-            <select className="inp" name="to" defaultValue="" required aria-label={tr('Who gets it')}><option value="" disabled>{tr('Who gets it')}</option>
-              {(['friends', 'helpers'] as const).map((g) => { const list = people.filter((x) => x.group === g); return list.length ? <optgroup key={g} label={tr(g === 'friends' ? 'Friends' : 'Pros I need')}>{list.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</optgroup> : null; })}
-            </select>
-            <textarea className="inp" name="note" required minLength={5} maxLength={600} style={{ minHeight: 56 }} placeholder={tr('What the job is, where and when, what help you need. No client name, phone or address.')} />
-            <span className="mu xs">{tr('It goes to your colleague in your own chat with them. The client is not told and stays your client. You can add photos in that chat.')}</span>
-            {spx.help && E[spx.help] && <p className="err sm">{tr(E[spx.help])}</p>}
-            <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Send to my colleague')}</button>
-          </form> : <p className="mu sm">{tr('Add pro friends or Pros I need first.')} <Link href="/friends?tab=helpers">{tr('Pros I need')} →</Link></p>}
-        </details>}
-      {spx.sent === 'help' && <div className="note">✓ {tr('Sent. Your colleague answers here.')}</div>}
       {blocked && <div className="note">🚫 {tr('You blocked this person: their messages are not accepted.')}</div>}
       {qErr && <p className="err">{tr(qErr)}</p>}
       {spx.sent === 'estimate' && <><div className="note">✓ {tr('Sent to {name} only. They answer here or send a quote you can accept.', { name: other })}</div>

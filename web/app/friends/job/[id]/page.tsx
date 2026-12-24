@@ -1,0 +1,104 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import Link from 'next/link';
+import { notFound, redirect } from 'next/navigation';
+import ActionForm from '@/components/ActionForm';
+import ConfirmStep from '@/components/ConfirmStep';
+import { startChat } from '@/app/messages/actions';
+import { getMe } from '@/lib/auth';
+import { serviceById } from '@/lib/catalog';
+import { getLang, getT, titled } from '@/lib/i18n';
+import { FORMS, nForm, svcName } from '@/lib/i18n-core';
+import { inviteById, inviteEnd, invitePlace, inviteState, inviteWhen } from '@/lib/job-invites';
+import { asFriend, FRIEND_COLS } from '@/lib/social';
+import { isLive } from '@/lib/supabase/config';
+import { supabaseServer } from '@/lib/supabase/server';
+import { inlineSlot, slotLabel, todayWords } from '@/lib/time';
+import Person from '../../Person';
+import { answerInvite, closeInvite } from '../actions';
+
+export const generateMetadata = titled('Job invite', { robots: { index: false } });
+export const dynamic = 'force-dynamic';
+
+/** One invite, for the two of them: what the job is, the colleague's "Yes" or "Can't make it", and after a "Yes" the
+ *  address and the phone for the day. */
+export default async function InviteView({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ sent?: string; err?: string }> }) {
+  const { id } = await params; const sp = await searchParams;
+  if (!isLive()) redirect('/friends');
+  const me = await getMe(); if (!me) redirect(`/login?next=/friends/job/${id}`);
+  const v = await inviteById(id); if (!v) notFound();
+  const tr = await getT(); const lang = await getLang(); const sb = await supabaseServer();
+  await sb.rpc('mark_notes_read', { p_link: `/friends/job/${id}` }); // opening the invite reads its notes
+  const mine = v.fromId === me.id; const other = mine ? v.toId : v.fromId;
+  const from = new Date(v.startsAt), end = inviteEnd(v);
+  const asked = v.status === 'asked' && from.getTime() > Date.now(), agreed = v.status === 'yes', ahead = end.getTime() > Date.now();
+  const [{ data: p }, place, { data: visits }, { data: busy }, { data: job }] = await Promise.all([
+    sb.from('pros').select(FRIEND_COLS).eq('id', other).maybeSingle(),
+    invitePlace(id),
+    // What I have at that time already: my visits (two hours each), and times taken in my own calendar.
+    !mine && asked ? sb.from('bookings').select('id, service_id, status, starts_at, quote:quotes!bookings_quote_fk(title)').eq('pro_id', me.id).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress'])
+      .gt('starts_at', new Date(from.getTime() - 2 * 36e5).toISOString()).lt('starts_at', end.toISOString()).order('starts_at').limit(5) : Promise.resolve({ data: [] as any[] }),
+    !mine && asked ? sb.from('pro_busy').select('starts_at, ends_at').eq('pro_id', me.id).lt('starts_at', end.toISOString()).gt('ends_at', from.toISOString()).order('starts_at').limit(5) : Promise.resolve({ data: [] as any[] }),
+    mine && v.bookingId ? sb.from('bookings').select('id, service_id, quote:quotes!bookings_quote_fk(title)').eq('id', v.bookingId).maybeSingle() : Promise.resolve({ data: null }),
+  ]);
+  const f = p ? asFriend(p as any, 'friend') : null; const name = f?.name ?? tr('A colleague'); const first = name.split(' ')[0];
+  const st = inviteState(v, mine, name, tr);
+  // a helper without a license reads what the law allows them (their own or their company's license: pro_license_no)
+  const licensed = mine || Boolean((await sb.rpc('pro_license_no', { p: me.id })).data);
+  const clock = (iso: string) => slotLabel(iso, tr)[1];
+  const jobName = (b: any) => b?.quote?.title || svcName(serviceById(b?.service_id ?? ''), lang) || tr('Estimate visit');
+  const phone = place?.phone ?? ''; const tel = phone.replace(/[^\d+]/g, '');
+  const clash = [...((visits ?? []) as any[]).map((b) => `${clock(b.starts_at)} · ${jobName(b)}`), ...((busy ?? []) as any[]).map((b) => `${clock(b.starts_at)}–${clock(b.ends_at)} · ${tr('busy')}`)];
+  const note = v.status === 'yes' || v.status === 'no' ? v.answerNote : ''; const byMe = v.closedBy === me.id;
+  return (
+    <section className="sec pad"><div className="in" style={{ maxWidth: 640 }}>
+      <div className="eyebrow"><Link href="/friends?tab=friends#jobs">{tr('My pro friends')}</Link></div>
+      <h1 className="pt" style={{ marginBottom: 6 }}>{mine ? tr('Your invite to {name}', { name: first }) : tr('{name} invites you to a job', { name: first })}</h1>
+      {sp.sent && asked && mine && <p className="okmsg sm" role="status">✓ {tr('Sent. You get a notification when {name} answers.', { name: first })}</p>}
+      {sp.err === 'closed' && <p className="err sm" role="alert">{tr('This invite is closed already, or its time has passed.')}</p>}
+      <div className="card formcard">
+        <span><span className={`badge ${st.tone}`}>{st.text}</span></span>
+        {v.moved && asked && <p className="note sm" style={{ margin: 0 }}>🗓 {tr(mine ? 'The visit moved, so {name} is asked about the new time.' : 'The visit moved. This is the new time: can you still come?', { name: first })}</p>}
+        {f && <Person f={f} tr={tr}>
+          <form action={startChat} data-nav><input type="hidden" name="pro" value={f.slug} /><button className="btn ghost sm">💬 {tr('Message')}</button></form>
+          {agreed && tel && !mine && <a className="btn ghost sm" href={`tel:${tel}`}>📞 {tr('Call')} <span className="num">{phone}</span></a>}
+        </Person>}
+        <dl className="inv-facts">
+          <div><dt>{tr('When')}</dt><dd><b>{todayWords(lang, from)}</b><br />{clock(v.startsAt)}–{clock(end.toISOString())} <span className="mu sm">({nForm(v.hours, lang, FORMS.hours)})</span></dd></div>
+          <div><dt>{tr('Where')}</dt><dd>{place?.address ? <>{place.address} <a className="xs" href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place.address)}`} target="_blank" rel="noopener noreferrer">🗺 {tr('Directions')}</a></> : v.city}
+            {!place && asked && <><br /><span className="mu xs">{tr('You see the address and the phone after you say yes.')}</span></>}</dd></div>
+          <div><dt>{tr('What to do')}</dt><dd style={{ whiteSpace: 'pre-wrap' }}>{v.task}</dd></div>
+          <div><dt>{tr('Pay')}</dt><dd>{v.pay}</dd></div>
+          {mine && job && <div><dt>{tr('Your visit')}</dt><dd><Link href={`/orders/${v.bookingId}`}>{jobName(job)}</Link></dd></div>}
+          {mine && phone && <div><dt>{tr('Your phone for that day')}</dt><dd>{phone}</dd></div>}
+          {note && <div><dt>{tr(mine ? 'They wrote' : 'You wrote')}</dt><dd>“{note}”</dd></div>}
+          {v.closeNote && <div><dt>{tr(byMe ? 'You wrote' : 'They wrote')}</dt><dd>“{v.closeNote}”</dd></div>}
+        </dl>
+
+        {!mine && asked && <>
+          {clash.length > 0 && <div className="note sm" role="status" style={{ margin: 0 }}>⚠ {tr('You already have something at that time')}: {clash.join('; ')}</div>}
+          {!licensed && <p className="note law sm" style={{ margin: 0 }}>⚖️ {tr('You have no contractor license. If the work needs one, you can come only as {name}’s employee, with wages through payroll, not as a subcontractor (California Business and Professions Code 7053, 7118).', { name: first })}</p>}
+          <ActionForm action={answerInvite} className="list" style={{ gap: 10 }} keep>
+            <input type="hidden" name="id" value={v.id} /><input type="hidden" name="seen" value={v.startsAt} />
+            <label className="f">{tr('A few words (optional)')}<input className="inp" name="words" maxLength={300} placeholder={tr('E.g. “I can come at 9, not at 8”')} /></label>
+            <div className="chips"><button className="btn" name="yes" value="1">✓ {tr('Yes, I’ll come')}</button><button className="btn ghost" name="yes" value="0">{tr('Can’t make it')}</button></div>
+          </ActionForm>
+          <span className="mu xs">{tr('After a “Yes” the job stands in your calendar and clients cannot book you for that time.')}</span>
+        </>}
+        {!mine && agreed && ahead && <>
+          <span className="mu sm">✓ {tr('The job is in your calendar, and clients cannot book you for that time. The address closes 3 days after the job.')}</span>
+          <ConfirmStep action={closeInvite} fields={{ id: v.id }} label={tr('I can’t come after all')} ask={tr('Tell {name} that you can’t come?', { name: first })} note={tr('They get a notification at once.')} words={tr('Why (optional)')} yes={tr('Yes, tell them')} className="btn ghost sm" />
+        </>}
+        {mine && asked && <>
+          <span className="mu sm">{tr('Sent {time}. No answer yet.', { time: inlineSlot(v.createdAt, tr, lang) })}</span>
+          <ConfirmStep action={closeInvite} fields={{ id: v.id }} label={tr('Take the invite back')} ask={tr('Take the invite back?')} note={tr('{name} can no longer answer it and gets no notification.', { name: first })} yes={tr('Yes, take it back')} className="btn ghost sm" />
+        </>}
+        {mine && agreed && ahead && <>
+          <span className="mu sm">✓ {tr(v.bookingId ? 'The client of this visit knows who comes with you.' : 'The job is in both calendars. Tell your client that a helper comes with you.')}</span>
+          <ConfirmStep action={closeInvite} fields={{ id: v.id }} label={tr('Call off the job')} ask={tr('Call off the job with {name}?', { name: first })} note={tr('They get a notification at once.')} words={tr('Why (optional)')} yes={tr('Yes, call it off')} className="btn ghost sm" />
+        </>}
+        {mine && !asked && !agreed && ahead && <div className="chips"><Link className="btn sm" href={`/friends/invite?again=${v.id}`}>{tr('Invite somebody else')}</Link></div>}
+        {!mine && !asked && !agreed && v.closedBy !== me.id && ['withdrawn', 'cancelled'].includes(v.status) && <span className="mu sm">{tr('This time is free in your calendar again.')}</span>}
+      </div>
+    </div></section>
+  );
+}

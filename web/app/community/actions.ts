@@ -15,7 +15,7 @@ const str = (f: FormData, k: string, max = 2000) => String(f.get(k) ?? '').trim(
 const TRADES = ['plumbing', 'electrical', 'handyman', 'construction'];
 async function who(next: string) { if (!isLive()) return null; const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(next)}`); return me; }
 /** What the database refused, in kind words: a phone or a rude word in the text, a block between the two, the daily limit. */
-const refused = (m: string) => openRefusal(m) ?? blockedSay(m) ?? (/limit/.test(m) ? 'You reached today’s limit. Try again tomorrow.' : 'Could not send. Please try again.');
+const refused = (m: string) => openRefusal(m) ?? (/lounge: pick a day/.test(m) ? 'Pick today or a later day, up to 6 months ahead.' : null) ?? blockedSay(m) ?? (/limit/.test(m) ? 'You reached today’s limit. Try again tomorrow.' : 'Could not send. Please try again.');
 
 export async function askQuestion(_p: S, f: FormData): Promise<S> {
   const me = await who('/questions'); if (!me) return { error: DEMO };
@@ -85,14 +85,23 @@ export async function loungePost(_p: S, f: FormData): Promise<S> {
   const kind = ['talk', 'help', 'handoff', 'idea'].includes(str(f, 'kind')) ? str(f, 'kind') : 'talk';
   const picked = f.getAll('l_photo').map(String).filter((u) => ownPhotoUrl(u, me.id) || ownClosedPhoto(u, me.id)).slice(0, 4);
   const trade = TRADES.includes(str(f, 'trade')) ? str(f, 'trade') : null;
+  // the day the hand is needed (only that kind has one)
+  const day = kind === 'help' ? str(f, 'need_on', 10) : ''; if (day && !/^\d{4}-\d{2}-\d{2}$/.test(day)) return { error: 'Pick today or a later day, up to 6 months ahead.' };
   const sb = await supabaseServer();
   const place = await placePhotos(sb, me.id, picked, 'lounge', true);
   if (!place) return { error: 'The photo did not upload. Check the connection and try again.' };
-  const { error } = await sb.from('lounge_posts').insert({ pro_id: me.id, kind, body, photos: place.photos, trade, city: str(f, 'city', 60) || null });
+  const { error } = await sb.from('lounge_posts').insert({ pro_id: me.id, kind, body, photos: place.photos, trade, city: str(f, 'city', 60) || null, need_on: day || null });
   await (error ? place.undo() : place.saved());
   if (error) return { error: refused(error.message) };
   revalidatePath('/lounge');
   return { ok: 'Posted.' };
+}
+
+/** "Already found" under one's own request for a hand or a job to pass, and back. */
+export async function loungeFound(f: FormData) {
+  const me = await who('/lounge'); if (!me) return;
+  await (await supabaseServer()).rpc('lounge_found', { p: str(f, 'id', 40), found: f.get('found') === '1' });
+  revalidatePath('/lounge');
 }
 
 export async function loungeReply(_p: S, f: FormData): Promise<S> {

@@ -5,6 +5,7 @@ import { getMe } from '@/lib/auth';
 import { syncBusy } from '@/lib/calendar-sync';
 import { serviceById } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
+import { inviteEnd, myInvites } from '@/lib/job-invites';
 import { FORMS, nForm, svcName } from '@/lib/i18n-core';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -34,11 +35,13 @@ export default async function CalendarPage() {
   // their own calendar in the same days.
   const n = pacificParts(new Date());
   const from = atPacific(n.y, n.m, n.d, 0).toISOString(); const until = atPacific(n.y, n.m, n.d + 8, 0).toISOString();
-  const [{ data: jobs }, { data: busy }, { count }] = await Promise.all([
+  // (a job agreed with a colleague takes its hours too, 0097; it has its own row below, so it is not "busy in your calendar")
+  const [{ data: jobs }, { data: busy }, { count }, invites] = await Promise.all([
     sb.from('bookings').select('id, service_id, status, starts_at, address, quote:quotes!bookings_quote_fk(title), client:profiles!bookings_client_id_fkey(full_name)')
       .eq('pro_id', me.id).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).gte('starts_at', from).lt('starts_at', until).order('starts_at').limit(100),
-    sb.from('pro_busy').select('starts_at, ends_at').eq('pro_id', me.id).lt('starts_at', until).gt('ends_at', from).order('starts_at').limit(1000),
-    sb.from('pro_busy').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).gt('ends_at', new Date().toISOString()),
+    sb.from('pro_busy').select('starts_at, ends_at').eq('pro_id', me.id).eq('from_invite', false).lt('starts_at', until).gt('ends_at', from).order('starts_at').limit(1000),
+    sb.from('pro_busy').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).eq('from_invite', false).gt('ends_at', new Date().toISOString()),
+    myInvites().then((x) => x.open.filter((v) => v.startsAt >= from && v.startsAt < until)),
   ]);
   type Item = { key: string; at: string; node: React.ReactNode };
   const dayOf = (iso: string) => { const p = pacificParts(new Date(iso)); return Math.round((Date.UTC(p.y, p.m - 1, p.d) - Date.UTC(n.y, n.m - 1, n.d)) / 864e5); };
@@ -55,12 +58,21 @@ export default async function CalendarPage() {
       <span className="cal-w"><b>{name}</b>{first && ` · ${first}`}{j.address && <span className="mu xs"> · {String(j.address).split(',').slice(-2, -1)[0]?.trim() || j.address}</span>}</span>
       <span className={`badge ${tone}`}>{tr(state)}</span></Link> });
   }
+  // Jobs with a colleague: agreed ones, and invites that still wait for an answer (they take no time yet).
+  for (const v of invites) {
+    const yes = v.status === 'yes'; const name = v.name.split(' ')[0];
+    add(dayOf(v.startsAt), { key: `i${v.id}`, at: v.startsAt, node: <Link className={`cal-row ${yes ? 's-confirmed' : 's-requested'}`} href={`/friends/job/${v.id}`}>
+      <span className="cal-t num">{clock(v.startsAt)}</span>
+      <span className="cal-w"><b>🤝 {tr(v.mine ? 'Job with {name}' : 'Helping {name}', { name })}</b><span className="mu xs"> · {tr('until {time}', { time: clock(inviteEnd(v).toISOString()) })} · {v.city}</span></span>
+      <span className={`badge ${yes ? 'ok' : 'p'}`}>{tr(yes ? 'Agreed' : v.mine ? 'No answer yet' : 'Needs your answer')}</span></Link> });
+  }
   for (const b of (busy ?? []) as any[]) {
     const d0 = Math.max(0, dayOf(b.starts_at));
     add(d0, { key: `b${b.starts_at}`, at: b.starts_at, node: <div className="cal-row cal-busy">
       <span className="cal-t num">{dayOf(b.starts_at) < d0 ? '…' : clock(b.starts_at)}</span>
       <span className="cal-w mu">{tr('Busy in your own calendar')} · {tr('until {time}', { time: dayOf(b.ends_at) === d0 ? clock(b.ends_at) : `${slotLabel(b.ends_at, tr)[0]} ${clock(b.ends_at)}` })}</span></div> });
   }
+  const agreed = invites.filter((v) => v.status === 'yes' && !(v.mine && v.bookingId)).length;
   const visits = (jobs ?? []).length; const waiting = (jobs ?? []).filter((j: any) => j.status === 'requested').length;
   const dayName = (d: number) => d === 0 ? tr('Today') : d === 1 ? tr('Tomorrow') : slotLabel(atPacific(n.y, n.m, n.d + d, 12).toISOString(), tr)[0];
   const shown = [0, 1, ...[2, 3, 4, 5, 6, 7].filter((d) => days.has(d))];
@@ -73,8 +85,8 @@ export default async function CalendarPage() {
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/account">{tr('Today')}</Link> · {tr('Calendar')}</div>
       <h1 className="cal-h1">{tr('Calendar')}</h1>
-      <p className="mu sm" style={{ marginTop: 0 }}>{visits
-        ? `${tr('Next 7 days')}: ${nForm(visits, lang, FORMS.visits)}${waiting ? ` · ${tr('waiting for your OK: {n}', { n: waiting })}` : ''}`
+      <p className="mu sm" style={{ marginTop: 0 }}>{visits || agreed
+        ? [`${tr('Next 7 days')}: ${nForm(visits, lang, FORMS.visits)}`, waiting ? tr('waiting for your OK: {n}', { n: waiting }) : '', agreed ? tr('jobs with colleagues: {n}', { n: agreed }) : ''].filter(Boolean).join(' · ')
         : tr('Nothing booked in the next 7 days.')}</p>
       <div className="cal-week">
         {shown.map((d) => { const items = (days.get(d) ?? []).sort((a, b) => a.at.localeCompare(b.at)); return (

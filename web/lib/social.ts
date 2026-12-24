@@ -5,6 +5,7 @@ import { LICENSE_COLS, licenseOf, type LicenseInfo } from './license-of';
 import { ourPhotos } from './photos';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
+import { pacificToday } from './time';
 
 export type CommentView = { id: number; userId: string; name: string; slug: string | null; body: string; createdAt: string };
 export type PostTag = 'work' | 'tip' | 'question' | 'partner';
@@ -97,16 +98,20 @@ export async function popularIds(lim = 6): Promise<string[]> {
 
 /** friend: both added each other. outgoing: I asked. incoming: they asked. declined: they asked and I said no (only I see it). */
 export type FriendKind = 'friend' | 'incoming' | 'outgoing' | 'declined';
-export type Friend = { id: string; slug: string; name: string; trade: string; customTrade: string | null; photoUrl: string | null; accent: string; area: string | null; online: boolean; kind: FriendKind } & LicenseInfo;
+/** `phone`: the number the pro shows to everyone, while they take calls (a number for clients only is not here: the site
+ *  promises that only clients see it). */
+export type Friend = { id: string; slug: string; name: string; trade: string; customTrade: string | null; photoUrl: string | null; accent: string; area: string | null; online: boolean; phone: string | null; kind: FriendKind } & LicenseInfo;
 /** Who is who for me: pro id → kind (database: my_friends, 0093). Read once per page. */
 export const friendKinds = cache(async (): Promise<Map<string, FriendKind>> => {
   if (!isLive()) return new Map();
   const { data } = await (await supabaseServer()).rpc('my_friends');
   return new Map(((data ?? []) as any[]).map((r) => [r.pro_id as string, r.kind as FriendKind]));
 });
-export const FRIEND_COLS = 'id, slug, display_name, trade, custom_trade, photo_url, accent, area, online_until, ' + LICENSE_COLS;
+export const FRIEND_COLS = 'id, slug, display_name, trade, custom_trade, photo_url, accent, area, online_until, public_phone, accepting, paused_until, call_pause, ' + LICENSE_COLS;
+/** Calls are off while the pro is paused, unless they chose to take them then (the same rule as on their page). */
+const takesCalls = (p: any) => p.call_pause === false || p.accepting !== false || Boolean(p.paused_until && p.paused_until <= pacificToday());
 export const asFriend = (p: any, kind: FriendKind): Friend => ({ id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: p.custom_trade ?? null, photoUrl: p.photo_url, accent: p.accent ?? '#B57A50', area: p.area ?? null,
-  online: Boolean(p.online_until && new Date(p.online_until) > new Date()), kind, ...licenseOf(p) });
+  online: Boolean(p.online_until && new Date(p.online_until) > new Date()), phone: p.public_phone && takesCalls(p) ? p.public_phone : null, kind, ...licenseOf(p) });
 /** My pro friends (mutual), requests to me, my requests that are not answered yet, and the ones I declined. */
 export async function myFriends(): Promise<Friend[]> {
   const kinds = await friendKinds(); if (!kinds.size) return [];

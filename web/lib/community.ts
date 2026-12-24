@@ -4,12 +4,15 @@ import { LICENSE_COLS, licenseOf, type LicenseInfo } from './license-of';
 import { ourPhotos } from './photos';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
+import { pacificToday } from './time';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type QuestionRow = { id: string; userId: string; name: string; trade: string | null; city: string | null; title: string; body: string; photos: string[]; bestId: number | null; createdAt: string; answers: number };
 export type AnswerView = { id: number; proId: string; name: string; slug: string | null; photoUrl: string | null; accent: string; trade: string | null; body: string; createdAt: string; votes: number; voted: boolean;
   /** checked by NovaFides now (a pro the owner has stopped keeps the answer, not the mark), and their license line */ verified: boolean; lic: LicenseInfo | null };
 export type LoungePost = { id: string; proId: string; name: string; slug: string | null; kind: 'talk' | 'help' | 'handoff' | 'idea'; ideaStatus: 'planned' | 'done' | 'later' | null; votes: number; voted: boolean; trade: string | null; city: string | null; body: string; photos: string[]; createdAt: string;
+  /** "Need a hand": the day the help is needed; `foundAt`: its writer said that somebody was found (also for a passed job) */
+  needOn: string | null; foundAt: string | null;
   replies: { id: number; proId: string; name: string; slug: string | null; body: string; createdAt: string }[] };
 
 const mapQ = (r: any): QuestionRow => ({ id: r.id, userId: r.user_id, name: r.author_name, trade: r.trade, city: r.city, title: r.title, body: r.body, photos: ourPhotos(r.photos),
@@ -43,13 +46,18 @@ export async function getQuestion(id: string): Promise<{ q: QuestionRow; answers
   return { q, answers };
 }
 
+/** Somebody is still needed: nobody was found yet, and the day (if one was named) is not over. */
+export const loungeOpen = (p: Pick<LoungePost, 'needOn' | 'foundAt'>) => !p.foundAt && (!p.needOn || p.needOn >= pacificToday());
+
 export async function loungeFeed(kind?: string | null, meId?: string | null, limit = 40): Promise<LoungePost[]> {
   if (!isLive()) return [];
   const sb = await supabaseServer();
   let q = sb.from('lounge_posts').select('*, vote_count, lounge_replies(id, pro_id, author_name, author_slug, body, created_at), lounge_votes(pro_id)').order('created_at', { ascending: false }).limit(limit);
   if (kind && ['talk', 'help', 'handoff', 'idea'].includes(kind)) q = q.eq('kind', kind);
-  const rows = ((await q).data ?? []).map((r: any) => ({ id: r.id, proId: r.pro_id, name: r.author_name, slug: r.author_slug, kind: r.kind, ideaStatus: r.idea_status ?? null, votes: Number(r.vote_count ?? 0), voted: (r.lounge_votes ?? []).some((v: any) => v.pro_id === meId), trade: r.trade, city: r.city, body: r.body, photos: ourPhotos(r.photos), createdAt: r.created_at,
+  const rows = ((await q).data ?? []).map((r: any) => ({ id: r.id, proId: r.pro_id, name: r.author_name, slug: r.author_slug, kind: r.kind, ideaStatus: r.idea_status ?? null, votes: Number(r.vote_count ?? 0), voted: (r.lounge_votes ?? []).some((v: any) => v.pro_id === meId), trade: r.trade, city: r.city, body: r.body, photos: ourPhotos(r.photos), createdAt: r.created_at, needOn: r.need_on ?? null, foundAt: r.found_at ?? null,
     replies: (r.lounge_replies ?? []).sort((a: any, b: any) => a.created_at.localeCompare(b.created_at)).map((x: any) => ({ id: x.id, proId: x.pro_id, name: x.author_name, slug: x.author_slug, body: x.body, createdAt: x.created_at })) })) as LoungePost[];
+  // requests for a hand and jobs to pass: the ones still open first (not settled, the day not passed)
+  if (kind === 'help' || kind === 'handoff') return [...rows.filter(loungeOpen), ...rows.filter((r) => !loungeOpen(r))];
   // ideas: the most wanted first
   return kind === 'idea' ? rows.sort((a, b) => b.votes - a.votes || b.createdAt.localeCompare(a.createdAt)) : rows;
 }

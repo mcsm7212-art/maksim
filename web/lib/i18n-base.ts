@@ -43,6 +43,7 @@ export const FORMS = {
   invoices: { en: ['{n} invoice', '{n} invoices'], es: ['{n} factura', '{n} facturas'], ru: ['{n} счёт', '{n} счёта', '{n} счетов'] },
   // The client's words for the same thing (My bills), and the client's orders that wait for their step (Profile).
   days: { en: ['{n} day', '{n} days'], es: ['{n} día', '{n} días'], ru: ['{n} день', '{n} дня', '{n} дней'] },
+  hours: { en: ['{n} hour', '{n} hours'], es: ['{n} hora', '{n} horas'], ru: ['{n} час', '{n} часа', '{n} часов'] },
   bills: { en: ['{n} bill', '{n} bills'], es: ['{n} factura', '{n} facturas'], ru: ['{n} счёт', '{n} счёта', '{n} счетов'] },
   waitYou: { en: ['{n} waits for you', '{n} wait for you'], es: ['{n} pedido le espera', '{n} pedidos le esperan'], ru: ['{n} заказ ждёт вас', '{n} заказа ждут вас', '{n} заказов ждут вас'] },
   // Reminders about an unpaid invoice that went out to the client (automatic ones and the pro's "Remind now").

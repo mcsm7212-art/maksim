@@ -16,7 +16,9 @@ export default function OpenText({ names = 'body', say = 'Other people read this
     const form = box.current?.closest('form'); if (!form) return;
     const fields = () => names.split(' ').map((n) => form.elements.namedItem(n)).filter((x): x is Field => x instanceof HTMLInputElement || x instanceof HTMLTextAreaElement);
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const look = () => {
+    // `later`: the line under the field waits a moment. Leaving a field is often the tap on the button: a line that comes or
+    // goes right then moves the button from under the finger, and the tap is lost.
+    const look = (later = 0) => {
       clearTimeout(timer); let first: OpenProblem | null = null;
       for (const el of fields()) {
         const p = openProblems(el.value)[0] ?? null; first ??= p;
@@ -24,12 +26,12 @@ export default function OpenText({ names = 'body', say = 'Other people read this
         if (p) { el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', id); }
         else if (el.getAttribute('aria-describedby') === id) { el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); }
       }
-      setBad(first);
+      if (later) timer = setTimeout(() => setBad(first), later); else setBad(first);
     };
     const mine = (e: Event) => fields().includes(e.target as Field);
-    const typed = (e: Event) => { if (!mine(e)) return; (e.target as Field).setCustomValidity(''); clearTimeout(timer); timer = setTimeout(look, 400); };
-    const left = (e: Event) => { if (mine(e)) look(); };
-    const cleared = () => { clearTimeout(timer); timer = setTimeout(look, 0); };
+    const typed = (e: Event) => { if (!mine(e)) return; (e.target as Field).setCustomValidity(''); clearTimeout(timer); timer = setTimeout(() => look(), 400); };
+    const left = (e: Event) => { if (mine(e)) look(300); };
+    const cleared = () => { clearTimeout(timer); timer = setTimeout(() => look(), 0); };
     const touched = () => setSeen(true);
     form.addEventListener('input', typed); form.addEventListener('focusout', left); form.addEventListener('reset', cleared); form.addEventListener('focusin', touched);
     look(); // words that came with the page (a question brought from the search, a kept draft)

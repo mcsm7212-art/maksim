@@ -1,0 +1,60 @@
+'use server';
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import { getMe } from '@/lib/auth';
+import { inviteRefusal } from '@/lib/job-invites';
+import { openTextError } from '@/lib/open-text';
+import { isLive } from '@/lib/supabase/config';
+import { supabaseServer } from '@/lib/supabase/server';
+import { atPacific } from '@/lib/time';
+
+type S = { error?: string; ok?: string } | undefined;
+const str = (f: FormData, k: string, max = 600) => String(f.get(k) ?? '').trim().slice(0, max);
+const uuid = (s: string) => (/^[0-9a-f-]{36}$/.test(s) ? s : null);
+const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
+
+/** The town of an address, as the colleague reads it before the answer: "12 Oak St, San Mateo, CA 94401" → "San Mateo" (the
+ *  database's own rule for the area of an address, 0074; null: the address names no town). */
+async function townOf(sb: Awaited<ReturnType<typeof supabaseServer>>, address: string): Promise<string | null> {
+  const { data } = await sb.rpc('address_area', { a: address });
+  const t = String(data ?? '').split(',')[0].trim();
+  return t.length >= 2 && !/\d/.test(t) && !/^(ca|calif\.?|california|usa?)$/i.test(t) ? t.slice(0, 60) : null;
+}
+
+/** Ask a colleague to help on a job: the form at /friends/invite. */
+export async function sendInvite(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const me = await getMe(); if (!me?.pro) redirect('/login?next=/friends/invite');
+  const who = uuid(str(f, 'who')); if (!who) return { error: 'Pick who you invite.' };
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str(f, 'day')), at = /^(\d{1,2}):(\d{2})$/.exec(str(f, 'at')); const hours = Number(f.get('hours'));
+  if (!day || !at || !Number.isInteger(hours)) return { error: 'Pick the day, the time and how long it takes.' };
+  const task = str(f, 'task'), pay = str(f, 'pay', 160), tel = str(f, 'tel', 30); const visit = uuid(str(f, 'visit'));
+  if (task.length < 5 || pay.length < 2) return { error: 'Write what to do and the pay, a few words each.' };
+  const bad = openTextError(task, pay); if (bad) return { error: bad };
+  const sb = await supabaseServer(); let address = str(f, 'address', 200);
+  // a visit of mine: its address is known, and only its town is told before the answer
+  if (visit) address = String((await sb.from('bookings').select('address').eq('id', visit).eq('pro_id', me.id).maybeSingle()).data?.address ?? '');
+  const town = await townOf(sb, address); if (!town) return { error: 'Write the address with the city, e.g. 12 Oak St, San Mateo.' };
+  const { data, error } = await sb.rpc('invite_to_job', { who, starts: atPacific(+day[1], +day[2], +day[3], +at[1], +at[2]).toISOString(), hrs: hours, town, task, pay, addr: visit ? '' : address, tel, visit });
+  if (error) return { error: inviteRefusal(error.message) };
+  revalidatePath('/friends'); if (visit) revalidatePath(`/orders/${visit}`);
+  redirect(`/friends/job/${data}?sent=1`);
+}
+
+/** The colleague's answer; `seen` is the time that stood on the page (a visit moved meanwhile is asked about again). */
+export async function answerInvite(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const id = uuid(str(f, 'id')); if (!id) return { error: 'This invite is closed already.' };
+  const { error } = await (await supabaseServer()).rpc('answer_job_invite', { i: id, yes: str(f, 'yes') === '1', words: str(f, 'words', 300), seen: str(f, 'seen', 40) || null });
+  revalidatePath(`/friends/job/${id}`); revalidatePath('/friends');
+  return error ? { error: inviteRefusal(error.message) } : { ok: 'ok' };
+}
+
+/** Take the invite back, call the job off, or "can't come after all". */
+export async function closeInvite(f: FormData) {
+  if (!isLive()) return;
+  const id = uuid(str(f, 'id')); if (!id) return;
+  const { error } = await (await supabaseServer()).rpc('close_job_invite', { i: id, words: str(f, 'words', 300) });
+  revalidatePath(`/friends/job/${id}`); revalidatePath('/friends');
+  redirect(`/friends/job/${id}${error ? '?err=closed' : ''}`);
+}

@@ -1,0 +1,113 @@
+import 'server-only';
+import { getMe } from './auth';
+import { asFriend, FRIEND_COLS, type Friend } from './social';
+import { openRefusal } from './open-text';
+import type { T } from './i18n-base';
+import { isLive } from './supabase/config';
+import { supabaseServer } from './supabase/server';
+import { slotLabel } from './time';
+import { blockedSay } from './things';
+
+/** "Invite a colleague to a job" (database: 0097). A pro with a contractor license asks another pro to help on a day, for
+ *  so many hours and a pay in their own words; the colleague answers "Yes" or "Can't make it". */
+export type InviteStatus = 'asked' | 'yes' | 'no' | 'withdrawn' | 'cancelled';
+export type JobInvite = { id: string; fromId: string; toId: string; startsAt: string; hours: number; city: string; task: string; pay: string; bookingId: string | null;
+  status: InviteStatus; moved: boolean; answerNote: string; answeredAt: string | null; closedAt: string | null; closedBy: string | null; closeNote: string; createdAt: string };
+/** The other one of the two, as a list line shows them. */
+export type InviteWith = JobInvite & { mine: boolean; name: string; slug: string | null };
+
+const COLS = 'id, from_id, to_id, starts_at, hours, city, task, pay, booking_id, status, moved, answer_note, answered_at, closed_at, closed_by, close_note, created_at';
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const map = (r: any): JobInvite => ({ id: r.id, fromId: r.from_id, toId: r.to_id, startsAt: r.starts_at, hours: Number(r.hours), city: r.city, task: r.task, pay: r.pay, bookingId: r.booking_id ?? null,
+  status: r.status, moved: Boolean(r.moved), answerNote: r.answer_note ?? '', answeredAt: r.answered_at ?? null, closedAt: r.closed_at ?? null, closedBy: r.closed_by ?? null, closeNote: r.close_note ?? '', createdAt: r.created_at });
+const WITH = `${COLS}, from:pros!job_invites_from_id_fkey(display_name, slug), to:pros!job_invites_to_id_fkey(display_name, slug)`;
+const withName = (me: string) => (r: any): InviteWith => { const mine = r.from_id === me; const p = mine ? r.to : r.from; return { ...map(r), mine, name: p?.display_name ?? '', slug: p?.slug ?? null }; };
+
+/** When the job ends. */
+export const inviteEnd = (v: Pick<JobInvite, 'startsAt' | 'hours'>) => new Date(new Date(v.startsAt).getTime() + v.hours * 36e5);
+/** Still ahead or going on, and nobody said no: waits for an answer, or agreed. */
+export const inviteOpen = (v: JobInvite, now = Date.now()) => (v.status === 'asked' && new Date(v.startsAt).getTime() > now) || (v.status === 'yes' && inviteEnd(v).getTime() > now);
+
+/** My invites, both ways: the open ones by day, and the latest of the closed ones. */
+export async function myInvites(o: { past?: number } = {}): Promise<{ open: InviteWith[]; past: InviteWith[] }> {
+  const me = isLive() ? await getMe() : null; if (!me?.pro) return { open: [], past: [] };
+  const sb = await supabaseServer(); const now = Date.now();
+  const [a, z] = await Promise.all([
+    sb.from('job_invites').select(WITH).in('status', ['asked', 'yes']).gt('starts_at', new Date(now - 12 * 36e5).toISOString()).order('starts_at').limit(200),
+    o.past ? sb.from('job_invites').select(WITH).order('created_at', { ascending: false }).limit(200) : Promise.resolve({ data: [] as any[] }),
+  ]);
+  const open = ((a.data ?? []) as any[]).map(withName(me.id)).filter((v) => inviteOpen(v, now));
+  const ids = new Set(open.map((v) => v.id));
+  return { open, past: ((z.data ?? []) as any[]).map(withName(me.id)).filter((v) => !ids.has(v.id) && !inviteOpen(v, now)).slice(0, o.past ?? 0) };
+}
+export async function inviteById(id: string): Promise<JobInvite | null> {
+  if (!isLive() || !/^[0-9a-f-]{36}$/.test(id)) return null;
+  const { data } = await (await supabaseServer()).from('job_invites').select(COLS).eq('id', id).maybeSingle();
+  return data ? map(data) : null;
+}
+/** The open invites between me and this pro (their shared chat). */
+export async function invitesWith(proId: string): Promise<InviteWith[]> { return (await myInvites()).open.filter((v) => v.fromId === proId || v.toId === proId); }
+/** The help asked for one of my visits, the newest first (only the pro of the visit reads it). */
+export async function invitesOfVisit(bookingId: string): Promise<InviteWith[]> {
+  const me = isLive() ? await getMe() : null; if (!me?.pro) return [];
+  const { data } = await (await supabaseServer()).from('job_invites').select(WITH).eq('booking_id', bookingId).eq('from_id', me.id).order('created_at', { ascending: false }).limit(20);
+  return ((data ?? []) as any[]).map(withName(me.id));
+}
+/** Who comes to a visit together with its pro: the helpers who said yes (the visit's client and its pro may ask, 0097). */
+export async function visitHelpers(bookingId: string): Promise<{ f: Friend; startsAt: string }[]> {
+  if (!isLive()) return [];
+  const sb = await supabaseServer(); const { data } = await sb.rpc('visit_helpers', { visit: bookingId });
+  const rows = (data ?? []) as { pro_id: string; starts_at: string }[]; if (!rows.length) return [];
+  const { data: pros } = await sb.from('pros').select(FRIEND_COLS).in('id', rows.map((r) => r.pro_id));
+  return rows.flatMap((r) => { const p = ((pros ?? []) as any[]).find((x) => x.id === r.pro_id); return p ? [{ f: asFriend(p, 'friend'), startsAt: r.starts_at }] : []; });
+}
+/** The address and the phone for the day: the inviter always, the helper after a "Yes" and until 3 days after the job. */
+export async function invitePlace(id: string): Promise<{ address: string; phone: string } | null> {
+  const { data } = await (await supabaseServer()).rpc('invite_place', { i: id });
+  const r = (data as any[] | null)?.[0]; return r ? { address: r.address ?? '', phone: r.phone ?? '' } : null;
+}
+/** May I bring a helper, and if not, why: a license is needed (7048), or my company's office decides. */
+export async function mayInvite(uid: string): Promise<'yes' | 'office' | 'license'> {
+  const sb = await supabaseServer();
+  const [{ data: ok }, { data: lic }] = await Promise.all([sb.rpc('may_hire', { p: uid }), sb.rpc('pro_license_no', { p: uid })]);
+  return ok ? 'yes' : lic ? 'office' : 'license';
+}
+
+/** What an invite is at now, in two words, for the one who reads it. */
+export function inviteState(v: JobInvite, mine: boolean, name: string, tr: T, now = Date.now()): { text: string; tone: 'ok' | 'p' | 'n' | 'e' } {
+  const first = name.split(' ')[0];
+  const past = v.status === 'asked' ? new Date(v.startsAt).getTime() <= now : inviteEnd(v).getTime() <= now;
+  if (v.status === 'asked') return past ? { text: tr('No answer in time'), tone: 'n' } : mine ? { text: tr('No answer yet'), tone: 'p' } : { text: tr('Needs your answer'), tone: 'p' };
+  if (v.status === 'yes') return past ? { text: tr('The day has passed'), tone: 'n' } : { text: mine ? tr('{name} is coming', { name: first }) : tr('You said yes'), tone: 'ok' };
+  if (v.status === 'no') return { text: mine ? tr('{name} can’t make it', { name: first }) : tr('You said you can’t make it'), tone: mine ? 'e' : 'n' };
+  return v.status === 'withdrawn' ? { text: tr('Taken back'), tone: 'n' } : { text: tr('Called off'), tone: 'e' };
+}
+/** "Tue 12/30 · 8:00 AM–12:00 PM" */
+export function inviteWhen(v: Pick<JobInvite, 'startsAt' | 'hours'>, tr: T): string {
+  const [day, from] = slotLabel(v.startsAt, tr); return `${day} · ${from}–${slotLabel(inviteEnd(v).toISOString(), tr)[1]}`;
+}
+
+/** What the database refused, in a plain sentence with what to do. */
+const SAY: [RegExp, string][] = [
+  [/invite: only checked pros/, 'Job invites open once your profile is checked.'],
+  [/invite: pick a checked pro/, 'Pick who you invite.'],
+  [/invite: not taking invites/, 'This pro does not take messages or invites from other pros right now.'],
+  [/invite: license/, 'Without a contractor license you may not hire anyone to help on a job. Pass the job to a colleague instead.'],
+  [/invite: ask the office/, 'Your company’s office decides who comes to its jobs. Write to the office.'],
+  [/invite: fill in/, 'Write what to do and the pay, a few words each.'],
+  [/invite: pick a time ahead/, 'This time has passed. Pick a later one.'],
+  [/invite: too far ahead/, 'Pick a day within the next 6 months.'],
+  [/invite: pick a time/, 'Pick the day, the time and how long it takes.'],
+  [/invite: phone/, 'Write the phone with its area code, or leave it empty.'],
+  [/invite: pick a confirmed visit/, 'You can invite a colleague to your own visit once it is confirmed.'],
+  [/invite: address/, 'Write the address with the city, e.g. 12 Oak St, San Mateo.'],
+  [/invite: already asked/, 'You already invited this pro for these hours. The invite is on your Friends page.'],
+  [/invite limit: 5 per pro/, 'That is 5 invites to this pro today, the most for one day.'],
+  [/invite limit/, 'That is 15 invites today, the most for one day. You can go on tomorrow.'],
+  [/invite: already answered/, 'You already answered this invite.'],
+  [/invite: already closed/, 'This invite is closed already.'],
+  [/invite: changed/, 'The time of this job changed a moment ago. Look at the new time and answer again.'],
+  [/invite: too late/, 'The time of this job has passed.'],
+];
+export const inviteRefusal = (msg: string | null | undefined): string =>
+  SAY.find(([re]) => re.test(msg ?? ''))?.[1] ?? openRefusal(msg) ?? blockedSay(msg) ?? 'Could not save. Try again.';

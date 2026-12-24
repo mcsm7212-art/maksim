@@ -8,6 +8,7 @@ import { serviceById } from '@/lib/catalog';
 import { FORMS, nForm, svcName, type Lang, type T } from '@/lib/i18n-core';
 import { HIDDEN_AMOUNT, usd } from '@/lib/money';
 import { requestClosing } from '@/lib/orders';
+import { invitePlace, myInvites, type InviteWith } from '@/lib/job-invites';
 import { proToday, type KeptJob, type TodayJob } from '@/lib/pro-today';
 import { pacificDayPlus, pacificToday, shortDay, slotLabel } from '@/lib/time';
 import { phoneOfNotes, type OfflineDay, type OfflineJob, type OfflineToday } from '@/lib/today-offline';
@@ -60,12 +61,22 @@ function keptDays(kept: KeptJob[], uid: string, tr: T, lang: Lang, job: (j: Kept
 export default async function ProToday({ uid, tr, lang, newPro, hide, start, team }: { uid: string; tr: T; lang: Lang; newPro: boolean; hide: boolean; start?: { next: FirstStep | null; done: number; of: number };
   /** the company a technician works for: its name and a way to reach its office stay on top of Today */
   team?: { id: string; slug: string; name: string } | null }) {
-  const [d, office] = await Promise.all([proToday(uid),
+  const [d, invites, office] = await Promise.all([proToday(uid), myInvites().then((x) => x.open),
     team ? supabaseServer().then((sb) => sb.from('company_private').select('office_phone').eq('company_id', team.id).maybeSingle()).then((r) => (r.data as any)?.office_phone ?? null) : Promise.resolve(null)]);
   const officeTel = office ? String(office).replace(/[^\d+]/g, '') : '';
   const amt = (n: number) => (hide ? HIDDEN_AMOUNT : usd(n));
   const job = (j: { service_id: string | null; title?: string | null }) => j.title || svcName(serviceById(j.service_id ?? ''), lang) || tr('Estimate visit');
   const when = (iso: string | null) => (iso ? slotLabel(iso, tr).join(' · ') : tr('Time to be agreed'));
+
+  // Jobs with a colleague (0097): the ones both said yes to stand with today's visits, and with their address among the visits
+  // kept on the phone. One that belongs to a visit of mine is that visit already.
+  const together = invites.filter((v) => v.status === 'yes' && !(v.mine && v.bookingId));
+  const withWhom = (v: InviteWith) => tr(v.mine ? 'Job with {name}' : 'Helping {name}', { name: first(v.name) });
+  const days = [pacificToday(), pacificDayPlus(1)]; const on = (v: InviteWith) => pacificToday(new Date(v.startsAt));
+  const jobsToday = together.filter((v) => on(v) === days[0]);
+  const keptInvites = d.kept ? await Promise.all(together.filter((v) => days.includes(on(v))).slice(0, 10).map(async (v): Promise<KeptJob> => { const p = await invitePlace(v.id);
+    return { id: v.id, service_id: null, status: 'confirmed', starts_at: v.startsAt, address: p?.address || v.city, notes: `${v.task}${!v.mine && p?.phone ? `\n📞 ${p.phone}` : ''}`, title: withWhom(v), client: v.name }; })) : [];
+  const kept = d.kept && [...d.kept, ...keptInvites].sort((a, b) => String(a.starts_at ?? '').localeCompare(String(b.starts_at ?? '')));
 
   type Line = { key: string; href: string; kind: string; text: React.ReactNode; note?: React.ReactNode; hot?: boolean };
   type Group = { id: string; lines: Line[]; more?: [string, string] };
@@ -76,6 +87,11 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, start, tea
         text: <><b>{job(r)}</b> · {when(r.starts_at)}{first(r.client) && ` · ${first(r.client)}`}</>,
         note: `${requestClosing(r) ? tr('Too late to confirm: write to the client') : soon ? tr('Needs your OK: starts in less than 2 hours') : tr('Needs your OK')} · ${tr('waiting {t}', { t: waitFor(r.asked_at ?? r.created_at, tr) })}` };
     }) },
+    // a colleague asks me to help: they wait for my answer; and mine that nobody answered, one day before the job
+    { id: 'invites', more: ['/friends?tab=friends#jobs', 'All job invites'], lines: invites.filter((v) => v.status === 'asked' && (!v.mine || new Date(v.startsAt).getTime() - Date.now() < 864e5)).map((v) => ({ key: v.id, href: `/friends/job/${v.id}`, kind: tr('Job invite'),
+      hot: new Date(v.startsAt).getTime() - Date.now() < 864e5,
+      text: <><b>{v.mine ? tr('{name} has not answered your invite', { name: first(v.name) }) : tr('{name} invites you to a job', { name: first(v.name) })}</b> · {when(v.startsAt)}</>,
+      note: v.mine ? tr('Write, call or invite somebody else') : `${tr('Needs your answer')} · ${tr('waiting {t}', { t: waitFor(v.createdAt, tr) })}` })) },
     { id: 'waiting', more: ['/messages', 'All messages'], lines: d.waiting.map((w) => ({ key: w.conversation_id, href: `/messages/${w.conversation_id}`, kind: tr('Chat'),
       hot: Date.now() - new Date(w.since).getTime() > 36e5,
       text: <>{tr('{name} is waiting for your reply', { name: first(w.client_name) || tr('A client') })}</>,
@@ -97,7 +113,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, start, tea
   const cur = d.current;
 
   return <>
-    {d.kept && <KeepToday snap={keptDays(d.kept, uid, tr, lang, job)} />}
+    {kept && <KeepToday snap={keptDays(kept, uid, tr, lang, job)} />}
     {team && <div className="card office-bar">
       <span><span className="mu xs">{tr('Your company')}</span><br /><b>{team.name}</b> <span className="mu xs">· {tr('the office gives you visits and decides about them')}</span></span>
       <span className="chips">
@@ -132,12 +148,15 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, start, tea
           <Link href={newPro ? '#first-steps' : '/account/calendar'}>{tr(newPro ? 'First steps' : 'See your visits')} →</Link></p>}
     </section>
 
-    {(d.visits.length > 0 || (cur && d.next) || d.owedCount > 0 || d.paid7.count > 0) && <div className="today-side">
-    {(d.visits.length > 0 || (cur && d.next)) && <section className="card today-visits" aria-labelledby="visits-h">
-      <h2 id="visits-h" className="do-h">{tr('Visits today')} <span className="mu sm">({d.todayCount})</span></h2>
+    {(d.visits.length > 0 || jobsToday.length > 0 || (cur && d.next) || d.owedCount > 0 || d.paid7.count > 0) && <div className="today-side">
+    {(d.visits.length > 0 || jobsToday.length > 0 || (cur && d.next)) && <section className="card today-visits" aria-labelledby="visits-h">
+      <h2 id="visits-h" className="do-h">{tr('Visits today')} <span className="mu sm">({d.todayCount + jobsToday.length})</span></h2>
       {d.visits.length > 0 && <ul className="today-list">{d.visits.slice(0, SHOW).map((v) => (
         <li key={v.id}><Link href={`/orders/${v.id}`}><span className="num">{v.starts_at ? slotLabel(v.starts_at, tr)[1] : ''}</span>
           <span>{job(v)}</span><span className="mu">{first(v.client)}</span></Link></li>))}</ul>}
+      {jobsToday.length > 0 && <ul className="today-list">{jobsToday.slice(0, SHOW).map((v) => (
+        <li key={v.id}><Link href={`/friends/job/${v.id}`}><span className="num">{slotLabel(v.startsAt, tr)[1]}</span>
+          <span>🤝 {withWhom(v)}</span><span className="mu">{v.city}</span></Link></li>))}</ul>}
       {d.visits.length > SHOW && <Link className="sm" href="/account/calendar">{tr('See all ({n})', { n: d.visits.length })} →</Link>}
       {d.next && <Link className="today-next" href={`/orders/${d.next.id}`}>{tr('Next visit')}: <b>{when(d.next.starts_at)}</b> · {job(d.next)}</Link>}
     </section>}

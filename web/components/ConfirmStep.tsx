@@ -10,8 +10,10 @@ function Yes({ label }: { label: string }) {
 
 /** A button that asks once before it acts, in the page (no browser dialog): the question, what happens, "Yes" and "Go back".
  *  Texts come translated (the question names the invoice); `fields` are the form's hidden inputs. */
-export default function ConfirmStep({ action, fields, label, ask, note, yes, className = 'btn ghost' }: {
+export default function ConfirmStep({ action, fields, label, ask, note, words, yes, className = 'btn ghost' }: {
   action: (f: FormData) => void | Promise<void>; fields: Record<string, string>; label: string; ask: string; note?: string; yes: string; className?: string;
+  /** a line of one's own to go along (the field "words"): its label */
+  words?: string;
 }) {
   const t = useT(); const [open, setOpen] = useState(false); const q = useRef<HTMLElement>(null); const opener = useRef<HTMLButtonElement>(null); const was = useRef(false);
   useEffect(() => { if (open) q.current?.focus(); else if (was.current) opener.current?.focus(); was.current = open; }, [open]);
@@ -21,6 +23,7 @@ export default function ConfirmStep({ action, fields, label, ask, note, yes, cla
       {Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
       <b ref={q} tabIndex={-1}>{ask}</b>
       {note && <span className="mu sm">{note}</span>}
+      {words && <label className="f">{words}<input className="inp" name="words" maxLength={300} /></label>}
       <div className="chips"><Yes label={yes} /><button type="button" className="btn ghost sm" onClick={() => setOpen(false)}>{t('Go back')}</button></div>
     </form>
   );

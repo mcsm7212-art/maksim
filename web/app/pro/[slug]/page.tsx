@@ -50,7 +50,7 @@ import { getMe } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import { isLive } from '@/lib/supabase/config';
 import { FRIEND_SAY } from '@/lib/friend-say';
-import { colleaguesOf, friendKinds, mySaves, postsOf, saveCount, sendTargets } from '@/lib/social';
+import { closedToMe, colleaguesOf, friendKinds, mySaves, postsOf, saveCount, sendTargets } from '@/lib/social';
 import { addHelper } from '@/app/friends/actions';
 import { sendProTo } from '@/app/messages/actions';
 import { recommendPro, unrecommendPro } from '@/app/social/actions';
@@ -258,6 +258,8 @@ export default async function ProPage({ params, searchParams }: Props) {
   const isOwner = me?.id === pro.id;
   const say = sp.friend ? FRIEND_SAY[sp.friend] : undefined;
   const friendKind = me?.pro && !isOwner ? (await friendKinds()).get(pro.id) : undefined;
+  // a pro who takes no messages from other pros takes no job invites either (their own setting)
+  const noMates = me?.pro && !isOwner && !pro.isDemo ? (await closedToMe([pro.id])).has(pro.id) : false;
   const inHelpers = me?.pro && !isOwner ? Boolean((await (await supabaseServer()).from('pro_helpers').select('helper_id').eq('pro_id', me.id).eq('helper_id', pro.id).maybeSingle()).data) : false;
   const targets = me && !isOwner && !pro.isDemo ? await sendTargets(pro.id) : [];
   const myRec = me?.pro && !isOwner ? (await (await supabaseServer()).from('pro_recommendations').select('colleague_id').eq('pro_id', me.id).eq('colleague_id', pro.id).maybeSingle()).data : null;
@@ -484,6 +486,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           {me?.pro?.status === 'verified' && !isOwner && (inHelpers
             ? <Link className="btn sm" href="/friends?tab=helpers">✓ {tr('In my Pros I need')}</Link>
             : <form action={addHelper}><input type="hidden" name="id" value={pro.id} /><input type="hidden" name="back" value={`/pro/${pro.slug}`} /><button className="btn ghost sm" title={tr('Your private list: keep this pro for future jobs without adding them as a friend.')}>🧰 {tr('Add to Pros I need')}</button></form>)}
+          {me?.pro?.status === 'verified' && !isOwner && !pro.isDemo && !noMates && !iBlocked && <Link className="btn ghost sm" href={`/friends/invite?to=${pro.slug}`}>🗓 {tr('Invite to a job')}</Link>}
           <a className="btn ghost sm" href={`/api/vcard/${pro.slug}`}>{tr('Save to contacts')}</a>
           <Link className="btn ghost sm" href={`/pro/${pro.slug}/card`}>{tr('QR code')}</Link>
         </div>

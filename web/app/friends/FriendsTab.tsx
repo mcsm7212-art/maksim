@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import ConfirmStep from '@/components/ConfirmStep';
 import FriendButtons from '@/components/FriendButtons';
 import { startChat } from '@/app/messages/actions';
@@ -5,7 +6,9 @@ import { setColleagueChat } from '@/app/account/work/actions';
 import type { T } from '@/lib/i18n-base';
 import { FRIEND_SAY } from '@/lib/friend-say';
 import type { Friend } from '@/lib/social';
+import type { InviteWith } from '@/lib/job-invites';
 import { removeFriend } from './actions';
+import JobInvites from './JobInvites';
 import Person from './Person';
 
 /** Write to a pro; a pro who takes no messages from other pros has a plain line instead of a button that leads nowhere. */
@@ -14,9 +17,18 @@ export function ChatButton({ f, closed, tr }: { f: Friend; closed: boolean; tr: 
     : <form action={startChat} data-nav><input type="hidden" name="pro" value={f.slug} /><button className="btn ghost sm" aria-label={`${tr('Message')}: ${f.name}`}>💬 {tr('Message')}</button></form>;
 }
 
+/** What a pro does with a colleague from a list: write, call (a number shown to everyone, while they take calls), invite to a job. */
+export function MateButtons({ f, closed, tr }: { f: Friend; closed: boolean; tr: T }) {
+  return <>
+    <ChatButton f={f} closed={closed} tr={tr} />
+    {f.phone && <a className="btn ghost sm" href={`tel:${f.phone.replace(/[^\d+]/g, '')}`} aria-label={`${tr('Call')}: ${f.name}, ${f.phone}`}>📞 {tr('Call')}</a>}
+    {!closed && <Link className="btn ghost sm" href={`/friends/invite?to=${f.slug}`} aria-label={`${tr('Invite to a job')}: ${f.name}`}>🗓 {tr('Invite to a job')}</Link>}
+  </>;
+}
+
 /** Friends: requests to me (yes or no), my friends, requests I sent, pros to add, and who may write to me. */
-export default function FriendsTab({ all, noChat, find, found, chatMode, say, chatSaved, tr }: {
-  all: Friend[]; noChat: Set<string>; find: string; found: Friend[] | null; chatMode: string; say?: string; chatSaved: boolean; tr: T;
+export default function FriendsTab({ all, invites, noChat, find, found, chatMode, say, chatSaved, tr }: {
+  all: Friend[]; invites: { open: InviteWith[]; past: InviteWith[] }; noChat: Set<string>; find: string; found: Friend[] | null; chatMode: string; say?: string; chatSaved: boolean; tr: T;
 }) {
   const of = (k: Friend['kind']) => all.filter((f) => f.kind === k);
   const friends = of('friend'), incoming = of('incoming'), outgoing = of('outgoing'), declined = of('declined');
@@ -33,11 +45,13 @@ export default function FriendsTab({ all, noChat, find, found, chatMode, say, ch
         {incoming.map((f) => <Person key={f.id} f={f} tr={tr} id={`r-${f.id}`}><FriendButtons id={f.id} name={f.name} kind="incoming" back={back} tr={tr} /></Person>)}
       </div>}
 
+      <JobInvites {...invites} tr={tr} />
+
       <div className="card fr-box">
         <h2 className="fr-h">{tr('Friends')} <span className="mu sm">({friends.length})</span></h2>
         {friends.map((f) => (
           <Person key={f.id} f={f} tr={tr}>
-            <ChatButton f={f} closed={noChat.has(f.id)} tr={tr} />
+            <MateButtons f={f} closed={noChat.has(f.id)} tr={tr} />
             <ConfirmStep action={removeFriend} fields={{ id: f.id, back }} label={tr('Remove')} ask={tr('Remove {name} from your friends?', { name: f.name })}
               note={tr('You stop seeing each other’s posts for friends. {name} is not told.', { name: first(f) })} yes={tr('Yes, remove')} className="linkbtn xs mu" />
           </Person>))}

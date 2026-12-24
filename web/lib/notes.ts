@@ -68,6 +68,14 @@ const PATTERNS: [RegExp, string][] = [
   [/^(.+) wants to add you as a friend\.$/, '{a} wants to add you as a friend.'],
   [/^(.+) accepted your friend request\.$/, '{a} accepted your friend request.'],
   [/^(.+) shared a post with friends\.$/, '{a} shared a post with friends.'],
+  // Invites to a job (0097): asked, answered, taken back after a yes, moved with the visit; and the client, told who comes.
+  [new RegExp(`^(.+) invites you to a job on ${S}\\.$`), '{a} invites you to a job on {b}.'],
+  [new RegExp(`^(.+) will come to the job on ${S}\\.$`), '{a} will come to the job on {b}.'],
+  [new RegExp(`^(.+) cannot come to the job on ${S}\\.$`), '{a} cannot come to the job on {b}.'],
+  [new RegExp(`^(.+) cannot come to the job on ${S} after all\\.$`), '{a} cannot come to the job on {b} after all.'],
+  [new RegExp(`^(.+) called off the job on ${S}\\.$`), '{a} called off the job on {b}.'],
+  [new RegExp(`^(.+) moved the job to ${S}\\. Can you still come\\?$`), '{a} moved the job to {b}. Can you still come?'],
+  [new RegExp(`^(.+) will bring a helper to your visit on ${S}: (.+)\\.$`), '{a} will bring a helper to your visit on {b}: {c}.'],
   // A job passed to a colleague (0052, 0093): the client is asked, then both sides hear the answer.
   [/^(.+) cannot take your job and suggests (.+)\. Your answer is needed\.$/, '{a} cannot take your job and suggests {b}. Your answer is needed.'],
   [/^(.+) agreed: the job goes to (.+)\.$/, '{a} agreed: the job goes to {b}.'],
