@@ -52,6 +52,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { isLive } from '@/lib/supabase/config';
 import { FRIEND_SAY } from '@/lib/friend-say';
 import { closedToMe, colleaguesOf, friendKinds, mySaves, postsOf, saveCount, sendTargets } from '@/lib/social';
+import { mayInvite } from '@/lib/job-invites';
 import { addHelper } from '@/app/friends/actions';
 import { sendProTo } from '@/app/messages/actions';
 import { recommendPro, unrecommendPro } from '@/app/social/actions';
@@ -260,7 +261,7 @@ export default async function ProPage({ params, searchParams }: Props) {
   const say = sp.friend ? FRIEND_SAY[sp.friend] : undefined;
   const friendKind = me?.pro && !isOwner ? (await friendKinds()).get(pro.id) : undefined;
   // a pro who takes no messages from other pros takes no job invites either (their own setting); as their client I still write
-  const shut = me?.pro && !isOwner && !pro.isDemo ? await closedToMe([pro.id]) : null; const noMates = Boolean(shut?.chat.has(pro.id));
+  const [shut, may] = me?.pro && !isOwner && !pro.isDemo ? await Promise.all([closedToMe([pro.id]), me.pro.status === 'verified' ? mayInvite(me.id) : null]) : [null, null]; const noMates = Boolean(shut?.chat.has(pro.id));
   const inHelpers = me?.pro && !isOwner ? Boolean((await (await supabaseServer()).from('pro_helpers').select('helper_id').eq('pro_id', me.id).eq('helper_id', pro.id).maybeSingle()).data) : false;
   const targets = me && !isOwner && !pro.isDemo ? await sendTargets(pro.id) : [];
   const myRec = me?.pro && !isOwner ? (await (await supabaseServer()).from('pro_recommendations').select('colleague_id').eq('pro_id', me.id).eq('colleague_id', pro.id).maybeSingle()).data : null;
@@ -487,7 +488,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           {me?.pro?.status === 'verified' && !isOwner && (inHelpers
             ? <Link className="btn sm" href="/friends?tab=helpers">✓ {tr('In my Pros I need')}</Link>
             : <form action={addHelper}><input type="hidden" name="id" value={pro.id} /><input type="hidden" name="back" value={`/pro/${pro.slug}`} /><button className="btn ghost sm" title={tr('Your private list: keep this pro for future jobs without adding them as a friend.')}>🧰 {tr('Add to Pros I need')}</button></form>)}
-          {me?.pro?.status === 'verified' && !isOwner && !pro.isDemo && !pro.unchecked && !shut?.mate.has(pro.id) && !iBlocked && <Link className="btn ghost sm" href={`/friends/invite?to=${pro.slug}`}>🗓 {tr('Invite to a job')}</Link>}
+          {may === 'yes' && !pro.unchecked && !shut?.mate.has(pro.id) && !iBlocked && <Link className="btn ghost sm" href={`/friends/invite?to=${pro.slug}`}>🗓 {tr('Invite to a job')}</Link>}
           <a className="btn ghost sm" href={`/api/vcard/${pro.slug}`}>{tr('Save to contacts')}</a>
           <Link className="btn ghost sm" href={`/pro/${pro.slug}/card`}>{tr('QR code')}</Link>
         </div>

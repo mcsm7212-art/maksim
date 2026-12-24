@@ -128,7 +128,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
       {visit ? <div className="note sm" style={{ margin: 0 }}><input type="hidden" name="visit" value={visit.id} />
           {tr('For your visit')}: <Link href={`/orders/${visit.id}`}><b>{visit.name}</b></Link> · {when(visit.at)}{visit.client && ` · ${visit.client}`}<br />
           <span className="mu xs">{tr('The day and the address come from the visit. Its client gets a note with your helper’s name after the “Yes”.')}</span> <Link className="xs" href={keep({ job: null, again: null })}>{tr('It is another job')}</Link></div>
-        : visits.length > 0 && <details className="notes-box"><summary className="sm">🗓 {tr('Is it for one of your visits?')}</summary>
+        : visits.length > 0 && <details className="notes-box"><summary className="sm">🗓 <u>{tr('Is it for one of your visits?')}</u></summary>
           <div className="chips" style={{ marginTop: 8 }}>{visits.slice(0, 6).map((v) => <Link key={v.id} className="chip" href={keep({ job: v.id, again: null })}>{when(v.at)} · {v.name}</Link>)}</div></details>}
 
       <div className="inv-when">

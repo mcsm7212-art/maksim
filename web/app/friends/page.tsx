@@ -15,7 +15,7 @@ import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nWord } from '@/lib/i18n-base';
 import { findHref, findPros } from '@/lib/find-pros';
 import { asFriend, closedToMe, FRIEND_COLS, friendsFeed, myFriends, myPostCounts, proHints } from '@/lib/social';
-import { myInvites } from '@/lib/job-invites';
+import { mayInvite, myInvites } from '@/lib/job-invites';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
@@ -58,9 +58,11 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   const helperSet = new Set(hIds);
   // Pros to add: the ones asked for, or the closest who are not in my list yet; and friends in common with the ones who ask me.
   const q = { text: String(sp.find ?? '').trim().slice(0, 60), trade: String(sp.trade ?? '').slice(0, 60), city: String(sp.city ?? '').slice(0, 60) };
-  const [search, hints] = await Promise.all([
-    tab === 'friends' || tab === 'helpers' ? findPros({ uid: me.id, q, skip: tab === 'helpers' ? helperSet : new Set(all.map((f) => f.id)), others: tab === 'helpers', tr }) : null,
+  const mates = tab === 'friends' || tab === 'helpers';
+  const [search, hints, may] = await Promise.all([
+    mates ? findPros({ uid: me.id, q, skip: tab === 'helpers' ? helperSet : new Set(all.map((f) => f.id)), others: tab === 'helpers', tr }) : null,
     tab === 'friends' ? proHints(incoming.map((f) => f.id)) : new Map(),
+    mates && me.pro.status === 'verified' ? mayInvite(me.id) : 'check' as const,
   ]);
   // Pros who take no messages from other pros: say that instead of a button that leads nowhere.
   const shut = await closedToMe([...friends.map((f) => f.id), ...hIds]);
@@ -133,7 +135,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
         </div>
       </div>}
 
-      {tab === 'friends' && <FriendsTab all={all} invites={invites} shut={shut} q={q} search={search!} hints={hints} checked={me.pro.status === 'verified'} chatMode={row?.colleague_chat ?? 'all'} say={sp.say} saved={sp.ok} tr={tr} lang={lang} />}
+      {tab === 'friends' && <FriendsTab all={all} invites={invites} may={may} shut={shut} q={q} search={search!} hints={hints} checked={me.pro.status === 'verified'} chatMode={row?.colleague_chat ?? 'all'} say={sp.say} saved={sp.ok} tr={tr} lang={lang} />}
 
       {tab === 'helpers' && <div className="fr-main">
         <div className="card fr-box">
@@ -148,7 +150,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
             {list.map(({ f, note }) => (
               <div key={f.id} className="fr-helper">
                 <Person f={f} tr={tr}>
-                  <MateButtons f={f} shut={shut} tr={tr} />
+                  <MateButtons f={f} shut={shut} may={may} tr={tr} />
                   <ConfirmStep action={removeHelper} fields={{ id: f.id }} label={tr('Remove')} ask={tr('Remove {name} from this list?', { name: f.name })} note={tr('Your note about them goes too.')} yes={tr('Yes, remove')} className="linkbtn xs mu" />
                 </Person>
                 <form action={saveHelperNote} className="fr-note"><input type="hidden" name="id" value={f.id} /><input className="inp" name="note" defaultValue={note} maxLength={200} placeholder={tr('My note: e.g. good with panels, call after 5pm')} aria-label={tr('My note')} /><button className="btn ghost sm">{tr('Save')}</button>{sp.ok === f.id && <span className="okmsg xs" role="status">✓ {tr('Saved.')}</span>}</form>

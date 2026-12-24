@@ -67,8 +67,9 @@ export async function invitePlace(id: string): Promise<{ address: string; phone:
   const { data } = await (await supabaseServer()).rpc('invite_place', { i: id });
   const r = (data as any[] | null)?.[0]; return r ? { address: r.address ?? '', phone: r.phone ?? '' } : null;
 }
+export type MayInvite = 'yes' | 'office' | 'license' | 'pending';
 /** May I bring a helper, and if not, why: a license is needed (7048), or my company's office decides. */
-export async function mayInvite(uid: string): Promise<'yes' | 'office' | 'license' | 'pending'> {
+export async function mayInvite(uid: string): Promise<MayInvite> {
   const sb = await supabaseServer();
   const [{ data: ok }, { data: lic }] = await Promise.all([sb.rpc('may_hire', { p: uid }), sb.rpc('pro_license_no', { p: uid })]);
   if (ok || lic) return ok ? 'yes' : 'office';

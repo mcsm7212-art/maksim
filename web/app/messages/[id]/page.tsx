@@ -160,13 +160,13 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     : cc.peer_id || !iAmClient ? null : cc.pro ? { page: `/pro/${cc.pro.slug}`, book: `pro=${cc.pro.slug}` }
     : cc.company ? { page: `/company/${cc.company.slug}`, book: `company=${cc.company.slug}` } : null;
   // Two pros: the jobs they invited each other to, and a new invite.
-  const jobs = mate?.id && me.pro?.status === 'verified' ? await invitesWith(mate.id) : [];
+  const [jobs, mayAsk] = mate?.id && me.pro?.status === 'verified' ? await Promise.all([invitesWith(mate.id), mayInvite(me.id)]) : [[], null];
   return (
     <section className="sec pad chat-page"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/messages">{tr('Messages')}</Link></div>
       <h1 className="pt" style={{ marginBottom: 4 }}>{other}</h1>
       {target && <p className="sm chat-peer" style={{ marginTop: 0 }}><Link href={target.page}>{tr('Profile')}</Link>{target.book && <> · <Link href={`/book?${target.book}`}>{tr('Book')}</Link></>}</p>}
-      {colleagueChat && <p className="mu xs" style={{ marginTop: 0 }}>{tr('Chat between pros.')} <Link href="/friends?tab=friends">{tr('My pro friends')}</Link>{mate && me.pro?.status === 'verified' && !blocked && <> · <Link href={`/friends/invite?to=${mate.slug}`}>🗓 {tr('Invite to a job')}</Link></>}</p>}
+      {colleagueChat && <p className="mu xs" style={{ marginTop: 0 }}>{tr('Chat between pros.')} <Link href="/friends?tab=friends">{tr('My pro friends')}</Link>{mate && mayAsk === 'yes' && !blocked && <> · <Link href={`/friends/invite?to=${mate.slug}`}>🗓 {tr('Invite to a job')}</Link></>}</p>}
       {jobs.length > 0 && <div className="list chat-jobs" style={{ gap: 6 }}>{jobs.map((v) => <InviteLine key={v.id} v={v} tr={tr} />)}</div>}
       {cc.peer_id && <p className="mu xs" style={{ marginTop: 0 }}>{tr('Neighbor chat.')} <Link href="/neighbors">{tr('Neighbors')}</Link></p>}
       {otherId && <details className="notes-box chat-safety" id="report" open={spx.report === 'scam'}>

@@ -8,7 +8,7 @@ import type { Lang, T } from '@/lib/i18n-base';
 import { findHref, type ProQuery, type ProSearch } from '@/lib/find-pros';
 import { FRIEND_SAY } from '@/lib/friend-say';
 import type { Friend, Hint, Shut } from '@/lib/social';
-import type { InviteWith } from '@/lib/job-invites';
+import type { InviteWith, MayInvite } from '@/lib/job-invites';
 import { removeFriend } from './actions';
 import BringPro from './BringPro';
 import FindPro, { InCommon } from './FindPro';
@@ -22,19 +22,19 @@ export function ChatButton({ f, closed, tr }: { f: Friend; closed: boolean; tr: 
 }
 
 /** What a pro does with a colleague from a list: write, call (a number shown to everyone, while they take calls), invite to
- *  a job (a checked pro who takes invites). */
-export function MateButtons({ f, shut, tr }: { f: Friend; shut: Shut; tr: T }) {
+ *  a job (a checked pro who takes invites, and only when I may invite). */
+export function MateButtons({ f, shut, may, tr }: { f: Friend; shut: Shut; may: MayInvite | 'check'; tr: T }) {
   return <>
     <ChatButton f={f} closed={shut.chat.has(f.id)} tr={tr} />
     {f.phone && <a className="btn ghost sm" href={`tel:${f.phone.replace(/[^\d+]/g, '')}`} aria-label={`${tr('Call')}: ${f.name}, ${f.phone}`}>📞 {tr('Call')}</a>}
-    {f.checked && !shut.mate.has(f.id) && <Link className="btn ghost sm" href={`/friends/invite?to=${f.slug}`} aria-label={`${tr('Invite to a job')}: ${f.name}`}>🗓 {tr('Invite to a job')}</Link>}
+    {may === 'yes' && f.checked && !shut.mate.has(f.id) && <Link className="btn ghost sm" href={`/friends/invite?to=${f.slug}`} aria-label={`${tr('Invite to a job')}: ${f.name}`}>🗓 {tr('Invite to a job')}</Link>}
   </>;
 }
 
 /** Friends: on the left the people I have (requests to me, job invites, friends), on the right the ones to add (a search, my link,
  *  requests I sent) and who may write to me. A phone shows the two one after the other. */
-export default function FriendsTab({ all, invites, shut, q, search, hints, checked, chatMode, say, saved, tr, lang }: {
-  all: Friend[]; invites: { open: InviteWith[]; past: InviteWith[] }; shut: Shut; q: ProQuery; search: ProSearch; hints: Map<string, Hint>; checked: boolean; chatMode: string; say?: string; saved?: string; tr: T; lang: Lang;
+export default function FriendsTab({ all, invites, may, shut, q, search, hints, checked, chatMode, say, saved, tr, lang }: {
+  all: Friend[]; invites: { open: InviteWith[]; past: InviteWith[] }; may: MayInvite | 'check'; shut: Shut; q: ProQuery; search: ProSearch; hints: Map<string, Hint>; checked: boolean; chatMode: string; say?: string; saved?: string; tr: T; lang: Lang;
 }) {
   const of = (k: Friend['kind']) => all.filter((f) => f.kind === k);
   const friends = of('friend'), incoming = of('incoming'), outgoing = of('outgoing'), declined = of('declined');
@@ -52,13 +52,13 @@ export default function FriendsTab({ all, invites, shut, q, search, hints, check
         {incoming.map((f) => <Person key={f.id} f={f} tr={tr} id={`r-${f.id}`} note={<InCommon h={hints.get(f.id)} tr={tr} lang={lang} />}><FriendButtons id={f.id} name={f.name} checked={f.checked} kind="incoming" back={back} tr={tr} /></Person>)}
       </div>}
 
-      <JobInvites {...invites} tr={tr} />
+      <JobInvites {...invites} may={may} tr={tr} />
 
       <div className="card fr-box">
         <h2 className="fr-h">{tr('Friends')} <span className="mu sm">({friends.length})</span></h2>
         {friends.map((f) => (
           <Person key={f.id} f={f} tr={tr}>
-            <MateButtons f={f} shut={shut} tr={tr} />
+            <MateButtons f={f} shut={shut} may={may} tr={tr} />
             <ConfirmStep action={removeFriend} fields={{ id: f.id, back, was: 'friend' }} label={tr('Remove')} ask={tr('Remove {name} from your friends?', { name: f.name })}
               note={tr('You stop seeing each other’s posts for friends. {name} is not told.', { name: first(f) })} yes={tr('Yes, remove')} className="linkbtn xs mu" />
           </Person>))}
