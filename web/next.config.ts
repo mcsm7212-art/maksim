@@ -28,7 +28,9 @@ const nextConfig: NextConfig = {
       { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
       // The site uses the camera (photo of a part) and location (pro "on my way", service area) only on its own pages; never the microphone.
       { key: 'Permissions-Policy', value: 'camera=(self), geolocation=(self), microphone=(), payment=(), usb=()' },
-    ] }];
+    ] },
+    // The house pictures never change under one address (a new set gets a new folder: v2), so a phone keeps them.
+    { source: '/house/v1/:path*', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] }];
   },
 };
 
