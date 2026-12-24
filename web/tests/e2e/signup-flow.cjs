@@ -17,6 +17,23 @@ function watch(p){p.on('pageerror',e=>errs.push((p.__who||'page')+' '+p.url()+' 
    errs.push((p.__who||'page')+' '+p.url()+' console '+m.text().slice(0,200)+(u?' ('+u.slice(0,120)+')':'')+' [after: '+lastStep+']')});}
 let lastStep='start';const step=s=>{lastStep=s.slice(0,60);console.log('✓',s)};
 const IMG=n=>(process.env.IMG_DIR||__dirname)+'/'+n+'.jpg';
+// The owner's rule for prices: a number beside a pro or a company is the one they set themselves. The usual price of a job in
+// the area stands only on the pages about services; anywhere else a client would read it as this pro's offer. The words of a
+// price are looked for ("typical response" on a pro's page is how fast they answer, "usually costs" is the link to /services).
+const USUAL=/\u2248\s*\$|typical (?:price|total)|usual price|average price|\bavg\b/i;
+async function noUsual(p,where){const t=(await p.textContent('main')).replace(/\s+/g,' ');const m=t.match(USUAL);if(m)throw new Error(where+' shows the usual price of the area as somebody\u2019s price: "'+t.slice(Math.max(0,m.index-60),m.index+60)+'"');return t;}
+// A request without the pro's own price still keeps a number in the database (the license rule needs one), marked as nobody's
+// price: the page must not show that number, and says where the price comes from instead
+async function noNumber(p,id,words,where){const [n,usual]=sql(`select coalesce(price_estimate::int::text,'none')||'|'||price_usual from bookings where id='${id}'`).split('|');const t=await noUsual(p,where);
+  if(usual!=='true'||n==='none')throw new Error(where+': the kept number is not marked as the usual price: '+n+' '+usual);
+  if(!t.includes(words))throw new Error(where+' does not say "'+words+'"');if(t.includes('$'+Number(n).toLocaleString('en-US')))throw new Error(where+' shows $'+n+', a price nobody named');}
+// The home page names nobody and sells nothing (the owner's rules): no pro or company, no face, no photo of their work, no
+// price and no word about licenses. Only a signed-in client's own past pros stand on it, as words in the line "Book again"
+async function cleanHome(p,where){const h=await p.evaluate(()=>{const m=document.querySelector('main').cloneNode(true);m.querySelectorAll('p.hmine,script,style').forEach((e)=>e.remove());
+   return {text:m.textContent.replace(/\u00AD/g,'').replace(/\s+/g,' '),pics:[...m.querySelectorAll('img')].map((i)=>i.getAttribute('src')||'').filter((x)=>/storage|\/photos\/|avatar|figure|supabase|_next\/image/.test(x)),links:[...m.querySelectorAll('a[href]')].map((a)=>a.getAttribute('href')).filter((x)=>/^\/(pro|company|services)(\/|$)/.test(x)),cards:m.querySelectorAll('.pc,.fig,.works').length};});
+  const names=sql("select string_agg(n,'|') from (select display_name n from pros union select business_name from pros where business_name is not null union select name from companies) x").split('|').filter((x)=>x&&h.text.includes(x));
+  const bad=[names.length&&'names '+names.join(', '),h.text.includes('$')&&'a price',/licen[cs]|cslb|bonded|insured/i.test(h.text)&&'a word about licenses: '+(h.text.match(/.{0,40}(?:licen[cs]|cslb|bonded|insured).{0,20}/i)||[''])[0],/popular now|no pros yet/i.test(h.text)&&'an old section',h.pics.length&&'pictures '+h.pics.join(' '),h.links.length&&'links '+h.links.join(' '),h.cards&&h.cards+' cards of pros'].filter(Boolean);
+  if(bad.length)throw new Error(where+' has '+bad.join('; '));}
 // A job step from its big button: "On my way" asks the minutes first (30 is picked), then each step waits about six
 // seconds for Undo before it is sent and the page moves to the next one.
 // "On my way" opens on the visit's own day or within 3 hours before it (0088): a run late in the evening books the first
@@ -66,17 +83,24 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  console.log('  techs in company:',sql("select count(*) from pros where company_id is not null"));
  // client: request a visit
  const c=await user(b,'client@test.local','Anna Client',true);step('client signed in');
- await c.goto(B+'/companies');await c.click('text=Peninsula Pipe Co');await c.click('text=Request a visit');await c.selectOption('select[name=svc]','faucet-replacement');
+ await c.goto(B+'/companies');await c.click('a.trade:has-text("Peninsula Pipe Co")');await c.waitForURL(/\/company\/peninsula-pipe-co/);
+ // one technician: the page says who comes instead of offering a choice of one; nobody there set a price, so no number stands on it
+ {const cp=await noUsual(c,'the company page');if(!/Who comes: Tom Tech/.test(await c.textContent('.co-solo'))||await c.locator('.choose2').count())throw new Error('a company of one technician does not say who comes');
+  if(/\$\s?\d/.test(cp)||!/Price on request:.*Faucet replacement/.test(await c.textContent('#prices .co-ask')))throw new Error('a company where nobody set a price does not say "Price on request": '+(cp.match(/.{0,40}\$\s?\d.{0,20}/)||[''])[0]);}
+ await c.click('.co-solo a.btn:has-text("Request a visit")');await c.waitForURL(/\/book\?company=peninsula-pipe-co/);await c.selectOption('select[name=svc]','faucet-replacement');
+ {const sm=await c.textContent('.summary');if(!sm.includes('Faucet replacement')||!sm.includes('The company sends it in a quote before work starts')||/\$\s?\d/.test(sm))throw new Error('the request to a company does not say that the price comes in a quote: '+sm);
+  await noUsual(c,'the request to a company');if(/\$/.test(await c.textContent('select[name=svc]')))throw new Error('the list of jobs of a company shows prices nobody there set');}
  await c.fill('input[name=address]','100 Main St, Redwood City');await c.click('button:has-text("Request a visit")');await c.waitForURL(/orders\/[0-9a-f-]{36}/);
  // the order itself, opened again later (not only right after sending), says the office picks the technician
- await c.goto(c.url().split('?')[0]);if(!(await c.content()).includes('The office will assign a technician'))throw new Error('no pending assignment shown');step('client requested a visit, waits for assignment');
+ await c.goto(c.url().split('?')[0]);if(!(await c.content()).includes('The office will assign a technician'))throw new Error('no pending assignment shown');
+ await noNumber(c,c.url().match(/orders\/([0-9a-f-]{36})/)[1],'The price comes in the quote before work starts.','the client\u2019s order');step('client requested a visit from a company page that says who comes (no price: nobody there set one), waits for assignment; the order says the price comes in the quote and shows no number');
  // office assigns
  const tomId=sql("select id from pros where display_name='Tom Tech'");
  {await o.goto(B+'/business');const af=o.locator('details.bd-change').first();await af.locator('summary').click();await af.locator('select[name=pro]').selectOption(tomId);await af.locator('input[name=time]').fill('2030-03-04T10:00');await af.locator('button:has-text("Save")').click();await o.waitForTimeout(800);}
  await c.reload();const ct=await c.content();if(!ct.includes('Tom Tech')||!ct.includes('assigned by the office'))throw new Error('assigned tech not visible to client');step('office assigned Tom → client sees him + notification');
  await c.screenshot({path:D+'e_client.png',fullPage:true});
  // day board: second visit request assigned for today, then moved through statuses from the board
- await c.goto(B+'/company/peninsula-pipe-co');await c.click('text=Request a visit');await c.fill('input[name=address]','200 Elm St, San Carlos');await c.click('button:has-text("Request a visit")');await c.waitForURL(/orders\/[0-9a-f-]{36}/);await c.goto(B+'/account');
+ await c.goto(B+'/company/peninsula-pipe-co');await c.click('.co-solo a.btn:has-text("Request a visit")');await c.waitForURL(/\/book\?company=/);await c.fill('input[name=address]','200 Elm St, San Carlos');await c.click('button:has-text("Request a visit")');await c.waitForURL(/orders\/[0-9a-f-]{36}/);await c.goto(B+'/account');
  // 23:00 today, or 00:30 tomorrow when the run starts late in the evening (the office can only pick a time in the future,
  // and "On the way" opens on the visit's day or within 3 hours before it)
  const pd=(ms)=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date(ms));
@@ -115,7 +139,16 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await pf.locator('input[name=title]').fill('Заменил бойлер');await pf.locator('button:has-text("Save details")').click();await pf.locator('[role=alert]:has-text("Write in English")').waitFor();
  step('pro adds what was done, the price, city, month, warranty and a permit under a work photo; non-English text is refused');
  // client books solo pro by slot
- await c.goto(B+'/search?svc=faucet-replacement');await c.click('text=Max Solo');await c.waitForURL(/pro\//);if((await c.locator('.works img').count())!==2)throw new Error('work photos not on public page');step('public page shows real photo + 2 work photos');await c.screenshot({path:D+'e_pro.png',fullPage:true});
+ await c.goto(B+'/search?svc=faucet-replacement');await c.waitForSelector('.pc-wrap[data-kind=pro]');
+ // the company is one line for its whole team (its technician is not named in the list), the pro is a line of his own; the only
+ // number there is the one he set
+ {const all=await noUsual(c,'the list of a job'),co=await c.textContent('.pc-wrap[data-kind=co]:has-text("Peninsula Pipe Co")'),mx=await c.textContent('.pc-wrap[data-kind=pro]:has-text("Max Solo")');
+  if(all.includes('Tom Tech'))throw new Error('a technician of a company stands in the list by name');
+  if(!/Price on request/.test(co)||/\$\s?\d/.test(co)||!/1 technician/.test(co))throw new Error('the company\u2019s line is wrong: '+co);
+  if(!/\$400/.test(mx)||!/pro\u2019s own price/.test(mx))throw new Error('the pro\u2019s own price is not on his line: '+mx);}
+ await c.click('.pc a.pc-link:has-text("Max Solo")');await c.waitForURL(/\/pro\/max-solo\?svc=faucet-replacement/);if((await c.locator('.works img').count())!==2)throw new Error('work photos not on public page');
+ if(!/Faucet replacement/.test(await c.textContent('.yourtask'))||!/\$400/.test(await c.textContent('.yourtask')))throw new Error('the pro page does not keep the job from the list with his price: '+await c.textContent('.yourtask'));await noUsual(c,'the pro page');
+ step('list of a job: the company is one line with "Price on request", Max stands with his own $400; his page keeps the job and shows real photo + 2 work photos');await c.screenshot({path:D+'e_pro.png',fullPage:true});
  await c.locator('.works .work').first().click();await c.waitForSelector('.phv');if((await c.locator('.phv-title').textContent())!=='50-gallon water heater replacement'||(await c.locator('.phv-price b').textContent())!=='$2,400')throw new Error('viewer does not show the job details');
  // one tap: details and thumbnails hide, the photo gets the screen; the price and the ask button stay; another tap brings the details back
  {const h0=(await c.locator('.phv-stage').boundingBox()).height;await c.locator('.phv-stage').tap();await c.waitForSelector('.phv-mini');
@@ -138,7 +171,8 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await c.reload();await c.waitForSelector('text=pick any open time');
  await c.setInputFiles('.composer input[type=file]',IMG('w1'));await c.waitForSelector('input[name=photo_url]',{state:'attached'});await c.fill('textarea[name=body]','This is the faucet.');await c.click('button:has-text("Send")');await c.waitForTimeout(1000);
  await s.reload();await s.waitForSelector('img[alt=Photo]');step('client and pro chatted, photo sent in chat');await c.screenshot({path:D+'e_chat.png',fullPage:true});
- await c.goto(B+'/pro/max-solo?svc=faucet-replacement');await c.click('.slots a >> nth=0');await c.fill('input[name=address]','100 Main St, Redwood City');await c.click('button:has-text("Send booking request")');await c.waitForURL(/orders\/[0-9a-f-]{36}/);soonVisit(c.url().match(/orders\/([0-9a-f-]{36})/)[1]);await c.goto(B+'/account');step('client booked solo pro for a slot');
+ await c.goto(B+'/pro/max-solo?svc=faucet-replacement');await c.click('.slots a >> nth=0');await c.fill('input[name=address]','100 Main St, Redwood City');await c.click('button:has-text("Send booking request")');await c.waitForURL(/orders\/[0-9a-f-]{36}/);soonVisit(c.url().match(/orders\/([0-9a-f-]{36})/)[1]);
+ if(!/Pro\u2019s price: \$400\D/.test(await noUsual(c,'the order')))throw new Error('the order does not show the pro\u2019s own price');await c.goto(B+'/account');step('client booked solo pro for a slot; the order shows the price he set, $400');
  // pro flows job to done
  await s.goto(B+'/account');await s.click('.do-list a:has-text("Visit request")');await s.waitForURL(/orders\/[0-9a-f-]{36}/);const jobUrl=s.url();
  await s.click('button:has-text("Confirm visit")');await s.waitForSelector('button:has-text("On my way")');
@@ -198,9 +232,13 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  const tom=sql("select slug from pros where display_name='Tom Tech'");
  await c.goto(B+'/max');await c.click('button[aria-pressed=false]:has-text("Save")');await c.waitForSelector('button[aria-pressed=true]:has-text("Saved")');
  if(sql("select count(*) from pro_saves where status='saved'")!=='1')throw new Error('save not stored');
+ // Tom set no price: his page says so in words, with no number and no usual price of the area
+ await c.goto(B+'/pro/'+tom+'?svc=faucet-replacement');{const tp=await noUsual(c,'the page of a pro without prices');if(!/Price on request/.test(await c.textContent('.yourtask'))||/\$\s?\d/.test(tp))throw new Error('a pro without prices does not say "Price on request": '+(tp.match(/.{0,40}\$\s?\d.{0,20}/)||[''])[0]);}
+ await c.goto(B+'/search?svc=faucet-replacement');if((await c.locator('.pc-wrap[data-kind=co]:has-text("Peninsula Pipe Co")').count())!==1)throw new Error('the company is not in the list before its technician is hidden');
  await c.goto(B+'/pro/'+tom);await c.click('button:has-text("Hide")');await c.waitForSelector('text=Hidden from your search');
- await c.goto(B+'/search?svc=faucet-replacement');const sr=await c.textContent('main');if(sr.includes('Tom Tech')||!sr.includes('Max Solo')||!sr.includes('My pro'))throw new Error('search did not hide/flag pros');
- step('client saved Max (♥ My pro in search) and hid Tom from search');
+ // he is the company's only technician, so its line leaves the list with him
+ await c.goto(B+'/search?svc=faucet-replacement');{const sr=await c.textContent('main');if(sr.includes('Tom Tech')||sr.includes('Peninsula Pipe Co')||!(await c.locator('.pc-wrap:has-text("Max Solo") .badge:has-text("My pro")').count()))throw new Error('search did not hide/flag pros');}
+ step('client saved Max (♥ My pro in search) and hid Tom: the line of his company, where he is the only technician, left the list; a pro without prices says "Price on request" on his page');
  await c.goto(B+'/my-pros');const mp=await c.textContent('main');if(!mp.includes('Max Solo')||!mp.includes('Book again')||!mp.includes('Tom Tech'))throw new Error('my pros page wrong');await c.screenshot({path:D+'e_mypros.png',fullPage:true});
  step('My pros: saved Max with "Book again", Tom under Hidden');
  await s.goto(B+'/feed');await s.fill('textarea[name=body]','Swapped an old faucet for a new pull-down in Redwood City.');await s.setInputFiles('.drop input >> nth=0',IMG('w1'));await s.waitForSelector('input[name=work_url]',{state:'attached'});
@@ -265,9 +303,10 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await c.goto(B+'/neighbors');await c.click('.card.bk:has-text("Dana O.") button:has-text("Block")');await c.waitForSelector('text=Unblock');
  await o.goto(nurl);await o.fill('textarea[name=body]','Hello?');await o.click('form button:has-text("Send")');await o.waitForSelector('text=no longer available');
  step('neighbors: Anna (San Carlos, electrical) and Dana (whole Bay Area) found each other, chatted; Anna blocked Dana');
- await c.goto(B+'/');if(!(await c.textContent('main')).includes('Construction'))throw new Error('construction trade missing on home');
- const cs=await c.goto(B+'/search?trade=construction');if(!(await c.textContent('main')).includes('Construction'))throw new Error('construction search');
- step('construction is a fourth trade on the home page and in search');
+ // (long trade names may break in a narrow tile: the hidden hyphen is not part of the word)
+ await c.goto(B+'/');{const tiles=(await c.$$eval('.tstart-row.ts-all .tstart-t',(els)=>els.map((e)=>e.textContent.replace(/\u00AD/g,'').trim()))).join('|');if(tiles!=='Plumbers|Electricians|Handymen|Construction')throw new Error('the four trades on the home page: '+tiles);}
+ await c.click('.tstart-row.ts-all a.tstart-t[href="/search?trade=construction&new=1"]');await c.waitForURL(/\/search\?trade=construction/);await c.waitForSelector('h1:has-text("Construction pros")');
+ step('construction is a fourth trade on the home page; its tile opens the list of that trade');
  // photo search: pro shows job photos, client searches by photo, client can hide photos of their home
  await s.goto(jobUrl);await s.click('button:has-text("Show these photos on my page")');await s.waitForSelector('button:has-text("Shown on my page")');
  if(sql("select count(*) from pro_photos where public and service_id='faucet-replacement'")!=='2')throw new Error('job photos not public/tagged: '+sql("select count(*) from pro_photos where public"));
@@ -314,22 +353,39 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  // client path: search in 3 languages, estimate with photos to one pro, "I have the same", demo profile, My home, phone header
  await c.goto(B+'/search?q='+encodeURIComponent('течёт под раковиной'));await c.waitForSelector('text=What needs doing?');await c.waitForSelector('a.chip:has-text("Under-sink leak repair")');
  await c.goto(B+'/search');await c.fill('.sbox input.inp','inodoro tapado');await c.click('.sbox-go');await c.waitForURL(/svc=clogged-toilet/);
- await c.goto(B+'/');await c.fill('.sbox input.inp','leak under sink');await c.fill('.sbox-loc input','94063');await c.click('.sbox-go');await c.waitForURL(/loc=94063/);await c.waitForSelector('text=Redwood City');
+ await c.goto(B+'/');await c.fill('.sbox input.inp','leak under sink');await c.fill('.sbox-loc input','94063');if((await c.textContent('.sbox-go')).trim()!=='Find'||await c.getAttribute('.sbox input.inp','placeholder')!=='Problem, pro or company')throw new Error('the search box has other words');
+ await c.click('.sbox-go');await c.waitForURL(/loc=94063/);if(!/svc=under-sink-leak-repair/.test(c.url()))throw new Error('words that name a job do not open its list: '+c.url());await c.waitForSelector('h1 .pt-where:has-text("Redwood City")');
  await c.goto(B+'/search');if((await c.inputValue('.sbox-loc input'))!=='94063')throw new Error('location not remembered');
  const tr=await c.goto(B+'/search?today=1');if(tr.status()!==200)throw new Error('today filter');
- await c.goto(B+'/');await c.waitForSelector('.qa2-card');await c.goto(B+'/questions');await c.waitForSelector('a[href^="/questions/"] .qcount, a[href^="/questions/"]');
+ // one quiet card leads to the questions (the answers of others are not quoted on the home page any more)
+ await c.goto(B+'/');if(await c.locator('.qa2-card').count())throw new Error('old answers are still on the home page');await c.click('a.hask[href="/questions"]:has-text("Not sure what broke?")');await c.waitForURL(/\/questions/);await c.waitForSelector('a[href^="/questions/"] .qcount, a[href^="/questions/"]');
  step('search with a ZIP: the Redwood City area shows, the place is remembered; open-hours-today filter');
- // sort + filters are remembered; compare; saved search; client project confirmed by the pro
- // The client hid Tom and may see one result, where the sort row is hidden (nothing to put first). The admin sees both pros.
- await a.goto(B+'/search?sf=1');await a.selectOption('.sctl-sort select','rating');await a.waitForURL(/sort=rating/);
- await a.click('.sctl-f > summary');await a.click('.sctl-f .chip:has-text("License checked")');await a.waitForURL(/f=lic/);
- {const k=(await a.context().cookies()).find(x=>x.name==='nf_sf');const v=decodeURIComponent(k?.value||'');if(!/sort=rating/.test(v)||!/f=lic/.test(v))throw new Error('sort and filter not remembered: '+v);}
- await a.goto(B+'/search?sf=1');await a.waitForSelector('.cmp-t');if(await a.locator('.cmp-t input').count()<2)throw new Error('need 2 pros to compare');
- await a.check('.cmp-t input >> nth=0');await a.check('.cmp-t input >> nth=1');await a.click('.cmp-bar a.btn');await a.waitForURL(/\/compare\?p=/);await a.waitForSelector('.cmp-table');
- await a.evaluate(()=>localStorage.removeItem('nf_cmp'));
+ // the order + filters are remembered; saved search; client project confirmed by the pro (two pros are compared further down,
+ // once there is a second independent one)
+ // The client hid Tom and sees one line, where the orders are hidden (nothing to put first). The admin sees two lines: the company and Max.
+ {const on=()=>a.$$eval('.sctl-sort a[aria-current="true"] > span',(els)=>els.map((e)=>e.textContent.trim()).join('|'));
+  const until=(k)=>a.waitForFunction((k)=>[...document.querySelectorAll('.sctl-sort a[aria-current="true"] > span')].map((e)=>e.textContent.trim()).join('|')===k,k,{timeout:15000}).catch(async()=>{throw new Error('the order "'+k+'" is not the marked one: '+await on());});
+  const memory=async()=>{const k=(await a.context().cookies()).find((x)=>x.name==='nf_sf');return decodeURIComponent(k?.value||'');};
+  await a.goto(B+'/search?trade=plumbing&sf=1');if(await a.locator('.sctl-sort select').count())throw new Error('the old menu of orders is still there');
+  if((await a.$$eval('.sctl-sort .chip > span',(els)=>els.map((e)=>e.textContent.trim()).join('|')))!=='Best|Soonest|Lowest price|Nearest')throw new Error('the four orders are not in the list');
+  if(await on()!=='Best'||!/Places in the list are never sold/.test(await a.textContent('.sctl-why')))throw new Error('the list does not open with the best first and the rule under the orders: '+await on());
+  await a.click('.sctl-sort a:has-text("Soonest")');await a.waitForURL(/sort=soon/);await until('Soonest');if(!/The first free time comes first/.test(await a.textContent('.sctl-why')))throw new Error('the page does not say what this order goes by');
+  await a.click('.sctl-f > summary');await a.click('.sctl-f .chip:has-text("License checked")');await a.waitForURL(/f=lic/);await a.waitForSelector('.sctl-applied .chip.is-on:has-text("License checked")');
+  {const v=await memory();if(!/sort=soon/.test(v)||!/f=lic/.test(v))throw new Error('order and filter not remembered: '+v);}
+  // the next visit brings both back and says so; a search started from the home page opens clean all the same
+  await a.goto(B+'/search?trade=plumbing');await a.waitForSelector('.sctl-restored:has-text("Your sort and filters from last time are on.")');await until('Soonest');if(!(await a.locator('.sctl-applied .chip.is-on:has-text("License checked")').count()))throw new Error('the filter of the last visit did not come back');
+  await a.goto(B+'/');await a.click('.tstart-row.ts-all a.tstart-t[href="/search?trade=plumbing&new=1"]');await a.waitForURL(/trade=plumbing&new=1/);await until('Best');if(await a.locator('.sctl-restored, .sctl-applied').count())throw new Error('a search from the home page keeps the filters of the last visit');
+  await a.goto(B+'/search?trade=plumbing');await a.click('.sctl-restored button:has-text("Reset")');await until('Best');await a.waitForFunction(()=>!document.querySelector('.sctl-applied'));{const v=await memory();if(/soon|lic/.test(v))throw new Error('Reset did not clear the memory: '+v);}
+  // companies and independent pros: a switch with numbers over the same list
+  if((await a.$$eval('.sctl-kind > *',(els)=>els.map((e)=>e.textContent.trim()).join('|')))!=='All2|Companies1|Independent pros1')throw new Error('the switch over the list: '+(await a.$$eval('.sctl-kind > *',(els)=>els.map((e)=>e.textContent.trim()).join('|'))));
+  await a.click('.sctl-kind a:has-text("Companies")');await a.waitForURL(/f=co/);await a.waitForFunction(()=>document.querySelectorAll('.pc-wrap').length===1&&document.querySelector('.pc-wrap').dataset.kind==='co');
+  if(!/Peninsula Pipe Co/.test(await a.textContent('.pc-wrap')))throw new Error('Companies does not leave the company');
+  await a.click('.sctl-kind a:has-text("Independent pros")');await a.waitForURL(/f=solo/);await a.waitForFunction(()=>document.querySelectorAll('.pc-wrap').length===1&&document.querySelector('.pc-wrap').dataset.kind==='pro');
+  // a company is not compared with a person, and one pro alone has nobody to be compared with
+  await a.click('.sctl-kind a:has-text("All")');await a.waitForFunction(()=>document.querySelectorAll('.pc-wrap').length===2);if(await a.locator('.cmp-t').count())throw new Error('compare boxes with one independent pro in the list');}
  await c.goto(B+'/search?trade=plumbing&sf=1');await c.click('.savesearch button');await c.waitForSelector('.savesearch:has-text("Stop alerts")');
  if(sql("select count(*) from saved_searches")!=='1')throw new Error('saved search not stored');
- step('search: sort and filters remembered, 2 pros compared side by side, alert about new plumbers saved');
+ step('search: four orders as links (the marked one says what it goes by), order and filter remembered for the next visit but not for a search from the home page, Reset, the switch All / Companies / Independent pros, alert about new plumbers saved');
  const maxId=sql("select id from pros where display_name='Max Solo'");
  await c.goto(B+'/projects/new?pro='+maxId);await c.setInputFiles('.drop input >> nth=0',IMG('w2'));await c.waitForSelector('input[name=photo_url]',{state:'attached'});
  await c.fill('textarea[name=body]','New faucet in our kitchen, done in an hour.');await c.click('button:has-text("Send to the pro")');await c.waitForURL(/\/client\/.*sent=1/);
@@ -496,7 +552,10 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await c.fill('#zipq','94061');await c.click('.zip-row button');await c.waitForSelector('.zip-ans.yes');
  await c.click('.area-map-btn');await c.waitForSelector('.sa.ro .leaflet-container');
  step('Max drew his service area on the map (Redwood City, made bigger, added a corner point) → a client in 94061 sees “Works in your area”; his page says the area in words, answers “yes” for 94061 and shows the map on a tap');
- for(const u of ['/robots.txt','/sitemap.xml','/manifest.webmanifest','/services','/services/faucet-replacement','/near/redwood-city']){const r=await c.goto(B+u);if(r.status()!==200)throw new Error('page '+u+' '+r.status())}
+ for(const u of ['/robots.txt','/sitemap.xml','/manifest.webmanifest','/services','/services/faucet-replacement','/near/redwood-city']){const r=await c.goto(B+u);if(r.status()!==200)throw new Error('page '+u+' '+r.status());
+  // the usual prices of the area live here, on the pages about services, and nowhere else
+  if(u==='/services'&&!/Typical totals for the Bay Area/.test(await c.textContent('main')))throw new Error('the page of services lost the usual prices');
+  if(u==='/services/faucet-replacement'&&!/Typical total in the Bay Area\s*\$\d+\u2013\$\d+/.test((await c.textContent('.svc-price')).replace(/\s+/g,' ')))throw new Error('the page of a service lost its usual price: '+await c.textContent('.svc-price'));}
  await c.goto(B+'/max');if(!(await c.content()).includes('application/ld+json'))throw new Error('no structured data on pro page');
  step('Google: robots, sitemap, app manifest, service and city pages, structured data on the pro page');
  const nl=await user(b,'nolic@test.local','Nick Solo');await nl.goto(B+'/join/pro?biz=1');await nl.waitForSelector('.note:has-text("One-person business without a CSLB license")');await nl.fill('input[name=name]','Nick Solo');await avatar(nl);
@@ -653,13 +712,19 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   const vc=await (await nl.request.get(B+'/api/vcard/'+sl)).text();if(!vc.includes("ORG:Nick's Fix-It Shop"))throw new Error('vCard has no business name');
   await nl.goto(B+'/search?trade=plumbing');const card=nl.locator('.card.pc:has-text("Nick\'s Fix-It Shop")').first();if(!(await card.count()))throw new Error('business name not on the search card');
   if(!/No contractor license/.test(await card.textContent()))throw new Error('no license label on the search card');
+  // two independent pros now: they can be compared side by side (the company cannot), with the prices they set themselves
+  await a.goto(B+'/search?svc=faucet-replacement&sf=1');await a.waitForSelector('.cmp-t');
+  if((await a.locator('.pc-wrap[data-kind=pro] .cmp-t input').count())!==2||await a.locator('.pc-wrap[data-kind=co] .cmp-t').count())throw new Error('compare boxes: one for each of the two pros and none for the company expected');
+  await a.check('.cmp-t input >> nth=0');await a.check('.cmp-t input >> nth=1');await a.click('.cmp-bar a.btn');await a.waitForURL(/\/compare\?p=.*svc=faucet-replacement/);await a.waitForSelector('.cmp-table');
+  {const tb=await a.textContent('.cmp-table');await noUsual(a,'the comparison');if(!/Max Solo/.test(tb)||!/Nick Solo/.test(tb)||!/\$400/.test(tb)||!/Price on request/.test(tb))throw new Error('the comparison does not show the two pros with their own prices: '+tb.slice(0,400));}
+  await a.evaluate(()=>localStorage.removeItem('nf_cmp'));
   await nl.goto(B+'/callback?pro='+sl);await nl.waitForSelector('.lic-tag.none:has-text("No contractor license")');
   await nl.goto(B+'/account/card');await nl.waitForSelector('.bc-who:has-text("Nick\'s Fix-It Shop")');await nl.waitForSelector('.bc-nolic:has-text("Not a licensed contractor")');
   await nl.screenshot({path:__dirname+'/out-solo-card.png'});
   // the short address is printed on the card: it never says "licensed" (the old one stays)
   await nl.fill('input[name=handle]','nick-licensed');await nl.click('button:has-text("Save address")');await nl.waitForSelector('.err:has-text("Your short address cannot say")');
   if(sql(`select slug from pros where id='${nid}'`)!==sl)throw new Error('a short address that claims a license was saved');}
- step('a one-person business without a license: "Licensed" in its business name is refused under the field, on the button and by the server; the form also catches L1c, L1c1045001, C.S.L.B., hidden characters and B0nded (the database test covers the server for them); a person\'s name never says it (form); look-alike letters and a two-letter name stop the button; the description cannot say it (form and server) and cannot use letters that only look Latin, while honest words pass ("Not licensed", "worked for a licensed contractor", "no contract"); the short address cannot say it; the business name shows on its page with "done by Nick alone" and, on a phone\'s first screen, the "No contractor license" label right under it and beside the photo, on the search card, in Google data and the vCard and on the card preview, and the page, search card, call-back page and card say there is no license');
+ step('a one-person business without a license: "Licensed" in its business name is refused under the field, on the button and by the server; the form also catches L1c, L1c1045001, C.S.L.B., hidden characters and B0nded (the database test covers the server for them); a person\'s name never says it (form); look-alike letters and a two-letter name stop the button; the description cannot say it (form and server) and cannot use letters that only look Latin, while honest words pass ("Not licensed", "worked for a licensed contractor", "no contract"); the short address cannot say it; the business name shows on its page with "done by Nick alone" and, on a phone\'s first screen, the "No contractor license" label right under it and beside the photo, on the search card, in Google data and the vCard and on the card preview, and the page, search card, call-back page and card say there is no license; Max and Nick are compared side by side, each with his own price or "Price on request"');
  if(sql(`select coalesce(license_no,'none') from pros where id='${nid}'`)!=='none')throw new Error('unlicensed pro not created');
  step('a plumber without a license can join for jobs under $1,000; a kitchen sink at $775 is fine, $1,200 turns red; with a water heater replacement ticked the button is dimmed and says why');
  {const mn=await user(b,'mini@test.local','Mia Minimal');await mn.goto(B+'/join/pro');await mn.fill('input[name=name]','Mia Minimal');
@@ -766,8 +831,14 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   sql("update pros set accepting="+(acc==='t'?'true':'false')+", hide_paused=false where display_name='Max Solo'");await an.close();
   step('calls: clients-only phone is kept apart and hidden from visitors; call hours follow the schedule; no calls and no search while not taking jobs');}
  {const an=await b.newPage();an.on('pageerror',e=>errs.push('anon '+e.message));
-  await an.goto(B+'/');if((await an.locator('.quick-chip:not(.more)').count())!==8||!(await an.locator('a.quick-chip.more[href="/services"]').count()))throw new Error('common problems (8 and "All problems") are not on the home page');await an.click('.quick-chip >> nth=0');await an.waitForURL(/search\?ask=leak/);
-  await an.click('.askwhere .chip:has-text("Under a sink")');await an.waitForURL(/svc=under-sink-leak-repair/);
+  // three ways in and nothing else to decide: the search, the four trades and the house (the chips of common problems and the
+  // link to the page of prices are gone)
+  await an.goto(B+'/');if(await an.locator('.quick-chip').count()||await an.locator('main a[href^="/services"]').count())throw new Error('the old problem chips or a link to the prices are still on the home page');
+  if((await an.locator('main form.sbox').count())!==1||(await an.locator('.tstart-row.ts-all .tstart-t').count())!==4||!(await an.locator('section.house#house').count()))throw new Error('one of the three ways to a pro is missing on the home page');
+  // a problem in the client's words is offered as a job while they type
+  await an.fill('form.sbox input[name=q]','leak under sink');await an.click('.sugg [role=option]:has-text("Under-sink leak repair")');await an.waitForURL(/svc=under-sink-leak-repair/);await an.waitForSelector('h1:has-text("Under-sink leak repair")');
+  // the question "where is the water coming from?" still opens by its address
+  await an.goto(B+'/search?ask=leak');await an.click('.askwhere .chip:has-text("Under a sink")');await an.waitForURL(/svc=under-sink-leak-repair/);
   await an.goto(B+'/search?q=water+under+my+kitchen+sink');await an.waitForSelector('text=What needs doing?');if(!/leak/i.test(await an.textContent('.card:has-text("What needs doing?") .chip >> nth=0')))throw new Error('water under the sink does not suggest a leak repair first');
   await an.goto(B+'/pro/max/jobs');await an.waitForSelector('.jh');const jr=Number(sql("select count(*) from pro_jobs((select id from pros where slug='max'),60) where rating is not null"));if(/★/.test(await an.textContent('.jh-stats'))!==(jr>=3))throw new Error('job history: the average shows only from 3 rated jobs ('+jr+')');
   const open=sql("select b.id from bookings b where b.status='done' and b.pro_id is not null and b.client_id=(select id from profiles where full_name='Gina Guest') limit 1");
@@ -782,7 +853,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await n2.waitForSelector('input[autocomplete=one-time-code]');await n2.fill('input[autocomplete=one-time-code]',await code('steps@test.dev'));await n2.waitForURL(/account/);
   await n2.goto(B+'/join/pro');await n2.waitForSelector('.fsteps:has-text("Step 1 of")');await n2.click('.fsteps button:has-text("Next")');await n2.waitForSelector('.fsteps:has-text("Step 2 of")');
   await an.close();await gc.close();await np.close();
-  step('home starts with common problems; job history page; a done job sends a rate note; after confirming it, one tap on a star posts the review; pro form shows steps');}
+  step('home has three ways in (search, trades, house) instead of the chips of common problems; job history page; a done job sends a rate note; after confirming it, one tap on a star posts the review; pro form shows steps');}
  {const an=await b.newPage();an.on('pageerror',e=>errs.push('anon '+e.message));
   await an.goto(B+'/pro/max');await an.waitForSelector('a.lic-tag.ok[href*="cslb.ca.gov"]');
   const un=sql("select slug from pros where license_status<>'verified' and company_id is null and status='verified' and is_demo is not true limit 1");
@@ -836,7 +907,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await an.goto(B+'/rules');await an.waitForSelector('#messages');await an.waitForSelector('#limits');await an.goto(B+'/privacy');if(!/Phone and location/.test(await an.textContent('main'))||!/Resend \(email notifications\)/.test(await an.textContent('main')))throw new Error('privacy text not updated');
   await an.close();step('license line: CSLB number with a link or “No contractor license”; quotes keep the license number; rules for messages, problems and appeals; privacy covers phone and location');}
  {const an=await b.newPage();an.on('pageerror',e=>errs.push('anon '+e.message));
-  await an.goto(B+'/');const hm=await an.textContent('main');if(!/Pros do not pay us for your contact/.test(hm)||/Only they will call you/.test(hm))throw new Error('home does not state the one rule');
+  await an.goto(B+'/');const hm=await an.textContent('main');if(!/Only the pros you pick see your request\. They do not pay us for your contact\./.test(hm)||!/Up to three companies and pros at once\. Only they get your request\./.test(hm)||/Only they will call you/.test(hm))throw new Error('home does not state the one rule');
   await an.goto(B+'/rules');if(!/ask up to three at once/.test(await an.textContent('main')))throw new Error('rules do not state the one rule');
   if(await an.locator('header .nav a[href="/questions"]').count())throw new Error('Questions is in the menu with fewer than 5 verified pros');
   await an.goto(B+'/questions');if((await an.title()).length<3)throw new Error('questions page does not open by address');
@@ -866,12 +937,16 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
    if(sql("select count(*) from notifications where user_id="+greg+" and link='/orders/"+oid+"' and body like 'Request sent to Max Solo for %'")!=='1')throw new Error('no single receipt for the booking request');}
   await gc.close();step('order: the client moves a visit, the pro sets a 90-day warranty, a silent job is confirmed after 5 days, My home shows the warranty');}
  {const an=await b.newPage();an.on('pageerror',e=>errs.push('anon '+e.message));
-  await an.goto(B+'/search?trade=plumbing');if((await an.locator('.sctl-sort .chip').count())!==4)throw new Error('four sort buttons expected');await an.click('.sctl-sort .chip:has-text("Lowest price")');await an.waitForURL(/sort=price/);
-  if(!/never sold/.test(await an.textContent('.sctl-why')))throw new Error('no line about places not being sold');
+  // a $90 faucet and a $120 drain cannot be compared: on the list of a whole trade "Lowest price" asks for the job first
+  await an.goto(B+'/search?trade=plumbing');if((await an.locator('.sctl-sort .chip').count())!==4)throw new Error('four orders expected');await an.click('.sctl-sort a:has-text("Lowest price")');await an.waitForURL(/sort=price/);
+  await an.waitForSelector('.sctl-why:has-text("To compare prices, pick a job first.")');if(!/never sold/.test(await an.textContent('.sctl-why')))throw new Error('no line about places not being sold');
+  await an.click('.trade-row a.chip:has-text("Faucet replacement")');await an.waitForURL((u)=>u.searchParams.get('svc')==='faucet-replacement'&&u.searchParams.get('sort')==='price');await an.waitForSelector('.sctl-why:has-text("The lowest price set by a pro comes first")');
+  {const names=await an.$$eval('.list > .pc-wrap, .list > .res-part',(els)=>els.map((e)=>e.className.includes('res-part')?'['+e.textContent.trim()+']':e.querySelector('.pc-link').textContent.trim()));
+   if(names[0]!=='Max Solo'||names[1]!=='[No price set: ask]'||names.length<3)throw new Error('lowest price: those with a price first, the others under their own heading: '+names.join(' | '));}
   await an.goto(B+'/book?pro=max&svc=faucet-replacement');await an.waitForSelector('.svc-q');await an.click('.svc-q .chip:has-text("Kitchen")');await an.click('.svc-q .chip:has-text("Leaks under the sink")');
   if((await an.inputValue('input[name=qa]'))!=='Where is the faucet? Kitchen\nWhat is wrong? Leaks under the sink')throw new Error('quick answers are not in the request');
   await an.selectOption('select[name=svc]','__other');if(await an.locator('.svc-q').count())throw new Error('questions stay for a job that is not in the list');
-  await an.close();step('search: four sort buttons and the rest under More, places are not sold; booking: quick questions for the service travel with the request');}
+  await an.close();step('search: four orders, places are not sold, "Lowest price" asks for a job on a trade\u2019s list and then puts the prices the pros set first; booking: quick questions for the service travel with the request');}
  {const cv=sql("select c.id from conversations c join profiles p on p.id=c.client_id where p.full_name='Greg Guest' and c.pro_id=(select id from pros where slug='max') limit 1");
   await s.goto(B+'/messages/'+cv);await s.click('.chat-safety summary');await s.click('.chat-safety button:has-text("Block")');await s.waitForSelector('.note:has-text("You blocked this person")');
   if(sql("select count(*) from user_blocks")!=='1')throw new Error('block not saved');
@@ -963,7 +1038,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  step('search: Russian phrase → "what needs doing?" with the right job; Spanish phrase → straight to the job');
  await c.goto(B+'/book?pro=max&estimate=1&svc=faucet-replacement');await c.selectOption('select[name=city]','Redwood City');await c.fill('textarea[name=notes]','Kitchen faucet drips under the handle.');
  await c.setInputFiles('.drop input >> nth=0',IMG('w1'));await c.waitForSelector('input[name=photo_url]',{state:'attached'});
- const sum=await c.textContent('.summary');if(!sum.includes('Max Solo')||!sum.includes('Redwood City'))throw new Error('summary wrong: '+sum);
+ const sum=await c.textContent('.summary');if(!sum.includes('Max Solo')||!sum.includes('Redwood City')||!/\$400\s*pro\u2019s own price/.test(sum))throw new Error('summary wrong: '+sum);
  await c.click('button:has-text("Send to Max")');await c.waitForURL(/messages\/[0-9a-f-]{36}\?sent=estimate/);await c.waitForSelector('.next-steps li.now');await c.waitForSelector('text=Kitchen faucet drips');await c.waitForSelector('img[alt=Photo]');
  step('estimate: one pro, city only, photo attached, summary showed who gets it → lands in chat with the pro');
  await c.goto(B+'/feed');await c.click('.post a:has-text("I have the same") >> nth=0');await c.waitForURL(/ref=post/);await c.waitForSelector('.refwork');
@@ -995,12 +1070,19 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.goto(B+'/account');if(!/go offline/i.test(await s.textContent('main'))){await s.click('button:has-text("Go online")');await s.check('input[name=go_mode] >> nth=1');await s.click('.go-online button.btn:has-text("Go online")');await s.waitForSelector('text=go offline')}
  await s.click('details.urgent-fold > summary');await s.fill('input[name=fee]','75');await s.click('button:has-text("I take urgent calls")');await s.waitForSelector('text=Urgent call-out: +$75');
  sql("update pros set online_until=now()+interval '2 hours' where display_name='Tom Tech'");
- await c.goto(B+'/');const hu=await c.textContent('.urg-stats a[href="/online?urgent=1"] b');const ho=await c.textContent('.urg-stats a[href="/online"] b');if(hu!=='1'||ho!=='2')throw new Error('home urgent counts wrong: '+hu+' '+ho);
- await c.click('.urgent a.btn');await c.waitForURL(/urgent=1/);const ou=await c.textContent('main');if(!ou.includes('Max Solo')||ou.includes('Tom Tech'))throw new Error('urgent list wrong');
+ // the home page counts nobody: one small link leads to those who take urgent calls right now, and the numbers are there
+ await c.goto(B+'/');if(await c.locator('.urg-stats, main .urgent').count())throw new Error('the home page still counts the pros');
+ await c.click('a.hero-urgent[href="/urgent"]');await c.waitForURL(/\/online\?urgent=1/);const ou=await c.textContent('main');if(!ou.includes('Max Solo')||ou.includes('Tom Tech'))throw new Error('urgent list wrong');
+ if(!/Urgent help: 1 pro\b/.test(ou)||!/All online \(2\)/.test(ou)||!/Urgent calls \(1\)/.test(ou))throw new Error('the numbers on the page of urgent calls are wrong: '+ou.slice(0,400));
  await c.screenshot({path:D+'e_urgent.png',fullPage:true});
  await c.goto(B+'/max');await c.waitForSelector('text=+$75 call-out');
- step('Max takes urgent calls (+$75) → home count, urgent map shows only Max, badge on his page');
- sql("update pros set online_until=null");await c.goto(B+'/');const hm=await c.textContent('main');if(!hm.includes('Popular now')||!hm.includes('Max Solo'))throw new Error('popular section missing');step('home page: Max in Popular now (offline pros with recent jobs)');
+ step('Max takes urgent calls (+$75) → "Urgent" on the home page opens the list of urgent calls with only Max on it, badge on his page');
+ sql("update pros set online_until=null");
+ // the home page advertises nobody; the client who had a job done sees her own past pros by name, in one line
+ {const gp=await b.newPage();await gp.goto(B+'/');await cleanHome(gp,'the home page of a guest');if(await gp.locator('.hmine').count())throw new Error('a guest sees somebody\u2019s past pros');await gp.close();}
+ await c.goto(B+'/');await cleanHome(c,'the home page of a client');{const ag=await c.textContent('p.hmine');if(!/Book again:/.test(ag)||!/Max/.test(ag)||await c.locator('p.hmine img').count())throw new Error('the client\u2019s own past pro is not in "Book again": '+ag);}
+ await c.click('p.hmine a:has-text("Max")');await c.waitForURL(/\/book\?pro=max/);
+ step('home page: no pro, no company, no face or work photo, no price and no word about licenses, for a guest and for a client; "Book again" names the pros of her own finished jobs and opens the request');
  // pro tools: quiet hours, blocked list, ready replies, price in quote, client notes, numbers
  
  await s.goto(B+'/account/contact');await s.waitForSelector('h1:has-text("Who can contact me")');

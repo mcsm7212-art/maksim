@@ -309,14 +309,16 @@ async function fillForm(t, form) {
 const DENY_BTN = /delete|remove|sign ?out|log ?out|block|report|cancel|withdraw|turn .*off|pause|unpublish|hide|leave|reset|become|switch|english|español|русский|удал|выйти|заблок|отмен|пожал|скры|elimin|bloque|salir|reportar|ocultar|take it back|отозвать|retirar|no, thanks|нет, спасибо/i;
 const BROWSER_UI = /print|pdf|share|поделиться|печат|compartir|imprimir|copy|скопир|copiar|qr/i;
 const DENY_LINK = /^\/(login|auth|lang|admin|join|invite|api|callback|demo)\b|logout|sign-?out|\.(pdf|ics|csv|xlsx)$/i;
-/** Wandering: open a random link, sometimes press a random button (after filling its form). A button that changes nothing is written down. */
+/** Wandering: open a random link, sometimes press a random button (after filling its form). A button that changes nothing is written down.
+ *  The four orders and the switch over the list of pros are links that act like buttons: they stay on the page and move the mark
+ *  aria-current. They are pressed too; the one that is on already is left alone (pressing it rightly changes nothing). */
 async function explore(t, n) {
   for (let i = 0; i < n; i++) {
     const links = await t.page.$$eval('a[href^="/"]', (as) => as.filter((a) => a.offsetParent).map((a) => a.getAttribute('href'))).catch(() => []);
     const ok = links.filter((h) => !DENY_LINK.test(h));
     if (ok.length) await t.go(pick(ok));
     if (!chance(0.6)) continue;
-    const btns = t.page.locator('main button:visible, main summary:visible');
+    const btns = t.page.locator('main button:visible, main summary:visible, main .sctl-sort a:not([aria-current]):visible, main .sctl-kind a:not([aria-current]):visible');
     const c = await btns.count(); if (!c) continue;
     const k = Math.floor(Math.random() * c); const btn = btns.nth(k);
     const label = ((await btn.innerText().catch(() => '')) || (await btn.getAttribute('aria-label').catch(() => '')) || '').trim().slice(0, 50);
@@ -338,9 +340,55 @@ async function explore(t, n) {
 }
 
 // ───────── clients ─────────
+/** The three ways from the home page to a list of pros: words in the search box, the tile of a trade, a thing in the house. */
+async function fromHome(t) {
+  await t.go('/');
+  const way = pick(['words', 'words', 'trade', 'house']); let what = '';
+  const ok = await t.act(`from home to the list: ${way}`, async () => {
+    if (way === 'words') {
+      what = pick(P.SEARCH[t.b.trade]); await t.page.fill('form.sbox input[name=q]', what);
+      await t.click(t.page.locator('form.sbox button.sbox-go'), { wait: 300 });
+    } else if (way === 'trade') {
+      what = t.b.trade; await t.click(t.page.locator(`.tstart-row a.tstart-t[href*="trade=${what}"]:visible`).first(), { wait: 300 });
+    } else {
+      // a thing by its word (on the picture of a phone, under it on a computer), then a row: what to replace or what is wrong
+      const things = t.page.locator('section.house a[data-h]:visible'); const n = await things.count(); if (!n) throw new Error('the house shows nothing to tap');
+      const one = things.nth(Math.floor(Math.random() * n)); what = await one.getAttribute('data-h');
+      // before the picture's script is there the same words are plain links to a page with the same rows
+      await t.click(one, { wait: 700 });
+      const rows = t.page.locator('.hs-pane a.hs-row[href*="/search?"]:visible, .hs-nojs a:visible'); await rows.first().waitFor({ timeout: 10000 });
+      await t.click(rows.nth(Math.floor(Math.random() * (await rows.count()))), { wait: 300 });
+    }
+    await t.page.waitForURL(/\/search\?/, { timeout: 15000 }); await t.page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {});
+  });
+  await t.check(); await t.inspect();
+  return { ok, what };
+}
+/** What people do with the list: another order, only companies or only independent pros. The mark (aria-current) must follow the tap. */
+async function useList(t) {
+  if (chance(0.5)) await t.act('change the order of the list', async () => {
+    const free = t.page.locator('.sctl-sort a.chip:not([aria-current]):visible'); const n = await free.count();
+    if (!n) return SKIP; // one line or none: there is nothing to put first
+    const one = free.nth(Math.floor(Math.random() * n)); const label = (await one.locator('span').first().innerText()).trim();
+    await t.click(one, { wait: 300 });
+    // "Nearest" first asks for the place when the site does not know it
+    const ask = t.page.locator('form.where1.asked:visible');
+    if (await ask.count()) { await ask.locator('input[name=loc]').fill(t.b.city); await t.click(ask.locator('button'), { wait: 300 }); }
+    await t.page.waitForFunction((l) => document.querySelector('.sctl-sort a.chip[aria-current="true"] > span')?.textContent.trim() === l, label, { timeout: 12000 })
+      .catch(() => { throw new Error(`“${label}” was pressed, but it is not the marked order`); });
+  });
+  if (chance(0.35)) await t.act('only companies or only independent pros', async () => {
+    const free = t.page.locator('.sctl-kind a:not([aria-current]):visible'); const n = await free.count(); if (!n) return SKIP;
+    const one = free.nth(Math.floor(Math.random() * n)); const kind = /[?&]f=([^&]*,|[^&]*%2C)?co\b/.test(await one.getAttribute('href')) ? 'co' : /[?&]f=([^&]*,|[^&]*%2C)?solo\b/.test(await one.getAttribute('href')) ? 'pro' : '';
+    await t.click(one, { wait: 300 });
+    await t.page.waitForFunction((k) => { const l = [...document.querySelectorAll('.list .pc-wrap')]; return l.length > 0 && (!k || l.every((e) => e.dataset.kind === k)); }, kind, { timeout: 12000 })
+      .catch(() => { throw new Error(`the switch was pressed (${kind || 'all'}), but the list does not follow it`); });
+  });
+}
 async function findPros(t) {
-  const q = pick(P.SEARCH[t.b.trade]);
-  await t.go(`/search?q=${encodeURIComponent(q)}`);
+  const { ok, what: q } = await fromHome(t);
+  if (!ok) return [];
+  await useList(t);
   const hrefs = await t.page.$$eval('a[href]', (as) => as.map((a) => a.getAttribute('href'))).catch(() => []);
   const found = [...new Set(hrefs.map((h) => h.split('?')[0].split('/').filter(Boolean)).map((s) => (s[0] === 'pro' ? s[1] : s.length === 1 ? s[0] : '')).filter((s) => SLUGS.has(s)))];
   t.log(`search “${q}” → ${found.length} bot pros`);
@@ -412,10 +460,11 @@ async function clientOrders(t) {
         await t.click(t.btn(t.L('Send to NovaFides')), { wait: 1200 });
       });
     }
-    if (await t.has('.star-pick button')) {
+    // five stars, each a radio button inside its label; the office of a company has a second, optional row
+    if (await t.has('.quick-review .star-pick label')) {
       const mood = chance(0.7) ? 'good' : chance(0.6) ? 'mid' : 'bad';
       await t.act('leave a review', async () => {
-        await t.click(t.page.locator('.star-pick button').filter({ visible: true }).nth(mood === 'good' ? 4 : mood === 'mid' ? 2 : 0), { wait: 300 });
+        await t.click(t.page.locator('.quick-review .star-pick').first().locator('label').nth(mood === 'good' ? 4 : mood === 'mid' ? 2 : 0), { wait: 300 });
         const body = t.page.locator('.quick-review textarea:visible'); if (await body.count()) await body.fill(pick(P.REVIEW[mood]));
         await t.click(t.btn(t.L('Post review')), { wait: 1200 });
       });
@@ -547,6 +596,8 @@ async function proInbox(t) {
         const lab = t.page.locator('.quoteform input[name=label]').first(); if (!(await lab.inputValue())) await lab.fill('Labor');
         const amt = t.page.locator('.quoteform input[name=amount]').first(); if (!(await amt.inputValue())) await amt.fill(String(120 + Math.floor(Math.random() * 500)));
         const dur = t.page.locator('.quoteform input[name=duration]'); if (await dur.count()) await dur.fill(pick(['About 2 hours', 'Half a day', '1 hour']));
+        // without a license and without a service that says it, the form asks about a city permit and waits for the answer
+        const permit = t.page.locator('.quoteform input[name=permit][value=no]'); if (await permit.count()) await permit.check();
         await t.click(t.btn(t.L('Send quote'), '.quoteform'), { wait: 1500 });
         if (!(await t.has('.quote'))) throw new Error('the quote did not appear in the chat after sending');
       });
