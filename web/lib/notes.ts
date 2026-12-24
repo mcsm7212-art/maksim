@@ -64,6 +64,10 @@ const PATTERNS: [RegExp, string][] = [
   [/^(.+) declined your quote for “(.+)”\.$/, '{a} declined your quote for “{b}”.'],
   [/^(.+) withdrew the quote for “(.+)” \(\$([\d.,]+)\)\.$/, '{a} withdrew the quote for “{b}” (${c}).'],
   [/^(.+) added you as a colleague\.$/, '{a} added you as a colleague.'],
+  // Friends (0093): a request, its yes, a post only friends see.
+  [/^(.+) wants to add you as a friend\.$/, '{a} wants to add you as a friend.'],
+  [/^(.+) accepted your friend request\.$/, '{a} accepted your friend request.'],
+  [/^(.+) shared a post with friends\.$/, '{a} shared a post with friends.'],
   [/^(.+) commented on your post\.$/, '{a} commented on your post.'],
   [/^(.+) answered your question\.$/, '{a} answered your question.'],
   [/^(.+) picked your answer as the best\.$/, '{a} picked your answer as the best.'],

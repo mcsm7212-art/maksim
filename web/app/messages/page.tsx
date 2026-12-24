@@ -30,7 +30,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const older = sp.before && AT.test(sp.before) && sp.bid && UUID.test(sp.bid) ? { at: sp.before, id: sp.bid } : null;
   let list = sb.from('conversations')
-    .select('id, client_id, pro_id, peer_id, quiet, last_message_at, pro:pros(display_name, slug, photo_url, accent), company:companies(name, slug, logo_url, accent), client:profiles!conversations_client_id_fkey(full_name), messages(body, photo_url, sender_id, created_at, auto)')
+    .select('id, client_id, pro_id, peer_id, between_pros, quiet, last_message_at, pro:pros(display_name, slug, photo_url, accent), company:companies(name, slug, logo_url, accent), client:profiles!conversations_client_id_fkey(full_name), messages(body, photo_url, sender_id, created_at, auto)')
     .order('last_message_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE + 1);
   if (older) list = list.or(`last_message_at.lt."${older.at}",and(last_message_at.eq."${older.at}",id.lt.${older.id})`);
   const [{ data: got }, { count: total }] = await Promise.all([list, sb.from('conversations').select('id', { count: 'exact', head: true })]);
@@ -48,21 +48,23 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   const today = pacificToday();
   const waiting = new Map<string, any>(); for (const q of qs ?? []) if (q.client_id === me.id && q.status === 'sent' && (!q.valid_until || q.valid_until >= today) && !waiting.has(q.conversation_id)) waiting.set(q.conversation_id, q);
   const fresh = new Map<string, number>(); for (const n of unreadNotes ?? []) { const k = String(n.link).slice('/messages/'.length); fresh.set(k, (fresh.get(k) ?? 0) + 1); }
-  // Chats started by another pro are colleague chats.
-  const starters = [...new Set((data ?? []).map((c: any) => c.client_id as string))];
-  const { data: proStarters } = starters.length ? await sb.from('pros').select('id').in('id', starters) : { data: [] as { id: string }[] };
-  const colleague = new Set((proStarters ?? []).map((p) => p.id));
-  // Neighbor chats: show the other person's short public name.
+  // Chats of two pros with no work between them (between_pros, 0093: the database says which): the other pro's name and
+  // photo, whoever opened the chat. A pro who asked me for work is a client here, like any other.
+  const openers = [...new Set((data ?? []).filter((c: any) => c.between_pros && c.client_id !== me.id).map((c: any) => c.client_id as string))];
+  const { data: proOpeners } = openers.length ? await sb.from('pros').select('id, display_name, photo_url, accent').in('id', openers) : { data: [] as any[] };
+  const mates = new Map<string, any>((proOpeners ?? []).map((p: any) => [p.id as string, p]));
+  const mateOf = (c: any) => (!c.between_pros ? null : c.client_id === me.id ? c.pro : mates.get(c.client_id) ?? null);
+  // Neighbor chats (and a colleague whose page is closed now): the other person's short public name.
   const peerNames = new Map<string, string>();
-  await Promise.all((data ?? []).filter((c: any) => c.peer_id).map(async (c: any) => {
-    const other = c.client_id === me.id ? c.peer_id : c.client_id;
+  await Promise.all((data ?? []).filter((c: any) => c.peer_id || (c.between_pros && !mateOf(c))).map(async (c: any) => {
+    const other = c.client_id === me.id ? c.peer_id ?? c.pro_id : c.client_id;
     peerNames.set(c.id, ((await sb.rpc('public_name', { uid: other })).data as string) ?? '');
   }));
   // A pro's inbox by shelves: what needs an answer first, what waits for the client, what is booked and what is finished.
   // Shelves sort the newest chats; older pages are one plain list.
   const shelfOf = new Map<string, Shelf>();
   if (me.pro && !older) {
-    const mine = (data ?? []).filter((c: any) => c.pro_id === me.id && !c.peer_id && !colleague.has(c.client_id));
+    const mine = (data ?? []).filter((c: any) => c.pro_id === me.id && !c.peer_id && !c.between_pros);
     const cl = [...new Set(mine.map((c: any) => c.client_id as string))];
     const { data: bs } = cl.length ? await sb.from('bookings').select('client_id, status, created_at, done_at').eq('pro_id', me.id).in('client_id', cl) : { data: [] as any[] };
     const quoteAt = new Map<string, string[]>(); (qs ?? []).forEach((q: any) => quoteAt.set(q.conversation_id, [...(quoteAt.get(q.conversation_id) ?? []), q.created_at]));
@@ -106,17 +108,18 @@ export default async function Messages({ searchParams }: { searchParams: Promise
       <div className="list">
         {rows.map((c: any) => {
           const iAmClient = c.client_id === me.id;
-          const title = c.peer_id ? peerNames.get(c.id) : iAmClient ? (c.pro?.display_name ?? c.company?.name ?? tr('Pro')) : `${c.client?.full_name || tr('Client')}${c.company ? ` · ${c.company.name}` : ''}`;
+          const mate = mateOf(c);
+          const title = mate ? mate.display_name : c.peer_id || c.between_pros ? peerNames.get(c.id) : iAmClient ? (c.pro?.display_name ?? c.company?.name ?? tr('Pro')) : `${c.client?.full_name || tr('Client')}${c.company ? ` · ${c.company.name}` : ''}`;
           const last = [...(c.messages ?? [])].sort((a: any, b: any) => b.created_at.localeCompare(a.created_at))[0];
           const q = lastQuote.get(c.id); const quoteLast = q && (!last || q.created_at > last.created_at);
           const news = fresh.get(c.id) ?? 0;
           const wq = waiting.get(c.id);
-          // the client sees whom they write to: the pro's photo, or the company's logo
-          const face = iAmClient && !c.peer_id ? (c.pro ? { name: c.pro.display_name, photo: c.pro.photo_url, accent: c.pro.accent } : c.company ? { name: c.company.name, photo: c.company.logo_url, accent: c.company.accent } : null) : null;
+          // a client sees whom they write to: the pro's photo, or the company's logo; colleagues see each other
+          const face = mate ? { name: mate.display_name, photo: mate.photo_url, accent: mate.accent } : iAmClient && !c.peer_id ? (c.pro ? { name: c.pro.display_name, photo: c.pro.photo_url, accent: c.pro.accent } : c.company ? { name: c.company.name, photo: c.company.logo_url, accent: c.company.accent } : null) : null;
           return (
             <Link key={c.id} href={`/messages/${c.id}`} className={`card bk${face ? ' chat-row' : ''}`} style={{ textDecoration: 'none' }}>
               {face && <span className="chat-ava" aria-hidden><Figure name={face.name || '?'} accent={face.accent ?? '#B57A50'} photo={face.photo ?? null} /></span>}
-              <span style={{ minWidth: 0 }}><b>{title}</b>{colleague.has(c.client_id) && c.pro && <span className="badge cu" style={{ marginLeft: 8 }}>{tr('Colleague')}</span>}{c.quiet && !iAmClient && <span className="badge n" style={{ marginLeft: 8 }} title={tr('Wrote while you were not taking jobs')}>🔕 {tr('while paused')}</span>}{c.peer_id && <span className="badge n" style={{ marginLeft: 8 }}>{tr('Neighbor')}</span>}<br /><span className="mu sm" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{quoteLast ? `🧾 ${tr('Quote: {total}', { total: usd(Number(q.total)) })} · ${q.title}` : last ? `${last.sender_id === me.id ? `${tr('You')}: ` : ''}${last.body || (last.photo_url ? `📷 ${tr('Photo')}` : '')}` : tr('No messages yet')}</span>
+              <span style={{ minWidth: 0 }}><b>{title}</b>{c.between_pros && <span className="badge cu" style={{ marginLeft: 8 }}>{tr('Colleague')}</span>}{c.quiet && !iAmClient && <span className="badge n" style={{ marginLeft: 8 }} title={tr('Wrote while you were not taking jobs')}>🔕 {tr('while paused')}</span>}{c.peer_id && <span className="badge n" style={{ marginLeft: 8 }}>{tr('Neighbor')}</span>}<br /><span className="mu sm" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{quoteLast ? `🧾 ${tr('Quote: {total}', { total: usd(Number(q.total)) })} · ${q.title}` : last ? `${last.sender_id === me.id ? `${tr('You')}: ` : ''}${last.body || (last.photo_url ? `📷 ${tr('Photo')}` : '')}` : tr('No messages yet')}</span>
                 {wq && <span className="qwait xs">🧾 {tr('Quote {total} waits for your answer', { total: usd(Number(wq.total)) })}</span>}</span>
               <span className="mu xs" style={{ textAlign: 'right', flex: 'none' }}>{news > 0 && <><span className="badge cu">{nForm(news, lang, FORMS.fresh)}</span><br /></>}<time dateTime={c.last_message_at}>{chatWhen(c.last_message_at, lang)}</time></span>
             </Link>

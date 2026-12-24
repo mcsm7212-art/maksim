@@ -2,6 +2,7 @@ import Link from 'next/link';
 import Ic3d from '@/components/Ic3d';
 import { notFound } from 'next/navigation';
 import Figure from '@/components/Figure';
+import FriendButtons from '@/components/FriendButtons';
 import Icon from '@/components/Icon';
 import BackToResults from '@/components/BackToResults';
 import { inTurn, linesFor } from '@/components/LineCard';
@@ -45,11 +46,11 @@ import PostCard from '@/components/PostCard';
 import { getMe } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import { isLive } from '@/lib/supabase/config';
-import { colleaguesOf, mySaves, postsOf, saveCount, sendTargets } from '@/lib/social';
+import { FRIEND_SAY } from '@/lib/friend-say';
+import { colleaguesOf, friendKinds, mySaves, postsOf, saveCount, sendTargets } from '@/lib/social';
 import { addHelper } from '@/app/friends/actions';
 import { sendProTo } from '@/app/messages/actions';
 import { recommendPro, unrecommendPro } from '@/app/social/actions';
-import { toggleColleague } from '@/app/account/work/actions';
 import { callHoursText, callsOpenNow } from '@/lib/calls';
 import LicenseTag from '@/components/LicenseTag';
 import CheckChip from '@/components/CheckChip';
@@ -252,7 +253,8 @@ export default async function ProPage({ params, searchParams }: Props) {
   const restRv = fullRv.filter((r) => !firstRv.includes(r) && r !== pinRv);
   const newest = pro.reviews.reduce<string | null>((m, r) => (!m || r.date > m ? r.date : m), null);
   const isOwner = me?.id === pro.id;
-  const isColleague = me?.pro && !isOwner ? Boolean((await (await supabaseServer()).from('pro_contacts').select('colleague_id').eq('pro_id', me.id).eq('colleague_id', pro.id).maybeSingle()).data) : false;
+  const say = sp.friend ? FRIEND_SAY[sp.friend] : undefined;
+  const friendKind = me?.pro && !isOwner ? (await friendKinds()).get(pro.id) : undefined;
   const inHelpers = me?.pro && !isOwner ? Boolean((await (await supabaseServer()).from('pro_helpers').select('helper_id').eq('pro_id', me.id).eq('helper_id', pro.id).maybeSingle()).data) : false;
   const targets = me && !isOwner && !pro.isDemo ? await sendTargets(pro.id) : [];
   const myRec = me?.pro && !isOwner ? (await (await supabaseServer()).from('pro_recommendations').select('colleague_id').eq('pro_id', me.id).eq('colleague_id', pro.id).maybeSingle()).data : null;
@@ -469,17 +471,18 @@ export default async function ProPage({ params, searchParams }: Props) {
             <details className="rights xs"><summary><b>{tr('Your rights when hiring')}</b></summary><p className="rights-t">{tr('get a written contract; the down payment is at most 10% of the price or $1,000, whichever is less; most home improvement contracts can be canceled within 3 business days (5 if you are 65 or older).')} <a href={lang === 'es' ? CSLB_GUIDE.es : CSLB_GUIDE.en} target="_blank" rel="noreferrer">{tr('CSLB guide for clients')} ↗</a></p></details>
           </div>
         </div>
+        {me?.pro?.status === 'verified' && friendKind === 'incoming' && <div className="note fr-ask"><span>🤝 {tr('{a} wants to add you as a friend.', { a: first })}</span><FriendButtons id={pro.id} name={first} kind="incoming" back={`/pro/${pro.slug}`} tr={tr} /></div>}
         <div className="chips" style={{ marginTop: 12 }}>
           {!isOwner && <SaveButton proId={pro.id} initial={saves.get(pro.id) ?? null} count={saved} />}
-          {me?.pro?.status === 'verified' && !isOwner && <form action={toggleColleague}><input type="hidden" name="id" value={pro.id} /><input type="hidden" name="path" value={`/pro/${pro.slug}`} /><input type="hidden" name="on" value={isColleague ? '0' : '1'} />
-            <button className={`btn sm ${isColleague ? '' : 'ghost'}`}>{isColleague ? `✓ ${tr('My colleague')}` : `+ ${tr('Add to my colleagues')}`}</button></form>}
-          {isOwner && saved > 0 && <span className="badge cu">♥ {tr('{n} people saved you', { n: saved })}</span>}
+          {me?.pro?.status === 'verified' && !isOwner && !pro.isDemo && friendKind !== 'incoming' && <FriendButtons id={pro.id} name={first} kind={friendKind} back={`/pro/${pro.slug}`} tr={tr} />}
+          {isOwner && saved > 0 && <span className="badge cu">♥ {nForm(saved, lang, FORMS.savedYou)}</span>}
           {me?.pro?.status === 'verified' && !isOwner && (inHelpers
             ? <Link className="btn sm" href="/friends?tab=helpers">✓ {tr('In my Pros I need')}</Link>
             : <form action={addHelper}><input type="hidden" name="id" value={pro.id} /><input type="hidden" name="back" value={`/pro/${pro.slug}`} /><button className="btn ghost sm" title={tr('Your private list: keep this pro for future jobs without adding them as a friend.')}>🧰 {tr('Add to Pros I need')}</button></form>)}
           <a className="btn ghost sm" href={`/api/vcard/${pro.slug}`}>{tr('Save to contacts')}</a>
           <Link className="btn ghost sm" href={`/pro/${pro.slug}/card`}>{tr('QR code')}</Link>
         </div>
+        {say && <p className={say.ok ? 'okmsg sm' : 'err sm'} role="status" id="me-tools">{say.ok ? '✓ ' : ''}{tr(say.text)}{sp.friend === 'friends' || sp.friend === 'sent' ? <> <Link href="/friends?tab=friends">{tr('My pro friends')} →</Link></> : null}</p>}
         {sp.helper === '1' && <p className="okmsg sm" role="status" id="me-tools">✓ {tr('Saved in your Pros I need. Find them any time in My pro friends → Pros I need.')}</p>}
         {me && !isOwner && !pro.isDemo && <details className="send-pro" id="send" open={Boolean(sp.sent)}>
           <summary className="btn ghost sm">📨 {tr('Send to a friend')}</summary>
@@ -499,6 +502,7 @@ export default async function ProPage({ params, searchParams }: Props) {
             : <p className="mu sm" style={{ marginTop: 8 }}>{tr(me.pro ? 'Add pro friends or Pros I need first, then you can send them pages like this in a chat.' : 'Join your neighbors first: then you can send them pros you trust in a chat.')} <Link href={me.pro ? '/friends?tab=friends' : '/neighbors'}>{tr(me.pro ? 'My pro friends' : 'Neighbors')} →</Link></p>}
         </details>}
         {sp.chat === 'error' && <p className="note">{tr('The chat could not be opened: this pro is not accepting messages right now, or you opened too many new chats today.')}</p>}
+        {sp.chat === 'closed' && <p className="note">{tr('{name} does not take messages from other pros right now.', { name: first })}</p>}
         {sp.chat === 'demo' && <p className="note">{tr('Demo mode: chat turns on when the database is connected.')}</p>}
 
         <section className="blk card pf-about">

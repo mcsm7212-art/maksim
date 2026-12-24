@@ -1,11 +1,13 @@
 import 'server-only';
 import { getMe } from './auth';
+import { LICENSE_COLS, licenseOf, type LicenseInfo } from './license-of';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type QuestionRow = { id: string; userId: string; name: string; trade: string | null; city: string | null; title: string; body: string; photos: string[]; bestId: number | null; createdAt: string; answers: number };
-export type AnswerView = { id: number; proId: string; name: string; slug: string | null; photoUrl: string | null; accent: string; trade: string | null; body: string; createdAt: string; votes: number; voted: boolean };
+export type AnswerView = { id: number; proId: string; name: string; slug: string | null; photoUrl: string | null; accent: string; trade: string | null; body: string; createdAt: string; votes: number; voted: boolean;
+  /** checked by NovaFides now (a pro the owner has stopped keeps the answer, not the mark), and their license line */ verified: boolean; lic: LicenseInfo | null };
 export type LoungePost = { id: string; proId: string; name: string; slug: string | null; kind: 'talk' | 'help' | 'handoff' | 'idea'; ideaStatus: 'planned' | 'done' | 'later' | null; votes: number; voted: boolean; trade: string | null; city: string | null; body: string; photos: string[]; createdAt: string;
   replies: { id: number; proId: string; name: string; slug: string | null; body: string; createdAt: string }[] };
 
@@ -15,11 +17,13 @@ const mapQ = (r: any): QuestionRow => ({ id: r.id, userId: r.user_id, name: r.au
 export async function listQuestions(opts: { trade?: string | null; mine?: boolean; unanswered?: boolean } = {}, limit = 40): Promise<QuestionRow[]> {
   if (!isLive()) return [];
   const sb = await supabaseServer();
-  let q = sb.from('questions').select('*, answers!answers_question_id_fkey(count)').order('created_at', { ascending: false }).limit(limit);
+  // "Waiting for an answer" is asked of the database (nobody = no answers at all): among the newest questions only, an old
+  // one that nobody answered would never show up here.
+  let q = sb.from('questions').select('*, answers!answers_question_id_fkey(count)' + (opts.unanswered ? ', nobody:answers!answers_question_id_fkey()' : '')).order('created_at', { ascending: false }).limit(limit);
+  if (opts.unanswered) q = q.is('nobody', null);
   if (opts.trade) q = q.eq('trade', opts.trade);
   if (opts.mine) { const me = await getMe(); if (!me) return []; q = q.eq('user_id', me.id); }
-  const rows = ((await q).data ?? []).map(mapQ);
-  return opts.unanswered ? rows.filter((r) => r.answers === 0) : rows;
+  return ((await q).data ?? []).map(mapQ);
 }
 
 export async function getQuestion(id: string): Promise<{ q: QuestionRow; answers: AnswerView[] } | null> {
@@ -27,11 +31,13 @@ export async function getQuestion(id: string): Promise<{ q: QuestionRow; answers
   const sb = await supabaseServer(); const me = await getMe();
   const { data } = await sb.from('questions').select('*').eq('id', id).maybeSingle();
   if (!data) return null;
-  const { data: ans } = await sb.from('answers').select('*, pro:pros(slug, photo_url, accent, trade, figure_url), answer_votes(user_id)').eq('question_id', id);
+  const { data: ans } = await sb.from('answers').select('*, pro:pros(slug, photo_url, accent, trade, status, ' + LICENSE_COLS + '), answer_votes(user_id)').eq('question_id', id);
   const q = mapQ({ ...data, answers: ans ?? [] });
   const answers: AnswerView[] = (ans ?? []).map((a: any) => ({ id: a.id, proId: a.pro_id, name: a.author_name, slug: a.pro?.slug ?? null, photoUrl: a.pro?.photo_url ?? null,
     accent: a.pro?.accent ?? '#B57A50', trade: a.pro?.trade ?? null, body: a.body, createdAt: a.created_at,
-    votes: (a.answer_votes ?? []).length, voted: Boolean(me && (a.answer_votes ?? []).some((v: any) => v.user_id === me.id)) }))
+    votes: (a.answer_votes ?? []).length, voted: Boolean(me && (a.answer_votes ?? []).some((v: any) => v.user_id === me.id)),
+    // (a stopped pro's page is closed, so the read of it brings nothing: no mark then either)
+    verified: a.pro?.status === 'verified', lic: a.pro?.status === 'verified' ? licenseOf(a.pro) : null }))
     .sort((x: AnswerView, y: AnswerView) => Number(y.id === q.bestId) - Number(x.id === q.bestId) || y.votes - x.votes || x.createdAt.localeCompare(y.createdAt));
   return { q, answers };
 }

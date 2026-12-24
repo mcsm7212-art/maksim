@@ -47,7 +47,7 @@ function SendButton({ off, label, busyLabel }: { off: boolean; label: string; bu
   return <button className="btn" disabled={off || pending} onMouseDown={(e) => e.preventDefault()}>{pending ? busyLabel : label}</button>;
 }
 
-export default function Thread({ id, title, me, messages, booked, quotes = [], role = 'client', business = false, quoteForm, snippets = [], askName = false, today, prefill, notePro, asked }: { id: string; title: string; me: string; messages: Msg[]; booked: boolean; quotes?: QuoteView[]; role?: 'client' | 'pro'; business?: boolean; quoteForm?: React.ReactNode; askName?: boolean; snippets?: string[]; today?: string; prefill?: string;
+export default function Thread({ id, title, me, messages, booked, quotes = [], role = 'client', business = false, mates = false, quoteForm, snippets = [], askName = false, today, prefill, notePro, asked }: { id: string; title: string; me: string; messages: Msg[]; booked: boolean; quotes?: QuoteView[]; role?: 'client' | 'pro'; business?: boolean; /** two pros with no work between them */ mates?: boolean; quoteForm?: React.ReactNode; askName?: boolean; snippets?: string[]; today?: string; prefill?: string;
   /** For a client: the public facts of a pro without a contractor license (else null), for the note over the message box. */ notePro?: NotePro | null;
   /** The client's newest message that asks for a job this pro may not take without a license, and that job. */ asked?: { id: number; svc: string; job: string } | null }) {
   const router = useRouter(); const t = useT(); const lang = useLang();
@@ -192,7 +192,7 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
               : <div className="mu xs chat-peer" style={{ textAlign: 'right' }}>{t('“{job}” needs a contractor license.', { job: asked.job })} <Link href={`/search?svc=${asked.svc}`}>{t('Who can take it')} →</Link></div>)}
           </div>
         ))}
-        {!messages.length && !quotes.length && <p className="mu">{t(role === 'pro' ? 'Write to the client or send a quote: the client gets a notification.' : 'Describe the job, ask about price or time. You can send photos.')}</p>}
+        {!messages.length && !quotes.length && <p className="mu">{t(mates ? 'Ask for advice, send a photo or agree on a job you do together.' : role === 'pro' ? 'Write to the client or send a quote: the client gets a notification.' : 'Describe the job, ask about price or time. You can send photos.')}</p>}
         <div ref={end} className="chat-end" />
       </div>
       {quoteForm && <div style={{ marginBottom: 10 }}>{quoteForm}</div>}

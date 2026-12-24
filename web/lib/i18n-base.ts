@@ -29,6 +29,8 @@ export function nForm(n: number, lang: Lang, f: Forms): string {
   const s = lang === 'ru' ? f.ru[a === 1 && b !== 11 ? 0 : a >= 2 && a <= 4 && (b < 12 || b > 14) ? 1 : 2] : f[lang === 'es' ? 'es' : 'en'][n === 1 ? 0 : 1];
   return s.split('{n}').join(String(n));
 }
+/** Only the word of a count, for places where the number stands apart: nWord(2, 'ru', FORMS.friends) → "друга". */
+export const nWord = (n: number, lang: Lang, f: Forms) => nForm(n, lang, f).replace(String(n), '').trim();
 export const FORMS = {
   yrs: { en: ['{n} yr', '{n} yrs'], es: ['{n} año', '{n} años'], ru: ['{n} год', '{n} года', '{n} лет'] },
   mi: { en: ['📍 {n} mi from you', '📍 {n} mi from you'], es: ['📍 A {n} mi de usted', '📍 A {n} mi de usted'], ru: ['📍 {n} миля от вас', '📍 {n} мили от вас', '📍 {n} миль от вас'] },
@@ -70,6 +72,15 @@ export const FORMS = {
   newMsgs: { en: ['{n} new message', '{n} new messages'], es: ['{n} mensaje nuevo', '{n} mensajes nuevos'], ru: ['{n} новое сообщение', '{n} новых сообщения', '{n} новых сообщений'] },
   // Unread messages and quotes in one chat of the chat list.
   fresh: { en: ['{n} new', '{n} new'], es: ['{n} nuevo', '{n} nuevos'], ru: ['{n} новое', '{n} новых', '{n} новых'] },
+  // The social pages: friends, posts, answers, projects, people who asked after seeing a work.
+  friends: { en: ['{n} friend', '{n} friends'], es: ['{n} amigo', '{n} amigos'], ru: ['{n} друг', '{n} друга', '{n} друзей'] },
+  posts: { en: ['{n} post', '{n} posts'], es: ['{n} publicación', '{n} publicaciones'], ru: ['{n} запись', '{n} записи', '{n} записей'] },
+  friendPhotos: { en: ['{n} photo for friends', '{n} photos for friends'], es: ['{n} foto para amigos', '{n} fotos para amigos'], ru: ['{n} фото для друзей', '{n} фото для друзей', '{n} фото для друзей'] },
+  answers: { en: ['{n} answer', '{n} answers'], es: ['{n} respuesta', '{n} respuestas'], ru: ['{n} ответ', '{n} ответа', '{n} ответов'] },
+  projects: { en: ['{n} project', '{n} projects'], es: ['{n} proyecto', '{n} proyectos'], ru: ['{n} проект', '{n} проекта', '{n} проектов'] },
+  doneJobs: { en: ['{n} finished job', '{n} finished jobs'], es: ['{n} trabajo terminado', '{n} trabajos terminados'], ru: ['{n} завершённый заказ', '{n} завершённых заказа', '{n} завершённых заказов'] },
+  workAsks: { en: ['{n} request from this work', '{n} requests from this work'], es: ['{n} solicitud por este trabajo', '{n} solicitudes por este trabajo'], ru: ['{n} запрос по этой работе', '{n} запроса по этой работе', '{n} запросов по этой работе'] },
+  savedYou: { en: ['{n} person saved you', '{n} people saved you'], es: ['{n} persona le guardó', '{n} personas le guardaron'], ru: ['вас сохранил {n} человек', 'вас сохранили {n} человека', 'вас сохранили {n} человек'] },
   more: { en: ['+{n} pro', '+{n} pros'], es: ['+{n} profesional', '+{n} profesionales'], ru: ['ещё {n} мастер', 'ещё {n} мастера', 'ещё {n} мастеров'] },
   found: { en: ['{n} pro found', '{n} pros found'], es: ['{n} profesional encontrado', '{n} profesionales encontrados'], ru: ['Найден {n} мастер', 'Найдено {n} мастера', 'Найдено {n} мастеров'] },
   // Pros who do not list the client's area: "other", never "nearby" (they may work far away or have no area set).

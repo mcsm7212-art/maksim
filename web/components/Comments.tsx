@@ -4,6 +4,7 @@ import type { T } from '@/lib/i18n-core';
 import type { CommentView } from '@/lib/social';
 import { dateLabel } from '@/lib/time';
 import ActionForm from './ActionForm';
+import ConfirmStep from './ConfirmStep';
 
 /** Comments under a post. In the feed only the last few are shown, with a link to the whole thread. */
 export default function Comments({ postId, items, meId, isPostOwner, tr, lang, path, limit }: {
@@ -17,7 +18,7 @@ export default function Comments({ postId, items, meId, isPostOwner, tr, lang, p
         <div key={c.id} className="cmt">
           <span>{c.slug ? <Link href={`/${c.slug}`}><b>{c.name}</b></Link> : <b>{c.name}</b>} {c.slug && <span className="badge cu" style={{ fontSize: 10, padding: '0 6px' }}>{tr('Pro')}</span>} <span style={{ whiteSpace: 'pre-wrap' }}>{c.body}</span></span>
           <span className="mu2 xs">{dateLabel(c.createdAt, lang)}
-            {(c.userId === meId || isPostOwner) && <form action={deleteComment} style={{ display: 'inline' }}><input type="hidden" name="id" value={c.id} /><input type="hidden" name="path" value={path} /> · <button className="linkbtn">{tr('Delete')}</button></form>}
+            {(c.userId === meId || isPostOwner) && <> · <ConfirmStep action={deleteComment} fields={{ id: String(c.id), path }} label={tr('Delete')} ask={tr('Delete this comment?')} yes={tr('Yes, delete')} className="linkbtn" /></>}
           </span>
         </div>
       ))}

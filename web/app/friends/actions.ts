@@ -3,12 +3,46 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { badText, notEnglish } from '@/lib/clean-words';
+import { friendKinds } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
 async function pro() {
   const me = await getMe(); if (!me?.pro) redirect('/account');
   return { me, sb: await supabaseServer() };
+}
+
+/** Back to where the button was pressed (the friends page with its search, or the pro's own page), with one word about
+ *  what happened: FRIEND_SAY in lib/friend-say.ts has the sentence. */
+function backTo(f: FormData, say: string): never {
+  const u = new URL(String(f.get('back') || '/friends'), 'http://x'); const page = /^\/pro\/[\w-]+$/.test(u.pathname) ? u.pathname : null;
+  const q = new URLSearchParams();
+  if (!page) { q.set('tab', 'friends'); for (const k of ['find', 'trade', 'city']) { const v = u.searchParams.get(k); if (v) q.set(k, v.slice(0, 60)); } }
+  q.set(page ? 'friend' : 'say', say);
+  revalidatePath('/friends'); if (page) revalidatePath(page);
+  redirect(`${page ?? '/friends'}?${q}#${page ? 'me-tools' : 'fr-say'}`);
+}
+/** Ask a pro to be friends, or say yes to the one who asked: friends are two pros who added each other. */
+export async function addFriend(f: FormData) {
+  if (!isLive()) return; const { me, sb } = await pro();
+  const id = String(f.get('id')); const was = (await friendKinds()).get(id);
+  const { error } = await sb.from('pro_contacts').insert({ pro_id: me.id, colleague_id: id });
+  const m = error?.message ?? '';
+  backTo(f, !error || error.code === '23505' ? (was && was !== 'outgoing' ? 'friends' : 'sent')
+    : m.includes('only checked pros') ? 'checked' : m.includes('you blocked') ? 'blocked' : m.includes('not taking') ? 'closed' : m.includes('friend limit') ? 'limit' : 'error');
+}
+/** "Decline": the request leaves my list; the sender is not told. */
+export async function declineFriend(f: FormData) {
+  if (!isLive()) return; const { sb } = await pro();
+  const { error } = await sb.rpc('decline_friend', { other: String(f.get('id')) });
+  backTo(f, error ? 'error' : 'declined');
+}
+/** Remove a friend, or take my request back: both sides are cleared, so nothing comes back as a new request. */
+export async function removeFriend(f: FormData) {
+  if (!isLive()) return; const { sb } = await pro();
+  const id = String(f.get('id')); const was = (await friendKinds()).get(id);
+  const { error } = await sb.rpc('remove_friend', { other: id });
+  backTo(f, error ? 'error' : was === 'outgoing' ? 'taken' : 'removed');
 }
 
 // "Pros I need": my private list of pros from any trade. Only I see it.

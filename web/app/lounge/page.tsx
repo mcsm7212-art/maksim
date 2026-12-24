@@ -1,7 +1,8 @@
-/* eslint-disable @next/next/no-img-element */
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
+import ConfirmStep from '@/components/ConfirmStep';
+import PhotoGrid from '@/components/PhotoGrid';
 import PhotoPicker from '@/components/PhotoPicker';
 import { ideaStatus, ideaVote, loungeDelete, loungePost, loungeReply } from '@/app/community/actions';
 import { startChat } from '@/app/messages/actions';
@@ -57,7 +58,7 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
               <span className={`kind ${p.kind}`}>{tr(KINDS[p.kind])}{p.trade ? ` · ${tr(TRADES[p.trade as Trade].name)}` : ''}{p.city ? ` · ${p.city}` : ''}{p.ideaStatus && <b className={`idea-st ${p.ideaStatus}`}> · {tr(STATUS[p.ideaStatus])}</b>}</span>
               <span>{p.slug ? <Link href={`/${p.slug}`}><b>{p.name}</b></Link> : <b>{p.name}</b>} <span className="mu xs">· {dateLabel(p.createdAt, lang)}</span></span>
               <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{p.body}</p>
-              {p.photos.length > 0 && <div className={`post-photos n${Math.min(p.photos.length, 4)}`}>{p.photos.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" /></a>)}</div>}
+              <PhotoGrid photos={p.photos} tr={tr} />
               <div className="chips">
                 {p.kind === 'idea' && (me?.pro
                   ? <form action={ideaVote}><input type="hidden" name="id" value={p.id} />{p.voted && <input type="hidden" name="off" value="1" />}<button className="btn ghost sm vote" aria-pressed={p.voted}>▲ {tr('I want this too')} · <b>{p.votes}</b></button></form>
@@ -65,12 +66,12 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
                 {p.kind === 'idea' && me?.role === 'admin' && (['planned', 'done', 'later'] as const).map((s) => (
                   <form key={s} action={ideaStatus}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="status" value={p.ideaStatus === s ? '' : s} /><button className="btn ghost sm" aria-pressed={p.ideaStatus === s}>{tr(STATUS[s])}</button></form>))}
                 {p.slug && p.proId !== me?.id && <form action={startChat} data-nav><input type="hidden" name="pro" value={p.slug} /><button className="btn ghost sm">{tr('Message {name}', { name: p.name.split(' ')[0] })}</button></form>}
-                {p.proId === me?.id && <form action={loungeDelete}><input type="hidden" name="id" value={p.id} /><button className="btn ghost sm">{tr('Delete')}</button></form>}
+                {p.proId === me?.id && <ConfirmStep action={loungeDelete} fields={{ id: p.id }} label={tr('Delete')} ask={tr('Delete this post?')} note={tr('The replies go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
               </div>
               <div className="lreplies">
                 {p.replies.map((r) => (
                   <div key={r.id} className="cmt"><span>{r.slug ? <Link href={`/${r.slug}`}><b>{r.name}</b></Link> : <b>{r.name}</b>} <span style={{ whiteSpace: 'pre-wrap' }}>{r.body}</span></span>
-                    <span className="mu2 xs">{dateLabel(r.createdAt, lang)}{r.proId === me?.id && <form action={loungeDelete} style={{ display: 'inline' }}><input type="hidden" name="reply" value={r.id} /> · <button className="linkbtn">{tr('Delete')}</button></form>}</span></div>
+                    <span className="mu2 xs">{dateLabel(r.createdAt, lang)}{r.proId === me?.id && <> · <ConfirmStep action={loungeDelete} fields={{ reply: String(r.id) }} label={tr('Delete')} ask={tr('Delete this reply?')} yes={tr('Yes, delete')} className="linkbtn" /></>}</span></div>
                 ))}
                 {me?.pro && <ActionForm action={loungeReply} className="cmt-form"><input type="hidden" name="post" value={p.id} />
                   <input className="inp" name="body" maxLength={1000} required placeholder={tr('Reply…')} aria-label={tr('Reply…')} /><button className="btn ghost sm">{tr('Send')}</button></ActionForm>}

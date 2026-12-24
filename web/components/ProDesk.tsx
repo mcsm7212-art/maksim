@@ -88,18 +88,15 @@ export async function DeskStats({ tr }: { tr: T }) {
  */
 export default async function ProDesk({ me, row, tr, after }: { me: { id: string; pro: { slug: string } }; row: any; tr: T; after?: React.ReactNode }) {
   const sb = await supabaseServer();
-  const { data: convs } = await sb.from('conversations').select('id, client_id, client:profiles!conversations_client_id_fkey(full_name)')
+  const { data: convs } = await sb.from('conversations').select('id, client_id, between_pros, client:profiles!conversations_client_id_fkey(full_name)')
     .eq('pro_id', me.id).is('peer_id', null).order('last_message_at', { ascending: false, nullsFirst: false }).limit(30);
   // Unread chats: notifications about a chat that were not opened yet.
   const { data: un } = await sb.from('notifications').select('link').eq('user_id', me.id).is('read_at', null).like('link', '/messages/%').limit(200);
   const unread = new Set((un ?? []).map((n: any) => String(n.link).slice(10)));
-  // Chats started by another pro are friend chats: they are not client chats (nor call-backs).
-  const starters = [...new Set((convs ?? []).map((c: any) => c.client_id as string))];
-  const { data: proStarters } = starters.length ? await sb.from('pros').select('id').in('id', starters) : { data: [] as { id: string }[] };
-  const isPro = new Set((proStarters ?? []).map((x) => x.id));
-  const clientIds = new Set((convs ?? []).filter((c: any) => !isPro.has(c.client_id)).map((c: any) => c.id as string));
-  // New from friends: unread chats that are not client chats, and "added you as a colleague".
-  const { data: addedMe } = await sb.from('notifications').select('id').eq('user_id', me.id).is('read_at', null).like('body', '%added you as a colleague.').limit(20);
+  // Chats of two pros are friend chats: they are not client chats (nor call-backs). A pro who asked for work is a client.
+  const clientIds = new Set((convs ?? []).filter((c: any) => !c.between_pros).map((c: any) => c.id as string));
+  // New from friends: unread chats that are not client chats, friend requests and accepted ones.
+  const { data: addedMe } = await sb.from('notifications').select('id').eq('user_id', me.id).is('read_at', null).like('link', '/friends?tab=friends%').limit(20);
   const friendNews = [...unread].filter((k) => !clientIds.has(k)).length + (addedMe ?? []).length;
   // The latest call-back requests from clients (the form sends them as a chat message).
   const { data: cb } = clientIds.size ? await sb.from('messages').select('conversation_id, body, sender_id, created_at').in('conversation_id', [...clientIds])

@@ -564,11 +564,11 @@ async function proTurn(t, bots, round) {
   await t.go('/account');
   if (round === 1) {
     for (const c of shuffle(others(bots, t.b, 'pro', (x) => x.city === t.b.city || x.trade === t.b.trade)).slice(0, 2)) {
-      await t.act('add a colleague', async () => { await t.go(`/pro/${c.slug}`); await t.click(t.btn(t.L('Add to my colleagues'), 'body'), { wait: 900 }); });
+      await t.act('add a colleague', async () => { await t.go(`/pro/${c.slug}`); await t.click(t.btn(t.L('Add as a friend'), 'body'), { wait: 900 }); });
     }
     if (chance(0.3)) {
       const f = pick(others(bots, t.b, 'pro'));
-      await t.act('send a friend request', async () => { await t.go(`/friends?tab=friends&find=${encodeURIComponent(f.name.split(' ')[0])}`); await t.click(t.page.locator('.fr-row:visible button').filter({ hasText: t.L('Add') }).first()); });
+      await t.act('send a friend request', async () => { await t.go(`/friends?tab=friends&find=${encodeURIComponent(f.name.split(' ')[0])}`); await t.click(t.page.locator('.fr-row:visible button').filter({ hasText: t.L('Add as a friend') }).first()); });
     }
   }
   if (!t.b.lazy || chance(0.25)) { await proInbox(t); await proOrders(t); }

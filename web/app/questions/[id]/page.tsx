@@ -1,14 +1,17 @@
-/* eslint-disable @next/next/no-img-element */
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
+import ConfirmStep from '@/components/ConfirmStep';
 import Figure from '@/components/Figure';
+import LicenseTag from '@/components/LicenseTag';
+import PhotoGrid from '@/components/PhotoGrid';
 import { answerQuestion, deleteAnswer, deleteQuestion, markBest, voteAnswer } from '@/app/community/actions';
 import { startChat } from '@/app/messages/actions';
 import { getMe } from '@/lib/auth';
 import { TRADES, type Trade } from '@/lib/catalog';
 import { getQuestion } from '@/lib/community';
 import { getLang, getT } from '@/lib/i18n';
+import { FORMS, nForm } from '@/lib/i18n-base';
 import { dateLabel } from '@/lib/time';
 
 export const dynamic = 'force-dynamic';
@@ -26,18 +29,20 @@ export default async function Question({ params }: { params: Promise<{ id: strin
       <h2 style={{ marginBottom: 6 }}>{q.title}</h2>
       <div className="mu xs">{q.name} · {q.trade ? tr(TRADES[q.trade as Trade].name) + ' · ' : ''}{q.city ? q.city + ' · ' : ''}{dateLabel(q.createdAt, lang)}</div>
       {q.body && <p style={{ whiteSpace: 'pre-wrap' }}>{q.body}</p>}
-      {q.photos.length > 0 && <div className={`post-photos n${Math.min(q.photos.length, 4)}`} style={{ marginBottom: 12 }}>{q.photos.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" /></a>)}</div>}
-      {mineQ && <form action={deleteQuestion}><input type="hidden" name="id" value={q.id} /><button className="btn ghost sm">{tr('Delete question')}</button></form>}
+      {q.photos.length > 0 && <div style={{ marginBottom: 12 }}><PhotoGrid photos={q.photos} tr={tr} /></div>}
+      {mineQ && <ConfirmStep action={deleteQuestion} fields={{ id: q.id }} label={tr('Delete question')} ask={tr('Delete this question?')} note={tr('The answers go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
 
-      <h3 style={{ marginTop: 26 }}>{tr(answers.length === 1 ? '{n} answer' : '{n} answers', { n: answers.length })}</h3>
+      <h3 style={{ marginTop: 26 }}>{nForm(answers.length, lang, FORMS.answers)}</h3>
       <div className="list">
         {answers.map((a) => (
           <article key={a.id} className={`card ans${a.id === q.bestId ? ' best' : ''}`} style={{ ['--acc' as string]: a.accent }}>
             {a.slug ? <Link href={`/${a.slug}`} className="post-ava"><Figure name={a.name} accent={a.accent} photo={a.photoUrl} /></Link> : <span className="post-ava" />}
             <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <span>{a.slug ? <Link className="tap" href={`/${a.slug}`}><b>{a.name}</b></Link> : <b>{a.name}</b>} <span className="badge ok" style={{ fontSize: 11 }}>✓ {tr('Verified pro')}</span>
+              <span>{a.slug ? <Link className="tap" href={`/${a.slug}`}><b>{a.name}</b></Link> : <b>{a.name}</b>} {a.verified && <span className="badge ok" style={{ fontSize: 11 }}>✓ {tr('Verified pro')}</span>}
                 {a.id === q.bestId && <span className="badge ok" style={{ marginLeft: 6 }}>★ {tr('Best answer')}</span>}
-                <br /><span className="mu xs">{a.trade ? tr(TRADES[a.trade as Trade].name) + ' · ' : ''}{dateLabel(a.createdAt, lang)}</span></span>
+                <br /><span className="mu xs">{a.trade ? tr(TRADES[a.trade as Trade].name) + ' · ' : ''}{dateLabel(a.createdAt, lang)}</span>
+                {/* "Verified" is about who the person is; whether they hold a license is said next to it. */}
+                {a.lic && <><br /><LicenseTag license={a.lic.license} state={a.lic.state} company={a.lic.company} tr={tr} className="lic-tag xs" /></>}</span>
               <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{a.body}</p>
               <div className="chips" style={{ alignItems: 'center' }}>
                 {me && me.id !== a.proId
@@ -50,7 +55,7 @@ export default async function Question({ params }: { params: Promise<{ id: strin
                   <Link className="btn ghost sm" href={`/book?pro=${a.slug}`}>{tr('Book {name}', { name: a.name.split(' ')[0] })}</Link>
                   <form action={startChat} data-nav><input type="hidden" name="pro" value={a.slug} /><button className="btn ghost sm">{tr('Message')}</button></form>
                 </>}
-                {me?.id === a.proId && <form action={deleteAnswer}><input type="hidden" name="question" value={q.id} /><input type="hidden" name="id" value={a.id} /><button className="btn ghost sm">{tr('Delete')}</button></form>}
+                {me?.id === a.proId && <ConfirmStep action={deleteAnswer} fields={{ question: q.id, id: String(a.id) }} label={tr('Delete')} ask={tr('Delete this answer?')} note={tr('Its votes go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
               </div>
             </div>
           </article>

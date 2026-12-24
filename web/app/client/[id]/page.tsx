@@ -1,8 +1,10 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
+import ConfirmStep from '@/components/ConfirmStep';
 import ProjectCard from '@/components/ProjectCard';
 import { getMe } from '@/lib/auth';
 import { getLang, getT, titled } from '@/lib/i18n';
+import { FORMS, nForm } from '@/lib/i18n-base';
 import { listProjects } from '@/lib/projects';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -22,6 +24,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
   if (!c) notFound();
   if (c.is_pro) { const { data: p } = await sb.from('pros').select('slug').eq('id', id).maybeSingle(); if (p?.slug) redirect(`/${p.slug}`); }
   const mine = me?.id === id;
+  const Gone = ({ id: pid }: { id: string }) => <ConfirmStep action={deleteProject} fields={{ id: pid }} label={tr('Delete')} ask={tr('Delete this project?')} note={tr('Its photos go too. This cannot be undone.')} yes={tr('Yes, delete')} className="linkbtn xs" />;
   const [projects, pending, { data: qs }] = await Promise.all([
     listProjects({ clientId: id, limit: 30 }),
     mine ? listProjects({ clientId: id, status: 'pending', limit: 30 }) : Promise.resolve([]),
@@ -31,13 +34,13 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
     <section className="sec pad"><div className="in" style={{ maxWidth: 720 }}>
       <div className="eyebrow">{tr('NovaFides member')}</div>
       <h2>{c.name}</h2>
-      <p className="mu sm">{tr('On NovaFides since {date}', { date: dateLabel(c.since, lang) })} · {tr('{n} finished jobs', { n: Number(c.jobs) })} · {tr('{n} projects', { n: Number(c.projects) })}</p>
+      <p className="mu sm">{tr('On NovaFides since {date}', { date: dateLabel(c.since, lang) })} · {nForm(Number(c.jobs), lang, FORMS.doneJobs)} · {nForm(Number(c.projects), lang, FORMS.projects)}</p>
       {sp.sent && mine && <div className="okmsg">{tr('Sent. Your project goes public after the pro confirms it was their job.')}</div>}
       {mine && <p><Link className="btn sm" href="/projects/new">📸 {tr('Share a project')}</Link></p>}
-      {pending.length > 0 && <><h3>{tr('Waiting for the pro to confirm')}</h3><div className="list">{pending.map((p) => <ProjectCard key={p.id} p={p} tr={tr} lang={lang}><form action={deleteProject}><input type="hidden" name="id" value={p.id} /><button className="linkbtn xs">{tr('Delete')}</button></form></ProjectCard>)}</div></>}
+      {pending.length > 0 && <><h3>{tr('Waiting for the pro to confirm')}</h3><div className="list">{pending.map((p) => <ProjectCard key={p.id} p={p} tr={tr} lang={lang}><Gone id={p.id} /></ProjectCard>)}</div></>}
       <h3>{tr('Projects')}</h3>
       <div className="list">
-        {projects.map((p) => <ProjectCard key={p.id} p={p} tr={tr} lang={lang}>{mine && <form action={deleteProject}><input type="hidden" name="id" value={p.id} /><button className="linkbtn xs">{tr('Delete')}</button></form>}</ProjectCard>)}
+        {projects.map((p) => <ProjectCard key={p.id} p={p} tr={tr} lang={lang}>{mine && <Gone id={p.id} />}</ProjectCard>)}
         {!projects.length && <div className="card empty">{tr('No public projects yet.')}</div>}
       </div>
       {(qs ?? []).length > 0 && <><h3 style={{ marginTop: 24 }}>{tr('Questions')}</h3><div className="list">{(qs ?? []).map((q) => <Link key={q.id} href={`/questions/${q.id}`} className="card bk" style={{ textDecoration: 'none' }}><span>❓ {q.title}</span><span className="mu xs">{dateLabel(q.created_at, lang)}</span></Link>)}</div></>}

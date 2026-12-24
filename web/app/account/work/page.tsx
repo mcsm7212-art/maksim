@@ -100,7 +100,7 @@ export default async function Work() {
       </ActionForm>
 
       <Link className="card desk-link" href="/friends?tab=friends" style={{ display: 'block', padding: '14px 16px', textDecoration: 'none', color: 'var(--ink)' }}>
-        <b>🛠 {tr('Friends, colleagues and messages from other pros')}</b><br /><span className="mu sm">{tr('Moved to your pro network: friends, who can write to you, pros you need, stores and tools.')} →</span>
+        <b>🛠 {tr('Friends and messages from other pros')}</b><br /><span className="mu sm">{tr('Moved to your pro network: friends, who can write to you, pros you need, stores and tools.')} →</span>
       </Link>
     </div></section>
   );

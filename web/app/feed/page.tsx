@@ -28,7 +28,7 @@ export default async function Feed({ searchParams }: { searchParams: Promise<{ t
       <div className="eyebrow">{tr('Real work from real pros')}</div>
       <h2>{tr('Work & tips')}</h2>
       <div className="tabs-row">
-        <Link className="chip" aria-current={(tab === 'discover') ? 'true' : undefined} href="/feed">{tr('New')}</Link>
+        <Link className="chip" aria-current={(tab === 'discover') ? 'true' : undefined} href="/feed">{tr('Newest first')}</Link>
         {me && <Link className="chip" aria-current={(tab === 'following') ? 'true' : undefined} href="/feed?tab=following">♥ {tr('My pros')}</Link>}
         <Link className="chip" href="/questions">{tr('Ask the pros')}</Link>
         {me?.pro && <Link className="chip" href="/lounge">{tr('Pro Lounge')}</Link>}

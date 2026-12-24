@@ -6,9 +6,11 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { saveFirstName } from '@/lib/first-name';
 
-const NIL = '00000000-0000-0000-0000-000000000000';
+/** Why a chat with this person does not open: they take no messages from other pros, or one of the two blocked the other. */
+const closed = (m: string) => m.startsWith('colleague chat closed') || m.startsWith('neighbor chat closed') || m.includes('not accepting messages');
 
-/** Opens (or reuses) the chat between the signed-in client and a pro or a company office. */
+/** Opens (or reuses) the chat between the signed-in person and a pro or a company office. Two pros have one chat, whoever
+ *  opened it (database: open_pro_chat, 0093). */
 export async function startChat(f: FormData) {
   const pro = String(f.get('pro') ?? ''), company = String(f.get('company') ?? '');
   const back = pro ? `/pro/${pro}` : `/company/${company}`;
@@ -21,12 +23,15 @@ export async function startChat(f: FormData) {
     : (await sb.from('companies').select('id').eq('slug', company).maybeSingle()).data;
   if (!target) redirect(back);
   if (target.id === me.id) redirect('/messages');
-  const col = pro ? 'pro_id' : 'company_id';
-  const { data: found } = await sb.from('conversations').select('id').eq('client_id', me.id).eq(col, target.id).is(pro ? 'company_id' : 'pro_id', null).maybeSingle();
+  if (pro) {
+    const { data: chat, error } = await sb.rpc('open_pro_chat', { p: target.id });
+    if (error || !chat) redirect(`${back}?chat=${error && closed(error.message) ? 'closed' : 'error'}`);
+    redirect(`/messages/${chat}`);
+  }
+  const { data: found } = await sb.from('conversations').select('id').eq('client_id', me.id).eq('company_id', target.id).is('pro_id', null).maybeSingle();
   if (found) redirect(`/messages/${found.id}`);
-  const { data, error } = await sb.from('conversations').insert({ client_id: me.id, [col]: target.id }).select('id').single();
+  const { data, error } = await sb.from('conversations').insert({ client_id: me.id, company_id: target.id }).select('id').single();
   if (error) redirect(`${back}?chat=error`);
-  void NIL;
   redirect(`/messages/${data.id}`);
 }
 
@@ -45,7 +50,7 @@ export async function sendMessage(f: FormData) {
   revalidatePath(`/messages/${id}`);
   const deal = (await import('@/lib/text-rules')).dealError(error?.message);
   if (deal) return { error: deal };
-  if (error) return { error: error.message.startsWith('colleague chat closed') ? 'This pro does not take messages from colleagues right now.' : error.message.startsWith('neighbor chat closed') ? 'This neighbor is no longer available for chat.' : error.message.includes('not accepting messages') ? 'This person is not accepting messages right now.' : 'Could not send. Please try again.' };
+  if (error) return { error: error.message.startsWith('colleague chat closed') ? 'This pro does not take messages from other pros right now.' : error.message.startsWith('neighbor chat closed') ? 'This neighbor is no longer available for chat.' : error.message.includes('not accepting messages') ? 'This person is not accepting messages right now.' : 'Could not send. Please try again.' };
   return {};
 }
 
@@ -98,7 +103,7 @@ export async function answerHandoff(f: FormData) {
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-/** The chat with a friend, a pro from my list (pro:slug) or a neighbor (conv:id); a pro chat is opened if there is none yet, in either direction. */
+/** The chat with a friend, a pro from my list (pro:slug) or a neighbor (conv:id); a pro chat is opened if there is none yet. */
 async function chatWith(sb: any, meId: string, to: string): Promise<string | null | { closed: true }> {
   if (to.startsWith('conv:')) {
     const { data } = await sb.from('conversations').select('id').eq('id', to.slice(5)).maybeSingle(); // only my own chats are visible
@@ -107,13 +112,9 @@ async function chatWith(sb: any, meId: string, to: string): Promise<string | nul
   if (!to.startsWith('pro:')) return null;
   const { data: p } = await sb.from('pros').select('id').eq('slug', to.slice(4)).maybeSingle();
   if (!p || p.id === meId) return null;
-  const { data: had } = await sb.from('conversations').select('id').is('company_id', null).is('peer_id', null)
-    .or(`and(client_id.eq.${meId},pro_id.eq.${p.id}),and(client_id.eq.${p.id},pro_id.eq.${meId})`).order('last_message_at', { ascending: false }).limit(1);
-  if (had?.[0]) return had[0].id;
-  const { data, error } = await sb.from('conversations').insert({ client_id: meId, pro_id: p.id }).select('id').single();
-  return error ? (closed(error.message) ? { closed: true } : null) : data.id;
+  const { data, error } = await sb.rpc('open_pro_chat', { p: p.id });
+  return error ? (closed(error.message) ? { closed: true } : null) : (data as string);
 }
-const closed = (m: string) => m.startsWith('colleague chat closed') || m.startsWith('neighbor chat closed');
 
 /** "Send to a friend": a pro's page goes into a chat with a friend, a pro from my list or a neighbor. */
 export async function sendProTo(f: FormData) {

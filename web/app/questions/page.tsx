@@ -7,6 +7,7 @@ import { CITIES } from '@/lib/areas';
 import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
 import { listQuestions } from '@/lib/community';
 import { getLang, getT, titled } from '@/lib/i18n';
+import { FORMS, nForm, nWord } from '@/lib/i18n-base';
 import { isLive } from '@/lib/supabase/config';
 import { dateLabel } from '@/lib/time';
 
@@ -66,7 +67,7 @@ export default async function Questions({ searchParams }: { searchParams: Promis
       <div className="list">
         {list.map((q) => (
           <Link key={q.id} href={`/questions/${q.id}`} className="card qrow">
-            <span className="qcount" aria-label={tr('{n} answers', { n: q.answers })}><b className="num">{q.answers}</b><small>{tr(q.answers === 1 ? 'answer' : 'answers')}</small></span>
+            <span className="qcount" aria-label={nForm(q.answers, lang, FORMS.answers)}><b className="num">{q.answers}</b><small>{nWord(q.answers, lang, FORMS.answers)}</small></span>
             <span style={{ minWidth: 0 }}>
               <b>{q.title}</b>{q.bestId && <span className="badge ok" style={{ marginLeft: 8 }}>✓ {tr('Solved')}</span>}
               <br /><span className="mu xs">{q.name} · {q.trade ? tr(TRADES[q.trade as Trade].name) + ' · ' : ''}{q.city ? q.city + ' · ' : ''}{dateLabel(q.createdAt, lang)}</span>

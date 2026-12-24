@@ -65,15 +65,6 @@ export async function setColleagueChat(f: FormData) {
   if (/^\/friends\?[\w=&]*$/.test(back)) redirect(back);
 }
 
-export async function toggleColleague(f: FormData) {
-  if (!isLive()) return;
-  const { me, sb } = await pro();
-  const id = String(f.get('id'));
-  if (f.get('on') === '1') await sb.from('pro_contacts').insert({ pro_id: me.id, colleague_id: id });
-  else await sb.from('pro_contacts').delete().eq('pro_id', me.id).eq('colleague_id', id);
-  revalidatePath('/account/work'); revalidatePath(String(f.get('path') ?? '/account/work'));
-}
-
 // Phone and calls: who sees the number, call hours, and what happens while the pro is not taking jobs.
 export async function saveContact(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };

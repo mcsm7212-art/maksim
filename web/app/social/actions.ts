@@ -51,13 +51,16 @@ export async function createPost(_p: SocialState, f: FormData): Promise<SocialSt
   const { error } = await sb.from('posts').insert({ pro_id: me.id, body, photos, tag, audience });
   if (error) return { error: error.message.startsWith('post limit') ? 'You can post up to 3 times a day.' : error.message };
   refresh('/feed', '/friends', `/pro/${me.pro.slug}`, `/${me.pro.slug}`);
-  return { ok: 'Posted.' };
+  // Until the profile is checked nobody else sees the post (the database keeps it so): say it, or the pro waits for likes.
+  return { ok: me.pro.status === 'verified' ? 'Posted.' : 'Posted. Others will see it once your profile is checked.' };
 }
 
 export async function deletePost(f: FormData) {
   const me = await signedIn('/feed'); if (!me) return;
-  await (await supabaseServer()).from('posts').delete().eq('id', String(f.get('id')));
-  refresh('/feed', me.pro ? `/pro/${me.pro.slug}` : '/feed');
+  const id = String(f.get('id'));
+  await (await supabaseServer()).from('posts').delete().eq('id', id);
+  refresh('/feed', '/friends', me.pro ? `/pro/${me.pro.slug}` : '/feed');
+  if (String(f.get('path') ?? '') === `/feed/${id}`) redirect('/feed'); // its own page is gone with it
 }
 
 export async function recommendPro(f: FormData) {
