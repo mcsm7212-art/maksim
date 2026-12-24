@@ -4,7 +4,8 @@ import { useState, useTransition } from 'react';
 import { setSave } from '@/app/social/actions';
 import { useT } from './I18n';
 
-/** ♥ Save a pro to "My pros" (also follows their posts). Small menu lets the user hide the pro instead. */
+/** ♥ Save a pro to "My pros" (their posts then show in the feed). One name everywhere: "Save" / "Saved". A small button
+ *  lets the user hide the pro instead. */
 export default function SaveButton({ proId, initial, count, compact }: { proId: string; initial: 'saved' | 'hidden' | null; count: number; compact?: boolean }) {
   const t = useT(); const path = usePathname(); const router = useRouter();
   const [status, setStatus] = useState(initial);
@@ -24,7 +25,8 @@ export default function SaveButton({ proId, initial, count, compact }: { proId: 
   return (
     <span className="chips" style={{ alignItems: 'center' }}>
       <button type="button" className={`btn sm ${status === 'saved' ? '' : 'ghost'}`} disabled={pending} aria-pressed={status === 'saved'} onClick={() => apply(status === 'saved' ? '' : 'saved')}>
-        {status === 'saved' ? '♥' : '♡'} {t(status === 'saved' ? 'Following' : 'Save & follow')}{n > 0 && !compact ? ` · ${n}` : ''}
+        {/* the heart is part of the text: "Saved" alone is the name of the list (Сохранённые), the button says Сохранено */}
+        {t(status === 'saved' ? '♥ Saved' : '♡ Save')}{n > 0 && !compact ? ` · ${n}` : ''}
       </button>
       {!compact && status !== 'saved' && <button type="button" className="btn ghost sm" disabled={pending} onClick={() => apply('hidden')} title={t('Do not show this pro in my search')}>{t('Hide')}</button>}
       {msg && <span className="err xs">{msg}</span>}

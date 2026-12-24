@@ -1,58 +1,136 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import Figure from '@/components/Figure';
+import StartHere from '@/components/StartHere';
 import { getMe } from '@/lib/auth';
 import { serviceById } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
-import { orderPhrase } from '@/lib/orders';
+import { clientBill } from '@/lib/invoices';
+import { usd } from '@/lib/money';
+import { bookAgainHref, orderPhrase } from '@/lib/orders';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { slotLabel } from '@/lib/time';
+import { pacificToday, slotLabel } from '@/lib/time';
 import { navKind } from '@/lib/mode';
 import { waitFor } from '@/lib/wait';
 
 export const generateMetadata = titled('Orders');
 export const dynamic = 'force-dynamic';
+/** The history shows this many finished orders a page; "Show older orders" opens the next page (a busy pro's history
+ *  can be thousands of jobs: each page is its own small read, below the database's 1,000-row answer limit). */
+const PAST_STEP = 60;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export default async function Orders() {
+export default async function Orders({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Orders')}</h1><p className="mu">{tr('Demo mode: nothing was saved. Connect the database to accept real sign-ups.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/orders');
   const sb = await supabaseServer();
   await sb.rpc('auto_confirm_done');
-  const COLS = 'id, client_id, pro_id, service_id, status, starts_at, price_estimate, client_confirmed_at, created_at, pro:pros!bookings_pro_id_fkey(display_name), company:companies(name), quote:quotes!bookings_quote_fk(title)';
-  // Open orders always load in full (an old open job never drops off behind a long history); the history shows the latest.
-  const [{ data: open }, { data: past }] = await Promise.all([
-    sb.from('bookings').select(COLS).or('status.not.in.(cancelled,done),and(status.eq.done,client_confirmed_at.is.null)').order('created_at', { ascending: false }).limit(500),
-    sb.from('bookings').select(COLS).or('status.eq.cancelled,and(status.eq.done,client_confirmed_at.not.is.null)').order('created_at', { ascending: false }).limit(60),
+  const page = Math.min(1000, Math.max(0, Math.floor(Number((await searchParams).page) || 0)));
+  const from = page * PAST_STEP;
+  const COLS = 'id, client_id, pro_id, company_id, service_id, status, starts_at, price_estimate, client_confirmed_at, created_at, pro:pros!bookings_pro_id_fkey(display_name, slug, photo_url, accent), company:companies(name, slug), quote:quotes!bookings_quote_fk(title)';
+  // Open orders always load in full (an old open job never drops off behind a long history); the history shows the latest,
+  // and older ones a tap away (one more row tells whether there are more).
+  const openAll = async () => {
+    const out: any[] = [];
+    for (let a = 0; a < 20000; a += 1000) {
+      const { data, error } = await sb.from('bookings').select(COLS).or('status.not.in.(cancelled,done),and(status.eq.done,client_confirmed_at.is.null)').order('created_at', { ascending: false }).order('id').range(a, a + 999);
+      if (error) return { list: out, failed: true };
+      out.push(...(data ?? [])); if ((data ?? []).length < 1000) break;
+    }
+    return { list: out, failed: false };
+  };
+  const [openRes, { data: past, error: pastErr }] = await Promise.all([
+    page === 0 ? openAll() : Promise.resolve({ list: [] as any[], failed: false }),
+    sb.from('bookings').select(COLS).or('status.eq.cancelled,and(status.eq.done,client_confirmed_at.not.is.null)').order('created_at', { ascending: false }).order('id').range(from, from + PAST_STEP),
   ]);
-  const rows = [...(open ?? []), ...(past ?? [])] as any[];
+  const morePast = (past ?? []).length > PAST_STEP;
+  const rows = [...openRes.list, ...(past ?? []).slice(0, PAST_STEP)] as any[];
+  // The bills the client got for the orders on this page (sent or paid; a draft is the pro's own) and the ones they rated:
+  // the next step of each card. Read for these orders only, a hundred at a time, so no long history crowds them out.
+  const mine = rows.filter((b) => b.client_id === me.id).map((b) => b.id as string);
+  const parts: string[][] = []; for (let i = 0; i < mine.length; i += 100) parts.push(mine.slice(i, i + 100));
+  const got = await Promise.all(parts.map((ids) => Promise.all([
+    sb.from('invoices').select('id, booking_id, number, status, total, issued_at, due_days, client_paid_at, created_at').eq('client_id', me.id).in('status', ['sent', 'paid']).in('booking_id', ids).order('created_at'),
+    sb.from('reviews').select('booking_id').eq('client_id', me.id).in('booking_id', ids),
+  ])));
+  const invs = got.flatMap(([v]) => v.data ?? []); const revs = got.flatMap(([, r]) => r.data ?? []);
+  const failed = openRes.failed || Boolean(pastErr) || got.some(([v, r]) => Boolean(v.error || r.error));
+  const today = pacificToday();
+  const billsOf = (id: string) => (invs ?? []).filter((v: any) => v.booking_id === id);
+  const rated = new Set((revs ?? []).map((r: any) => r.booking_id as string));
+  const roleOf = (b: any) => (b.client_id === me.id ? 'client' : 'pro') as 'client' | 'pro';
   const groups = [
     // what waits for me, the longest wait first
-    { title: 'Needs your action', list: rows.filter((b) => orderPhrase(b, b.client_id === me.id ? 'client' : 'pro').tone === 'act').sort((a, b) => a.created_at.localeCompare(b.created_at)) },
-    { title: 'In progress', list: rows.filter((b) => ['wait', 'ok'].includes(orderPhrase(b, b.client_id === me.id ? 'client' : 'pro').tone) && !(b.status === 'done' && b.client_confirmed_at)) },
-    { title: 'Finished', list: rows.filter((b) => b.status === 'cancelled' || (b.status === 'done' && b.client_confirmed_at)) },
+    { key: 'act', title: 'Needs your action', list: rows.filter((b) => orderPhrase(b, roleOf(b)).tone === 'act').sort((a, b) => a.created_at.localeCompare(b.created_at)) },
+    { key: 'now', title: 'In progress', list: rows.filter((b) => ['wait', 'ok'].includes(orderPhrase(b, roleOf(b)).tone) && !(b.status === 'done' && b.client_confirmed_at)) },
+    { key: 'done', title: 'Finished', list: rows.filter((b) => b.status === 'done' && b.client_confirmed_at) },
   ];
+  const cancelled = rows.filter((b) => b.status === 'cancelled');
+  // The client's one next step on a card, as a button: confirm the job, pay the bill, rate the work, or book again.
+  const nextStep = (b: any): { href: string; label: string } | null => {
+    if (b.status === 'needs_time') return { href: `/orders/${b.id}`, label: 'Pick a time' };
+    if (b.status === 'done' && !b.client_confirmed_at) return { href: `/orders/${b.id}#rate`, label: '✓ Confirm the job' };
+    const unpaid = billsOf(b.id).find((v: any) => v.status === 'sent' && !v.client_paid_at);
+    if (unpaid) return { href: `/invoice/${unpaid.id}`, label: 'Pay the bill' };
+    if (b.status !== 'done') return null;
+    if (b.pro && !rated.has(b.id)) return { href: `/orders/${b.id}#rate`, label: '★ Rate the work' };
+    const again = bookAgainHref(b);
+    return again ? { href: again, label: 'Book again' } : null;
+  };
+  const card = (b: any, off = false) => {
+    const role = roleOf(b); const ph = orderPhrase(b, role);
+    const who = b.pro?.display_name ?? b.company?.name ?? '';
+    const bills = role === 'client' ? billsOf(b.id) : [];
+    const step = role === 'client' && !off ? nextStep(b) : null;
+    // every finished job of the client can be booked again from its card, also while it still waits for a rating or a payment
+    const again = role === 'client' && b.status === 'done' && step?.label !== 'Book again' ? bookAgainHref(b) : null;
+    return (
+      <div key={b.id} className={`card bk ocard${role === 'client' ? ' has-ava' : ''}`}>
+        {role === 'client' && <span className="ocard-ava" aria-hidden><Figure name={who || '?'} accent={b.pro?.accent ?? '#B57A50'} photo={b.pro?.photo_url ?? null} /></span>}
+        <span style={{ minWidth: 0 }}><span className={`ostatus ${ph.tone}`} style={{ fontSize: 14 }}>{tr(ph.text)}</span><br />
+          <Link href={`/orders/${b.id}`} className="ocard-link"><b>{b.quote?.title || svcName(serviceById(b.service_id ?? ''), lang) || tr('Estimate visit')}</b></Link>
+          <span className="mu sm"> · {role === 'client' ? who : tr('Client')}{b.starts_at ? ` · ${slotLabel(b.starts_at, tr).join(' ')}` : ''}</span>
+          {bills.map((v: any) => { const st = clientBill(v, today, lang, tr); return <span key={v.id} className="obill sm">🧾 {tr('Bill')} <span className="num">{usd(Number(v.total))}</span> <span className={`badge ${st.tone}`}>{st.tone === 'e' ? '⚠ ' : ''}{st.text}</span></span>; })}
+          {role === 'pro' && b.status === 'requested' && <><br /><span className="wait-badge xs">⏰ {tr('waiting {t}', { t: waitFor(b.created_at, tr) })}</span> <span className="mu xs">· {tr('sent only to you · free')}</span></>}</span>
+        {((b.price_estimate != null && !off) || step) && <span className="ocard-end">
+          {b.price_estimate != null && !off && <b className="num" style={{ fontSize: 22 }}>${Number(b.price_estimate).toLocaleString('en-US')}</b>}
+          {(step || again) && <span className="ocard-btns">
+            {step && <Link className={`btn sm${step.label === 'Book again' ? ' ghost' : ''}`} href={step.href}>{tr(step.label)}</Link>}
+            {again && <Link className="btn ghost sm" href={again}>{tr('Book again')}</Link>}</span>}
+        </span>}
+      </div>);
+  };
+  const client = (await navKind(me)) !== 'pro';
+  const hasBills = (invs ?? []).length > 0;
+  const homeJobs = rows.some((b) => b.client_id === me.id && b.status === 'done');
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow">{tr('What was agreed, when, and what is next')}</div>
       {/* a working pro reaches this page from the "Requests" tab: the page says the same */}
-      <h1 className="pt">{tr((await navKind(me)) === 'pro' ? 'Requests' : 'Orders')}</h1>
-      {rows.some((b) => b.client_id === me.id && b.status === 'done') && <p className="sm" style={{ margin: '-6px 0 14px' }}><Link href="/my-home">🏠 {tr('My home')}</Link> <span className="mu xs">· {tr('finished jobs, installed parts and warranties')}</span></p>}
-      {!rows.length && <div className="card empty">{tr('No orders yet.')} <Link href="/search">{tr('Find a pro')}</Link></div>}
+      <h1 className="pt">{tr(client ? 'Orders' : 'Requests')}</h1>
+      {(homeJobs || hasBills) && <p className="sm orders-links">
+        {homeJobs && <span><Link href="/my-home">🏠 {tr('My home')}</Link> <span className="mu xs">· {tr('finished jobs, installed parts and warranties')}</span></span>}
+        {hasBills && <span><Link href="/account/bills">🧾 {tr('My bills')}</Link> <span className="mu xs">· {tr('what is due and what is paid')}</span></span>}</p>}
+      {failed && <p className="err sm" role="alert">{tr('Some orders could not be loaded. Reload the page.')}</p>}
+      {!rows.length && page > 0 && !failed && <div className="card empty">{tr('No older orders.')} <Link href="/orders">{tr('Orders')}</Link></div>}
+      {!rows.length && page === 0 && !failed && (client
+        ? <StartHere tr={tr} what="Your orders will appear here: each visit with its time, price, steps and bill. Start by finding a pro for your job." />
+        : <div className="card empty">{tr('No orders yet.')} <Link href="/search">{tr('Find a pro')}</Link></div>)}
       {groups.map((g) => g.list.length > 0 && (
-        <div key={g.title} style={{ marginBottom: 20 }}>
+        <div key={g.key} style={{ marginBottom: 20 }}>
           <h2 className="h3">{tr(g.title)} <span className="mu sm">({g.list.length})</span></h2>
-          <div className="list">{g.list.map((b) => { const role = b.client_id === me.id ? 'client' : 'pro'; const ph = orderPhrase(b, role); return (
-            <Link key={b.id} href={`/orders/${b.id}`} className="card bk" style={{ textDecoration: 'none' }}>
-              <span style={{ minWidth: 0 }}><span className={`ostatus ${ph.tone}`} style={{ fontSize: 14 }}>{tr(ph.text)}</span><br />
-                <b>{b.quote?.title || svcName(serviceById(b.service_id ?? ''), lang) || tr('Estimate visit')}</b>
-                <span className="mu sm"> · {role === 'client' ? (b.pro?.display_name ?? b.company?.name ?? '') : tr('Client')}{b.starts_at ? ` · ${slotLabel(b.starts_at, tr).join(' ')}` : ''}</span>
-                {role === 'pro' && b.status === 'requested' && <><br /><span className="wait-badge xs">⏰ {tr('waiting {t}', { t: waitFor(b.created_at, tr) })}</span> <span className="mu xs">· {tr('sent only to you · free')}</span></>}</span>
-              {b.price_estimate != null && <b className="num" style={{ fontSize: 22 }}>${Number(b.price_estimate).toLocaleString('en-US')}</b>}
-            </Link>); })}</div>
+          <div className="list">{g.list.map((b) => card(b))}</div>
         </div>))}
+      {/* cancelled orders stay apart from the finished work, folded, without a big price */}
+      {cancelled.length > 0 && <details className="ogroup-off" style={{ marginBottom: 20 }}>
+        <summary><h2 className="h3">{tr('Cancelled')} <span className="mu sm">({cancelled.length})</span></h2></summary>
+        <div className="list">{cancelled.map((b) => card(b, true))}</div>
+      </details>}
+      {(morePast || page > 0) && <p className="chips">{page > 0 && <Link className="btn ghost sm" href={page === 1 ? '/orders' : `/orders?page=${page - 1}`}>← {tr('Newer orders')}</Link>}
+        {morePast && <Link className="btn ghost sm" href={`/orders?page=${page + 1}`}>{tr('Show older orders')} →</Link>}</p>}
     </div></section>
   );
 }

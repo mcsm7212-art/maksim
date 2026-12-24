@@ -194,16 +194,19 @@ export async function reschedule(_p: S, f: FormData): Promise<S> {
 export async function setWarranty(_p: unknown, f: FormData): Promise<{ error?: string; ok?: string }> {
   const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`);
   const { error } = await sb.rpc('set_warranty', { b_id: id, days: Math.max(0, Math.min(3650, Math.round(Number(str(f, 'days')) || 0))) });
-  if (error) return { error: 'Could not save. Check the connection and try again.' };
+  if (error) return { error: /only be extended/.test(error.message) ? 'The client confirmed the job: the warranty can now only be made longer.' : 'Could not save. Check the connection and try again.' };
   revalidatePath(`/orders/${id}`); revalidatePath('/my-home');
   return { ok: 'Saved.' };
 }
 
-export async function confirmDone(f: FormData) {
+export async function confirmDone(_p: S, f: FormData): Promise<S> {
   const id = str(f, 'id');
   const { sb } = await who(`/orders/${id}`);
-  await sb.rpc('confirm_done', { b_id: id });
-  revalidatePath(`/orders/${id}`); revalidatePath('/orders'); revalidatePath('/account');
+  // A confirmation that did not go through says so (it used to refresh the page without a word: Codex Part 9 review).
+  const { error } = await sb.rpc('confirm_done', { b_id: id });
+  if (error) return { error: 'The job was not confirmed. Check the connection and try again.' };
+  revalidatePath(`/orders/${id}`); revalidatePath('/orders'); revalidatePath('/account'); revalidatePath('/my-home');
+  return { ok: 'ok' };
 }
 
 export async function reportProblem(_p: S, f: FormData): Promise<S> {

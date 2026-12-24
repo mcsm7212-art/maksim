@@ -4,19 +4,18 @@ import { notFound, redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { serviceById } from '@/lib/catalog';
 import { getLang, getT } from '@/lib/i18n';
-import { makeT, svcName } from '@/lib/i18n-core';
+import { makeT } from '@/lib/i18n-core';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { dateLabel, dayWords, inlineSlot, momentDayWords } from '@/lib/time';
+import { dateLabel, dayWords, inlineSlot, momentDayWords, pacificToday } from '@/lib/time';
 import { claimsLicense, cslbNo } from '@/lib/claims';
-import { dueDay, KIND_LABEL, lineCents, PAID_HOW, reminderPlan, type InvKind } from '@/lib/invoices';
+import { billJob, clientBill, dueDay, invoiceStatus, invoiceWords, KIND_LABEL, lineCents, overdueDays, PAID_HOW, reminderPlan, type InvKind } from '@/lib/invoices';
 import { usd } from '@/lib/money';
 import PrintButton from '@/components/PrintButton';
 import ConfirmStep from '@/components/ConfirmStep';
 import { clientPaid, markPaid, remindNow, sendInvoice, setAutoRemind, voidInvoice } from '../actions';
 
 export async function generateMetadata() { return { title: makeT(await getLang())('Invoice') }; }
-const STATUS_COLOR: Record<string, string> = { draft: 'n', sent: 'p', paid: 'ok', void: 'e' };
 const ERR: Record<string, string> = {
   license: 'This brings the job to $1,000 or more in invoices (or the job needs a permit). In California that needs a CSLB contractor license, so it cannot be billed without one.',
   stale: 'This invoice changed in the meantime. The page shows it as it is now.',
@@ -77,11 +76,20 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const from: string = sent?.from ?? i.company?.name ?? biz ?? i.pro?.display_name ?? 'NovaFides pro';
   // (a company invoice names its technician also when the client can no longer see the company: Codex Part 6 review 15)
   const techName: string | null = sent ? (sent.tech ?? null) : (tech?.display_name ?? null);
-  const job: string = sent?.job || (acc as any)?.title || svcName(serviceById(b.service_id ?? ''), lang) || tr('Service visit');
+  // the catalog name of the service is shown in the reader's language; a quote's title stays as the pro wrote it
+  const jobName = billJob(sent?.job || (acc as any)?.title || null, serviceById(b.service_id ?? ''), lang);
+  const job: string = jobName.text || tr('Service visit');
   const billTo: string | null = sent ? (sent.bill ?? null) : (i.client?.full_name ?? null);
   const address: string | null = sent ? (sent.address ?? null) : (b.address ?? null);
   const visit: string | null = sent ? (sent.visit ?? null) : (b.starts_at ?? null);
   const due = i.status === 'sent' || i.status === 'paid' ? dueDay(i.issued_at, i.due_days) : null;
+  // The status in words for the one reading it: "Overdue by 3 days" when it is (it said "Awaiting payment" for every sent
+  // bill), "You said you paid" for a client who pressed I've paid.
+  const today = pacificToday();
+  const st = isClient ? clientBill(i, today, lang, tr) : { text: invoiceWords(i, today, lang, tr), tone: invoiceStatus(i, today).tone };
+  const late = overdueDays(i, today);
+  // "Tax (0% on materials)" only says something when there are materials or a tax
+  const showTax = (i.items as any[]).some((l) => l.kind === 'material') || Number(i.tax) !== 0;
   // The job's agreed price (from its accepted quote) against what the job is billed: this bill and the other sent ones.
   const agreed = b.quote_id && b.price_estimate != null ? Math.round(Number(b.price_estimate) * 100) : null;
   const billed = (jobInvs ?? []).filter((x: any) => x.id === i.id ? i.status !== 'void' : x.status === 'sent' || x.status === 'paid')
@@ -108,7 +116,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
           <div>
             <h1 style={{ margin: 0, fontSize: 26 }}>{tr('Invoice')} {i.number}</h1>
-            <span className={`badge ${STATUS_COLOR[i.status]}`}>{tr(i.status === 'draft' ? 'Draft' : i.status === 'sent' ? 'Awaiting payment' : i.status === 'paid' ? 'Paid' : 'Void')}</span>
+            <span className={`badge ${st.tone}`}>{st.tone === 'e' && i.status === 'sent' ? '⚠ ' : ''}{st.text}</span>
           </div>
           <div className="sm" style={{ textAlign: 'right' }}>
             <b>{from}</b>{i.company_id && techName && <><br />{tr('Technician')}: {techName}</>}{biz && techName && <><br />{techName}</>}
@@ -124,8 +132,8 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
           {i.status === 'void' ? <><b className="invbig">{tr('No payment is due')}</b><span className="mu sm">{tr('This invoice was cancelled.')}</span></>
             : i.status === 'paid' ? <><b className="invbig">{usd(Number(i.total))}</b><span className="sm">{tr('Paid')}{i.paid_at ? ` · ${momentDayWords(i.paid_at, lang)}` : ''}</span></>
             : <><span className="mu sm">{tr(i.status === 'draft' ? 'Total' : 'Amount due')}</span><b className="invbig">{usd(Number(i.total))}</b>
-                {i.status === 'sent' && <span className="sm">{due ? tr('Due {d}', { d: dayWords(due, lang) }) : tr('Due when you get it')}</span>}</>}
-          <span className="sm"><span className="mu">{tr('Job')}:</span> <Link href={`/orders/${i.booking_id}`} lang="en">{job}</Link>{visit ? <> · {tr('Visit')}: {dateLabel(visit, lang)}</> : null}</span>
+                {i.status === 'sent' && <span className="sm">{due ? tr('Due {d}', { d: dayWords(due, lang) }) : tr('Due when you get it')}{late > 0 && <b className="err" style={{ fontSize: "inherit" }}> · {st.text}</b>}</span>}</>}
+          <span className="sm"><span className="mu">{tr('Job')}:</span> <Link href={`/orders/${i.booking_id}`} lang={jobName.en || !jobName.text ? 'en' : undefined}>{job}</Link>{visit ? <> · {tr('Visit')}: {dateLabel(visit, lang)}</> : null}</span>
         </div>
         <div className="sm"><span className="mu">{tr('Bill to')}:</span> <b>{billTo || tr('Client')}</b>{address ? ` · ${address}` : ''}</div>
         <div className="invtable" tabIndex={0} role="region" aria-label={tr('Invoice lines')}>
@@ -144,7 +152,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
         </div>
         <div className="brk" style={{ maxWidth: 320, marginLeft: 'auto', width: '100%' }}>
           <div><span>{tr('Subtotal')}</span><b>{usd(Number(i.subtotal))}</b></div>
-          <div><span>{tr('Tax')} ({Number(i.tax_rate)}% {tr('on materials')})</span><b>{usd(Number(i.tax))}</b></div>
+          {showTax && <div><span>{tr('Tax')} ({Number(i.tax_rate)}% {tr('on materials')})</span><b>{usd(Number(i.tax))}</b></div>}
           <div style={{ fontSize: 18 }}><span><b>{tr('Total')}</b></span><b>{usd(Number(i.total))}</b></div>
         </div>
         {agreed != null && over != null && (over > 0

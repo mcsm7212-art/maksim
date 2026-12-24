@@ -23,7 +23,8 @@ export default async function InvoicesPage() {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1>{tr('My invoices')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/account/invoices');
-  if (!me.pro) redirect('/account');
+  // a client's own bills have their own page (My bills)
+  if (!me.pro) redirect(me.role === 'client' ? '/account/bills' : '/account');
   const sb = await supabaseServer();
   // The unpaid invoices oldest first (an old debt never drops off the list), the drafts and the latest paid or voided
   // ones on their own; what is owed and paid lately is summed in the database, whatever the lists show (Codex Part 7

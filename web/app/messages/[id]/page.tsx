@@ -114,7 +114,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     <section className="sec pad chat-page"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/messages">{tr('Messages')}</Link></div>
       <h1 className="pt" style={{ marginBottom: 4 }}>{other}</h1>
-      {target && <p className="sm" style={{ marginTop: 0 }}><Link href={target.page}>{tr('Profile')}</Link> · <Link href={`/book?${target.book}`}>{tr('Book')}</Link></p>}
+      {target && <p className="sm chat-peer" style={{ marginTop: 0 }}><Link href={target.page}>{tr('Profile')}</Link> · <Link href={`/book?${target.book}`}>{tr('Book')}</Link></p>}
       {cc.peer_id && <p className="mu xs" style={{ marginTop: 0 }}>{tr('Neighbor chat.')} <Link href="/neighbors">{tr('Neighbors')}</Link></p>}
       {otherId && <details className="notes-box chat-safety" id="report" open={spx.report === 'scam'}>
         <summary className="xs mu">⋯ {tr('Block or report')}</summary>

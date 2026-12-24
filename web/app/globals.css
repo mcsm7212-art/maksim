@@ -279,8 +279,8 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu
 .cmono{width:74px;height:74px;border-radius:18px;display:grid;place-items:center;font-family:var(--fd);font-weight:800;font-size:28px;background:var(--acc);color:#fff}
 /* booking */
 .step{padding:18px;display:flex;flex-direction:column;gap:12px}
-.step h3{margin:0;font-size:17px;display:flex;gap:10px;align-items:center}
-.step h3 i{font-style:normal;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#22170F;color:var(--cu-l);font-size:13px}
+.step :is(h2,h3){margin:0;font-size:17px;display:flex;gap:10px;align-items:center}
+.step :is(h2,h3) i{font-style:normal;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#22170F;color:var(--cu-l);font-size:13px}
 .brk div{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:14.5px}
 .brk div b{font-variant-numeric:tabular-nums}
 /* map */
@@ -538,7 +538,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 [data-theme="light"] .figmaker-stage{background:#EFE9E1}
 .themebtn{border:0;background:none;cursor:pointer}
 [data-theme="light"] :is(.chip[aria-pressed="true"],.chip[aria-current="true"],.chip[aria-current="page"],.chip.is-on){background:#FBEBDD;color:#1A1714;border-color:#C08A62}
-[data-theme="light"] .trade .ic,[data-theme="light"] .step h3 i{background:#F6E6D6;color:#9A5A2E}
+[data-theme="light"] .trade .ic,[data-theme="light"] .step :is(h2,h3) i{background:#F6E6D6;color:#9A5A2E}
 [data-theme="light"] .urg-ic{background:#F6E6D6;color:#9A5A2E}
 [data-theme="light"] .pal button[aria-pressed="true"]{border-color:#1A1714}
 /* comments */
@@ -588,6 +588,8 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .qtable td{padding:5px 4px;border-bottom:1px solid var(--line);vertical-align:top}
 .qtable .r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .qtable .tot td{border-bottom:0;font-weight:700;font-size:16px}
+.qtable .qk2{display:none}
+@media (max-width:480px){.qtable .qk{display:none}.qtable .qk2{display:block;margin-top:1px}}
 .qline{display:grid;grid-template-columns:130px minmax(0,1fr) 100px 24px;gap:6px;align-items:center}
 .qline .inp{padding:7px 9px}
 /* quotes (part 6): the total first, what changed since the last version, a one-step confirm for Accept and Decline */
@@ -1628,7 +1630,7 @@ form[data-guest-wait] button:not([type=button]){display:none}
   summary:not(.btn){padding-block:6px}
   /* Inspector run 6: names on project cards, colleague cards and saved-pro cards (18-19 px tall), the radio label
      for own call hours, and the 28-30 px chips and links that were just above the minimum. */
-  .proj-head a,.coll span>a,.bk span>a:not([style]){display:inline-block;padding:7px 0;margin:-7px 0}
+  .proj-head a,.coll span>a,.bk span>a:not([style]):not(.btn){display:inline-block;padding:7px 0;margin:-7px 0}
   label:not([class]):has(>input[type=radio]){padding-block:6px}
   a.lic-tag{padding-block:7px}
   a.lic-tag.xs{padding-block:9px}
@@ -2351,3 +2353,87 @@ details.rights[open]>summary::after{content:'▴'}
 .qrcard-url{font-weight:600;margin-top:6px}
 @media (max-width:480px){.qrcard{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center}.qrcard-t{align-items:center}.qrcard .qr{width:220px;height:220px}}
 @media print{body:has(.qrcard-page) :is(.bar,footer,.bnav){display:none!important}.qrcard{border:1px solid #000;background:#fff;box-shadow:none;break-inside:avoid}.qrcard *{color:#000!important}}
+
+/* Part 9: the client's pages. Order cards: the title is the card's link (it covers the card), the next step and the bill
+   are buttons of their own on top of it; the pro's photo leads a client's card. */
+.ocard{position:relative}
+.ocard.has-ava{grid-template-columns:44px minmax(0,1fr) auto}
+.ocard-ava{width:44px;height:50px;border-radius:12px;overflow:hidden;align-self:start;display:block}
+.ocard-link{color:inherit;text-decoration:none}
+.ocard-link::after{content:'';position:absolute;inset:0;border-radius:inherit}
+.ocard-link:focus-visible{outline:none}
+.ocard:has(.ocard-link:focus-visible){outline:2px solid var(--cu);outline-offset:2px}
+.ocard-end{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.ocard .ocard-end a{position:relative;z-index:1}
+.ocard-btns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.obill{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+@media (max-width:620px){.ocard.has-ava{grid-template-columns:44px minmax(0,1fr)}.ocard-end{grid-column:1/-1;flex-direction:row;justify-content:space-between;align-items:center}}
+@media (hover:hover) and (pointer:fine){.card.ocard:hover{border-color:rgba(192,138,98,.6)}}
+.orders-links{display:flex;flex-wrap:wrap;gap:4px 18px;margin:-6px 0 14px}
+.orders-links a{display:inline-block;padding:4px 0}
+.ogroup-off>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;min-height:44px}
+.ogroup-off>summary::-webkit-details-marker{display:none}
+.ogroup-off>summary::before{content:'▸';color:var(--mu)}
+.ogroup-off[open]>summary::before{content:'▾'}
+.ogroup-off>summary h2{margin:0}
+/* the order page: the pro as a small card, the date under each step that is done, what was installed */
+.opro{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 14px;margin:10px 0 8px}
+.opro-ava{width:52px;height:60px;border-radius:12px;overflow:hidden;display:block}
+.opro-t{display:flex;flex-direction:column;gap:2px;min-width:0}
+.opro-t>a{display:inline-block;padding:3px 0;align-self:flex-start}
+.opro-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+@media (max-width:480px){.opro{grid-template-columns:52px minmax(0,1fr)}.opro-save{grid-column:1/-1}}
+ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu);margin-top:2px}
+.parts-list{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+/* an empty page of a new client: what appears here, the first step, three common jobs */
+.start-here{padding:22px;display:flex;flex-direction:column;align-items:flex-start;gap:12px;color:var(--mu)}
+.start-here>p{margin:0;max-width:60ch;color:var(--ink)}
+.start-here .chips{align-items:center}
+/* the home page of a returning client: the pros of their finished jobs, each with "Book again" */
+.mypros-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 14px}
+.mypro{display:inline-flex;align-items:center;gap:8px;padding:4px 6px 4px 4px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.mypro-ava{width:34px;height:38px;border-radius:10px;overflow:hidden;display:block;flex:none}
+.mypro-n{font-weight:600;color:var(--ink);padding:6px 0}
+.mypro-all{padding:6px 0}
+/* the client's chat list: whom they write to, and a quote that waits for their answer */
+.card.bk.chat-row{grid-template-columns:44px minmax(0,1fr) auto}
+.chat-ava{width:44px;height:50px;border-radius:12px;overflow:hidden;display:block;align-self:start}
+@media (max-width:620px){.card.bk.chat-row{grid-template-columns:44px minmax(0,1fr) auto}}
+.qwait{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:99px;border:1px solid color-mix(in srgb,var(--cu-l) 45%,var(--line));color:var(--cu-l);font-weight:600}
+/* My home: the warranty (readable in both themes), the job's bills, "More" for the rarer actions */
+.war-on{color:var(--ok)}
+.war-soon{color:#F6CF8F;font-weight:600}
+[data-theme="light"] .war-soon,:is(.themed.light,[data-theme="light"] .themed) .war-soon{color:#8A5000}
+.homejob-bills .chip{display:inline-flex;align-items:center;gap:4px;white-space:normal}
+.more-acts{display:inline-block}
+.more-acts>summary{list-style:none;cursor:pointer}
+.more-acts>summary::-webkit-details-marker{display:none}
+.more-acts[open]>summary{margin-bottom:8px}
+.more-acts>.chips{flex-basis:100%}
+.more-acts[open]{display:block;flex-basis:100%}
+/* the client's profile hub: each place in one tap, with what waits there */
+.hub{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin:0 0 16px}
+.hub-i{display:flex;gap:12px;align-items:center;padding:14px;text-decoration:none;color:var(--ink);min-height:64px}
+.hub-i.hot{border-color:color-mix(in srgb,var(--cu-l) 55%,var(--line))}
+.hub-ic{font-size:22px;width:32px;text-align:center;flex:none}
+.hub-n{font-size:12.5px;color:var(--cu-l);font-weight:600}
+/* the admin's view of a reported job's chat */
+.admin-chat>summary{cursor:pointer}
+.admin-chat-list{margin:8px 0 0;padding-left:18px;max-height:320px;overflow:auto;display:flex;flex-direction:column;gap:4px}
+.admin-chat-list .who-client{color:var(--ink)}
+/* closing an account: the two steps */
+.del-acct{display:flex;flex-direction:column;gap:12px}
+.del-step{display:flex;flex-direction:column;gap:8px;align-items:flex-start;padding:12px;border:1px solid rgba(229,96,77,.45);border-radius:12px}
+.del-sure{display:flex;gap:8px;align-items:flex-start}
+.btn.danger{background:transparent;color:#FFB4A6;border:1px solid rgba(229,96,77,.7)}
+.btn.danger:not(:disabled):hover{background:rgba(229,96,77,.12)}
+[data-theme="light"] .btn.danger{color:#A4231A}
+.opro.opro-wait{grid-template-columns:minmax(0,1fr)}
+/* Part 9 (audit H2): small links get at least 24 px to tap */
+.chat-peer a{display:inline-block;padding:4px 2px}
+.mypro-n{min-width:24px;text-align:center}
+.urg-gas a{display:inline-block;min-width:24px;text-align:center}
+.disclaimer a{display:inline-block;padding:4px 0}
+
+.more-acts[open]{flex-basis:100%}
+.more-acts form{margin-top:8px}

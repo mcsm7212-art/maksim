@@ -93,6 +93,28 @@ export function momentDayWords(iso: string, lang: string = 'en'): string {
   const d = new Date(iso); if (Number.isNaN(d.getTime())) return '';
   return new Intl.DateTimeFormat(LOC(lang), { year: 'numeric', month: 'long', day: 'numeric', timeZone: TZ }).format(d);
 }
+/** A day N months after a YYYY-MM-DD day, kept inside the month: January 31 + 1 month is February 28 (or 29), not March 3. */
+export function addMonths(ymd: string, n: number): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const first = new Date(Date.UTC(y, m - 1 + n, 1));
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  return `${first.getUTCFullYear()}-${String(first.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
+}
+/** When a chat last moved, as people say it: "now", "5 min. ago", "3 hr. ago", "yesterday", a weekday within the week,
+ *  then the date (Bay Area days, the reader's language). */
+export function chatWhen(iso: string, lang: string = 'en', now: Date = new Date()): string {
+  const d = new Date(iso); if (Number.isNaN(d.getTime())) return '';
+  const mins = Math.floor((now.getTime() - d.getTime()) / 60000);
+  const rtf = new Intl.RelativeTimeFormat(LOC(lang), { numeric: 'auto', style: 'short' });
+  if (mins < 1) return rtf.format(0, 'second');
+  if (mins < 60) return rtf.format(-mins, 'minute');
+  const today = pacificToday(now); const day = pacificToday(d);
+  if (day === today) return rtf.format(-Math.floor(mins / 60), 'hour');
+  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 864e5);
+  if (days === 1) return rtf.format(-1, 'day');
+  if (days > 1 && days < 7) return new Intl.DateTimeFormat(LOC(lang), { weekday: 'long', timeZone: TZ }).format(d);
+  return dateLabel(iso, lang);
+}
 /** Today in the Bay Area with its weekday, for the pro's Today heading: "Monday, December 21", "lunes, 21 de diciembre",
  *  "понедельник, 21 декабря". */
 export function todayWords(lang: string = 'en', now: Date = new Date()): string {

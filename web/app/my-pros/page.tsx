@@ -15,11 +15,13 @@ import { clientArea, listPros } from '@/lib/data';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
+import { bookAgainHref } from '@/lib/orders';
 
 export const generateMetadata = titled('My pros');
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = { id: string; slug: string; name: string; trade: Trade; photo: string | null; accent: string; area: string; status: 'saved' | 'hidden' | null;
-  lastJob?: { service: string | null; date: string; serviceId: string | null; tier: string } ; jobs: number };
+  // the last finished job, and where "Book again" sends it: through the company office when a company did the job
+  lastJob?: { id: string; service: string | null; date: string; serviceId: string | null; tier: string; again: string | null } ; jobs: number };
 
 export default async function MyPros() {
   const tr = await getT(); const lang = await getLang();
@@ -29,7 +31,7 @@ export default async function MyPros() {
   const sb = await supabaseServer();
   const saves = await mySaves();
   const [{ data: bookings }, { data: savedPros }] = await Promise.all([
-    sb.from('bookings').select('id, status, created_at, starts_at, service_id, tier, pro:pros!bookings_pro_id_fkey(id, slug, display_name, trade, photo_url, accent, area, license_status, license_no, company:companies(status, license_no))').eq('client_id', me.id).not('pro_id', 'is', null).order('created_at', { ascending: false }).limit(200),
+    sb.from('bookings').select('id, status, created_at, starts_at, service_id, tier, company_id, company:companies(slug), pro:pros!bookings_pro_id_fkey(id, slug, display_name, trade, photo_url, accent, area, license_status, license_no, company:companies(status, license_no))').eq('client_id', me.id).not('pro_id', 'is', null).order('created_at', { ascending: false }).limit(200),
     saves.size ? sb.from('pros').select('id, slug, display_name, trade, photo_url, accent, area, license_status, license_no, company:companies(status, license_no)').in('id', [...saves.keys()]) : Promise.resolve({ data: [] as any[] }),
   ]);
   const rows = new Map<string, Row>();
@@ -38,7 +40,9 @@ export default async function MyPros() {
   for (const b of (bookings ?? []) as any[]) {
     add(b.pro); const r = rows.get(b.pro?.id); if (!r) continue;
     if (b.status === 'done') r.jobs++;
-    if (!r.lastJob) r.lastJob = { service: svcName(serviceById(b.service_id ?? ''), lang) || null, date: b.starts_at ?? b.created_at, serviceId: b.service_id, tier: b.tier };
+    // "Last job" is the last finished one (a cancelled or open request is not a job done together)
+    if (!r.lastJob && b.status === 'done') r.lastJob = { id: b.id, service: svcName(serviceById(b.service_id ?? ''), lang) || null, date: b.starts_at ?? b.created_at, serviceId: b.service_id, tier: b.tier,
+      again: bookAgainHref({ id: b.id, service_id: b.service_id, company_id: b.company_id, pro: { slug: b.pro?.slug }, company: b.company }) };
   }
   const shareToken = ((await sb.from('pro_lists').select('token').eq('user_id', me.id).maybeSingle()).data?.token as string | undefined) ?? null;
   const all = [...rows.values()];
@@ -54,10 +58,12 @@ export default async function MyPros() {
         <Link href={`/${r.slug}`} style={{ width: 56, height: 64, borderRadius: 12, overflow: 'hidden', flex: 'none', display: 'block' }}><Figure name={r.name} accent={r.accent} photo={r.photo} /></Link>
         <span style={{ minWidth: 0 }}><Link href={`/${r.slug}`}><b>{r.name}</b></Link><br />
           <span className="mu sm">{tr(TRADES[r.trade]?.name ?? '')}{r.area ? ` · ${r.area}` : ''}{r.jobs ? ` · ${tr(r.jobs === 1 ? '{n} job together' : '{n} jobs together', { n: r.jobs })}` : ''}</span>
-          {r.lastJob && <><br /><span className="mu xs">{tr('Last')}: {r.lastJob.service ?? tr('Estimate visit')} · {dateLabel(r.lastJob.date, lang)}</span></>}</span>
+          {r.lastJob && <><br /><span className="mu xs">{tr('Last job')}: {r.lastJob.service ?? tr('Estimate visit')} · {dateLabel(r.lastJob.date, lang)}</span></>}</span>
       </span>
       <span className="chips">
-        {r.status !== 'hidden' && <Link className="btn sm" href={`/book?pro=${r.slug}${r.lastJob?.serviceId ? `&svc=${r.lastJob.serviceId}` : ''}`}>{tr(r.lastJob ? 'Book again' : 'Book')}</Link>}
+        {/* a company's job is booked again through that company; when it is not shown any more, there is no button */}
+        {r.status !== 'hidden' && (r.lastJob ? r.lastJob.again && <Link className="btn sm" href={r.lastJob.again}>{tr('Book again')}</Link>
+          : <Link className="btn sm" href={`/book?${new URLSearchParams({ pro: r.slug })}`}>{tr('Book')}</Link>)}
         <SaveButton proId={r.id} initial={r.status} count={0} compact />
       </span>
     </div>

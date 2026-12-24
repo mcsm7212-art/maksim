@@ -2,7 +2,7 @@
 // same numbers (public.invoice_before): a line is round(qty × price, 2), tax is round(materials × rate / 100, 2), both
 // rounded half away from zero. Here they are integer cents, so the form, the page, the print and the database agree.
 
-import { FORMS, nForm, type Lang, type T } from './i18n-base';
+import { FORMS, nForm, svcName, type Lang, type T } from './i18n-base';
 
 export type InvKind = 'labor' | 'material' | 'fee' | 'discount';
 export type InvLine = { kind: InvKind; description: string; qty: number; price: number };
@@ -97,6 +97,22 @@ export function invoiceStatus(inv: InvState, today: string): { text: string; day
 export function invoiceWords(inv: InvState, today: string, lang: Lang, tr: T): string {
   const st = invoiceStatus(inv, today);
   return st.days ? nForm(st.days, lang, FORMS.late) : tr(st.text);
+}
+
+/** The status of a bill as its client reads it: after "I've paid" the bill waits for the pro to mark it paid. */
+export function clientBill(inv: InvState, today: string, lang: Lang, tr: T): { text: string; tone: 'ok' | 'p' | 'e' | 'n' } {
+  if (inv.status === 'sent' && inv.client_paid_at) return { text: tr('You said you paid'), tone: 'p' };
+  const st = invoiceStatus(inv, today);
+  return { text: inv.status === 'void' ? tr('Cancelled: nothing to pay') : st.days ? nForm(st.days, lang, FORMS.late) : tr(st.text), tone: st.tone };
+}
+
+/** The job's name on a bill in the reader's language. A sent bill keeps the name it went out with: the accepted quote's
+ *  title (the pro's words, in English) or the catalog name of the service, which is shown translated. `en` says the text
+ *  stays English (for the lang attribute). */
+export function billJob(kept: string | null | undefined, svc: { name: string; ru: string; es: string } | undefined, lang: Lang): { text: string; en: boolean } {
+  if (kept && !(svc && kept === svc.name)) return { text: kept, en: true };
+  const text = svcName(svc, lang) || kept || '';
+  return { text, en: lang === 'en' || text === kept };
 }
 
 /** How the client says they paid (I've paid), as the database stores it. */

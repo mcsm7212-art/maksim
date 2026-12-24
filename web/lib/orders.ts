@@ -72,6 +72,16 @@ export function orderSteps(b: OrderLike & { quote_id?: string | null }, priced: 
   return { steps: REQUEST_STEPS, at };
 }
 
+/** "Book again": the booking form for the same job with the same pro, or with the same company office for a company job
+ *  (the office picks the technician again; a technician cannot be booked around the office). `from` lets the form fill in
+ *  that job's address (only for its own client); nothing is sent until the client presses Send. Null when neither can be
+ *  linked (a pro or company the client cannot see any more). */
+export function bookAgainHref(b: { id?: string; service_id?: string | null; company_id?: string | null; pro?: { slug?: string | null } | null; company?: { slug?: string | null } | null }): string | null {
+  const rest: Record<string, string> = { ...(b.service_id ? { svc: b.service_id } : {}), ...(b.id ? { from: b.id } : {}) };
+  if (b.company_id) return b.company?.slug ? `/book?${new URLSearchParams({ company: b.company.slug, ...rest })}` : null;
+  return b.pro?.slug ? `/book?${new URLSearchParams({ pro: b.pro.slug, ...rest })}` : null;
+}
+
 export type QuoteLine = { kind: 'labor' | 'material' | 'trip' | 'urgent' | 'discount' | 'other'; label: string; amount: number };
 export const LINE_KINDS: Record<QuoteLine['kind'], string> = { labor: 'Labor', material: 'Materials', trip: 'Trip / call-out', urgent: 'Urgency', discount: 'Discount', other: 'Other' };
 export const PROBLEM_KINDS = { no_show: 'Pro did not come', quality: 'Quality of the work', price: 'Price is different from the quote', damage: 'Something was damaged', behavior: 'Behavior', other: 'Something else' } as const;

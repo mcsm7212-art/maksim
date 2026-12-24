@@ -3,6 +3,8 @@
 import type { Lang } from './i18n-core';
 
 import { CONTACT_EMAIL, LEGAL_VERSION } from './legal-short';
+/** The Privacy Policy's own date: it changes without a new version of the Terms people accepted at sign-in. */
+const PRIVACY_UPDATED = '2026-12-24';
 
 export type LegalDoc = { title: string; updated: string; intro: string; sections: { h: string; p: string[] }[] };
 export { CA_PRO_NOTE, CONTACT_EMAIL, DISCLAIMER, LEGAL_VERSION } from './legal-short';
@@ -209,7 +211,7 @@ const TERMS_RU: LegalDoc = {
 
 const PRIVACY_EN: LegalDoc = {
   title: 'Privacy Policy',
-  updated: `Last updated: ${LEGAL_VERSION}`,
+  updated: `Last updated: ${PRIVACY_UPDATED}`,
   intro: 'This policy explains what personal information NovaFides collects, why, who receives it and what rights you have, including under the California Consumer Privacy Act (CCPA) as amended by the CPRA.',
   sections: [
     { h: '1. What we collect', p: [
@@ -227,13 +229,16 @@ const PRIVACY_EN: LegalDoc = {
       'The pro or company you choose receives your request, photos and messages; your full address is shared only after you book a visit. Your public review shows your first name and last initial. Pros see private client ratings from other pros only as described in our rules.',
       'Service providers that work for us under contract: Supabase (database, storage, sign-in), Vercel (hosting), Resend (email notifications), Anthropic (AI photo analysis and reply tone check), Google (fonts, and the background-removal model downloaded to your device). Authorities, when the law requires.',
       'We do not sell your personal information and do not share it for cross-context behavioral advertising. When you click an Amazon or other store link, that store may collect information under its own policy.',
+      'When you report a problem on a job, the NovaFides team reads that job\'s quote and the chat between the client and the pro or company of that job to help. A report about behavior is seen only by the team and the person who wrote it, not by the other side of the job.',
     ] },
     { h: '4. How long we keep it', p: [
       'Account data while your account is open. Jobs, invoices and reviews as long as needed for the record of the work, disputes and legal obligations; published reviews stay on the pro\'s profile. Photo-search uploads are not kept.',
+      'When you delete a client account, your name, email and phone in your profile, your sign-in, saved pros, reminders, notifications, the photos you attached to visit requests and questions, the full address of requests that never became a visit, and the notes pros kept about you are removed. What the pros already have stays with them as their business and tax records: the jobs and the invoices as issued, with the name and the address of each visit, your chat messages and their photos (also photos sent with an estimate request), and the notifications they got. Your reviews and questions stay under "Former client".',
     ] },
     { h: '5. Your California privacy rights', p: [
       'You have the right to know what personal information we collect, use and disclose; to get a copy; to delete it; to correct it; to opt out of sale or sharing (we do not sell or share); to limit the use of sensitive personal information (we use it only to provide the service and to verify pros); and not to be discriminated against for using these rights.',
       `To make a request, email ${C} from the email of your account. We will verify your identity and answer within 45 days. An authorized agent may make a request for you with your written permission.`,
+      'You can download a copy of your data and delete a client account yourself on the My data page (Profile → My data); the deletion is confirmed with a code sent to your email. Pro and company accounts are closed through support, because they have a public page, clients and sometimes a team.',
     ] },
     { h: '6. Children', p: ['NovaFides is not for people under 18, and we do not knowingly collect information from children.'] },
     { h: '7. Security', p: ['We use encryption in transit, access rules on every database table, and sign-in codes instead of passwords. No system is perfectly secure; please keep your email account safe.'] },
@@ -244,7 +249,7 @@ const PRIVACY_EN: LegalDoc = {
 
 const PRIVACY_ES: LegalDoc = {
   title: 'Política de privacidad',
-  updated: `Última actualización: ${LEGAL_VERSION}`,
+  updated: `Última actualización: ${PRIVACY_UPDATED}`,
   intro: 'Esta política explica qué información personal recopila NovaFides, para qué, quién la recibe y qué derechos tiene, incluidos los de la Ley de Privacidad del Consumidor de California (CCPA), modificada por la CPRA.',
   sections: [
     { h: '1. Qué recopilamos', p: [
@@ -262,13 +267,16 @@ const PRIVACY_ES: LegalDoc = {
       'El profesional o la empresa que usted elija recibe su solicitud, fotos y mensajes; su dirección completa se comparte solo después de reservar una visita. Su reseña pública muestra su nombre y la inicial del apellido.',
       'Proveedores que trabajan para nosotros por contrato: Supabase (base de datos, almacenamiento, acceso), Vercel (alojamiento), Resend (notificaciones por correo), Anthropic (análisis de fotos con IA y revisión del tono), Google (fuentes y el modelo para quitar el fondo, descargado a su dispositivo). Autoridades, cuando la ley lo exija.',
       'No vendemos su información personal ni la compartimos para publicidad conductual entre contextos. Si hace clic en un enlace de Amazon u otra tienda, esa tienda puede recopilar información según su propia política.',
+      'Cuando informa un problema en un trabajo, el equipo de NovaFides lee el presupuesto de ese trabajo y el chat entre el cliente y el profesional o la empresa de ese trabajo para ayudar. Un informe sobre el comportamiento lo ven solo el equipo y la persona que lo escribió, no la otra parte del trabajo.',
     ] },
     { h: '4. Cuánto tiempo la guardamos', p: [
       'Los datos de la cuenta mientras esté abierta. Trabajos, facturas y reseñas el tiempo necesario para el registro del trabajo, disputas y obligaciones legales; las reseñas publicadas permanecen en el perfil del profesional. Las fotos de búsqueda no se guardan.',
+      'Cuando elimina una cuenta de cliente, se borran su nombre, correo y teléfono de su perfil, su acceso, profesionales guardados, recordatorios, avisos, las fotos que adjuntó a solicitudes de visita y preguntas, la dirección completa de las solicitudes que nunca se convirtieron en visita y las notas que los profesionales guardaban sobre usted. Lo que los profesionales ya tienen se queda con ellos como sus registros comerciales y fiscales: los trabajos y las facturas tal como se emitieron, con el nombre y la dirección de cada visita, sus mensajes de chat y sus fotos (también las fotos enviadas con una solicitud de presupuesto) y los avisos que recibieron. Sus reseñas y preguntas quedan con la firma "Former client" (antiguo cliente).',
     ] },
     { h: '5. Sus derechos de privacidad en California', p: [
       'Tiene derecho a saber qué información personal recopilamos, usamos y divulgamos; a obtener una copia; a eliminarla; a corregirla; a excluirse de la venta o el intercambio (no vendemos ni compartimos); a limitar el uso de información sensible (solo la usamos para prestar el servicio y verificar profesionales); y a no ser discriminado por ejercer estos derechos.',
       `Para hacer una solicitud, escriba a ${C} desde el correo de su cuenta. Verificaremos su identidad y responderemos en un plazo de 45 días. Un agente autorizado puede hacer la solicitud por usted con su permiso por escrito.`,
+      'Puede descargar una copia de sus datos y eliminar una cuenta de cliente usted mismo en la página Mis datos (Perfil → Mis datos); la eliminación se confirma con un código enviado a su correo. Las cuentas de profesionales y empresas se cierran a través de soporte, porque tienen una página pública, clientes y a veces un equipo.',
     ] },
     { h: '6. Menores', p: ['NovaFides no es para menores de 18 años y no recopilamos a sabiendas información de menores.'] },
     { h: '7. Seguridad', p: ['Usamos cifrado en tránsito, reglas de acceso en cada tabla de la base de datos y códigos de acceso en lugar de contraseñas. Ningún sistema es perfectamente seguro; mantenga segura su cuenta de correo.'] },
@@ -279,7 +287,7 @@ const PRIVACY_ES: LegalDoc = {
 
 const PRIVACY_RU: LegalDoc = {
   title: 'Политика конфиденциальности',
-  updated: `Обновлено: ${LEGAL_VERSION}`,
+  updated: `Обновлено: ${PRIVACY_UPDATED}`,
   intro: 'Здесь объясняется, какие личные данные собирает NovaFides, зачем, кто их получает и какие у вас права, в том числе по калифорнийскому закону о защите данных потребителей (CCPA с поправками CPRA).',
   sections: [
     { h: '1. Что мы собираем', p: [
@@ -297,13 +305,16 @@ const PRIVACY_RU: LegalDoc = {
       'Выбранный вами мастер или компания получают ваш запрос, фото и сообщения; полный адрес передаётся только после бронирования визита. В публичном отзыве видны ваше имя и первая буква фамилии.',
       'Сервисы, которые работают на нас по договору: Supabase (база данных, хранение файлов, вход), Vercel (хостинг), Resend (письма-уведомления), Anthropic (анализ фото с помощью ИИ и проверка тона ответа), Google (шрифты и модель для удаления фона, которая скачивается на ваше устройство). Государственные органы — когда этого требует закон.',
       'Мы не продаём ваши личные данные и не передаём их для поведенческой рекламы. Если вы переходите по ссылке на Amazon или в другой магазин, этот магазин может собирать данные по своим правилам.',
+      'Когда вы сообщаете о проблеме с заказом, команда NovaFides читает смету этого заказа и чат между клиентом и мастером или компанией этого заказа, чтобы помочь. Жалобу на поведение видят только команда и тот, кто её написал, но не другая сторона заказа.',
     ] },
     { h: '4. Сколько мы их храним', p: [
       'Данные аккаунта — пока аккаунт открыт. Заказы, счета и отзывы — сколько нужно для истории работ, споров и требований закона; опубликованные отзывы остаются в профиле мастера. Фото для поиска не хранятся.',
+      'Когда вы удаляете аккаунт клиента, удаляются ваше имя, почта и телефон в профиле, вход, сохранённые мастера, напоминания, уведомления, фото, приложенные к заявкам на визит и вопросам, полный адрес заявок, которые так и не стали визитом, и заметки мастеров о вас. То, что уже есть у мастеров, остаётся у них как деловые и налоговые записи: заказы и выставленные счета с именем и адресом каждого визита, ваши сообщения в чатах и их фото (и фото, отправленные с запросом сметы), и уведомления, которые они получили. Ваши отзывы и вопросы остаются с подписью «Former client» (бывший клиент).',
     ] },
     { h: '5. Ваши права в Калифорнии', p: [
       'Вы вправе узнать, какие личные данные мы собираем, используем и передаём; получить копию; удалить их; исправить; отказаться от продажи или передачи (мы не продаём и не передаём); ограничить использование чувствительных данных (мы используем их только для работы сервиса и проверки мастеров); и не подвергаться дискриминации за использование этих прав.',
       `Чтобы отправить запрос, напишите на ${C} с почты вашего аккаунта. Мы проверим, что это вы, и ответим в течение 45 дней. Уполномоченный представитель может подать запрос за вас с вашего письменного разрешения.`,
+      'Скачать копию своих данных и удалить аккаунт клиента можно самостоятельно на странице «Мои данные» (Профиль → Мои данные); удаление подтверждается кодом из письма на вашу почту. Аккаунты мастеров и компаний закрываются через поддержку: у них есть публичная страница, клиенты, а иногда и команда.',
     ] },
     { h: '6. Дети', p: ['NovaFides не предназначена для лиц младше 18 лет, и мы сознательно не собираем данные детей.'] },
     { h: '7. Безопасность', p: ['Мы используем шифрование при передаче, правила доступа к каждой таблице базы данных и коды для входа вместо паролей. Абсолютно защищённых систем не бывает; берегите доступ к своей почте.'] },

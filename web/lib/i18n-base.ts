@@ -41,6 +41,10 @@ export const FORMS = {
   // The oldest of several overdue invoices (Money on Today): "the oldest by 13 days".
   lateOld: { en: ['the oldest by {n} day', 'the oldest by {n} days'], es: ['la más antigua, hace {n} día', 'la más antigua, hace {n} días'], ru: ['самый старый — на {n} день', 'самый старый — на {n} дня', 'самый старый — на {n} дней'] },
   invoices: { en: ['{n} invoice', '{n} invoices'], es: ['{n} factura', '{n} facturas'], ru: ['{n} счёт', '{n} счёта', '{n} счетов'] },
+  // The client's words for the same thing (My bills), and the client's orders that wait for their step (Profile).
+  days: { en: ['{n} day', '{n} days'], es: ['{n} día', '{n} días'], ru: ['{n} день', '{n} дня', '{n} дней'] },
+  bills: { en: ['{n} bill', '{n} bills'], es: ['{n} factura', '{n} facturas'], ru: ['{n} счёт', '{n} счёта', '{n} счетов'] },
+  waitYou: { en: ['{n} waits for you', '{n} wait for you'], es: ['{n} pedido le espera', '{n} pedidos le esperan'], ru: ['{n} заказ ждёт вас', '{n} заказа ждут вас', '{n} заказов ждут вас'] },
   // Reminders about an unpaid invoice that went out to the client (automatic ones and the pro's "Remind now").
   reminders: { en: ['{n} reminder sent', '{n} reminders sent'], es: ['{n} recordatorio enviado', '{n} recordatorios enviados'], ru: ['отправлено напоминаний: {n}', 'отправлено напоминаний: {n}', 'отправлено напоминаний: {n}'] },
   pros: { en: ['{n} pro', '{n} pros'], es: ['{n} profesional', '{n} profesionales'], ru: ['{n} мастер', '{n} мастера', '{n} мастеров'] },

@@ -32,9 +32,29 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     sb.from('companies').select('id, slug, name, trade, license_no, city, owner_id, created_at').eq('status', 'pending').order('created_at'),
     sb.from('review_reports').select('id, reason, details, created_at, review:reviews(id, body, overall, punctuality, workmanship, cleanliness, communication, pricing, author_name, pro:pros(display_name, slug))').eq('status', 'open').order('created_at'),
     sb.from('pros').select('id', { count: 'exact', head: true }).eq('status', 'verified'),
-    sb.from('problems').select('*').eq('status', 'open').order('created_at'),
+    // every open report, page by page; null when they could not be read (the page then says so, not "No open problems")
+    (async () => {
+      const out: any[] = [];
+      for (let a = 0; a < 20000; a += 1000) {
+        const { data, error } = await sb.from('problems').select('*').eq('status', 'open').order('created_at').order('id').range(a, a + 999);
+        if (error) return { data: null };
+        out.push(...(data ?? [])); if ((data ?? []).length < 1000) break;
+      }
+      return { data: out };
+    })(),
     sb.from('reviews').select('id, client_id, author_name, body, overall, punctuality, workmanship, cleanliness, communication, pricing, weight, weight_reason, created_at, pro:pros(display_name, slug)').eq('needs_review', true).eq('hidden', false).order('created_at').limit(50),
   ]);
+  // The chat of each reported job (the report form tells the client the team sees it), read through the admins-only
+  // function of 0087; chats stay closed to admins otherwise.
+  // Every open report gets its chat (ten reads at a time); a chat that could not be read says so on its card.
+  const problemChats = new Map<string, any[] | null>();
+  const openProblems = (problems ?? []) as any[];
+  for (let i = 0; i < openProblems.length; i += 10) {
+    await Promise.all(openProblems.slice(i, i + 10).map(async (p: any) => {
+      const { data, error } = await sb.rpc('admin_problem_chat', { p_id: p.id });
+      problemChats.set(p.id, error ? null : ((data ?? []) as any[]).reverse());
+    }));
+  }
   // licenses added or corrected by pros whose profile is already public
   const { data: licQueue } = await sb.from('pros').select('id, slug, display_name, trade, license_no, license_auto, created_at').eq('status', 'verified').eq('license_status', 'pending').not('license_no', 'is', null).order('created_at');
   const { data: lastImport } = await sb.from('cslb_imports').select('rows, data_date, created_at').order('id', { ascending: false }).limit(1).maybeSingle();
@@ -186,10 +206,18 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
           <form key={p.id} action={resolveProblem} className="card formcard"><input type="hidden" name="id" value={p.id} />
             <span><b>{tr(PROBLEM_KINDS[p.kind as keyof typeof PROBLEM_KINDS] ?? p.kind)}</b> · <Link href={`/orders/${p.booking_id}`}>{tr('Open order')}</Link> <span className="mu xs">· {new Date(p.created_at).toLocaleString('en-US', { timeZone: TZ })}</span></span>
             <span className="sm" style={{ whiteSpace: 'pre-wrap' }}>{p.body}</span>
-            <textarea className="inp" name="resolution" maxLength={1000} placeholder={tr('Answer to both sides (they will see it on the order)')} style={{ minHeight: 60 }} />
+            {p.kind === 'behavior' && <span className="mu xs">🔒 {tr('About behavior: only the person who wrote it and the team see this report. Your answer goes to them only.')}</span>}
+            {problemChats.get(p.id) === null && <span className="err xs">{tr('The job’s chat could not be loaded. Reload the page.')}</span>}
+            {(problemChats.get(p.id) ?? []).length > 0 && <details className="admin-chat"><summary className="sm">💬 {tr('The job’s chat')} ({(problemChats.get(p.id) ?? []).length})</summary>
+              <ol className="admin-chat-list">{(problemChats.get(p.id) ?? []).map((m: any, k: number) => <li key={k} className={`xs who-${m.who}`}>
+                <span className="mu">{new Date(m.at).toLocaleString('en-US', { timeZone: TZ })} · {tr(m.who === 'client' ? 'Client' : m.who === 'auto' ? 'Automatic' : 'Pro')}:</span> <span style={{ whiteSpace: 'pre-wrap' }}>{m.body}</span>
+                {/* a private chat photo opens through the site's own address, which lets admins in (chat_photo_visible) */}
+                {m.photo_url && (String(m.photo_url).startsWith('/chat-photo/') || /^https?:\/\//.test(String(m.photo_url))) && <> <a href={m.photo_url} target="_blank" rel="noopener noreferrer">📷 {tr('Photo')}</a></>}</li>)}</ol></details>}
+            <textarea className="inp" name="resolution" maxLength={1000} placeholder={tr(p.kind === 'behavior' ? 'Answer to the person who wrote it (they will see it on the order)' : 'Answer to both sides (they will see it on the order)')} style={{ minHeight: 60 }} />
             <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Mark answered')}</button>
           </form>))}
-        {!(problems ?? []).length && <div className="card empty">{tr('No open problems.')}</div>}
+        {problems === null ? <p className="err" role="alert">{tr('The reports could not be loaded. Reload the page.')}</p>
+          : !problems.length && <div className="card empty">{tr('No open problems.')}</div>}
       </div>
       <h3 style={{ marginTop: 28 }}>{tr('Journal')} ({(journal ?? []).length})</h3>
       <p className="mu xs">{tr('The last 50 decisions made on this page. Entries cannot be edited or erased.')}</p>

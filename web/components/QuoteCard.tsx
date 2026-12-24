@@ -82,8 +82,9 @@ export default function QuoteCard({ q, role, inOrder, mine = true, today, back }
         {d.changed.length > 0 && <div>± {t('Changed')}: {d.changed.map(([o, n]) => `${n.label} ${usd(signed(o))} → ${usd(signed(n))}`).join('; ')}</div>}
       </div>}
       <table className="qtable"><tbody>
-        {q.lines.map((l, i) => <tr key={i}><td className="mu xs">{t(LINE_KINDS[l.kind] ?? 'Other')}</td><td lang="en">{l.label}</td><td className="r">{usd(signed(l))}</td></tr>)}
-        <tr className="tot"><td /><td>{t('Total')}</td><td className="r">{total}</td></tr>
+        {/* on a phone the kind moves under the line's name, so neither column breaks a word */}
+        {q.lines.map((l, i) => <tr key={i}><td className="mu xs qk">{t(LINE_KINDS[l.kind] ?? 'Other')}</td><td><span lang="en">{l.label}</span><span className="qk2 mu xs">{t(LINE_KINDS[l.kind] ?? 'Other')}</span></td><td className="r">{usd(signed(l))}</td></tr>)}
+        <tr className="tot"><td className="qk" /><td>{t('Total')}</td><td className="r">{total}</td></tr>
       </tbody></table>
       {q.duration && <div className="sm">⏱ <span className="mu">{t('About how long')}:</span> <b lang="en">{q.duration}</b></div>}
       {/* the chosen service's own need for a permit comes first: an earlier "No" for the job without a service must not say
@@ -120,7 +121,7 @@ export default function QuoteCard({ q, role, inOrder, mine = true, today, back }
             </div>)}
       {role === 'client' && q.askable && (expired || q.status === 'declined' || q.status === 'withdrawn') && <form action={askNewQuote} className="chips">{base}
         <input type="hidden" name="why" value={expired ? 'expired' : q.status} /><Go ghost>{t(q.status === 'declined' ? 'Ask for a new version' : 'Ask for a new quote')}</Go></form>}
-      {open && <Disclaimer style={{ margin: 0 }} />}
+      {open && <Disclaimer style={{ margin: 0 }} short />}
       {open && role === 'pro' && mine && <form action={withdrawQuote}>{base}<Go ghost>{t('Withdraw')}</Go></form>}
       {q.status === 'accepted' && q.bookingId && !inOrder && <Link className="btn ghost sm" href={`/orders/${q.bookingId}`} style={{ alignSelf: 'flex-start' }}>{t('Open order')} →</Link>}
     </div>

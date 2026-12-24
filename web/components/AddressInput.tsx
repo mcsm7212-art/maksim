@@ -3,10 +3,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useT } from './I18n';
 
 /** Address field with suggestions while typing (Bay Area first). The person can always type the address by hand. */
-export default function AddressInput({ name = 'address', placeholder, required }: { name?: string; placeholder: string; required?: boolean }) {
+export default function AddressInput({ name = 'address', placeholder, required, initial }: { name?: string; placeholder: string; required?: boolean; initial?: string }) {
   const t = useT();
-  const [v, setV] = useState(''); const [list, setList] = useState<string[]>([]); const [open, setOpen] = useState(false); const [at, setAt] = useState(-1);
-  const skip = useRef(false); const box = useRef<HTMLDivElement>(null); const inp = useRef<HTMLInputElement>(null);
+  // `initial`: an address filled in for the client ("Book again"); no suggestions open for it on load.
+  const [v, setV] = useState(initial ?? ''); const [list, setList] = useState<string[]>([]); const [open, setOpen] = useState(false); const [at, setAt] = useState(-1);
+  const skip = useRef(Boolean(initial)); const box = useRef<HTMLDivElement>(null); const inp = useRef<HTMLInputElement>(null);
   // The form around it hears about a picked address the way it hears typing (its summary showed the half-typed text).
   const told = useRef<string | null>(null);
   useEffect(() => { if (told.current === null || told.current !== v) return; told.current = null; inp.current?.dispatchEvent(new Event('input', { bubbles: true })); }, [v]);
@@ -28,7 +29,7 @@ export default function AddressInput({ name = 'address', placeholder, required }
   const shown = open && list.length > 0;
   return (
     <div className="addr" ref={box}>
-      <input ref={inp} className="inp" name={name} id={`${name}-in`} required={required} value={v} placeholder={placeholder} aria-label={t('Job address')} autoComplete="street-address" role="combobox" aria-expanded={shown} aria-controls="addr-list" aria-autocomplete="list" aria-activedescendant={shown && at >= 0 ? `addr-opt-${at}` : undefined}
+      <input ref={inp} className="inp" name={name} id={`${name}-in`} required={required} value={v} data-prefill={initial ? '1' : undefined} placeholder={placeholder} aria-label={t('Job address')} autoComplete="street-address" role="combobox" aria-expanded={shown} aria-controls="addr-list" aria-autocomplete="list" aria-activedescendant={shown && at >= 0 ? `addr-opt-${at}` : undefined}
         onChange={(e) => setV(e.target.value)} onFocus={() => list.length && setOpen(true)}
         onKeyDown={(e) => {
           if (!open || !list.length) return;

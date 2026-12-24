@@ -4,7 +4,9 @@ import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { dateLabel } from '@/lib/time';
+import { chatWhen, pacificToday } from '@/lib/time';
+import Figure from '@/components/Figure';
+import StartHere from '@/components/StartHere';
 import { getLang } from '@/lib/i18n';
 import { FORMS, makeT, nForm } from '@/lib/i18n-core';
 import { siteState } from '@/lib/site-state';
@@ -28,7 +30,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const older = sp.before && AT.test(sp.before) && sp.bid && UUID.test(sp.bid) ? { at: sp.before, id: sp.bid } : null;
   let list = sb.from('conversations')
-    .select('id, client_id, pro_id, peer_id, quiet, last_message_at, pro:pros(display_name, slug), company:companies(name, slug), client:profiles!conversations_client_id_fkey(full_name), messages(body, photo_url, sender_id, created_at, auto)')
+    .select('id, client_id, pro_id, peer_id, quiet, last_message_at, pro:pros(display_name, slug, photo_url, accent), company:companies(name, slug, logo_url, accent), client:profiles!conversations_client_id_fkey(full_name), messages(body, photo_url, sender_id, created_at, auto)')
     .order('last_message_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE + 1);
   if (older) list = list.or(`last_message_at.lt."${older.at}",and(last_message_at.eq."${older.at}",id.lt.${older.id})`);
   const [{ data: got }, { count: total }] = await Promise.all([list, sb.from('conversations').select('id', { count: 'exact', head: true })]);
@@ -37,10 +39,14 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   // notifications of each chat: one per new message or quote, cleared when the chat is opened.
   const ids = data.map((c: any) => c.id as string);
   const [{ data: qs }, { data: unreadNotes }] = await Promise.all([
-    ids.length ? sb.from('quotes').select('conversation_id, title, total, created_at').in('conversation_id', ids).order('created_at', { ascending: false }) : Promise.resolve({ data: [] as any[] }),
+    ids.length ? sb.from('quotes').select('conversation_id, title, total, created_at, status, valid_until, client_id').in('conversation_id', ids).order('created_at', { ascending: false }) : Promise.resolve({ data: [] as any[] }),
     ids.length ? sb.from('notifications').select('link').eq('user_id', me.id).is('read_at', null).in('link', ids.map((x) => `/messages/${x}`)).limit(2000) : Promise.resolve({ data: [] as any[] }),
   ]);
   const lastQuote = new Map<string, any>(); for (const q of qs ?? []) if (!lastQuote.has(q.conversation_id)) lastQuote.set(q.conversation_id, q);
+  // A quote that waits for this client's answer: sent to them and still open (not answered, replaced, withdrawn or past
+  // its "valid until" day), shown on the chat's row also after newer messages.
+  const today = pacificToday();
+  const waiting = new Map<string, any>(); for (const q of qs ?? []) if (q.client_id === me.id && q.status === 'sent' && (!q.valid_until || q.valid_until >= today) && !waiting.has(q.conversation_id)) waiting.set(q.conversation_id, q);
   const fresh = new Map<string, number>(); for (const n of unreadNotes ?? []) { const k = String(n.link).slice('/messages/'.length); fresh.set(k, (fresh.get(k) ?? 0) + 1); }
   // Chats started by another pro are colleague chats.
   const starters = [...new Set((data ?? []).map((c: any) => c.client_id as string))];
@@ -104,15 +110,21 @@ export default async function Messages({ searchParams }: { searchParams: Promise
           const last = [...(c.messages ?? [])].sort((a: any, b: any) => b.created_at.localeCompare(a.created_at))[0];
           const q = lastQuote.get(c.id); const quoteLast = q && (!last || q.created_at > last.created_at);
           const news = fresh.get(c.id) ?? 0;
+          const wq = waiting.get(c.id);
+          // the client sees whom they write to: the pro's photo, or the company's logo
+          const face = iAmClient && !c.peer_id ? (c.pro ? { name: c.pro.display_name, photo: c.pro.photo_url, accent: c.pro.accent } : c.company ? { name: c.company.name, photo: c.company.logo_url, accent: c.company.accent } : null) : null;
           return (
-            <Link key={c.id} href={`/messages/${c.id}`} className="card bk" style={{ textDecoration: 'none' }}>
-              <span style={{ minWidth: 0 }}><b>{title}</b>{colleague.has(c.client_id) && c.pro && <span className="badge cu" style={{ marginLeft: 8 }}>{tr('Colleague')}</span>}{c.quiet && !iAmClient && <span className="badge n" style={{ marginLeft: 8 }} title={tr('Wrote while you were not taking jobs')}>🔕 {tr('while paused')}</span>}{c.peer_id && <span className="badge n" style={{ marginLeft: 8 }}>{tr('Neighbor')}</span>}<br /><span className="mu sm" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{quoteLast ? `🧾 ${tr('Quote: {total}', { total: usd(Number(q.total)) })} · ${q.title}` : last ? `${last.sender_id === me.id ? `${tr('You')}: ` : ''}${last.body || (last.photo_url ? `📷 ${tr('Photo')}` : '')}` : tr('No messages yet')}</span></span>
-              <span className="mu xs" style={{ textAlign: 'right', flex: 'none' }}>{news > 0 && <><span className="badge cu">{nForm(news, lang, FORMS.fresh)}</span><br /></>}{dateLabel(c.last_message_at, lang)}</span>
+            <Link key={c.id} href={`/messages/${c.id}`} className={`card bk${face ? ' chat-row' : ''}`} style={{ textDecoration: 'none' }}>
+              {face && <span className="chat-ava" aria-hidden><Figure name={face.name || '?'} accent={face.accent ?? '#B57A50'} photo={face.photo ?? null} /></span>}
+              <span style={{ minWidth: 0 }}><b>{title}</b>{colleague.has(c.client_id) && c.pro && <span className="badge cu" style={{ marginLeft: 8 }}>{tr('Colleague')}</span>}{c.quiet && !iAmClient && <span className="badge n" style={{ marginLeft: 8 }} title={tr('Wrote while you were not taking jobs')}>🔕 {tr('while paused')}</span>}{c.peer_id && <span className="badge n" style={{ marginLeft: 8 }}>{tr('Neighbor')}</span>}<br /><span className="mu sm" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{quoteLast ? `🧾 ${tr('Quote: {total}', { total: usd(Number(q.total)) })} · ${q.title}` : last ? `${last.sender_id === me.id ? `${tr('You')}: ` : ''}${last.body || (last.photo_url ? `📷 ${tr('Photo')}` : '')}` : tr('No messages yet')}</span>
+                {wq && <span className="qwait xs">🧾 {tr('Quote {total} waits for your answer', { total: usd(Number(wq.total)) })}</span>}</span>
+              <span className="mu xs" style={{ textAlign: 'right', flex: 'none' }}>{news > 0 && <><span className="badge cu">{nForm(news, lang, FORMS.fresh)}</span><br /></>}<time dateTime={c.last_message_at}>{chatWhen(c.last_message_at, lang)}</time></span>
             </Link>
           );
         })}
         {data.length > 0 && !rows.length && <div className="card empty">{tr('Nothing on this shelf.')}</div>}
-        {!data.length && !older && <div className="card empty">{tr('No conversations yet. Open a pro or company page and press “Message”.')}</div>}
+        {!data.length && !older && (me.pro ? <div className="card empty">{tr('No conversations yet. Open a pro or company page and press “Message”.')}</div>
+          : <StartHere tr={tr} what="Your chats with pros will appear here: their questions, quotes and photos. Find a pro and press “Message” on their page." />)}
         {!data.length && older && <div className="card empty">{tr('No older chats.')}</div>}
       </div>
       {(more || older) && <div className="chips" style={{ marginTop: 12 }}>

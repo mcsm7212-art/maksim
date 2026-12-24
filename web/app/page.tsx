@@ -12,6 +12,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { isLive } from '@/lib/supabase/config';
 import { showDemo } from '@/lib/demo-view';
 import { popularIds } from '@/lib/social';
+import { QUICK, quickHref } from '@/lib/quick';
 import { listQuestions } from '@/lib/community';
 import { getLang, getT } from '@/lib/i18n';
 import { getMe } from '@/lib/auth';
@@ -21,16 +22,10 @@ import { unread } from '@/lib/unread';
 import { visionEnabled } from '@/lib/vision';
 import { showStars } from '@/lib/levels';
 import { dateLabel } from '@/lib/time';
+import Figure from '@/components/Figure';
+import { bookAgainHref } from '@/lib/orders';
 
-// Common problems on the first screen: one tap leads to the pros who do this job. Phones show the first four.
-const QUICK: [string, string, string][] = [
-  ['💧', 'pipe-leak-repair', 'Water leak'], ['🚿', 'sink-tub-or-shower-drain-clearing', 'Clogged drain'], ['🚽', 'running-toilet-repair', 'Toilet keeps running'], ['🔥', 'water-heater-repair', 'No hot water'],
-  ['⚡', 'troubleshooting-tripping-breaker-partial-outage', 'Breaker trips'], ['🔌', 'outlet-replacement', 'Outlet does not work'], ['📺', 'tv-wall-mounting', 'Mount a TV'], ['🚪', 'door-repair-and-adjustment', 'Door sticks'],
-];
-
-// These two are too broad for one job: the search page first asks where the problem is.
-const ASK_FIRST: Record<string, string> = { 'pipe-leak-repair': 'leak', 'sink-tub-or-shower-drain-clearing': 'clog' };
-
+// Common problems on the first screen (lib/quick): one tap leads to the pros who do this job. Phones show the first four.
 export default async function Home() {
   const pros = await listPros(); const t = await getT(); const lang = await getLang();
   const real = pros.filter((p) => !p.isDemo);
@@ -46,6 +41,22 @@ export default async function Home() {
   const me = isLive() ? await getMe() : null;
   // A pro who switched to hiring ("I'm a client now") sees it too, like the rest of the site does.
   const mine = me && (await navKind(me)) === 'client' ? { open: await clientOpenCount(me.id), msgs: (await unread(me.id)).msgs } : null;
+  // A returning client sees the pros of their finished jobs first, each with "Book again" (a company job books the office).
+  let myPros: { key: string; name: string; page: string; photo: string | null; accent: string; again: string }[] = [];
+  if (me && mine) {
+    const { data: done } = await (await supabaseServer()).from('bookings').select('id, service_id, company_id, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url, accent), company:companies(id, slug, name, accent)')
+      .eq('client_id', me.id).eq('status', 'done').order('created_at', { ascending: false }).limit(40);
+    const seen = new Set<string>();
+    /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+    for (const b of (done ?? []) as any[]) {
+      const key = b.company_id ? `c:${b.company_id}` : b.pro ? `p:${b.pro.id}` : ''; const again = bookAgainHref(b);
+      if (!key || !again || seen.has(key)) continue; seen.add(key);
+      myPros.push(b.company_id ? { key, name: b.company?.name ?? '', page: `/company/${b.company?.slug}`, photo: null, accent: b.company?.accent ?? '#B57A50', again }
+        : { key, name: b.pro.display_name, page: `/${b.pro.slug}`, photo: b.pro.photo_url, accent: b.pro.accent ?? '#B57A50', again });
+      if (myPros.length === 3) break;
+    }
+    myPros = myPros.filter((x) => x.name);
+  }
   /* eslint-disable @typescript-eslint/no-explicit-any */
   let works: any[] = []; let answered: { id: string; title: string; city: string | null; body: string; by: string; slug: string | null; n: number; at: string }[] = [];
   if (isLive()) {
@@ -86,11 +97,19 @@ export default async function Home() {
             <span><b>{t('Your requests')}</b> <span className="mu">{[mine.open > 0 ? t('{n} open', { n: mine.open }) : '', mine.msgs > 0 ? t('{n} new messages', { n: mine.msgs }) : ''].filter(Boolean).join(' · ')}</span></span>
             <span className="btn sm ghost">{t('Open')} →</span>
           </Link>}
+          {myPros.length > 0 && <div className="mypros-row" role="group" aria-label={t('Your pros')}>
+            <span className="mu xs">{t('Your pros')}</span>
+            {myPros.map((x) => <span key={x.key} className="mypro">
+              <Link href={x.page} className="mypro-ava" aria-hidden tabIndex={-1}><Figure name={x.name} accent={x.accent} photo={x.photo} /></Link>
+              <Link href={x.page} className="mypro-n">{x.key.startsWith('c:') ? x.name : first(x.name)}</Link>
+              <Link className="btn ghost sm" href={x.again}>{t('Book again')}</Link></span>)}
+            <Link href="/my-pros" className="xs mypro-all">{t('My pros')} →</Link>
+          </div>}
           <h1>{t('What happened at home?')}</h1>
           <p>{t('Home-repair pros from San Francisco to San Jose.')}</p>
           <SearchBox loc={loc.text} vision={vision} />
           <div className="quick" aria-label={t('Common problems')}>
-            {QUICK.filter(([, id]) => serviceById(id)).map(([icon, id, label]) => <Link key={id} href={ASK_FIRST[id] ? `/search?ask=${ASK_FIRST[id]}&trade=plumbing` : `/search?svc=${id}`} className="quick-chip"><i aria-hidden>{icon}</i>{t(label)}</Link>)}
+            {QUICK.filter(([, id]) => serviceById(id)).map(([icon, id, label]) => <Link key={id} href={quickHref(id)} className="quick-chip"><i aria-hidden>{icon}</i>{t(label)}</Link>)}
             <Link href="/services" className="quick-chip more">{t('All problems')} →</Link>
           </div>
           <Link href={urgentHref} className="hero-urgent">⚡ {t('Urgent? See who can help today')} →</Link>
@@ -129,7 +148,7 @@ export default async function Home() {
           <Link href={urgentHref} className="btn ghost">{t('Urgent help')}</Link>
         </div>
       </div></section>
-      <section className="pad" style={{ marginTop: 16 }}><div className="in grid3 grid4">
+      <section className="pad" style={{ marginTop: 16 }} aria-labelledby="trades-h"><h2 id="trades-h" className="sr-only">{t('Trades')}</h2><div className="in grid3 grid4">
         {TRADE_KEYS.map((k) => {
           const none = !real.some((p) => p.trade === k);
           return (

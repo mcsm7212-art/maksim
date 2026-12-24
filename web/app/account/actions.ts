@@ -199,7 +199,8 @@ export async function hideJobPhotos(_p: S, f: FormData): Promise<S> {
   const { sb } = await need();
   const { error } = await sb.rpc('hide_job_photos', { b_id: s(f, 'booking') });
   if (error) return { error: AGAIN };
-  revalidatePath('/account');
+  // the button sits on the job's own page now (it used to be on the profile)
+  revalidatePath('/account'); revalidatePath(`/orders/${s(f, 'booking')}`);
   return { ok: 'ok' };
 }
 

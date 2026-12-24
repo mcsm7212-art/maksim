@@ -13,6 +13,14 @@ export const DISCLAIMER: Record<Lang, string> = {
   ru: 'NovaFides — информационная площадка. Она не является стороной договора между клиентом и мастером: объём работ, цена, оплата, сроки и гарантия согласуются напрямую между ними. Каждый мастер — независимый исполнитель и сам отвечает за свои лицензии, разрешения и страховку.',
 };
 
+/** The same notice in one line with the Terms link, for pages seen again and again (the order page, a quote card in the
+ *  chat or the order). The full text stays on the forms where a job starts: booking, asking for a quote, writing a quote. */
+export const DISCLAIMER_SHORT: Record<Lang, string> = {
+  en: 'You agree on the job directly with the pro; NovaFides is not a party to it.',
+  es: 'El trabajo se acuerda directamente con el profesional; NovaFides no es parte del acuerdo.',
+  ru: 'Работу вы согласуете напрямую с мастером; NovaFides не является стороной договора.',
+};
+
 /** California home-improvement rules, shown to pros when a quote is over $500. */
 export const CA_PRO_NOTE: Record<Lang, string> = {
   en: 'California: for home-improvement work over $500, a licensed contractor must use a written contract with the required notices, and the down payment may not exceed 10% of the contract price or $1,000, whichever is less (Business and Professions Code §7159). This quote is not that contract.',

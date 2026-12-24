@@ -124,7 +124,8 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
           continue;
         }
         if (el.value === x) continue;
-        if (el.value && !mine) continue; // something already there (from the page link) wins
+        // something already there (from the page link) wins; an address filled in for "Book again" gives way to the draft
+        if (el.value && !mine && !el.dataset.prefill) continue;
         const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
         Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, x);
         el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -219,11 +220,11 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
       {other ? whereOther : where}
 
       {askName && !guest && <div className="card step">
-        <h3><i>✉</i>{t('Your name for the pro')}</h3>
+        <h2><i>✉</i>{t('Your name for the pro')}</h2>
         <label className="f">{t('Your name')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} /></label>
       </div>}
       {guest && <div className="card step guest-step" hidden={signed}>
-        <h3><i>✉</i>{t('How to reach you')}</h3>
+        <h2><i>✉</i>{t('How to reach you')}</h2>
         <span className="mu sm">{t('No password and no separate sign-up page: we email you a 6-digit code, you type it here and the request is sent.')}</span>
         <div className="row2">
           <label className="f">{t('Your name')}<input className="inp" name="g_name" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} /></label>

@@ -63,8 +63,9 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  // client: request a visit
  const c=await user(b,'client@test.local','Anna Client',true);step('client signed in');
  await c.goto(B+'/companies');await c.click('text=Peninsula Pipe Co');await c.click('text=Request a visit');await c.selectOption('select[name=svc]','faucet-replacement');
- await c.fill('input[name=address]','100 Main St, Redwood City');await c.click('button:has-text("Request a visit")');await c.waitForURL(/orders\/[0-9a-f-]{36}/);await c.goto(B+'/account');
- if(!(await c.content()).includes('The office will assign a technician'))throw new Error('no pending assignment shown');step('client requested a visit, waits for assignment');
+ await c.fill('input[name=address]','100 Main St, Redwood City');await c.click('button:has-text("Request a visit")');await c.waitForURL(/orders\/[0-9a-f-]{36}/);
+ // the order itself, opened again later (not only right after sending), says the office picks the technician
+ await c.goto(c.url().split('?')[0]);if(!(await c.content()).includes('The office will assign a technician'))throw new Error('no pending assignment shown');step('client requested a visit, waits for assignment');
  // office assigns
  await o.goto(B+'/business');await o.selectOption('select[name=pro]',{label:'Tom Tech'});await o.fill('input[name=time]','2030-03-04T10:00');await o.click('button:has-text("Save")');await o.waitForTimeout(800);
  await c.reload();const ct=await c.content();if(!ct.includes('Tom Tech')||!ct.includes('assigned by the office'))throw new Error('assigned tech not visible to client');step('office assigned Tom → client sees him + notification');
@@ -137,12 +138,12 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  console.log('  status:',sql("select status from bookings where pro_id=(select id from pros where display_name='Max Solo')"),' jobs counter:',sql("select jobs_count from pro_services ps join pros p on p.id=ps.pro_id where p.display_name='Max Solo' and service_id='faucet-replacement'"));step('pro confirmed → started → done');
  const feed=await (await fetch(feedUrl)).text();if(!feed.includes('BEGIN:VEVENT')||!feed.includes('Faucet replacement'))throw new Error('feed missing job: '+feed.slice(0,300));step('calendar feed exports the job for Google/Apple');
  // client reviews
- await c.goto(B+'/account');if((await c.locator('img[alt="before photo"]').count())!==1||(await c.locator('img[alt="after photo"]').count())!==1)throw new Error('client does not see before/after');step('client sees before/after photos of the job');
+ await c.goto(jobUrl);if((await c.locator('img[alt="Before"]').count())!==1||(await c.locator('img[alt="After"]').count())!==1)throw new Error('client does not see before/after');step('client sees before/after photos of the job (on the order)');
  await c.screenshot({path:D+'e_client2.png',fullPage:true});
- // Part 6: the review is written on the order page after the client confirms the job (the account page leads there); one
+ // Part 6: the review is written on the order page after the client confirms the job (the Orders list leads there); one
  // choice is needed (the overall stars, none chosen at the start), the skills are optional ("Not rated" stays empty)
  const doneB=sql("select id from bookings where pro_id=(select id from pros where display_name='Max Solo') and status='done' limit 1");
- if((await c.locator(`a[href="/orders/${doneB}#rate"]`).count())!==1||(await c.locator('form:has(select[name=punctuality])').count()))throw new Error('account page: no link to confirm and rate the job, or a second review form');
+ await c.goto(B+'/orders');if((await c.locator(`a[href="/orders/${doneB}#rate"]`).count())!==1||(await c.locator('form:has(select[name=punctuality])').count()))throw new Error('orders page: no link to confirm and rate the job, or a second review form');
  await c.goto(B+'/orders/'+doneB);if(await c.locator('form.quick-review').count())throw new Error('review form before the client confirmed the job');
  await c.click('button:has-text("Confirm the job is complete")');await c.waitForSelector('form.quick-review');
  if(await c.locator('form.quick-review input[name=overall]:checked').count())throw new Error('a star is chosen before the client picks one');
@@ -168,7 +169,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.click('button:has-text("+ Material")');const rows=s.locator('.invline');await rows.nth(1).locator('input').nth(0).fill('Moen faucet');await rows.nth(1).locator('input').nth(2).fill('150');
  await s.fill('input[name=tax_rate]','9.375');await s.fill('textarea[name=payment]','Zelle to Max Solo');await s.click('button:has-text("Send to client")');await s.waitForURL(/invoice\/[0-9a-f-]{36}$/);
  const total=sql("select total from invoices");if(total!==String((400+150+14.06).toFixed(2)))throw new Error('invoice total '+total);
- await c.goto(B+'/account');await c.click('a:has-text("Invoice NF-")');await c.waitForSelector('text=Zelle to Max Solo');await c.screenshot({path:D+'e_invoice.png',fullPage:true});
+ await c.goto(B+'/account/bills');await c.click('ul.inv-list a:has-text("NF-")');await c.waitForSelector('text=Zelle to Max Solo');await c.screenshot({path:D+'e_invoice.png',fullPage:true});
  await s.reload();await s.click('button:has-text("Mark as paid")');await s.click('button:has-text("Yes, it is paid")');await s.waitForTimeout(800);if(sql("select status from invoices")!=='paid')throw new Error('not paid');
  step('invoice: pro billed $'+total+', client opened it, pro marked it paid');
  // business card: short address, QR, vCard, print sheet
@@ -184,7 +185,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  step('business card: short address /max, old address redirects, QR, vCard (no private phone), print sheet of 10');await c.screenshot({path:D+'e_pro2.png',fullPage:true});
  // social: save, hide, my pros, posts, likes, recommendations, popular
  const tom=sql("select slug from pros where display_name='Tom Tech'");
- await c.goto(B+'/max');await c.click('button[aria-pressed=false]:has-text("Save")');await c.waitForSelector('button[aria-pressed=true]:has-text("Following")');
+ await c.goto(B+'/max');await c.click('button[aria-pressed=false]:has-text("Save")');await c.waitForSelector('button[aria-pressed=true]:has-text("Saved")');
  if(sql("select count(*) from pro_saves where status='saved'")!=='1')throw new Error('save not stored');
  await c.goto(B+'/pro/'+tom);await c.click('button:has-text("Hide")');await c.waitForSelector('text=Hidden from your search');
  await c.goto(B+'/search?svc=faucet-replacement');const sr=await c.textContent('main');if(sr.includes('Tom Tech')||!sr.includes('Max Solo')||!sr.includes('My pro'))throw new Error('search did not hide/flag pros');
@@ -262,7 +263,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await c.goto(B+'/');await c.click('.sbox-cam');await c.waitForURL(/\/photo/);await c.setInputFiles('.photosearch input[type=file]',IMG('w2'));await c.waitForURL(/\/photo\?svc=/);
  await c.waitForSelector('text=Pros who do this');const ph=await c.textContent('main');if(!ph.includes('Max Solo')||!ph.includes('Water is leaking')||!ph.includes('Looks urgent'))throw new Error('photo search results wrong');
  if((await c.locator('.jobstrip img').count())<1)throw new Error('no job photos in photo search');await c.screenshot({path:D+'e_photo.png',fullPage:true});
- await c.goto(B+'/account');await c.click('button:has-text("Keep them private")');await c.waitForTimeout(800);
+ await c.goto(jobUrl);await c.click('button:has-text("Keep them private")');await c.waitForTimeout(800);
  if(sql("select count(*) from pro_photos where public")!=='0')throw new Error('client could not hide job photos');
  step('photo search: Max showed his before/after photos, client found him by a photo of the leak; client then hid the photos of their home');
  // find a part: Max records the part he installed; a client photographs the same part
@@ -961,7 +962,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  step('"I have the same" under Max\'s post → request with the example attached; Max sees 1 request from this work');
  const tomSlug=sql("select slug from pros where display_name='Tom Tech'");sql("update pros set is_demo=true where display_name='Tom Tech'");
  await c.goto(B+'/pro/'+tomSlug);await c.waitForSelector('text=Demo profile');await c.click('.stick3 a:has-text("Request a time")');await c.waitForURL(/\/book\?pro=/);if(!(await c.locator('button.btn:has-text("Send booking request")').isDisabled()))throw new Error('demo profile bookable');sql("update pros set is_demo=false where display_name='Tom Tech'");
- await c.goto(B+'/my-home');await c.waitForSelector('.homejob >> text=Grohe');await c.waitForSelector('.homejob a:has-text("Call again")');
+ await c.goto(B+'/my-home');await c.waitForSelector('.homejob >> text=Grohe');await c.waitForSelector('.homejob a:has-text("Book again")');
  if(!(await c.locator('.more summary').isVisible())||(await c.locator('.bar .nav').isVisible()))throw new Error('phone header not compact');
  await c.screenshot({path:D+'e_home.png',fullPage:true});
  step('demo profile cannot be booked; My home lists the finished job with the installed Grohe part; phone header is one row with ⋯');

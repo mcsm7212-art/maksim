@@ -83,6 +83,16 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const slots = days.flatMap((d) => d.slots.map((x) => x.iso));
   const meNow = isLive() ? await getMe() : null;
   const guest = isLive() && !meNow;
+  // "Book again": the address of that job comes back, read only from the client's own job (an admin's session reads
+  // every address, so the client is checked here too). A draft typed in this tab still wins (the field is marked).
+  const fromId = meNow && mode !== 'estimate' && sp.from && /^[0-9a-f-]{36}$/i.test(sp.from) ? sp.from : null;
+  let againAddr = '';
+  if (meNow && fromId) {
+    const sb = await supabaseServer();
+    againAddr = ((await sb.from('booking_address').select('address, booking:bookings!inner(client_id)').eq('booking_id', fromId).eq('booking.client_id', meNow.id).maybeSingle()).data as { address?: string } | null)?.address
+      // a job from before the addresses were kept apart (0074) still has its address on the job itself
+      ?? ((await sb.from('bookings').select('address').eq('id', fromId).eq('client_id', meNow.id).maybeSingle()).data as { address?: string } | null)?.address ?? '';
+  }
   // Sign-in asks only for the email: a signed-in client without a name gives it with the first request.
   const askName = Boolean(meNow && !meNow.pro && !meNow.name.trim());
   const accent = pro?.accent ?? company!.accent;
@@ -103,7 +113,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const cityNames = [...(loc.city && !CITIES.some((c) => c.name === loc.city) ? [loc.city] : []), ...CITIES.map((c) => c.name)];
   const cityStep = (n: number) => (
     <div className="card step">
-      <h3><i>{n}</i>{tr('Where')}</h3>
+      <h2><i>{n}</i>{tr('Where')}</h2>
       <div className="chips">
         <select className="inp" name="city" defaultValue={loc.city ?? ''} data-base={loc.city ?? ''} style={{ width: 'auto' }} aria-label={tr('City')}><option value="">{tr('City')}…</option>{cityNames.map((c) => <option key={c} value={c}>{c}</option>)}</select>
         <input className="inp" name="zip" inputMode="numeric" maxLength={5} placeholder="ZIP" aria-label="ZIP" style={{ width: 110 }} defaultValue={loc.zip ?? ''} data-base={loc.zip ?? ''} />
@@ -113,7 +123,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
     </div>);
   const whenStep = mode === 'estimate' ? null : (
     <div className="card step">
-      <h3><i>2</i>{tr('When')} <Ic3d name="calendar" size={30} className="h3-ic" /></h3>
+      <h2><i>2</i>{tr('When')} <Ic3d name="calendar" size={30} className="h3-ic" /></h2>
       {pro ? <SlotPicker days={days} picked={sp.t} /> : (
         <div className="tbtn">
           {[['today', 'Today'], ['tomorrow', 'Tomorrow'], ['week', 'This week']].map(([v, l], i) => <label key={v}><input type="radio" name="day" value={v} defaultChecked={i === 0} />{tr(l)}</label>)}
@@ -122,8 +132,9 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
     </div>);
   const whereStep = mode === 'estimate' ? cityStep(2) : (
     <div className="card step">
-      <h3><i>3</i>{tr('Address')}</h3>
-      <AddressInput required placeholder={tr('Street, city')} />
+      <h2><i>3</i>{tr('Address')}</h2>
+      <AddressInput required placeholder={tr('Street, city')} initial={againAddr || undefined} />
+      {againAddr && <span className="mu xs">{tr('The address of your last visit is filled in. Change it if the job is somewhere else.')}</span>}
       <span className="mu xs">{tr('Start typing and pick your address from the list. Until the pro confirms the visit, they see only the area (city and ZIP); the exact address after that.')}</span>
     </div>);
 
@@ -168,7 +179,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         guest={guest} askName={askName} live={isLive()} ctaOther={tr('Send to {name}', { name: name.split(' ')[0] })}
         when={whenStep} where={whereStep} whereOther={cityStep(2)}>
         <div className="card step">
-          <h3><i>1</i>{tr('What needs doing')}</h3>
+          <h2><i>1</i>{tr('What needs doing')}</h2>
           <select className="inp" name="svc" defaultValue={svc?.id ?? ''} data-link={svc?.id ?? ''} aria-label={tr('What needs doing')}>
             <option value="">{estimate ? tr('Not sure / not in the list') : tr('Choose a service')}</option>
             {svcOptions.map((s) => <option key={s.id} value={s.id}>{optName(s)}{price(s.id) != null ? ` · ${photoJob?.id === s.id ? '' : '≈ '}${usd(price(s.id)!)}` : ''}</option>)}

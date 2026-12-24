@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { addMonths, pacificToday } from '@/lib/time';
 
 type S = { error?: string; ok?: string } | undefined;
 async function need() { const me = await getMe(); if (!me) redirect('/login?next=/my-home'); return { me, sb: await supabaseServer() }; }
@@ -17,11 +18,12 @@ export async function addReminder(_p: S, f: FormData): Promise<S> {
   const months = Number(f.get('months')); let due = String(f.get('due') ?? '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) {
     if (!(months >= 1 && months <= 120)) return { error: 'Choose when to remind you.' };
-    const d = new Date(); d.setMonth(d.getMonth() + months); due = d.toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+    // counted from the Bay Area day, inside the month (January 31 + 1 month is the end of February, not March 3)
+    due = addMonths(pacificToday(), months);
   }
   const booking = String(f.get('booking') ?? '') || null;
   const { error } = await sb.from('home_reminders').insert({ title, due, booking_id: booking });
-  if (error) return { error: error.message.includes('limit') ? 'You can keep up to 30 open reminders.' : 'Could not save. Try again.' };
+  if (error) return { error: error.message.includes('limit') ? 'You can keep up to 30 open reminders. Mark one done or remove one first.' : 'Could not save. Try again.' };
   revalidatePath('/my-home');
   return { ok: 'Reminder saved.' };
 }
@@ -40,5 +42,3 @@ export async function deleteReminder(f: FormData) {
   revalidatePath('/my-home');
 }
 
-/** One tap under a finished job: "remind me to check this in 6 months / 1 year". */
-export async function quickReminder(f: FormData) { await addReminder(undefined, f); }
