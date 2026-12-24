@@ -233,7 +233,10 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await c.goto(B+'/max');await c.click('button[aria-pressed=false]:has-text("Save")');await c.waitForSelector('button[aria-pressed=true]:has-text("Saved")');
  if(sql("select count(*) from pro_saves where status='saved'")!=='1')throw new Error('save not stored');
  // Tom set no price: his page says so in words, with no number and no usual price of the area
- await c.goto(B+'/pro/'+tom+'?svc=faucet-replacement');{const tp=await noUsual(c,'the page of a pro without prices');if(!/Price on request/.test(await c.textContent('.yourtask'))||/\$\s?\d/.test(tp))throw new Error('a pro without prices does not say "Price on request": '+(tp.match(/.{0,40}\$\s?\d.{0,20}/)||[''])[0]);}
+ await c.goto(B+'/pro/'+tom+'?svc=faucet-replacement');{await noUsual(c,'the page of a pro without prices');
+  // (the arrow to the next pro says that pro's own price: it is not this one's)
+  const tp=await c.$eval('.yourtask',(m)=>{const x=m.cloneNode(true);x.querySelectorAll('.yt-who').forEach((e)=>e.remove());return x.textContent.replace(/\s+/g,' ');});
+  if(!/Price on request/.test(tp)||/\$\s?\d/.test(tp)||await c.locator('.prow').count())throw new Error('a pro without prices does not say "Price on request": '+tp);}
  await c.goto(B+'/search?svc=faucet-replacement');if((await c.locator('.pc-wrap[data-kind=co]:has-text("Peninsula Pipe Co")').count())!==1)throw new Error('the company is not in the list before its technician is hidden');
  await c.goto(B+'/pro/'+tom);await c.click('button:has-text("Hide")');await c.waitForSelector('text=Hidden from your search');
  // he is the company's only technician, so its line leaves the list with him
@@ -377,6 +380,8 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await a.goto(B+'/');await a.click('.tstart-row.ts-all a.tstart-t[href="/search?trade=plumbing&new=1"]');await a.waitForURL(/trade=plumbing&new=1/);await until('Best');if(await a.locator('.sctl-restored, .sctl-applied').count())throw new Error('a search from the home page keeps the filters of the last visit');
   await a.goto(B+'/search?trade=plumbing');await a.click('.sctl-restored button:has-text("Reset")');await until('Best');await a.waitForFunction(()=>!document.querySelector('.sctl-applied'));{const v=await memory();if(/soon|lic/.test(v))throw new Error('Reset did not clear the memory: '+v);}
   // companies and independent pros: a switch with numbers over the same list
+  // (while the page answers a tap its old numbers are left off)
+  await a.waitForFunction(()=>document.querySelectorAll('.sctl-kind .cnt').length===3);
   if((await a.$$eval('.sctl-kind > *',(els)=>els.map((e)=>e.textContent.trim()).join('|')))!=='All2|Companies1|Independent pros1')throw new Error('the switch over the list: '+(await a.$$eval('.sctl-kind > *',(els)=>els.map((e)=>e.textContent.trim()).join('|'))));
   await a.click('.sctl-kind a:has-text("Companies")');await a.waitForURL(/f=co/);await a.waitForFunction(()=>document.querySelectorAll('.pc-wrap').length===1&&document.querySelector('.pc-wrap').dataset.kind==='co');
   if(!/Peninsula Pipe Co/.test(await a.textContent('.pc-wrap')))throw new Error('Companies does not leave the company');

@@ -79,7 +79,7 @@ const PARTS: [string, string[]][] = [
   ['door-lock-and-hardware-replacement', ['replace door knob', 'door handle broken', 'replace door handle', 'сломалась ручка двери', 'заменить дверную ручку', 'cambiar manija de la puerta', 'perilla de la puerta']],
   ['cabinet-door-and-drawer-fixes', ['replace cabinet hinge', 'kitchen cabinet hinge', 'петля кухонного шкафа', 'bisagra de gabinete']],
   ['cabinet-door-and-drawer-fixes|ask', ['cabinet handles', 'replace drawer slide']],
-  ['water-heater-repair', ['replace water heater anode', 'water heater thermocouple', 'water heater element', 'replace water heater element', 'заменить тэн бойлера', 'заменить анод водонагревателя', 'cambiar ánodo del calentador', 'cambiar resistencia del calentador']],
+  ['water-heater-repair', ['replace water heater drain valve', 'water heater relief valve leaking', 'заменить кран на бойлере', 'заменить клапан водонагревателя', 'cambiar la válvula del calentador', 'water heater pilot light', 'replace water heater anode', 'water heater thermocouple', 'water heater element', 'replace water heater element', 'заменить тэн бойлера', 'заменить анод водонагревателя', 'cambiar ánodo del calentador', 'cambiar resistencia del calentador']],
   ['tank-water-heater-replacement', ['replace water heater', 'замена бойлера', 'cambiar calentador']],
   ['light-switch-or-dimmer-replacement|ask', ['replace garbage disposal switch']],
   ['battery-smoke-detector-replacement', ['replace smoke detector battery', 'поменять батарейку в датчике дыма']],

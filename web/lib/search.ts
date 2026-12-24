@@ -102,7 +102,10 @@ const C: Concept[] = [
   { k: 'seat', t: ['seat', 'lid', 'сиден', 'крышк', 'стульчак', 'asiento', 'tapa del inodoro', 'tapa de inodoro', 'tapa para inodoro', 'tapa del excusad', 'tapa del bano', 'tapa de bano'], s: {} },
   { k: 'bidet', t: ['bidet', 'биде'], s: { 'bidet-seat-installation': 12 } },
   { k: 'waxring', t: ['wax ring', 'wax seal', 'wax gasket', 'восков', 'anillo de cera', 'sello de cera'], s: { 'toilet-reseal-wax-ring': 18 } },
-  { k: 'heatpart', t: ['anode', 'thermocouple', 'element', 'thermostat', 'анод', 'тэн', 'тен', 'термопар', 'термостат', 'anodo', 'termopar', 'resistencia', 'elemento', 'termostato'], s: {} },
+  { k: 'heatpart', t: ['anode', 'thermocouple', 'element', 'thermostat', 'pilot', 'igniter', 'burner', 'анод', 'тэн', 'тен', 'термопар', 'термостат', 'горелк', 'запальник', 'фитил', 'anodo', 'termopar', 'resistencia', 'elemento', 'termostato', 'piloto'], s: {} },
+  // a valve on the heater itself; "the hot water valve" is one on a pipe
+  { k: 'tank', t: ['heater', 'boiler', 'бойлер', 'водонагревател', 'нагревател', 'хитер', 'хиттер', 'calentador'], s: {} },
+  { k: 'valve', t: ['valve', 'клапан', 'кран', 'valvula', 'llave'], s: {} },
   { k: 'mesh', t: ['screen', 'сетк', 'malla'], s: {} },
   { k: 'bugscreen', t: ['москитн', 'mosquiter', 'mosquito screen', 'bug screen'], s: { 'window-and-door-screen-repair': 12 } },
   { k: 'hinge', t: ['hinge', 'петл', 'петел', 'bisagra'], s: { 'door-repair-and-adjustment': 4, 'cabinet-door-and-drawer-fixes': 4 } },
@@ -153,6 +156,7 @@ const COMBO: { need: string[]; s: Record<string, number> }[] = [
   { need: ['innards', 'toilet'], s: { 'running-toilet-repair': 18 } },
   { need: ['seat', 'toilet'], s: { 'small-repairs-hourly': 9 } }, // no job of its own: the page asks which one
   { need: ['heatpart', 'heater'], s: { 'water-heater-repair': 22 } },
+  { need: ['valve', 'tank'], s: { 'water-heater-repair': 16 } },
   { need: ['mesh', 'window'], s: { 'window-and-door-screen-repair': 18 } },
   { need: ['mesh', 'door'], s: { 'window-and-door-screen-repair': 18 } },
   { need: ['hinge', 'door'], s: { 'door-repair-and-adjustment': 12 } },
@@ -229,6 +233,7 @@ export function rankExact<S extends Searchable>(services: S[], query: string): H
   const has = (trigger: string) => (trigger.includes(' ') ? q.includes(trig(trigger)) : qs.some((w) => same(w, trig(trigger))));
   const found = new Set(C.filter((c) => c.t.some(has)).map((c) => c.k));
   if (found.has('seat') && /\btapa (de|del|para)\b/.test(q)) found.delete('clog'); // "tapa" is a lid here, not "it clogs" (se tapa)
+  if (/shut ?off|перекр|запорн|llave de paso/.test(q)) found.delete('valve'); // that one closes the water, whatever it stands at
   const wantsReplace = REPLACE.some(has); if (wantsReplace) found.add('new');
   const wantsRepair = REPAIR.some(has);
   const ids = new Set(services.map((s) => s.id));

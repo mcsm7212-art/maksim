@@ -58,10 +58,10 @@ export async function GET(req: Request) {
   for (const { conversation_id, sender_id, ...m } of messages) {
     const list = byChat.get(conversation_id) ?? []; list.push({ ...m, from_me: sender_id === me.id }); byChat.set(conversation_id, list);
   }
-  // A request to a pro who set no price keeps the usual price of the area for the license rule (0090). The copy holds it too,
-  // under its own name and with a note: under price_estimate it would read as a price the pro had given.
+  // A request to a pro who set no price keeps the usual price of the area for the license rule (0090). Nobody named that
+  // number, so it stands here as on the pages: no price, with a word why.
   const orders = bookings.map(({ price_usual, quote_id, price_estimate, ...o }: any) => (price_usual && !quote_id && price_estimate != null
-    ? { ...o, price_estimate: null, usual_price_of_the_area: price_estimate, price_note: 'The pro had set no price for this job. NovaFides kept the usual price of the area only to check whether the job needs a license.' }
+    ? { ...o, price_estimate: null, price_note: 'The pro had set no price for this job.' }
     : { ...o, price_estimate, quote_id }));
   const out = {
     about: 'A copy of the data NovaFides keeps about you, made when you asked for it. Dates are in UTC.',

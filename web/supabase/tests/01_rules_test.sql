@@ -6377,6 +6377,34 @@ update public.bookings set price_usual = false where id = '70000000-0000-0000-00
 select pg_temp.act('00000000-0000-0000-0000-000000d90001');
 update public.bookings set price_usual = false where id = '70000000-0000-0000-0000-000000d90001';
 select pg_temp.ok((select price_usual from public.bookings where id = '70000000-0000-0000-0000-000000d90001'), 'neither the client nor the pro can take the mark off (0090)');
+-- the number is the pro's price of this moment, not what the page read before (the pro set or changed it meanwhile)
+select pg_temp.act('00000000-0000-0000-0000-000000d90002');
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, address, price_estimate) values
+ ('70000000-0000-0000-0000-000000d90007', auth.uid(), '00000000-0000-0000-0000-000000d90001', 'faucet-replacement', 'requested', 'client', pg_temp.slot(6, 10), '1 Test St, San Mateo, CA 94401', 350);
+reset role; set session_replication_role = replica;
+update public.pros set min_job = 300 where id = '00000000-0000-0000-0000-000000d90001';
+set session_replication_role = origin; select pg_temp.act('00000000-0000-0000-0000-000000d90002');
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, address, price_estimate) values
+ ('70000000-0000-0000-0000-000000d90008', auth.uid(), '00000000-0000-0000-0000-000000d90001', 'faucet-replacement', 'requested', 'client', pg_temp.slot(7, 10), '1 Test St, San Mateo, CA 94401', 210);
+select pg_temp.ok((select price_estimate = 210 and not price_usual from public.bookings where id = '70000000-0000-0000-0000-000000d90007')
+  and (select price_estimate = 300 and not price_usual from public.bookings where id = '70000000-0000-0000-0000-000000d90008'),
+  'a request carries the pro''s own price of this moment, not less than their smallest job, whatever number it came with (0090)');
+-- requests from before the change: the statement of the migration itself, run again over five of them
+\set fill `awk '/^update public.bookings b set price_usual/,/;$/' migrations/0090_price_from_pro.sql`
+reset role; set session_replication_role = replica;
+update public.pros set min_job = null where id = '00000000-0000-0000-0000-000000d90001';
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, price_usual)
+select ('70000000-0000-0000-0000-000000d9001' || n)::uuid, '00000000-0000-0000-0000-000000d90002', pro, co, svc, 'done', 'client', price, false from (values
+  (1, '00000000-0000-0000-0000-000000d90001'::uuid, null::uuid, 'faucet-replacement', (select public.round_price((price_low + price_high) / 2) from public.services where id = 'faucet-replacement')),
+  (2, '00000000-0000-0000-0000-000000d90001', null, 'faucet-replacement', 210), (3, '00000000-0000-0000-0000-000000d90001', null, 'faucet-replacement', 190),
+  (4, '00000000-0000-0000-0000-000000d90001', null, 'clogged-toilet', 230), (5, null, '10000000-0000-0000-0000-000000d90001', 'faucet-replacement', 330)) v(n, pro, co, svc, price);
+:fill
+set session_replication_role = origin;
+select pg_temp.ok((select string_agg(case when price_usual then 'nobody' else 'pro' end, ' ' order by id) = 'nobody pro pro nobody nobody' from public.bookings where id::text like '70000000-0000-0000-0000-000000d9001%'),
+  'requests from before: the usual number stays nobody''s also when the pro set a price later; the pro''s price of now or of then stays theirs (0090)');
+set session_replication_role = replica;
+delete from public.bookings where id::text like '70000000-0000-0000-0000-000000d9001%' or id in ('70000000-0000-0000-0000-000000d90007', '70000000-0000-0000-0000-000000d90008');
+set session_replication_role = origin;
 -- a quote names the price: for the job that began without one (the pages look at the quote first), and for a new job
 select pg_temp.act('00000000-0000-0000-0000-000000d90002');
 insert into public.conversations (id, client_id, pro_id) values ('40000000-0000-0000-0000-000000d90001', auth.uid(), '00000000-0000-0000-0000-000000d90001');

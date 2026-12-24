@@ -134,7 +134,8 @@ export async function saveTerms(_p: S, f: FormData): Promise<S> {
   // An empty box is "not set" (clients are told to ask), 0 is "no visit fee": two answers, so the box is looked at first.
   const typed = String(f.get('trip_fee') ?? '').trim(); const visit = typed ? parseMoney(typed) : null;
   if (visit != null && !(visit >= 0 && visit <= 1000)) return { error: FEE_RANGE };
-  const { error } = await sb.rpc('set_pro_terms', { reply, smallest: n >= 1 && n <= 100000 ? n : 0, visit });
+  // A form without that box (a page opened before it existed) says nothing about the fee: it stays as it is.
+  const { error } = await sb.rpc('set_pro_terms', { reply, smallest: n >= 1 && n <= 100000 ? n : 0, ...(f.has('trip_fee') ? { visit } : {}) });
   if (error) return { error: dealError(error.message) ?? (error.message.includes('english only') ? ENGLISH_ONLY : error.message.includes('visit fee') ? FEE_RANGE : 'Could not save. Try again.') };
   refreshPro(me.pro!.slug);
   return { ok: 'Saved.' };
