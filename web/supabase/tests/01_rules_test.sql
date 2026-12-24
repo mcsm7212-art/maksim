@@ -7307,4 +7307,104 @@ select pg_temp.ok((select found_at is null from public.lounge_posts where id = '
 reset role;
 select pg_temp.ok(public.note_emailable('/friends/job/x', 'any') and public.note_one_page('/friends/job/x') and not public.note_emailable('/friends?tab=friends', 'any') and not public.note_one_page('/friends?tab=friends'), 'an invite goes by email, a friend request does not (0097)');
 
+-- 0098: friends in common, a personal link for a colleague, friends on the day of the check
+reset role;
+create function pg_temp.p98(n int) returns uuid language sql immutable as $$ select ('98000000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.notes98(a int, words text default '%') returns int language sql stable as $$ select count(*)::int from public.notifications where user_id = pg_temp.p98(a) and body like words $$;
+create function pg_temp.friends98(a int, b int) returns boolean language sql stable as $$ select count(*) = 2 from public.pro_contacts where (pro_id, colleague_id) in ((pg_temp.p98(a), pg_temp.p98(b)), (pg_temp.p98(b), pg_temp.p98(a))) $$;
+grant execute on function pg_temp.p98(int) to authenticated, anon;
+insert into auth.users (id, email, raw_user_meta_data) select pg_temp.p98(n), 'p98-' || n || '@t.co', jsonb_build_object('full_name', 'Friend Person' || n) from generate_series(1, 12) n;
+insert into auth.users (id, email, raw_user_meta_data) values (pg_temp.p98(99), 'p98-admin@t.co', '{"full_name":"Friend Admin"}');
+set session_replication_role = replica;
+update public.profiles set role = 'admin' where id = pg_temp.p98(99);
+-- 1 to 6 are checked, 7, 9 and 10 wait for the check, 8 and 12 are clients, 11 is stopped later; 99 is the owner of the site and a pro
+insert into public.pros (id, slug, display_name, trade, status) select pg_temp.p98(n), 'friend-pro-' || n, 'Friend Pro' || n, 'plumbing', case when n in (7, 9, 10) then 'pending' else 'verified' end from unnest(array[1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 99]) n;
+insert into public.pro_contacts (pro_id, colleague_id) select pg_temp.p98(a), pg_temp.p98(b) from (values (1, 2), (2, 1), (1, 3), (3, 1), (4, 2), (2, 4), (4, 3), (3, 4), (5, 2)) v(a, b);
+set session_replication_role = origin;
+create temp table t98 (k text primary key, v text); grant select, insert on t98 to authenticated, anon;
+
+-- friends in common: only my own friends are named, and only when both sides said yes
+select pg_temp.act(pg_temp.p98(1)::text);
+select pg_temp.ok((select common || ' ' || array_to_string(names, ', ') from public.pro_hints(array[pg_temp.p98(4)])) = '2 Friend Pro2, Friend Pro3', 'two friends in common, by name (0098)');
+select pg_temp.ok((select common || '|' || array_to_string(names, ', ') from public.pro_hints(array[pg_temp.p98(5)])) = '0|', 'a request without an answer is no friendship (0098)');
+select pg_temp.ok((select count(*) from public.pro_hints(array[pg_temp.p98(1), pg_temp.p98(7), pg_temp.p98(8), pg_temp.p98(4), pg_temp.p98(4)])) = 1, 'not myself, not a pro who waits for the check, not a client, nobody twice (0098)');
+select pg_temp.ok((select since from public.my_friends() where pro_id = pg_temp.p98(2)) is not null, 'my friends come with the day they became friends (0098)');
+insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p98(6));
+select pg_temp.ok((select count(*) from public.pro_hints(array[pg_temp.p98(6)])) = 0, 'a pro I blocked is not offered (0098)');
+select pg_temp.act(pg_temp.p98(6)::text);
+select pg_temp.ok((select count(*) from public.pro_hints(array[pg_temp.p98(1)])) = 0, 'nor am I to them (0098)');
+select pg_temp.ok(pg_temp.refused($q$select public.are_friends(pg_temp.p98(1), pg_temp.p98(2))$q$, 'permission denied%') and pg_temp.refused($q$select public.link_friends(pg_temp.p98(1))$q$, 'permission denied%')
+  and pg_temp.refused($q$select * from public.pro_links$q$, 'permission denied%') and pg_temp.refused($q$select * from public.pro_link_yes$q$, 'permission denied%'), 'who knows whom, and the links, are read by nobody directly (0098)');
+
+-- my link: the same one each time, until I ask for a new one
+select pg_temp.act(pg_temp.p98(1)::text);
+insert into t98 select 'one', code from public.my_pro_link();
+select pg_temp.ok((select v ~ '^[A-Z2-9]{10}$' from t98 where k = 'one') and (select code from public.my_pro_link()) = (select v from t98 where k = 'one'), 'my link stays the same (0098)');
+insert into t98 select 'new', code from public.my_pro_link(true);
+select pg_temp.ok((select count(distinct v) from t98) = 2 and public.pro_link_from((select v from t98 where k = 'one')) is null and public.pro_link_from((select v from t98 where k = 'new')) = auth.uid(), 'a new link stops the old one (0098)');
+select pg_temp.act(pg_temp.p98(7)::text);
+select pg_temp.ok(pg_temp.refused($q$select * from public.my_pro_link()$q$, 'link: only checked pros'), 'a pro who waits for the check has no link yet (0098)');
+select pg_temp.act(pg_temp.p98(8)::text);
+select pg_temp.ok(pg_temp.refused($q$select * from public.my_pro_link()$q$, 'link: only checked pros') and pg_temp.refused($q$select public.accept_pro_link((select v from t98 where k = 'new'))$q$, 'link: pros only'), 'a client has none, and says yes to none (0098)');
+select pg_temp.act(null);
+select pg_temp.ok(public.pro_link_from(lower((select v from t98 where k = 'new')) || ' ') = pg_temp.p98(1) and public.pro_link_from('NOSUCHLINK') is null, 'a guest sees whose link it is (0098)');
+select pg_temp.ok(pg_temp.refused($q$select public.accept_pro_link('NOSUCHLINK')$q$, 'permission denied%') and pg_temp.refused($q$select * from public.my_pro_link()$q$, 'permission denied%') and pg_temp.refused($q$select * from public.pro_hints(array[pg_temp.p98(1)])$q$, 'permission denied%'), 'a guest does nothing else with it (0098)');
+
+-- a checked pro says yes: friends at once, with one note and no "request"
+select pg_temp.act(pg_temp.p98(5)::text);
+select pg_temp.ok(public.accept_pro_link((select v from t98 where k = 'new')) = 'friends', 'a checked pro: friends at once (0098)');
+select pg_temp.ok(public.accept_pro_link((select v from t98 where k = 'new')) = 'friends', 'and once more changes nothing (0098)');
+select pg_temp.ok(pg_temp.refused($q$select public.accept_pro_link('NOSUCHLINK')$q$, 'link: not found'), 'an unknown link says so (0098)');
+reset role;
+select pg_temp.ok(pg_temp.friends98(5, 1), 'both sides are written (0098)');
+select pg_temp.ok(pg_temp.notes98(1) = 1 and pg_temp.notes98(1, 'Friend Pro5 opened your link. You are friends now.') = 1 and pg_temp.notes98(5) = 0, 'one note, to the owner of the link (0098)');
+select pg_temp.ok(not exists (select 1 from public.friend_asks where from_id in (pg_temp.p98(1), pg_temp.p98(5)) and to_id in (pg_temp.p98(1), pg_temp.p98(5))), 'it does not count as a friend request (0098)');
+select pg_temp.act(pg_temp.p98(1)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.accept_pro_link((select v from t98 where k = 'new'))$q$, 'link: your own'), 'my own link makes no friend (0098)');
+
+-- a new pro: friends on the day the owner checks the profile
+select pg_temp.act(pg_temp.p98(7)::text);
+select pg_temp.ok(public.accept_pro_link((select v from t98 where k = 'new')) = 'waits', 'a new pro waits for the check (0098)');
+reset role;
+select pg_temp.ok(not exists (select 1 from public.pro_contacts where pg_temp.p98(7) in (pro_id, colleague_id)) and pg_temp.notes98(1) = 1, 'until then nobody is a friend and nobody is told (0098)');
+select pg_temp.act(pg_temp.p98(99)::text);
+update public.pros set status = 'verified' where id = pg_temp.p98(7);
+reset role;
+select pg_temp.ok(pg_temp.friends98(7, 1) and pg_temp.notes98(1, 'Friend Pro7 joined NovaFides by your link. You are friends now.') = 1 and pg_temp.notes98(7, 'You and Friend Pro1 are friends now.') = 1, 'checked: friends, and both are told (0098)');
+select pg_temp.act(pg_temp.p98(1)::text);
+select pg_temp.ok((select came from public.my_pro_link()) = 2, 'I see how many came by my link (0098)');
+
+-- the owner of the site is a pro too, and checks the colleague they brought
+select pg_temp.act(pg_temp.p98(99)::text);
+insert into t98 select 'boss', code from public.my_pro_link();
+select pg_temp.act(pg_temp.p98(9)::text);
+select pg_temp.ok(public.accept_pro_link((select v from t98 where k = 'boss')) = 'waits', 'a colleague of the owner waits too (0098)');
+select pg_temp.act(pg_temp.p98(99)::text);
+update public.pros set status = 'verified' where id = pg_temp.p98(9);
+reset role;
+select pg_temp.ok(pg_temp.friends98(9, 99) and pg_temp.notes98(9, '%friend%') = 1 and pg_temp.notes98(99, 'Friend Pro9%') = 1 and pg_temp.notes98(9, '%request%') = 0, 'one note each, no word of a request (0098)');
+
+-- blocks, before and while waiting
+select pg_temp.act(pg_temp.p98(6)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.accept_pro_link((select v from t98 where k = 'new'))$q$, 'friends: not taking requests'), 'a pro they blocked is not told of the block (0098)');
+insert into t98 select 'six', code from public.my_pro_link();
+select pg_temp.act(pg_temp.p98(1)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.accept_pro_link((select v from t98 where k = 'six'))$q$, 'friends: you blocked this person'), 'my own block is named (0098)');
+select pg_temp.act(pg_temp.p98(10)::text);
+select pg_temp.ok(public.accept_pro_link((select v from t98 where k = 'new')) = 'waits', 'another new pro waits (0098)');
+insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p98(1));
+select pg_temp.act(pg_temp.p98(99)::text);
+update public.pros set status = 'verified' where id = pg_temp.p98(10);
+reset role;
+select pg_temp.ok(not pg_temp.friends98(10, 1) and not exists (select 1 from public.pro_link_yes where pro_id = pg_temp.p98(10)), 'a block made while waiting holds (0098)');
+
+-- a stopped pro's link
+select pg_temp.act(pg_temp.p98(11)::text);
+insert into t98 select 'eleven', code from public.my_pro_link();
+select pg_temp.act(pg_temp.p98(99)::text);
+update public.pros set status = 'suspended' where id = pg_temp.p98(11);
+select pg_temp.act(null);
+select pg_temp.ok(public.pro_link_from((select v from t98 where k = 'eleven')) is null, 'the link of a stopped pro opens nothing (0098)');
+reset role;
+
 \echo rule tests in one session passed (run.sh runs the two-session ones next)
