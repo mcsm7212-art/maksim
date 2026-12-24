@@ -1179,15 +1179,29 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   const anId=sql("select id from auth.users where email='client@test.local'"),giId=sql("select id from auth.users where email='gina@test.dev'");
   await s.goto(B+'/pro/'+tomSlug);await s.click('button:has-text("Add to Pros I need")');await s.waitForSelector('a.btn:has-text("In my Pros I need")');
   if(sql("select count(*) from pro_helpers where helper_id='"+tomId2+"'")!=='1')throw new Error('Pros I need not saved from the pro page');
-  // help on a job (0097): the client's chat leads to the invite; day, pay and task; the helper sees the street only after the yes
-  await s.goto(B+'/messages/'+hConv);await s.click('#help summary');await s.waitForSelector('#help a[href^="/friends/invite"]');
-  const hDay=sql("select ((now() at time zone 'America/Los_Angeles')::date+3)::text");await s.goto(B+'/friends/invite?to='+tomSlug);
-  await s.fill('input[name=day]',hDay);await s.selectOption('select[name=at]','09:00');await s.selectOption('select[name=hours]','2');await s.fill('textarea[name=task]','Panel swap, need a hand to pull the new cable.');
-  await s.fill('input[name=pay]','$120, paid the same day');await s.fill('input[name=address]','12 Oak St, San Carlos, CA 94070');await s.click('button:has-text("Send the invite")');await s.waitForURL(/\/friends\/job\/[0-9a-f-]{36}/);
+  // help on a job (0097): the client's chat leads to the invite; picking the visit there brings its day and its time (1 PM, not
+  // the form's usual start), the pay and the task go along; the helper sees the street only after the yes
+  // (a day of the next 7, the ones the calendar shows, on which Max has nothing yet)
+  const hIn=sql("select d from generate_series(3,7) d where not exists (select 1 from bookings b where b.pro_id='"+maxId+"' and b.status in ('requested','confirmed','on_the_way','in_progress') and (b.starts_at at time zone 'America/Los_Angeles')::date=(now() at time zone 'America/Los_Angeles')::date+d) order by d limit 1");
+  if(!hIn)throw new Error('Max has a visit on every day of the week: no free day for the invite step');
+  const hDay=sql("select ((now() at time zone 'America/Los_Angeles')::date+"+hIn+")::text");
+  const hVis=sql("insert into bookings (client_id, pro_id, service_id, status, chosen_by, starts_at, address) values ('"+anId+"','"+maxId+"','faucet-replacement','confirmed','client',('"+hDay+" 13:00'::timestamp at time zone 'America/Los_Angeles'),'12 Oak St, San Carlos, CA 94070') returning id").split('\n')[0];
+  await s.goto(B+'/messages/'+hConv);await s.click('#help summary');await s.click('#help a[href^="/friends/invite"]');await s.waitForURL(/\/friends\/invite/);
+  if(!s.url().includes('job='+hVis)){ // the chat offers this client's next visit; this step is about its own one
+    const other=s.locator('main a:has-text("It is another job")');if(await other.count()){await other.click();await s.waitForURL(u=>!u.search.includes('job='));}
+    await s.click('main summary:has-text("Is it for one of your visits?")');await s.click('a.chip[href*="job='+hVis+'"]');await s.waitForURL(new RegExp('job='+hVis));}
+  await s.waitForFunction(()=>document.querySelector('select[name=at]')?.value==='13:00',null,{timeout:8000}).catch(async()=>{throw new Error('the start time of the visit is not in the form: '+await s.inputValue('select[name=at]'));});
+  if(await s.inputValue('input[name=day]')!==hDay)throw new Error('the day of the visit is not in the form');
+  await s.selectOption('select[name=who]',tomId2);await s.selectOption('select[name=hours]','2');await s.fill('textarea[name=task]','Panel swap, need a hand to pull the new cable.');
+  await s.fill('input[name=pay]','$120, paid the same day');await s.click('button:has-text("Send the invite")');await s.waitForURL(/\/friends\/job\/[0-9a-f-]{36}/);
   const job=s.url().match(/job\/([0-9a-f-]{36})/)[1];await t.goto(B+'/account');await t.waitForSelector('.do-list a[href="/friends/job/'+job+'"]');await t.goto(B+'/friends/job/'+job);
   const asked=await t.textContent('main');if(!/San Carlos/.test(asked)||/12 Oak/.test(asked)||/Anna|client@test/.test(asked))throw new Error('the invite shows the street or the client before the answer');
+  if(!/1:00\sPM/.test(asked)||!asked.includes('$120, paid the same day'))throw new Error('the invite does not show the hour of the visit or the pay: '+asked.slice(0,400));
+  // Enter in the words answers nothing: the answer is only a pressed button
+  await t.fill('textarea[name=words]','I bring a ladder');await t.press('textarea[name=words]','Enter');await t.waitForTimeout(400);
+  if(sql("select status from job_invites where id='"+job+"'")!=='asked')throw new Error('Enter in the words answered the invite');
   await t.click('main button:has-text("Yes, I’ll come")');await t.waitForSelector('text=12 Oak St');if(sql("select status from job_invites where id='"+job+"'")!=='yes')throw new Error('the yes is not saved');
-  for(const p of [s,t]){await p.goto(B+'/account/calendar');await p.waitForSelector('.cal-row[href="/friends/job/'+job+'"]');}
+  for(const p of [s,t]){await p.goto(B+'/account/calendar');await p.waitForSelector('.cal-row.s-confirmed[href="/friends/job/'+job+'"]');}
   sql("insert into neighbor_settings (user_id,open,city,scope) values ('"+anId+"',true,'San Carlos','city'),('"+giId+"',true,'San Carlos','city') on conflict (user_id) do update set open=true, city='San Carlos', scope='city', interests='{}'");
   const nConv=sql("insert into conversations (client_id,peer_id) values ('"+anId+"','"+giId+"') returning id").split('\n')[0];
   await c.goto(B+'/pro/'+sql("select slug from pros where id='"+maxId+"'"));await c.click('details.send-pro > summary');
@@ -1199,7 +1213,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   if(sql("select flagged::text from messages where conversation_id='"+nConv+"' order by id desc limit 1")!=='true')throw new Error('a look-alike link was not flagged');
   await c.goto(B+'/messages');for(const x of ['Neighbors','My pros'])if(!(await c.textContent('.social-strip')).includes(x))throw new Error('Messages lacks the '+x+' shortcut');
   await s.goto(B+'/messages');for(const x of ['Friends','Pros I need','All pros'])if(!(await s.textContent('.social-strip')).includes(x))throw new Error('pro Messages lacks the '+x+' shortcut');
-  step('pro network: Max keeps Tom in Pros I need from Tom\u2019s page and invites him to a job with a day, a time and the pay: Tom sees the city, says yes and reads the street, and the job stands in both calendars; Anna sends Max to her neighbor as a link that opens here and is not flagged; Messages has the social shortcuts');}
+  step('pro network: Max keeps Tom in Pros I need from Tom\u2019s page and invites him to a visit: its day and its 1 PM come along; Tom sees the city, the hour and the pay, says yes and reads the street, and the job stands in both calendars; Anna sends Max to her neighbor as a link that opens here and is not flagged; Messages has the social shortcuts');}
  // "My pros" by link
  sql("insert into pro_saves (user_id,pro_id,status) select u.id,'"+maxId+"','saved' from auth.users u where u.email='client@test.local' on conflict (user_id,pro_id) do update set status='saved'");
  await c.goto(B+'/my-pros');await c.click('.share-list button:has-text("Create a link")');await c.waitForSelector('.share-list code');
