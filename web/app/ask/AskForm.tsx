@@ -57,6 +57,7 @@ export default function AskForm({ lines, cities, initial, guest, askName = false
       <label className="f">{t('What needs doing?')}<textarea ref={box} className="inp" name="text" required defaultValue={initial} onInput={(e) => { setWords(e.currentTarget.value); setGas(gasDanger(e.currentTarget.value)); }} placeholder={t('E.g. water stain on the ceiling under the upstairs bathroom, appeared last week.')} /></label>
       {gas && <GasAlert t={t} more />}
       {!photoFirst && <PhotoPicker name="photo_url" prefix="request" max={6} label={t('Add photos of the problem')} lazy={guest} />}
+      <span className="mu xs">{t('Take one photo of the whole place, one of the problem up close, and one of the label with the brand, if there is one.')}</span>
       <div className="chips">
         <select className="inp" name="city" defaultValue={cities.includes(city) ? city : ''} style={{ width: 'auto' }} aria-label={t('City')} aria-invalid={miss || undefined} onChange={() => setMiss(false)}><option value="">{t('City')}…</option>{cities.map((c) => <option key={c} value={c}>{c}</option>)}</select>
         <input className="inp" name="zip" inputMode="numeric" maxLength={5} placeholder="ZIP" aria-label="ZIP" style={{ width: 110 }} defaultValue={zip} aria-invalid={miss || undefined} onInput={() => setMiss(false)} />

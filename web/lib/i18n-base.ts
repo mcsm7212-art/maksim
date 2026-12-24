@@ -32,10 +32,8 @@ export function nForm(n: number, lang: Lang, f: Forms): string {
 export const FORMS = {
   yrs: { en: ['{n} yr', '{n} yrs'], es: ['{n} año', '{n} años'], ru: ['{n} год', '{n} года', '{n} лет'] },
   mi: { en: ['📍 {n} mi from you', '📍 {n} mi from you'], es: ['📍 A {n} mi de usted', '📍 A {n} mi de usted'], ru: ['📍 {n} миля от вас', '📍 {n} мили от вас', '📍 {n} миль от вас'] },
-  photos: { en: ['{n} work photo', '{n} work photos'], es: ['{n} foto de trabajo', '{n} fotos de trabajos'], ru: ['фото работ: {n}', 'фото работ: {n}', 'фото работ: {n}'] },
   jobs: { en: ['🔧 {n} job on NovaFides', '🔧 {n} jobs on NovaFides'], es: ['🔧 {n} trabajo en NovaFides', '🔧 {n} trabajos en NovaFides'], ru: ['🔧 {n} работа на NovaFides', '🔧 {n} работы на NovaFides', '🔧 {n} работ на NovaFides'] },
   suchJobs: { en: ['🔧 {n} such job on NovaFides', '🔧 {n} such jobs on NovaFides'], es: ['🔧 {n} trabajo así en NovaFides', '🔧 {n} trabajos así en NovaFides'], ru: ['🔧 {n} такая работа на NovaFides', '🔧 {n} такие работы на NovaFides', '🔧 {n} таких работ на NovaFides'] },
-  liked: { en: ['👥 Liked by {n} client with picks like yours', '👥 Liked by {n} clients with picks like yours'], es: ['👥 Le gusta a {n} cliente con elecciones como las suyas', '👥 Les gusta a {n} clientes con elecciones como las suyas'], ru: ['👥 Нравится {n} клиенту с похожим выбором', '👥 Нравится {n} клиентам с похожим выбором', '👥 Нравится {n} клиентам с похожим выбором'] },
   // An unpaid invoice past its due day (the pro's account page and job page).
   late: { en: ['Overdue by {n} day', 'Overdue by {n} days'], es: ['Vencida hace {n} día', 'Vencida hace {n} días'], ru: ['Просрочен на {n} день', 'Просрочен на {n} дня', 'Просрочен на {n} дней'] },
   // The oldest of several overdue invoices (Money on Today): "the oldest by 13 days".

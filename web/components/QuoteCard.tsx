@@ -59,8 +59,9 @@ export default function QuoteCard({ q, role, inOrder, mine = true, today, back }
   const [step, setStep] = useState<'' | 'accept' | 'decline'>('');
   const expired = q.status === 'sent' && Boolean(q.validUntil) && (q.validUntil as string) < (today ?? pacificToday());
   const open = q.status === 'sent' && !expired;
-  // A quote sent for a job that already exists changes that job's agreed price; a quote for a new job starts one.
-  const change = Boolean(q.bookingId);
+  // A quote sent for a job that already exists sets its agreed price (`first`) or, as a later version, changes it; a quote
+  // for a new job starts one.
+  const change = Boolean(q.bookingId), first = change && q.version === 1;
   const STATUS: Record<string, string> = { sent: expired ? 'Expired' : role === 'client' ? 'Waiting for your answer' : 'Waiting for the client',
     accepted: 'Accepted: price agreed', declined: 'Declined', replaced: 'Replaced by a newer version', withdrawn: 'Withdrawn', closed: 'No longer open' };
   const dim = expired || ['replaced', 'withdrawn', 'closed'].includes(q.status);
@@ -101,8 +102,8 @@ export default function QuoteCard({ q, role, inOrder, mine = true, today, back }
       {q.status === 'closed' && <div className="mu xs">{t('No longer open: the job was finished, cancelled or given to another technician.')}</div>}
       {open && role === 'client' && (step === 'accept'
         ? <div className="qstep" role="group" aria-label={t('Accept quote')}>
-            <b>{t(change ? 'Accept {total} as the new price of this job?' : 'Accept {total}?', { total })}{ver}</b>
-            <span className="sm">{t(change ? 'The agreed price of the job changes to {total}. The visit time stays as it is.' : 'The price is agreed. Next you pick a time for the visit.', { total })}</span>
+            <b>{t(first ? 'Accept {total} as the price of this job?' : change ? 'Accept {total} as the new price of this job?' : 'Accept {total}?', { total })}{ver}</b>
+            <span className="sm">{t(first ? 'It becomes the agreed price of the job. The visit time stays as it is.' : change ? 'The agreed price of the job changes to {total}. The visit time stays as it is.' : 'The price is agreed. Next you pick a time for the visit.', { total })}</span>
             <div className="chips"><form action={acceptQuote} data-nav>{base}<Go>✓ {t('Yes, accept')}</Go></form>
               <button type="button" className="btn ghost sm" onClick={() => setStep('')}>{t('Go back')}</button></div>
           </div>
@@ -117,7 +118,7 @@ export default function QuoteCard({ q, role, inOrder, mine = true, today, back }
           : <div className="chips">
               <button type="button" className="btn sm" onClick={() => setStep('accept')}>✓ {t('Accept quote')}</button>
               <button type="button" className="btn ghost sm" onClick={() => setStep('decline')}>{t('Decline')}</button>
-              <span className="mu xs" style={{ alignSelf: 'center' }}>{t(change ? 'Accepting changes the agreed price of this job.' : 'Accepting agrees on the price. You pick the time next.')}</span>
+              <span className="mu xs" style={{ alignSelf: 'center' }}>{t(first ? 'Accepting agrees on the price of this job.' : change ? 'Accepting changes the agreed price of this job.' : 'Accepting agrees on the price. You pick the time next.')}</span>
             </div>)}
       {role === 'client' && q.askable && (expired || q.status === 'declined' || q.status === 'withdrawn') && <form action={askNewQuote} className="chips">{base}
         <input type="hidden" name="why" value={expired ? 'expired' : q.status} /><Go ghost>{t(q.status === 'declined' ? 'Ask for a new version' : 'Ask for a new quote')}</Go></form>}

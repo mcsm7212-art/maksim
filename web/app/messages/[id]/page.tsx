@@ -76,7 +76,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const x = isLive() ? await loadChat(id) : null;
   return { title: x ? tr('Chat with {name}', { name: otherOf(x.cc, x.me.id, x.peerName, tr) }) : tr('Chat') };
 }
-export default async function Chat({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string; sent?: string; help?: string; inv?: string; report?: string }> }) {
+export default async function Chat({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string; sent?: string; help?: string; inv?: string; report?: string; job?: string | string[] }> }) {
   if (!isLive()) redirect('/messages');
   const me = await getMe();
   const { id } = await params;
@@ -96,12 +96,12 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     sb.from('quotes').select('*').eq('conversation_id', id).order('created_at'),
   ]);
   const iAmPro = Boolean(cc.pro_id && cc.pro_id === me.id && !cc.peer_id); const tr = await getT();
-  const quotes = quoteViews(qs ?? [], id);
+  const quotes = quoteViews(qs ?? [], id); const spx = await searchParams; const qErr = spx.q;
   let quoteForm = null; let snippets: string[] = []; let prices: Record<string, number> = {}; let licensed = false;
   if (iAmPro) {
     const lang = await getLang();
     const { data: pr } = await sb.from('pros').select('trade').eq('id', me.id).single();
-    const { data: open } = await sb.from('bookings').select('id, service_id, starts_at, status').eq('pro_id', me.id).eq('client_id', cc.client_id).not('status', 'in', '(done,cancelled)');
+    const { data: open } = await sb.from('bookings').select('id, service_id, starts_at, status, quote_id').eq('pro_id', me.id).eq('client_id', cc.client_id).not('status', 'in', '(done,cancelled)').order('starts_at');
     // The license the database checks for a quote (0078): a new job, the pro's own or current company's license for this
     // trade; a change quote, the license that covers that job (a job of a team the pro left keeps that team's license).
     const [{ data: works }, jobLic] = await Promise.all([
@@ -114,15 +114,14 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     prices = Object.fromEntries((myPrices ?? []).filter((x) => x.price != null).map((x) => [x.service_id, Number(x.price)]));
     // the key of the send that made each of my quotes: the form knows the quote of its own send by it (Codex Part 6 review 33)
     const keyOf = new Map(((qs ?? []) as any[]).filter((q) => q.pro_id === me.id && q.submit_key).map((q) => [q.id as string, q.submit_key as string]));
-    quoteForm = <QuoteForm conv={id} me={me.id} recent={quotes.map((q) => ({ id: q.id, title: q.title, at: q.at, key: keyOf.get(q.id) ?? null }))} licensed={licensed}
+    quoteForm = <QuoteForm conv={id} me={me.id} recent={quotes.map((q) => ({ id: q.id, title: q.title, at: q.at, key: keyOf.get(q.id) ?? null }))} licensed={licensed} job={typeof spx.job === 'string' ? spx.job : undefined}
       openQuotes={quotes.filter((q) => q.status === 'sent' && !q.bookingId).map((q) => ({ id: q.id, title: q.title, total: q.total, version: q.version, lines: q.lines, includes: q.includes, notes: q.notes, service: q.service ?? null, permit: q.permit ?? null, duration: q.duration ?? null, validUntil: q.validUntil ?? null }))} services={SERVICES.filter((s) => s.trade === pr?.trade).map((s) => ({ id: s.id, label: svcName(s, lang), name: s.name, price: prices[s.id] ?? null }))}
-      jobs={(open ?? []).map((b: any) => ({ id: b.id, licensed: licOf[b.id] ?? false, label: `${svcName(SERVICES.find((s) => s.id === b.service_id), lang) || tr('Job')}${b.starts_at ? ' · ' + new Date(b.starts_at).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric' }) : ''}` }))} />;
+      jobs={(open ?? []).map((b: any) => ({ id: b.id, licensed: licOf[b.id] ?? false, agreed: Boolean(b.quote_id), svc: b.service_id, label: `${svcName(SERVICES.find((s) => s.id === b.service_id), lang) || tr('Job')}${b.starts_at ? ' · ' + new Date(b.starts_at).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric' }) : ''}` }))} />;
   }
   // "Pass the job": the latest suggestion in this chat, and the pro's own colleagues to pick from
   const isClientChat = Boolean(cc.pro_id && !cc.peer_id && !cc.company_id);
   const ho = isClientChat ? ((await sb.from('handoffs').select('id, status, note, from_pro, to_pro, new_conversation_id, to:pros!handoffs_to_pro_fkey(display_name, slug)').eq('conversation_id', id).order('created_at', { ascending: false }).limit(1)).data?.[0] as any) ?? null : null;
   const colleagues = iAmPro ? ((((await sb.from('pro_contacts').select('colleague:pros!pro_contacts_colleague_id_fkey(id, display_name, status)').eq('pro_id', me.id).order('created_at').limit(60)).data ?? []) as any[]).map((x) => x.colleague).filter((x) => x?.status === 'verified')) : [];
-  const spx = await searchParams; const qErr = spx.q;
   // "Question about this bill?" opens this chat with the invoice named in the box (the client's own invoice only).
   const about = spx.inv && /^[0-9a-f-]{36}$/.test(spx.inv) ? ((await sb.from('invoices').select('number, client_id').eq('id', spx.inv).maybeSingle()).data as any) : null;
   const prefill = about && about.client_id === me.id && about.client_id === cc.client_id ? `${tr('About invoice {n}:', { n: about.number })} ` : undefined;

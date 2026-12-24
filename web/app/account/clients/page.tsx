@@ -7,6 +7,7 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
 import { saveClientNote } from './actions';
+import { openJobChat } from '@/app/orders/actions';
 import KeptInput from '@/components/KeptInput';
 
 export const generateMetadata = titled('My clients', { robots: { index: false } });
@@ -19,20 +20,25 @@ export default async function Clients() {
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('My clients')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/account/clients');
   if (!me.pro) redirect('/account');
-  const rows = (((await (await supabaseServer()).rpc('pro_clients')).data ?? []) as Row[]);
+  const sb = await supabaseServer(); const rows = (((await sb.rpc('pro_clients')).data ?? []) as Row[]);
+  // A client without a chat: the pro opens it from their own open job with them (0091).
+  const noChat = rows.filter((r) => !r.conv).map((r) => r.client_id);
+  const { data: open } = noChat.length ? await sb.from('bookings').select('id, client_id').eq('pro_id', me.id).is('company_id', null).in('status', ['confirmed', 'on_the_way', 'in_progress']).in('client_id', noChat) : { data: [] };
+  const jobOf = new Map(((open ?? []) as { id: string; client_id: string }[]).map((b) => [b.client_id, b.id]));
   const repeat = rows.filter((r) => r.jobs > 1).length;
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
       <div className="eyebrow"><Link href="/account">{tr('My account')}</Link></div>
       <h1 className="pt">{tr('My clients')} <span className="mu" style={{ fontSize: '.6em' }}>{rows.length}</span></h1>
-      <p className="mu">{tr('Everyone whose job you confirmed. Notes are private: only you see them. Clients stay yours: you can always write to them here.')}{repeat > 0 ? ` ${tr('{n} came back more than once.', { n: repeat })}` : ''}</p>
+      <p className="mu">{tr('Everyone whose job you confirmed. Notes are private: only you see them. You can write to a client here when you have a chat or an open job with them.')}{repeat > 0 ? ` ${tr('{n} came back more than once.', { n: repeat })}` : ''}</p>
       <div className="list">
         {rows.map((r) => (
           <div key={`${me.id}_${r.client_id}`} className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div className="chips" style={{ alignItems: 'center', justifyContent: 'space-between' }}>
               <span><b>{r.name}</b>{r.jobs > 1 && <span className="badge ok" style={{ marginLeft: 8 }}>↻ {tr('repeat client')}</span>}<br />
                 <span className="mu xs">{tr(r.jobs === 1 ? '{n} job' : '{n} jobs', { n: r.jobs })}{r.done > 0 ? ` · ${tr('{n} done', { n: r.done })}` : ''}{r.total > 0 ? ` · $${Number(r.total).toLocaleString('en-US')}` : ''}{r.last_day ? ` · ${tr('last')}: ${dateLabel(r.last_day + 'T12:00:00', lang)}` : ''}</span></span>
-              {r.conv && <Link className="btn ghost sm" href={`/messages/${r.conv}`}>💬 {tr('Message')}</Link>}
+              {r.conv ? <Link className="btn ghost sm" href={`/messages/${r.conv}`}>💬 {tr('Message')}</Link>
+                : jobOf.has(r.client_id) && <ActionForm action={openJobChat}><input type="hidden" name="id" value={jobOf.get(r.client_id)} /><button className="btn ghost sm">💬 {tr('Message')}</button></ActionForm>}
             </div>
             <ActionForm action={saveClientNote} className="chips" okText keep><input type="hidden" name="client" value={r.client_id} />
               <KeptInput draft={`client_${me.id}_${r.client_id}`} className="inp" name="note" defaultValue={r.note} maxLength={500} placeholder={tr('My note: gate code, pets, what was installed…')} aria-label={tr('My note')} style={{ flex: '1 1 260px' }} />

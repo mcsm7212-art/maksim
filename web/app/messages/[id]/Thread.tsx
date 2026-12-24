@@ -192,7 +192,7 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
               : <div className="mu xs chat-peer" style={{ textAlign: 'right' }}>{t('“{job}” needs a contractor license.', { job: asked.job })} <Link href={`/search?svc=${asked.svc}`}>{t('Who can take it')} →</Link></div>)}
           </div>
         ))}
-        {!messages.length && !quotes.length && <p className="mu">{t('Describe the job, ask about price or time. You can send photos.')}</p>}
+        {!messages.length && !quotes.length && <p className="mu">{t(role === 'pro' ? 'Write to the client or send a quote: the client gets a notification.' : 'Describe the job, ask about price or time. You can send photos.')}</p>}
         <div ref={end} className="chat-end" />
       </div>
       {quoteForm && <div style={{ marginBottom: 10 }}>{quoteForm}</div>}

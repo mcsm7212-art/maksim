@@ -12,6 +12,8 @@ import { CA_PRO_NOTE } from '@/lib/legal-short';
 import { DEAL_WHY, TEXT_NEG, reviewDeal } from '@/lib/text-rules';
 
 type Opt = { id: string; label: string; name?: string; price?: number | null; licensed?: boolean };
+/** An open job with this client. `agreed`: a quote for it was accepted; until then the client's order says the price comes in the quote. */
+type Job = Opt & { agreed?: boolean; svc?: string | null };
 /** An open quote for a new job in this chat: a new one either replaces it ("new version") or is another job. */
 export type OpenQuote = { id: string; title: string; total: number; version: number; lines: QuoteLine[]; includes: string | null; notes: string | null; service?: string | null; permit?: boolean | null; duration?: string | null; validUntil?: string | null };
 type Extra = { service: string; booking: string; replace: string; includes: string; notes: string; duration: string; valid_until: string; permit: string };
@@ -379,7 +381,8 @@ function advanceAsk(text: string, total: number): { amount: number | null } | nu
   return found ? { amount: most } : null;
 }
 /** Pro writes a quote right in the chat: lines (labor, materials, trip, urgency, discount), what is included, how long it is valid. */
-export default function QuoteForm({ conv, me, recent = [], services, jobs, licensed = true, openQuotes = [] }: { conv: string; me: string; recent?: Recent[]; services: Opt[]; jobs: Opt[]; licensed?: boolean; openQuotes?: OpenQuote[] }) {
+/** `job`: the open job the pro came from (the button on its order page). */
+export default function QuoteForm({ conv, me, recent = [], services, jobs, job, licensed = true, openQuotes = [] }: { conv: string; me: string; recent?: Recent[]; services: Opt[]; jobs: Job[]; job?: string; licensed?: boolean; openQuotes?: OpenQuote[] }) {
   const t = useT(); const lang = useLang();
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<Line[]>(FRESH);
@@ -671,7 +674,11 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, licen
   const lineAsk = lineCents == null ? null : lineCents / 100;
   const adv = said || lineAsk != null ? { amount: said && said.amount == null && lineAsk == null ? null : Math.max(said?.amount ?? 0, lineAsk ?? 0) } : null;
   const blocked = Boolean(why) || Boolean(permitWhy) || Boolean(deal) || (askPermit && ex.permit === 'yes') || (!lic && total >= 1000) || lostJob || lostQuote;
-  if (!open) return <button type="button" className="btn ghost sm" onClick={() => setOpen(true)}>🧾 {t('Send a quote')}</button>;
+  // Opened from an order, the quote is for that job from the start, with its name and the pro's own price in it: as a new
+  // job it would leave the client's order saying that the price comes in the quote.
+  const start = () => { const from = !ex.booking && jobs.find((j) => j.id === job); if (from) { setEx({ ...ex, booking: from.id }); if (from.svc) fromPrice(from.svc); } setOpen(true); };
+  if (!open) return <button type="button" className="btn ghost sm" onClick={start}>🧾 {t('Send a quote')}</button>;
+  const due = ex.booking || lostJob ? undefined : jobs.find((j) => !j.agreed);
   return (
     <ActionForm action={send} className="card formcard quoteform" okText onOk={sent}>
       <input type="hidden" name="conv" value={conv} />
@@ -679,9 +686,10 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, licen
       <input className="inp" name="title" required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('What job? e.g. “Replace shower cartridge”')} aria-label={t('Job')} />
       <div className="chips">
         <select className="inp" name="service" value={ex.service} style={{ width: 'auto', maxWidth: '100%' }} aria-label={t('Service')} onChange={(e) => { setEx({ ...ex, service: e.target.value }); fromPrice(e.target.value); }}><option value="">{t('Service (optional)')}</option>{services.map((s) => <option key={s.id} value={s.id}>{s.label}{s.price != null ? ` · $${s.price}` : ''}</option>)}</select>
-        {(jobs.length > 0 || lostJob) && <select className="inp" name="booking" {...x('booking')} style={{ width: 'auto', maxWidth: '100%' }} aria-label={t('For an existing job')} aria-invalid={lostJob || undefined}><option value="">{t('New job')}</option>{jobs.map((j) => <option key={j.id} value={j.id}>{t('Change for')}: {j.label}</option>)}{lostJob && <option value={ex.booking} disabled>{t('A job no longer open for you')}</option>}</select>}
+        {(jobs.length > 0 || lostJob) && <select className="inp" name="booking" {...x('booking')} style={{ width: 'auto', maxWidth: '100%' }} aria-label={t('For an existing job')} aria-invalid={lostJob || undefined}><option value="">{t('New job')}</option>{jobs.map((j) => <option key={j.id} value={j.id}>{t(j.agreed ? 'Change for' : 'Price for')}: {j.label}</option>)}{lostJob && <option value={ex.booking} disabled>{t('A job no longer open for you')}</option>}</select>}
       </div>
       {lostJob && <div className="err" role="alert">{t('The job you chose this change for is no longer open for you: it was finished, cancelled or given to another technician. Choose again: a change for another job, or a new job.')}</div>}
+      {due && <span className="xs swapq">{t('No agreed price yet: {job}.', { job: due.label })} <button type="button" className="linkbtn xs" onClick={() => setEx({ ...ex, booking: due.id })}>{t('This quote is for that job')}</button></span>}
       {choose && <label className="f sm">{t(lostQuote ? 'The quote you chose to replace is no longer open: the client may have just answered it. Choose again: is this one…' : openQuotes.length === 1 ? 'You have an open quote in this chat. Is this one…' : 'You have open quotes in this chat. Is this one…')}
         <select className="inp" name="replace" required value={ex.replace} onChange={(e) => pickReplace(e.target.value)}>
           <option value="" disabled>{t('Choose')}</option>
