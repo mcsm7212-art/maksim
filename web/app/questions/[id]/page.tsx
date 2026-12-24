@@ -2,14 +2,19 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import ConfirmStep from '@/components/ConfirmStep';
+import DangerNote from '@/components/DangerNote';
 import Figure from '@/components/Figure';
+import GasAlert from '@/components/GasAlert';
 import LicenseTag from '@/components/LicenseTag';
+import OpenText from '@/components/OpenText';
 import PhotoGrid from '@/components/PhotoGrid';
+import ReportLink from '@/components/ReportLink';
 import { answerQuestion, deleteAnswer, deleteQuestion, markBest, voteAnswer } from '@/app/community/actions';
 import { startChat } from '@/app/messages/actions';
 import { getMe } from '@/lib/auth';
 import { TRADES, type Trade } from '@/lib/catalog';
 import { getQuestion } from '@/lib/community';
+import { worstDanger } from '@/lib/danger';
 import { getLang, getT } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-base';
 import { dateLabel } from '@/lib/time';
@@ -21,13 +26,15 @@ export default async function Question({ params }: { params: Promise<{ id: strin
   const [data, me, tr, lang] = await Promise.all([getQuestion(id), getMe(), getT(), getLang()]);
   if (!data) notFound();
   const { q, answers } = data;
-  const mineQ = me?.id === q.userId;
+  const mineQ = me?.id === q.userId; const admin = me?.role === 'admin';
+  const risk = worstDanger(q.title, q.body); // a gas smell, fire or a burst pipe: what to do first stands above everything
   const canAnswer = me?.pro?.status === 'verified' && !answers.some((a) => a.proId === me.id) && !mineQ;
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/questions">{tr('Ask the pros')}</Link></div>
+      {risk === 'gas' ? <GasAlert t={tr} compact /> : risk ? <DangerNote t={tr} kind={risk} compact /> : null}
       <h2 style={{ marginBottom: 6 }}>{q.title}</h2>
-      <div className="mu xs">{q.name} · {q.trade ? tr(TRADES[q.trade as Trade].name) + ' · ' : ''}{q.city ? q.city + ' · ' : ''}{dateLabel(q.createdAt, lang)}</div>
+      <div className="mu xs">{q.name} · {q.trade ? tr(TRADES[q.trade as Trade].name) + ' · ' : ''}{q.city ? q.city + ' · ' : ''}{dateLabel(q.createdAt, lang)}{!mineQ && <> · <ReportLink what="question" id={q.id} tr={tr} admin={admin} /></>}</div>
       {q.body && <p style={{ whiteSpace: 'pre-wrap' }}>{q.body}</p>}
       {q.photos.length > 0 && <div style={{ marginBottom: 12 }}><PhotoGrid photos={q.photos} tr={tr} /></div>}
       {mineQ && <ConfirmStep action={deleteQuestion} fields={{ id: q.id }} label={tr('Delete question')} ask={tr('Delete this question?')} note={tr('The answers go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
@@ -35,19 +42,19 @@ export default async function Question({ params }: { params: Promise<{ id: strin
       <h3 style={{ marginTop: 26 }}>{nForm(answers.length, lang, FORMS.answers)}</h3>
       <div className="list">
         {answers.map((a) => (
-          <article key={a.id} className={`card ans${a.id === q.bestId ? ' best' : ''}`} style={{ ['--acc' as string]: a.accent }}>
+          <article key={a.id} id={`a-${a.id}`} className={`card ans${a.id === q.bestId ? ' best' : ''}`} style={{ ['--acc' as string]: a.accent }}>
             {a.slug ? <Link href={`/${a.slug}`} className="post-ava"><Figure name={a.name} accent={a.accent} photo={a.photoUrl} /></Link> : <span className="post-ava" />}
             <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
               <span>{a.slug ? <Link className="tap" href={`/${a.slug}`}><b>{a.name}</b></Link> : <b>{a.name}</b>} {a.verified && <span className="badge ok" style={{ fontSize: 11 }}>✓ {tr('Verified pro')}</span>}
                 {a.id === q.bestId && <span className="badge ok" style={{ marginLeft: 6 }}>★ {tr('Best answer')}</span>}
-                <br /><span className="mu xs">{a.trade ? tr(TRADES[a.trade as Trade].name) + ' · ' : ''}{dateLabel(a.createdAt, lang)}</span>
+                <br /><span className="mu xs">{a.trade ? tr(TRADES[a.trade as Trade].name) + ' · ' : ''}{dateLabel(a.createdAt, lang)}{me?.id !== a.proId && <> · <ReportLink what="answer" id={a.id} tr={tr} admin={admin} /></>}</span>
                 {/* "Verified" is about who the person is; whether they hold a license is said next to it. */}
                 {a.lic && <><br /><LicenseTag license={a.lic.license} state={a.lic.state} company={a.lic.company} tr={tr} className="lic-tag xs" /></>}</span>
               <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{a.body}</p>
               <div className="chips" style={{ alignItems: 'center' }}>
                 {me && me.id !== a.proId
-                  ? <form action={voteAnswer}><input type="hidden" name="question" value={q.id} /><input type="hidden" name="id" value={a.id} /><input type="hidden" name="on" value={a.voted ? '0' : '1'} />
-                      <button className={`btn sm ${a.voted ? '' : 'ghost'}`} aria-pressed={a.voted} title={tr('Helpful')}>▲ {tr('Helpful')} · {a.votes}</button></form>
+                  ? <ActionForm action={voteAnswer} className="vote-form"><input type="hidden" name="question" value={q.id} /><input type="hidden" name="id" value={a.id} /><input type="hidden" name="on" value={a.voted ? '0' : '1'} />
+                      <button className={`btn sm ${a.voted ? '' : 'ghost'}`} aria-pressed={a.voted} title={tr('Helpful')}>▲ {tr('Helpful')} · {a.votes}</button></ActionForm>
                   : <span className="mu xs">▲ {a.votes}</span>}
                 {mineQ && <form action={markBest}><input type="hidden" name="question" value={q.id} /><input type="hidden" name="id" value={a.id === q.bestId ? '' : a.id} />
                   <button className="btn ghost sm">{a.id === q.bestId ? tr('Unmark best') : `★ ${tr('Best answer')}`}</button></form>}
@@ -66,6 +73,7 @@ export default async function Question({ params }: { params: Promise<{ id: strin
       {canAnswer && <ActionForm action={answerQuestion} className="card formcard" style={{ marginTop: 16 }}>
         <b>{tr('Your answer')}</b><input type="hidden" name="question" value={q.id} />
         <textarea className="inp" name="body" maxLength={2000} required style={{ minHeight: 110 }} placeholder={tr('Explain what it likely is, what to check safely, and what a fix usually costs. Clients can book you right from your answer.')} />
+        <OpenText />
         <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Post answer')}</button>
       </ActionForm>}
       {me?.pro && me.pro.status !== 'verified' && <p className="mu sm">{tr('You can answer once your profile is verified.')}</p>}

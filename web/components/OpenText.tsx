@@ -1,0 +1,44 @@
+'use client';
+import Link from 'next/link';
+import { useEffect, useId, useRef, useState } from 'react';
+import { OPEN_SAY, openProblems, type OpenProblem } from '@/lib/open-text';
+import { useT } from './I18n';
+
+type Field = HTMLInputElement | HTMLTextAreaElement;
+/** Stands in a form whose words other people will read, right under its fields. While the person types it says what to take
+ *  out (rude words, a phone, an email, a street address), and the form does not go until it is out; the server and the
+ *  database look by the same rules again (lib/open-text.ts, migration 0094). The short rules with a link stand here too: at
+ *  once, or, in the one-line forms under every post (`quiet`), from the first touch. */
+export default function OpenText({ names = 'body', say = 'Other people read this: be kind, no phones, emails or street addresses.', quiet }: { /** the fields to look at, with spaces between */ names?: string; say?: string; quiet?: boolean }) {
+  const t = useT(); const id = useId(); const box = useRef<HTMLDivElement>(null);
+  const [bad, setBad] = useState<OpenProblem | null>(null); const [seen, setSeen] = useState(!quiet);
+  useEffect(() => {
+    const form = box.current?.closest('form'); if (!form) return;
+    const fields = () => names.split(' ').map((n) => form.elements.namedItem(n)).filter((x): x is Field => x instanceof HTMLInputElement || x instanceof HTMLTextAreaElement);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const look = () => {
+      clearTimeout(timer); let first: OpenProblem | null = null;
+      for (const el of fields()) {
+        const p = openProblems(el.value)[0] ?? null; first ??= p;
+        el.setCustomValidity(p ? t(OPEN_SAY[p]) : '');
+        if (p) { el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', id); }
+        else if (el.getAttribute('aria-describedby') === id) { el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); }
+      }
+      setBad(first);
+    };
+    const mine = (e: Event) => fields().includes(e.target as Field);
+    const typed = (e: Event) => { if (!mine(e)) return; (e.target as Field).setCustomValidity(''); clearTimeout(timer); timer = setTimeout(look, 400); };
+    const left = (e: Event) => { if (mine(e)) look(); };
+    const cleared = () => { clearTimeout(timer); timer = setTimeout(look, 0); };
+    const touched = () => setSeen(true);
+    form.addEventListener('input', typed); form.addEventListener('focusout', left); form.addEventListener('reset', cleared); form.addEventListener('focusin', touched);
+    look(); // words that came with the page (a question brought from the search, a kept draft)
+    return () => { clearTimeout(timer); form.removeEventListener('input', typed); form.removeEventListener('focusout', left); form.removeEventListener('reset', cleared); form.removeEventListener('focusin', touched); };
+  }, [names, t, id]);
+  return (
+    <div ref={box} className="open-say">
+      <span id={id} role="status" className="err sm">{bad && t(OPEN_SAY[bad])}</span>
+      {seen && <span className="mu xs">{t(say)} <Link href="/rules#community" prefetch={false}>{t('Short rules')}</Link></span>}
+    </div>
+  );
+}

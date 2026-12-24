@@ -2540,3 +2540,32 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 .sbox .inp:placeholder-shown{text-overflow:ellipsis} /* a very narrow phone: "Problem, pro or…", not a letter cut in half */
 @media (max-width:760px){.sbox .inp::placeholder{font-size:15px}}@media (max-width:349px){.sbox .inp::placeholder{font-size:13.5px}.sctl .sctl-kind>*{padding:6px 3px;gap:4px;font-size:13.5px}}
 .sugg .sugg-all b{font-weight:600}
+
+/* Reports and removals (Part 12): a quiet "Report" beside what somebody else wrote, its page, and the owner's decisions. */
+.rep-link{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.rep-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.rep-what{margin:14px 0;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.rep-was{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;font-size:14.5px;max-height:260px;overflow:auto}
+.rep-why{border:0;margin:0;padding:0;min-width:0;display:flex;flex-direction:column}
+.rep-why legend{padding:0;margin-bottom:4px}
+.rep-opt{display:flex;align-items:flex-start;gap:10px;min-height:44px;padding:10px 0;cursor:pointer}
+.rep-opt input{flex:none;width:20px;height:20px;margin:1px 0 0;accent-color:var(--acc)}
+.rep-opt>span{min-width:0}
+.rep-block{border-top:1px solid var(--line);padding-top:14px}
+.rep-card{gap:10px;padding:16px 18px;scroll-margin-top:90px}
+.rep-ask>summary{list-style:none;width:fit-content;max-width:100%;white-space:normal;text-align:left}.rep-ask>summary::-webkit-details-marker{display:none}
+.rep-removed>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px}
+.mod{display:flex;flex-direction:column;gap:12px}
+.mod-why{margin:0;padding:0 0 0 18px;display:flex;flex-direction:column;gap:6px}
+.blocked-note{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}.blocked-note>span{flex:1 1 240px;min-width:0}
+.pf-block{margin:14px 0 0}
+.adm-wait{margin:0 0 18px}.chip.hot{border-color:var(--cu);color:var(--ink)}
+/* The line under a form that others will read: what to take out, and the short rules. */
+.open-say{display:flex;flex-direction:column;gap:4px;min-width:0}.open-say>span:empty{display:none}
+.cmt-form>.open-say{flex:1 1 100%}.cmt-form>.open-say:not(:has(>span:not(:empty))){display:none}
+.danger-watch:empty{display:none}
+.gas-alert .gas-calls .btn{max-width:100%;white-space:normal;text-align:center}
+.rules-line{margin:18px 0 0}
+/* A note or a report opens the page on the very record. */
+.cmt,.ans,.lpost{scroll-margin-top:90px}
+.cmt:target,.ans:target,.lpost:target,.rep-card:target{outline:2px solid var(--acc);outline-offset:6px;border-radius:8px}

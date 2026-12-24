@@ -1,5 +1,8 @@
 import Link from 'next/link';
 import ActionForm from '@/components/ActionForm';
+import DangerWatch from '@/components/DangerWatch';
+import OpenText from '@/components/OpenText';
+import RulesLine from '@/components/RulesLine';
 import PhotoPicker from '@/components/PhotoPicker';
 import { askQuestion } from '@/app/community/actions';
 import { getMe } from '@/lib/auth';
@@ -37,6 +40,8 @@ export default async function Questions({ searchParams }: { searchParams: Promis
         <ActionForm action={askQuestion} className="list" style={{ gap: 10 }}>
           <input className="inp" name="title" maxLength={140} required defaultValue={sp.q?.slice(0, 140)} placeholder={tr('E.g. “Why does my water heater make popping sounds?”')} aria-label={tr('Your question')} />
           <textarea className="inp" name="body" maxLength={2000} style={{ minHeight: 80 }} placeholder={tr('Details: what happens, since when, how old is the house or the appliance.')} aria-label={tr('Details')} />
+          <DangerWatch names="title body" />
+          <OpenText names="title body" say="Do not post your address, phone or other private details. Up to 5 questions a day." />
           <div className="chips">
             <select className="inp" name="trade" defaultValue={trade ?? ''} style={{ width: 'auto' }} aria-label={tr('Trade')}>
               <option value="">{tr('Any trade')}</option>
@@ -48,7 +53,6 @@ export default async function Questions({ searchParams }: { searchParams: Promis
             </select>
           </div>
           <PhotoPicker name="q_photo" prefix="question" max={4} label={tr('Add photos')} />
-          <span className="mu xs">{tr('Do not post your address, phone or other private details. Up to 5 questions a day.')}</span>
           <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Ask the pros')}</button>
         </ActionForm>
       </details>
@@ -76,6 +80,7 @@ export default async function Questions({ searchParams }: { searchParams: Promis
         ))}
         {isLive() && !list.length && <div className="card empty">{tr('No questions here yet. Be the first to ask.')}</div>}
       </div>
+      <RulesLine tr={tr} />
     </div></section>
   );
 }

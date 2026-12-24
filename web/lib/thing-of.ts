@@ -1,0 +1,25 @@
+import 'server-only';
+import { isLive } from './supabase/config';
+import { supabaseServer } from './supabase/server';
+import type { Thing } from './things';
+
+export type ThingView = { what: Thing; id: string; authorId: string; author: string; slug: string | null; title: string | null; body: string; photos: string[]; link: string; createdAt: string };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/** One record of any kind, as this visitor may read it (their own rights decide); null when it is not there for them. */
+export async function thingOf(what: Thing, id: string): Promise<ThingView | null> {
+  const numbered = what === 'comment' || what === 'answer' || what === 'reply';
+  if (!isLive() || !(numbered ? /^\d{1,18}$/ : UUID).test(id)) return null;
+  const sb = await supabaseServer();
+  const one = async (table: string, cols: string): Promise<any> => (await sb.from(table).select(cols).eq('id', id).maybeSingle()).data;
+  const row = (r: any, x: Partial<ThingView> & { authorId: string; author: string; link: string }): ThingView | null =>
+    r ? { what, id, slug: null, title: null, body: r.body ?? '', photos: r.photos ?? [], createdAt: r.created_at, ...x } : null;
+  if (what === 'post') { const r = await one('posts', 'body, photos, created_at, pro_id, pro:pros(display_name, slug)'); return r && row(r, { authorId: r.pro_id, author: r.pro?.display_name ?? '', slug: r.pro?.slug ?? null, link: `/feed/${id}` }); }
+  if (what === 'comment') { const r = await one('post_comments', 'body, created_at, user_id, post_id, author_name, author_slug'); return r && row(r, { authorId: r.user_id, author: r.author_name, slug: r.author_slug, link: `/feed/${r.post_id}#c-${id}` }); }
+  if (what === 'question') { const r = await one('questions', 'title, body, photos, created_at, user_id, author_name'); return r && row(r, { authorId: r.user_id, author: r.author_name, title: r.title, link: `/questions/${id}` }); }
+  if (what === 'answer') { const r = await one('answers', 'body, created_at, pro_id, question_id, author_name, pro:pros(slug)'); return r && row(r, { authorId: r.pro_id, author: r.author_name, slug: r.pro?.slug ?? null, link: `/questions/${r.question_id}#a-${id}` }); }
+  if (what === 'lounge') { const r = await one('lounge_posts', 'body, photos, created_at, pro_id, author_name, author_slug'); return r && row(r, { authorId: r.pro_id, author: r.author_name, slug: r.author_slug, link: `/lounge#${id}` }); }
+  if (what === 'reply') { const r = await one('lounge_replies', 'body, created_at, pro_id, post_id, author_name, author_slug'); return r && row(r, { authorId: r.pro_id, author: r.author_name, slug: r.author_slug, link: `/lounge#${r.post_id}` }); }
+  const r = await one('client_projects', 'body, photos, created_at, client_id, author_name'); return r && row(r, { authorId: r.client_id, author: r.author_name, link: `/client/${r.client_id}` });
+}

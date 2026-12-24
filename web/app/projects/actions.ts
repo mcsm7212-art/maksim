@@ -2,9 +2,11 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
+import { openRefusal, openTextError } from '@/lib/open-text';
 import { ownPhotoUrl } from '@/lib/photos';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { blockedSay } from '@/lib/things';
 
 type St = { error?: string; ok?: string } | undefined;
 
@@ -18,8 +20,9 @@ export async function createProject(_p: St, f: FormData): Promise<St> {
   const photos = f.getAll('photo_url').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 6);
   if (!/^[0-9a-f-]{36}$/.test(pro)) return { error: 'Choose the pro who did the work.' };
   if (!photos.length) return { error: 'Add at least one photo of the finished work.' };
+  const bad = openTextError(body); if (bad) return { error: bad };
   const { error } = await (await supabaseServer()).from('client_projects').insert({ client_id: me.id, pro_id: pro, body, photos });
-  if (error) return { error: error.message.startsWith('project limit') ? 'You can share up to 3 projects a day.' : error.message.startsWith('pick a verified') ? 'Choose a verified pro.' : error.message };
+  if (error) return { error: openRefusal(error.message) ?? blockedSay(error.message) ?? (error.message.startsWith('project limit') ? 'You can share up to 3 projects a day.' : error.message.startsWith('pick a verified') ? 'Choose a verified pro.' : 'Could not send. Please try again.') };
   redirect(`/client/${me.id}?sent=1`);
 }
 

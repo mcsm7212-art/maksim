@@ -31,11 +31,11 @@ export async function getQuestion(id: string): Promise<{ q: QuestionRow; answers
   const sb = await supabaseServer(); const me = await getMe();
   const { data } = await sb.from('questions').select('*').eq('id', id).maybeSingle();
   if (!data) return null;
-  const { data: ans } = await sb.from('answers').select('*, pro:pros(slug, photo_url, accent, trade, status, ' + LICENSE_COLS + '), answer_votes(user_id)').eq('question_id', id);
+  const { data: ans } = await sb.from('answers').select('*, helpful_count, pro:pros(slug, photo_url, accent, trade, status, ' + LICENSE_COLS + '), answer_votes(user_id)').eq('question_id', id);
   const q = mapQ({ ...data, answers: ans ?? [] });
   const answers: AnswerView[] = (ans ?? []).map((a: any) => ({ id: a.id, proId: a.pro_id, name: a.author_name, slug: a.pro?.slug ?? null, photoUrl: a.pro?.photo_url ?? null,
     accent: a.pro?.accent ?? '#B57A50', trade: a.pro?.trade ?? null, body: a.body, createdAt: a.created_at,
-    votes: (a.answer_votes ?? []).length, voted: Boolean(me && (a.answer_votes ?? []).some((v: any) => v.user_id === me.id)),
+    votes: Number(a.helpful_count ?? 0), voted: Boolean(me && (a.answer_votes ?? []).some((v: any) => v.user_id === me.id)),
     // (a stopped pro's page is closed, so the read of it brings nothing: no mark then either)
     verified: a.pro?.status === 'verified', lic: a.pro?.status === 'verified' ? licenseOf(a.pro) : null }))
     .sort((x: AnswerView, y: AnswerView) => Number(y.id === q.bestId) - Number(x.id === q.bestId) || y.votes - x.votes || x.createdAt.localeCompare(y.createdAt));
@@ -45,9 +45,9 @@ export async function getQuestion(id: string): Promise<{ q: QuestionRow; answers
 export async function loungeFeed(kind?: string | null, meId?: string | null, limit = 40): Promise<LoungePost[]> {
   if (!isLive()) return [];
   const sb = await supabaseServer();
-  let q = sb.from('lounge_posts').select('*, lounge_replies(id, pro_id, author_name, author_slug, body, created_at), lounge_votes(pro_id)').order('created_at', { ascending: false }).limit(limit);
+  let q = sb.from('lounge_posts').select('*, vote_count, lounge_replies(id, pro_id, author_name, author_slug, body, created_at), lounge_votes(pro_id)').order('created_at', { ascending: false }).limit(limit);
   if (kind && ['talk', 'help', 'handoff', 'idea'].includes(kind)) q = q.eq('kind', kind);
-  const rows = ((await q).data ?? []).map((r: any) => ({ id: r.id, proId: r.pro_id, name: r.author_name, slug: r.author_slug, kind: r.kind, ideaStatus: r.idea_status ?? null, votes: (r.lounge_votes ?? []).length, voted: (r.lounge_votes ?? []).some((v: any) => v.pro_id === meId), trade: r.trade, city: r.city, body: r.body, photos: r.photos ?? [], createdAt: r.created_at,
+  const rows = ((await q).data ?? []).map((r: any) => ({ id: r.id, proId: r.pro_id, name: r.author_name, slug: r.author_slug, kind: r.kind, ideaStatus: r.idea_status ?? null, votes: Number(r.vote_count ?? 0), voted: (r.lounge_votes ?? []).some((v: any) => v.pro_id === meId), trade: r.trade, city: r.city, body: r.body, photos: r.photos ?? [], createdAt: r.created_at,
     replies: (r.lounge_replies ?? []).sort((a: any, b: any) => a.created_at.localeCompare(b.created_at)).map((x: any) => ({ id: x.id, proId: x.pro_id, name: x.author_name, slug: x.author_slug, body: x.body, createdAt: x.created_at })) })) as LoungePost[];
   // ideas: the most wanted first
   return kind === 'idea' ? rows.sort((a, b) => b.votes - a.votes || b.createdAt.localeCompare(a.createdAt)) : rows;

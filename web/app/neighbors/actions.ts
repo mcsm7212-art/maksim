@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
+import { openRefusal, openTextError } from '@/lib/open-text';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
@@ -18,26 +19,13 @@ export async function saveNeighbor(_p: S, f: FormData): Promise<S> {
   const street = String(f.get('street') ?? '').replace(/^\s*\d+[a-z]?\s+/i, '').trim().slice(0, 80) || null; // never store a house number
   if (open && !CITIES.some((c) => c.name === city)) return { error: 'Choose your city.' };
   if (open && scope === 'street' && !street) return { error: 'Enter your street name (no house number) to talk with neighbors on your street.' };
+  const about = String(f.get('about') ?? '').trim().slice(0, 200) || null; const bad = openTextError(about); if (bad) return { error: bad };
   const interests = f.getAll('interest').map(String).filter((x) => ['plumbing', 'electrical', 'handyman', 'construction'].includes(x));
   const { error } = await sb.from('neighbor_settings').upsert({ user_id: me.id, open, city: city || null, street, scope, interests,
-    about: String(f.get('about') ?? '').trim().slice(0, 200) || null, updated_at: new Date().toISOString() });
-  if (error) return { error: error.message };
+    about, updated_at: new Date().toISOString() });
+  if (error) return { error: openRefusal(error.message) ?? error.message };
   revalidatePath('/neighbors');
   return { ok: open ? 'Saved. Neighbors who match your settings are below.' : 'Saved. Neighbors can no longer see or message you.' };
-}
-
-export async function blockNeighbor(f: FormData) {
-  if (!isLive()) return;
-  const { me, sb } = await who();
-  await sb.from('neighbor_blocks').insert({ user_id: me.id, blocked_id: String(f.get('id')) });
-  revalidatePath('/neighbors'); revalidatePath('/messages');
-}
-
-export async function unblockNeighbor(f: FormData) {
-  if (!isLive()) return;
-  const { me, sb } = await who();
-  await sb.from('neighbor_blocks').delete().eq('user_id', me.id).eq('blocked_id', String(f.get('id')));
-  revalidatePath('/neighbors');
 }
 
 export async function messageNeighbor(f: FormData) {

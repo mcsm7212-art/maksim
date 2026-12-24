@@ -2,8 +2,11 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import ConfirmStep from '@/components/ConfirmStep';
+import OpenText from '@/components/OpenText';
 import PhotoGrid from '@/components/PhotoGrid';
 import PhotoPicker from '@/components/PhotoPicker';
+import ReportLink from '@/components/ReportLink';
+import RulesLine from '@/components/RulesLine';
 import { ideaStatus, ideaVote, loungeDelete, loungePost, loungeReply } from '@/app/community/actions';
 import { startChat } from '@/app/messages/actions';
 import { getMe } from '@/lib/auth';
@@ -22,7 +25,7 @@ const STATUS = { planned: 'Planned', done: 'Done', later: 'Later' } as const;
 export default async function Lounge({ searchParams }: { searchParams: Promise<{ kind?: string }> }) {
   const me = await getMe(); const tr = await getT(); const lang = await getLang();
   if (isLive() && !me) redirect('/login?next=/lounge');
-  const kind = (await searchParams).kind;
+  const kind = (await searchParams).kind; const admin = me?.role === 'admin';
   const ok = !isLive() || me?.pro?.status === 'verified' || me?.role === 'admin';
   const posts = ok ? await loungeFeed(kind, me?.id) : [];
   return (
@@ -38,6 +41,7 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
           <div className="chips">{(Object.keys(KINDS) as (keyof typeof KINDS)[]).map((k, i) => (
             <label key={k} className="chip" style={{ cursor: 'pointer' }}><input type="radio" name="kind" value={k} defaultChecked={kind ? k === kind : i === 0} style={{ marginRight: 6 }} />{tr(KINDS[k])}</label>))}</div>
           <textarea className="inp" name="body" maxLength={1500} required style={{ minHeight: 80 }} placeholder={tr('E.g. “Panel upgrade in Belmont next Tuesday, need a second electrician for half a day.”')} />
+          <OpenText say="No client names or addresses here. Agree on details in private messages." />
           <div className="chips">
             <select className="inp" name="trade" defaultValue="" style={{ width: 'auto' }} aria-label={tr('Trade')}><option value="">{tr('Any trade')}</option>
               {TRADE_KEYS.map((t) => <option key={t} value={t}>{tr(TRADES[t].name)}</option>)}</select>
@@ -45,7 +49,6 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
               {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}</select>
           </div>
           <PhotoPicker name="l_photo" prefix="lounge" max={4} label={tr('Add photos')} />
-          <span className="mu xs">{tr('No client names or addresses here. Agree on details in private messages.')}</span>
           <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Post')}</button>
         </ActionForm>}
         <div className="chips" style={{ marginBottom: 14 }}>
@@ -56,7 +59,7 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
           {posts.map((p) => (
             <article key={p.id} id={p.id} className="card lpost" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <span className={`kind ${p.kind}`}>{tr(KINDS[p.kind])}{p.trade ? ` · ${tr(TRADES[p.trade as Trade].name)}` : ''}{p.city ? ` · ${p.city}` : ''}{p.ideaStatus && <b className={`idea-st ${p.ideaStatus}`}> · {tr(STATUS[p.ideaStatus])}</b>}</span>
-              <span>{p.slug ? <Link href={`/${p.slug}`}><b>{p.name}</b></Link> : <b>{p.name}</b>} <span className="mu xs">· {dateLabel(p.createdAt, lang)}</span></span>
+              <span>{p.slug ? <Link href={`/${p.slug}`}><b>{p.name}</b></Link> : <b>{p.name}</b>} <span className="mu xs">· {dateLabel(p.createdAt, lang)}{p.proId !== me?.id && <> · <ReportLink what="lounge" id={p.id} tr={tr} admin={admin} /></>}</span></span>
               <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{p.body}</p>
               <PhotoGrid photos={p.photos} tr={tr} />
               <div className="chips">
@@ -70,16 +73,17 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
               </div>
               <div className="lreplies">
                 {p.replies.map((r) => (
-                  <div key={r.id} className="cmt"><span>{r.slug ? <Link href={`/${r.slug}`}><b>{r.name}</b></Link> : <b>{r.name}</b>} <span style={{ whiteSpace: 'pre-wrap' }}>{r.body}</span></span>
-                    <span className="mu2 xs">{dateLabel(r.createdAt, lang)}{r.proId === me?.id && <> · <ConfirmStep action={loungeDelete} fields={{ reply: String(r.id) }} label={tr('Delete')} ask={tr('Delete this reply?')} yes={tr('Yes, delete')} className="linkbtn" /></>}</span></div>
+                  <div key={r.id} id={`r-${r.id}`} className="cmt"><span>{r.slug ? <Link href={`/${r.slug}`}><b>{r.name}</b></Link> : <b>{r.name}</b>} <span style={{ whiteSpace: 'pre-wrap' }}>{r.body}</span></span>
+                    <span className="mu2 xs">{dateLabel(r.createdAt, lang)}{r.proId === me?.id && <> · <ConfirmStep action={loungeDelete} fields={{ reply: String(r.id) }} label={tr('Delete')} ask={tr('Delete this reply?')} yes={tr('Yes, delete')} className="linkbtn" /></>}{r.proId !== me?.id && <> · <ReportLink what="reply" id={r.id} tr={tr} admin={admin} /></>}</span></div>
                 ))}
                 {me?.pro && <ActionForm action={loungeReply} className="cmt-form"><input type="hidden" name="post" value={p.id} />
-                  <input className="inp" name="body" maxLength={1000} required placeholder={tr('Reply…')} aria-label={tr('Reply…')} /><button className="btn ghost sm">{tr('Send')}</button></ActionForm>}
+                  <input className="inp" name="body" maxLength={1000} required placeholder={tr('Reply…')} aria-label={tr('Reply…')} /><button className="btn ghost sm">{tr('Send')}</button><OpenText quiet /></ActionForm>}
               </div>
             </article>
           ))}
           {isLive() && !posts.length && <div className="card empty">{tr('Nothing here yet. Start the conversation.')}</div>}
         </div>
+        <RulesLine tr={tr} />
       </>}
     </div></section>
   );

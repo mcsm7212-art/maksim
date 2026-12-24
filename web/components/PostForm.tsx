@@ -2,6 +2,7 @@
 import { useActionState, useState } from 'react';
 import { createPost } from '@/app/social/actions';
 import { useT } from './I18n';
+import OpenText from './OpenText';
 import PhotoPicker from './PhotoPicker';
 import { sendKeeping } from '@/lib/keep-form';
 
@@ -24,11 +25,11 @@ export default function PostForm({ friends }: { friends?: boolean }) {
         <label key={v} className="chip" style={{ cursor: 'pointer' }}><input type="radio" name="tag" value={v} defaultChecked={i === 0} disabled={pending} style={{ marginRight: 6 }} />{t(l)}</label>))}</div>
       {/* nothing can be changed while the post is being sent: after it is saved the form starts empty */}
       <textarea className="inp" name="body" maxLength={1000} readOnly={pending} placeholder={t('What did you do today? E.g. “Replaced a 50-gal water heater in San Carlos, new expansion tank and shut-off.”')} style={{ minHeight: 70 }} />
+      <OpenText say="No client names, faces, house numbers or addresses. Up to 3 posts a day." />
       <PhotoPicker name="work_url" prefix="post" max={6} label={t('Add photos')} disabled={pending} />
       {state?.error && <span className="err">{t(state.error)}</span>}
       {state?.ok && <span className="okmsg">{t(state.ok)}</span>}
       <button className="btn sm" disabled={pending} style={{ alignSelf: 'flex-start' }}>{t('Post')}</button>
-      <span className="mu xs">{t('No client names, faces, house numbers or addresses. Up to 3 posts a day.')}</span>
     </form>
   );
 }

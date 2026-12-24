@@ -121,7 +121,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
                 ? <div className="fr-photos">{counts.friendPhotos.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" loading="lazy" /></a>)}</div>
                 : <div className="card empty">{tr('No photos for friends yet. Post a photo above and choose “Friends only”: clients will not see it.')}</div>)
             : <div className="list">
-                {shown.map((p) => <PostCard key={p.id} p={p} tr={tr} lang={lang} mine={p.pro.id === me.id} meId={me.id} path="/friends" />)}
+                {shown.map((p) => <PostCard key={p.id} p={p} tr={tr} lang={lang} mine={p.pro.id === me.id} meId={me.id} admin={me.role === 'admin'} path="/friends" />)}
                 {!shown.length && <div className="card empty">{tr('Nothing here yet. Write the first post: your friends will see it.')}</div>}
                 {(older || before) && <p className="chips">{before && <Link className="btn ghost sm" href={feedHref()}>↑ {tr('To the newest')}</Link>}{older && <Link className="btn ghost sm" href={feedHref(older)}>{tr('Older posts')} →</Link>}</p>}
               </div>}

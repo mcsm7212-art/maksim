@@ -30,11 +30,12 @@ export async function saveCount(proId: string): Promise<number> {
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const POST_SELECT = 'id, body, photos, created_at, tag, pinned, audience, pro:pros(id, slug, display_name, photo_url, accent, trade, ' + LICENSE_COLS + '), post_likes(user_id), post_comments(id, user_id, author_name, author_slug, body, created_at)';
+// How many likes comes as a number (database: like_count, 0094); of the likes themselves everyone reads only their own.
+const POST_SELECT = 'id, body, photos, created_at, tag, pinned, audience, like_count, pro:pros(id, slug, display_name, photo_url, accent, trade, ' + LICENSE_COLS + '), post_likes(user_id), post_comments(id, user_id, author_name, author_slug, body, created_at)';
 function mapPosts(rows: any[], meId: string | null): PostView[] {
   return rows.filter((r) => r.pro).map((r) => ({
     id: r.id, body: r.body, photos: r.photos ?? [], createdAt: r.created_at, tag: (r.tag ?? 'work') as PostTag, pinned: Boolean(r.pinned), audience: r.audience === 'friends' ? 'friends' : 'public',
-    likes: (r.post_likes ?? []).length, liked: Boolean(meId && (r.post_likes ?? []).some((l: any) => l.user_id === meId)),
+    likes: Number(r.like_count ?? 0), liked: Boolean(meId && (r.post_likes ?? []).some((l: any) => l.user_id === meId)),
     comments: (r.post_comments ?? []).sort((a: any, b: any) => a.created_at.localeCompare(b.created_at)).map((c: any) => ({ id: c.id, userId: c.user_id, name: c.author_name, slug: c.author_slug, body: c.body, createdAt: c.created_at })),
     pro: { id: r.pro.id, slug: r.pro.slug, name: r.pro.display_name, photoUrl: r.pro.photo_url, accent: r.pro.accent ?? '#B57A50', trade: r.pro.trade,
       // As on the profile: a technician of a checked company works under the company's license, and the post says so.

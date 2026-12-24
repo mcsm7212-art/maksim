@@ -1,7 +1,11 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
-import { blockNeighbor, messageNeighbor, saveNeighbor, unblockNeighbor } from './actions';
+import ConfirmStep from '@/components/ConfirmStep';
+import OpenText from '@/components/OpenText';
+import { BLOCK_STOPS } from '@/components/BlockPerson';
+import { blockPerson } from '@/app/report/actions';
+import { messageNeighbor, saveNeighbor } from './actions';
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
 import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
@@ -19,13 +23,12 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('Neighbors')}</h2><p className="mu">{tr('Demo mode: nothing was saved. Connect the database to accept real sign-ups.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/neighbors');
   const sb = await supabaseServer(); const sp = await searchParams;
-  const [{ data: st }, { data: list }, { data: blocked }] = await Promise.all([
+  const [{ data: st }, { data: list }, { count: blocked }] = await Promise.all([
     sb.from('neighbor_settings').select('*').eq('user_id', me.id).maybeSingle(),
     sb.rpc('my_neighbors', { lim: 60 }),
-    sb.from('neighbor_blocks').select('blocked_id').eq('user_id', me.id),
+    sb.from('user_blocks').select('blocked_id', { count: 'exact', head: true }).eq('user_id', me.id),
   ]);
   const s: any = st ?? { open: false, scope: 'city', interests: [] };
-  const names = (blocked ?? []).length ? (await Promise.all((blocked ?? []).map(async (b: any) => ({ id: b.blocked_id, name: (await sb.rpc('public_name', { uid: b.blocked_id })).data as string })))) : [];
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow">{tr('Only if you want it')}</div>
@@ -48,6 +51,7 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
         <div className="chips">{TRADE_KEYS.map((t) => (
           <label key={t} className="chip" style={{ cursor: 'pointer' }}><input type="checkbox" name="interest" value={t} defaultChecked={(s.interests ?? []).includes(t)} style={{ marginRight: 6 }} />{tr(TRADES[t].name)}</label>))}</div>
         <input className="inp" name="about" defaultValue={s.about ?? ''} maxLength={200} placeholder={tr('A few words, e.g. “Remodeling our 1950s kitchen, happy to share contractor tips.”')} aria-label={tr('About me')} />
+        <OpenText names="about" />
         <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
       </ActionForm>
 
@@ -61,14 +65,13 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
                 {n.about && <><br /><span className="sm">{n.about}</span></>}</span>
               <span className="chips">
                 <form action={messageNeighbor}><input type="hidden" name="id" value={n.user_id} /><button className="btn sm">{tr('Message')}</button></form>
-                <form action={blockNeighbor}><input type="hidden" name="id" value={n.user_id} /><button className="btn ghost sm" title={tr('They will not see you or be able to message you.')}>{tr('Block')}</button></form>
+                <ConfirmStep action={blockPerson} fields={{ id: n.user_id, on: '1', back: '/neighbors' }} label={tr('Block')} ask={tr('Block {name}?', { name: n.name })} note={tr(BLOCK_STOPS)} yes={tr('Yes, block')} className="btn ghost sm" />
               </span>
             </div>))}
           {!(list ?? []).length && <div className="card empty">{tr('No neighbors match yet. Try a wider circle, or fewer interests. New neighbors appear here as they join.')}</div>}
         </div>
       </>}
-      {names.length > 0 && <><h3 style={{ marginTop: 22 }}>{tr('Blocked')}</h3>
-        <div className="list">{names.map((b) => <div key={b.id} className="card bk"><span>{b.name}</span><form action={unblockNeighbor}><input type="hidden" name="id" value={b.id} /><button className="btn ghost sm">{tr('Unblock')}</button></form></div>)}</div></>}
+      {(blocked ?? 0) > 0 && <p className="sm" style={{ marginTop: 18 }}><Link className="tap-link" href="/account/contact#blocked">🚫 {tr('Blocked people')} ({blocked}) →</Link></p>}
       <p className="mu xs" style={{ marginTop: 18 }}>{tr('Never share your house number or send money to people you have not met. Each pro page shows what NovaFides checked; neighbors are not checked.')} <Link href="/rules">{tr('Rules & reviews policy')}</Link></p>
     </div></section>
   );

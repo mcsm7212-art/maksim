@@ -1,4 +1,5 @@
 import ActionForm from '@/components/ActionForm';
+import { BLOCK_STOPS } from '@/components/BlockPerson';
 import { answerHandoff, askHelp, blockUser, offerHandoff, reportUser, withdrawHandoff } from '../actions';
 import { sendTargets } from '@/lib/social';
 import { SITE } from '@/lib/seo';
@@ -168,7 +169,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
         <div className="list" style={{ gap: 10, marginTop: 8 }}>
           <form action={blockUser} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="conv" value={id} /><input type="hidden" name="on" value={blocked ? '0' : '1'} />
             <button className="btn ghost sm">{blocked ? `✓ ${tr('Unblock')}` : `🚫 ${tr('Block {name}', { name: other })}`}</button>
-            <span className="mu xs">{tr(blocked ? 'You blocked this person: their messages are not accepted.' : 'They will not be told. Their new messages will not be accepted.')}</span></form>
+            <span className="mu xs">{tr(blocked ? 'You blocked this person: they cannot write to you, comment on your posts, ask to be friends or send you new requests.' : BLOCK_STOPS)}</span></form>
           <ActionForm action={reportUser} className="list" style={{ gap: 8 }} okText>
             <input type="hidden" name="conv" value={id} />
             <label className="sm">{tr('Report to NovaFides')} <select className="inp" name="kind" defaultValue={spx.report === 'scam' ? 'scam' : ''} required style={{ width: 'auto', maxWidth: '100%', padding: '6px 8px' }}><option value="" disabled>{tr('What happened?')}</option>

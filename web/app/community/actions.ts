@@ -2,25 +2,29 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
+import { openRefusal, openTextError } from '@/lib/open-text';
 import { ownPhotoUrl } from '@/lib/photos';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { blockedSay } from '@/lib/things';
 
 type S = { error?: string; ok?: string } | undefined;
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
 const str = (f: FormData, k: string, max = 2000) => String(f.get(k) ?? '').trim().slice(0, max);
 const TRADES = ['plumbing', 'electrical', 'handyman', 'construction'];
 async function who(next: string) { if (!isLive()) return null; const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(next)}`); return me; }
-const limitMsg = (m: string) => (/limit/.test(m) ? 'You reached today’s limit. Try again tomorrow.' : m);
+/** What the database refused, in kind words: a phone or a rude word in the text, a block between the two, the daily limit. */
+const refused = (m: string) => openRefusal(m) ?? blockedSay(m) ?? (/limit/.test(m) ? 'You reached today’s limit. Try again tomorrow.' : 'Could not send. Please try again.');
 
 export async function askQuestion(_p: S, f: FormData): Promise<S> {
   const me = await who('/questions'); if (!me) return { error: DEMO };
   const title = str(f, 'title', 140), body = str(f, 'body');
   if (title.length < 5) return { error: 'Write your question in a few words.' };
+  const bad = openTextError(title, body); if (bad) return { error: bad };
   const trade = TRADES.includes(str(f, 'trade')) ? str(f, 'trade') : null;
   const photos = f.getAll('q_photo').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 4);
   const { data, error } = await (await supabaseServer()).from('questions').insert({ user_id: me.id, title, body, trade, city: str(f, 'city', 60) || null, photos }).select('id').single();
-  if (error) return { error: limitMsg(error.message) };
+  if (error) return { error: refused(error.message) };
   revalidatePath('/questions');
   redirect(`/questions/${data.id}`);
 }
@@ -37,8 +41,9 @@ export async function answerQuestion(_p: S, f: FormData): Promise<S> {
   if (!me.pro || me.pro.status !== 'verified') return { error: 'Only verified pros can answer.' };
   const body = str(f, 'body');
   if (body.length < 2) return { error: 'Write your answer first.' };
+  const bad = openTextError(body); if (bad) return { error: bad };
   const { error } = await (await supabaseServer()).from('answers').insert({ question_id: q, pro_id: me.id, body });
-  if (error) return { error: error.code === '23505' ? 'You already answered this question.' : limitMsg(error.message) };
+  if (error) return { error: error.code === '23505' ? 'You already answered this question.' : refused(error.message) };
   revalidatePath(`/questions/${q}`); revalidatePath('/questions');
   return { ok: 'ok' };
 }
@@ -49,13 +54,15 @@ export async function deleteAnswer(f: FormData) {
   revalidatePath(`/questions/${str(f, 'question')}`);
 }
 
-export async function voteAnswer(f: FormData) {
+export async function voteAnswer(_p: S, f: FormData): Promise<S> {
   const q = str(f, 'question');
-  const me = await who(`/questions/${q}`); if (!me) return;
+  const me = await who(`/questions/${q}`); if (!me) return { error: DEMO };
   const sb = await supabaseServer(); const id = Number(f.get('id'));
-  if (f.get('on') === '1') await sb.from('answer_votes').insert({ answer_id: id, user_id: me.id });
-  else await sb.from('answer_votes').delete().eq('answer_id', id).eq('user_id', me.id);
+  const { error } = f.get('on') === '1' ? await sb.from('answer_votes').insert({ answer_id: id, user_id: me.id })
+    : await sb.from('answer_votes').delete().eq('answer_id', id).eq('user_id', me.id);
+  if (error && error.code !== '23505') return { error: blockedSay(error.message) ?? 'Could not save. Please try again.' };
   revalidatePath(`/questions/${q}`);
+  return { ok: 'ok' };
 }
 
 export async function markBest(f: FormData) {
@@ -71,11 +78,12 @@ export async function loungePost(_p: S, f: FormData): Promise<S> {
   if (!me.pro || me.pro.status !== 'verified') return { error: 'The Lounge is for verified pros.' };
   const body = str(f, 'body', 1500);
   if (body.length < 2) return { error: 'Write a few words first.' };
+  const bad = openTextError(body); if (bad) return { error: bad };
   const kind = ['talk', 'help', 'handoff', 'idea'].includes(str(f, 'kind')) ? str(f, 'kind') : 'talk';
   const photos = f.getAll('l_photo').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 4);
   const trade = TRADES.includes(str(f, 'trade')) ? str(f, 'trade') : null;
   const { error } = await (await supabaseServer()).from('lounge_posts').insert({ pro_id: me.id, kind, body, photos, trade, city: str(f, 'city', 60) || null });
-  if (error) return { error: limitMsg(error.message) };
+  if (error) return { error: refused(error.message) };
   revalidatePath('/lounge');
   return { ok: 'Posted.' };
 }
@@ -85,8 +93,9 @@ export async function loungeReply(_p: S, f: FormData): Promise<S> {
   if (!me.pro || me.pro.status !== 'verified') return { error: 'The Lounge is for verified pros.' };
   const body = str(f, 'body', 1000);
   if (!body) return { error: 'Write a few words first.' };
+  const bad = openTextError(body); if (bad) return { error: bad };
   const { error } = await (await supabaseServer()).from('lounge_replies').insert({ post_id: str(f, 'post'), pro_id: me.id, body });
-  if (error) return { error: limitMsg(error.message) };
+  if (error) return { error: refused(error.message) };
   revalidatePath('/lounge');
   return { ok: 'ok' };
 }

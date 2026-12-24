@@ -39,6 +39,17 @@ export default async function Rules() {
         <li>{tr("No advertising of other services and no messages unrelated to the job.")}</li>
         <li>{tr("Agree on the price in a quote on the site: then both sides have the same record if something goes wrong.")}</li>
       </ul>
+      {/* The forms and the "Report" pages link here (components/OpenText.tsx, RulesLine.tsx). */}
+      <h3 id="community">{tr("Posts, comments, questions and the Pro Lounge")}</h3>
+      <ul className="mu" style={{ lineHeight: 1.6 }}>
+        <li>{tr("Be kind. No rude words, threats or hate, in any language.")}</li>
+        <li>{tr("No phone numbers, emails or street addresses, your own or anyone else’s. Write to each other privately on the site.")}</li>
+        <li>{tr("No advertising, no spam and no tricks for money.")}</li>
+        <li>{tr("Give only safe advice. A gas smell, sparks, smoke or a burst pipe: safety and 911 first, comments later.")}</li>
+        <li>{tr("Press “Report” beside anything that breaks these rules. A person, not a program, looks at it within 3 business days. The writer does not learn who reported it.")}</li>
+        <li>{tr("If something of yours is removed, you see the reason and can ask once to look again. A person answers within 3 business days.")}</li>
+        <li>{tr("You can block a person: on their page, in a chat or when you report them. They are not told. They can no longer write to you, comment on your posts, answer your questions, ask to be friends or send you new requests. Visits already booked stay.")}</li>
+      </ul>
       <h3 id="problems">{tr("If something goes wrong")}</h3>
       <ul className="mu" style={{ lineHeight: 1.6 }}>
         <li>{tr("Open the order and press “Report a problem”. The other side sees it and has 48 hours to answer.")}</li>

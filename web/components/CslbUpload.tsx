@@ -90,7 +90,7 @@ export default function CslbUpload() {
   }
 
   return (
-    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div className="card formcard" style={{ gap: 8 }}>
       <span className="sm">{t('Download the CSLB master list (CSV) on the CSLB Data Portal and upload it here once a week or month. Every license number pros type is then compared with it automatically.')}</span>
       <label className="drop">
          <input type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={busy} onChange={(e) => { run(e.target.files?.[0]); e.target.value = ''; }} />

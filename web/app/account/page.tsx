@@ -56,13 +56,15 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   // A pro with no jobs yet sees the first steps right under Today, instead of empty lists.
   const newPro = Boolean(me.pro) && !openCount && !doneCount;
   // Photos: my portfolio (if pro); a client's job photos are on each order's page.
-  const [{ data: portfolio }, { data: olderRows }, { count: act }, { count: toPay }] = await Promise.all([
+  const [{ data: portfolio }, { data: olderRows }, { count: act }, { count: toPay }, { count: taken }] = await Promise.all([
     me.pro ? sb.from('pro_photos').select('id, url, caption, title, price, city, done_month, duration, warranty, permit, materials, service_id, created_at').eq('pro_id', me.id).eq('kind', 'portfolio').order('created_at', { ascending: false }) : Promise.resolve({ data: [] as any[] }),
     // my photos saved before the small and screen-size copies existed
     me.pro ? sb.from('pro_photos').select('id, url').eq('pro_id', me.id).not('url', 'like', '%-hdm-%').limit(300) : Promise.resolve({ data: [] as any[] }),
     // the hub's numbers: my orders that wait for me (a time to pick, a job to confirm) and my bills to pay
     sb.from('bookings').select('id', { count: 'exact', head: true }).eq('client_id', me.id).or('status.eq.needs_time,and(status.eq.done,client_confirmed_at.is.null)'),
     sb.from('invoices').select('id', { count: 'exact', head: true }).eq('client_id', me.id).eq('status', 'sent').is('client_paid_at', null),
+    // posts, comments… of mine that the owner of the site removed (the reason and a second look: /account/removed)
+    sb.from('removed_things').select('id', { count: 'exact', head: true }).eq('author_id', me.id),
   ]);
   // the exact number of unread notifications (the box shows the newest 8; all of them are on /account/notifications)
   const unread = (await unreadCounts(me.id)).any;
@@ -194,6 +196,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         <input type="hidden" name="on" value={emailOn ? '0' : '1'} /><button className={`btn sm${emailOn ? ' ghost' : ''}`}>{tr(emailOn ? 'Turn off' : 'Turn on')}</button>
       </ActionForm>
       <p className="sm" style={{ marginTop: 8 }}><Link className="tap-link" href="/account/contact">{tr('Who can contact me')} · {tr('Quiet hours')} · {tr('Blocked people')} →</Link></p>
+      {(taken ?? 0) > 0 && <p className="sm" style={{ marginTop: 4 }}><Link className="tap-link" href="/account/removed">{tr('Removed posts and comments')} ({taken}) →</Link></p>}
       <p className="sm" style={{ marginTop: 4 }}><Link className="tap-link" href="/account/privacy">🔒 {tr('My data')} · {tr('Download a copy')} · {tr('Delete the account')} →</Link></p>
       {me.pro && <div className="card acct-end">{whoAmI('h2')}{modeSwitch}</div>}
     </div></section>

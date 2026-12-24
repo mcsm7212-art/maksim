@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
+import OpenText from '@/components/OpenText';
 import PhotoPicker from '@/components/PhotoPicker';
 import { getMe } from '@/lib/auth';
 import { TRADES, type Trade } from '@/lib/catalog';
@@ -41,6 +42,7 @@ export default async function NewProject({ searchParams }: { searchParams: Promi
           </select></label>
         <PhotoPicker name="photo_url" prefix="project" max={6} label={tr('Add photos (before and after if you have them)')} required />
         <label className="f">{tr('A few words (optional)')}<textarea className="inp" name="body" maxLength={1000} placeholder={tr('e.g. New tankless water heater in the garage. Clean work, done in one day.')} /></label>
+        <OpenText />
         <button className="btn">{tr('Send to the pro to confirm')}</button>
       </ActionForm>}
     </div></section>

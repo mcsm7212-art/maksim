@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
+import BlockPerson from '@/components/BlockPerson';
 import ConfirmStep from '@/components/ConfirmStep';
 import ProjectCard from '@/components/ProjectCard';
 import { getMe } from '@/lib/auth';
@@ -25,10 +26,11 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
   if (c.is_pro) { const { data: p } = await sb.from('pros').select('slug').eq('id', id).maybeSingle(); if (p?.slug) redirect(`/${p.slug}`); }
   const mine = me?.id === id;
   const Gone = ({ id: pid }: { id: string }) => <ConfirmStep action={deleteProject} fields={{ id: pid }} label={tr('Delete')} ask={tr('Delete this project?')} note={tr('Its photos go too. This cannot be undone.')} yes={tr('Yes, delete')} className="linkbtn xs" />;
-  const [projects, pending, { data: qs }] = await Promise.all([
+  const [projects, pending, { data: qs }, { data: block }] = await Promise.all([
     listProjects({ clientId: id, limit: 30 }),
     mine ? listProjects({ clientId: id, status: 'pending', limit: 30 }) : Promise.resolve([]),
     sb.from('questions').select('id, title, created_at').eq('user_id', id).order('created_at', { ascending: false }).limit(10),
+    me && !mine ? sb.from('user_blocks').select('blocked_id').eq('user_id', me.id).eq('blocked_id', id).maybeSingle() : Promise.resolve({ data: null }),
   ]);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 720 }}>
@@ -37,14 +39,17 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       <p className="mu sm">{tr('On NovaFides since {date}', { date: dateLabel(c.since, lang) })} · {nForm(Number(c.jobs), lang, FORMS.doneJobs)} · {nForm(Number(c.projects), lang, FORMS.projects)}</p>
       {sp.sent && mine && <div className="okmsg">{tr('Sent. Your project goes public after the pro confirms it was their job.')}</div>}
       {mine && <p><Link className="btn sm" href="/projects/new">📸 {tr('Share a project')}</Link></p>}
-      {pending.length > 0 && <><h3>{tr('Waiting for the pro to confirm')}</h3><div className="list">{pending.map((p) => <ProjectCard key={p.id} p={p} tr={tr} lang={lang}><Gone id={p.id} /></ProjectCard>)}</div></>}
-      <h3>{tr('Projects')}</h3>
+      {pending.length > 0 && <><h3>{tr('Waiting for the pro to confirm')}</h3><div className="list">{pending.map((p) => <ProjectCard key={p.id} p={p} tr={tr} lang={lang} meId={me?.id ?? null}><Gone id={p.id} /></ProjectCard>)}</div></>}
+      {/* a person I blocked: only that, with the way back (the database does not show me what they post) */}
+      {block && <BlockPerson id={id} name={c.name} blocked back={`/client/${id}`} tr={tr} />}
+      {!block && <><h3>{tr('Projects')}</h3>
       <div className="list">
-        {projects.map((p) => <ProjectCard key={p.id} p={p} tr={tr} lang={lang}>{mine && <Gone id={p.id} />}</ProjectCard>)}
+        {projects.map((p) => <ProjectCard key={p.id} p={p} tr={tr} lang={lang} meId={me?.id ?? null} admin={me?.role === 'admin'}>{mine && <Gone id={p.id} />}</ProjectCard>)}
         {!projects.length && <div className="card empty">{tr('No public projects yet.')}</div>}
-      </div>
+      </div></>}
       {(qs ?? []).length > 0 && <><h3 style={{ marginTop: 24 }}>{tr('Questions')}</h3><div className="list">{(qs ?? []).map((q) => <Link key={q.id} href={`/questions/${q.id}`} className="card bk" style={{ textDecoration: 'none' }}><span>❓ {q.title}</span><span className="mu xs">{dateLabel(q.created_at, lang)}</span></Link>)}</div></>}
       <p className="mu xs" style={{ marginTop: 18 }}>{tr('Only the first name, last initial and public activity are shown. Addresses and contacts are never public.')}</p>
+      {me && !mine && !block && <div className="pf-block" id="block"><BlockPerson id={id} name={c.name} blocked={false} back={`/client/${id}`} tr={tr} /></div>}
     </div></section>
   );
 }

@@ -6983,6 +6983,21 @@ select pg_temp.act(pg_temp.p94(9)::text);
 insert into public.bookings (client_id, pro_id, starts_at, address) values (auth.uid(), pg_temp.p94(1), pg_temp.slot(3, 10), '4 Elm St, San Carlos, CA 94070');
 insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p94(1));
 select pg_temp.ok((select count(*) from public.bookings where client_id = auth.uid() and status = 'requested') = 1, 'another client books as before, and a later block leaves the visit (0094)');
+-- the project of a client I blocked is not shown to me, and is to everybody else
+select pg_temp.act(pg_temp.p94(8)::text);
+insert into public.client_projects (id, client_id, pro_id, body, photos) values ('94000000-0000-0000-0000-0000000000c9', auth.uid(), pg_temp.p94(3), 'A new sink', '{https://x.test/o.jpg}');
+select pg_temp.act(pg_temp.p94(3)::text);
+select public.decide_project('94000000-0000-0000-0000-0000000000c9', true);
+select pg_temp.act(pg_temp.p94(9)::text);
+select pg_temp.ok((select count(*) from public.client_projects where id = '94000000-0000-0000-0000-0000000000c9') = 1, 'a confirmed project is open to everybody');
+insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p94(8));
+select pg_temp.ok((select count(*) from public.client_projects where id = '94000000-0000-0000-0000-0000000000c9') = 0, 'but not to a person who blocked its author (0094)');
+delete from public.user_blocks where user_id = auth.uid() and blocked_id = pg_temp.p94(8);
+select pg_temp.act(pg_temp.p94(3)::text);
+insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p94(8));
+select pg_temp.ok((select count(*) from public.client_projects where id = '94000000-0000-0000-0000-0000000000c9') = 1, 'the pro it names still sees it: it stands on their page (0094)');
+delete from public.user_blocks where user_id = auth.uid() and blocked_id = pg_temp.p94(8);
+select pg_temp.act(pg_temp.p94(9)::text);
 select pg_temp.ok(pg_temp.refused($q$insert into public.bookings (client_id, pro_id, starts_at, address) values (auth.uid(), pg_temp.p94(1), pg_temp.slot(4, 10), '4 Elm St, San Carlos, CA 94070')$q$, 'blocked: you blocked this person%'), 'who blocked a pro is told so, instead of booking them (0094)');
 -- unblocked: everything is as before, except the friendship
 select pg_temp.act(pg_temp.p94(1)::text);

@@ -1,0 +1,54 @@
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import ActionForm from '@/components/ActionForm';
+import PhotoGrid from '@/components/PhotoGrid';
+import { getMe } from '@/lib/auth';
+import { getLang, getT, titled } from '@/lib/i18n';
+import { isLive } from '@/lib/supabase/config';
+import { supabaseServer } from '@/lib/supabase/server';
+import { reasonSay, THING_SAY, type Thing } from '@/lib/things';
+import { dateLabel } from '@/lib/time';
+import { askAgain } from './actions';
+
+export const generateMetadata = titled('Removed posts and comments', { robots: { index: false } });
+export const dynamic = 'force-dynamic';
+
+/** What the owner of the site took down from this person: the words, the reason, and one chance to ask for a second look. */
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export default async function Removed() {
+  const tr = await getT(); const lang = await getLang();
+  if (!isLive()) redirect('/account');
+  const me = await getMe(); if (!me) redirect('/login?next=/account/removed');
+  const { data, error } = await (await supabaseServer()).from('removed_things').select('id, what, body, photos, link, reason, words, objection, objected_at, decision, answer, decided_at, created_at')
+    .eq('author_id', me.id).order('created_at', { ascending: false }).limit(50);
+  const rows = (data ?? []) as any[];
+  return (
+    <section className="sec pad"><div className="in" style={{ maxWidth: 680 }}>
+      <div className="eyebrow"><Link href="/account">{tr('My account')}</Link></div>
+      <h1 className="pt">{tr('Removed posts and comments')}</h1>
+      <p className="mu">{tr('A person decides what is removed, not a program. If you do not agree, ask once to look again: the answer comes within 3 business days.')} <Link href="/rules#community">{tr('Rules for posts and comments')}</Link></p>
+      <div className="list">
+        {rows.map((r) => (
+          <article key={r.id} id={`r-${r.id}`} className="card formcard rep-card">
+            <span><b>{tr(THING_SAY[r.what as Thing]?.name ?? 'A post or a comment')}</b> <span className="mu xs">· {dateLabel(r.created_at, lang)}</span>{' '}
+              <span className={`badge ${r.decision === 'back' ? 'ok' : 'n'}`}>{tr(r.decision === 'back' ? 'Back on the site' : 'Removed')}</span></span>
+            {r.body && <blockquote className="rep-text rep-was">{r.body}</blockquote>}
+            <PhotoGrid photos={r.photos ?? []} tr={tr} />
+            <span><b>{tr('Why:')}</b> {tr(reasonSay(r.reason))}{r.words && <><br /><span className="rep-text">“{r.words}”</span></>}</span>
+            {r.objection && <span className="sm"><b>{tr('You asked to look again:')}</b> <span className="rep-text">{r.objection}</span></span>}
+            {r.decision
+              ? <p className="note" style={{ margin: 0 }}>{tr(r.decision === 'back' ? 'We looked again and put it back.' : 'We looked again. It stays removed.')}{r.answer && <><br /><span className="rep-text">“{r.answer}”</span></>}{r.decision === 'back' && r.link && <> <Link href={r.link}>{tr('Open it')}</Link></>}</p>
+              : r.objection ? <p className="note" style={{ margin: 0 }}>{tr('A person looks at it again and answers within 3 business days.')}</p>
+              : <details className="rep-ask"><summary className="btn ghost sm">{tr('Do not agree? Ask to look again')}</summary>
+                  <ActionForm action={askAgain} className="list" style={{ marginTop: 10 }}>
+                    <input type="hidden" name="id" value={r.id} />
+                    <label className="f">{tr('Why should it come back?')}<textarea className="inp" name="words" maxLength={500} required style={{ minHeight: 64 }} /></label>
+                    <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Ask to look again')}</button>
+                  </ActionForm></details>}
+          </article>))}
+        {error && <p className="err" role="alert">{tr('The list could not be loaded. Reload the page.')}</p>}
+        {!error && !rows.length && <div className="card empty">{tr('Nothing of yours was removed.')}</div>}
+      </div>
+    </div></section>
+  );
+}

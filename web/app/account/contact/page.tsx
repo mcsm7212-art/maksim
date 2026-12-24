@@ -62,12 +62,12 @@ export default async function Contact() {
         </div>
       </form>
 
-      <h2 className="h3">{tr('Blocked people')} <span className="mu sm">({(blocks ?? []).length})</span></h2>
+      <h2 className="h3" id="blocked">{tr('Blocked people')} <span className="mu sm">({(blocks ?? []).length})</span></h2>
       <div className="list">
         {(blocks ?? []).map((b: any) => (
           <form key={b.blocked_id} action={unblock} className="card bk"><input type="hidden" name="id" value={b.blocked_id} />
-            <span><b>{names.get(b.blocked_id)}</b><br /><span className="mu xs">{tr('Cannot write to you or open a new chat with you.')}</span></span><button className="btn ghost sm">{tr('Unblock')}</button></form>))}
-        {!(blocks ?? []).length && <div className="card empty">{tr('Nobody is blocked. You can block a person in any chat: “⋯ Block or report”.')}</div>}
+            <span><b>{names.get(b.blocked_id)}</b><br /><span className="mu xs">{tr('Cannot write to you, comment on your posts, ask to be friends or send you new requests.')}</span></span><button className="btn ghost sm">{tr('Unblock')}</button></form>))}
+        {!(blocks ?? []).length && <div className="card empty">{tr('Nobody is blocked. You can block a person in any chat, on their page, or when you report what they wrote.')}</div>}
       </div>
     </div></section>
   );

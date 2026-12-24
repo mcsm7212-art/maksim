@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { cslbNo } from '@/lib/claims';
+import { safePath } from '@/lib/safe-path';
 import { supabaseServer } from '@/lib/supabase/server';
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? '');
@@ -184,3 +185,37 @@ export async function closeChatReport(f: FormData) {
   await log(sb, 'Chat report closed', `report ${Number(f.get('id'))}`, String(f.get('resolution') ?? ''));
   revalidatePath('/admin');
 }
+
+type S = { error?: string; ok?: string } | undefined;
+const thingError = (m: string) => m.includes('pick a reason') ? 'Pick a reason.' : m.includes('say why') ? 'Write in a few words why.' : m.includes('removed already') ? 'It is removed already.'
+  : m.includes('another answer') ? 'This pro has written another answer to the same question since then. One question takes one answer from a pro.' : m.includes('not found') ? 'It is not on the site any more.' : 'The decision was not saved, and nothing was changed. Please try again.';
+/** The pages that show records people write. */
+const refreshOpen = () => { for (const x of ['/admin', '/feed', '/questions', '/lounge']) revalidatePath(x); };
+
+/** Remove a record with a reason (database: remove_thing, 0094): hidden from everybody, its open reports are closed, the
+ *  writer gets a note with the reason, and the journal its line. Nothing is erased. */
+export async function removeThing(_p: S, f: FormData): Promise<S> {
+  const sb = await admin(); const what = s(f, 'what'), id = s(f, 'id');
+  const { error } = await sb.rpc('remove_thing', { w: what, i: id, why: s(f, 'why') || null, words: s(f, 'words').trim().slice(0, 500) });
+  if (error) return { error: thingError(error.message) };
+  refreshOpen();
+  if (s(f, 'back')) redirect(`${safePath(s(f, 'back'), '/admin')}?done=removed`);
+  return { ok: 'ok' };
+}
+/** It breaks no rule: the reports on it are closed, the people who sent them get a note, the record stays. */
+export async function keepThing(f: FormData) {
+  const sb = await admin();
+  if ((await sb.rpc('keep_thing', { w: s(f, 'what'), i: s(f, 'id'), note: s(f, 'words').trim().slice(0, 500) })).error) redirect('/admin?review=failed');
+  revalidatePath('/admin');
+  if (s(f, 'back')) redirect(`${safePath(s(f, 'back'), '/admin')}?done=kept`);
+}
+/** The second look at a removed record: back on the site, or it stays removed; the writer reads the answer. */
+async function decideRemoved(f: FormData, back: boolean): Promise<S> {
+  const sb = await admin();
+  const { error } = await sb.rpc('decide_removed', { r: s(f, 'id'), back, words: s(f, 'words').trim().slice(0, 500) });
+  if (error) return { error: thingError(error.message) };
+  refreshOpen();
+  return { ok: 'ok' };
+}
+export async function putBack(_p: S, f: FormData): Promise<S> { return decideRemoved(f, true); }
+export async function staysRemoved(_p: S, f: FormData): Promise<S> { return decideRemoved(f, false); }

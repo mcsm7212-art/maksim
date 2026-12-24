@@ -128,7 +128,7 @@ create policy lounge_replies_read on public.lounge_replies for select using (hid
   select 1 from public.lounge_posts p where p.id = lounge_replies.post_id and (p.pro_id = auth.uid() or public.is_admin() or not public.i_blocked(lounge_replies.pro_id))));
 drop policy if exists client_projects_read on public.client_projects;
 create policy client_projects_read on public.client_projects for select using (hidden_at is null and (client_id = auth.uid() or pro_id = auth.uid() or public.is_admin()
-  or (status = 'confirmed' and exists (select 1 from public.pros p where p.id = client_projects.pro_id and p.status in ('verified', 'pending')))));
+  or (status = 'confirmed' and not public.i_blocked(client_id) and exists (select 1 from public.pros p where p.id = client_projects.pro_id and p.status in ('verified', 'pending')))));
 
 -- Writing under a record: only under one the person may read.
 drop policy if exists posts_insert on public.posts;

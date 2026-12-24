@@ -14,7 +14,7 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 680 }}>
       <div className="eyebrow"><Link href="/feed">{tr('Feed')}</Link></div>
-      <PostCard p={p} tr={tr} lang={lang} mine={p.pro.id === me?.id} meId={me?.id ?? null} path={`/feed/${p.id}`} full />
+      <PostCard p={p} tr={tr} lang={lang} mine={p.pro.id === me?.id} meId={me?.id ?? null} admin={me?.role === 'admin'} path={`/feed/${p.id}`} full />
     </div></section>
   );
 }

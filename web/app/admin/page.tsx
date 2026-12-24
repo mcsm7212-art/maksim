@@ -1,19 +1,22 @@
 import { resolveProblem } from '@/app/orders/actions';
 import { reviewStars } from '@/lib/reviews';
+import AdminReports, { openReports } from '@/components/AdminReports';
 import CslbMark from '@/components/CslbMark';
 import { extList } from '@/lib/ext-sites';
 import CslbUpload from '@/components/CslbUpload';
 import { PROBLEM_KINDS } from '@/lib/orders';
 import { getLang, getT, titled } from '@/lib/i18n';
+import { yearsWord } from '@/lib/i18n-base';
 /* eslint-disable @next/next/no-img-element */
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { TRADES, type Trade } from '@/lib/catalog';
+import { journalSay } from '@/lib/things';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, TZ } from '@/lib/time';
-import { approveCompany, approvePro, countFlagged, hideFlagged, hideReview, keepFlagged, keepReview, rejectCompany, rejectPro, licenseFound, licenseNotFound, extOk, extRemove, closeChatReport } from './actions';
+import { approveCompany, approvePro, countFlagged, hideFlagged, hideReview, keepFlagged, keepReview, rejectCompany, rejectPro, licenseFound, licenseNotFound, extOk, extRemove } from './actions';
 
 export const generateMetadata = titled('Admin');
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -65,7 +68,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
   const { data: history } = authors.length ? await sb.from('reviews').select('client_id, overall, punctuality, workmanship, cleanliness, communication, pricing, weight, pro:pros(display_name, slug)').in('client_id', authors) : { data: [] as any[] };
   const sc = (r: any) => reviewStars(r).toFixed(1); // the overall stars (an older review: the average of its skills)
   const WHY: Record<string, string> = { competitor: 'Praises one pro, very low marks to well-rated others', harsh: 'Much lower than other clients give the same pros', praise: 'Much higher than other clients give the same pros' };
-  const { data: chatReports } = await sb.from('user_reports').select('id, kind, body, created_at, reporter:profiles!user_reports_reporter_id_fkey(full_name), target:profiles!user_reports_target_id_fkey(full_name)').eq('status', 'open').order('created_at');
+  const said = await openReports();
   const { data: journal } = await sb.from('admin_log').select('id, action, target, note, created_at').order('created_at', { ascending: false }).limit(50);
   const { count: ideasOpen } = await sb.from('lounge_posts').select('id', { count: 'exact', head: true }).eq('kind', 'idea').is('idea_status', null);
   return (
@@ -80,11 +83,18 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <p className="mu sm">{tr('{n} verified pros live. Check each license on the CSLB site before approving.', { n: live ?? 0 })}</p>
       <p className="sm"><a href="/lounge?kind=idea">{tr('Ideas for the site from pros')}</a>: {tr('{n} waiting for your answer', { n: ideasOpen ?? 0 })}</p>
 
+      {/* The page is long: what waits for a decision, with a jump to it. */}
+      <nav className="chips adm-wait" aria-label={tr('Waiting for you')}>
+        {([['#licenses', 'Licenses to check', (licQueue ?? []).length], ['#pros', 'Pros waiting', (pros ?? []).length], ['#companies', 'Companies waiting', (cos ?? []).length], ['#review-reports', 'Review reports', (reports ?? []).length],
+          ['#reports', 'Reports from people', said.groups.length + said.chats.length], ['#again', 'Writers ask to look again', said.again.length], ['#problems', 'Problems on orders', (problems ?? []).length]] as [string, string, number][])
+          .filter(([, , n]) => n > 0).map(([h, l, n]) => <a key={h} href={h} className="chip hot">{tr(l)} · <b>{n}</b></a>)}
+      </nav>
+
       <h3>{tr('CSLB license list')}</h3>
       <p className="mu sm">{lastImport ? tr('Last upload: {n} licenses, list of {d}.', { n: Number(lastImport.rows).toLocaleString('en-US'), d: lastImport.data_date ?? '—' }) : tr('Not uploaded yet.')}</p>
       <div style={{ marginBottom: 24 }}><CslbUpload /></div>
 
-      <h3>{tr('Licenses to check')} ({(licQueue ?? []).length})</h3>
+      <h3 id="licenses">{tr('Licenses to check')} ({(licQueue ?? []).length})</h3>
       {(licQueue ?? []).length ? <div className="list" style={{ marginBottom: 24 }}>{(licQueue ?? []).map((p: any) => (
         <div key={p.id} className="card bk lic-q">
           <span><b>{p.display_name}</b> <span className="mu sm">· {tr(TRADES[p.trade as Trade]?.name ?? '')} · {tr('wants license')} <b>#{p.license_no}</b> ({TRADES[p.trade as Trade]?.license || 'B'})</span><br />
@@ -108,7 +118,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
           </span>
         </div>))}</div> : <p className="mu sm" style={{ marginBottom: 24 }}>{tr('Nothing to check.')}</p>}
 
-      <h3>{tr('Pros waiting')} ({(pros ?? []).length})</h3>
+      <h3 id="pros">{tr('Pros waiting')} ({(pros ?? []).length})</h3>
       <div className="list">
         {(pros ?? []).map((p: any) => {
           const lic = p.license_no ?? p.company?.license_no;
@@ -116,9 +126,9 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
             <form key={p.id} action={approvePro} className="card formcard">
               <input type="hidden" name="id" value={p.id} /><input type="hidden" name="lic" value={p.license_no ?? ''} />
               <div style={{ display: 'grid', gridTemplateColumns: '84px 1fr', gap: 14 }}>
-                {p.photo_url ? <img src={p.photo_url} alt="" style={{ width: 84, height: 104, objectFit: 'cover', borderRadius: 12 }} /> : <span className="badge e">{tr("No photo")}</span>}
+                {p.photo_url ? <img src={p.photo_url} alt="" style={{ width: 84, height: 104, objectFit: 'cover', borderRadius: 12 }} /> : <span className="badge e" style={{ alignSelf: 'start', justifySelf: 'start' }}>{tr("No photo")}</span>}
                 <div>
-                  <b>{p.display_name}</b> <span className="mu sm">· {tr(TRADES[p.trade as Trade].name)} · {p.area} · {tr('{n} yrs', { n: p.years_exp })} · {tr('signed up')} {dateLabel(p.created_at, lang)}</span><br />
+                  <b>{p.display_name}</b> <span className="mu sm">· {tr(TRADES[p.trade as Trade].name)} · {p.area ? `${p.area} · ` : ''}{p.years_exp != null ? `${p.years_exp} ${yearsWord(p.years_exp, lang)} · ` : ''}{tr('signed up')} {dateLabel(p.created_at, lang)}</span><br />
                   <span className="sm">{p.company ? `${tr('Technician at')} ${p.company.name}` : p.business_name ? `${tr('Business name')}: ${p.business_name}` : tr('Independent')} · {tr('License')}: {lic ? <a href={cslb(lic)} target="_blank" rel="noreferrer">#{lic} ({tr('check on CSLB')})</a> : tr('none (handyman)')}</span><br />
                   <Link className="xs" href={`/pro/${p.slug}`}>{tr("Open profile")}</Link>
                 </div>
@@ -143,7 +153,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         {!(pros ?? []).length && <div className="card empty">{tr("No pros waiting.")}</div>}
       </div>
 
-      <h3 style={{ marginTop: 28 }}>{tr('Companies waiting')} ({(cos ?? []).length})</h3>
+      <h3 id="companies" style={{ marginTop: 28 }}>{tr('Companies waiting')} ({(cos ?? []).length})</h3>
       <div className="list">
         {(cos ?? []).map((c: any) => (
           <form key={c.id} action={approveCompany} className="card formcard">
@@ -157,7 +167,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         {!(cos ?? []).length && <div className="card empty">{tr("No companies waiting.")}</div>}
       </div>
 
-      <h3 style={{ marginTop: 28 }}>{tr('Review reports')} ({(reports ?? []).length})</h3>
+      <h3 id="review-reports" style={{ marginTop: 28 }}>{tr('Review reports')} ({(reports ?? []).length})</h3>
       <p className="mu xs">{tr("Hide a review only if it breaks the rules (fake, threat, abuse, personal data, competitor). Honest negative reviews stay (FTC rule, California Civil Code §1670.8).")}</p>
       <div className="list">
         {(reports ?? []).map((r: any) => (
@@ -190,17 +200,9 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <h3 style={{ marginTop: 28 }}>{tr('Trades pros asked for')} ({tradeCounts.length})</h3>
       {tradeCounts.length ? <div className="chips">{tradeCounts.map(([n, k]) => <span key={n} className="chip">{n} · {k}</span>)}</div> : <p className="mu sm">{tr('No requests yet.')}</p>}
 
-      <h3 style={{ marginTop: 28 }}>{tr('Reports from chats')} ({(chatReports ?? []).length})</h3>
-      <div className="list">
-        {(chatReports ?? []).map((r: any) => (
-          <div key={r.id} className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span><b>{r.kind}</b> · {r.reporter?.full_name ?? '—'} → <b>{r.target?.full_name ?? '—'}</b> <span className="mu xs">· {new Date(r.created_at).toLocaleDateString('en-US', { timeZone: TZ })}</span></span>
-            {r.body && <span className="sm">{r.body}</span>}
-            <form action={closeChatReport} className="chips"><input type="hidden" name="id" value={r.id} /><input className="inp" name="resolution" maxLength={500} placeholder={tr('What was decided (for the record)')} style={{ flex: '1 1 240px' }} /><button className="btn sm">{tr('Close report')}</button></form>
-          </div>))}
-        {!(chatReports ?? []).length && <div className="card empty">{tr('No open reports.')}</div>}
-      </div>
-      <h3 style={{ marginTop: 28 }}>{tr('Problems on orders')} ({(problems ?? []).length})</h3>
+      <AdminReports d={said} tr={tr} lang={lang} />
+
+      <h3 id="problems" style={{ marginTop: 28 }}>{tr('Problems on orders')} ({(problems ?? []).length})</h3>
       <div className="list">
         {(problems ?? []).map((p: any) => (
           <form key={p.id} action={resolveProblem} className="card formcard"><input type="hidden" name="id" value={p.id} />
@@ -222,7 +224,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <h3 style={{ marginTop: 28 }}>{tr('Journal')} ({(journal ?? []).length})</h3>
       <p className="mu xs">{tr('The last 50 decisions made on this page. Entries cannot be edited or erased.')}</p>
       <div className="list admin-log" style={{ gap: 4 }}>
-        {(journal ?? []).map((j: any) => <div key={j.id} className="sm"><span className="mu xs">{new Date(j.created_at).toLocaleString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span> · <b>{tr(j.action)}</b> · {j.target}{j.note ? <span className="mu"> — {j.note}</span> : null}</div>)}
+        {(journal ?? []).map((j: any) => { const say = journalSay(j.action, j.note ?? '', tr) ?? { action: tr(j.action), note: j.note }; return <div key={j.id} className="sm"><span className="mu xs">{new Date(j.created_at).toLocaleString({ en: 'en-US', es: 'es-US', ru: 'ru-RU' }[lang], { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span> · <b>{say.action}</b> · {j.target}{say.note ? <span className="mu"> — {say.note}</span> : null}</div>; })}
         {!(journal ?? []).length && <div className="mu sm">{tr('Nothing yet.')}</div>}
       </div>
     </div></section>

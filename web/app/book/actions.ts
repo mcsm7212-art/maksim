@@ -11,6 +11,7 @@ import { ownPhotoUrl } from '@/lib/photos';
 import { requestToPro } from '@/lib/requests';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { blockedSay } from '@/lib/things';
 
 export type BookState = { error?: string; demo?: boolean } | undefined;
 
@@ -100,7 +101,7 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   redirect(`/orders/${data.id}?sent=1`);
 }
 
-const nice = (m: string) => m.includes('bookings_no_double') || m.includes('bookings_no_overlap') || m.includes('time was just taken') ? 'That time was just taken. Please pick another.'
+const nice = (m: string) => blockedSay(m) ?? (m.includes('bookings_no_double') || m.includes('bookings_no_overlap') || m.includes('time was just taken') ? 'That time was just taken. Please pick another.'
   : m.includes('pick a time in the future') ? 'That time is too soon or has passed. Please pick another time.'
   : m.includes('pick a time from the calendar') ? 'Please pick one of the times shown in the calendar.'
   : m.includes('own booking') ? 'You cannot book yourself or your own company.'
@@ -108,4 +109,4 @@ const nice = (m: string) => m.includes('bookings_no_double') || m.includes('book
   : m.includes('enter the job address') ? 'Please enter the job address.'
   : m.includes('license needed') ? 'This job needs a CSLB contractor license ($1,000 or more, or a permit). This pro has no license, so it cannot be booked with them.'
   : m.includes('pro not accepting') ? 'This pro is not taking new jobs right now.'
-  : m.includes('demo profile') ? 'This is an example profile. It shows how NovaFides works; requests cannot be sent to it.' : 'Something went wrong. Please try again.';
+  : m.includes('demo profile') ? 'This is an example profile. It shows how NovaFides works; requests cannot be sent to it.' : 'Something went wrong. Please try again.');

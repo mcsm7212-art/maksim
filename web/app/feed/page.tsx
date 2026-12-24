@@ -2,6 +2,7 @@ import Link from 'next/link';
 import PostCard from '@/components/PostCard';
 import PostForm from '@/components/PostForm';
 import ProjectCard from '@/components/ProjectCard';
+import RulesLine from '@/components/RulesLine';
 import { listProjects } from '@/lib/projects';
 import { mySaves } from '@/lib/social';
 import { getMe } from '@/lib/auth';
@@ -41,11 +42,12 @@ export default async function Feed({ searchParams }: { searchParams: Promise<{ t
       {me?.pro && <div style={{ marginBottom: 16 }}><PostForm /></div>}
       {me && !me.pro && <p style={{ margin: '0 0 14px' }}><Link className="btn ghost sm" href="/projects/new">📸 {tr('Share a project')}</Link> <span className="mu xs">{tr('Show finished work in your home and tag the pro.')}</span></p>}
       <div className="list">
-        {items.map((it) => it.post ? <PostCard key={it.post.id} p={it.post} tr={tr} lang={lang} mine={it.post.pro.id === me?.id} meId={me?.id ?? null} path={tab === 'following' ? '/feed?tab=following' : '/feed'} /> : it.project ? <ProjectCard key={it.project.id} p={it.project} tr={tr} lang={lang} /> : null)}
+        {items.map((it) => it.post ? <PostCard key={it.post.id} p={it.post} tr={tr} lang={lang} mine={it.post.pro.id === me?.id} meId={me?.id ?? null} admin={me?.role === 'admin'} path={tab === 'following' ? '/feed?tab=following' : '/feed'} /> : it.project ? <ProjectCard key={it.project.id} p={it.project} tr={tr} lang={lang} meId={me?.id ?? null} admin={me?.role === 'admin'} /> : null)}
         {isLive() && !items.length && <div className="card empty">{tab === 'following'
           ? <>{tr('Save pros with ♥ on their page and their new work will show up here.')} <Link href="/search">{tr('Find a pro')}</Link></>
           : tr('No posts yet. Pros will share their work here.')}</div>}
       </div>
+      <RulesLine tr={tr} />
     </div></section>
   );
 }

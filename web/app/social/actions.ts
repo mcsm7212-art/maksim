@@ -2,9 +2,11 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
+import { openRefusal, openTextError } from '@/lib/open-text';
 import { ownPhotoUrl } from '@/lib/photos';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { blockedSay } from '@/lib/things';
 
 export type SocialState = { error?: string; ok?: string } | undefined;
 async function signedIn(next = '/') {
@@ -29,7 +31,7 @@ export async function toggleLike(postId: string, like: boolean): Promise<SocialS
   const me = await signedIn('/feed'); if (!me) return { error: 'demo' };
   const sb = await supabaseServer();
   const { error } = like ? await sb.from('post_likes').insert({ post_id: postId, user_id: me.id }) : await sb.from('post_likes').delete().eq('post_id', postId).eq('user_id', me.id);
-  return error && error.code !== '23505' ? { error: error.message } : { ok: 'ok' };
+  return error && error.code !== '23505' ? { error: blockedSay(error.message) ?? 'Could not save. Please try again.' } : { ok: 'ok' };
 }
 
 export async function toggleHelpful(reviewId: string, on: boolean, back: string): Promise<SocialState> {
@@ -45,11 +47,12 @@ export async function createPost(_p: SocialState, f: FormData): Promise<SocialSt
   const body = String(f.get('body') ?? '').trim().slice(0, 1000);
   const photos = f.getAll('work_url').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 6);
   if (!body && !photos.length) return { error: 'Add a photo or a few words about the job.' };
+  const bad = openTextError(body); if (bad) return { error: bad };
   const sb = await supabaseServer();
   const tag = ['work', 'tip', 'question', 'partner'].includes(String(f.get('tag'))) ? String(f.get('tag')) : 'work';
   const audience = f.get('audience') === 'friends' ? 'friends' : 'public';
   const { error } = await sb.from('posts').insert({ pro_id: me.id, body, photos, tag, audience });
-  if (error) return { error: error.message.startsWith('post limit') ? 'You can post up to 3 times a day.' : error.message };
+  if (error) return { error: openRefusal(error.message) ?? (error.message.startsWith('post limit') ? 'You can post up to 3 times a day.' : 'Could not send. Please try again.') };
   refresh('/feed', '/friends', `/pro/${me.pro.slug}`, `/${me.pro.slug}`);
   // Until the profile is checked nobody else sees the post (the database keeps it so): say it, or the pro waits for likes.
   return { ok: me.pro.status === 'verified' ? 'Posted.' : 'Posted. Others will see it once your profile is checked.' };
@@ -63,12 +66,14 @@ export async function deletePost(f: FormData) {
   if (String(f.get('path') ?? '') === `/feed/${id}`) redirect('/feed'); // its own page is gone with it
 }
 
-export async function recommendPro(f: FormData) {
+export async function recommendPro(_p: SocialState, f: FormData): Promise<SocialState> {
   // Only a checked pro vouches, and only for a checked colleague (the database checks the colleague too).
-  const me = await signedIn('/'); if (!me?.pro || me.pro.status !== 'verified') return;
-  const sb = await supabaseServer();
-  await sb.from('pro_recommendations').insert({ pro_id: me.id, colleague_id: String(f.get('colleague')), note: String(f.get('note') ?? '').trim().slice(0, 140) || null });
+  const me = await signedIn('/'); if (!me?.pro || me.pro.status !== 'verified') return { error: 'Could not send. Please try again.' };
+  const note = String(f.get('note') ?? '').trim().slice(0, 140) || null; const bad = openTextError(note); if (bad) return { error: bad };
+  const { error } = await (await supabaseServer()).from('pro_recommendations').insert({ pro_id: me.id, colleague_id: String(f.get('colleague')), note });
+  if (error && error.code !== '23505') return { error: openRefusal(error.message) ?? 'Could not send. Please try again.' };
   refresh(String(f.get('path') ?? '/'), `/pro/${me.pro.slug}`, `/${me.pro.slug}`);
+  return { ok: 'ok' };
 }
 export async function unrecommendPro(f: FormData) {
   const me = await signedIn('/'); if (!me?.pro) return;
@@ -81,8 +86,9 @@ export async function addComment(_p: SocialState, f: FormData): Promise<SocialSt
   const me = await signedIn(path); if (!me) return { error: 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.' };
   const body = String(f.get('body') ?? '').trim().slice(0, 500);
   if (!body) return { error: 'Write a comment first.' };
+  const bad = openTextError(body); if (bad) return { error: bad };
   const { error } = await (await supabaseServer()).from('post_comments').insert({ post_id: String(f.get('post')), user_id: me.id, body });
-  if (error) return { error: error.message.startsWith('comment limit') ? 'Too many comments today. Try again tomorrow.' : error.message };
+  if (error) return { error: openRefusal(error.message) ?? blockedSay(error.message) ?? (error.message.startsWith('comment limit') ? 'Too many comments today. Try again tomorrow.' : 'Could not send. Please try again.') };
   refresh(path, '/feed');
   return { ok: 'ok' };
 }

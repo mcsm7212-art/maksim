@@ -2,7 +2,10 @@ import Link from 'next/link';
 import Ic3d from '@/components/Ic3d';
 import { notFound } from 'next/navigation';
 import Figure from '@/components/Figure';
+import ActionForm from '@/components/ActionForm';
+import BlockPerson from '@/components/BlockPerson';
 import FriendButtons from '@/components/FriendButtons';
+import OpenText from '@/components/OpenText';
 import Icon from '@/components/Icon';
 import BackToResults from '@/components/BackToResults';
 import { inTurn, linesFor } from '@/components/LineCard';
@@ -258,6 +261,7 @@ export default async function ProPage({ params, searchParams }: Props) {
   const inHelpers = me?.pro && !isOwner ? Boolean((await (await supabaseServer()).from('pro_helpers').select('helper_id').eq('pro_id', me.id).eq('helper_id', pro.id).maybeSingle()).data) : false;
   const targets = me && !isOwner && !pro.isDemo ? await sendTargets(pro.id) : [];
   const myRec = me?.pro && !isOwner ? (await (await supabaseServer()).from('pro_recommendations').select('colleague_id').eq('pro_id', me.id).eq('colleague_id', pro.id).maybeSingle()).data : null;
+  const iBlocked = me && !isOwner && !pro.isDemo ? Boolean((await (await supabaseServer()).from('user_blocks').select('blocked_id').eq('user_id', me.id).eq('blocked_id', pro.id).maybeSingle()).data) : false;
   const bookHref = (t?: string) => `/book?pro=${pro.slug}${svcId ? `&svc=${svcId}` : ''}${t ? `&t=${encodeURIComponent(t)}` : ''}`;
   const estHref = `/book?pro=${pro.slug}&estimate=1${svcId ? `&svc=${svcId}` : ''}`;
   // An estimate for one of the pro's own jobs: the client describes it (a job chosen before is not carried over).
@@ -345,6 +349,7 @@ export default async function ProPage({ params, searchParams }: Props) {
               ? <Link className="pco" style={{ ['--pl' as string]: longWord(line) }} href={`/company/${pro.company.slug}${selSvc ?? asked ? `?svc=${(selSvc ?? asked)!.id}` : ''}`}>{line.toUpperCase()}<b>.</b></Link>
               : <span className="pco" style={{ ['--pl' as string]: longWord(line, role) }}>{line.toUpperCase()}{role && <><br />{role.toUpperCase()}</>}<b>.</b></span>}
             {pro.area && <div className="locline"><Icon name="pin" size={18} /> {pro.area} · San Francisco Bay Area</div>}
+            {iBlocked && <p className="note sm blocked-top">🚫 {tr('You blocked this person.')} <a href="#block">{tr('Unblock')}</a></p>}
             {/* Laptop and tablet: the two main buttons on the first screen (a phone has them in the bar at the bottom). */}
             <div className="hero-cta">
               {(pro.accepting || pro.isDemo) && <Link className="btn" href={bookHref()}>{tr('Request a time')} <Icon name="arrow" /></Link>}
@@ -504,6 +509,7 @@ export default async function ProPage({ params, searchParams }: Props) {
         {sp.chat === 'error' && <p className="note">{tr('The chat could not be opened: this pro is not accepting messages right now, or you opened too many new chats today.')}</p>}
         {sp.chat === 'closed' && <p className="note">{tr('{name} does not take messages from other pros right now.', { name: first })}</p>}
         {sp.chat === 'demo' && <p className="note">{tr('Demo mode: chat turns on when the database is connected.')}</p>}
+        {me && !isOwner && !pro.isDemo && <div className="pf-block" id="block"><BlockPerson id={pro.id} name={first} blocked={iBlocked} back={`/pro/${pro.slug}`} tr={tr} /></div>}
 
         <section className="blk card pf-about">
           <div className="pf-intro">
@@ -544,12 +550,12 @@ export default async function ProPage({ params, searchParams }: Props) {
         {(posts.length > 0 || isOwner) && <div className="blk">
           <h2>{tr('Posts')} <small><a href="/feed">{tr('Work & tips')} →</a></small></h2>
           {isOwner && <p className="mu sm" style={{ marginTop: 0 }}>{tr('Share new work in the')} <a href="/feed">{tr('Work & tips')}</a>.</p>}
-          <div className="list">{posts.map((p) => <PostCard key={p.id} p={p} tr={tr} lang={lang} mine={isOwner} meId={me?.id ?? null} path={`/pro/${pro.slug}`} />)}</div>
+          <div className="list">{posts.map((p) => <PostCard key={p.id} p={p} tr={tr} lang={lang} mine={isOwner} meId={me?.id ?? null} admin={me?.role === 'admin'} path={`/pro/${pro.slug}`} />)}</div>
         </div>}
 
         {projects.length > 0 && <div className="blk">
           <h2>{tr('Client projects')} <small>{tr('confirmed by {name}', { name: first })}</small></h2>
-          <div className="list">{projects.map((p) => <ProjectCard key={p.id} p={p} tr={tr} lang={lang} />)}</div>
+          <div className="list">{projects.map((p) => <ProjectCard key={p.id} p={p} tr={tr} lang={lang} meId={me?.id ?? null} admin={me?.role === 'admin'} />)}</div>
         </div>}
 
         {(colleagues.length > 0 || isOwner) && <div className="blk">
@@ -564,12 +570,13 @@ export default async function ProPage({ params, searchParams }: Props) {
         </div>}
 
         {me?.pro && me.pro.status === 'verified' && !isOwner && !myRec && !pro.unchecked && <div className="blk">
-          <form action={recommendPro} className="card formcard">
+          <ActionForm action={recommendPro} className="card formcard" keep>
             <b>{tr('Do you trust {name}? Recommend them on your page.', { name: first })}</b>
             <input type="hidden" name="colleague" value={pro.id} /><input type="hidden" name="path" value={`/${pro.slug}`} />
-            <input className="inp" name="note" maxLength={140} placeholder={tr('Why? E.g. “My go-to electrician, always on time.”')} />
+            <input className="inp" name="note" maxLength={140} placeholder={tr('Why? E.g. “My go-to electrician, always on time.”')} aria-label={tr('Your note')} />
+            <OpenText names="note" />
             <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Recommend')}</button>
-          </form>
+          </ActionForm>
         </div>}
 
         <div className="blk" id="prices">
