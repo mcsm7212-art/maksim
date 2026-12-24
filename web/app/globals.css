@@ -1901,7 +1901,7 @@ form[data-guest-wait] button:not([type=button]){display:none}
 .home .sbox{max-width:none;margin-top:14px}
 /* a returning client: open requests and whom they hired before, one plain line each */
 .home .hmine{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;max-width:none;min-height:40px;margin:0;font-size:15px;color:var(--mu);text-decoration:none}
-.hmine b{font-weight:600;color:var(--ink)}.hmine a{display:inline-flex;align-items:center;min-height:36px;color:var(--ink);text-decoration:underline;text-decoration-color:var(--cu-l);text-underline-offset:4px}
+.hmine b{font-weight:600;color:var(--ink)}.hmine a{display:inline-flex;align-items:center;justify-content:center;min-width:28px;min-height:36px;color:var(--ink);text-decoration:underline;text-decoration-color:var(--cu-l);text-underline-offset:4px}
 .hmine+h1{padding-top:8px}
 /* who do you need: companies, independent pros or everybody. Radio buttons, each with its own set of links, so it works before the script (TradeStart.tsx) */
 .tstart{margin-top:22px}.tstart-top{display:flex;align-items:center;justify-content:space-between;gap:4px 14px;flex-wrap:wrap}
