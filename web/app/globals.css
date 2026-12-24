@@ -2522,5 +2522,5 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 @media (min-width:761px){.sugg{max-height:min(52vh,440px)}.sugg button.sugg-n{flex-direction:row;align-items:center;justify-content:space-between;gap:10px;min-height:44px}}
 .nh-go{display:flex;flex-wrap:wrap;gap:0 20px;margin:0 0 -10px}.nh-go a{display:inline-flex;align-items:center;min-height:44px}
 .sbox .inp:placeholder-shown{text-overflow:ellipsis} /* a very narrow phone: "Problem, pro or…", not a letter cut in half */
-@media (max-width:760px){.sbox .inp::placeholder{font-size:15px}}@media (max-width:349px){.sbox .inp::placeholder{font-size:13.5px}}
+@media (max-width:760px){.sbox .inp::placeholder{font-size:15px}}@media (max-width:349px){.sbox .inp::placeholder{font-size:13.5px}.sctl .sctl-kind>*{padding:6px 3px;gap:4px;font-size:13.5px}}
 .sugg .sugg-all b{font-weight:600}

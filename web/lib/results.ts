@@ -45,7 +45,7 @@ const leader = (team: Cand[], by: 'near' | 'soon' | 'price') => {
   const steps = by === 'soon' ? [soon, near, has, price] : by === 'price' ? [price, near, soon] : [near, has, soon, price];
   return [...team].sort((a, b) => { for (const f of steps) { const x = f(a, b); if (x) return x; } return a.p.id < b.p.id ? -1 : 1; })[0];
 };
-export function toLines(cands: Cand[], scores: Map<string, Score>, o: { place: boolean; sort?: Sort; pick?: unknown }): Line[] {
+export function toLines(cands: Cand[], scores: Map<string, Score>, o: { place: boolean; sort?: Sort }): Line[] {
   const by = new Map<string, Cand[]>();
   for (const c of cands) { const k = lineKey(c.p); by.set(k, [...(by.get(k) ?? []), c]); }
   const lead = o.sort === 'soon' || o.sort === 'price' ? o.sort : 'near';

@@ -40,7 +40,7 @@ export default async function Ask({ searchParams }: { searchParams: Promise<{ tr
   // line for its whole team. The request goes to a person's chat, so in a company's line the client picks the technician.
   const first = (slots: string[]) => slots[0] ?? null;
   const scores = await companyScores([...new Set(may.flatMap((p) => (p.company ? [p.company.id] : [])))]);
-  const list = toLines(may.map((p) => candidate(p, { pt: loc.pt, svc: job?.id, fav: false, pick: first })), scores, { place: Boolean(loc.pt), pick: first }).sort(inOrder('best', pacificToday()));
+  const list = toLines(may.map((p) => candidate(p, { pt: loc.pt, svc: job?.id, fav: false, pick: first })), scores, { place: Boolean(loc.pt) }).sort(inOrder('best', pacificToday()));
   const line = (a: (string | null | undefined | false)[]) => a.filter(Boolean).join(' · ');
   const away = (d: number | null) => d != null && d >= 1 && nForm(d, lang, FORMS.miles);
   const stars = (x: Standing) => { const v = shownStars(x); return v != null ? `★ ${v.toFixed(1)}` : x.reviewCount > 0 ? tr(x.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: x.reviewCount }) : tr('new'); };
