@@ -38,7 +38,10 @@ export async function answerSwap(f: FormData) {
 export async function setStatus(_p: { error?: string; ok?: string } | undefined, f: FormData): Promise<{ error?: string; ok?: string }> {
   const { sb } = await need();
   // A confirm carries the visit time the pro saw: the database refuses it if the client moved the visit meanwhile.
-  const { error } = await sb.rpc('set_booking_status', { b_id: s(f, 'id'), new_status: s(f, 'status'), seen_start: s(f, 'seen') || null });
+  // The office's buttons also carry the technician they showed: a step pressed on a page that is out of date (another
+  // technician took the visit meanwhile) changes nothing.
+  const { error } = await sb.rpc('set_booking_status', { b_id: s(f, 'id'), new_status: s(f, 'status'), seen_start: s(f, 'seen') || null,
+    ...(f.has('seen_pro') && /^[0-9a-f-]{36}$/i.test(s(f, 'seen_pro')) ? { seen_pro: s(f, 'seen_pro') } : {}) });
   revalidatePath('/account'); revalidatePath('/business'); revalidatePath('/business/board');
   // Shown next to the button: no valid license for the job now, or the job is already closed.
   return error ? { error: jobStepError(error.message) } : { ok: 'ok' };

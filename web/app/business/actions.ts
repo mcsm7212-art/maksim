@@ -7,6 +7,7 @@ import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import { atPacific } from '@/lib/time';
+import { safePath } from '@/lib/safe-path';
 
 // datetime-local value "2026-11-16T14:00" is Bay Area wall-clock time
 const fromLocal = (v: string) => { const m = v.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/); return m ? atPacific(+m[1], +m[2], +m[3], +m[4], +m[5]).toISOString() : null; };
@@ -42,7 +43,10 @@ export async function assign(f: FormData) {
   // The technician the page showed ('' for none) too: a save from a page that is out of date changes nothing.
   const { error } = await sb.rpc('office_assign', { b_id: s(f, 'id'), new_pro: s(f, 'pro'), new_start: t ? fromLocal(t) : null, seen_start: s(f, 'seen') || null,
     seen_pro: f.has('shown') ? s(f, 'shown') : null });
-  if (error) redirect(`/business?error=${encodeURIComponent(assignError(error.message))}#jobs`);
+  // The day board sends its own address back, so an error shows where the office pressed Save.
+  const back = safePath(s(f, 'back'), '/business');
+  const to = back.startsWith('/business') ? back : '/business';
+  if (error) redirect(`${to}${to.includes('?') ? '&' : '?'}error=${encodeURIComponent(assignError(error.message))}${to === '/business' ? '#jobs' : ''}`);
   revalidatePath('/business'); revalidatePath('/business/board');
 }
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -117,4 +121,26 @@ export async function leaveTeam(f: FormData) {
   if (error) redirect(`/account/profile?error=${encodeURIComponent(error.message)}`);
   revalidatePath('/account'); revalidatePath('/business');
   redirect('/account/profile?left=1');
+}
+
+// The office cancels an invite link it no longer wants (or clears an expired one): the link stops working at once.
+export async function cancelInvite(f: FormData) {
+  const sb = await need();
+  const { data, error } = await sb.from('company_invites').delete().eq('code', s(f, 'code')).is('used_by', null).select('code');
+  if (error || !data?.length) redirect('/business?error=' + encodeURIComponent('Could not cancel the link. Reload the page and try again.') + '#team');
+  revalidatePath('/business');
+}
+
+// The office's phone for its own technicians ("Call the office" on their Today screen). Only the team reads it.
+export async function saveOfficePhone(_p: { error?: string; ok?: string } | undefined, f: FormData): Promise<{ error?: string; ok?: string }> {
+  const sb = await need();
+  const phone = s(f, 'phone').replace(/\s+/g, ' ').trim().slice(0, 30);
+  const company = s(f, 'company');
+  if (phone && (!/^[0-9+().\- ]{7,30}$/.test(phone) || (phone.match(/[0-9]/g) ?? []).length < 7)) return { error: 'Enter a phone number, like (650) 555-0123.' };
+  const { error } = phone
+    ? await sb.from('company_private').upsert({ company_id: company, office_phone: phone, updated_at: new Date().toISOString() })
+    : await sb.from('company_private').delete().eq('company_id', company);
+  if (error) return { error: 'Could not save. Please try again.' };
+  revalidatePath('/business'); revalidatePath('/account');
+  return { ok: phone ? 'Saved: your technicians see “Call the office” now.' : 'Removed: your technicians no longer see an office phone.' };
 }

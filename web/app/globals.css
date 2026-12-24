@@ -353,7 +353,7 @@ input[type=color]{border:1px solid var(--line)!important;border-radius:10px;padd
 @media (max-width:620px){.lhead .lcta{grid-column:1/-1;max-width:none}}
 @media (prefers-reduced-motion:no-preference){.pulse{animation:pulse 2s ease-in-out infinite;transform-box:fill-box;transform-origin:center}@keyframes pulse{50%{opacity:.35;transform:scale(1.15)}}}
 .map a text{pointer-events:none}
-.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(260px,1fr);gap:12px;overflow-x:auto;padding-bottom:8px;scrollbar-width:thin}
+.board{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:12px;align-items:start}
 .bcol{background:var(--bg2);border:1px solid var(--line);border-radius:16px;padding:12px;min-height:200px}
 .langs{display:inline-flex;gap:2px;border:1px solid var(--line);border-radius:10px;padding:2px;flex:none}
 .langs a{font-size:12px;text-decoration:none;color:var(--mu);padding:4px 7px;border-radius:7px}
@@ -2437,3 +2437,50 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 
 .more-acts[open]{flex-basis:100%}
 .more-acts form{margin-top:8px}
+
+/* A company visit's history for its office (0088) */
+.hist-list{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}
+.hist-list li{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr);gap:2px 10px;align-items:baseline}
+.hist-list li>:last-child{grid-column:2}
+@media(max-width:480px){.hist-list li{grid-template-columns:minmax(0,1fr)}.hist-list li>:last-child{grid-column:auto}}
+.office-ask b{font-weight:700}
+
+/* Part 10: the office (first screen, asks, assigning), the day board and week, the technician's office bar */
+.office-bar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px 14px;margin-bottom:12px;padding:12px 16px}
+.office-bar .chips{flex-wrap:wrap}
+.office-now{margin:0 0 18px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.office-now-list{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 14px}
+.office-now-list a{font-weight:600;font-size:14.5px}
+.office-now-list a.hot{color:var(--warn)}
+[data-theme="light"] .office-now-list a.hot,[data-theme="light"] .late-t{color:#8A5000}
+.office-ask{border-color:rgba(240,160,75,.45)}
+.job-card{scroll-margin-top:80px}
+.job-card:target{border-color:var(--cu);box-shadow:0 0 0 2px rgba(181,122,80,.35)}
+.assign-form{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-start}
+.assign-form>.f{flex:1 1 220px;min-width:0}
+.assign-form .btn{flex:none;align-self:flex-end}
+.assign-slots{flex-wrap:wrap;margin-top:6px}
+.assign-slots .chip{padding:6px 10px;font-size:13px}
+.assign-warn{flex-basis:100%}
+.rev-low{border-color:rgba(229,96,77,.5)}
+.inv-gone{opacity:.8;border-style:dashed}
+.more-box>summary{list-style:none;cursor:pointer;display:inline-flex}
+.more-box>summary::-webkit-details-marker{display:none}
+.roles-memo li{margin:4px 0}
+.late-t{color:var(--warn)}
+.board-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.board-head .chips{flex-wrap:wrap}
+.board-date{flex-wrap:wrap;align-items:center;margin:4px 0 10px}
+.bcol{min-height:0}
+.bcol-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+.bcol-head .h3{font-size:16px}
+.bcol-empty{padding:10px;border:1px dashed var(--line);border-radius:12px}
+.bjob{padding:12px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.bjob-top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.bjob .assign-form{margin-top:8px}
+.bd-change>summary{cursor:pointer;margin-top:4px}
+.week{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:12px;align-items:start}
+.wday{padding:12px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.wday .h3{font-size:16px}
+.wday-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13.5px}
+.wday-list li{overflow-wrap:anywhere}

@@ -8,7 +8,9 @@ import { overdueDays } from './invoices';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Waiting = { conversation_id: string; client_id: string; client_name: string | null; since: string; quiet: boolean };
 export type TodayJob = { id: string; service_id: string | null; status: string; starts_at: string | null; created_at: string; address: string | null;
-  price_estimate: number | null; title: string | null; client: string | null; eta_at: string | null };
+  price_estimate: number | null; title: string | null; client: string | null; eta_at: string | null;
+  /** a request: when the pro was last asked for an answer (sent, moved by the client, or its time picked) */
+  asked_at?: string };
 /** A visit kept on the pro's phone for Today with no signal (lib/today-offline.ts), with the client's notes. */
 export type KeptJob = { id: string; service_id: string | null; status: string; starts_at: string | null; address: string | null; notes: string | null;
   title: string | null; client: string | null };
@@ -74,7 +76,16 @@ export async function proToday(uid: string) {
   const todayVisits = jobs.filter((j) => ['confirmed', 'on_the_way', 'in_progress'].includes(j.status) && at(j) >= dayStart && at(j) < dayEnd).sort((a, b) => at(a) - at(b));
   const current = going[0] ?? todayVisits.find((j) => j.status === 'confirmed') ?? null;
   const later = jobs.filter((j) => j.status === 'confirmed' && at(j) >= dayEnd).sort((a, b) => at(a) - at(b));
-  const requests = jobs.filter((j) => j.status === 'requested').sort((a, b) => at(a) - at(b));
+  // A request waits from the last time the pro was asked (a request the client moved waits from the move, as on its
+  // page and in the database's reminders), not from when it was first sent.
+  const reqIds = jobs.filter((j) => j.status === 'requested').map((j) => j.id);
+  const { data: asks } = reqIds.length ? await sb.from('booking_events').select('booking_id, created_at').in('booking_id', reqIds)
+    .in('type', ['created', 'rescheduled', 'time_set']).limit(1000) : { data: [] as any[] };
+  const askedAt = new Map<string, string>();
+  for (const e of (asks ?? []) as { booking_id: string; created_at: string }[]) {
+    const was = askedAt.get(e.booking_id); if (!was || e.created_at > was) askedAt.set(e.booking_id, e.created_at);
+  }
+  const requests = jobs.filter((j) => j.status === 'requested').map((j) => ({ ...j, asked_at: askedAt.get(j.id) ?? j.created_at })).sort((a, b) => at(a) - at(b));
   const money = ((invs ?? []) as any[]).map((v) => ({ ...v, client: v.client?.full_name ?? null, total: Number(v.total), late: overdueDays(v, today) }));
   const sum = (xs: { total: number | string }[]) => Math.round(xs.reduce((n, v) => n + Number(v.total) * 100, 0)) / 100;
   const tot = totals && typeof totals === 'object' ? (totals as { owed: number | string; owed_n: number; late?: number | string; late_n?: number; paid7: number | string; paid7_n: number }) : null;

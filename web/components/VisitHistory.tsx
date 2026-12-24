@@ -1,0 +1,58 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { supabaseServer } from '@/lib/supabase/server';
+import { inlineSlot } from '@/lib/time';
+import type { T } from '@/lib/i18n-core';
+
+type Row = { type: string; created_at: string; payload: any; actor: string | null; actor_role: string };
+const ID = /^[0-9a-f-]{36}$/i;
+const STEP: Record<string, string> = { confirmed: 'Visit confirmed', on_the_way: 'On the way', in_progress: 'Work started', done: 'Job done', cancelled: 'Cancelled' };
+const ROLE: Record<string, string> = { client: 'client', office: 'office', technician: 'technician', site: 'NovaFides' };
+
+/** A company visit's history for its office (0088): each step with when and who (the client, a technician, the office
+ *  or the site itself), so the office sees who assigned the technician, who moved the time and who marked it done. The
+ *  database gives it only to the company's owner and managers. */
+export default async function VisitHistory({ id, tr }: { id: string; tr: T }) {
+  const sb = await supabaseServer();
+  const { data } = await sb.rpc('visit_history', { b_id: id });
+  const rows = (data ?? []) as Row[];
+  if (!rows.length) return null;
+  const techIds = [...new Set(rows.filter((r) => ['assigned', 'reassigned', 'swap_proposed'].includes(r.type))
+    .flatMap((r) => [r.payload?.from, r.payload?.to]).filter((x) => typeof x === 'string' && ID.test(x)))];
+  const { data: ps } = techIds.length ? await sb.from('pros').select('id, display_name').in('id', techIds) : { data: [] as any[] };
+  const tech = new Map<string, string>(((ps ?? []) as any[]).map((p) => [p.id, p.display_name]));
+  const t = (x: unknown) => (typeof x === 'string' && x ? inlineSlot(x, tr) : '');
+  const nm = (x: unknown) => (typeof x === 'string' && tech.get(x)) || tr('a technician');
+  const what = (r: Row): string => {
+    const p = r.payload ?? {};
+    switch (r.type) {
+      case 'created': return tr('Request sent');
+      case 'status': return p.status === 'on_the_way' && p.eta_min ? `${tr('On the way')} · ${tr('arrives in about {n} min', { n: p.eta_min })}` : tr(STEP[p.status] ?? String(p.status ?? ''));
+      case 'assigned': return tr('Assigned {name}', { name: nm(p.to) });
+      case 'reassigned': return tr('Changed the technician: {a} → {b}', { a: nm(p.from), b: nm(p.to) });
+      case 'swap_proposed': return tr('Asked the client to change the technician to {name}', { name: nm(p.to) });
+      case 'office_time': return tr('Set a new arrival time: {time}', { time: t(p.to) });
+      case 'rescheduled': return tr('Moved the visit: {a} → {b}', { a: t(p.from), b: t(p.to) });
+      case 'time_set': return tr('Picked the time: {time}', { time: t(p.starts_at) });
+      case 'late': return tr('Running late: about {n} min, new arrival around {time}', { n: p.minutes ?? '', time: t(p.eta) });
+      case 'late_start': return tr('Not on the way 10 minutes after the visit time ({time})', { time: t(p.for) });
+      case 'expired': return tr('The request closed: nobody confirmed it in time');
+      case 'reminded': return tr('Reminder sent');
+      case 'quote_accepted': return tr('Quote accepted');
+      case 'client_confirmed': return tr('The client confirmed the job');
+      case 'warranty': return tr('Warranty: {n} days', { n: p.days ?? 0 });
+      default: return r.type.replace(/_/g, ' ');
+    }
+  };
+  return (
+    <details className="card formcard visit-hist">
+      <summary style={{ cursor: 'pointer' }}><b>🕘 {tr('Visit history')}</b> <span className="mu xs">{tr('Who did what, for the office only')}</span></summary>
+      <ol className="hist-list">
+        {rows.map((r, i) => <li key={i}>
+          <span className="mu xs num">{t(r.created_at)}</span>
+          <span className="sm">{what(r)}</span>
+          <span className="mu xs">{r.actor_role === 'site' ? tr('NovaFides') : [r.actor, ROLE[r.actor_role] ? tr(ROLE[r.actor_role]) : ''].filter(Boolean).join(' · ')}</span>
+        </li>)}
+      </ol>
+    </details>
+  );
+}

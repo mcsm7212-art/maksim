@@ -30,7 +30,27 @@ export function jobStepError(m: string): string {
   if (/step changed/i.test(m)) return 'This job has changed since the page was opened. Reload the page to see where it stands now.';
   if (/time has passed/i.test(m)) return 'The visit time has already passed, so it cannot be confirmed. Agree on a new time with the client in the chat.';
   if (/too late to cancel/i.test(m)) return 'The work has started, so it can no longer be cancelled here. Write in the chat, or report a problem below.';
+  if (/office cancels/i.test(m)) return 'This visit is your company’s: its office cancels it. Tap “I can’t make it” to tell the office, and it decides.';
+  if (/too early/i.test(m)) return '“On my way” and “Start work” open on the day of the visit. To go earlier, agree on a new time first.';
+  if (/technician changed/i.test(m)) return 'This visit was given to another technician meanwhile. Reload the page to see it as it is now.';
   return 'Something went wrong. Please try again.';
+}
+
+/** Why "I can't make it" or "I want another technician" did not reach the office (0088), in words. */
+export function officeAskError(m: string): string {
+  if (/no technician yet/i.test(m)) return 'The office has not assigned a technician yet.';
+  if (/step changed/i.test(m)) return 'This visit has changed since the page was opened. Reload the page to see where it stands now.';
+  if (/not allowed/i.test(m)) return 'This visit is no longer yours to ask about. Reload the page to see it as it is now.';
+  return 'Something went wrong. Please try again.';
+}
+
+/** "On my way" and "Start work" open on the visit's own day (Bay Area time) or 3 hours before it (0088). */
+export function tooEarly(startsAt: string | null | undefined, now = Date.now()): boolean {
+  if (!startsAt) return false;
+  const t = new Date(startsAt).getTime();
+  if (t <= now + 3 * 36e5) return false;
+  const day = (x: number) => new Date(x).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+  return day(t) > day(now);
 }
 
 /** Why "Running late" did not go out (database job_running_late, 0084), in words for the pro. */

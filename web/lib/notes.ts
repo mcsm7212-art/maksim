@@ -92,6 +92,23 @@ const PATTERNS: [RegExp, string][] = [
   [/^(.+) replied to your review\.$/, '{a} replied to your review.'],
   [/^Your review of (.+) is now public\.$/, 'Your review of {a} is now public.'],
   [/^The review from (.+) is now public: (\d) of 5 stars\. You can reply once\.$/, 'The review from {a} is now public: {b} of 5 stars. You can reply once.'],
+  // Company work (0088): "can't make it" and "another technician" go to the office, its answer comes back, the office
+  // cancels, and the office hears about delays, moves and visits nobody set off for.
+  [new RegExp(`^(.+) can't make it to the visit for ${S}\\. Give it to another technician or cancel it\\.$`), "{a} can't make it to the visit for {b}. Give it to another technician or cancel it."],
+  [/^(.+) can't make it to one of their jobs\. Give it to another technician or cancel it\.$/, "{a} can't make it to one of their jobs. Give it to another technician or cancel it."],
+  [new RegExp(`^(.+) asks for another technician for the visit on ${S}\\.$`), '{a} asks for another technician for the visit on {b}.'],
+  [/^(.+) asks for another technician for their job\.$/, '{a} asks for another technician for their job.'],
+  [new RegExp(`^(.+) keeps you on the visit for ${S}\\.$`), '{a} keeps you on the visit for {b}.'],
+  [/^(.+) keeps you on the job\.$/, '{a} keeps you on the job.'],
+  [/^(.+) kept your technician\. You can write to the office about it\.$/, '{a} kept your technician. You can write to the office about it.'],
+  [new RegExp(`^(.+) cancelled your visit for ${S}\\. You can write to the office for another time or technician\\.$`), '{a} cancelled your visit for {b}. You can write to the office for another time or technician.'],
+  [/^(.+) cancelled your request\. You can write to the office for another time or technician\.$/, '{a} cancelled your request. You can write to the office for another time or technician.'],
+  [new RegExp(`^(.+) cancelled your visit for ${S}\\.$`), '{a} cancelled your visit for {b}.'],
+  [/^(.+) cancelled one of your jobs\.$/, '{a} cancelled one of your jobs.'],
+  [new RegExp(`^(.+) is running about (\\d+) min late for the visit at ${S}: new arrival around ${S}\\.$`), '{a} is running about {b} min late for the visit at {c}: new arrival around {d}.'],
+  [new RegExp(`^(.+) moved the visit with (.+) from ${S} to ${S}\\. The new time needs a confirmation\\.$`), '{a} moved the visit with {b} from {c} to {d}. The new time needs a confirmation.'],
+  [new RegExp(`^(.+) picked a time for the job: ${S}\\. The visit needs a confirmation\\.$`), '{a} picked a time for the job: {b}. The visit needs a confirmation.'],
+  [new RegExp(`^(.+) has not set off for the visit at ${S}\\.$`), '{a} has not set off for the visit at {b}.'],
   [/^New public review of (.+): (\d) of 5 stars\.$/, 'New public review of {a}: {b} of 5 stars.'],
   [/^Your job with (.+) now counts as complete: it was marked done 5 days ago and no problem was reported\. You can rate the work\.$/, 'Your job with {a} now counts as complete: it was marked done 5 days ago and no problem was reported. You can rate the work.'],
 ];

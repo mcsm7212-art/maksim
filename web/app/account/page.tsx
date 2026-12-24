@@ -89,6 +89,9 @@ export default async function Account({ searchParams }: { searchParams: Promise<
       <SignOut label={tr('Sign out')} className="btn ghost sm" />
     </div>
   );
+  // the company a technician works for (Today names it, with a way to reach its office)
+  const tm = me.companies.find((c) => c.role === 'technician');
+  const teamOf = me.pro && tm ? { id: tm.id, slug: tm.slug, name: tm.name } : null;
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: me.pro ? 980 : 820 }}>
       {oldPhotos.length > 0 && <PhotoCopies photos={oldPhotos} />}
@@ -107,12 +110,12 @@ export default async function Account({ searchParams }: { searchParams: Promise<
 
       {me.pro && <>
         <DeskTop row={proRow} tr={tr} lang={lang} rep={{ rating: repRow?.rating != null ? Number(repRow.rating) : null, reviews: Number(repRow?.reviews ?? 0), counted: repRow?.counted != null ? Number(repRow.counted) : undefined, reply: proRow?.response_minutes ?? null }} />
-        <ProToday uid={me.id} tr={tr} lang={lang} newPro={newPro} hide={await moneyHidden()} start={newPro && proRow ? (() => { const st = firstSteps(proRow, (portfolio ?? []).length); return { next: st.find((s) => !s.done) ?? null, done: st.filter((s) => s.done).length, of: st.length }; })() : undefined} />
+        <ProToday team={teamOf} uid={me.id} tr={tr} lang={lang} newPro={newPro} hide={await moneyHidden()} start={newPro && proRow ? (() => { const st = firstSteps(proRow, (portfolio ?? []).length); return { next: st.find((s) => !s.done) ?? null, done: st.filter((s) => s.done).length, of: st.length }; })() : undefined} />
         {/* a new pro: the first steps right under Today; later they sit lower (each card shows only while it is needed) */}
-        {newPro && <div id="first-steps"><ProChecks row={proRow} slug={me.pro.slug} photos={(portfolio ?? []).length} doneJobs={doneCount ?? 0} tr={tr} lang={lang} /></div>}
+        {newPro && <div id="first-steps"><ProChecks team={teamOf?.name} row={proRow} slug={me.pro.slug} photos={(portfolio ?? []).length} doneJobs={doneCount ?? 0} tr={tr} lang={lang} /></div>}
         <ProDesk me={{ id: me.id, pro: { slug: me.pro.slug } }} row={proRow} tr={tr} after={<>
         <NotesBox notes={(notes ?? []) as Note[]} unread={unread} open={false} tr={tr} lang={lang} />
-        {!newPro && <div id="first-steps"><ProChecks row={proRow} slug={me.pro.slug} photos={(portfolio ?? []).length} doneJobs={doneCount ?? 0} tr={tr} lang={lang} fold /></div>}
+        {!newPro && <div id="first-steps"><ProChecks team={teamOf?.name} row={proRow} slug={me.pro.slug} photos={(portfolio ?? []).length} doneJobs={doneCount ?? 0} tr={tr} lang={lang} fold /></div>}
         <details className="card desk-photos" id="work-photos"><summary className="di-h"><img className="di" src="/icons/desk/photos.webp" alt="" width={44} height={30} /><b>{tr('My work photos')}</b> <span className="mu sm">({(portfolio ?? []).length})</span></summary>
         <div className="formcard" style={{ marginTop: 10 }}>
           {(portfolio ?? []).length > 0 && <>

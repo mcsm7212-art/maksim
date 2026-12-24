@@ -32,7 +32,32 @@ export default async function Invite({ params, searchParams }: { params: Promise
   const { code } = await params; const { error } = await searchParams;
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('Team invite')}</h2><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe();
-  if (!me) redirect(`/login?next=/invite/${code}`);
+  // Before signing in, the person sees whose invite it is and whether it still works (not a bare sign-in form).
+  if (!me) {
+    const { data } = await (await supabaseServer()).rpc('invite_preview', { invite_code: code });
+    const pv = (data ?? null) as { company: string; inviter: string | null; role: string; state: 'valid' | 'used' | 'expired' } | null;
+    const company = pv?.company ?? '';
+    return (
+      <section className="sec pad"><div className="in" style={{ maxWidth: 560 }}>
+        <div className="eyebrow">{tr('Team invite')}</div>
+        {!pv ? <><h1 className="pt">{tr('This invite link does not work')}</h1><p className="mu">{tr(INVITE_PROBLEM.missing)}</p></>
+          : pv.state !== 'valid' ? <><h1 className="pt">{tr(pv.state === 'expired' ? 'This invite link has expired' : 'This invite link was already used')}</h1><p className="mu">{tr(INVITE_PROBLEM[pv.state], { company })}</p></>
+          : <>
+            <h1 className="pt">{tr(pv.role === 'manager' ? '{company} invites you to its office' : '{company} invites you to its team', { company })}</h1>
+            {pv.inviter && <p className="mu">{tr('Sent by {name} from {company}.', { name: pv.inviter, company })}</p>}
+            <p>{tr(pv.role === 'manager'
+              ? 'As an office manager you see the jobs, the day board and the office chats, and assign technicians. You do not need a pro profile.'
+              : 'As a technician you get visits from the office of {company} on your phone. Your reviews and job counts stay yours, also if you leave.', { company })}</p>
+            <ol className="sm" style={{ paddingLeft: 18 }}>
+              <li>{tr('Sign in with your own email: we send a sign-in link, no password.')}</li>
+              <li>{tr(pv.role === 'manager' ? 'Accept the invite: the owner approves it, then the office opens to you.' : 'Check your pro profile: your name, a real photo and your services.')}</li>
+              {pv.role !== 'manager' && <li>{tr('Join the team: the office sees it right away.')}</li>}
+            </ol>
+            <p><Link className="btn" href={`/login?next=${encodeURIComponent(`/invite/${code}`)}`}>{tr('Sign in to accept')}</Link></p>
+          </>}
+      </div></section>
+    );
+  }
   const sb = await supabaseServer();
   // The office sees this stage ("signed in with the link"); a failure here must not block joining.
   try { await sb.rpc('invite_opened', { invite_code: code }); } catch { /* ignore */ }

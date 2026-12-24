@@ -3,14 +3,15 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { getLang, getT } from '@/lib/i18n';
-import { FORMS, makeT, nForm, type Lang, type T } from '@/lib/i18n-core';
+import { FORMS, makeT, nForm } from '@/lib/i18n-core';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { invoiceStatus, invoiceWords, overdueDays } from '@/lib/invoices';
-import { HIDDEN_AMOUNT, usd, usdShort } from '@/lib/money';
+import { overdueDays } from '@/lib/invoices';
+import { HIDDEN_AMOUNT, usdShort } from '@/lib/money';
 import { moneyHidden } from '@/lib/money-view';
-import { momentDayWords, pacificToday } from '@/lib/time';
+import { pacificToday } from '@/lib/time';
 import MoneyToggle from '@/components/MoneyToggle';
+import InvList from '@/components/InvList';
 
 export async function generateMetadata() { return { title: makeT(await getLang())('My invoices') }; }
 
@@ -82,20 +83,5 @@ export default async function InvoicesPage() {
       {voided.length > 0 && <details className="inv-void"><summary>{tr('Void')} ({voided.length})</summary>
         <InvList xs={voided} tr={tr} lang={lang} today={today} hide={hide} /></details>}
     </div></section>
-  );
-}
-
-function InvList({ xs, tr, lang, today, hide }: { xs: any[]; tr: T; lang: Lang; today: string; hide: boolean }) {
-  return (
-    <ul className="inv-list">{xs.map((v) => {
-      const st = invoiceStatus(v, today);
-      const day = v.status === 'paid' ? v.paid_at : v.status === 'void' ? v.voided_at : v.issued_at ?? v.created_at;
-      return <li key={v.id}><Link href={`/invoice/${v.id}`}>
-        <span className="inv-l"><b>{v.number}</b>{v.who && <span> · {v.who}</span>}
-          <span className="mu xs">{day ? ` · ${momentDayWords(day, lang)}` : ''}{v.status === 'sent' && v.auto_remind === false ? ` · 🔕 ${tr('reminders off')}` : v.status === 'sent' && v.reminders ? ` · ${nForm(v.reminders, lang, FORMS.reminders)}` : ''}</span></span>
-        <b className="num">{hide ? HIDDEN_AMOUNT : usd(v.total)}</b>
-        <span className={`badge ${st.tone}`}>{st.tone === 'e' && v.status === 'sent' ? '⚠ ' : ''}{invoiceWords(v, today, lang, tr)}</span>
-      </Link></li>;
-    })}</ul>
   );
 }

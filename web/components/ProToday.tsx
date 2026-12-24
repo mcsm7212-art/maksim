@@ -13,6 +13,8 @@ import { pacificDayPlus, pacificToday, shortDay, slotLabel } from '@/lib/time';
 import { phoneOfNotes, type OfflineDay, type OfflineJob, type OfflineToday } from '@/lib/today-offline';
 import { waitFor } from '@/lib/wait';
 import KeepToday from './KeepToday';
+import { startChat } from '@/app/messages/actions';
+import { supabaseServer } from '@/lib/supabase/server';
 
 /** How many lines of one kind Today shows before "and n more" (a busy day stays short). */
 const SHOW = 3;
@@ -55,8 +57,12 @@ function keptDays(kept: KeptJob[], uid: string, tr: T, lang: Lang, job: (j: Kept
  * the lists themselves, so they match the tabs: requests to confirm are the Requests tab's, and waiting clients are the
  * chats where the client spoke last (pro_waiting_chats, also behind the Messages tab).
  */
-export default async function ProToday({ uid, tr, lang, newPro, hide, start }: { uid: string; tr: T; lang: Lang; newPro: boolean; hide: boolean; start?: { next: FirstStep | null; done: number; of: number } }) {
-  const d = await proToday(uid);
+export default async function ProToday({ uid, tr, lang, newPro, hide, start, team }: { uid: string; tr: T; lang: Lang; newPro: boolean; hide: boolean; start?: { next: FirstStep | null; done: number; of: number };
+  /** the company a technician works for: its name and a way to reach its office stay on top of Today */
+  team?: { id: string; slug: string; name: string } | null }) {
+  const [d, office] = await Promise.all([proToday(uid),
+    team ? supabaseServer().then((sb) => sb.from('company_private').select('office_phone').eq('company_id', team.id).maybeSingle()).then((r) => (r.data as any)?.office_phone ?? null) : Promise.resolve(null)]);
+  const officeTel = office ? String(office).replace(/[^\d+]/g, '') : '';
   const amt = (n: number) => (hide ? HIDDEN_AMOUNT : usd(n));
   const job = (j: { service_id: string | null; title?: string | null }) => j.title || svcName(serviceById(j.service_id ?? ''), lang) || tr('Estimate visit');
   const when = (iso: string | null) => (iso ? slotLabel(iso, tr).join(' · ') : tr('Time to be agreed'));
@@ -68,7 +74,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, start }: {
       const soon = r.starts_at && new Date(r.starts_at).getTime() - Date.now() < 2 * 36e5;
       return { key: r.id, href: `/orders/${r.id}`, kind: tr('Visit request'), hot: Boolean(soon),
         text: <><b>{job(r)}</b> · {when(r.starts_at)}{first(r.client) && ` · ${first(r.client)}`}</>,
-        note: `${requestClosing(r) ? tr('Too late to confirm: write to the client') : soon ? tr('Needs your OK: starts in less than 2 hours') : tr('Needs your OK')} · ${tr('waiting {t}', { t: waitFor(r.created_at, tr) })}` };
+        note: `${requestClosing(r) ? tr('Too late to confirm: write to the client') : soon ? tr('Needs your OK: starts in less than 2 hours') : tr('Needs your OK')} · ${tr('waiting {t}', { t: waitFor(r.asked_at ?? r.created_at, tr) })}` };
     }) },
     { id: 'waiting', more: ['/messages', 'All messages'], lines: d.waiting.map((w) => ({ key: w.conversation_id, href: `/messages/${w.conversation_id}`, kind: tr('Chat'),
       hot: Date.now() - new Date(w.since).getTime() > 36e5,
@@ -92,6 +98,13 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, start }: {
 
   return <>
     {d.kept && <KeepToday snap={keptDays(d.kept, uid, tr, lang, job)} />}
+    {team && <div className="card office-bar">
+      <span><span className="mu xs">{tr('Your company')}</span><br /><b>{team.name}</b> <span className="mu xs">· {tr('the office gives you visits and decides about them')}</span></span>
+      <span className="chips">
+        {officeTel.replace(/\D/g, '').length >= 7 && <a className="btn ghost sm" href={`tel:${officeTel}`}>📞 {tr('Call the office')}</a>}
+        <form action={startChat}><input type="hidden" name="company" value={team.slug} /><button className="btn ghost sm">💬 {tr('Write to the office')}</button></form>
+      </span>
+    </div>}
     {cur && <NowJob j={cur} tr={tr} job={job(cur)} me={d.me} />}
     {!cur && d.next && <Link className="card today-next" href={`/orders/${d.next.id}`}>{tr('Next visit')}: <b>{when(d.next.starts_at)}</b> · {job(d.next)}{first(d.next.client) && ` · ${first(d.next.client)}`}</Link>}
 

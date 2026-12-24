@@ -26,6 +26,17 @@ create or replace function pg_temp.slot(d int, h int) returns timestamptz langua
   select (((now() at time zone 'America/Los_Angeles')::date + d) + make_time(h, 0, 0)) at time zone 'America/Los_Angeles' $$;
 create or replace function pg_temp.hours(p uuid) returns void language sql as $$
   insert into public.availability_rules (pro_id, weekday, start_time, end_time) select p, d, '08:00', '20:00' from generate_series(0, 6) d $$;
+-- The day of a visit comes: its time moves to an hour from now (with no triggers, as if the days went by), so "On my
+-- way" and "Start work" can be pressed (0088: only on the visit's day). The caller keeps acting as who they were.
+create or replace function pg_temp.visit_day(b uuid) returns void language plpgsql as $$
+declare r text := current_setting('role');
+begin
+  reset role;
+  set local session_replication_role = replica;
+  update public.bookings set starts_at = now() + interval '1 hour' where id = b;
+  set local session_replication_role = origin;
+  perform set_config('role', r, false);
+end $$;
 grant execute on all functions in schema pg_temp to anon, authenticated;
 
 -- signup trigger
@@ -104,6 +115,7 @@ select pg_temp.ok((select pro_id from public.bookings where id = '20000000-0000-
 -- 3) Job done -> verified counter, review, reply (each step follows the one before it, 0074)
 select pg_temp.act('00000000-0000-0000-0000-0000000000a1');
 select public.set_booking_status('20000000-0000-0000-0000-000000000002', 'confirmed', pg_temp.slot(1, 10));
+select pg_temp.visit_day('20000000-0000-0000-0000-000000000002');
 select public.set_booking_status('20000000-0000-0000-0000-000000000002', 'in_progress');
 select public.set_booking_status('20000000-0000-0000-0000-000000000002', 'done');
 select pg_temp.ok((select jobs_count from public.pro_services where pro_id = auth.uid() and service_id = 'faucet-replacement') = 1, 'job counter +1 on done');
@@ -522,6 +534,7 @@ select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
 select public.set_booking_time((select id from qv where n = 3), pg_temp.slot(3, 12), '100 Main St, San Carlos');
 select pg_temp.act('00000000-0000-0000-0000-0000000000a1');
 select public.set_booking_status((select id from qv where n = 3), 'confirmed', pg_temp.slot(3, 12));
+select pg_temp.visit_day((select id from qv where n = 3));
 select public.set_booking_status((select id from qv where n = 3), 'in_progress');
 select public.set_booking_status((select id from qv where n = 3), 'done');
 select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
@@ -886,6 +899,7 @@ select public.reschedule_booking('00000000-0000-0000-0000-00000000e045', pg_temp
 select pg_temp.ok((select status = 'requested' and starts_at = pg_temp.slot(5, 12) from public.bookings where id = '00000000-0000-0000-0000-00000000e045'), 'the client moves a visit and the pro must confirm again');
 select pg_temp.act('00000000-0000-0000-0000-0000000000b2');
 select public.set_booking_status('00000000-0000-0000-0000-00000000e045', 'confirmed', pg_temp.slot(5, 12));
+select pg_temp.visit_day('00000000-0000-0000-0000-00000000e045');
 select public.set_booking_status('00000000-0000-0000-0000-00000000e045', 'in_progress');
 select public.set_booking_status('00000000-0000-0000-0000-00000000e045', 'done');
 select public.set_warranty('00000000-0000-0000-0000-00000000e045', 90);
@@ -3721,6 +3735,7 @@ insert into q6 select 'job', public.accept_quote((select id from q6 where n = 'c
 select public.set_booking_time((select id from q6 where n = 'job'), pg_temp.slot(2, 10), '100 Main St, San Carlos');
 select pg_temp.act('00000000-0000-0000-0000-0000000006a1');
 select public.set_booking_status((select id from q6 where n = 'job'), 'confirmed', pg_temp.slot(2, 10));
+select pg_temp.visit_day((select id from q6 where n = 'job'));
 select public.set_booking_status((select id from q6 where n = 'job'), 'in_progress');
 insert into q6 select 'chg', public.send_quote('40000000-0000-0000-0000-0000000006f1', 'Extra: supply hoses', '[{"kind":"material","label":"Supply hoses","amount":15}]',
   null, null, null, null, (select id from q6 where n = 'job'));
@@ -5914,7 +5929,7 @@ select pg_temp.ok(:'r84_eta'::boolean
          and body = format('Pro D84 is running about 15 min late: new arrival around %s.', public.pacific_stamp(:'r84_late_at'::timestamptz)))
   and (select count(*) = 1 from public.booking_events where booking_id = '70000000-0000-0000-0000-000000d84011' and type = 'status' and payload = '{"status":"on_the_way","eta_min":30}'::jsonb)
   and not has_function_privilege('anon', 'public.job_running_late(uuid, integer)', 'EXECUTE')
-  and not has_function_privilege('anon', 'public.set_booking_status(uuid, text, timestamptz, integer)', 'EXECUTE'),
+  and not has_function_privilege('anon', 'public.set_booking_status(uuid, text, timestamptz, integer, uuid)', 'EXECUTE'),
   'Visit day: on my way keeps the arrival time and tells the client; running late moves it (once in 10 minutes, five at most, not after the start); starting clears it; strangers and the client cannot (0084)');
 -- the visit moved to another day: the old arrival time goes, and late notes for the new time count from zero
 select pg_temp.act(null); reset role;
@@ -5991,5 +6006,252 @@ do $$ begin perform public.replace_pro_busy('[]'::jsonb); raise exception 'FAIL:
   exception when insufficient_privilege then null; end $$;
 select pg_temp.ok(true, 'visitors cannot call replace_pro_busy');
 reset role;
+
+-- 0088 a company's visits: only the office cancels; "can't make it"; the client asks for another technician; the office
+-- hears lateness, moves and a late start; on-the-way only on the visit day; a new technician starts clean; old pages
+-- change nothing; invite links.
+select pg_temp.act(null); reset role;
+set session_replication_role = replica;
+insert into auth.users (id, email) values
+ ('00000000-0000-0000-0000-000000d88001', 'd88001@x'), ('00000000-0000-0000-0000-000000d88002', 'd88002@x'),
+ ('00000000-0000-0000-0000-000000d88003', 'd88003@x'), ('00000000-0000-0000-0000-000000d88004', 'd88004@x'),
+ ('00000000-0000-0000-0000-000000d88005', 'd88005@x'), ('00000000-0000-0000-0000-000000d88006', 'd88006@x'),
+ ('00000000-0000-0000-0000-000000d88007', 'd88007@x');
+insert into public.profiles (id, full_name, role) values
+ ('00000000-0000-0000-0000-000000d88001', 'Olga Owner', 'company'), ('00000000-0000-0000-0000-000000d88002', 'Tom Tech', 'pro'),
+ ('00000000-0000-0000-0000-000000d88003', 'Tia Tech', 'pro'), ('00000000-0000-0000-0000-000000d88004', 'Cleo Client', 'client'),
+ ('00000000-0000-0000-0000-000000d88005', 'Max Manager', 'company'), ('00000000-0000-0000-0000-000000d88006', 'Ola Outsider', 'pro'),
+ ('00000000-0000-0000-0000-000000d88007', 'Sol Solo', 'pro');
+insert into public.companies (id, slug, name, trade, owner_id, status, license_no) values
+ ('10000000-0000-0000-0000-000000d88001', 'd88-co', 'Harbor Test Co', 'plumbing', '00000000-0000-0000-0000-000000d88001', 'verified', '1088001');
+insert into public.company_members (company_id, profile_id, role) values
+ ('10000000-0000-0000-0000-000000d88001', '00000000-0000-0000-0000-000000d88001', 'owner'),
+ ('10000000-0000-0000-0000-000000d88001', '00000000-0000-0000-0000-000000d88005', 'manager'),
+ ('10000000-0000-0000-0000-000000d88001', '00000000-0000-0000-0000-000000d88002', 'technician'),
+ ('10000000-0000-0000-0000-000000d88001', '00000000-0000-0000-0000-000000d88003', 'technician');
+insert into public.pros (id, slug, display_name, trade, status, license_status, accepting, company_id) values
+ ('00000000-0000-0000-0000-000000d88002', 'pro-d88002', 'Tom Tech', 'plumbing', 'verified', 'none', true, '10000000-0000-0000-0000-000000d88001'),
+ ('00000000-0000-0000-0000-000000d88003', 'pro-d88003', 'Tia Tech', 'plumbing', 'verified', 'none', true, '10000000-0000-0000-0000-000000d88001'),
+ ('00000000-0000-0000-0000-000000d88007', 'pro-d88007', 'Sol Solo', 'plumbing', 'verified', 'none', true, null);
+select pg_temp.hours('00000000-0000-0000-0000-000000d88002'); select pg_temp.hours('00000000-0000-0000-0000-000000d88003'); select pg_temp.hours('00000000-0000-0000-0000-000000d88007');
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, starts_at, address, price_estimate) values
+ ('70000000-0000-0000-0000-000000d88001', '00000000-0000-0000-0000-000000d88004', '00000000-0000-0000-0000-000000d88002', '10000000-0000-0000-0000-000000d88001', 'faucet-replacement', 'confirmed', 'office', pg_temp.slot(1, 10), '1 Test St, San Mateo, CA 94401', 150),
+ ('70000000-0000-0000-0000-000000d88002', '00000000-0000-0000-0000-000000d88004', '00000000-0000-0000-0000-000000d88002', '10000000-0000-0000-0000-000000d88001', 'faucet-replacement', 'requested', 'client', pg_temp.slot(2, 10), 'San Mateo, CA 94401', 150),
+ ('70000000-0000-0000-0000-000000d88003', '00000000-0000-0000-0000-000000d88004', '00000000-0000-0000-0000-000000d88002', '10000000-0000-0000-0000-000000d88001', 'faucet-replacement', 'confirmed', 'office', now() + interval '2 hours', '1 Test St, San Mateo, CA 94401', 150),
+ ('70000000-0000-0000-0000-000000d88004', '00000000-0000-0000-0000-000000d88004', '00000000-0000-0000-0000-000000d88002', '10000000-0000-0000-0000-000000d88001', 'faucet-replacement', 'confirmed', 'office', pg_temp.slot(3, 12), '1 Test St, San Mateo, CA 94401', 150),
+ ('70000000-0000-0000-0000-000000d88005', '00000000-0000-0000-0000-000000d88004', '00000000-0000-0000-0000-000000d88002', '10000000-0000-0000-0000-000000d88001', 'faucet-replacement', 'confirmed', 'office', pg_temp.slot(4, 14), '1 Test St, San Mateo, CA 94401', 150),
+ ('70000000-0000-0000-0000-000000d88006', '00000000-0000-0000-0000-000000d88004', '00000000-0000-0000-0000-000000d88007', null, 'faucet-replacement', 'confirmed', 'client', pg_temp.slot(2, 14), '1 Test St, San Mateo, CA 94401', 150),
+ ('70000000-0000-0000-0000-000000d88007', '00000000-0000-0000-0000-000000d88004', '00000000-0000-0000-0000-000000d88002', '10000000-0000-0000-0000-000000d88001', 'faucet-replacement', 'confirmed', 'office', now() - interval '20 minutes', '1 Test St, San Mateo, CA 94401', 150),
+ ('70000000-0000-0000-0000-000000d88008', '00000000-0000-0000-0000-000000d88004', '00000000-0000-0000-0000-000000d88002', '10000000-0000-0000-0000-000000d88001', 'faucet-replacement', 'confirmed', 'office', pg_temp.slot(5, 10), '1 Test St, San Mateo, CA 94401', 150),
+ ('70000000-0000-0000-0000-000000d88009', '00000000-0000-0000-0000-000000d88004', '00000000-0000-0000-0000-000000d88002', '10000000-0000-0000-0000-000000d88001', 'faucet-replacement', 'confirmed', 'office', pg_temp.slot(5, 14), '1 Test St, San Mateo, CA 94401', 150);
+insert into public.company_invites (code, company_id, role, created_by) values
+ ('d88invite0001', '10000000-0000-0000-0000-000000d88001', 'technician', '00000000-0000-0000-0000-000000d88001'),
+ ('d88invite0002', '10000000-0000-0000-0000-000000d88001', 'technician', '00000000-0000-0000-0000-000000d88001');
+set session_replication_role = origin;
+
+-- 1. The technician of a company visit cannot cancel it or decline the client's request; the office can.
+select pg_temp.act('00000000-0000-0000-0000-000000d88002');
+do $$ begin perform public.set_booking_status('70000000-0000-0000-0000-000000d88001', 'cancelled'); raise exception 'FAIL: a company technician cancelled a company visit';
+  exception when others then if sqlerrm not like 'office cancels%' then raise; end if; end $$;
+do $$ begin perform public.decline_with_note('70000000-0000-0000-0000-000000d88002', pg_temp.slot(2, 10), 'busy'); raise exception 'FAIL: a company technician declined a request';
+  exception when others then if sqlerrm not like 'office cancels%' then raise; end if; end $$;
+select pg_temp.ok((select status from public.bookings where id = '70000000-0000-0000-0000-000000d88001') = 'confirmed'
+  and (select status from public.bookings where id = '70000000-0000-0000-0000-000000d88002') = 'requested', 'a company technician cannot cancel a company visit or decline a request to them (0088)');
+-- a solo pro still cancels their own visit
+select pg_temp.act('00000000-0000-0000-0000-000000d88007');
+select public.set_booking_status('70000000-0000-0000-0000-000000d88006', 'cancelled');
+select pg_temp.ok((select status from public.bookings where id = '70000000-0000-0000-0000-000000d88006') = 'cancelled', 'a pro of their own visit still cancels it');
+
+-- 2. "Can't make it": the office hears it (not the client), the reason stays with the office, a second tap adds nothing.
+select pg_temp.act('00000000-0000-0000-0000-000000d88002');
+select public.cant_make_it('70000000-0000-0000-0000-000000d88001', 'Van broke down');
+select public.cant_make_it('70000000-0000-0000-0000-000000d88001', 'again');
+select pg_temp.ok((select count(*) from public.office_requests where booking_id = '70000000-0000-0000-0000-000000d88001' and kind = 'cant_make' and closed_at is null) = 1,
+  'can''t make it: one open request for the office, a second tap adds none');
+reset role;
+select pg_temp.ok((select count(*) from public.notifications where user_id in ('00000000-0000-0000-0000-000000d88001', '00000000-0000-0000-0000-000000d88005') and body like 'Tom Tech can''t make it to the visit for %. Give it to another technician or cancel it.') = 2
+  and not exists (select 1 from public.notifications where user_id = '00000000-0000-0000-0000-000000d88004' and body like '%can''t make it%')
+  and not exists (select 1 from public.notifications where body like '%Van broke down%'),
+  'can''t make it: the owner and the manager hear it, the client does not, and the reason is in no notification');
+select pg_temp.act('00000000-0000-0000-0000-000000d88004');
+select pg_temp.ok((select count(*) from public.office_requests) = 0, 'the client does not see the technician''s request to the office');
+select pg_temp.act('00000000-0000-0000-0000-000000d88003');
+select pg_temp.ok((select count(*) from public.office_requests) = 0, 'another technician does not see it either');
+select pg_temp.act('00000000-0000-0000-0000-000000d88005');
+select pg_temp.ok((select note from public.office_requests where booking_id = '70000000-0000-0000-0000-000000d88001') = 'Van broke down', 'the manager reads the reason');
+select pg_temp.act('00000000-0000-0000-0000-000000d88002');
+do $$ begin insert into public.office_requests (booking_id, company_id, kind, author_id) values ('70000000-0000-0000-0000-000000d88004', '10000000-0000-0000-0000-000000d88001', 'cant_make', auth.uid());
+  raise exception 'FAIL: a request was written past the functions';
+  exception when insufficient_privilege then null; end $$;
+do $$ begin perform public.cant_make_it('70000000-0000-0000-0000-000000d88006', 'x'); raise exception 'FAIL: can''t make it on another pro''s visit';
+  exception when others then if sqlerrm not like 'not allowed%' then raise; end if; end $$;
+select pg_temp.ok(true, 'office requests are written only through the functions, and only by the visit''s technician');
+
+-- 3. The office gives the visit to another technician: the request is settled and the visit starts clean.
+reset role;
+update public.bookings set eta_at = now() + interval '1 day 1 hour' where id = '70000000-0000-0000-0000-000000d88001';
+select pg_temp.act('00000000-0000-0000-0000-000000d88001');
+select public.office_assign('70000000-0000-0000-0000-000000d88001', '00000000-0000-0000-0000-000000d88003', null, pg_temp.slot(1, 10), '00000000-0000-0000-0000-000000d88002') as r1 \gset a88_
+select pg_temp.ok(:'a88_r1' = 'reassigned' and (select pro_id = '00000000-0000-0000-0000-000000d88003' and eta_at is null and tech_seen_at is null from public.bookings where id = '70000000-0000-0000-0000-000000d88001')
+  and not exists (select 1 from public.office_requests where booking_id = '70000000-0000-0000-0000-000000d88001' and closed_at is null),
+  'another technician settles "can''t make it", and the old arrival time goes with the old technician (0088)');
+
+-- 4. The client asks for another technician: the technician does not see it; the office's pick applies at once.
+select pg_temp.act('00000000-0000-0000-0000-000000d88004');
+select public.ask_other_tech('70000000-0000-0000-0000-000000d88002', 'Prefer someone else');
+select pg_temp.ok((select count(*) from public.office_requests where kind = 'other_tech' and closed_at is null) = 1, 'the client''s ask for another technician is kept');
+select pg_temp.act('00000000-0000-0000-0000-000000d88002');
+select pg_temp.ok((select count(*) from public.office_requests where kind = 'other_tech') = 0, 'the technician does not see that the client asked for someone else');
+select pg_temp.act('00000000-0000-0000-0000-000000d88006');
+do $$ begin perform public.ask_other_tech('70000000-0000-0000-0000-000000d88002', 'x'); raise exception 'FAIL: a stranger asked for another technician';
+  exception when others then if sqlerrm not like 'not allowed%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-000000d88005');
+select public.office_assign('70000000-0000-0000-0000-000000d88002', '00000000-0000-0000-0000-000000d88003', null, pg_temp.slot(2, 10), '00000000-0000-0000-0000-000000d88002') as r2 \gset a88_
+select pg_temp.ok(:'a88_r2' = 'reassigned' and (select pro_id = '00000000-0000-0000-0000-000000d88003' and status = 'confirmed' and swap_proposed_pro is null from public.bookings where id = '70000000-0000-0000-0000-000000d88002')
+  and not exists (select 1 from public.office_requests where booking_id = '70000000-0000-0000-0000-000000d88002' and closed_at is null),
+  'after the client asked, the office''s pick applies at once (no second approval) and settles the ask (0088)');
+
+-- 5. The office cancels: the technician hears it, the client may write to the office.
+select pg_temp.act('00000000-0000-0000-0000-000000d88001');
+select public.set_booking_status('70000000-0000-0000-0000-000000d88005', 'cancelled');
+reset role;
+select pg_temp.ok(exists (select 1 from public.notifications where user_id = '00000000-0000-0000-0000-000000d88002' and body like 'Harbor Test Co cancelled your visit for %.')
+  and exists (select 1 from public.notifications where user_id = '00000000-0000-0000-0000-000000d88004' and body like 'Harbor Test Co cancelled your visit for %. You can write to the office for another time or technician.'),
+  'the office cancels a company visit: the technician hears it, and the client is told they can write to the office');
+
+-- 6. On my way only on the visit day (or within 3 hours); the steps keep their times; an old page changes nothing.
+select pg_temp.act('00000000-0000-0000-0000-000000d88002');
+do $$ begin perform public.set_booking_status('70000000-0000-0000-0000-000000d88004', 'on_the_way', null, 20); raise exception 'FAIL: on my way three days early';
+  exception when others then if sqlerrm not like 'too early%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-000000d88001');
+do $$ begin perform public.set_booking_status('70000000-0000-0000-0000-000000d88003', 'on_the_way', null, null, '00000000-0000-0000-0000-000000d88003'); raise exception 'FAIL: an old board moved another technician''s visit';
+  exception when others then if sqlerrm not like 'technician changed%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-000000d88002');
+select public.set_booking_status('70000000-0000-0000-0000-000000d88003', 'on_the_way', null, 20, '00000000-0000-0000-0000-000000d88002');
+select public.set_booking_status('70000000-0000-0000-0000-000000d88003', 'in_progress');
+select pg_temp.ok((select status = 'in_progress' and on_way_at is not null and started_at is not null from public.bookings where id = '70000000-0000-0000-0000-000000d88003')
+  and (select status from public.bookings where id = '70000000-0000-0000-0000-000000d88004') = 'confirmed',
+  'on my way works within 3 hours of the visit, not days early; the board gets when the technician set off and started (0088)');
+
+-- 7. The office hears "running late" and the client's move.
+select public.job_running_late('70000000-0000-0000-0000-000000d88008', 30);
+select pg_temp.act('00000000-0000-0000-0000-000000d88004');
+select public.reschedule_booking('70000000-0000-0000-0000-000000d88009', pg_temp.slot(6, 10));
+reset role;
+select pg_temp.ok((select count(*) from public.notifications where user_id in ('00000000-0000-0000-0000-000000d88001', '00000000-0000-0000-0000-000000d88005') and body like 'Tom Tech is running about 30 min late for the visit at %: new arrival around %.') = 2
+  and (select count(*) from public.notifications where user_id in ('00000000-0000-0000-0000-000000d88001', '00000000-0000-0000-0000-000000d88005') and body like 'Cleo C. moved the visit with Tom Tech from % to %. The new time needs a confirmation.') = 2,
+  'the office hears when its technician runs late and when the client moves a visit (0088)');
+
+-- 8. An office page that showed an old time cannot set a new one over a change it did not see.
+select pg_temp.act('00000000-0000-0000-0000-000000d88001');
+do $$ begin perform public.office_assign('70000000-0000-0000-0000-000000d88008', '00000000-0000-0000-0000-000000d88002', pg_temp.slot(7, 10), pg_temp.slot(5, 12), '00000000-0000-0000-0000-000000d88002');
+  raise exception 'FAIL: a new time replaced a time the page did not show';
+  exception when others then if sqlerrm not like 'time changed%' then raise; end if; end $$;
+select pg_temp.ok((select public.office_assign('70000000-0000-0000-0000-000000d88008', '00000000-0000-0000-0000-000000d88002', pg_temp.slot(7, 10), pg_temp.slot(5, 10), '00000000-0000-0000-0000-000000d88002')) = 'time_set',
+  'a new time is set only from a page that showed the visit''s own time (0088)');
+
+-- 9. Seen: only the visit's technician marks it; a new technician starts unseen.
+select pg_temp.act('00000000-0000-0000-0000-000000d88003');
+select public.visit_seen('70000000-0000-0000-0000-000000d88008');
+select pg_temp.act('00000000-0000-0000-0000-000000d88002');
+select public.visit_seen('70000000-0000-0000-0000-000000d88008');
+select pg_temp.ok((select tech_seen_at is not null from public.bookings where id = '70000000-0000-0000-0000-000000d88008'), 'the technician opening a visit given to them marks it seen; another one does not');
+
+-- 10. The office keeps the technician after "can't make it": the technician hears it; only the office settles requests.
+select public.cant_make_it('70000000-0000-0000-0000-000000d88008', '');
+select id as req from public.office_requests where booking_id = '70000000-0000-0000-0000-000000d88008' and closed_at is null \gset q88_
+do $$ begin perform public.close_office_request((select id from public.office_requests where booking_id = '70000000-0000-0000-0000-000000d88008' and closed_at is null));
+  raise exception 'FAIL: the technician settled their own request'; exception when others then if sqlerrm not like 'not allowed%' then raise; end if; end $$;
+select pg_temp.act('00000000-0000-0000-0000-000000d88005');
+select public.close_office_request(:'q88_req');
+reset role;
+select pg_temp.ok((select closed_at is not null from public.office_requests where id = :'q88_req')
+  and exists (select 1 from public.notifications where user_id = '00000000-0000-0000-0000-000000d88002' and body like 'Harbor Test Co keeps you on the visit for %.'),
+  'the office keeps the technician on the visit: the request is settled and the technician hears it');
+
+-- 11. The upkeep tells the office once about a visit nobody set off for.
+select public.booking_upkeep(); select public.booking_upkeep();
+select pg_temp.ok((select count(*) from public.notifications where user_id = '00000000-0000-0000-0000-000000d88001' and body like 'Tom Tech has not set off for the visit at %.') = 1,
+  'the office hears once when nobody set off 10 minutes after a visit''s time (0088)');
+
+-- 12. Invite links: the owner opening their own link is not the invited person; the link shows its company before sign-in.
+select pg_temp.act('00000000-0000-0000-0000-000000d88001');
+select public.invite_opened('d88invite0001');
+select pg_temp.act('00000000-0000-0000-0000-000000d88006');
+select public.invite_opened('d88invite0002');
+reset role;
+select pg_temp.ok((select opened_at is null from public.company_invites where code = 'd88invite0001') and (select opened_at is not null from public.company_invites where code = 'd88invite0002'),
+  'an office member opening their own team''s link does not count as the invited person (0088)');
+select pg_temp.act(null);
+select pg_temp.ok((select public.invite_preview('d88invite0001')) = '{"company": "Harbor Test Co", "inviter": "Olga", "role": "technician", "state": "valid"}'::jsonb
+  and public.invite_preview('nope') is null, 'a visitor with the link sees the company, who invites and whether the link works; a wrong code shows nothing (0088)');
+select pg_temp.act('00000000-0000-0000-0000-000000d88001');
+insert into public.company_invites (company_id, role) values ('10000000-0000-0000-0000-000000d88001', 'technician') returning created_by = auth.uid() as mine \gset i88_
+select pg_temp.ok(:'i88_mine'::boolean, 'a new invite link keeps who made it');
+reset role;
+
+-- 0088 more: the invite preview before signing in, the office's visit history, the office phone, the office's waiting chats.
+select pg_temp.act(null);
+select pg_temp.ok(public.invite_preview('d88invite0001')->>'company' = 'Harbor Test Co' and public.invite_preview('d88invite0001')->>'inviter' = 'Olga'
+  and public.invite_preview('d88invite0001')->>'role' = 'technician' and public.invite_preview('d88invite0001')->>'state' = 'valid'
+  and public.invite_preview('no-such-code') is null, 'anyone with the link sees whose invite it is before signing in, and an unknown link shows nothing (0088)');
+select pg_temp.act(null); reset role;
+set session_replication_role = replica;
+update public.company_invites set expires_at = now() - interval '1 minute' where code = 'd88invite0002';
+insert into public.booking_events (booking_id, actor_id, type, payload) values
+ ('70000000-0000-0000-0000-000000d88001', '00000000-0000-0000-0000-000000d88004', 'rescheduled', '{}'),
+ ('70000000-0000-0000-0000-000000d88001', '00000000-0000-0000-0000-000000d88005', 'assigned', '{}'),
+ ('70000000-0000-0000-0000-000000d88001', '00000000-0000-0000-0000-000000d88002', 'status', '{"status": "confirmed"}'),
+ ('70000000-0000-0000-0000-000000d88001', null, 'reminded', '{}');
+insert into public.conversations (id, client_id, pro_id, company_id) values
+ ('80000000-0000-0000-0000-000000d88001', '00000000-0000-0000-0000-000000d88004', '00000000-0000-0000-0000-000000d88002', '10000000-0000-0000-0000-000000d88001');
+insert into public.messages (conversation_id, sender_id, body, created_at) values
+ ('80000000-0000-0000-0000-000000d88001', '00000000-0000-0000-0000-000000d88004', 'Is Tom still coming tomorrow?', now() - interval '2 hours');
+set session_replication_role = origin;
+select pg_temp.act(null);
+select pg_temp.ok(public.invite_preview('d88invite0002')->>'state' = 'expired', 'an expired invite link says so before signing in (0088)');
+
+select pg_temp.act('00000000-0000-0000-0000-000000d88005');
+select pg_temp.ok((select count(*) from public.visit_history('70000000-0000-0000-0000-000000d88001') h where h.actor_role = 'client' and h.type = 'rescheduled') = 1
+  and (select count(*) from public.visit_history('70000000-0000-0000-0000-000000d88001') h where h.actor_role = 'office' and h.type = 'assigned') = 1
+  and (select count(*) from public.visit_history('70000000-0000-0000-0000-000000d88001') h where h.actor_role = 'technician' and h.actor = 'Tom Tech') = 1
+  and (select count(*) from public.visit_history('70000000-0000-0000-0000-000000d88001') h where h.actor_role = 'site' and h.type = 'reminded') = 1,
+  'the office reads a visit''s history: who did what, as client, office, technician or NovaFides (0088)');
+select pg_temp.act('00000000-0000-0000-0000-000000d88002');
+select pg_temp.ok((select count(*) from public.visit_history('70000000-0000-0000-0000-000000d88001')) = 0, 'a technician does not read the office''s visit history (0088)');
+select pg_temp.act('00000000-0000-0000-0000-000000d88004');
+select pg_temp.ok((select count(*) from public.visit_history('70000000-0000-0000-0000-000000d88001')) = 0, 'a client does not read the office''s visit history (0088)');
+
+-- the office phone: the office writes it, its technicians read it, nobody else sees it
+select pg_temp.act('00000000-0000-0000-0000-000000d88005');
+insert into public.company_private (company_id, office_phone) values ('10000000-0000-0000-0000-000000d88001', '(650) 555-0100');
+select pg_temp.act('00000000-0000-0000-0000-000000d88002');
+update public.company_private set office_phone = '(650) 555-0199' where company_id = '10000000-0000-0000-0000-000000d88001';
+delete from public.company_private where company_id = '10000000-0000-0000-0000-000000d88001';
+select pg_temp.ok((select office_phone from public.company_private where company_id = '10000000-0000-0000-0000-000000d88001') = '(650) 555-0100',
+  'a company''s technician reads the office phone and cannot change or delete it (0088)');
+select pg_temp.act('00000000-0000-0000-0000-000000d88004');
+select pg_temp.ok((select count(*) from public.company_private) = 0, 'a client does not see a company''s office phone (0088)');
+select pg_temp.act('00000000-0000-0000-0000-000000d88007');
+select pg_temp.ok((select count(*) from public.company_private) = 0, 'a pro of another team does not see a company''s office phone (0088)');
+select pg_temp.act(null);
+do $$ begin perform 1 from public.company_private; raise exception 'FAIL: a visitor read the office phones';
+  exception when insufficient_privilege then null; end $$;
+select pg_temp.act('00000000-0000-0000-0000-000000d88005');
+do $$ begin update public.company_private set office_phone = '12' where company_id = '10000000-0000-0000-0000-000000d88001'; raise exception 'FAIL: a two-digit office phone was saved';
+  exception when check_violation then null; end $$;
+
+-- the office's chats waiting for its answer: counted for the office only, and no longer once the office answers
+select pg_temp.ok((select count(*) from public.office_waiting_chats('10000000-0000-0000-0000-000000d88001')) = 1, 'the office counts a chat that waits for its answer (0088)');
+select pg_temp.act('00000000-0000-0000-0000-000000d88002');
+select pg_temp.ok((select count(*) from public.office_waiting_chats('10000000-0000-0000-0000-000000d88001')) = 0, 'a technician does not read the office''s waiting chats (0088)');
+select pg_temp.act(null); reset role;
+set session_replication_role = replica;
+insert into public.messages (conversation_id, sender_id, body, created_at) values
+ ('80000000-0000-0000-0000-000000d88001', '00000000-0000-0000-0000-000000d88005', 'Yes, at 10 AM.', now() - interval '1 hour');
+set session_replication_role = origin;
+select pg_temp.act('00000000-0000-0000-0000-000000d88005');
+select pg_temp.ok((select count(*) from public.office_waiting_chats('10000000-0000-0000-0000-000000d88001')) = 0, 'a chat the office answered no longer waits (0088)');
+select pg_temp.act(null); reset role;
 
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

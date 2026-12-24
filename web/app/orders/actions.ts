@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { jobStepError, LINE_KINDS, PROBLEM_KINDS, type QuoteLine } from '@/lib/orders';
+import { jobStepError, LINE_KINDS, officeAskError, PROBLEM_KINDS, type QuoteLine } from '@/lib/orders';
 import { parseMoney } from '@/lib/money';
 import { safePath } from '@/lib/safe-path';
 import { pacificToday } from '@/lib/time';
@@ -178,6 +178,35 @@ export async function orderStatus(_p: S, f: FormData): Promise<S> {
   if (error && /not accepting messages/i.test(error.message)) return { error: 'The client does not take messages from you now, so your words cannot be sent. Clear the box to decline without words.' };
   // The pro sees why the job did not move (no valid license for it now, or the job is already closed).
   return error ? { error: jobStepError(error.message) } : { ok: 'ok' };
+}
+
+/** A company's technician tells the office they can't make it to a visit (the office decides; 0088). The reason goes
+ *  only to the office. */
+export async function cantMakeIt(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`);
+  const { error } = await sb.rpc('cant_make_it', { b_id: id, note: str(f, 'note', 500) });
+  revalidatePath(`/orders/${id}`); revalidatePath('/pro'); revalidatePath('/business'); revalidatePath('/business/board');
+  return error ? { error: officeAskError(error.message) } : { ok: 'Sent to the office. The visit stays yours until the office decides.' };
+}
+
+/** The client of a company visit asks the office for another technician (0088). The reason goes only to the office. */
+export async function askOtherTech(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`);
+  const { error } = await sb.rpc('ask_other_tech', { b_id: id, note: str(f, 'note', 500) });
+  revalidatePath(`/orders/${id}`); revalidatePath('/business'); revalidatePath('/business/board');
+  return error ? { error: officeAskError(error.message) } : { ok: 'Sent to the office. You get a notification when it answers.' };
+}
+
+/** The office settles a technician's or a client's ask without changing the visit (it keeps the technician; 0088). */
+export async function closeOfficeRequest(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const id = str(f, 'req'); const back = safePath(str(f, 'back', 300), '/business');
+  const { sb } = await who(back);
+  const { error } = await sb.rpc('close_office_request', { req: id });
+  revalidatePath(back); revalidatePath('/business'); revalidatePath('/business/board');
+  return error ? { error: 'Could not save. Reload the page and try again.' } : { ok: 'Done: the technician stays on the visit, and the one who asked is told.' };
 }
 
 /** The client moves a visit to another free time; the pro confirms again. */

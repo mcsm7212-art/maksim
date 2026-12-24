@@ -16,7 +16,8 @@ import LicenseTag from '@/components/LicenseTag';
 import PrintButton from '@/components/PrintButton';
 import SaveButton from '@/components/SaveButton';
 import { ratedSkills, reviewIsPublic, reviewStars, SKILL_NAMES, starText } from '@/lib/reviews';
-import { confirmDone, orderStatus, pickTime, reportProblem, reschedule, setWarranty, updateReview } from '../actions';
+import { askOtherTech, cantMakeIt, closeOfficeRequest, confirmDone, orderStatus, pickTime, reportProblem, reschedule, setWarranty, updateReview } from '../actions';
+import VisitHistory from '@/components/VisitHistory';
 import { answerSwap, hideJobPhotos } from '@/app/account/actions';
 import { startChat } from '@/app/messages/actions';
 import { cslbNo } from '@/lib/claims';
@@ -29,11 +30,12 @@ import SlotPicker from '@/components/SlotPicker';
 import { dayViews, getPro } from '@/lib/data';
 import { getLang, getT } from '@/lib/i18n';
 import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
-import { bookAgainHref, orderPhrase, orderSteps, PROBLEM_KINDS, requestClosing, swapNote } from '@/lib/orders';
+import { bookAgainHref, orderPhrase, orderSteps, PROBLEM_KINDS, requestClosing, swapNote, tooEarly } from '@/lib/orders';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, dayWords, inlineSlot, momentDayWords, pacificDayPlus, pacificToday, slotLabel } from '@/lib/time';
 import { quoteViews } from '@/lib/quote-views';
+import { phoneOfNotes } from '@/lib/today-offline';
 import { usd } from '@/lib/money';
 import { invoiceStatus, invoiceWords } from '@/lib/invoices';
 
@@ -55,6 +57,23 @@ export default async function Order({ params, searchParams }: { params: Promise<
   if (!b) notFound();
   const o = b as any;
   const role = o.client_id === me.id ? 'client' : 'pro';
+  // A company's owner or manager on the visit's page (the office): it decides about the technician's and the client's
+  // asks below, and sees the visit's history.
+  const staff = o.company_id && role === 'pro' ? Boolean((await sb.from('company_members').select('role').eq('company_id', o.company_id)
+    .eq('profile_id', me.id).in('role', ['owner', 'manager']).maybeSingle()).data) : false;
+  // The company's technician on its visit: the office cancels it; they tell the office "I can't make it" (0088).
+  const coTech = role === 'pro' && Boolean(o.company_id) && o.pro_id === me.id && !staff;
+  // Open asks to the office about this visit (the office reads all, the one who asked their own; 0088).
+  const { data: reqRows } = o.company_id ? await sb.from('office_requests').select('id, kind, note, author_id, created_at')
+    .eq('booking_id', id).is('closed_at', null).order('created_at') : { data: [] as any[] };
+  const reqs = (reqRows ?? []) as { id: string; kind: 'cant_make' | 'other_tech'; note: string; author_id: string | null; created_at: string }[];
+  const myReq = (k: string) => reqs.find((r) => r.kind === k && r.author_id === me.id);
+  // The technician opened a visit given to them: the office sees "seen" (once; 0088).
+  if (role === 'pro' && o.pro_id === me.id && !o.tech_seen_at && !['done', 'cancelled'].includes(o.status)) await sb.rpc('visit_seen', { b_id: id });
+  // The phone the client gave with the request: a Call button for the pro and the office (it is in the request too).
+  const phone = role === 'pro' && ['requested', 'confirmed', 'on_the_way', 'in_progress'].includes(o.status) ? phoneOfNotes(o.notes) : null;
+  // "On my way" opens on the day of the visit (the database refuses it days early, 0088).
+  const early = o.status === 'confirmed' && tooEarly(o.starts_at);
   const [{ data: qs }, { data: problems }, { data: conv }, { data: photos }, { data: evs }, { data: addr }, { data: invs }] = await Promise.all([
     sb.from('quotes').select('*').eq('booking_id', id).order('created_at'),
     sb.from('problems').select('*').eq('booking_id', id).order('created_at'),
@@ -168,12 +187,24 @@ export default async function Order({ params, searchParams }: { params: Promise<
       </div>}
       <div className="mu sm">{asClient ? clientLine : <>{tr('Client')}{clientName && <>: <b>{clientName}</b></>}
         {o.starts_at && ` · ${slotLabel(o.starts_at, tr).join(' · ')}`}
-        {o.address && o.status !== 'cancelled' ? ` · ${o.address}${PRE.includes(o.status) ? ` (${tr('area: the exact address after you confirm')})` : ''}` : ''}</>}</div>
+        {o.address && o.status !== 'cancelled' ? ` · ${o.address}${PRE.includes(o.status) ? ` (${tr('area: the exact address after you confirm')})` : ''}` : ''}
+        {o.company_id && o.pro_id && o.chosen_by === 'office' ? ` · ${tr('assigned by the office')}` : ''}</>}</div>
 
       <div className="card" style={{ padding: 18, marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <span className={`ostatus ${ph.tone}`}>{tr(ph.text)}</span>
         {qErr && <p className="err" role="alert" style={{ margin: 0 }}>{tr(qErr)}</p>}
         {role === 'client' && swap && <div className="note" role="alert" style={{ margin: 0 }}>⚠ {tr(swapNote(swap))}</div>}
+        {staff && reqs.map((r) => <div key={r.id} className="note office-ask" role="status" style={{ margin: 0 }}>
+          <b>{r.kind === 'cant_make' ? tr('{name} can’t make it to this visit', { name: o.pro?.display_name ?? tr('The technician') }) : tr('{name} asks for another technician', { name: clientName || tr('The client') })}</b>
+          <span className="mu xs"> · {inlineSlot(r.created_at, tr, lang)}</span>
+          {r.note && <div className="sm">“{r.note}”</div>}
+          <div className="chips" style={{ marginTop: 8 }}>
+            <Link className="btn sm" href={`/business#job-${id}`}>{tr('Give it to another technician')}</Link>
+            <ActionForm action={closeOfficeRequest}><input type="hidden" name="req" value={r.id} /><input type="hidden" name="back" value={`/orders/${id}`} />
+              <button className="btn ghost sm">{tr('Keep the technician')}</button></ActionForm>
+          </div>
+          <span className="mu xs">{tr(r.kind === 'cant_make' ? 'Or cancel the visit below. The client does not see this note.' : 'Or cancel the visit below. The technician does not see this note.')}</span>
+        </div>)}
         {/* the office asks to change the technician the client chose: the note about it opens this page (also by email) */}
         {role === 'client' && o.proposed && !['done', 'cancelled', 'on_the_way', 'in_progress'].includes(o.status) && !requestClosing(o) && <div className="note" style={{ margin: 0 }}>
           {tr('{company} asks to change your technician to', { company: o.company?.name ?? '' })} <Link href={`/pro/${o.proposed.slug}`}><b>{o.proposed.display_name}</b></Link>.
@@ -212,12 +243,36 @@ export default async function Order({ params, searchParams }: { params: Promise<
           {o.status === 'requested'
             ? <ActionForm action={orderStatus} className="now-step"><input type="hidden" name="id" value={id} /><input type="hidden" name="status" value="confirmed" />{o.starts_at && <input type="hidden" name="seen" value={o.starts_at} />}
                 <button className="btn big-step">{o.starts_at ? `${tr('Confirm visit')} · ${slotLabel(o.starts_at, tr).join(' · ')}` : tr('Confirm visit')}</button></ActionForm>
+            : early ? <p className="mu sm" style={{ margin: 0 }}>🗓 {tr('“On my way” opens on the day of the visit.')}</p>
             : <StepButton key={o.status} id={id} to={next[o.status][0] as 'on_the_way' | 'in_progress' | 'done'} label={tr(next[o.status][1])} me={meName} />}
         </div>}
-        {(maps || (role === 'pro' && ['confirmed', 'on_the_way'].includes(o.status))) && <div className="chips job-tools">
+        {(maps || phone?.tel || (role === 'pro' && ['confirmed', 'on_the_way'].includes(o.status) && !early)) && <div className="chips job-tools">
           {maps && <a className="btn ghost sm" href={maps} target="_blank" rel="noopener noreferrer">🗺 {tr('Directions')}</a>}
-          {role === 'pro' && ['confirmed', 'on_the_way'].includes(o.status) && <LateButton key={`${id}-${o.starts_at}`} id={id} base={o.eta_at ?? o.starts_at} me={meName} />}
+          {phone?.tel && <a className="btn ghost sm" href={`tel:${phone.tel}`}>📞 {tr('Call the client')} <span className="num">{phone.telText}</span></a>}
+          {role === 'pro' && ['confirmed', 'on_the_way'].includes(o.status) && !early && <LateButton key={`${id}-${o.starts_at}`} id={id} base={o.eta_at ?? o.starts_at} me={meName} />}
         </div>}
+        {coTech && ['needs_time', 'requested', 'confirmed', 'on_the_way'].includes(o.status) && (myReq('cant_make')
+          ? <div className="note" role="status" style={{ margin: 0 }}>✓ {tr('You told the office you can’t make it ({time}). The visit stays yours until the office decides: another technician, another time, or a cancel.', { time: inlineSlot(myReq('cant_make')!.created_at, tr, lang) })}</div>
+          : <details className="notes-box">
+            <summary className="sm">🙋 {tr('I can’t make it: tell the office')}</summary>
+            <ActionForm action={cantMakeIt} className="list" style={{ gap: 8, marginTop: 8 }} okText>
+              <input type="hidden" name="id" value={id} />
+              <label className="f">{tr('Why? (optional: only the office sees it)')}<textarea className="inp" name="note" maxLength={500} style={{ minHeight: 60 }} /></label>
+              <span className="mu xs">{tr('The visit is your company’s, so its office decides: it gives the visit to another technician, changes the time or cancels it. The client is not told until then.')}</span>
+              <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Tell the office')}</button>
+            </ActionForm>
+          </details>)}
+        {asClient && o.company_id && o.pro && ['needs_time', 'requested', 'confirmed'].includes(o.status) && !o.proposed && (myReq('other_tech')
+          ? <div className="note" role="status" style={{ margin: 0 }}>✓ {tr('You asked {company} for another technician ({time}). The office answers with a notification.', { company: o.company?.name ?? tr('the office'), time: inlineSlot(myReq('other_tech')!.created_at, tr, lang) })}</div>
+          : <details className="notes-box">
+            <summary className="sm">🔄 {tr('I want another technician')}</summary>
+            <ActionForm action={askOtherTech} className="list" style={{ gap: 8, marginTop: 8 }} okText>
+              <input type="hidden" name="id" value={id} />
+              <label className="f">{tr('Why? (optional: only the office sees it)')}<textarea className="inp" name="note" maxLength={500} style={{ minHeight: 60 }} /></label>
+              <span className="mu xs">{tr('{company} gets your request and picks another technician for this visit. {name} does not see your request.', { company: o.company?.name ?? tr('The office'), name: proFirst || tr('The technician') })}</span>
+              <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Ask the office')}</button>
+            </ActionForm>
+          </details>)}
         {canMove && <details className="notes-box">
           <summary className="sm">🗓 {tr('Move the visit to another time')}</summary>
           <ActionForm action={reschedule} className="list" style={{ gap: 8, marginTop: 8 }} okText>
@@ -269,16 +324,19 @@ export default async function Order({ params, searchParams }: { params: Promise<
           {bookAgain && <Link className="btn sm" href={bookAgain}>{tr('Book again')}</Link>}
           {asClient && o.status === 'done' && <PrintButton className="btn ghost sm noprint" label={`🖨 ${tr('Print or save as PDF')}`} />}
           {['confirmed', 'on_the_way', 'in_progress'].includes(o.status) && o.starts_at && <a className="btn ghost sm" href={`/orders/${id}/ics`}>📅 {tr('Add to calendar')}</a>}
-          {(['needs_time', 'requested', 'confirmed'].includes(o.status) || (role === 'client' && o.status === 'assigning')) && <CancelOrder action={orderStatus} id={id}
+          {!coTech && (['needs_time', 'requested', 'confirmed'].includes(o.status) || (role === 'client' && o.status === 'assigning')) && <CancelOrder action={orderStatus} id={id}
             {...(role === 'pro' && o.status === 'requested' ? {
               label: 'Decline request', yes: 'Yes, decline', no: 'Do not decline',
               question: tr('Decline the request from {name}? They get a notification right away and can book another pro.', { name: clientName || tr('the client') }),
               ...(conv?.id ? { reply: 'Sorry, I can’t take this visit at that time. You can pick another time on my page or book another pro.' } : {}),
             } : {
-              question: role === 'client' ? tr(o.pro ? 'Cancel this visit? {name} gets a notification right away.' : 'Cancel this request? {name} gets a notification right away.', { name: who }) : tr('Cancel this visit? The client gets a notification right away.'),
+              question: role === 'client' ? tr(o.pro ? 'Cancel this visit? {name} gets a notification right away.' : 'Cancel this request? {name} gets a notification right away.', { name: who })
+                : tr(staff && o.pro_id ? 'Cancel this visit? The client and the technician get a notification right away.' : 'Cancel this visit? The client gets a notification right away.'),
             })} />}
         </div>
       </div>
+
+      {staff && <div style={{ marginTop: 14 }}><VisitHistory id={id} tr={tr} /></div>}
 
       {(qs ?? []).length > 0 && <><h2 className="h3" style={{ marginTop: 22 }}>{tr('Quote')}</h2>
         <div className="list">{quoteViews(qs ?? [], undefined, earlier).slice().reverse().map((q) => <QuoteCard key={q.id} role={role} mine={(qs ?? []).find((r: any) => r.id === q.id)?.pro_id === me.id} inOrder q={q} today={pacificToday()} back={`/orders/${id}`} />)}</div>

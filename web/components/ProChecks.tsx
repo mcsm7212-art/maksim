@@ -26,7 +26,9 @@ export function firstSteps(row: Row, photos: number): FirstStep[] {
  *  2) "Finish your profile": n of N with a bar; every step says what it gives and links to where it is done.
  *  3) "Your first jobs": the link to share and a few habits that bring the first clients.
  */
-export default function ProChecks({ row, slug, photos, doneJobs, tr, lang, fold }: { row: Row | null; slug: string; photos: number; doneJobs: number; tr: T; lang: Lang; fold?: boolean }) {
+export default function ProChecks({ row, slug, photos, doneJobs, tr, lang, fold, team: teamName }: { row: Row | null; slug: string; photos: number; doneJobs: number; tr: T; lang: Lang; fold?: boolean;
+  /** the company a technician works for: its own tips instead of a solo pro's */
+  team?: string | null }) {
   // A profile that was not approved is hidden: the dashboard says so, and nothing here applies.
   if (!row || row.status === 'suspended') return null;
   const pending = row.status === 'pending';
@@ -88,7 +90,17 @@ export default function ProChecks({ row, slug, photos, doneJobs, tr, lang, fold 
         </li>)}
       </ul>
     </div>)}
-    {doneJobs < 3 && <div className="card todo-card first-jobs" style={{ marginBottom: 12 }}>
+    {team && teamName && doneJobs < 3 && <div className="card todo-card first-jobs" style={{ marginBottom: 12 }}>
+      <b>{tr('Working for {company}', { company: teamName })}</b>
+      <ul>
+        <li>{tr('The office gives you visits: they show up here on Today and in Orders, and you get a notification.')}</li>
+        <li>{tr('Open each new visit: the office sees that you saw it.')}</li>
+        <li>{tr('Press “On my way” when you set off: the client and the office see when you arrive. Late? Press “Running late”: both are told.')}</li>
+        <li>{tr('Can’t make it to a visit? Open it and tap “I can’t make it”: the office decides who goes.')}</li>
+        <li>{tr('After each job, add 1 or 2 photos of it.')}</li>
+      </ul>
+    </div>}
+    {!team && doneJobs < 3 && <div className="card todo-card first-jobs" style={{ marginBottom: 12 }}>
       <b>{tr('Your first jobs')}</b>
       <ul>
         <li>{tr('Send your page to past clients, friends and neighbors.')} <span style={{ display: 'inline-block' }}><CopyLink url={`/pro/${slug}`} label="Copy my page link" /></span></li>

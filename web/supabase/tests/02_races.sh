@@ -1273,6 +1273,8 @@ grep -q 'ERROR' "$T/w" "$T/x" && fail "the cancel or the decline failed: $(cat "
 echo "ok  a client cancels a request at the moment its pro declines it with words: the decline waits, finds it closed and sends no words (0084)"
 
 # 41) a pro declines a request in one tab and declines it with words in another at the same moment
+# (Mike works on his own from here: a company's technician does not decline the company's requests, its office does, 0088)
+q "set session_replication_role = replica; delete from public.company_members where profile_id = '$MIKE'; update public.pros set company_id = null where id = '$MIKE';" >/dev/null
 rm -f "${T:?}"/*.pid
 { as $UC; book $UC $MIKE "$(at 12 18)"; } | $P >/dev/null
 B=$(q "select id from public.bookings where client_id = '$UC' and pro_id = '$MIKE' and starts_at = $(at 12 18)")
