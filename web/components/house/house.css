@@ -114,7 +114,7 @@ html.hs-lock,html.hs-lock body{overflow:hidden}
 .hs-hold{height:auto}.hs-stu{height:auto;overflow:visible}
 .hs-st{position:relative;inset:auto;aspect-ratio:1672/941;cursor:default}.hs-dots{display:block}.hs-stu .hs-hint{display:none}
 .hs-stu.hs-full{overflow-y:auto;overscroll-behavior:contain;padding-top:env(safe-area-inset-top,0px)}.hs-full .hs-st{position:sticky;top:0;z-index:4;aspect-ratio:auto;height:46vh;height:46dvh}
-.hs-full .hs-bk{top:12px;left:12px;min-height:44px;font-size:15px;padding:0 14px}
+.hs-full .hs-bk{top:12px;left:12px;max-width:calc(100% - 24px);min-height:44px;font-size:15px;line-height:1.25;text-align:left;padding:3px 14px}
 .hs-pane{position:relative;inset:auto;width:auto;max-height:none;overflow:visible;border-radius:0;border:0;background:#141113;box-shadow:none;padding:18px 16px max(26px,env(safe-area-inset-bottom,0px))}.hs-stu .hs-x{top:14px}
 .hs-low{display:none}.hs-pin b{display:none;font-size:13.5px;padding:5px 9px}.hs-pin.on b{display:block}.hs-ic{width:32px;height:32px}.hs-no svg{display:none}.hs-no em{display:block}
 .hs-tx{font-size:calc(13.5px*var(--u,1)*var(--a,1));stroke-width:calc(4px*var(--u,1)*var(--a,1))}.hs-sp b{font-size:13.5px;padding:5px 9px}
