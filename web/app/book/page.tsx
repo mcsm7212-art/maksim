@@ -172,7 +172,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
 
       {<BookForm off={Boolean(demo) || paused} bookOff={minLic} cta={estimate ? tr('Send to {name}', { name: name.split(' ')[0] }) : pro ? tr('Send booking request') : tr('Request a visit')}
         hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(sp.ref && !blocked && (refPost || refPhoto) ? { ref: sp.ref } : {}), key: randomUUID() }}
-        summary={{ mode, to: name, svc: svc?.id, t: sp.t, trip: pro ? tr('{fee}, credited if you hire', { fee: usd(pro.tripFee) }) : tr('Set by the company'),
+        summary={{ mode, to: name, svc: svc?.id, t: sp.t, trip: !pro ? tr('Set by the company') : pro.tripFee == null ? tr('Not set: ask before the visit') : pro.tripFee > 0 ? tr('{fee}, credited if you hire', { fee: usd(pro.tripFee) }) : tr('No visit fee.'),
           urgent: pro?.urgent && pro.urgentFee ? `+${usd(pro.urgentFee)}` : undefined,
           services: Object.fromEntries(svcOptions.map((s) => [s.id, { name: optName(s), price: price(s.id), own: ownPrice(s.id) }])),
           slots: Object.fromEntries(slots.map((x) => [x, slotLabel(x, tr).join(' · ')])) }}

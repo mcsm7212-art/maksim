@@ -800,9 +800,8 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .sfold-bar{display:none}
 @media (max-width:760px){
   .sfold.fold .sfold-box{display:none}
-  .sfold.fold .sfold-bar{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:10px 14px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
-  .sfold-bar .sfold-q{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .sfold-bar .sfold-edit{color:var(--cu-l,#C08A62);font-size:14px;flex:none}
+  .sfold.fold .sfold-bar{display:inline-flex;align-items:center;flex:none;min-height:44px;padding:6px 0 6px 12px;border:0;background:none;color:var(--cu-l,#C08A62);font:inherit;font-size:15px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+  .sfold-head{display:flex;align-items:center;justify-content:space-between;gap:4px 10px}.sfold-head>:first-child{min-width:0}
   .trade-row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:4px;margin-left:-2px}
   .trade-row::-webkit-scrollbar{display:none}.trade-row .chip{flex:none}
 }
@@ -826,7 +825,8 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .peer{margin-top:26px}
 .proj-head{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .pc-wrap{display:flex;flex-direction:column;gap:4px}
-.pc-wrap .cmp-t{position:static;align-self:flex-end;margin-right:6px}
+.pc-wrap .cmp-t{position:relative}
+.pc-price{white-space:nowrap}
 .cmp-space{height:70px}
 
 /* ===== services and city pages ===== */
@@ -2018,11 +2018,10 @@ main:focus{outline:none}
 .few-more{display:flex;flex-direction:column;gap:8px;padding:14px 16px}
 .few-more h2{font-size:15px;margin:0}
 @media (max-width:760px){
-  /* Phones: the sort choices, and the job choices after a search, take one line each, scrolled sideways. */
-  .sctl .sctl-sort,.jobs-row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:4px;max-width:100%}
-  .sctl .sctl-sort{flex:1 1 100%;min-width:0}
-  .sctl .sctl-sort::-webkit-scrollbar,.jobs-row::-webkit-scrollbar{display:none}
-  .sctl .sctl-sort>*,.jobs-row .chip{flex:none}
+  /* Phones: the job choices after a search take one line, scrolled sideways. */
+  .jobs-row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:4px;max-width:100%}
+  .jobs-row::-webkit-scrollbar{display:none}
+  .jobs-row .chip{flex:none}
 }
 /* Compare bar: with three pros picked, the limit is said in words on a line of its own. */
 .cmp-bar{flex-wrap:wrap;row-gap:4px;width:max-content}
@@ -2464,3 +2463,41 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 .wday .h3{font-size:16px}
 .wday-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13.5px}
 .wday-list li{overflow-wrap:anywhere}
+/* Results: whom to show (a switch), in what order (four equal buttons, each with what it puts first), the place. */
+.sctl-kind{display:inline-flex}.sctl-kind button{min-height:44px;font-size:14.5px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.sctl-kind button:disabled{opacity:.5}.sctl-kind .cnt{color:var(--mu);font-size:12.5px;font-variant-numeric:tabular-nums}
+.sctl-sort{gap:8px}
+.sctl-four{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.sctl-four .chip{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;min-height:48px;min-width:0;padding:4px 14px;border-radius:12px;line-height:1.2;text-align:center;white-space:normal}
+.sctl-four .chip span{font-size:14px}.sctl-four .chip small{font-size:12px;color:var(--mu);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sctl-four .chip[aria-pressed="true"] small{color:inherit}
+.sctl-sort select{min-height:44px}.sctl-f>summary{min-height:44px}
+.where1{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.where1 label{font-size:14.5px}.where1>span{display:flex;gap:6px;flex:1 1 260px;min-width:0;max-width:420px}
+.where1 .inp{flex:1 1 auto;min-width:0;min-height:44px}.where1 .btn{flex:none;min-height:44px}
+/* From the house picture: the way back to the same thing. */
+.from-house{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0 0 4px}.from-house a{display:inline-flex;align-items:center;min-height:32px}
+.job-line{margin:2px 0 0}.mine-line{margin:8px 0 0}.more-lines{justify-self:center}
+.sctl-sort select{max-width:112px}
+/* Parts of the list, and those of the trade who do not list the job. */
+.sfold-head h1.pt{margin:0}.sfold-box{margin-top:12px}
+.sec .res-part{margin:14px 0 0;font-size:15px;font-weight:600;color:var(--mu)}
+.res-ask{margin-top:26px}.res-ask h2,.named h2{font-size:18px;margin:0 0 4px}.res-ask .list,.named .list{margin-top:10px}
+.named{margin-top:18px}.alike{margin-top:14px}.ask-one{align-self:flex-start;margin:2px 0 4px 6px}
+.res-foot{display:flex;flex-wrap:wrap;gap:4px 20px;margin:20px 0 0}.res-foot a{display:inline-flex;align-items:center;min-height:32px}
+/* A company in the list: its logo or letters stand where a pro has a portrait. */
+.pc-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.pc-badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.pc-about{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:4px}
+.badge.co{color:var(--ink);border-color:var(--cu)}
+.pc-co .fig{display:grid;place-items:center;background:var(--card2);border:1px solid var(--line)}
+.pc-logo{width:100%;height:100%;object-fit:contain;padding:8px}
+.pc-mono{font-size:30px;font-weight:600;color:var(--acc,var(--cu));letter-spacing:.02em}
+/* A wide screen, and the search page before a search, ask for the place in the search box itself. */
+.sfold:not(.fold)~.sctl .where1:not(.asked){display:none}
+@media (min-width:761px){.sctl .where1:not(.asked){display:none}}
+@media (max-width:760px){
+  .srch.sec{padding-top:14px}.res-count.dup{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.res-head{margin-top:8px}
+  .sctl{gap:8px;margin-top:12px}.sctl-kind{display:flex;flex:1 1 100%}.sctl-kind button{flex:1 1 auto;padding:6px 6px;font-size:14px}
+  .sctl-sort{display:contents}.sctl-four{flex:1 1 100%}.sctl-four .chip{padding:4px 2px}.sctl-four .chip span{font-size:13.5px}
+  .where1{padding:10px}.where1>span{max-width:none;flex-basis:100%}
+}

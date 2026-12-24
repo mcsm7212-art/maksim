@@ -60,6 +60,11 @@ export const FORMS = {
   replyMin: { en: ['Replies in about {n} minute', 'Replies in about {n} minutes'], es: ['Responde en aproximadamente {n} minuto', 'Responde en unos {n} minutos'], ru: ['Отвечает примерно за {n} минуту', 'Отвечает примерно за {n} минуты', 'Отвечает примерно за {n} минут'] },
   // A company page: its checked technicians, and the office's own ratings (how visits were organized).
   techs: { en: ['{n} technician', '{n} technicians'], es: ['{n} técnico', '{n} técnicos'], ru: ['{n} мастер', '{n} мастера', '{n} мастеров'] },
+  /** The technicians of a company who do the job searched for. */
+  techsDo: { en: ['{n} technician does this job', '{n} technicians do this job'], es: ['{n} técnico hace este trabajo', '{n} técnicos hacen este trabajo'], ru: ['эту работу делает {n} мастер', 'эту работу делают {n} мастера', 'эту работу делают {n} мастеров'] },
+  /** Companies and pros together in one list. */
+  lines: { en: ['{n} found', '{n} found'], es: ['{n} encontrado', '{n} encontrados'], ru: ['Найдено: {n}', 'Найдено: {n}', 'Найдено: {n}'] },
+  miles: { en: ['{n} mi', '{n} mi'], es: ['{n} mi', '{n} mi'], ru: ['{n} миля', '{n} мили', '{n} миль'] },
   ratings: { en: ['{n} rating', '{n} ratings'], es: ['{n} calificación', '{n} calificaciones'], ru: ['{n} оценка', '{n} оценки', '{n} оценок'] },
   busyBlocks: { en: ['{n} busy block ahead', '{n} busy blocks ahead'], es: ['{n} bloque ocupado por delante', '{n} bloques ocupados por delante'], ru: ['впереди {n} занятый отрезок', 'впереди {n} занятых отрезка', 'впереди {n} занятых отрезков'] },
   // Unread messages and quotes in one chat of the chat list.

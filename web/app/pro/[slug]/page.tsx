@@ -154,7 +154,9 @@ export default async function ProPage({ params, searchParams }: Props) {
   // "Popular" only when it is true: a pro with real NovaFides history whose jobs were done here; else "Starting prices".
   const popular = showJobs && offered.some((x) => x.jobs > 0);
   // Said next to the first price and in the price list: the visit fee is part of what a client pays.
-  const feeLine = pro.tripFee > 0 ? tr('Visit fee {fee}, credited if you hire.', { fee: usd(pro.tripFee) }) : tr('No visit fee.');
+  // Only what the pro set: a fee nobody chose is never shown, the client is told to ask.
+  const feeText = (withFee: string) => (pro.tripFee == null ? tr('The pro has not set a visit fee: ask before the visit.') : pro.tripFee > 0 ? tr(withFee, { fee: usd(pro.tripFee) }) : tr('No visit fee.'));
+  const feeLine = feeText('Visit fee {fee}, credited if you hire.');
   // Insurance is said only with its kind (data.ts gives `insured` only with a kind recorded).
   const ins = pro.verified.insured && pro.insuranceKind ? INSURANCE[pro.insuranceKind] : null;
   // A price the pro did not set is the usual Bay Area price: said so, so it never passes for this pro's offer.
@@ -333,7 +335,7 @@ export default async function ProPage({ params, searchParams }: Props) {
                   {!selOwn && <span className="mu xs">{areaPrice}</span>}
                   {/* The price is the pro's smallest job: said why, as on the card. */}
                   {selRaised && pro.minJob != null && <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span>}
-                  <span className="xs">{pro.tripFee > 0 ? tr('Visit fee {fee}: if you hire the pro, it goes toward this total.', { fee: usd(pro.tripFee) }) : tr('No visit fee.')}</span>
+                  <span className="xs">{feeText('Visit fee {fee}: if you hire the pro, it goes toward this total.')}</span>
                   {slots[0] && (pro.accepting || pro.isDemo) && <span className="xs">🕑 {slotLabel(slots[0], tr).join(', ')} · {tr('the pro confirms the time')}</span>}
                   <a className="xs" href="#task">{tr('What is included')} →</a>
                   {nextPeer && <span className="yt-switch" role="group" aria-label={tr('Other pros for this job')}>
@@ -400,7 +402,7 @@ export default async function ProPage({ params, searchParams }: Props) {
             <li>{pro.services.find((x) => x.id === selSvc.id)?.price != null
               ? tr('≈ {price} is what {name} usually charges for this job. The exact price comes in a quote before work starts, and it changes only if you accept a new quote.', { price: usd(selPrice), name: first })
               : tr('≈ {price} is the typical Bay Area price for this job: {name} has not set an own price for it. The exact price comes in a quote before work starts, and it changes only if you accept a new quote.', { price: usd(selPrice), name: first })}</li>
-            <li>{pro.tripFee > 0 ? tr('Visit fee {fee}: if you hire the pro, it goes toward this total. If after the visit you decide not to do the work, you pay only the visit fee.', { fee: usd(pro.tripFee) }) : tr('No visit fee.')}</li>
+            <li>{feeText('Visit fee {fee}: if you hire the pro, it goes toward this total. If after the visit you decide not to do the work, you pay only the visit fee.')}</li>
             {pro.urgent && pro.urgentFee ? <li>{tr('Urgent visit +{fee}', { fee: usd(pro.urgentFee) })}</li> : null}
             <li>{tr('What can change the price')}: {PRICE_FACTORS[selSvc.trade].map((f) => tr(f)).join('; ')}.</li>
             {!pro.license && <li>{tr('Without a checked CSLB license this pro takes only jobs under $1,000 total (labor and materials) with no permit. If the job turns out bigger, the pro must say so before starting.')}</li>}
@@ -409,7 +411,7 @@ export default async function ProPage({ params, searchParams }: Props) {
         <div className="pricebox2">
           {selSvc && selPrice != null
             ? <div className="selprice"><div className="mu">{svcName(selSvc, lang)}</div><div className="big num">≈ {usd(selPrice)}</div>{!selOwn && <div className="mu xs">{areaPrice}</div>}{selRaised && pro.minJob != null && <div className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</div>}
-                <div className="mu xs">{pro.tripFee > 0 ? tr('Visit fee {fee}: if you hire the pro, it goes toward this total.', { fee: usd(pro.tripFee) }) : tr('No visit fee.')}{pro.urgent && pro.urgentFee ? ` · ${tr('Urgent visit +{fee}', { fee: usd(pro.urgentFee) })}` : ''} · <a href="#task">{tr('What is included')}</a></div></div>
+                <div className="mu xs">{feeText('Visit fee {fee}: if you hire the pro, it goes toward this total.')}{pro.urgent && pro.urgentFee ? ` · ${tr('Urgent visit +{fee}', { fee: usd(pro.urgentFee) })}` : ''} · <a href="#task">{tr('What is included')}</a></div></div>
             : fromPrice != null && fromPrice < 1e9 && <div><div className="mu">{tr('Starting at')}</div><div className="big num">{usd(fromPrice)}</div>{!fromOwn && <div className="mu xs">{areaPrice}</div>}<div className="mu xs">{feeLine}</div></div>}
           <div className="contact">
             <h2 className="contact-h">{tr('Contact {name}', { name: first })}</h2>

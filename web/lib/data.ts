@@ -26,14 +26,14 @@ function mapCompany(c: Row): Company {
 }
 
 /** A company's rating is its checked technicians' (each technician's average weighs as many reviews as count in it, so a
- *  review with weight 0 adds nothing). The same numbers on the companies list and on the company page. */
-function teamScore(c: Company, team: Pro[]): Company {
-  const rated = team.filter((t) => t.rating != null);
-  c.reviewCount = team.reduce((n, t) => n + t.reviewCount, 0);
-  c.counted = rated.reduce((n, t) => n + (t.counted ?? t.reviewCount), 0);
-  c.rating = c.counted ? Math.round((rated.reduce((n, t) => n + (t.rating ?? 0) * (t.counted ?? t.reviewCount), 0) / c.counted) * 100) / 100 : null;
-  return c;
+ *  review with weight 0 adds nothing). The same numbers on the companies list, on the company page and in a search. */
+export type Score = { rating: number | null; reviewCount: number; counted: number };
+function sumScore(team: { rating: number | null; reviewCount: number; counted?: number }[]): Score {
+  const rated = team.filter((t) => t.rating != null); const counted = rated.reduce((n, t) => n + (t.counted ?? t.reviewCount), 0);
+  return { reviewCount: team.reduce((n, t) => n + t.reviewCount, 0), counted,
+    rating: counted ? Math.round((rated.reduce((n, t) => n + (t.rating ?? 0) * (t.counted ?? t.reviewCount), 0) / counted) * 100) / 100 : null };
 }
+const teamScore = (c: Company, team: Pro[]): Company => Object.assign(c, sumScore(team));
 
 const PRO_SELECT = `*, company:companies(*), pro_photos(id, url, caption, kind, created_at, public, title, price, city, done_month, duration, warranty, permit, materials, service_id), pro_services(service_id, price, jobs_count, active), availability_rules(weekday, start_time, end_time),
   reviews(id, author_name, created_at, service_id, tier, overall, punctuality, workmanship, cleanliness, communication, pricing, body, resolved, weight, weight_reason, helpful_count, publish_at, hidden, review_replies(body, created_at, publish_at))`;
@@ -106,7 +106,7 @@ function mapPro(p: Row, stats?: Row): Pro {
     onlineSpot: onlineNow && p.online_lat != null && p.online_lng != null ? { lat: Number(p.online_lat), lng: Number(p.online_lng), radius: Number(p.online_radius_mi ?? 10) } : null,
     isDemo: Boolean(p.is_demo),
     accepting, pausedUntil: p.paused_until ?? null,
-    urgent: Boolean(accepting && p.urgent_ok && onlineNow), urgentFee: p.urgent_fee != null ? Number(p.urgent_fee) : null, founding: p.founding_pro !== false, responseMin: p.response_minutes, tripFee: Number(p.trip_fee ?? 95), publicPhone: p.public_phone ?? null, callFrom: (p.call_from ?? 'all') as 'all' | 'clients', callDays: (p.call_days ?? null) as Record<string, { start: string; end: string }> | null, callPause: p.call_pause !== false, hidePaused: Boolean(p.hide_paused), minJob: p.min_job != null ? Number(p.min_job) : null, extLinks: p.ext_links ?? {}, extCheckedAt: p.ext_checked_at ?? null, callHours: p.call_hours ?? null,
+    urgent: Boolean(accepting && p.urgent_ok && onlineNow), urgentFee: p.urgent_fee != null ? Number(p.urgent_fee) : null, founding: p.founding_pro !== false, responseMin: p.response_minutes, tripFee: p.trip_fee != null ? Number(p.trip_fee) : null, publicPhone: p.public_phone ?? null, callFrom: (p.call_from ?? 'all') as 'all' | 'clients', callDays: (p.call_days ?? null) as Record<string, { start: string; end: string }> | null, callPause: p.call_pause !== false, hidePaused: Boolean(p.hide_paused), minJob: p.min_job != null ? Number(p.min_job) : null, extLinks: p.ext_links ?? {}, extCheckedAt: p.ext_checked_at ?? null, callHours: p.call_hours ?? null,
     serviceArea: p.base_lat != null && p.base_lng != null ? { lat: Number(p.base_lat), lng: Number(p.base_lng), radius: Number(p.service_radius_mi ?? 15), polygon: Array.isArray(p.service_polygon) ? p.service_polygon : null } : null,
     rating: s?.rating != null ? Number(s.rating) : null, reviewCount: Number(s?.reviews ?? 0), rankScore: s?.rank_score != null ? Number(s.rank_score) : null, jobs: Number(s?.jobs ?? 0),
     // An older database view has no "counted": then every review counts, as before.
@@ -139,13 +139,17 @@ const acceptingNow = () => `accepting.is.null,accepting.eq.true,paused_until.lte
 
 /** `online`: only pros online right now, picked in the query itself (the list stops at 200, and the pros online may be past that).
  *  `urgent`: only pros online now who take urgent calls, picked the same way. */
-export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: string | null; tier?: Tier | null; companySlug?: string; inCompany?: boolean; online?: boolean; urgent?: boolean } = {}): Promise<Pro[]> => {
+/** `ids`: these pros only (found by name). */
+export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: string | null; tier?: Tier | null; companySlug?: string; inCompany?: boolean; online?: boolean; urgent?: boolean; ids?: string[] } = {}): Promise<Pro[]> => {
   let pros: Pro[];
   if (!isLive()) pros = opts.urgent ? [] : DEMO_PROS; // like anyUrgentPro(): without the database nobody is on call
   else {
     const sb = await supabaseServer();
     // New pros are shown right away with a "not checked yet" label; profiles that were not approved stay hidden.
-    let q = sb.from('pros').select(PRO_SELECT).in('status', ['verified', 'pending']);
+    // The job is picked in the query itself: the list stops at 200, and the pros who do this job may be past that.
+    let q = sb.from('pros').select((opts.serviceId ? `${PRO_SELECT}, job:pro_services!inner(service_id)` : PRO_SELECT) as typeof PRO_SELECT).in('status', ['verified', 'pending']);
+    if (opts.serviceId) q = q.eq('job.service_id', opts.serviceId).not('job.active', 'is', false);
+    if (opts.ids) q = q.in('id', opts.ids);
     if (opts.trade) q = q.eq('trade', opts.trade);
     if (opts.online || opts.urgent) q = q.eq('is_demo', false).gt('online_until', new Date().toISOString()); // the same test as `online` in mapPro
     if (opts.urgent) q = q.eq('urgent_ok', true).or(acceptingNow()); // and as `urgent`: takes urgent calls, not paused
@@ -157,7 +161,8 @@ export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: s
     }
     if (opts.inCompany) q = q.not('company_id', 'is', null);
     // (company teams are counted whole: their ratings add up every technician of every company on the list)
-    const { data, error } = await q.limit(opts.inCompany || opts.companySlug ? 2000 : 200);
+    // A fixed order (real pros first), so the same 200 come every time; the page puts them in the client's order.
+    const { data, error } = await q.order('is_demo').order('created_at').order('id').limit(opts.inCompany || opts.companySlug ? 2000 : 200);
     if (error) throw error;
     const stats = await statsFor((data ?? []).map((p) => p.id));
     pros = (data ?? []).map((p) => mapPro(p, stats.get(p.id)));
@@ -166,7 +171,7 @@ export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: s
   return pros.filter((p) =>
     (!opts.trade || p.trade === opts.trade) &&
     (!opts.serviceId || p.services.some((s) => s.id === opts.serviceId)) &&
-    (!opts.tier || p.tiers.includes(opts.tier)) &&
+    (!opts.tier || p.tiers.includes(opts.tier)) && (!opts.ids || opts.ids.includes(p.id)) &&
     // A company page shows (and rates by) only the technicians NovaFides checked, like the office board.
     (!opts.companySlug || (p.company?.slug === opts.companySlug && !p.unchecked)) &&
     (!opts.inCompany || (Boolean(p.company) && !p.unchecked)) && // every company's checked technicians (companies list)
@@ -219,6 +224,19 @@ export const listCompanies = cache(async (): Promise<Company[]> => {
   const pros = await listPros({ inCompany: true });
   return (data ?? []).map((row) => teamScore(mapCompany(row), pros.filter((p) => p.company?.slug === row.slug)));
 });
+
+/** The rating of whole companies (every checked technician, paused ones too) for a list that holds only some of their
+ *  technicians: company id → score. */
+export async function companyScores(ids: string[]): Promise<Map<string, Score>> {
+  const out = new Map<string, Score>(); if (!ids.length) return out;
+  if (!isLive()) { for (const c of DEMO_COMPANIES) if (ids.includes(c.id)) out.set(c.id, { rating: c.rating, reviewCount: c.reviewCount, counted: c.reviewCount }); return out; }
+  const demo = await showDemo();
+  const { data } = await (await supabaseServer()).from('pros').select('id, company_id, status, is_demo').in('company_id', ids).in('status', ['verified', 'pending']).limit(2000);
+  const team = ((data ?? []) as Row[]).filter((p) => (p.is_demo ? demo : p.status === 'verified'));
+  const stats = await statsFor(team.map((p) => p.id));
+  for (const id of ids) out.set(id, sumScore(team.filter((p) => p.company_id === id).map((p) => { const x = stats.get(p.id); return { rating: x?.rating != null ? Number(x.rating) : null, reviewCount: Number(x?.reviews ?? 0), counted: x?.counted != null ? Number(x.counted) : undefined }; })));
+  return out;
+}
 
 export const getCompany = cache(async (slug: string): Promise<Company | null> => {
   if (!isLive()) return DEMO_COMPANIES.find((c) => c.slug === slug) ?? null;

@@ -126,7 +126,8 @@ export interface Pro {
   /** Extra call-out fee for urgent visits, if the pro set one */
   urgentFee: number | null;
   responseMin: number | null;
-  tripFee: number;
+  /** The visit fee the pro set (0: comes for free), or null: the pro has not said. */
+  tripFee: number | null;
   /** Phone and call hours the pro chose to show (null = not shown) */
   publicPhone?: string | null; callFrom?: 'all' | 'clients'; callDays?: Record<string, { start: string; end: string }> | null; callPause?: boolean; hidePaused?: boolean; minJob?: number | null;
   /** Links to the pro's profiles on other review sites, and when an admin checked them. */
