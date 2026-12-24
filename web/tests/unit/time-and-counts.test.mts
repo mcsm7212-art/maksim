@@ -38,7 +38,7 @@ const ru = [[1, '1 год'], [2, '2 года'], [4, '4 года'], [5, '5 лет
 for (const [n, want] of ru) eq(nForm(n, 'ru', FORMS.yrs), want, `ru yrs ${n}`);
 eq(nForm(1, 'es', FORMS.yrs), '1 año', 'es 1'); eq(nForm(3, 'es', FORMS.yrs), '3 años', 'es 3');
 eq(nForm(1, 'en', FORMS.yrs), '1 yr', 'en 1'); eq(nForm(7, 'en', FORMS.yrs), '7 yrs', 'en 7');
-eq(nForm(1, 'en', FORMS.photos), '1 work photo', 'en photo 1');
+eq(nForm(1, 'en', FORMS.reviewsN), '1 review', 'en review 1');
 eq(nForm(3, 'ru', FORMS.mi), '📍 3 мили от вас', 'ru miles 3'); eq(nForm(21, 'ru', FORMS.mi), '📍 21 миля от вас', 'ru miles 21');
 eq(nForm(1, 'ru', FORMS.found), 'Найден 1 мастер', 'ru found 1'); eq(nForm(14, 'ru', FORMS.found), 'Найдено 14 мастеров', 'ru found 14');
 eq(nForm(0, 'en', FORMS.found), '0 pros found', 'en found 0');
