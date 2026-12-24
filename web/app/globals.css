@@ -2501,3 +2501,5 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
   .sctl-sort{display:contents}.sctl-four{flex:1 1 100%}.sctl-four .chip{padding:4px 2px}.sctl-four .chip span{font-size:13.5px}
   .where1{padding:10px}.where1>span{max-width:none;flex-basis:100%}
 }
+/* The license note under what the client writes to a pro they already found. */
+.lic-ask{margin:0}.lic-ask-live:empty{display:none}
