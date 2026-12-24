@@ -123,8 +123,9 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
   function openPreview() {
     const f = new FormData(formRef.current ?? undefined); const v = (k: string) => String(f.get(k) ?? '');
     const own = f.getAll('custom_name').map(String).map((n, i) => ({ id: `own-${i}`, name: n.trim(), price: Number(f.getAll('custom_price')[i]) || 0 })).filter((x) => x.name.length >= 3 && x.price > 0);
+    // Only prices the pro typed: the usual price of the area is never shown to clients as the pro's.
     const jobs = SERVICES.filter((x) => x.trade === trade && f.get(`svc_${x.id}`))
-      .map((x) => ({ id: x.id, name: svcName(x, lang), price: Number(v(`price_${x.id}`)) || roundPrice(marketMid(x)) })).concat(own).slice(0, 3);
+      .map((x) => ({ id: x.id, name: svcName(x, lang), price: Number(v(`price_${x.id}`)) || 0 })).filter((x) => x.price > 0).concat(own).slice(0, 3);
     // As clients see it: text that claims a license there is no check for is left out (like on the pro's page).
     // Unchanged skills are shown as saved, one tag each (a skill saved another way may hold a comma).
     const seen = (x: string) => (canClaim || !textClaimsLicense(x) ? x : '');
@@ -263,7 +264,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
 
       <div className="card formcard" data-step={tt('Services and your prices')} style={{ scrollMarginTop: 150 }}>
         <h2 className="h3" style={{ margin: 0 }}>{tt("Services and your prices")}</h2>
-        {trade !== 'other' && <span className="mu xs">{tt("Leave a price empty to use the Bay Area average. Recommended for new pros: about 5% under average until you have reviews.")}</span>}
+        {trade !== 'other' && <span className="mu xs">{tt('Leave it empty and clients see “Price on request”. With a price you also appear in “Lowest price”.')} {tt('“Avg” is the usual Bay Area price: a hint for you, never shown as your price. “Recommended” is 5% under it, for new pros until they have reviews.')}</span>}
         {licWait && <div className="note xs lic-note wait">⏳ {tt('Your license is being checked. Jobs marked “waiting” are saved now and shown to clients after the admin approves your license.')}</div>}
         {!licensed && !licWait && <div className="note xs lic-note">🔒 {tt('Jobs marked red need a CSLB license: your price is $1,000 or more (with materials), or the job needs a permit. Add your license number above, lower the price, or choose only the other jobs.')}</div>}
         {groups.map(([g, list]) => (
@@ -277,8 +278,8 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
                 <label className="sv-pick"><input type="checkbox" name={`svc_${s.id}`} defaultChecked={Boolean(I && s.id in I.services)} aria-label={svcName(s, lang)} style={{ accentColor: 'var(--cu)', width: 18, height: 18 }} />
                 <span>{svcName(s, lang)}<br /><small>{tt('Avg')} {usd(marketMid(s))} · {tt('recommended')} {usd(roundPrice(marketMid(s) * 0.95))}{s.permit ? ` · ${tt('permit')}` : ''}</small>
                   {!licensed && licWait && needsLic(s) && <small className="wait-msg">⏳ {tt('Waiting for the admin to approve your license')}</small>}
-                  {!licensed && !licWait && needsLic(s) && <small className="lic-msg">🔒 {tt(s.permit ? 'Needs a CSLB license: this job needs a permit' : 'Needs a CSLB license: your price is $1,000 or more')}</small>}</span></label>
-                <input className="inp" type="number" name={`price_${s.id}`} min={1} defaultValue={I?.services[s.id] ?? undefined} placeholder={String(Math.round(marketMid(s)))} onInput={(e) => { const v = e.currentTarget.value; setPrices((c) => ({ ...c, [s.id]: v })); }} aria-label={`${svcName(s, lang)} ${tt('price')}`} />
+                  {!licensed && !licWait && needsLic(s) && <small className="lic-msg">🔒 {tt(s.permit ? 'Needs a CSLB license: this job needs a permit' : Number(prices[s.id] ?? I?.services[s.id] ?? 0) > 0 ? 'Needs a CSLB license: your price is $1,000 or more' : 'Needs a CSLB license: usually over $1,000')}</small>}</span></label>
+                <input className="inp" type="number" name={`price_${s.id}`} min={1} defaultValue={I?.services[s.id] ?? undefined} placeholder="$" onInput={(e) => { const v = e.currentTarget.value; setPrices((c) => ({ ...c, [s.id]: v })); }} aria-label={`${svcName(s, lang)} ${tt('price')}`} />
               </div>
             ))}
           </details></div>

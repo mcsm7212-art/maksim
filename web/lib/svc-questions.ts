@@ -63,17 +63,23 @@ export const SVC_QUESTIONS: Record<string, Q[]> = {
   'roof-repair': [['Is it leaking now?', YN], ['What is the roof?', ['Shingles', 'Tile', 'Flat roof', 'Not sure']]],
 };
 
-// Answers that usually mean a bigger job than the typical price: the client sees a short note before sending.
-// Keyed by "question|answer" or by the answer alone.
-const MORE_THAN_ONE = 'The price above is for one. The pro gives the total for all of them in the quote.';
-export const BIGGER: Record<string, string> = {
-  'Several drains': 'Several drains at once often means the main sewer line, which is a different job. The price above may change: the pro confirms it in the quote before work.',
+// Answers that usually mean a bigger job: the client sees a short note before sending. Keyed by "question|answer" or by
+// the answer alone. The page shows a price only when the pro set one, so no note counts on "the price above" being there.
+const MORE_THAN_ONE = 'The pro gives the total for all of them in the quote.';
+const ONE_PRICE = 'The price above is for one. The pro gives the total for all of them in the quote.';
+const BIGGER: Record<string, string> = {
+  'Several drains': 'Several drains at once often means the main sewer line, which is a different job. The pro confirms the price in the quote before work.',
   'Fully blocked': 'A fully blocked drain can take longer than a slow one. The pro confirms the price in the quote before work.',
   'Is sewage backing up into the house?|Yes': 'Sewage coming back into the house is urgent: stop using water and drains until the pro comes.',
   'Leaks inside the wall': 'A leak inside the wall usually means opening the wall, so the price may be higher.',
   'Attic or crawl space': 'A water heater in an attic or crawl space is harder to reach, so the price may be higher.',
   'High, a tall ladder is needed': 'Work on a high ceiling takes more time and a tall ladder, so the price may be higher.',
   'Brick or concrete': 'Brick or concrete takes more time than drywall, so the price may be higher.',
-  'Large': 'A large job usually costs more than the typical price above. The pro confirms it in the quote.',
+  'Large': 'A large job usually costs more. The pro confirms the price in the quote before work.',
   '2–4': MORE_THAN_ONE, '5 or more': MORE_THAN_ONE, 'Two or more': MORE_THAN_ONE,
 };
+/** The note for an answer, if it has one. `priced`: the pro's own price for this job stands above, and it is for one. */
+export function biggerNote(q: string, answer: string, priced: boolean): string | undefined {
+  const n = BIGGER[`${q}|${answer}`] ?? BIGGER[answer];
+  return n === MORE_THAN_ONE && priced ? ONE_PRICE : n;
+}

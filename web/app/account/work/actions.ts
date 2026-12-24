@@ -6,10 +6,12 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { pacificDayPlus, pacificToday } from '@/lib/time';
 import { EXT_SITES } from '@/lib/ext-sites';
+import { parseMoney } from '@/lib/money';
 import { DEAL_WHY, dealError, reviewDeal } from '@/lib/text-rules';
 
 type S = { error?: string; ok?: string } | undefined;
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
+const FEE_RANGE = 'Visit fee: type a sum from 0 to 1,000 dollars, for example 95, or leave it empty.';
 async function pro() {
   const me = await getMe(); if (!me) redirect('/login?next=/account/work');
   if (!me.pro) redirect('/join/pro');
@@ -116,7 +118,7 @@ export async function saveExtLinks(_p: S, f: FormData): Promise<S> {
   return { ok: 'Saved. NovaFides will check that these profiles are yours.' };
 }
 
-/** Auto-reply text and the smallest job the pro takes. */
+/** Auto-reply text, the smallest job the pro takes and their visit fee. */
 export async function saveTerms(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const { me, sb } = await pro();
@@ -129,8 +131,11 @@ export async function saveTerms(_p: S, f: FormData): Promise<S> {
   const n = Math.round(Number(String(f.get('min_job') ?? '').replace(/[^\d.]/g, '')) || 0);
   // California: without a CSLB license every job stays under $1,000, so a smallest job of $1,000 or more is not possible.
   if (n >= 1000 && !(await sb.rpc('pro_works_licensed', { p: me.id })).data) return { error: 'Without a checked CSLB license, every job must stay under $1,000, so your smallest job must be under $1,000 too.' };
-  const { error } = await sb.rpc('set_pro_terms', { reply, smallest: n >= 1 && n <= 100000 ? n : 0 });
-  if (error) return { error: dealError(error.message) ?? (error.message.includes('english only') ? ENGLISH_ONLY : 'Could not save. Try again.') };
+  // An empty box is "not set" (clients are told to ask), 0 is "no visit fee": two answers, so the box is looked at first.
+  const typed = String(f.get('trip_fee') ?? '').trim(); const visit = typed ? parseMoney(typed) : null;
+  if (visit != null && !(visit >= 0 && visit <= 1000)) return { error: FEE_RANGE };
+  const { error } = await sb.rpc('set_pro_terms', { reply, smallest: n >= 1 && n <= 100000 ? n : 0, visit });
+  if (error) return { error: dealError(error.message) ?? (error.message.includes('english only') ? ENGLISH_ONLY : error.message.includes('visit fee') ? FEE_RANGE : 'Could not save. Try again.') };
   refreshPro(me.pro!.slug);
   return { ok: 'Saved.' };
 }

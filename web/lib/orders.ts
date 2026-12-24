@@ -1,11 +1,11 @@
 // One clear phrase for every order state, from the point of view of the person looking at it.
 export type OrderRole = 'client' | 'pro';
-export type OrderLike = { status: string; client_confirmed_at?: string | null };
+export type OrderLike = { status: string; client_confirmed_at?: string | null; /** null: no quote was accepted (undefined: the page did not ask) */ quote_id?: string | null };
 
 export function orderPhrase(b: OrderLike, role: OrderRole): { text: string; tone: 'wait' | 'act' | 'ok' | 'off' } {
   switch (b.status) {
     case 'assigning': return { text: 'The office is choosing your technician', tone: 'wait' };
-    case 'needs_time': return role === 'client' ? { text: 'Price agreed: pick a time', tone: 'act' } : { text: 'Price agreed: waiting for the client to pick a time', tone: 'wait' };
+    case 'needs_time': return role === 'client' ? { text: b.quote_id === null ? 'Pick a time' : 'Price agreed: pick a time', tone: 'act' } : { text: b.quote_id === null ? 'Waiting for the client to pick a time' : 'Price agreed: waiting for the client to pick a time', tone: 'wait' };
     case 'requested': return role === 'client' ? { text: 'Waiting for the pro to confirm the visit', tone: 'wait' } : { text: 'Confirm the visit', tone: 'act' };
     case 'confirmed': return { text: 'Visit scheduled', tone: 'ok' };
     case 'on_the_way': return { text: 'The pro is on the way', tone: 'ok' };

@@ -8,6 +8,7 @@ import { getLang, getT, titled } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import { quoteLines, type InvLine } from '@/lib/invoices';
 import { usd } from '@/lib/money';
+import { namedPrice } from '@/lib/order-price';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
@@ -31,7 +32,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
     if (inv.status !== 'draft') redirect(`/invoice/${inv.id}`);
   }
   const bookingId = inv?.booking_id ?? sp.booking;
-  const { data: b } = await sb.from('bookings').select('id, company_id, service_id, price_estimate, quote_id, address, starts_at, client:profiles!bookings_client_id_fkey(full_name)').eq('id', bookingId ?? '').maybeSingle();
+  const { data: b } = await sb.from('bookings').select('id, company_id, service_id, price_estimate, price_usual, quote_id, address, starts_at, client:profiles!bookings_client_id_fkey(full_name)').eq('id', bookingId ?? '').maybeSingle();
   if (!b) notFound();
   const [{ data: jobInvs }, { data: acc }, { data: last }] = await Promise.all([
     sb.from('invoices').select('id, number, status, total, subtotal, created_at').eq('booking_id', b.id).neq('status', 'void').order('created_at', { ascending: false }),
@@ -72,9 +73,11 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
   }
   // A new invoice starts from what was agreed: the accepted quote's lines (one "Service visit" line only without a quote).
   // Another invoice for the same job is for separate work: it starts with one empty line (the agreed work is billed).
+  // Without a quote the line carries the pro's own price; a price nobody named (the usual one of the area, 0090) is not
+  // put into a bill: the pro types what the job costs.
   const fromQuote = (acc as any)?.lines?.length ? quoteLines((acc as any).lines) : [];
   const initial: InvLine[] = inv?.items ?? (others.length ? [{ kind: 'labor', description: '', qty: 1, price: 0 }]
-    : fromQuote.length ? fromQuote : [{ kind: 'labor', description: svc?.name ?? 'Service visit', qty: 1, price: Number(b.price_estimate ?? 0) }]);
+    : fromQuote.length ? fromQuote : [{ kind: 'labor', description: svc?.name ?? 'Service visit', qty: 1, price: namedPrice(b) ?? 0 }]);
   // The agreed price counts only when it came from an accepted quote (a request's "from" price is an estimate).
   const agreed = b.quote_id && b.price_estimate != null ? Number(b.price_estimate) : null;
   const billedOther = others.filter((x: any) => x.status === 'sent' || x.status === 'paid').reduce((s: number, x: any) => s + Math.round(Number(x.subtotal) * 100), 0);

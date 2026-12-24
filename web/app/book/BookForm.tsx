@@ -9,11 +9,13 @@ import { supabaseBrowser } from '@/lib/supabase/client';
 import { sendForm } from '@/lib/keep-form';
 import { sendError, verifyError } from '@/lib/code-msg';
 
-type Summary = { mode: 'book' | 'estimate' | 'company'; to: string; svc?: string; t?: string; services: Record<string, { name: string; price: number | null; own?: boolean }>; slots: Record<string, string>; trip: string; urgent?: string };
+// `price` of a job: only one the pro set themselves (page.tsx), else null.
+type Summary = { mode: 'book' | 'estimate' | 'company'; to: string; svc?: string; t?: string; services: Record<string, { name: string; price: number | null }>; slots: Record<string, string>; trip: string; urgent?: string };
 export const OTHER = '__other';
 
 /**
- * Booking / estimate form with a live summary: who gets it, what, about how much, when, and what happens next.
+ * Booking / estimate form with a live summary: who gets it, what, the pro's own price (or that it comes in the quote),
+ * when, and what happens next.
  * "My job is not in the list": no calendar yet; the pro first answers with a price and how long it takes.
  * A guest stays on the page: name + email, a 6-digit code from the email, and the request is sent.
  * Missing answers are listed above the send button (in the page's language, not the browser's), each one a link to
@@ -241,7 +243,8 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
         <dl>
           <dt>{t('Goes only to')}</dt><dd>{summary.to}</dd>
           <dt>{t('Job')}</dt><dd>{other ? t('Not in the list: described by you') : svc?.name ?? <span className="mu">{t('Not chosen: the pro will help')}</span>}</dd>
-          <dt>{t('Price')}</dt><dd>{svc?.price != null ? <>≈ ${svc.price.toLocaleString('en-US')} <span className="mu xs">{t(svc.own ? 'the pro’s price' : 'typical for this job')}</span></> : <span className="mu">{t(other ? 'The pro answers with a price' : 'In the quote')}</span>}</dd>
+          <dt>{t('Price')}</dt><dd>{svc?.price != null ? <>${svc.price.toLocaleString('en-US')} <span className="mu xs">{t('pro’s own price')}</span></>
+            : <span className="mu">{t(other ? 'The pro answers with a price' : mode === 'company' ? 'The company sends it in a quote before work starts' : 'Comes in the quote before work starts')}</span>}</dd>
           <dt>{t('Trip fee')}</dt><dd>{summary.trip}</dd>
           {summary.urgent && <><dt>{t('Urgent visit')}</dt><dd>{summary.urgent}</dd></>}
           {other ? <><dt>{t('When')}</dt><dd><span className="mu">{t('After the pro answers')}</span></dd></>

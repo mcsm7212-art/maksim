@@ -5,16 +5,18 @@ import { notFound } from 'next/navigation';
 import { randomUUID } from 'crypto';
 import Figure from '@/components/Figure';
 import PhotoPicker from '@/components/PhotoPicker';
-import { priceFor } from '@/components/ProCard';
+import { atLeast, priceFor, proPrice } from '@/components/ProCard';
 import { CITIES } from '@/lib/areas';
-import { licenseNeeded, marketMid, photoNeedsLicense, roundPrice, SERVICES, serviceById, usd, type Service } from '@/lib/catalog';
+import { licenseNeeded, marketMid, photoNeedsLicense, SERVICES, serviceById, usd, type Service } from '@/lib/catalog';
 import { GAS_SERVICES } from '@/lib/danger';
 import GasAlert from '@/components/GasAlert';
 import AddressInput from '@/components/AddressInput';
+import AskText from '@/components/AskText';
 import SlotPicker from '@/components/SlotPicker';
 import SvcQuestions from '@/components/SvcQuestions';
 import { getMe } from '@/lib/auth';
 import { dayViews, getCompany, getPro } from '@/lib/data';
+import { callName } from '@/lib/display-name';
 import { slotLabel } from '@/lib/time';
 import BookForm, { OTHER } from './BookForm';
 import { getLang } from '@/lib/i18n';
@@ -73,12 +75,15 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const blocked = photoLic || wantedLic || minLic;
   const svc = blocked ? undefined : wanted;
   const lookFor = wanted ?? refSvc;
-  const blockWhy = !blocked ? null : minLic ? 'min' : refPhoto?.permit || lookFor?.permit ? 'permit' : Number(photoLic ? refPhoto?.price : wantedPrice) > 0 ? 'price' : 'usual';
+  // The reason said to the client. "This job costs $1,000 or more" only by the pro's own price (on the photo or in the
+  // list); when the pro set none it is "this kind of job usually costs", so the usual price never reads as this pro's.
+  const ownWanted = wanted && pro ? (refPhoto?.service_id === wanted.id && refPhoto.price != null ? refPhoto.price : proPrice(pro, wanted.id)) : null;
+  const blockWhy = !blocked ? null : minLic ? 'min' : refPhoto?.permit || lookFor?.permit ? 'permit' : Number(photoLic ? refPhoto?.price : ownWanted) > 0 ? 'price' : 'usual';
   const proSvcs = pro ? pro.services.map((s) => serviceById(s.id)!).filter(Boolean) : tradeSvcs;
   // A job from the pro's own photo is offered even if it is missing from the pro's price list.
   // The job from the photo is shown the way the pro named and priced it, first in the list and already chosen.
   const photoJob = refPhoto && svc && refPhoto.service_id === svc.id && (refPhoto.title || refPhoto.price != null) ? { id: svc.id, title: refPhoto.title || svcName(svc, lang), price: refPhoto.price as number | null } : null;
-  const svcOptions = svc && pro && (photoJob || !proSvcs.some((s) => s.id === svc.id)) ? [svc, ...proSvcs.filter((s) => s.id !== svc.id)] : proSvcs;
+  const svcOptions = svc && (photoJob || !proSvcs.some((s) => s.id === svc.id)) ? [svc, ...proSvcs.filter((s) => s.id !== svc.id)] : proSvcs;
   const days = pro ? dayViews(pro, tr) : [];
   const slots = days.flatMap((d) => d.slots.map((x) => x.iso));
   const meNow = isLive() ? await getMe() : null;
@@ -97,13 +102,15 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const askName = Boolean(meNow && !meNow.pro && !meNow.name.trim());
   const accent = pro?.accent ?? company!.accent;
   const name = pro?.name ?? company!.name;
-  // The price of each job as the request will carry it: the pro's smallest job counts ($150 with a $500 minimum is $500).
-  const price = (id: string) => {
-    const s = serviceById(id); const v = photoJob?.id === id && photoJob.price != null ? photoJob.price : s ? (pro ? priceFor(pro, id) : roundPrice(marketMid(s))) : null;
-    return v == null ? null : Math.max(v, pro?.minJob ?? 0);
-  };
-  // Whether that price is the pro's (a photo's price, a price the pro set, or the pro's smallest job), not the usual one.
-  const ownPrice = (id: string) => Boolean(pro && ((photoJob?.id === id && photoJob.price != null) || pro.services.find((x) => x.id === id)?.price != null || ((pro.minJob ?? 0) > 0 && (price(id) ?? 0) <= (pro.minJob ?? 0))));
+  const first = callName(name); // "Tom", but a business name whole ("Bay Test Plumbing", never "Bay")
+  // The price of a job here is only the pro's own (the owner's rule, 24 Dec 2026): the one on their photo of this job or in
+  // their list, as the request will carry it ($150 with a $500 smallest job is $500). None set: the job is just its name
+  // and the summary says the price comes in the quote. A company: never a number, nobody of its team has named one yet.
+  const price = (id: string) => (pro ? atLeast(pro, photoJob?.id === id && photoJob.price != null ? photoJob.price : proPrice(pro, id)) : null);
+  const priced = svcOptions.filter((s) => price(s.id) != null).map((s) => s.id);
+  // Under the client's words: "it needs a contractor license, so {name} can't take it" (components/LicenseNote), by the
+  // same prices as in the list. Not when the page has already said above that a job cannot be booked with this pro.
+  const notePro = pro && !licensed && !blocked ? { name: first, trade: pro.trade, license: pro.license, minJob: pro.minJob, prices: Object.fromEntries(priced.map((id) => [id, price(id)!])) } : null;
   const optName = (s: Service) => photoJob?.id === s.id ? `📷 ${photoJob.title}` : svcName(s, lang);
   const demo = pro?.isDemo;
   const paused = Boolean(pro && !pro.isDemo && !pro.accepting && !estimate);
@@ -151,43 +158,44 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       {/* California: before a client books a pro without a checked license, say plainly what that pro may take. */}
       {pro && !pro.license && !blocked && !pro.isDemo && <div className="note lic-note" role="note" style={{ marginBottom: 16 }}>{pro.unchecked ? `${tr('New on NovaFides, not checked yet.')} ` : ''}{tr(pro.licenseState === 'pending'
         ? '{name} sent a CSLB license number that NovaFides has not checked yet. Until then: only jobs under $1,000 total (labor and materials), with no permit, done by {name} alone.'
-        : '{name} has no contractor license: only jobs under $1,000 total (labor and materials), with no permit, done by {name} alone.', { name: name.split(' ')[0] })}</div>}
+        : '{name} has no contractor license: only jobs under $1,000 total (labor and materials), with no permit, done by {name} alone.', { name: first })}</div>}
       {(refPost || refPhoto) && <div className="card refwork" style={{ marginBottom: 16 }}>
         <img src={refPost?.photos[0] ?? refPhoto?.url ?? ''} alt="" />
-        <span><span className="mu xs">{tr('Like this job of {name}', { name: pro?.name.split(' ')[0] ?? name })}</span><br />{refPost?.body ? <span className="sm">{refPost.body.slice(0, 160)}</span> : refPhoto?.title ? <b>{refPhoto.title}</b> : svc && <b>{svcName(svc, lang)}</b>}
+        <span><span className="mu xs">{tr('Like this job of {name}', { name: first })}</span><br />{refPost?.body ? <span className="sm">{refPost.body.slice(0, 160)}</span> : refPhoto?.title ? <b>{refPhoto.title}</b> : svc && <b>{svcName(svc, lang)}</b>}
           {refPhoto?.price != null && <><br /><b className="num refprice">{usd(refPhoto.price)}</b> <span className="mu xs">{tr('job price')}</span></>}</span>
       </div>}
-      {blocked && <div className="note lic-block" role="note" style={{ marginBottom: 16 }}>⚠ {tr(blockWhy === 'min' ? '{name}’s smallest job is {sum}, and in California a job of $1,000 or more needs a CSLB contractor license. {name} has no license, so they cannot be booked right now.' : blockWhy === 'permit' ? 'This job needs a city permit, and with a permit California requires a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.' : blockWhy === 'usual' ? 'This kind of job usually costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.' : 'This job costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.', { name: name.split(' ')[0], sum: usd(pro?.minJob ?? 0) })}
+      {blocked && <div className="note lic-block" role="note" style={{ marginBottom: 16 }}>⚠ {tr(blockWhy === 'min' ? '{name}’s smallest job is {sum}, and in California a job of $1,000 or more needs a CSLB contractor license. {name} has no license, so they cannot be booked right now.' : blockWhy === 'permit' ? 'This job needs a city permit, and with a permit California requires a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.' : blockWhy === 'usual' ? 'This kind of job usually costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.' : 'This job costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.', { name: first, sum: usd(pro?.minJob ?? 0) })}
         {lookFor ? <> <Link href={`/search?svc=${lookFor.id}`}>{tr(blockWhy === 'permit' ? 'Find a licensed pro for this job' : 'Find another pro for this job')} →</Link></> : pro && <> <Link href={`/search?trade=${pro.trade}`}>{tr('Find another pro for this job')} →</Link></>}</div>}
       {/* Paused pro (bots: "no free day to pick"): say why the calendar is empty and offer the ways that still work. */}
       {paused && <div className="card formcard paused-book" role="status" style={{ marginBottom: 16 }}>
-        <b>⏸ {tr('{name} is not taking new jobs right now, so there are no free times to book.', { name: name.split(' ')[0] })}</b>
+        <b>⏸ {tr('{name} is not taking new jobs right now, so there are no free times to book.', { name: first })}</b>
         <div className="chips">
           <Link className="btn sm wrapbtn" href={`/search?${new URLSearchParams(svc ? { svc: svc.id } : { trade: pro!.trade })}`}>{tr('Find another pro for this job')} →</Link>
           <Link className="btn ghost sm wrapbtn" href={`/book?${new URLSearchParams({ pro: pro!.slug, estimate: '1', ...(svc ? { svc: svc.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}) })}`}>{tr('Ask for an estimate: they answer when they are back')}</Link>
         </div>
       </div>}
-      {offNow && asked && <div className="note" role="note" style={{ marginBottom: 16 }}>{tr('{name} does not offer “{job}” right now. Choose another job below, or find another pro for it.', { name: name.split(' ')[0], job: svcName(asked, lang) })} <Link href={`/search?svc=${asked.id}`}>{tr('Find another pro for this job')} →</Link></div>}
+      {offNow && asked && <div className="note" role="note" style={{ marginBottom: 16 }}>{tr('{name} does not offer “{job}” right now. Choose another job below, or find another pro for it.', { name: first, job: svcName(asked, lang) })} <Link href={`/search?svc=${asked.id}`}>{tr('Find another pro for this job')} →</Link></div>}
       {demo && <div className="note" style={{ marginBottom: 16 }}>🧪 {tr('This is an example profile: the form shows how it works, but sending is turned off. With a real pro, your request goes to them.')}</div>}
 
-      {<BookForm off={Boolean(demo) || paused} bookOff={minLic} cta={estimate ? tr('Send to {name}', { name: name.split(' ')[0] }) : pro ? tr('Send booking request') : tr('Request a visit')}
+      {<BookForm off={Boolean(demo) || paused} bookOff={minLic} cta={estimate ? tr('Send to {name}', { name: first }) : pro ? tr('Send booking request') : tr('Request a visit')}
         hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(sp.ref && !blocked && (refPost || refPhoto) ? { ref: sp.ref } : {}), key: randomUUID() }}
         summary={{ mode, to: name, svc: svc?.id, t: sp.t, trip: !pro ? tr('Set by the company') : pro.tripFee == null ? tr('Not set: ask before the visit') : pro.tripFee > 0 ? tr('{fee}, credited if you hire', { fee: usd(pro.tripFee) }) : tr('No visit fee.'),
           urgent: pro?.urgent && pro.urgentFee ? `+${usd(pro.urgentFee)}` : undefined,
-          services: Object.fromEntries(svcOptions.map((s) => [s.id, { name: optName(s), price: price(s.id), own: ownPrice(s.id) }])),
+          services: Object.fromEntries(svcOptions.map((s) => [s.id, { name: optName(s), price: price(s.id) }])),
           slots: Object.fromEntries(slots.map((x) => [x, slotLabel(x, tr).join(' · ')])) }}
-        guest={guest} askName={askName} live={isLive()} ctaOther={tr('Send to {name}', { name: name.split(' ')[0] })}
+        guest={guest} askName={askName} live={isLive()} ctaOther={tr('Send to {name}', { name: first })}
         when={whenStep} where={whereStep} whereOther={cityStep(2)}>
         <div className="card step">
           <h2><i>1</i>{tr('What needs doing')}</h2>
           <select className="inp" name="svc" defaultValue={svc?.id ?? ''} data-link={svc?.id ?? ''} aria-label={tr('What needs doing')}>
             <option value="">{estimate ? tr('Not sure / not in the list') : tr('Choose a service')}</option>
-            {svcOptions.map((s) => <option key={s.id} value={s.id}>{optName(s)}{price(s.id) != null ? ` · ${photoJob?.id === s.id ? '' : '≈ '}${usd(price(s.id)!)}` : ''}</option>)}
+            {svcOptions.map((s) => <option key={s.id} value={s.id}>{optName(s)}{price(s.id) != null ? ` · ${usd(price(s.id)!)}` : ''}</option>)}
             {mode === 'book' && <option value={OTHER}>✍ {tr('My job is not in the list: I will describe it')}</option>}
           </select>
           {pro?.minJob ? <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span> : null}
-          <SvcQuestions initial={svc?.id} />
-          <textarea className="inp" name="notes" maxLength={2000} aria-label={tr('Describe the problem')} placeholder={tr('What happened, where in the house, since when. E.g. “Water drips under the kitchen sink when the dishwasher runs.”')} style={{ minHeight: 80 }} />
+          {/* "The price above is for one": not said of a number that is only the pro's smallest job. */}
+          <SvcQuestions initial={svc?.id} priced={priced.filter((id) => price(id) !== pro?.minJob)} />
+          <AskText pro={notePro} className="inp" name="notes" maxLength={2000} aria-label={tr('Describe the problem')} placeholder={tr('What happened, where in the house, since when. E.g. “Water drips under the kitchen sink when the dishwasher runs.”')} style={{ minHeight: 80 }} />
           <PhotoPicker name="photo_url" prefix="request" max={6} label={tr('Add photos of the problem')} lazy={guest} />
           <span className="mu xs">{tr('Photos help the pro understand the job before coming. No faces or house numbers, please.')}</span>
         </div>

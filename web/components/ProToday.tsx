@@ -163,6 +163,8 @@ function NowJob({ j, tr, job, me }: { j: TodayJob; tr: T; job: string; me: strin
       <h2 id="now-h">{job}</h2>
       <p className="mu sm" style={{ margin: 0 }}>{[first(j.client), j.address].filter(Boolean).join(' · ')}</p>
       {started && <p className="note sm" style={{ margin: 0 }}>{tr('Started on another day and not marked done yet.')}</p>}
+      {/* the client was told that the price comes in a quote before the work: said here while there is still time to send it */}
+      {j.unpriced && j.status !== 'in_progress' && <p className="mu sm" style={{ margin: 0 }}>{tr('No price agreed yet: send a quote.')}</p>}
       <div className="now-acts">
         {to && <div className="now-step"><StepButton key={`${j.id}-${j.status}`} id={j.id} to={to as 'on_the_way' | 'in_progress' | 'done'} label={tr(label)} me={me} /></div>}
         <Link className="btn ghost" href={`/orders/${j.id}`}>{tr('Open job')} →</Link>

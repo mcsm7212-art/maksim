@@ -1,11 +1,13 @@
 /* eslint-disable @next/next/no-img-element */
 'use client';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFormStatus } from 'react-dom';
 import { uploadChatPhotos } from '@/lib/upload';
 import { DEAL_WHY, SCAM_TIP, reviewDeal, scamText } from '@/lib/text-rules';
 import Icon from '@/components/Icon';
+import LicenseNote, { type NotePro } from '@/components/LicenseNote';
 import { useLang, useT } from '@/components/I18n';
 import { sendMessage } from '../actions';
 import { TZ } from '@/lib/time';
@@ -45,7 +47,9 @@ function SendButton({ off, label, busyLabel }: { off: boolean; label: string; bu
   return <button className="btn" disabled={off || pending} onMouseDown={(e) => e.preventDefault()}>{pending ? busyLabel : label}</button>;
 }
 
-export default function Thread({ id, title, me, messages, booked, quotes = [], role = 'client', business = false, quoteForm, snippets = [], askName = false, today, prefill }: { id: string; title: string; me: string; messages: Msg[]; booked: boolean; quotes?: QuoteView[]; role?: 'client' | 'pro'; business?: boolean; quoteForm?: React.ReactNode; askName?: boolean; snippets?: string[]; today?: string; prefill?: string }) {
+export default function Thread({ id, title, me, messages, booked, quotes = [], role = 'client', business = false, quoteForm, snippets = [], askName = false, today, prefill, notePro, asked }: { id: string; title: string; me: string; messages: Msg[]; booked: boolean; quotes?: QuoteView[]; role?: 'client' | 'pro'; business?: boolean; quoteForm?: React.ReactNode; askName?: boolean; snippets?: string[]; today?: string; prefill?: string;
+  /** For a client: the public facts of a pro without a contractor license (else null), for the note over the message box. */ notePro?: NotePro | null;
+  /** The client's newest message that asks for a job this pro may not take without a license, and that job. */ asked?: { id: number; svc: string; job: string } | null }) {
   const router = useRouter(); const t = useT(); const lang = useLang();
   const [text, setText] = useState('');
   const [photos, setPhotos] = useState<{ url: string; preview: string }[]>([]);
@@ -169,6 +173,8 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
   // said before Send, and the database refuses it too (0078). Chats between colleagues and neighbors are not checked.
   const deal = business ? reviewDeal(text) : null;
   const scam = scamText(text);
+  // The page is read again every 5 seconds: the same facts stay the same object, so the typed words are not read again too.
+  const facts = JSON.stringify(notePro ?? null); const askPro = useMemo(() => JSON.parse(facts) as NotePro | null, [facts]);
   return (
     <div ref={wrapRef} className="chat">
       <div className="list" role="log" aria-label={t('Messages with {name}', { name: title })} style={{ gap: 8, marginBottom: 14 }}>
@@ -180,6 +186,10 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
             </div>
             {m.scam && !m.mine && <div className="note scam-tip xs" role="note">⚠️ {t(SCAM_TIP)} <a href="?report=scam#report">{t('Report this message')}</a></div>}
             <div className="mu2 xs" style={{ textAlign: m.mine ? 'right' : 'left', marginTop: 2 }} suppressHydrationWarning>{m.auto ? `🤖 ${t('Auto-reply')} · ` : ''}{m.mine ? t('You') : m.who} · <time dateTime={m.at}>{new Date(m.at).toLocaleString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time>{m.flagged && ` · ${t('contact details shared before booking')}`}</div>
+            {/* A job this pro may not take without a license: a quiet line under the newest such message only. The pro sees a
+                hint what to answer, never a reproach. */}
+            {asked?.id === m.id && (role === 'pro' ? <div className="note" role="note" style={{ marginTop: 6, padding: '8px 12px', fontSize: 13 }}>{t('Looks like “{job}”: it needs a contractor license, so you can’t take it. Say so to the client.', { job: asked.job })}</div>
+              : <div className="mu xs chat-peer" style={{ textAlign: 'right' }}>{t('“{job}” needs a contractor license.', { job: asked.job })} <Link href={`/search?svc=${asked.svc}`}>{t('Who can take it')} →</Link></div>)}
           </div>
         ))}
         {!messages.length && !quotes.length && <p className="mu">{t('Describe the job, ask about price or time. You can send photos.')}</p>}
@@ -199,6 +209,8 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
         {snippets.length > 0 && <div className="chips snips" aria-label={t('Ready replies')}>{snippets.map((sn) => <button type="button" key={sn} className="chip" title={sn} onClick={() => setText((cur) => (cur.trim() ? `${cur.trimEnd()} ${sn}` : sn))}>{sn.length > 42 ? `${sn.slice(0, 40)}…` : sn}</button>)}</div>}
         {/* Sign-in asks no name: a client without one gives it with the first message, so the pro knows whom they answer. */}
         {askName && <label className="f sm">{t('Your name for the pro')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" /></label>}
+        {/* Over the box, not under it: when the note comes or goes, the box and Send stay where they are, right above the keyboard. */}
+        {askPro && <LicenseNote words={text} pro={askPro} />}
         <textarea ref={box} className="inp" name="body" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} placeholder={photos.length ? t('Add a note (optional)') : t('Write a message')} style={{ minHeight: 60 }} required={!photos.length} />
         {err && <span className="err">{err}</span>}
         {deal && <div className="err" role="alert" style={{ fontSize: 13 }}>{t(DEAL_WHY[deal])}</div>}

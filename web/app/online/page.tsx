@@ -1,10 +1,12 @@
 import Link from 'next/link';
 import AreaMap from '@/components/AreaMap';
+import { inTurn } from '@/components/LineCard';
 import ProCard from '@/components/ProCard';
 import { cityOf } from '@/lib/areas';
 import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
 import { listPros } from '@/lib/data';
 import { getT } from '@/lib/i18n';
+import { getLoc } from '@/lib/loc';
 
 export async function generateMetadata() { return { title: (await getT())('Online now') }; }
 export const dynamic = 'force-dynamic';
@@ -15,17 +17,19 @@ export default async function Online({ searchParams }: { searchParams: Promise<{
   const urgent = sp.urgent === '1';
   // Online pros come from their own query: the one pro on call may be past the first 200 pros (/urgent sends clients here).
   // Urgent pros have their own query too: with many pros online, the ones on call may be past the first 200 online.
-  const [onNow, onCall] = await Promise.all([listPros({ trade, online: true }), listPros({ trade, urgent: true })]);
+  const [onNow, onCall, loc] = await Promise.all([listPros({ trade, online: true }), listPros({ trade, urgent: true }), getLoc()]);
   // The page says these pros "can come soon": a pro who is online but paused (not taking jobs) is not listed.
   const allOnline = onNow.filter((p) => p.online && p.accepting);
   const urgentList = onCall.filter((p) => p.urgent);
   const urgentN = urgentList.length;
-  const online = urgent ? urgentList : allOnline;
+  // People, not companies: the page is about who can come right now. A good reputation first, then the nearest to the
+  // client by the place each said they are at.
+  const online = inTurn(urgent ? urgentList : allOnline, loc.pt);
   const withCity = online.map((p) => ({ p, city: cityOf(p.onlineArea) ?? cityOf(p.area) }));
   const counts: Record<string, number> = {};
   withCity.forEach(({ city }) => { if (city) counts[city] = (counts[city] ?? 0) + 1; });
   const city = sp.city && counts[sp.city] !== undefined ? sp.city : sp.city ?? null;
-  const shown = withCity.filter((x) => !city || x.city === city).sort((a, b) => Number(b.p.urgent) - Number(a.p.urgent) || (b.p.rating ?? 0) - (a.p.rating ?? 0));
+  const shown = withCity.filter((x) => !city || x.city === city);
   const href = (patch: { trade?: string | null; city?: string | null; urgent?: boolean }) => {
     const q = new URLSearchParams();
     const t = patch.trade !== undefined ? patch.trade : trade; const c = patch.city !== undefined ? patch.city : city; const u = patch.urgent !== undefined ? patch.urgent : urgent;

@@ -18,7 +18,7 @@ type Props = {
   askSlug?: string | null;
   /** false: the pro has no CSLB license, so a job of $1,000+ or with a permit cannot be asked for */
   licensed?: boolean;
-  /** The pro's prices by job id, as the request form counts them (priceFor): a photo with no price is judged by them */
+  /** The prices the pro set, by job id: a photo with no price is judged by them, or by the usual price of its job */
   ownPrices?: Record<string, number>;
   /** The pro is not taking new jobs right now: a note stands in place of the ask button */
   paused?: boolean;
@@ -619,9 +619,11 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
   const at = Math.min(i, n - 1);
   const alt = [kind, title, p.caption].filter(Boolean).join(' · ') || t('Work photo {n} of {m}', { n: at + 1, m: n });
   // The job needs a CSLB license this pro does not have. A photo with no price is judged like the request form judges it:
-  // by the usual price of that kind of job and by the pro's own price for it.
-  const ownPrice = svc && p.price == null ? ownPrices?.[svc.id] ?? roundPrice(marketMid(svc)) : null;
-  const why = askSlug && !licensed ? licenseReason(p, svc) ?? (svc && ownPrice != null && licenseNeeded(svc, ownPrice) ? 'price' : null) : null;
+  // by the usual price of that kind of job and by the pro's own price for it. "This job costs" is said only of a price
+  // the pro set; the usual one is called usual.
+  const setPrice = svc ? ownPrices?.[svc.id] : undefined;
+  const judged = svc && p.price == null ? setPrice ?? roundPrice(marketMid(svc)) : null;
+  const why = askSlug && !licensed ? licenseReason(p, svc) ?? (svc && judged != null && licenseNeeded(svc, judged) ? (setPrice != null ? 'price' : 'usual') : null) : null;
   const noLicense = Boolean(why);
   const askHref = askSlug ? `/book?pro=${encodeURIComponent(askSlug)}&ref=photo:${p.id}${svc ? `&svc=${svc.id}` : ''}` : '';
   // The details panel and the big-photo bar stay for every photo when any photo has them, so the photo keeps its size.
@@ -739,7 +741,8 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
             {p.caption && <p ref={descRef} className={`phv-desc${more ? ' open' : ''}`}>{p.caption}</p>}
             {p.caption && (cut || more) && <button type="button" className="phv-more" onClick={() => setMore((x) => !x)}>{t(more ? 'Show less' : 'Show more')}</button>}
             {svc && <div className="phv-links">
-              <Link href={`/services/${svc.id}`} onNavigate={leave}>{t('Typical Bay Area price for this job')}: {usd(svc.lo)}–{usd(svc.hi)} →</Link>
+              {/* The usual price is nobody's offer: it stays on the job's own page, not beside a pro's work as a number. */}
+              <Link href={`/services/${svc.id}`} onNavigate={leave}>{t('What this job usually costs')} →</Link>
             </div>}
           </div>
           {/* California: a job of $1,000+ or with a permit needs a CSLB license; such a photo of an unlicensed pro cannot be booked from here. */}

@@ -10,7 +10,11 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import Thread from './Thread';
 import QuoteForm from '@/components/QuoteForm';
-import { SERVICES } from '@/lib/catalog';
+import type { NotePro } from '@/components/LicenseNote';
+import { SERVICES, serviceById } from '@/lib/catalog';
+import { cslbNo } from '@/lib/claims';
+import { callName } from '@/lib/display-name';
+import { askedBeyond } from '@/lib/license-note';
 import { getLang } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import { getT } from '@/lib/i18n';
@@ -39,6 +43,34 @@ const loadChat = cache(async (id: string) => {
 /** Whom the chat is with: a neighbor's short public name, the pro or the company office for a client, the client for a pro. */
 const otherOf = (cc: any, me: string, peerName: string | null, tr: T): string => (peerName ? peerName
   : cc.client_id === me ? (cc.pro?.display_name ?? (cc.company ? tr('{name} office', { name: cc.company.name }) : tr('Pro'))) : (cc.client?.full_name || tr('Client')));
+/** What the license rule reads about the business of this chat when it has no contractor license NovaFides checked (their
+ *  own or their company's, decided as in lib/data): the trade, the smallest job, the own prices by job. All of it already
+ *  stands on their public page. With a license every job is open to them: null, and nothing goes to the browser. */
+async function noLicense(sb: Awaited<ReturnType<typeof supabaseServer>>, cc: any): Promise<NotePro | null> {
+  // An office chat: a company without a license is one person working for themselves, so that person's facts are the ones.
+  const { data } = await sb.from('pros').select('display_name, trade, license_status, license_no, min_job, company:companies(status, license_no), pro_services(service_id, price, active)')
+    .eq(cc.pro_id ? 'id' : 'company_id', cc.pro_id ?? cc.company_id).limit(1);
+  const p = data?.[0] as any; if (!p) return null;
+  const license = (p.company?.status === 'verified' ? cslbNo(p.company.license_no) : null) ?? (p.license_status === 'verified' ? cslbNo(p.license_no) : null);
+  if (license && p.trade !== 'handyman') return null;
+  // `talk`: most of what people write in a chat asks for no work ("the roof is fine"), unlike a request form.
+  const facts = { name: cc.company?.name ?? callName(p.display_name), trade: p.trade, license, minJob: p.min_job != null ? Number(p.min_job) : null, talk: true,
+    prices: Object.fromEntries((p.pro_services ?? []).filter((x: any) => x.active !== false && x.price != null).map((x: any) => [x.service_id, Number(x.price)])) };
+  return facts;
+}
+/** The client's newest message that asks for a job beyond that ("and change the water heater too"), among their last
+ *  eight. The page is read again every 5 seconds and sent words never change, so the answer is kept until a new message. */
+type Asked = { id: number; svc: string } | null;
+const askedBefore = new Map<string, { of: string; got: Asked }>();
+function lastAsked(conv: string, msgs: any[], client: string, pro: NotePro): Asked {
+  const last = msgs.filter((m) => m.sender_id === client && m.body.trim()).slice(0, 8); // newest first
+  const of = JSON.stringify([last.map((m) => m.id), { ...pro, name: '' }]); const had = askedBefore.get(conv);
+  if (had?.of === of) return had.got;
+  let got: Asked = null;
+  for (const m of last) { const s = askedBeyond(m.body, pro); if (s) { got = { id: m.id, svc: s.id }; break; } }
+  if (askedBefore.size > 500) askedBefore.clear();
+  askedBefore.set(conv, { of, got }); return got;
+}
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const tr = await getT(); const { id } = await params;
   const x = isLive() ? await loadChat(id) : null;
@@ -102,11 +134,18 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   const iAmClient = cc.client_id === me.id;
   // A business (the pro or the company office) writing to a client: its messages are checked for deals for reviews (0078).
   // A chat between two pros without a job between them is a colleague chat, not checked (as in the database).
-  const clientIsPro = Boolean(cc.pro_id && !cc.peer_id && !iAmClient)
-    && Boolean((await sb.from('pros').select('id').eq('id', cc.client_id).eq('status', 'verified').maybeSingle()).data);
+  const clientIsPro = Boolean(cc.pro_id && !cc.peer_id) && (iAmClient ? me.pro?.status === 'verified'
+    : Boolean((await sb.from('pros').select('id').eq('id', cc.client_id).eq('status', 'verified').maybeSingle()).data));
   const colleagueChat = clientIsPro && !((await sb.from('bookings').select('id').eq('client_id', cc.client_id).eq('pro_id', cc.pro_id).limit(1)).data ?? []).length;
   const business = !cc.peer_id && !iAmClient && !colleagueChat;
   const other = otherOf(cc, me.id, peerName, tr);
+  // California: a pro without a contractor license may not take a job of $1,000 or more, or with a permit. A client who asks
+  // this very pro for one gets a calm line under what they type, and a quiet one under the message once it is sent; the
+  // pro sees it too, until they answer. Not between colleagues: a pro asking another for a hand is no client.
+  const facts = !cc.peer_id && !colleagueChat && (iAmClient || (iAmPro && !licensed)) ? await noLicense(sb, cc) : null;
+  const beyond = facts ? lastAsked(id, msgs ?? [], cc.client_id, facts) : null; const at = beyond ? (msgs ?? []).findIndex((m: any) => m.id === beyond.id) : -1;
+  const answered = iAmPro && at >= 0 && ((msgs ?? []).slice(0, at).some((m: any) => m.sender_id === me.id && !m.auto) || (qs ?? []).some((q: any) => q.created_at > msgs![at].created_at));
+  const asked = beyond && !answered ? { ...beyond, job: svcName(serviceById(beyond.svc), await getLang()) } : null;
   // The pro's or the company's page (none when the client can no longer see it, e.g. a profile that was taken down).
   const target = cc.peer_id || !iAmClient ? null : cc.pro ? { page: `/pro/${cc.pro.slug}`, book: `pro=${cc.pro.slug}` }
     : cc.company ? { page: `/company/${cc.company.slug}`, book: `company=${cc.company.slug}` } : null;
@@ -180,7 +219,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
         <NextSteps tr={tr} now={1} steps={['Request sent', 'The pro answers with a price and how long it takes', 'You accept the price and pick a day']} /></>}
       {spx.sent === 'callback' && <><div className="note">✓ {tr('{name} got your call-back request with your number and convenient time. You can also write here.', { name: other })}</div>
         <NextSteps tr={tr} now={1} steps={['Request sent', 'The pro calls you back', 'You agree on the price and the day']} /></>}
-      <Thread id={id} title={other} today={pacificToday()} prefill={prefill} booked={(bk ?? []).length > 0 || Boolean(cc.peer_id)} quotes={quotes} role={iAmPro ? 'pro' : 'client'} business={business} quoteForm={quoteForm} snippets={snippets} askName={iAmClient && !cc.peer_id && !me.name.trim()}
+      <Thread id={id} title={other} today={pacificToday()} prefill={prefill} booked={(bk ?? []).length > 0 || Boolean(cc.peer_id)} quotes={quotes} role={iAmPro ? 'pro' : 'client'} business={business} quoteForm={quoteForm} snippets={snippets} askName={iAmClient && !cc.peer_id && !me.name.trim()} notePro={iAmClient ? facts : null} asked={asked}
         me={me.id} messages={[...(msgs ?? [])].reverse().map((m: any) => ({ id: m.id, body: m.body, photo: m.photo_url, mine: m.sender_id === me.id, at: m.created_at, flagged: m.flagged, who: other, auto: Boolean(m.auto), scam: Boolean(m.scam) }))} />
     </div></section>
   );

@@ -1,0 +1,31 @@
+// What a page may say about the price of a job. A request to a pro who set no price still keeps a number, the usual one of
+// the area, because the license rule ($1,000 and more) needs it; it is marked price_usual (0090). Nobody named that number,
+// so no page shows it: these words stand in its place until there is a quote. No server code here.
+export type PricedJob = { status: string; service_id?: string | null; price_estimate?: number | string | null; quote_id?: string | null; price_usual?: boolean | null };
+
+/** Whose number it is: 'agreed' = the quote the client accepted, 'own' = a price the pro set (in the list or on a work
+ *  photo), null = nobody named one. The quote is asked first: a job that began without a price keeps its mark after it.
+ *  A job without a type has no price in any list, so a number on it without a quote is nobody's either. */
+export const priceKind = (b: Omit<PricedJob, 'status'>): 'agreed' | 'own' | null =>
+  (b.price_estimate == null ? null : b.quote_id ? 'agreed' : b.price_usual || b.service_id === null ? null : 'own');
+/** The number the pages may show, or null. */
+export const namedPrice = (b: Omit<PricedJob, 'status'>): number | null => (priceKind(b) ? Number(b.price_estimate) : null);
+/** The work has not started: the quote can still come before it, so the page may promise that. */
+export const beforeWork = (status: string) => ['assigning', 'needs_time', 'requested', 'confirmed', 'on_the_way'].includes(status);
+/** The client has a quote for this job to answer (past its "valid until" day it can no longer be accepted). */
+export const quoteWaits = (quotes: { status: string; valid_until?: string | null }[] | null | undefined, today: string) =>
+  (quotes ?? []).some((q) => q.status === 'sent' && (!q.valid_until || q.valid_until >= today));
+
+/** Who reads the line: the client, the pro of the job, or the company's office (only the technician sends the quote). */
+export type PriceReader = 'client' | 'pro' | 'office';
+/** What stands in place of the number; `waits`: a quote is already with the client. '' = nothing: there is a price, or the
+ *  job is over (then its bill says the sum). */
+export function noPriceWords(b: PricedJob, reader: PriceReader, waits = false): string {
+  if (priceKind(b) || (!beforeWork(b.status) && b.status !== 'in_progress')) return '';
+  if (waits) return reader === 'client' ? 'The pro sent a quote: it waits for your answer.' : 'Quote sent: waiting for the client’s answer.';
+  if (reader === 'pro') return 'No price agreed yet: send a quote.';
+  if (reader === 'office') return 'No price agreed yet: the technician sends the quote.';
+  return beforeWork(b.status) ? 'The price comes in the quote before work starts.' : 'No price agreed yet: ask the pro for a quote.';
+}
+/** Small words beside a pro's own price, as on the cards of the search list. */
+export const ownPriceWords = (reader: PriceReader, company: boolean) => (reader === 'pro' ? 'your price' : company ? 'technician’s own price' : 'pro’s own price');

@@ -47,7 +47,7 @@ export default function PhotoDetailsForm({ p, services, cities, licensed = true 
             <option value="">{t('Not chosen')}</option>
             {services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
-          <span className="mu xs">{guessed ? `✓ ${t('Picked from what you wrote above. Change it if it is wrong.')} ` : ''}{t('A client who taps “Ask for a job like this” gets this job already chosen, and sees its typical price.')}</span></label>
+          <span className="mu xs">{guessed ? `✓ ${t('Picked from what you wrote above. Change it if it is wrong.')} ` : ''}{t('A client who taps “Ask for a job like this” gets this job already chosen, with the price you set here or in your list. Without a price they see “Price on request”.')}</span></label>
         <label className="f" htmlFor={id('price')}>{t('Price of the job, $')}
           <input id={id('price')} className="inp" name="price" inputMode="numeric" maxLength={9} defaultValue={p.price ?? ''} placeholder="2400" onChange={(e) => setPriceV(e.target.value)} />
           <span className="mu xs">{t('Total the client paid for labor and parts. Leave empty to not show it.')}</span></label>

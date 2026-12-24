@@ -1,10 +1,11 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { BIGGER, SVC_QUESTIONS } from '@/lib/svc-questions';
+import { biggerNote, SVC_QUESTIONS } from '@/lib/svc-questions';
 import { useT } from './I18n';
 
-/** Quick questions for the chosen service. The answers travel with the request, so the pro does not ask them again. */
-export default function SvcQuestions({ initial }: { initial?: string }) {
+/** Quick questions for the chosen service. The answers travel with the request, so the pro does not ask them again.
+ *  `priced`: the jobs the list above shows with the pro's own price. */
+export default function SvcQuestions({ initial, priced }: { initial?: string; priced?: string[] }) {
   const t = useT(); const box = useRef<HTMLSpanElement>(null);
   const [svc, setSvc] = useState(initial ?? ''); const [ans, setAns] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -13,7 +14,7 @@ export default function SvcQuestions({ initial }: { initial?: string }) {
     on(); f.addEventListener('change', on); return () => f.removeEventListener('change', on);
   }, []);
   const qs = SVC_QUESTIONS[svc] ?? [];
-  const notes = [...new Set(qs.map(([q]) => (ans[q] ? BIGGER[`${q}|${ans[q]}`] ?? BIGGER[ans[q]] : undefined)).filter((x): x is string => Boolean(x)))];
+  const notes = [...new Set(qs.map(([q]) => (ans[q] ? biggerNote(q, ans[q], Boolean(priced?.includes(svc))) : undefined)).filter((x): x is string => Boolean(x)))];
   return (
     <span ref={box} style={{ display: 'contents' }}>
       {qs.length > 0 && <div className="svc-q">

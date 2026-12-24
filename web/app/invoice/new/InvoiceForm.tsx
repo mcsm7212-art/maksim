@@ -40,7 +40,7 @@ export default function InvoiceForm({ booking, id, rev, formKey, another, initia
   useEffect(() => { if (state && state.agreedNow !== undefined) setLatest(state.agreedNow); }, [state]);
   const agreedMoved = seen !== latest;
   // an empty line (another invoice for the job) starts without a price to type over
-  const [rows, setRows] = useState<Row[]>(initial.map((l) => ({ kind: l.kind, description: l.description, qty: String(l.qty), price: l.description || Number(l.price) ? Number(l.price).toFixed(2) : '' })));
+  const [rows, setRows] = useState<Row[]>(initial.map((l) => ({ kind: l.kind, description: l.description, qty: String(l.qty), price: Number(l.price) || (id && l.description) ? Number(l.price).toFixed(2) : '' })));
   const [rate, setRate] = useState(String(tax || 0));
   const [note, setNote] = useState(notes); const [pay, setPay] = useState(payment);
   const set = (i: number, patch: Partial<Row>) => setRows(rows.map((l, k) => (k === i ? { ...l, ...patch } : l)));

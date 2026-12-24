@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import ProCard from '@/components/ProCard';
+import LineCard, { linesFor } from '@/components/LineCard';
 import { CITIES, milesBetween } from '@/lib/areas';
 import { miles, proPoint } from '@/lib/geo';
 import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: Props) {
   };
 }
 
-/** Pros who work in or near one Bay Area city, by trade. */
+/** Companies and pros who work in or near one Bay Area city, by trade. */
 export default async function CityPage({ params }: Props) {
   const c = cityBySlug((await params).city); if (!c) notFound();
   const lang = await getLang(); const tr = makeT(lang);
@@ -29,7 +29,9 @@ export default async function CityPage({ params }: Props) {
   const here = { lat: c.lat, lng: c.lon };
   const dist = (p: (typeof all)[number]) => { const pp = proPoint(p); return pp ? miles(here, pp) : 99; };
   // In the pro's map circle, or within 12 miles when the pro has not drawn one.
-  const near = all.filter((p) => (p.serviceArea ? dist(p) <= p.serviceArea.radius + 0.5 : dist(p) <= 12)).sort((a, b) => dist(a) - dist(b) || (b.rankScore ?? 0) - (a.rankScore ?? 0));
+  const near = all.filter((p) => (p.serviceArea ? dist(p) <= p.serviceArea.radius + 0.5 : dist(p) <= 12));
+  // As in the results: a company is one line, a good reputation comes first, then the nearest to this city.
+  const lines = await linesFor(near, here);
   const others = CITIES.filter((x) => x.name !== c.name).sort((a, b) => (milesBetween(c.name, a.name) ?? 99) - (milesBetween(c.name, b.name) ?? 99)).slice(0, 8);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 900 }}>
@@ -39,11 +41,11 @@ export default async function CityPage({ params }: Props) {
       {!near.filter((p) => !p.isDemo).length && <div className="note" style={{ margin: '12px 0' }}>🕓 <b>{tr('Coming soon to {city}', { city: c.name })}.</b> {tr('No pros work here yet. Pros from nearby cities may still come: use the search.')} <Link href="/join">{tr('Are you a pro here? Join free')}</Link></div>}
       <div className="chips"><Link className="btn" href={`/search?loc=${encodeURIComponent(c.name)}`}>{tr('Find a pro')}</Link><Link className="btn ghost" href="/services">{tr('Services and typical prices')}</Link></div>
       {TRADE_KEYS.map((t) => {
-        const list = near.filter((p) => p.trade === t).slice(0, 4);
+        const list = lines({ keep: (p) => p.trade === t }).slice(0, 4);
         return (
           <div key={t} style={{ marginTop: 24 }}>
             <h3>{tr(TRADES[t].name)}</h3>
-            <div className="list">{list.map((p) => <ProCard key={p.id} pro={p} />)}
+            <div className="list">{list.map((l) => <LineCard key={l.key} line={l} city />)}
               {!list.length && <div className="card empty">{tr('No pros here yet. Pros are joining now.')} <Link href={`/search?trade=${t}&loc=${encodeURIComponent(c.name)}`}>{tr('Search nearby')}</Link></div>}</div>
           </div>);
       })}

@@ -34,7 +34,7 @@ export default function ProPreview({ d, onClose, onMirror, busy }: { d: PreviewD
                 <span className="pco" style={{ ['--pl' as string]: Math.max(8, ...[d.businessName ? d.businessName.toUpperCase() : t('INDEPENDENT'), d.trade === 'other' ? d.customTrade || t(TRADES.other.name) : t(BIG[d.trade])].join(' ').split(/\s+/).map((w) => w.length)) + 1 }}>{d.businessName ? d.businessName.toUpperCase() : t('INDEPENDENT')}<br />{d.trade === 'other' ? (d.customTrade || t(TRADES.other.name)).toUpperCase() : t(BIG[d.trade])}<b>.</b></span>
                 <p className="ptag">{t('Behind every rating is a job.')}<br />{t('Behind every job is a person.')}</p>
                 {d.area && <div className="locline">📍 {d.area} · San Francisco Bay Area</div>}
-                <HeroJobs title={t('Popular jobs')} from={t('from')} jobs={d.jobs ?? []} />
+                <HeroJobs title={t('Starting prices')} jobs={d.jobs ?? []} />
               </div>
               <div className="figcol">
                 <div className="lbl">{(d.trade === 'other' ? d.customTrade || t(TRADES.other.name) : t(TRADES[d.trade].name)).toUpperCase()} / {t(colorWord(d.accent))}</div>

@@ -11,7 +11,8 @@ import { serviceById } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import { clientBill } from '@/lib/invoices';
-import { usd } from '@/lib/money';
+import { usd, usdShort } from '@/lib/money';
+import { namedPrice, ownPriceWords, priceKind } from '@/lib/order-price';
 import { bookAgainHref } from '@/lib/orders';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -30,7 +31,7 @@ export default async function MyHome() {
   const me = await getMe(); if (!me) redirect('/login?next=/my-home');
   const sb = await supabaseServer();
   const { data: jobs } = await sb.from('bookings')
-    .select('id, address, service_id, company_id, starts_at, created_at, price_estimate, client_confirmed_at, warranty_days, done_at, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url, accent, trade), company:companies(name, slug), quote:quotes!bookings_quote_fk(title, total)')
+    .select('id, address, service_id, company_id, starts_at, created_at, price_estimate, price_usual, quote_id, client_confirmed_at, warranty_days, done_at, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url, accent, trade), company:companies(name, slug), quote:quotes!bookings_quote_fk(title, total)')
     .eq('client_id', me.id).eq('status', 'done').order('done_at', { ascending: false, nullsFirst: false }).limit(100);
   const ids = (jobs ?? []).map((j: any) => j.id as string);
   const empty = { data: [] as any[] };
@@ -97,12 +98,14 @@ export default async function MyHome() {
           const remFor = (rems ?? []).some((r: any) => r.booking_id === j.id && r.due !== warRemDay);
           const warRemOn = Boolean(warOn && warRemDay && warRemDay > today && !(rems ?? []).some((r: any) => r.booking_id === j.id && r.due === warRemDay));
           const who = p?.display_name ?? j.company?.name ?? '';
+          // the agreed price, or the pro's own price (said so); a price nobody named is not shown: what was paid is in the bills
+          const price = namedPrice(j); const priceLine = price == null ? '' : ` · ${usdShort(price)}${priceKind(j) === 'own' ? ` (${tr(ownPriceWords('client', Boolean(j.company_id)))})` : ''}`;
           return (
             <article key={j.id} className="card homejob" style={{ ['--acc' as string]: p?.accent ?? '#B57A50' }}>
               <div className="homejob-head">
                 {p ? <Link href={`/${p.slug}`} className="post-ava" aria-hidden tabIndex={-1}><Figure name={p.display_name} accent={p.accent ?? '#B57A50'} photo={p.photo_url} /></Link> : <span />}
                 <span style={{ minWidth: 0 }}><b>{title}</b>{!j.client_confirmed_at && <> <span className="badge p">{tr('Not confirmed yet')}</span></>}<br />
-                  <span className="mu xs">{addresses.length > 1 && j.address ? `📍 ${j.address} · ` : ''}{tr('Finished {date}', { date: dateLabel(j.done_at ?? j.starts_at ?? j.created_at, lang) })}{who ? ` · ${who}` : ''}{j.price_estimate != null ? ` · $${Number(j.price_estimate).toLocaleString('en-US')}` : ''}</span>
+                  <span className="mu xs">{addresses.length > 1 && j.address ? `📍 ${j.address} · ` : ''}{tr('Finished {date}', { date: dateLabel(j.done_at ?? j.starts_at ?? j.created_at, lang) })}{who ? ` · ${who}` : ''}{priceLine}</span>
                   {until && <><br /><span className={`xs ${warOn ? (warSoon ? 'war-soon' : 'war-on') : 'mu'}`}>🛡 {warOn ? tr('Warranty until {date}', { date: dayWords(until, lang) }) : tr('Warranty ended {date}', { date: dayWords(until, lang) })}{warSoon ? ` · ${tr('ends within a month')}` : ''}</span></>}</span>
               </div>
               {ps.length > 0 && <div className="sm">🔩 {tr('Installed')}: <span lang="en">{ps.map((x: any) => [x.brand, x.part_no, x.name].filter(Boolean).join(' ')).join('; ')}</span></div>}

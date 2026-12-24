@@ -21,7 +21,7 @@ export default async function Work() {
   if (!me.pro) redirect('/join/pro');
   const tr = await getT(); const lang = await getLang(); const sb = await supabaseServer();
   const [{ data: pRow }, { data: rules }, { data: priv }] = await Promise.all([
-    sb.from('pros').select('accepting, paused_until, slug, public_phone, call_from, call_days, call_pause, hide_paused, auto_reply, min_job, ext_links, ext_checked_at').eq('id', me.id).single(),
+    sb.from('pros').select('accepting, paused_until, slug, public_phone, call_from, call_days, call_pause, hide_paused, auto_reply, min_job, trip_fee, ext_links, ext_checked_at').eq('id', me.id).single(),
     sb.from('availability_rules').select('weekday, start_time, end_time').eq('pro_id', me.id),
     sb.from('pro_client_phone').select('phone').eq('pro_id', me.id).maybeSingle(),
   ]);
@@ -58,6 +58,9 @@ export default async function Work() {
         <span className="mu xs">{tr('Sent once when a client writes and you have not written in that chat for 12 hours. It is marked as an auto-reply and does not count as your reply time.')}</span>
         <label className="f">{tr('Smallest job I take, $ (optional)')}<input className="inp" name="min_job" type="number" min={1} max={100000} defaultValue={p.min_job ?? ''} placeholder="150" style={{ maxWidth: 160 }} /></label>
         <span className="mu xs">{tr('Clients see “Takes jobs from …” on your page, so nobody writes about a job that is too small for you.')}</span>
+        {/* empty and 0 are two different answers: "ask before the visit" and "no visit fee" (0089) */}
+        <label className="f">{tr('Visit fee, $ (optional)')}<input className="inp" name="trip_fee" inputMode="decimal" autoComplete="off" maxLength={10} defaultValue={p.trip_fee != null ? String(Number(p.trip_fee)) : ''} placeholder="95" style={{ maxWidth: 160 }} aria-describedby="fee-why" /></label>
+        <span className="mu xs" id="fee-why">{tr('Clients see it on your card and page, and read that it counts toward the job if they hire you. 0 means no visit fee. If you leave it empty, your page says: “{words}”', { words: tr('The pro has not set a visit fee: ask before the visit.') })}</span>
         <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
       </ActionForm>
 

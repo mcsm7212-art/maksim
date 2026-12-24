@@ -3,10 +3,10 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect } from 'react';
 
 /**
- * Remembers the pages of this tab, one key per browser history entry, so "Back to results" on a pro page can tell
- * whether the browser's previous entry really is the list of pros (then the browser's Back returns to it with its
- * filters and scroll) or not (a #part link on the page, another site in between, Back and forward): then the link
- * simply opens the list again (navigation checks 19/23, Codex review of the navigation fixes).
+ * Remembers the pages of this tab, one key per browser history entry, so "Back to results" on a pro page or a company
+ * page can tell whether the browser's previous entry really is the list of pros (then the browser's Back returns to it
+ * with its filters and scroll) or not (a #part link on the page, another site in between, Back and forward): then the
+ * link simply opens the list again (navigation checks 19/23, Codex review of the navigation fixes).
  *
  * history.state.nfk = this entry's key; sessionStorage nf_hist = { key: { u: page, p: key of the entry before, y: scroll,
  * i: the entry's place in the tab's history } }; nf_curk = key of the entry shown last (to link a new page load to it);
@@ -22,7 +22,8 @@ import { useEffect } from 'react';
  * higher than the person left it. This keeps each entry's scroll and puts a list's scroll back once its page is drawn.
  */
 export type HistEnt = { u: string; p: string | null; y?: number; i?: number };
-export const LIST_RE = /^\/(search|compare|online|services|near)(\/|$|\?)/;
+/** The lists a pro page or a company page is opened from (the list of companies is one of them). */
+export const LIST_RE = /^\/(search|compare|online|services|near|companies)(\/|$|\?)/;
 export const HIST_CAP = 48;
 let cur: string | null = null; let pop = false;
 const ys: Record<string, number> = {}; let lastH = 0;

@@ -31,7 +31,7 @@ export async function GET(req: Request) {
   const { data: profile, error: pe } = await sb.from('profiles').select('full_name, phone, role, lang, email_notify, quiet_from, quiet_to, created_at').eq('id', me.id).maybeSingle();
   if (pe) incomplete.push('account');
   const [bookings, addresses, quotes, invoices, convs, reviews, outside, saves, lists, reminders, notes, problems, questions, comments, searches] = await Promise.all([
-    all('orders', (a, b) => sb.from('bookings').select('id, status, service_id, tier, starts_at, day_pref, address, notes, price_estimate, created_at, done_at, client_confirmed_at, warranty_days, photos, pro:pros!bookings_pro_id_fkey(display_name, slug), company:companies(name, slug)').eq('client_id', me.id).order('created_at').order('id').range(a, b)),
+    all('orders', (a, b) => sb.from('bookings').select('id, status, service_id, tier, starts_at, day_pref, address, notes, price_estimate, price_usual, quote_id, created_at, done_at, client_confirmed_at, warranty_days, photos, pro:pros!bookings_pro_id_fkey(display_name, slug), company:companies(name, slug)').eq('client_id', me.id).order('created_at').order('id').range(a, b)),
     all('job_addresses', (a, b) => sb.from('booking_address').select('booking_id, address, updated_at, booking:bookings!inner(client_id)').eq('booking.client_id', me.id).order('booking_id').range(a, b)),
     all('quotes', (a, b) => sb.from('quotes').select('id, booking_id, title, lines, total, includes, notes, valid_until, status, created_at, decided_at').eq('client_id', me.id).order('created_at').order('id').range(a, b)),
     all('bills', (a, b) => sb.from('invoices').select('id, booking_id, number, status, items, subtotal, tax, total, issued_at, due_days, client_paid_at, client_paid_how, paid_at, voided_at, sent_as').eq('client_id', me.id).neq('status', 'draft').order('created_at').order('id').range(a, b)),
@@ -58,13 +58,18 @@ export async function GET(req: Request) {
   for (const { conversation_id, sender_id, ...m } of messages) {
     const list = byChat.get(conversation_id) ?? []; list.push({ ...m, from_me: sender_id === me.id }); byChat.set(conversation_id, list);
   }
+  // A request to a pro who set no price keeps the usual price of the area for the license rule (0090). The copy holds it too,
+  // under its own name and with a note: under price_estimate it would read as a price the pro had given.
+  const orders = bookings.map(({ price_usual, quote_id, price_estimate, ...o }: any) => (price_usual && !quote_id && price_estimate != null
+    ? { ...o, price_estimate: null, usual_price_of_the_area: price_estimate, price_note: 'The pro had set no price for this job. NovaFides kept the usual price of the area only to check whether the job needs a license.' }
+    : { ...o, price_estimate, quote_id }));
   const out = {
     about: 'A copy of the data NovaFides keeps about you, made when you asked for it. Dates are in UTC.',
     made_at: new Date().toISOString(),
     // lists that could not be read whole this time (download again later): empty when the copy is complete
     incomplete: [...new Set(incomplete)],
     account: { email: me.email, ...(profile ?? {}) },
-    orders: bookings, job_addresses: addresses.map((a: any) => ({ booking_id: a.booking_id, address: a.address, updated_at: a.updated_at })), quotes, bills: invoices,
+    orders, job_addresses: addresses.map((a: any) => ({ booking_id: a.booking_id, address: a.address, updated_at: a.updated_at })), quotes, bills: invoices,
     chats: convs.map((c: any) => ({ ...c, messages: byChat.get(c.id) ?? [] })),
     reviews, jobs_before_novafides: outside, saved_pros: saves, shared_lists: lists, reminders, notifications: notes,
     problem_reports: problems, questions, comments, saved_searches: searches,

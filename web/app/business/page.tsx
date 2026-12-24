@@ -213,7 +213,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
           return (
           <div key={b.id} id={`job-${b.id}`} className="card formcard job-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-              <span><span className="status">{tr(STATUS[b.status] ?? b.status)}</span>
+              <span><span className="status">{tr(b.status === 'needs_time' && !b.quote_id ? 'Waiting for the client to pick a time' : STATUS[b.status] ?? b.status)}</span>
                 <h3 style={{ margin: '4px 0' }}><Link href={`/orders/${b.id}`}>{svcName(serviceById(b.service_id ?? ''), lang) || tr('Estimate visit')}</Link></h3>
                 <span className="mu sm">{b.starts_at ? slotLabel(b.starts_at, tr).join(' · ') : `${tr('Preferred')}: ${prefLabel(b.day_pref, b.created_at, tr)}`}{b.address ? ` · ${b.address}` : ''}{b.address && ['assigning', 'needs_time', 'requested'].includes(b.status) ? ` (${tr('area: the exact address once the visit is confirmed')})` : ''} · {b.client?.full_name || tr('Client')}{b.client?.phone && b.client.phone.replace(/\D/g, '') !== ph.tel.replace(/\D/g, '') ? ` · ${b.client.phone}` : ''}</span>
                 {ph.notes && <span className="mu xs" style={{ display: 'block' }}>“{ph.notes}”</span>}

@@ -56,6 +56,9 @@ export async function saveInvoice(_p: InvoiceState, f: FormData): Promise<Invoic
   }
   if (!items.length) return { error: 'Add at least one line.' };
   if (items.length > MAX_LINES) return { error: 'An invoice can have at most 40 lines.' };
+  // A job nobody named a price for opens without one (0090), and a sent invoice cannot be changed: one quick tap on Send
+  // must not give the client a bill for nothing. Free work still has a way: the draft's own page, where the $0 is seen.
+  if (f.get('send') && !items.some((l) => l.price > 0)) return { error: 'The invoice is $0: type the price first. If the work was free, save a draft and send it from there.' };
   const rate = Number(String(f.get('tax_rate') ?? '').replace(',', '.') || 0);
   if (!Number.isFinite(rate) || rate < 0 || rate > 15 || Math.abs(rate * 1000 - Math.round(rate * 1000)) > 1e-6) return { error: 'Sales tax is a percent from 0 to 15, like 9.375.' };
   const due = Number(f.get('due') ?? 0);

@@ -36,7 +36,8 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, dayWords, inlineSlot, momentDayWords, pacificDayPlus, pacificToday, slotLabel } from '@/lib/time';
 import { quoteViews } from '@/lib/quote-views';
 import { phoneOfNotes } from '@/lib/today-offline';
-import { usd } from '@/lib/money';
+import { usd, usdShort } from '@/lib/money';
+import { beforeWork, namedPrice, noPriceWords, priceKind, quoteWaits } from '@/lib/order-price';
 import { invoiceStatus, invoiceWords } from '@/lib/invoices';
 
 export const dynamic = 'force-dynamic';
@@ -138,7 +139,11 @@ export default async function Order({ params, searchParams }: { params: Promise<
   // stands next to the price, with a warning when the price comes near it.
   const unlic = role === 'pro' && o.pro_id === me.id && o.status !== 'cancelled'
     ? await sb.rpc('my_job_licensed', { bid: id }).then((r) => !r.error && r.data === false) : false;
-  const est = o.price_estimate != null ? Number(o.price_estimate) : null;
+  // The job's price only when somebody named it: an accepted quote, or the pro's own price (their list or their photo). The
+  // usual price of the area, kept with a request for the license rule, is nobody's price and is not shown (0090).
+  const est = namedPrice(o); const kind = accepted ? 'agreed' : priceKind(o); const mineAsPro = role === 'pro' && o.pro_id === me.id;
+  const priceLabel = kind === 'agreed' ? 'Agreed price' : mineAsPro ? 'Your price' : o.company_id ? 'Technician’s price' : 'Pro’s price';
+  const waits = quoteWaits(qs as any[], pacificToday()); const noPrice = noPriceWords(o, role === 'client' ? 'client' : mineAsPro ? 'pro' : 'office', waits);
   // The pro's own work on the job (photos, parts): it lives here, on the job's page, from the confirmed visit on.
   const myWork = role === 'pro' && o.pro_id === me.id && ['confirmed', 'on_the_way', 'in_progress', 'done'].includes(o.status);
   const { data: parts } = myWork ? await sb.from('job_parts').select('id, brand, part_no, name, photo_url').eq('pro_id', me.id).eq('booking_id', id).order('id') : { data: [] as any[] };
@@ -225,7 +230,12 @@ export default async function Order({ params, searchParams }: { params: Promise<
           ? tr('{name} arrives around {time}.', { name: who, time: inlineSlot(eta, tr, lang) })
           : tr('The client was told you arrive around {time}.', { time: inlineSlot(eta, tr, lang) })}</div>}
         {role === 'pro' && o.status === 'requested' && o.pro_id === me.id && <div className="mu sm">✓ {tr('This request was sent only to you, not to other pros. It is free: there is no fee for it.')}</div>}
-        {o.price_estimate != null && !expired && <div className="sm">{tr(accepted || o.quote_id ? 'Agreed price' : 'Expected price')}: <b className="num" style={{ fontSize: 22 }}>{usd(Number(o.price_estimate))}</b>{!accepted && !o.quote_id && <span className="mu xs"> · {tr('the final price is in the quote before work starts')}</span>}</div>}
+        {est != null && !expired && <div className="sm">{tr(priceLabel)}: <b className="num" style={{ fontSize: 22 }}>{kind === 'own' ? usdShort(est) : usd(est)}</b>{kind === 'own' && beforeWork(o.status) && <span className="mu xs"> · {tr('the final price is in the quote before work starts')}</span>}</div>}
+        {/* nobody named a price: the client reads where it comes from, the pro that a quote is due. It goes out in the chat with
+            the client, which only the client can open (a company's client writes to the office from here, to the technician
+            from the technician's page), so a job without that chat says how to get one. */}
+        {noPrice && <div className="sm">{tr(noPrice)}{mineAsPro && !waits && (conv?.id ? <> <Link href={`/messages/${conv.id}`}>{tr('Open the chat')} →</Link></>
+          : <span className="mu xs" style={{ display: 'block' }}>{tr('A quote goes out in the chat, and you have no chat with this client yet: ask them to write to you from your page.')}</span>)}</div>}
         {unlic && <div className="note lic-rule" style={{ margin: 0 }}>{tr('No valid CSLB license for this job: it must stay under $1,000 total (labor and materials), with no permit, and you work alone.')}
           {est != null && est >= 800 && <> <b>{tr(est >= 1000 ? 'This price is $1,000 or more: the job needs a license.' : 'This price is close to $1,000: if labor and materials reach $1,000, the job needs a license.')}</b></>}</div>}
         {o.status === 'requested' && o.starts_at && !(role === 'pro' && requestClosing(o)) && <span className="mu xs">{tr(role === 'client' ? 'If {name} does not confirm by {time}, the request closes by itself and you get a notification.' : 'Confirm by {time}, or the request closes by itself and the client gets a notification.', { name: who, time: inlineSlot(new Date(new Date(o.starts_at).getTime() - 36e5).toISOString(), tr, lang) })}</span>}

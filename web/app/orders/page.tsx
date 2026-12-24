@@ -7,7 +7,8 @@ import { serviceById } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import { clientBill } from '@/lib/invoices';
-import { usd } from '@/lib/money';
+import { usd, usdShort } from '@/lib/money';
+import { namedPrice, noPriceWords, ownPriceWords, priceKind, quoteWaits } from '@/lib/order-price';
 import { bookAgainHref, orderPhrase } from '@/lib/orders';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -30,7 +31,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   await sb.rpc('auto_confirm_done');
   const page = Math.min(1000, Math.max(0, Math.floor(Number((await searchParams).page) || 0)));
   const from = page * PAST_STEP;
-  const COLS = 'id, client_id, pro_id, company_id, service_id, status, starts_at, price_estimate, client_confirmed_at, created_at, pro:pros!bookings_pro_id_fkey(display_name, slug, photo_url, accent), company:companies(name, slug), quote:quotes!bookings_quote_fk(title)';
+  const COLS = 'id, client_id, pro_id, company_id, service_id, status, starts_at, price_estimate, price_usual, quote_id, client_confirmed_at, created_at, pro:pros!bookings_pro_id_fkey(display_name, slug, photo_url, accent), company:companies(name, slug), quote:quotes!bookings_quote_fk(title), quotes!quotes_booking_id_fkey(status, valid_until)';
   // Open orders always load in full (an old open job never drops off behind a long history); the history shows the latest,
   // and older ones a tap away (one more row tells whether there are more).
   const openAll = async () => {
@@ -87,16 +88,21 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     const step = role === 'client' && !off ? nextStep(b) : null;
     // every finished job of the client can be booked again from its card, also while it still waits for a rating or a payment
     const again = role === 'client' && b.status === 'done' && step?.label !== 'Book again' ? bookAgainHref(b) : null;
+    // The number only when somebody named it (a quote, or the pro's own price, said so); else one line on where the price
+    // comes from, while the job is open.
+    const reader = role === 'client' ? 'client' : b.pro_id === me.id ? 'pro' : 'office';
+    const price = off ? null : namedPrice(b); const noPrice = off ? '' : noPriceWords(b, reader, quoteWaits(b.quotes, today));
     return (
       <div key={b.id} className={`card bk ocard${role === 'client' ? ' has-ava' : ''}`}>
         {role === 'client' && <span className="ocard-ava" aria-hidden><Figure name={who || '?'} accent={b.pro?.accent ?? '#B57A50'} photo={b.pro?.photo_url ?? null} /></span>}
         <span style={{ minWidth: 0 }}><span className={`ostatus ${ph.tone}`} style={{ fontSize: 14 }}>{tr(ph.text)}</span><br />
           <Link href={`/orders/${b.id}`} className="ocard-link"><b>{b.quote?.title || svcName(serviceById(b.service_id ?? ''), lang) || tr('Estimate visit')}</b></Link>
           <span className="mu sm"> · {role === 'client' ? who : tr('Client')}{b.starts_at ? ` · ${slotLabel(b.starts_at, tr).join(' ')}` : ''}</span>
+          {noPrice && <><br /><span className="mu xs">{tr(noPrice)}</span></>}
           {bills.map((v: any) => { const st = clientBill(v, today, lang, tr); return <span key={v.id} className="obill sm">🧾 {tr('Bill')} <span className="num">{usd(Number(v.total))}</span> <span className={`badge ${st.tone}`}>{st.tone === 'e' ? '⚠ ' : ''}{st.text}</span></span>; })}
           {role === 'pro' && b.status === 'requested' && <><br /><span className="wait-badge xs">⏰ {tr('waiting {t}', { t: waitFor(b.created_at, tr) })}</span> <span className="mu xs">· {tr('sent only to you · free')}</span></>}</span>
-        {((b.price_estimate != null && !off) || step) && <span className="ocard-end">
-          {b.price_estimate != null && !off && <b className="num" style={{ fontSize: 22 }}>${Number(b.price_estimate).toLocaleString('en-US')}</b>}
+        {(price != null || step) && <span className="ocard-end">
+          {price != null && <span className="ocard-sum"><b className="num" style={{ fontSize: 22 }}>{usdShort(price)}</b>{priceKind(b) === 'own' && <small className="mu xs">{tr(ownPriceWords(reader, Boolean(b.company_id)))}</small>}</span>}
           {(step || again) && <span className="ocard-btns">
             {step && <Link className={`btn sm${step.label === 'Book again' ? ' ghost' : ''}`} href={step.href}>{tr(step.label)}</Link>}
             {again && <Link className="btn ghost sm" href={again}>{tr('Book again')}</Link>}</span>}

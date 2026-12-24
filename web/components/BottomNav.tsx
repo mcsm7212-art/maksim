@@ -30,7 +30,7 @@ const HUB = ['/my-home', '/friends', '/neighbors'];
 function items(kind: Kind, act: number, msgs: number): Item[] {
   if (kind === 'pro') return [['/account', 'sun', 'Today'], ['/orders', 'orders', 'Requests', act], ['/account/calendar', 'cal', 'Calendar'], ['/messages', 'chat', 'Messages', msgs], ['/account/profile', 'me', 'Profile', undefined, HUB]];
   if (kind === 'company') return [['/business', 'orders', 'Jobs', act], ['/business/board', 'cal', 'Schedule'], ['/business/team', 'team', 'Team'], ['/messages', 'chat', 'Messages', msgs], ['/business/profile', 'co', 'Company']];
-  const find: Item = ['/', 'find', 'Search', undefined, ['/search', '/pro', '/services', '/near', '/compare']];
+  const find: Item = ['/', 'find', 'Search', undefined, ['/search', '/pro', '/company', '/companies', '/services', '/near', '/compare']];
   // A guest has nothing saved, no messages and no orders yet: the tabs a first visit needs (owner's choice, 18 Dec 2026).
   if (kind === 'guest') return [find, ['/urgent', 'bolt', 'Urgent', undefined, ['/online']], ['/questions', 'ask', 'Questions'], ['/login', 'me', 'Sign in']];
   return [find, ['/my-pros', 'heart', 'Saved'], ['/messages', 'chat', 'Messages', msgs], ['/orders', 'orders', 'Orders', act], ['/account', 'me', 'Profile', undefined, HUB]];

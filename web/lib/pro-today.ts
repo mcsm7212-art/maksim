@@ -4,11 +4,14 @@ import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
 import { atPacific, pacificParts, pacificToday } from './time';
 import { overdueDays } from './invoices';
+import { priceKind, quoteWaits } from './order-price';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Waiting = { conversation_id: string; client_id: string; client_name: string | null; since: string; quiet: boolean };
 export type TodayJob = { id: string; service_id: string | null; status: string; starts_at: string | null; created_at: string; address: string | null;
-  price_estimate: number | null; title: string | null; client: string | null; eta_at: string | null;
+  title: string | null; client: string | null; eta_at: string | null;
+  /** nobody named a price for it yet (no quote accepted or waiting, no price of the pro's own): a quote is due before the work */
+  unpriced: boolean;
   /** a request: when the pro was last asked for an answer (sent, moved by the client, or its time picked) */
   asked_at?: string };
 /** A visit kept on the pro's phone for Today with no signal (lib/today-offline.ts), with the client's notes. */
@@ -41,7 +44,7 @@ export async function proToday(uid: string) {
   const since7 = new Date(Date.now() - 7 * 864e5).toISOString();
   const [{ data: open }, waiting, { data: quotes }, { data: invs }, { data: revs }, { data: done }, { data: totals }, { data: mine }, { data: kept, error: keptErr }] = await Promise.all([
     // Every open job of the pro: requests, visits, the job under way (whatever day it started).
-    sb.from('bookings').select('id, service_id, status, starts_at, created_at, address, price_estimate, eta_at, quote:quotes!bookings_quote_fk(title), client:profiles!bookings_client_id_fkey(full_name)')
+    sb.from('bookings').select('id, service_id, status, starts_at, created_at, address, price_estimate, price_usual, quote_id, eta_at, quote:quotes!bookings_quote_fk(title), quotes!quotes_booking_id_fkey(status, valid_until), client:profiles!bookings_client_id_fkey(full_name)')
       .eq('pro_id', uid).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).order('starts_at', { ascending: true, nullsFirst: false }).limit(200),
     waitingChats(),
     // Quotes the client has not answered yet (a quote past its "valid until" day can no longer be accepted).
@@ -69,7 +72,7 @@ export async function proToday(uid: string) {
       .order('starts_at', { ascending: true, nullsFirst: false }).limit(40),
   ]);
   const jobs: TodayJob[] = ((open ?? []) as any[]).map((b) => ({ id: b.id, service_id: b.service_id, status: b.status, starts_at: b.starts_at, created_at: b.created_at,
-    address: b.address, price_estimate: b.price_estimate == null ? null : Number(b.price_estimate), title: b.quote?.title ?? null, client: b.client?.full_name ?? null, eta_at: b.eta_at ?? null }));
+    address: b.address, title: b.quote?.title ?? null, client: b.client?.full_name ?? null, eta_at: b.eta_at ?? null, unpriced: !priceKind(b) && !quoteWaits(b.quotes, today) }));
   const at = (j: TodayJob) => (j.starts_at ? new Date(j.starts_at).getTime() : Infinity);
   // The job of the moment: the one under way (started or on the way), else the next confirmed visit today.
   const going = jobs.filter((j) => j.status === 'in_progress' || j.status === 'on_the_way').sort((a, b) => at(a) - at(b));
