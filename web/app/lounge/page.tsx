@@ -13,7 +13,7 @@ import { startChat } from '@/app/messages/actions';
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
 import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
-import { loungeFeed, loungeOpen } from '@/lib/community';
+import { loungeFeed, loungeOne, loungeOpen } from '@/lib/community';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { mayInvite } from '@/lib/job-invites';
 import { closedToMe } from '@/lib/social';
@@ -25,12 +25,15 @@ export const dynamic = 'force-dynamic';
 const KINDS = { talk: 'Talk shop', help: 'Need a hand', handoff: 'Passing a job', idea: 'Ideas for the site' } as const;
 const STATUS = { planned: 'Planned', done: 'Done', later: 'Later' } as const;
 
-export default async function Lounge({ searchParams }: { searchParams: Promise<{ kind?: string }> }) {
+export default async function Lounge({ searchParams }: { searchParams: Promise<{ kind?: string; id?: string }> }) {
   const me = await getMe(); const tr = await getT(); const lang = await getLang();
-  if (isLive() && !me) redirect('/login?next=/lounge');
-  const kind = (await searchParams).kind; const admin = me?.role === 'admin';
+  const { kind, id } = await searchParams;
+  if (isLive() && !me) redirect(`/login?next=${encodeURIComponent(id ? `/lounge?id=${id}` : '/lounge')}`);
+  const admin = me?.role === 'admin';
   const ok = !isLive() || me?.pro?.status === 'verified' || me?.role === 'admin';
-  const [posts, may] = ok ? await Promise.all([loungeFeed(kind, me?.id), me?.pro?.status === 'verified' ? mayInvite(me.id) : null]) : [[], null];
+  const [list, may] = ok ? await Promise.all([loungeFeed(kind, me?.id), me?.pro?.status === 'verified' ? mayInvite(me.id) : null]) : [[], null];
+  // The one a notification or a report opens (?id=): on top when it is older than the newest ones shown here.
+  const one = ok && id && !list.some((p) => p.id === id) ? await loungeOne(id, me?.id) : null; const posts = one ? [one, ...list] : list;
   const today = pacificToday(); const closed = await closedToMe([...new Set(posts.map((p) => p.proId))]);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
@@ -45,8 +48,8 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
           <div className="chips">{(Object.keys(KINDS) as (keyof typeof KINDS)[]).map((k, i) => (
             <label key={k} className="chip" style={{ cursor: 'pointer' }}><input type="radio" name="kind" value={k} defaultChecked={kind ? k === kind : i === 0} style={{ marginRight: 6 }} />{tr(KINDS[k])}</label>))}</div>
           {/* what California law says about these two, right at the choice (shown with it: .only-help, .only-handoff) */}
-          <p className="note law sm only-help" style={{ margin: 0 }}>⚖️ {tr(may === 'license' ? 'Without a contractor license you may not hire a helper (California Business and Professions Code 7048). Offer the whole job under “Passing a job”, or ask for advice under “Talk shop”.'
-            : 'For work that needs a license, a helper without one may come only as your employee, with wages through payroll, not as a subcontractor (California Business and Professions Code 7053, 7118).')}</p>
+          <p className="note law sm only-help" style={{ margin: 0 }}>⚖️ {tr(may === 'license' ? 'Without a contractor license you may do small jobs only, and with no hired helper (California Business and Professions Code 7048). Offer the whole job under “Passing a job”, or ask for advice under “Talk shop”.'
+            : 'For work that needs a license, a helper without one may come only as your employee: under your direction and for wages through payroll, not as a subcontractor (California Business and Professions Code 7053, 7118).')}</p>
           <p className="note law sm only-handoff" style={{ margin: 0 }}>⚖️ {tr('Ask your client first. A job of $1,000 or more, or one that needs a permit, may go only to a pro with a contractor license.')}</p>
           <textarea className="inp" name="body" maxLength={1500} required style={{ minHeight: 80 }} placeholder={tr('E.g. “Panel upgrade in Belmont next Tuesday, need a second electrician for half a day.”')} />
           <OpenText say="No client names or addresses here. Agree on details in private messages." />
@@ -65,6 +68,7 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
           {(Object.keys(KINDS) as (keyof typeof KINDS)[]).map((k) => <Link key={k} className="chip" aria-current={(kind === k) ? 'true' : undefined} href={`/lounge?kind=${k}`}>{tr(KINDS[k])}</Link>)}
         </div>
         <div className="list">
+          {ok && id && !posts.some((p) => p.id === id) && <p className="note sm" role="status" style={{ margin: 0 }}>{tr('This post is no longer here: it was deleted or removed.')}</p>}
           {posts.map((p) => (
             <article key={p.id} id={p.id} className="card lpost" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <span className={`kind ${p.kind}`}>{tr(KINDS[p.kind])}{p.trade ? ` · ${tr(TRADES[p.trade as Trade].name)}` : ''}{p.city ? ` · ${p.city}` : ''}{p.needOn && ` · 🗓 ${shortDay(p.needOn, lang)}`}{p.ideaStatus && <b className={`idea-st ${p.ideaStatus}`}> · {tr(STATUS[p.ideaStatus])}</b>}</span>

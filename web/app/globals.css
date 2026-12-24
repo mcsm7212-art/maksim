@@ -525,7 +525,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 :is([data-theme="light"],:is(.themed.light,[data-theme="light"] .themed)) :is(.prow[aria-current="true"],.pco b,.svc .cnt,.h2big b,.sk3 .ic,.sk3 .sample,.sk3 button[aria-expanded="true"] .r1 .num){color:color-mix(in srgb,var(--acc) 50%,#1A1714)}
 [data-theme="light"] .lic-tag.ok,:is(.themed.light,[data-theme="light"] .themed) .lic-tag.ok{color:#136B35}
 :is(.themed.light,[data-theme="light"] .themed) .tchip{color:#136B35}
-[data-theme="light"] .lpost .kind{color:#6B5E52}[data-theme="light"] .lpost .kind.help{color:#8A4B00}[data-theme="light"] .lpost .kind.handoff{color:#136B35}[data-theme="light"] .lpost .kind.idea{color:#8A5A36}
+[data-theme="light"] .lpost .kind{color:#6B5E52}[data-theme="light"] .lpost .kind.help{color:#8A4B00}[data-theme="light"] .lpost .kind.handoff{color:#136B35}[data-theme="light"] .lpost .kind.idea{color:#8A5A36}[data-theme="light"] .idea-st.planned{color:#8A4B00}
 [data-theme="light"] .yourtask{background:rgba(20,18,16,.88)}
 [data-theme="light"] .acct-menu{box-shadow:0 12px 30px rgba(60,40,20,.15)}
 [data-theme="light"] a.card:hover,[data-theme="light"] .card.pc:hover{box-shadow:0 10px 26px rgba(60,40,20,.12),0 0 0 1px rgba(192,138,98,.18)}
@@ -1268,7 +1268,7 @@ a.desk-msg:hover{border-color:var(--cu-l,#C08A62)}
 .fr-name{flex:1 1 170px;min-width:0;display:flex;flex-direction:column;gap:1px;overflow-wrap:anywhere}.fr-name .lic-tag{white-space:normal}
 .fr-row .chips{align-items:center}.fr-row .confirmstep{flex:1 1 100%}
 .fr-row:target{outline:2px solid var(--acc);outline-offset:6px}
-.fr-now{color:#3FB27F}
+.fr-now{color:var(--ok)}
 .fr-common{font-weight:600}
 .fr-find{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:8px}.fr-find input[type=search],.fr-find button:last-child{grid-column:1/-1}.fr-find select{min-width:0;font-size:14px;padding-inline:10px}.fr-find .btn{justify-content:center}
 @media (max-width:360px){.fr-find{grid-template-columns:minmax(0,1fr)}}
@@ -2578,7 +2578,7 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 .cmt,.ans,.lpost{scroll-margin-top:90px}
 .cmt:target,.ans:target,.lpost:target,.rep-card:target{outline:2px solid var(--acc);outline-offset:6px;border-radius:8px}
 /* invite a colleague to a job (/friends/invite, /friends/job/…) */
-.inv-when{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.inv-when .inp{width:100%;min-width:0}
+.inv-when{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.inv-when .inp{width:100%;min-width:0}.inv-day{padding:10px 0;font-size:15px;color:var(--ink)}
 .inv-facts{margin:0;display:flex;flex-direction:column;gap:10px}.inv-facts>div{display:grid;grid-template-columns:110px minmax(0,1fr);gap:2px 12px}
 .inv-facts dt{color:var(--mu);font-size:13px;padding-top:1px}.inv-facts dd{margin:0;overflow-wrap:anywhere}
 @media (max-width:420px){.inv-facts>div{grid-template-columns:minmax(0,1fr)}}

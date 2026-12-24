@@ -6808,9 +6808,17 @@ insert into public.post_comments (post_id, user_id, body) values ('94000000-0000
 select pg_temp.act(pg_temp.p94(2)::text);
 select pg_temp.ok(pg_temp.refused($q$insert into public.answers (question_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000b1', auth.uid(), 'Call me: (650) 555-0199')$q$, 'open text: phone%')
   and pg_temp.refused($q$insert into public.lounge_replies (post_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000a1', auth.uid(), 'Come to 500 Old County Rd')$q$, 'open text: address%')
+  and pg_temp.refused($q$insert into public.lounge_replies (post_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000a1', auth.uid(), 'Come to 7 Elm Street')$q$, 'open text: address%')
+  and pg_temp.refused($q$insert into public.lounge_replies (post_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000a1', auth.uid(), 'I am at 42 Oak Drive')$q$, 'open text: address%')
   and pg_temp.refused($q$insert into public.pro_recommendations (pro_id, colleague_id, note) values (auth.uid(), pg_temp.p94(3), 'Call 650-555-0199')$q$, 'open text: phone%'), 'and for an answer, a Lounge reply and the words with a recommendation (0094)');
 insert into public.answers (question_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000b1', auth.uid(), 'For four people take 50 gallons.');
 insert into public.lounge_replies (post_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000a1', auth.uid(), 'The supply house in San Carlos has them');
+select pg_temp.ok(pg_temp.refused($q$insert into public.lounge_posts (pro_id, kind, body, city) values (auth.uid(), 'talk', 'Hello all', 'Call 650-555-0199')$q$, 'open text: phone%'), 'nor in the town of a Lounge post (0094)');
+reset role;
+select pg_temp.ok((select link from public.notifications where user_id = pg_temp.p94(1) and body like '% replied in the Lounge.' order by id desc limit 1) = '/lounge?id=94000000-0000-0000-0000-0000000000a1#94000000-0000-0000-0000-0000000000a1', 'the note about a reply opens that very post, however old it is (0094)');
+select pg_temp.act(pg_temp.p94(7)::text);
+select pg_temp.ok(pg_temp.refused($q$insert into public.questions (user_id, title, body, city) values (auth.uid(), 'My sink leaks again', 'It drips', 'kim@example.com')$q$, 'open text: email%'), 'nor in the town of a question (0094)');
+select pg_temp.act(pg_temp.p94(2)::text);
 create temp table chat94 as select public.open_pro_chat(pg_temp.p94(1)) as id; grant select on chat94 to authenticated;
 insert into public.messages (conversation_id, sender_id, body) select id, auth.uid(), 'Call me 650-555-0199, I am at 1234 Elm St' from chat94;
 select pg_temp.ok(true, 'a private chat is left alone: two people may give each other a phone and an address (0094)');
@@ -6832,6 +6840,7 @@ select pg_temp.ok(pg_temp.refused($q$insert into public.user_reports (what, thin
   and pg_temp.refused($q$insert into public.user_reports (what, thing_id, kind) values ('post', '94000000-0000-0000-0000-000000000003', 'rude')$q$, '%row-level security%')
   and pg_temp.refused($q$insert into public.user_reports (what, thing_id, kind) values ('lounge', '94000000-0000-0000-0000-0000000000a1', 'rude')$q$, '%row-level security%')
   and pg_temp.refused($q$insert into public.user_reports (what, thing_id, kind) values ('post', 'x', 'rude')$q$, 'report: not found%')
+  and pg_temp.refused($q$insert into public.user_reports (what, thing_id, kind) select 'comment', '0' || min(id), 'rude' from public.post_comments$q$, 'report: not found%')
   and pg_temp.refused($q$insert into public.user_reports (reporter_id, what, thing_id, kind) values (pg_temp.p94(9), 'post', '94000000-0000-0000-0000-000000000002', 'rude')$q$, '%row-level security%'), 'once for a record, only what this person may read, only in their own name (0094)');
 select pg_temp.act(pg_temp.p94(1)::text);
 select pg_temp.ok(pg_temp.refused($q$insert into public.user_reports (what, thing_id, kind) values ('post', '94000000-0000-0000-0000-000000000001', 'rude')$q$, 'report: your own%') and (select count(*) from public.user_reports) = 0, 'nobody reports their own post, and the author does not see the report (0094)');
@@ -7078,6 +7087,9 @@ select pg_temp.act(pg_temp.p95(99)::text);
 select public.keep_thing('lounge', '95000000-0000-0000-0000-0000000000b1');
 select pg_temp.act(pg_temp.p95(1)::text);
 select pg_temp.ok((select count(*) from public.loose_photos(array['/closed-photo/' || pg_temp.f95(1, 'lounge')])) = 1, 'the report is closed: it may go as well (0095)');
+select pg_temp.ok(pg_temp.refused($q$insert into public.posts (pro_id, body, photos) values (auth.uid(), 'Look', array[null]::text[])$q$, '%posts_photos_whole%')
+  and pg_temp.refused($q$insert into public.lounge_posts (pro_id, kind, body, photos) values (auth.uid(), 'talk', 'Look', array[null]::text[])$q$, '%lounge_posts_photos_whole%')
+  and pg_temp.refused($q$insert into public.questions (user_id, title, body, photos) values (auth.uid(), 'Why does it drip', 'It drips all night', array[null]::text[])$q$, '%questions_photos_whole%'), 'no empty places among the photos: the page of the record could not be drawn (0095)');
 select pg_temp.act(null);
 select pg_temp.ok(pg_temp.refused($q$select public.closed_photo_visible('x')$q$, 'permission denied%') and pg_temp.refused($q$select public.loose_photos('{}')$q$, 'permission denied%'), 'a guest cannot even ask (0095)');
 reset role;
@@ -7206,7 +7218,8 @@ select pg_temp.notes97(2) as was \gset n97_
 select pg_temp.act(pg_temp.p97(1)::text);
 select public.close_job_invite((select id from t97 where k = 'd'));
 reset role;
-select pg_temp.ok((select status from public.job_invites where id = (select id from t97 where k = 'd')) = 'withdrawn' and pg_temp.notes97(2) = :n97_was, 'an invite taken back before the answer sends no note (0097)');
+select pg_temp.ok((select status from public.job_invites where id = (select id from t97 where k = 'd')) = 'withdrawn' and pg_temp.notes97(2) = :n97_was - 1 and not exists (select 1 from public.notifications where link = '/friends/job/' || (select id from t97 where k = 'd')),
+  'an invite taken back before the answer sends no note, and the unread one goes with it (0097)');
 select pg_temp.act(pg_temp.p97(2)::text);
 select pg_temp.ok(pg_temp.refused($q$select public.answer_job_invite((select id from t97 where k = 'd'), true)$q$, 'invite: already closed'), 'and can no longer be answered (0097)');
 select pg_temp.act(pg_temp.p97(1)::text);
@@ -7226,6 +7239,7 @@ select public.set_booking_status('97000000-0000-0000-0000-0000000000b1', 'confir
 select pg_temp.act(pg_temp.p97(2)::text);
 select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(3), pg_temp.slot(7, 10), 2, 'San Mateo', 'Help with a heater', '$120', '', '', '97000000-0000-0000-0000-0000000000b1')$q$, 'invite: pick a confirmed visit'), 'nor for another pro''s visit (0097)');
 select pg_temp.act(pg_temp.p97(1)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(3), pg_temp.slot(8, 11), 3, 'San Mateo', 'Help with a heater', '$120', '', '', '97000000-0000-0000-0000-0000000000b1')$q$, 'invite: the day of the visit'), 'help for a visit is for its day: the client is told that day (0097)');
 insert into t97 select 'v', public.invite_to_job(pg_temp.p97(3), pg_temp.slot(7, 11), 3, 'San Mateo', 'Help with a heater', '$120', 'ignored', '', '97000000-0000-0000-0000-0000000000b1');
 select pg_temp.act(pg_temp.p97(3)::text);
 select pg_temp.ok(not exists (select 1 from public.invite_place((select id from t97 where k = 'v'))) and not exists (select 1 from public.bookings), 'the helper sees neither the address nor the visit (0097)');
@@ -7233,7 +7247,11 @@ select public.answer_job_invite((select id from t97 where k = 'v'), true);
 select pg_temp.ok((select address from public.invite_place((select id from t97 where k = 'v'))) = '77 Visit Ave, San Mateo, CA 94401', 'after "Yes" the address of the visit (0097)');
 reset role;
 select pg_temp.ok(pg_temp.last97(8) = 'Invite Pro1 will bring a helper to your visit on ' || public.pacific_stamp(pg_temp.slot(7, 10)) || ': Invite Pro3. /orders/97000000-0000-0000-0000-0000000000b1', 'the client hears who comes along (0097)');
-select pg_temp.ok((select count(*) from public.pro_busy where invite_id = (select id from t97 where k = 'v')) = 1 and pg_temp.busy97(pg_temp.p97(3), pg_temp.slot(7, 12)), 'the helper''s hours are taken; the pro''s are, by the visit itself (0097)');
+select pg_temp.ok((select string_agg(right(pro_id::text, 1) || ' ' || to_char(starts_at at time zone 'America/Los_Angeles', 'HH24') || '-' || to_char(ends_at at time zone 'America/Los_Angeles', 'HH24'), ', ' order by pro_id) from public.pro_busy where invite_id = (select id from t97 where k = 'v')) = '1 12-14, 3 11-14',
+  'the helper''s hours are taken; the pro''s are, by the visit until 12 and by the invite after it (0097)');
+select pg_temp.ok((select hours from public.calendar_feed('tok97-aaaaaaaaaaaaaaaaaaaaaaaa') where kind = 'visit' and starts_at = pg_temp.slot(7, 10)) = 4, 'on the pro''s phone the visit is as long as the two agreed (0097)');
+select pg_temp.act(pg_temp.p97(9)::text);
+select pg_temp.ok(pg_temp.refused($q$insert into public.bookings (client_id, pro_id, service_id, starts_at, address, status) values (auth.uid(), pg_temp.p97(1), 'water-heater-repair', pg_temp.slot(7, 12), '5 Late St, San Mateo, CA 94401', 'requested')$q$, 'visit time: that time was just taken'), 'nobody books the pro while they work with the helper (0097)');
 select pg_temp.act(pg_temp.p97(8)::text);
 select pg_temp.ok((select pro_id from public.visit_helpers('97000000-0000-0000-0000-0000000000b1')) = pg_temp.p97(3) and not exists (select 1 from public.job_invites), 'the client sees who comes, not what is paid (0097)');
 select pg_temp.act(pg_temp.p97(9)::text);
@@ -7249,6 +7267,49 @@ select pg_temp.ok((select status || '|' || moved || '|' || (starts_at = pg_temp.
 select pg_temp.act(pg_temp.p97(3)::text);
 select pg_temp.ok(pg_temp.refused($q$select public.answer_job_invite((select id from t97 where k = 'v'), true, '', pg_temp.slot(7, 11))$q$, 'invite: changed'), 'a "Yes" from a page with the old time does not count (0097)');
 select public.answer_job_invite((select id from t97 where k = 'v'), true, '', pg_temp.slot(8, 13));
+select pg_temp.ok((select status from public.job_invites where id = (select id from t97 where k = 'v')) = 'yes', 'the new time is agreed also while the visit waits for its pro (0097)');
+-- the help ended before the visit was moved: it was not, so the "Yes" of that day does not stand for the new one
+reset role;
+set session_replication_role = replica;
+update public.bookings set starts_at = now() - interval '5 hours', status = 'confirmed' where id = '97000000-0000-0000-0000-0000000000b1';
+update public.job_invites set starts_at = now() - interval '4 hours', hours = 2 where id = (select id from t97 where k = 'v');
+set session_replication_role = origin;
+select pg_temp.act(pg_temp.p97(8)::text);
+select public.reschedule_booking('97000000-0000-0000-0000-0000000000b1', pg_temp.slot(8, 12));
+reset role;
+select pg_temp.ok((select status || '|' || moved || '|' || (starts_at > now() + interval '1 day') from public.job_invites where id = (select id from t97 where k = 'v')) = 'asked|true|true', 'a visit moved after the hours of the help: the helper is asked about the new time (0097)');
+-- the helper cannot come after all: the client, who was told about them, hears it
+set session_replication_role = replica;
+update public.job_invites set starts_at = pg_temp.slot(8, 13), hours = 3, status = 'yes' where id = (select id from t97 where k = 'v');
+update public.bookings set status = 'confirmed' where id = '97000000-0000-0000-0000-0000000000b1';
+set session_replication_role = origin;
+select pg_temp.act(pg_temp.p97(3)::text); select public.close_job_invite((select id from t97 where k = 'v'));
+reset role;
+select pg_temp.ok(pg_temp.last97(8) = 'Invite Pro1 will come to your visit on ' || public.pacific_stamp(pg_temp.slot(8, 12)) || ' without Invite Pro3. /orders/97000000-0000-0000-0000-0000000000b1', 'the client hears that the helper does not come (0097)');
+-- the license ended between the question and the answer; the visit is over before the answer
+select pg_temp.act(pg_temp.p97(1)::text);
+insert into t97 select 'w', public.invite_to_job(pg_temp.p97(3), pg_temp.slot(8, 12), 6, 'San Mateo', 'Help with a heater', '$120', '', '', '97000000-0000-0000-0000-0000000000b1');
+insert into t97 select 'z', public.invite_to_job(pg_temp.p97(4), pg_temp.slot(8, 12), 6, 'San Mateo', 'Help with a heater', '$120', '', '', '97000000-0000-0000-0000-0000000000b1');
+reset role; set session_replication_role = replica; update public.pros set license_status = 'expired' where id = pg_temp.p97(1); set session_replication_role = origin;
+select pg_temp.act(pg_temp.p97(3)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.answer_job_invite((select id from t97 where k = 'w'), true)$q$, 'invite: no longer open'), 'nobody is hired by a pro whose license ended (0097)');
+reset role; set session_replication_role = replica; update public.pros set license_status = 'verified' where id = pg_temp.p97(1); set session_replication_role = origin;
+select pg_temp.act(pg_temp.p97(3)::text); select public.answer_job_invite((select id from t97 where k = 'w'), true);
+select pg_temp.act(pg_temp.p97(1)::text);
+select pg_temp.ok(pg_temp.busy97(pg_temp.p97(3), pg_temp.slot(8, 16)) and pg_temp.busy97(pg_temp.p97(1), pg_temp.slot(8, 16)), '(both are taken until the evening) (0097)');
+reset role;
+update public.bookings set status = 'done' where id = '97000000-0000-0000-0000-0000000000b1';
+select pg_temp.ok((select status from public.job_invites where id = (select id from t97 where k = 'z')) = 'withdrawn' and (select status from public.job_invites where id = (select id from t97 where k = 'w')) = 'yes'
+  and not pg_temp.busy97(pg_temp.p97(3), pg_temp.slot(8, 16)) and not pg_temp.busy97(pg_temp.p97(1), pg_temp.slot(8, 16)), 'the visit is done: nobody is asked any more, and the rest of the day is free for both (0097)');
+set session_replication_role = replica;
+update public.bookings set status = 'confirmed' where id = '97000000-0000-0000-0000-0000000000b1';
+update public.job_invites set starts_at = pg_temp.slot(8, 13), hours = 3, status = 'yes', closed_at = null, closed_by = null where id = (select id from t97 where k = 'v');
+update public.job_invites set status = 'withdrawn' where id = (select id from t97 where k = 'w');
+-- my own visit (from before I had a company) goes under my own license, not under the one of the company I run
+insert into public.bookings (id, client_id, pro_id, service_id, starts_at, address, status) values ('97000000-0000-0000-0000-0000000000b2', pg_temp.p97(8), pg_temp.p97(6), 'water-heater-repair', pg_temp.slot(9, 10), '78 Visit Ave, San Mateo, CA 94401', 'confirmed');
+set session_replication_role = origin;
+select pg_temp.act(pg_temp.p97(6)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.invite_to_job(pg_temp.p97(3), pg_temp.slot(9, 10), 2, 'San Mateo', 'Help with a heater', '$120', '', '', '97000000-0000-0000-0000-0000000000b2')$q$, 'invite: license'), 'the license of my company does not cover my own visit (0097)');
 -- the visit is cancelled: the help is off
 select pg_temp.act(pg_temp.p97(8)::text);
 select public.set_booking_status('97000000-0000-0000-0000-0000000000b1', 'cancelled');

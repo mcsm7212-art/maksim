@@ -105,6 +105,10 @@ begin
     -- my own visit, already confirmed; the visits of a company are its office's to staff
     select * into b from public.bookings where id = visit and pro_id = me and company_id is null for share;
     if b.id is null or b.status not in ('confirmed', 'on_the_way', 'in_progress') or b.starts_at is null then raise exception 'invite: pick a confirmed visit'; end if;
+    -- my personal visit goes under my own license: the one of a company I run does not cover it
+    if public.job_license_no(me, b) is null then raise exception 'invite: license'; end if;
+    -- the client hears who comes on the day of the visit: help for it is for that day
+    if (starts at time zone 'America/Los_Angeles')::date <> (b.starts_at at time zone 'America/Los_Angeles')::date then raise exception 'invite: the day of the visit'; end if;
     addr := '';
   elsif char_length(addr) not between 5 and 200 then raise exception 'invite: address';
   end if;
@@ -130,22 +134,25 @@ create or replace function public.answer_job_invite(i uuid, yes boolean, words t
 language plpgsql security definer set search_path = public as $$
 declare v public.job_invites; b public.bookings; me uuid := auth.uid();
 begin
+  -- the visit is held first, then the invite: a visit that is being moved takes them in this order too
+  select * into b from public.bookings where id = (select x.booking_id from public.job_invites x where x.id = i and x.to_id = me) for share;
   select * into v from public.job_invites where id = i and to_id = me for update;
   if v.id is null then raise exception 'invite: not found'; end if;
   if v.status <> 'asked' then raise exception 'invite: already %', case when v.status in ('withdrawn', 'cancelled') then 'closed' else 'answered' end; end if;
   if seen is not null and seen <> v.starts_at then raise exception 'invite: changed'; end if;
   if v.starts_at <= now() then raise exception 'invite: too late'; end if;
   if yes and (not public.is_verified_pro(me) or not public.is_verified_pro(v.from_id)) then raise exception 'invite: only checked pros'; end if;
+  -- the inviter's license ended meanwhile, or the visit is over (one that just moved may still wait for its pro's "Confirm")
+  if yes and (not public.may_hire(v.from_id) or (v.booking_id is not null and (b.id is null or b.status in ('cancelled', 'done') or public.job_license_no(v.from_id, b) is null))) then
+    raise exception 'invite: no longer open';
+  end if;
   update public.job_invites set status = case when yes then 'yes' else 'no' end, answer_note = left(btrim(coalesce(words, '')), 300), answered_at = now() where id = i;
   perform public.notify(v.from_id, public.public_name(me) || case when yes then ' will come to the job on ' else ' cannot come to the job on ' end
     || public.pacific_stamp(v.starts_at) || '.', '/friends/job/' || i);
   -- a second person comes to the client's home: the client hears who, before the day
-  if yes and v.booking_id is not null then
-    select * into b from public.bookings where id = v.booking_id;
-    if b.starts_at is not null then
-      perform public.notify(b.client_id, public.public_name(v.from_id) || ' will bring a helper to your visit on ' || public.pacific_stamp(b.starts_at)
-        || ': ' || public.public_name(me) || '.', '/orders/' || b.id);
-    end if;
+  if yes and b.starts_at is not null then
+    perform public.notify(b.client_id, public.public_name(v.from_id) || ' will bring a helper to your visit on ' || public.pacific_stamp(b.starts_at)
+      || ': ' || public.public_name(me) || '.', '/orders/' || b.id);
   end if;
 end;
 $$;
@@ -156,11 +163,19 @@ language plpgsql security definer set search_path = public as $$
 begin
   update public.job_invites set status = case when v.status = 'yes' then 'cancelled' when who = v.to_id then 'no' else 'withdrawn' end,
          closed_at = now(), closed_by = who, close_note = left(btrim(coalesce(words, '')), 300) where id = v.id;
+  -- the note that still waits (after the quiet hours it would go out by email) speaks of a job that is not there any more
+  delete from public.notifications where user_id in (v.to_id, v.from_id) and link = '/friends/job/' || v.id and read_at is null;
   if who is not distinct from v.to_id then
     perform public.notify(v.from_id, public.public_name(v.to_id) || ' cannot come to the job on ' || public.pacific_stamp(v.starts_at)
       || case when v.status = 'yes' then ' after all.' else '.' end, '/friends/job/' || v.id);
   elsif v.status = 'yes' then
     perform public.notify(v.to_id, public.public_name(v.from_id) || ' called off the job on ' || public.pacific_stamp(v.starts_at) || '.', '/friends/job/' || v.id);
+  end if;
+  -- the client of a visit was told that a second person comes: now they hear that this one does not
+  if v.status = 'yes' and v.booking_id is not null and public.is_verified_pro(v.from_id) then
+    perform public.notify(b.client_id, public.public_name(v.from_id) || ' will come to your visit on ' || public.pacific_stamp(b.starts_at) || ' without '
+        || public.public_name(v.to_id) || '.', '/orders/' || b.id)
+      from public.bookings b where b.id = v.booking_id and b.pro_id = v.from_id and b.starts_at > now() and b.status in ('confirmed', 'on_the_way', 'in_progress');
   end if;
 end;
 $$;
@@ -185,15 +200,19 @@ grant execute on function public.invite_to_job(uuid, timestamptz, int, text, tex
 
 -- 2. The invite follows the visit, a block and a stopped profile -------------------------------------------------------
 
--- The visit moved: the help moves by as much and is asked about again. Cancelled, or given to another pro: the help is off.
+-- The visit moved: the help moves by as much and is asked about again, also when its own hours were over by then (the
+-- visit did not take place). Cancelled, or given to another pro: the help is off. Done: an invite without an answer is
+-- taken back, and the rest of the time is free again for both.
 create or replace function public.invites_follow_visit() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare v public.job_invites; t timestamptz;
 begin
   for v in select * from public.job_invites where booking_id = new.id and status in ('asked', 'yes')
-             and starts_at + make_interval(hours => hours) > now() order by id for update loop
+             and (starts_at + make_interval(hours => hours) > now() or new.starts_at is distinct from old.starts_at) order by id for update loop
     if new.status = 'cancelled' or new.pro_id is distinct from v.from_id or new.starts_at is null then
       perform public.close_invite(v, null, '');
+    elsif new.status = 'done' then
+      if v.status = 'asked' then perform public.close_invite(v, null, ''); else delete from public.pro_busy where invite_id = v.id; end if;
     elsif new.starts_at is distinct from old.starts_at and old.starts_at is not null then
       t := v.starts_at + (new.starts_at - old.starts_at);
       update public.job_invites set starts_at = t, status = 'asked', moved = true, answered_at = null, answer_note = '' where id = v.id;
@@ -254,13 +273,16 @@ create policy pro_busy_write on public.pro_busy for all using (pro_id = auth.uid
 
 create or replace function public.invite_takes_time() returns trigger
 language plpgsql security definer set search_path = public as $$
+declare whole tstzrange := tstzrange(new.starts_at, new.starts_at + make_interval(hours => new.hours)); visit timestamptz;
 begin
   delete from public.pro_busy where invite_id = new.id;
   if new.status = 'yes' then
-    -- the inviter's own visit on the site already takes their time
+    insert into public.pro_busy (pro_id, starts_at, ends_at, invite_id) values (new.to_id, lower(whole), upper(whole), new.id);
+    -- the inviter's own visit on the site takes its two hours already: the rest of the agreed time is added
+    if new.booking_id is not null then select b.starts_at into visit from public.bookings b where b.id = new.booking_id; end if;
     insert into public.pro_busy (pro_id, starts_at, ends_at, invite_id)
-      select x, new.starts_at, new.starts_at + make_interval(hours => new.hours), new.id
-        from unnest(case when new.booking_id is null then array[new.to_id, new.from_id] else array[new.to_id] end) x;
+      select new.from_id, lower(r), upper(r), new.id
+        from unnest(tstzmultirange(whole) - case when visit is null then '{}'::tstzmultirange else tstzmultirange(public.visit_range(visit)) end) r;
   end if;
   return null;
 end;
@@ -298,7 +320,10 @@ drop function if exists public.calendar_feed(text);
 create function public.calendar_feed(token text)
 returns table (id uuid, starts_at timestamptz, status text, service_id text, address text, notes text, client_name text, updated timestamptz, hours int, kind text)
 language sql stable security definer set search_path = public as $$
-  select b.id, b.starts_at, b.status, b.service_id, b.address, b.notes, p.full_name, b.created_at, 2, 'visit'
+  -- a visit is two hours long; with a helper, as long as the two agreed
+  select b.id, b.starts_at, b.status, b.service_id, b.address, b.notes, p.full_name, b.created_at,
+         greatest(2, (select ceil(extract(epoch from max(v.starts_at + make_interval(hours => v.hours)) - b.starts_at) / 3600)::int
+                        from public.job_invites v where v.booking_id = b.id and v.from_id = b.pro_id and v.status = 'yes')), 'visit'
   from public.pro_private pp
   join public.bookings b on b.pro_id = pp.pro_id
   left join public.profiles p on p.id = b.client_id

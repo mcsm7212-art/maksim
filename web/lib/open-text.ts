@@ -33,14 +33,22 @@ export const EMAIL_RULE = String.raw`[a-z0-9._%+-]+@[a-z0-9-]+([.][a-z0-9-]+)*[.
 const NOT_NAME = '(a|an|the|on|in|at|to|by|of|off|or|and|for|from|with|near|my|our|your|his|her|their|this|that|these|those|each|every|either|both|no|any|some|all|same|other|another|half|is|are|was|were|has|had|have|it|its|so|if|but|not|out|up|down|over|under|around|along|across|through|then|than|per|about|between|exit|corner|am|pm|years?|yrs?|months?|weeks?|days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|miles?|mi|feet|foot|ft|inch|inches|yards?|yds?|meters?|sq|square|amps?|volts?|watts?|kw|kwh|hp|rpm|cfm|gpm|gallons?|gal|psi|gauge|ga|btu|degrees?|percent|dollars?|bucks|cash|cars?|wheels?|story|stories|bedrooms?|bathrooms?|baths?|units?|homes?|houses?|people|pros?|jobs?|times?|pieces?|pcs|packs?|lbs?|pounds?|tons?|models?|motors?|doors?|garage|panels?|breakers?|circuits?|outlets?|switch|switches|lights?|pipes?|copper|wires?|pumps?|tanks?|heaters?|valves?|screws?|bolts?|nails?|tiles?|sheets?|belts?|openers?)';
 const NAME = String.raw`((?!${NOT_NAME}([^a-z]|$))[a-z][a-z'’.]*|\d{1,3}(st|nd|rd|th))`;
 const HOUSE = String.raw`(^|[^0-9a-z$#.,])`;
+// a number of one or two digits is a house only with a plain name after it: "a 2 way street", "14 mm hex drive", "2 leaks", "3/4
+// brass street elbow" (a fitting) are not one
+const SHORT_NAME = String.raw`((?!(${NOT_NAME}|mm|cm|v|w|st|nd|rd|th|way|lane|phase|speed|pole|prong|gang|star|hex|torx|impact|belt|chain|gear|disk|disc|hard|test)([^a-z]|$))([a-z][a-z'’.]*[a-rt-z'’.]|[a-z])|\d{1,3}(st|nd|rd|th))`;
+const FITTING = 'elbows?|ells?|tees?|fittings?|90s?|45s?';
 const AFTER = String.raw`([\s-]+[0-9/]{1,4}|[a-z])?\s+`; // "1234 1/2 ", "1234B "
 export const ADDRESS_RULES: readonly string[] = [
   // 1234 Elm St, 22 5th Avenue, 500 Old County Rd (but "20 old street lights")
-  String.raw`${HOUSE}\d{2,5}${AFTER}(${NAME}\s+){1,4}(street(?!\s+(trees?|lights?|lamps?|parking|level|signs?|side|sweeping|cleaning))|st|avenue|ave|boulevard|blvd|rd|ln|parkway|pkwy|hwy|cir)([^a-z0-9]|$)`,
+  String.raw`${HOUSE}\d{2,5}${AFTER}(${NAME}\s+){1,4}(street(?!\s+(trees?|lights?|lamps?|parking|level|signs?|side|sweeping|cleaning|${FITTING}))|st|avenue|ave|boulevard|blvd|rd|ln|parkway|pkwy|hwy|cir)([^a-z0-9]|$)`,
   // the endings that are ordinary words need a longer number: 1234 Arroyo Way, 815 Hamilton Court (but "1500 paid way too much")
   String.raw`${HOUSE}\d{3,5}${AFTER}(${NAME}\s+){1,3}(road|lane|drive|dr|court|ct|circle|terrace|way|place|pl|highway|loop|plaza|alley)(?!\s+(too|more|less|better|worse|over|under|down|back|of|belts?|shafts?|motors?|size|sockets?|bits?|wheels?|there|time|work|repairs?|trees?|lights?|signs?|parking))([^a-z0-9]|$)`,
   // Bay Area streets with no ending: 1200 El Camino Real, 500 Broadway, 3000 Alameda de las Pulgas
   String.raw`${HOUSE}\d{2,5}${AFTER}((n|s|e|w|north|south|east|west)[.]?\s+)?(el\s+camino|alameda\s+de|broadway|embarcadero|(calle|avenida|paseo|camino)\s+[a-z]{3,})([^a-z0-9]|$)`,
+  // 7 Elm Street, 5 5th Ave
+  String.raw`(^|[^0-9a-z$#.,/-])[1-9][a-z]?\s+(${SHORT_NAME}\s+){1,2}(street(?!\s+(trees?|lights?|lamps?|parking|power|level|signs?|side|sweeping|cleaning|${FITTING}))|st|avenue|ave|boulevard|blvd|rd|ln)([^a-z0-9]|$)`,
+  // 42 Oak Drive, 15 Hamilton Court
+  String.raw`${HOUSE}\d\d${AFTER}(${SHORT_NAME}\s+){1,2}(road|lane|drive|dr|court|ct|circle|terrace)(?!\s+(too|more|less|better|worse|over|under|down|back|of|belts?|shafts?|motors?|size|sockets?|bits?|wheels?|there|time|work|repairs?|trees?|lights?|signs?|parking|trips?|tests?))([^a-z0-9]|$)`,
 ];
 
 /** Spaces of other widths become plain ones, invisible letters go: the same line stands in the database. */

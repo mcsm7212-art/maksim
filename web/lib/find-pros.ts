@@ -34,6 +34,15 @@ const sameTrade = (typed: string, names: string[]) => {
   const w = fold(typed).split(/[^\p{L}]+/u).filter((x) => x.length >= 4).map((x) => x.slice(0, Math.max(4, Math.min(5, x.length - 3))));
   return w.length > 0 && names.some((n) => fold(n).split(/[^\p{L}]+/u).some((x) => w.some((a) => x.startsWith(a))));
 };
+/** Every checked pro but me: the database gives 1000 rows at a time. */
+const everyone = async (sb: Awaited<ReturnType<typeof supabaseServer>>, uid: string) => {
+  const out: any[] = [];
+  for (let i = 0; i < 20; i++) {
+    const { data } = await sb.from('pros').select(COLS).eq('status', 'verified').eq('is_demo', false).neq('id', uid).order('display_name').order('id').range(i * 1000, i * 1000 + 999);
+    out.push(...(data ?? [])); if ((data?.length ?? 0) < 1000) break;
+  }
+  return out;
+};
 const point = (name: string | null): Place | null => { const c = name ? CITIES.find((x) => x.name === name) : null; return c ? { lat: c.lat, lng: c.lon, name: c.name } : placeOf(name); };
 
 /**
@@ -43,11 +52,11 @@ const point = (name: string | null): Place | null => { const c = name ? CITIES.f
  */
 export async function findPros({ uid, q, skip, others, tr }: { uid: string; q: ProQuery; skip: Set<string>; others: boolean; tr: T }): Promise<ProSearch> {
   const sb = await supabaseServer();
-  const [{ data }, { data: mine }] = await Promise.all([
-    sb.from('pros').select(COLS).eq('status', 'verified').eq('is_demo', false).neq('id', uid).order('display_name').limit(1000),
+  const [rows, { data: mine }] = await Promise.all([
+    everyone(sb, uid),
     sb.from('pros').select(COLS).eq('id', uid).maybeSingle(),
   ]);
-  const all = ((data ?? []) as any[]).map((p) => ({ p, at: placeOfRow(p) }));
+  const all = rows.map((p) => ({ p, at: placeOfRow(p) }));
   const own = [...new Set(all.filter((r) => r.p.trade === 'other' && r.p.custom_trade).map((r) => r.p.custom_trade as string))].sort((a, b) => a.localeCompare(b)).slice(0, 40);
   const me = mine ? proPoint(placeOfRow(mine)) : null;
 

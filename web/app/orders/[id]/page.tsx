@@ -4,6 +4,7 @@ import Disclaimer from '@/components/Disclaimer';
 import { notFound, redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import CancelOrder from '@/components/CancelOrder';
+import DropKept from '@/components/DropKept';
 import QuoteCard from '@/components/QuoteCard';
 import NextSteps from '@/components/NextSteps';
 import QuickReview, { SkillSelects, StarRadios } from '@/components/QuickReview';
@@ -184,6 +185,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/orders">{tr('Orders')}</Link></div>
+      {o.status === 'cancelled' && role === 'pro' && <DropKept id={id} />}
       {sent && o.status === 'assigning' && <NextSteps tr={tr} now={1} steps={['Request sent', 'The office picks a technician', 'The technician comes; the price is in the quote before work']} />}
       {sent && o.status === 'requested' && <NextSteps tr={tr} now={1} steps={['Request sent', 'The pro confirms the time', 'The pro comes; the price is in the quote before work']} />}
       {sent && ['requested', 'assigning'].includes(o.status) && <div className="note" style={{ marginBottom: 12 }}>✓ {tr(o.status === 'assigning' ? 'Request sent. The office picks a technician; you will see who is coming here.' : 'Request sent. This is not a confirmed visit yet: the pro confirms the time and you get a notification.')}</div>}

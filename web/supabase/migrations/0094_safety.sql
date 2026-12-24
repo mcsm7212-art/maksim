@@ -50,9 +50,11 @@ begin
     or s ~ $r$(^|[^a-zа-я])(call|text|txt|phone|tel|cell|mobile|whatsapp|llama|llame|llámame|llamame|teléfono|telefono|celular|звони|звоните|позвони|позвоните|тел|телефон)[^0-9\n]{0,15}[2-9]\d\d[\s.–—-]\d{4}(?![0-9])$r$
     or s ~ $r$wa[.]me/[0-9]$r$ then return 'phone'; end if;
   if a ~ $r$[a-z0-9._%+-]+@[a-z0-9-]+([.][a-z0-9-]+)*[.][a-z]{2,}$r$ then return 'email'; end if;
-  if s ~ $r$(^|[^0-9a-z$#.,])\d{2,5}([\s-]+[0-9/]{1,4}|[a-z])?\s+(((?!(a|an|the|on|in|at|to|by|of|off|or|and|for|from|with|near|my|our|your|his|her|their|this|that|these|those|each|every|either|both|no|any|some|all|same|other|another|half|is|are|was|were|has|had|have|it|its|so|if|but|not|out|up|down|over|under|around|along|across|through|then|than|per|about|between|exit|corner|am|pm|years?|yrs?|months?|weeks?|days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|miles?|mi|feet|foot|ft|inch|inches|yards?|yds?|meters?|sq|square|amps?|volts?|watts?|kw|kwh|hp|rpm|cfm|gpm|gallons?|gal|psi|gauge|ga|btu|degrees?|percent|dollars?|bucks|cash|cars?|wheels?|story|stories|bedrooms?|bathrooms?|baths?|units?|homes?|houses?|people|pros?|jobs?|times?|pieces?|pcs|packs?|lbs?|pounds?|tons?|models?|motors?|doors?|garage|panels?|breakers?|circuits?|outlets?|switch|switches|lights?|pipes?|copper|wires?|pumps?|tanks?|heaters?|valves?|screws?|bolts?|nails?|tiles?|sheets?|belts?|openers?)([^a-z]|$))[a-z][a-z'’.]*|\d{1,3}(st|nd|rd|th))\s+){1,4}(street(?!\s+(trees?|lights?|lamps?|parking|level|signs?|side|sweeping|cleaning))|st|avenue|ave|boulevard|blvd|rd|ln|parkway|pkwy|hwy|cir)([^a-z0-9]|$)$r$
+  if s ~ $r$(^|[^0-9a-z$#.,])\d{2,5}([\s-]+[0-9/]{1,4}|[a-z])?\s+(((?!(a|an|the|on|in|at|to|by|of|off|or|and|for|from|with|near|my|our|your|his|her|their|this|that|these|those|each|every|either|both|no|any|some|all|same|other|another|half|is|are|was|were|has|had|have|it|its|so|if|but|not|out|up|down|over|under|around|along|across|through|then|than|per|about|between|exit|corner|am|pm|years?|yrs?|months?|weeks?|days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|miles?|mi|feet|foot|ft|inch|inches|yards?|yds?|meters?|sq|square|amps?|volts?|watts?|kw|kwh|hp|rpm|cfm|gpm|gallons?|gal|psi|gauge|ga|btu|degrees?|percent|dollars?|bucks|cash|cars?|wheels?|story|stories|bedrooms?|bathrooms?|baths?|units?|homes?|houses?|people|pros?|jobs?|times?|pieces?|pcs|packs?|lbs?|pounds?|tons?|models?|motors?|doors?|garage|panels?|breakers?|circuits?|outlets?|switch|switches|lights?|pipes?|copper|wires?|pumps?|tanks?|heaters?|valves?|screws?|bolts?|nails?|tiles?|sheets?|belts?|openers?)([^a-z]|$))[a-z][a-z'’.]*|\d{1,3}(st|nd|rd|th))\s+){1,4}(street(?!\s+(trees?|lights?|lamps?|parking|level|signs?|side|sweeping|cleaning|elbows?|ells?|tees?|fittings?|90s?|45s?))|st|avenue|ave|boulevard|blvd|rd|ln|parkway|pkwy|hwy|cir)([^a-z0-9]|$)$r$
     or s ~ $r$(^|[^0-9a-z$#.,])\d{3,5}([\s-]+[0-9/]{1,4}|[a-z])?\s+(((?!(a|an|the|on|in|at|to|by|of|off|or|and|for|from|with|near|my|our|your|his|her|their|this|that|these|those|each|every|either|both|no|any|some|all|same|other|another|half|is|are|was|were|has|had|have|it|its|so|if|but|not|out|up|down|over|under|around|along|across|through|then|than|per|about|between|exit|corner|am|pm|years?|yrs?|months?|weeks?|days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|miles?|mi|feet|foot|ft|inch|inches|yards?|yds?|meters?|sq|square|amps?|volts?|watts?|kw|kwh|hp|rpm|cfm|gpm|gallons?|gal|psi|gauge|ga|btu|degrees?|percent|dollars?|bucks|cash|cars?|wheels?|story|stories|bedrooms?|bathrooms?|baths?|units?|homes?|houses?|people|pros?|jobs?|times?|pieces?|pcs|packs?|lbs?|pounds?|tons?|models?|motors?|doors?|garage|panels?|breakers?|circuits?|outlets?|switch|switches|lights?|pipes?|copper|wires?|pumps?|tanks?|heaters?|valves?|screws?|bolts?|nails?|tiles?|sheets?|belts?|openers?)([^a-z]|$))[a-z][a-z'’.]*|\d{1,3}(st|nd|rd|th))\s+){1,3}(road|lane|drive|dr|court|ct|circle|terrace|way|place|pl|highway|loop|plaza|alley)(?!\s+(too|more|less|better|worse|over|under|down|back|of|belts?|shafts?|motors?|size|sockets?|bits?|wheels?|there|time|work|repairs?|trees?|lights?|signs?|parking))([^a-z0-9]|$)$r$
-    or s ~ $r$(^|[^0-9a-z$#.,])\d{2,5}([\s-]+[0-9/]{1,4}|[a-z])?\s+((n|s|e|w|north|south|east|west)[.]?\s+)?(el\s+camino|alameda\s+de|broadway|embarcadero|(calle|avenida|paseo|camino)\s+[a-z]{3,})([^a-z0-9]|$)$r$ then return 'address'; end if;
+    or s ~ $r$(^|[^0-9a-z$#.,])\d{2,5}([\s-]+[0-9/]{1,4}|[a-z])?\s+((n|s|e|w|north|south|east|west)[.]?\s+)?(el\s+camino|alameda\s+de|broadway|embarcadero|(calle|avenida|paseo|camino)\s+[a-z]{3,})([^a-z0-9]|$)$r$
+    or s ~ $r$(^|[^0-9a-z$#.,/-])[1-9][a-z]?\s+(((?!((a|an|the|on|in|at|to|by|of|off|or|and|for|from|with|near|my|our|your|his|her|their|this|that|these|those|each|every|either|both|no|any|some|all|same|other|another|half|is|are|was|were|has|had|have|it|its|so|if|but|not|out|up|down|over|under|around|along|across|through|then|than|per|about|between|exit|corner|am|pm|years?|yrs?|months?|weeks?|days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|miles?|mi|feet|foot|ft|inch|inches|yards?|yds?|meters?|sq|square|amps?|volts?|watts?|kw|kwh|hp|rpm|cfm|gpm|gallons?|gal|psi|gauge|ga|btu|degrees?|percent|dollars?|bucks|cash|cars?|wheels?|story|stories|bedrooms?|bathrooms?|baths?|units?|homes?|houses?|people|pros?|jobs?|times?|pieces?|pcs|packs?|lbs?|pounds?|tons?|models?|motors?|doors?|garage|panels?|breakers?|circuits?|outlets?|switch|switches|lights?|pipes?|copper|wires?|pumps?|tanks?|heaters?|valves?|screws?|bolts?|nails?|tiles?|sheets?|belts?|openers?)|mm|cm|v|w|st|nd|rd|th|way|lane|phase|speed|pole|prong|gang|star|hex|torx|impact|belt|chain|gear|disk|disc|hard|test)([^a-z]|$))([a-z][a-z'’.]*[a-rt-z'’.]|[a-z])|\d{1,3}(st|nd|rd|th))\s+){1,2}(street(?!\s+(trees?|lights?|lamps?|parking|power|level|signs?|side|sweeping|cleaning|elbows?|ells?|tees?|fittings?|90s?|45s?))|st|avenue|ave|boulevard|blvd|rd|ln)([^a-z0-9]|$)$r$
+    or s ~ $r$(^|[^0-9a-z$#.,])\d\d([\s-]+[0-9/]{1,4}|[a-z])?\s+(((?!((a|an|the|on|in|at|to|by|of|off|or|and|for|from|with|near|my|our|your|his|her|their|this|that|these|those|each|every|either|both|no|any|some|all|same|other|another|half|is|are|was|were|has|had|have|it|its|so|if|but|not|out|up|down|over|under|around|along|across|through|then|than|per|about|between|exit|corner|am|pm|years?|yrs?|months?|weeks?|days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|miles?|mi|feet|foot|ft|inch|inches|yards?|yds?|meters?|sq|square|amps?|volts?|watts?|kw|kwh|hp|rpm|cfm|gpm|gallons?|gal|psi|gauge|ga|btu|degrees?|percent|dollars?|bucks|cash|cars?|wheels?|story|stories|bedrooms?|bathrooms?|baths?|units?|homes?|houses?|people|pros?|jobs?|times?|pieces?|pcs|packs?|lbs?|pounds?|tons?|models?|motors?|doors?|garage|panels?|breakers?|circuits?|outlets?|switch|switches|lights?|pipes?|copper|wires?|pumps?|tanks?|heaters?|valves?|screws?|bolts?|nails?|tiles?|sheets?|belts?|openers?)|mm|cm|v|w|st|nd|rd|th|way|lane|phase|speed|pole|prong|gang|star|hex|torx|impact|belt|chain|gear|disk|disc|hard|test)([^a-z]|$))([a-z][a-z'’.]*[a-rt-z'’.]|[a-z])|\d{1,3}(st|nd|rd|th))\s+){1,2}(road|lane|drive|dr|court|ct|circle|terrace)(?!\s+(too|more|less|better|worse|over|under|down|back|of|belts?|shafts?|motors?|size|sockets?|bits?|wheels?|there|time|work|repairs?|trees?|lights?|signs?|parking|trips?|tests?))([^a-z0-9]|$)$r$ then return 'address'; end if;
   return null;
 end;
 $$;
@@ -75,12 +77,13 @@ revoke all on function public.open_text_guard() from public, anon, authenticated
 
 create trigger b_open_text before insert or update of body on public.posts for each row execute function public.open_text_guard('body');
 create trigger b_open_text before insert or update of body on public.post_comments for each row execute function public.open_text_guard('body');
-create trigger b_open_text before insert or update of title, body on public.questions for each row execute function public.open_text_guard('title', 'body');
+create trigger b_open_text before insert or update of title, body, city on public.questions for each row execute function public.open_text_guard('title', 'body', 'city');
 create trigger b_open_text before insert or update of body on public.answers for each row execute function public.open_text_guard('body');
-create trigger b_open_text before insert or update of body on public.lounge_posts for each row execute function public.open_text_guard('body');
+create trigger b_open_text before insert or update of body, city on public.lounge_posts for each row execute function public.open_text_guard('body', 'city');
 create trigger b_open_text before insert or update of body on public.lounge_replies for each row execute function public.open_text_guard('body');
 create trigger b_open_text before insert or update of body on public.client_projects for each row execute function public.open_text_guard('body');
-create trigger b_open_text before insert or update of about on public.neighbor_settings for each row execute function public.open_text_guard('about');
+-- (by its name it runs after neighbor_settings_street, 0093: the street is looked at once its house number is cut off)
+create trigger o_open_text before insert or update of about, street, city on public.neighbor_settings for each row execute function public.open_text_guard('about', 'street', 'city');
 create trigger b_open_text before insert or update of note on public.pro_recommendations for each row execute function public.open_text_guard('note');
 
 -- 2. Removed records are hidden, not erased --------------------------------------------------------------------------
@@ -211,7 +214,8 @@ begin
   if w in ('post', 'question', 'lounge', 'project') then
     if coalesce(i, '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then return; end if;
   elsif w in ('comment', 'answer', 'reply') then
-    if coalesce(i, '') !~ '^[0-9]{1,18}$' then return; end if;
+    -- one way to write a number: "012" would be a second report of the record 12
+    if coalesce(i, '') !~ '^[1-9][0-9]{0,17}$' then return; end if;
   else return;
   end if;
   case w
@@ -219,13 +223,23 @@ begin
     when 'comment' then return query select t.user_id, t.body, '{}'::text[], '/feed/' || t.post_id || '#c-' || t.id, t.hidden_at is not null from public.post_comments t where t.id = i::bigint;
     when 'question' then return query select t.user_id, t.title || case when btrim(t.body) <> '' then E'\n\n' || t.body else '' end, t.photos, '/questions/' || t.id, t.hidden_at is not null from public.questions t where t.id = i::uuid;
     when 'answer' then return query select t.pro_id, t.body, '{}'::text[], '/questions/' || t.question_id || '#a-' || t.id, t.hidden_at is not null from public.answers t where t.id = i::bigint;
-    when 'lounge' then return query select t.pro_id, t.body, t.photos, '/lounge#' || t.id, t.hidden_at is not null from public.lounge_posts t where t.id = i::uuid;
-    when 'reply' then return query select t.pro_id, t.body, '{}'::text[], '/lounge#' || t.post_id, t.hidden_at is not null from public.lounge_replies t where t.id = i::bigint;
+    when 'lounge' then return query select t.pro_id, t.body, t.photos, '/lounge?id=' || t.id || '#' || t.id, t.hidden_at is not null from public.lounge_posts t where t.id = i::uuid;
+    when 'reply' then return query select t.pro_id, t.body, '{}'::text[], '/lounge?id=' || t.post_id || '#' || t.post_id, t.hidden_at is not null from public.lounge_replies t where t.id = i::bigint;
     else return query select t.client_id, t.body, t.photos, '/client/' || t.client_id, t.hidden_at is not null from public.client_projects t where t.id = i::uuid;
   end case;
 end;
 $$;
 revoke all on function public.thing(text, text) from public, anon, authenticated;
+
+-- A record of the Lounge has an address of its own, so a note about it opens it also under many newer ones.
+create or replace function public.lounge_reply_notify() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.notify(p.pro_id, format('%s replied in the Lounge.', new.author_name), '/lounge?id=' || p.id || '#' || p.id)
+    from public.lounge_posts p where p.id = new.post_id and p.pro_id <> new.pro_id;
+  return new;
+end;
+$$;
 
 -- 3. Reports on every kind of record ---------------------------------------------------------------------------------
 

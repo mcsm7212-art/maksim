@@ -9,7 +9,7 @@
 export const TODAY_KEY = 'nf_today';
 
 /** One visit as the "No connection" page shows it: every text is ready to show (the page adds nothing but the layout). */
-export type OfflineJob = { t: string; job: string; who: string; addr: string; notes: string; tel: string; telText: string; st: string };
+export type OfflineJob = { /** the visit or the job invite behind the row, to take it out again (dropKept) */ id?: string; t: string; job: string; who: string; addr: string; notes: string; tel: string; telText: string; st: string };
 export type OfflineDay = { label: string; jobs: OfflineJob[] };
 /** What is kept: the pro's id, when the list was made ("at", ms: the moment Today was drawn, shown as "Saved"), the
  *  language the words are in, the words the page needs, the job under way (on the way or started: shown first on any day,
@@ -49,6 +49,17 @@ function fromBase64Url(b: string): string {
 /** Forgets the kept visits (sign-out, another account, nobody signed in). */
 export function forgetToday() {
   try { localStorage.removeItem(TODAY_KEY); } catch { /* storage off */ }
+}
+
+/** A job that is off leaves the kept visits at once, with its address and phone. (Its page calls this; the time of the list
+ *  goes up by a moment, so a Today page brought back from the browser's memory does not write the old list again.) */
+export function dropKept(id: string) {
+  try {
+    const v = JSON.parse(localStorage.getItem(TODAY_KEY) || 'null') as OfflineToday | null;
+    const has = (a?: OfflineJob[]) => Boolean(a?.some((j) => j.id === id)), rest = (a?: OfflineJob[]) => (a ?? []).filter((j) => j.id !== id);
+    if (!v || !(has(v.going) || Object.values(v.days ?? {}).some((d) => has(d.jobs)))) return;
+    localStorage.setItem(TODAY_KEY, JSON.stringify({ ...v, at: v.at + 1, going: rest(v.going), days: Object.fromEntries(Object.entries(v.days ?? {}).map(([k, d]) => [k, { ...d, jobs: rest(d.jobs) }])) }));
+  } catch { /* storage off, or what is kept cannot be read */ }
 }
 
 /** The phone a client gave with a booking: the booking form adds it to the notes as the last line "📞 (650) 555-0123"

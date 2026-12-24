@@ -1324,3 +1324,55 @@ grep -q 'ERROR' "$T/w" "$T/x" && fail "keeping or the change failed: $(cat "$T/w
 [ "$(q "select pro_id || ',' || coalesce(swap_proposed_pro::text, 'none') from public.bookings where id = '$B'")" = "$TECH,$TECH2" ] \
   || fail "with the ask settled the change was not a proposal: $(q "select pro_id || ',' || coalesce(swap_proposed_pro::text, 'none') from public.bookings where id = '$B'")"
 echo "ok  the office changes the technician the client asked to change at the moment another office user keeps them: one waits for the other, and the client never hears both (0088)"
+
+# 43) a new pro says yes on a colleague's link at the moment the owner of the site finishes checking their profile: the
+# yes waits for the check and makes the two friends; before, it read "still being checked" and was left waiting for ever
+rm -f "${T:?}"/*.pid
+NEWB=00000000-0000-0000-0000-0000000004c1; HOST=00000000-0000-0000-0000-0000000004c2
+q "insert into auth.users (id, email, raw_user_meta_data) values ('$NEWB', 'race43a@t.co', '{\"full_name\":\"Race Newcomer\"}'), ('$HOST', 'race43b@t.co', '{\"full_name\":\"Race Host\"}');" >/dev/null
+q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status) values ('$NEWB', 'race-newcomer', 'Race Newcomer', 'plumbing', 'pending'), ('$HOST', 'race-host', 'Race Host', 'plumbing', 'verified');" >/dev/null
+CODE=$({ as $HOST; echo "select code from public.my_pro_link(false);"; } | $P | tail -1)
+[ -n "$CODE" ] || fail "could not make the link for case 43"
+{ me a; echo "begin; update public.pros set status = 'verified' where id = '$NEWB'; select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $NEWB; echo "select public.accept_pro_link('$CODE');"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the yes on the link did not wait for the check of the profile:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the check or the yes failed: $(cat "$T/w" "$T/x")"
+[ "$(tail -1 "$T/y")" = friends ] || fail "the yes did not see the finished check: $(cat "$T/y")"
+[ "$(q "select count(*) from public.pro_contacts where (pro_id, colleague_id) in (('$NEWB', '$HOST'), ('$HOST', '$NEWB'))")" = 2 ] || fail "they are not friends"
+echo "ok  a yes on a colleague's link at the moment the profile is checked: it waits, and the two are friends (0098)"
+
+# 44) a helper says yes at the moment the client moves the visit the help is for: the yes waits and hears that the time
+# changed; the other way round, the move waits for the yes and asks the helper about the new time. Both hold the visit
+# before the invite, so neither is cancelled as a deadlock (0097)
+q "set session_replication_role = replica; update public.pros set license_status = 'verified', license_no = '1000044' where id = '$MIKE';" >/dev/null
+invite44() { # the day of the visit
+  B=$(q "set session_replication_role = replica; insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$UC', '$MIKE', 'faucet-replacement', 'confirmed', 'client', 350, '44 Race St, San Mateo, CA 94401', $(at "$1" 10)) returning id;")
+  I=$(q "set session_replication_role = replica; insert into public.job_invites (from_id, to_id, starts_at, hours, city, task, pay, booking_id) values ('$MIKE', '$HOST', $(at "$1" 10), 2, 'San Mateo', 'Help with a heater', '\$100', '$B') returning id;")
+  [ -n "$B" ] && [ -n "$I" ] || fail "could not make the visit and the invite for case 44"
+}
+rm -f "${T:?}"/*.pid; q "delete from public.bookings where pro_id = '$MIKE' and starts_at > now() and status <> 'done';" >/dev/null 2>&1 || true
+invite44 6
+{ me a; as $UC; echo "begin; select public.reschedule_booking('$B', $(at 7 12)); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $HOST; echo "select public.answer_job_invite('$I', true, '', $(at 6 10));"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the yes did not wait for the move of the visit:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the move failed: $(cat "$T/w")"
+grep -q 'invite: changed' "$T/x" || fail "a yes to the old time was taken: $(cat "$T/x")"
+[ "$(q "select status || '|' || moved || '|' || (starts_at = $(at 7 12)) from public.job_invites where id = '$I'")" = 'asked|true|true' ] || fail "the helper is not asked about the new time"
+rm -f "${T:?}"/*.pid
+invite44 8
+{ me a; as $HOST; echo "begin; select public.answer_job_invite('$I', true, '', $(at 8 10)); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $UC; echo "select public.reschedule_booking('$B', $(at 9 12));"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the move of the visit did not wait for the yes:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the yes or the move failed: $(cat "$T/w" "$T/x")"
+[ "$(q "select status || '|' || moved || '|' || (starts_at = $(at 9 12)) from public.job_invites where id = '$I'")" = 'asked|true|true' ] || fail "the helper is not asked about the new time after their yes"
+[ "$(q "select count(*) from public.pro_busy where invite_id = '$I'")" = 0 ] || fail "the old hours are still taken"
+echo "ok  a helper's yes at the moment the client moves the visit: one waits for the other, and the helper is asked about the new time (0097)"

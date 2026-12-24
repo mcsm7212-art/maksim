@@ -118,9 +118,11 @@ revoke all on function public.link_friends(uuid) from public, anon, authenticate
 -- "Yes, be friends" on somebody's link: 'friends' (now), or 'waits' (my profile is being checked).
 create or replace function public.accept_pro_link(c text) returns text
 language plpgsql security definer set search_path = public as $$
-declare me uuid := auth.uid(); other uuid := public.pro_link_from(c); st text := (select status from public.pros where id = auth.uid());
+declare me uuid := auth.uid(); other uuid := public.pro_link_from(c); st text;
 begin
   if me is null then raise exception 'not signed in'; end if;
+  -- my row is held: a check that is being finished right now is waited for, and one that comes after sees this "yes"
+  select status into st from public.pros where id = me for share;
   if other is null then raise exception 'link: not found'; end if;
   if other = me then raise exception 'link: your own'; end if;
   if st is null or st not in ('pending', 'verified') then raise exception 'link: pros only'; end if;

@@ -64,8 +64,8 @@ export async function addHelper(f: FormData) {
 /** A new personal link for a colleague: the old one stops working. */
 export async function newProLink() {
   if (!isLive()) return; const { sb } = await pro();
-  await sb.rpc('my_pro_link', { fresh: true });
-  revalidatePath('/friends'); redirect('/friends?tab=friends&ok=link#bring');
+  const { error } = await sb.rpc('my_pro_link', { fresh: true });
+  revalidatePath('/friends'); redirect(`/friends?tab=friends&ok=${error ? 'nolink' : 'link'}#bring`);
 }
 export async function removeHelper(f: FormData) {
   if (!isLive()) return; const { me, sb } = await pro();

@@ -19,6 +19,16 @@ revoke execute on function public.closed_photo_visible(text) from public, anon;
 grant execute on function public.closed_photo_visible(text) to authenticated, service_role;
 create index if not exists lounge_posts_pro_idx on public.lounge_posts (pro_id, created_at desc);
 
+-- An empty place in a list of photos (only a call past the forms makes one) stops the page that shows the record.
+update public.posts set photos = array_remove(photos, null) where array_position(photos, null) is not null;
+update public.questions set photos = array_remove(photos, null) where array_position(photos, null) is not null;
+update public.lounge_posts set photos = array_remove(photos, null) where array_position(photos, null) is not null;
+update public.client_projects set photos = array_remove(photos, null) where array_position(photos, null) is not null and cardinality(array_remove(photos, null)) > 0;
+alter table public.posts drop constraint if exists posts_photos_whole, add constraint posts_photos_whole check (array_position(photos, null) is null);
+alter table public.questions drop constraint if exists questions_photos_whole, add constraint questions_photos_whole check (array_position(photos, null) is null);
+alter table public.lounge_posts drop constraint if exists lounge_posts_photos_whole, add constraint lounge_posts_photos_whole check (array_position(photos, null) is null);
+alter table public.client_projects drop constraint if exists client_projects_photos_whole, add constraint client_projects_photos_whole check (array_position(photos, null) is null) not valid;
+
 -- "Its photos go too": after a person deletes a post, a question, a project or a Lounge post, the site deletes the files
 -- as well. Which of them may go: the person's own, uploaded for such a record, and not held by any of their records any more,
 -- nor by an open report (the moderator still has to see what was reported).

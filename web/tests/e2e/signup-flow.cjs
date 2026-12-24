@@ -251,7 +251,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  if(sql("select count(*) from post_likes")!=='1')throw new Error('like not stored');if(sql("select count(*) from notifications where body like 'New post from%'")!=='1')throw new Error('saver not notified of post');
  await c.screenshot({path:D+'e_feed.png',fullPage:true});step('client saw the post in "My pros" feed, liked it, got a notification');
  await s.goto(B+'/pro/'+tom);await s.fill('input[name=note]','Great with water heaters, always on time.');await s.click('button:has-text("Recommend")');await s.waitForSelector('input[name=note]',{state:'detached'});
- await s.goto(B+'/max');await s.waitForSelector('.colls >> text=Tom Tech');if(!(await s.textContent('main')).includes('1 people saved you')&&!(await s.textContent('main')).includes('people saved you'))throw new Error('owner save count missing');
+ await s.goto(B+'/max');await s.waitForSelector('.colls >> text=Tom Tech');if(!/(1 person|[02-9]\d* people) saved you/.test(await s.textContent('main')))throw new Error('owner save count missing');
  if(sql("select count(*) from notifications where body like '%recommends you%'")!=='1')throw new Error('colleague not notified');
  step('Max recommended Tom → shown on Max page, Tom notified');
  // community: comments, questions & answers, the pros Lounge, colleague chat
@@ -305,7 +305,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await o.goto(B+'/neighbors');await o.check('input[name=open]');await o.selectOption('select[name=city]','San Carlos');await o.check('input[name=scope][value=bayarea]');await o.click('button:has-text("Save")');await o.waitForSelector('.card.bk >> text=Anna C.');
  await o.click('.card.bk:has-text("Anna C.") button:has-text("Message")');await o.waitForURL(/messages\/[0-9a-f-]{36}/);const nurl=o.url();await o.fill('textarea[name=body]','Hi neighbor! Who did your panel?');await o.click('form button:has-text("Send")');await o.waitForSelector('text=Who did your panel?');
  await c.waitForTimeout(1000);await c.goto(B+'/messages');if(!(await c.locator('text=Neighbor').count())){await c.waitForTimeout(1500);await c.reload();}await c.waitForSelector('.badge:has-text("Neighbor")');
- await c.goto(B+'/neighbors');await c.click('.card.bk:has-text("Dana O.") button:has-text("Block")');await c.waitForSelector('text=Unblock');
+ await c.goto(B+'/neighbors');await c.click('.card.bk:has-text("Dana O.") button:has-text("Block")');await c.click('.confirmstep button:has-text("Yes, block")');await c.waitForSelector('text=Blocked people (1)');
  await o.goto(nurl);await o.fill('textarea[name=body]','Hello?');await o.click('form button:has-text("Send")');await o.waitForSelector('text=no longer available');
  step('neighbors: Anna (San Carlos, electrical) and Dana (whole Bay Area) found each other, chatted; Anna blocked Dana');
  // (long trade names may break in a narrow tile: the hidden hyphen is not part of the word)
@@ -789,13 +789,13 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
    if(under!=='Gutters and roofs:Shingle repair|Gutters:Gutter cleaning')throw new Error('a job is shown under another category on the page: '+under);}
   if(sql("select count(*) from pros p where display_name='Mia Minimal' and photo_url is null and service_polygon is not null and exists(select 1 from pro_photos w where w.pro_id=p.id)")!=='1')throw new Error('minimal pro not saved with map and work photo');
   step('a pro signs up with just a name and trade: the button is dimmed and explains what is missing; map and work photos survive a reload, and so does Saturday turned on with its own hours; account lists what to fill in later; added an own trade (Roofing) with a category and a job, shown on the page; a category renamed through another one\u2019s name keeps only its own jobs (while the names are the same both jobs are shown and sent under the first), the form sends each job under its category and both renamed categories are saved, each job under its own heading on the page, a removed category takes its job with it; a rude trade name and a rude job name are refused; a Spanish bio blocks the button (English only)');}
- {sql("delete from pro_contacts");await s.goto(B+'/friends?tab=friends&find=Tom');await s.click('.fr-row:has-text("Tom Tech") button:has-text("Add")');await s.waitForSelector('.fr-row:has-text("Tom Tech") button:has-text("Cancel")');
-  await t.goto(B+'/friends?tab=friends');await t.click('.fr-box:has-text("Friend requests") .fr-row:has-text("Max Solo") button');await t.waitForSelector('.fr-box:not(.pulse-green) .fr-row:has-text("Max Solo") button[title="Message"]');
+ {sql("delete from pro_contacts");await s.goto(B+'/friends?tab=friends&find=Tom');await s.click('.fr-row:has-text("Tom Tech") button:has-text("Add")');await s.waitForSelector('.fr-row:has-text("Tom Tech") button:has-text("Take back")');
+  await t.goto(B+'/friends?tab=friends');await t.click('.fr-box:has-text("Friend requests") .fr-row:has-text("Max Solo") button:has-text("Accept request")');await t.waitForSelector('.fr-box:not(.pulse-green) .fr-row:has-text("Max Solo") button:has-text("Message")');
   await t.goto(B+'/friends');await t.fill('textarea[name=body]','Private note for my pro friends');await t.click('form:has(textarea[name=body]) button:has-text("Post")');await t.waitForSelector('.post:has-text("Private note for my pro friends") .badge:has-text("Friends only")');
   await s.goto(B+'/friends');await s.waitForSelector('.post:has-text("Private note for my pro friends")');
   const ts=sql("select slug from pros where display_name='Tom Tech'");await c.goto(B+'/'+ts);if(/Private note for my pro friends/.test(await c.textContent('body')))throw new Error('a client sees a friends-only post');
   await c.goto(B+'/feed');if(/Private note for my pro friends/.test(await c.textContent('body')))throw new Error('friends-only post in the public feed');
-  step('pro friends: Max adds Tom, Tom adds back → friends; Tom\u2019s friends-only post is in Max\u2019s feed and hidden from clients');}
+  step('pro friends: Max finds Tom and asks, Tom accepts → friends; Tom\u2019s friends-only post is in Max\u2019s feed and hidden from clients');}
  {sql("delete from pro_helpers");sql("delete from pro_tips");
   const tr0=sql("select trade||'|'||status from pros where display_name='Tom Tech'").split('|'),mt=sql("select trade from pros where display_name='Max Solo'");
   await s.goto(B+'/friends?tab=helpers&find=Tom');await s.click('.fr-row:has-text("Tom Tech") button:has-text("Add to my list")');await s.waitForSelector('.fr-helper:has-text("Tom Tech")');
@@ -956,10 +956,10 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await an.close();step('search: four orders, places are not sold, "Lowest price" asks for a job on a trade\u2019s list and then puts the prices the pros set first; booking: quick questions for the service travel with the request');}
  {const cv=sql("select c.id from conversations c join profiles p on p.id=c.client_id where p.full_name='Greg Guest' and c.pro_id=(select id from pros where slug='max') limit 1");
   await s.goto(B+'/messages/'+cv);await s.click('.chat-safety summary');await s.click('.chat-safety button:has-text("Block")');await s.waitForSelector('.note:has-text("You blocked this person")');
-  if(sql("select count(*) from user_blocks")!=='1')throw new Error('block not saved');
+  if(sql("select count(*) from user_blocks where user_id=(select id from pros where slug='max')")!=='1')throw new Error('block not saved');
   await s.evaluate(()=>{document.querySelector('.chat-safety').open=true});await s.selectOption('.chat-safety select[name=kind]','spam');await s.fill('.chat-safety textarea[name=details]','Keeps sending ads');await s.click('.chat-safety button:has-text("Submit report")');await s.waitForSelector('text=Report sent');
   if(sql("select kind||'|'||status from user_reports")!=='spam|open')throw new Error('report not saved');
-  await s.evaluate(()=>{document.querySelector('.chat-safety').open=true});await s.click('.chat-safety button:has-text("Unblock")');await s.waitForFunction(()=>!document.querySelector('.note')||!/You blocked/.test(document.body.innerText));if(sql("select count(*) from user_blocks")!=='0')throw new Error('unblock not saved');
+  await s.evaluate(()=>{document.querySelector('.chat-safety').open=true});await s.click('.chat-safety button:has-text("Unblock")');await s.waitForFunction(()=>!document.querySelector('.note')||!/You blocked/.test(document.body.innerText));if(sql("select count(*) from user_blocks where user_id=(select id from pros where slug='max')")!=='0')throw new Error('unblock not saved');
   step('chat: a pro blocks and unblocks a client and sends a report to the admin');}
  {const post=(secret,body)=>fetch(B+'/api/notify',{method:'POST',headers:{'Content-Type':'application/json','x-notify-secret':secret},body:JSON.stringify(body)});
   if((await post('wrong',{to:'a@test.dev',body:'New booking request.'})).status!==403)throw new Error('notify accepts a wrong secret');
@@ -1179,13 +1179,15 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   const anId=sql("select id from auth.users where email='client@test.local'"),giId=sql("select id from auth.users where email='gina@test.dev'");
   await s.goto(B+'/pro/'+tomSlug);await s.click('button:has-text("Add to Pros I need")');await s.waitForSelector('a.btn:has-text("In my Pros I need")');
   if(sql("select count(*) from pro_helpers where helper_id='"+tomId2+"'")!=='1')throw new Error('Pros I need not saved from the pro page');
-  await s.goto(B+'/messages/'+hConv);await s.click('#help summary');await s.selectOption('#help select[name=to]','pro:'+tomSlug);
-  await s.fill('#help textarea[name=note]','Panel swap in San Carlos on Friday, need a hand for 2 hours.');await s.click('#help button:has-text("Send to my colleague")');
-  await s.waitForURL(/sent=help/);const helpConv=new URL(s.url()).pathname.split('/').pop();
-  if(helpConv===hConv)throw new Error('the help request went into the client chat');
-  const hb=sql("select body||'|'||flagged::text from messages where conversation_id='"+helpConv+"' order by id desc limit 1");
-  if(!hb.startsWith('🧰 Can you help me on a job?')||!hb.includes('Panel swap')||/Anna|client@test/.test(hb))throw new Error('help message is wrong: '+hb);
-  await t.goto(B+'/messages/'+helpConv);await t.waitForSelector('text=Panel swap in San Carlos');
+  // help on a job (0097): the client's chat leads to the invite; day, pay and task; the helper sees the street only after the yes
+  await s.goto(B+'/messages/'+hConv);await s.click('#help summary');await s.waitForSelector('#help a[href^="/friends/invite"]');
+  const hDay=sql("select ((now() at time zone 'America/Los_Angeles')::date+3)::text");await s.goto(B+'/friends/invite?to='+tomSlug);
+  await s.fill('input[name=day]',hDay);await s.selectOption('select[name=at]','09:00');await s.selectOption('select[name=hours]','2');await s.fill('textarea[name=task]','Panel swap, need a hand to pull the new cable.');
+  await s.fill('input[name=pay]','$120, paid the same day');await s.fill('input[name=address]','12 Oak St, San Carlos, CA 94070');await s.click('button:has-text("Send the invite")');await s.waitForURL(/\/friends\/job\/[0-9a-f-]{36}/);
+  const job=s.url().match(/job\/([0-9a-f-]{36})/)[1];await t.goto(B+'/account');await t.waitForSelector('.do-list a[href="/friends/job/'+job+'"]');await t.goto(B+'/friends/job/'+job);
+  const asked=await t.textContent('main');if(!/San Carlos/.test(asked)||/12 Oak/.test(asked)||/Anna|client@test/.test(asked))throw new Error('the invite shows the street or the client before the answer');
+  await t.click('main button:has-text("Yes, I’ll come")');await t.waitForSelector('text=12 Oak St');if(sql("select status from job_invites where id='"+job+"'")!=='yes')throw new Error('the yes is not saved');
+  for(const p of [s,t]){await p.goto(B+'/account/calendar');await p.waitForSelector('.cal-row[href="/friends/job/'+job+'"]');}
   sql("insert into neighbor_settings (user_id,open,city,scope) values ('"+anId+"',true,'San Carlos','city'),('"+giId+"',true,'San Carlos','city') on conflict (user_id) do update set open=true, city='San Carlos', scope='city', interests='{}'");
   const nConv=sql("insert into conversations (client_id,peer_id) values ('"+anId+"','"+giId+"') returning id").split('\n')[0];
   await c.goto(B+'/pro/'+sql("select slug from pros where id='"+maxId+"'"));await c.click('details.send-pro > summary');
@@ -1197,7 +1199,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   if(sql("select flagged::text from messages where conversation_id='"+nConv+"' order by id desc limit 1")!=='true')throw new Error('a look-alike link was not flagged');
   await c.goto(B+'/messages');for(const x of ['Neighbors','My pros'])if(!(await c.textContent('.social-strip')).includes(x))throw new Error('Messages lacks the '+x+' shortcut');
   await s.goto(B+'/messages');for(const x of ['Friends','Pros I need','All pros'])if(!(await s.textContent('.social-strip')).includes(x))throw new Error('pro Messages lacks the '+x+' shortcut');
-  step('pro network: Max keeps Tom in Pros I need from Tom\u2019s page and asks him to help on a job (no client details); Anna sends Max to her neighbor as a link that opens here and is not flagged; Messages has the social shortcuts');}
+  step('pro network: Max keeps Tom in Pros I need from Tom\u2019s page and invites him to a job with a day, a time and the pay: Tom sees the city, says yes and reads the street, and the job stands in both calendars; Anna sends Max to her neighbor as a link that opens here and is not flagged; Messages has the social shortcuts');}
  // "My pros" by link
  sql("insert into pro_saves (user_id,pro_id,status) select u.id,'"+maxId+"','saved' from auth.users u where u.email='client@test.local' on conflict (user_id,pro_id) do update set status='saved'");
  await c.goto(B+'/my-pros');await c.click('.share-list button:has-text("Create a link")');await c.waitForSelector('.share-list code');

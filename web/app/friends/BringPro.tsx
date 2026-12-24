@@ -7,7 +7,7 @@ import { myProLink } from '@/lib/social';
 import { newProLink } from './actions';
 
 /** My own link (and its QR code) for a colleague who is not on the site yet: friends as soon as their profile is checked (0098). */
-export default async function BringPro({ fresh, tr, lang }: { fresh: boolean; tr: T; lang: Lang }) {
+export default async function BringPro({ said, tr, lang }: { /** after "Make a new link": it is made, or could not be */ said?: 'link' | 'nolink'; tr: T; lang: Lang }) {
   const link = await myProLink(); if (!link) return null;
   const url = `${await siteUrl()}/join/by/${link.code}`;
   return (
@@ -20,7 +20,8 @@ export default async function BringPro({ fresh, tr, lang }: { fresh: boolean; tr
         <span className="mu xs">{tr('Your colleague points the phone camera at it.')}</span>
         <span className="mu xs fr-url">{url.replace(/^https?:\/\//, '')}</span></div></details>
       {link.came > 0 && <span className="sm">✓ {nForm(link.came, lang, FORMS.cameBy)}</span>}
-      {fresh && <span className="okmsg xs" role="status">✓ {tr('This is your new link. The old one and its QR code stopped working.')}</span>}
+      {said === 'nolink' && <span className="err xs" role="alert">{tr('Could not save. Try again.')}</span>}
+      {said === 'link' && <span className="okmsg xs" role="status">✓ {tr('This is your new link. The old one and its QR code stopped working.')}</span>}
       <span className="mu xs"><ConfirmStep action={newProLink} fields={{}} label={tr('Make a new link')} ask={tr('Make a new link?')} note={tr('The old link and its QR code stop working.')} yes={tr('Yes, make a new one')} className="linkbtn" /></span>
     </div>
   );

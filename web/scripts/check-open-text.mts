@@ -33,12 +33,16 @@ const FINE = [
   'Щит на 200 ампер, 42 места', 'Котёл 2009 года, 12 лет', 'Стоит от 300 до 500 долларов', 'Дом 1928 года, проводка старая', 'Живу рядом с El Camino в Сан-Матео', 'Звоните 911, если пахнет газом', 'Сухие стены, рублёвая цена', 'Он дал скидку 10%', 'Психую из-за этой трубы', 'Оскорблять никого не надо',
   '', '   ',
 ];
+FINE.push('A 3/4 brass street elbow leaks', '1/2 galvanized street 90', 'It is a 2 way street here', 'a 1 way street, park on the side', '3 phase street power', '14 mm hex drive', '10 mm drive socket', '15 clients drive here every week', '12 day road test',
+  'Fixed 2 leaks on Main St', '2 leaks Main St San Mateo', '10 people drive to the site', 'I had 3 bids, 2 of them from Elm Street', 'the 2nd street light', '5 star court of reviews', '30 minute drive', '24 volt gear drive', '20 long drives', '4 lane road', '90 degree street elbow',
+  '18v impact drive', 'Turn it 1 full circle', '12 inch terrace tiles', '6 new street trees', 'Call 5 pros on your street', '8 hours on the road', 'We have 2 stories and 1 long lane of pavers', '1 bath, 2 beds, court side', 'Нужно 2 крана на Main St', 'Vivo a 2 cuadras de Elm St');
 const PHONE = [
   'Call me at 650-555-0199', '(650) 555-0199', '650.555.0199 after 5', '6505550199', '+1 650 555 0199', '1-650-555-0199', 'my number is 650 555 01 99', 'text 555-0199', 'llámame al 650 555 0199', 'Звоните 650 555 01 99', 'тел. 555-0199',
   '+52 55 1234 5678', '+7 916 123-45-67', 'WhatsApp +44 20 7946 0958', 'wa.me/16505550199', 'Moen 1225 or call 650/555/0199', '650 – 555 – 0199', 'model 5262, my cell 415 555 0134', 'tel:650-555-0199', 'Call or text (415)555-0134!', '650\u00a0555\u00a00199', '65\u200b0-555-0199', 'apart 650-555-0199', '+1 (650) 555-0199',
 ];
 const EMAIL = ['write me: joe@example.com', 'joe.smith+site@mail.example.co.uk', 'Пишите на ivan@example.ru', 'JOE@EXAMPLE.COM'];
 const ADDRESS = [
+  '7 Elm Street', '7 Elm St, San Carlos', 'The leak is at 7 Elm Street', 'Please visit 42 Oak Drive', '15 Hamilton Court', '5 5th Ave', '9 El Cerrito Ave', '3 Laurel Ln', '12 Rolling Hill Road', '88 Oak Knoll Dr', '7B Elm Ave', 'Я живу на 7 Elm Street', 'Vivo en 42 Oak Drive', '1 Main St',
   '1234 Elm St', 'I live at 1234 Elm Street, San Mateo', '22 5th Ave', '500 Old County Rd, Belmont', '1500 Old Middlefield Way', '815 Hamilton Court', '1234 Arroyo Way', '1200 El Camino Real', '1200 S. El Camino Real', '500 Broadway, Redwood City', '3000 Alameda de las Pulgas',
   '1234B Elm Ave', '1234 1/2 Oak Grove Ave', '100 St Francis Way', '45 E 3rd Ave', '2500 calle Alvarado', 'come to 77 Park Blvd #4', 'Адрес 1234 Elm St, приезжайте', 'Vivo en 1234 Laurel Street', '200 amp panel at 1234 Elm St', '1234-1236 Elm St', '10 Martin Luther King Jr Blvd', '650 Elm Street Redwood City', '1234\u00a0Elm\u00a0St', "55 O'Neill Ave", '300 22nd St',
 ];

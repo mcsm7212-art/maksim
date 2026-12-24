@@ -44,7 +44,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
   if (!checked) return page(<div className="card empty">{tr('Job invites open once your profile is checked.')}</div>);
   // Who may not hire: what the law says, and what one can do instead.
   if (may === 'license') return page(<div className="card formcard" id="law">
-    <p style={{ margin: 0 }}>⚖️ {tr('Without a contractor license you may not hire anyone to do or help with a job (California Business and Professions Code 7048). That is why there is no invite form here.')}</p>
+    <p style={{ margin: 0 }}>⚖️ {tr('Without a contractor license you may do small jobs only: under $1,000 in all, with no building permit and no hired helper (California Business and Professions Code 7048). That is why there is no invite form here.')}</p>
     <b>{tr('What you can do')}</b>
     <ul className="law-ways">
       <li>{tr('Pass the job to a colleague: open the chat with the client and press “Cannot take it? Pass the job to a colleague”. The client is asked first.')} <Link href="/messages">{tr('Messages')} →</Link></li>
@@ -78,7 +78,9 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
     client: String(b.client?.full_name ?? '').trim().split(/\s+/)[0] }));
   const asked = uuid(sp.job) ?? old?.bookingId ?? null; const visit = visits.find((v) => v.id === asked) ?? null;
   const place = old && !visit ? await invitePlace(old.id) : null;
-  const start = visit ? new Date(old && new Date(old.startsAt) > new Date() ? old.startsAt : visit.at) : old && new Date(old.startsAt) > new Date() ? new Date(old.startsAt) : null;
+  // help for a visit is for the day of the visit (0097); the time of an earlier invite is kept when it still fits
+  const from = old && new Date(old.startsAt) > new Date() ? new Date(old.startsAt) : null; const dayOf = (iso: string) => pacificToday(new Date(iso));
+  const start = visit ? (from && dayOf(old!.startsAt) === dayOf(visit.at) ? from : new Date(visit.at)) : from;
   const at = start ? pacificParts(start) : null; const day = at ? pacificToday(start!) : post?.need_on && post.need_on >= today ? String(post.need_on) : '';
   const hhmm = (h: number, m: number) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
   const time = at ? hhmm(at.h, at.min) : '08:00';
@@ -113,12 +115,13 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
 
       {visit ? <div className="note sm" style={{ margin: 0 }}><input type="hidden" name="visit" value={visit.id} />
           {tr('For your visit')}: <Link href={`/orders/${visit.id}`}><b>{visit.name}</b></Link> · {when(visit.at)}{visit.client && ` · ${visit.client}`}<br />
-          <span className="mu xs">{tr('The address comes from the visit. Its client gets a note with your helper’s name after the “Yes”.')}</span> <Link className="xs" href={keep({ job: null, again: null })}>{tr('It is another job')}</Link></div>
+          <span className="mu xs">{tr('The day and the address come from the visit. Its client gets a note with your helper’s name after the “Yes”.')}</span> <Link className="xs" href={keep({ job: null, again: null })}>{tr('It is another job')}</Link></div>
         : visits.length > 0 && <details className="notes-box"><summary className="sm">🗓 {tr('Is it for one of your visits?')}</summary>
           <div className="chips" style={{ marginTop: 8 }}>{visits.slice(0, 6).map((v) => <Link key={v.id} className="chip" href={keep({ job: v.id, again: null })}>{when(v.at)} · {v.name}</Link>)}</div></details>}
 
       <div className="inv-when">
-        <label className="f">{tr('Day')}<input className="inp" type="date" name="day" required min={today} max={pacificDayPlus(180)} defaultValue={day} /></label>
+        {visit ? <div className="f">{tr('Day')}<b className="inv-day">{slotLabel(visit.at, tr)[0]}</b><input type="hidden" name="day" value={day} /></div>
+          : <label className="f">{tr('Day')}<input className="inp" type="date" name="day" required min={today} max={pacificDayPlus(180)} defaultValue={day} /></label>}
         <label className="f">{tr('Start time')}<select className="inp" name="at" defaultValue={time}>{times.sort().map((x) => <option key={x} value={x}>{clockText(+x.slice(0, 2), +x.slice(3), lang)}</option>)}</select></label>
         <label className="f">{tr('How long')}<select className="inp" name="hours" defaultValue={String(hours)}>{[...new Set([...HOURS, hours])].sort((a, b) => a - b).map((h) => <option key={h} value={h}>{nForm(h, lang, FORMS.hours)}</option>)}</select></label>
       </div>

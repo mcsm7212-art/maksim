@@ -19,5 +19,5 @@ export default function WhoPicker({ groups, first }: { groups: WhoGroup[]; first
 }
 export function LawNote({ name }: { name: string }) {
   const t = useT();
-  return <p className="note law sm" role="status" style={{ margin: 0 }}>⚖️ {t('{name} has no contractor license. If the work needs a license, bring them only as your employee: wages through payroll and workers’ compensation insurance. A subcontract is not allowed (California Business and Professions Code 7053, 7118, 7157).', { name })}</p>;
+  return <p className="note law sm" role="status" style={{ margin: 0 }}>⚖️ {t('{name} has no contractor license. If the work needs a license, they may come only as your employee: under your direction, for wages through payroll and with your workers’ compensation. A subcontract is not allowed (California Business and Professions Code 7053, 7118, 7157). If {name} has their own business, ask CSLB or a lawyer first.', { name })}</p>;
 }

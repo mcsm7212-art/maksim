@@ -210,7 +210,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
       {/* Bringing a helper: only a pro with a contractor license, or who runs a licensed company, may (7048); a technician's office decides. */}
       {mayHelp && <details className="notes-box help-box" id="help">
           <summary className="xs mu">🧰 {tr('Need a hand on this job?')}</summary>
-          {mayHelp === 'license' ? <p className="sm" style={{ marginTop: 8 }}>{tr('Without a contractor license you may not hire anyone to do or help with the job (California Business and Professions Code 7048), and the job must stay under $1,000 with no building permit. If it needs more hands, pass it to a colleague: “Cannot take it?” above.')}</p>
+          {mayHelp === 'license' ? <p className="sm" style={{ marginTop: 8 }}>{tr('Without a contractor license the job must stay under $1,000, with no building permit and no hired helper (California Business and Professions Code 7048). If it needs more hands, pass it to a colleague: “Cannot take it?” above.')}</p>
             : mayHelp === 'office' ? <p className="sm" style={{ marginTop: 8 }}>{tr('You work under your company’s license, so its office decides who comes to its jobs. Write to the office what help you need and when.')}</p>
             : <div className="list" style={{ gap: 8, marginTop: 8 }}>
                 <span className="sm">{tr('Invite a colleague: day, time, what to do and the pay. They answer “Yes” or “Can’t make it”, and see the address only after a “Yes”.')} {helpVisit && tr('Your client then sees who comes with you.')}</span>

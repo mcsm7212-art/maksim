@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import ConfirmStep from '@/components/ConfirmStep';
+import DropKept from '@/components/DropKept';
 import { getMe } from '@/lib/auth';
 import { serviceById } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
@@ -53,6 +54,7 @@ export default async function InviteView({ params, searchParams }: { params: Pro
     <section className="sec pad"><div className="in" style={{ maxWidth: 640 }}>
       <div className="eyebrow"><Link href="/friends?tab=friends#jobs">{tr('My pro friends')}</Link></div>
       <h1 className="pt" style={{ marginBottom: 6 }}>{mine ? tr('Your invite to {name}', { name: first }) : tr('{name} invites you to a job', { name: first })}</h1>
+      {['no', 'withdrawn', 'cancelled'].includes(v.status) && <DropKept id={v.id} />}
       {sp.sent && asked && mine && <p className="okmsg sm" role="status">✓ {tr('Sent. You get a notification when {name} answers.', { name: first })}</p>}
       {sp.err === 'closed' && <p className="err sm" role="alert">{tr('This invite is closed already, or its time has passed.')}</p>}
       <div className="card formcard">
@@ -76,7 +78,7 @@ export default async function InviteView({ params, searchParams }: { params: Pro
 
         {!mine && asked && <>
           {clash.length > 0 && <div className="note sm" role="status" style={{ margin: 0 }}>⚠ {tr('You already have something at that time')}: {clash.join('; ')}</div>}
-          {!licensed && <p className="note law sm" style={{ margin: 0 }}>⚖️ {tr('You have no contractor license. If the work needs one, you can come only as {name}’s employee, with wages through payroll, not as a subcontractor (California Business and Professions Code 7053, 7118).', { name: first })}</p>}
+          {!licensed && <p className="note law sm" style={{ margin: 0 }}>⚖️ {tr('You have no contractor license. If the work needs one, you may come only as {name}’s employee: under their direction and for wages through payroll, not as a subcontractor (California Business and Professions Code 7053, 7118).', { name: first })}</p>}
           <ActionForm action={answerInvite} className="list" style={{ gap: 10 }} keep>
             <input type="hidden" name="id" value={v.id} /><input type="hidden" name="seen" value={v.startsAt} />
             <label className="f">{tr('A few words (optional)')}<input className="inp" name="words" maxLength={300} placeholder={tr('E.g. “I can come at 9, not at 8”')} /></label>

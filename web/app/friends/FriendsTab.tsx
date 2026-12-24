@@ -71,7 +71,7 @@ export default function FriendsTab({ all, invites, noChat, q, search, hints, che
         <FindPro tab="friends" q={q} s={search} bring={checked} tr={tr} lang={lang} act={(f) => { const k = known.get(f.id); return k === 'friend' ? <span className="mu xs">✓ {tr('Friend')}</span> : <FriendButtons id={f.id} name={f.name} kind={k} back={back} tr={tr} />; }} />
       </div>
 
-      {checked && <BringPro fresh={saved === 'link'} tr={tr} lang={lang} />}
+      {checked && <BringPro said={saved === 'link' || saved === 'nolink' ? saved : undefined} tr={tr} lang={lang} />}
 
       {outgoing.length > 0 && <div className="card fr-box">
         <h2 className="fr-h">{tr('Requests you sent')} <span className="mu sm">({outgoing.length})</span></h2>
@@ -85,7 +85,7 @@ export default function FriendsTab({ all, invites, noChat, q, search, hints, che
 
       <form action={setColleagueChat} className="card fr-box">
         <h2 className="fr-h">✉ {tr('Messages from other pros')}</h2>
-        {([['all', 'Any verified pro can message me'], ['contacts', 'Only my friends'], ['off', 'Nobody: messages from other pros are off']] as const).map(([v, l]) => (
+        {([['all', 'Any verified pro can message me'], ['contacts', 'Only my friends and pros I asked to be friends'], ['off', 'Nobody: messages from other pros are off']] as const).map(([v, l]) => (
           <label key={v} className="sm" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="radio" name="mode" value={v} defaultChecked={chatMode === v} /> {tr(l)}</label>))}
         <span className="mu xs">{tr('Clients can always message you. Turning this off also stops replies in old chats with other pros.')}</span>
         <input type="hidden" name="back" value="/friends?tab=friends&ok=chat" />

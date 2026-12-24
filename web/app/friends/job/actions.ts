@@ -21,6 +21,14 @@ async function townOf(sb: Awaited<ReturnType<typeof supabaseServer>>, address: s
   return t.length >= 2 && !/\d/.test(t) && !/^(ca|calif\.?|california|usa?)$/i.test(t) ? t.slice(0, 60) : null;
 }
 
+/** A town outside the Bay Area list: the words right before the state ("12 Oak St, Lodi, CA 95240" → "Lodi"), and never a
+ *  street: that stays closed until the answer. */
+const STREET = /\b(st|street|ave?|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|way|ct|court|pl|place|ter|terrace|cir|circle|hwy|highway|pkwy|parkway|real|broadway|plaza|sq|square|loop|trl|trail|aly|alley)\.?$/i;
+function beforeState(address: string): string | null {
+  const t = /(?:^|,)\s*([^,]+?)\s*,?\s*\b(?:ca|calif|california)\b\.?(?:\s+9\d{4}(?:-\d{4})?)?\s*(?:,|$)/i.exec(address)?.[1]?.trim() ?? '';
+  return t.length >= 2 && t.length <= 60 && !/\d/.test(t) && !STREET.test(t) ? t : null;
+}
+
 /** Ask a colleague to help on a job: the form at /friends/invite. */
 export async function sendInvite(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
@@ -34,7 +42,8 @@ export async function sendInvite(_p: S, f: FormData): Promise<S> {
   const sb = await supabaseServer(); let address = str(f, 'address', 200);
   // a visit of mine: its address is known, and only its town is told before the answer
   if (visit) address = String((await sb.from('bookings').select('address').eq('id', visit).eq('pro_id', me.id).maybeSingle()).data?.address ?? '');
-  const town = await townOf(sb, address); if (!town) return { error: 'Write the address with the city, e.g. 12 Oak St, San Mateo.' };
+  // (a visit's address was written by its client: if it names no town, the colleague still gets the invite)
+  const town = (await townOf(sb, address)) ?? beforeState(address) ?? (visit ? 'California' : null); if (!town) return { error: 'Write the address with the city, e.g. 12 Oak St, San Mateo.' };
   const { data, error } = await sb.rpc('invite_to_job', { who, starts: atPacific(+day[1], +day[2], +day[3], +at[1], +at[2]).toISOString(), hrs: hours, town, task, pay, addr: visit ? '' : address, tel, visit });
   if (error) return { error: inviteRefusal(error.message) };
   revalidatePath('/friends'); if (visit) revalidatePath(`/orders/${visit}`);

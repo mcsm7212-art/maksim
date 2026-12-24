@@ -19,4 +19,4 @@ export const closedPhotoPath = (parts: string[]) => { const p = parts.join('/');
 /** The photos of a record other people see: only files of our own storage. An address of another site, written past the
  *  forms, is not shown: that site would learn who looks, and could change the picture after the post was read. */
 export const ourPhotos = (urls: string[] | null | undefined): string[] =>
-  (urls ?? []).filter((u) => u.startsWith(`${SUPABASE_URL}/storage/v1/object/public/photos/`) || u.startsWith(CLOSED));
+  (urls ?? []).filter((u) => typeof u === 'string' && (u.startsWith(`${SUPABASE_URL}/storage/v1/object/public/photos/`) || u.startsWith(CLOSED)));

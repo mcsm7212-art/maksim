@@ -25,7 +25,7 @@ export default function PostForm({ friends }: { friends?: boolean }) {
         <label key={v} className="chip" style={{ cursor: 'pointer' }}><input type="radio" name="tag" value={v} defaultChecked={i === 0} disabled={pending} style={{ marginRight: 6 }} />{t(l)}</label>))}</div>
       {/* nothing can be changed while the post is being sent: after it is saved the form starts empty */}
       <textarea className="inp" name="body" maxLength={1000} readOnly={pending} placeholder={t('What did you do today? E.g. “Replaced a 50-gal water heater in San Carlos, new expansion tank and shut-off.”')} style={{ minHeight: 70 }} />
-      <p className="note law sm only-partner" style={{ margin: 0 }}>⚖️ {t('Without a contractor license you may not hire a helper (California Business and Professions Code 7048). For work that needs a license, a helper without one may come only as your employee.')}</p>
+      <p className="note law sm only-partner" style={{ margin: 0 }}>⚖️ {t('Without a contractor license you may do small jobs only, and with no hired helper (California Business and Professions Code 7048). For work that needs a license, a helper without one may come only as your employee.')}</p>
       <OpenText say="No client names, faces, house numbers or addresses. Up to 3 posts a day." />
       <PhotoPicker name="work_url" prefix="post" max={6} label={t('Add photos')} disabled={pending} closed={friends} />
       {state?.error && <span className="err">{t(state.error)}</span>}

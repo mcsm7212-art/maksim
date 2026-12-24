@@ -41,7 +41,7 @@ export default async function CalendarPage() {
       .eq('pro_id', me.id).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).gte('starts_at', from).lt('starts_at', until).order('starts_at').limit(100),
     sb.from('pro_busy').select('starts_at, ends_at').eq('pro_id', me.id).eq('from_invite', false).lt('starts_at', until).gt('ends_at', from).order('starts_at').limit(1000),
     sb.from('pro_busy').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).eq('from_invite', false).gt('ends_at', new Date().toISOString()),
-    myInvites().then((x) => x.open.filter((v) => v.startsAt >= from && v.startsAt < until)),
+    myInvites().then((x) => x.open.filter((v) => new Date(v.startsAt) < new Date(until))),
   ]);
   type Item = { key: string; at: string; node: React.ReactNode };
   const dayOf = (iso: string) => { const p = pacificParts(new Date(iso)); return Math.round((Date.UTC(p.y, p.m - 1, p.d) - Date.UTC(n.y, n.m - 1, n.d)) / 864e5); };
@@ -61,8 +61,9 @@ export default async function CalendarPage() {
   // Jobs with a colleague: agreed ones, and invites that still wait for an answer (they take no time yet).
   for (const v of invites) {
     const yes = v.status === 'yes'; const name = v.name.split(' ')[0];
-    add(dayOf(v.startsAt), { key: `i${v.id}`, at: v.startsAt, node: <Link className={`cal-row ${yes ? 's-confirmed' : 's-requested'}`} href={`/friends/job/${v.id}`}>
-      <span className="cal-t num">{clock(v.startsAt)}</span>
+    // (one that began last night and still goes on stands under today)
+    add(Math.max(0, dayOf(v.startsAt)), { key: `i${v.id}`, at: v.startsAt, node: <Link className={`cal-row ${yes ? 's-confirmed' : 's-requested'}`} href={`/friends/job/${v.id}`}>
+      <span className="cal-t num">{dayOf(v.startsAt) < 0 ? '…' : clock(v.startsAt)}</span>
       <span className="cal-w"><b>🤝 {tr(v.mine ? 'Job with {name}' : 'Helping {name}', { name })}</b><span className="mu xs"> · {tr('until {time}', { time: clock(inviteEnd(v).toISOString()) })} · {v.city}</span></span>
       <span className={`badge ${yes ? 'ok' : 'p'}`}>{tr(yes ? 'Agreed' : v.mine ? 'No answer yet' : 'Needs your answer')}</span></Link> });
   }

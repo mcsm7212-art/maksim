@@ -602,15 +602,21 @@ async function proInbox(t) {
         if (!(await t.has('.quote'))) throw new Error('the quote did not appear in the chat after sending');
       });
     } else if (clientChat && chance(0.12) && (await t.has('#help'))) {
-      await t.act('ask a colleague to help on a job', async () => {
+      await t.act('invite a colleague to a job', async () => {
         await t.click(t.page.locator('#help > summary'), { wait: 300 });
-        const sel = t.page.locator('#help select[name=to]');
-        if (!(await sel.count())) { t.log('no friends or Pros I need to ask yet'); return SKIP; }
-        await sel.selectOption({ index: 1 });
-        await t.page.fill('#help textarea[name=note]', pick([`Bathroom remodel in ${t.b.city} next Tuesday, need an electrician for 2 hours.`, `Water heater swap in ${t.b.city}, need a second pair of hands on Friday morning.`, 'Нужна помощь с плиткой в четверг, полдня работы.']));
-        await t.click(t.btn(t.L('Send to my colleague'), '#help'), { wait: 1000 });
-        if (await t.has('#help .err')) { t.log(`help said: ${(await t.page.locator('#help .err').first().innerText()).trim()}`); return; }
-        await t.page.waitForURL(/sent=help/, { timeout: 15000 });
+        const link = t.page.locator('#help a[href^="/friends/invite"]'); // no link: no license, or the office staffs the jobs, and the box says so
+        if (!(await link.count())) { t.log('may not invite anyone to a job'); return SKIP; }
+        await t.click(link.first(), { wait: 800 });
+        const who = t.page.locator('main select[name=who]');
+        if (!(await who.count()) || (await who.locator('option').count()) < 2) { t.log('no friends or Pros I need to invite yet'); return SKIP; }
+        await who.selectOption({ index: 1 });
+        const day = t.page.locator('main input[name=day]'); if (!(await day.inputValue())) await day.fill(new Date(Date.now() + (2 + Math.floor(Math.random() * 5)) * 864e5).toISOString().slice(0, 10));
+        await t.page.fill('main textarea[name=task]', pick(['Bathroom remodel, need an electrician for two hours.', 'Water heater swap, need a second pair of hands.', 'Нужна помощь с плиткой, полдня работы.']));
+        await t.page.fill('main input[name=pay]', pick(['$150, paid the same day', '$60 an hour', '200 долларов за утро']));
+        const addr = t.page.locator('main input[name=address]'); if (await addr.count()) await addr.fill(`12 Oak St, ${t.b.city}, CA`);
+        await t.click(t.btn(t.L('Send the invite')), { wait: 1200 });
+        if (await t.has('main .err')) { t.log(`the invite said: ${(await t.page.locator('main .err').first().innerText()).trim()}`); return; }
+        await t.page.waitForURL(/\/friends\/job\//, { timeout: 15000 });
       });
     } else if (clientChat && chance(0.06) && (await t.has('.handoff-box'))) {
       await t.act('pass the job to a colleague', async () => {

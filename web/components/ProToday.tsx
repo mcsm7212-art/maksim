@@ -8,7 +8,7 @@ import { serviceById } from '@/lib/catalog';
 import { FORMS, nForm, svcName, type Lang, type T } from '@/lib/i18n-core';
 import { HIDDEN_AMOUNT, usd } from '@/lib/money';
 import { requestClosing } from '@/lib/orders';
-import { invitePlace, myInvites, type InviteWith } from '@/lib/job-invites';
+import { inviteEnd, invitePlace, myInvites, type InviteWith } from '@/lib/job-invites';
 import { proToday, type KeptJob, type TodayJob } from '@/lib/pro-today';
 import { friendAsks } from '@/lib/social';
 import { pacificDayPlus, pacificToday, shortDay, slotLabel } from '@/lib/time';
@@ -40,7 +40,7 @@ function keptDays(kept: KeptJob[], uid: string, tr: T, lang: Lang, job: (j: Kept
     if (!under && !days[on]) continue;
     const { text, tel, telText } = phoneOfNotes(j.notes);
     const row: OfflineJob = {
-      t: !j.starts_at ? tr('Time to be agreed') : under ? `${shortDay(on, lang)} · ${slotLabel(j.starts_at, tr)[1]}` : slotLabel(j.starts_at, tr)[1],
+      id: j.id, t: !j.starts_at ? tr('Time to be agreed') : under ? `${shortDay(on, lang)} · ${slotLabel(j.starts_at, tr)[1]}` : slotLabel(j.starts_at, tr)[1],
       job: job(j), who: shortName(j.client), addr: j.address ?? '',
       notes: text.length > NOTES_MAX ? `${text.slice(0, NOTES_MAX).trimEnd()}…` : text, tel, telText, st: tr(ST[j.status] ?? ''),
     };
@@ -74,9 +74,10 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, start, tea
   const together = invites.filter((v) => v.status === 'yes' && !(v.mine && v.bookingId));
   const withWhom = (v: InviteWith) => tr(v.mine ? 'Job with {name}' : 'Helping {name}', { name: first(v.name) });
   const days = [pacificToday(), pacificDayPlus(1)]; const on = (v: InviteWith) => pacificToday(new Date(v.startsAt));
-  const jobsToday = together.filter((v) => on(v) === days[0]);
-  const keptInvites = d.kept ? await Promise.all(together.filter((v) => days.includes(on(v))).slice(0, 10).map(async (v): Promise<KeptJob> => { const p = await invitePlace(v.id);
-    return { id: v.id, service_id: null, status: 'confirmed', starts_at: v.startsAt, address: p?.address || v.city, notes: `${v.task}${!v.mine && p?.phone ? `\n📞 ${p.phone}` : ''}`, title: withWhom(v), client: v.name }; })) : [];
+  // (one that began last night and still goes on is today's too: what is over is not in the list)
+  const jobsToday = together.filter((v) => on(v) <= days[0]);
+  const keptInvites = d.kept ? await Promise.all(together.filter((v) => on(v) <= days[1]).slice(0, 10).map(async (v): Promise<KeptJob> => { const p = await invitePlace(v.id);
+    return { id: v.id, service_id: null, status: on(v) < days[0] ? 'in_progress' : 'confirmed', starts_at: v.startsAt, address: p?.address || v.city, notes: `${v.task}${!v.mine && p?.phone ? `\n📞 ${p.phone}` : ''}`, title: withWhom(v), client: v.name }; })) : [];
   const kept = d.kept && [...d.kept, ...keptInvites].sort((a, b) => String(a.starts_at ?? '').localeCompare(String(b.starts_at ?? '')));
 
   type Line = { key: string; href: string; kind: string; text: React.ReactNode; note?: React.ReactNode; hot?: boolean };
@@ -159,7 +160,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, start, tea
         <li key={v.id}><Link href={`/orders/${v.id}`}><span className="num">{v.starts_at ? slotLabel(v.starts_at, tr)[1] : ''}</span>
           <span>{job(v)}</span><span className="mu">{first(v.client)}</span></Link></li>))}</ul>}
       {jobsToday.length > 0 && <ul className="today-list">{jobsToday.slice(0, SHOW).map((v) => (
-        <li key={v.id}><Link href={`/friends/job/${v.id}`}><span className="num">{slotLabel(v.startsAt, tr)[1]}</span>
+        <li key={v.id}><Link href={`/friends/job/${v.id}`}><span className="num">{on(v) < days[0] ? tr('until {time}', { time: slotLabel(inviteEnd(v).toISOString(), tr)[1] }) : slotLabel(v.startsAt, tr)[1]}</span>
           <span>🤝 {withWhom(v)}</span><span className="mu">{v.city}</span></Link></li>))}</ul>}
       {d.visits.length > SHOW && <Link className="sm" href="/account/calendar">{tr('See all ({n})', { n: d.visits.length })} →</Link>}
       {d.next && <Link className="today-next" href={`/orders/${d.next.id}`}>{tr('Next visit')}: <b>{when(d.next.starts_at)}</b> · {job(d.next)}</Link>}
