@@ -1078,7 +1078,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  // the home page counts nobody: one small link leads to those who take urgent calls right now, and the numbers are there
  await c.goto(B+'/');if(await c.locator('.urg-stats, main .urgent').count())throw new Error('the home page still counts the pros');
  await c.click('a.hero-urgent[href="/urgent"]');await c.waitForURL(/\/online\?urgent=1/);const ou=await c.textContent('main');if(!ou.includes('Max Solo')||ou.includes('Tom Tech'))throw new Error('urgent list wrong');
- if(!/Urgent help: 1 pro\b/.test(ou)||!/All online \(2\)/.test(ou)||!/Urgent calls \(1\)/.test(ou))throw new Error('the numbers on the page of urgent calls are wrong: '+ou.slice(0,400));
+ if(!/Urgent help: 1 pro(?!s)/.test(ou)||!/All online \(2\)/.test(ou)||!/Urgent calls \(1\)/.test(ou))throw new Error('the numbers on the page of urgent calls are wrong: '+ou.slice(0,400));
  await c.screenshot({path:D+'e_urgent.png',fullPage:true});
  await c.goto(B+'/max');await c.waitForSelector('text=+$75 call-out');
  step('Max takes urgent calls (+$75) → "Urgent" on the home page opens the list of urgent calls with only Max on it, badge on his page');

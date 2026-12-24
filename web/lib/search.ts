@@ -76,6 +76,7 @@ const C: Concept[] = [
   { k: 'build', t: ['build', 'постро', 'строительств', 'construir'], s: {} },
   { k: 'roof', t: ['roof', 'крыш', 'кровл', 'кровельщик', 'руф', 'techo', 'tejado'], s: { 'roof-repair': 6 } },
   { k: 'roofer', t: ['roofer', 'кровельщик', 'techador'], s: { 'roof-repair': 4 } }, // "кров…" alone is also a bed
+  { k: 'techo', t: ['techo'], s: {} },
   { k: 'ceiling', t: ['ceiling', 'потолок', 'потолк', 'cielo raso'], s: {} },
   { k: 'window', t: ['window', 'окно', 'окна', 'окон', 'ventan'], s: { 'window-replacement': 2, 'window-and-door-screen-repair': 2 } },
   { k: 'tile', t: ['tile', 'tiler', 'плитка', 'плитку', 'плитки', 'плиточник', 'кафел', 'azulej', 'loseta'], s: { 'tile-replacement-a-few-tiles': 5, 'grout-repair-and-regrouting': 4 } },
@@ -163,7 +164,7 @@ const COMBO: { need: string[]; s: Record<string, number> }[] = [
   { need: ['hinge', 'cabinet'], s: { 'cabinet-door-and-drawer-fixes': 16 } },
   { need: ['knob', 'door'], s: { 'door-lock-and-hardware-replacement': 16 } },
   { need: ['knob', 'cabinet'], s: { 'cabinet-door-and-drawer-fixes': 16 } },
-  { need: ['fan', 'roof'], s: { 'ceiling-fan-installation': 12 } }, // "ventilador de techo"
+  { need: ['fan', 'techo'], s: { 'ceiling-fan-installation': 12 } }, // "ventilador de techo": there techo is the ceiling
   { need: ['sink', 'kitchen', 'new'], s: { 'kitchen-sink-installation': 3 } },
   { need: ['disposal', 'new'], s: { 'garbage-disposal-installation': 6 } },
   { need: ['tile', 'crack'], s: { 'tile-replacement-a-few-tiles': 5 } },

@@ -31,7 +31,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   await sb.rpc('auto_confirm_done');
   const page = Math.min(1000, Math.max(0, Math.floor(Number((await searchParams).page) || 0)));
   const from = page * PAST_STEP;
-  const COLS = 'id, client_id, pro_id, company_id, service_id, status, starts_at, price_estimate, price_usual, quote_id, client_confirmed_at, created_at, pro:pros!bookings_pro_id_fkey(display_name, slug, photo_url, accent), company:companies(name, slug), quote:quotes!bookings_quote_fk(title), quotes!quotes_booking_id_fkey(status, valid_until)';
+  const COLS = 'id, client_id, pro_id, company_id, service_id, status, starts_at, price_estimate, price_usual, quote_id, ref_photo_id, client_confirmed_at, created_at, pro:pros!bookings_pro_id_fkey(display_name, slug, photo_url, accent), company:companies(name, slug), quote:quotes!bookings_quote_fk(title), quotes!quotes_booking_id_fkey(status, valid_until)';
   // Open orders always load in full (an old open job never drops off behind a long history); the history shows the latest,
   // and older ones a tap away (one more row tells whether there are more).
   const openAll = async () => {

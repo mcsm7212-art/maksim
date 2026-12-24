@@ -5,19 +5,17 @@
 alter table public.bookings add column if not exists price_usual boolean not null default false;
 comment on column public.bookings.price_usual is 'price_estimate is the usual price of the area, not a price the pro set (shown nowhere, used by the license rule)';
 
--- Requests from before. The pro's list as it is now cannot tell alone: a price the pro set later is not the one the request
--- was made with. A number is the pro's only when it is their price now, or when it differs from the usual one and the pro
--- does name prices for this job (then it was their earlier price). In doubt it is nobody's: a page without a number says
--- where the price comes from, a number nobody named misleads.
+-- Requests from before. A number is the pro's only when it is their price of this job now (their photo of it, else their
+-- list), as it stands or raised to their smallest job. A price set or changed since does not tell what an older request was
+-- made with; in doubt the number is nobody's: a page without one says where the price comes from, a number that nobody
+-- named misleads.
 update public.bookings b set price_usual = true
-  from (select x.id, case when o.price is not null then greatest(o.price, coalesce(pr.min_job, 0)) end as own,
-               greatest(public.round_price((s.price_low + s.price_high) / 2), coalesce(pr.min_job, 0)) as usual
-          from public.bookings x join public.services s on s.id = x.service_id left join public.pros pr on pr.id = x.pro_id
-          cross join lateral (select coalesce(
+  from (select x.id, coalesce(pr.min_job, 0) as least, coalesce(
               (select ph.price from public.pro_photos ph where ph.id = x.ref_photo_id and ph.pro_id = x.pro_id and ph.service_id = x.service_id),
-              (select ps.price from public.pro_services ps where ps.pro_id = x.pro_id and ps.service_id = x.service_id)) as price) o) k
- where k.id = b.id and b.quote_id is null and b.price_estimate is not null
-   and (k.own is null or (b.price_estimate is distinct from k.own and b.price_estimate = k.usual));
+              (select ps.price from public.pro_services ps where ps.pro_id = x.pro_id and ps.service_id = x.service_id)) as own
+          from public.bookings x left join public.pros pr on pr.id = x.pro_id) k
+ where k.id = b.id and b.quote_id is null and b.price_estimate is not null and b.service_id is not null
+   and (k.own is null or b.price_estimate not in (k.own, greatest(k.own, k.least)));
 
 -- The insert trigger as in 0086, with price_usual (never taken from the request itself).
 CREATE OR REPLACE FUNCTION public.booking_before_insert()

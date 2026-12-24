@@ -42,7 +42,7 @@ export default async function Photo({ searchParams }: { searchParams: Promise<{ 
   const linesOf = await linesFor(pros, ids.length ? (await getLoc()).pt : null); const order = inOrder('best', pacificToday()); const seen = new Set<string>();
   const list = ids.flatMap((id) => linesOf({ svc: id, keep: (p) => does(p, id) }).map((l) => ({ l, id })))
     .filter(({ l }) => !seen.has(l.key) && Boolean(seen.add(l.key))).sort((a, b) => order(a.l, b.l)).slice(0, 20)
-    .map((x) => ({ ...x, shots: x.l.team.flatMap((c) => photos.get(c.p.id) ?? []).slice(0, 4), done: x.l.team.some((c) => c.p.jobs >= JOBS_COUNTER_MIN) ? x.l.team.reduce((n, c) => n + jobs(c.p), 0) : 0 }));
+    .map((x) => ({ ...x, shots: x.l.team.flatMap((c) => (photos.get(c.p.id) ?? []).map((ph) => ({ ...ph, by: c.p.slug }))).slice(0, 4), done: x.l.team.some((c) => c.p.jobs >= JOBS_COUNTER_MIN) ? x.l.team.reduce((n, c) => n + jobs(c.p), 0) : 0 }));
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 860 }}>
       <div className="eyebrow">{tr('Like Google Lens, for home repairs')}</div>
@@ -71,12 +71,14 @@ export default async function Photo({ searchParams }: { searchParams: Promise<{ 
         <div className="list">
           {list.map(({ l, id, shots, done }) => (
             <div key={l.key}>
+              {/* the price on a card is for one job: with several likely ones it is named */}
+              {ids.length > 1 && <span className="mu sm" style={{ display: 'block', margin: '0 0 4px 4px' }}>{svcName(serviceById(id), lang)}</span>}
               <LineCard line={l} serviceId={id} />
               {shots.length > 0 && <div className="jobstrip">{shots.map((ph) => (
                 <a key={ph.url} href={ph.url} target="_blank" rel="noreferrer" title={tr(ph.kind === 'before' ? 'Before' : ph.kind === 'after' ? 'After' : 'Work photo')}><img src={ph.url} alt="" loading="lazy" /></a>))}</div>}
               <div className="chips" style={{ margin: '6px 0 0 4px', alignItems: 'center' }}>
-                {/* An estimate by a photo is asked from a person: a company's button opens its page with the job, where the technicians are. */}
-                {!l.demo && <Link className="btn sm same" href={l.co ? `/company/${l.co.slug}?svc=${id}` : `/book?${new URLSearchParams({ pro: l.team[0].p.slug, estimate: '1', svc: id, ...(shots[0] ? { ref: `photo:${shots[0].id}` } : {}) })}`}>🙋 {tr('I have the same')}</Link>}
+                {/* An estimate by a photo is asked from the one who took it; a company without such photos opens with the job. */}
+                {!l.demo && <Link className="btn sm same" href={l.co && !shots[0] ? `/company/${l.co.slug}?svc=${id}` : `/book?${new URLSearchParams({ pro: shots[0]?.by ?? l.team[0].p.slug, estimate: '1', svc: id, ...(shots[0] ? { ref: `photo:${shots[0].id}` } : {}) })}`}>🙋 {tr('I have the same')}</Link>}
                 {done > 0 && <span className="mu xs">{tr('{n} such jobs on NovaFides', { n: done })}</span>}</div>
             </div>))}
           {!list.length && <div className="card empty">{tr('No pros for this job yet.')} <Link href="/ask">{tr('Describe your job')}</Link> · <Link href="/questions">{tr('Ask the pros')}</Link></div>}

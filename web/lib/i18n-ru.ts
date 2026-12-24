@@ -3918,6 +3918,7 @@ const RU: Record<string, string> = {
 "Everyone whose job you confirmed. Notes are private: only you see them. You can write to a client here when you have a chat or an open job with them.": "Все, чьи заказы вы подтвердили. Заметки личные: их видите только вы. Написать клиенту отсюда можно, если у вас с ним есть чат или открытый заказ.",
 "You hid this pro: they do not show in your lists.": "Вы скрыли этого мастера: в ваших списках его нет.",
 "You came from the order “{job}”, but this quote is not for it.": "Вы пришли из заказа «{job}», а эта смета не для него.",
-"Make it for that order": "Сделать для этого заказа",
+"Start a new one for that order": "Начать новую для этого заказа",
+"What is written here will be cleared.": "Написанное здесь сотрётся.",
 };
 export default RU;

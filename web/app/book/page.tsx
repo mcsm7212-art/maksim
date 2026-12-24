@@ -206,7 +206,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
           </select>
           {pro?.minJob ? <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span> : null}
           {/* "The price above is for one": not said of a number that is only the pro's smallest job. */}
-          <SvcQuestions initial={svc?.id} priced={priced.filter((id) => price(id) !== pro?.minJob)} />
+          <SvcQuestions initial={svc?.id} priced={priced.filter((id) => price(id) !== pro?.minJob && !onPhoto(id))} />
           <AskText pro={notePro} className="inp" name="notes" maxLength={2000} aria-label={tr('Describe the problem')} placeholder={tr('What happened, where in the house, since when. E.g. “Water drips under the kitchen sink when the dishwasher runs.”')} style={{ minHeight: 80 }} />
           <PhotoPicker name="photo_url" prefix="request" max={6} label={tr('Add photos of the problem')} lazy={guest} />
           <span className="mu xs">{tr('Take one photo of the whole place, one of the problem up close, and one of the label with the brand, if there is one.')} {tr('Photos help the pro understand the job before coming. No faces or house numbers, please.')}</span>

@@ -590,6 +590,10 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
   const fromPrice = (id: string) => { const sv = services.find((x) => x.id === id); if (!sv) return;
     if (!title.trim()) setTitle(sv.name ?? sv.label);
     if (sv.price != null && !lines[0]?.label && !lines[0]?.amt) setLines(lines.map((l, k) => (k === 0 ? { ...l, kind: 'labor', label: sv.name ?? sv.label, amt: String(sv.price) } : l))); };
+  // A quote for an open job begins empty but for the job's name and the number the client already read in the order (the
+  // pro's own price, raised to their smallest job or taken from their photo), not the price of the list.
+  const begin = (j: Job) => { const name = services.find((x) => x.id === j.svc)?.name ?? ''; setTitle(name); setSwap(''); setBase(null); setEx({ ...NONE, booking: j.id });
+    setLines(FRESH.map((l, k) => (k === 0 && j.price != null && name ? { ...l, label: name, amt: String(j.price) } : l))); };
   // "New version of" a quote: an empty form starts from that quote's lines, so the pro only changes what changed. It keeps
   // the service and the permit answer too (the database keeps them as well: a new version is the same job), and how long
   // the job takes and the "valid until" day, unless that day has passed (Codex Part 6 review 28).
@@ -676,7 +680,7 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
   const blocked = Boolean(why) || Boolean(permitWhy) || Boolean(deal) || (askPermit && ex.permit === 'yes') || (!lic && total >= 1000) || lostJob || lostQuote;
   // Opened from an order, the quote is for that job from the start, with its name and the pro's own price in it: as a new
   // job it would leave the client's order saying that the price comes in the quote.
-  const start = () => { const from = !ex.booking && jobs.find((j) => j.id === job); if (from) { setEx({ ...ex, booking: from.id }); if (from.svc) fromPrice(from.svc); } setOpen(true); };
+  const start = () => { const from = jobs.find((j) => j.id === job); if (from) begin(from); setOpen(true); };
   if (!open) return <button type="button" className="btn ghost sm" onClick={start}>🧾 {t('Send a quote')}</button>;
   // A half-written quote comes back with the job it was begun for. The pro who came from another order is told so, or its price
   // would go to the first one.
@@ -692,7 +696,7 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
         {(jobs.length > 0 || lostJob) && <select className="inp" name="booking" {...x('booking')} style={{ width: 'auto', maxWidth: '100%' }} aria-label={t('For an existing job')} aria-invalid={lostJob || undefined}><option value="">{t('New job')}</option>{jobs.map((j) => <option key={j.id} value={j.id}>{t(j.agreed ? 'Change for' : 'Price for')}: {j.label}</option>)}{lostJob && <option value={ex.booking} disabled>{t('A job no longer open for you')}</option>}</select>}
       </div>
       {lostJob && <div className="err" role="alert">{t('The job you chose this change for is no longer open for you: it was finished, cancelled or given to another technician. Choose again: a change for another job, or a new job.')}</div>}
-      {came && <div className="note sm" role="status" style={{ margin: 0 }}>{t('You came from the order “{job}”, but this quote is not for it.', { job: came.label })} <button type="button" className="linkbtn" onClick={() => setEx({ ...ex, booking: came.id })}>{t('Make it for that order')}</button></div>}
+      {came && <div className="note sm" role="status" style={{ margin: 0 }}>{t('You came from the order “{job}”, but this quote is not for it.', { job: came.label })} <button type="button" className="linkbtn" onClick={() => begin(came)}>{t('Start a new one for that order')}</button> <span className="mu xs">{t('What is written here will be cleared.')}</span></div>}
       {due && <span className="xs swapq">{t('No agreed price yet: {job}.', { job: due.label })} <button type="button" className="linkbtn xs" onClick={() => setEx({ ...ex, booking: due.id })}>{t('This quote is for that job')}</button></span>}
       {choose && <label className="f sm">{t(lostQuote ? 'The quote you chose to replace is no longer open: the client may have just answered it. Choose again: is this one…' : openQuotes.length === 1 ? 'You have an open quote in this chat. Is this one…' : 'You have open quotes in this chat. Is this one…')}
         <select className="inp" name="replace" required value={ex.replace} onChange={(e) => pickReplace(e.target.value)}>

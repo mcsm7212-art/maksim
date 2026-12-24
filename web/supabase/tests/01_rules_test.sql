@@ -6400,8 +6400,8 @@ select ('70000000-0000-0000-0000-000000d9001' || n)::uuid, '00000000-0000-0000-0
   (4, '00000000-0000-0000-0000-000000d90001', null, 'clogged-toilet', 230), (5, null, '10000000-0000-0000-0000-000000d90001', 'faucet-replacement', 330)) v(n, pro, co, svc, price);
 :fill
 set session_replication_role = origin;
-select pg_temp.ok((select string_agg(case when price_usual then 'nobody' else 'pro' end, ' ' order by id) = 'nobody pro pro nobody nobody' from public.bookings where id::text like '70000000-0000-0000-0000-000000d9001%'),
-  'requests from before: the usual number stays nobody''s also when the pro set a price later; the pro''s price of now or of then stays theirs (0090)');
+select pg_temp.ok((select string_agg(case when price_usual then 'nobody' else 'pro' end, ' ' order by id) = 'nobody pro nobody nobody nobody' from public.bookings where id::text like '70000000-0000-0000-0000-000000d9001%'),
+  'requests from before: only the pro''s price of now is theirs; the usual number, also when the pro set a price later, and an older number stay nobody''s (0090)');
 set session_replication_role = replica;
 delete from public.bookings where id::text like '70000000-0000-0000-0000-000000d9001%' or id in ('70000000-0000-0000-0000-000000d90007', '70000000-0000-0000-0000-000000d90008');
 set session_replication_role = origin;

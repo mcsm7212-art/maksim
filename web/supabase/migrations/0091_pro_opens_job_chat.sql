@@ -36,13 +36,15 @@ revoke all on function public.open_job_chat(uuid) from public, anon;
 grant execute on function public.open_job_chat(uuid) to authenticated;
 
 -- The brake on new accounts (0048: 10 new chats a day) is for the person who opens them: a pro who answers a job of a
--- new client is not stopped by the chats that client opened.
+-- new client is not stopped by the chats that client opened, and a chat with a pro whom the client had already asked for a
+-- job (the pro may have opened it) is not one of the ten.
 create or replace function public.conversations_newbie_limit() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   if new.peer_id is null and (new.pro_id = auth.uid()) is not true
      and (select created_at from public.profiles where id = new.client_id) > now() - interval '3 days'
-     and (select count(*) from public.conversations x where x.client_id = new.client_id and x.peer_id is null and x.created_at > now() - interval '24 hours') >= 10 then
+     and (select count(*) from public.conversations x where x.client_id = new.client_id and x.peer_id is null and x.created_at > now() - interval '24 hours'
+           and not exists (select 1 from public.bookings b where b.client_id = x.client_id and b.pro_id = x.pro_id and b.created_at <= x.created_at)) >= 10 then
     raise exception 'too many new chats today';
   end if;
   return new;

@@ -2,7 +2,7 @@
 // the area, because the license rule ($1,000 and more) needs it; it is marked price_usual (0090). Nobody named that number,
 // so no page shows it: these words stand in its place until there is a quote. No server code here.
 import { perPiece, serviceById } from './catalog';
-export type PricedJob = { status: string; service_id?: string | null; price_estimate?: number | string | null; quote_id?: string | null; price_usual?: boolean | null };
+export type PricedJob = { status: string; service_id?: string | null; price_estimate?: number | string | null; quote_id?: string | null; price_usual?: boolean | null; /** the pro's photo the client asked by: its price is the whole job's */ ref_photo_id?: string | null };
 
 /** Whose number it is: 'agreed' = the quote the client accepted, 'own' = a price the pro set (in the list or on a work
  *  photo), null = nobody named one. The quote is asked first: a job that began without a price keeps its mark after it.
@@ -10,7 +10,7 @@ export type PricedJob = { status: string; service_id?: string | null; price_esti
 export const priceKind = (b: Omit<PricedJob, 'status'>): 'agreed' | 'own' | null =>
   (b.price_estimate == null ? null : b.quote_id ? 'agreed' : b.price_usual || b.service_id === null ? null : 'own');
 /** The pro's own price is for an hour or for one piece ("$80 per hour"), so the whole job costs at least that: the pages say "from". */
-export const priceFrom = (b: Omit<PricedJob, 'status'>): boolean => priceKind(b) === 'own' && perPiece(serviceById(b.service_id ?? ''));
+export const priceFrom = (b: Omit<PricedJob, 'status'>): boolean => priceKind(b) === 'own' && !b.ref_photo_id && perPiece(serviceById(b.service_id ?? ''));
 /** The number the pages may show, or null. */
 export const namedPrice = (b: Omit<PricedJob, 'status'>): number | null => (priceKind(b) ? Number(b.price_estimate) : null);
 /** The work has not started: the quote can still come before it, so the page may promise that. */

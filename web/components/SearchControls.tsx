@@ -30,9 +30,10 @@ type Props = {
   /** What stands first in each of the four orders: "★ 4.9", "3 mi", "Today", "$129". */ says?: Record<string, string>;
   /** The client's place is known; `loc` is what they typed, found or not. */ place: boolean; loc?: string; /** nobody in the list set a price */ noPrice?: boolean;
   /** What the order goes by, in one sentence (none with one line or no line). */ rule?: string;
+  /** "Online now" is offered here: with a job chosen the row of chips over the list, where it stands otherwise, is not shown. */ online?: boolean;
 };
 /** Who is shown, in what order, and the filters. The order and the filters are remembered for next time. */
-export default function SearchControls({ sort, filters, langs, lang, max, hasPrice, few = false, restored = false, counts = {}, langCounts = {}, priceCounts = {}, kinds, says = {}, place, loc = '', noPrice = false, rule }: Props) {
+export default function SearchControls({ sort, filters, langs, lang, max, hasPrice, few = false, restored = false, counts = {}, langCounts = {}, priceCounts = {}, kinds, says = {}, place, loc = '', noPrice = false, rule, online = false }: Props) {
   const t = useT(); const router = useRouter(); const path = usePathname(); const sp = useSearchParams();
   // What the client picked while the page is still answering: a second tap builds on the first one (two quick taps on
   // License and Insurance keep both), and the chips show the choice at once.
@@ -107,6 +108,8 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
     const p = address(askPlace); p.set('loc', v); window.dispatchEvent(new Event('nf-nav')); router.push(`${path}?${p}`);
   };
   const count = fs.length + (now.lang ? 1 : 0) + (now.max ? 1 : 0);
+  const onlineChip = () => { const p = address(now); p.set('online', '1'); const href = `${path}?${p}`;
+    return <a key="online" className="chip" href={href} onClick={(e) => { if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); router.replace(href, { scroll: false }); }}>● {t('Online now')}</a>; };
   // The choices that are on, each with its own way off (shown outside the panel, so nothing has to be opened first).
   const offs: { k: string; label: string; patch: Partial<Pick> }[] = [
     ...fs.map((k) => ({ k, label: t(FILTER_LABEL[k] ?? k), patch: { f: flip(k) } })),
@@ -154,7 +157,7 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
           pros below the first phone screen); the line itself says which choices are on. */}
       <details className="sctl-f" open={open} onToggle={(e) => { const o = e.currentTarget.open; openFor = o ? here : null; if (o !== open) setOpen(o); }}>
         <summary ref={sumRef}>{t('Filters')}{count > 0 && <span className="cnt">{count}</span>}</summary>
-        {FILTER_GROUPS.map(([g, items]) => row('f', g, items.map(([k, v]) => { const on = now.f.includes(k); return chip(k, t(v), on, on ? undefined : cnt[k], 'f', { f: flip(k) }); })))}
+        {FILTER_GROUPS.map(([g, items]) => row('f', g, <>{online && g === 'When' && onlineChip()}{items.map(([k, v]) => { const on = now.f.includes(k); return chip(k, t(v), on, on ? undefined : cnt[k], 'f', { f: flip(k) }); })}</>))}
         {/* Also with one language only, and always with the chosen one, so it can be turned off again. */}
         {(langs.length > 0 || now.lang) && row('lang', 'Language', (now.lang && !langs.includes(now.lang) ? [...langs, now.lang] : langs).map((l) => { const on = now.lang === l; return chip(l, l, on, on ? undefined : lcnt[l], 'lang', { lang: on ? '' : l }); }))}
         {hasPrice && row('max', 'Price up to', PRICE_CAPS.map((m) => { const on = now.max === m; return chip(m, `$${Number(m).toLocaleString('en-US')}`, on, on ? undefined : pcnt[m], 'max', { max: on ? '' : m }); }))}

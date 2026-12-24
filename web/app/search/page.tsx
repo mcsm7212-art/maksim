@@ -382,7 +382,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
         {/* Words that match no job: the list below is everybody, under its own heading, not a list of matches. */}
         {sp.q && !matches.length && !svc && lines.length > 0 && <h2 className="allpros">{trade ? tr('All pros: {trade}', { trade: tr(TRADES[trade].name) }) : tr('All pros on NovaFides')}</h2>}
         <SearchControls sort={sort} filters={filters} langs={langs} lang={pick.lang ?? ''} max={max ? String(max) : ''} hasPrice={Boolean(svc) && (Boolean(max) || before.some((c) => c.price != null))} few={lines.length < 2} restored={restored} counts={counts} langCounts={langCounts} priceCounts={priceCounts}
-          kinds={kinds} says={says} place={place} loc={loc.text} noPrice={!lines.some((l) => l.price != null)} rule={rule} />
+          kinds={kinds} says={says} place={place} loc={loc.text} noPrice={!lines.some((l) => l.price != null)} rule={rule} online={Boolean(svc) && !sp.online} />
         {filters.includes('today') && <p className="mu xs">{tr('Showing pros with open hours today by their schedule. The pro confirms the exact time.')}</p>}
         {areaWaits && <p className="mu xs">📍 {tr('Add your city or ZIP above to use “Works in my area”.')}</p>}
         {/* How many the choices leave, said again (to screen readers too) after every change. */}

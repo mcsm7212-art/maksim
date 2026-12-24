@@ -20,6 +20,7 @@ import { svcName } from '@/lib/i18n-core';
 import { getT } from '@/lib/i18n';
 import { pacificToday, TZ } from '@/lib/time';
 import { quoteViews } from '@/lib/quote-views';
+import { namedPrice } from '@/lib/order-price';
 import { cache } from 'react';
 import type { Metadata, Viewport } from 'next';
 import type { T } from '@/lib/i18n-core';
@@ -101,7 +102,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   if (iAmPro) {
     const lang = await getLang();
     const { data: pr } = await sb.from('pros').select('trade').eq('id', me.id).single();
-    const { data: open } = await sb.from('bookings').select('id, service_id, starts_at, status, quote_id').eq('pro_id', me.id).eq('client_id', cc.client_id).not('status', 'in', '(done,cancelled)').order('starts_at');
+    const { data: open } = await sb.from('bookings').select('id, service_id, starts_at, status, quote_id, price_estimate, price_usual').eq('pro_id', me.id).eq('client_id', cc.client_id).not('status', 'in', '(done,cancelled)').order('starts_at');
     // The license the database checks for a quote (0078): a new job, the pro's own or current company's license for this
     // trade; a change quote, the license that covers that job (a job of a team the pro left keeps that team's license).
     const [{ data: works }, jobLic] = await Promise.all([
@@ -116,7 +117,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     const keyOf = new Map(((qs ?? []) as any[]).filter((q) => q.pro_id === me.id && q.submit_key).map((q) => [q.id as string, q.submit_key as string]));
     quoteForm = <QuoteForm conv={id} me={me.id} recent={quotes.map((q) => ({ id: q.id, title: q.title, at: q.at, key: keyOf.get(q.id) ?? null }))} licensed={licensed} job={typeof spx.job === 'string' ? spx.job : undefined}
       openQuotes={quotes.filter((q) => q.status === 'sent' && !q.bookingId).map((q) => ({ id: q.id, title: q.title, total: q.total, version: q.version, lines: q.lines, includes: q.includes, notes: q.notes, service: q.service ?? null, permit: q.permit ?? null, duration: q.duration ?? null, validUntil: q.validUntil ?? null }))} services={SERVICES.filter((s) => s.trade === pr?.trade).map((s) => ({ id: s.id, label: svcName(s, lang), name: s.name, price: prices[s.id] ?? null }))}
-      jobs={(open ?? []).map((b: any) => ({ id: b.id, licensed: licOf[b.id] ?? false, agreed: Boolean(b.quote_id), svc: b.service_id, label: `${svcName(SERVICES.find((s) => s.id === b.service_id), lang) || tr('Job')}${b.starts_at ? ' · ' + new Date(b.starts_at).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric' }) : ''}` }))} />;
+      jobs={(open ?? []).map((b: any) => ({ id: b.id, licensed: licOf[b.id] ?? false, agreed: Boolean(b.quote_id), svc: b.service_id, price: namedPrice(b), label: `${svcName(SERVICES.find((s) => s.id === b.service_id), lang) || tr('Job')}${b.starts_at ? ' · ' + new Date(b.starts_at).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric' }) : ''}` }))} />;
   }
   // "Pass the job": the latest suggestion in this chat, and the pro's own colleagues to pick from
   const isClientChat = Boolean(cc.pro_id && !cc.peer_id && !cc.company_id);

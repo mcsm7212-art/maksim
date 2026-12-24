@@ -132,7 +132,7 @@ export async function saveTerms(_p: S, f: FormData): Promise<S> {
   // California: without a CSLB license every job stays under $1,000, so a smallest job of $1,000 or more is not possible.
   if (n >= 1000 && !(await sb.rpc('pro_works_licensed', { p: me.id })).data) return { error: 'Without a checked CSLB license, every job must stay under $1,000, so your smallest job must be under $1,000 too.' };
   // An empty box is "not set" (clients are told to ask), 0 is "no visit fee": two answers, so the box is looked at first.
-  const typed = String(f.get('trip_fee') ?? '').trim(); const visit = typed ? parseMoney(typed) : null;
+  const typed = String(f.get('trip_fee') ?? '').trim(); const visit = typed ? (/\d/.test(typed) ? parseMoney(typed) : NaN) : null;
   if (visit != null && !(visit >= 0 && visit <= 1000)) return { error: FEE_RANGE };
   // A form without that box (a page opened before it existed) says nothing about the fee: it stays as it is.
   const { error } = await sb.rpc('set_pro_terms', { reply, smallest: n >= 1 && n <= 100000 ? n : 0, ...(f.has('trip_fee') ? { visit } : {}) });

@@ -3918,6 +3918,7 @@ const ES: Record<string, string> = {
 "Everyone whose job you confirmed. Notes are private: only you see them. You can write to a client here when you have a chat or an open job with them.": "Todos cuyos trabajos confirmó. Las notas son privadas: solo usted las ve. Puede escribir a un cliente desde aquí si tiene un chat o un trabajo abierto con él.",
 "You hid this pro: they do not show in your lists.": "Usted ocultó a este profesional: no aparece en sus listas.",
 "You came from the order “{job}”, but this quote is not for it.": "Usted vino del pedido «{job}», pero este presupuesto no es para él.",
-"Make it for that order": "Hacerlo para ese pedido",
+"Start a new one for that order": "Empezar uno nuevo para ese pedido",
+"What is written here will be cleared.": "Lo escrito aquí se borrará.",
 };
 export default ES;
