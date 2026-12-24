@@ -10,14 +10,16 @@ function Yes({ label }: { label: string }) {
 
 /** A button that asks once before it acts, in the page (no browser dialog): the question, what happens, "Yes" and "Go back".
  *  Texts come translated (the question names the invoice); `fields` are the form's hidden inputs. */
-export default function ConfirmStep({ action, fields, label, ask, note, words, yes, className = 'btn ghost' }: {
+export default function ConfirmStep({ action, fields, label, who, ask, note, words, yes, className = 'btn ghost' }: {
   action: (f: FormData) => void | Promise<void>; fields: Record<string, string>; label: string; ask: string; note?: string; yes: string; className?: string;
   /** a line of one's own to go along (the field "words"): its label */
   words?: string;
+  /** whom it is about, for a screen reader: in a list of people the same word stands beside every name */
+  who?: string;
 }) {
   const t = useT(); const [open, setOpen] = useState(false); const q = useRef<HTMLElement>(null); const opener = useRef<HTMLButtonElement>(null); const was = useRef(false);
   useEffect(() => { if (open) q.current?.focus(); else if (was.current) opener.current?.focus(); was.current = open; }, [open]);
-  if (!open) return <button ref={opener} type="button" className={className} onClick={() => setOpen(true)}>{label}</button>;
+  if (!open) return <button ref={opener} type="button" className={className} aria-label={who ? `${label}: ${who}` : undefined} onClick={() => setOpen(true)}>{label}</button>;
   return (
     <form action={action} className="confirmstep card" role="group" aria-label={label} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}>
       {Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}

@@ -59,7 +59,7 @@ export default function FriendsTab({ all, invites, may, shut, q, search, hints, 
         {friends.map((f) => (
           <Person key={f.id} f={f} tr={tr}>
             <MateButtons f={f} shut={shut} may={may} tr={tr} />
-            <ConfirmStep action={removeFriend} fields={{ id: f.id, back, was: 'friend' }} label={tr('Remove')} ask={tr('Remove {name} from your friends?', { name: f.name })}
+            <ConfirmStep action={removeFriend} fields={{ id: f.id, back, was: 'friend' }} label={tr('Remove')} who={f.name} ask={tr('Remove {name} from your friends?', { name: f.name })}
               note={tr('You stop seeing each other’s posts for friends. {name} is not told.', { name: first(f) })} yes={tr('Yes, remove')} className="linkbtn xs mu" />
           </Person>))}
         {!friends.length && <span className="mu sm">{tr('No friends yet. Find a pro and add them: when they accept, you are friends.')}</span>}

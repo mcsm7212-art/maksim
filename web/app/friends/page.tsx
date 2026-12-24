@@ -151,7 +151,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
               <div key={f.id} className="fr-helper">
                 <Person f={f} tr={tr}>
                   <MateButtons f={f} shut={shut} may={may} tr={tr} />
-                  <ConfirmStep action={removeHelper} fields={{ id: f.id }} label={tr('Remove')} ask={tr('Remove {name} from this list?', { name: f.name })} note={tr('Your note about them goes too.')} yes={tr('Yes, remove')} className="linkbtn xs mu" />
+                  <ConfirmStep action={removeHelper} fields={{ id: f.id }} label={tr('Remove')} who={f.name} ask={tr('Remove {name} from this list?', { name: f.name })} note={tr('Your note about them goes too.')} yes={tr('Yes, remove')} className="linkbtn xs mu" />
                 </Person>
                 <form action={saveHelperNote} className="fr-note"><input type="hidden" name="id" value={f.id} /><input className="inp" name="note" defaultValue={note} maxLength={200} placeholder={tr('My note: e.g. good with panels, call after 5pm')} aria-label={tr('My note')} /><button className="btn ghost sm">{tr('Save')}</button>{sp.ok === f.id && <span className="okmsg xs" role="status">✓ {tr('Saved.')}</span>}</form>
               </div>))}
