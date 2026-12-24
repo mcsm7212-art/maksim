@@ -1,6 +1,6 @@
 /* The house picture on the home page (components/house). The picture keeps its own dark look in both themes. */
 .house{padding-block:18px 8px;scroll-margin-top:72px}
-.house-top h2{font-size:clamp(21px,2.7vw,30px);line-height:1.15;margin:0 0 4px}.house-top p{margin:0 0 12px;font-size:15.5px}
+.house-top h2{font-size:clamp(21px,2.7vw,30px);line-height:1.15;margin:0 0 12px}
 .hs-hold{height:clamp(480px,calc(100vh - 210px),760px)}
 .hs-stu{--ink:#f6efe8;--mu:#bcb0a5;--cu:#e2ae83;--line:#ffffff1f;--pane:#121013f2;--side:0px;position:relative;height:100%;overflow:hidden;color:var(--ink);color-scheme:dark;background:#141113}
 .hs-stu.hs-full{position:fixed;inset:0;z-index:70;height:auto}
@@ -50,6 +50,15 @@ html.hs-lock,html.hs-lock body{overflow:hidden}
 .hs-sp.hs-pulse i::after{content:"";position:absolute;width:32px;height:32px;border-radius:50%;border:2px solid #ffd9b8;opacity:0;animation:hs-pu 2.2s ease-out 2}@keyframes hs-pu{0%{transform:scale(.8);opacity:.95}80%,100%{transform:scale(1.9);opacity:0}}
 .hs-sp.hs-quiet{opacity:0;pointer-events:none}.hs-sp.hs-quiet.hov,.hs-sp.hs-quiet:focus-visible{opacity:1}.hs-sp.hs-quiet i::before{width:14px;height:14px;border-width:4px}
 .hs-sp.hs-door i::before{border-radius:6px;transform:rotate(45deg);border-color:#1a1713;background:var(--cu)}
+/* a small screen: the whole room in sight, a word at every main thing (plain links, House.tsx). --k: the way from the point to the word grows with the picture */
+.hs-dots{display:none;position:absolute;inset:0;margin:0;padding:0;list-style:none;z-index:2;--k:1;animation:hs-fi .3s both;transition:opacity .22s .5s}
+.hs-full .hs-dots{opacity:0;visibility:hidden;transition:none}
+.hs-dots li{position:absolute;width:0;height:0}.hs-dots a{position:absolute;left:-14px;top:-14px;width:28px;height:28px;outline:0!important}
+.hs-dots i{position:absolute;z-index:2;inset:0;display:grid;place-items:center}
+.hs-dots i::before{content:"";width:8px;height:8px;box-sizing:content-box;border-radius:50%;background:#fff;border:5px solid #b86f41;box-shadow:0 0 0 1.5px #fff,0 0 0 2.5px #1a131280,0 2px 7px #0009}
+.hs-dots u{position:absolute;left:14px;top:13px;height:2px;width:calc(var(--len)*var(--k)*1px);background:#fff;transform-origin:0 50%;transform:rotate(var(--a));box-shadow:0 0 3px #0007}
+.hs-dots b{position:absolute;z-index:1;left:calc(14px + var(--dx)*var(--k)*1px);top:calc(14px + var(--dy)*var(--k)*1px);transform:translate(-50%,-50%);padding:0 8px;border-radius:8px;background:#141113e8;color:#f6efe8;font-size:13px;line-height:24px;font-weight:600;white-space:nowrap;box-shadow:0 2px 8px #0006}
+.hs-dots a:hover b,.hs-dots a:active b{background:#f6efe8;color:#1a1312}.hs-dots a:focus-visible b{outline:3px solid #fff;outline-offset:1px;background:#f6efe8;color:#1a1312}
 .hs-stu .hs-prev,.hs-stu .hs-next{position:absolute;z-index:3;top:34%;width:44px;height:64px;border-radius:14px;background:var(--pane);border:1px solid var(--line);font-size:28px;line-height:1;text-align:center}
 .hs-prev:hover,.hs-next:hover{background:#2b2522!important}.hs-prev{left:12px}.hs-next{right:12px}
 .hs-hint{position:absolute;z-index:2;left:50%;bottom:16px;transform:translateX(-50%);margin:0;padding:7px 15px;border-radius:20px;background:#121013d9;font-size:14.5px;white-space:nowrap;pointer-events:none;transition:opacity .4s;opacity:0}
@@ -62,6 +71,7 @@ html.hs-lock,html.hs-lock body{overflow:hidden}
 .hs-pin b{background:#f6efe8;color:#1a1312;border-radius:10px;padding:7px 12px;font-size:15px;font-weight:600;white-space:nowrap;box-shadow:0 3px 12px #0007}
 .hs-pin.u b{background:#ffd9cf;color:#5b130a}.hs-pin:hover,.hs-pin.hov{z-index:3}.hs-pin:hover b,.hs-pin.hov b{background:var(--cu);color:#1a1312}.hs-pin:hover .hs-ic,.hs-pin.hov .hs-ic{transform:scale(1.12)}
 .hs-pin.on{z-index:2}.hs-pin.on b{background:#a9592c;color:#fff}.hs-solo .hs-pin:not(.on),.hs-solo .hs-low{display:none}
+.hs-pane .hs-na{margin:14px 2px 0;font-size:14.5px}.hs-low .hs-na{align-self:center;padding:6px 12px;border-radius:10px;background:#121013d9;font-size:14px}
 .hs-low{position:absolute;left:18px;bottom:18px;display:flex;flex-wrap:wrap;gap:8px;max-width:calc(100% - 36px)}
 .hs-stu .hs-low .hs-pin{position:static;margin:0;height:44px}.hs-low .hs-pin b{background:#121013f2;color:#f6efe8;padding:10px 14px}
 .hs-macon .hs-pins{opacity:0;pointer-events:none}.hs-macon .hs-pin{pointer-events:none}
@@ -89,23 +99,33 @@ html.hs-lock,html.hs-lock body{overflow:hidden}
 .hs-rooms a[aria-current]{border-color:var(--cu-l);box-shadow:0 0 0 1px var(--cu-l)}.hs-rooms a[aria-busy]{opacity:.6}
 .hs-things{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
 .hs-things a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);text-decoration:none;font-size:14.5px;font-weight:500;white-space:nowrap}
-.hs-things a:hover,.hs-rooms a:hover{border-color:var(--cu-l)}
+.hs-things a:hover,.hs-rooms a:hover{border-color:var(--cu-l)}.hs-also{display:none}
+/* what no room shows: two lists that open in place, and the page of all jobs */
+.hs-out{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 18px;margin-top:12px;font-size:15px}.hs-out>b{color:var(--mu);font-weight:600}
+.hs-out summary,.hs-alljobs{display:inline-block;padding:9px 0;line-height:22px;color:var(--ink);cursor:pointer;list-style:none;text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--cu-l) 55%,transparent);text-underline-offset:4px}
+.hs-out summary::-webkit-details-marker{display:none}.hs-out summary::after{content:" ▾";display:inline-block;padding-left:4px;color:var(--cu-l)}.hs-out details[open]{flex:1 1 100%}.hs-out details[open] summary::after{content:" ▴"}
+.hs-out ul{list-style:none;margin:2px 0 10px;padding:0;columns:300px auto;column-gap:22px}.hs-out li{break-inside:avoid}.hs-out li a{display:block;padding:8px 0;line-height:1.35;color:var(--ink);text-decoration:none;border-bottom:1px solid var(--line)}.hs-out li a:hover{color:var(--cu-l)}
 .hs-all{margin:4px 0 0}.hs-all a{display:inline-flex;align-items:center;min-height:44px;color:var(--cu-l);font-weight:600;font-size:15px}
 .hs-nojs{padding:14px 16px;margin-top:12px}.hs-nojs b{display:block;font-size:18px}.hs-nojs ul{margin:8px 0 0;padding:0;list-style:none}.hs-nojs li a{display:block;padding:10px 0}
 @media (max-width:900px){
+.house{padding-top:14px}.house-top h2{font-size:clamp(18px,4.6vw,24px);line-height:1.25;margin-bottom:8px}
 .hs-hold{height:auto}.hs-stu{height:auto;overflow:visible}
-.hs-st{position:relative;inset:auto;height:min(50vh,420px)}
-.hs-prev,.hs-next{top:calc(50% - 32px)!important}.hs-prev{left:6px}.hs-next{right:6px}.hs-hint{bottom:10px;font-size:13.5px;padding:6px 13px}
-.hs-stu.hs-full{overflow-y:auto;overscroll-behavior:contain;padding-top:env(safe-area-inset-top,0px)}.hs-full .hs-st{position:sticky;top:0;z-index:4;height:46vh;height:46dvh}
+.hs-st{position:relative;inset:auto;aspect-ratio:1672/941;cursor:default}.hs-dots{display:block}.hs-stu .hs-hint{display:none}
+.hs-stu.hs-full{overflow-y:auto;overscroll-behavior:contain;padding-top:env(safe-area-inset-top,0px)}.hs-full .hs-st{position:sticky;top:0;z-index:4;aspect-ratio:auto;height:46vh;height:46dvh}
 .hs-full .hs-bk{top:12px;left:12px;min-height:44px;font-size:15px;padding:0 14px}
 .hs-pane{position:relative;inset:auto;width:auto;max-height:none;overflow:visible;border-radius:0;border:0;background:#141113;box-shadow:none;padding:18px 16px max(26px,env(safe-area-inset-bottom,0px))}.hs-stu .hs-x{top:14px}
 .hs-low{display:none}.hs-pin b{font-size:13.5px;padding:5px 9px}.hs-ic{width:32px;height:32px}
 .hs-tx{font-size:calc(13.5px*var(--u,1)*var(--a,1));stroke-width:calc(4px*var(--u,1)*var(--a,1))}.hs-sp b{font-size:13.5px;padding:5px 9px}
-/* one row of things that slides sideways, its end cut to show there is more */
-.hs-things{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-16px;padding:2px 16px 4px;overscroll-behavior-x:contain}.hs-things::-webkit-scrollbar{display:none}.hs-things li{flex:none}
+/* the things that have no word on the picture, as a line of links */
+.hs-more{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px;margin-top:8px;font-size:15px}.hs-also{display:inline;font-weight:600;color:var(--mu);padding:7px 0}
+.hs-things{display:contents}.hs-things li.m{display:none}.hs-things a{min-height:0;padding:7px 0;border:0;border-radius:0;background:none;font-size:15px;line-height:22px;white-space:normal;text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--cu-l) 55%,transparent);text-underline-offset:4px}
+.house.big .hs-dots{visibility:hidden}.house.big .hs-things li.m{display:list-item}
 }
-@media (min-width:601px) and (max-width:900px){.hs-st{height:min(60vh,560px)}.hs-full .hs-st{height:58vh;height:58dvh}}
-@media (max-width:600px){.hs-pin b{display:none}.hs-pin.on b{display:block}.hs-rooms{gap:6px}.hs-rooms img{height:44px}.hs-rooms b{font-size:12.5px}}
+@media (min-width:601px) and (max-width:900px){.hs-full .hs-st{height:58vh;height:58dvh}}
+@media (min-width:761px) and (max-width:900px){.hs-dots{--k:1.35}.hs-dots b{font-size:15px;line-height:28px}}
+
+@media (max-width:600px){.hs-pin b{display:none}.hs-pin.on b{display:block}.hs-rooms{gap:6px}.hs-rooms img{height:44px}.hs-rooms b{font-size:clamp(11.5px,3.05vw,12.5px)}}
 /* a phone on its side: the photo on the left, the words on the right */
 @media (max-width:900px) and (orientation:landscape) and (max-height:500px){.hs-stu.hs-full{display:grid;grid-template-columns:52% 48%;align-items:start}.hs-full .hs-st{height:100vh;height:100dvh}}
 @media (prefers-reduced-motion:reduce){.hs-stu *,.hs-stu *::before,.hs-stu *::after{animation-duration:.01s!important;animation-delay:0s!important;animation-iteration-count:1!important;transition:none!important}}
+@media (max-width:349px){.hs-dots{--k:.9}.hs-dots b{padding:0 6px;font-size:12.5px}.hs-rooms{grid-template-columns:repeat(3,minmax(0,1fr))}.hs-rooms b{font-size:12.5px}}

@@ -18,7 +18,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 type Cam = { x: number; y: number; k: number };
 type View = 'home' | 'thing' | 'guide' | 'other' | 'wait';
-export type HouseText = { back: string; close: string; pick: string; other: string; otherAsk: string; otherHint: string; find: string; looking: string; done: string; mainValve: string };
+export type HouseText = { back: string; close: string; pick: string; /** nobody on the site repairs this machine */ na: string; other: string; otherAsk: string; otherHint: string; find: string; looking: string; done: string; mainValve: string };
 export type HouseOpts = {
   first: Room; labels: Record<string, string>; guides: Guide[]; text: HouseText;
   /** All rooms and guides in the visitor's language (one small download, kept for the visit). */
@@ -169,6 +169,8 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   }
 
   /* ---------- points of a room ---------- */
+  /** On a small screen the whole room is in sight and the page itself puts the words on it (.hs-dots, plain links). */
+  const want = () => { const on = v === 'home' && wide(); list.forEach((s) => { s.want = on; }); };
   type Spot = { z: Thing | null; to: Door | null; b: HTMLButtonElement; w: number; want: boolean; quiet: boolean };
   let list: Spot[] = []; let hov: Spot | null = null;
   function drawSpots() {
@@ -198,7 +200,7 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
     if (key !== pinsFor && v !== 'guide') {
       pinsFor = key; const gd = z?.g ? data.guides.find((x) => x.id === z.g) : null;
       pinsEl.innerHTML = z ? z.p.map((p, i) => `<a class="hs-pin${p.d ? ' u' : ''}" href="${esc(o.href(room, z, p))}" data-p="${i}" style="animation-delay:${still ? 0 : 0.35 + i * 0.04}s">${iconHtml(p.i)}<b>${esc(p.n)}</b></a>`).join('')
-        + `<span class="hs-low">${gd ? `<button type="button" class="hs-pin ot" data-guide="${gd.id}">${iconHtml('valve', 18)}<b>${esc(gd.t)}</b></button>` : ''}<button type="button" class="hs-pin ot" data-other><b>${esc(o.text.other)}</b></button></span>` : '';
+        + `<span class="hs-low">${gd ? `<button type="button" class="hs-pin ot" data-guide="${gd.id}">${iconHtml('valve', 18)}<b>${esc(gd.t)}</b></button>` : ''}<button type="button" class="hs-pin ot" data-other><b>${esc(o.text.other)}</b></button>${z.na ? `<span class="hs-na">${esc(o.text.na)}</span>` : ''}</span>` : '';
     }
     pinsEl.classList.toggle('hs-solo', Boolean(z) && v !== 'thing'); pinsEl.hidden = v === 'guide' || v === 'other';
     if (z) z.p.forEach((p, i) => pinsEl.children[i]?.classList.toggle('on', v === 'wait' && p === prob));
@@ -256,7 +258,7 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   function paneHtml(): string {
     if (v === 'thing' && thing) {
       const gd = thing.g ? data.guides.find((x) => x.id === thing!.g) : null;
-      return `<h2 tabindex="-1">${esc(thing.n)}</h2><p>${esc(o.text.pick)}</p><div class="hs-list">${thing.p.map((p, i) => row(`data-p="${i}"`, p.i, p.n, o.href(room, thing!, p))).join('')}${row('data-other', 'pen', o.text.other)}${gd ? row(`data-guide="${gd.id}"`, 'valve', gd.t) : ''}</div>`;
+      return `<h2 tabindex="-1">${esc(thing.n)}</h2><p>${esc(o.text.pick)}</p><div class="hs-list">${thing.p.map((p, i) => row(`data-p="${i}"`, p.i, p.n, o.href(room, thing!, p))).join('')}${row('data-other', 'pen', o.text.other)}${gd ? row(`data-guide="${gd.id}"`, 'valve', gd.t) : ''}</div>${thing.na ? `<p class="hs-na">${esc(o.text.na)}</p>` : ''}`;
     }
     if (v === 'other' && thing) return `<button type="button" class="hs-x" data-back aria-label="${esc(o.text.close)}">×</button><form class="hs-own"><h2 tabindex="-1">${esc(thing.n)}</h2><label for="hs-own-q">${esc(o.text.otherAsk)}</label><input id="hs-own-q" class="hs-q" type="text" maxlength="120" autocomplete="off" enterkeyhint="search" placeholder="${esc(o.text.otherHint)}"><button type="submit" class="hs-do">${esc(o.text.find)}</button></form>`;
     if (v === 'wait' && thing && prob) return `<h2 tabindex="-1">${esc(prob.n)}</h2><p class="hs-busy" role="status">${esc(o.text.looking)}</p>`;
@@ -269,7 +271,7 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   function draw(focus = true) {
     const h = paneHtml(), full = v !== 'home'; pane.innerHTML = h; pane.hidden = !h; pane.scrollTop = 0; pane.classList.toggle('phone', v === 'thing' || v === 'wait');
     side = wide() && (v === 'guide' || v === 'other') ? PANE : 0; stu.style.setProperty('--side', `${side}px`);
-    drawPins(); frame(full); list.forEach((s) => { s.want = !full; }); scene();
+    drawPins(); frame(full); want(); scene();
     if (full) { stu.setAttribute('role', 'dialog'); stu.setAttribute('aria-modal', 'true'); stu.setAttribute('aria-label', v === 'guide' ? guide!.t : thing!.n); } else ['role', 'aria-modal', 'aria-label'].forEach((a) => stu.removeAttribute(a));
     if (focus && full) { const t = v === 'thing' && wide() ? bk : v === 'other' ? pane.querySelector<HTMLElement>('input')! : pane.querySelector<HTMLElement>('h2') ?? bk; t.focus({ preventScroll: true }); }
     paint(0);
@@ -278,7 +280,8 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
   /* ---------- moves ---------- */
   function home(focus = true) {
     turnNo++; const was = thing; fx(null); v = 'home'; thing = prob = null; guide = null; hz = hp = null; backTo = null; draw(false); wideView();
-    if (focus && was) list.find((s) => s.z?.id === was.id)?.b.focus({ preventScroll: true });
+    // Back to the word that was tapped: on the picture, or in the list under it.
+    if (focus && was) (list.find((s) => s.z?.id === was.id && !s.b.hidden)?.b ?? [...document.querySelectorAll<HTMLElement>(`.house [data-h="${room}.${was.id}"]`)].find((a) => a.offsetParent !== null))?.focus({ preventScroll: true });
   }
   function openThing(z: Thing) { fx(null); hz = hp = null; prob = null; guide = null; v = 'thing'; thing = z; draw(); zoom(thingBox(z), z); hint.classList.add('no'); }
   function openOther() { fx(null); hp = null; prob = null; guide = null; v = 'other'; draw(); zoom(thingBox(thing!), thing); }
@@ -424,7 +427,7 @@ export function mountHouse(stu: HTMLElement, o: HouseOpts): HouseApi {
 
   function resized() {
     const n = measure(); if (Math.abs(n.w - geo.w) < 1 && Math.abs(n.h - geo.h) < 1) return;
-    side = wide() && (v === 'guide' || v === 'other') ? PANE : 0; stu.style.setProperty('--side', `${side}px`); geo = measure(); canvas(); list.forEach((s) => { s.w = 0; }); mv = null; world.style.willChange = 'auto'; macroPlace();
+    side = wide() && (v === 'guide' || v === 'other') ? PANE : 0; stu.style.setProperty('--side', `${side}px`); geo = measure(); canvas(); want(); list.forEach((s) => { s.w = 0; }); mv = null; world.style.willChange = 'auto'; macroPlace();
     if (v === 'guide') guideView(); else if (thing) zoom(v === 'wait' && prob ? probBox(thing, prob) : thingBox(thing), thing, v === 'wait'); else cam = clamp({ x: cam.x, y: 470, k: base() });
     paint(0);
   }

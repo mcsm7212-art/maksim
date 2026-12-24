@@ -75,7 +75,7 @@ export default async function Header() {
             <MoreMenu>
               <Link2 href="/search" className="mm in-nav nh-search" data-also="/pro /services /near /compare"><Ic3d name="handyman" size={38} /><span><b>{t('Find a pro')}</b><small>{t('Search by job, symptom or trade')}</small></span></Link2>
               {/* An empty list says "nobody is here": the item appears with the first checked company (its page still opens). */}
-              {site.show.companies && <Link2 href="/companies" className="mm"><Ic3d name="company" size={38} /><span><b>{t('Companies')}</b><small>{t('Licensed companies and their teams')}</small></span></Link2>}
+              {site.show.companies && <Link2 href="/companies" className="mm"><Ic3d name="company" size={38} /><span><b>{t('Companies')}</b><small>{t('Companies and their teams')}</small></span></Link2>}
               {site.show.online && <Link2 href="/online" className="mm in-nav nh-online"><Ic3d name="location" size={38} /><span><b>{t('Online now')} <i className="dot-live" /></b><small>{t('Pros on the site right now, by city')}</small></span></Link2>}
               {site.show.feed && <Link2 href="/feed" className="mm"><Ic3d name="handyman" size={38} /><span><b>{t('Work & tips')}</b><small>{t('Real jobs and advice from pros')}</small></span></Link2>}
               {site.show.questions && <Link2 href="/questions" className="mm in-nav nh-questions"><Ic3d name="chat" size={38} /><span><b>{t('Questions')}</b><small>{t('Ask, verified pros answer')}</small></span></Link2>}

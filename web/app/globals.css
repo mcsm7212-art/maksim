@@ -436,12 +436,9 @@ input[type=color]{border:1px solid var(--line)!important;border-radius:10px;padd
 @media (max-width:700px){.acct summary{padding:6px 9px}}
 /* home: urgent help */
 .urgent{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:18px 20px;border-left:3px solid #C08A62}
-.urg-ic{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:rgba(192,138,98,.12);color:#E2B48C}
-.urg-txt{display:flex;flex-direction:column;gap:4px;flex:1;min-width:240px}
-.urg-txt b{font-size:18px}
 .live{display:inline-flex;align-items:center;gap:7px;color:#7FD49B;font-weight:600}
 .live i{width:8px;height:8px;border-radius:50%;background:#3FBF6B;box-shadow:0 0 0 3px rgba(63,191,107,.18)}
-@media (max-width:700px){.urgent{align-items:flex-start}.urgent .urg-txt{min-width:0}.urgent .btn{width:100%;text-align:center}}
+@media (max-width:700px){.urgent{align-items:flex-start}.urgent .btn{width:100%;text-align:center}}
 .badge.urg{background:rgba(192,138,98,.14);color:#E2B48C;border:1px solid rgba(192,138,98,.35)}
 /* ===== motion: calm, quick feedback on every click ===== */
 .navbar-progress{position:fixed;top:0;left:0;height:2px;width:0;z-index:100;background:linear-gradient(90deg,#8A5A36,#E2B48C,#C08A62);box-shadow:0 0 8px rgba(226,180,140,.6);opacity:0;pointer-events:none}
@@ -540,7 +537,6 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .themebtn{border:0;background:none;cursor:pointer}
 [data-theme="light"] :is(.chip[aria-pressed="true"],.chip[aria-current="true"],.chip[aria-current="page"],.chip.is-on){background:#FBEBDD;color:#1A1714;border-color:#C08A62}
 [data-theme="light"] .trade .ic,[data-theme="light"] .step :is(h2,h3) i{background:#F6E6D6;color:#9A5A2E}
-[data-theme="light"] .urg-ic{background:#F6E6D6;color:#9A5A2E}
 [data-theme="light"] .pal button[aria-pressed="true"]{border-color:#1A1714}
 /* comments */
 .comments{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:10px}
@@ -757,16 +753,6 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 }
 
 /* ===== home: compact urgent strip, Q&A with answers, recent work ===== */
-.urg2{padding:14px 18px;gap:14px;align-items:center}
-.urg2 .urg-txt{gap:4px}
-.urg-stats{display:flex;gap:8px 18px;flex-wrap:wrap;font-size:13.5px}
-.urg-stats a{color:var(--mu);text-decoration:none}
-.urg-stats a:hover{color:var(--ink)}
-.urg-stats b{color:var(--ink);margin-right:3px}
-.qa2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:10px}
-@media (max-width:760px){.qa2{grid-template-columns:1fr}}
-.qa2-card{padding:16px;display:flex;flex-direction:column;gap:6px;text-decoration:none;color:var(--ink)}
-.qa2-ans{font-size:14px;line-height:1.5;color:var(--mu);border-left:2px solid var(--cu-l,#C08A62);padding-left:10px}
 /* search bar: what on the first row; where + Find a pro + Photo on the second (wide pages keep one row) */
 .sbox{flex-wrap:wrap}
 .sbox .inp{flex:1 1 calc(100% - 40px)}
@@ -1332,9 +1318,6 @@ a.desk-msg:hover{border-color:var(--cu-l,#C08A62)}
 .go-online .sa-map{height:240px}.go-wait{display:grid;place-items:center;color:var(--mu);font-size:14px}
 /* home: common problems; "what happens next"; waiting badge */
 .quick{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;max-width:780px}
-.quick-chip{display:inline-flex;align-items:center;gap:7px;padding:9px 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);text-decoration:none;font-size:14.5px;font-weight:500;transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease}
-.quick-chip i{font-style:normal;font-size:17px}
-.quick-chip:hover{transform:translateY(-2px);border-color:var(--cu-l,#C08A62);box-shadow:0 4px 14px rgba(0,0,0,.25)}
 .next-steps{list-style:none;margin:10px 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 @media (max-width:640px){.next-steps{grid-template-columns:1fr}}
 .next-steps li{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-size:14px;color:var(--mu)}
@@ -1606,8 +1589,8 @@ form[data-guest-wait] button:not([type=button]){display:none}
 .social-strip{margin:-4px 0 12px}.social-strip .chip{text-decoration:none}
 /* Phone: the job name gets the whole line, price and arrow go under it (long words were cut: "Подклю… генерат…"). */
 @media (max-width:760px){.herojobs a,.herojobs .hj{flex-wrap:wrap;row-gap:2px;column-gap:8px}.herojobs a span,.herojobs .hj span{flex:1 1 100%;overflow-wrap:anywhere}.herojobs i{margin-left:auto}}
-/* Phone taps (inspector): footer links and the hero counters get a finger-sized area without changing their look. */
-@media (max-width:760px){footer.ft a{display:inline-block;padding:11px 0}.urg-stats a{display:inline-block;padding:9px 0}}
+/* Phone taps (inspector): footer links get a finger-sized area without changing their look. */
+@media (max-width:760px){footer.ft a{display:inline-block;padding:11px 0}}
 
 /* Gas leak warning: before any price or pro. Red frame, large first line, two call buttons. */
 .gas-alert{margin:14px 0 18px;padding:16px 18px;border-radius:14px;border:2px solid #E0564F;background:#2A1212;color:#FBEDEC}
@@ -1904,8 +1887,6 @@ form[data-guest-wait] button:not([type=button]){display:none}
 .home{font-size:16px}
 .home .sm{font-size:15px}
 .home .xs{font-size:13.5px}
-.home .hero h1{margin-bottom:6px}
-.home .hero h1+p{margin-top:0}
 /* suggestions: theme colours (light theme had dark text on a dark list), scroll inside. The list opens under the whole box,
    so the place field and "Find a pro" stay in reach while it is open (on phones the box moves up under the header first) */
 .sbox-q{display:flex;flex:1 1 calc(100% - 40px);min-width:0}
@@ -1920,44 +1901,50 @@ form[data-guest-wait] button:not([type=button]){display:none}
 .sbox:has(input:focus-visible){outline:2px solid var(--cu-l);outline-offset:2px}
 /* finger-sized buttons (44px) */
 .sbox .sbox-go,.sbox .sbox-cam{height:44px}
-.quick-chip{min-height:44px}
-.quick-chip.more{color:var(--cu-l);border-style:dashed}
-@media (max-width:620px){.home .quick-chip:not(.more):nth-of-type(n+5){display:none}}
 /* phones: while typing, the keyboard covers the bottom bar anyway; hiding it leaves the room to the suggestions */
 @media (max-width:760px){body:has(.sbox input:focus) .bnav{display:none}body:has(.sbox input:focus){padding-bottom:0}}
-/* the urgent way in, right under the search: visible, but not a second big button */
-.hero-urgent{display:inline-flex;align-items:center;gap:6px;margin-top:10px;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid color-mix(in srgb,var(--red) 55%,var(--line));color:var(--ink);text-decoration:none;font-weight:600;font-size:15px;background:color-mix(in srgb,var(--red) 8%,transparent)}
+/* the first screen of the home page holds all three ways in: the search, straight to the best of a trade, the house */
+.home .hero{padding-block:26px 8px}.home .hero h1{font-size:clamp(27px,3.8vw,44px);line-height:1.1;margin:0 0 4px}.home .hero-sub{font-size:16px}
+.home .sbox{max-width:none;margin-top:14px}
+/* a returning client: open requests and whom they hired before, one plain line each */
+.home .hmine{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;max-width:none;min-height:40px;margin:0;font-size:15px;color:var(--mu);text-decoration:none}
+.hmine b{font-weight:600;color:var(--ink)}.hmine a{display:inline-flex;align-items:center;min-height:36px;color:var(--ink);text-decoration:underline;text-decoration-color:var(--cu-l);text-underline-offset:4px}
+.hmine+h1{padding-top:8px}
+/* straight to the best of a trade: companies, independent pros or everybody. Radio buttons, each with its own set of links, so it works before the script (TradeStart.tsx) */
+.tstart{margin-top:22px}.tstart-top{display:flex;align-items:center;justify-content:space-between;gap:4px 14px;flex-wrap:wrap}
+.tstart h2{font-size:clamp(18px,2vw,23px);margin:0;line-height:1.25}
+.tstart fieldset{border:0;margin:0;padding:0;min-width:0}
+.tstart .seg{display:flex;max-width:480px;margin:8px 0}
+.tstart .seg label{flex:1 1 auto;display:grid;place-items:center;min-height:40px;padding:4px 8px;border-radius:9px;color:var(--mu);font-size:14.5px;line-height:1.2;text-align:center;cursor:pointer}
+#ts-all:checked~.seg [for=ts-all],#ts-co:checked~.seg [for=ts-co],#ts-solo:checked~.seg [for=ts-solo]{background:var(--card2);color:var(--ink);box-shadow:inset 0 0 0 1px var(--cu)}
+#ts-all:focus-visible~.seg [for=ts-all],#ts-co:focus-visible~.seg [for=ts-co],#ts-solo:focus-visible~.seg [for=ts-solo]{outline:2px solid var(--cu-l);outline-offset:2px}
+.tstart-row{display:none;grid-template-columns:repeat(auto-fit,minmax(clamp(25% - 6px,(26em - 100%)*1000,50% - 4px),1fr));gap:8px;font-size:12.5px}
+#ts-all:checked~.ts-all,#ts-co:checked~.ts-co,#ts-solo:checked~.ts-solo{display:grid}
+.tstart-t{display:flex;align-items:center;gap:12px;min-height:64px;padding:8px 14px;text-decoration:none;color:var(--ink)}
+.tstart-t b{min-width:0;font-size:17px;line-height:1.2}.tstart-t .ic3d{width:48px;height:48px;margin:0;flex:none}.tstart-t:hover{border-color:var(--cu-l)}
+.hero-urgent{display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:0 12px;border-radius:11px;border:1px solid color-mix(in srgb,var(--red) 55%,var(--line));color:var(--ink);text-decoration:none;font-weight:600;font-size:14.5px;background:color-mix(in srgb,var(--red) 8%,transparent)}
 .hero-urgent:hover{background:color-mix(in srgb,var(--red) 14%,transparent)}
-/* under the search: the urgent way in and what it costs a client (nothing); the other promises stand in "Why NovaFides" too */
-.hero-under{display:flex;align-items:center;gap:0 18px;flex-wrap:wrap}
-@media (max-width:760px){.hero-under .promise li+li{display:none}.hero-under .promise{margin-top:6px}}
-/* straight to the best of a trade: companies, independent pros or everybody */
-.tstart{margin-top:18px}.tstart-top{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;margin-bottom:10px}
-.tstart h2{font-size:clamp(19px,2.2vw,24px);margin:0;line-height:1.2}
-.tstart .seg button{min-height:44px;font-size:14.5px}
-.tstart-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-.tstart-t{display:flex;align-items:center;gap:10px;min-height:64px;padding:8px 12px;text-decoration:none;color:var(--ink)}
-.tstart-t span{min-width:0}.tstart-t b{display:block;font-size:16.5px;line-height:1.2;overflow-wrap:anywhere;hyphens:auto}.tstart-t small{display:block;font-size:12.5px;line-height:1.25}
-.tstart-t .ic3d{width:48px;height:48px;margin:0;flex:none}
-.tstart-t:hover{border-color:var(--cu-l)}
-@media (max-width:760px){.tstart{margin-top:14px}.tstart-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.tstart-t{min-height:54px;padding:5px 8px;gap:8px}.tstart-t b{font-size:14.5px}.tstart-t .ic3d{width:38px;height:38px}
-.tstart-top .seg{display:flex;width:100%}.tstart-top .seg button{flex:1 1 0;padding:7px 4px;font-size:13.5px}}
-.urg-h{font-family:var(--fb);font-size:18px!important;margin:0!important;line-height:1.3}
+/* wide: the switch stands in the title row */
+@media (min-width:1000px){.tstart{position:relative}.tstart-top{justify-content:flex-start;min-height:46px;margin-bottom:8px}.tstart .seg{position:absolute;right:0;top:0;width:480px;margin:0}}
+@media (min-width:761px){.home .sbox{flex-wrap:nowrap}.home .sbox-q{flex:1 1 320px}.home .sbox-loc{border-top:0;border-left:1px solid var(--line);flex:0 1 200px;padding:0 6px 0 10px}}
+@media (max-width:760px){
+  .home .hero{padding-block:12px 4px}.home .hero-sub{font-size:clamp(13px,3.45vw,14.5px);line-height:1.35;text-wrap:balance}
+  /* two rows: the words and the camera, the place and the button */
+  .home .sbox{margin-top:10px;gap:0 6px}.home .sbox-q{flex:1 1 calc(100% - 96px)}.home .sbox-cam{order:1;width:44px;padding:0;justify-content:center}.home .sbox-cam span{display:none}
+  .home .sbox-loc{order:2;flex:1 1 calc(100% - 170px)}.home .sbox-go{order:3;flex:0 0 auto;min-width:104px}
+  .tstart{margin-top:12px}.tstart .seg{max-width:none;margin:6px 0}.tstart .seg label{min-height:36px;padding:3px 6px;font-size:13.5px}
+  .tstart-t{flex-direction:column;justify-content:center;gap:3px;min-height:66px;padding:6px 3px;text-align:center}.tstart-t b{font-size:12.5px;line-height:1.15;overflow-wrap:anywhere}.tstart-t .ic3d{width:30px;height:30px}
+}
+.home .urg-gas{margin:14px auto 0}
+.hask{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 18px;padding:16px 18px;margin-top:12px;color:var(--ink);text-decoration:none}.hask>span:first-child{flex:1 1 260px;min-width:0}
+/* the state license office stays in the footer of every other page (the owner's rule: no license talk on the home page) */
+body:has(.home) .ft-cslb{display:none}
 .trust.trust3{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media (max-width:760px){.trust.trust3{grid-template-columns:1fr}}
-/* four promises under the search */
-.promise{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--mu);max-width:780px}
-.promise li{display:flex;gap:6px;align-items:baseline}
-.promise li::before{content:"✓";color:var(--ok);font-weight:700}
-/* "your requests" line for a signed-in client */
-.myreq{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 16px;margin:0 0 14px;text-decoration:none;color:var(--ink);border-color:color-mix(in srgb,var(--cu-l) 45%,var(--line))}
 /* gas: 911 first, both numbers dial with one tap */
-.urg-gas{display:flex;flex-wrap:wrap;gap:2px 8px;font-size:15px;line-height:1.45;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--red) 12%,transparent);border:1px solid color-mix(in srgb,var(--red) 45%,transparent)}
+.urg-gas{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:15px;line-height:1.45;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--red) 12%,transparent);border:1px solid color-mix(in srgb,var(--red) 45%,transparent)}
 .urg-gas b{color:var(--ink)}
 .urg-gas a{color:var(--ink);font-weight:700;text-decoration:underline;white-space:nowrap;padding:4px 0}
-/* trade tiles with nobody yet */
-.trade-none{align-self:flex-start}
-@media (max-width:620px){.grid4 .trade .trade-none{display:inline-flex;margin-left:auto}}
 .figcard .lic-tag{padding-inline:14px;white-space:normal}
 /* skip link for keyboards: hidden until it has focus */
 .skip{position:absolute;left:8px;top:-120px;z-index:100;background:var(--card);color:var(--ink);padding:10px 14px;border-radius:10px;border:2px solid var(--cu-l);text-decoration:none;font-weight:600}
@@ -1989,7 +1976,6 @@ main:focus{outline:none}
 .danger-note .gas-calls a:not(.btn){color:inherit;font-weight:700;text-decoration:underline}
 .sugg-warn{position:sticky;top:0;z-index:1;display:block;padding:10px 14px;font-size:14px;font-weight:700;background:#2A1212;color:#FBEDEC;border-bottom:2px solid #E0564F}
 [data-theme="light"] .sugg-warn{background:#FDECEA;color:#3D0F0B;border-bottom-color:#C2382F}
-@media (max-width:360px){.home .hero h1{font-size:28px}.promise{font-size:13.5px}}
 /* Phones: the account button is a person icon, its name read only by screen readers, so a signed-in header with the
    language button fits the screen (a wider header made the whole page wider than the phone). */
 .acct-i{display:none}
@@ -2363,11 +2349,6 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 .start-here>p{margin:0;max-width:60ch;color:var(--ink)}
 .start-here .chips{align-items:center}
 /* the home page of a returning client: the pros of their finished jobs, each with "Book again" */
-.mypros-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 14px}
-.mypro{display:inline-flex;align-items:center;gap:8px;padding:4px 6px 4px 4px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
-.mypro-ava{width:34px;height:38px;border-radius:10px;overflow:hidden;display:block;flex:none}
-.mypro-n{font-weight:600;color:var(--ink);padding:6px 0}
-.mypro-all{padding:6px 0}
 /* the client's chat list: whom they write to, and a quote that waits for their answer */
 .card.bk.chat-row{grid-template-columns:44px minmax(0,1fr) auto}
 .chat-ava{width:44px;height:50px;border-radius:12px;overflow:hidden;display:block;align-self:start}
@@ -2404,7 +2385,6 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 .opro.opro-wait{grid-template-columns:minmax(0,1fr)}
 /* Part 9 (audit H2): small links get at least 24 px to tap */
 .chat-peer a{display:inline-block;padding:4px 2px}
-.mypro-n{min-width:24px;text-align:center}
 .urg-gas a{display:inline-block;min-width:24px;text-align:center}
 .disclaimer a{display:inline-block;padding:4px 0}
 
@@ -2503,3 +2483,46 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 }
 /* The license note under what the client writes to a pro they already found. */
 .lic-ask{margin:0}.lic-ask-live:empty{display:none}
+/* A company page: the name beside its logo on a phone too; opened with a job chosen, that job, its price and the two ways
+   to ask stand right under it, on the first screen. */
+.co-head{display:flex;gap:16px;align-items:center}.co-head>:first-child{flex:none}.co-head>div{flex:1 1 0;min-width:0}
+.co-job{display:flex;flex-direction:column;gap:6px;padding:14px 16px;margin-top:16px;max-width:620px}
+.co-job small{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mu)}
+.co-job h2{margin:0;font-size:21px;line-height:1.25}.co-job p{margin:0;font-size:14.5px}
+.co-job-price{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px}.co-job-price .price{font-size:24px}.co-job-price a{display:inline-flex;align-items:center;min-height:28px}
+.co-ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px;margin-top:6px}
+.co-ways .btn{white-space:normal;min-height:48px;text-align:center}
+.co-beyond{margin:16px 0 0}
+/* Jobs of a company nobody there has priced: names only, each a link to the office's form. */
+.co-ask{margin:12px 0 0;line-height:2}.co-ask a{display:inline-block;line-height:1.35;padding-block:3px}
+/* In a chat the note stands between the last message and the message box, over the phone's keyboard: small and tight. */
+.composer .lic-ask{padding:8px 12px;font-size:13px;line-height:1.4}.composer .lic-ask a{display:inline-block;padding:3px 0}
+.co-who::first-letter{text-transform:uppercase}
+.co-solo>.btn{align-self:flex-start}
+@media (max-width:560px){.cban{padding:20px 16px;margin-top:16px}.co-head .eyerow i{display:none}.co-head .eyerow{letter-spacing:.18em}
+  .co-solo>.btn,.choose2>.card>.btn{align-self:stretch}}
+/* Pro page: only prices the pro set. "Price on request" is words, smaller than a price, so it never looks like one. */
+.yourtask .yt-ask{color:var(--cu-l);font-size:15px}
+.pricebox2 .ask-price{font-family:var(--fd);font-weight:700;font-size:clamp(23px,5vw,30px);line-height:1.15;letter-spacing:-.02em;margin:2px 0 4px}
+.herojobs .hj-bare{flex-wrap:nowrap}.herojobs .hj-bare span{flex:1 1 auto}
+/* The switch to others: the name above, a price under it; a long name is cut, the price never is. */
+.yourtask .yt-switch{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+.yourtask .yt-switch a{display:flex;align-items:center;gap:8px;min-height:44px;padding:4px 0}
+.yourtask .yt-switch a:last-child{justify-content:flex-end}.yourtask .yt-switch i{flex:none;font-style:normal;color:var(--cu-l)}
+.yt-who{display:flex;flex-direction:column;min-width:0;line-height:1.35}.yt-who>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The jobs without a price, together: names in a line, each a link that chooses the job. */
+.askjobs{margin:0;padding:10px 0;font-size:14.5px;line-height:2.1;color:var(--pmu)}
+.askjobs a{color:var(--pink);padding:5px 0;text-underline-offset:3px;text-decoration-color:var(--pmu)}
+.askjobs a[aria-current="true"]{font-weight:700;text-decoration-color:var(--acc);text-decoration-thickness:2px}
+/* The job in the link that this pro does not do: one calm line above the name. */
+.not-here{margin:4px 0 0}.not-here a{white-space:nowrap}
+
+/* the sum on an order's card, and in small words whose price it is when it is not from a quote */
+.ocard-sum{display:flex;flex-direction:column;align-items:flex-end;line-height:1.2}
+@media (max-width:620px){.ocard-sum{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:0 6px}}
+/* The search box: jobs first, then pros and companies found by name, each in two lines (the name, and who that is). */
+.sugg-g{display:block}.sugg-g+.sugg-g{border-top:1px solid var(--line)}
+.sugg-h{display:block;padding:10px 14px 2px;font-size:13px;font-weight:600;color:var(--mu)}
+.sugg button.sugg-n{flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;min-height:54px;padding:8px 14px}
+.sugg-n b{font-weight:600;overflow-wrap:anywhere}.sugg-who{display:flex;flex-wrap:wrap;align-items:center;gap:3px 8px}
+@media (min-width:761px){.sugg{max-height:min(52vh,440px)}.sugg button.sugg-n{flex-direction:row;align-items:center;justify-content:space-between;gap:10px;min-height:44px}}

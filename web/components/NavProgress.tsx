@@ -11,7 +11,8 @@ export default function NavProgress() {
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = (e.target as HTMLElement).closest('a');
-      if (!a || a.target === '_blank' || a.hasAttribute('download')) return;
+      // (data-inpage: a link the page answers itself, such as a room of the house picture)
+      if (!a || a.target === '_blank' || a.hasAttribute('download') || a.closest('[data-inpage]')) return;
       const url = new URL(a.href, location.href);
       if (url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
       if (url.pathname === location.pathname && url.search === location.search) return;

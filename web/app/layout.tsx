@@ -31,7 +31,7 @@ const FONTS = `${inter.variable} ${sora.variable} ${oswald.variable} ${barlow.va
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
   const title = `NovaFides · ${t('Compare local pros. You choose who gets your request.')}`;
-  const description = t('Find a plumber, electrician, handyman or builder in the Bay Area. Each profile shows its license check, real work photos and honest reviews. Compare pros and ask up to three; your request goes only to the ones you choose. Free for clients.');
+  const description = t('Tap what broke in the picture of the house, or say it in your own words: companies and independent pros of the Bay Area, the best rated and the nearest first. Your request goes only to those you choose, up to three. Free for clients.');
   return {
     metadataBase: new URL(SITE),
     title: { default: title, template: '%s · NovaFides' },
@@ -73,7 +73,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <span>© {new Date().getFullYear()} NovaFides Marketplace · Bay Area</span>
           {/* A real contact on every page: where to write if a pro did not come or something went wrong. */}
           <span className="ft-help">{t('Help:')} <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></span>
-          <span style={{ display: 'flex', gap: '6px 14px', flexWrap: 'wrap' }}><Link href="/join">{t('For pros & companies')}</Link><Link href="/services">{t('Services & prices')}</Link><Link href="/rules">{t('Rules & reviews policy')}</Link><a href="https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/CheckLicense.aspx" target="_blank" rel="noreferrer">{t('Check a license on CSLB')} ↗</a><Link href="/terms">{t('Terms')}</Link><Link href="/privacy">{t('Privacy')}</Link></span>
+          <span style={{ display: 'flex', gap: '6px 14px', flexWrap: 'wrap' }}><Link href="/join">{t('For pros & companies')}</Link><Link href="/services">{t('Services & prices')}</Link><Link href="/rules">{t('Rules & reviews policy')}</Link><a className="ft-cslb" href="https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/CheckLicense.aspx" target="_blank" rel="noreferrer">{t('Check a license on CSLB')} ↗</a><Link href="/terms">{t('Terms')}</Link><Link href="/privacy">{t('Privacy')}</Link></span>
         </div></footer>
         <BottomNav kind={kind} act={act} msgs={msgs} />
         </I18nProvider>
