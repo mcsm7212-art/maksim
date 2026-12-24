@@ -35,9 +35,10 @@ export async function deleteAccount(_p: S, f: FormData): Promise<S> {
   // checked again right before anything is removed (an order or a bill may have come since the page opened)
   const block = await deleteBlock(me); if (block) return { error: block };
   // The photos this person attached to visit requests and questions are files in their own folder of the public
-  // photo storage. A photo sent in a chat stays with the chat, as the page says (older chat photos were kept in this
-  // folder too). The list is read whole first, then the database closes the account in one step (all or nothing),
-  // and only then are the files removed: a failure before that leaves the account and every photo as they were.
+  // photo storage (of a former pro's posts for friends: in the closed one, 0096). A photo sent in a chat stays with
+  // the chat, as the page says (older chat photos were kept in the public folder too). The list is read whole first,
+  // then the database closes the account in one step (all or nothing), and only then are the files removed: a failure
+  // before that leaves the account and every photo as they were.
   const PUB = '/storage/v1/object/public/photos/';
   const inChat = new Set<string>();
   for (let off = 0; off < 100000; off += 1000) {
@@ -46,20 +47,20 @@ export async function deleteAccount(_p: S, f: FormData): Promise<S> {
     for (const m of ms ?? []) { const u = String(m.photo_url); const k = u.indexOf(PUB); if (k >= 0) inChat.add(decodeURIComponent(u.slice(k + PUB.length).split('?')[0])); }
     if ((ms ?? []).length < 1000) break;
   }
-  const files: string[] = [];
-  const walk = async (dir: string, depth: number): Promise<boolean> => {
+  const files = { photos: [] as string[], closed: [] as string[] };
+  const walk = async (bucket: keyof typeof files, dir: string, depth: number): Promise<boolean> => {
     for (let off = 0; off < 100000; off += 1000) {
-      const { data: list, error: le } = await sb.storage.from('photos').list(dir, { limit: 1000, offset: off });
+      const { data: list, error: le } = await sb.storage.from(bucket).list(dir, { limit: 1000, offset: off });
       if (le) return false;
       for (const x of list ?? []) {
         const path = `${dir}/${x.name}`;
-        if (x.id) { if (!inChat.has(path)) files.push(path); } else if (depth < 2 && !(await walk(path, depth + 1))) return false;
+        if (x.id) { if (bucket !== 'photos' || !inChat.has(path)) files[bucket].push(path); } else if (depth < 2 && !(await walk(bucket, path, depth + 1))) return false;
       }
       if ((list ?? []).length < 1000) break;
     }
     return true;
   };
-  if (!(await walk(me.id, 0))) return { error: 'Your photos could not be read, so the account was not deleted. Check the connection and try again.' };
+  if (!(await walk('photos', me.id, 0)) || !(await walk('closed', me.id, 0))) return { error: 'Your photos could not be read, so the account was not deleted. Check the connection and try again.' };
   const { error: gone } = await sb.rpc('delete_my_account');
   if (gone) return { error: /open orders/.test(gone.message) ? 'You have open orders. Finish or cancel them first, then come back here.'
     : /unpaid bills/.test(gone.message) ? 'You have unpaid bills. Pay them (and press “I’ve paid”) or settle them with the pro first.'
@@ -68,10 +69,10 @@ export async function deleteAccount(_p: S, f: FormData): Promise<S> {
   // The account is closed. Its files go now, with the session this request still holds (each batch tried three
   // times); any that stay are counted, logged for the team and named on the next page.
   let left = 0;
-  for (let i = 0; i < files.length; i += 100) {
-    const part = files.slice(i, i + 100);
+  for (const bucket of ['photos', 'closed'] as const) for (let i = 0; i < files[bucket].length; i += 100) {
+    const part = files[bucket].slice(i, i + 100);
     let done = false;
-    for (let k = 0; k < 3 && !done; k++) done = !(await sb.storage.from('photos').remove(part)).error;
+    for (let k = 0; k < 3 && !done; k++) done = !(await sb.storage.from(bucket).remove(part)).error;
     if (!done) left += part.length;
   }
   if (left) console.error('account closed, photos left in storage', me.id, left);

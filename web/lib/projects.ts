@@ -1,4 +1,5 @@
 import { LICENSE_COLS, licenseOf, type LicenseInfo } from './license-of';
+import { ourPhotos } from './photos';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
 
@@ -16,7 +17,7 @@ export async function listProjects(o: { proId?: string; clientId?: string; proId
   if (o.proIds) q = q.in('pro_id', o.proIds.length ? o.proIds : ['00000000-0000-0000-0000-000000000000']);
   q = q.eq('status', o.status ?? 'confirmed');
   const { data } = await q;
-  return (data ?? []).filter((r: any) => r.pro).map((r: any) => ({ id: r.id, clientId: r.client_id, author: r.author_name, body: r.body, photos: r.photos ?? [], status: r.status, createdAt: r.created_at,
+  return (data ?? []).filter((r: any) => r.pro).map((r: any) => ({ id: r.id, clientId: r.client_id, author: r.author_name, body: r.body, photos: ourPhotos(r.photos), status: r.status, createdAt: r.created_at,
     pro: { id: r.pro.id, slug: r.pro.slug, name: r.pro.display_name, trade: r.pro.trade, accent: r.pro.accent ?? '#B57A50',
       ...((l) => ({ license: l.license, licenseState: l.state, licenseCo: l.company }))(licenseOf(r.pro)) } }));
 }

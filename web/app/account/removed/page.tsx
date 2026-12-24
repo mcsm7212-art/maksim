@@ -4,6 +4,7 @@ import ActionForm from '@/components/ActionForm';
 import PhotoGrid from '@/components/PhotoGrid';
 import { getMe } from '@/lib/auth';
 import { getLang, getT, titled } from '@/lib/i18n';
+import { ourPhotos } from '@/lib/photos';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { reasonSay, THING_SAY, type Thing } from '@/lib/things';
@@ -33,7 +34,7 @@ export default async function Removed() {
             <span><b>{tr(THING_SAY[r.what as Thing]?.name ?? 'A post or a comment')}</b> <span className="mu xs">· {dateLabel(r.created_at, lang)}</span>{' '}
               <span className={`badge ${r.decision === 'back' ? 'ok' : 'n'}`}>{tr(r.decision === 'back' ? 'Back on the site' : 'Removed')}</span></span>
             {r.body && <blockquote className="rep-text rep-was">{r.body}</blockquote>}
-            <PhotoGrid photos={r.photos ?? []} tr={tr} />
+            <PhotoGrid photos={ourPhotos(r.photos)} tr={tr} />
             <span><b>{tr('Why:')}</b> {tr(reasonSay(r.reason))}{r.words && <><br /><span className="rep-text">“{r.words}”</span></>}</span>
             {r.objection && <span className="sm"><b>{tr('You asked to look again:')}</b> <span className="rep-text">{r.objection}</span></span>}
             {r.decision

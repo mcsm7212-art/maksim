@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { openRefusal, openTextError } from '@/lib/open-text';
+import { dropPhotos } from '@/lib/photo-place';
 import { ownPhotoUrl } from '@/lib/photos';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -37,6 +38,8 @@ export async function declineProject(f: FormData) { await decide(f, false); }
 
 export async function deleteProject(f: FormData) {
   const me = await getMe(); if (!me) redirect('/');
-  await (await supabaseServer()).from('client_projects').delete().eq('id', String(f.get('id') ?? '')).eq('client_id', me.id);
+  const sb = await supabaseServer();
+  const { data } = await sb.from('client_projects').delete().eq('id', String(f.get('id') ?? '')).eq('client_id', me.id).select('photos');
+  await dropPhotos(sb, (data ?? []).flatMap((r) => r.photos ?? []));
   revalidatePath(`/client/${me.id}`);
 }

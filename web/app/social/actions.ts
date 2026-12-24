@@ -3,7 +3,8 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { openRefusal, openTextError } from '@/lib/open-text';
-import { ownPhotoUrl } from '@/lib/photos';
+import { dropPhotos, placePhotos } from '@/lib/photo-place';
+import { ownClosedPhoto, ownPhotoUrl } from '@/lib/photos';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { blockedSay } from '@/lib/things';
@@ -45,13 +46,16 @@ export async function createPost(_p: SocialState, f: FormData): Promise<SocialSt
   const me = await signedIn('/feed'); if (!me) return { error: 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.' };
   if (!me.pro) return { error: 'Only pros can post.' };
   const body = String(f.get('body') ?? '').trim().slice(0, 1000);
-  const photos = f.getAll('work_url').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 6);
-  if (!body && !photos.length) return { error: 'Add a photo or a few words about the job.' };
+  const picked = f.getAll('work_url').map(String).filter((u) => ownPhotoUrl(u, me.id) || ownClosedPhoto(u, me.id)).slice(0, 6);
+  if (!body && !picked.length) return { error: 'Add a photo or a few words about the job.' };
   const bad = openTextError(body); if (bad) return { error: bad };
   const sb = await supabaseServer();
   const tag = ['work', 'tip', 'question', 'partner'].includes(String(f.get('tag'))) ? String(f.get('tag')) : 'work';
   const audience = f.get('audience') === 'friends' ? 'friends' : 'public';
-  const { error } = await sb.from('posts').insert({ pro_id: me.id, body, photos, tag, audience });
+  const place = await placePhotos(sb, me.id, picked, 'post', audience === 'friends');
+  if (!place) return { error: 'The photo did not upload. Check the connection and try again.' };
+  const { error } = await sb.from('posts').insert({ pro_id: me.id, body, photos: place.photos, tag, audience });
+  await (error ? place.undo() : place.saved());
   if (error) return { error: openRefusal(error.message) ?? (error.message.startsWith('post limit') ? 'You can post up to 3 times a day.' : 'Could not send. Please try again.') };
   refresh('/feed', '/friends', `/pro/${me.pro.slug}`, `/${me.pro.slug}`);
   // Until the profile is checked nobody else sees the post (the database keeps it so): say it, or the pro waits for likes.
@@ -61,7 +65,9 @@ export async function createPost(_p: SocialState, f: FormData): Promise<SocialSt
 export async function deletePost(f: FormData) {
   const me = await signedIn('/feed'); if (!me) return;
   const id = String(f.get('id'));
-  await (await supabaseServer()).from('posts').delete().eq('id', id);
+  const sb = await supabaseServer();
+  const { data } = await sb.from('posts').delete().eq('id', id).select('photos');
+  await dropPhotos(sb, (data ?? []).flatMap((r) => r.photos ?? []));
   refresh('/feed', '/friends', me.pro ? `/pro/${me.pro.slug}` : '/feed');
   if (String(f.get('path') ?? '') === `/feed/${id}`) redirect('/feed'); // its own page is gone with it
 }

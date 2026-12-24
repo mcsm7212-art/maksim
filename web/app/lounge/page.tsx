@@ -48,7 +48,7 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
             <select className="inp" name="city" defaultValue="" style={{ width: 'auto' }} aria-label={tr('City')}><option value="">{tr('City (optional)')}</option>
               {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}</select>
           </div>
-          <PhotoPicker name="l_photo" prefix="lounge" max={4} label={tr('Add photos')} />
+          <PhotoPicker name="l_photo" prefix="lounge" max={4} label={tr('Add photos')} closed />
           <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Post')}</button>
         </ActionForm>}
         <div className="chips" style={{ marginBottom: 14 }}>

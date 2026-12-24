@@ -3,7 +3,8 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { openRefusal, openTextError } from '@/lib/open-text';
-import { ownPhotoUrl } from '@/lib/photos';
+import { dropPhotos, placePhotos } from '@/lib/photo-place';
+import { ownClosedPhoto, ownPhotoUrl } from '@/lib/photos';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { blockedSay } from '@/lib/things';
@@ -31,7 +32,9 @@ export async function askQuestion(_p: S, f: FormData): Promise<S> {
 
 export async function deleteQuestion(f: FormData) {
   const me = await who('/questions'); if (!me) return;
-  await (await supabaseServer()).from('questions').delete().eq('id', str(f, 'id'));
+  const sb = await supabaseServer();
+  const { data } = await sb.from('questions').delete().eq('id', str(f, 'id')).select('photos');
+  await dropPhotos(sb, (data ?? []).flatMap((r) => r.photos ?? []));
   revalidatePath('/questions'); redirect('/questions');
 }
 
@@ -80,9 +83,13 @@ export async function loungePost(_p: S, f: FormData): Promise<S> {
   if (body.length < 2) return { error: 'Write a few words first.' };
   const bad = openTextError(body); if (bad) return { error: bad };
   const kind = ['talk', 'help', 'handoff', 'idea'].includes(str(f, 'kind')) ? str(f, 'kind') : 'talk';
-  const photos = f.getAll('l_photo').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 4);
+  const picked = f.getAll('l_photo').map(String).filter((u) => ownPhotoUrl(u, me.id) || ownClosedPhoto(u, me.id)).slice(0, 4);
   const trade = TRADES.includes(str(f, 'trade')) ? str(f, 'trade') : null;
-  const { error } = await (await supabaseServer()).from('lounge_posts').insert({ pro_id: me.id, kind, body, photos, trade, city: str(f, 'city', 60) || null });
+  const sb = await supabaseServer();
+  const place = await placePhotos(sb, me.id, picked, 'lounge', true);
+  if (!place) return { error: 'The photo did not upload. Check the connection and try again.' };
+  const { error } = await sb.from('lounge_posts').insert({ pro_id: me.id, kind, body, photos: place.photos, trade, city: str(f, 'city', 60) || null });
+  await (error ? place.undo() : place.saved());
   if (error) return { error: refused(error.message) };
   revalidatePath('/lounge');
   return { ok: 'Posted.' };
@@ -104,7 +111,10 @@ export async function loungeDelete(f: FormData) {
   const me = await who('/lounge'); if (!me) return;
   const sb = await supabaseServer();
   if (f.get('reply')) await sb.from('lounge_replies').delete().eq('id', Number(f.get('reply')));
-  else await sb.from('lounge_posts').delete().eq('id', str(f, 'id'));
+  else {
+    const { data } = await sb.from('lounge_posts').delete().eq('id', str(f, 'id')).select('photos');
+    await dropPhotos(sb, (data ?? []).flatMap((r) => r.photos ?? []));
+  }
   revalidatePath('/lounge');
 }
 

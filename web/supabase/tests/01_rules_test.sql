@@ -7034,4 +7034,52 @@ select pg_temp.ok((select body = '' and photos = '{}' from public.removed_things
   and not exists (select 1 from public.user_reports where reporter_id = pg_temp.p94(8) and body <> ''), 'a deleted account leaves no copy of its words with the reports (0094)');
 reset role;
 
+-- 0095: closed photos: a photo opens for whoever may read the record that holds it ------------------------------------
+create function pg_temp.p95(n int) returns uuid language sql as $$ select ('95000000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.f95(n int, k text default 'post') returns text language sql as $$ select pg_temp.p95(n) || '/' || k || '-1766600000000-abc12.jpg' $$;
+insert into auth.users (id, email, raw_user_meta_data) select pg_temp.p95(n), 'p95-' || n || '@t.co', jsonb_build_object('full_name', 'Photo Person' || n) from generate_series(1, 6) n;
+insert into auth.users (id, email, raw_user_meta_data) values (pg_temp.p95(99), 'p95-admin@t.co', '{"full_name":"Photo Admin"}');
+update public.profiles set role = 'admin' where id = pg_temp.p95(99);
+insert into public.pros (id, slug, display_name, trade, status) select pg_temp.p95(n), 'photo-pro-' || n, 'Photo Pro ' || n, 'plumbing', case when n = 4 then 'pending' else 'verified' end from generate_series(1, 4) n;
+insert into public.pro_contacts (pro_id, colleague_id) values (pg_temp.p95(1), pg_temp.p95(2)), (pg_temp.p95(2), pg_temp.p95(1));
+insert into public.posts (id, pro_id, body, photos, audience) values ('95000000-0000-0000-0000-0000000000a1', pg_temp.p95(1), 'For friends', array['/closed-photo/' || pg_temp.f95(1)], 'friends');
+insert into public.lounge_posts (id, pro_id, kind, body, photos) values ('95000000-0000-0000-0000-0000000000b1', pg_temp.p95(1), 'talk', 'In the Lounge', array['/closed-photo/' || pg_temp.f95(1, 'lounge')]);
+select pg_temp.act(pg_temp.p95(1)::text);
+select pg_temp.ok(public.closed_photo_visible(pg_temp.f95(1)) and public.closed_photo_visible(pg_temp.p95(1) || '/post-1766600000001-zzzzz.jpg'), 'my own closed photo opens for me, also before it is posted (0095)');
+select pg_temp.act(pg_temp.p95(2)::text);
+select pg_temp.ok(public.closed_photo_visible(pg_temp.f95(1)), 'a friend opens the photo of a post for friends (0095)');
+select pg_temp.ok(public.closed_photo_visible(pg_temp.f95(1, 'lounge')), 'a checked pro opens a photo of the Lounge (0095)');
+select pg_temp.ok(not public.closed_photo_visible(pg_temp.p95(1) || '/post-1766600000001-zzzzz.jpg'), 'but not a file no record holds (0095)');
+select pg_temp.act(pg_temp.p95(3)::text);
+select pg_temp.ok(not public.closed_photo_visible(pg_temp.f95(1)) and public.closed_photo_visible(pg_temp.f95(1, 'lounge')), 'a pro who is not a friend: the Lounge yes, the post for friends no (0095)');
+insert into public.posts (pro_id, body, photos) values (auth.uid(), 'Look what I found', array['/closed-photo/' || pg_temp.f95(1)]);
+select pg_temp.ok(not public.closed_photo_visible(pg_temp.f95(1)), 'naming its address in my own post does not open it (0095)');
+select pg_temp.act(pg_temp.p95(5)::text);
+select pg_temp.ok(not public.closed_photo_visible(pg_temp.f95(1)) and not public.closed_photo_visible(pg_temp.f95(1, 'lounge')) and not public.closed_photo_visible('x/y') and not public.closed_photo_visible(''), 'a client opens neither (0095)');
+select pg_temp.act(pg_temp.p95(4)::text);
+select pg_temp.ok(not public.closed_photo_visible(pg_temp.f95(1, 'lounge')), 'nor does a pro who is not checked yet (0095)');
+select pg_temp.act(pg_temp.p95(99)::text);
+select pg_temp.ok(public.closed_photo_visible(pg_temp.f95(1)), 'the moderator opens what may be reported (0095)');
+select pg_temp.act(pg_temp.p95(2)::text);
+select public.remove_friend(pg_temp.p95(1));
+select pg_temp.ok(not public.closed_photo_visible(pg_temp.f95(1)), 'the friendship is over: the photo is closed (0095)');
+insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p95(1));
+select pg_temp.ok(not public.closed_photo_visible(pg_temp.f95(1, 'lounge')), 'a person I blocked: their Lounge photo too (0095)');
+delete from public.user_blocks where user_id = auth.uid();
+-- "its photos go too"
+insert into public.user_reports (what, thing_id, kind, body) values ('lounge', '95000000-0000-0000-0000-0000000000b1', 'private', 'My house is on it');
+select pg_temp.act(pg_temp.p95(1)::text);
+select pg_temp.ok((select count(*) from public.loose_photos(array['/closed-photo/' || pg_temp.f95(1), '/closed-photo/' || pg_temp.f95(1, 'lounge')])) = 0, 'a photo of a record that stands is not deleted (0095)');
+delete from public.posts where id = '95000000-0000-0000-0000-0000000000a1';
+delete from public.lounge_posts where id = '95000000-0000-0000-0000-0000000000b1';
+select pg_temp.ok(array(select public.loose_photos(array['/closed-photo/' || pg_temp.f95(1), '/closed-photo/' || pg_temp.f95(1, 'lounge'), '/closed-photo/' || pg_temp.f95(2), 'http://x.test/storage/v1/object/public/photos/' || auth.uid() || '/work-1766600000000-abc12.jpg'])) = array['/closed-photo/' || pg_temp.f95(1)],
+  'after the post is deleted its own photo may go; one in an open report, another person''s and a work photo stay (0095)');
+select pg_temp.act(pg_temp.p95(99)::text);
+select public.keep_thing('lounge', '95000000-0000-0000-0000-0000000000b1');
+select pg_temp.act(pg_temp.p95(1)::text);
+select pg_temp.ok((select count(*) from public.loose_photos(array['/closed-photo/' || pg_temp.f95(1, 'lounge')])) = 1, 'the report is closed: it may go as well (0095)');
+select pg_temp.act(null);
+select pg_temp.ok(pg_temp.refused($q$select public.closed_photo_visible('x')$q$, 'permission denied%') and pg_temp.refused($q$select public.loose_photos('{}')$q$, 'permission denied%'), 'a guest cannot even ask (0095)');
+reset role;
+
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

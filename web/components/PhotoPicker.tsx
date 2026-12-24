@@ -3,16 +3,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { isLive } from '@/lib/supabase/config';
-import { uploadPhotos } from '@/lib/upload';
+import { uploadClosedPhotos, uploadPhotos } from '@/lib/upload';
 import { sendForm } from '@/lib/keep-form';
 import { useT } from './I18n';
 import { UndoBar } from './Undo';
 
 /** Picks photos, uploads them right away, and puts their URLs into hidden inputs named `name`. */
-export default function PhotoPicker({ name, max = 1, prefix, label, onChange, required, draftKey, lazy, saved, disabled }: {
+export default function PhotoPicker({ name, max = 1, prefix, label, onChange, required, draftKey, lazy, saved, disabled, closed }: {
   name: string; max?: number; prefix: string; label: string; onChange?: (previews: string[]) => void; required?: boolean; draftKey?: string; lazy?: boolean;
   /** No new photos meanwhile (the form is being sent). */
   disabled?: boolean;
+  /** Not for everybody (posts for friends, the Lounge): the files go to the closed storage. */
+  closed?: boolean;
   /** Addresses the page already has saved (a form that stays on the page): those leave the picker, so they are not sent twice. */
   saved?: string[];
 }) {
@@ -20,6 +22,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
   // waits here (marked) and goes up again when the form is sent.
   const [items, setItems] = useState<{ url: string; preview: string; file?: File; failed?: boolean; up?: boolean }[]>([]);
   const root = useRef<HTMLDivElement>(null); const itemsRef = useRef(items); itemsRef.current = items;
+  const upload = (files: File[]) => (closed ? uploadClosedPhotos(files, prefix) : uploadPhotos(files, prefix));
   const [busy, setBusy] = useState(false); const t = useT(); const tRef = useRef(t); tRef.current = t;
   const [err, setErr] = useState<string | null>(null);
   // the ref holds the newest list at once (an upload that ends before the next render must not bring back a saved photo)
@@ -89,7 +92,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
     const job = (async () => {
       let urls: string[] = [];
       // all or nothing: a partial answer could put one photo's address under another tile
-      try { urls = await uploadPhotos(files, prefix); if (urls.length !== files.length || urls.some((u) => !u)) urls = []; } catch { urls = []; }
+      try { urls = await upload(files); if (urls.length !== files.length || urls.some((u) => !u)) urls = []; } catch { urls = []; }
       const now = itemsRef.current; const mine = (i: (typeof items)[number]) => added.includes(i);
       // by the tile itself, into the list as it is now: a tile removed meanwhile stays removed, a newer pick stays
       if (urls.length) { set(now.map((i) => { const k = added.indexOf(i); return k >= 0 ? { ...i, url: urls[k], file: undefined, up: false } : i; })); return; }
@@ -144,7 +147,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
         const wait = itemsRef.current.filter((i) => i.file && !i.url);
         if (!wait.length) break;
         let urls: string[] = [];
-        try { urls = await uploadPhotos(wait.map((i) => i.file!), prefix); } catch { /* said below */ }
+        try { urls = await upload(wait.map((i) => i.file!)); } catch { /* said below */ }
         if (urls.length < wait.length || urls.some((u) => !u)) {
           setErr(tRef.current(max > 1 ? 'A photo did not upload. It goes up again when you send, or you can remove it.' : 'The photo did not upload. Check the connection and try again.'));
           throw new Error('photo upload failed');

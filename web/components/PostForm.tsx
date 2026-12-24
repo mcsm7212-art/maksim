@@ -26,7 +26,7 @@ export default function PostForm({ friends }: { friends?: boolean }) {
       {/* nothing can be changed while the post is being sent: after it is saved the form starts empty */}
       <textarea className="inp" name="body" maxLength={1000} readOnly={pending} placeholder={t('What did you do today? E.g. “Replaced a 50-gal water heater in San Carlos, new expansion tank and shut-off.”')} style={{ minHeight: 70 }} />
       <OpenText say="No client names, faces, house numbers or addresses. Up to 3 posts a day." />
-      <PhotoPicker name="work_url" prefix="post" max={6} label={t('Add photos')} disabled={pending} />
+      <PhotoPicker name="work_url" prefix="post" max={6} label={t('Add photos')} disabled={pending} closed={friends} />
       {state?.error && <span className="err">{t(state.error)}</span>}
       {state?.ok && <span className="okmsg">{t(state.ok)}</span>}
       <button className="btn sm" disabled={pending} style={{ alignSelf: 'flex-start' }}>{t('Post')}</button>

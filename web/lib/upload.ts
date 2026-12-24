@@ -54,9 +54,9 @@ export async function uploadPhotos(files: File[], prefix: string): Promise<strin
   return urls;
 }
 
-/** Chat photos are private (bucket "chat", 0079): only the people of the chat can open them, through the site's own address
- *  "/chat-photo/<user id>/chat-<stamp>.jpg", which reads the file with the viewer's session. Returns those addresses. */
-export async function uploadChatPhotos(files: File[]): Promise<string[]> {
+/** Photos of a private storage open only through the site's own address "/chat-photo/<user id>/chat-<stamp>.jpg" or
+ *  "/closed-photo/<user id>/post-<stamp>.jpg", which reads the file with the viewer's session. Returns those addresses. */
+async function uploadPrivate(bucket: 'chat' | 'closed', prefix: string, files: File[]): Promise<string[]> {
   if (!isLive() || !files.length) return [];
   const sb = supabaseBrowser();
   const { data: { user } } = await sb.auth.getUser();
@@ -64,13 +64,17 @@ export async function uploadChatPhotos(files: File[]): Promise<string[]> {
   const refs: string[] = [];
   for (const f of files) {
     if (!f.type.startsWith('image/')) continue;
-    const path = `${user.id}/chat-${Date.now()}-${Math.random().toString(36).slice(2, 7).padEnd(5, '0')}.jpg`;
-    const { error } = await sb.storage.from('chat').upload(path, await shrink(f), { contentType: 'image/jpeg', cacheControl: KEEP });
+    const path = `${user.id}/${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7).padEnd(5, '0')}.jpg`;
+    const { error } = await sb.storage.from(bucket).upload(path, await shrink(f), { contentType: 'image/jpeg', cacheControl: KEEP });
     if (error) throw new Error(`Upload failed: ${error.message}`);
-    refs.push(`/chat-photo/${path}`);
+    refs.push(`/${bucket}-photo/${path}`);
   }
   return refs;
 }
+/** Chat photos (0079): only the people of the chat can open them. */
+export const uploadChatPhotos = (files: File[]) => uploadPrivate('chat', 'chat', files);
+/** Photos of posts for friends and of the Pro Lounge (0095): only who may read that post can open them. */
+export const uploadClosedPhotos = (files: File[], prefix: string) => uploadPrivate('closed', prefix, files);
 
 /** A work photo saved before the copies existed gets them once, in the pro's own browser: the small and the
  *  screen-size copy, and the photo itself copied byte for byte under the new "-hdm-" name (same upload stamp).

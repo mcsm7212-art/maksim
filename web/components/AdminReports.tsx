@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { closeChatReport, putBack, staysRemoved } from '@/app/admin/actions';
 import type { Lang, T } from '@/lib/i18n-base';
+import { ourPhotos } from '@/lib/photos';
 import { supabaseServer } from '@/lib/supabase/server';
 import { isThing, reasonSay, THING_SAY, type Thing } from '@/lib/things';
 import { dateLabel } from '@/lib/time';
@@ -26,7 +27,7 @@ export async function openReports(): Promise<OpenReports> {
   for (const x of (r.data ?? []) as any[]) {
     if (x.what === 'chat' || !isThing(x.what)) { chats.push(x); continue; }
     const key = `${x.what}:${x.thing_id}`;
-    const g: Group = groups.get(key) ?? { key, what: x.what, id: x.thing_id, author: x.target?.full_name || '—', authorId: x.target_id, body: x.copy ?? '', photos: x.photos ?? [], link: x.link, reports: [] };
+    const g: Group = groups.get(key) ?? { key, what: x.what, id: x.thing_id, author: x.target?.full_name || '—', authorId: x.target_id, body: x.copy ?? '', photos: ourPhotos(x.photos), link: x.link, reports: [] };
     g.reports.push({ id: x.id, kind: x.kind, words: x.body ?? '', name: x.reporter?.full_name || '—', at: x.created_at });
     groups.set(key, g);
   }
@@ -63,7 +64,7 @@ export default function AdminReports({ d, tr, lang }: { d: OpenReports; tr: T; l
         <div key={r.id} className="card formcard rep-card">
           <Head what={r.what} author={r.author?.full_name || '—'} at={r.created_at} />
           {r.body && <blockquote className="rep-text rep-was">{r.body}</blockquote>}
-          <PhotoGrid photos={r.photos ?? []} tr={tr} />
+          <PhotoGrid photos={ourPhotos(r.photos)} tr={tr} />
           <span className="sm"><b>{tr('Why:')}</b> {tr(reasonSay(r.reason))}{r.words && <> <span className="rep-text">“{r.words}”</span></>}</span>
           <span className="sm"><b>{tr('The writer says:')}</b> <span className="rep-text">{r.objection}</span></span>
           <ActionForm action={putBack} className="list" keep><input type="hidden" name="id" value={r.id} />

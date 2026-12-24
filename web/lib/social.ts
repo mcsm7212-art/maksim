@@ -2,6 +2,7 @@ import 'server-only';
 import { cache } from 'react';
 import { getMe } from './auth';
 import { LICENSE_COLS, licenseOf, type LicenseInfo } from './license-of';
+import { ourPhotos } from './photos';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
 
@@ -34,7 +35,7 @@ export async function saveCount(proId: string): Promise<number> {
 const POST_SELECT = 'id, body, photos, created_at, tag, pinned, audience, like_count, pro:pros(id, slug, display_name, photo_url, accent, trade, ' + LICENSE_COLS + '), post_likes(user_id), post_comments(id, user_id, author_name, author_slug, body, created_at)';
 function mapPosts(rows: any[], meId: string | null): PostView[] {
   return rows.filter((r) => r.pro).map((r) => ({
-    id: r.id, body: r.body, photos: r.photos ?? [], createdAt: r.created_at, tag: (r.tag ?? 'work') as PostTag, pinned: Boolean(r.pinned), audience: r.audience === 'friends' ? 'friends' : 'public',
+    id: r.id, body: r.body, photos: ourPhotos(r.photos), createdAt: r.created_at, tag: (r.tag ?? 'work') as PostTag, pinned: Boolean(r.pinned), audience: r.audience === 'friends' ? 'friends' : 'public',
     likes: Number(r.like_count ?? 0), liked: Boolean(meId && (r.post_likes ?? []).some((l: any) => l.user_id === meId)),
     comments: (r.post_comments ?? []).sort((a: any, b: any) => a.created_at.localeCompare(b.created_at)).map((c: any) => ({ id: c.id, userId: c.user_id, name: c.author_name, slug: c.author_slug, body: c.body, createdAt: c.created_at })),
     pro: { id: r.pro.id, slug: r.pro.slug, name: r.pro.display_name, photoUrl: r.pro.photo_url, accent: r.pro.accent ?? '#B57A50', trade: r.pro.trade,
@@ -130,7 +131,7 @@ export async function myPostCounts(uid: string): Promise<{ posts: number; friend
     sb.from('posts').select('id', { count: 'exact', head: true }).eq('pro_id', uid),
     sb.from('posts').select('photos').eq('pro_id', uid).eq('audience', 'friends').order('created_at', { ascending: false }).limit(1000),
   ]);
-  return { posts: count ?? 0, friendPhotos: (data ?? []).flatMap((r) => (r.photos ?? []) as string[]) };
+  return { posts: count ?? 0, friendPhotos: (data ?? []).flatMap((r) => ourPhotos(r.photos)) };
 }
 
 /** Of these pros, the ones who do NOT take messages from me as a colleague (their "Messages from colleagues" setting).
