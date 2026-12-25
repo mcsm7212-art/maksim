@@ -30,9 +30,10 @@ export async function DeskTop({ row, tr, lang, rep }: { row: any; tr: T; lang: '
     : <section className="card formcard refusal" id="check" style={{ marginBottom: 12 }}><h2 className="h4">{tr('Clients do not see your page now')}</h2><p className="mu sm" style={{ margin: 0 }}>{tr('New visits are closed until your page is approved. Write to support@novafides.pro: we say what to correct.')}</p></section>;
   const today = pacificToday();
   const accepting = row?.accepting !== false || (row?.paused_until && row.paused_until <= today);
-  const online = row?.online_until && new Date(row.online_until) > new Date();
   // Open, and still nobody can ask for a visit: a smallest job of $1,000 or more and no license that counts (it ran out).
+  // "Online now" is not shown to clients then, as in a pause.
   const barred = accepting && minBars({ trade: row?.trade ?? '', minJob: row?.min_job != null ? Number(row.min_job) : null, license: licenseOf(row).license });
+  const online = !barred && row?.online_until && new Date(row.online_until) > new Date();
   // What a pause does, said plainly: no new requests (a quote already sent can still be accepted), booked visits and the
   // pro's clients go on, new clients' first messages come without a notification.
   const PAUSE = 'New clients see “not taking new jobs” and can only write (no notification to you). Booked visits, your clients’ chats and quotes you sent go on.';
@@ -76,7 +77,7 @@ export async function DeskTop({ row, tr, lang, rep }: { row: any; tr: T; lang: '
                 {/* who sees the place: clients an approximate area (GoOnline rounds it), the office the miles to its visits */}
                 <span className="mu xs" style={{ display: 'block', flexBasis: '100%' }}>{tr(row?.company_id ? 'Clients see only your area, never your exact position. Your office sees about how far you are from your visits.' : 'Clients see only your area, never your exact position.')}</span>
                 <ActionForm action={setOnline}><input type="hidden" name="hours" value={0} /><button className="btn ghost sm">{tr('Go offline')}</button></ActionForm></div>
-            : <GoOnline city={row?.online_area ?? row?.area ?? ''} radius={Number(row?.service_radius_mi ?? 10)} paused={!accepting} />}
+            : <GoOnline city={row?.online_area ?? row?.area ?? ''} radius={Number(row?.service_radius_mi ?? 10)} paused={!accepting || barred} />}
           {online && row?.online_live && <OnlineTracker />}
         </div>
       </div>

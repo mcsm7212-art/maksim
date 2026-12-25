@@ -79,8 +79,9 @@ function mapPro(p: Row, stats?: Row): Pro {
   // Where the license shown comes from: the pro's own, or the checked company's (a technician works under it).
   const licenseFrom: 'own' | 'company' | null = company?.license ? 'company' : license ? 'own' : null;
   const accepting = takesJobs(p);
-  // "Online now" tells a client that this pro can come: a paused pro who is online is not shown as such anywhere.
-  const onlineNow = Boolean(accepting && p.online_until && new Date(p.online_until) > new Date());
+  // "Online now" tells a client that this pro can come: a pro who is online but paused, or with no job they may take, is not
+  // shown as such anywhere.
+  const onlineNow = Boolean(takesVisits({ accepting, trade: p.trade, license, minJob: p.min_job != null ? Number(p.min_job) : null }) && p.online_until && new Date(p.online_until) > new Date());
   // Text written while the pro had a checked license (or a company's) that claims one: clients do not see it once there is
   // none (the license expired, or the pro left the company). The pro sees a note under the field in the profile form.
   const shown = (x: string | null | undefined) => (x && (license || !textClaimsLicense(x)) ? x : '');

@@ -76,7 +76,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.check('input[name=svc_faucet-replacement]');await s.fill('input[name=price_faucet-replacement]','400');await s.check('input[name=day_0]',{force:true});await s.check('input[name=day_6]',{force:true});await s.fill('input[name=start_4]','13:00');
  await s.fill('input[name=ext_yelp]','https://www.yelp.com/biz/max-solo-plumbing');await s.check('input[name=agree]');await s.click('button:has-text("Create my profile")');await s.waitForURL(/account/);if(sql("select ext_links->>'yelp' from pros where display_name='Max Solo'")!=='https://www.yelp.com/biz/max-solo-plumbing')throw new Error('review link from sign-up not saved');if(sql("select to_char(start_time,'HH24:MI')||'-'||to_char(end_time,'HH24:MI') from availability_rules a join pros p on p.id=a.pro_id where p.display_name='Max Solo' and weekday=4")!=='13:00-18:00')throw new Error('Thursday afternoon hours not saved');
  if(sql("select count(*) from availability_rules a join pros p on p.id=a.pro_id where p.display_name='Max Solo'")!=='7')throw new Error('7 working days expected');step('solo pro registered (own hours per day: Thursday 13:00–18:00)');
- for(const n of ['Tom Tech','Max Solo']){await a.goto(B+'/admin');const f=a.locator(`form:has-text("${n}")`);await f.locator('input[name=id_ok]').check();await f.locator('input[name=license_ok]').check();await f.locator('button:has-text("Approve")').click();await a.waitForTimeout(800)}
+ for(const n of ['Tom Tech','Max Solo']){await a.goto(B+'/admin');const f=a.locator(`form:has-text("${n}")`);await f.locator('input[name=id_ok]').check();if(n==='Max Solo')await f.locator('input[name=license_ok]').check();else if(await f.locator('input[name=license_ok]').count())throw new Error('a technician without a number has a license to check');await f.locator('button:has-text("Approve")').click();await a.waitForTimeout(800)}
  if(sql("select count(*) from pros where status='verified' and id_verified")!=='2')throw new Error('admin approve pros failed');step('admin approved both pros (license + ID)');
  await s.goto(B+'/account/profile');await s.fill('textarea[name=experience]','Ten years now. Tankless heaters are my favorite.');await s.click('button:has-text("Save changes")');await s.waitForSelector('.okmsg');
  if(!sql("select experience from pros where display_name='Max Solo'").startsWith('Ten years'))throw new Error('profile edit not saved');step('pro edited profile');
@@ -363,7 +363,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await c.goto(ourl);await c.click('button:has-text("Confirm the job is complete")');await c.waitForSelector('text=Job complete');
  if(sql("select price_estimate::int||' '||(client_confirmed_at is not null) from bookings where id='"+ourl.split('/').pop()+"'")!=='370 true')throw new Error('order not stored right');
  await c.click('summary:has-text("Report a problem")');await c.selectOption('select[name=kind]','quality');await c.fill('details textarea[name=body]','The shower still drips a little.');await c.click('button:has-text("Send to NovaFides")');await c.waitForSelector('text=Under review');
- await a.goto(B+'/admin');await a.fill('form:has-text("The shower still drips") textarea[name=resolution]','Max will come back on Friday to fix it at no charge.');await a.click('form:has-text("The shower still drips") button:has-text("Send the answer")');await a.waitForTimeout(800);
+ await a.goto(B+'/admin');await a.fill('article:has-text("The shower still drips") textarea[name=resolution]','Max will come back on Friday to fix it at no charge.');await a.click('article:has-text("The shower still drips") button:has-text("Send the answer")');await a.waitForTimeout(800);
  await c.goto(ourl);await c.waitForSelector('text=Max will come back on Friday');await c.screenshot({path:D+'e_order.png',fullPage:true});
  step('order: Max sent a $370 quote in chat → client accepted, picked a time → visit → done → client confirmed → problem answered by admin');
  if(!(await c.locator('.bnav a[href="/orders"]').isVisible()))throw new Error('bottom nav missing on phone');
@@ -1283,7 +1283,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   {const tm=tech&&tech.match(/(\d+) reviews?/);if(!tm||/★/.test(tech)!==(Number(tm[1])>=3))throw new Error('technicians score: the average shows only from 3 reviews: '+cards.join(' | '));}
   step('company job: Anna rates Tom 4★ and the office 5★ separately; the company page shows Office and Technicians apart');}
  // moderation journal
- await a.goto(B+'/admin');await a.waitForSelector('.admin-log');const jl=await a.textContent('.admin-log');
+ await a.goto(B+'/admin?journal=200');await a.waitForSelector('.admin-log');const jl=await a.textContent('.admin-log');
  if(!jl.includes('Pro approved')||!jl.includes('Max Solo')||!jl.includes('Company approved')||!jl.includes('Peninsula Pipe Co'))throw new Error('journal lacks approvals: '+jl.slice(0,300));
  step('moderation journal: approvals of the company and both pros are written down with names ('+sql("select count(*) from admin_log")+' entries)');
  await o.goto(B+'/business');await o.screenshot({path:D+'e_business.png',fullPage:true});
