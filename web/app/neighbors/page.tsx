@@ -43,8 +43,8 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
     hood.on ? asksHere(n + 1) : [], hood.on ? neighborsNear() : 0, seller ? [] : myRecommended(me.id),
     sb.rpc('my_neighbors', { lim: p + 1 }).then((r) => read<any[] | null>(r)),
     sb.from('user_blocks').select('blocked_id', { count: 'exact', head: true }).eq('user_id', me.id),
-    sb.rpc('mark_notes_read', { p_link: '/neighbors' }), // the daily note leads here: opened, it is read
   ]);
+  await sb.rpc('mark_notes_read', { p_link: '/neighbors' }); // the daily note leads here: read, now that the questions have come
   const here = cut(asks, n), people = cut(list ?? [], p); const city = hood.city ?? '';
   // Neighbors see a first name with one letter; whoever has no name yet stands there under the site's own words.
   const named = Boolean(me.pro || me.name.trim());

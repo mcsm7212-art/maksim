@@ -26,7 +26,8 @@ import { quoteViews } from '@/lib/quote-views';
 import { JOB_NAME_COLS, jobName } from '@/lib/job-name';
 import { officeBookable } from '@/lib/office';
 import { namedPrice, noPriceWords, quoteWaits } from '@/lib/order-price';
-import { dayPassed, knownSay, orderPhrase, requestClosing } from '@/lib/orders';
+import { notesSeen, notesTo } from '@/lib/notes-seen';
+import { knownSay, orderPhrase, requestClosing, visitPassed } from '@/lib/orders';
 import { read } from '@/lib/read';
 import { shownName } from '@/lib/shown-name';
 import { cache } from 'react';
@@ -48,10 +49,10 @@ const loadChat = cache(async (id: string) => {
   const cc = c as any;
   // A chat of two pros with no work between them (between_pros, 0093: the database says which, and its rules read the same
   // answer). Who opened it does not matter: each side sees the other one's name and page, and nobody is "the client".
-  if (cc.between_pros && cc.client_id !== me.id) cc.mate = (await sb.from('pros').select('id, display_name, slug').eq('id', cc.client_id).maybeSingle()).data;
+  if (cc.between_pros && cc.client_id !== me.id) cc.mate = read(await sb.from('pros').select('id, display_name, slug').eq('id', cc.client_id).maybeSingle());
   const other = cc.client_id === me.id ? cc.peer_id : cc.client_id;
-  const peerName = cc.peer_id ? ((await sb.rpc('neighbor_name', { uid: other })).data as string)
-    : cc.between_pros && cc.client_id !== me.id && !cc.mate ? ((await sb.rpc('public_name', { uid: other })).data as string) : cc.mate?.display_name ?? null;
+  const peerName = cc.peer_id ? (read(await sb.rpc('neighbor_name', { uid: other })) as string)
+    : cc.between_pros && cc.client_id !== me.id && !cc.mate ? (read(await sb.rpc('public_name', { uid: other })) as string) : cc.mate?.display_name ?? null;
   return { me, cc, peerName };
 });
 /** Whom the chat is with: a neighbor's first name, the pro (a colleague, whoever opened the chat) or the company office for a
@@ -63,8 +64,8 @@ const otherOf = (cc: any, me: string, peerName: string | null, tr: T): string =>
  *  stands on their public page. With a license every job is open to them: null, and nothing goes to the browser. */
 async function noLicense(sb: Awaited<ReturnType<typeof supabaseServer>>, cc: any): Promise<NotePro | null> {
   // An office chat: a company without a license is one person working for themselves, so that person's facts are the ones.
-  const { data } = await sb.from('pros').select('display_name, trade, license_status, license_no, min_job, company:companies(status, license_no), pro_services(service_id, price, active)')
-    .eq(cc.pro_id ? 'id' : 'company_id', cc.pro_id ?? cc.company_id).limit(1);
+  const data = read<any[] | null>(await sb.from('pros').select('display_name, trade, license_status, license_no, min_job, company:companies(status, license_no), pro_services(service_id, price, active)')
+    .eq(cc.pro_id ? 'id' : 'company_id', cc.pro_id ?? cc.company_id).limit(1));
   const p = data?.[0] as any; if (!p) return null;
   const license = (p.company?.status === 'verified' ? cslbNo(p.company.license_no) : null) ?? (p.license_status === 'verified' ? cslbNo(p.license_no) : null);
   if (license && p.trade !== 'handyman') return null;
@@ -97,26 +98,25 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   const { id } = await params;
   if (!me) redirect(`/login?next=/messages/${id}`);
   const sb = await supabaseServer();
-  const loaded = await loadChat(id);
+  const [loaded, unread] = await Promise.all([loadChat(id), notesTo(sb, me.id, `/messages/${id}`)]);
   if (!loaded) notFound();
   const { cc, peerName } = loaded;
-  // Opening the chat marks its notifications as read (the account page shows unread chats first).
-  // (through the database's function, which waits its turn with a manager's removal: 0080, Codex Part 6 reviews 21, 22)
-  await sb.rpc('mark_notes_read', { p_link: `/messages/${id}` });
   const between = cc.pro_id ? `pro_id.eq.${cc.pro_id}` : `company_id.eq.${cc.company_id}`;
-  const [said, { data: bk }, offers, { data: visits }] = await Promise.all([
+  const [said, agreed, offers, open] = await Promise.all([
     // The newest 300 messages (read newest first, shown oldest first): a long chat opens on its latest words.
     sb.from('messages').select('id, body, photo_url, sender_id, created_at, flagged, auto, scam').eq('conversation_id', id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(300),
     sb.from('bookings').select('id').eq('client_id', cc.client_id).in('status', ['confirmed', 'on_the_way', 'in_progress', 'done'])
       .or(between).limit(1),
     sb.from('quotes').select('*').eq('conversation_id', id).order('created_at'),
-    cc.peer_id || cc.between_pros ? Promise.resolve({ data: null }) : sb.from('bookings').select(`id, status, starts_at, quote_id, price_estimate, price_usual, ref_photo_id, ${JOB_NAME_COLS}`)
+    cc.peer_id || cc.between_pros ? Promise.resolve({ data: null }) : sb.from('bookings').select(`id, status, starts_at, hours, quote_id, price_estimate, price_usual, ref_photo_id, ${JOB_NAME_COLS}`)
       .eq('client_id', cc.client_id).or(between).not('status', 'in', '(done,cancelled)').order('starts_at', { nullsFirst: false }).limit(50),
   ]);
-  const msgs = read(said), qs = read(offers); // a database that does not answer never looks like an empty chat
+  const msgs = read(said), qs = read(offers), bk = read(agreed), visits = read<any[] | null>(open); // a database that does not answer never looks like an empty chat
+  // Opening the chat marks its notifications as read (the account page shows unread chats first), once its words are here.
+  await notesSeen(sb, `/messages/${id}`, unread);
   // "When do you come?": the visit under way, else the nearest one ahead, else one that has no time yet. Not an old one that
   // nobody closed, and not a request that is closing by itself.
-  const ahead = ((visits ?? []) as any[]).filter((b) => b.status === 'in_progress' || (!dayPassed(b.starts_at) && !requestClosing(b)));
+  const ahead = ((visits ?? []) as any[]).filter((b) => b.status === 'in_progress' || (!visitPassed(b) && !requestClosing(b)));
   const visit = ahead.find((b) => ['on_the_way', 'in_progress'].includes(b.status)) ?? ahead[0] ?? null;
   const colleagueChat = Boolean(cc.between_pros); const iAmClient = cc.client_id === me.id;
   // the pro whom a client writes to: quotes, "pass the job", ready replies (none of it between two colleagues)
@@ -124,8 +124,8 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   // A chat with a company: everybody but the client speaks for its office. Its technician writes there to their own office.
   const mine = me.companies.find((c) => c.id === cc.company_id); const ownOffice = Boolean(mine && iAmClient); const iAmOffice = Boolean(mine && !iAmClient && mine.role !== 'technician');
   const other = otherOf(cc, me.id, peerName, tr);
-  const otherId = ((await sb.rpc('chat_other', { cid: id, me: me.id })).data as string | null) ?? null;
-  const blocked = otherId ? Boolean((await sb.from('user_blocks').select('blocked_id').eq('user_id', me.id).eq('blocked_id', otherId).maybeSingle()).data) : false;
+  const otherId = (read(await sb.rpc('chat_other', { cid: id, me: me.id })) as string | null) ?? null;
+  const blocked = otherId ? Boolean(read(await sb.from('user_blocks').select('blocked_id').eq('user_id', me.id).eq('blocked_id', otherId).maybeSingle())) : false;
   // Why nothing can be written here now: it stands in place of the message box and the quote form; the old messages stay.
   const say = (x: string) => <p className="note" role="note" style={{ margin: 0 }}>{x}</p>;
   const shut = blocked && otherId ? <BlockPerson id={otherId} name={other} blocked back={`/messages/${id}`} tr={tr} />
@@ -136,13 +136,13 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   const quotes = quoteViews(qs ?? [], id, [], msgs ?? []); const spx = await searchParams; const qErr = knownSay(spx.q);
   let quoteForm = null; let snippets: string[] = []; let prices: Record<string, number> = {}; let licensed = false;
   if (iAmPro && !shut) {
-    const { data: pr } = await sb.from('pros').select('trade').eq('id', me.id).single();
-    const { data: open } = await sb.from('bookings').select(`id, starts_at, status, hours, quote_id, price_estimate, price_usual, ref_photo_id, ${JOB_NAME_COLS}`).eq('pro_id', me.id).eq('client_id', cc.client_id).not('status', 'in', '(done,cancelled)').order('starts_at');
+    const pr = read(await sb.from('pros').select('trade').eq('id', me.id).maybeSingle());
+    const open = read<any[] | null>(await sb.from('bookings').select(`id, starts_at, status, hours, quote_id, price_estimate, price_usual, ref_photo_id, ${JOB_NAME_COLS}`).eq('pro_id', me.id).eq('client_id', cc.client_id).not('status', 'in', '(done,cancelled)').order('starts_at'));
     // The license the database checks for a quote (0078): a new job, the pro's own or current company's license for this
     // trade; a change quote, the license that covers that job (a job of a team the pro left keeps that team's license).
-    const [{ data: works }, jobLic] = await Promise.all([
-      sb.rpc('pro_works_licensed', { p: me.id }),
-      Promise.all((open ?? []).map(async (b: any) => [b.id, Boolean((await sb.rpc('my_job_licensed', { bid: b.id })).data)] as const)),
+    const [works, jobLic] = await Promise.all([
+      sb.rpc('pro_works_licensed', { p: me.id }).then((r) => read(r)),
+      Promise.all((open ?? []).map(async (b: any) => [b.id, Boolean(read(await sb.rpc('my_job_licensed', { bid: b.id })))] as const)),
     ]);
     licensed = Boolean(works); const licOf = Object.fromEntries(jobLic);
     snippets = [...new Set((((await sb.from('pro_snippets').select('body').order('id')).data ?? []) as { body: string }[]).map((x) => x.body.trim()))]; // the same words saved twice are one button
@@ -189,10 +189,10 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   const staff = cc.company_id ? [...new Set((msgs ?? []).map((m: any) => m.sender_id as string))].filter((x) => x !== cc.client_id && x !== me.id) : [];
   const names = new Map(await Promise.all(staff.map(async (x) => { const n = (await sb.rpc('public_name', { uid: x })).data as string | null; return [x, n && n !== 'NovaFides member' ? tr('Office: {name}', { name: n }) : tr('Office')] as const; })));
   // The price of the visit above the chat, in the words of its order page: a company's office reads that the technician sends the quote.
-  const { data: vq } = visit && noPriceWords(visit, 'pro') ? await sb.from('quotes').select('status, valid_until').eq('booking_id', visit.id) : { data: null };
+  const vq = visit && noPriceWords(visit, 'pro') ? read(await sb.from('quotes').select('status, valid_until').eq('booking_id', visit.id)) : null;
   const noPrice = visit ? noPriceWords(visit, iAmClient ? 'client' : iAmPro ? 'pro' : 'office', quoteWaits(vq as any[] | null, pacificToday())) : '';
   // What became of my report (0103). It stands by the message box, where the note about the answer leads; a month later only under "Block or report".
-  const report = ((await sb.rpc('my_chat_report', { conv: id })).data as { status: string; resolution: string | null; created_at: string }[] | null)?.[0]; const day = report ? momentDayWords(report.created_at, lang) : '';
+  const report = (read(await sb.rpc('my_chat_report', { conv: id })) as { status: string; resolution: string | null; created_at: string }[] | null)?.[0]; const day = report ? momentDayWords(report.created_at, lang) : '';
   const reportSay = !report ? '' : report.status === 'open' ? tr('Report sent ({day}). NovaFides is looking at this chat and answers here within 3 business days.', { day })
     : report.resolution ? tr('Your report ({day}). The answer of NovaFides: “{words}”', { day, words: report.resolution }) : tr('NovaFides looked at your report ({day}) and closed it.', { day });
   const paused = resting && !visit && !shut; const first = callName(cc.pro?.display_name ?? other);
@@ -208,7 +208,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     {qErr && <p className="err" role="alert" style={{ margin: 0 }}>{tr(qErr)}</p>}
   </>;
   // The pro and the office also open the chat themselves, from a visit (open_job_chat, 0091, 0106): with a visit between the two the words invite to write.
-  const silent = (iAmPro || iAmOffice) && !(msgs ?? []).length && !quotes.length; const { data: job } = silent ? await sb.from('bookings').select('id').eq('client_id', cc.client_id).or(between).limit(1) : { data: null };
+  const silent = (iAmPro || iAmOffice) && !(msgs ?? []).length && !quotes.length; const job = silent ? read(await sb.from('bookings').select('id').eq('client_id', cc.client_id).or(between).limit(1)) : null;
   const empty = tr(cc.peer_id ? 'Say hello, or ask whom they recommend. You can send photos.' : colleagueChat ? 'Ask for advice, send a photo or agree on a job you do together.'
     : ownOffice ? 'Write to your office: about a visit, a day off, or what you need for a job.' : iAmClient ? 'Describe the job, ask about price or time. You can send photos.'
     : job?.length ? (iAmPro ? 'Write to the client or send a quote: the client gets a notification.' : 'Write to the client: they get a notification.')
@@ -244,7 +244,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
         {ho.note && <span className="mu sm" style={{ whiteSpace: 'pre-wrap' }}>“{ho.note}”</span>}
         <span className="mu xs">{tr('If you agree, a chat with {name} opens and they see this note. Your phone and address are not passed on. If not, nothing changes.', { name: ho.to?.display_name ?? '' })}</span>
         <div className="chips">
-          <form action={answerHandoff}><input type="hidden" name="id" value={ho.id} /><input type="hidden" name="conv" value={id} /><input type="hidden" name="yes" value="1" /><button className="btn sm">{tr('Yes, open a chat with {name}', { name: (ho.to?.display_name ?? '').split(' ')[0] })}</button></form>
+          <form action={answerHandoff}><input type="hidden" name="id" value={ho.id} /><input type="hidden" name="conv" value={id} /><input type="hidden" name="yes" value="1" /><button className="btn sm">{tr('Yes, open a chat with {name}', { name: callName(ho.to?.display_name ?? '') })}</button></form>
           <form action={answerHandoff}><input type="hidden" name="id" value={ho.id} /><input type="hidden" name="conv" value={id} /><button className="btn ghost sm">{tr('No, thanks')}</button></form>
         </div>
       </div>}

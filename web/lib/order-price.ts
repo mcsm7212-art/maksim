@@ -2,20 +2,33 @@
 // the area, because the license rule ($1,000 and more) needs it; it is marked price_usual (0090). Nobody named that number,
 // so no page shows it: these words stand in its place until there is a quote. No server code here.
 import { perPiece, priceUnit, serviceById } from './catalog';
-export type PricedJob = { status: string; service_id?: string | null; /** a job of the pro's own list (0105) */ own_job?: string | null; price_estimate?: number | string | null; quote_id?: string | null; price_usual?: boolean | null; ref_photo_id?: string | null };
+export type PricedJob = { status: string; service_id?: string | null; /** a job of the pro's own list (0105) */ own_job?: string | null; price_estimate?: number | string | null; quote_id?: string | null; price_usual?: boolean | null; ref_photo_id?: string | null;
+  /** the work photo the request started from (`ref_photo_id`), as it is now: "photo:pro_photos!bookings_ref_photo_id_fkey(title, price)" */ photo?: { price?: number | string | null } | null };
 
 /** Whose number it is: 'agreed' = the quote the client accepted, 'own' = a price the pro set (in the list or on a work
  *  photo), null = nobody named one. The quote is asked first: a job that began without a price keeps its mark after it.
  *  A job that is in no list (the site's or the pro's own) has no price, so a number on it without a quote is nobody's either. */
 export const priceKind = (b: Omit<PricedJob, 'status'>): 'agreed' | 'own' | null =>
   (b.price_estimate == null ? null : b.quote_id ? 'agreed' : b.price_usual || (b.service_id === null && !b.own_job) ? null : 'own');
-/** The pro's own price is for an hour or for one piece ("$80 per hour"), so the whole job costs at least that: the pages say "from". */
-export const priceFrom = (b: Omit<PricedJob, 'status'>): boolean => priceKind(b) === 'own' && perPiece(serviceById(b.service_id ?? ''));
+/** Is the pro's own number for an hour or for one piece ("$80 per hour"), and not for the whole job? The database takes the
+ *  price on the work photo the request started from first (that one is for the whole job) and the list's only when the photo
+ *  names none (booking_before_insert). null: a request from a photo, and what the photo costs was not read here, or it was
+ *  changed since: then nobody can tell. */
+const perOne = (b: Omit<PricedJob, 'status'>): boolean | null => {
+  if (priceKind(b) !== 'own' || !perPiece(serviceById(b.service_id ?? ''))) return false;
+  if (!b.ref_photo_id) return true;
+  if (b.photo?.price === undefined) return null;
+  return b.photo.price === null ? true : Number(b.photo.price) === Number(b.price_estimate) ? false : null;
+};
+/** The pro's own price is for an hour or for one piece (or it may be), so the whole job costs at least that: the pages say "from". */
+export const priceFrom = (b: Omit<PricedJob, 'status'>): boolean => perOne(b) !== false;
 /** "per hour", "each": the unit of the pro's own list price, as the booking page named it, or null (the price of a whole job;
  *  a price from the pro's work photo is for that job). Beside it "from" is not said: "$80 per hour" is the price. */
-export const ownUnit = (b: Omit<PricedJob, 'status'>): string | null => (priceFrom(b) && !b.ref_photo_id ? priceUnit(serviceById(b.service_id ?? '')) : null);
+export const ownUnit = (b: Omit<PricedJob, 'status'>): string | null => (perOne(b) ? priceUnit(serviceById(b.service_id ?? '')) : null);
 /** The number the pages may show, or null. */
 export const namedPrice = (b: Omit<PricedJob, 'status'>): number | null => (priceKind(b) ? Number(b.price_estimate) : null);
+/** The number when it is surely what the whole job costs, or null: only this one may be filled in for the pro as a sum. */
+export const wholePrice = (b: Omit<PricedJob, 'status'>): number | null => (perOne(b) === false ? namedPrice(b) : null);
 /** The work has not started: the quote can still come before it, so the page may promise that. */
 export const beforeWork = (status: string) => ['assigning', 'needs_time', 'requested', 'confirmed', 'on_the_way'].includes(status);
 /** The client has a quote for this job to answer (past its "valid until" day it can no longer be accepted). */
@@ -47,7 +60,7 @@ export function startAsk(b: Omit<PricedJob, 'status'>, waits: boolean, sum: stri
   return { text: 'The client has seen no price for this job yet.', go: 'Send a quote first' };
 }
 /** The question before a step of the visit, in the reader's language (components/StepButton). `sum`: a price agreed in person
- *  can go to the client at once (filled in with the pro's own price of the whole job); absent while a quote is with the client. */
+ *  can go to the client at once (filled in with the pro's own price only when it is for the whole job); absent while a quote is with the client. */
 export type PriceAsk = { head: string; text: string; go: string; on: string; sum?: string };
 /** What the pro is asked once before a step: "Start work" with no accepted quote, "Job done" with a quote the client has not
  *  answered (it closes then). `own`: the pro's own price as the page shows it, with its unit. null: nothing to ask. */
@@ -56,7 +69,7 @@ export function stepAsk(to: string, b: Omit<PricedJob, 'status'>, waits: boolean
     text: tr('When you mark the job done, the quote closes without a yes. If you worked at that price, ask the client to accept it first.') };
   const a = to === 'in_progress' ? startAsk(b, waits, own) : null; if (!a) return null;
   return { head: tr('No price is agreed yet'), text: tr(a.text, a.vars), go: tr(a.go), on: tr(waits ? 'Start work anyway' : 'Start without a price'),
-    ...(waits ? {} : { sum: own && !ownUnit(b) ? String(namedPrice(b) ?? '') : '' }) };
+    ...(waits ? {} : { sum: own ? String(wholePrice(b) ?? '') : '' }) };
 }
 /** Small words beside a pro's own price, as on the cards of the search list. */
 export const ownPriceWords = (reader: PriceReader, company: boolean) => (reader === 'pro' ? 'your price' : company ? 'technician’s own price' : 'pro’s own price');

@@ -31,7 +31,8 @@ export default async function Ask({ params }: { params: Promise<{ id: string }> 
   const [tr, lang, me] = await Promise.all([getT(), getLang(), getMe()]);
   if (!me) redirect(`/login?next=${encodeURIComponent(`/neighbors/${id}`)}`);
   const admin = me.role === 'admin', page = `/neighbors/${id}`;
-  const [k] = await Promise.all([askOne(id), (await supabaseServer()).rpc('mark_notes_read', { p_link: page })]); // the notes that lead here are read, also when it is gone
+  const k = await askOne(id);
+  await (await supabaseServer()).rpc('mark_notes_read', { p_link: page }); // the notes that lead here are read, now that the question has come, also when it is gone
   const top = <div className="eyebrow"><Link className="tap" href="/neighbors">← {tr('Neighbors')}</Link></div>;
   // Not told apart: removed, asked in another city, or the asker is not my neighbor any more.
   if (!k) return (

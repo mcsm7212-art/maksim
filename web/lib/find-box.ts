@@ -2,5 +2,5 @@
 // (import() in components/SearchBox.tsx): the word tables are ten times larger than the box itself.
 export { serviceById, tradeLabel, TRADES } from './catalog';
 export { searchRanked, typoFix } from './find-jobs';
-export { askWords, namesFor, onEnter, pageWords } from './find-typing';
+export { askWords, namesFor, onEnter, pageWords, placeSaid } from './find-typing';
 export { askedHref, whoAsked } from './who-asked';

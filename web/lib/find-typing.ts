@@ -4,7 +4,7 @@
 import type { Trade } from './catalog';
 import { callName } from './display-name';
 import { searchRanked, typoFix } from './find-jobs';
-import { nameFit, plainName, soundKey } from './find-name';
+import { nameFit, plainName, soundKey, wordFit } from './find-name';
 import { confident, knows } from './search';
 import { nobodyFor, placeIn, whoAsked } from './who-asked';
 
@@ -58,15 +58,28 @@ export function holdsName(q: string, names: Named[]): boolean {
   const trade = VISITS.has(searchRanked(q, null, 1)[0]?.s.id), business = w.length > 1 && (trade || callName(q) === q.trim());
   return w.some((x) => /\p{L}/u.test(x) && (names.some((n) => nameFit(x, namesOf(n)) > 0) || (business && (trade || !knows(x)))) && !searchRanked(x, null, 1, true).length);
 }
+/** The place named among the words, and the words without it. */
+type Said = { loc: string; rest: string };
+/**
+ * "Clogged toilet in San Mateo" is a clogged toilet, in San Mateo. Null when no place is named, or when it belongs to the
+ * name of somebody found by these words (`names`): "San Mateo Plumbing" typed whole, or a part of it with no word beside
+ * it that the name does not say ("roof repair San Mateo" is a job). `names` null: not known yet, so a place that stands
+ * first, as in the name of a business, waits for them.
+ */
+export function placeSaid(q: string, names: (Named & { fit: number })[] | null = []): Said | null {
+  const at = placeIn(q); if (!at) return null; const more = plainName(at.rest).split(' ').filter(Boolean);
+  const theirs = (n: Named) => namesOf(n).some((x) => { const own = plainName(x ?? '').split(' '); return more.every((w) => own.some((y) => wordFit(w, y) > 0)); });
+  return (names ? names.some((n) => n.fit === 4 || (n.fit === 3 && theirs(n))) : q.trim().endsWith(at.rest)) ? null : at;
+}
 /**
  * Where Enter leads when no row is picked: the job the words surely name (its id), the one person or company whose whole
  * name they are, or null: the results page reads the words. It opens the list of a trade ("plumber near me"), shows the
- * people found by a part of a name, says that nobody does this work here yet, or asks which job it is. A place among the
- * words ("toilet san mateo") is not to be lost, so they stay together.
+ * people found by a part of a name, says that nobody does this work here yet, or asks which job it is. The job is read from
+ * the words without their place (`at`, which the box takes along); a place that stays in them belongs to a name.
  */
-export function onEnter<T extends Named & { fit: number }>(q: string, trade: Trade | null | undefined, names: T[]): string | T | null {
-  const r = searchRanked(q, trade, 7), whole = names.filter((n) => n.fit === 4);
-  if (confident(r) && typoFix(q, trade) === null && !placeIn(q) && !whoAsked(q) && !nobodyFor(q) && !holdsName(q, names)) return r[0].s.id;
+export function onEnter<T extends Named & { fit: number }>(q: string, trade: Trade | null | undefined, names: T[], at: Said | null = placeSaid(q, names)): string | T | null {
+  const said = at?.rest ?? q, r = searchRanked(said, trade, 7), whole = names.filter((n) => n.fit === 4);
+  if (confident(r) && typoFix(said, trade) === null && (at || !placeIn(q)) && !whoAsked(q) && !nobodyFor(said) && !holdsName(said, names)) return r[0].s.id;
   return whole.length === 1 ? whole[0] : null;
 }
 /** The words for the results page, which reads whole words: a last word typed by half ("max so") is left out when it only

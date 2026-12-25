@@ -9,6 +9,7 @@ import { getLang, getT, titled } from '@/lib/i18n';
 import { inviteEnd, myInvites } from '@/lib/job-invites';
 import { requestClosing } from '@/lib/orders';
 import { FORMS, nForm } from '@/lib/i18n-core';
+import { callName } from '@/lib/display-name';
 import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
 import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
@@ -69,7 +70,7 @@ export default async function CalendarPage() {
   }
   // Jobs with a colleague: agreed ones, and invites that still wait for an answer (they take no time yet).
   for (const v of invites) {
-    const yes = v.status === 'yes'; const name = v.name.split(' ')[0];
+    const yes = v.status === 'yes'; const name = callName(v.name);
     // (one that began last night and still goes on stands under today)
     add(Math.max(0, dayOf(v.startsAt)), { key: `i${v.id}`, at: v.startsAt, node: <Link className={`cal-row ${yes ? 's-confirmed' : 's-requested'}`} href={`/friends/job/${v.id}`}>
       <span className="cal-t num">{dayOf(v.startsAt) < 0 ? '…' : clock(v.startsAt)}</span>

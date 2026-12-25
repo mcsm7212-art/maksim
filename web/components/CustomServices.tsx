@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { useT } from './I18n';
+import { emptyJob, ownLicense, ownNeedsLicense, ownProblem } from '@/app/join/own-jobs';
 import { badText, ENGLISH_ONLY, notEnglish } from '@/lib/clean-words';
 
 type Row = { name: string; price: string; cat: string };
@@ -17,14 +18,15 @@ const load = (r: (Partial<Row> & { ci?: number })[], names: string[]) => ({
   items: r.map((x) => ({ name: String(x.name ?? ''), price: String(x.price ?? ''),
     cid: typeof x.ci === 'number' ? (Number.isInteger(x.ci) && x.ci >= 0 && x.ci < names.length ? x.ci : -1) : names.indexOf(x.cat ?? '') })),
 });
-// The list as the form sends it (like customOf on the server): names trimmed, a category only in groups, rows without a
-// name left out. Prices are compared in cents, as the database keeps them: a saved $200.50 changed to $201 is a change.
-const listOf = (r: Row[], grouped?: boolean) => JSON.stringify(r.map((x) => [x.name.trim(), Number(x.price) > 0 ? Math.round(Number(x.price) * 100) : null, grouped ? x.cat.trim() : ''])
-  .filter((x) => String(x[0]).length >= 3));
+// The list as the form sends it (like customOf on the server): names trimmed, a category only in groups, empty rows
+// left out. Prices are compared in cents, as the database keeps them: a saved $200.50 changed to $201 is a change.
+const listOf = (r: Row[], grouped?: boolean) => JSON.stringify(r.filter((x) => !emptyJob(x))
+  .map((x) => [x.name.trim(), Number(x.price) > 0 ? Math.round(Number(x.price) * 100) : null, grouped ? x.cat.trim() : '']));
 
 /**
  * A pro's own jobs that are not in the catalog (name + price). Kept in their own draft (data-own-draft: the form's
- * draft leaves these fields alone); $1,000 or more needs a license.
+ * draft leaves these fields alone); $1,000 or more, or a permit, needs a license. A row that cannot be saved says why
+ * (data-bad: the form's button waits for it).
  * `grouped` (a pro with their own trade, which has no catalog): jobs are grouped in the pro's own categories.
  */
 export default function CustomServices({ initial, licensed, draftKey, grouped, waiting, noLicense, saved }: {
@@ -77,23 +79,24 @@ export default function CustomServices({ initial, licensed, draftKey, grouped, w
   const edited = <input type="hidden" name="custom_edit" value={now !== known ? '1' : ''} />;
 
   const row = (r: Row, i: number) => {
-    const big = !licensed && Number(r.price) >= 1000;
+    const needs = ownNeedsLicense(r), lic = !licensed && needs, bad = ownProblem(rows, i);
     const edit = (v: Partial<Item>) => set(items.map((x, j) => (j === i ? { ...x, ...v } : x)));
     return (
-      <div key={i} className={`sv-row cs-row${big ? ' lic' : ''}`}>
-        <input className="inp" name="custom_name" value={r.name} maxLength={80} placeholder={t(grouped ? 'Job name, e.g. Shingle repair' : 'e.g. Water softener service')} onChange={(e) => edit({ name: e.target.value })} aria-label={t('Service name')} />
+      <div key={i} className={`sv-row cs-row${lic ? ' lic' : ''}`} data-bad={bad ?? undefined}>
+        <input className="inp" name="custom_name" value={r.name} maxLength={80} placeholder={t(grouped ? 'Job name, e.g. Shingle repair' : 'e.g. Water softener service')} onChange={(e) => edit({ name: e.target.value })} aria-label={t('Service name')} aria-invalid={bad ? true : undefined} />
         <input className="inp" type="number" name="custom_price" min={1} max={999999} value={r.price} placeholder="$" onChange={(e) => edit({ price: e.target.value })} aria-label={t('price')} />
         <input type="hidden" name="custom_cat" value={grouped ? r.cat : ''} />
         <button type="button" className="clear-btn cs-del" onClick={() => { tell(); set(items.filter((_, j) => j !== i)); }} title={t('Remove')} aria-label={t('Remove')}>✕</button>
         {(badText(r.name) || notEnglish(r.name)) && <small className="lic-msg">⚠ {t(badText(r.name) ? 'Please remove rude or offensive words. Clients see this text.' : ENGLISH_ONLY)}</small>}
-        {big && <small className="lic-msg">⚠ {t(noLicense ? '$1,000 or more needs a CSLB license. Lower the price.' : '$1,000 or more needs a CSLB license. Add your license number above or lower the price.')}</small>}
-        {waiting && Number(r.price) >= 1000 && <small className="wait-msg">⏳ {t('Waiting for the admin to approve your license')}</small>}
+        {bad && <small className="lic-msg" role="status">⚠ {t(bad)}</small>}
+        {lic && <small className="lic-msg">⚠ {t(ownLicense(r.name, noLicense))}</small>}
+        {waiting && needs && <small className="wait-msg">⏳ {t('Waiting for the admin to approve your license')}</small>}
       </div>);
   };
   const addJob = (cid: number) => { if (items.length < MAX) { tell(); set([...items, { name: '', price: '', cid }]); } };
 
   if (!grouped) return (
-    <div className="custom-svcs" data-own-draft="" ref={box}>
+    <div className="custom-svcs" id="own-services" style={{ scrollMarginTop: 150 }} data-own-draft="" ref={box}>
       {edited}
       <h3 className="cs-h">{t('Your own services')}</h3>
       <span className="mu sm">{t('Jobs that are not in the list. Clients see them on your page and ask for an estimate.')}</span>
@@ -120,7 +123,7 @@ export default function CustomServices({ initial, licensed, draftKey, grouped, w
   };
   const nextId = () => Math.max(-1, ...cats.map((c) => c.id), ...items.map((x) => x.cid)) + 1;
   return (
-    <div className="custom-svcs" data-own-draft="" ref={box}>
+    <div className="custom-svcs" id="own-services" style={{ scrollMarginTop: 150 }} data-own-draft="" ref={box}>
       {edited}
       <h3 className="cs-h">{t('Your jobs and prices')}</h3>
       <span className="mu sm">{t('Your trade has no ready list, so make your own: add categories (e.g. Repairs, Installation) and the jobs in each, with your prices.')}</span>

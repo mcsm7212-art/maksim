@@ -8,6 +8,27 @@ const STATES = new Set(Object.keys(US.abbr));
 // A state written in full at the end ("Belmont, Massachusetts", "Portland, Oregon"); longest names first ("West Virginia").
 const FULL = new RegExp(`^(.*?)[,\\s]+(${Object.keys(US.full).sort((a, b) => b.length - a.length).map((n) => n.replace(/\s+/g, '\\s+')).join('|')})\\.?$`, 'i');
 
+// Bay Area towns that share their ZIP code with a bigger neighbour: the list of ZIP codes does not know them by name.
+const SMALL: Record<string, [string, number, number]> = Object.fromEntries((([
+  ['Hillsborough', 37.574, -122.3794], ['Colma', 37.6769, -122.4597], ['Woodside', 37.4299, -122.2539], ['East Palo Alto', 37.4688, -122.1411],
+  ['Los Altos Hills', 37.3797, -122.1375], ['Monte Sereno', 37.2363, -121.9925], ['Tiburon', 37.8735, -122.4566], ['Belvedere', 37.8727, -122.4644],
+  ['Emerald Hills', 37.4649, -122.268], ['North Fair Oaks', 37.4749, -122.2036], ['Broadmoor', 37.6916, -122.4797], ['Kensington', 37.9105, -122.2802],
+  ['Bay Point', 38.0291, -121.9616], ['Ashland', 37.6947, -122.1139], ['Cherryland', 37.6794, -122.1033], ['Fairview', 37.6786, -122.0458],
+  ['Blackhawk', 37.8174, -121.9078], ['Marin City', 37.8686, -122.509], ['Mountain House', 37.7743, -121.5452],
+] as [string, number, number][]).map((x) => [x[0].toLowerCase(), x])));
+// The other towns around the Bay as people write them in Russian (the 24 bigger ones are in lib/areas.ts).
+const RU_TOWNS: Record<string, string> = Object.fromEntries(([
+  ['Berkeley', 'беркли'], ['Alameda', 'аламида аламеда'], ['Albany', 'олбани'], ['Piedmont', 'пьемонт'], ['Emeryville', 'эмеривилл эмеривиль'], ['San Leandro', 'сан-леандро'], ['San Lorenzo', 'сан-лоренцо'],
+  ['Castro Valley', 'кастро-вэлли кастро-валли'], ['Union City', 'юнион-сити'], ['Newark', 'ньюарк'], ['Pleasanton', 'плезантон плэзантон'], ['Dublin', 'дублин даблин'], ['Livermore', 'ливермор'],
+  ['San Ramon', 'сан-рамон'], ['Danville', 'данвилл дэнвилл'], ['Alamo', 'аламо'], ['Walnut Creek', 'уолнат-крик волнат-крик уолнут-крик'], ['Lafayette', 'лафайет лафайетт'], ['Orinda', 'оринда'], ['Moraga', 'морага'],
+  ['Concord', 'конкорд'], ['Pleasant Hill', 'плезант-хилл'], ['Martinez', 'мартинес мартинез'], ['Antioch', 'антиок антиох'], ['Pittsburg', 'питтсбург'], ['Brentwood', 'брентвуд'], ['Oakley', 'окли оакли'],
+  ['Richmond', 'ричмонд'], ['El Cerrito', 'эль-серрито'], ['San Pablo', 'сан-пабло'], ['Pinole', 'пинол'], ['Hercules', 'геркулес'], ['Pacifica', 'пасифика'], ['Brisbane', 'брисбен'], ['Atherton', 'атертон'],
+  ['Portola Valley', 'портола-вэлли портола-валли'], ['Stanford', 'стэнфорд стенфорд'], ['Saratoga', 'саратога'], ['Los Gatos', 'лос-гатос'], ['Campbell', 'кэмпбелл кемпбелл'], ['Morgan Hill', 'морган-хилл'], ['Gilroy', 'гилрой'],
+  ['San Rafael', 'сан-рафаэль сан-рафаел'], ['Novato', 'новато'], ['Mill Valley', 'милл-вэлли милл-валли'], ['Sausalito', 'сосалито саусалито'], ['Petaluma', 'петалума'], ['Napa', 'напа'], ['Vallejo', 'вальехо валлехо'],
+  ['Benicia', 'бениша бенисия'], ['Fairfield', 'фэрфилд фейрфилд'], ['Vacaville', 'вакавилл'], ['Santa Rosa', 'санта-роза'], ['Sonoma', 'сонома'], ['Santa Cruz', 'санта-круз'], ['Tracy', 'трейси'], ['Sacramento', 'сакраменто'],
+  ['Hillsborough', 'хиллсборо хилсборо'], ['Colma', 'колма'], ['Woodside', 'вудсайд'], ['Tiburon', 'тибурон'], ['East Palo Alto', 'ист-пало-альто восточный-пало-альто'],
+] as [string, string][]).flatMap(([en, ru]) => ru.split(' ').map((w) => [w.replace(/-/g, ' '), en])));
+
 /** Miles between two points (great-circle). */
 export function miles(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
   const r = (d: number) => (d * Math.PI) / 180;
@@ -28,9 +49,12 @@ export function placeOf(text: string | null | undefined): Place | null {
   const f = m ? null : t.match(FULL);
   const st = m && m[1].trim().length >= 3 && STATES.has(m[2].toUpperCase()) ? m[2].toUpperCase()
     : f && f[1].trim().length >= 3 ? (US.full[f[2].toUpperCase().replace(/\s+/g, ' ')] ?? 'CA') : 'CA';
+  const typed = (m ? m[1] : f && st !== 'CA' ? f[1] : t).replace(/,?\s*(california|калифорния)\.?$/i, '').trim();
+  const name = st !== 'CA' ? typed : (RU_TOWNS[typed.toLowerCase().replace(/ё/g, 'е').replace(/[\s-‐-―]+/g, ' ')] ?? typed).replace(/^st\.?\s+/i, 'Saint ');
+  const small = st === 'CA' ? SMALL[name.toLowerCase()] : undefined; // before the bigger ones: "East Palo Alto" is not Palo Alto
+  if (small) return { lat: small[1], lng: small[2], name: small[0] };
   const city = st !== 'CA' ? null : cityIn(t), known = city && CITIES.find((c) => c.name === city.name);
   if (known) return { lat: known.lat, lng: known.lon, name: known.name };
-  const name = (m ? m[1] : f && st !== 'CA' ? f[1] : t).replace(/,?\s*(california)\.?$/i, '').trim();
   const hits = name.length >= 3 ? zipcodes.lookupByName(name, st) : [];
   if (hits.length) {
     const lat = hits.reduce((s, h) => s + h.latitude, 0) / hits.length, lng = hits.reduce((s, h) => s + h.longitude, 0) / hits.length;

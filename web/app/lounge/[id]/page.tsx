@@ -27,7 +27,8 @@ export default async function LoungeRecord({ params }: { params: Promise<{ id: s
   if (!me) redirect(`/login?next=${encodeURIComponent(`/lounge/${id}`)}`);
   const pro = me.pro?.status === 'verified', admin = me.role === 'admin';
   if (!pro && !admin) redirect('/lounge'); // it says there what the Lounge is and when it opens
-  const [p, may] = await Promise.all([loungeOne(id, me.id), pro ? mayInvite(me.id) : null, (await supabaseServer()).rpc('mark_notes_read', { p_link: `/lounge?id=${id}` })]); // the address the notes carry (0100)
+  const [p, may] = await Promise.all([loungeOne(id, me.id), pro ? mayInvite(me.id) : null]);
+  await (await supabaseServer()).rpc('mark_notes_read', { p_link: `/lounge?id=${id}` }); // the address the notes carry (0100): read, now that the post has come (or is gone)
   const top = <div className="eyebrow"><Link className="tap" href="/lounge">← {tr('Pro Lounge')}</Link></div>;
   if (!p) return (
     <section className="sec pad soc"><div className="in" style={{ maxWidth: 760 }}>{top}

@@ -7,7 +7,7 @@ import { askJobPhotos, showJobPhotos } from '@/app/orders/actions';
 import type { Lang, T } from '@/lib/i18n-core';
 import { dateLabel } from '@/lib/time';
 
-type Photo = { id: string; url: string; kind: string; public?: boolean | null; client_hidden?: boolean | null; created_at?: string };
+type Photo = { id: string; url: string; kind: string; public?: boolean | null; /** the client's yes to this very photo (0109) */ agreed?: boolean | null };
 type Part = { id: number | string; brand: string | null; part_no: string | null; name: string; photo_url: string | null };
 
 /** A job's BEFORE and AFTER photos, side by side in two rows. */
@@ -34,7 +34,7 @@ export type PhotoConsent = { asked: string | null; ok: boolean | null; answered:
 function ShowPhotos({ booking, after, photos, consent, tr, lang, vision }: { booking: string; after: boolean; photos: Photo[]; consent: PhotoConsent; tr: T; lang: Lang; vision: boolean }) {
   const at = (x: string | null | undefined) => (x ? new Date(x).getTime() : 0);
   const waits = Boolean(consent.asked) && at(consent.answered) < at(consent.asked);
-  const agreed = photos.filter((p) => consent.ok && at(p.created_at) <= at(consent.answered)); const fresh = photos.length - agreed.length;
+  const agreed = photos.filter((p) => consent.ok && p.agreed); const fresh = photos.length - agreed.length;
   const shown = agreed.some((p) => p.public);
   if (consent.ok === false && !waits) return <span className="mu xs">{tr('The client asked to keep these photos private.')}</span>;
   return <div className="list" style={{ gap: 6 }}>

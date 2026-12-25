@@ -18,7 +18,7 @@ type Opt = { id: string; label: string; name?: string; price?: number | null; li
  *  `hours`: how long the visit stands in the calendar (null: nobody said). */
 type Job = Opt & { agreed?: boolean; svc?: string | null; now?: OpenQuote | null; hours?: number | null };
 /** An open quote for a new job in this chat: a new one either replaces it ("new version") or is another job. */
-export type OpenQuote = { id: string; title: string; total: number; version: number; lines: QuoteLine[]; includes: string | null; notes: string | null; service?: string | null; permit?: boolean | null; hours?: number | null; duration?: string | null; validUntil?: string | null };
+export type OpenQuote = { id: string; /** 'sent' = waits for the client's answer, 'accepted' */ status?: string; title: string; total: number; version: number; lines: QuoteLine[]; includes: string | null; notes: string | null; service?: string | null; permit?: boolean | null; hours?: number | null; duration?: string | null; validUntil?: string | null };
 /** `hrs`: the length chosen (0104); `duration`: the words of a quote or a draft from before it, only shown beside the choice. */
 type Extra = { service: string; booking: string; replace: string; includes: string; notes: string; duration: string; hrs: string; valid_until: string; permit: string };
 const NONE: Extra = { service: '', booking: '', replace: '', includes: '', notes: '', duration: '', hrs: '', valid_until: '', permit: '' };
@@ -597,14 +597,17 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
   // A quote for an open job begins with the quote it takes the place of (a pro who typed only the extra work cut the agreed
   // price: M4). Without one: the job's name and the number the client already read in the order (the pro's own price, raised to
   // their smallest job or taken from their photo), not the price of the list. The service, the permit answer and the day stay
-  // empty: the database keeps the job's own.
+  // empty: the database keeps the job's own. How long it takes: a quote that still waits says it itself, or a new version of a
+  // six-hour quote went out with the two hours of the visit; once the client accepted it, the visit says it (it took the
+  // quote's length then, and the pro or the office may have changed it since).
   const fillJob = (j: Job): Fill => {
     const name = j.name || services.find((x) => x.id === j.svc)?.name || '';
     const from = j.now ? fillOf(j.now) : { title: name, includes: '', notes: '', lines: FRESH.map((l, k) => (k === 0 && j.price != null && name ? { ...l, label: name, amt: String(j.price) } : l)) };
-    return { ...from, service: '', permit: '', duration: '', hrs: j.hours ? String(j.hours) : '', valid_until: '' };
+    const hrs = j.now?.status === 'sent' ? j.now.hours ?? j.hours : j.hours ?? j.now?.hours;
+    return { ...from, service: '', permit: '', duration: j.now?.duration || '', hrs: hrs ? String(hrs) : '', valid_until: '' };
   };
   const begin = (j: Job) => { const n = fillJob(j); setTitle(n.title); setLines(n.lines); setSwap(''); setBase(n);
-    setEx({ ...NONE, booking: j.id, includes: n.includes, notes: n.notes, hrs: n.hrs }); };
+    setEx({ ...NONE, booking: j.id, includes: n.includes, notes: n.notes, duration: n.duration, hrs: n.hrs }); };
   // "New version of" a quote: an empty form starts from that quote's lines, so the pro only changes what changed. It keeps
   // the service and the permit answer too (the database keeps them as well: a new version is the same job), and how long
   // the job takes and the "valid until" day, unless that day has passed (Codex Part 6 review 28).

@@ -59,24 +59,24 @@ export async function invitesOfVisit(bookingId: string): Promise<InviteWith[]> {
 /** Who comes to a visit together with its pro: the helpers who said yes (the visit's client and its pro may ask, 0097). */
 export async function visitHelpers(bookingId: string): Promise<{ f: Friend; startsAt: string }[]> {
   if (!isLive()) return [];
-  const sb = await supabaseServer(); const { data } = await sb.rpc('visit_helpers', { visit: bookingId });
+  const sb = await supabaseServer(); const data = read(await sb.rpc('visit_helpers', { visit: bookingId }));
   const rows = (data ?? []) as { pro_id: string; starts_at: string }[]; if (!rows.length) return [];
-  const { data: pros } = await sb.from('pros').select(FRIEND_COLS).in('id', rows.map((r) => r.pro_id));
+  const pros = read<any[] | null>(await sb.from('pros').select(FRIEND_COLS).in('id', rows.map((r) => r.pro_id)));
   return rows.flatMap((r) => { const p = ((pros ?? []) as any[]).find((x) => x.id === r.pro_id); return p ? [{ f: asFriend(p, 'friend'), startsAt: r.starts_at }] : []; });
 }
 /** The address and the phone for the day: the inviter always, the helper after a "Yes" and until 3 days after the job. */
 export async function invitePlace(id: string): Promise<{ address: string; phone: string } | null> {
-  const { data } = await (await supabaseServer()).rpc('invite_place', { i: id });
+  const data = read(await (await supabaseServer()).rpc('invite_place', { i: id }));
   const r = (data as any[] | null)?.[0]; return r ? { address: r.address ?? '', phone: r.phone ?? '' } : null;
 }
 export type MayInvite = 'yes' | 'office' | 'license' | 'pending';
 /** May I bring a helper, and if not, why: a license is needed (7048), or my company's office decides. */
 export async function mayInvite(uid: string): Promise<MayInvite> {
   const sb = await supabaseServer();
-  const [{ data: ok }, { data: lic }] = await Promise.all([sb.rpc('may_hire', { p: uid }), sb.rpc('pro_license_no', { p: uid })]);
+  const [ok, lic] = (await Promise.all([sb.rpc('may_hire', { p: uid }), sb.rpc('pro_license_no', { p: uid })])).map((r) => read(r));
   if (ok || lic) return ok ? 'yes' : 'office';
   // a license number NovaFides is still checking is not "no license": the page says so
-  return licenseOf((await sb.from('pros').select(LICENSE_COLS).eq('id', uid).maybeSingle()).data).state === 'pending' ? 'pending' : 'license';
+  return licenseOf(read(await sb.from('pros').select(LICENSE_COLS).eq('id', uid).maybeSingle())).state === 'pending' ? 'pending' : 'license';
 }
 
 /** What an invite is at now, in two words, for the one who reads it. */

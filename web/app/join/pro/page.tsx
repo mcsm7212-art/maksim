@@ -13,10 +13,14 @@ import { read } from '@/lib/read';
 import { joinMeta } from '../meta';
 import { claimsLicense } from '@/lib/claims';
 
+/** Parts of a new profile that may stay unsaved (registerPro, `lost`): the name, the place where the pro adds it again, its table. */
+const PARTS = [['jobs', 'Services and your prices', '/account/profile#services', 'pro_services'], ['own', 'Your own services', '/account/profile#own-services', 'pro_custom_services'],
+  ['photos', 'Photos of your work', '/account#work-photos', 'pro_photos'], ['hours', 'Working hours', '/account/work#hours', 'availability_rules']] as const;
+
 export const generateMetadata = () => joinMeta('Create pro profile', '/join/pro');
-export default async function JoinPro({ searchParams }: { searchParams: Promise<{ invite?: string; biz?: string; by?: string }> }) {
+export default async function JoinPro({ searchParams }: { searchParams: Promise<{ invite?: string; biz?: string; by?: string; lost?: string; joined?: string; team?: string; mate?: string }> }) {
   const tr = await getT();
-  const { invite: asked, biz, by } = await searchParams;
+  const { invite: asked, biz, by, lost, joined, team, mate } = await searchParams;
   let friend: { code: string; name: string } | undefined; // came by a colleague's link (0098)
   let invite: string | undefined;
   let problem: { text: string; company: string; manager?: boolean } | undefined;
@@ -26,6 +30,23 @@ export default async function JoinPro({ searchParams }: { searchParams: Promise<
   else {
     const me = await getMe();
     if (!me) redirect(`/login?next=${encodeURIComponent(`/join/pro${asked ? `?invite=${asked}` : by ? `?by=${by}` : biz === '1' ? '?biz=1' : ''}`)}`);
+    if (me.pro && lost) {
+      // The profile is made, some of its parts did not reach the database: each one still missing leads to its place.
+      const sb = await supabaseServer(), named = PARTS.filter(([k]) => lost.split(',').includes(k));
+      const have = await Promise.all(named.map(([, , , table]) => sb.from(table).select('pro_id', { count: 'exact', head: true }).eq('pro_id', me.id)));
+      const left = named.filter((_, i) => !have[i].count), next = `/account?${new URLSearchParams(Object.entries({ joined, team, mate }).filter((x): x is [string, string] => Boolean(x[1])))}`;
+      if (!left.length) redirect(next);
+      return (
+        <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
+          <h1 className="pt">{tr('Your profile is saved, but not all of it')}</h1>
+          <div className="card formcard" role="alert">
+            <span>⚠ {tr('These parts were not saved. Open each one and add it again.')}</span>
+            <ul className="chk-steps" style={{ margin: 0 }}>{left.map(([k, name, href]) => <li key={k} className="w"><Link href={href}>{tr(name)}</Link></li>)}</ul>
+            <Link className="btn" style={{ alignSelf: 'flex-start' }} href={next}>{tr('My account')}</Link>
+          </div>
+        </div></section>
+      );
+    }
     if (me.pro) redirect(by ? `/join/by/${encodeURIComponent(by)}` : '/account');
     const from = by ? await proOfLink(by) : null; if (from) friend = { code: by!, name: from.name };
     if (me.name && !me.name.includes('@')) prefill = { name: me.name }; // the name given when signing in

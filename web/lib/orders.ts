@@ -98,6 +98,8 @@ export function jobStepError(m: string): string {
 export function lengthError(m: string, office = false): { text: string; at?: string } {
   const next = m.match(/next visit starts at (\d{4}-\d{2}-\d{2} \d{2}:\d{2})/);
   if (next) return { text: office ? 'Not saved: the next visit of this technician starts at {time}. Pick a shorter time, or move one of the two visits.' : 'Not saved: your next visit starts at {time}. Pick a shorter time, or move one of the two visits.', at: next[1] };
+  const other = m.match(/other work starts at (\d{4}-\d{2}-\d{2} \d{2}:\d{2})/); // a promise to a colleague (0109)
+  if (other) return { text: office ? 'Not saved: this technician promised to help a colleague from {time}. Pick a shorter time, or ask them first.' : 'Not saved: you promised to help a colleague from {time}. Pick a shorter time, or write to your colleague first.', at: other[1] };
   if (/pick how long/i.test(m)) return { text: 'Choose how long the visit takes.' };
   if (/not allowed/i.test(m)) return { text: 'This visit is no longer yours to change. Reload the page to see it as it is now.' };
   return { text: jobStepError(m) };
@@ -189,6 +191,7 @@ export function photoError(m: string): string {
   if (/asked already/i.test(m)) return 'You have already asked. The client has not answered yet.';
   if (/nothing new/i.test(m)) return 'The client has already agreed to these photos.';
   if (/nobody asked/i.test(m)) return 'The pro has not asked about these photos.';
+  if (/photos changed/i.test(m)) return 'The photos have changed since you opened the page. Look at them again, then answer.';
   return 'Could not save. Check the connection and try again.';
 }
 

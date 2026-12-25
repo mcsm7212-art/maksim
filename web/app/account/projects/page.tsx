@@ -14,8 +14,8 @@ export const dynamic = 'force-dynamic';
 export default async function ProProjects() {
   const tr = await getT(); const lang = await getLang();
   const me = await getMe(); if (!me) redirect('/login?next=/account/projects'); if (!me.pro) redirect('/account');
-  const [pending, done] = await Promise.all([listProjects({ proId: me.id, status: 'pending' }), listProjects({ proId: me.id }),
-    (await supabaseServer()).rpc('mark_notes_read', { p_link: '/account/projects' })]); // the notes that lead here are read
+  const [pending, done] = await Promise.all([listProjects({ proId: me.id, status: 'pending' }), listProjects({ proId: me.id })]);
+  await (await supabaseServer()).rpc('mark_notes_read', { p_link: '/account/projects' }); // the notes that lead here are read, now that the projects have come
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 720 }}>
       <div className="eyebrow">{tr('Free word of mouth')}</div><h1 className="pt">📸 {tr('Client projects')}</h1>

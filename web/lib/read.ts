@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 
-type Answer<T> = { data: T; error: { code?: string; message?: string } | null };
+type Answer<T> = { data: T; error?: { code?: string; message?: string } | null };
 
 /** What the database answered. When it did not answer, the page says so ("This page did not load", app/error.tsx) instead of
  *  "nothing here yet" or "not found": somebody's orders, chats or profile never look gone because of one bad minute, and a

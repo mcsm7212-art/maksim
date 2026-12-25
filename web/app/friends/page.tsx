@@ -57,8 +57,6 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   const news = incoming.length + invites.open.filter((v) => !v.mine && v.status === 'asked').length;
   const { list: shown, more } = cut(page, n);
   const asked = view === 'mine' ? await askedAfter(shown.map((p) => p.id)) : new Map<string, number>();
-  // The friends tab is open: the notes that lead here are read.
-  if (tab === 'friends') await sb.rpc('mark_notes_read', { p_link: '/friends?tab=friends' });
   // Pros I need: my private list (any trade), with my note
   const hRows = read(await sb.from('pro_helpers').select('helper_id, note, created_at').order('created_at'));
   const hIds = (hRows ?? []).map((h) => h.helper_id);
@@ -75,6 +73,8 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   ]);
   // Pros who take no messages from other pros: say that instead of a button that leads nowhere.
   const shut = await closedToMe([...friends.map((f) => f.id), ...hIds]);
+  // The friends tab has come: the notes that lead here are read.
+  if (tab === 'friends') await sb.rpc('mark_notes_read', { p_link: '/friends?tab=friends' });
   const byTrade = new Map<string, typeof helpers>();
   for (const h of helpers) { const k = label(h.f); byTrade.set(k, [...(byTrade.get(k) ?? []), h]); }
 

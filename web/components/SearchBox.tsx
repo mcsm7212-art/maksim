@@ -50,10 +50,14 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [pick, setPick] = useState<string | null>(null); // the suggestion picked with the arrow keys
   const router = useRouter();
-  const ranked = useMemo(() => R?.searchRanked(q, trade, 7) ?? [], [R, q, trade]);
+  // "Clogged toilet in San Mateo": the jobs are read from the words without the place. Another place typed into its own
+  // field is stronger; one that only stood there from the last visit is not.
+  const byHand = loc.trim() !== '' && loc.trim() !== loc0.trim();
+  const said = useMemo(() => R?.placeSaid(q)?.rest || q, [R, q]);
+  const ranked = useMemo(() => R?.searchRanked(said, trade, 7) ?? [], [R, said, trade]);
   // Words read with a typo fixed ("plumer" as "plumber"): Enter opens the results with the words as typed, where the page
   // says how it read them and offers "Search instead for" the typed words. A picked suggestion still opens its job.
-  const fixedQ = useMemo(() => (R && q.trim() ? R.typoFix(q, trade) : null), [R, q, trade]);
+  const fixedQ = useMemo(() => (R && said.trim() ? R.typoFix(said, trade) : null), [R, said, trade]);
   const typoed = fixedQ !== null;
   // A danger read with a typo fixed ("gas leek") shows its warning too.
   const danger = worstDanger(q, fixedQ);
@@ -75,9 +79,11 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
     }, 200);
     return () => { left = true; clearTimeout(pause); stop.abort(); };
   }, [open, words]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The place that is no part of a name ("San Mateo Plumbing"), and the words without it.
+  const place = useMemo(() => R?.placeSaid(q, waiting && !byHand ? null : names) ?? null, [R, q, names, waiting, byHand]);
   // "Plumber", "лучший электрик рядом": the words ask for a trade, so its list is the first row, with the choices they make,
   // and its most common jobs follow.
-  const asked = useMemo(() => (!R || danger === 'gas' ? null : R.whoAsked(q)), [R, q, danger]);
+  const asked = useMemo(() => { const a = !R || danger === 'gas' ? null : R.whoAsked(q); return a?.loc && byHand ? { ...a, loc: loc.trim().slice(0, 40) } : a; }, [R, q, danger, byHand, loc]);
   // Seven jobs; five while names may still come under them, so nothing moves under a finger when they do. Jobs for words
   // read with a typo fixed are a guess: two then, so "Walter" is not lost under a screen of water heaters.
   const jobs = asked ? (asked.trade ? (COMMON_JOBS[asked.trade] ?? []).slice(0, 4).map((id) => R!.serviceById(id)!) : [])
@@ -106,11 +112,12 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
     router.push(to); setOpen(false);
   };
   const go = (svc?: string) => {
-    const p = new URLSearchParams(); if (svc) p.set('svc', svc);
+    const p = new URLSearchParams(), to = svc ? R?.placeSaid(q) : place; if (svc) p.set('svc', svc);
     // Sparks, water or gas in the words: they go along with the chosen job, so the results page keeps the warning.
-    if (q.trim() && (!svc || danger)) p.set('q', (svc || !R ? q.trim() : R.pageWords(q, names)).slice(0, 300));
+    const typed = to?.rest ?? (svc || !R ? q.trim() : R.pageWords(q, names));
+    if (typed && (!svc || danger)) p.set('q', typed.slice(0, 300));
     if (trade) p.set('trade', trade);
-    const l = loc.trim().slice(0, 40);
+    const l = (to && !byHand ? to.loc : loc).trim().slice(0, 40);
     remember(l);
     if (l) p.set('loc', l);
     if (fresh) p.set('new', '1');
@@ -124,8 +131,8 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
   const submit = () => {
     if (list && at >= 0) { if (at < j0) goAsked(); else if (at < n0) go(jobs[at - j0].id); else visit(names[at - n0]); return; }
     // Nobody here is called "Best Plumber": the trade's list, with no page between. Not known yet: the results page asks.
-    if (asked && words && !waiting && !names.some((n) => n.fit >= 3)) return goAsked();
-    const to = R?.onEnter(q, trade, names); if (to && typeof to === 'object') visit(to); else go(to ?? undefined);
+    if (asked && words && !waiting && (place || !names.some((n) => n.fit >= 3))) return goAsked();
+    const to = R?.onEnter(q, trade, names, place); if (to && typeof to === 'object') visit(to); else go(to ?? undefined);
   };
   const keys = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown' && !list && rows.length) { e.preventDefault(); setOpen(true); setPick(rows[0]); return; }

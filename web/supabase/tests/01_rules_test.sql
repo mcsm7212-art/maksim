@@ -5649,7 +5649,7 @@ select pg_temp.act(null); reset role;
 select pg_temp.ok(:m21_one = 1 and :m21_rest = 2
   and (select count(*) = 3 and bool_and(read_at is not null) from public.notifications where user_id = '00000000-0000-0000-0000-000000000c71')
   and (select count(*) from public.notifications where user_id <> '00000000-0000-0000-0000-000000000c71' and read_at is null) = (select others from m21)
-  and not has_function_privilege('anon', 'public.mark_notes_read(text)', 'EXECUTE'),
+  and not has_function_privilege('anon', 'public.mark_notes_read(text, bigint[])', 'EXECUTE'),
   'marking notes read takes the person''s own notes only, one page''s alone when named; not for a visitor (0080)');
 -- A quote is the pro's answer too: a chat a new client opened while the pro took no new jobs (a quiet chat, 0035) is a
 -- normal chat once the pro sends a quote, so the client's next message reaches the pro (Codex Part 6 review 24).
@@ -9054,6 +9054,7 @@ select pg_temp.act(pg_temp.pJ(2)::text); select public.set_booking_status(pg_tem
 select public.set_booking_status(pg_temp.bJ(3), 'confirmed', pg_temp.slot(4, 8));
 select pg_temp.ok(pg_temp.refused($q$select public.decline_with_note(pg_temp.bJ(3), pg_temp.slot(4, 8), 'Sorry, I am booked.', 'requested')$q$, 'step changed: the job is now confirmed%') and pg_temp.refused($q$select public.set_booking_status(pg_temp.bJ(3), 'cancelled', pg_temp.slot(4, 8), null, null, 'requested')$q$, 'step changed: the job is now confirmed%')
   and pg_temp.stJ(3) = 'confirmed|-', '"Decline" from a page that still showed a request does not cancel a confirmed visit (0109)');
+select pg_temp.ok(pg_temp.refused($q$select public.decline_with_note(pg_temp.bJ(3), pg_temp.slot(4, 10), 'Sorry, not at 10.', 'confirmed')$q$, 'time changed: another time%'), 'and nothing is declined for a time that stands there no more (0109)');
 select pg_temp.ok(public.decline_with_note(pg_temp.bJ(3), pg_temp.slot(4, 8), 'Sorry, my van broke down.', 'confirmed') = pg_temp.bJ(60) and pg_temp.stJ(3) = 'cancelled|-', 'a page that showed it as it is does');
 
 -- 4. a longer visit and the rest of the calendar
@@ -9105,6 +9106,13 @@ reset role; delete from public.notifications where user_id = pg_temp.pJ(2); sele
 insert into public.messages (conversation_id, sender_id, body, photo_url) values (pg_temp.bJ(60), auth.uid(), '', '/chat-photo/' || auth.uid() || '/a.jpg'); insert into public.messages (conversation_id, sender_id, body, photo_url) values (pg_temp.bJ(60), auth.uid(), '', '/chat-photo/' || auth.uid() || '/b.jpg');
 select pg_temp.ok(pg_temp.notesJ(2) = 1, 'two photos, one note'); reset role; update public.notifications set read_at = now() where user_id = pg_temp.pJ(2); select pg_temp.act(pg_temp.pJ(1)::text);
 insert into public.messages (conversation_id, sender_id, body, photo_url) values (pg_temp.bJ(60), auth.uid(), '', '/chat-photo/' || auth.uid() || '/c.jpg'); select pg_temp.ok(pg_temp.notesJ(2) = 2, 'one who has read it hears of the next photo (0109)');
+-- a page marks read what it has shown, not what was written while it was opening
+select pg_temp.act(pg_temp.pJ(2)::text); select array_agg(id)::text as j_ids from public.notifications where user_id = auth.uid() and read_at is null \gset
+select pg_temp.act(pg_temp.pJ(1)::text); insert into public.messages (conversation_id, sender_id, body) values (pg_temp.bJ(60), auth.uid(), 'And please bring a ladder.');
+select pg_temp.act(pg_temp.pJ(2)::text); select public.mark_notes_read('/messages/' || pg_temp.bJ(60), :'j_ids'::bigint[]) as j_marked \gset
+select pg_temp.ok(:j_marked = 1 and (select count(*) from public.notifications where user_id = auth.uid() and read_at is null) = 1, 'a message written while the chat was opening keeps its note (0109)');
+select public.mark_notes_read('/messages/' || pg_temp.bJ(60)) as j_marked \gset
+select pg_temp.ok(:j_marked = 1 and (select count(*) from public.notifications where user_id = auth.uid() and read_at is null) = 0, 'and a page of the old kind still marks them all');
 -- the Team page
 reset role; select public.notify(pg_temp.pJ(3), 'Tim Tech left the team.', '/business/team'), public.notify(pg_temp.pJ(4), 'Tim Tech left the team.', '/business/team');
 select pg_temp.ok(public.note_emailable('/business/team', 'Tim Tech left the team.') and pg_temp.notesJ(3, 'Tim Tech left the team.') = 1 and pg_temp.notesJ(4, 'Tim Tech left the team.') = 0, 'notes that open the Team page go by email, and only to the office (0109)');

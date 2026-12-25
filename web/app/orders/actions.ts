@@ -213,14 +213,17 @@ export async function orderStatus(_p: S, f: FormData): Promise<S> {
   // A pro declining a request can add a few words for the client: the database closes the request and puts the words
   // in the job's chat in one step, once (a second tap sends nothing), or changes nothing and says why.
   const reply = status === 'cancelled' ? str(f, 'reply', 1000) : '';
+  // The state of the visit the page showed: a "no" from an old page never cancels what has gone on meanwhile (0109).
+  const was = str(f, 'seen_status', 20) || null;
   const { data: chat, error } = reply
-    ? await sb.rpc('decline_with_note', { b_id: id, seen: seen || null, note: reply })
-    : await sb.rpc('set_booking_status', { b_id: id, new_status: status, seen_start: seen || null,
+    ? await sb.rpc('decline_with_note', { b_id: id, seen: seen || null, note: reply, seen_status: was })
+    : await sb.rpc('set_booking_status', { b_id: id, new_status: status, seen_start: seen || null, seen_status: was,
       // the office's page also carries the technician it showed (an out-of-date page changes nothing)
       ...(/^[0-9a-f-]{36}$/i.test(str(f, 'seen_pro', 40)) ? { seen_pro: str(f, 'seen_pro', 40) } : {}) });
   revalidatePath(`/orders/${id}`); revalidatePath('/orders'); revalidatePath('/account');
   if (reply && typeof chat === 'string') revalidatePath(`/messages/${chat}`);
   if (error && /not accepting messages/i.test(error.message)) return { error: 'The client does not take messages from you now, so your words cannot be sent. Clear the box to decline without words.' };
+  if (error && status === 'cancelled' && /(step|time|technician) changed/i.test(error.message)) return { error: 'This visit has changed since you opened the page. Look at it as it is now, then decide again.' };
   // The pro sees why the job did not move (no valid license for it now, or the job is already closed).
   return error ? { error: jobStepError(error.message) } : { ok: 'ok' };
 }
@@ -271,9 +274,13 @@ export async function setVisitHours(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`); const hrs = Number(str(f, 'hrs', 4));
   if (!lengthOk(hrs)) return { error: 'Choose how long the visit takes.' };
-  const { error } = await sb.rpc('set_visit_hours', { b_id: id, hrs });
-  if (error) { const why = lengthError(error.message, Boolean(str(f, 'office'))); return { error: why.at ? (await getT())(why.text, { time: stampText(why.at, await getLang()) }) : why.text }; }
+  const { data: got, error } = await sb.rpc('set_visit_hours', { b_id: id, hrs }); const office = Boolean(str(f, 'office'));
+  const at = async (text: string, stamp: string) => (await getT())(text, { time: stampText(stamp, await getLang()) });
+  if (error) { const why = lengthError(error.message, office); return { error: why.at ? await at(why.text, why.at) : why.text }; }
   revalidatePath(`/orders/${id}`); revalidatePath('/pro'); revalidatePath('/business'); revalidatePath('/business/board'); revalidatePath('/account/calendar');
+  // saved, and a time taken in the pro's own calendar stands inside it: it may be this very visit, so it is only said (0109)
+  const busy = String(got ?? '').match(/^busy (\d{4}-\d{2}-\d{2} \d{2}:\d{2})$/)?.[1];
+  if (busy) return { ok: await at(office ? 'Saved. The technician’s own calendar is taken from {time}: check that both fit.' : 'Saved. Your own calendar is taken from {time}: check that both fit.', busy) };
   return { ok: 'Saved. The calendar keeps this time.' };
 }
 /** The pro states the warranty on the work. */
@@ -316,9 +323,12 @@ export async function answerProblem(_p: S, f: FormData): Promise<S> {
   const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`);
   const words = str(f, 'answer', 2000);
   if (words.length < 5) return { error: 'Write your answer in a few words.' };
-  const { error } = await sb.rpc('answer_problem', { p_id: str(f, 'problem', 40), words });
+  // `seen`: when the answer on the page was sent ('' = none yet). The technician and the office answer the same report: nobody writes
+  // over the other's words unread (0109).
+  const { error } = await sb.rpc('answer_problem', { p_id: str(f, 'problem', 40), words, seen: f.has('seen') ? str(f, 'seen', 40) : null });
   revalidatePath(`/orders/${id}`);
-  return error ? { error: /report closed/i.test(error.message) ? 'The NovaFides team has already answered this report. Reload the page to see it.' : 'Could not save. Check the connection and try again.' }
+  return error ? { error: /report closed/i.test(error.message) ? 'The NovaFides team has already answered this report. Reload the page to see it.'
+      : /answer changed/i.test(error.message) ? 'Another answer was sent meanwhile: it stands above. Read it, then send yours if it is still needed.' : 'Could not save. Check the connection and try again.' }
     : { ok: 'Sent. The other side and the NovaFides team see your answer.' };
 }
 
@@ -328,7 +338,8 @@ export async function resolveProblem(_p: S, f: FormData): Promise<S> {
   if (me.role !== 'admin') return { error: 'Something went wrong. Please try again.' };
   const words = str(f, 'resolution');
   if (words.length < 5) return { error: 'Write your answer in a few words.' };
-  const { data: p, error } = await sb.from('problems').update({ status: 'resolved', resolution: words }).eq('id', str(f, 'id'))
+  // only a report that is still open: the answer another admin has sent meanwhile stays
+  const { data: p, error } = await sb.from('problems').update({ status: 'resolved', resolution: words }).eq('id', str(f, 'id')).eq('status', 'open')
     .select('kind, booking:bookings(client_name, pro_name, company_name)').maybeSingle();
   // the journal of the team: which report, between whom, and the answer both sides read (T47)
   if (!error && p) {
@@ -336,7 +347,7 @@ export async function resolveProblem(_p: S, f: FormData): Promise<S> {
     await sb.from('admin_log').insert({ action: 'Problem answered', target: [PROBLEM_KINDS[p.kind as ProblemKind] ?? p.kind, b?.client_name, b?.pro_name ?? b?.company_name].filter(Boolean).join(' · ').slice(0, 200), note: words.slice(0, 500) });
   }
   revalidatePath('/admin');
-  return error ? { error: 'Could not save. Check the connection and try again.' } : { ok: 'ok' };
+  return error ? { error: 'Could not save. Check the connection and try again.' } : !p ? { error: 'This report has already been answered. Reload the page to see the answer.' } : { ok: 'ok' };
 }
 
 /** Pages that show the photos of a pro's jobs: read again after a yes, a no, or when the pro hides them. */
@@ -358,7 +369,9 @@ export async function askJobPhotos(_p: S, f: FormData): Promise<S> {
 export async function answerJobPhotos(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const id = str(f, 'booking', 40); const { sb } = await who(`/orders/${id}`);
-  const { error } = await sb.rpc('answer_job_photos', { b_id: id, ok: str(f, 'ok') === '1' ? true : str(f, 'ok') === '0' ? false : null });
+  // a yes is a yes to the photos that stood on the client's page, not to one the pro added meanwhile (0109)
+  const seen = f.getAll('seen').map(String).filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 100);
+  const { error } = await sb.rpc('answer_job_photos', { b_id: id, ok: str(f, 'ok') === '1' ? true : str(f, 'ok') === '0' ? false : null, seen });
   await freshPhotoPages(sb, id);
   return error ? { error: photoError(error.message) } : { ok: 'ok' };
 }

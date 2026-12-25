@@ -137,6 +137,8 @@ begin
   -- job count (marking it done again added another job every time).
   if b.status in ('done', 'cancelled') then raise exception 'this job is closed'; end if;
   if seen_status is not null and seen_status <> b.status then raise exception 'step changed: the job is now %', b.status; end if;
+  -- a refusal answers the time the page showed: the one set meanwhile may suit
+  if new_status = 'cancelled' and seen_start is not null and b.starts_at is distinct from seen_start then raise exception 'time changed: another time stands there now'; end if;
   if b.status = 'needs_time' and new_status <> 'cancelled' then raise exception 'the client has not picked a time yet'; end if;
   client_acts := b.client_id = auth.uid() and not coalesce(b.pro_id = auth.uid() or (b.company_id is not null and public.is_company_staff(b.company_id)), false);
   -- A visit whose day has passed and that nobody closed (0102): the pro or the office marks it done without pressing "On my
@@ -1489,3 +1491,20 @@ $$;
 
 revoke all on function public.refuse_check(text, uuid, text, text) from public, anon;
 grant execute on function public.refuse_check(text, uuid, text, text) to authenticated, service_role;
+
+-- (last text: 0082) `ids`: the notes that stood unread when the page began to read its content. A message written while the page was
+-- being read keeps its note, and so do all of them when the page could not be shown (the page marks them after its content came).
+drop function if exists public.mark_notes_read(text);
+
+create or replace function public.mark_notes_read(p_link text default null, ids bigint[] default null) returns int
+language sql security invoker set search_path = public as $$
+  select pg_advisory_xact_lock(hashtextextended('nf_notes:' || auth.uid()::text, 0));
+  with r as (update public.notifications set read_at = now()
+              where user_id = auth.uid() and read_at is null
+                and (p_link is null or link = p_link or left(link, length(p_link) + 1) = p_link || '#')
+                and (ids is null or id = any (ids)) returning 1)
+  select count(*)::int from r;
+$$;
+
+revoke all on function public.mark_notes_read(text, bigint[]) from public, anon;
+grant execute on function public.mark_notes_read(text, bigint[]) to authenticated;

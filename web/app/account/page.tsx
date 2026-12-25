@@ -106,7 +106,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   // gives only the name (what they are called when they hire): the phone for calls is on "My work and prices".
   const [firstWord, nextWord] = me.name.trim().split(/\s+/);
   const myName = (!me.pro || hiring || (clientJobs ?? 0) > 0) && (
-    <details className="rights sm my-name" id="my-name">
+    <details className="rights sm my-name" id="my-name" open={!me.name.trim() || undefined}>
       <summary>{tr(me.pro ? 'Your name when you hire' : 'Your name and phone')}</summary>
       <ActionForm action={saveMyName} className="list" keep okText>
         <label className="f">{tr('Your name')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" defaultValue={me.name} placeholder={tr('First and last name')} /></label>

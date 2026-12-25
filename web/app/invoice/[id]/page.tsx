@@ -1,12 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { serviceById } from '@/lib/catalog';
 import { getLang, getT } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
 import { jobWords } from '@/lib/job-name';
-import { found, read } from '@/lib/read';
+import { notesSeen, notesTo } from '@/lib/notes-seen';
+import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, dayWords, inlineSlot, momentDayWords, pacificToday } from '@/lib/time';
@@ -40,21 +41,22 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const { id } = await params; const { err, ok } = await searchParams;
   const me = await getMe(); if (!me) redirect(`/login?next=/invoice/${id}`);
   const sb = await supabaseServer();
-  const inv = found(await sb.from('invoices')
+  // The notes that lead here (sent, the client says it is paid, a reminder went out) are read once the bill has been shown.
+  const page = `/invoice/${id}`, unread = await notesTo(sb, me.id, page);
+  const inv = read<any>(await sb.from('invoices')
     .select('*, client_name, pro:pros(display_name, business_name, company_id, license_no, license_status, slug), company:companies(name, license_no, city, status, slug), client:profiles!invoices_client_id_fkey(full_name), booking:bookings(id, address, starts_at, price_estimate, quote_id, service_id, own_job, photo:pro_photos!bookings_ref_photo_id_fkey(title), client_id, pro_id, company_id, jpro:pros!bookings_pro_id_fkey(display_name, license_no, license_status), jco:companies(license_no, status))')
     .eq('id', id).maybeSingle());
-  // Opening the invoice reads its notifications (sent, the client says it is paid, a reminder went out).
-  await sb.rpc('mark_notes_read', { p_link: `/invoice/${id}` });
+  if (!inv) { await notesSeen(sb, page, unread); notFound(); } // a bill that is no longer theirs: its notes lead nowhere
   const i = inv as any; const b = i.booking ?? {};
   const isClient = i.client_id === me.id;
-  const [{ data: acc }, jobInvs, { data: chats }, { data: writer }] = await Promise.all([
-    sb.from('quotes').select('title').eq('booking_id', i.booking_id).eq('status', 'accepted').order('decided_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle(),
+  const [acc, jobInvs, chats, writer] = await Promise.all([
+    sb.from('quotes').select('title').eq('booking_id', i.booking_id).eq('status', 'accepted').order('decided_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle().then(read),
     sb.from('invoices').select('id, status, subtotal, total, tax').eq('booking_id', i.booking_id).then(read), // what the job is billed in all
     // This job's chats: the client with the pro on the job, and with the office of the company.
     b.pro_id || b.company_id ? sb.from('conversations').select('id, pro_id').eq('client_id', i.client_id).is('peer_id', null)
-      .or([b.pro_id && `pro_id.eq.${b.pro_id}`, b.company_id && `company_id.eq.${b.company_id}`].filter(Boolean).join(',')) : Promise.resolve({ data: [] }),
+      .or([b.pro_id && `pro_id.eq.${b.pro_id}`, b.company_id && `company_id.eq.${b.company_id}`].filter(Boolean).join(',')).then(read) : [],
     // A company's bill is written by its office or by the technician: the office sees by whom.
-    i.company_id && !isClient ? sb.rpc('public_name', { uid: i.created_by }) : Promise.resolve({ data: null }),
+    i.company_id && !isClient ? sb.rpc('public_name', { uid: i.created_by }).then(read) : null,
   ]);
   // A question about the bill goes to the one who wrote it: the office about its own bill, else the pro on the job.
   const proChat = (chats ?? []).find((c: any) => c.pro_id), coChat = (chats ?? []).find((c: any) => !c.pro_id);
@@ -125,6 +127,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const errWords = err === 'license' ? tr(licenseWords(jobCents, jobLive.some((x: any) => Number(x.tax) > 0)), { sum: usd(jobCents / 100) }) : err ? tr(ERR[err] ?? ERR.failed) : '';
   // Reminders about the unpaid invoice, for whoever bills the job: what went out, what goes next, "Remind now" (0083).
   const rem = isClient ? null : reminderPlan(i, tr, (iso) => momentDayWords(iso, lang), (iso) => inlineSlot(iso, tr, lang));
+  await notesSeen(sb, page, unread);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
       <div className="noprint eyebrow"><Link href={`/orders/${i.booking_id}`}>{tr('Order')}</Link> · {tr('Invoice')}</div>

@@ -34,13 +34,11 @@ export function mergeWeek(now: Week, was: Week, saved: Week): { week: Week; newe
   }
   return { week, newer };
 }
-/** Writes the week. The new rows go in before the old ones go out, so a save that breaks off in the middle never leaves a pro
- *  without working hours. false: the database did not take it (press Save again). */
-export async function saveWeek(sb: Awaited<ReturnType<typeof supabaseServer>>, uid: string, week: Week): Promise<boolean> {
-  const { data: old, error } = await sb.from('availability_rules').select('id').eq('pro_id', uid); if (error) return false;
-  const rows = Object.entries(week).map(([d, h]) => ({ pro_id: uid, weekday: Number(d), start_time: h.start, end_time: h.end }));
-  if (rows.length && (await sb.from('availability_rules').insert(rows)).error) return false;
-  return !old?.length || !(await sb.from('availability_rules').delete().in('id', old.map((r) => r.id))).error;
+/** Writes the week of the signed-in pro in one step (public.replace_week): all of it, or nothing changes, so older hours never
+ *  stay beside the new ones. false: the database did not take it (press Save again). */
+export async function saveWeek(sb: Awaited<ReturnType<typeof supabaseServer>>, _uid: string, week: Week): Promise<boolean> {
+  const days = Object.entries(week).map(([d, h]) => ({ weekday: Number(d), start_time: h.start, end_time: h.end }));
+  return !(await sb.rpc('replace_week', { days })).error;
 }
 /** Refusals of a week, for every form with working hours. */
 export const HOURS_WRONG = 'Check the hours: the end must be after the start.';

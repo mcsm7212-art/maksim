@@ -15,6 +15,7 @@ import { readExtLinks } from '@/lib/ext-sites';
 import { knownFromForm, knownFromRows, MAX_SKILLS, mergeServices, wasOf } from '@/lib/profile-known';
 import { pacificParts } from '@/lib/time';
 import { HOURS_WRONG, mergeWeek, NO_DAY, saveWeek, weekOf } from '@/lib/week-hours';
+import { emptyJob, OWN_NAME, OWN_TWICE, ownLicense, ownNeedsLicense, ownProblem } from './own-jobs';
 
 export type JoinState = { error?: string; errorVars?: Record<string, string>; demo?: boolean; saved?: boolean;
   /** Parts of the form changed in another tab or on another device after this page was opened: they stay as they are saved now. */ newer?: string[] } | undefined;
@@ -22,6 +23,8 @@ export type JoinState = { error?: string; errorVars?: Record<string, string>; de
 const AGAIN = 'Could not save. Check the connection and try again.';
 // (a browser sends each line break as two letters: a text of 2,000 with paragraphs would lose its end)
 const str = (f: FormData, k: string, max = 200) => String(f.get(k) ?? '').replace(/\r\n?/g, '\n').trim().slice(0, max);
+/** The digits of a license number, whatever stands around them ("CSLB #1045872"): cut short, it would be another number. */
+const licenseDigits = (f: FormData) => str(f, 'license').replace(/\D/g, '');
 
 // Page address from a name. Accents are dropped first, so "José Peña" becomes "jose-pena", not "jos-pe-a".
 // At most 40 letters, so the address printed on cards stays short (a name full of "&" grows: each becomes "and");
@@ -74,12 +77,15 @@ function figureOf(f: FormData, uid: string, cur: string | null) {
 
 // California: a CSLB license is needed for jobs of $1,000 or more (labor + materials) or that need a permit.
 const needsLicense = (x: { service_id: string; price?: number | null }) => { const s = serviceById(x.service_id); return Boolean(s && licenseNeeded(s, x.price)); };
-function customOf(f: FormData) {
+type OwnJob = { name: string; price: number | null; category: string | null };
+/** The pro's own jobs as they were typed: only empty rows are left out, a job that cannot be saved is said (ownWords). */
+function customOf(f: FormData): OwnJob[] {
   const names = f.getAll('custom_name').map(String), prices = f.getAll('custom_price').map(String);
   const cats = f.getAll('custom_cat').map(String);
   return names.map((n, i) => ({ name: n.trim().slice(0, 80), price: Number(prices[i]) > 0 ? Math.round(Number(prices[i])) : null, category: (cats[i] ?? '').trim().slice(0, 60) || null }))
-    .filter((x) => x.name.length >= 3).slice(0, 60);
+    .filter((x) => !emptyJob(x));
 }
+const ownWords = (custom: OwnJob[]) => custom.map((_, i) => ownProblem(custom, i)).find(Boolean) ?? null;
 // Rude words anywhere clients can see, or non-Latin own trade / jobs: refused before saving (the database refuses them too).
 const skillsOf = (f: FormData) => str(f, 'skills', 300).split(',').map((x) => x.trim()).filter(Boolean);
 /** More skills than a page takes are never cut off in silence: the pro chooses which ones stay. */
@@ -95,8 +101,8 @@ function wordsProblem(f: FormData): string | null {
     || [...f.getAll('custom_name'), ...f.getAll('custom_cat')].map(String).some((x) => notEnglish(x))) return ENGLISH_ONLY;
   return null;
 }
-function licenseProblem(services: { service_id: string; price?: number | null }[], custom: { name: string; price: number | null }[], licensed: boolean, trade: Trade): string | null {
-  if (licensed || (!services.some(needsLicense) && !custom.some((c) => (c.price ?? 0) >= 1000))) return null;
+function licenseProblem(services: { service_id: string; price?: number | null }[], custom: OwnJob[], licensed: boolean, trade: Trade): string | null {
+  if (licensed || (!services.some(needsLicense) && !custom.some(ownNeedsLicense))) return null;
   // A handyman has no field for a license number (jobs under $1,000 without a permit need none), so none is asked for.
   return trade === 'handyman' ? 'Some chosen jobs need a CSLB license (your price is $1,000 or more, or a permit is needed). They are marked red. Lower the price or remove them.'
     : 'Some chosen jobs need a CSLB license (your price is $1,000 or more, or a permit is needed). They are marked red. Add your license number, lower the price or remove them.';
@@ -105,14 +111,16 @@ function licenseProblem(services: { service_id: string; price?: number | null }[
 const priceProblem = (services: { price?: number | null }[], custom: { price: number | null }[]) => (custom.some((c) => (c.price ?? 0) >= 1000000) ? 'A price must be under $1,000,000. Check the prices of your own services.'
   : services.some((x) => (x.price ?? 0) >= 1000000) ? 'A price must be under $1,000,000. Check your prices.' : null);
 /** Replaces the pro's own services in one step (public.replace_custom_services): when a new one is refused, nothing
- * changes and the saved ones stay as they were. Returns the error. */
-async function saveCustom(sb: Awaited<ReturnType<typeof supabaseServer>>, custom: { name: string; price: number | null; category: string | null }[]): Promise<string | null> {
-  const { error } = await sb.rpc('replace_custom_services', { items: custom });
-  return error ? error.message : null;
+ * changes and the saved ones stay as they were. Returns why not, in words. */
+async function saveCustom(sb: Awaited<ReturnType<typeof supabaseServer>>, custom: OwnJob[], trade: Trade): Promise<string | null> {
+  const { error } = await sb.rpc('replace_custom_services', { items: custom }); if (!error) return null;
+  const m = error.message, needs = custom.find(ownNeedsLicense);
+  return /license needed/.test(m) && needs ? ownLicense(needs.name, trade === 'handyman') : /one_name/.test(m) ? OWN_TWICE : /name_check/.test(m) ? OWN_NAME
+    : cleanWordsError(m) ?? 'Your own services were not saved. The ones saved before are kept. Check their names and prices.';
 }
 
 export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState> {
-  const name = str(f, 'name', 60), trade = str(f, 'trade') as Trade; let license = str(f, 'license', 12).replace(/\D/g, '');
+  const name = str(f, 'name', 60), trade = str(f, 'trade') as Trade; let license = licenseDigits(f);
   // A team invite counts only while it still works for this person (checked before anything else, so a
   // made-up or used link cannot lend the company's license to a new profile).
   const asked = str(f, 'invite', 40);
@@ -150,8 +158,9 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   if (texts.some((x) => textClaimsLicense(x))) return { error: TEXT_CLAIM_ERROR };
   if (langsOf(f).some(badLang)) return { error: LANG_CLAIM_ERROR };
   if (license && !/^\d{5,8}$/.test(license)) return { error: 'A CSLB license number has 5 to 8 digits.' };
-  // The pro chose not to send the number for the check: it is not saved, the profile works as unlicensed.
-  if (license && !f.get('license_review')) license = '';
+  // The pro unticked "Send it to the admin" and the form said that the number will not be saved: the profile works as unlicensed.
+  // A form that says nothing about it (sent while the look-up still ran, or without scripts) sends the number for the check.
+  if (f.get('license_skip')) license = '';
   // An independent pro may only use a license in their own name (a company license belongs to a company sign-up).
   if (license && !invite && isLive()) {
     const { data: chk } = await (await supabaseServer()).rpc('cslb_check', { num: license, trd: trade });
@@ -161,7 +170,7 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   }
   // No license is fine: such pros take only jobs under $1,000 without a permit (checked below with the chosen services).
   const custom = customOf(f);
-  const lp = licenseProblem(services, custom, Boolean(invite) || Boolean(license), trade) ?? priceProblem(services, custom); if (lp) return { error: lp };
+  const lp = licenseProblem(services, custom, Boolean(invite) || Boolean(license), trade) ?? priceProblem(services, custom) ?? ownWords(custom); if (lp) return { error: lp };
   const ext = readExtLinks(f, 'ext_');
   if (ext.bad) return { error: 'This does not look like a {site} profile link. Open your profile on {site} and copy the address from the browser.', errorVars: { site: ext.bad } };
   if (!isLive()) return { demo: true };
@@ -190,18 +199,20 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   // Until the license is confirmed, jobs that need it wait for approval (hidden from clients). A technician works under
   // the company's license, but only once the company itself is verified (the database says which license counts).
   const worksUnder = joined ? ((await sb.rpc('pro_license_no', { p: me.id })).data as string | null) : null;
-  if (services.length) await sb.from('pro_services').insert(services.map((s) => { const wait = !worksUnder && needsLicense(s); return { ...s, pro_id: me.id, active: !wait, needs_approval: wait }; }));
-  // Rarely refused here (the form checks names, prices and the license first): the profile is saved anyway, and the
-  // account page says the own services need to be added again.
-  const own = custom.length && (await saveCustom(sb, custom)) ? '&own=failed' : '';
-  if (work.length) await sb.from('pro_photos').insert(work.map((url) => ({ pro_id: me.id, url })));
-  await saveWeek(sb, me.id, week);
+  // Rarely refused (the form is checked before): the profile stays, and the next page names each part that was not saved and
+  // leads to the place where the pro adds it again (app/join/pro/page.tsx).
+  const lost = [
+    services.length && (await sb.from('pro_services').insert(services.map((s) => { const wait = !worksUnder && needsLicense(s); return { ...s, pro_id: me.id, active: !wait, needs_approval: wait }; }))).error && 'jobs',
+    custom.length && (await saveCustom(sb, custom, trade)) && 'own',
+    work.length && (await sb.from('pro_photos').insert(work.map((url) => ({ pro_id: me.id, url })))).error && 'photos',
+    !(await saveWeek(sb, me.id, week)) && 'hours',
+  ].filter(Boolean).join(',');
   if (me.role === 'client') await sb.rpc('become', { new_role: 'pro' });
   // Came by a colleague's link: friends on the day the profile is checked (a link that stopped working changes nothing).
   const by = str(f, 'by', 20), yes = by ? await sb.rpc('accept_pro_link', { c: by }) : null, mate = yes && !yes.error ? '&mate=1' : '';
   if (yes?.data === 'waits') await keepYes(by, me.id);
-  if (joinErr) redirect(`/account?joined=pro&team=${encodeURIComponent(joinErr.message.replace(/^invite /, ''))}${own}${mate}`);
-  redirect((joined ? '/account?joined=team' : '/account?joined=pro') + own + mate);
+  const done = `joined=${joined ? 'team' : 'pro'}${joinErr ? `&team=${encodeURIComponent(joinErr.message.replace(/^invite /, ''))}` : ''}${mate}`;
+  redirect(lost ? `/join/pro?lost=${lost}&${done}` : `/account?${done}`);
 }
 
 // Pro edits their own profile. Trade and license stay locked (changing them needs a new check).
@@ -257,7 +268,7 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
   if (!licOk && fresh.some((x) => textClaimsLicense(x))) return { error: TEXT_CLAIM_ERROR };
   const wasLangs = (Array.isArray(cur.languages) ? (cur.languages as unknown[]).flat(9) : []).filter((x): x is string => typeof x === 'string');
   if (touched('languages') && langsOf(f).some((x) => !wasLangs.includes(x) && badLang(x))) return { error: LANG_CLAIM_ERROR };
-  const lp = licenseProblem(services, custom, licOk || Boolean(cur.license_no) || Boolean(cur.company_id), trade) ?? priceProblem(services, custom); if (lp) return { error: lp };
+  const lp = licenseProblem(services, custom, licOk || Boolean(cur.license_no) || Boolean(cur.company_id), trade) ?? priceProblem(services, custom) ?? ownWords(custom); if (lp) return { error: lp };
   const fg = figureOf(f, me.id, cur.figure_url), figure = touched('figure_url') ? fg.url : cur.figure_url;
   const uniform = touched('uniform') ? (isHex(f.get('uniform')) ? String(f.get('uniform')) : null) : cur.uniform_color;
   const newPhoto = str(f, 'photo_override', 500);
@@ -282,8 +293,8 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
     const { error: e3 } = await sb.from('pro_services').upsert(services.map((x) => { const wait = !licOk && needsLicense(x); return { ...x, pro_id: me.id, active: !wait, needs_approval: wait }; }), { onConflict: 'pro_id,service_id' });
     if (e3) return { error: AGAIN };
   }
-  const ce = customEdited ? await saveCustom(sb, custom) : null;
-  if (ce) return { error: cleanWordsError(ce) ?? 'Your own services were not saved. The ones saved before are kept. Check their names and prices.' };
+  const ce = customEdited ? await saveCustom(sb, custom, trade) : null;
+  if (ce) return { error: ce };
   if (JSON.stringify(week.week) !== JSON.stringify(saved.week) && !(await saveWeek(sb, me.id, week.week))) return { error: AGAIN };
   const later = (part: string, keys: string[]) => (keys.some((k) => !touched(k) && (saved.text[k] ?? '') !== (was.text[k] ?? '')) ? [part] : []);
   const newer = [...later('About you', ['name', 'business_name', 'years', 'languages', 'bio', 'experience', 'skills']), ...later('Service area on the map', ['area', 'service_polygon']),
@@ -308,7 +319,7 @@ const companyError = (msg: string): string => (/company: check the year/.test(ms
   : /company: check the warranty/.test(msg) ? 'The labor warranty is from 0 to 120 months.' : /company: check the name/.test(msg) ? 'Enter the company name.' : cleanWordsError(msg) ?? AGAIN);
 
 export async function registerCompany(_p: JoinState, f: FormData): Promise<JoinState> {
-  const name = str(f, 'name', 80), trade = str(f, 'trade') as Trade, license = str(f, 'license', 12).replace(/\D/g, '');
+  const name = str(f, 'name', 80), trade = str(f, 'trade') as Trade, license = licenseDigits(f);
   const accent = isHex(f.get('accent')) ? String(f.get('accent')) : '#B57A50';
   const base = ['dark', 'graphite', 'light', 'teal'].includes(str(f, 'base')) ? str(f, 'base') : 'dark';
   const cp = companyProblem(f); if (cp) return { error: cp };

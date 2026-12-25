@@ -14,6 +14,8 @@ import { visitEndMs } from '@/lib/visit-length';
 import { inviteById, inviteEnd, invitePlace, inviteState, inviteWhen } from '@/lib/job-invites';
 import { LICENSE_COLS, licenseOf } from '@/lib/license-of';
 import { asFriend, closedToMe, FRIEND_COLS } from '@/lib/social';
+import { notesSeen, notesTo } from '@/lib/notes-seen';
+import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { inlineSlot, slotLabel, todayWords } from '@/lib/time';
@@ -31,26 +33,27 @@ export default async function InviteView({ params, searchParams }: { params: Pro
   const { id } = await params; const sp = await searchParams;
   if (!isLive()) redirect('/friends');
   const me = await getMe(); if (!me) redirect(`/login?next=/friends/job/${id}`);
-  const v = await inviteById(id); if (!v) notFound();
   const tr = await getT(); const lang = await getLang(); const sb = await supabaseServer();
-  await sb.rpc('mark_notes_read', { p_link: `/friends/job/${id}` }); // opening the invite reads its notes
+  const page = `/friends/job/${id}`, unread = await notesTo(sb, me.id, page); // the notes that lead here: read once the invite has been shown
+  const v = await inviteById(id); if (!v) { await notesSeen(sb, page, unread); notFound(); }
   const mine = v.fromId === me.id; const other = mine ? v.toId : v.fromId;
   const from = new Date(v.startsAt), end = inviteEnd(v);
   const asked = v.status === 'asked' && from.getTime() > Date.now(), agreed = v.status === 'yes', ahead = end.getTime() > Date.now();
-  const [{ data: p }, place, { data: visits }, { data: busy }, { data: job }] = await Promise.all([
-    sb.from('pros').select(FRIEND_COLS).eq('id', other).maybeSingle(),
+  const [p, place, visits, busy, job] = await Promise.all([
+    sb.from('pros').select(FRIEND_COLS).eq('id', other).maybeSingle().then((r) => read<any>(r)),
     invitePlace(id),
     // What I have at that time already: my visits (each as long as it takes, 0104; one said to last days began up to two weeks ago),
     // and times taken in my own calendar.
     !mine && asked ? sb.from('bookings').select('id, status, starts_at, hours, ' + JOB_NAME_COLS).eq('pro_id', me.id).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress'])
-      .gt('starts_at', new Date(from.getTime() - 15 * 864e5).toISOString()).lt('starts_at', end.toISOString()).order('starts_at').limit(100) : Promise.resolve({ data: [] as any[] }),
-    !mine && asked ? sb.from('pro_busy').select('starts_at, ends_at').eq('pro_id', me.id).lt('starts_at', end.toISOString()).gt('ends_at', from.toISOString()).order('starts_at').limit(5) : Promise.resolve({ data: [] as any[] }),
-    mine && v.bookingId ? sb.from('bookings').select('id, status, pro_id, starts_at, ' + JOB_NAME_COLS).eq('id', v.bookingId).maybeSingle() : Promise.resolve({ data: null }),
+      .gt('starts_at', new Date(from.getTime() - 15 * 864e5).toISOString()).lt('starts_at', end.toISOString()).order('starts_at').limit(100).then((r) => read<any[] | null>(r)) : null,
+    !mine && asked ? sb.from('pro_busy').select('starts_at, ends_at').eq('pro_id', me.id).lt('starts_at', end.toISOString()).gt('ends_at', from.toISOString()).order('starts_at').limit(5).then((r) => read<any[] | null>(r)) : null,
+    mine && v.bookingId ? sb.from('bookings').select('id, status, pro_id, starts_at, ' + JOB_NAME_COLS).eq('id', v.bookingId).maybeSingle().then((r) => read<any>(r)) : null,
   ]);
   const f = p ? asFriend(p as any, 'friend') : null; const name = f?.name ?? ''; const first = name ? callName(name) : tr('A colleague');
   const st = inviteState(v, mine, name, tr); const noChat = (await closedToMe([other])).chat.has(other);
   // a helper without a license reads what the law allows them (their own or their company's license: pro_license_no)
-  const lic = mine || (await sb.rpc('pro_license_no', { p: me.id })).data ? 'ok' : licenseOf((await sb.from('pros').select(LICENSE_COLS).eq('id', me.id).maybeSingle()).data).state;
+  const lic = mine || read(await sb.rpc('pro_license_no', { p: me.id })) ? 'ok' : licenseOf(read(await sb.from('pros').select(LICENSE_COLS).eq('id', me.id).maybeSingle())).state;
+  await notesSeen(sb, page, unread);
   // the visit this was for can still get a helper: it stands, and it is mine
   const staff = !v.bookingId || Boolean(job && (job as any).pro_id === me.id && ['confirmed', 'on_the_way', 'in_progress'].includes((job as any).status));
   const clock = (iso: string) => slotLabel(iso, tr)[1];

@@ -96,7 +96,7 @@ export default function FriendsTab({ all, invites, may, shut, q, search, hints, 
       </details>}
 
       <form action={setColleagueChat} className="card fr-box">
-        <h2 className="fr-h">✉ {tr('Messages from other pros')}</h2>
+        <h2 className="fr-h" id="messages" style={{ scrollMarginTop: 90 }}>✉ {tr('Messages from other pros')}</h2>
         {([['all', 'Any verified pro can message me'], ['contacts', 'Only my friends and pros I asked to be friends'], ['off', 'Nobody: messages from other pros are off']] as const).map(([v, l]) => (
           <label key={v} className="sm" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="radio" name="mode" value={v} defaultChecked={chatMode === v} /> {tr(l)}</label>))}
         <span className="mu xs">{tr('Clients can always message you. Turning this off also stops replies in old chats with other pros.')}</span>

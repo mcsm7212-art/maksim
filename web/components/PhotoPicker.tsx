@@ -3,15 +3,25 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { isLive } from '@/lib/supabase/config';
-import { canRead, uploadClosedPhotos, uploadEach, type Up } from '@/lib/upload';
+import { canRead, shrink, uploadClosedPhotos, uploadEach, type Up } from '@/lib/upload';
+import { MEDIUM_PX } from '@/lib/photo-info';
 import { SIGNED_OUT } from '@/lib/signed-out';
 import { sendForm } from '@/lib/keep-form';
 import { useT } from './I18n';
 import { UndoBar } from './Undo';
 
+/** A photo as text for the tab's storage, and back. */
+const asText = (b: Blob) => new Promise<string>((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => bad(r.error); r.readAsDataURL(b); });
+const asFile = (x: string) => new File([Uint8Array.from(atob(x.slice(x.indexOf(',') + 1)), (c) => c.charCodeAt(0))], 'photo.jpg', { type: 'image/jpeg' });
+
 /** Picks photos, uploads them right away, and puts their URLs into hidden inputs named `name`. */
-export default function PhotoPicker({ name, max = 1, prefix, label, onChange, required, draftKey, restore, lazy, saved, disabled, closed }: {
+export default function PhotoPicker({ name, max = 1, prefix, label, onChange, required, draftKey, tabKey, restore, lazy, saved, disabled, closed }: {
   name: string; max?: number; prefix: string; label: string; onChange?: (previews: string[], urls: string[]) => void; required?: boolean; draftKey?: string; lazy?: boolean;
+  /** The photos of a form that is not sent yet stay in this tab under this key (sessionStorage) and come back after a reload: the
+   *  addresses of those that went up, and a small copy of each one that waits here for the sign-in (`lazy`: a guest goes to the mail
+   *  program for the code, and the phone loads the page again). Those that cannot come back are said here, and the picker is marked
+   *  `data-lost`, so the form does not go without them by itself. The form takes the key away once it was sent. */
+  tabKey?: string;
   /** Addresses of photos that went up earlier and come back with the form's own draft (a form that keeps everything in one place). */
   restore?: string[];
   /** No new photos meanwhile (the form is being sent). */
@@ -29,7 +39,30 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
   const [busy, setBusy] = useState(false); const t = useT(); const tRef = useRef(t); tRef.current = t;
   const [err, setErr] = useState<string | null>(null);
   // the ref holds the newest list at once (an upload that ends before the next render must not bring back a saved photo)
-  const set = (next: typeof items) => { itemsRef.current = next; setItems(next); onChange?.(next.map((i) => i.preview), next.map((i) => i.url).filter(Boolean)); };
+  const set = (next: typeof items) => { itemsRef.current = next; setItems(next); keepTab(); onChange?.(next.map((i) => i.preview), next.map((i) => i.url).filter(Boolean)); };
+  // `tabKey`: what of the photos would not come back if the page was loaded again now is written down too (`lost`).
+  const copies = useRef(new Map<File, string>()); const [lost, setLost] = useState(false); const lostRef = useRef(false); const tabRead = useRef(false);
+  const tellLost = (x: boolean) => { lostRef.current = x; setLost(x); };
+  const keepTab = () => {
+    if (!tabKey || !tabRead.current) return;
+    const all = itemsRef.current, wait = all.filter((i) => !i.url), pics = wait.flatMap((i) => (i.file && copies.current.get(i.file)) || []);
+    // a tab holds a few megabytes: a copy that does not fit is left out
+    for (let n = pics.length; n >= 0; n--) try {
+      if (all.length || lostRef.current) sessionStorage.setItem(tabKey, JSON.stringify({ urls: all.flatMap((i) => i.url || []), pics: pics.slice(0, n), lost: lostRef.current || n < wait.length })); else sessionStorage.removeItem(tabKey);
+      return;
+    } catch { /* no room, or storage off */ }
+  };
+  const keepCopy = async (f: File) => { if (!tabKey) return; try { copies.current.set(f, await asText(await shrink(f, MEDIUM_PX, 0.75))); keepTab(); } catch { /* said if the page is loaded again */ } };
+  useEffect(() => {
+    if (!tabKey || tabRead.current) return; tabRead.current = true;
+    try {
+      const d = JSON.parse(sessionStorage.getItem(tabKey) ?? 'null') as { urls?: string[]; pics?: string[]; lost?: boolean } | null; if (!d) return;
+      const waiting = (d.pics ?? []).map((x) => { const file = asFile(x); copies.current.set(file, x); return { url: '', preview: URL.createObjectURL(file), file }; });
+      const back = [...(d.urls ?? []).map((u) => ({ url: u, preview: u })), ...waiting].slice(0, max);
+      if (d.lost) tellLost(true); if (back.length) set(back);
+    } catch { /* none */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // A tap on a photo removes it; "Undo" puts it back in its place for 8 seconds (a photo still uploading has no undo:
   // its upload may end while it is out of the list).
   const [undo, setUndo] = useState<{ it: (typeof items)[number]; at: number } | null>(null);
@@ -89,6 +122,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
     const tell = (bad: File[] = [], ...more: string[]) => setErr([names([...others, ...bad]), extra, ...more].filter(Boolean).join(' ') || null);
     tell();
     if (!files.length) return;
+    if (lostRef.current) tellLost(false); // added again
     // A photo that did not upload waits in the picker only where the form uploads it again when sent (data-flush: the
     // forms that call nfFlush first); in a plain form, and in a one-photo picker, the message asks to pick it again.
     const retry = max > 1 && Boolean(root.current?.closest('form')?.hasAttribute('data-flush'));
@@ -101,7 +135,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
       // Each file by itself: one that cannot be opened or sent does not hold the others back. A guest's photos wait here until
       // the sign-in (nfFlush uploads them), but a file that is no picture for this browser is said at once.
       const got: (Up | null)[] = [];
-      if (uploading) got.push(...await upload(files)); else for (const f of files) got.push(await canRead(f) ? null : { why: 'read' });
+      if (uploading) got.push(...await upload(files)); else for (const f of files) { const ok = await canRead(f); if (ok) await keepCopy(f); got.push(ok ? null : { why: 'read' }); }
       const now = itemsRef.current; const of = (i: (typeof items)[number]) => { const k = added.indexOf(i); return k >= 0 ? got[k] : null; };
       const lost = now.map(of).filter((x) => x?.why); // a tile removed meanwhile has nothing to say
       // by the tile itself, into the list as it is now: a tile removed meanwhile stays removed, a newer pick stays
@@ -140,7 +174,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
   // leave the picker through `saved`, and photos that were not saved stay for the next try.
   useEffect(() => {
     const form = root.current?.closest('form'); if (!form || !form.hasAttribute('data-flush')) return;
-    const onReset = () => { set([]); setErr(null); };
+    const onReset = () => { tellLost(false); set([]); setErr(null); };
     form.addEventListener('reset', onReset);
     return () => form.removeEventListener('reset', onReset);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -174,7 +208,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefix]);
   return (
-    <div className="list" style={{ gap: 8 }} ref={root}>
+    <div className="list" style={{ gap: 8 }} ref={root} data-lost={lost ? '' : undefined}>
       <label className="drop">
         <input type="file" accept="image/*" multiple={max > 1} disabled={(max === 1 && busy) || disabled} onChange={(e) => { pick(e.target.files); e.target.value = ''; }} required={required && !items.some((i) => i.url || i.file)} />
         <span><b>{busy ? t('Uploading…') : label}</b><br /><span className="mu xs">{max > 1 ? t('{n} of up to {max} photos', { n: items.length, max }) : items.length ? t('Tap to replace') : t('JPG or PNG from your phone')}</span></span>
@@ -188,6 +222,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
           ))}
         </div>
       )}
+      {lost && <p className="note sm" role="status" style={{ margin: 0 }}>{t(items.length ? 'Not all of your photos came back with the page. Please add the missing ones again.' : 'Your photos did not come back with the page. Please add them again.')}</p>}
       {undo && <UndoBar text={t('Photo removed.')} onUndo={putBack} full={items.length >= max} />}
       {/* said aloud by screen readers when an upload starts and ends */}
       <span className="sr-only" role="status">{busy ? t('Uploading…') : ''}</span>

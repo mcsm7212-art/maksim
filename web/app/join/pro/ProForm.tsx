@@ -18,6 +18,7 @@ import PhotoPicker from '@/components/PhotoPicker';
 import FigureField from '@/components/FigureField';
 import ProPreview, { type PreviewData } from '@/components/ProPreview';
 import { checkLicense, registerPro, updatePro } from '../actions';
+import { ownNeedsLicense } from '../own-jobs';
 import CslbMark, { type CslbAuto } from '@/components/CslbMark';
 import { namesMatch } from '@/lib/names';
 import { EXT_SITES } from '@/lib/ext-sites';
@@ -104,9 +105,13 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
     const id = setTimeout(async () => { const r = (await checkLicense(licDigits, trade).catch(() => null)) as CslbAuto; if (live) { setLicAuto(r); setCheckedFor(`${licDigits}/${trade}`); } }, 500);
     return () => { live = false; clearTimeout(id); };
   }, [licDigits, licValid, trade, edit, invite]);
+  const found = checking ? null : licAuto; // (the answer for the number before says nothing about this one)
   // found in CSLB but in someone else's name: not accepted for an independent pro (no manual check either)
-  const nameBad = Boolean(licAuto && !['not_found', 'no_list'].includes(licAuto.result) && !namesMatch(name, licAuto.name, licAuto.name2));
-  const autoOk = licAuto?.result === 'ok' && !nameBad;
+  const nameBad = Boolean(found && !['not_found', 'no_list'].includes(found.result) && !namesMatch(name, found.name, found.name2));
+  const autoOk = found?.result === 'ok' && !nameBad;
+  // The number stays out only when the pro unticked the box, and then the form says so (the hidden field license_skip). Sent
+  // while the look-up still runs, after it failed or without scripts, a number always goes to the check.
+  const skip = licValid && !autoOk && !nameBad && !review;
   // licensed: confirmed (company technician, or a checked license when editing). pending: a number waits for the admin;
   // then license jobs may be chosen, but they stay hidden from clients until the admin approves the license.
   const licensed = Boolean(invite) || (edit && Boolean(I?.licensed));
@@ -120,7 +125,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
   const claimBiz = !canClaim && biz.trim() !== (I?.businessName ?? '') && claimsAt(biz, I?.businessName ?? '', I?.businessNameClaims);
   // A saved business name that says "licensed" while there is no checked license (it expired): clients do not see it.
   const bizHidden = !canClaim && biz.trim() === (I?.businessName ?? '') && Boolean(I?.businessNameClaims);
-  const licWait = !licensed && (edit ? Boolean(I?.licensePending) : licValid && !checking && !nameBad && (autoOk || review));
+  const licWait = !licensed && (edit ? Boolean(I?.licensePending) : licValid && !nameBad && !skip);
   const [prices, setPrices] = useState<Record<string, string>>({});
   const needsLic = (s: (typeof SERVICES)[number]) => licenseNeeded(s, Number(prices[s.id] ?? I?.services[s.id] ?? 0));
   const [figure, setFigure] = useState<string | null>(I?.figure ?? null);
@@ -135,7 +140,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
   const langItems = (v: string) => (edit && I?.languageList && v.trim() === (I.languages ?? '').trim() ? I.languageList : v.trim().slice(0, 120).split(',').map((x) => x.trim()).filter(Boolean));
   function openPreview() {
     const f = new FormData(formRef.current ?? undefined); const v = (k: string) => String(f.get(k) ?? '');
-    const own = f.getAll('custom_name').map(String).map((n, i) => ({ id: `own-${i}`, name: n.trim(), price: Number(f.getAll('custom_price')[i]) || null, per: '', own: true })).filter((x) => x.name.length >= 3 && (licensed || (x.price ?? 0) < 1000));
+    const own = f.getAll('custom_name').map(String).map((n, i) => ({ id: `own-${i}`, name: n.trim(), price: Number(f.getAll('custom_price')[i]) || null, per: '', own: true })).filter((x) => x.name.length >= 3 && (licensed || !ownNeedsLicense(x)));
     // The three jobs at the top of the page: those with the pro's own price first, others with no number (the usual price of
     // the area is never shown to clients as the pro's). A job that waits for the license is not there yet.
     const jobs = SERVICES.filter((x) => x.trade === trade && f.get(`svc_${x.id}`) && (licensed || !needsLic(x)))
@@ -160,6 +165,8 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
     const m: string[] = [];
     if ((f.querySelector<HTMLInputElement>('input[name=name]')?.value.trim().length ?? 0) < 3) m.push('Your name (at least 3 letters)');
     if (f.querySelector('.sv-row.lic input[type=checkbox]:checked, .cs-row.lic')) m.push(trade === 'handyman' ? 'Jobs marked red need a CSLB license: untick them or lower the price' : 'Jobs marked red need a CSLB license: untick them, lower the price, or add your license number');
+    // an own job that cannot be saved as it is: its name is too short, or stands in the list already (said under the job too)
+    for (const e of new Set([...f.querySelectorAll<HTMLElement>('.cs-row[data-bad]')].map((x) => x.dataset.bad!))) m.push(e);
     const week = weekOf(new FormData(f)); if (!week) m.push(HOURS_WRONG); else if (!Object.keys(week).length) m.push(NO_DAY);
     const val = (sel: string) => [...f.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(sel)].map((x) => x.value).join(' ');
     if (badText(val('input[name=name], input[name=business_name], textarea[name=bio], textarea[name=experience], input[name=skills], input[name=custom_trade], input[name=custom_name], .cs-cat-h input'))) m.push('Please remove rude or offensive words. Clients see this text.');
@@ -235,15 +242,16 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
           </div>
           {!invite && !edit && trade !== 'handyman' && <label className="f"><span>{tt('CSLB license number')}{TRADES[trade].license ? ` (${TRADES[trade].license})` : ''} <span className="mu xs">· {tt('optional')}</span></span><span className="fieldwrap"><input className="inp" name="license" defaultValue={licText} onInput={(e) => setLicText((e.target as HTMLInputElement).value)} inputMode="numeric" placeholder="1234567" /><ClearBtn /></span>
             {checking && <span className="cslb-mark grey"><i className="spin" aria-hidden /> {tt('Checking the number in the CSLB list…')}</span>}
-            {!checking && licValid && licAuto && licAuto.result !== 'no_list' && <CslbMark a={licAuto} proName={name} />}
-            {!checking && licValid && autoOk && <><input type="hidden" name="license_review" value="1" /><span className="xs">{tt('The admin will only compare the name on the license with your ID.')}</span></>}
-            {!checking && licValid && !autoOk && !nameBad && <span className="lic-review">
-              <b className="sm">{tt('We could not confirm this number automatically.')}</b>
+            {licValid && found && found.result !== 'no_list' && <CslbMark a={found} proName={name} />}
+            {licValid && autoOk && <span className="xs">{tt('The admin will only compare the name on the license with your ID.')}</span>}
+            {licValid && !autoOk && !nameBad && (!checking || skip) && <span className="lic-review">
+              {!checking && <b className="sm">{tt('We could not confirm this number automatically.')}</b>}
+              {skip && <input type="hidden" name="license_skip" value="1" />}
               <label className="chk"><input type="checkbox" name="license_review" value="1" checked={review} onChange={(e) => setReview(e.target.checked)} /> {tt('Send it to the NovaFides admin for a manual check')}</label>
               <span className="xs mu">{tt(review ? 'Until the admin approves it, jobs under $1,000 work right away; bigger jobs and jobs with a permit can be added now and are shown to clients after the approval.' : 'The number will not be saved: you take only jobs under $1,000 without a permit.')}</span>
             </span>}
             {licText && !licValid && <span className="err xs">{tt('A CSLB license number has 5 to 8 digits.')}</span>}
-            <span className="mu xs">{tt(licValid && (autoOk || review) ? 'Your page is public right away, marked “License not checked yet”. We check this number with CSLB: the name on the license must match your ID. Until then, and if the number is wrong, you take only jobs under $1,000 without a permit.' : 'No license? You can still join: you take jobs under $1,000 with materials, without a permit. Jobs that need a license are marked red below.')}</span></label>}
+            <span className="mu xs">{tt(licWait ? 'Your page is public right away, marked “License not checked yet”. We check this number with CSLB: the name on the license must match your ID. Until then, and if the number is wrong, you take only jobs under $1,000 without a permit.' : 'No license? You can still join: you take jobs under $1,000 with materials, without a permit. Jobs that need a license are marked red below.')}</span></label>}
           <label className="f">{tt("Years of experience")}<span className="fieldwrap"><input className="inp" name="years" type="number" min={0} max={60} defaultValue={(I?.years ?? prefill?.years) || ''} inputMode="numeric" placeholder=" " /><ClearBtn /></span></label>
           <label className="f">{tt("Languages")}<span className="fieldwrap"><input className="inp" name="languages" defaultValue={I?.languages} maxLength={120} placeholder="English, Spanish" /><ClearBtn /></span><FieldNote err={textErr.languages} /></label>
         </div>
@@ -288,7 +296,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
       </div>}
 
 
-      <div className="card formcard" data-step={tt('Services and your prices')} data-counts="input[name^=svc_], input[name=custom_name]" style={{ scrollMarginTop: 150 }}>
+      <div className="card formcard" id="services" data-step={tt('Services and your prices')} data-counts="input[name^=svc_], input[name=custom_name]" style={{ scrollMarginTop: 150 }}>
         <h2 className="h3" style={{ margin: 0 }}>{tt("Services and your prices")}</h2>
         {trade !== 'other' && <span className="mu xs">{tt('Leave it empty and clients see “Price on request”. With a price you also appear in “Lowest price”.')} {tt('“Avg” is the usual Bay Area price: a hint for you, never shown as your price. “Recommended” is 5% under it, for new pros until they have reviews.')}</span>}
         {licWait && <div className="note xs lic-note wait">⏳ {tt('Your license is being checked. Jobs marked “waiting” are saved now and shown to clients after the admin approves your license.')}</div>}

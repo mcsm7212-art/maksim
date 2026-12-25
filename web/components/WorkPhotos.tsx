@@ -74,7 +74,7 @@ export default function WorkPhotos({ photos, askSlug, licensed = true, ownPrices
                 ? <span className="wph"><Icon name={p.url === 'demo:electrical' ? 'bolt' : p.url === 'demo:handyman' ? 'tool' : 'drop'} size={28} /><small>{t('Sample photo')}</small></span>
                 : <img src={thumbOf(p.url)} alt={label || t('Work photo {n} of {m}', { n: k + 1, m: real.length })} loading="lazy"
                     onError={(e) => { if (e.currentTarget.src !== p.url) e.currentTarget.src = p.url; }} />}
-              {p.price != null && <em className="work-price">{usd(p.price)}</em>}
+              {p.price ? <em className="work-price">{usd(p.price)}</em> : null}
               {label && <span>{label}</span>}
             </button>
           );

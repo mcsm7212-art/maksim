@@ -22,7 +22,10 @@ const PATTERNS: [RegExp, string][] = [
   // How long a visit takes (0104).
   [new RegExp(`^The job with (.+) takes ${L} by your quote, but your next visit starts at ${S}\\. Move one of the two visits\\.$`), 'The job with {a} takes {b} by your quote, but your next visit starts at {c}. Move one of the two visits.'],
   [new RegExp(`^The job with (.+) takes ${L} by the quote of (.+), but their next visit starts at ${S}\\. Move one of the two visits\\.$`), 'The job with {a} takes {b} by the quote of {c}, but their next visit starts at {d}. Move one of the two visits.'],
+  [new RegExp(`^The job with (.+) takes ${L} by your quote, but your calendar is taken from ${S}\\. Check that both fit\\.$`), 'The job with {a} takes {b} by your quote, but your calendar is taken from {c}. Check that both fit.'],
+  [new RegExp(`^The job with (.+) takes ${L} by the quote of (.+), but their calendar is taken from ${S}\\. Check that both fit\\.$`), 'The job with {a} takes {b} by the quote of {c}, but their calendar is taken from {d}. Check that both fit.'],
   [new RegExp(`^(.+): your visit on ${S} will take about ${L}\\.$`), '{a}: your visit on {b} will take about {c}.'],
+  [new RegExp(`^(.+): the visit with (.+) on ${S} will take about ${L}\\. Your own calendar is taken from ${S}\\.$`), '{a}: the visit with {b} on {c} will take about {d}. Your own calendar is taken from {e}.'],
   [new RegExp(`^(.+): the visit with (.+) on ${S} will take about ${L}\\.$`), '{a}: the visit with {b} on {c} will take about {d}.'],
   // The big check (0102, 0103): who and when in every note; a stopped page and its visits, reports with their answer, photos of a
   // client's home, bills above the agreed price. They stand first: some of the older patterns below are broader.

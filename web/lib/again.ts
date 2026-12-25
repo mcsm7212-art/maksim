@@ -10,6 +10,8 @@ export const AGAIN: Record<string, string> = {
   like: 'You are signed in. Press “Like” once more.',
   comment: 'You are signed in. Send your comment once more.',
   friend: 'You are signed in. Press “Add as a friend” once more.',
+  helpful: 'You are signed in. Press “Helpful” once more.',
+  hide: 'You are signed in. Press “Hide” once more.',
 };
 /** The sign-in page that brings the person back to `path` and reminds them of what they pressed. */
 export function signInAgain(path: string, what: keyof typeof AGAIN & string): string {

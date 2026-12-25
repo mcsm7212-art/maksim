@@ -31,7 +31,6 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
   if (!c) notFound();
   if (c.is_pro) { const { data: p } = await sb.from('pros').select('slug').eq('id', id).maybeSingle(); if (p?.slug) redirect(`/${p.slug}`); }
   const mine = me?.id === id, name = shownName(c.name, tr);
-  if (mine) await sb.rpc('mark_notes_read', { p_link: `/client/${id}` }); // "… confirmed your project" leads here: opened, it is read
   const Gone = ({ id: pid }: { id: string }) => <div><ConfirmStep act={deleteProject} fields={{ id: pid }} label={tr('Delete')} ask={tr('Delete this project?')} note={tr('Its photos go too. This cannot be undone.')} yes={tr('Yes, delete')} className="linkbtn xs" /></div>;
   const list = (status?: string) => listProjects({ clientId: id, status, limit: 30, own: mine });
   const [projects, pending, declined, qs, block] = await Promise.all([
@@ -40,6 +39,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
     me && !mine ? sb.from('user_blocks').select('blocked_id').eq('user_id', me.id).eq('blocked_id', id).maybeSingle().then((r) => read(r)) : null,
   ]);
   const known = declined.length ? await knownPros(id) : [];
+  if (mine) await sb.rpc('mark_notes_read', { p_link: `/client/${id}` }); // "… confirmed your project" leads here: read, now that the projects have come
   return (
     <section className="sec pad soc"><div className="in" style={{ maxWidth: 720 }}>
       <div className="eyebrow">{tr('NovaFides member')}</div>
