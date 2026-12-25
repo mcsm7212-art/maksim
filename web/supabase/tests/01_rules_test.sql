@@ -8855,4 +8855,72 @@ select pg_temp.ok(exists (select 1 from public.notifications where user_id = pg_
 select pg_temp.act(pg_temp.pG(6)::text); select pg_temp.refused($q$insert into public.conversations (client_id, company_id) values (pg_temp.pG(6), pg_temp.pG(91))$q$, 'too many new chats today%');
 reset role; delete from public.conversations c where c.client_id = pg_temp.pG(6) and c.pro_id is not null;
 
+-- 0107: a team's small things, and the name of the job in a review
+reset role;
+create function pg_temp.pH(n int) returns uuid language sql immutable as $$ select ('0a700000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.bH(n int) returns uuid language sql immutable as $$ select ('0a710000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.lastH(n int) returns text language sql stable security definer as $$ select body || ' | ' || link from public.notifications where user_id = pg_temp.pH(n) order by created_at desc, ctid desc limit 1 $$;
+grant execute on function pg_temp.pH(int), pg_temp.bH(int), pg_temp.lastH(int) to authenticated, anon;
+insert into auth.users (id, email, raw_user_meta_data) select pg_temp.pH(i), 'f107-' || i || '@x.io', jsonb_build_object('role', 'client', 'full_name', n)
+  from (values (1, 'Ken Testov'), (2, 'Olga Office'), (3, 'Mila Manager'), (4, 'Tim Tech'), (5, 'Nora New'), (6, 'Gus Gone'), (7, 'Solo Pro')) x(i, n);
+set session_replication_role = replica;
+update public.profiles set role = 'pro' where id in (pg_temp.pH(2), pg_temp.pH(4), pg_temp.pH(6), pg_temp.pH(7));
+insert into public.companies (id, slug, name, trade, owner_id, status, license_no) values (pg_temp.pH(90), 'f107-co', 'Small Things Plumbing', 'plumbing', pg_temp.pH(2), 'verified', '1099490');
+insert into public.pros (id, slug, display_name, trade, status, license_no, license_status, accepting, area, company_id) values
+ (pg_temp.pH(2), 'f107-olga', 'Olga Office', 'plumbing', 'verified', null, 'none', true, 'San Mateo', null),
+ (pg_temp.pH(4), 'f107-tim', 'Tim Tech', 'plumbing', 'verified', null, 'none', true, 'San Mateo', pg_temp.pH(90)),
+ (pg_temp.pH(6), 'f107-gus', 'Gus Gone', 'plumbing', 'verified', null, 'none', true, 'San Mateo', pg_temp.pH(90)),
+ (pg_temp.pH(7), 'f107-solo', 'Solo Pro', 'plumbing', 'verified', null, 'none', true, 'San Mateo', null);
+insert into public.company_members (company_id, profile_id, role) values (pg_temp.pH(90), pg_temp.pH(2), 'owner'), (pg_temp.pH(90), pg_temp.pH(3), 'manager'),
+ (pg_temp.pH(90), pg_temp.pH(4), 'technician'), (pg_temp.pH(90), pg_temp.pH(6), 'technician') on conflict do nothing;
+insert into public.pro_photos (id, pro_id, url, kind, title, public) values (pg_temp.pH(70), pg_temp.pH(7), 'https://x/70.jpg', 'portfolio', 'Copper pipes in a crawl space', true);
+insert into public.bookings (id, client_id, company_id, pro_id, chosen_by, status, starts_at, address, service_id, own_job, ref_photo_id) values
+ (pg_temp.bH(1), pg_temp.pH(1), pg_temp.pH(90), pg_temp.pH(6), 'office', 'confirmed', now() + interval '3 days', '9 Test St, San Mateo, CA 94401', 'faucet-replacement', null, null),
+ (pg_temp.bH(2), pg_temp.pH(1), null, pg_temp.pH(7), 'client', 'done', now() - interval '5 days', '9 Test St, San Mateo, CA 94401', null, 'Rain barrel hookup', null),
+ (pg_temp.bH(3), pg_temp.pH(1), null, pg_temp.pH(7), 'client', 'done', now() - interval '6 days', '9 Test St, San Mateo, CA 94401', null, null, pg_temp.pH(70)),
+ (pg_temp.bH(4), pg_temp.pH(1), null, pg_temp.pH(7), 'client', 'done', now() - interval '7 days', '9 Test St, San Mateo, CA 94401', 'faucet-replacement', null, null),
+ (pg_temp.bH(5), pg_temp.pH(1), null, pg_temp.pH(7), 'client', 'done', now() - interval '8 days', '9 Test St, San Mateo, CA 94401', null, null, null);
+insert into public.quotes (id, conversation_id, booking_id, pro_id, client_id, title, lines, total, version, status, valid_until)
+ values (pg_temp.bH(50), gen_random_uuid(), pg_temp.bH(5), pg_temp.pH(7), pg_temp.pH(1), 'Repair behind the wall of the bedroom', '[]', 200, 1, 'accepted', current_date + 9);
+update public.bookings set quote_id = pg_temp.bH(50) where id = pg_temp.bH(5);
+insert into public.reviews (id, booking_id, client_id, pro_id, author_name, service_id, overall, body, publish_at) select pg_temp.bH(20 + n), pg_temp.bH(n), pg_temp.pH(1), pg_temp.pH(7), 'Ken T.',
+  case when n = 4 then 'faucet-replacement' end, 5, 'Good work', now() - interval '1 day' from generate_series(2, 5) n;
+insert into public.company_invites (code, company_id, role, email, expires_at) values ('h-mgr-tim', pg_temp.pH(90), 'manager', 'f107-4@x.io', now() + interval '9 days'),
+ ('h-mgr-nora', pg_temp.pH(90), 'manager', 'f107-5@x.io', now() + interval '9 days'), ('h-tech-tim', pg_temp.pH(90), 'technician', null, now() + interval '9 days');
+set session_replication_role = origin;
+-- 1. who leaves, and what the office reads
+select pg_temp.act(pg_temp.pH(3)::text); select public.company_remove_member(pg_temp.pH(90), pg_temp.pH(3));
+select pg_temp.ok(pg_temp.lastH(2) = 'Mila Manager left the Small Things Plumbing team. | /business/team', 'a manager without visits left: nothing is said about visits (0107)');
+select pg_temp.act(pg_temp.pH(6)::text); select public.company_remove_member(pg_temp.pH(90), pg_temp.pH(6));
+select pg_temp.ok(pg_temp.lastH(2) = 'Gus Gone left the Small Things Plumbing team. Their open visits are back in Open jobs to reassign. | /business#jobs', 'a technician with a visit left: the office hears of the visits');
+-- 2. a technician becomes a manager by the owner's link; the pro page and the visits stay
+select pg_temp.act(pg_temp.pH(4)::text);
+select pg_temp.ok((public.invite_status('h-tech-tim')->>'state') = 'member', 'a technician link for a technician of the team: on the team already');
+select pg_temp.ok((public.invite_status('h-mgr-tim')->>'state') = 'valid', 'a manager link for a technician of the team works');
+select public.accept_invite('h-mgr-tim');
+select pg_temp.ok((public.invite_status('h-mgr-tim')->>'state') = 'waiting' and public.my_waiting_office() = 'Small Things Plumbing', 'it waits for the owner, and the person is told so without the link');
+select pg_temp.act(pg_temp.pH(2)::text); select public.answer_manager('h-mgr-tim', true);
+reset role;
+select pg_temp.ok((select string_agg(role, ',') from public.company_members where profile_id = pg_temp.pH(4)) = 'manager' and (select company_id from public.pros where id = pg_temp.pH(4)) = pg_temp.pH(90), 'they are a manager now, their pro page is on the team still');
+select pg_temp.act(pg_temp.pH(4)::text);
+select pg_temp.ok((public.invite_status('h-mgr-tim')->>'state') = 'member' and public.my_waiting_office() is null, 'nothing waits any more');
+-- 3. the owner says no: the person reads that
+select pg_temp.act(pg_temp.pH(5)::text); select public.accept_invite('h-mgr-nora');
+select pg_temp.act(pg_temp.pH(2)::text); select public.answer_manager('h-mgr-nora', false);
+select pg_temp.act(pg_temp.pH(5)::text);
+select pg_temp.ok((public.invite_status('h-mgr-nora')->>'state') = 'declined' and public.my_waiting_office() is null, 'a declined manager reads that the owner declined');
+select pg_temp.refused($q$select public.accept_invite('h-mgr-nora')$q$, 'invite declined%');
+select pg_temp.act(pg_temp.pH(1)::text);
+select pg_temp.ok((public.invite_status('h-mgr-nora')->>'state') = 'used', 'anybody else reads only that it was used');
+select pg_temp.act(null); select pg_temp.refused($q$select public.my_waiting_office()$q$, 'permission denied%');
+-- 4. a manager without a pro page whom the owner removes
+reset role; insert into public.company_members (company_id, profile_id, role) values (pg_temp.pH(90), pg_temp.pH(3), 'manager');
+select pg_temp.act(pg_temp.pH(2)::text); select public.company_remove_member(pg_temp.pH(90), pg_temp.pH(3));
+select pg_temp.ok(pg_temp.lastH(3) = 'You are no longer on the Small Things Plumbing team. Company jobs and office chats are closed to you. | /account', 'nothing about a profile and reviews they do not have');
+-- 5. the job of a review
+select pg_temp.act(null);
+select pg_temp.ok((select string_agg(coalesce(r.review_job, '-'), ';' order by r.id) from public.reviews r where r.pro_id = pg_temp.pH(7)) = 'Rain barrel hookup;Copper pipes in a crawl space;-;-',
+  'a visitor reads the own job and the photo''s title, never the title of a quote');
+reset role;
+
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

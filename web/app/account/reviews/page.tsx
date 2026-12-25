@@ -1,9 +1,8 @@
 import { getLang, getT, titled } from '@/lib/i18n';
-import { svcName } from '@/lib/i18n-core';
+import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
-import { serviceById } from '@/lib/catalog';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
@@ -23,7 +22,7 @@ export default async function MyReviews() {
   if (!me.pro) redirect('/account');
   const sb = await supabaseServer();
   const { data: outside } = await sb.from('outside_reviews').select('id, author_name, rating, job, body, job_year').eq('pro_id', me.id).order('created_at', { ascending: false });
-  const { data: reviews } = await sb.from('reviews').select('*, review_replies(body, created_at)').eq('pro_id', me.id).order('created_at', { ascending: false });
+  const { data: reviews } = await sb.from('reviews').select(`*, booking:bookings(${JOB_NAME_COLS}), review_replies(body, created_at)`).eq('pro_id', me.id).order('created_at', { ascending: false });
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/account">{tr("My account")}</Link> {tr("· Reviews")}</div><h1>{tr("Reviews about you")}</h1>
@@ -49,7 +48,7 @@ export default async function MyReviews() {
           return (
             <div key={r.id} id={`r-${r.id}`} className="card formcard" style={{ scrollMarginTop: 90 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><b>{r.author_name}</b><Stars n={avg} label={tr('{n} of 5 stars', { n: starText(avg) })} /></div>
-              <div className="mu xs">{svcName(serviceById(r.service_id ?? ''), lang) || tr('Service')} · {dateLabel(r.created_at, lang)}{skills.length > 0 && ` · ${skills.map(([k, v]) => `${tr(SKILL_NAMES[k])} ${v}`).join(', ')}`}{r.updated_once && ` · ${tr('updated after the problem was solved')}`}{r.hidden && ` · ${tr('hidden by moderator')}`}</div>
+              <div className="mu xs">{jobName(r.booking ?? r, lang, tr('Service'))} · {dateLabel(r.created_at, lang)}{skills.length > 0 && ` · ${skills.map(([k, v]) => `${tr(SKILL_NAMES[k])} ${v}`).join(', ')}`}{r.updated_once && ` · ${tr('updated after the problem was solved')}`}{r.hidden && ` · ${tr('hidden by moderator')}`}</div>
               {Number(r.weight ?? 1) < 1 && <div className="rv-why">{tr('Counts {p}% in your rating', { p: Math.round(Number(r.weight) * 100) })}{r.weight_reason === 'resolved' ? ` — ${tr('the problem was resolved with you')}` : ` — ${tr('this author rates very differently from other clients; a moderator checks it')}`}</div>}
               {Number(r.helpful_count ?? 0) > 0 && <div className="mu xs">👍 {tr('{n} found this helpful', { n: r.helpful_count })}</div>}
               {r.body && <div>{r.body}</div>}

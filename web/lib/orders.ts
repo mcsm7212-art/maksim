@@ -92,9 +92,9 @@ export function jobStepError(m: string): string {
 }
 
 /** Why the length of a visit was not saved (0104). The next visit's start comes as the database writes it (pacific_stamp). */
-export function lengthError(m: string): { text: string; at?: string } {
+export function lengthError(m: string, office = false): { text: string; at?: string } {
   const next = m.match(/next visit starts at (\d{4}-\d{2}-\d{2} \d{2}:\d{2})/);
-  if (next) return { text: 'Not saved: your next visit starts at {time}. Pick a shorter time, or move one of the two visits.', at: next[1] };
+  if (next) return { text: office ? 'Not saved: the next visit of this technician starts at {time}. Pick a shorter time, or move one of the two visits.' : 'Not saved: your next visit starts at {time}. Pick a shorter time, or move one of the two visits.', at: next[1] };
   if (/pick how long/i.test(m)) return { text: 'Choose how long the visit takes.' };
   if (/not allowed/i.test(m)) return { text: 'This visit is no longer yours to change. Reload the page to see it as it is now.' };
   return { text: jobStepError(m) };

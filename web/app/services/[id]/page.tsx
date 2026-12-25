@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import LineCard, { linesFor } from '@/components/LineCard';
 import { mayTake } from '@/components/ProCard';
 import { serviceById, SERVICES, TRADES, usd } from '@/lib/catalog';
-import { askJob, canAsk } from '@/lib/ask-who';
+import { askReaches } from '@/lib/ask-reach';
 import { listPros } from '@/lib/data';
 import { getLang } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
@@ -39,7 +39,7 @@ export default async function ServicePage({ params }: Props) {
   // After them those who do it by a trade or a job in their own words, as in the search.
   const own = lines.length < 6 ? (await ownPros('', [s], s)).filter((x) => saves.get(x.p.id) !== 'hidden') : [], ownLines = own.length ? (await linesFor(own.map((x) => x.p), loc.pt))().slice(0, 6 - lines.length) : [];
   // Nobody does it yet: "Describe your job" (/ask) is offered only when somebody of the trade would get it there.
-  const reaches = !lines.length && !ownLines.length && (await listPros({ trade: s.trade })).some((p) => canAsk(p, askJob(s.name, s.trade)) && saves.get(p.id) !== 'hidden');
+  const reaches = !lines.length && !ownLines.length && await askReaches(svcName(s, lang), s.trade, await listPros({ trade: s.trade }));
   const related = SERVICES.filter((x) => x.group === s.group && x.trade === s.trade && x.id !== s.id).slice(0, 8);
   // The site publishes the page; the work is done by independent pros, so NovaFides is the publisher, not the provider.
   // Offers are listed only when real pros on the page take this job, priced from their own prices (never the usual Bay
@@ -76,7 +76,7 @@ export default async function ServicePage({ params }: Props) {
         {ownLines.map((l) => <LineCard key={l.key} line={l} say={own.filter((x) => l.team.some((c) => c.p.id === x.p.id)).flatMap((x) => ownSay(x, Boolean(l.co))).slice(0, 1)} />)}
         {!lines.length && !ownLines.length && <div className="card empty">{able.length ? <>{tr('No pros to show: you hid the ones who fit this search.')} <Link href="/my-pros">{tr('My pros')} →</Link></>
           : <>{tr('No pros on the site take this job yet.')} 
-            <span className="chips" style={{ justifyContent: 'center', marginTop: 10 }}><Link className="chip" href={`/search?svc=${s.id}#alert`}>🔔 {tr('Tell me when a new pro joins here')}</Link>{reaches && <Link className="chip" href={`/ask?trade=${s.trade}&q=${encodeURIComponent(s.name)}`}>{tr('Describe your job')}</Link>}</span></>}</div>}
+            <span className="chips" style={{ justifyContent: 'center', marginTop: 10 }}><Link className="chip" href={`/search?svc=${s.id}#alert`}>🔔 {tr('Tell me when a new pro joins here')}</Link>{reaches && <Link className="chip" href={`/ask?trade=${s.trade}&q=${encodeURIComponent(svcName(s, lang))}`}>{tr('Describe your job')}</Link>}</span></>}</div>}
       </div>
       {lines.length + ownLines.length > 0 && <p><Link href={`/search?svc=${s.id}`}>{tr('See all pros for this job')} →</Link></p>}
 

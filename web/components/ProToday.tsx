@@ -8,6 +8,7 @@ import { serviceById } from '@/lib/catalog';
 import { FORMS, nForm, svcName, type Lang, type T } from '@/lib/i18n-core';
 import { HIDDEN_AMOUNT, usd, usdShort } from '@/lib/money';
 import { namedPrice, ownUnit, priceKind, stepAsk } from '@/lib/order-price';
+import { lateWords } from '@/lib/invoices';
 import { inviteEnd, invitePlace, myInvites, type InviteWith } from '@/lib/job-invites';
 import { jobWords } from '@/lib/job-name';
 import { ownTitle, proReady, proToday, type KeptJob, type TodayJob } from '@/lib/pro-today';
@@ -124,7 +125,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
     // what the reminders did so far, so the pro decides whether to remind now (on the invoice's page)
     { id: 'overdue', lines: d.overdue.map((v) => ({ key: v.id, href: `/invoice/${v.id}#reminders`, kind: tr('Invoice'), hot: true,
       text: <>{tr('Invoice')} {v.number} · {amt(v.total)}{first(v.client) && ` · ${first(v.client)}`}</>,
-      note: `${nForm(v.late, lang, FORMS.late)} · ${v.auto_remind === false ? `🔕 ${tr('reminders off')}` : v.reminders ? nForm(v.reminders, lang, FORMS.reminders) : tr('no reminder sent yet')}` })) },
+      note: `${lateWords(v, v.late, lang)} · ${v.auto_remind === false ? `🔕 ${tr('reminders off')}` : v.reminders ? nForm(v.reminders, lang, FORMS.reminders) : tr('no reminder sent yet')}` })) },
     { id: 'claimed', lines: d.claimed.map((v) => ({ key: v.id, href: `/invoice/${v.id}`, kind: tr('Invoice'), hot: true,
       text: <>{tr('Invoice')} {v.number} · {amt(v.total)}: {tr('the client says it is paid')}</>, note: tr('Check and mark it paid') })) },
     { id: 'invoice', more: ['/orders', 'All requests'], lines: d.toInvoice.map((b: any) => ({ key: b.id, href: `/orders/${b.id}#invoice`, kind: tr('To invoice'),

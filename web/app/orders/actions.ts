@@ -271,7 +271,7 @@ export async function setVisitHours(_p: S, f: FormData): Promise<S> {
   const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`); const hrs = Number(str(f, 'hrs', 4));
   if (!lengthOk(hrs)) return { error: 'Choose how long the visit takes.' };
   const { error } = await sb.rpc('set_visit_hours', { b_id: id, hrs });
-  if (error) { const why = lengthError(error.message); return { error: why.at ? (await getT())(why.text, { time: stampText(why.at, await getLang()) }) : why.text }; }
+  if (error) { const why = lengthError(error.message, Boolean(str(f, 'office'))); return { error: why.at ? (await getT())(why.text, { time: stampText(why.at, await getLang()) }) : why.text }; }
   revalidatePath(`/orders/${id}`); revalidatePath('/pro'); revalidatePath('/business'); revalidatePath('/business/board'); revalidatePath('/account/calendar');
   return { ok: 'Saved. The calendar keeps this time.' };
 }

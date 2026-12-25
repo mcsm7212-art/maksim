@@ -215,7 +215,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ e
             <label className="f">{tr('The email the manager signs in with')}<input className="inp" name="email" type="email" required maxLength={120} placeholder="office@example.com" autoComplete="off" /></label>
             <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Create the manager invite')}</button>
             <span className="mu xs">{tr('Then send the link yourself: the site does not send it for you. The link works only for this email. The manager does not need a pro profile. After they accept, you approve them here, and only then the office opens to them.')}</span>
-            {techCount > 0 && <span className="mu xs">{tr('A technician of your team cannot become a manager by this link: remove them from the team first.')}</span>}
+            {techCount > 0 && <span className="mu xs">{tr('A technician of your team can become a manager by this link too: their pro page and their visits stay with them.')}</span>}
           </ActionForm>
         </details>}
       </div>

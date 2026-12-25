@@ -119,10 +119,12 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   // (a job of another trade that nobody priced is left out: the office's booking form lists the company's own trade)
   const onAsk = jobs.filter((j) => !j.best && j.trade === c.trade).sort((a, b) => a.name.localeCompare(b.name, lang));
   // The latest reviews of the team's work, each with the technician it is about (bad ones too: nothing is filtered).
-  const reviews = team.flatMap((p) => p.reviews.map((r) => ({ ...r, pro: p }))).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
-  // Which office wrote a reply: the lists of pros do not ask for it (lib/data.ts), so this page asks for the few it shows.
-  const answered = reviews.filter((r) => r.reply).map((r) => r.id);
-  const fromOffice = new Map(sb && answered.length ? ((await sb.from('review_replies').select('review_id, office_name').in('review_id', answered)).data ?? []).map((x) => [x.review_id as string, x.office_name as string | null]) : []);
+  const latest = team.flatMap((p) => p.reviews.map((r) => ({ ...r, pro: p }))).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
+  // Which office wrote a reply, and a job named in the pro's own words: the lists of pros do not ask for them
+  // (lib/data.ts), so this page asks for the few reviews it shows.
+  const extra: any[] = sb && latest.length ? (await sb.from('reviews').select('id, review_job, review_replies(office_name)').in('id', latest.map((r) => r.id))).data ?? [] : [];
+  const fromOffice = new Map(extra.map((x) => [x.id as string, (Array.isArray(x.review_replies) ? x.review_replies[0] : x.review_replies)?.office_name as string | null | undefined]));
+  const reviews = latest.map((r) => ({ ...r, service: (extra.find((x) => x.id === r.id)?.review_job as string | null) ?? r.service }));
   const solo = team.length === 1 ? team[0] : null;
   /** The office's request form, with the job already chosen in it. */
   const office = (id?: string) => `/book?company=${c.slug}${id ? `&svc=${id}` : ''}`;

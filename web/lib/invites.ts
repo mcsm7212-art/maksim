@@ -1,6 +1,6 @@
 /** What invite_status() says about a team invite link, for the person who opened it. */
 export type InviteStatus = {
-  state: 'missing' | 'expired' | 'used' | 'member' | 'waiting' | 'other_email' | 'other_office' | 'unchecked' | 'valid';
+  state: 'missing' | 'expired' | 'used' | 'declined' | 'member' | 'waiting' | 'other_email' | 'other_office' | 'unchecked' | 'valid';
   company?: string;
   role?: 'technician' | 'manager';
   my_role?: 'owner' | 'manager' | 'technician' | null;
@@ -14,8 +14,9 @@ export const INVITE_PROBLEM: Record<string, string> = {
   missing: 'This invite link does not exist. Check that the whole link was copied, or ask the office for a new one.',
   expired: 'This invite link has expired: links work for 14 days. Ask {company} for a new one.',
   used: 'This invite link was already used: each link works once. Ask {company} for a new one.',
-  // a manager invite: the database says "used" also to the person whom the owner declined
+  // a manager invite: before signing in, and for anybody but the person whom the owner declined
   used_manager: 'This invite was already used, or the owner of {company} declined it. Ask the owner for a new one.',
+  declined: 'The owner of {company} declined this manager invite. If you think it is a mistake, ask the owner for a new one.',
   other_email: 'This manager invite was made for another email address. Sign in with the email the owner of {company} invited, or ask the owner for a new invite.',
   member: 'You are already on the {company} team.',
   other_office: 'You are the owner or a manager of another company on NovaFides. One account works in one company office, so this link cannot be used with this account.',

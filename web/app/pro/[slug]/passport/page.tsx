@@ -74,7 +74,7 @@ export default async function PassportPage({ params, searchParams }: { params: P
             : <div className="card empty">{tr(!pp.reviews ? 'No reviews yet.' : showStars(pro) ? 'Clients have not rated single skills yet.' : 'Marks for single skills show from 3 reviews that count.')}</div>}
         </>}
 
-      {pp && pp.outside > 0 && <p className="sm">📎 {nForm(pp.outside, lang, FORMS.outsideRev)} <Link className="noprint" href={`/pro/${pro.slug}#outside`}>{tr('Read')} →</Link></p>}
+      {pp && pp.outside > 0 && <p className="sm">📎 {nForm(pp.outside, lang, FORMS.outsideRev)} <Link className="noprint" href={`/pro/${pro.slug}#outside`}>{`${tr('Read')}\u00a0→`}</Link></p>}
 
       <p className="mu xs">{showJobs && tr('Summary made on {date}: {jobs}, {reviews}.', { date: dateLabel(new Date().toISOString(), lang), jobs: nForm(pp.jobs, lang, FORMS.doneJobs), reviews: nForm(pp.reviews, lang, FORMS.reviewsN) })} {tr('Checked facts')}: {[pro.license && tr('CSLB license'), pro.verified.id && tr('Identity'), pro.verified.insured && tr('Insurance')].filter(Boolean).join(', ') || tr('none yet')}. · novafides.pro/{pro.slug}</p>
       <div className="chips noprint" style={{ marginTop: 14 }}>

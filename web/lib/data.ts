@@ -40,7 +40,7 @@ const teamScore = (c: Company, team: Pro[]): Company => Object.assign(c, sumScor
 const PRO_SELECT = `*, company:companies(*), pro_photos(id, url, caption, kind, created_at, public, title, price, city, done_month, duration, warranty, permit, materials, service_id), pro_services(service_id, price, jobs_count, active), pro_custom_services(id, name, price, category, needs_approval), availability_rules(weekday, start_time, end_time),
   reviews(id, author_name, created_at, service_id, tier, overall, punctuality, workmanship, cleanliness, communication, pricing, body, resolved, weight, weight_reason, helpful_count, publish_at, hidden, review_replies(body, created_at, publish_at))`;
 // The page of one pro also asks which office wrote a reply (the database works it out reply by reply, so the lists do not ask).
-const ONE_PRO = PRO_SELECT.replace('review_replies(body', 'review_replies(office_name, body') as typeof PRO_SELECT;
+const ONE_PRO = PRO_SELECT.replace('review_replies(body', 'review_replies(office_name, body').replace('reviews(id,', 'reviews(id, review_job,') as typeof PRO_SELECT;
 
 /** The area a client sees in a short list of pros (as mapPro): text that claims a license shows only with a license
  *  NovaFides checked (the pro's own, or a checked company's). Select license_status, license_no and
@@ -66,7 +66,7 @@ function mapPro(p: Row, stats?: Row): Pro {
     const rp = (Array.isArray(r.review_replies) ? r.review_replies[0] : r.review_replies) ?? null;
     const reply = rp && (!rp.publish_at || new Date(rp.publish_at).getTime() <= Date.now()) ? rp : null;
     return {
-      id: r.id, who: r.author_name, date: r.created_at, service: serviceById(r.service_id)?.name ?? 'Service', tier: r.tier as Tier,
+      id: r.id, who: r.author_name, date: r.created_at, service: r.review_job ?? serviceById(r.service_id)?.name ?? 'Service', tier: r.tier as Tier,
       scores: { punctuality: r.punctuality, workmanship: r.workmanship, cleanliness: r.cleanliness, communication: r.communication, pricing: r.pricing },
       stars: reviewStars(r), text: r.body ?? '', reply: reply?.body ?? null, replyDate: reply?.created_at ?? null, replyOffice: reply?.office_name ?? null, resolved: r.resolved,
       weight: r.weight != null ? Number(r.weight) : 1, why: r.weight_reason ?? null, helpful: Number(r.helpful_count ?? 0),

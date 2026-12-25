@@ -61,7 +61,7 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
   // An unsent message (text and attached photos) is kept in this browser for this chat and this account: it comes back after
   // opening another page or a reload, and is forgotten once sent (navigation review: chat text was lost on leaving the page).
   // It is written on every change, so leaving the page right after typing keeps the last letters too.
-  const dkey = `nf_msg_${me}_${id}`; const loaded = useRef(false); const sending = useRef<Sent | null>(null);
+  const dkey = `nf_msg_${me}_${id}`; const [loaded, setLoaded] = useState(false); const sending = useRef<Sent | null>(null);
   const msgsNow = useRef(messages); msgsNow.current = messages;
   useEffect(() => {
     let d = readDraft(dkey);
@@ -76,14 +76,14 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
     if (d?.text) setText(d.text);
     else if (prefill) setText(prefill); // "Question about this bill?": the box starts with the invoice number
     if (Array.isArray(d?.photos)) setPhotos(d.photos.filter(okPhoto).slice(0, MAX_PHOTOS).map((u) => ({ url: u, preview: u })));
-    loaded.current = true;
+    setLoaded(true); // together with the text: until it stands in the box nothing is written, or the draft would be gone for a moment
   }, [dkey, prefill]);
   const theirs = useRef(''); // the draft as another tab wrote it: it is saved already
   useEffect(() => {
     const d = { text, photos: photos.map((p) => p.url) };
-    if (!loaded.current || JSON.stringify(d) === theirs.current) return;
+    if (!loaded || JSON.stringify(d) === theirs.current) return;
     theirs.current = ''; saveDraft(dkey, { ...d, ...(sending.current ? { sending: sending.current } : {}) });
-  }, [dkey, text, photos]);
+  }, [loaded, dkey, text, photos]);
   // The same chat in a second tab: while this box holds what the other one held, it goes along with it, so words sent there
   // do not stay here to be sent once more. Words of one's own in this tab stay.
   const boxNow = useRef({ text, photos }); boxNow.current = { text, photos };

@@ -1,8 +1,6 @@
 import { getT, titled } from '@/lib/i18n';
 import Link from 'next/link';
-import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { WAITS } from '@/app/business/WaitsOwner';
 import ActionForm from '@/components/ActionForm';
 import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
@@ -21,8 +19,6 @@ async function accept(_p: { error?: string } | undefined, form: FormData): Promi
   // "On this team already" and "waiting for the owner": the first of two taps did it, so the second ends the same way.
   if (why && why !== 'member' && why !== 'waiting') redirect(`/invite/${code}?error=${encodeURIComponent(why)}`);
   if (st?.role !== 'manager') redirect('/account?joined=team');
-  // /business then says that the owner has not answered yet, instead of "Register your company"
-  (await cookies()).set(WAITS, code, { path: '/', maxAge: 60 * 60 * 24 * 60, sameSite: 'lax', httpOnly: true });
   redirect(st.state === 'member' ? '/business' : '/account?joined=wait');
 }
 
@@ -30,6 +26,7 @@ const ERRORS: Record<string, string> = {
   used: INVITE_PROBLEM.used,
   expired: INVITE_PROBLEM.expired,
   missing: INVITE_PROBLEM.missing,
+  declined: INVITE_PROBLEM.declined,
   other_email: INVITE_PROBLEM.other_email,
   other_office: INVITE_PROBLEM.other_office,
   unchecked: INVITE_PROBLEM.unchecked,
@@ -88,9 +85,6 @@ export default async function Invite({ params, searchParams }: { params: Promise
 
   if (st.state === 'member') {
     const office = st.my_role === 'owner' || st.my_role === 'manager';
-    // A technician who opened a manager's link: nothing to press here, the way goes through the owner.
-    if (!office && st.role === 'manager') return box(tr('You are a technician of {company}', { company }), <>
-      <p className="mu">{tr('This is an office manager invite, and a technician cannot take it. Ask the owner of {company} to remove you from the team first, then open this link again.', { company })}</p>{back}</>);
     return box(office ? tr('This is your own team’s invite link') : tr('You are already on the {company} team', { company }), <>
       <p className="mu">{office
         ? tr('Send it to the person you are inviting: they open it and sign in with their own email. You do not need to open it yourself.')
@@ -104,11 +98,12 @@ export default async function Invite({ params, searchParams }: { params: Promise
   }
   if (st.state === 'waiting') return box(tr('Waiting for the owner of {company}', { company }), <>
     <p className="mu">{tr('You accepted the manager invite. The owner approves it, then the office opens to you. You get a notification.')}</p>{back}</>);
-  if (st.state !== 'valid') return box(tr(st.state === 'expired' ? 'This invite link has expired' : st.state === 'used' ? 'This invite link was already used' : st.state === 'other_email' ? 'This invite is for another email' : st.state === 'other_office' ? 'You are already in another company office' : st.state === 'unchecked' ? 'This company is still being checked' : 'This invite link is not valid'), <>
+  if (st.state !== 'valid') return box(tr(st.state === 'expired' ? 'This invite link has expired' : st.state === 'used' ? 'This invite link was already used' : st.state === 'declined' ? 'This invite was declined' : st.state === 'other_email' ? 'This invite is for another email' : st.state === 'other_office' ? 'You are already in another company office' : st.state === 'unchecked' ? 'This company is still being checked' : 'This invite link is not valid'), <>
     <p className="mu">{tr(INVITE_PROBLEM[st.state === 'used' && st.role === 'manager' ? 'used_manager' : st.state] ?? INVITE_PROBLEM.missing, { company })}</p>{back}</>);
 
   if (st.role === 'manager') return box(tr('Join {company} as an office manager', { company }), <>
     <p className="mu">{tr('Office access: open jobs, the day board, assigning technicians and the office chat. You do not need a pro profile for this.')}</p>
+    {st.my_role === 'technician' && <p className="mu">{tr('You are a technician of {company} now. As a manager you also run its office; your pro page and your visits stay with you.', { company })}</p>}
     <p className="mu">{tr('The owner of {company} confirms you after you accept. Until then the office stays closed.', { company })}</p>
     <ActionForm action={accept}><input type="hidden" name="code" value={code} /><button className="btn">{tr('Accept and send to the owner')}</button></ActionForm>
   </>);

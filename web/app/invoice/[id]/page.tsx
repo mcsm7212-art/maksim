@@ -116,7 +116,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const ask = (label: string, cls: string) => {
     if (conv?.id) return <Link className={cls} href={`/messages/${conv.id}?inv=${i.id}`}>{label}</Link>;
     const [k, slug] = i.company_id ? ['company', i.company?.slug] : ['pro', i.pro?.slug];
-    return slug ? <form action={startChat}><input type="hidden" name={k} value={slug} /><button className={cls}>{label}</button></form> : <Link className={cls} href={`/orders/${i.booking_id}`}>{label}</Link>;
+    return slug ? <form action={startChat}><input type="hidden" name={k} value={slug} /><input type="hidden" name="inv" value={i.id} /><button className={cls}>{label}</button></form> : <Link className={cls} href={`/orders/${i.booking_id}`}>{label}</Link>;
   };
   // What the license rule counts (every bill of the job that is not void, with its tax), to name it when a send was refused.
   const jobLive = (jobInvs ?? []).filter((x: any) => x.status !== 'void'); const jobCents = jobLive.reduce((n: number, x: any) => n + Math.round(Number(x.total) * 100), 0);

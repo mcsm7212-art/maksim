@@ -12,6 +12,7 @@ import { FORMS, makeT, nForm } from '@/lib/i18n-core';
 import { ownChats } from '@/lib/order-count';
 import { allRows } from '@/lib/office';
 import { waitingChats } from '@/lib/pro-today';
+import { read } from '@/lib/read';
 import { shownName } from '@/lib/shown-name';
 import { siteState } from '@/lib/site-state';
 import { usd } from '@/lib/money';
@@ -76,7 +77,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   const next = (c: any) => !older || c.last_message_at < older.at || (c.last_message_at === older.at && c.id < older.id);
   if (shelf) list = list.in('id', [NONE, ...all.filter((c) => shelfOf.get(c.id) === shelf && next(c)).slice(0, PAGE + 1).map((c) => c.id as string)]);
   else if (older) list = list.or(`last_message_at.lt."${older.at}",and(last_message_at.eq."${older.at}",id.lt.${older.id})`);
-  const { data: got } = await list;
+  const got = read<any[] | null>(await list);
   const more = (got ?? []).length > PAGE; const data = (got ?? []).slice(0, PAGE); const lastRow: any = data.at(-1);
   // The newest quote of each chat (a chat with only a quote shows it instead of "No messages yet"), and the unread
   // notifications of each chat: one per new message or quote, cleared when the chat is opened.

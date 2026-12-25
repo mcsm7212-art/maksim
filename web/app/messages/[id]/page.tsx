@@ -27,6 +27,7 @@ import { JOB_NAME_COLS, jobName } from '@/lib/job-name';
 import { officeBookable } from '@/lib/office';
 import { namedPrice, noPriceWords, quoteWaits } from '@/lib/order-price';
 import { dayPassed, knownSay, orderPhrase, requestClosing } from '@/lib/orders';
+import { read } from '@/lib/read';
 import { shownName } from '@/lib/shown-name';
 import { cache } from 'react';
 import type { Metadata, Viewport } from 'next';
@@ -40,9 +41,9 @@ export const viewport: Viewport = { interactiveWidget: 'resizes-content' };
 const loadChat = cache(async (id: string) => {
   const me = await getMe(); if (!me) return null;
   const sb = await supabaseServer();
-  const { data: c } = await sb.from('conversations')
+  const c = read<any>(await sb.from('conversations')
     .select('id, client_id, pro_id, company_id, peer_id, between_pros, client_name, pro_name, company_name, client_gone, pro:pros(id, display_name, slug), company:companies(name, slug), client:profiles!conversations_client_id_fkey(full_name)')
-    .eq('id', id).maybeSingle();
+    .eq('id', id).maybeSingle());
   if (!c) return null;
   const cc = c as any;
   // A chat of two pros with no work between them (between_pros, 0093: the database says which, and its rules read the same
@@ -87,7 +88,7 @@ function lastAsked(conv: string, msgs: any[], client: string, pro: NotePro): Ask
 }
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const tr = await getT(); const { id } = await params;
-  const x = isLive() ? await loadChat(id) : null; const who = x ? otherOf(x.cc, x.me.id, x.peerName, tr) : '';
+  const x = isLive() ? await loadChat(id).catch(() => null) : null; const who = x ? otherOf(x.cc, x.me.id, x.peerName, tr) : '';
   return { title: !x ? tr('Chat') : x.cc.company_id && x.cc.client_id === x.me.id ? who : tr('Chat with {name}', { name: who }) }; // "Harbor Plumbing office" is a title by itself
 }
 export default async function Chat({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string; sent?: string; same?: string; inv?: string; report?: string; job?: string | string[] }> }) {
@@ -103,7 +104,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   // (through the database's function, which waits its turn with a manager's removal: 0080, Codex Part 6 reviews 21, 22)
   await sb.rpc('mark_notes_read', { p_link: `/messages/${id}` });
   const between = cc.pro_id ? `pro_id.eq.${cc.pro_id}` : `company_id.eq.${cc.company_id}`;
-  const [{ data: msgs }, { data: bk }, { data: qs }, { data: visits }] = await Promise.all([
+  const [said, { data: bk }, offers, { data: visits }] = await Promise.all([
     // The newest 300 messages (read newest first, shown oldest first): a long chat opens on its latest words.
     sb.from('messages').select('id, body, photo_url, sender_id, created_at, flagged, auto, scam').eq('conversation_id', id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(300),
     sb.from('bookings').select('id').eq('client_id', cc.client_id).in('status', ['confirmed', 'on_the_way', 'in_progress', 'done'])
@@ -112,6 +113,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     cc.peer_id || cc.between_pros ? Promise.resolve({ data: null }) : sb.from('bookings').select(`id, status, starts_at, quote_id, price_estimate, price_usual, ref_photo_id, ${JOB_NAME_COLS}`)
       .eq('client_id', cc.client_id).or(between).not('status', 'in', '(done,cancelled)').order('starts_at', { nullsFirst: false }).limit(50),
   ]);
+  const msgs = read(said), qs = read(offers); // a database that does not answer never looks like an empty chat
   // "When do you come?": the visit under way, else the nearest one ahead, else one that has no time yet. Not an old one that
   // nobody closed, and not a request that is closing by itself.
   const ahead = ((visits ?? []) as any[]).filter((b) => b.status === 'in_progress' || (!dayPassed(b.starts_at) && !requestClosing(b)));

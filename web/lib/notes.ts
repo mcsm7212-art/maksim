@@ -104,6 +104,8 @@ const PATTERNS: [RegExp, string][] = [
   [/^(.+) asks to change your technician to (.+)\. Your approval is needed\.$/, '{a} asks to change your technician to {b}. Your approval is needed.'],
   [/^Your technician is no longer with (.+)\. The office will assign another one and confirm the time with you\. You can also cancel the visit\.$/, 'Your technician is no longer with {a}. The office will assign another one and confirm the time with you. You can also cancel the visit.'],
   [/^(.+) left the (.+) team\. Their open visits are back in Open jobs to reassign\.$/, '{a} left the {b} team. Their open visits are back in Open jobs to reassign.'],
+  [/^(.+) left the (.+) team\.$/, '{a} left the {b} team.'],
+  [/^You are no longer on the (.+) team\. Company jobs and office chats are closed to you\.$/, 'You are no longer on the {a} team. Company jobs and office chats are closed to you.'],
   [/^You are no longer on the (.+) team\. Company jobs and office chats are closed to you\. Your profile, reviews and job count stay yours\.$/, 'You are no longer on the {a} team. Company jobs and office chats are closed to you. Your profile, reviews and job count stay yours.'],
   [/^(.+) accepted your manager invite to (.+)\. Approve or decline it in the office, under Team\.$/, '{a} accepted your manager invite to {b}. Approve or decline it in the office, under Team.'],
   [/^(.+) joined the (.+) team as a technician\.$/, '{a} joined the {b} team as a technician.'],

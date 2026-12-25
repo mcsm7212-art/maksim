@@ -30,8 +30,7 @@ const boxes = (f: Element) => [...f.querySelectorAll<HTMLInputElement>('input[na
  *  `place`: what is odd about the place the page filled in (placeSay). */
 export default function AskForm({ trade, lines, cities, initial = '', guest, askName = false, next, photoFirst = false, city = '', zip = '', place = null, why }: { trade: string; askName?: boolean; lines: { key: string; co: { name: string; sub: string } | null; team: Person[] }[]; cities: string[]; initial?: string; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; place?: string | null; why?: string[] }) {
   const t = useT(); const ref = useRef<HTMLFormElement>(null);
-  // (Next.js opens a page from its top only after a link: after a form it stays scrolled down as the form was, and "Sent to …" stood under the header)
-  const [state, action, pending] = useActionState(careful(askEstimate, () => { scrollTo(0, 0); try { sessionStorage.removeItem(KEY); } catch { /* storage off */ } }), undefined);
+  const [state, action, pending] = useActionState(careful(askEstimate, () => { try { sessionStorage.removeItem(KEY); } catch { /* storage off */ } }), undefined);
   const base: Record<Field, string> = { text: initial, city: cities.includes(city) ? city : '', zip, my_name: '' };
   const [picked, setPicked] = useState<string[]>([]);
   const people = lines.flatMap((l) => l.team.map((p) => ({ slug: p.slug, name: l.co ? `${p.name} (${l.co.name})` : p.name })));
