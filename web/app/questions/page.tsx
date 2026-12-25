@@ -96,7 +96,7 @@ export default async function Questions({ searchParams }: { searchParams: Promis
       </div>
       <MoreLink href={moreHref('/questions', params({}), n)} more={more} n={list.length} />
       {/* a name instead of an answer: that one is asked of neighbors (pros answer here) */}
-      {!me?.pro && <p className="mu sm">{tr('Need a name, not an answer?')} <Link className="tap" href="/neighbors">🏘 {tr('Ask your neighbors whom they recommend')} →</Link></p>}
+      {!me?.pro && <p className="mu sm">{tr('Need a name, not an answer?')} <Link className="tap" href="/neighbors?ask=1">🏘 {tr('Ask your neighbors whom they recommend')} →</Link></p>}
       <RulesLine tr={tr} />
     </div></section>
   );

@@ -107,7 +107,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, start, tea
     { id: 'invoice', more: ['/orders', 'All requests'], lines: d.toInvoice.map((b: any) => ({ key: b.id, href: `/orders/${b.id}#invoice`, kind: tr('To invoice'),
       text: <><b>{job({ service_id: b.service_id, title: b.quote?.title })}</b> · {tr('done')} {slotLabel(b.done_at, tr)[0]}</>, note: tr('Create invoice') })) },
     { id: 'reviews', more: ['/account/reviews', 'All reviews'], lines: d.reviews.map((r: any) => ({ key: r.id, href: `/account/reviews#r-${r.id}`, kind: tr('Review'),
-      text: <>{tr('Review from {name}', { name: first(r.author_name) || tr('a client') })}{r.overall ? ` · ${'★'.repeat(Math.round(r.overall))}` : ''}</>, note: tr('Reply') })) },
+      text: <>{tr('Review from {name}', { name: first(r.author_name) || tr('a client') })}{r.overall ? ` · ${'★'.repeat(Math.round(r.overall))}` : ''}</>, note: tr('Reply…') })) },
     { id: 'quotes', more: ['/messages', 'All messages'], lines: d.quotes.map((q) => ({ key: q.id, href: `/messages/${q.conversation_id}`, kind: tr('Quote'),
       text: <>“{q.title}” · {amt(q.total)}</>, note: tr('no answer yet · {t}', { t: waitFor(q.created_at, tr) }) })) },
     // last: it holds nobody's work up

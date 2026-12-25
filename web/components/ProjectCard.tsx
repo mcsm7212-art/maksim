@@ -16,10 +16,10 @@ export default function ProjectCard({ p, tr, lang, meId, admin, children }: { p:
       </div>
       {p.photos.length > 0 && <div className={`jobstrip${p.photos.length > 4 ? ' six' : ''}`}>{p.photos.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" loading="lazy" /></a>)}</div>}
       {p.body && <div>{p.body}</div>}
-      <div className="sm">{tr('Work by')} <Link href={`/${p.pro.slug}`}><b>{p.pro.name}</b></Link> · {tr(TRADES[p.pro.trade as Trade]?.name ?? '')}{p.pro.area && ` · ${p.pro.area}`}
-        {p.status === 'confirmed' && <span className="tchip" style={{ marginLeft: 8 }}>✓ {tr('Confirmed by the pro')}</span>}
+      <div className="sm proj-by"><span>{tr('Work by')} <Link href={`/${p.pro.slug}`}><b>{p.pro.name}</b></Link> · {tr(TRADES[p.pro.trade as Trade]?.name ?? '')}{p.pro.area && ` · ${p.pro.area}`}</span>
+        {p.status === 'confirmed' && <span className="tchip">✓ {tr('Confirmed by the pro')}</span>}
         {/* The license line stands wherever a pro's work is shown, as on their posts. */}
-        <br /><LicenseTag license={p.pro.license} state={p.pro.licenseState} company={p.pro.licenseCo} tr={tr} className="lic-tag xs" /></div>
+        <LicenseTag license={p.pro.license} state={p.pro.licenseState} company={p.pro.licenseCo} tr={tr} className="lic-tag xs" /></div>
       {children}
     </article>
   );

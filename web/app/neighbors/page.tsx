@@ -30,8 +30,8 @@ const SCOPES = [['street', 'My street', 'Only people on the same street in my ci
 export default async function Neighbors({ searchParams }: { searchParams: Promise<{ err?: string; ok?: string; n?: string; p?: string; ask?: string; set?: string }> }) {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Neighbors')}</h1><p className="mu">{tr('Demo mode: nothing was saved. Connect the database to accept real sign-ups.')}</p></div></section>;
-  const me = await getMe(); if (!me) redirect('/login?next=/neighbors');
-  const sb = await supabaseServer(); const sp = await searchParams; const n = howMany(sp.n), p = howMany(sp.p);
+  const sp = await searchParams; const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(sp.ask === '1' ? '/neighbors?ask=1' : '/neighbors')}`);
+  const sb = await supabaseServer(); const n = howMany(sp.n), p = howMany(sp.p);
   // Pros and companies meet clients in Questions: here they may write to neighbors, but neither ask for a pro nor name one.
   const seller = Boolean(me.pro || me.companies.length);
   const hood = await myNeighborhood(me.id, seller);
@@ -112,8 +112,8 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
           {people.list.map((x) => (
             <div key={x.user_id} className="card bk">
               <span style={{ minWidth: 0 }}><b>{x.name}</b> <span className="mu xs">· {x.street ? `${x.street}, ` : ''}{x.city}</span>
-                {(x.interests ?? []).length > 0 && <><br /><span className="chips" style={{ marginTop: 4 }}>{x.interests.map((t: string) => <span key={t} className="badge n">{tr(TRADES[t as Trade]?.name ?? t)}</span>)}</span></>}
-                {x.about && <><br /><span className="sm">{x.about}</span></>}</span>
+                {(x.interests ?? []).length > 0 && <span className="chips" style={{ marginTop: 4 }}>{x.interests.map((t: string) => <span key={t} className="badge n">{tr(TRADES[t as Trade]?.name ?? t)}</span>)}</span>}
+                {x.about && <span className="sm" style={{ display: 'block', marginTop: 6 }}>{x.about}</span>}</span>
               <span className="chips">
                 <form action={messageNeighbor}><input type="hidden" name="id" value={x.user_id} /><button className="btn sm" aria-label={`${tr('Message')}: ${x.name}`}>{tr('Message')}</button></form>
                 <ConfirmStep action={blockPerson} fields={{ id: x.user_id, on: '1', back: '/neighbors' }} label={tr('Block')} who={x.name} ask={tr('Block {name}?', { name: x.name })} note={tr(BLOCK_STOPS)} yes={tr('Yes, block')} className="btn ghost sm" />

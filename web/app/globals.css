@@ -1290,6 +1290,8 @@ a.desk-msg:hover{border-color:var(--cu-l,#C08A62)}
 /* friends page: main tabs, pros I need, trade tips */
 .fr-tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line,rgba(255,255,255,.1));padding-bottom:0}
 .fr-tabs a{display:inline-flex;align-items:center;gap:6px;padding:10px 16px;border-radius:12px 12px 0 0;text-decoration:none;color:var(--mu);font-weight:600;border:1px solid transparent;border-bottom:0;transition:color .15s ease,background .15s ease}
+/* two rows instead of three on a phone */
+@media (max-width:480px){.fr-tabs{gap:4px 2px}.fr-tabs a{padding:10px 9px;font-size:14px;gap:5px}.fr-tabs .badge{padding-inline:7px}}
 .fr-tabs a:hover{color:var(--ink);background:color-mix(in srgb,var(--acc) 10%,transparent)}
 .fr-tabs a[aria-current=page]{color:var(--ink);background:var(--card);border-color:color-mix(in srgb,var(--acc) 55%,transparent);box-shadow:0 -2px 14px color-mix(in srgb,var(--acc) 18%,transparent)}
 .fr-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
@@ -2607,6 +2609,7 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 #records>:focus,#people>:focus{outline:none}#records>:focus-visible,#people>:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 .ago{color:inherit}time[title]{white-space:nowrap}
 .post-marks{margin-left:auto;align-self:flex-start}
+.proj-by{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
 /* a long license line goes on after the town, it does not jump to a line of its own */
 .post-head .lic-tag:not(.ok){display:inline;white-space:normal}
 /* who added a photo is said on the photo itself */

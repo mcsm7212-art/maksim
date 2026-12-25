@@ -117,7 +117,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
           <nav className="chips" aria-label={tr('Which posts')}>
             <Link className="chip" aria-current={(view === 'feed') ? 'true' : undefined} href="/friends">{tr('All posts')}</Link>
             <Link className="chip" aria-current={(view === 'mine') ? 'true' : undefined} href="/friends?v=mine">{tr('My posts')} ({counts.posts})</Link>
-            <Link className="chip" aria-current={(view === 'photos') ? 'true' : undefined} href="/friends?v=photos">🔒 {tr('My photos for friends')} ({counts.friendPhotos.length})</Link>
+            {(counts.friendPhotos.length > 0 || view === 'photos') && <Link className="chip" aria-current={(view === 'photos') ? 'true' : undefined} href="/friends?v=photos">🔒 {tr('My photos for friends')} ({counts.friendPhotos.length})</Link>}
           </nav>
           {view === 'photos'
             ? (counts.friendPhotos.length

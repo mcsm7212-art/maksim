@@ -27,7 +27,7 @@ export default function LoungeCard({ p, me, tr, lang, closed, full, children }: 
       <p className="user-text">{p.body}</p>
       <PhotoGrid photos={p.photos} tr={tr} {...(full ? {} : { href: page })} />
       <div className="chips">
-        {!full && <Link className="btn ghost sm" href={`${page}#replies`} aria-label={p.replyCount ? nForm(p.replyCount, lang, FORMS.replies) : tr('Reply…')}>💬 {p.replyCount || tr('Reply')}</Link>}
+        {!full && <Link className="btn ghost sm" href={`${page}#replies`} aria-label={p.replyCount ? nForm(p.replyCount, lang, FORMS.replies) : tr('Reply…')}>💬 {p.replyCount || tr('Reply…').replace('…', '')/* the verb: «Reply» alone is the noun */}</Link>}
         {p.kind === 'idea' && (me?.pro
           ? <form action={ideaVote}><input type="hidden" name="id" value={p.id} />{p.voted && <input type="hidden" name="off" value="1" />}<button className="btn ghost sm vote" aria-pressed={p.voted}>▲ {tr('I want this too')} · <b>{p.votes}</b></button></form>
           : <span className="chip">▲ <b>{p.votes}</b></span>)}
