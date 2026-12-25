@@ -8,6 +8,7 @@ import { sendError, verifyError } from '@/lib/code-msg';
 import { dropSent, keepSent, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
 import { keepFirstLang } from '@/lib/first-lang';
 import GuestCode from './GuestCode';
+import Phrase from './Phrase';
 
 type NfForm = HTMLFormElement & { nfFlush?: () => Promise<void> };
 /**
@@ -76,7 +77,7 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
         <label className="f">{t('Email')}<input className="inp" type="email" required autoComplete="email" placeholder="you@example.com" value={email} readOnly={step === 'code'} onChange={(e) => { setEmail(e.target.value); setMany(false); }} data-guest="email" /></label>
       </div>
       <label className="agree"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} data-guest="agree" />
-        <span>{t('I am 18 or older and agree to the')} <a href="/terms" target="_blank">{t('Terms of Use')}</a> {t('and the')} <a href="/privacy" target="_blank">{t('Privacy Policy')}</a>.</span></label>
+        <span><Phrase text={t('I am 18 or older and agree to the {terms} and the {privacy}.')} parts={{ terms: <a href="/terms" target="_blank">{t('Terms of Use')}</a>, privacy: <a href="/privacy" target="_blank">{t('Privacy Policy')}</a> }} /></span></label>
       {/* holds the form back until the email is confirmed */}
       <input className="ghost-req" tabIndex={-1} aria-hidden required defaultValue="" />
       {msg && step !== 'code' && <div className="err" role="alert">{msg}</div>}

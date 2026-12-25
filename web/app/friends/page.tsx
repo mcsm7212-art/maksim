@@ -165,7 +165,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
                   <ConfirmStep act={removeHelper} fields={{ id: f.id }} label={tr('Remove')} who={f.name} ask={tr('Remove {name} from this list?', { name: f.name })} note={tr('Your note about them goes too.')} yes={tr('Yes, remove')} className="linkbtn xs mu" />
                   {line(f.id, false)}
                 </Person>
-                <ActionForm action={saveHelperNote} className="fr-note" okText keep><input type="hidden" name="id" value={f.id} /><input className="inp" name="note" defaultValue={note} maxLength={200} placeholder={tr('My note: e.g. good with panels, call after 5pm')} aria-label={`${tr('My note')}: ${f.name}`} /><button className="btn ghost sm">{tr('Save')}</button></ActionForm>
+                <ActionForm action={saveHelperNote} className="fr-note" okText keep><input type="hidden" name="id" value={f.id} /><input className="inp" name="note" defaultValue={note} maxLength={200} placeholder={tr('My note: good with panels…')} aria-label={`${tr('My note')}: ${f.name}`} /><button className="btn ghost sm">{tr('Save')}</button></ActionForm>
               </div>))}
           </div>))}
         {!helpers.length && <div className="card empty">{tr('Your list is empty. Find a pro above and add them.')}</div>}

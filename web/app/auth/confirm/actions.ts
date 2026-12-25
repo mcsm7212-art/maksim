@@ -13,7 +13,9 @@ export async function confirmSignIn(f: FormData) {
   const next = safePath(String(f.get('next') ?? ''));
   if (!tokenHash || !(type === 'magiclink' || type === 'email' || type === 'signup')) redirect('/login?error=link');
   const sb = await supabaseServer();
-  const { data, error } = await sb.auth.verifyOtp({ token_hash: tokenHash, type });
+  // 'email' fits the first letter of a new person and every later one. The kind written in the link says only which template
+  // was uploaded: with one template for both letters, the link of the first letter was always refused.
+  const { data, error } = await sb.auth.verifyOtp({ token_hash: tokenHash, type: 'email' });
   if (error) redirect(`/login?error=link&next=${encodeURIComponent(next)}`);
   await sb.rpc('accept_terms', { v: LEGAL_VERSION });
   await keepFirstLang(sb, data.user, await getLang());

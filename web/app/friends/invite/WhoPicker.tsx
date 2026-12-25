@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { useT } from '@/components/I18n';
 import LawBox from '@/components/LawBox';
+import { callName } from '@/lib/display-name';
 
 /** `state`: a checked license, one NovaFides is still checking, or none (never had, or expired). */
 export type WhoGroup = { label: string; people: { id: string; name: string; about: string; state: 'ok' | 'pending' | 'none' }[] };
@@ -17,7 +18,7 @@ export default function WhoPicker({ groups, first }: { groups: WhoGroup[]; first
         <option value="" disabled>{t('Pick a colleague')}</option>
         {groups.filter((g) => g.people.length).map((g) => <optgroup key={g.label} label={g.label}>{g.people.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.about}</option>)}</optgroup>)}
       </select></label>
-    {p && <LawNote name={p.name.split(' ')[0]} state={p.state} />}
+    {p && <LawNote name={callName(p.name)} state={p.state} />}
   </>;
 }
 export function LawNote({ name, state }: { name: string; state: WhoGroup['people'][number]['state'] }) {

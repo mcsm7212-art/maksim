@@ -1,6 +1,6 @@
 // Pacific times on the days the clocks change, and counts with the right word form.
 // Run from web/:  node --experimental-strip-types tests/unit/time-and-counts.test.mts
-import { amPm, atPacific, momentClock, momentText, pacificParts, sentAt, stampWords, visitStarts } from '../../lib/time.ts';
+import { amPm, atPacific, clockText, momentClock, momentText, pacificParts, sentAt, stampWords, visitStarts } from '../../lib/time.ts';
 import { FORMS, nForm } from '../../lib/i18n-base.ts';
 
 let bad = 0;
@@ -43,10 +43,13 @@ eq(nForm(3, 'ru', FORMS.mi), '📍 3 мили от вас', 'ru miles 3'); eq(nF
 eq(nForm(1, 'ru', FORMS.found), 'Найден 1 мастер', 'ru found 1'); eq(nForm(14, 'ru', FORMS.found), 'Найдено 14 мастеров', 'ru found 14');
 eq(nForm(0, 'en', FORMS.found), '0 pros found', 'en found 0');
 
-// Clock times look alike on a page: Spanish says "2:54 PM" in every place, whatever the browser's own way ("2:54 p.m.", "2:54 p. m.").
+// Clock times look alike on a page: Spanish says "2:54 PM" in every place, whatever the browser's own way ("2:54 p.m.",
+// "2:54 p. m."), and the space before AM and PM never breaks (\u00a0): "2:54" and "PM" do not stand in two lines.
 const at = '2026-12-25T22:54:00Z';
-for (const [got, want] of [[momentText(at, 'es'), '2:54 PM'], [stampWords(new Date(at), 'es'), '2:54 PM'], [sentAt(at, 'es'), '2:54 PM'], [momentClock(at, 'es'), '2:54 PM'], [momentClock(at, 'ru'), '14:54'], [sentAt(at, 'ru'), '14:54']] as const) eq(got.slice(-want.length), want, 'the clock');
-eq(amPm('a las 6:54 a. m.'), 'a las 6:54 AM', 'a. m.'); eq(amPm('6:54 p.m. del lunes'), '6:54 PM del lunes', 'p.m.');
+for (const [got, want] of [[momentText(at, 'es'), '2:54\u00a0PM'], [stampWords(new Date(at), 'es'), '2:54\u00a0PM'], [sentAt(at, 'es'), '2:54\u00a0PM'], [momentClock(at, 'es'), '2:54\u00a0PM'], [momentClock(at, 'ru'), '14:54'], [sentAt(at, 'ru'), '14:54']] as const) eq(got.slice(-want.length), want, 'the clock');
+eq(amPm('a las 6:54 a. m.'), 'a las 6:54\u00a0AM', 'a. m.'); eq(amPm('6:54 p.m. del lunes'), '6:54\u00a0PM del lunes', 'p.m.');
+eq(sentAt(at, 'en').slice(-7), '2:54\u00a0PM', 'en'); eq(clockText(9, 0), '9:00\u00a0AM', 'clockText'); eq(clockText(9, 0, 'ru'), '9:00', 'clockText ru');
+eq(amPm('from 6:54 PM to 7 PMs'), 'from 6:54\u00a0PM to 7 PMs', 'only a clock');
 
 console.log(bad ? `${bad} failed` : 'all right');
 process.exit(bad ? 1 : 0);

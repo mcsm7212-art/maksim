@@ -6,6 +6,7 @@ import { useLang, useT } from '@/components/I18n';
 import { LEGAL_VERSION } from '@/lib/legal-short';
 import { dropSent, keepSent, keptSent, sentJustNow, tooManyCodes } from '@/lib/code-kept';
 import { keepFirstLang } from '@/lib/first-lang';
+import Phrase from '@/components/Phrase';
 
 const LAST = 'nf_last_email'; // this device remembers who signed in last, for "Continue as …"
 const WAIT = 60;              // seconds before a new code can be sent (the mail server allows one a minute)
@@ -112,7 +113,7 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
       {last && !email && msg && <div className="err" role="alert">{msg}</div>}
       {many && <button type="button" className="btn ghost" onClick={haveCode}>{t('I have a code')}</button>}
       <span className="mu xs">{t('We email you a 6-digit code. No password. New here? This creates your account.')}</span>
-      <span className="mu xs">{t('By continuing you confirm you are 18 or older and agree to the')} <a href="/terms" target="_blank">{t('Terms of Use')}</a> {t('and the')} <a href="/privacy" target="_blank">{t('Privacy Policy')}</a>. {t('NovaFides is an information platform: prices, payment and the work are agreed between the client and the pro.')}</span>
+      <span className="mu xs"><Phrase text={t('By continuing you confirm you are 18 or older and agree to the {terms} and the {privacy}.')} parts={{ terms: <a href="/terms" target="_blank">{t('Terms of Use')}</a>, privacy: <a href="/privacy" target="_blank">{t('Privacy Policy')}</a> }} /> {t('NovaFides is an information platform: prices, payment and the work are agreed between the client and the pro.')}</span>
     </form>
   );
   return (

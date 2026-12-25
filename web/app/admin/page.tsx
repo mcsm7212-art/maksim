@@ -4,6 +4,7 @@ import MoreLink from '@/components/MoreLink';
 import { getLang, getT, titled } from '@/lib/i18n';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import Said from '@/app/friends/Said';
 import { getMe } from '@/lib/auth';
 import { cut, howMany, moreHref } from '@/lib/more';
 import { read } from '@/lib/read';
@@ -85,11 +86,12 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
   /** "Show more" of one list keeps the length of the others. */
   const lengths = Object.fromEntries([...QUEUE_KEYS, 'removed', 'journal'].map((k) => [k, sp[k]]));
   const More = ({ k, more, n, shown }: { k: string; more: boolean; n: number; shown: number }) => <MoreLink href={`${moreHref('/admin', { ...lengths, [k]: undefined }, n, k)}`} more={more} n={shown} list={`${k}-list`} />;
-  const Said = ({ at }: { at: Queue }) => did?.at === at ? <p className={did.alarm ? 'card sm' : 'okmsg'} role={did.alarm ? 'alert' : 'status'}>{did.text}</p> : null;
+  /** What was just decided, under the heading of its queue: the line comes into view by itself (the redirect of a form loses its "#"). */
+  const DidLine = ({ at }: { at: Queue }) => did?.at === at ? <p className="adm-did"><Said key={sp.t} ok={!did.alarm} text={did.text} drop="did at t who kind n on" /></p> : null;
   const Section = ({ k, title = QUEUES[k], count = w[k] }: { k: Queue; title?: string; count?: number }) => (
     <section id={k} className="adm-q" aria-labelledby={`${k}-h`}>
       <h2 className="h3" id={`${k}-h`}>{tr(title)} ({count})</h2>
-      <Said at={k} />
+      <DidLine at={k} />
       {count > 0 && HINT[k] && <p className="mu xs">{tr(HINT[k])}{k === 'reports' && <> <Link href="/rules#community" target="_blank">{tr('Rules for posts and comments')} ↗</Link></>}</p>}
       {count > 0 ? <><div className="list" id={`${k}-list`}>{cards[k].rows}</div><More k={k} more={cards[k].more} n={cards[k].n} shown={Math.min(count, cards[k].n)} /></> : <p className="mu sm">{tr('Nothing waits here.')}</p>}
     </section>);

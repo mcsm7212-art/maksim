@@ -159,7 +159,10 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     await bob.goto(B + '/business/team'); await bob.click('.wait-mgr button:has-text("Decline")'); await bob.waitForURL(/manager=no/);
     chk(sql(`select count(*) from company_members where profile_id='${uid('cara')}'`) === '0' && sql(`select count(*) from notifications where user_id='${uid('cara')}' and body like 'The owner of Bravo Rooter declined%'`) === '1', 'declined: no access, Cara is told');
     // after Codex's review: staff cannot hand the company to someone else; managers do not see manager invites
-    chk(!sqlAs(uid('mia'), `update companies set owner_id='${uid('mia')}' where id='${A}'`).ok && sql(`select owner_id from companies where id='${A}'`) === uid('olga'), 'a manager cannot change who owns the company');
+    // (the company page is the owner's: a manager's change touches no row, whether the database says so or not)
+    const had = sql(`select owner_id||'|'||coalesce(about,'')||'|'||name from companies where id='${A}'`);
+    sqlAs(uid('mia'), `update companies set owner_id='${uid('mia')}' where id='${A}'`); sqlAs(uid('mia'), `update companies set about='Taken over', name='Mia Plumbing' where id='${A}'`);
+    chk(had.startsWith(uid('olga')) && sql(`select owner_id||'|'||coalesce(about,'')||'|'||name from companies where id='${A}'`) === had, 'a manager cannot change who owns the company, nor its page');
     chk(sqlAs(uid('mia'), `select count(*) from company_invites where company_id='${A}' and role='manager'`).out === '0' && sqlAs(uid('olga'), `select count(*) from company_invites where company_id='${A}' and role='manager'`).out === '1', 'manager invites (with emails) are seen by the owner only');
     let twoTeams = true; try { sql(`insert into company_members (company_id, profile_id, role) values ('${A}','${uid('ivan')}','technician')`); } catch { twoTeams = false; }
     chk(!twoTeams, 'the database keeps a technician on one team only');

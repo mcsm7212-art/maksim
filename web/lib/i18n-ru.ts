@@ -5505,5 +5505,11 @@ const RU: Record<string, string> = {
 "Street, no house number": "Улица, без номера дома",
 "A few words about you": "Пара слов о себе",
 "Talk shop with other verified pros, ask for a hand on a big job, or pass a job you cannot take to a colleague you trust. Clients never see what is written here.": "Общайтесь с другими проверенными мастерами, зовите помощь на большой объект или передавайте заказ, который не успеваете, коллеге, которому доверяете. Клиенты не видят, что здесь пишут.",
+"You invited a colleague": "Вы пригласили коллегу",
+"A colleague invites you": "Коллега зовёт вас",
+"My note: good with panels…": "Моя заметка: делает щитки…",
+"I am 18 or older and agree to the {terms} and the {privacy}.": "Мне есть 18 лет, и я принимаю {terms} и {privacy}.",
+"By continuing you confirm you are 18 or older and agree to the {terms} and the {privacy}.": "Продолжая, вы подтверждаете, что вам 18 лет или больше, и принимаете {terms} и {privacy}.",
+"Good examples (open one to see the page):": "Хорошие примеры (откройте любой, чтобы увидеть страницу):",
 };
 export default RU;

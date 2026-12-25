@@ -1216,7 +1216,7 @@ const ES: Record<string, string> = {
 "Stop alerts about new pros": "Dejar de avisar sobre nuevos profesionales",
 "Tell me when a new verified pro joins": "Avíseme cuando se una un nuevo profesional verificado",
 "Usually replies": "Suele responder",
-"Waiting for you": "Esperándole",
+"Waiting for you": "Le esperan",
 "Weekend": "Fin de semana",
 "Who": "Quién",
 "Who did the work": "Quién hizo el trabajo",
@@ -5505,5 +5505,11 @@ const ES: Record<string, string> = {
 "Street, no house number": "Calle, sin número de casa",
 "A few words about you": "Unas palabras sobre usted",
 "Talk shop with other verified pros, ask for a hand on a big job, or pass a job you cannot take to a colleague you trust. Clients never see what is written here.": "Hable del oficio con otros profesionales verificados, pida ayuda para un trabajo grande o pase un trabajo que no puede tomar a un colega de confianza. Los clientes nunca ven lo que se escribe aquí.",
+"You invited a colleague": "Usted invitó a un colega",
+"A colleague invites you": "Un colega le invita",
+"My note: good with panels…": "Mi nota: sabe de paneles…",
+"I am 18 or older and agree to the {terms} and the {privacy}.": "Tengo 18 años o más y acepto los {terms} y la {privacy}.",
+"By continuing you confirm you are 18 or older and agree to the {terms} and the {privacy}.": "Al continuar, confirma que tiene 18 años o más y acepta los {terms} y la {privacy}.",
+"Good examples (open one to see the page):": "Buenos ejemplos (abra uno para ver la página):",
 };
 export default ES;

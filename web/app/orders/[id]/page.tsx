@@ -119,6 +119,11 @@ export default async function Order({ params, searchParams }: { params: Promise<
   // earlier versions of the job's first quote (replaced before it was accepted, so not linked to the job): what changed
   const missing = [...new Set((qs ?? []).map((q: any) => q.replaces).filter((r: any) => r && !(qs ?? []).some((q: any) => q.id === r)))];
   const earlier = missing.length ? ((await sb.from('quotes').select('*').in('id', missing)).data ?? []) : [];
+  // A client who has asked for a new version of a quote reads that on its card, not the same button once more: the words said
+  // in the quote's chat in the last three days (lib/quote-views.ts asked).
+  const over = asClient ? (qs ?? []).filter((q: any) => ['declined', 'withdrawn'].includes(q.status) || (q.status === 'sent' && q.valid_until && q.valid_until < pacificToday())) : [];
+  const said = over.length ? ((await sb.from('messages').select('sender_id, body, created_at, auto').in('conversation_id', [...new Set(over.map((q: any) => q.conversation_id))])
+    .gt('created_at', new Date(Date.now() - 3 * 864e5).toISOString()).order('created_at', { ascending: false }).limit(200)).data ?? []) : [];
   const events = (evs ?? []) as { type: string; created_at: string; payload?: any; actor_id?: string | null }[];
   const end = orderEnd(o.status, events); const expired = end === 'expired'; const off = o.status === 'cancelled' && !expired ? cancelStep(events) : null;
   // The time ran out, and the job goes on: the price agreed on waits for a new time, or the office for a technician (0102).
@@ -495,7 +500,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
       {staff && <div style={{ marginTop: 14 }}><VisitHistory id={id} tr={tr} /></div>}
 
       {(qs ?? []).length > 0 && <><h2 className="h3" id="quote" style={{ marginTop: 22, scrollMarginTop: 90 }}>{tr('Quote')}</h2>
-        <div className="list">{quoteViews(qs ?? [], undefined, earlier).slice().reverse().map((q) => <QuoteCard key={q.id} role={asClient ? 'client' : 'pro'} mine={(qs ?? []).find((r: any) => r.id === q.id)?.pro_id === me.id} inOrder q={q} today={pacificToday()} back={`/orders/${id}`} />)}</div>
+        <div className="list">{quoteViews(qs ?? [], undefined, earlier, said).slice().reverse().map((q) => <QuoteCard key={q.id} role={asClient ? 'client' : 'pro'} mine={(qs ?? []).find((r: any) => r.id === q.id)?.pro_id === me.id} inOrder q={q} today={pacificToday()} back={`/orders/${id}`} />)}</div>
         {role === 'pro' && conv?.id && !['done', 'cancelled'].includes(o.status) && <p className="mu xs">{tr('Scope changed? Send a new version of the quote in the chat: the client accepts it and the agreed price updates.')}</p>}</>}
 
       {((invs ?? []).length > 0 || (role === 'pro' && ['in_progress', 'done'].includes(o.status))) && <><h2 className="h3" id="invoice" style={{ marginTop: 22, scrollMarginTop: 90 }}>{tr('Invoice')}</h2>

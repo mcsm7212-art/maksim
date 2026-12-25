@@ -7,7 +7,7 @@ export function InviteLine({ v, tr }: { v: InviteWith; tr: T }) {
   const st = inviteState(v, v.mine, v.name, tr);
   return (
     <Link className={`inv-line${!v.mine && v.status === 'asked' && st.tone === 'p' ? ' hot' : ''}`} href={`/friends/job/${v.id}`}>
-      <span><b>{v.mine ? tr('You invited {name}', { name: v.name }) : tr('{name} invites you', { name: v.name })}</b> <span className={`badge ${st.tone}`}>{st.text}</span></span>
+      <span><b>{!v.name ? tr(v.mine ? 'You invited a colleague' : 'A colleague invites you') : v.mine ? tr('You invited {name}', { name: v.name }) : tr('{name} invites you', { name: v.name })}</b> <span className={`badge ${st.tone}`}>{st.text}</span></span>
       <span className="sm">{inviteWhen(v, tr)} · {v.city}</span>
       <span className="mu sm inv-task">{v.task}</span>
     </Link>

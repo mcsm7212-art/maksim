@@ -182,7 +182,7 @@ const at = (n, hm) => `(((now() at time zone 'America/Los_Angeles')::date + ${n}
     chk((await keptAfter(p, since))?.lang === 'en', 'kept again (in English) before signing out');
     // noted when the form is sent (after the button's own handler, before the next page): already forgotten by the button
     await p.evaluate((k) => window.addEventListener('submit', () => sessionStorage.setItem('atSubmit', localStorage.getItem(k) === null ? 'gone' : 'kept')), KEY);
-    await Promise.all([p.waitForNavigation({ waitUntil: 'load' }), p.locator('main form[action="/auth/signout"] button').click()]);
+    await Promise.all([p.waitForURL((u) => u.pathname === '/', { waitUntil: 'load' }), p.locator('main form[action="/auth/signout"]:not(:has(input[name=all])) button').click()]);
     chk(await p.evaluate(() => sessionStorage.getItem('atSubmit')) === 'gone' && await gone(p), 'the Sign out button itself forgets the visits kept on the phone');
     await phone.setOffline(true); await p.reload({ waitUntil: 'load' });
     const gen = await p.locator('body').innerText();
@@ -197,7 +197,7 @@ const at = (n, hm) => `(((now() at time zone 'America/Los_Angeles')::date + ${n}
     await p.goto(B + '/', { waitUntil: 'load' });
     chk(await gone(p), 'a pro’s list left on the phone is forgotten when a client is signed in');
     await p.goto(B + '/account', { waitUntil: 'load' });
-    await Promise.all([p.waitForNavigation({ waitUntil: 'load' }), p.locator('main form[action="/auth/signout"] button').first().click()]);
+    await Promise.all([p.waitForURL((u) => u.pathname === '/', { waitUntil: 'load' }), p.locator('main form[action="/auth/signout"]:not(:has(input[name=all])) button').first().click()]);
 
     // 6. The sign-in ends without "Sign out" (cookies gone): the next page forgets the list
     await p.close(); p = await signIn(phone, em('pat'));
@@ -233,7 +233,7 @@ const at = (n, hm) => `(((now() at time zone 'America/Los_Angeles')::date + ${n}
     // never puts an older list over a newer one
     since = Date.now(); await p.goto(B + '/account', { waitUntil: 'load' }); await keptAfter(p, since);
     const t2 = await phone.newPage(); await t2.goto(B + '/account', { waitUntil: 'load' });
-    await Promise.all([t2.waitForNavigation({ waitUntil: 'load' }), t2.locator('main form[action="/auth/signout"] button').click()]);
+    await Promise.all([t2.waitForURL((u) => u.pathname === '/', { waitUntil: 'load' }), t2.locator('main form[action="/auth/signout"]:not(:has(input[name=all])) button').click()]);
     await t2.close();
     since = Date.now(); const o = await signIn(phone, em('olga'));
     const ol = (await keptAfter(o, since))?.uid;

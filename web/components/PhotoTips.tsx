@@ -52,7 +52,7 @@ export default function PhotoTips({ open }: { open?: boolean }) {
         ))}
       </div>
       <div className="ptips-ex">
-        <small>{t('Good examples (point at one to see the page):')}</small>
+        <small>{t('Good examples (open one to see the page):')}</small>
         <div>{EXAMPLES.map((e) => (
           <PagePeek key={e.slug} href={`/pro/${e.slug}`} img={e.img} label={e.name.split(' ')[0]} title={e.name} />))}</div>
       </div>

@@ -4,7 +4,7 @@ export type CallDays = Record<string, { start: string; end: string }>;
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
 // "8 AM", "6:30 PM"; in Russian the 24-hour clock ("8:00", "18:30")
-const h12 = (s: string, lang = 'en') => { const [h, m] = s.split(':').map(Number); return lang === 'ru' ? clockText(h, m || 0, lang) : `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`; };
+const h12 = (s: string, lang = 'en') => { const [h, m] = s.split(':').map(Number); return lang === 'ru' ? clockText(h, m || 0, lang) : `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''}\u00a0${h < 12 ? 'AM' : 'PM'}`; };
 
 /** "Mon–Fri 8 AM–6 PM, Sat 9 AM–1 PM": days with the same hours are joined. */
 export function callHoursText(days: CallDays, tr: ((s: string) => string) & { lang?: string }): string {

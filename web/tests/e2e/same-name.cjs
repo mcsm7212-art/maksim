@@ -54,7 +54,9 @@ async function newCompany(b, name, tag) {
     const desk = async (st, take = true) => { sql(`update pros set status='${st}', accepting=${take} where display_name='José Peña ${RUN}'`); await p.goto(B + '/account'); return (await p.locator('.desk-acc-t .mu').first().innerText()).trim(); };
     chk(/^Clients can book you.*shows “New · not checked yet” until our check/.test(await desk('pending')), 'new pro: "Clients can book you… your page shows New · not checked yet"');
     chk(/^Until you turn it back on\. New clients see “not taking new jobs” and can only write/.test(await desk('pending', false)), 'new pro who paused jobs: "Until you turn it back on. New clients see “not taking new jobs”…"');
-    chk(/hidden from clients: it was not approved/.test(await desk('suspended')), 'not approved pro: "Your page is hidden from clients"');
+    // a stopped or refused pro has no switch for taking jobs: the note says first that clients do not see the page
+    sql(`update pros set status='suspended' where display_name='José Peña ${RUN}'`); await p.goto(B + '/account');
+    chk(/^Clients do not see your page now/.test((await p.locator('#check').innerText()).trim()), 'not approved pro: "Clients do not see your page now"');
     chk(/^Clients can book you/.test(await desk('verified')), 'verified pro: "Clients can book you"');
     chk(/^Until you turn it back on\. New clients see “not taking new jobs” and can only write/.test(await desk('verified', false)), 'verified pro who paused jobs: "Until you turn it back on. New clients see “not taking new jobs”…"');
     await p.goto(B + '/join');

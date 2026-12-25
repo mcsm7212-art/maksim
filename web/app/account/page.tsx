@@ -15,7 +15,7 @@ import PhotoCopies from '@/components/PhotoCopies';
 import { ownPhotoUrl } from '@/lib/photos';
 import ProDesk, { DeskStats, DeskTop } from '@/components/ProDesk';
 import ProToday from '@/components/ProToday';
-import ProChecks, { firstSteps } from '@/components/ProChecks';
+import ProChecks from '@/components/ProChecks';
 import NotesBox, { type Note } from '@/components/NotesBox';
 import StartHere from '@/components/StartHere';
 import { unread as unreadCounts } from '@/lib/unread';
@@ -167,7 +167,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
 
       {me.pro && <>
         <DeskTop row={proRow} tr={tr} lang={lang} rep={{ rating: repRow?.rating != null ? Number(repRow.rating) : null, reviews: Number(repRow?.reviews ?? 0), counted: repRow?.counted != null ? Number(repRow.counted) : undefined, reply: proRow?.response_minutes ?? null }} />
-        <ProToday team={teamOf} uid={me.id} tr={tr} lang={lang} newPro={newPro} hide={await moneyHidden()} start={newPro && proRow ? (() => { const st = firstSteps(proRow, (portfolio ?? []).length); return { next: st.find((s) => !s.done) ?? null, done: st.filter((s) => s.done).length, of: st.length }; })() : undefined} />
+        <ProToday team={teamOf} uid={me.id} tr={tr} lang={lang} newPro={newPro} hide={await moneyHidden()} />
         {/* a new pro: the first steps right under Today; later they sit lower (each card shows only while it is needed) */}
         {newPro && <div id="first-steps"><ProChecks team={teamOf?.name} row={proRow} slug={me.pro.slug} photos={(portfolio ?? []).length} doneJobs={doneCount ?? 0} tr={tr} lang={lang} /></div>}
         <ProDesk me={{ id: me.id, pro: { slug: me.pro.slug } }} row={proRow} tr={tr} after={<>
@@ -211,7 +211,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
                 <span className="mu sm">{proRow?.urgent_fee != null ? tr('Clients see you as ready for urgent calls while you are online. Urgent call-out: +${fee}.', { fee: Number(proRow.urgent_fee) }) : tr('Clients see you as ready for urgent calls while you are online.')}</span></span></span>
               <ActionForm action={setUrgent}><input type="hidden" name="take" value="0" /><button className="btn ghost sm">{tr('Turn off')}</button></ActionForm>
             </div>
-          : !teamOf && <details className="card urgent-set urgent-fold">
+          : !teamOf && me.pro.status !== 'suspended' && <details className="card urgent-set urgent-fold">
               <summary className="di-row"><img className="di" src="/icons/desk/urgent.webp" alt="" width={44} height={30} /><span><b>{tr('Urgent calls')}: {tr('off')}</b> <span className="mu sm">· {tr('Turn on')}</span></span></summary>
               <p className="mu sm" style={{ margin: '8px 0' }}>{tr('Turn on if you can come fast: while you are online, clients find you in “Urgent help”.')}</p>
               <ActionForm action={setUrgent} className="chips"><input type="hidden" name="take" value="1" />

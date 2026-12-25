@@ -2908,7 +2908,8 @@ form:has(>.fsteps) :is(input,textarea,select,button,summary){scroll-margin-top:9
 .cmt-form>.cmt-in{flex:1 1 100%;margin:0}
 /* friends: the answer of a button in the row of that pro, on a line of its own */
 .fr-row .chips:has(>.fr-said){flex-wrap:wrap}.fr-row .chips>.fr-said{flex:1 1 100%}.fr-said{scroll-margin:90px 0 110px}
-.fr-note{flex-wrap:wrap}.fr-note>.err,.fr-note>.okmsg{flex:1 1 100%}
+/* (the note field: a line of its own where fewer than 200 px are left beside "Save") */
+.fr-note{flex-wrap:wrap}.fr-note .inp{flex:1 1 200px}.fr-note>.err,.fr-note>.okmsg{flex:1 1 100%}
 .fr-tipform>.err,.fr-tipform>.okmsg{grid-column:1/-1}
 .fr-tip{flex-wrap:wrap}.fr-tip:has(.confirmstep)>.chips{flex:1 1 100%}
 /* the folded lines of the friends page: on a phone they are flex lines, which have no mark of their own: the arrow of .fold */

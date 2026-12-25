@@ -145,8 +145,9 @@ export async function myProLink(): Promise<{ code: string; came: number } | null
 /** Whose link it is, as anyone sees that pro; null when the link does not work. */
 export async function proOfLink(code: string): Promise<Friend | null> {
   if (!isLive() || !/^[a-z0-9]{10}$/i.test(code)) return null;
-  const sb = await supabaseServer(); const { data: id } = await sb.rpc('pro_link_from', { c: code }); if (!id) return null;
-  const { data: p } = await sb.from('pros').select(FRIEND_COLS).eq('id', id).maybeSingle();
+  // (a database that does not answer says so: the link of a friend never looks broken because of one bad minute)
+  const sb = await supabaseServer(); const id = read<string | null>(await sb.rpc('pro_link_from', { c: code })); if (!id) return null;
+  const p = read<any>(await sb.from('pros').select(FRIEND_COLS).eq('id', id).maybeSingle());
   return p ? asFriend(p, (await friendKinds()).get(id) ?? 'outgoing') : null;
 }
 export const FRIEND_COLS = 'id, slug, status, display_name, trade, custom_trade, photo_url, accent, area, online_until, public_phone, accepting, paused_until, call_pause, ' + LICENSE_COLS;

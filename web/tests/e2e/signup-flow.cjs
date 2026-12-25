@@ -15,6 +15,7 @@ function watch(p){p.on('pageerror',e=>errs.push((p.__who||'page')+' '+p.url()+' 
    // map tiles cannot load without internet in the test box: only their failed loads are let through (by the address that failed,
    // so a broken photo or font address on the same page is still an error)
    if(/ERR_TUNNEL_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED/.test(m.text())&&/^https:\/\/tile\.openstreetmap\.org\//.test(u))return;
+   if(p.__offline&&/ERR_INTERNET_DISCONNECTED/.test(m.text()))return; // the test itself took the connection away
    errs.push((p.__who||'page')+' '+p.url()+' console '+m.text().slice(0,200)+(u?' ('+u.slice(0,120)+')':'')+' [after: '+lastStep+']')});}
 let lastStep='start';const step=s=>{lastStep=s.slice(0,60);console.log('✓',s)};
 // Waits until a condition is true: for a part of the page that comes after it (the search engine, an answer of the server)
@@ -445,7 +446,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await s.fill('textarea[name=bio]','Typed after the save: leaks and faucets.');await s.fill('input[name=end_1]','07:00');await s.waitForSelector('.submit-wrap.blocked:has-text("the end must be after the start")',{state:'attached'});
   // the form itself stops wrong hours now; a save that fails on its way (no connection) keeps what was typed
   await s.fill('input[name=end_1]','18:00');await s.waitForFunction(()=>!document.querySelector('.submit-wrap.blocked'));
-  await s.context().setOffline(true);await s.click('button:has-text("Save changes")');await s.waitForSelector('div.err[role=alert]:has-text("The site did not answer")');await s.context().setOffline(false);await s.waitForTimeout(400);
+  s.__offline=true;await s.context().setOffline(true);await s.click('button:has-text("Save changes")');await s.waitForSelector('div.err[role=alert]:has-text("The site did not answer")');await s.context().setOffline(false);await s.waitForTimeout(400);
   await s.reload();await s.waitForFunction(()=>document.querySelector('textarea[name=bio]')?.value==='Typed after the save: leaks and faucets.',null,{timeout:10000}).catch(async()=>{throw new Error('the draft lost the text typed after a save: '+await s.inputValue('textarea[name=bio]'));});
   if(sql("select bio from pros where display_name='Max Solo'")!=='Saved first: small plumbing repairs.')throw new Error('the failed save changed the description');
  }finally{sql(`update pros set bio='${bioKeep.replace(/'/g,"''")}' where display_name='Max Solo'`);await s.evaluate(()=>localStorage.removeItem('nf_draft_pro-edit')).catch(()=>{});}
@@ -741,7 +742,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   {const tb=await a.textContent('.cmp-table');await noUsual(a,'the comparison');if(!/Max Solo/.test(tb)||!/Nick Solo/.test(tb)||!/\$400/.test(tb)||!/Price on request/.test(tb))throw new Error('the comparison does not show the two pros with their own prices: '+tb.slice(0,400));}
   await a.evaluate(()=>localStorage.removeItem('nf_cmp'));
   await nl.goto(B+'/callback?pro='+sl);await nl.waitForSelector('.lic-tag.none:has-text("No contractor license")');
-  await nl.goto(B+'/account/card');await nl.waitForSelector('.bc-who:has-text("Nick\'s Fix-It Shop")');await nl.waitForSelector('.bc-nolic:has-text("Not a licensed contractor")');
+  await nl.goto(B+'/account/card');await nl.waitForSelector('.bc-who:has-text("Nick\'s Fix-It Shop")');await nl.waitForSelector('.bc-nolic:has-text("No contractor license")');
   await nl.screenshot({path:__dirname+'/out-solo-card.png'});
   // the short address is printed on the card: it never says "licensed" (the old one stays)
   await nl.fill('input[name=handle]','nick-licensed');await nl.click('button:has-text("Save address")');await nl.waitForSelector('.err:has-text("Your short address cannot say")');
@@ -833,13 +834,15 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await g.click('.day:not(:disabled) >> nth=0');await g.click('.daypick .tbtn label >> nth=0');
   await g.fill('input[name=address]','1399 El Camino');await g.click('.addr-list li >> nth=0');if(!/San Mateo, CA 94401/.test(await g.inputValue('input[name=address]')))throw new Error('address suggestion not used');
   await g.fill('input[name=g_name]','Gina Guest');await g.fill('input[name=g_email]','gina@test.dev');await g.fill('input[name=phone]','(650) 555-0199');await g.check('input[name=g_agree]');
+  // a request says what the job is: the button stays on the form until a job is chosen or described
+  await g.click('button:has-text("Get a code by email")');await g.waitForSelector('[role=alert]:has-text("job")');if(await g.locator('.code-step').count())throw new Error('a request without a job went on to the code');await g.selectOption('select[name=svc]','faucet-replacement');
   await g.click('button:has-text("Get a code by email")');await g.waitForSelector('.code-step input');{const k=await code('gina@test.dev');await g.fill('.code-step input',k.slice(0,5));if(!(await g.isDisabled('.code-step > button.btn')))throw new Error('code button active with 5 digits');await g.locator('.code-step input').pressSequentially(k.slice(5));}
-  await g.waitForURL(/orders\/[0-9a-f-]{36}/);if(!/650/.test(sql("select notes from bookings where client_id=(select id from profiles where full_name='Gina Guest')")))throw new Error('guest phone not saved');
+  await g.waitForURL(/orders\/[0-9a-f-]{36}/);{const ph=sql("select a.phone||'|'||(coalesce(b.notes,'') ~ '650') from booking_address a join bookings b on b.id=a.booking_id where b.client_id=(select id from profiles where full_name='Gina Guest')");if(!/650.*555.*0199\|false/.test(ph))throw new Error('the guest\u2019s phone must be kept apart until the visit is confirmed: '+ph);}
   await g.goto(B+'/book?pro=max');await g.selectOption('select[name=svc]','__other');await g.waitForSelector('.other-note');if(await g.locator('.daypick').count())throw new Error('calendar shown for a job that is not in the list');
   await g.fill('textarea[name=notes]','Need a custom copper rain chain installed on the porch.');await g.selectOption('select[name=city]','San Mateo');await g.click('button:has-text("Send to Max")');await g.waitForURL(/messages\/[0-9a-f-]{36}/);
   const gconv=g.url().match(/messages\/([0-9a-f-]{36})/)[1];await s.goto(B+'/messages/'+gconv);await s.waitForSelector('text=rain chain');await s.click('button:has-text("Send a quote")');await s.fill('.quoteform input[name=title]','Install rain chain');
-  await s.fill('.quoteform .qline >> nth=0 >> input[name=label]','Labor');await s.fill('.quoteform .qline >> nth=0 >> input[name=amount]','180');await s.fill('.quoteform input[name=duration]','About 2 hours');await s.click('.quoteform button:has-text("Send quote")');
-  await g.reload();await g.waitForSelector('.quote:has-text("About 2 hours")');await g.click('button:has-text("Accept quote")');await g.click('button:has-text("Yes, accept")');await g.waitForURL(/orders\//);await g.waitForSelector('.daypick .day');await gc.close();
+  await s.fill('.quoteform .qline >> nth=0 >> input[name=label]','Labor');await s.fill('.quoteform .qline >> nth=0 >> input[name=amount]','180');await s.selectOption('.quoteform select[name=hrs]','2');await s.click('.quoteform button:has-text("Send quote")');
+  await g.reload();await g.waitForSelector('.quote:has-text("2 hours")');await g.click('button:has-text("Accept quote")');await g.click('button:has-text("Yes, accept")');await g.waitForURL(/orders\//);await g.waitForSelector('.daypick .day');await gc.close();
   step('guest books without leaving the form (day → time, address suggestion, email code: the button waits for 6 digits and the 6th digit sends it); job not in the list → no calendar → quote with price and duration → calendar');}
  {const an=await b.newPage();
   await s.goto(B+'/account/work');await s.fill('form:has(input[name=call_from]) input[name=phone]','(650) 555-0142');await s.check('input[name=call_from][value=clients]');await s.check('input[name=hide_paused]');await s.click('form:has(input[name=call_from]) button:has-text("Save")');await s.waitForSelector('form:has(input[name=call_from]) .okmsg');
@@ -947,12 +950,12 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await g.fill('input[data-guest=name]','Greg Guest');await g.fill('input[data-guest=email]','greg@test.dev');await g.check('input[data-guest=agree]');await g.click('.guest-go');
   await g.waitForSelector('.code-step input');await g.fill('.code-step input',await code('greg@test.dev'));await g.waitForURL(/\/messages\/.*sent=callback/);await g.waitForSelector('.next-steps li.now');
   if(!/555-0188/.test(sql("select body from messages where sender_id=(select id from profiles where full_name='Greg Guest') limit 1")))throw new Error('guest call-back not saved');
-  await gc.close();const an=await b.newPage();await an.goto(B+'/ask');await an.waitForSelector('.guest-wait');await an.goto(B+'/services');const soon=an.locator('a.chip:has-text("soon")');if(!(await soon.count()))throw new Error('no city is marked soon');await soon.first().click();await an.waitForSelector('text=Coming soon to');await an.close();
+  await gc.close();const an=await b.newPage();await an.goto(B+'/ask?trade=plumbing');await an.waitForSelector('.guest-wait');await an.goto(B+'/services');const soon=an.locator('a.chip:has-text("soon")');if(!(await soon.count()))throw new Error('no city is marked soon');await soon.first().click();await an.waitForSelector('text=Coming soon to');await an.close();
   step('guest asks for a call back without leaving the form (email code); the ask form has the same gate; a city with no pros says “coming soon”');}
  {const gc=await b.newContext({viewport:{width:1200,height:900}});const g=await gc.newPage();g.on('pageerror',e=>errs.push('greg '+e.message));
   await g.goto(B+'/login');await g.fill('input[type=email]','greg@test.dev');await fetch(MAIL+'/api/v1/messages',{method:'DELETE'});await g.click('button:has-text("Send code")');
   await g.waitForSelector('input[autocomplete=one-time-code]');await g.fill('input[autocomplete=one-time-code]',await code('greg@test.dev'));await g.waitForURL(/account/);
-  await g.goto(B+'/book?pro=max');await g.click('.day:not(:disabled) >> nth=0');await g.click('.daypick .tbtn label >> nth=0');await g.fill('input[name=address]','55 Oak St');await g.click('.addr-list li >> nth=0');await g.click('button:has-text("Send booking request")');await g.waitForURL(/orders\/[0-9a-f-]{36}/);
+  await g.goto(B+'/book?pro=max');await g.selectOption('select[name=svc]','faucet-replacement');await g.click('.day:not(:disabled) >> nth=0');await g.click('.daypick .tbtn label >> nth=0');await g.fill('input[name=address]','55 Oak St');await g.click('.addr-list li >> nth=0');await g.click('button:has-text("Send booking request")');await g.waitForURL(/orders\/[0-9a-f-]{36}/);
   const oid=g.url().match(/orders\/([0-9a-f-]{36})/)[1];const t0=sql("select starts_at from bookings where id='"+oid+"'");
   await g.click('summary:has-text("Move the visit")');await g.click('details .day:not(:disabled) >> nth=1');await g.click('details .daypick .tbtn label >> nth=0');await g.click('button:has-text("Send the new time")');await g.waitForSelector('text=New time sent to the pro');
   if(sql("select starts_at from bookings where id='"+oid+"'")===t0)throw new Error('visit was not moved');
@@ -977,11 +980,11 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await an.selectOption('select[name=svc]','__other');if(await an.locator('.svc-q').count())throw new Error('questions stay for a job that is not in the list');
   await an.close();step('search: four orders, places are not sold, "Lowest price" asks for a job on a trade\u2019s list and then puts the prices the pros set first; booking: quick questions for the service travel with the request');}
  {const cv=sql("select c.id from conversations c join profiles p on p.id=c.client_id where p.full_name='Greg Guest' and c.pro_id=(select id from pros where slug='max') limit 1");
-  await s.goto(B+'/messages/'+cv);await s.click('.chat-safety summary');await s.click('.chat-safety button:has-text("Block")');await s.waitForSelector('.note:has-text("You blocked this person")');
+  await s.goto(B+'/messages/'+cv);await s.click('.chat-safety summary');await s.click('.chat-safety button:has-text("Block")');await s.click('.chat-safety .confirmstep button:has-text("Yes, block")');await s.waitForSelector('.blocked-note >> visible=true');
   if(sql("select count(*) from user_blocks where user_id=(select id from pros where slug='max')")!=='1')throw new Error('block not saved');
   await s.evaluate(()=>{document.querySelector('.chat-safety').open=true});await s.selectOption('.chat-safety select[name=kind]','spam');await s.fill('.chat-safety textarea[name=details]','Keeps sending ads');await s.click('.chat-safety button:has-text("Submit report")');await s.waitForSelector('text=Report sent');
   if(sql("select kind||'|'||status from user_reports")!=='spam|open')throw new Error('report not saved');
-  await s.evaluate(()=>{document.querySelector('.chat-safety').open=true});await s.click('.chat-safety button:has-text("Unblock")');await s.waitForFunction(()=>!document.querySelector('.note')||!/You blocked/.test(document.body.innerText));if(sql("select count(*) from user_blocks where user_id=(select id from pros where slug='max')")!=='0')throw new Error('unblock not saved');
+  await s.evaluate(()=>{document.querySelector('.chat-safety').open=true});await s.click('.chat-safety button:has-text("Unblock")');await s.waitForFunction(()=>![...document.querySelectorAll('.blocked-note')].some((e)=>e.offsetParent));if(sql("select count(*) from user_blocks where user_id=(select id from pros where slug='max')")!=='0')throw new Error('unblock not saved');
   step('chat: a pro blocks and unblocks a client and sends a report to the admin');}
  {const post=(secret,body)=>fetch(B+'/api/notify',{method:'POST',headers:{'Content-Type':'application/json','x-notify-secret':secret},body:JSON.stringify(body)});
   if((await post('wrong',{to:'a@test.dev',body:'New booking request.'})).status!==403)throw new Error('notify accepts a wrong secret');
@@ -1096,13 +1099,15 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.goto(B+'/max');await s.waitForSelector('.figcol .fig-sil.cut img');
  step('pro added a full-height photo in the profile form → background removed in the browser, mirrored, cropped with the frame (shadow under the shoes), kept after a language switch, previewed, saved; glow colour '+fa.slice(-7)+' from clothes, shown on the page');}
  // urgent calls
- await s.goto(B+'/account');if(!/go offline/i.test(await s.textContent('main'))){await s.click('button:has-text("Go online")');await s.check('input[name=go_mode] >> nth=1');await s.click('.go-online button.btn:has-text("Go online")');await s.waitForSelector('text=go offline')}
+ await s.goto(B+'/account');if(!/go offline/i.test(await s.textContent('main'))){await s.click('button:has-text("Go online")');await s.check('input[name=go_mode] >> nth=1');await s.click('.go-online button.btn:has-text("Go online")');await s.waitForSelector('button:has-text("Go offline") >> visible=true')}
  await s.click('details.urgent-fold > summary');await s.fill('input[name=fee]','75');await s.click('button:has-text("I take urgent calls")');await s.waitForSelector('text=Urgent call-out: +$75');
  sql("update pros set online_until=now()+interval '2 hours' where display_name='Tom Tech'");
  // the home page counts nobody: one small link leads to those who take urgent calls right now, and the numbers are there
  await c.goto(B+'/');if(await c.locator('.urg-stats, main .urgent').count())throw new Error('the home page still counts the pros');
  await c.click('a.hero-urgent[href="/urgent"]');await c.waitForURL(/\/online\?urgent=1/);const ou=await c.textContent('main');if(!ou.includes('Max Solo')||ou.includes('Tom Tech'))throw new Error('urgent list wrong');
- if(!/Urgent help: 1 pro(?!s)/.test(ou)||!/All online \(2\)/.test(ou)||!/Urgent calls \(1\)/.test(ou))throw new Error('the numbers on the page of urgent calls are wrong: '+ou.slice(0,400));
+ if(!/Urgent help: 1 pro(?!s)/.test(ou)||!/All online \(1\)/.test(ou)||!/Urgent calls \(1\)/.test(ou))throw new Error('the numbers on the page of urgent calls are wrong: '+ou.slice(0,400));
+ // Anna hid Tom before: he stands in none of her lists and numbers; a visitor sees both pros
+ {const vg=await b.newContext({viewport:{width:1200,height:900}});const v0=await vg.newPage();await v0.goto(B+'/online?urgent=1');const vt=await v0.textContent('main');if(!/All online \(2\)/.test(vt)||!/Urgent calls \(1\)/.test(vt))throw new Error('a visitor does not see both pros online: '+vt.slice(0,400));await vg.close();}
  await c.screenshot({path:D+'e_urgent.png',fullPage:true});
  await c.goto(B+'/max');await c.waitForSelector('text=+$75 call-out');
  step('Max takes urgent calls (+$75) → "Urgent" on the home page opens the list of urgent calls with only Max on it, badge on his page');
@@ -1131,7 +1136,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  if(nc>0){await s.fill('input[name=note] >> nth=0','Gate code 1234, small dog');await s.click('form:has(input[name=note]) button:has-text("Save") >> nth=0');await s.waitForTimeout(1200);if(sql("select count(*) from pro_client_notes where pro_id='"+maxId+"' and note like 'Gate code%'")!=='1')throw new Error('client note not saved')}
  sql("delete from pro_views where pro_id='"+maxId+"'");await c.evaluate(()=>sessionStorage.clear());await s.evaluate(()=>sessionStorage.clear());await c.goto(B+'/max');await c.waitForTimeout(2500);await c.reload();await c.waitForTimeout(1500);await s.goto(B+'/max');await s.waitForTimeout(2000);
  const pv=sql("select count(*) from pro_views where pro_id='"+maxId+"'");if(pv!=='1')throw new Error('page views wrong (own visit must not count): '+pv);
- await s.goto(B+'/account');const ds=await s.textContent('.desk-stats');if(!/1\s*page views/.test(ds))throw new Error('desk numbers wrong: '+ds);
+ await s.goto(B+'/account');const ds=await s.textContent('.desk-stats');if(!/1\s*page views?/.test(ds))throw new Error('desk numbers wrong: '+ds);
  await s.screenshot({path:D+'e_desk_stats.png',fullPage:true});
  step('pro tools: quiet hours saved, unblock from one list, ready reply one tap in chat, prices in the quote form, private client note ('+nc+' clients), page views counted without own visits');
  // stage 3: pro passport, past-client reviews on a separate shelf, home reminders, one review update after a fix
@@ -1293,13 +1298,13 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  {const tid=sql("select id from pros where display_name='Tom Tech'"),cid=sql("select id from companies where name='Peninsula Pipe Co'"),aid=sql("select id from profiles where full_name='Anna Client'");
   const ob=sql("insert into bookings (client_id, company_id, pro_id, status, chosen_by, starts_at, address) values ('"+aid+"','"+cid+"','"+tid+"','confirmed','client',now()+interval '9 days','12 Leave St') returning id").split('\n')[0];
   await o.goto(B+'/business/team');const row=o.locator('#team ~ .list .card:has-text("Tom Tech")');await row.locator('.rm-member summary').click();await row.locator('button:has-text("Remove from team")').click();
-  await o.waitForSelector('text=Their office access is closed');
+  await o.waitForSelector('text=is back in Open jobs');
   if(sql("select count(*) from company_members where profile_id='"+tid+"'")!=='0'||sql("select company_id is null from pros where id='"+tid+"'")!=='t')throw new Error('Tom still on the team');
   if(sql("select status||'|'||(pro_id is null) from bookings where id='"+ob+"'")!=='assigning|true')throw new Error('open visit not back to the office');
   if(sql("select count(*) from notifications where user_id='"+aid+"' and body like 'Your technician is no longer with Peninsula Pipe Co%'")!=='1')throw new Error('client not told');
   // back in Open jobs (found by its id), and until a technician confirms it again the office sees only the area
   await o.goto(B+'/business');
-  {const card=o.locator('#jobs ~ .list .card:has(input[name=id][value="'+ob+'"])');if(!(await card.count()))throw new Error('visit not in Open jobs');
+  {const card=o.locator('#job-'+ob);if(!(await card.count()))throw new Error('visit not in Open jobs');
    if((await o.textContent('main')).includes('12 Leave St'))throw new Error('the street shows before a technician confirms again');
    if(!(await card.textContent()).includes('area: the exact address once the visit is confirmed'))throw new Error('no area note on the waiting visit');
    if(sql("select address from booking_address where booking_id='"+ob+"'")!=='12 Leave St')throw new Error('the full address was not kept for the client');}

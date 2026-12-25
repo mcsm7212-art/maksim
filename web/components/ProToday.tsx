@@ -67,7 +67,7 @@ function keptDays(kept: KeptJob[], uid: string, tr: T, lang: Lang, job: (j: Kept
  * match the tabs: requests to confirm are the Requests tab's, and waiting clients are the chats where the client spoke last
  * (pro_waiting_chats, also behind the Messages tab).
  */
-export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { uid: string; tr: T; lang: Lang; newPro: boolean; hide: boolean; /** not read any more: the steps are counted here */ start?: unknown;
+export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { uid: string; tr: T; lang: Lang; newPro: boolean; hide: boolean;
   /** the company a technician works for: its name and a way to reach its office stay on top of Today */
   team?: { id: string; slug: string; name: string } | null }) {
   const [d, ready, invites, asks, office] = await Promise.all([proToday(uid), proReady(uid), myInvites().then((x) => x.open), friendAsks(),

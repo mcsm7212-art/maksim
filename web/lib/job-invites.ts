@@ -1,5 +1,6 @@
 import 'server-only';
 import { getMe } from './auth';
+import { callName } from './display-name';
 import { asFriend, FRIEND_COLS, type Friend } from './social';
 import { openRefusal } from './open-text';
 import type { T } from './i18n-base';
@@ -80,7 +81,7 @@ export async function mayInvite(uid: string): Promise<MayInvite> {
 
 /** What an invite is at now, in two words, for the one who reads it. */
 export function inviteState(v: JobInvite, mine: boolean, name: string, tr: T, now = Date.now()): { text: string; tone: 'ok' | 'p' | 'n' | 'e' } {
-  const first = name.split(' ')[0];
+  const first = name ? callName(name) : tr('A colleague'); // (a stopped profile has no name to show)
   const past = v.status === 'asked' ? new Date(v.startsAt).getTime() <= now : inviteEnd(v).getTime() <= now;
   if (v.status === 'asked') return past ? { text: tr(mine ? 'No answer in time' : 'You did not answer in time'), tone: 'n' } : mine ? { text: tr('No answer yet'), tone: 'p' } : { text: tr('Needs your answer'), tone: 'p' };
   if (v.status === 'yes') return past ? { text: tr('The day has passed'), tone: 'n' } : { text: mine ? tr('{name} is coming', { name: first }) : tr('You said yes'), tone: 'ok' };

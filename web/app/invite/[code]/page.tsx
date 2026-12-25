@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import { getMe } from '@/lib/auth';
+import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { INVITE_PROBLEM, type InviteStatus } from '@/lib/invites';
@@ -68,7 +69,7 @@ export default async function Invite({ params, searchParams }: { params: Promise
   const sb = await supabaseServer();
   // The office sees this stage ("signed in with the link"); a failure here must not block joining.
   try { await sb.rpc('invite_opened', { invite_code: code }); } catch { /* ignore */ }
-  const st = ((await sb.rpc('invite_status', { invite_code: code })).data ?? { state: 'missing' }) as InviteStatus;
+  const st = read<InviteStatus | null>(await sb.rpc('invite_status', { invite_code: code })) ?? { state: 'missing' }; // a silent database is not "no such invite"
   const company = st.company ?? '';
   // A technician without a pro profile makes one first; the sign-up form joins the team at the end.
   if (st.state === 'valid' && st.role === 'technician' && !st.has_pro) redirect(`/join/pro?invite=${code}`);

@@ -11,6 +11,7 @@ import { useT } from '@/components/I18n';
 import { sendKeeping } from '@/lib/keep-form';
 import { careful } from '@/lib/careful';
 import { pacificParts } from '@/lib/time';
+import Phrase from '@/components/Phrase';
 
 const BASES = [['dark', 'Dark'], ['graphite', 'Graphite'], ['light', 'Light'], ['teal', 'Deep teal']] as const;
 const BG: Record<string, string> = { dark: '#0C0C0E', graphite: '#1F2024', light: '#F4F1EC', teal: '#101C21' };
@@ -107,7 +108,7 @@ export default function CompanyForm({ initial: I }: { initial?: CompanyInitial }
         <span className="mu xs">{tt("License, rating, prices and the Book button keep the NovaFides look on every page so clients can trust them.")}</span>
       </div>
       {!edit && <label className="agree"><input type="checkbox" name="agree" required />
-        <span>{tt('I confirm I hold every license, permit and insurance my work requires, and I agree to the')} <a href="/terms" target="_blank">{tt('Terms of Use')}</a> {tt('and the')} <a href="/privacy" target="_blank">{tt('Privacy Policy')}</a>. {tt('Prices, payment, contracts and warranty are between me and the client; NovaFides is not a party.')}</span></label>}
+        <span><Phrase text={tt('I confirm I hold every license, permit and insurance my work requires, and I agree to the {terms} and the {privacy}. Prices, payment, contracts and warranty are between me and the client; NovaFides is not a party.')} parts={{ terms: <a href="/terms" target="_blank">{tt('Terms of Use')}</a>, privacy: <a href="/privacy" target="_blank">{tt('Privacy Policy')}</a> }} /></span></label>}
       <FormDraft form={formRef} id={draft} done={state?.saved ? state : undefined} again={state?.error ? state : undefined} />
       {state?.error && <div className="err" role="alert">{tt(state.error)}</div>}
       {state?.saved && <div className="okmsg" role="status">{tt("Saved.")}</div>}

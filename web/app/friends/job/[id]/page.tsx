@@ -6,6 +6,7 @@ import ActionForm from '@/components/ActionForm';
 import ConfirmStep from '@/components/ConfirmStep';
 import DropKept from '@/components/DropKept';
 import { getMe } from '@/lib/auth';
+import { callName } from '@/lib/display-name';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-core';
 import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
@@ -46,7 +47,7 @@ export default async function InviteView({ params, searchParams }: { params: Pro
     !mine && asked ? sb.from('pro_busy').select('starts_at, ends_at').eq('pro_id', me.id).lt('starts_at', end.toISOString()).gt('ends_at', from.toISOString()).order('starts_at').limit(5) : Promise.resolve({ data: [] as any[] }),
     mine && v.bookingId ? sb.from('bookings').select('id, status, pro_id, starts_at, ' + JOB_NAME_COLS).eq('id', v.bookingId).maybeSingle() : Promise.resolve({ data: null }),
   ]);
-  const f = p ? asFriend(p as any, 'friend') : null; const name = f?.name ?? tr('A colleague'); const first = name.split(' ')[0];
+  const f = p ? asFriend(p as any, 'friend') : null; const name = f?.name ?? ''; const first = name ? callName(name) : tr('A colleague');
   const st = inviteState(v, mine, name, tr); const noChat = (await closedToMe([other])).chat.has(other);
   // a helper without a license reads what the law allows them (their own or their company's license: pro_license_no)
   const lic = mine || (await sb.rpc('pro_license_no', { p: me.id })).data ? 'ok' : licenseOf((await sb.from('pros').select(LICENSE_COLS).eq('id', me.id).maybeSingle()).data).state;
@@ -64,7 +65,7 @@ export default async function InviteView({ params, searchParams }: { params: Pro
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 640 }}>
       <div className="eyebrow"><Link href="/friends?tab=friends#jobs">{tr('My pro friends')}</Link></div>
-      <h1 className="pt" style={{ marginBottom: 6 }}>{mine ? tr('Your invite to {name}', { name: first }) : tr('{name} invites you to a job', { name: first })}</h1>
+      <h1 className="pt" style={{ marginBottom: 6 }}>{!f ? tr(mine ? 'You invited a colleague' : 'A colleague invites you') : mine ? tr('Your invite to {name}', { name: first }) : tr('{name} invites you to a job', { name: first })}</h1>
       {['no', 'withdrawn', 'cancelled'].includes(v.status) && <DropKept id={v.id} />}
       {sp.sent && asked && mine && <p className="okmsg sm" role="status">✓ {tr('Sent. You get a notification when {name} answers.', { name: first })}</p>}
       {sp.err === 'closed' && <p className="err sm" role="alert">{tr('This invite is closed already, or its time has passed.')}</p>}

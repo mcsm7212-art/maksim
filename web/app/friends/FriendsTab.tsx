@@ -4,6 +4,7 @@ import FriendButtons from '@/components/FriendButtons';
 import NoMessages from '@/components/NoMessages';
 import { startChat } from '@/app/messages/actions';
 import { setColleagueChat } from '@/app/account/work/actions';
+import { callName } from '@/lib/display-name';
 import type { Lang, T } from '@/lib/i18n-base';
 import { findHref, type ProQuery, type ProSearch } from '@/lib/find-pros';
 import { FRIEND_SAY } from '@/lib/friend-say';
@@ -40,7 +41,6 @@ export default function FriendsTab({ all, invites, may, shut, q, search, hints, 
   const of = (k: Friend['kind']) => all.filter((f) => f.kind === k);
   const friends = of('friend'), incoming = of('incoming'), outgoing = of('outgoing'), declined = of('declined');
   const known = new Map(all.map((f) => [f.id, f.kind]));
-  const first = (f: Friend) => f.name.split(' ')[0];
   const back = findHref('friends', q);
   // What the last button answered stands in the row of that pro. The row is gone from its list (asked now, taken back,
   // removed, declined): then in the box where it was, with the name when it is known.
@@ -68,7 +68,7 @@ export default function FriendsTab({ all, invites, may, shut, q, search, hints, 
           <Person key={f.id} f={f} tr={tr}>
             <MateButtons f={f} shut={shut} may={may} tr={tr} />
             <ConfirmStep action={removeFriend} fields={{ id: f.id, back, was: 'friend' }} label={tr('Remove')} who={f.name} ask={tr('Remove {name} from your friends?', { name: f.name })}
-              note={tr('You stop seeing each other’s posts for friends. {name} is not told.', { name: first(f) })} yes={tr('Yes, remove')} className="linkbtn xs mu" />
+              note={tr('You stop seeing each other’s posts for friends. {name} is not told.', { name: callName(f.name) })} yes={tr('Yes, remove')} className="linkbtn xs mu" />
             {line('row', f.id)}
           </Person>))}
         {!friends.length && <span className="mu sm">{tr(checked ? 'No friends yet. Find a pro and add them: when they accept, you are friends.' : 'No friends yet.')}</span>}

@@ -12,7 +12,11 @@ export type T = ((s: string, v?: Record<string, string | number>) => string) & {
 export function tFrom(d: Record<string, string>, lang: Lang = 'en'): T {
   const t: T = (s, v) => {
     let r = d[s] ?? s;
-    if (v) for (const [k, x] of Object.entries(v)) r = r.split(`{${k}}`).join(String(x));
+    if (v) for (const [k, x] of Object.entries(v)) {
+      const w = String(x);
+      if (w.endsWith('.')) r = r.split(`{${k}}.`).join(w); // "27 дек." ends the sentence itself: never two periods
+      r = r.split(`{${k}}`).join(w);
+    }
     return r;
   };
   t.lang = lang;

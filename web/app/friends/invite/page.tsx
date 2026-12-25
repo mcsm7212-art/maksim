@@ -7,6 +7,7 @@ import OpenText from '@/components/OpenText';
 import { startChat } from '@/app/messages/actions';
 import { getMe } from '@/lib/auth';
 import { tradeLabel, type Trade } from '@/lib/catalog';
+import { callName } from '@/lib/display-name';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-core';
 import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
@@ -46,7 +47,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
   const to = target && !target.is_demo && target.id !== me.id ? asFriend(target, 'outgoing') : null;
   const head = <><div className="eyebrow"><Link href="/friends?tab=friends">{tr('My pro friends')}</Link></div>
     <h1 className="pt" style={{ marginBottom: 6 }}>{tr('Invite a colleague to a job')}</h1></>;
-  const chat = to && <form action={startChat} data-nav><input type="hidden" name="pro" value={to.slug} /><button className="btn ghost sm">💬 {tr('Message {name}', { name: to.name.split(' ')[0] })}</button></form>;
+  const chat = to && <form action={startChat} data-nav><input type="hidden" name="pro" value={to.slug} /><button className="btn ghost sm">💬 {tr('Message {name}', { name: callName(to.name) })}</button></form>;
   const page = (body: React.ReactNode) => <section className="sec pad"><div className="in" style={{ maxWidth: 640 }}>{head}{body}</div></section>;
 
   if (!checked) return page(<div className="card empty">{tr('Job invites open once your profile is checked.')}</div>);
@@ -76,7 +77,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
   const notThis = (why: string) => page(<div className="card formcard">{to && <Person f={to} tr={tr} />}
     <p className="mu sm" style={{ margin: 0 }}>{why}</p><div className="chips"><Link className="btn sm" href={keep({ to: null })}>{tr('Pick somebody else')}</Link></div></div>);
   if (sp.to && !to) return notThis(tr('This pro cannot be invited: the page is closed, or it is your own.'));
-  if (to && !to.checked) return notThis(tr('NovaFides has not checked this profile yet. You can invite {name} to a job after the check.', { name: to.name.split(' ')[0] }));
+  if (to && !to.checked) return notThis(tr('NovaFides has not checked this profile yet. You can invite {name} to a job after the check.', { name: callName(to.name) }));
 
   // What the form starts with: my visit, my request in the Lounge, or an earlier invite.
   const today = pacificToday(); const old = prev && prev.fromId === me.id ? prev : null; const asked = uuid(sp.job) ?? old?.bookingId ?? null;
@@ -125,7 +126,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
     <ActionForm action={sendInvite} className="card formcard" keep>
       {to ? <><input type="hidden" name="who" value={to.id} />
           <Person f={to} tr={tr}><Link className="xs" href={keep({ to: null })}>{tr('Pick somebody else')}</Link></Person>
-          <LawNote name={to.name.split(' ')[0]} state={licState(to)} /></>
+          <LawNote name={callName(to.name)} state={licState(to)} /></>
         : <WhoPicker groups={groups} />}
 
       {visit ? <div className="note sm" style={{ margin: 0 }}><input type="hidden" name="visit" value={visit.id} />

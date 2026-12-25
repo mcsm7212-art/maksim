@@ -46,7 +46,7 @@ export function visitStarts(y: number, m: number, d: number, rules: [number, num
 /** A clock time in the visitor's language: 24-hour in Russian ("19:05"), "7:05 PM" in English and Spanish. */
 export function clockText(h: number, min: number, lang: string = 'en'): string {
   const mm = String(min).padStart(2, '0');
-  return lang === 'ru' ? `${h}:${mm}` : `${h % 12 || 12}:${mm} ${h < 12 ? 'AM' : 'PM'}`;
+  return lang === 'ru' ? `${h}:${mm}` : `${h % 12 || 12}:${mm}\u00a0${h < 12 ? 'AM' : 'PM'}`; // a no-break space: "10:00 AM" is never torn over two lines
 }
 /** A day and month in numbers the way each language writes them: "21.12" in Russian, "21/12" in Spanish, "12/21" in English. */
 export function dayMonth(m: number, d: number, lang: string = 'en'): string {
@@ -143,8 +143,9 @@ export function agoWords(iso: string, lang: string = 'en', now: Date = new Date(
   return days < 7 ? rtf.format(-days, 'day') : dateLabel(iso, lang);
 }
 /** Clock times of a page look alike: clockText writes "6:54 AM" in Spanish too, while the browser says "6:54 a.m." or
- *  "6:54 a. m.", by its age (and a sentence that ends with it would end with two periods). */
-export const amPm = (s: string) => s.replace(/[\s\u00a0\u202f]([ap])\.[\s\u00a0\u202f]?m\./g, (_, x: string) => ` ${x.toUpperCase()}M`);
+ *  "6:54 a. m.", by its age (and a sentence that ends with it would end with two periods). The space before AM and PM never
+ *  breaks: "10:00" and "AM" do not stand in two lines. */
+export const amPm = (s: string) => s.replace(/\s([ap])\.\s?m\./g, (_, x: string) => `\u00a0${x.toUpperCase()}M`).replace(/(\d)\s(?=[AP]M\b)/g, '$1\u00a0');
 /** The exact moment, for the title of such a label: "Dec 24, 2026, 3:15 PM". */
 export const momentText = (iso: string, lang: string = 'en') => amPm(new Date(iso).toLocaleString(LOC(lang), { timeZone: TZ, dateStyle: 'medium', timeStyle: 'short' }));
 /** A moment with its weekday: "Mon, Dec 21, 7:45 PM", "lun, 21 de dic, 7:45 PM", "пн, 21 дек., 19:45". */

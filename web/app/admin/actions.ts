@@ -26,10 +26,11 @@ const OUT = { error: SIGNED_OUT };
 const NOT_SAVED = { error: 'The decision was not saved, and nothing was changed. Please try again.' };
 const GONE = { error: 'This page is not on the site any more.' };
 
-/** After a decision: the page as it is now, with a line about what was done under the heading of its queue (didSay). */
+/** After a decision: the page as it is now, with a line about what was done under the heading of its queue (didSay). `t` makes every
+ *  answer a new one: the same words a second time come into view again. */
 function done(did: Did, at: Queue, more: Record<string, string | number | undefined> = {}): never {
   revalidatePath('/admin');
-  const q = new URLSearchParams({ did, at }); for (const [k, v] of Object.entries(more)) if (v) q.set(k, String(v));
+  const q = new URLSearchParams({ did, at, t: Date.now().toString(36) }); for (const [k, v] of Object.entries(more)) if (v) q.set(k, String(v));
   redirect(`/admin?${q}#${at}`);
 }
 /** The queue the form stands in (a pro can wait among the new ones or among the ones that were refused). */
