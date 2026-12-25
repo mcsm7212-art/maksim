@@ -3,10 +3,11 @@ import { useActionState } from 'react';
 import { useT } from '@/components/I18n';
 import { saveHandle } from './actions';
 import { sendKeeping } from '@/lib/keep-form';
+import { careful } from '@/lib/careful';
 
 export default function HandleForm({ current, host }: { current: string; host: string }) {
   const t = useT();
-  const [state, action, pending] = useActionState(saveHandle, undefined);
+  const [state, action, pending] = useActionState(careful(saveHandle), undefined);
   return (
     <form action={action} onSubmit={(e) => sendKeeping(e, action)} className="list" style={{ gap: 8 }}>
       <label className="f">{t('Your short address')}

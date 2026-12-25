@@ -25,6 +25,7 @@ import { CLAIM_ERROR, HIDDEN_TEXT_NOTE, LANG_CLAIM_ERROR, LETTERS_ERROR, NAME_CL
 import { useLang, useT } from '@/components/I18n';
 import { groupName, svcName } from '@/lib/i18n-base';
 import { sendKeeping } from '@/lib/keep-form';
+import { careful } from '@/lib/careful';
 
 /** Under a profile field: why the text cannot be saved, or that clients do not see an older text now. */
 function FieldNote({ err, hidden }: { err?: string; hidden?: boolean }) {
@@ -50,7 +51,7 @@ export interface ProInitial {
 
 export default function ProForm({ invite, companyName, initial, prefill, oneBusiness, friend }: { /** the colleague whose link brought the pro here */ friend?: { code: string; name: string }; invite?: string; companyName?: string; initial?: ProInitial; prefill?: { name?: string; trade?: string; area?: string; years?: number; nameClaims?: boolean }; oneBusiness?: boolean }) {
   const edit = Boolean(initial); const tt = useT(); const lang = useLang();
-  const [state, action, pending] = useActionState(edit ? updatePro : registerPro, undefined);
+  const [state, action, pending] = useActionState(careful(edit ? updatePro : registerPro), undefined);
   const [trade, setTrade] = useState<Trade>(initial?.trade ?? (prefill?.trade as Trade | undefined) ?? 'plumbing');
   // The pro's own trade (not one of the four): only this pro sees it; its jobs are made in "Your jobs and prices".
   const [ownTrade, setOwnTrade] = useState<string | null>(initial?.customTrade ?? null);
@@ -220,7 +221,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
             </span>}
             {licText && !licValid && <span className="err xs">{tt('A CSLB license number has 5 to 8 digits.')}</span>}
             <span className="mu xs">{tt(licValid && (autoOk || review) ? 'Your page is public right away, marked “License not checked yet”. We check this number with CSLB: the name on the license must match your ID. Until then, and if the number is wrong, you take only jobs under $1,000 without a permit.' : 'No license? You can still join: you take jobs under $1,000 with materials, without a permit. Jobs that need a license are marked red below.')}</span></label>}
-          <label className="f">{tt("Years of experience")}<span className="fieldwrap"><input className="inp" name="years" type="number" min={0} max={60} defaultValue={I?.years ?? prefill?.years ?? 5} /><ClearBtn /></span></label>
+          <label className="f">{tt("Years of experience")}<span className="fieldwrap"><input className="inp" name="years" type="number" min={0} max={60} defaultValue={(I?.years ?? prefill?.years) || ''} inputMode="numeric" /><ClearBtn /></span></label>
           <label className="f">{tt("Languages")}<span className="fieldwrap"><input className="inp" name="languages" defaultValue={I?.languages ?? "English"} maxLength={120} placeholder="English, Spanish" /><ClearBtn /></span><FieldNote err={textErr.languages} /></label>
         </div>
         <label className="f">{tt("Short intro (shown in search)")}<span className="fieldwrap"><textarea className="inp" name="bio" defaultValue={I?.bio} maxLength={300} placeholder={tt('What you are best at and how you work.')} style={{ minHeight: 70 }} /><ClearBtn /></span><FieldNote err={textErr.bio} hidden={textNote.includes('bio')} /></label>

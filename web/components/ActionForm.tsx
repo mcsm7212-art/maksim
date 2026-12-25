@@ -3,6 +3,7 @@ import { useActionState, useEffect, useRef } from 'react';
 import FormError from './FormError';
 import { useT } from './I18n';
 import { sendKeeping } from '@/lib/keep-form';
+import { careful } from '@/lib/careful';
 
 type State = { error?: string; ok?: string } | undefined;
 /** Small form around a server action: shows the error or success text and clears itself after success. */
@@ -16,7 +17,7 @@ export default function ActionForm({ action, children, className, style, okText,
   at?: string;
 }) {
   const t = useT(); const ref = useRef<HTMLFormElement>(null);
-  const [state, run, pending] = useActionState(action, undefined, at);
+  const [state, run, pending] = useActionState(careful(action), undefined, at);
   const okRef = useRef(onOk); okRef.current = onOk;
   useEffect(() => { if (state?.ok) { if (!keep) ref.current?.reset(); okRef.current?.(); } }, [state, keep]);
   return (

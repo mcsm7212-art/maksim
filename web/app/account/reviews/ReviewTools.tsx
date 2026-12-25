@@ -6,9 +6,10 @@ import { reportReview, replyToReview } from './actions';
 import { useLang, useT } from '@/components/I18n';
 import { TZ } from '@/lib/time';
 import { sendKeeping } from '@/lib/keep-form';
+import { careful } from '@/lib/careful';
 
 export function ReplyForm({ review, waitUntil }: { review: string; waitUntil: string | null }) {
-  const [state, action, pending] = useActionState(replyToReview, undefined); const tt = useT(); const lang = useLang();
+  const [state, action, pending] = useActionState(careful(replyToReview), undefined); const tt = useT(); const lang = useLang();
   const [text, setText] = useState('');
   // the unsaved reply stays in this browser (a reload or leaving the page does not lose it) until it is posted
   const key = `nf_draft_review_${review}`;
@@ -32,7 +33,7 @@ export function ReplyForm({ review, waitUntil }: { review: string; waitUntil: st
 }
 
 export function ReportForm({ review }: { review: string }) {
-  const [state, action, pending] = useActionState(reportReview, undefined); const tt = useT();
+  const [state, action, pending] = useActionState(careful(reportReview), undefined); const tt = useT();
   const [open, setOpen] = useState(false);
   if (state?.ok) return <div className="okmsg">{tt(state.ok)}</div>;
   if (!open) return <button type="button" className="btn ghost sm" onClick={() => setOpen(true)}>{tt('Report review')}</button>;

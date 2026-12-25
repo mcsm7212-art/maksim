@@ -8,13 +8,14 @@ import GuestGate from '@/components/GuestGate';
 import GasAlert from '@/components/GasAlert';
 import LicenseNote, { type NotePro } from '@/components/LicenseNote';
 import { gasDanger } from '@/lib/danger';
+import { careful } from '@/lib/careful';
 
 /** Someone who can get the request. `note`: the public facts of a pro without a contractor license, else null. */
 type Person = { slug: string; name: string; sub: string; note: NotePro | null };
 /** "Compare offers": the client describes the job once and picks up to 3 pros by name. Nobody else gets it. `lines`: as in
  *  the search list, an independent pro or a company with its technicians; `why`: why only some of the pros are here. */
 export default function AskForm({ lines, cities, initial, guest, askName = false, next, photoFirst = false, city = '', zip = '', none, why }: { askName?: boolean; lines: { key: string; co: { name: string; sub: string } | null; team: Person[] }[]; cities: string[]; initial?: string; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; none?: string; why?: string }) {
-  const [state, action, pending] = useActionState(askEstimate, undefined);
+  const [state, action, pending] = useActionState(careful(askEstimate), undefined);
   const [picked, setPicked] = useState<string[]>([]); const t = useT();
   const names = lines.flatMap((l) => l.team).filter((p) => picked.includes(p.slug)).map((p) => p.name);
   const [miss, setMiss] = useState(false);

@@ -145,7 +145,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
                   <option value="both">{tr('General liability and workers’ compensation')}</option>
                 </select>
               </div>
-              <input className="inp" name="reason" placeholder={tr('Reason if rejecting (sent to the pro)')} />
+              <input className="inp" name="reason" aria-label={tr('Reason if rejecting (sent to the pro)')} placeholder={tr('Reason if rejecting (sent to the pro)')} />
               <div className="chips"><button className="btn sm">{tr("Approve")}</button><button className="btn ghost sm" formAction={rejectPro}>{tr("Reject")}</button></div>
             </form>
           );
@@ -160,7 +160,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
             <input type="hidden" name="id" value={c.id} /><input type="hidden" name="owner" value={c.owner_id} /><input type="hidden" name="lic" value={c.license_no ?? ''} />
             <div><b>{c.name}</b> <span className="mu sm">· {tr(TRADES[c.trade as Trade].name)} · {c.city}</span><br />
               <span className="sm">{tr('License')}: {c.license_no ? <a href={cslb(c.license_no)} target="_blank" rel="noreferrer">#{c.license_no} ({tr('check on CSLB')})</a> : tr('none')}</span></div>
-            <input className="inp" name="reason" placeholder={tr('Reason if rejecting')} />
+            <input className="inp" name="reason" aria-label={tr('Reason if rejecting')} placeholder={tr('Reason if rejecting')} />
             <div className="chips"><button className="btn sm">{tr("Approve")}</button><button className="btn ghost sm" formAction={rejectCompany}>{tr("Reject")}</button></div>
           </form>
         ))}

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import AskText from '@/components/AskText';
+import DangerWatch from '@/components/DangerWatch';
 import Figure from '@/components/Figure';
 import LicenseTag from '@/components/LicenseTag';
 import { getPro } from '@/lib/data';
@@ -59,6 +60,7 @@ export default async function Callback({ searchParams }: { searchParams: Promise
         {/* The label stands beside the box, not around it: the note under the box has a link of its own. */}
         <div className="list" style={{ gap: 6 }}><label className="f" htmlFor="cb-problem">{msg ? tr('Your message') : tr('Short description of the problem (optional)')}</label>
           <AskText pro={notePro} id="cb-problem" className="inp" name="problem" maxLength={msg ? 1000 : 600} required={msg} placeholder={tr('E.g. Water heater leaks from the bottom, 40 gallons, about 10 years old.')} /></div>
+        <DangerWatch names="problem" />
         <span className="mu xs">{msg ? tr('The chat opens with this message. You can add photos there.') : tr('Your number goes only to {name}, in your chat. It is not shown anywhere else.', { name: first })}</span>
         {guest && !pro.isDemo && <GuestGate cta={msg ? tr('Send') : tr('Ask {name} to call me', { name: first })} loginNext={`/callback?pro=${pro.slug}${msg ? '&msg=1' : ''}`} />}
         <button className="btn" disabled={pro.isDemo}>{msg ? tr('Send') : tr('Ask {name} to call me', { name: first })}</button>

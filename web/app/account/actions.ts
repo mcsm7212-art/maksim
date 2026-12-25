@@ -230,7 +230,8 @@ export async function deleteJobPart(_p: S, f: FormData): Promise<S> {
 }
 
 // A pro sends or corrects their CSLB license number: it waits for the NovaFides check (see the admin page).
-export async function sendLicense(_p: { error?: string; ok?: boolean } | undefined, f: FormData): Promise<{ error?: string; errorVars?: Record<string, string>; ok?: boolean }> {
+type LicenseState = { error?: string; errorVars?: Record<string, string>; ok?: boolean } | undefined;
+export async function sendLicense(_p: LicenseState, f: FormData): Promise<LicenseState> {
   const { me, sb } = await need(); if (!me.pro) return { error: 'Only pros can add a license.' };
   const n = String(f.get('license') ?? '').replace(/\D/g, '');
   if (!/^\d{5,8}$/.test(n)) return { error: 'A CSLB license number has 5 to 8 digits.' };

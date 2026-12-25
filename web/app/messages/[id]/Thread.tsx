@@ -211,7 +211,7 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
         {askName && <label className="f sm">{t('Your name for the pro')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" /></label>}
         {/* Over the box, not under it: when the note comes or goes, the box and Send stay where they are, right above the keyboard. */}
         {askPro && <LicenseNote words={text} pro={askPro} />}
-        <textarea ref={box} className="inp" name="body" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} placeholder={photos.length ? t('Add a note (optional)') : t('Write a message')} style={{ minHeight: 60 }} required={!photos.length} />
+        <textarea ref={box} className="inp" name="body" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} aria-label={photos.length ? t('Add a note (optional)') : t('Write a message')} placeholder={photos.length ? t('Add a note (optional)') : t('Write a message')} style={{ minHeight: 60 }} required={!photos.length} />
         {err && <span className="err">{err}</span>}
         {deal && <div className="err" role="alert" style={{ fontSize: 13 }}>{t(DEAL_WHY[deal])}</div>}
         {scam && <div className="note" style={{ fontSize: 13 }}>⚠️ {t(SCAM_TIP)}</div>}

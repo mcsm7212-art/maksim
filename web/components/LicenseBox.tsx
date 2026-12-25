@@ -4,11 +4,12 @@ import { sendLicense } from '@/app/account/actions';
 import { useT } from './I18n';
 import CslbMark, { type CslbAuto } from './CslbMark';
 import { sendKeeping } from '@/lib/keep-form';
+import { careful } from '@/lib/careful';
 
 /** In the pro's account: the license and its check. Send or correct the number; NovaFides checks it with CSLB by hand. */
 export default function LicenseBox({ number, status, cslb, auto, proName }: { number: string | null; status: string; cslb: string; auto?: CslbAuto; proName?: string }) {
   const t = useT();
-  const [st, action, pending] = useActionState(sendLicense, undefined);
+  const [st, action, pending] = useActionState(careful(sendLicense), undefined);
   const state = st?.ok ? 'pending' : status;
   return (
     <div className={`card lic-box ${state}`} style={{ marginBottom: 12 }}>

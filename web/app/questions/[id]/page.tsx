@@ -77,7 +77,7 @@ export default async function Question({ params }: { params: Promise<{ id: strin
 
       {canAnswer && <ActionForm action={answerQuestion} className="card formcard" style={{ marginTop: 16 }}>
         <b>{tr('Your answer')}</b><input type="hidden" name="question" value={q.id} />
-        <textarea className="inp" name="body" maxLength={2000} required style={{ minHeight: 110 }} placeholder={tr('Explain what it likely is, what to check safely, and what a fix usually costs. Clients can book you right from your answer.')} />
+        <textarea className="inp" name="body" aria-label={tr('Your answer')} maxLength={2000} required style={{ minHeight: 110 }} placeholder={tr('Explain what it likely is, what to check safely, and what a fix usually costs. Clients can book you right from your answer.')} />
         <OpenText />
         <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Post answer')}</button>
       </ActionForm>}

@@ -6,6 +6,7 @@ import { DURATIONS, WARRANTIES } from '@/lib/photo-info';
 import { rank } from '@/lib/search';
 import { useT } from './I18n';
 import { sendKeeping } from '@/lib/keep-form';
+import { careful } from '@/lib/careful';
 
 export type PhotoRow = {
   id: string; title: string | null; price: number | null; city: string | null; done_month: string | null; duration: string | null;
@@ -15,7 +16,7 @@ export type PhotoRow = {
 /** The pro fills in what the client will read under one work photo. Every field is optional. */
 export default function PhotoDetailsForm({ p, services, cities, licensed = true }: { p: PhotoRow; services: { id: string; name: string }[]; cities: string[]; licensed?: boolean }) {
   const t = useT();
-  const [st, act, busy] = useActionState(savePhotoDetails, {});
+  const [st, act, busy] = useActionState(careful(savePhotoDetails), {});
   const thisMonth = new Date().toISOString().slice(0, 7);
   const id = (k: string) => `pd-${p.id}-${k}`;
   // The job type is what a client's request starts with ("Ask for a job like this"). While the pro has not picked one,

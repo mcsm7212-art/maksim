@@ -7,6 +7,7 @@ export interface CompanyInitial { name: string; trade: string; license: string; 
 import { uploadPhotos } from '@/lib/upload';
 import { useT } from '@/components/I18n';
 import { sendKeeping } from '@/lib/keep-form';
+import { careful } from '@/lib/careful';
 
 const BASES = [['dark', 'Dark'], ['graphite', 'Graphite'], ['light', 'Light'], ['teal', 'Deep teal']] as const;
 const BG: Record<string, string> = { dark: '#0C0C0E', graphite: '#1F2024', light: '#F4F1EC', teal: '#101C21' };
@@ -27,7 +28,7 @@ async function logoColor(file: File): Promise<string | null> {
 
 export default function CompanyForm({ initial: I }: { initial?: CompanyInitial }) {
   const edit = Boolean(I); const tt = useT();
-  const [state, action, pending] = useActionState(edit ? updateCompany : registerCompany, undefined);
+  const [state, action, pending] = useActionState(careful(edit ? updateCompany : registerCompany), undefined);
   const [accent, setAccent] = useState(I?.accent ?? '#2F7FE0');
   const [base, setBase] = useState(I?.base ?? 'graphite');
   const [name, setName] = useState(I?.name ?? '');

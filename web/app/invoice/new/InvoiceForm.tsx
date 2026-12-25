@@ -7,6 +7,7 @@ import { sendKeeping } from '@/lib/keep-form';
 import { DUE_DAYS, INV_KINDS, invoiceSums, KIND_LABEL, lineCents, MAX_LINES, twoDecimals, type InvLine } from '@/lib/invoices';
 import { parseMoney, parseQty, usd } from '@/lib/money';
 import { DEAL_WHY, reviewDeal } from '@/lib/text-rules';
+import { careful } from '@/lib/careful';
 
 /** A line as typed: the quantity and the price stay text while typing ("12." is fine until the next key). */
 type Row = { kind: InvLine['kind']; description: string; qty: string; price: string };
@@ -21,7 +22,7 @@ export default function InvoiceForm({ booking, id, rev, formKey, another, initia
   written?: number | null;
 }) {
   const t = useT();
-  const [state, action, pending] = useActionState(saveInvoice, undefined);
+  const [state, action, pending] = useActionState(careful(saveInvoice), undefined);
   // The draft's edit number and the save key as they were when the form was opened: a refresh of the page (the theme
   // switch, a background update) brings newer ones but keeps the lines typed here, so a save still names the version
   // these lines came from and is refused when a teammate or another tab changed the draft meanwhile.

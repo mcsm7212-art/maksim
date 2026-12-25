@@ -3,6 +3,7 @@ import { useActionState, useState } from 'react';
 import { submitReview } from '@/app/orders/actions';
 import { sendKeeping } from '@/lib/keep-form';
 import { useT } from './I18n';
+import { careful } from '@/lib/careful';
 
 export const SKILLS = [['punctuality', 'Punctuality'], ['workmanship', 'Workmanship'], ['cleanliness', 'Cleanliness'], ['communication', 'Communication'], ['pricing', 'Pricing transparency']] as const;
 export const STAR_WORDS = ['1 star (poor)', '2 stars (fair)', '3 stars (okay)', '4 stars (good)', '5 stars (excellent)'] as const;
@@ -43,7 +44,7 @@ export function SkillSelects({ values }: { values?: Partial<Record<(typeof SKILL
  */
 export default function QuickReview({ id, name, office }: { id: string; name: string; office?: string }) {
   const t = useT();
-  const [state, run, pending] = useActionState(submitReview, undefined);
+  const [state, run, pending] = useActionState(careful(submitReview), undefined);
   const [n, setN] = useState(0); const [miss, setMiss] = useState(false);
   return (
     <form action={run} className="card quick-review" id="rate" aria-busy={pending}

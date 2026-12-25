@@ -8,6 +8,7 @@ import { LEGAL_VERSION } from '@/lib/legal-short';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { sendForm } from '@/lib/keep-form';
 import { sendError, verifyError } from '@/lib/code-msg';
+import { careful } from '@/lib/careful';
 
 // `price` of a job: only one the pro set themselves (page.tsx), else null.
 type Summary = { mode: 'book' | 'estimate' | 'company'; to: string; svc?: string; t?: string; services: Record<string, { name: string; price: number | null; /** " per hour": the price is not the whole job's */ per?: string }>; slots: Record<string, string>; trip: string; urgent?: string };
@@ -25,7 +26,9 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   hidden: Record<string, string>; children: React.ReactNode; when?: React.ReactNode; where: React.ReactNode; whereOther?: React.ReactNode;
   cta: string; ctaOther?: string; summary: Summary; off?: boolean; bookOff?: boolean; guest?: boolean; askName?: boolean; live?: boolean;
 }) {
-  const [state, action, pending] = useActionState(createBooking, undefined); const t = useT();
+  // What was typed stays in this tab (below) until the request has really gone: only then is the draft forgotten.
+  const draftKey = `nf_book_${hidden.pro ?? hidden.company ?? ''}${hidden.estimate ? '_e' : ''}`;
+  const [state, action, pending] = useActionState(careful(createBooking, () => { try { sessionStorage.removeItem(draftKey); } catch { /* storage off */ } }), undefined); const t = useT();
   const ref = useRef<HTMLFormElement>(null);
   const [v, setV] = useState<Record<string, string>>({});
   // read: the form was read at least once; from then on a time that is not ticked is no time (a day switched without
@@ -59,7 +62,6 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   };
   // What was typed stays in this tab (a reload, or a look at the email for the code, keeps it); never the tick or photos.
   // The chosen time comes back too while it is still open.
-  const draftKey = `nf_book_${hidden.pro ?? hidden.company ?? ''}${hidden.estimate ? '_e' : ''}`;
   const KEEP = ['svc', 'notes', 'address', 'city', 'zip', 'day', 'g_name', 'g_email', 'phone', 'my_name', 't'];
   // The job the page link chose is kept with the draft: a draft made under another link (an older visit to this pro)
   // does not change the job a new link (a photo, a service) chose; under the same link, what the client picked comes back.
@@ -136,7 +138,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     read();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restore]);
-  // A refusal from the server (the time was just taken, …) keeps the draft: it was set aside before sending.
+  // A refusal from the server (the time was just taken, …) or a lost connection keeps the draft.
   useEffect(() => { if (state?.error) saveDraft();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
@@ -146,8 +148,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     const ok = await flushOk();
     lock.current = false;
     if (!ok) return;
-    const fd = new FormData(form);
-    try { sessionStorage.removeItem(draftKey); } catch { /* storage off */ }
+    const fd = new FormData(form); saveDraft();
     startTransition(() => action(fd));
   };
 
@@ -235,7 +236,9 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
         <label className="f">{t('Phone (optional): the pro can call you back')}<input className="inp" name="phone" type="tel" inputMode="tel" maxLength={30} autoComplete="tel" placeholder="(650) 555-0123" /></label>
         <label className="agree"><input type="checkbox" name="g_agree" value="1" />
           <span>{t('I am 18 or older and agree to the')} <a href="/terms" target="_blank">{t('Terms of Use')}</a> {t('and the')} <a href="/privacy" target="_blank">{t('Privacy Policy')}</a>.</span></label>
-        <a className="xs tap" href={`/login?next=${encodeURIComponent(`/book?${new URLSearchParams(Object.entries(hidden).filter(([k]) => k !== 'key'))}`)}`}>{t('Already have an account? Sign in')} →</a>
+        {/* Back to this very link: under it the draft in this tab brings back everything the client chose and typed. */}
+        <a className="xs tap" href={`/login?next=${encodeURIComponent(`/book?${new URLSearchParams({ ...Object.fromEntries(Object.entries(hidden).filter(([k]) => k !== 'key')), ...(summary.svc ? { svc: summary.svc } : {}), ...(summary.t ? { t: summary.t } : {}) })}`)}`}
+          onClick={(e) => { saveDraft(); e.currentTarget.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`; }}>{t('Already have an account? Sign in')} →</a>
       </div>}
 
       <div className="card summary">

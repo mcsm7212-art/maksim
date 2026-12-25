@@ -68,7 +68,7 @@ export default async function Work() {
       <div className="card formcard" style={{ marginBottom: 18 }}>
         <span className="mu sm">{tr('Phrases you write often. In a chat with a client they are one tap away above the message box.')}</span>
         {(snips ?? []).map((x: any) => <form key={x.id} action={deleteSnippet} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="id" value={x.id} /><span className="sm" style={{ flex: 1, minWidth: 0 }}>{x.body}</span><button className="btn ghost sm" aria-label={tr('Remove')}>✕</button></form>)}
-        {(snips ?? []).length < 10 && <ActionForm action={addSnippet} className="chips" okText><input className="inp" name="body" required minLength={2} maxLength={300} placeholder={tr('e.g. I can come tomorrow between 8 and 10 am.')} style={{ flex: '1 1 260px' }} /><button className="btn sm">+ {tr('Add')}</button></ActionForm>}
+        {(snips ?? []).length < 10 && <ActionForm action={addSnippet} className="chips" okText><input className="inp" name="body" required minLength={2} maxLength={300} aria-label={tr('New ready reply')} placeholder={tr('e.g. I can come tomorrow between 8 and 10 am.')} style={{ flex: '1 1 260px' }} /><button className="btn sm">+ {tr('Add')}</button></ActionForm>}
       </div>
 
       <h2 className="h3">{tr('New jobs')}</h2>

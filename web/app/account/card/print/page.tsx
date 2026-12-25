@@ -14,7 +14,8 @@ export default async function PrintCards() {
   const tr = await getT();
   if (!isLive()) redirect('/');
   const me = await getMe();
-  if (!me?.pro) redirect('/login?next=/account/card/print');
+  if (!me) redirect('/login?next=/account/card/print');
+  if (!me.pro) redirect('/account');
   const pro = await getPro(me.pro.slug);
   if (!pro) redirect('/account');
   const { data: priv } = await (await supabaseServer()).from('pro_private').select('card_phone').eq('pro_id', me.id).maybeSingle();
