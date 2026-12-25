@@ -29,7 +29,7 @@ export default async function Companies() {
   const allLicensed = list.length > 0 && list.every((c) => c.license);
   return (
     <section className="sec pad"><div className="in">
-      <div className="eyebrow">{tr(allLicensed ? 'Licensed companies' : 'Bay Area companies')}</div><h2 className="h-ic"><Ic3d name="company" size={54} />{tr('Companies')}</h2>
+      <div className="eyebrow">{tr(allLicensed ? 'Licensed companies' : 'Bay Area companies')}</div><h1 className="pt h-ic"><Ic3d name="company" size={54} />{tr('Companies')}</h1>
       <p className="mu">{tr('Chat with the office, pick a specific technician, or let the office assign one.')}</p>
       <div className="grid3" style={{ marginTop: 16 }}>
         {list.map((c) => (

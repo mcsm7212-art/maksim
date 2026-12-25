@@ -16,11 +16,11 @@ export default async function SharedPros({ params }: { params: Promise<{ token: 
   if (!isLive()) notFound();
   const { data } = await (await supabaseServer()).rpc('shared_pros', { t: token });
   const d = data as { owner: string; pros: P[] } | null;
-  if (!d) return <section className="sec pad"><div className="in" style={{ maxWidth: 720 }}><h2>{tr('This link is switched off')}</h2><p className="mu">{tr('The person who shared it has turned the link off. Ask them for a new one.')}</p><Link className="btn" href="/search">{tr('Find a pro')}</Link></div></section>;
+  if (!d) return <section className="sec pad"><div className="in" style={{ maxWidth: 720 }}><h1 className="pt">{tr('This link is switched off')}</h1><p className="mu">{tr('The person who shared it has turned the link off. Ask them for a new one.')}</p><Link className="btn" href="/search">{tr('Find a pro')}</Link></div></section>;
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 720 }}>
       <div className="eyebrow">{tr('Shared with you')}</div>
-      <h2>♥ {tr('Pros {name} trusts', { name: d.owner || tr('a neighbor') })}</h2>
+      <h1 className="pt">♥ {tr('Pros {name} trusts', { name: d.owner || tr('a neighbor') })}</h1>
       <p className="mu sm">{tr('A personal list, not an ad: nobody pays to be on it. “Hired” means a finished job on NovaFides.')}</p>
       <div className="list">
         {d.pros.map((p) => (

@@ -51,7 +51,7 @@ export default async function Ask({ searchParams }: { searchParams: Promise<{ tr
   const meNow = isLive() ? await getMe() : null;
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 720 }}>
-      <div className="eyebrow">{tr('Compare offers')}</div><h2>{tr('Describe your job')}</h2>
+      <div className="eyebrow">{tr('Compare offers')}</div><h1 className="pt">{tr('Describe your job')}</h1>
       <p className="mu" style={{ maxWidth: '60ch' }}>{tr('Describe the job once and choose up to 3 pros by name. Only they get it. To write to one pro, use the button on their page.')}</p>
       {choose && <b style={{ display: 'block', marginBottom: 8 }}>{tr('What kind of job is it?')}</b>}
       <div className="chips" style={{ marginBottom: 16 }}>{TRADE_KEYS.map((t) => <Link key={t} className="chip" aria-current={(!choose && t === trade) ? 'true' : undefined} href={keep(t)}>{tr(TRADES[t].name)}</Link>)}</div>

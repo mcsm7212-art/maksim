@@ -20,7 +20,7 @@ export default async function JoinCompany() {
   }
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
-      <div className="eyebrow">{tr("Company")}</div><h2>{tr("Register your company")}</h2>
+      <div className="eyebrow">{tr("Company")}</div><h1 className="pt">{tr("Register your company")}</h1>
       {/* CSLB bulletin 24-07: a team needs a license even for small jobs; one person without a license may take them. */}
       <div className="note" style={{ margin: '0 0 14px' }}>
         <b>{tr('No CSLB license?')}</b> {tr('A company with technicians needs a license, even for small jobs. Without one you can join as a one-person business: you do every job yourself, under $1,000 in total and without a permit. Your page shows your business name and the label “No contractor license”.')}

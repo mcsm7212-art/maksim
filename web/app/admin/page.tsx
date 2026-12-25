@@ -25,7 +25,7 @@ const REASON: Record<string, string> = { not_a_customer: 'Not a real customer', 
 
 export default async function Admin({ searchParams }: { searchParams: Promise<{ lic?: string; review?: string }> }) {
   const tr = await getT(); const lang = await getLang(); const sp = await searchParams; const licNote = sp.lic; const licChanged = licNote === 'changed';
-  if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr("Admin")}</h2><p className="mu">{tr("Demo mode.")}</p></div></section>;
+  if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr("Admin")}</h1><p className="mu">{tr("Demo mode.")}</p></div></section>;
   const me = await getMe();
   if (!me) redirect('/login?next=/admin');
   if (me.role !== 'admin') redirect('/');
@@ -73,7 +73,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
   const { count: ideasOpen } = await sb.from('lounge_posts').select('id', { count: 'exact', head: true }).eq('kind', 'idea').is('idea_status', null);
   return (
     <section className="sec pad"><div className="in">
-      <div className="eyebrow">{tr("Moderation")}</div><h2>{tr("Admin")}</h2>
+      <div className="eyebrow">{tr("Moderation")}</div><h1 className="pt">{tr("Admin")}</h1>
       {licChanged && <p className="card sm" role="alert">{tr('The license number changed while you were checking it, so nothing was confirmed. Check the new number on the CSLB site and decide again.')}</p>}
       {licNote === 'format' && <p className="card sm" role="alert">{tr('This is not a CSLB license number (it has 5 to 8 digits), so the company was not approved. Ask the company for its license number.')}</p>}
       {sp.review === 'busy' && <p className="card sm" role="alert">{tr('The review was not hidden, and nothing else was changed. Please try again.')}</p>}
@@ -90,11 +90,11 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
           .filter(([, , n]) => n > 0).map(([h, l, n]) => <a key={h} href={h} className="chip hot">{tr(l)} · <b>{n}</b></a>)}
       </nav>
 
-      <h3>{tr('CSLB license list')}</h3>
+      <h2 className="h3">{tr('CSLB license list')}</h2>
       <p className="mu sm">{lastImport ? tr('Last upload: {n} licenses, list of {d}.', { n: Number(lastImport.rows).toLocaleString('en-US'), d: lastImport.data_date ?? '—' }) : tr('Not uploaded yet.')}</p>
       <div style={{ marginBottom: 24 }}><CslbUpload /></div>
 
-      <h3 id="licenses">{tr('Licenses to check')} ({(licQueue ?? []).length})</h3>
+      <h2 className="h3" id="licenses">{tr('Licenses to check')} ({(licQueue ?? []).length})</h2>
       {(licQueue ?? []).length ? <div className="list" style={{ marginBottom: 24 }}>{(licQueue ?? []).map((p: any) => (
         <div key={p.id} className="card bk lic-q">
           <span><b>{p.display_name}</b> <span className="mu sm">· {tr(TRADES[p.trade as Trade]?.name ?? '')} · {tr('wants license')} <b>#{p.license_no}</b> ({TRADES[p.trade as Trade]?.license || 'B'})</span><br />
@@ -106,7 +106,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
           </span>
         </div>))}</div> : <p className="mu sm" style={{ marginBottom: 24 }}>{tr('No licenses waiting.')}</p>}
 
-      <h3>{tr('Profiles on other sites to check')} ({(extQueue ?? []).length})</h3>
+      <h2 className="h3">{tr('Profiles on other sites to check')} ({(extQueue ?? []).length})</h2>
       {(extQueue ?? []).length ? <div className="list" style={{ marginBottom: 24 }}>{(extQueue ?? []).map((p: any) => (
         <div key={p.id} className="card bk lic-q">
           <span><Link href={`/pro/${p.slug}`}><b>{p.display_name}</b></Link><br />
@@ -118,7 +118,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
           </span>
         </div>))}</div> : <p className="mu sm" style={{ marginBottom: 24 }}>{tr('Nothing to check.')}</p>}
 
-      <h3 id="pros">{tr('Pros waiting')} ({(pros ?? []).length})</h3>
+      <h2 className="h3" id="pros">{tr('Pros waiting')} ({(pros ?? []).length})</h2>
       <div className="list">
         {(pros ?? []).map((p: any) => {
           const lic = p.license_no ?? p.company?.license_no;
@@ -153,7 +153,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         {!(pros ?? []).length && <div className="card empty">{tr("No pros waiting.")}</div>}
       </div>
 
-      <h3 id="companies" style={{ marginTop: 28 }}>{tr('Companies waiting')} ({(cos ?? []).length})</h3>
+      <h2 className="h3" id="companies" style={{ marginTop: 28 }}>{tr('Companies waiting')} ({(cos ?? []).length})</h2>
       <div className="list">
         {(cos ?? []).map((c: any) => (
           <form key={c.id} action={approveCompany} className="card formcard">
@@ -167,7 +167,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         {!(cos ?? []).length && <div className="card empty">{tr("No companies waiting.")}</div>}
       </div>
 
-      <h3 id="review-reports" style={{ marginTop: 28 }}>{tr('Review reports')} ({(reports ?? []).length})</h3>
+      <h2 className="h3" id="review-reports" style={{ marginTop: 28 }}>{tr('Review reports')} ({(reports ?? []).length})</h2>
       <p className="mu xs">{tr("Hide a review only if it breaks the rules (fake, threat, abuse, personal data, competitor). Honest negative reviews stay (FTC rule, California Civil Code §1670.8).")}</p>
       <div className="list">
         {(reports ?? []).map((r: any) => (
@@ -182,7 +182,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         {!(reports ?? []).length && <div className="card empty">{tr("No open reports.")}</div>}
       </div>
 
-      <h3 style={{ marginTop: 28 }}>{tr('Suspicious review patterns')} ({(flagged ?? []).length})</h3>
+      <h2 className="h3" style={{ marginTop: 28 }}>{tr('Suspicious review patterns')} ({(flagged ?? []).length})</h2>
       <p className="mu xs">{tr('Found automatically. The review stays visible; only its weight in the rating changes. Count in full if the pattern is explained (for example, the author really had bad luck). Hide only if a rule is broken.')}</p>
       <div className="list">
         {(flagged ?? []).map((r: any) => (
@@ -197,12 +197,12 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         {!(flagged ?? []).length && <div className="card empty">{tr('Nothing suspicious right now.')}</div>}
       </div>
 
-      <h3 style={{ marginTop: 28 }}>{tr('Trades pros asked for')} ({tradeCounts.length})</h3>
+      <h2 className="h3" style={{ marginTop: 28 }}>{tr('Trades pros asked for')} ({tradeCounts.length})</h2>
       {tradeCounts.length ? <div className="chips">{tradeCounts.map(([n, k]) => <span key={n} className="chip">{n} · {k}</span>)}</div> : <p className="mu sm">{tr('No requests yet.')}</p>}
 
       <AdminReports d={said} tr={tr} lang={lang} />
 
-      <h3 id="problems" style={{ marginTop: 28 }}>{tr('Problems on orders')} ({(problems ?? []).length})</h3>
+      <h2 className="h3" id="problems" style={{ marginTop: 28 }}>{tr('Problems on orders')} ({(problems ?? []).length})</h2>
       <div className="list">
         {(problems ?? []).map((p: any) => (
           <form key={p.id} action={resolveProblem} className="card formcard"><input type="hidden" name="id" value={p.id} />
@@ -221,7 +221,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         {problems === null ? <p className="err" role="alert">{tr('The reports could not be loaded. Reload the page.')}</p>
           : !problems.length && <div className="card empty">{tr('No open problems.')}</div>}
       </div>
-      <h3 style={{ marginTop: 28 }}>{tr('Journal')} ({(journal ?? []).length})</h3>
+      <h2 className="h3" style={{ marginTop: 28 }}>{tr('Journal')} ({(journal ?? []).length})</h2>
       <p className="mu xs">{tr('The last 50 decisions made on this page. Entries cannot be edited or erased.')}</p>
       <div className="list admin-log" style={{ gap: 4 }}>
         {(journal ?? []).map((j: any) => { const say = journalSay(j.action, j.note ?? '', tr) ?? { action: tr(j.action), note: j.note }; return <div key={j.id} className="sm"><span className="mu xs">{new Date(j.created_at).toLocaleString({ en: 'en-US', es: 'es-US', ru: 'ru-RU' }[lang], { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span> · <b>{say.action}</b> · {j.target}{say.note ? <span className="mu"> — {say.note}</span> : null}</div>; })}

@@ -204,7 +204,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.goto(B+'/account/reviews');await s.fill('textarea[name=body]','Thank you Anna! Glad the new faucet works well.');await s.click('button:has-text("Post reply")');await s.waitForTimeout(1500);await s.screenshot({path:D+'e_reply.png',fullPage:true});await s.waitForSelector('.reply:has-text("Glad the new faucet")',{timeout:5000});
  await c.goto(B+'/pro/max-solo');await c.waitForSelector('text=Glad the new faucet');step('reply shows on the public page');
  if(sql("select count(*) from profiles where terms_version is null")!=='0')throw new Error('someone signed in without accepting the terms');
- await c.goto(B+'/terms');if(await c.locator('.legal h3').count()<15)throw new Error('terms page');await c.goto(B+'/privacy');if(await c.locator('.legal h3').count()<8)throw new Error('privacy page');
+ await c.goto(B+'/terms');if(await c.locator('.legal h2').count()<15)throw new Error('terms page');await c.goto(B+'/privacy');if(await c.locator('.legal h2').count()<8)throw new Error('privacy page');
  step('every account accepted the Terms at sign-in; Terms and Privacy pages open');
  await a.goto(B+'/pro/max-solo');await a.click('button.helpful');await a.waitForTimeout(1200);
  if(sql("select helpful_count from reviews")!=='1')throw new Error('helpful vote not counted');
@@ -1124,16 +1124,16 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.screenshot({path:D+'e_desk_stats.png',fullPage:true});
  step('pro tools: quiet hours saved, unblock from one list, ready reply one tap in chat, prices in the quote form, private client note ('+nc+' clients), page views counted without own visits');
  // stage 3: pro passport, past-client reviews on a separate shelf, home reminders, one review update after a fix
- await c.goto(B+'/pro/max/passport');await c.waitForSelector('h3:has-text("Pro passport")');
+ await c.goto(B+'/pro/max/passport');await c.waitForSelector('h2:has-text("Pro passport")');
  const ppj=Number(sql("select count(*) from bookings where pro_id='"+maxId+"' and status='done'"));
  // the number of finished jobs stays hidden until 100 (JOBS_COUNTER_MIN); reviews and returning clients still show
  if(ppj>0){const pg=await c.textContent('.pp-grid');if(ppj<100&&/finished job/i.test(pg))throw new Error('passport shows a job count under 100: '+pg);if(!/review/i.test(pg))throw new Error('passport lost the review count: '+pg)}
  // public profile: no job counter under 100, the owner-only invite to add review-site links is not shown to visitors
  await c.goto(B+'/pro/max');if(await c.locator('.pf-counter').count())throw new Error('job counter shown under 100 jobs');if(await c.locator('.pf-add').count())throw new Error('owner hint shown to a visitor');if(!(await c.locator('.pf-about').count()))throw new Error('About card missing');
- await c.goto(B+'/pro/max/passport');await c.waitForSelector('h3:has-text("Pro passport")');
+ await c.goto(B+'/pro/max/passport');await c.waitForSelector('h2:has-text("Pro passport")');
  const ratBefore=sql("select count(*)||'/'||coalesce(sum(punctuality+workmanship+cleanliness+communication+pricing),0) from reviews where pro_id='"+maxId+"'");
  const pz=await user(b,'past@test.local','Olga Petrova');
- await pz.goto(B+'/pro/max/confirm');await pz.waitForSelector('h2:has-text("work for you")');
+ await pz.goto(B+'/pro/max/confirm');await pz.waitForSelector('h1:has-text("work for you")');
  await pz.fill('input[name=job]','Replaced the water heater');await pz.selectOption('select[name=stars]','5');await pz.fill('textarea[name=body]','On time and clean work.');
  await pz.check('input[name=truth]');await pz.click('button:has-text("Confirm and post")');await pz.waitForSelector('text=Your review is saved');
  if(sql("select author_name||'|'||rating from outside_reviews where pro_id='"+maxId+"'")!=='Olga P.|5')throw new Error('outside review not saved');

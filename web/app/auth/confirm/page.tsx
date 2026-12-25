@@ -13,7 +13,7 @@ export default async function Confirm({ searchParams }: { searchParams: Promise<
   const me = isLive() ? await getMe() : null;
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 480 }}>
-      <h2>{tr('Sign in to NovaFides')}</h2>
+      <h1 className="pt">{tr('Sign in to NovaFides')}</h1>
       {/* A forwarded link signs in the account it was sent to: say so when someone is already signed in here. */}
       {me?.email && <div className="note" style={{ marginBottom: 12 }}>{tr('You are signed in as {email}. This link signs in the account it was sent to: tap the button only if the email with the link is yours.', { email: mask(me.email) })}</div>}
       <form action={confirmSignIn} className="card formcard">

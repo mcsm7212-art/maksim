@@ -41,9 +41,9 @@ export default async function PassportPage({ params }: { params: Promise<{ slug:
       <div className="eyebrow noprint"><Link href={`/pro/${pro.slug}`}>← {pro.name}</Link></div>
       <header className="card pc" style={{ marginBottom: 16 }}>
         <span className="fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>
-        <span><h2 style={{ margin: 0 }}>{pro.name}</h2><span className="mu sm">{tr(tradeLabel(pro))}{pro.area ? ` · ${pro.area}` : ''}</span><br /><LicenseTag license={pro.license} state={pro.licenseState} tr={tr} company={pro.licenseFrom === 'company'} /></span>
+        <span><h1 className="pt" style={{ margin: 0 }}>{pro.name}</h1><span className="mu sm">{tr(tradeLabel(pro))}{pro.area ? ` · ${pro.area}` : ''}</span><br /><LicenseTag license={pro.license} state={pro.licenseState} tr={tr} company={pro.licenseFrom === 'company'} /></span>
       </header>
-      <h3 style={{ marginTop: 0 }}>🪪 {tr('Pro passport')}</h3>
+      <h2 className="h3" style={{ marginTop: 0 }}>🪪 {tr('Pro passport')}</h2>
       <p className="mu sm">{tr('Built only from jobs finished through NovaFides. It belongs to the pro, not to a company: it stays with the person. Nothing here can be bought or edited by hand.')}</p>
 
       {!pp || pp.jobs === 0
@@ -58,13 +58,13 @@ export default async function PassportPage({ params }: { params: Promise<{ slug:
           </div>
           {since && <p className="mu sm">{tr('On NovaFides since {date}', { date: dateLabel(since, lang) })}{pp.last_day ? ` · ${tr('last job')}: ${dateLabel(pp.last_day + 'T12:00:00', lang)}` : ''}</p>}
 
-          <h3>{tr('What was done')}</h3>
+          <h2 className="h3">{tr('What was done')}</h2>
           <div className="card" style={{ padding: 14 }}>
             {pp.by_service.map((s) => { const sv = s.service_id ? serviceById(s.service_id) : undefined; return (
               <div key={s.service_id ?? 'x'} className="pp-row"><span>{sv ? svcName(sv, lang) : tr('Job by agreement')}</span>{showJobs && s.n > 0 && <b>{s.n}</b>}</div>); })}
           </div>
 
-          <h3>{tr('Skills from client reviews')}</h3>
+          <h2 className="h3">{tr('Skills from client reviews')}</h2>
           {pp.reviews > 0 && pp.skills
             ? <div className="card" style={{ padding: 14 }}>{SKILLS.map(([k, l]) => <div key={k} className="pp-row"><span>{tr(l)}</span><b>{pp.skills?.[k] != null ? `★ ${Number(pp.skills[k]).toFixed(1)}` : '—'}</b></div>)}</div>
             : <div className="card empty">{tr('No reviews yet.')}</div>}

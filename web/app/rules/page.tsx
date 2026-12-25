@@ -5,12 +5,12 @@ export default async function Rules() {
   const tr = await getT();
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
-      <div className="eyebrow">{tr("How NovaFides works")}</div><h2>{tr("Rules for clients and pros")}</h2>
-      <h3>{tr("You choose who gets your request")}</h3><p className="mu">{tr("You see every pro, compare them and can ask up to three at once: each pro sees how many got the same request. Nobody else receives it, and the job goes to the one pro you choose. We never sell leads. Pros never pay per lead: when paid plans start, it will be one simple flat subscription.")}</p>
-      <h3>{tr("What we check")}</h3><p className="mu">{tr("Each pro page shows what NovaFides checked and when. A new pro is shown right away with the label “New · not checked yet” until we review the profile; the page then lists what we checked (ID, license, insurance) with the date. A CSLB license is shown only after we check it in the official CSLB database; until then the pro takes only jobs under $1,000 total (labor and materials), with no permit. One person, one profile. Deleting a profile does not erase its reviews.")}</p>
-      <h3 id="reviews">{tr("Reviews")}</h3><p className="mu">{tr("Only clients with a finished job they confirmed can review, once per job. You choose an overall star rating; rating the five skills (punctuality, workmanship, cleanliness, communication and pricing transparency) is optional. Honest negative reviews are never removed. Pros may post one calm public reply of up to 600 characters, shown with its date. Reviews that are fake, abusive or not about the job can be reported to a moderator.")}</p>
-      <h3 id="client-ratings">{tr("Pros rate clients too, privately")}</h3><p className="mu">{tr("After a finished job the pro rates the client on three points: kept agreements, access to the work area and payment. These ratings are never shown on public pages. The client's review of the pro is published once the pro has rated the client, or 14 days after the review was written, whichever comes first, so neither side writes in answer to the other.")}</p>
-      <h3>{tr("How the rating works")}</h3>
+      <div className="eyebrow">{tr("How NovaFides works")}</div><h1 className="pt">{tr("Rules for clients and pros")}</h1>
+      <h2 className="h3">{tr("You choose who gets your request")}</h2><p className="mu">{tr("You see every pro, compare them and can ask up to three at once: each pro sees how many got the same request. Nobody else receives it, and the job goes to the one pro you choose. We never sell leads. Pros never pay per lead: when paid plans start, it will be one simple flat subscription.")}</p>
+      <h2 className="h3">{tr("What we check")}</h2><p className="mu">{tr("Each pro page shows what NovaFides checked and when. A new pro is shown right away with the label “New · not checked yet” until we review the profile; the page then lists what we checked (ID, license, insurance) with the date. A CSLB license is shown only after we check it in the official CSLB database; until then the pro takes only jobs under $1,000 total (labor and materials), with no permit. One person, one profile. Deleting a profile does not erase its reviews.")}</p>
+      <h2 className="h3" id="reviews">{tr("Reviews")}</h2><p className="mu">{tr("Only clients with a finished job they confirmed can review, once per job. You choose an overall star rating; rating the five skills (punctuality, workmanship, cleanliness, communication and pricing transparency) is optional. Honest negative reviews are never removed. Pros may post one calm public reply of up to 600 characters, shown with its date. Reviews that are fake, abusive or not about the job can be reported to a moderator.")}</p>
+      <h2 className="h3" id="client-ratings">{tr("Pros rate clients too, privately")}</h2><p className="mu">{tr("After a finished job the pro rates the client on three points: kept agreements, access to the work area and payment. These ratings are never shown on public pages. The client's review of the pro is published once the pro has rated the client, or 14 days after the review was written, whichever comes first, so neither side writes in answer to the other.")}</p>
+      <h2 className="h3">{tr("How the rating works")}</h2>
       <ul className="mu" style={{ lineHeight: 1.6 }}>
         <li>{tr("Every review stays visible, including negative ones.")}</li>
         <li>{tr("An honest one-off negative review counts in full.")}</li>
@@ -23,7 +23,7 @@ export default async function Rules() {
         <li>{tr("Readers can mark a review as helpful.")}</li>
       </ul>
       {/* The level on a pro page links here: what counts, and that it cannot be bought (lib/levels.ts levelOf). */}
-      <h3 id="levels">{tr("Pro levels")}</h3>
+      <h2 className="h3" id="levels">{tr("Pro levels")}</h2>
       <ul className="mu" style={{ lineHeight: 1.6 }}>
         <li>{tr("A level shows once a pro has 20 finished NovaFides jobs and 10 reviews.")}</li>
         <li>{tr("Rising Pro: the first level.")}</li>
@@ -31,8 +31,8 @@ export default async function Rules() {
         <li>{tr("Gold Specialist: 150 or more jobs on NovaFides and a rating of 4.8 or higher.")}</li>
         <li>{tr("Only jobs finished through NovaFides and their reviews count. A level cannot be bought.")}</li>
       </ul>
-      <h3 id="license">{tr("License shown everywhere")}</h3><p className="mu">{tr("A pro with a checked CSLB license shows the number in the profile, in posts and in every quote, with a link to the state record. A pro without a license is marked “No contractor license” and cannot send a quote of $1,000 or more.")}</p>
-      <h3 id="messages">{tr("Messages")}</h3>
+      <h2 className="h3" id="license">{tr("License shown everywhere")}</h2><p className="mu">{tr("A pro with a checked CSLB license shows the number in the profile, in posts and in every quote, with a link to the state record. A pro without a license is marked “No contractor license” and cannot send a quote of $1,000 or more.")}</p>
+      <h2 className="h3" id="messages">{tr("Messages")}</h2>
       <ul className="mu" style={{ lineHeight: 1.6 }}>
         <li>{tr("The client always writes first. A pro cannot write or call a client who did not contact them.")}</li>
         <li>{tr("Be polite: no insults, threats or pressure.")}</li>
@@ -41,7 +41,7 @@ export default async function Rules() {
         <li>{tr("Agree on the price in a quote on the site: then both sides have the same record if something goes wrong.")}</li>
       </ul>
       {/* The forms and the "Report" pages link here (components/OpenText.tsx, RulesLine.tsx). */}
-      <h3 id="community">{tr("Posts, comments, questions and the Pro Lounge")}</h3>
+      <h2 className="h3" id="community">{tr("Posts, comments, questions and the Pro Lounge")}</h2>
       <ul className="mu" style={{ lineHeight: 1.6 }}>
         <li>{tr("Be kind. No rude words, threats or hate, in any language.")}</li>
         <li>{tr("No phone numbers, emails or street addresses, your own or anyone else’s. Write to each other privately on the site.")}</li>
@@ -51,22 +51,22 @@ export default async function Rules() {
         <li>{tr("If something of yours is removed, you see the reason and can ask once to look again. A person answers within 3 business days.")}</li>
         <li>{tr("You can block a person: on their page, in a chat or when you report them. They are not told. They can no longer write to you, comment on your posts, answer your questions, ask to be friends or send you new requests. Visits already booked stay.")} {tr(BLOCK_PROS)}</li>
       </ul>
-      <h3 id="problems">{tr("If something goes wrong")}</h3>
+      <h2 className="h3" id="problems">{tr("If something goes wrong")}</h2>
       <ul className="mu" style={{ lineHeight: 1.6 }}>
         <li>{tr("Open the order and press “Report a problem”. The other side sees it and has 48 hours to answer.")}</li>
         <li>{tr("If you cannot agree, a NovaFides moderator looks at the chat, the quote and the photos, answers within 3 business days and writes the result in the order.")}</li>
         <li>{tr("NovaFides is not a party to your agreement and does not refund money. For work by a licensed contractor you can also file a complaint with CSLB; a licensed contractor carries a bond.")}</li>
       </ul>
-      <h3 id="limits">{tr("Warnings, limits and removal")}</h3>
+      <h2 className="h3" id="limits">{tr("Warnings, limits and removal")}</h2>
       <ul className="mu" style={{ lineHeight: 1.6 }}>
         <li>{tr("Warning: rude messages, wrong information in a profile, a first no-show.")}</li>
         <li>{tr("Temporary limit: repeated warnings, advertising, pressure to change a review.")}</li>
         <li>{tr("Removal: fake reviews, a false license or identity, threats, fraud, unsafe behavior at a visit.")}</li>
         <li>{tr("You can appeal any decision by email. A person, not a program, reads the appeal and answers within 3 business days.")}</li>
       </ul>
-      <h3>{tr("Companies")}</h3><p className="mu">{tr("If you choose a technician, the company cannot replace them without your OK. If the office assigned the technician, it may change them and you get a notification.")}</p>
-      <h3>{tr("Handyman limits")}</h3><p className="mu">{tr("In California, a person without a contractor license may only take jobs under $1,000 total (labor and materials), that need no building permit and with no hired workers. A bigger job cannot be split into small ones.")}</p>
-      <h3>{tr("Prices for pros")}</h3><p className="mu">{tr("During the launch NovaFides is free for pros and clients. When a subscription for pros is introduced, we will announce it at least 30 days in advance by email and in every pro account, with the exact start date and price. Nothing is charged without that notice. Pros who joined during the launch keep special terms. For clients, searching and booking stay free.")}</p>
+      <h2 className="h3">{tr("Companies")}</h2><p className="mu">{tr("If you choose a technician, the company cannot replace them without your OK. If the office assigned the technician, it may change them and you get a notification.")}</p>
+      <h2 className="h3">{tr("Handyman limits")}</h2><p className="mu">{tr("In California, a person without a contractor license may only take jobs under $1,000 total (labor and materials), that need no building permit and with no hired workers. A bigger job cannot be split into small ones.")}</p>
+      <h2 className="h3">{tr("Prices for pros")}</h2><p className="mu">{tr("During the launch NovaFides is free for pros and clients. When a subscription for pros is introduced, we will announce it at least 30 days in advance by email and in every pro account, with the exact start date and price. Nothing is charged without that notice. Pros who joined during the launch keep special terms. For clients, searching and booking stay free.")}</p>
     </div></section>
   );
 }

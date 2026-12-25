@@ -10,7 +10,7 @@ export default function PageError({ error, reset }: { error: Error & { digest?: 
   return (
     <section className="sec pad"><div className="in" style={{ textAlign: 'center', padding: '80px 0' }}>
       <div className="eyebrow">{t('Error')}</div>
-      <h2>{t('This page did not load.')}</h2>
+      <h1 className="pt">{t('This page did not load.')}</h1>
       <p className="mu">{t('Check your connection and try again. Your data is safe.')}</p>
       <p style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap', marginTop: 18 }}>
         <button type="button" className="btn" onClick={() => reset()}>{t('Try again')}</button>

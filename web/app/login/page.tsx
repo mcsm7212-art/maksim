@@ -25,7 +25,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
     : null;
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 480 }}>
-      <div className="eyebrow">{tr('Clients, pros and companies')}</div><h2>{tr('Sign in or create an account')}</h2>
+      <div className="eyebrow">{tr('Clients, pros and companies')}</div><h1 className="pt">{tr('Sign in or create an account')}</h1>
       {sp.error === 'link' && <div className="note" style={{ marginBottom: 14 }}>{tr('That sign-in link did not work. Open the link on the same phone or computer, in the same browser, where you asked for it. Or ask for a new email below.')}</div>}
       {/* Where the person is going decides the hint: a sign-up or a team invite says its step above the form, before the
           email is typed; a client's hint stays under it. */}

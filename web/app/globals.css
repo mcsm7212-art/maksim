@@ -95,7 +95,7 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu
 .sugg button{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;background:none;border:0;padding:11px 14px;border-bottom:1px solid var(--line)}
 .sugg button:hover,.sugg button:focus-visible{background:var(--card2)}
 .trade{padding:20px;display:flex;flex-direction:column;gap:8px;text-decoration:none;position:relative;overflow:hidden;min-height:170px}
-.trade h3{margin:0;font-size:22px}
+.trade h3,.sec .trade h2{margin:0;font-size:22px}
 .trade .ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:#22170F;color:var(--cu-l)}
 .trade:hover{border-color:var(--cu)}
 .steps{counter-reset:s}
@@ -688,7 +688,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 @media (max-width:620px){
   .grid4{grid-template-columns:1fr 1fr!important;gap:8px}
   .grid4 .trade{padding:12px;gap:6px}
-  .grid4 .trade h3{font-size:16px;margin:0}
+  .grid4 .trade h3,.sec .grid4 .trade h2{font-size:16px;margin:0}
   .grid4 .trade > .mu.sm,.grid4 .trade > .xs{display:none}
   .grid4 .trade .ic{width:34px;height:34px}
   .grid4 .trade{min-height:0;flex-direction:row;align-items:center;gap:10px}
@@ -699,7 +699,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .homejob-head{display:grid;grid-template-columns:52px minmax(0,1fr);gap:12px;align-items:center}
 .homejob .post-ava{width:52px;height:52px}
 .btn.same{background-image:none;background:color-mix(in srgb,var(--cu) 22%,var(--card));color:var(--ink);border:1px solid color-mix(in srgb,var(--cu) 60%,transparent)}
-.legal h3{margin-top:22px}
+.in.legal h2.h3{margin-top:22px}
 .legal p{line-height:1.6}
 .disclaimer{font-size:12.5px;line-height:1.5;color:var(--mu,#9aa);border-top:1px solid rgba(127,127,127,.25);padding-top:10px;margin:10px 0 0}
 .disclaimer a{text-decoration:underline}

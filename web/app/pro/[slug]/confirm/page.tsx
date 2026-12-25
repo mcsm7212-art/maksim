@@ -21,7 +21,7 @@ export default async function ConfirmPast({ params }: { params: Promise<{ slug: 
     <section className="sec pad" style={{ ['--acc' as string]: pro.accent }}><div className="in" style={{ maxWidth: 640 }}>
       <header className="card pc" style={{ marginBottom: 16 }}>
         <span className="fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>
-        <span><h2 style={{ margin: 0 }}>{tr('Did {name} work for you?', { name: pro.name.split(' ')[0] })}</h2><span className="mu sm">{pro.name} · {tr(tradeLabel(pro))}</span></span>
+        <span><h1 className="pt" style={{ margin: 0 }}>{tr('Did {name} work for you?', { name: pro.name.split(' ')[0] })}</h1><span className="mu sm">{pro.name} · {tr(tradeLabel(pro))}</span></span>
       </header>
       <p className="mu sm">{tr('Confirm a job this pro did for you before or outside NovaFides and say how it went. Your review is shown on a separate shelf “Work outside NovaFides” with your first name and last initial. It does not change the rating.')}</p>
       {me.id === pro.id || me.pro

@@ -32,7 +32,7 @@ const DRAWN_BY_BROWSER = new Set(['/zz-not-real']);
         const hyd = errs.filter((e) => /418|423|hydrat/i.test(e));
         if (!held) throw new Error(`${u}: the error page's file was never asked for, so this check proves nothing (did Next rename it?)`);
         if (DRAWN_BY_BROWSER.has(u)) {
-          const shown = await p.locator('main h2', { hasText: /could not be found/i }).isVisible().catch(() => false);
+          const shown = await p.locator('main h1', { hasText: /could not be found/i }).isVisible().catch(() => false);
           if (hyd.length || !shown || errs.length) throw new Error(`${u} with the file ${delay} ms late: ${[...hyd, ...errs].join(' | ') || 'the "not found" text is not shown'}`);
           seen.push(`${delay} ms: drawn by the browser, "not found" shown`);
           await c.close(); continue;

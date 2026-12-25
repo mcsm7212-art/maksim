@@ -48,7 +48,7 @@ export default async function Photo({ searchParams }: { searchParams: Promise<{ 
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 860 }}>
       <div className="eyebrow">{tr('Like Google Lens, for home repairs')}</div>
-      <h2 className="h-ic"><Ic3d name="photo-search" size={54} />{tr('Search by photo')}</h2>
+      <h1 className="pt h-ic"><Ic3d name="photo-search" size={54} />{tr('Search by photo')}</h1>
       {!visionEnabled() && <div className="card" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <b>{tr('Automatic photo recognition is coming soon.')}</b>
         <span className="mu sm">{tr('For now, send your photos straight to a pro: they will tell you what it is and what it costs.')}</span>
@@ -69,7 +69,7 @@ export default async function Photo({ searchParams }: { searchParams: Promise<{ 
           <div className="chips">{ids.map((id) => <Link key={id} className="chip" href={`/search?svc=${id}`}>{svcName(serviceById(id), lang)}</Link>)}</div>
           <span className="mu xs">{tr('AI suggestion from your photo. A pro confirms the exact job on site.')}</span>
         </div>
-        <h3 style={{ marginTop: 24 }}>{tr('Pros who do this')} <span className="mu sm">({list.length})</span></h3>
+        <h2 className="h3" style={{ marginTop: 24 }}>{tr('Pros who do this')} <span className="mu sm">({list.length})</span></h2>
         <div className="list">
           {list.map(({ l, id, shots, done }) => (
             <div key={l.key}>
