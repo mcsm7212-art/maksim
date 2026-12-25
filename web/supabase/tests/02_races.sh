@@ -1410,7 +1410,7 @@ echo "ok  two comments at one moment are one notification, and one written while
 rm -f "${T:?}"/*.pid
 A46=46000000-0000-0000-0000-000000000001; N46=46000000-0000-0000-0000-000000000002; M46=46000000-0000-0000-0000-000000000003; Q46=46000000-0000-0000-0000-0000000000a1
 q "insert into auth.users (id, email, raw_user_meta_data) values ('$A46', 'a46@x', '{\"role\":\"client\",\"full_name\":\"Asker Race\"}'), ('$N46', 'n46@x', '{\"role\":\"client\",\"full_name\":\"Near Race\"}'), ('$M46', 'm46@x', '{\"role\":\"client\",\"full_name\":\"Mild Race\"}');
- insert into public.neighbor_settings (user_id, open, city, scope) values ('$A46', true, 'Racetown', 'city'), ('$N46', true, 'Racetown', 'city'), ('$M46', true, 'Racetown', 'city');
+ insert into public.neighbor_settings (user_id, open, city, scope) values ('$A46', true, 'Half Moon Bay', 'city'), ('$N46', true, 'Half Moon Bay', 'city'), ('$M46', true, 'Half Moon Bay', 'city');
  insert into public.neighbor_asks (id, user_id, body) values ('$Q46', '$A46', 'Who is good with old pipes?');" >/dev/null
 V46=($(q "select id from public.pros where status = 'verified' and not coalesce(is_demo, false) order by id limit 5")); [ "${#V46[@]}" = 5 ] || fail "not enough checked pros for case 46"
 rec46() { echo "insert into public.neighbor_recs (ask_id, user_id, pro_id) values ('$Q46', auth.uid(), '$1');"; }

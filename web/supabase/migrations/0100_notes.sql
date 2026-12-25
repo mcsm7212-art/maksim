@@ -143,3 +143,6 @@ end;
 $$;
 revoke all on function public.set_idea_status(uuid, text) from public, anon;
 grant execute on function public.set_idea_status(uuid, text) to authenticated;
+
+-- Older notifications say "/lounge#<id>": they open the post itself now too, also when many newer ones stand above it.
+update public.notifications set link = '/lounge?id=' || substr(link, 9, 36) || '#' || substr(link, 9, 36) where link ~ '^/lounge#[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$';
