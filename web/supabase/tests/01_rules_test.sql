@@ -7813,6 +7813,7 @@ select pg_temp.ok(pg_temp.countB(11) = 'San Mateo 2/1', 'a pro who blocks people
 select pg_temp.act(pg_temp.pB(2)::text); insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.pB(11));
 select pg_temp.ok(pg_temp.countB(11) = 'San Mateo 1/1', 'whoever blocked the pro is not counted (0101)'); delete from public.user_blocks where user_id = auth.uid();
 select pg_temp.act(pg_temp.pB(99)::text); update public.pros set status = 'suspended' where id = pg_temp.pB(11);
+select pg_temp.ok((select count(*) filter (where counted) = 0 and count(*) > 0 from public.votes_of(pg_temp.pB(11))), 'nor does any of them count then, in the list of the owner of the site (0101)');
 select pg_temp.act(pg_temp.pB(1)::text); select pg_temp.ok(pg_temp.countB(11) = '-' and (select count(*) from public.ask_recs(pg_temp.kB(1))) = 0 and (select recs from public.neighbor_asks_here(pg_temp.kB(1))) = 0, 'a stopped pro is recommended nowhere (0101)');
 select pg_temp.act(pg_temp.pB(99)::text); update public.pros set status = 'verified' where id = pg_temp.pB(11);
 

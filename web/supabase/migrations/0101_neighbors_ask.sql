@@ -248,7 +248,8 @@ grant execute on function public.neighbors_near_me() to authenticated;
 -- How a neighbor's recommendation stands before me: 2 with the name; 1 as "a neighbor" (somebody who opened themselves to one
 -- street only, and I live elsewhere); 0 not at all: they turned neighbors off, they blocked me, or I blocked them. One given
 -- when its author was open to one street only (`narrow`) stays "a neighbor" even when I blocked them: blocking people one by one
--- would tell who it is. One that stood there with the name goes with the block, also when its author hides behind a street later.
+-- would tell who it is (not a secret any more once its author opened themselves to the city). One that stood there with the name
+-- goes with the block, also when its author hides behind a street later.
 create or replace function public.rec_for_me(who uuid, narrow boolean) returns int
 language sql stable security definer set search_path = public as $$
   select case when who = auth.uid() or public.is_admin() then 2
@@ -321,7 +322,7 @@ create or replace function public.votes_of(p_pro uuid, p_lim int default 11)
 returns table (id bigint, name text, city text, note text, ask_id uuid, created_at timestamptz, counted boolean)
 language sql stable security definer set search_path = public as $$
   select r.id, public.public_name(r.user_id), r.city, r.note, r.ask_id, r.created_at,
-         public.open_neighbor(r.user_id) and not exists (select 1 from public.user_blocks b where b.user_id = r.user_id and b.blocked_id = p_pro)
+         public.open_neighbor(r.user_id) and exists (select 1 from public.pros p where p.id = p_pro and p.status = 'verified') and not exists (select 1 from public.user_blocks b where b.user_id = r.user_id and b.blocked_id = p_pro)
     from public.neighbor_recs r where public.is_admin() and r.pro_id = p_pro and r.hidden_at is null
    order by r.created_at desc, r.id desc limit least(greatest(coalesce(p_lim, 11), 1), 201);
 $$;

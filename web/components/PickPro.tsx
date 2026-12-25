@@ -9,21 +9,22 @@ const MOST = 8;
 /** Which pro (the field "pro" holds the page name): the ones I know come first, any other one is found by name below them. */
 export default function PickPro({ mine, trades }: { mine: PickRow[]; /** trade → its name in the page's language */ trades: Record<string, string> }) {
   const t = useT(); const [found, setFound] = useState<PickRow[] | null>(null); const [broken, setBroken] = useState(false); const [picked, setPicked] = useState<PickRow | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined), last = useRef(''), box = useRef<HTMLFieldSetElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined), turn = useRef(0), box = useRef<HTMLFieldSetElement>(null);
   // Sent, the form starts empty: the names found for it go too.
   useEffect(() => {
-    const form = box.current?.form, clear = () => { clearTimeout(timer.current); last.current = ''; setFound(null); setBroken(false); setPicked(null); };
+    const form = box.current?.form, clear = () => { clearTimeout(timer.current); turn.current++; setFound(null); setBroken(false); setPicked(null); };
     form?.addEventListener('reset', clear); return () => { clearTimeout(timer.current); form?.removeEventListener('reset', clear); };
   }, []);
   const look = (v: string) => {
-    clearTimeout(timer.current); const q = v.trim(); last.current = q; setBroken(false); if (q.length < 3) { setFound(null); return; }
+    clearTimeout(timer.current); const q = v.trim(), mine = ++turn.current; setBroken(false); // only the newest search may answer
+    if (q.length < 3) { setFound(null); return; }
     timer.current = setTimeout(async () => {
       try {
         // checked pros only: a new one cannot be recommended yet, and neither can a company
         const r = await fetch(`/api/find?pros=1&q=${encodeURIComponent(q)}`); if (!r.ok) throw new Error(String(r.status));
         const { names } = await r.json() as { names: Found[] };
-        if (last.current === q) setFound(names.map((n) => ({ slug: n.slug, name: n.name, sub: [n.custom || trades[n.trade], n.firm, n.area].filter(Boolean).join(' · ') })));
-      } catch { if (last.current === q) { setFound(null); setBroken(true); } }
+        if (turn.current === mine) setFound(names.map((n) => ({ slug: n.slug, name: n.name, sub: [n.custom || trades[n.trade], n.firm, n.area].filter(Boolean).join(' · ') })));
+      } catch { if (turn.current === mine) { setFound(null); setBroken(true); } }
     }, 300);
   };
   const row = (r: PickRow) => <label key={r.slug} className="rep-opt"><input type="radio" name="pro" value={r.slug} required onChange={() => setPicked(r)} /> <span><b>{r.name}</b> <span className="mu xs">{r.sub}</span></span></label>;
