@@ -1,0 +1,29 @@
+import 'server-only';
+import { atLeast, jobPrice, lowestOffer, ownOffered } from '@/components/ProCard';
+import { canTakeJob, usd, type Service } from './catalog';
+import { listPros } from './data';
+import { ownDoes, ownFit } from './find-own';
+import { ownIds } from './names-index';
+import type { OwnJob, Pro } from './types';
+
+/** A pro found by the trade or by a job in their own words; `job`: that own job, null when only the trade fits. */
+export type OwnDoer = { p: Pro; job: OwnJob | null };
+/** Pros whose own trade or own job the typed words name, or one of these jobs of the site's list. `svc`: the client chose this
+ *  job; then only those who do not list it already (they are in its list) and may take it by the license rule. Pros the client
+ *  hid are for the page to leave out. */
+export async function ownPros(typed: string, jobs: Service[], svc?: Service): Promise<OwnDoer[]> {
+  const ids = await ownIds(typed, jobs.map((j) => j.name)); if (!ids.length) return [];
+  return (await listPros({ ids })).flatMap((p) => {
+    const mine = ownOffered(p), own = { trade: p.trade === 'other' ? p.customTrade : null, jobs: mine.map((c) => c.name) };
+    const hit = [typed.trim() ? ownFit(typed.slice(0, 80), own) : undefined, ...jobs.map((j) => ownDoes(j.name, own))].find((x) => x !== undefined); if (hit === undefined) return [];
+    const job = mine.find((c) => c.name === hit) ?? null;
+    if (svc && (p.services.some((x) => x.id === svc.id) || !canTakeJob(p, svc, atLeast(p, job?.price ?? null, null) ?? jobPrice(p, svc.id)))) return [];
+    return [{ p, job }];
+  });
+}
+/** Why the pro is there, first on the card: the own job and its price ("Chimney cleaning · $180"). Nothing when the price line
+ *  of a pro's card names that job already (`co`: a company's card never does). */
+export function ownSay({ p, job }: OwnDoer, co: boolean): string[] {
+  if (!job || (!co && lowestOffer(p)?.own === job.id)) return [];
+  const v = atLeast(p, job.price, null); return [v != null ? `${job.name} · ${usd(v)}` : job.name];
+}

@@ -114,6 +114,8 @@ export interface Pro {
   insuranceKind?: InsuranceKind | null;
   /** New profile that NovaFides has not checked yet: shown to clients with a "New · not checked yet" label. */
   unchecked?: boolean;
+  /** The page is closed (status suspended): only the pro, their office and the admins still see it. */
+  closed?: boolean;
   photoUrl: string | null;
   /** Full-height cutout (transparent background) for the big figure on the pro page */
   figureUrl: string | null;

@@ -5,13 +5,14 @@ import { notFound } from 'next/navigation';
 import { randomUUID } from 'crypto';
 import Figure from '@/components/Figure';
 import PhotoPicker from '@/components/PhotoPicker';
-import { atLeast, mayTake, priceFor, proPrice } from '@/components/ProCard';
+import { atLeast, mayTake, ownOffered, priceFor, proPrice } from '@/components/ProCard';
 import { CITIES } from '@/lib/areas';
 import { canTakeJob, licenseNeeded, marketMid, photoNeedsLicense, priceUnit, SERVICES, serviceById, usd, type Service } from '@/lib/catalog';
 import { GAS_SERVICES } from '@/lib/danger';
 import GasAlert from '@/components/GasAlert';
 import AddressInput from '@/components/AddressInput';
 import AskText from '@/components/AskText';
+import BlockPerson from '@/components/BlockPerson';
 import DangerWatch from '@/components/DangerWatch';
 import SlotPicker from '@/components/SlotPicker';
 import SvcQuestions from '@/components/SvcQuestions';
@@ -22,6 +23,9 @@ import { pacificParts, slotLabel } from '@/lib/time';
 import BookForm, { OTHER } from './BookForm';
 import { getLang } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
+import { officeBookable } from '@/lib/office';
+import { startChat } from '@/app/messages/actions';
+import Icon from '@/components/Icon';
 import { postById } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -58,7 +62,11 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const refPhoto = refMine?.service_id && pro?.servicesOff?.includes(refMine.service_id) ? null : refMine;
   // The job is picked for the client: from the link, or from the job type the pro set on the photo.
   const tradeSvcs = SERVICES.filter((s) => s.trade === trade);
-  const svcId = sp.svc ?? refMine?.service_id ?? undefined;
+  // One of the pro's own jobs (/book?own=): by its number in the list as the page showed it, or by its name ("Book again").
+  const ownJobs = pro ? ownOffered(pro) : []; const ownKey = (c: { name: string }) => `own:${c.name}`; // by its name: the numbers change each time the pro saves the list
+  const ownAsked = sp.own ?? (sp.svc?.startsWith('own:') ? sp.svc.slice(4) : undefined);
+  const own = ownAsked ? ownJobs.find((c) => String(c.id) === ownAsked) ?? ownJobs.find((c) => c.name.trim().toLowerCase() === ownAsked.trim().toLowerCase()) : undefined;
+  const svcId = ownAsked ? undefined : sp.svc ?? refMine?.service_id ?? undefined;
   const asked = svcId ? serviceById(svcId) : undefined;
   // A job the pro turned off in their list is not offered from an old link or an old photo of it (the database refuses it too).
   const offNow = Boolean(pro && asked && pro.servicesOff?.includes(asked.id));
@@ -117,7 +125,8 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   // and the summary says the price comes in the quote. A company: never a number, nobody of its team has named one yet.
   // The price of the job on the pro's photo is the whole job's. A price per hour or per piece says so (`per`).
   const onPhoto = (id: string) => photoJob?.id === id && photoJob.price != null;
-  const price = (id: string) => (pro ? (onPhoto(id) ? atLeast(pro, photoJob!.price, null) : atLeast(pro, proPrice(pro, id), id)) : null);
+  const ownOf = (id: string) => (id.startsWith('own:') ? ownJobs.find((c) => ownKey(c) === id) : undefined);
+  const price = (id: string) => (!pro ? null : ownOf(id) ? atLeast(pro, ownOf(id)!.price, null) : onPhoto(id) ? atLeast(pro, photoJob!.price, null) : atLeast(pro, proPrice(pro, id), id));
   const per = (id: string) => { const u = onPhoto(id) ? null : priceUnit(serviceById(id)); return u ? ` ${tr(u)}` : ''; };
   const priced = svcOptions.filter((s) => price(s.id) != null).map((s) => s.id);
   // Under the client's words: "it needs a contractor license, so {name} can't take it" (components/LicenseNote), by the
@@ -125,11 +134,23 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   // page has already said above that a job cannot be booked with this pro.
   const notePro = pro && !licensed && !blocked ? { name: first, trade: pro.trade, license: pro.license, minJob: pro.minJob, prices: Object.fromEntries([...new Set([...pro.services.map((s) => s.id), ...priced])].flatMap((id) => (price(id) != null ? [[id, price(id)!]] : []))) } : null;
   const optName = (s: Service) => photoJob?.id === s.id ? `📷 ${photoJob.title}` : svcName(s, lang);
+  // The jobs to choose from: the site's list and the pro's own ones, each with the pro's price when they set one.
+  const options = [...svcOptions.map((s) => ({ id: s.id, name: optName(s) })), ...ownJobs.map((c) => ({ id: ownKey(c), name: c.name }))].map((o) => ({ ...o, price: price(o.id), per: per(o.id) }));
+  const chosen = own ? ownKey(own) : svc?.id;
   const demo = pro?.isDemo;
   const paused = Boolean(pro && !pro.isDemo && !pro.accepting && !estimate);
+  // What would be refused after the whole form is said before it: a pro this client blocked, the client's own page or
+  // company, a company nobody of which can come now (the rule of its page: lib/office.ts). Then there is no form.
+  const db = isLive() ? await supabaseServer() : null;
+  const iBlocked = Boolean(db && meNow && pro && (await db.from('user_blocks').select('blocked_id').eq('user_id', meNow.id).eq('blocked_id', pro.id).maybeSingle()).data);
+  const mine = Boolean(meNow && (pro ? meNow.id === pro.id || meNow.companies.some((c) => c.id === pro.company?.id) : meNow.companies.some((c) => c.id === company!.id)));
+  const nobody = Boolean(db && company && !(await officeBookable(db, company.id)));
+  const noForm = paused || iBlocked || mine || nobody;
+  const here = `/book?${new URLSearchParams(Object.entries(sp).filter((e): e is [string, string] => typeof e[1] === 'string'))}`;
 
-  // The city or ZIP typed in the search comes along; a town outside the short list is added to it.
-  const loc = await getLoc();
+  // The city or ZIP typed in the search comes along (in the link of the pro's card, else as remembered); a town outside the
+  // short list is added to it.
+  const loc = await getLoc(sp.loc || null);
   const cityNames = [...(loc.city && !CITIES.some((c) => c.name === loc.city) ? [loc.city] : []), ...CITIES.map((c) => c.name)];
   // The steps below have keys although they are not a list: on a long page (a company with all jobs of its trade) they reach
   // the browser in pieces, and React then takes them for a list without keys and warns.
@@ -143,23 +164,23 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         {loc.zip && !loc.city && <span className="note xs" role="status" style={{ flexBasis: '100%' }}>{tr('ZIP {zip} is not in our city list yet, so the area needs confirming: pick the city by hand.', { zip: loc.zip })}</span>}
       </div>
     </div>);
-  // A company is asked for a day, not an hour. Late in the evening "Today" is over: the first choice is tomorrow.
+  // A company is asked for a day, not an hour; nothing is ticked for the client. Late in the evening "Today" is over.
   const askDays = [['today', 'Today'], ['tomorrow', 'Tomorrow'], ['week', 'This week']].filter(([v]) => v !== 'today' || pacificParts(new Date()).h < 20);
   const whenStep = mode === 'estimate' ? null : (
     <div key="when" className="card step">
       <h2><i>2</i>{tr('When')} <Ic3d name="calendar" size={30} className="h3-ic" /></h2>
       {pro ? <SlotPicker days={days} picked={sp.t} /> : (
         <div className="tbtn">
-          {askDays.map(([v, l], i) => <label key={v}><input type="radio" name="day" value={v} defaultChecked={i === 0} />{tr(l)}</label>)}
+          {askDays.map(([v, l]) => <label key={v}><input type="radio" name="day" value={v} />{tr(l)}</label>)}
         </div>)}
-      {pro && <Link className="xs tap" href={`/book?${new URLSearchParams({ pro: pro.slug, estimate: '1', ...(svc ? { svc: svc.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}) })}`}>{tr('Need to discuss first? Ask for an estimate instead')} →</Link>}
+      {pro && <Link className="xs tap" href={`/book?${new URLSearchParams({ pro: pro.slug, estimate: '1', ...(own ? { own: String(own.id) } : svc ? { svc: svc.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}), ...(sp.loc ? { loc: sp.loc } : {}) })}`}>{tr('Need to discuss first? Ask for an estimate instead')} →</Link>}
     </div>);
   const whereStep = mode === 'estimate' ? cityStep(2) : (
     <div key="where" className="card step">
       <h2><i>3</i>{tr('Address')}</h2>
       <AddressInput required placeholder={tr('Street, city')} initial={againAddr || undefined} />
       {againAddr && <span className="mu xs">{tr('The address of your last visit is filled in. Change it if the job is somewhere else.')}</span>}
-      <span className="mu xs">{tr('Start typing and pick your address from the list. Until the pro confirms the visit, they see only the area (city and ZIP); the exact address after that.')}</span>
+      <span className="mu xs">{tr(pro ? 'Pick it from the list as you type. Until the pro confirms the visit, they see only the city and ZIP.' : 'Pick it from the list as you type. Until the office confirms the visit, it sees only the city and ZIP.')}</span>
     </div>);
 
   return (
@@ -167,11 +188,11 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       <div className="eyebrow">{estimate ? tr('Estimate request') : pro ? tr('Booking') : tr('Request a visit')}</div>
       <h1 className="pt">{estimate ? tr('Ask {name} for an estimate', { name }) : pro ? tr('Book {name}', { name }) : tr('{name}: the office assigns a technician', { name })}</h1>
       {svc && GAS_SERVICES.has(svc.id) && <GasAlert t={tr} more="book" />}
-      {pro && <div className="card pc" style={{ marginBottom: 16 }}>
-        <span className="fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>
-        <span><b>{pro.name}</b><br /><span className="mu sm">{pro.company?.name ?? pro.businessName ?? tr('Independent pro')}{showStars(pro) ? ` · ★ ${pro.rating!.toFixed(1)}` : ''}</span></span>
-        {/* On a phone this column is the whole row of the card: the button keeps its own width there. */}
-        <Link href={`/pro/${pro.slug}`} className="btn ghost sm side" style={{ justifySelf: 'start' }}>{tr('Profile')}</Link>
+      {/* The title above names the pro: here only the face, whom they work for and the way back to the page. */}
+      {pro && <div className="card book-who">
+        <span className="bw-fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>
+        <span className="sm">{pro.company?.name ?? pro.businessName ?? tr('Independent pro')}{showStars(pro) ? <span className="nobr"> · ★ {pro.rating!.toFixed(1)}</span> : ''}</span>
+        <Link href={`/pro/${pro.slug}`} className="btn ghost sm">{tr('Profile')}</Link>
       </div>}
       {/* California: before a client books a pro without a checked license, say plainly what that pro may take. */}
       {pro && !pro.license && !blocked && !pro.isDemo && <div className="note lic-note" role="note" style={{ marginBottom: 16 }}>{pro.unchecked ? `${tr('New on NovaFides, not checked yet.')} ` : ''}{tr(pro.licenseState === 'pending'
@@ -193,22 +214,32 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         </div>
       </div>}
       {offNow && asked && <div className="note" role="note" style={{ marginBottom: 16 }}>{tr('{name} does not offer “{job}” right now. Choose another job below, or find another pro for it.', { name: first, job: svcName(asked, lang) })} <Link href={`/search?svc=${asked.id}`}>{tr('Find another pro for this job')} →</Link></div>}
+      {ownAsked && !own && <div className="note" role="note" style={{ marginBottom: 16 }}>{tr('That job is not in the list of {name} any more. Choose another one below, or describe yours.', { name: first })}</div>}
+      {mine && <div className="note" role="note" style={{ marginBottom: 16 }}>{tr(pro ? 'This is how clients book you or your company. You cannot send a request to yourself.' : 'This is how clients ask your company for a visit. You cannot send a request to yourself.')}</div>}
+      {iBlocked && !mine && <BlockPerson id={pro!.id} name={name} blocked back={here} tr={tr} />}
+      {nobody && !mine && <div className="card formcard" role="status" style={{ marginBottom: 16 }}>
+        <b>⏸ {tr('Nobody of {name} can come right now, so there is no visit to ask for.', { name })}</b>
+        <div className="chips">
+          <form action={startChat} data-nav><input type="hidden" name="company" value={company!.slug} /><button className="btn sm" data-again="office"><Icon name="chat" /> {tr('Chat with the office')}</button></form>
+          <Link className="btn ghost sm wrapbtn" href={`/search?${new URLSearchParams(svc ? { svc: svc.id } : { trade })}`}>{tr('Find another pro for this job')} →</Link>
+        </div>
+      </div>}
       {demo && <div className="note" style={{ marginBottom: 16 }}>🧪 {tr('This is an example profile: the form shows how it works, but sending is turned off. With a real pro, your request goes to them.')}</div>}
 
-      {<BookForm off={Boolean(demo) || paused} bookOff={minLic} cta={estimate ? tr('Send to {name}', { name: first }) : pro ? tr('Send booking request') : tr('Request a visit')}
+      {!noForm && <BookForm off={Boolean(demo)} bookOff={minLic} cta={estimate ? tr('Send to {name}', { name: first }) : pro ? tr('Send booking request') : tr('Request a visit')}
         hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(sp.ref && !blocked && (refPost || refPhoto) ? { ref: sp.ref } : {}), key: randomUUID() }}
-        summary={{ mode, to: name, svc: svc?.id, t: sp.t, trip: !pro ? tr('Set by the company') : pro.tripFee == null ? tr('Not set: ask before the visit') : pro.tripFee > 0 ? tr('{fee}, credited if you hire', { fee: usd(pro.tripFee) }) : tr('No visit fee.'),
-          urgent: pro?.urgent && pro.urgentFee ? { fee: `+${usd(pro.urgentFee)}`, slots: days[0]?.slots.map((x) => x.iso) ?? [] } : undefined, day: askDays[0][0],
-          services: Object.fromEntries(svcOptions.map((s) => [s.id, { name: optName(s), price: price(s.id), per: per(s.id) }])),
+        summary={{ mode, to: name, svc: chosen, t: sp.t, trip: !pro ? tr('Set by the company') : pro.tripFee == null ? tr('Not set: ask before the visit') : pro.tripFee > 0 ? tr('{fee}, credited if you hire', { fee: usd(pro.tripFee) }) : tr('No visit fee.'),
+          urgent: pro?.urgent && pro.urgentFee ? { fee: `+${usd(pro.urgentFee)}`, slots: days[0]?.slots.map((x) => x.iso) ?? [] } : undefined,
+          services: Object.fromEntries(options.map((o) => [o.id, { name: o.name, price: o.price, per: o.per }])),
           slots: Object.fromEntries(slots.map((x) => [x, slotLabel(x, tr).join(' · ')])) }}
         guest={guest} askName={askName} lastPhone={lastPhone} live={isLive()} ctaOther={tr('Send to {name}', { name: first })}
         when={whenStep} where={whereStep} whereOther={cityStep(2)}>
         <div key="what" className="card step">
           <h2><i>1</i>{tr('What needs doing')}</h2>
           {/* no job to choose from (the pro ticked none yet): only the box for the client's own words */}
-          {svcOptions.length > 0 && <select className="inp" name="svc" defaultValue={svc?.id ?? ''} data-link={svc?.id ?? ''} aria-label={tr('What needs doing')}>
+          {options.length > 0 && <select className="inp" name="svc" defaultValue={chosen ?? ''} data-link={chosen ?? ''} aria-label={tr('What needs doing')}>
             <option value="">{estimate ? tr('Not sure / not in the list') : tr('Choose a service')}</option>
-            {svcOptions.map((s) => <option key={s.id} value={s.id}>{optName(s)}{price(s.id) != null ? ` · ${usd(price(s.id)!)}${per(s.id)}` : ''}</option>)}
+            {options.map((o) => <option key={o.id} value={o.id}>{o.name}{o.price != null ? ` · ${usd(o.price)}${o.per}` : ''}</option>)}
             {mode === 'book' && <option value={OTHER}>✍ {tr('My job is not in the list: I will describe it')}</option>}
           </select>}
           {pro?.minJob ? <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span> : null}
@@ -218,7 +249,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
           {/* "I smell gas" typed here: what to do first comes up at once, before a visit is asked for. */}
           <DangerWatch names="notes" />
           <PhotoPicker name="photo_url" prefix="request" max={6} label={tr('Add photos of the problem')} lazy={guest} />
-          <span className="mu xs">{tr('Take one photo of the whole place, one of the problem up close, and one of the label with the brand, if there is one.')} {tr('Photos help the pro understand the job before coming. No faces or house numbers, please.')}</span>
+          <span className="mu xs">{tr('Best: the whole place, the problem up close, and the label with the brand. No faces or house numbers, please.')}</span>
         </div>
 
       </BookForm>}

@@ -2678,3 +2678,105 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 .again{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom,0px));z-index:60;display:flex;align-items:center;gap:6px 14px;width:max-content;max-width:min(520px,calc(100vw - 24px));padding:12px 16px;border-radius:14px;border:1px solid var(--cu);background:#1E1B18;color:#F3EDE4;box-shadow:0 20px 50px rgba(0,0,0,.5);font-size:15px;line-height:1.35}
 .again button{flex:none;min-height:36px;padding:0 6px;background:none;border:0;color:#E2B48C;font:inherit;text-decoration:underline;cursor:pointer}
 @media (max-width:760px){body:has(.bnav) .again{bottom:calc(84px + env(safe-area-inset-bottom,0px))}}
+/* >>> LEAD */
+.nobr{white-space:nowrap}
+/* The booking form, a screen shorter: who gets it in one line, one quick question open at a time, two weeks in two rows,
+   and the calendar folded into a line once a time is chosen. */
+.book-who{display:flex;align-items:center;gap:12px;padding:8px 12px;margin-bottom:14px}
+.book-who .bw-fig{flex:none;width:40px;height:44px;border-radius:12px;overflow:hidden}
+.book-who>span.sm{flex:1;min-width:0}
+.sq-open{display:flex;flex-direction:column;gap:7px;padding:6px 0 8px}
+.sq-line{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:38px;padding:7px 0;background:none;border:0;border-top:1px solid var(--line);color:var(--ink);font:inherit;font-size:14px;line-height:1.35;text-align:left;cursor:pointer}
+.sq-line b{flex:none;max-width:55%;text-align:right;color:var(--cu-l)}
+.sq-line+.sq-open{border-top:1px solid var(--line)}
+.day-line{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:10px 14px;border-radius:12px;border:1px solid #3FB27F;background:color-mix(in srgb,#3FB27F 12%,var(--card));color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.day-line b{flex:1;min-width:0}.day-line .dl-go{flex:none;font-size:13.5px;text-decoration:underline}
+.daypick-in{display:flex;flex-direction:column;gap:10px}
+.tf-day{font-weight:600;font-size:14.5px;padding:0;margin:4px 0 8px}
+.day .day-wd{display:none}
+@media (max-width:560px){
+  .days{grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+  .day{padding:6px 0 12px;border-radius:10px}
+  .day .day-top{display:none}.day .day-wd{display:block;font-size:11.5px;color:var(--mu)}
+  .day:first-child .day-wd{color:var(--ink);font-weight:700}
+  .day b{font-size:12.5px;letter-spacing:-.02em}
+}
+@media (max-width:350px){.days{grid-template-columns:repeat(5,minmax(0,1fr))}}
+/* <<< LEAD */
+/* >>> SEARCH */
+/* The message of an empty list: what is so, the one step that helps, the other ways, one under the other. */
+.srch .card.empty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:22px 16px}
+.srch .card.empty b{color:var(--ink);font-size:17px;text-wrap:balance}
+.srch .card.empty p{margin:0;text-wrap:balance}
+.srch .card.empty a.btn{display:inline-flex;padding:10px 18px;margin:0}.srch .card.empty a.btn.sm{padding:8px 14px}
+.alert-box{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.alert-box p,.alert-box .savesearch{margin:0}
+.card.empty .alert-box{align-items:center;margin:0}.card.empty .savesearch{justify-content:center}
+/* "Who do you need?" on a phone: the letters follow the width, so that the longest word (Construcción) stays whole in a quarter of the screen. */
+.tstart-t b{hyphens:none}
+@media (min-width:357px) and (max-width:430px){.tstart-t{padding-inline:0}.tstart-t b{font-size:min(12.5px,3.73vw - 2.4px)}:lang(ru) .tstart-t b{font-size:min(12.5px,3.35vw)}}
+@media (min-width:761px) and (max-width:820px){.tstart-t b{font-size:15px}}
+/* The map of cities: a name opens its city like the dot; the soft circle round a dot takes no taps from its neighbors. */
+.map .map-n text{pointer-events:auto}.map .pulse{pointer-events:none}
+/* On a wide screen the map leaves room for the list of pros under it. */
+@media (min-width:761px){.map{max-width:600px}}
+/* The price of a card on a phone stands on a line of its own: a long job name goes on from the left. */
+@media (max-width:620px){.pc .side{text-align:left}}
+/* <<< SEARCH */
+/* >>> PROPAGE */
+/* The next step on a pro's card ("Free Today 8:00 AM"): a small button above the card's own link, with a finger zone of 44 px. */
+.pc-go{position:relative;z-index:2;display:flex;align-items:baseline;gap:5px;width:fit-content;max-width:100%;margin-top:7px;padding:4px 11px;border:1px solid var(--line);border-radius:99px;color:var(--ink);font-size:12.5px;font-weight:600;line-height:18px;text-decoration:none}
+.pc-go::after{content:"";position:absolute;inset:-9px -6px}
+.pc-go:hover{border-color:rgba(192,138,98,.55)}.pc-go:active{transform:scale(.97)}
+/* Why a chat did not open: the address brings the reader to this line, under the site's header. */
+.chat-note{margin:14px 0 0;scroll-margin-top:90px}.backrow+.chat-note{margin-top:4px}
+/* The form "Ask for another check" (components/AskCheck): its fields and button do not touch. */
+.refusal-ask{display:flex;flex-direction:column;align-items:flex-start;gap:12px}.refusal-ask .f{width:100%}
+/* The monogram of a company without a logo: its color, brought nearer to the text's, so that every color a company may
+   choose reads on both themes (3.4:1 at the least). */
+.pc-mono{color:color-mix(in srgb,var(--acc,var(--cu)) 45%,var(--ink))}
+/* The bars of the rating stand apart enough for a finger. */
+@media (max-width:620px){.rbars{gap:8px}.rbar{min-height:32px}}
+/* A row of a shared list is one link: only the name looks like one, "Hired" is a small mark. */
+.shared-pro{text-decoration:none}.shared-pro b{text-decoration:underline;text-underline-offset:3px}.shared-pro>.chip{justify-self:start}
+/* The license line of the QR card stays in the middle when it breaks. */
+@media (max-width:480px){.qrcard-lic{text-align:center}}
+/* "What NovaFides checked" shows that it opens, like "Your rights when hiring" (a flex row has no mark of its own). */
+.trustinfo>summary::after{content:'▾';color:var(--mu)}.trustinfo[open]>summary::after{content:'▴'}
+/* <<< PROPAGE */
+/* >>> company */
+/* the company form: the logo as it is now, with the button that takes it away */
+.logo-now{display:flex;align-items:center;gap:12px}.logo-now img{border-radius:12px;object-fit:cover;flex:none}
+/* the license line of the company page: the number, then when it was checked */
+.co-lic{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+/* the assign form under its button: not glued to it */
+.bd-change[open]>summary{margin-bottom:8px}
+/* a link that opens a form inside a card of the day board: as small as the card's other text */
+.bjob .linkbtn{font-size:13px}
+.rm-member .linkbtn{font-size:13px}
+/* the company form: the trade and the license look locked, because they are */
+.co-form .inp:disabled{background:var(--card2);color:var(--mu);opacity:1;cursor:not-allowed}
+.logo-now .linkbtn{font-size:13px}
+/* the card of a stopped company in the office and above the company form: not glued to what follows */
+.refusal+.chips,.refusal+.co-form,.refusal+.card{margin-top:14px}
+/* <<< company */
+/* >>> join */
+/* working hours on a phone: the pill of a day keeps its three letters inside */
+@media (max-width:520px){.wh-row .wh-day{padding:7px 8px;gap:6px}}
+/* Today, "Waiting for you": the line opens its page, the button beside it does the one next thing; why it did not work stands under both */
+.desk-top{margin-bottom:12px}
+.wait-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.wait-list li{display:flex;flex-wrap:wrap;align-items:center;padding-right:10px;border-radius:10px;background:var(--card2)}
+.wait-list .do-list{flex:1 1 0;min-width:0}
+.wait-list .do-list a{background:none}
+.wait-list form{display:contents}
+.wait-list .btn{white-space:nowrap}
+.wait-list .err{flex-basis:100%;padding:0 0 10px 15px}
+.wait-said{margin:0 0 12px}
+/* the numbers of the last 30 days keep the margin of the cards around them, and stand apart from each other */
+.desk-stats{display:flex;flex-wrap:wrap;align-items:baseline;padding:12px 16px}
+/* the steps of a long form on a phone: the number of the step is always whole, the button takes the rest of the line */
+@media (max-width:700px){.fsteps-now{flex:none}.fsteps-t{display:none}.fsteps-top .btn.wrapbtn{flex:1 1 0;min-width:0;max-width:none}}
+/* "Строительство" fits in its button on a phone */
+@media (max-width:420px){.trade-pick label{padding:10px 7px;font-size:13.5px}}
+/* <<< join */

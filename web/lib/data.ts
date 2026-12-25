@@ -12,7 +12,7 @@ import { byUpload } from './photo-info';
 import { reviewIsPublic, reviewStars } from './reviews';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
-import { LICENSE_COLS, licenseOf, type LicenseInfo } from './license-of';
+import { LICENSE_COLS, licenseOf, ownTrade, type LicenseInfo } from './license-of';
 import type { Base, Company, InsuranceKind, Pro, Review } from './types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -50,6 +50,10 @@ export function clientArea(p: Row | null | undefined): string {
   return lic || !textClaimsLicense(p.area) ? p.area : '';
 }
 
+/** Whether a pro takes new jobs now: no demo, not paused. Paused until a date: from that day (Pacific) again, also before
+ *  anyone flips the switch back. */
+export const takesJobs = (p: Row): boolean => !p.is_demo && ((p.accepting !== false) || Boolean(p.paused_until && p.paused_until <= new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })));
+
 function mapPro(p: Row, stats?: Row): Pro {
   const insuranceKind = p.insured && ['liability', 'workers_comp', 'both'].includes(p.insurance_kind) ? p.insurance_kind as InsuranceKind : null;
   const company = p.company ? mapCompany(p.company) : null;
@@ -72,9 +76,9 @@ function mapPro(p: Row, stats?: Row): Pro {
   const license: string | null = company?.license ?? (p.license_status === 'verified' ? cslbNo(p.license_no) : null);
   // Where the license shown comes from: the pro's own, or the checked company's (a technician works under it).
   const licenseFrom: 'own' | 'company' | null = company?.license ? 'company' : license ? 'own' : null;
-  const onlineNow = Boolean(!p.is_demo && p.online_until && new Date(p.online_until) > new Date());
-  // Paused until a date: from that day (Pacific) the pro takes jobs again, also before anyone flips the switch back.
-  const accepting = !p.is_demo && ((p.accepting !== false) || Boolean(p.paused_until && p.paused_until <= new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })));
+  const accepting = takesJobs(p);
+  // "Online now" tells a client that this pro can come: a paused pro who is online is not shown as such anywhere.
+  const onlineNow = Boolean(accepting && p.online_until && new Date(p.online_until) > new Date());
   // Text written while the pro had a checked license (or a company's) that claims one: clients do not see it once there is
   // none (the license expired, or the pro left the company). The pro sees a note under the field in the profile form.
   const shown = (x: string | null | undefined) => (x && (license || !textClaimsLicense(x)) ? x : '');
@@ -85,7 +89,7 @@ function mapPro(p: Row, stats?: Row): Pro {
     id: p.id, slug: p.slug, name: p.display_name, company,
     // A technician works under the company's name, also while a client cannot see that company (it is being checked).
     businessName: !p.company_id && p.business_name && (license || !claimsLicense(p.business_name)) ? p.business_name : null, trade: p.trade as Trade,
-    customTrade: p.custom_trade && (license || !claimsLicense(p.custom_trade)) ? p.custom_trade : null, tiers: texts(p.tiers) as Tier[], years: p.years_exp ?? 0,
+    customTrade: ownTrade(p.custom_trade, license), tiers: texts(p.tiers) as Tier[], years: p.years_exp ?? 0,
     area: shown(p.area), bio: shown(p.bio), experience: shown(p.experience), skillTags: texts(p.skills).filter((x) => shown(x)),
     photos: (p.pro_photos ?? []).filter((x: Row) => x.kind === 'portfolio' || x.public).sort(byUpload).map((x: Row) => ({ id: x.id, url: x.url, caption: x.caption, kind: x.kind, title: x.title ?? null, price: x.price ?? null, city: x.city ?? null,
       doneMonth: x.done_month ?? null, duration: x.duration ?? null, warranty: x.warranty ?? null, permit: x.permit ?? null, materials: x.materials ?? null, serviceId: x.service_id ?? null })),
@@ -99,7 +103,7 @@ function mapPro(p: Row, stats?: Row): Pro {
     licenseState: company?.license ? 'verified' : (['verified', 'pending', 'expired'].includes(p.license_status) ? p.license_status : 'none'),
     checkedAt: { license: licenseFrom === 'own' ? p.license_checked_at ?? null : null, id: p.id_checked_at ?? null, insured: p.insurance_checked_at ?? null },
     insuranceKind,
-    unchecked: p.status === 'pending' && !p.is_demo,
+    unchecked: p.status === 'pending' && !p.is_demo, closed: p.status === 'suspended',
     photoUrl: p.photo_url, figureUrl: p.figure_url ?? null, uniform: p.uniform_color, accent, base: company ? company.base : baseFor(accent),
     online: onlineNow,
     // The online area is set when going online (not checked like the area): letters of another alphabet hide it too
@@ -109,7 +113,7 @@ function mapPro(p: Row, stats?: Row): Pro {
     onlineSpot: onlineNow && p.online_lat != null && p.online_lng != null ? { lat: Number(p.online_lat), lng: Number(p.online_lng), radius: Number(p.online_radius_mi ?? 10) } : null,
     isDemo: Boolean(p.is_demo),
     accepting, pausedUntil: p.paused_until ?? null,
-    urgent: Boolean(accepting && p.urgent_ok && onlineNow), urgentFee: p.urgent_fee != null ? Number(p.urgent_fee) : null, founding: p.founding_pro !== false, responseMin: p.response_minutes, tripFee: p.trip_fee != null ? Number(p.trip_fee) : null, publicPhone: p.public_phone ?? null, callFrom: (p.call_from ?? 'all') as 'all' | 'clients', callDays: (p.call_days ?? null) as Record<string, { start: string; end: string }> | null, callPause: p.call_pause !== false, hidePaused: Boolean(p.hide_paused), minJob: p.min_job != null ? Number(p.min_job) : null, extLinks: p.ext_links ?? {}, extCheckedAt: p.ext_checked_at ?? null, callHours: p.call_hours ?? null,
+    urgent: Boolean(p.urgent_ok && onlineNow), urgentFee: p.urgent_fee != null ? Number(p.urgent_fee) : null, founding: p.founding_pro !== false, responseMin: p.response_minutes, tripFee: p.trip_fee != null ? Number(p.trip_fee) : null, publicPhone: p.public_phone ?? null, callFrom: (p.call_from ?? 'all') as 'all' | 'clients', callDays: (p.call_days ?? null) as Record<string, { start: string; end: string }> | null, callPause: p.call_pause !== false, hidePaused: Boolean(p.hide_paused), minJob: p.min_job != null ? Number(p.min_job) : null, extLinks: p.ext_links ?? {}, extCheckedAt: p.ext_checked_at ?? null, callHours: p.call_hours ?? null,
     serviceArea: p.base_lat != null && p.base_lng != null ? { lat: Number(p.base_lat), lng: Number(p.base_lng), radius: Number(p.service_radius_mi ?? 15), polygon: Array.isArray(p.service_polygon) ? p.service_polygon : null } : null,
     rating: s?.rating != null ? Number(s.rating) : null, reviewCount: Number(s?.reviews ?? 0), rankScore: s?.rank_score != null ? Number(s.rank_score) : null, jobs: Number(s?.jobs ?? 0),
     // An older database view has no "counted": then every review counts, as before.
@@ -147,7 +151,7 @@ export async function briefPros(ids: (string | null | undefined)[]): Promise<Map
   const list = [...new Set(ids.filter((x): x is string => Boolean(x)))]; if (!isLive() || !list.length) return new Map();
   const [{ data }, stats] = await Promise.all([(await supabaseServer()).from('pros').select('id, slug, status, display_name, trade, custom_trade, photo_url, accent, area, ' + LICENSE_COLS).in('id', list), statsFor(list)]);
   return new Map(((data ?? []) as unknown as Row[]).map((p) => { const s = stats.get(p.id);
-    return [p.id as string, { id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: p.custom_trade ?? null, photoUrl: p.photo_url, accent: p.accent ?? '#B57A50', area: clientArea(p), checked: p.status === 'verified',
+    return [p.id as string, { id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: ownTrade(p.custom_trade, licenseOf(p).license), photoUrl: p.photo_url, accent: p.accent ?? '#B57A50', area: clientArea(p), checked: p.status === 'verified',
       rating: s?.rating != null ? Number(s.rating) : null, reviewCount: Number(s?.reviews ?? 0), counted: Number(s?.counted ?? s?.reviews ?? 0), ...licenseOf(p) }]; }));
 }
 
@@ -168,8 +172,8 @@ export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: s
     if (opts.serviceId) q = q.eq('job.service_id', opts.serviceId).not('job.active', 'is', false);
     if (opts.ids) q = q.in('id', opts.ids);
     if (opts.trade) q = q.eq('trade', opts.trade);
-    if (opts.online || opts.urgent) q = q.eq('is_demo', false).gt('online_until', new Date().toISOString()); // the same test as `online` in mapPro
-    if (opts.urgent) q = q.eq('urgent_ok', true).or(acceptingNow()); // and as `urgent`: takes urgent calls, not paused
+    if (opts.online || opts.urgent) q = q.eq('is_demo', false).gt('online_until', new Date().toISOString()).or(acceptingNow()); // the same test as `online` in mapPro: online and not paused
+    if (opts.urgent) q = q.eq('urgent_ok', true); // and as `urgent`: takes urgent calls
     // A company's team is asked for by the company, so the list of 200 never leaves a technician out.
     if (opts.companySlug) {
       const { data: co } = await sb.from('companies').select('id').eq('slug', opts.companySlug).maybeSingle();
@@ -308,20 +312,23 @@ export async function withBusy(pros: Pro[]): Promise<Pro[]> {
 /** A client books at least two hours ahead: the pro then has an hour to confirm before the request closes by itself (an
  *  hour before the visit). The database keeps the same rule (0074 visit_time_problem). */
 export const LEAD_MS = 2 * 36e5;
-/** Open 2-hour slots for the next 7 days (Pacific time), minus booked times. `existing`: the times for a job the pro
- *  already has (a time for an accepted quote, or moving a visit), which a pause of new requests does not close. */
-export function openSlots(pro: Pro, days = 7, opts: { existing?: boolean } = {}): string[] {
+/** The times of a job the pro already has (`existing`: a time for an accepted quote, or moving a visit; a pause of new
+ *  requests does not close them): how long it takes (0104), and the visit's own time while it is moved, which is not in its way. */
+export type SlotOpts = { existing?: boolean; hours?: number | null; own?: string | null };
+/** Open 2-hour slots for the next 7 days (Pacific time), minus booked times. */
+export function openSlots(pro: Pro, days = 7, opts: SlotOpts = {}): string[] {
   const out: string[] = [];
   if (!pro.accepting && !opts.existing) return out; // paused: no open times for new requests
   if (pro.busyUnknown) return out; // booked times unknown: no time is promised
   const now = Date.now();
-  const busy = pro.busy.map((b) => [new Date(b.start).getTime(), new Date(b.end).getTime()] as const);
-  const taken = (s: number) => busy.some(([a, z]) => s < z && s + 2 * 36e5 > a); // 2-hour visit overlaps a busy range
+  const len = (opts.hours ?? 2) * 36e5; const own = opts.own ? new Date(opts.own).getTime() : 0;
+  const busy = pro.busy.map((b) => [new Date(b.start).getTime(), new Date(b.end).getTime()] as const).filter(([a, z]) => !(a === own && z === own + len));
+  const taken = (s: number) => s === own || busy.some(([a, z]) => s < z && s + len > a); // the visit overlaps a busy range
   const seed = pro.slug.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
   const today = pacificParts(new Date());
   for (let d = 0; d < days; d++) {
     const wd = pacificParts(atPacific(today.y, today.m, today.d + d, 12)).weekday;
-    for (const { ms, h } of dayStarts(pro, today.y, today.m, today.d + d, wd)) {
+    for (const { ms, h } of dayStarts(pro, today.y, today.m, today.d + d, wd, opts.hours)) {
       if (ms < now + LEAD_MS || taken(ms)) continue;
       if (!isLive() && (seed + d * 7 + h) % 5 < 2) continue; // demo: make schedules look real
       out.push(new Date(ms).toISOString());
@@ -335,17 +342,17 @@ export function openSlots(pro: Pro, days = 7, opts: { existing?: boolean } = {})
 const toMin = (hm: string) => { const [h, m] = hm.split(':').map(Number); return (h || 0) * 60 + (m || 0); };
 const dayRules = (pro: Pro, wd: number): [number, number][] =>
   pro.availability.filter((a) => a.weekday === wd).map((a) => [toMin(a.start), toMin(a.end)] as [number, number]).sort((a, b) => a[0] - b[0]);
-/** The two-hour visit starts of one day (Pacific) by the pro's hours, for the open times and the calendar alike. */
-const dayStarts = (pro: Pro, y: number, m: number, d: number, wd: number) => visitStarts(y, m, d, dayRules(pro, wd));
+/** The visit starts of one day (Pacific) by the pro's hours, for the open times and the calendar alike. */
+const dayStarts = (pro: Pro, y: number, m: number, d: number, wd: number, hours?: number | null) => visitStarts(y, m, d, dayRules(pro, wd), hours);
 
 export type DayCell = { key: string; iso: string; state: 'free' | 'part' | 'full' | 'off' | 'over' | 'unknown'; slots: string[] };
 /** The next days for the booking calendar: free, partly booked, fully booked or a day off, with the open times of each day;
  *  "unknown" when the pro's booked times could not be read (no day is called full that may be free). */
-export function dayGrid(pro: Pro, days = 14, opts: { existing?: boolean } = {}): DayCell[] {
+export function dayGrid(pro: Pro, days = 14, opts: SlotOpts = {}): DayCell[] {
   const open = new Set(openSlots(pro, days, opts)); const closed = !pro.accepting && !opts.existing; const now = Date.now(); const today = pacificParts(new Date()); const out: DayCell[] = [];
   for (let d = 0; d < days; d++) {
     const noon = atPacific(today.y, today.m, today.d + d, 12); const p = pacificParts(noon);
-    const day = dayStarts(pro, today.y, today.m, today.d + d, p.weekday); const all = day.filter((x) => x.ms >= now + LEAD_MS).map((x) => new Date(x.ms).toISOString());
+    const day = dayStarts(pro, today.y, today.m, today.d + d, p.weekday, opts.hours); const all = day.filter((x) => x.ms >= now + LEAD_MS).map((x) => new Date(x.ms).toISOString());
     const slots = all.filter((x) => open.has(x));
     out.push({ key: `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`, iso: noon.toISOString(), slots,
       // a working day whose last start has passed (or is less than two hours away) is over for new visits, not a day off
@@ -356,7 +363,7 @@ export function dayGrid(pro: Pro, days = 14, opts: { existing?: boolean } = {}):
 
 const WDN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 /** The day grid with labels in the reader's language, ready for the SlotPicker. */
-export function dayViews(pro: Pro, tr: ((s: string) => string) & { lang?: string }, days = 14, opts: { existing?: boolean } = {}) {
+export function dayViews(pro: Pro, tr: ((s: string) => string) & { lang?: string }, days = 14, opts: SlotOpts = {}) {
   const L = tr.lang ?? 'en'; // 24-hour clock and "21.12" in Russian
   return dayGrid(pro, days, opts).map((d, i) => { const p = pacificParts(new Date(d.iso)); return { key: d.key, top: i === 0 ? tr('Today') : i === 1 ? tr('Tomorrow') : tr(WDN[p.weekday]), date: dayMonth(p.m, p.d, L), state: d.state,
     slots: d.slots.map((x) => { const q = pacificParts(new Date(x)); return { iso: x, label: clockText(q.h, q.min, L) }; }) }; });

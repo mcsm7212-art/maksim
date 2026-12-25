@@ -8612,4 +8612,179 @@ select pg_temp.ok((select string_agg(p.proname, ',' order by p.proname) from pg_
     and p.proname in ('note_admins', 'refusal_over', 'stop_visits', 'lapsed_licenses', 'license_upkeep', 'pro_checks_note', 'review_report_note', 'review_place', 'company_limits', 'booking_photos_own', 'account_closed', 'pro_name_for_client', 'invites_silent', 'city_spots', 'pro_comes_to', 'flat_miles')) is null,
   'the steps inside are nobody''s to call (0103)');
 
+-- 0104: how long a visit takes: the whole length is kept in the calendar, whoever sets it
+reset role;
+create function pg_temp.pE(n int) returns uuid language sql immutable as $$ select ('0e000000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.bE(n int) returns uuid language sql immutable as $$ select ('0e100000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.notesE(a int, words text default '%') returns int language sql stable as $$ select count(*)::int from public.notifications where user_id = pg_temp.pE(a) and body like words $$;
+create function pg_temp.lastE(a int) returns text language sql stable as $$ select body || ' ' || link from public.notifications where user_id = pg_temp.pE(a) order by created_at desc, id desc limit 1 $$;
+create function pg_temp.quietE() returns void language sql as $$ delete from public.notifications where user_id in (select pg_temp.pE(i) from generate_series(1, 30) i) $$;
+create function pg_temp.hoursE(b int) returns int language sql stable as $$ select hours::int from public.bookings where id = pg_temp.bE(b) $$;
+create function pg_temp.askE(c int, p int, t timestamptz) returns void language sql as $$ insert into public.bookings (client_id, pro_id, service_id, chosen_by, starts_at, address, hours) values (pg_temp.pE(c), pg_temp.pE(p), 'faucet-replacement', 'client', t, '9 Test St, San Mateo, CA 94401', 12) $$;
+grant execute on function pg_temp.pE(int), pg_temp.bE(int), pg_temp.askE(int, int, timestamptz) to authenticated, anon;
+insert into auth.users (id, email, raw_user_meta_data) select pg_temp.pE(i), 'e104-' || i || '@x', jsonb_build_object('role', 'client', 'full_name', n)
+  from (values (1, 'Ken Testov'), (2, 'Solo Person'), (3, 'Olga Office'), (4, 'Tim Tech'), (5, 'Tom Tech'), (7, 'Mila Manager'), (10, 'Nora Neighbor'), (11, 'Tina Helper')) x(i, n);
+set session_replication_role = replica;
+update public.profiles set role = 'pro' where id in (select pg_temp.pE(i) from unnest(array[2, 4, 5, 11]) i);
+update public.profiles set role = 'company' where id in (pg_temp.pE(3), pg_temp.pE(7));
+insert into public.companies (id, slug, name, trade, owner_id, status, license_no) values (pg_temp.pE(90), 'e104-co', 'Long Day Plumbing', 'plumbing', pg_temp.pE(3), 'verified', '1099190');
+insert into public.company_members (company_id, profile_id, role) values (pg_temp.pE(90), pg_temp.pE(3), 'owner'), (pg_temp.pE(90), pg_temp.pE(7), 'manager'), (pg_temp.pE(90), pg_temp.pE(4), 'technician'), (pg_temp.pE(90), pg_temp.pE(5), 'technician');
+insert into public.pros (id, slug, display_name, trade, status, license_no, license_status, accepting, company_id, area) values
+ (pg_temp.pE(2), 'e104-solo', 'Solo Pro', 'plumbing', 'verified', '1099101', 'verified', true, null, 'San Mateo'),
+ (pg_temp.pE(4), 'e104-tim', 'Tim Tech', 'plumbing', 'verified', null, 'none', true, pg_temp.pE(90), 'San Mateo'),
+ (pg_temp.pE(5), 'e104-tom', 'Tom Tech', 'plumbing', 'verified', null, 'none', true, pg_temp.pE(90), 'San Mateo'),
+ (pg_temp.pE(11), 'e104-tina', 'Tina Helper', 'plumbing', 'verified', '1099111', 'verified', true, null, 'San Mateo');
+select pg_temp.hours(pg_temp.pE(i)) from unnest(array[2, 4, 5, 11]) i; -- 8 AM to 8 PM
+insert into public.conversations (id, client_id, pro_id, company_id) values (pg_temp.bE(60), pg_temp.pE(1), pg_temp.pE(2), null), (pg_temp.bE(61), pg_temp.pE(10), pg_temp.pE(2), null);
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, starts_at, address, price_estimate) values
+ (pg_temp.bE(1), pg_temp.pE(1), pg_temp.pE(2), null, 'faucet-replacement', 'confirmed', 'client', pg_temp.slot(3, 8), '1 Test St, San Mateo, CA 94401', 150),
+ (pg_temp.bE(2), pg_temp.pE(1), pg_temp.pE(2), null, 'faucet-replacement', 'confirmed', 'client', pg_temp.slot(4, 8), '1 Test St, San Mateo, CA 94401', 150),
+ (pg_temp.bE(3), pg_temp.pE(10), pg_temp.pE(2), null, 'faucet-replacement', 'confirmed', 'client', pg_temp.slot(4, 11), '2 Test St, San Mateo, CA 94401', 150),
+ (pg_temp.bE(4), pg_temp.pE(1), null, pg_temp.pE(90), 'faucet-replacement', 'assigning', 'office', pg_temp.slot(5, 8), 'San Mateo, CA 94401', 150),
+ (pg_temp.bE(5), pg_temp.pE(10), pg_temp.pE(4), pg_temp.pE(90), 'faucet-replacement', 'confirmed', 'office', pg_temp.slot(5, 10), '2 Test St, San Mateo, CA 94401', 150),
+ (pg_temp.bE(6), pg_temp.pE(10), pg_temp.pE(4), pg_temp.pE(90), 'faucet-replacement', 'confirmed', 'client', pg_temp.slot(6, 8), '2 Test St, San Mateo, CA 94401', 150);
+set session_replication_role = origin;
+-- the numbers
+select pg_temp.ok((select bool_and(public.visit_hours_ok(h)) from unnest(array[1, 2, 8, 12, 34, 58, 322]) h) and not (select bool_or(public.visit_hours_ok(h)) from unnest(array[0, -2, 13, 24, 33, 35, 346, null]) h)
+  and pg_temp.refused($q$update public.bookings set hours = 13 where id = pg_temp.bE(1)$q$, '%bookings_hours_check%') and pg_temp.refused($q$update public.bookings set hours = 0 where id = pg_temp.bE(1)$q$, '%bookings_hours_check%'), 'a length is 1 to 12 hours or whole days (0104)');
+select pg_temp.ok((select string_agg(public.visit_hours_words(h), '|') from unnest(array[1, 4, null, 34, 58, 322]) h) = '1 hour|4 hours|2 hours|2 days|3 days|14 days'
+  and public.visit_hours_within(8, 4.5) = 4 and public.visit_hours_within(34, 26) = 12 and public.visit_hours_within(58, 50) = 34 and public.visit_hours_within(3, 3) = 3 and public.visit_hours_within(3, 0.5) is null, 'its words, and what fits into the free time');
+
+-- The audit: a visit at 8, a quote for four hours accepted, another client asks for 10.
+select pg_temp.act(pg_temp.pE(2)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.send_quote(pg_temp.bE(60), 'New faucet', '[{"kind":"labor","label":"Work","amount":"450"}]', booking => pg_temp.bE(1), hrs => 13)$q$, 'visit hours: pick how long%'), 'a quote has a length the calendar knows');
+select public.send_quote(pg_temp.bE(60), 'New faucet', '[{"kind":"labor","label":"Work","amount":"450"}]', booking => pg_temp.bE(1), hrs => 4) as q1 \gset
+reset role; select pg_temp.ok((select hours from public.quotes where id = :'q1') = 4 and pg_temp.hoursE(1) is null, 'sent: nothing changes in the calendar before the client''s yes');
+select pg_temp.act(pg_temp.pE(1)::text); select public.accept_quote(:'q1'); reset role;
+select pg_temp.ok(pg_temp.hoursE(1) = 4 and pg_temp.notesE(2, '%next visit%') = 0, 'accepted: the visit takes four hours (0104)');
+select pg_temp.act(null);
+select pg_temp.ok((select ends_at from public.pro_busy_ranges(pg_temp.pE(2)) where starts_at = pg_temp.slot(3, 8)) = pg_temp.slot(3, 12)
+  and (select r->>1 from public.pros_busy_ranges(array[pg_temp.pE(2)]) x, jsonb_array_elements(x.ranges) r where (r->>0)::timestamptz = pg_temp.slot(3, 8))::timestamptz = pg_temp.slot(3, 12), 'the open times know it, for one pro and for a list');
+select pg_temp.act(pg_temp.pE(10)::text);
+select pg_temp.ok(pg_temp.refused($q$select pg_temp.askE(10, 2, pg_temp.slot(3, 10))$q$, '%bookings_no_overlap%'), 'another client cannot take the middle of the job (0104)');
+select pg_temp.askE(10, 2, pg_temp.slot(3, 12)); reset role;
+select pg_temp.ok((select hours is null and status = 'requested' from public.bookings where client_id = pg_temp.pE(10) and starts_at = pg_temp.slot(3, 12)), 'the time after it is free; a request does not set its own length (0104)');
+
+-- A job from a quote in the chat: the client picks a time where all of it fits.
+select pg_temp.act(pg_temp.pE(2)::text); select public.send_quote(pg_temp.bE(60), 'Water heater', '[{"kind":"labor","label":"Work","amount":"900"}]', separate => true, hrs => 6) as q2 \gset
+select pg_temp.act(pg_temp.pE(1)::text); select public.accept_quote(:'q2') as j2 \gset
+select set_config('t.j2', :'j2', false);
+select pg_temp.ok((select hours from public.bookings where id = :'j2') = 6
+  and pg_temp.refused($q$select public.set_booking_time(current_setting('t.j2')::uuid, pg_temp.slot(7, 16), '1 Test St, San Mateo, CA 94401')$q$, 'visit time: too late for this job%'), 'six hours do not begin at 4 PM when the day ends at 8 PM (0104)');
+select pg_temp.ok(pg_temp.refused($q$select public.set_booking_time(current_setting('t.j2')::uuid, pg_temp.slot(4, 8), '1 Test St, San Mateo, CA 94401')$q$, '%bookings_no_%')
+  and pg_temp.refused($q$select public.set_booking_time(current_setting('t.j2')::uuid, pg_temp.slot(4, 10), '1 Test St, San Mateo, CA 94401')$q$, '%bookings_no_overlap%'), 'nor where another visit stands in the way');
+reset role; insert into public.pro_busy (pro_id, starts_at, ends_at) values (pg_temp.pE(2), pg_temp.slot(7, 13), pg_temp.slot(7, 14)); select pg_temp.act(pg_temp.pE(1)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.set_booking_time(current_setting('t.j2')::uuid, pg_temp.slot(7, 8), '1 Test St, San Mateo, CA 94401')$q$, 'visit time: that time was just taken%'), 'nor over a time from the pro''s own calendar');
+select public.set_booking_time(:'j2', pg_temp.slot(7, 14), '1 Test St, San Mateo, CA 94401'); -- 2 PM to 8 PM
+select pg_temp.ok(pg_temp.refused($q$select public.reschedule_booking(current_setting('t.j2')::uuid, pg_temp.slot(8, 16))$q$, 'visit time: too late for this job%'), 'moved: the same rule (0104)');
+select public.reschedule_booking(:'j2', pg_temp.slot(8, 12)); reset role;
+select pg_temp.ok((select starts_at = pg_temp.slot(8, 12) and hours = 6 from public.bookings where id = :'j2'), 'and the length goes along');
+select pg_temp.ok(public.visit_time_problem(pg_temp.pE(2), pg_temp.slot(9, 8), 34) is null and public.visit_time_problem(pg_temp.pE(2), pg_temp.slot(9, 10), 34) = 'too late for this job'
+  and public.visit_time_problem(pg_temp.pE(2), pg_temp.slot(9, 8), 12) is null and public.visit_time_problem(pg_temp.pE(2), pg_temp.slot(9, 18)) is null and public.visit_time_problem(pg_temp.pE(2), pg_temp.slot(9, 18), 1) is null, 'a job of days starts with the day; one or two hours as before');
+
+update public.availability_rules set start_time = '06:00', end_time = '07:00' where pro_id = pg_temp.pE(11) and weekday = extract(dow from pg_temp.slot(9, 8) at time zone 'America/Los_Angeles');
+insert into public.availability_rules (pro_id, weekday, start_time, end_time) select pg_temp.pE(11), extract(dow from pg_temp.slot(9, 8) at time zone 'America/Los_Angeles')::int, v.a::time, v.z::time from (values ('09:00', '12:00'), ('13:00', '17:00')) v(a, z);
+select pg_temp.ok(public.visit_time_problem(pg_temp.pE(11), pg_temp.slot(9, 9), 34) is null and public.visit_time_problem(pg_temp.pE(11), pg_temp.slot(9, 9), 8) is null and public.visit_time_problem(pg_temp.pE(11), pg_temp.slot(9, 13), 4) is null
+  and public.visit_time_problem(pg_temp.pE(11), pg_temp.slot(9, 13), 5) = 'too late for this job' and public.visit_time_problem(pg_temp.pE(11), pg_temp.slot(9, 6), 1) = 'pick a time from the calendar', 'a day in parts: a long job goes over the break, the day begins with the first part that holds a visit (0104)');
+
+-- Another visit stands in the way: the client's yes counts, the calendar keeps what is free, the pro hears it.
+select pg_temp.quietE(); select pg_temp.act(pg_temp.pE(2)::text); select public.send_quote(pg_temp.bE(60), 'New faucet', '[{"kind":"labor","label":"Work","amount":"450"}]', booking => pg_temp.bE(2), hrs => 58) as q3 \gset
+select pg_temp.act(pg_temp.pE(1)::text); select public.accept_quote(:'q3'); reset role;
+select pg_temp.ok(pg_temp.hoursE(2) = 3 and (select status from public.quotes where id = :'q3') = 'accepted' and pg_temp.lastE(2) = 'The job with Ken T. takes 3 days by your quote, but your next visit starts at ' || public.pacific_stamp(pg_temp.slot(4, 11))
+  || '. Move one of the two visits. /orders/' || pg_temp.bE(2), 'another visit in the way: the calendar keeps the free hours and the pro hears it (0104)');
+
+-- The length by hand.
+select pg_temp.quietE(); select pg_temp.act(pg_temp.pE(1)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.set_visit_hours(pg_temp.bE(1), 2)$q$, 'not allowed%'), 'the client does not set it');
+select pg_temp.act(pg_temp.pE(11)::text); select pg_temp.ok(pg_temp.refused($q$select public.set_visit_hours(pg_temp.bE(1), 2)$q$, 'not allowed%') and pg_temp.refused($q$select public.set_visit_hours(gen_random_uuid(), 2)$q$, 'not allowed%'), 'nor another pro');
+select pg_temp.act(pg_temp.pE(2)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.set_visit_hours(pg_temp.bE(1), 5)$q$, 'visit hours: the next visit starts at ' || public.pacific_stamp(pg_temp.slot(3, 12)) || '%') and pg_temp.refused($q$select public.set_visit_hours(pg_temp.bE(1), 13)$q$, 'visit hours: pick how long%')
+  and public.set_visit_hours(pg_temp.bE(1), 4) = 'same', 'longer than the free time is refused with the next visit (0104)');
+select pg_temp.ok(public.set_visit_hours(pg_temp.bE(1), 3) = 'set', 'shorter is fine'); reset role;
+select pg_temp.ok(pg_temp.lastE(1) = 'Solo Pro: your visit on ' || public.pacific_stamp(pg_temp.slot(3, 8)) || ' will take about 3 hours. /orders/' || pg_temp.bE(1) and pg_temp.notesE(1) = 1
+  and (select payload from public.booking_events where booking_id = pg_temp.bE(1) and type = 'visit_hours') = '{"from": 4, "to": 3}', 'the client hears the new length once (0104)');
+select pg_temp.act(pg_temp.pE(10)::text); select pg_temp.ok(pg_temp.refused($q$select pg_temp.askE(10, 2, pg_temp.slot(3, 10))$q$, '%bookings_no_overlap%'), 'three hours from 8 still cover 10');
+select pg_temp.act(pg_temp.pE(2)::text); select public.set_visit_hours(pg_temp.bE(1), 1); reset role;
+select pg_temp.ok((select ends_at from public.pro_busy_ranges(pg_temp.pE(2)) where starts_at = pg_temp.slot(3, 8)) = pg_temp.slot(3, 9), 'one hour frees the rest');
+update public.bookings set status = 'cancelled' where id = pg_temp.bE(1); select pg_temp.act(pg_temp.pE(2)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.set_visit_hours(pg_temp.bE(1), 2)$q$, 'this job is closed%'), 'a closed visit has no length to set');
+
+-- The office: a technician who is free for all of it.
+reset role; select pg_temp.quietE(); select pg_temp.act(pg_temp.pE(7)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.office_assign(pg_temp.bE(4), pg_temp.pE(4), pg_temp.slot(5, 8), pg_temp.slot(5, 8), '', 4)$q$, '%bookings_no_overlap%') and pg_temp.refused($q$select public.office_assign(pg_temp.bE(4), pg_temp.pE(5), pg_temp.slot(5, 8), pg_temp.slot(5, 8), '', 24)$q$, 'visit hours: pick%')
+  and public.office_assign(pg_temp.bE(4), pg_temp.pE(5), pg_temp.slot(5, 8), pg_temp.slot(5, 8), '', 4) = 'assigned', 'the office gives a long visit to the technician who is free for it (0104)');
+reset role; select pg_temp.ok((select hours = 4 and status = 'confirmed' and pro_id = pg_temp.pE(5) from public.bookings where id = pg_temp.bE(4)), 'with its length');
+select pg_temp.quietE(); select pg_temp.act(pg_temp.pE(7)::text);
+select pg_temp.ok(public.office_assign(pg_temp.bE(4), pg_temp.pE(5), pg_temp.slot(5, 8), pg_temp.slot(5, 8), pg_temp.pE(5)::text, 6) = 'hours_set' and pg_temp.refused($q$select public.office_assign(pg_temp.bE(4), pg_temp.pE(5), pg_temp.slot(5, 8), pg_temp.slot(5, 8), pg_temp.pE(5)::text, 6)$q$, 'same technician%'), 'the same technician and time with another length changes the length');
+reset role; select pg_temp.ok(pg_temp.lastE(1) = 'Long Day Plumbing: your visit on ' || public.pacific_stamp(pg_temp.slot(5, 8)) || ' will take about 6 hours. /orders/' || pg_temp.bE(4)
+  and pg_temp.lastE(5) = 'Long Day Plumbing: the visit with Ken T. on ' || public.pacific_stamp(pg_temp.slot(5, 8)) || ' will take about 6 hours. /orders/' || pg_temp.bE(4) and pg_temp.notesE(3, 'Long Day Plumbing: the visit with Ken T.%') = 1 and pg_temp.notesE(7) = 0, 'client, technician and owner hear it, the one who set it does not (0104)');
+select pg_temp.quietE(); select pg_temp.act(pg_temp.pE(4)::text); select public.set_visit_hours(pg_temp.bE(5), 3); reset role;
+select pg_temp.ok(pg_temp.lastE(7) like 'Tim Tech: the visit with Nora N. on % will take about 3 hours. /orders/%' and pg_temp.notesE(3) = 1 and pg_temp.lastE(10) like 'Tim Tech: your visit on % will take about 3 hours.%' and pg_temp.notesE(4) = 0, 'the technician says it, the office hears it (0104)');
+-- another technician is proposed: free for the whole length, also in the own calendar
+insert into public.pro_busy (pro_id, starts_at, ends_at) values (pg_temp.pE(5), pg_temp.slot(6, 11), pg_temp.slot(6, 12)); select pg_temp.act(pg_temp.pE(7)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.office_assign(pg_temp.bE(6), pg_temp.pE(5), null, pg_temp.slot(6, 8), pg_temp.pE(4)::text, 4)$q$, 'technician busy%') and public.office_assign(pg_temp.bE(6), pg_temp.pE(5), null, pg_temp.slot(6, 8), pg_temp.pE(4)::text, 3) = 'proposed', 'a proposed technician is free for all of it');
+reset role; select pg_temp.ok(pg_temp.hoursE(6) = 3, '(the length is saved with the proposal)'); update public.bookings set hours = 4 where id = pg_temp.bE(6);
+select pg_temp.act(pg_temp.pE(10)::text); select pg_temp.ok(pg_temp.refused($q$select public.answer_swap(pg_temp.bE(6), true, pg_temp.pE(5))$q$, 'technician busy%'), 'and still is when the client says yes (0104)');
+reset role; delete from public.pro_busy where pro_id = pg_temp.pE(5); select pg_temp.act(pg_temp.pE(10)::text); select public.answer_swap(pg_temp.bE(6), true, pg_temp.pE(5));
+reset role; select pg_temp.ok((select pro_id = pg_temp.pE(5) and hours = 4 from public.bookings where id = pg_temp.bE(6)), 'the length goes to the new technician');
+
+-- A helper: the inviter's calendar counts the visit and the rest of the agreed time.
+insert into public.job_invites (id, from_id, to_id, starts_at, hours, city, task, pay, booking_id, status) values (pg_temp.bE(70), pg_temp.pE(2), pg_temp.pE(11), pg_temp.slot(4, 8), 6, 'San Mateo', 'Carry the tub', '$200', pg_temp.bE(2), 'yes');
+insert into public.job_invite_place (invite_id, address) values (pg_temp.bE(70), '1 Test St, San Mateo, CA 94401');
+select pg_temp.ok((select string_agg(to_char(starts_at at time zone 'America/Los_Angeles', 'HH24') || '-' || to_char(ends_at at time zone 'America/Los_Angeles', 'HH24'), ',') from public.pro_busy where invite_id = pg_temp.bE(70) and pro_id = pg_temp.pE(2)) = '11-14', 'the visit takes three hours, the helper stays six: the rest is kept too');
+select pg_temp.act(pg_temp.pE(2)::text); select public.set_visit_hours(pg_temp.bE(2), 1); reset role;
+select pg_temp.ok((select string_agg(to_char(starts_at at time zone 'America/Los_Angeles', 'HH24') || '-' || to_char(ends_at at time zone 'America/Los_Angeles', 'HH24'), ',') from public.pro_busy where invite_id = pg_temp.bE(70) and pro_id = pg_temp.pE(2)) = '09-14', 'a new length counts the rest again (0104)');
+insert into public.pro_private (pro_id, calendar_token) values (pg_temp.pE(2), 'e104-token-e104-token-e104'), (pg_temp.pE(5), 'e105-token-e105-token-e105') on conflict (pro_id) do update set calendar_token = excluded.calendar_token;
+select pg_temp.act(null); select pg_temp.ok((select hours from public.calendar_feed('e104-token-e104-token-e104') where id = pg_temp.bE(2)) = 6 and (select hours from public.calendar_feed('e105-token-e105-token-e105') where id = pg_temp.bE(6)) = 4
+  and (select hours from public.calendar_feed('e105-token-e105-token-e105') where id = pg_temp.bE(4)) = 6, 'the calendar on the phone shows the same lengths (0104)');
+reset role;
+select pg_temp.ok(not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and (p.proname in ('visit_hours_ok', 'visit_hours_words', 'visit_hours_within', 'booking_hours', 'visit_takes', 'visit_time_problem', 'pro_busy_at')
+      and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')) or p.proname in ('set_visit_hours', 'send_quote', 'office_assign') and has_function_privilege('anon', p.oid, 'execute')))
+  and (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('visit_range', 'send_quote', 'office_assign', 'visit_time_problem', 'pro_busy_at')) = 5, 'the steps inside are nobody''s to call, and no older version is left (0104)');
+
+-- 0105: a job of the pro's own list goes along with the request: its name and its price
+reset role;
+create function pg_temp.pF(n int) returns uuid language sql immutable as $$ select ('0f000000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.bF(n int) returns uuid language sql immutable as $$ select ('0f100000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.askF(b int, p int, t timestamptz, own text, sum numeric default null, svc text default null) returns void language sql as $$
+  insert into public.bookings (id, client_id, pro_id, service_id, chosen_by, starts_at, address, own_job, price_estimate) values (pg_temp.bF(b), pg_temp.pF(1), pg_temp.pF(p), svc, 'client', t, '9 Test St, San Mateo, CA 94401', own, sum) $$;
+create function pg_temp.jobF(b int) returns text language sql stable as $$ select coalesce(own_job, '-') || '|' || coalesce(price_estimate::text, '-') || '|' || price_usual || '|' || coalesce(service_id, '-') from public.bookings where id = pg_temp.bF(b) $$;
+grant execute on function pg_temp.pF(int), pg_temp.bF(int), pg_temp.askF(int, int, timestamptz, text, numeric, text) to authenticated, anon;
+insert into auth.users (id, email, raw_user_meta_data) select pg_temp.pF(i), 'e105-' || i || '@x', jsonb_build_object('role', 'client', 'full_name', n)
+  from (values (1, 'Ken Testov'), (2, 'Mia Minimal'), (3, 'Lee Licensed'), (4, 'Olga Office')) x(i, n);
+set session_replication_role = replica;
+update public.profiles set role = 'pro' where id in (pg_temp.pF(2), pg_temp.pF(3));
+insert into public.pros (id, slug, display_name, trade, status, license_no, license_status, accepting, area, min_job) values
+ (pg_temp.pF(2), 'e105-mia', 'Mia Minimal', 'construction', 'verified', null, 'none', true, 'San Mateo', null),
+ (pg_temp.pF(3), 'e105-lee', 'Lee Licensed', 'construction', 'verified', '1099203', 'verified', true, 'San Mateo', 250);
+insert into public.companies (id, slug, name, trade, owner_id, status, license_no) values (pg_temp.pF(90), 'e105-co', 'Own Job Builders', 'construction', pg_temp.pF(4), 'verified', '1099290');
+select pg_temp.hours(pg_temp.pF(i)) from unnest(array[2, 3]) i;
+insert into public.pro_custom_services (pro_id, name, price, needs_approval) values
+ (pg_temp.pF(2), 'Gutter cleaning', 200, false), (pg_temp.pF(2), 'Shed repair', null, false), (pg_temp.pF(2), 'Big deck', 1500, true),
+ (pg_temp.pF(3), 'Gate repair', 180, false), (pg_temp.pF(3), 'Whole fence', 2400, false);
+insert into public.pro_private (pro_id, calendar_token) values (pg_temp.pF(2), 'e105-own-job-e105-own-job') on conflict (pro_id) do update set calendar_token = excluded.calendar_token;
+set session_replication_role = origin;
+select pg_temp.act(pg_temp.pF(1)::text);
+select pg_temp.askF(1, 2, pg_temp.slot(3, 8), ' gutter CLEANING ', 5);
+select pg_temp.askF(2, 2, pg_temp.slot(3, 10), 'Shed repair', 999);
+select pg_temp.askF(3, 2, pg_temp.slot(3, 12), 'Win the lottery');
+select pg_temp.askF(4, 2, pg_temp.slot(3, 14), 'Gate repair');
+select pg_temp.askF(5, 2, pg_temp.slot(3, 16), 'Big deck');
+select pg_temp.askF(6, 3, pg_temp.slot(3, 8), 'Gate repair', 10);
+select pg_temp.askF(7, 3, pg_temp.slot(3, 10), 'Whole fence');
+select pg_temp.askF(8, 3, pg_temp.slot(3, 12), 'Gate repair', null, 'new-fence-installation');
+insert into public.bookings (id, client_id, company_id, chosen_by, status, day_pref, address, own_job) values (pg_temp.bF(9), pg_temp.pF(1), pg_temp.pF(90), 'office', 'assigning', 'week', '9 Test St, San Mateo, CA 94401', 'Gate repair');
+reset role;
+select pg_temp.ok(pg_temp.jobF(1) = 'Gutter cleaning|200.00|false|-', 'the name as the pro wrote it, the price of the list, not the one of the request (0105): ' || pg_temp.jobF(1));
+select pg_temp.ok(pg_temp.jobF(2) = 'Shed repair|-|false|-', 'no price in the list: no number at all, whatever the request says: ' || pg_temp.jobF(2));
+select pg_temp.ok(pg_temp.jobF(3) like '-|%' and pg_temp.jobF(4) like '-|%' and pg_temp.jobF(5) like '-|%' and pg_temp.jobF(9) like '-|%', 'a name that is not in the list of this pro, one that waits for the license check and a company''s request carry none');
+select pg_temp.ok(pg_temp.jobF(6) = 'Gate repair|250.00|false|-' and pg_temp.jobF(7) = 'Whole fence|2400.00|false|-', 'never under the smallest job; $2,400 with a license');
+select pg_temp.ok(pg_temp.jobF(8) like '-|%|new-fence-installation', 'a job of the site''s list wins: one job, one price');
+select pg_temp.ok(public.invoice_job_title(pg_temp.bF(1)) = 'Gutter cleaning' and public.invoice_job_title(pg_temp.bF(8)) = (select name from public.services where id = 'new-fence-installation'), 'the bill calls the job the same');
+select pg_temp.act(null); select pg_temp.ok((select string_agg(coalesce(job, '-'), ',' order by starts_at) from public.calendar_feed('e105-own-job-e105-own-job')) = 'Gutter cleaning,Shed repair,-,-,-', 'and the calendar on the phone too');
+reset role; update public.pros set license_status = 'expired' where id = pg_temp.pF(3);
+select pg_temp.act(pg_temp.pF(1)::text); select pg_temp.ok(pg_temp.refused($q$select pg_temp.askF(10, 3, pg_temp.slot(4, 8), 'Whole fence')$q$, 'license needed%'), 'without a license no own job of $1,000 or more');
+select pg_temp.act(pg_temp.pF(2)::text); select public.replace_custom_services('[{"name":"Gutter cleaning","price":"260"},{"name":"Roof wash","price":"90"}]'); reset role;
+select pg_temp.ok(pg_temp.jobF(1) = 'Gutter cleaning|200.00|false|-' and (select price from public.pro_custom_services where pro_id = pg_temp.pF(2) and name = 'Gutter cleaning') = 260, 'the pro changes the list: the request keeps what the client saw');
+
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

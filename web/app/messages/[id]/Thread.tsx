@@ -8,7 +8,9 @@ import { uploadChatPhotos } from '@/lib/upload';
 import { DEAL_WHY, SCAM_TIP, reviewDeal, scamText } from '@/lib/text-rules';
 import Icon from '@/components/Icon';
 import LicenseNote, { type NotePro } from '@/components/LicenseNote';
+import FormError from '@/components/FormError';
 import { useLang, useT } from '@/components/I18n';
+import { SIGNED_OUT } from '@/lib/signed-out';
 import { sendMessage } from '../actions';
 import { TZ } from '@/lib/time';
 import QuoteCard, { type QuoteView } from '@/components/QuoteCard';
@@ -25,14 +27,16 @@ const OWN_LINK = /https:\/\/(www\.)?novafides\.pro(\/\S*)?(?=\s|$)/gi;
 const hasContact = (s: string) => CONTACT.test(s.replace(OWN_LINK, ''));
 // A photo the person attached: a private chat photo ("/chat-photo/…") or an older public link.
 const okPhoto = (u: unknown): u is string => typeof u === 'string' && (u.startsWith('/chat-photo/') || u.startsWith('http'));
-const MAX_PHOTOS = 6;
-type Msg = { id: number; body: string; photo: string | null; mine: boolean; at: string; flagged: boolean; who: string; auto?: boolean; scam?: boolean };
+const MAX_PHOTOS = 6, MAX_LETTERS = 4000;
+type Msg = { id: number; body: string; photo: string | null; mine: boolean; /** on the reader's side of the chat: their own, or of a colleague from the same office */ ours: boolean; at: string; flagged: boolean; who: string; auto?: boolean; scam?: boolean;
+  /** the phone of a call-back request, for the one who calls */ call?: { tel: string; text: string } | null };
 
 // The unsent message of one chat and one account, kept in this browser. `sending` marks a message on its way: if the page
 // is left or reloaded before the answer, the next visit checks whether it arrived before offering the text again.
 type Sent = { text: string; photos: string[]; at: number };
 type Draft = { text?: string; photos?: string[]; sending?: Sent };
-const readDraft = (k: string): Draft | null => { try { return JSON.parse(localStorage.getItem(k) || 'null') as Draft | null; } catch { return null; } };
+const asDraft = (v: string | null): Draft | null => { try { return JSON.parse(v || 'null') as Draft | null; } catch { return null; } };
+const readDraft = (k: string): Draft | null => { try { return asDraft(localStorage.getItem(k)); } catch { return null; } };
 const saveDraft = (k: string, d: Draft) => {
   try { if ((d.text ?? '').trim() || d.photos?.length) localStorage.setItem(k, JSON.stringify(d)); else localStorage.removeItem(k); } catch { /* storage full or off */ }
 };
@@ -47,7 +51,8 @@ function SendButton({ off, label, busyLabel }: { off: boolean; label: string; bu
   return <button className="btn" disabled={off || pending} onMouseDown={(e) => e.preventDefault()}>{pending ? busyLabel : label}</button>;
 }
 
-export default function Thread({ id, title, me, messages, booked, quotes = [], role = 'client', business = false, mates = false, quoteForm, snippets = [], askName = false, today, prefill, notePro, asked }: { id: string; title: string; me: string; messages: Msg[]; booked: boolean; quotes?: QuoteView[]; role?: 'client' | 'pro'; business?: boolean; /** two pros with no work between them */ mates?: boolean; quoteForm?: React.ReactNode; askName?: boolean; snippets?: string[]; today?: string; prefill?: string;
+export default function Thread({ id, title, me, messages, booked, quotes = [], role = 'client', business = false, empty, notes, shut, quoteForm, snippets = [], askName = false, today, prefill, notePro, asked }: { id: string; title: string; me: string; messages: Msg[]; booked: boolean; quotes?: QuoteView[]; role?: 'client' | 'pro'; business?: boolean; /** what to write here, for a chat without a word */ empty: string; /** beside the message box: what was just sent, what to know before writing */ notes?: React.ReactNode;
+  /** nothing can be written here now: why, in place of the message box and the quote form */ shut?: React.ReactNode; quoteForm?: React.ReactNode; askName?: boolean; snippets?: string[]; today?: string; prefill?: string;
   /** For a client: the public facts of a pro without a contractor license (else null), for the note over the message box. */ notePro?: NotePro | null;
   /** The client's newest message that asks for a job this pro may not take without a license, and that job. */ asked?: { id: number; svc: string; job: string } | null }) {
   const router = useRouter(); const t = useT(); const lang = useLang();
@@ -68,14 +73,31 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
       d = arrived ? afterSend(d, s) : { text: d.text, photos: d.photos };
       saveDraft(dkey, d);
     }
-    if (d?.text) setText(d.text.slice(0, 4000));
+    if (d?.text) setText(d.text);
     else if (prefill) setText(prefill); // "Question about this bill?": the box starts with the invoice number
     if (Array.isArray(d?.photos)) setPhotos(d.photos.filter(okPhoto).slice(0, MAX_PHOTOS).map((u) => ({ url: u, preview: u })));
     loaded.current = true;
   }, [dkey, prefill]);
+  const theirs = useRef(''); // the draft as another tab wrote it: it is saved already
   useEffect(() => {
-    if (loaded.current) saveDraft(dkey, { text, photos: photos.map((p) => p.url), ...(sending.current ? { sending: sending.current } : {}) });
+    const d = { text, photos: photos.map((p) => p.url) };
+    if (!loaded.current || JSON.stringify(d) === theirs.current) return;
+    theirs.current = ''; saveDraft(dkey, { ...d, ...(sending.current ? { sending: sending.current } : {}) });
   }, [dkey, text, photos]);
+  // The same chat in a second tab: while this box holds what the other one held, it goes along with it, so words sent there
+  // do not stay here to be sent once more. Words of one's own in this tab stay.
+  const boxNow = useRef({ text, photos }); boxNow.current = { text, photos };
+  useEffect(() => {
+    const urls = (d: Draft | null) => (Array.isArray(d?.photos) ? d.photos.filter(okPhoto) : []);
+    const follow = (e: StorageEvent) => {
+      if (e.key !== dkey || sending.current) return;
+      const was = asDraft(e.oldValue), now = asDraft(e.newValue), cur = boxNow.current;
+      const words = cur.text === (was?.text ?? '') ? now?.text ?? '' : cur.text;
+      const pics = cur.photos.map((p) => p.url).join() === urls(was).join() ? urls(now).map((u) => cur.photos.find((p) => p.url === u) ?? { url: u, preview: u }) : cur.photos;
+      theirs.current = JSON.stringify({ text: words, photos: pics.map((p) => p.url) }); setText(words); setPhotos(pics);
+    };
+    window.addEventListener('storage', follow); return () => window.removeEventListener('storage', follow);
+  }, [dkey]);
   const box = useRef<HTMLTextAreaElement>(null);
   async function send(f: FormData) {
     // A second tap while the first message is still on its way sends nothing (a slow line, a double tap).
@@ -89,7 +111,7 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
     sending.current = null;
     // Done even when the person already left the chat (this keeps running): the stored draft loses what was sent.
     const d = readDraft(dkey);
-    if (r?.error) { if (d) saveDraft(dkey, { text: d.text, photos: d.photos }); setErr(t(r.error)); return; }
+    if (r?.error) { if (d) saveDraft(dkey, { text: d.text, photos: d.photos }); setErr(r.error); return; }
     if (d) saveDraft(dkey, afterSend(d, s));
     setText((cur) => restOf(cur, s.text)); setPhotos((cur) => cur.filter((p) => !s.photos.includes(p.url))); setErr(null);
     if (typing) box.current?.focus({ preventScroll: true });
@@ -118,16 +140,18 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
   const fileRef = useRef<HTMLInputElement>(null);
   async function attach(list: FileList | null) {
     if (!list?.length) return;
-    setBusy(true); setErr(null);
-    try {
-      const room = MAX_PHOTOS - photos.length;
-      const files = [...list].slice(0, room);
-      const urls = await uploadChatPhotos(files);
-      // Added to the list as it is now: a photo removed while these uploaded stays removed (Codex Part 6 review 9).
-      const added = files.map((f, i) => ({ url: urls[i], preview: URL.createObjectURL(f) }));
-      setPhotos((cur) => [...cur, ...added].slice(0, MAX_PHOTOS));
-      if (list.length > room) setErr(t('Up to 6 photos in one message.'));
-    } catch (e) { setErr((e as Error).message); }
+    const files = [...list].slice(0, MAX_PHOTOS - photos.length);
+    const more = files.length < list.length ? t('Up to {max} photos: the extra ones were not added.', { max: MAX_PHOTOS }) : '';
+    setBusy(true); setErr(more || null);
+    // Each file by itself: the good ones are attached, and only the bad ones are named, with a word why.
+    const got = await uploadChatPhotos(files).catch(() => files.map(() => ({ url: undefined, why: 'send' as const })));
+    // Added to the list as it is now: a photo removed while these uploaded stays removed (Codex Part 6 review 9).
+    const added = files.flatMap((f, i) => { const url = got[i]?.url; return url ? [{ url, preview: URL.createObjectURL(f) }] : []; });
+    setPhotos((cur) => [...cur, ...added].slice(0, MAX_PHOTOS));
+    const names = (why: 'read' | 'send') => files.filter((_, i) => got[i]?.why === why).map((f) => f.name).join(', ');
+    const unread = names('read'), lost = names('send');
+    setErr(got.some((x) => x?.why === 'out') ? SIGNED_OUT : [more, unread && t('We cannot open {names} as a photo here. Pick a JPG or PNG photo.', { names: unread }),
+      lost && t('Not uploaded: {names}. Check the connection and add them again.', { names: lost })].filter(Boolean).join(' ') || null);
     setBusy(false);
   }
   const end = useRef<HTMLDivElement>(null);
@@ -172,31 +196,33 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
   // A business (the pro or the company office) writing to a client cannot offer anything for a review or press over one:
   // said before Send, and the database refuses it too (0078). Chats between colleagues and neighbors are not checked.
   const deal = business ? reviewDeal(text) : null;
-  const scam = scamText(text);
+  const scam = scamText(text); const letters = text.trim().length; const long = letters > MAX_LETTERS;
   // The page is read again every 5 seconds: the same facts stay the same object, so the typed words are not read again too.
   const facts = JSON.stringify(notePro ?? null); const askPro = useMemo(() => JSON.parse(facts) as NotePro | null, [facts]);
   return (
     <div ref={wrapRef} className="chat">
       <div className="list" role="log" aria-label={t('Messages with {name}', { name: title })} style={{ gap: 8, marginBottom: 14 }}>
         {[...messages.map((m) => ({ at: m.at, m, q: null as QuoteView | null })), ...quotes.map((q) => ({ at: q.at, m: null as Msg | null, q }))].sort((a, b) => a.at.localeCompare(b.at)).map(({ m, q }) => q ? <QuoteCard key={`q${q.id}`} q={q} role={role} today={today} /> : m && (
-          <div key={m.id} style={{ alignSelf: m.mine ? 'flex-end' : 'flex-start', maxWidth: '82%' }}>
-            <div className={m.mine ? 'card bub-mine' : 'card'} style={{ padding: m.photo ? 6 : '10px 14px', borderRadius: 16, whiteSpace: 'pre-wrap' }}>
-              {m.photo && <a href={m.photo} target="_blank" rel="noreferrer"><img src={m.photo} alt="Photo" style={{ display: 'block', maxWidth: '100%', width: 260, borderRadius: 12 }} /></a>}
+          <div key={m.id} style={{ alignSelf: m.ours ? 'flex-end' : 'flex-start', maxWidth: '82%' }}>
+            <div className={m.ours ? 'card bub-mine' : 'card'} style={{ padding: m.photo ? 6 : '10px 14px', borderRadius: 16, whiteSpace: 'pre-wrap' }}>
+              {m.photo && <a href={m.photo} target="_blank" rel="noreferrer"><img src={m.photo} alt={t('Photo')} style={{ display: 'block', maxWidth: '100%', width: 260, borderRadius: 12 }} /></a>}
               {m.body && <div style={{ padding: m.photo ? '8px 8px 4px' : 0 }}><Linked text={m.body} /></div>}
+              {m.call && <a className="btn sm" href={`tel:${m.call.tel}`} style={{ marginTop: 8 }}>📞 {t('Call {phone}', { phone: m.call.text })}</a>}
             </div>
-            {m.scam && !m.mine && <div className="note scam-tip xs" role="note">⚠️ {t(SCAM_TIP)} <a href="?report=scam#report">{t('Report this message')}</a></div>}
-            <div className="mu2 xs" style={{ textAlign: m.mine ? 'right' : 'left', marginTop: 2 }} suppressHydrationWarning>{m.auto ? `🤖 ${t('Auto-reply')} · ` : ''}{m.mine ? t('You') : m.who} · <time dateTime={m.at}>{new Date(m.at).toLocaleString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time>{m.flagged && ` · ${t('contact details shared before booking')}`}</div>
+            {m.scam && !m.ours && <div className="note scam-tip xs" role="note">⚠️ {t(SCAM_TIP)} <a href="?report=scam#report">{t('Report this message')}</a></div>}
+            <div className="mu2 xs" style={{ textAlign: m.ours ? 'right' : 'left', marginTop: 2 }} suppressHydrationWarning>{m.auto ? `🤖 ${t('Auto-reply')} · ` : ''}{m.mine ? t('You') : m.who} · <time dateTime={m.at}>{new Date(m.at).toLocaleString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time>{m.flagged && ` · ${t('contact details shared before booking')}`}</div>
             {/* A job this pro may not take without a license: a quiet line under the newest such message only. The pro sees a
                 hint what to answer, never a reproach. */}
             {asked?.id === m.id && (role === 'pro' ? <div className="note" role="note" style={{ marginTop: 6, padding: '8px 12px', fontSize: 13 }}>{t('Looks like “{job}”: it needs a contractor license, so you can’t take it. Say so to the client.', { job: asked.job })}</div>
               : <div className="mu xs chat-peer" style={{ textAlign: 'right' }}>{t('“{job}” needs a contractor license.', { job: asked.job })} <Link href={`/search?svc=${asked.svc}`}>{t('Who can take it')} →</Link></div>)}
           </div>
         ))}
-        {!messages.length && !quotes.length && <p className="mu">{t(mates ? 'Ask for advice, send a photo or agree on a job you do together.' : role === 'pro' ? 'Write to the client or send a quote: the client gets a notification.' : 'Describe the job, ask about price or time. You can send photos.')}</p>}
-        <div ref={end} className="chat-end" />
+        {!messages.length && !quotes.length && !shut && <p className="mu">{empty}</p>}
       </div>
-      {quoteForm && <div style={{ marginBottom: 10 }}>{quoteForm}</div>}
-      <form ref={formRef} action={send} className="list composer" style={{ gap: 8, background: 'var(--bg)', paddingBlock: 10 }}>
+      <div className="list" style={{ gap: 10, marginBottom: 10 }}>{notes}{shut}</div>
+      <div ref={end} className="chat-end" />
+      {!shut && quoteForm && <div style={{ marginBottom: 10 }}>{quoteForm}</div>}
+      {!shut && <form ref={formRef} action={send} className="list composer" style={{ gap: 8, background: 'var(--bg)', paddingBlock: 10 }}>
         {fresh > 0 && <button type="button" className="btn sm newmsg" onClick={() => end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' })}>↓ {fresh === 1 ? t('New message') : t('{n} new messages', { n: fresh })}</button>}
         <input type="hidden" name="id" value={id} />
         {photos.map((p) => <input key={p.url} type="hidden" name="photo_url" value={p.url} />)}
@@ -211,20 +237,21 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
         {askName && <label className="f sm">{t('Your name for the pro')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" /></label>}
         {/* Over the box, not under it: when the note comes or goes, the box and Send stay where they are, right above the keyboard. */}
         {askPro && <LicenseNote words={text} pro={askPro} />}
-        <textarea ref={box} className="inp" name="body" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} aria-label={photos.length ? t('Add a note (optional)') : t('Write a message')} placeholder={photos.length ? t('Add a note (optional)') : t('Write a message')} style={{ minHeight: 60 }} required={!photos.length} />
-        {err && <span className="err">{err}</span>}
+        <textarea ref={box} className="inp" name="body" value={text} onChange={(e) => setText(e.target.value)} aria-invalid={long || undefined} aria-label={photos.length ? t('Add a note (optional)') : t('Write a message')} placeholder={photos.length ? t('Add a note (optional)') : t('Write a message')} style={{ minHeight: 60 }} required={!photos.length} />
+        <FormError error={err ?? undefined} className="err" />
+        {long && <div className="err" role="alert" style={{ fontSize: 13 }}>{t('One message holds up to 4,000 letters, and yours has {n}. Make it shorter, or send it in parts.', { n: letters.toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-US') })}</div>}
         {deal && <div className="err" role="alert" style={{ fontSize: 13 }}>{t(DEAL_WHY[deal])}</div>}
         {scam && <div className="note" style={{ fontSize: 13 }}>⚠️ {t(SCAM_TIP)}</div>}
-        {warn && <div className="note" style={{ fontSize: 13 }}>{t('For your safety, keep talking here until the booking is confirmed. Deals made outside NovaFides have no reviews, no record and no help if something goes wrong.')}</div>}
+        {warn && <div className="note" style={{ fontSize: 13 }}>{t('For your safety, keep talking here until the booking is confirmed. A job agreed on outside NovaFides has no order here, so we have no record of it and cannot help if something goes wrong.')}</div>}
         <div className="send-row" style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
           {/* A real button, so it works from the keyboard too; the file picker itself stays hidden. */}
           <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { attach(e.target.files); e.target.value = ''; }} />
           <button type="button" className="btn ghost" aria-label={t('Attach photos')} disabled={busy || photos.length >= MAX_PHOTOS} onClick={() => fileRef.current?.click()}>
             {busy ? t('Uploading…') : <><Icon name="camera" size={18} /> {t('Photo')}</>}
           </button>
-          <SendButton off={busy || Boolean(deal)} label={t('Send')} busyLabel={t('Sending…')} />
+          <SendButton off={busy || Boolean(deal) || long} label={t('Send')} busyLabel={t('Sending…')} />
         </div>
-      </form>
+      </form>}
     </div>
   );
 }

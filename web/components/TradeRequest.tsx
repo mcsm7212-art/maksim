@@ -5,8 +5,8 @@ import { useT } from './I18n';
 import { badText, ENGLISH_ONLY, notEnglish } from '@/lib/clean-words';
 
 /**
- * "+ Add your trade": a pro whose trade is not one of the four types its name and gets it right away, only for themselves.
- * The name is also sent to NovaFides (admin list), so popular trades can get a ready list later.
+ * "+ Add your trade": a pro whose trade is not one of the four types its name and gets it right away. It stands on their
+ * page and card; it does not join the list of trades. The name is also sent to NovaFides (admin list), so popular trades can get a ready list later.
  */
 export default function TradeRequest({ onAdd, current }: { onAdd: (name: string) => void; current?: string | null }) {
   const t = useT();
@@ -24,7 +24,7 @@ export default function TradeRequest({ onAdd, current }: { onAdd: (name: string)
         <button type="button" className="btn ghost sm" onClick={() => setOpen(false)}>{t('Cancel')}</button>
       </div>}
       {open && bad && <span className="err xs">{t(bad)}</span>}
-      <span className="mu xs">{t('Your trade is not in the list? Add it: only you see it, and below you make your own categories and jobs.')}</span>
+      <span className="mu xs">{t('Your trade is not in the list? Add it: clients see it on your page and card, and below you make your own categories and jobs.')}</span>
     </div>
   );
 }

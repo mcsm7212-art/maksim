@@ -13,7 +13,9 @@ export type InviteStatus = {
 export const INVITE_PROBLEM: Record<string, string> = {
   missing: 'This invite link does not exist. Check that the whole link was copied, or ask the office for a new one.',
   expired: 'This invite link has expired: links work for 14 days. Ask {company} for a new one.',
-  used: 'This invite link was already used by someone else: each link works once. Ask {company} for a new one.',
+  used: 'This invite link was already used: each link works once. Ask {company} for a new one.',
+  // a manager invite: the database says "used" also to the person whom the owner declined
+  used_manager: 'This invite was already used, or the owner of {company} declined it. Ask the owner for a new one.',
   other_email: 'This manager invite was made for another email address. Sign in with the email the owner of {company} invited, or ask the owner for a new invite.',
   member: 'You are already on the {company} team.',
   other_office: 'You are the owner or a manager of another company on NovaFides. One account works in one company office, so this link cannot be used with this account.',

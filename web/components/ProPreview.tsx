@@ -5,9 +5,12 @@ import { colorWord } from '@/lib/colors';
 import Figure from './Figure';
 import HeroJobs from './HeroJobs';
 import { useLang, useT } from './I18n';
-import { yearsWord } from '@/lib/i18n-base';
+import LicenseTag from './LicenseTag';
+import { FORMS, nForm, yearsWord } from '@/lib/i18n-base';
+import type { LicenseInfo } from '@/lib/license-of';
 
-export type PreviewData = { name: string; businessName?: string; trade: Trade; area: string; years: number; languages: string; bio: string; experience: string; skills: string[]; photo: string | null; figure: string | null; accent: string; customTrade?: string; jobs?: { id: string; name: string; price: number }[] };
+export type PreviewData = { /** what stands above the name on the real page */ marks: LicenseInfo & { unchecked: boolean; hideLicense?: boolean };
+  /** public reviews the page has already */ reviews?: number; name: string; businessName?: string; trade: Trade; area: string; years: number; languages: string; bio: string; experience: string; skills: string[]; photo: string | null; figure: string | null; accent: string; customTrade?: string; jobs?: { id: string; name: string; price: number }[] };
 const BIG: Record<Trade, string> = { plumbing: 'PLUMBING', electrical: 'ELECTRICAL', handyman: 'HANDYMAN', construction: 'CONSTRUCTION', other: '' };
 
 /** "This is how clients will see your page": the top of the pro page built from what is typed in the form, before saving. */
@@ -29,23 +32,27 @@ export default function ProPreview({ d, onClose, onMirror, busy }: { d: PreviewD
           <div className="pad"><div className="in" style={{ paddingBottom: 20 }}>
             <div className="ph3 phero2">
               <div style={{ minWidth: 0 }}>
-                <div className="eyerow"><i />{t('Your pro. Their reputation.')}</div>
                 <h1 className="pname">{d.name || t('Your name')}</h1>
+                {/* the same marks, in the same order, as at the top of the page (app/pro/[slug]) */}
+                <div className="hchip htop">
+                  {d.marks.unchecked && <span className="tchip unchk">{t('New · not checked yet')}</span>}
+                  {!d.marks.hideLicense && <LicenseTag license={d.marks.license} state={d.marks.state} tr={t} className="tchip lic-tag" company={d.marks.company} plain />}
+                </div>
+                <span className="hrate">{d.reviews ? nForm(d.reviews, lang, FORMS.reviewsN) : t('No reviews yet')}</span>
                 <span className="pco" style={{ ['--pl' as string]: Math.max(8, ...[d.businessName ? d.businessName.toUpperCase() : t('INDEPENDENT'), d.trade === 'other' ? d.customTrade || t(TRADES.other.name) : t(BIG[d.trade])].join(' ').split(/\s+/).map((w) => w.length)) + 1 }}>{d.businessName ? d.businessName.toUpperCase() : t('INDEPENDENT')}<br />{d.trade === 'other' ? (d.customTrade || t(TRADES.other.name)).toUpperCase() : t(BIG[d.trade])}<b>.</b></span>
-                <p className="ptag">{t('Behind every rating is a job.')}<br />{t('Behind every job is a person.')}</p>
                 {d.area && <div className="locline">📍 {d.area} · San Francisco Bay Area</div>}
                 <HeroJobs title={t('Starting prices')} jobs={d.jobs ?? []} />
               </div>
               <div className="figcol">
                 <div className="lbl">{(d.trade === 'other' ? d.customTrade || t(TRADES.other.name) : t(TRADES[d.trade].name)).toUpperCase()} / {t(colorWord(d.accent))}</div>
-                <Figure name={d.name || 'You'} accent={d.accent} photo={d.photo} figure={d.figure} big />
+                <Figure name={d.name || t('You')} accent={d.accent} photo={d.photo} figure={d.figure} big />
               </div>
             </div>
-            <div className="kp3" style={{ marginTop: 10 }}>
-              <div><span className="num" style={{ fontSize: 'clamp(20px,4.4vw,30px)' }}>{t('New to NovaFides')}</span><small>{t('No reviews yet')}</small></div>
-              <div><span className="num">{d.years || 0}</span><small>{yearsWord(d.years || 0, lang)}<br />{t('reported by the pro')}</small></div>
-              {d.languages && <div><span className="num" style={{ fontSize: 22 }}>{d.languages}</span><small>{t('Languages')}</small></div>}
+            <div className="kp3" style={{ marginTop: 10, gridTemplateColumns: `repeat(${(d.reviews ? 0 : 1) + (d.years > 0 ? 1 : 0) || 1},minmax(0,1fr))` }}>
+              {!d.reviews && <div><span className="num" style={{ fontSize: 'clamp(20px,4.4vw,30px)' }}>{t('New to NovaFides')}</span><small>{t('No reviews yet')}</small></div>}
+              {d.years > 0 && <div><span className="num">{d.years}</span><small>{yearsWord(d.years, lang)}<br />{t('reported by the pro')}</small></div>}
             </div>
+            {d.languages && <div className="tchips"><span className="tchip" lang="en">{d.languages}</span></div>}
             {(d.bio || d.experience) && <div className="blk"><h2>{t('About {name}', { name: (d.name || '').split(' ')[0] || t('Your name') })}</h2>
               {d.bio && <p style={{ margin: '0 0 10px' }}>{d.bio}</p>}{d.experience && <p className="mu" style={{ margin: 0 }}>{d.experience}</p>}</div>}
             {skills.length > 0 && <div className="blk"><h2>{t('Skills')}</h2><div className="tags" lang="en">{skills.map((s) => <span key={s}>{s}</span>)}</div></div>}

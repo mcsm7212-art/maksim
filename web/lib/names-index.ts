@@ -5,6 +5,7 @@ import { claimsLicense, cslbNo, textClaimsLicense } from './claims';
 import { DEMO_COMPANIES, DEMO_PROS } from './demo';
 import { showDemo } from './demo-view';
 import { nameFit } from './find-name';
+import { ownDoes, ownFit, type OwnWords } from './find-own';
 import { isLive, SUPABASE_ANON_KEY, SUPABASE_URL } from './supabase/config';
 import type { Trade } from './catalog';
 
@@ -41,6 +42,27 @@ const load = unstable_cache(async (): Promise<Entry[]> => {
   }
   return out;
 }, ['public-names-1'], { revalidate: 60 });
+
+/** Trades and jobs in pros' own words, as any visitor may read them; read again about once a minute. */
+const loadOwn = unstable_cache(async (): Promise<(OwnWords & { id: string })[]> => {
+  const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } }); const by = new Map<string, OwnWords & { id: string }>();
+  const of = (id: string) => { const o = by.get(id) ?? { id, trade: null, jobs: [] }; by.set(id, o); return o; };
+  for (let from = 0; from < 20000; from += 1000) {
+    const { data, error } = await sb.from('pros').select('id, custom_trade').eq('trade', 'other').not('custom_trade', 'is', null).order('id').range(from, from + 999);
+    if (error) throw error; for (const p of data ?? []) of(p.id).trade = p.custom_trade; if ((data ?? []).length < 1000) break;
+  }
+  for (let from = 0; from < 100000; from += 1000) {
+    const { data, error } = await sb.from('pro_custom_services').select('pro_id, name').eq('needs_approval', false).order('id').range(from, from + 999);
+    if (error) throw error; for (const x of data ?? []) of(x.pro_id).jobs.push(x.name); if ((data ?? []).length < 1000) break;
+  }
+  return [...by.values()];
+}, ['own-words-1'], { revalidate: 60 });
+/** Pros whose own trade or own job the typed words name, or one of these jobs of the site's list (`jobs`: English names). Who
+ *  they are now, and whether they may take it, is for the caller to check: this list is a minute old. */
+export async function ownIds(typed: string, jobs: string[]): Promise<string[]> {
+  if (!isLive() || (!typed.trim() && !jobs.length)) return [];
+  try { return (await loadOwn()).filter((o) => ownFit(typed.slice(0, 80), o) !== undefined || jobs.some((j) => ownDoes(j, o) !== undefined)).map((o) => o.id).slice(0, 50); } catch { return []; /* not read: the rest of the search works */ }
+}
 
 /**
  * Pros and companies whose name fits the typed words, the closest first. A paused pro who asked not to be listed is left

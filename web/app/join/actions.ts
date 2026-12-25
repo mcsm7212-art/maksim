@@ -11,9 +11,16 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { ownPhotoUrl } from '@/lib/photos';
 import { readExtLinks } from '@/lib/ext-sites';
+import { knownFromForm, knownFromRows, MAX_SKILLS, mergeServices, wasOf } from '@/lib/profile-known';
+import { pacificParts } from '@/lib/time';
+import { HOURS_WRONG, mergeWeek, NO_DAY, saveWeek, weekOf } from '@/lib/week-hours';
 
-export type JoinState = { error?: string; errorVars?: Record<string, string>; demo?: boolean; saved?: boolean } | undefined;
-const str = (f: FormData, k: string, max = 200) => String(f.get(k) ?? '').trim().slice(0, max);
+export type JoinState = { error?: string; errorVars?: Record<string, string>; demo?: boolean; saved?: boolean;
+  /** Parts of the form changed in another tab or on another device after this page was opened: they stay as they are saved now. */ newer?: string[] } | undefined;
+/** The database did not take it and gave no reason a person can use. */
+const AGAIN = 'Could not save. Check the connection and try again.';
+// (a browser sends each line break as two letters: a text of 2,000 with paragraphs would lose its end)
+const str = (f: FormData, k: string, max = 200) => String(f.get(k) ?? '').replace(/\r\n?/g, '\n').trim().slice(0, max);
 
 // Page address from a name. Accents are dropped first, so "José Peña" becomes "jose-pena", not "jos-pe-a".
 // At most 40 letters, so the address printed on cards stays short (a name full of "&" grows: each becomes "and");
@@ -73,8 +80,11 @@ function customOf(f: FormData) {
     .filter((x) => x.name.length >= 3).slice(0, 60);
 }
 // Rude words anywhere clients can see, or non-Latin own trade / jobs: refused before saving (the database refuses them too).
-const skillsOf = (f: FormData) => str(f, 'skills', 300).split(',').map((x) => x.trim()).filter(Boolean).slice(0, 12);
+const skillsOf = (f: FormData) => str(f, 'skills', 300).split(',').map((x) => x.trim()).filter(Boolean);
+/** More skills than a page takes are never cut off in silence: the pro chooses which ones stay. */
+const skillsProblem = (f: FormData): JoinState => { const n = skillsOf(f).length - MAX_SKILLS; return n > 0 ? { error: 'You can list up to 12 skills. Take out {n}.', errorVars: { n: String(n) } } : undefined; };
 const langsOf = (f: FormData) => str(f, 'languages', 120).split(',').map((x) => x.trim()).filter(Boolean);
+const yearsOf = (f: FormData) => Math.min(60, Math.max(0, Math.round(Number(str(f, 'years'))) || 0));
 /** Languages list only languages, for everyone: no license words and no letters that only look Latin (like the database). */
 const badLang = (x: string) => claimsLicense(x) || lookAlikeLetters(x);
 function wordsProblem(f: FormData): string | null {
@@ -84,14 +94,15 @@ function wordsProblem(f: FormData): string | null {
     || [...f.getAll('custom_name'), ...f.getAll('custom_cat')].map(String).some((x) => notEnglish(x))) return ENGLISH_ONLY;
   return null;
 }
-function licenseProblem(services: { service_id: string; price?: number | null }[], custom: { name: string; price: number | null }[], licensed: boolean): string | null {
-  if (licensed) return null;
-  const bad = [...services.filter(needsLicense).map((x) => serviceById(x.service_id)!.name), ...custom.filter((c) => (c.price ?? 0) >= 1000).map((c) => c.name)];
-  return bad.length ? 'Some chosen jobs need a CSLB license (your price is $1,000 or more, or a permit is needed). They are marked red. Add your license number, lower the price or remove them.' : null;
+function licenseProblem(services: { service_id: string; price?: number | null }[], custom: { name: string; price: number | null }[], licensed: boolean, trade: Trade): string | null {
+  if (licensed || (!services.some(needsLicense) && !custom.some((c) => (c.price ?? 0) >= 1000))) return null;
+  // A handyman has no field for a license number (jobs under $1,000 without a permit need none), so none is asked for.
+  return trade === 'handyman' ? 'Some chosen jobs need a CSLB license (your price is $1,000 or more, or a permit is needed). They are marked red. Lower the price or remove them.'
+    : 'Some chosen jobs need a CSLB license (your price is $1,000 or more, or a permit is needed). They are marked red. Add your license number, lower the price or remove them.';
 }
 // A price the database keeps (under $1,000,000): checked before anything is saved, so a typo never loses the services.
-const customPriceProblem = (custom: { price: number | null }[]) =>
-  custom.some((c) => (c.price ?? 0) >= 1000000) ? 'A price must be under $1,000,000. Check the prices of your own services.' : null;
+const priceProblem = (services: { price?: number | null }[], custom: { price: number | null }[]) => (custom.some((c) => (c.price ?? 0) >= 1000000) ? 'A price must be under $1,000,000. Check the prices of your own services.'
+  : services.some((x) => (x.price ?? 0) >= 1000000) ? 'A price must be under $1,000,000. Check your prices.' : null);
 /** Replaces the pro's own services in one step (public.replace_custom_services): when a new one is refused, nothing
  * changes and the saved ones stay as they were. Returns the error. */
 async function saveCustom(sb: Awaited<ReturnType<typeof supabaseServer>>, custom: { name: string; price: number | null; category: string | null }[]): Promise<string | null> {
@@ -118,8 +129,11 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   const ownTrade = trade === 'other' ? str(f, 'custom_trade', 40) : '';
   if (trade === 'other' && ownTrade.length < 2) return { error: 'Write the name of your trade.' };
   if (!f.get('agree')) return { error: 'Tick the box to agree to the Terms of Use' };
-  if (hoursOf(f, null).some((h) => h.end_time <= h.start_time)) return { error: 'Set your working days and hours.' };
+  // Never other days or hours than the pro typed: without a day, or with a wrong time, the form says so.
+  const week = weekOf(f); if (!week) return { error: HOURS_WRONG };
+  if (!Object.keys(week).length) return { error: NO_DAY };
   const wp = wordsProblem(f); if (wp) return { error: wp };
+  const sk = skillsProblem(f); if (sk) return sk;
   // A one-person business shows its name instead of "Independent" (a technician works under the company's name).
   const biz = invite ? '' : str(f, 'business_name', 60);
   if (biz && biz.length < 3) return { error: 'A business name has at least 3 letters.' };
@@ -145,9 +159,9 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   }
   // No license is fine: such pros take only jobs under $1,000 without a permit (checked below with the chosen services).
   const custom = customOf(f);
-  const lp = licenseProblem(services, custom, Boolean(invite) || license.length >= 6) ?? customPriceProblem(custom); if (lp) return { error: lp };
+  const lp = licenseProblem(services, custom, Boolean(invite) || Boolean(license), trade) ?? priceProblem(services, custom); if (lp) return { error: lp };
   const ext = readExtLinks(f, 'ext_');
-  if (ext.bad) return { error: `This does not look like a ${ext.bad} profile link. Open your profile on ${ext.bad} and copy the address from the browser.` };
+  if (ext.bad) return { error: 'This does not look like a {site} profile link. Open your profile on {site} and copy the address from the browser.', errorVars: { site: ext.bad } };
   if (!isLive()) return { demo: true };
 
   const me = await getMe();
@@ -160,14 +174,14 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   const uniform = isHex(f.get('uniform')) ? String(f.get('uniform')) : null;
   const { error } = await insertWithSlug('pros', name, (slug) => sb.from('pros').insert({
     id: me.id, slug, display_name: name, business_name: biz || null, trade, custom_trade: ownTrade || null, tiers,
-    years_exp: Number(str(f, 'years')) || 0, area: str(f, 'area', 60), ...serviceArea(f), bio: str(f, 'bio', 300),
+    years_exp: yearsOf(f), area: str(f, 'area', 60), ...serviceArea(f), bio: str(f, 'bio', 300),
     experience: str(f, 'experience', 2000) || null,
     skills: skillsOf(f),
     languages: langsOf(f),
     license_no: license || null, license_status: license ? 'pending' : 'none', insured: Boolean(f.get('insured')), ext_links: ext.links,
     photo_url: photo || null, uniform_color: uniform, ...((fg) => ({ figure_url: fg.url, accent: fg.url && fg.accent ? fg.accent : accentFromUniform(uniform) }))(figureOf(f, me.id, null)),
   }));
-  if (error) return { error: cleanWordsError(error.message) ?? error.message };
+  if (error) return { error: cleanWordsError(error.message) ?? AGAIN };
   // Join the team first: only a technician who really joined works under the company's license.
   const joinErr = invite ? (await sb.rpc('accept_invite', { invite_code: invite })).error : null;
   const joined = Boolean(invite) && !joinErr;
@@ -179,7 +193,7 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   // account page says the own services need to be added again.
   const own = custom.length && (await saveCustom(sb, custom)) ? '&own=failed' : '';
   if (work.length) await sb.from('pro_photos').insert(work.map((url) => ({ pro_id: me.id, url })));
-  await sb.from('availability_rules').insert(hoursOf(f, [1, 2, 3, 4, 5]).map((h) => ({ ...h, pro_id: me.id })));
+  await saveWeek(sb, me.id, week);
   if (me.role === 'client') await sb.rpc('become', { new_role: 'pro' });
   // Came by a colleague's link: friends on the day the profile is checked (a link that stopped working changes nothing).
   const by = str(f, 'by', 20), mate = by && !(await sb.rpc('accept_pro_link', { c: by })).error ? '&mate=1' : '';
@@ -187,31 +201,35 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   redirect((joined ? '/account?joined=team' : '/account?joined=pro') + own + mate);
 }
 
-// Working hours from the form: each day may have its own hours (start_N / end_N), else the common start / end.
-function hoursOf(f: FormData, fallbackDays: number[] | null) {
-  const t = (k: string) => (/^\d{2}:\d{2}$/.test(String(f.get(k) ?? '')) ? String(f.get(k)) : '');
-  let rows = [0, 1, 2, 3, 4, 5, 6].filter((d) => f.get(`day_${d}`)).map((d) => ({ weekday: d, start_time: t(`start_${d}`) || t('start') || '08:00', end_time: t(`end_${d}`) || t('end') || '18:00' }));
-  if (!rows.length && fallbackDays) rows = fallbackDays.map((d) => ({ weekday: d, start_time: '08:00', end_time: '18:00' }));
-  return rows;
-}
-
 // Pro edits their own profile. Trade and license stay locked (changing them needs a new check).
+// A page left open in another tab or on another device never puts older texts, prices or hours back: only what was changed
+// on it is written (lib/profile-known), and the answer names the parts that are newer on the site.
 export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> {
   if (!isLive()) return { demo: true };
   const me = await getMe();
   if (!me) redirect('/login?next=/account/profile');
   if (!me.pro) redirect('/join/pro');
   const sb = await supabaseServer();
-  const { data: cur } = await sb.from('pros').select('display_name, business_name, trade, photo_url, figure_url, accent, license_no, license_status, company_id, bio, experience, skills, area, languages').eq('id', me.id).single();
-  const trade = cur!.trade as Trade;
+  const [{ data: cur }, { data: svcs, error: e1 }, { data: hours, error: e2 }] = await Promise.all([
+    sb.from('pros').select('display_name, business_name, trade, years_exp, photo_url, figure_url, accent, uniform_color, service_polygon, license_no, company_id, insured, insurance_kind, insurance_claimed, bio, experience, skills, area, languages').eq('id', me.id).single(),
+    sb.from('pro_services').select('service_id, price, active, needs_approval').eq('pro_id', me.id),
+    sb.from('availability_rules').select('weekday, start_time, end_time').eq('pro_id', me.id),
+  ]);
+  if (!cur || e1 || e2) return { error: AGAIN };
+  const saved = knownFromRows(cur, svcs, hours), was = wasOf(f) ?? saved, now = knownFromForm(f);
+  const touched = (k: string) => k in now.text && now.text[k] !== (was.text[k] ?? '');
+  const trade = cur.trade as Trade;
   const name = str(f, 'name', 60);
-  const tiers = ['standard'] as Tier[]; // one price per job; levels are no longer used
-  const services = [...f.keys()].filter((k) => k.startsWith('svc_')).map((k) => k.slice(4))
-    .filter((id) => serviceById(id)?.trade === trade)
-    .map((id) => { const v = Number(str(f, `price_${id}`)); return { service_id: id, price: v > 0 ? Math.round(v) : null }; });
   if (name.length < 3) return { error: 'Enter your name as clients will see it.' };
-  if (hoursOf(f, null).some((h) => h.end_time <= h.start_time)) return { error: 'Set your working days and hours.' };
+  const days = weekOf(f); if (!days) return { error: HOURS_WRONG };
+  const week = mergeWeek(days, was.week, saved.week);
+  if (!Object.keys(days).length || !Object.keys(week.week).length) return { error: NO_DAY };
   const wp2 = wordsProblem(f); if (wp2) return { error: wp2 };
+  const sk = touched('skills') ? skillsProblem(f) : undefined; if (sk) return sk;
+  const mine = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).filter(([id]) => serviceById(id)?.trade === trade));
+  const nowSvc = mine(now.svc), wasSvc = mine(was.svc), jobs = mergeServices(nowSvc, wasSvc, saved.svc);
+  // A price typed here is a whole number; one saved before stays exactly as it is.
+  const services = Object.entries(jobs.svc).map(([id, p]) => ({ service_id: id, price: p ? (nowSvc[id] !== wasSvc[id] ? Math.round(Number(p)) : Number(p)) : null }));
   // Own services are saved only when they were changed on this page: a page left open in another tab (with the list as
   // it was then) must not put back an older list over one saved since (custom_edit comes from the services box).
   const customEdited = f.get('custom_edit') === '1';
@@ -220,64 +238,78 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
   // An own number being checked, or a company being checked, lets license jobs be added; they wait until then.
   const licOk = Boolean((await sb.rpc('pro_license_no', { p: me.id })).data);
   // A technician works under the company's name: the field is not in the form, and a saved business name stays.
-  const biz = cur!.company_id ? (cur!.business_name ?? null) : (str(f, 'business_name', 60) || null);
-  if (biz && biz.length < 3) return { error: 'A business name has at least 3 letters.' };
+  const biz = str(f, 'business_name', 60) || null, newBiz = touched('business_name') && !cur.company_id;
+  if (newBiz && biz && biz.length < 3) return { error: 'A business name has at least 3 letters.' };
   // Only a changed text is checked, like in the database: an older text never blocks editing the rest.
-  if ((name !== cur!.display_name && oddLetters(name)) || (biz !== (cur!.business_name ?? null) && oddLetters(biz))) return { error: LETTERS_ERROR };
-  if (name !== cur!.display_name && claimsLicense(name)) return { error: NAME_CLAIM_ERROR };
-  if (!licOk && biz !== (cur!.business_name ?? null) && claimsLicense(biz)) return { error: CLAIM_ERROR };
-  // The description, experience, skills and area are saved only when changed, so an older text stays exactly as it was
-  // (also when the form would cut it or split its skills differently); only new text is checked, and only new skills.
-  const same = (k: string, was: string | null) => String(f.get(k) ?? '').trim() === (was ?? '').trim();
-  const wasSkills = (cur!.skills ?? []) as string[];
-  const keep = { bio: same('bio', cur!.bio), experience: same('experience', cur!.experience), area: same('area', cur!.area), skills: same('skills', wasSkills.join(', ')) };
-  const fresh = [keep.bio ? '' : str(f, 'bio', 300), keep.experience ? '' : str(f, 'experience', 2000), keep.area ? '' : str(f, 'area', 60),
-    ...(keep.skills ? [] : skillsOf(f).filter((x) => !wasSkills.includes(x)))];
+  if ((touched('name') && oddLetters(name)) || (newBiz && oddLetters(biz))) return { error: LETTERS_ERROR };
+  if (touched('name') && claimsLicense(name)) return { error: NAME_CLAIM_ERROR };
+  if (!licOk && newBiz && claimsLicense(biz)) return { error: CLAIM_ERROR };
+  // The description, experience, skills, area and languages are saved only when changed here, so an older text stays
+  // exactly as it was (also when the form would cut it or split its list differently: a saved entry may hold a comma);
+  // only new text is checked, and of the lists only new entries.
+  const wasSkills = (cur.skills ?? []) as string[];
+  const fresh = [touched('bio') ? str(f, 'bio', 300) : '', touched('experience') ? str(f, 'experience', 2000) : '', touched('area') ? str(f, 'area', 60) : '',
+    ...(touched('skills') ? skillsOf(f).filter((x) => !wasSkills.includes(x)) : [])];
   if (fresh.some((x) => lookAlikeLetters(x))) return { error: TEXT_LETTERS_ERROR };
   if (!licOk && fresh.some((x) => textClaimsLicense(x))) return { error: TEXT_CLAIM_ERROR };
-  // Languages like skills: an unchanged field keeps the saved list exactly as it is (a saved entry may hold a comma),
-  // and of a changed one only new entries are checked (an older entry clients do not see stays until the pro removes it).
-  const wasLangs = (Array.isArray(cur!.languages) ? (cur!.languages as unknown[]).flat(9) : []).filter((x): x is string => typeof x === 'string');
-  const keepLangs = same('languages', wasLangs.join(', '));
-  if (!keepLangs && langsOf(f).some((x) => !wasLangs.includes(x) && badLang(x))) return { error: LANG_CLAIM_ERROR };
-  const lp = licenseProblem(services, custom, licOk || Boolean(cur!.license_no) || Boolean(cur!.company_id)) ?? customPriceProblem(custom); if (lp) return { error: lp };
-  const newPhoto = str(f, 'photo_override', 500) || str(f, 'photo_url', 500);
-  const fg = figureOf(f, me.id, cur!.figure_url);
-  const uniform = isHex(f.get('uniform')) ? String(f.get('uniform')) : null;
-  const { error } = await sb.from('pros').update({
-    display_name: name, business_name: biz, tiers, years_exp: Number(str(f, 'years')) || 0, ...serviceArea(f),
-    ...(keep.bio ? {} : { bio: str(f, 'bio', 300) }), ...(keep.area ? {} : { area: str(f, 'area', 60) }),
-    ...(keep.experience ? {} : { experience: str(f, 'experience', 2000) || null }),
-    ...(keep.skills ? {} : { skills: skillsOf(f) }),
-    ...(keepLangs ? {} : { languages: langsOf(f) }),
-    insured: Boolean(f.get('insured')), uniform_color: uniform, figure_url: fg.url,
+  const wasLangs = (Array.isArray(cur.languages) ? (cur.languages as unknown[]).flat(9) : []).filter((x): x is string => typeof x === 'string');
+  if (touched('languages') && langsOf(f).some((x) => !wasLangs.includes(x) && badLang(x))) return { error: LANG_CLAIM_ERROR };
+  const lp = licenseProblem(services, custom, licOk || Boolean(cur.license_no) || Boolean(cur.company_id), trade) ?? priceProblem(services, custom); if (lp) return { error: lp };
+  const fg = figureOf(f, me.id, cur.figure_url), figure = touched('figure_url') ? fg.url : cur.figure_url;
+  const uniform = touched('uniform') ? (isHex(f.get('uniform')) ? String(f.get('uniform')) : null) : cur.uniform_color;
+  const newPhoto = str(f, 'photo_override', 500);
+  const patch = {
+    ...(touched('name') ? { display_name: name } : {}), ...(newBiz ? { business_name: biz } : {}), ...(touched('years') ? { years_exp: yearsOf(f) } : {}),
+    ...(touched('service_polygon') ? serviceArea(f) : {}), ...(touched('area') ? { area: str(f, 'area', 60) } : {}),
+    ...(touched('bio') ? { bio: str(f, 'bio', 300) } : {}), ...(touched('experience') ? { experience: str(f, 'experience', 2000) || null } : {}),
+    ...(touched('skills') ? { skills: skillsOf(f) } : {}), ...(touched('languages') ? { languages: langsOf(f) } : {}),
+    // The pro's own word about insurance (kept as insurance_claimed; the mark "checked" is NovaFides's).
+    ...(touched('insured') ? { insured: Boolean(f.get('insured')) } : {}),
+    ...(touched('uniform') ? { uniform_color: uniform } : {}), ...(touched('figure_url') ? { figure_url: figure } : {}),
     // the full-height photo sets its own glow colour; without it the page uses the work-clothes colour
-    accent: fg.url ? (fg.accent ?? (cur!.figure_url ? cur!.accent : accentFromUniform(uniform))) : accentFromUniform(uniform),
-    photo_url: newPhoto && ownPhotoUrl(newPhoto, me.id) ? newPhoto : cur!.photo_url,
-  }).eq('id', me.id);
-  if (error) return { error: cleanWordsError(error.message) ?? error.message };
+    ...(touched('uniform') || touched('figure_url') ? { accent: figure ? (fg.accent ?? (cur.figure_url ? cur.accent : accentFromUniform(uniform))) : accentFromUniform(uniform) } : {}),
+    ...(touched('photo') && (newPhoto ? ownPhotoUrl(newPhoto, me.id) : f.get('photo_removed') === '1') ? { photo_url: newPhoto || null } : {}),
+  };
+  const { error } = Object.keys(patch).length ? await sb.from('pros').update(patch).eq('id', me.id) : { error: null };
+  if (error) return { error: cleanWordsError(error.message) ?? AGAIN };
   // Keep job counters: services that are no longer offered are switched off, not deleted.
-  const off = sb.from('pro_services').update({ active: false, needs_approval: false }).eq('pro_id', me.id);
-  await (services.length ? off.not('service_id', 'in', `(${services.map((x) => x.service_id).join(',')})`) : off);
+  const gone = (svcs ?? []).filter((x) => (x.active || x.needs_approval) && !(x.service_id in jobs.svc)).map((x) => x.service_id);
+  if (gone.length && (await sb.from('pro_services').update({ active: false, needs_approval: false }).eq('pro_id', me.id).in('service_id', gone)).error) return { error: AGAIN };
   if (services.length) {
-    const { error: e2 } = await sb.from('pro_services').upsert(services.map((x) => { const wait = !licOk && needsLicense(x); return { ...x, pro_id: me.id, active: !wait, needs_approval: wait }; }), { onConflict: 'pro_id,service_id' });
-    if (e2) return { error: e2.message };
+    const { error: e3 } = await sb.from('pro_services').upsert(services.map((x) => { const wait = !licOk && needsLicense(x); return { ...x, pro_id: me.id, active: !wait, needs_approval: wait }; }), { onConflict: 'pro_id,service_id' });
+    if (e3) return { error: AGAIN };
   }
   const ce = customEdited ? await saveCustom(sb, custom) : null;
   if (ce) return { error: cleanWordsError(ce) ?? 'Your own services were not saved. The ones saved before are kept. Check their names and prices.' };
-  await sb.from('availability_rules').delete().eq('pro_id', me.id);
-  const hrs = hoursOf(f, null); if (hrs.length) await sb.from('availability_rules').insert(hrs.map((h) => ({ ...h, pro_id: me.id })));
-  return { saved: true };
+  if (JSON.stringify(week.week) !== JSON.stringify(saved.week) && !(await saveWeek(sb, me.id, week.week))) return { error: AGAIN };
+  const later = (part: string, keys: string[]) => (keys.some((k) => !touched(k) && (saved.text[k] ?? '') !== (was.text[k] ?? '')) ? [part] : []);
+  const newer = [...later('About you', ['name', 'business_name', 'years', 'languages', 'bio', 'experience', 'skills']), ...later('Service area on the map', ['area', 'service_polygon']),
+    ...later('Photo and page color', ['uniform', 'figure_url', 'photo']), ...(jobs.newer ? ['Services and your prices'] : []), ...(week.newer ? ['Working hours'] : [])];
+  return { saved: true, ...(newer.length ? { newer } : {}) };
 }
+
+/** The same checks at sign-up and in an edit of a company page, each refusal in words (the database keeps to the same limits:
+ *  public.company_limits and companies_clean_words). */
+function companyProblem(f: FormData): string | null {
+  const name = str(f, 'name', 500), since = str(f, 'since'), warranty = str(f, 'warranty'), year = pacificParts(new Date()).y;
+  if (name.length < 3) return 'Enter the company name.';
+  if (name.length > 80) return 'The company name is up to 80 letters: make it shorter.';
+  if (badText([name, str(f, 'about', 2000), str(f, 'city', 60)].join(' '))) return 'Please remove rude or offensive words. Clients see this text.';
+  if (nonLatin([name, str(f, 'city', 60)].join(' ')) || notEnglish(str(f, 'about', 2000))) return ENGLISH_ONLY;
+  if (since && !(/^\d{4}$/.test(since) && Number(since) >= 1850 && Number(since) <= year)) return 'Check the year the company started: four digits, not later than this year.';
+  if (warranty && !(/^\d{1,3}$/.test(warranty) && Number(warranty) <= 120)) return 'The labor warranty is from 0 to 120 months.';
+  return null;
+}
+/** A refusal of the database in words. */
+const companyError = (msg: string): string => (/company: check the year/.test(msg) ? 'Check the year the company started: four digits, not later than this year.'
+  : /company: check the warranty/.test(msg) ? 'The labor warranty is from 0 to 120 months.' : /company: check the name/.test(msg) ? 'Enter the company name.' : cleanWordsError(msg) ?? AGAIN);
 
 export async function registerCompany(_p: JoinState, f: FormData): Promise<JoinState> {
   const name = str(f, 'name', 80), trade = str(f, 'trade') as Trade, license = str(f, 'license', 12).replace(/\D/g, '');
   const accent = isHex(f.get('accent')) ? String(f.get('accent')) : '#B57A50';
   const base = ['dark', 'graphite', 'light', 'teal'].includes(str(f, 'base')) ? str(f, 'base') : 'dark';
-  if (name.length < 3) return { error: 'Enter the company name.' };
+  const cp = companyProblem(f); if (cp) return { error: cp };
   if (!f.get('agree')) return { error: 'Please confirm your licenses and agree to the Terms of Use.' };
-  if (badText([name, str(f, 'about', 2000), str(f, 'city', 60)].join(' '))) return { error: 'Please remove rude or offensive words. Clients see this text.' };
-  if (nonLatin([name, str(f, 'city', 60)].join(' ')) || notEnglish(str(f, 'about', 2000))) return { error: ENGLISH_ONLY };
   if (!Object.hasOwn(TRADES, trade)) return { error: 'Choose the main trade.' };
   // A company is a team, and a team needs a CSLB license even for small jobs (CSLB bulletin 24-07), whatever the trade.
   // Without a license one person joins as a pro with a business name (see the note on the company sign-up page).
@@ -297,7 +329,7 @@ export async function registerCompany(_p: JoinState, f: FormData): Promise<JoinS
     city: str(f, 'city', 60), license_no: license || null, since_year: Number(str(f, 'since')) || null,
     warranty_months: Number(str(f, 'warranty')) || 0, about: str(f, 'about', 800), owner_id: me.id,
   }).select('id').single());
-  if (error) return { error: cleanWordsError(error.message) ?? error.message };
+  if (error) return { error: companyError(error.message) };
   await sb.from('company_members').insert({ company_id: data.id, profile_id: me.id, role: 'owner' });
   if (me.role === 'client') await sb.rpc('become', { new_role: 'company' });
   redirect('/business?joined=1');
@@ -309,18 +341,20 @@ export async function updateCompany(_p: JoinState, f: FormData): Promise<JoinSta
   if (!me) redirect('/login?next=/business/profile');
   const co = me.companies.find((c) => c.role !== 'technician');
   if (!co) redirect('/join/company');
-  const name = str(f, 'name', 80);
-  if (name.length < 3) return { error: 'Enter the company name.' };
+  // Only the owner changes the page: the database changes nothing for a manager, and says nothing about it.
+  if (co.role !== 'owner') return { error: 'Only the owner changes the company page.' };
+  const cp = companyProblem(f); if (cp) return { error: cp };
   const logoUrl = str(f, 'logo_url', 500);
   const sb = await supabaseServer();
   const patch: Record<string, unknown> = {
-    name, city: str(f, 'city', 60), since_year: Number(str(f, 'since')) || null, warranty_months: Number(str(f, 'warranty')) || 0,
+    name: str(f, 'name', 80), city: str(f, 'city', 60), since_year: Number(str(f, 'since')) || null, warranty_months: Number(str(f, 'warranty')) || 0,
     about: str(f, 'about', 800), accent: isHex(f.get('accent')) ? String(f.get('accent')) : '#B57A50',
     base_theme: ['dark', 'graphite', 'light', 'teal'].includes(str(f, 'base')) ? str(f, 'base') : 'dark',
   };
   if (logoUrl && ownPhotoUrl(logoUrl, me.id)) patch.logo_url = logoUrl;
-  const { error } = await sb.from('companies').update(patch).eq('id', co.id);
-  return error ? { error: error.message } : { saved: true };
+  else if (f.get('logo_removed') === '1') patch.logo_url = null; // “Remove the logo”
+  const { data: done, error } = await sb.from('companies').update(patch).eq('id', co.id).select('id');
+  return error ? { error: companyError(error.message) } : done?.length ? { saved: true } : { error: AGAIN };
 }
 
 // "My trade is not in the list": saved for NovaFides admins.

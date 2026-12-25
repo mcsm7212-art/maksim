@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useT } from './I18n';
 
 // Up to 3 pros picked for side-by-side comparison, kept in this browser. One copy for the whole page: every card's
@@ -48,6 +48,14 @@ export default function CompareToggle({ slug, name }: { slug: string; name: stri
       {t('Compare')}
     </label>
   );
+}
+
+/** On the comparison page: those picked who cannot be shown now (`slugs`). Their names are known only here, from the pick. The
+ *  page says who is missing and takes them out of the picks, so the bar in the search counts only those it can open. */
+export function CompareGone({ slugs }: { slugs: string[] }) {
+  const t = useT(); const [names, setNames] = useState<string[]>([]); const key = slugs.join(',');
+  useEffect(() => { fresh(); const out = key.split(','), all = read(), lost = all.filter((x) => out.includes(x.slug)); if (lost.length) { setNames(lost.map((x) => x.name)); write(all.filter((x) => !out.includes(x.slug))); } }, [key]);
+  return <p className="note sm" role="status">{names.length ? t('No longer in your comparison: {names}. Not in our lists right now.', { names: names.join(', ') }) : t('A pro from this link is not in our lists right now.')}</p>;
 }
 
 /** A pro's name in the bar: the first name; with another pro of the same first name, the first letter of the last name

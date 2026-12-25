@@ -21,6 +21,7 @@ import SaveButton from '@/components/SaveButton';
 import { ratedSkills, reviewIsPublic, reviewStars, SKILL_NAMES, starText } from '@/lib/reviews';
 import { answerJobPhotos, answerProblem, askOtherTech, cantMakeIt, closeOfficeRequest, confirmDone, openJobChat, orderStatus, pickTime, reportProblem, reschedule, setWarranty, updateReview } from '../actions';
 import VisitHistory from '@/components/VisitHistory';
+import VisitLength from '@/components/VisitLength';
 import { answerSwap } from '@/app/account/actions';
 import { startChat } from '@/app/messages/actions';
 import { cslbNo } from '@/lib/claims';
@@ -48,6 +49,7 @@ import { clientBill, invoiceStatus, invoiceWords } from '@/lib/invoices';
 import { frameText } from '@/lib/request-frame';
 import { shownName } from '@/lib/shown-name';
 import { visionEnabled } from '@/lib/vision';
+import { USUAL_LENGTH, lengthWords, visitEndMs } from '@/lib/visit-length';
 
 export const dynamic = 'force-dynamic';
 export async function generateMetadata() { return { title: makeT(await getLang())('Order details') }; }
@@ -154,22 +156,29 @@ export default async function Order({ params, searchParams }: { params: Promise<
   const canMove = role === 'client' && ['requested', 'confirmed'].includes(o.status) && Boolean(o.pro?.slug) && Boolean(o.starts_at);
   // The times for a job the pro already has: a pause of new requests does not close them.
   const pp = role === 'client' && (o.status === 'needs_time' || canMove) && o.pro?.slug ? await getPro(o.pro.slug) : null;
-  const slots = pp ? dayViews(pp, tr, 14, { existing: true }) : [];
+  const slots = pp ? dayViews(pp, tr, 14, { existing: true, hours: o.hours, own: o.starts_at }) : [];
+  const mineAsPro = role === 'pro' && o.pro_id === me.id;
   const WARRANTY: [number, string][] = [[0, 'No warranty'], [30, '30 days'], [90, '90 days'], [180, '6 months'], [365, '1 year'], [730, '2 years']];
   // the warranty's last day (Bay Area calendar days from the day the work was done, as on My home)
   const warUntil = o.warranty_days && o.done_at ? pacificDayPlus(Number(o.warranty_days), new Date(o.done_at)) : null;
   const accepted = (qs ?? []).filter((q: any) => q.status === 'accepted').pop() as any;
+  // How long the visit takes (0104): said by the pro, the office or the accepted quote; the calendar keeps all of it.
+  const long = o.hours != null ? lengthWords(Number(o.hours), lang) : null;
+  const setsLength = (mineAsPro || Boolean(staff)) && ['needs_time', 'requested', 'confirmed', 'on_the_way', 'in_progress'].includes(o.status) && !requestClosing(o) && !visitUnclosed(o);
+  const quoteLong = accepted?.hours != null && Number(accepted.hours) > Number(o.hours ?? USUAL_LENGTH) ? Number(accepted.hours) : null;
+  const nextVisit = setsLength && quoteLong && o.starts_at ? (await sb.from('bookings').select('starts_at').eq('pro_id', o.pro_id).gt('starts_at', o.starts_at).lt('starts_at', new Date(visitEndMs(o.starts_at, quoteLong)).toISOString())
+    .not('status', 'in', '(done,cancelled)').order('starts_at').limit(1).maybeSingle()).data?.starts_at ?? null : null;
   const { steps, at: step } = orderSteps(o, Boolean(accepted));
   const again = bookAgainHref(o);
   const elsewhere = `/search${o.service_id ? `?svc=${encodeURIComponent(o.service_id)}` : ''}`;
-  const svc = accepted?.title || refPhoto?.title || svcName(serviceById(o.service_id ?? ''), lang) || tr('Estimate visit');
+  const svc = accepted?.title || refPhoto?.title || o.own_job || svcName(serviceById(o.service_id ?? ''), lang) || tr('Estimate visit');
   // The pro of this job without a valid CSLB license for it (the one the database checks, 0078): the $1,000 rule
   // stands next to the price, with a warning when the price comes near it.
   const unlic = role === 'pro' && o.pro_id === me.id && o.status !== 'cancelled'
     ? await sb.rpc('my_job_licensed', { bid: id }).then((r) => !r.error && r.data === false) : false;
   // The job's price only when somebody named it: an accepted quote, or the pro's own price (their list or their photo). The
   // usual price of the area, kept with a request for the license rule, is nobody's price and is not shown (0090).
-  const est = namedPrice(o); const kind = accepted ? 'agreed' : priceKind(o); const mineAsPro = role === 'pro' && o.pro_id === me.id;
+  const est = namedPrice(o); const kind = accepted ? 'agreed' : priceKind(o); 
   const priceLabel = kind === 'agreed' ? 'Agreed price' : mineAsPro ? 'Your price' : o.company_id ? 'Technician’s price' : 'Pro’s price';
   const unit = ownUnit(o);
   const waits = quoteWaits(qs as any[], pacificToday()); const noPrice = noPriceWords(o, role === 'client' ? 'client' : mineAsPro ? 'pro' : 'office', waits);
@@ -201,7 +210,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
   // No chat yet (a booking made straight from the form opens none): the client can still write from here.
   const chatTo: Record<string, string> | null = chatId || !asClient ? null
     : o.company_id ? (o.company?.slug ? { company: o.company.slug } : null) : o.pro?.slug ? { pro: o.pro.slug } : null;
-  const chatName = chatTo?.company ? o.company?.name ?? who : who;
+  const chatName = chatTo?.company ? office ?? who : who;
   // The license the job is done under: a company job's checked company license, else the pro's own checked one.
   const coLic = o.company_id && o.company?.status === 'verified' ? cslbNo(o.company.license_no) : null;
   const proLic = coLic ?? (o.pro?.license_status === 'verified' ? cslbNo(o.pro.license_no) : null);
@@ -225,7 +234,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
     : tr(offBy === 'me' ? 'You cancelled this order on {date}.' : offBy === 'client' ? 'The client cancelled this order on {date}.' : '{name} cancelled this order on {date}.', { name: offName, date: offAt });
   // The client's own phone, given with the request: the pro reads it once the visit is confirmed (then it is in the request).
   const myPhone = asClient && !['done', 'cancelled'].includes(o.status) ? String((addr as any)?.phone ?? '').trim() : ''; const phoneShown = Boolean(phoneOfNotes(o.notes).tel);
-  const clientLine = [!o.pro && (o.pro_name || office) ? `${tr('Your pro')}: ${o.pro_name ?? office}` : '', o.starts_at ? slotLabel(o.starts_at, tr).join(' · ') : '', fullAddr].filter(Boolean).join(' · ');
+  const clientLine = [!o.pro && (o.pro_name || office) ? `${tr('Your pro')}: ${o.pro_name ?? office}` : '', o.starts_at ? slotLabel(o.starts_at, tr).join(' · ') : '', long && o.status !== 'cancelled' ? tr('about {time}', { time: long }) : '', fullAddr].filter(Boolean).join(' · ');
   const next: Record<string, [string, string]> = { requested: ['confirmed', 'Confirm visit'], confirmed: ['on_the_way', 'On my way'], on_the_way: ['in_progress', 'Start work'], in_progress: ['done', 'Job done'] };
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
@@ -241,7 +250,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
         : 'The client’s words sound like spreading water. Tell them first: close the main water valve and keep away from wet outlets.')}</div>}
       {asClient && o.pro && <div className="card opro">
         <Link href={`/pro/${o.pro.slug}`} className="opro-ava" aria-hidden tabIndex={-1}><Figure name={o.pro.display_name} accent={o.pro.accent ?? '#B57A50'} photo={o.pro.photo_url} /></Link>
-        <span className="opro-t"><span className="mu xs">{tr(o.company_id ? 'Your technician' : 'Your pro')}{o.company_id && o.company?.name ? ` · ${o.company.name}` : ''}{o.chosen_by === 'office' ? ` · ${tr('assigned by the office')}` : ''}</span>
+        <span className="opro-t"><span className="mu xs">{tr(o.company_id ? 'Your technician' : 'Your pro')}{o.company_id && office ? ` · ${office}` : ''}{o.chosen_by === 'office' ? ` · ${tr('assigned by the office')}` : ''}</span>
           <Link href={`/pro/${o.pro.slug}`}><b>{o.pro.display_name}</b></Link>
           <span className="opro-meta">{rep && showStars(rep) ? <span className="sm">★ {rep.rating!.toFixed(1)} <span className="mu xs">· {nForm(rep.reviewCount, lang, FORMS.reviewsN)}</span></span>
             : <span className="mu xs">{rep && rep.reviewCount > 0 ? nForm(rep.reviewCount, lang, FORMS.reviewsN) : tr('No reviews yet')}</span>}
@@ -259,7 +268,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
           <span className="sm">{tr('The office will assign a technician. You will see who is coming here.')}</span></span>
       </div>}
       <div className="mu sm">{asClient ? clientLine : <>{tr('Client')}{clientName && <>: <b>{clientName}</b></>}
-        {o.starts_at && ` · ${slotLabel(o.starts_at, tr).join(' · ')}`}
+        {o.starts_at && ` · ${slotLabel(o.starts_at, tr).join(' · ')}`}{long && o.status !== 'cancelled' && ` · ${tr('about {time}', { time: long })}`}
         {o.address && o.status !== 'cancelled' ? ` · ${o.address}${PRE.includes(o.status) ? ` (${tr('area: the exact address after you confirm')})` : ''}` : ''}
         {o.company_id && o.pro_id && o.chosen_by === 'office' ? ` · ${tr('assigned by the office')}` : ''}</>}
         {!o.starts_at && o.day_pref && o.status === 'assigning' && <> · {tr('Preferred')}: {prefLabel(o.day_pref, o.created_at, tr)}</>}</div>
@@ -284,7 +293,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
         </div>)}
         {/* the office asks to change the technician the client chose: the note about it opens this page (also by email) */}
         {role === 'client' && o.proposed && !['done', 'cancelled', 'on_the_way', 'in_progress'].includes(o.status) && !requestClosing(o) && <div className="note" style={{ margin: 0 }}>
-          {tr('{company} asks to change your technician to', { company: o.company?.name ?? '' })} <Link href={`/pro/${o.proposed.slug}`}><b>{o.proposed.display_name}</b></Link>.
+          {tr('{company} asks to change your technician to', { company: office ?? tr('The office') })} <Link href={`/pro/${o.proposed.slug}`}><b>{o.proposed.display_name}</b></Link>.
           <div className="chips" style={{ marginTop: 8 }}>
             {/* the technician shown here goes along: if the office proposed someone else meanwhile, the answer is not theirs */}
             <form action={answerSwap}><input type="hidden" name="id" value={id} /><input type="hidden" name="shown" value={o.proposed.id} /><input type="hidden" name="back" value={`/orders/${id}`} /><input type="hidden" name="accept" value="1" /><button className="btn sm">{tr('Accept')}</button></form>
@@ -340,6 +349,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
         {role === 'client' && o.status === 'needs_time' && <ActionForm action={pickTime} className="list" style={{ gap: 8 }}>
           <input type="hidden" name="id" value={id} />
           <b className="sm">{tr('Pick a time')}</b>
+          {long && <span className="mu xs">{tr('The job takes about {time}. The times below fit all of it.', { time: long })}</span>}
           <SlotPicker days={slots} onOrder />
           <AddressInput required placeholder={tr('Street, city, ZIP')} initial={fullAddr} />
           <span className="mu xs">{tr('The pro sees the address only after confirming the visit.')}</span>
@@ -358,6 +368,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
               {/* already at the door: the client is not told "arriving in 15 min" first */}
               {o.status === 'confirmed' && <StepButton key="there" small id={id} to="in_progress" label={tr('Already there: start work')} me={meName} seenPro={o.pro_id ?? null} priceAsk={priceAsk} />}</>}
         </div>}
+        {setsLength && <VisitLength id={id} hours={o.hours ?? null} tr={tr} lang={lang} ask={o.status === 'requested'} quote={quoteLong} next={nextVisit ? inlineSlot(nextVisit, tr, lang) : null} />}
         {role === 'client' && o.status === 'in_progress' && dayLater && <div className="note" style={{ margin: 0 }}>{tr('Is the work finished? If {name} forgot to mark it, you can say so yourself and rate it.', { name: who })}
           <ActionForm action={confirmDone} style={{ marginTop: 8 }}><input type="hidden" name="id" value={id} /><button className="btn ghost sm">✓ {tr('The work is done')}</button></ActionForm></div>}
         {(maps || phone?.tel || (role === 'pro' && ['confirmed', 'on_the_way'].includes(o.status) && !early && !unclosed)) && <div className="chips job-tools">
@@ -381,7 +392,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
             </ActionForm>
           </details>)}
         {asClient && o.company_id && o.pro && ['needs_time', 'requested', 'confirmed'].includes(o.status) && !o.proposed && (myReq('other_tech')
-          ? <div className="note" role="status" style={{ margin: 0 }}>✓ {tr('You asked {company} for another technician ({time}). The office answers with a notification.', { company: o.company?.name ?? tr('the office'), time: inlineSlot(myReq('other_tech')!.created_at, tr, lang) })}</div>
+          ? <div className="note" role="status" style={{ margin: 0 }}>✓ {tr('You asked {company} for another technician ({time}). The office answers with a notification.', { company: office ?? tr('the office'), time: inlineSlot(myReq('other_tech')!.created_at, tr, lang) })}</div>
           : <details className="notes-box">
             <summary className="sm">🔄 {tr('I want another technician')}</summary>
             <ActionForm action={askOtherTech} className="list" style={{ gap: 8, marginTop: 8 }} okText>
@@ -398,6 +409,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
             <input type="hidden" name="id" value={id} />
             {/* a confirmed time is given up: said before, not after */}
             {o.status === 'confirmed' && !unclosed && <b className="sm">⚠ {tr('This visit is confirmed. A new time waits for a new answer from {name}, and the time you have now opens for others.', { name: who })}</b>}
+            {long && <span className="mu xs">{tr('The job takes about {time}. The times below fit all of it.', { time: long })}</span>}
             <SlotPicker days={slots} onOrder />
             <span className="mu xs">{tr('The pro gets the new time and confirms it again. If nothing fits, write in the chat.')}</span>
             <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Send the new time')}</button>
@@ -419,7 +431,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
             ? tr('You reported a problem, so the job is not confirmed by itself while the NovaFides team looks at it.')
             : openTheirs ? tr('A problem was reported on this job, so it is not confirmed by itself while the NovaFides team looks at it.')
             : tr('If something is wrong, report a problem below instead. Without an answer, the job counts as confirmed in 5 days.')}</span></ActionForm></div>}
-        {role === 'client' && o.status === 'done' && o.client_confirmed_at && o.pro && !reviewed && <QuickReview id={id} name={proFirst} office={o.company?.name ?? undefined} />}
+        {role === 'client' && o.status === 'done' && o.client_confirmed_at && o.pro && !reviewed && <QuickReview id={id} name={proFirst} office={office ?? undefined} />}
         {jobReview && (role === 'client' || reviewIsPublic(jobReview)) && <div className="card myrev" id="review">
           <div className="myrev-h"><b>{tr(role === 'client' ? 'Your review' : 'The client’s review')}</b>
             <Stars n={reviewStars(jobReview)} label={tr('{n} of 5 stars', { n: starText(reviewStars(jobReview)) })} />

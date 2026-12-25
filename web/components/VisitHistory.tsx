@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { supabaseServer } from '@/lib/supabase/server';
 import { inlineSlot } from '@/lib/time';
+import { lengthWords } from '@/lib/visit-length';
 import type { T } from '@/lib/i18n-core';
 
 type Row = { type: string; created_at: string; payload: any; actor: string | null; actor_role: string };
@@ -26,7 +27,7 @@ export default async function VisitHistory({ id, tr }: { id: string; tr: T }) {
     const p = r.payload ?? {};
     switch (r.type) {
       case 'created': return tr('Request sent');
-      case 'status': if (p.missed) return tr('Closed: the visit did not take place'); if (p.declined) return tr('Request declined'); if (p.by_client) return tr('The client marked the job done');
+      case 'status': if (p.missed) return tr('Closed: the visit did not take place'); if (p.stopped) return tr('Closed by NovaFides: the page was stopped'); if (p.declined) return tr('Request declined'); if (p.by_client) return tr('The client marked the job done');
         return p.status === 'on_the_way' && p.eta_min ? `${tr('On the way')} · ${tr('arrives in about {n} min', { n: p.eta_min })}` : tr(STEP[p.status] ?? String(p.status ?? ''));
       case 'assigned': return tr('Assigned {name}', { name: nm(p.to) });
       case 'reassigned': return tr('Changed the technician: {a} → {b}', { a: nm(p.from), b: nm(p.to) });
@@ -36,6 +37,7 @@ export default async function VisitHistory({ id, tr }: { id: string; tr: T }) {
       case 'tech_left': return tr('{name} left the team: the visit needs another technician', { name: nm(p.from) });
       case 'office_time': return tr('Set a new arrival time: {time}', { time: t(p.to) });
       case 'rescheduled': return tr('Moved the visit: {a} → {b}', { a: t(p.from), b: t(p.to) });
+      case 'visit_hours': return tr('The visit takes {time}', { time: lengthWords(Number(p.to) || null, tr.lang) });
       case 'time_set': return tr('Picked the time: {time}', { time: t(p.starts_at) });
       case 'late': return tr('Running late: about {n} min, new arrival around {time}', { n: p.minutes ?? '', time: t(p.eta) });
       case 'late_start': return tr('Not on the way 10 minutes after the visit time ({time})', { time: t(p.for) });

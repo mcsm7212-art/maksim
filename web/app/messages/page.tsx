@@ -22,7 +22,7 @@ const AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}(:\d{2})
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHELVES = [['new', 'New'], ['mine', 'Client is waiting for me'], ['wait', 'Waiting for the client'], ['booked', 'Booked'], ['done', 'Finished'], ['other', 'Colleagues and neighbors']] as const;
 type Shelf = (typeof SHELVES)[number][0];
-export default async function Messages({ searchParams }: { searchParams: Promise<{ sent?: string; shelf?: string; got?: string; of?: string; before?: string; bid?: string }> }) {
+export default async function Messages({ searchParams }: { searchParams: Promise<{ sent?: string; to?: string; paused?: string; not?: string; why?: string; same?: string; shelf?: string; before?: string; bid?: string }> }) {
   const lang = await getLang(); const tr = makeT(lang);
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Messages')}</h1><p className="mu">{tr('Demo mode: chat turns on when the database is connected.')}</p></div></section>;
   const me = await getMe();
@@ -83,6 +83,11 @@ export default async function Messages({ searchParams }: { searchParams: Promise
       shelfOf.set(c.id, !myLast && !known && theirLast ? 'new' : theirLast > myLast ? 'mine' : active.has(c.client_id) ? 'booked' : finished.has(c.client_id) ? 'done' : 'wait');
     }
   }
+  // Just sent from "Describe your job": to whom it went, who may answer later and who did not get it, by name.
+  const slugs = (x: unknown) => (sp.sent === 'ask' && typeof x === 'string' ? x.split(',').filter((v) => /^[a-z0-9-]{1,60}$/.test(v)).slice(0, 3) : []);
+  const asked = { to: slugs(sp.to), paused: slugs(sp.paused), not: slugs(sp.not) };
+  const { data: askedPros } = asked.to.length || asked.not.length ? await sb.from('pros').select('slug, display_name').in('slug', [...asked.to, ...asked.not]) : { data: [] as { slug: string; display_name: string }[] };
+  const whom = (x: string[]) => x.flatMap((v) => askedPros?.find((p) => p.slug === v)?.display_name ?? []).join(', ');
   const { show } = await siteState();
   const shelf = !older && SHELVES.some(([k]) => k === sp.shelf) ? (sp.shelf as Shelf) : null;
   const count = (k: Shelf) => [...shelfOf.values()].filter((v) => v === k).length;
@@ -98,8 +103,11 @@ export default async function Messages({ searchParams }: { searchParams: Promise
           : <><Link className="chip" href="/neighbors">🏘 {tr('Neighbors')}</Link>{show.feed && <Link className="chip" href="/feed">📰 {tr('Work & tips')}</Link>}
               {show.questions && <Link className="chip" href="/questions">❓ {tr('Questions')}</Link>}<Link className="chip" href="/my-pros">♥ {tr('My pros')}</Link></>}
       </nav>
-      {sp.sent === 'ask' && <><div className="note">✓ {tr('Sent only to the pros you chose. Each answers in their own chat below.')}
-        {Number(sp.got) > 0 && Number(sp.of) > Number(sp.got) && <><br />{tr('It reached {n} of the {total} pros you chose: the others cannot take requests right now. You can choose someone else.', { n: Number(sp.got), total: Number(sp.of) })} <Link href="/search">{tr('Find a pro')} →</Link></>}</div>
+      {sp.sent === 'ask' && <><div className="note">✓ {!whom(asked.to) ? tr('Sent only to the pros you chose. Each answers in their own chat below.')
+        : tr(sp.same === '1' ? 'This request is with them already, so nothing was sent twice: {names}.' : 'Sent to {names}, and to nobody else. Each answers in their own chat below.', { names: whom(asked.to) })}
+        {whom(asked.paused) && <><br />{tr('Not taking new jobs right now, so the answer may take longer: {names}.', { names: whom(asked.paused) })}</>}
+        {asked.not.length > 0 && <><br />{sp.why === 'busy' ? `${tr('Not everyone you chose got it.')} ${tr('You opened too many new chats today. Tomorrow you can open new ones. The chats you already have stay open.')}`
+          : <>{whom(asked.not) ? tr('Did not get it, because they cannot take requests right now: {names}. You can choose someone else.', { names: whom(asked.not) }) : tr('Not everyone you chose got it: some cannot take requests right now. You can choose someone else.')} <Link href="/search">{tr('Find a pro')} →</Link></>}</>}</div>
         <NextSteps tr={tr} now={1} steps={['Request sent', 'The pros answer with a price and how long it takes', 'You compare the answers and choose one']} /></>}
       {older && <p className="mu sm" style={{ marginBottom: 10 }}>{tr('Older chats')} · <Link href="/messages">{tr('Newest chats')}</Link></p>}
       {me.pro && !older && data.length > 0 && <div className="chips shelves" style={{ marginBottom: 12 }}>

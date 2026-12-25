@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { saveFirstName } from '@/lib/first-name';
 
 type S = { error?: string; ok?: string } | undefined;
 
@@ -16,10 +17,11 @@ export async function addOutsideReview(_p: S, f: FormData): Promise<S> {
   if (job.length < 3) return { error: 'Write what the pro did for you.' };
   if (!f.get('truth')) return { error: 'Please confirm that this pro really did this job for you.' };
   const sb = await supabaseServer();
+  const nameErr = await saveFirstName(sb, me, f); if (nameErr) return { error: nameErr }; // it stands under the review
   const { error } = await sb.rpc('add_outside_review', { p: String(f.get('pro')), stars, what: job, words: body || null, yr });
   if (error) {
     const m = error.message;
-    return { error: m.includes('pros cannot') ? 'A pro account cannot leave this kind of review.' : m.includes('own profile') ? 'You cannot review yourself.'
+    return { error: m.includes('pros cannot') ? 'A pro account cannot leave this kind of review.' : m.includes('own profile') ? 'You cannot review yourself.' : m.includes('name needed') ? 'Please write your name: the pro sees it.'
       : m.includes('inappropriate') || m.includes('english only') ? 'Please write in English and without rude words: everyone sees this text.'
       : m.includes('too many') ? 'You left several such reviews recently. Please try later.' : m.includes('full') ? 'This pro already has the maximum number of such reviews.' : 'Could not save. Try again.' };
   }

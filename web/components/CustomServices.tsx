@@ -27,8 +27,10 @@ const listOf = (r: Row[], grouped?: boolean) => JSON.stringify(r.map((x) => [x.n
  * draft leaves these fields alone); $1,000 or more needs a license.
  * `grouped` (a pro with their own trade, which has no catalog): jobs are grouped in the pro's own categories.
  */
-export default function CustomServices({ initial, licensed, draftKey, grouped, waiting, saved }: {
+export default function CustomServices({ initial, licensed, draftKey, grouped, waiting, noLicense, saved }: {
   initial: { name: string; price: number | null; category?: string | null }[]; licensed: boolean; draftKey: string; grouped?: boolean; waiting?: boolean;
+  /** A handyman: the form has no field for a license number, so none is asked for. */
+  noLicense?: boolean;
   /** The form's answer after a save went through (a new object each time). */
   saved?: object;
 }) {
@@ -84,7 +86,7 @@ export default function CustomServices({ initial, licensed, draftKey, grouped, w
         <input type="hidden" name="custom_cat" value={grouped ? r.cat : ''} />
         <button type="button" className="clear-btn cs-del" onClick={() => { tell(); set(items.filter((_, j) => j !== i)); }} title={t('Remove')} aria-label={t('Remove')}>✕</button>
         {(badText(r.name) || notEnglish(r.name)) && <small className="lic-msg">⚠ {t(badText(r.name) ? 'Please remove rude or offensive words. Clients see this text.' : ENGLISH_ONLY)}</small>}
-        {big && <small className="lic-msg">⚠ {t('$1,000 or more needs a CSLB license. Add your license number above or lower the price.')}</small>}
+        {big && <small className="lic-msg">⚠ {t(noLicense ? '$1,000 or more needs a CSLB license. Lower the price.' : '$1,000 or more needs a CSLB license. Add your license number above or lower the price.')}</small>}
         {waiting && Number(r.price) >= 1000 && <small className="wait-msg">⏳ {t('Waiting for the admin to approve your license')}</small>}
       </div>);
   };

@@ -35,12 +35,12 @@ export function inTurn(pros: Pro[], pt: Place): Pro[] {
 
 /** One line of such a list: the card of a company (with the offer of its nearest technician) or of an independent pro, with
  *  the distance as in the results. `city`: the page of one city: its distances are from that city, not from the client ("3 mi
- *  from you"), so the cards say none. */
-export default async function LineCard({ line: l, serviceId, city }: { line: Line; serviceId?: string; city?: boolean }) {
+ *  from you"), so the cards say none; a request from there opens with that city. `say`: why the line is here, first on the card. */
+export default async function LineCard({ line: l, serviceId, city, say = [] }: { line: Line; serviceId?: string; city?: string; say?: string[] }) {
   const lang = await getLang(); const d = city ? null : l.d;
   // A company of several says the distance beside that technician's free time.
   const near = l.lead || d == null || d > 30 ? [] : [d < 1 ? makeT(lang)('📍 In your city') : nForm(d, lang, FORMS.mi)];
   return l.co
-    ? <CompanyCard co={l.co} techs={l.team.length} rating={l.rating} reviewCount={l.reviewCount} counted={l.counted} serviceId={serviceId} price={l.own} priceJob={l.ownJob} minJob={l.minJob} lead={l.lead} d={d} next={l.shown} busyUnknown={l.busyUnknown} open={l.open} online={l.online} urgent={l.urgent} reasons={near} />
-    : <ProCard pro={l.team[0].p} serviceId={serviceId} reasons={near} next={l.shown} showNext />;
+    ? <CompanyCard co={l.co} techs={l.team.length} rating={l.rating} reviewCount={l.reviewCount} counted={l.counted} serviceId={serviceId} price={l.own} priceJob={l.ownJob} minJob={l.minJob} lead={l.lead} d={d} next={l.shown} busyUnknown={l.busyUnknown} open={l.open} online={l.online} urgent={l.urgent} reasons={[...say, ...near]} />
+    : <ProCard pro={l.team[0].p} serviceId={serviceId} reasons={[...say, ...near]} next={l.shown} showNext loc={city} />;
 }

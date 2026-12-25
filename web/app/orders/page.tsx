@@ -3,9 +3,8 @@ import { redirect } from 'next/navigation';
 import Figure from '@/components/Figure';
 import StartHere from '@/components/StartHere';
 import { getMe } from '@/lib/auth';
-import { serviceById } from '@/lib/catalog';
 import { getLang, getT } from '@/lib/i18n';
-import { svcName } from '@/lib/i18n-core';
+import { jobName } from '@/lib/job-name';
 import { stepsOf } from '@/lib/asked-at';
 import { ownOrders } from '@/lib/order-count';
 import { clientBill } from '@/lib/invoices';
@@ -35,7 +34,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const page = Math.min(1000, Math.max(0, Math.floor(Number((await searchParams).page) || 0)));
   const from = page * PAST_STEP;
   const own = ownOrders(me);
-  const COLS = 'id, client_id, client_name, pro_id, company_id, service_id, ref_photo_id, status, starts_at, price_estimate, price_usual, quote_id, client_confirmed_at, created_at, photo:pro_photos!bookings_ref_photo_id_fkey(title), pro:pros!bookings_pro_id_fkey(display_name, slug, photo_url, accent), company:companies(name, slug), quote:quotes!bookings_quote_fk(title), quotes!quotes_booking_id_fkey(status, valid_until)';
+  const COLS = 'id, client_id, client_name, pro_id, company_id, service_id, own_job, ref_photo_id, status, starts_at, price_estimate, price_usual, quote_id, client_confirmed_at, created_at, photo:pro_photos!bookings_ref_photo_id_fkey(title), pro:pros!bookings_pro_id_fkey(display_name, slug, photo_url, accent), company:companies(name, slug), quote:quotes!bookings_quote_fk(title), quotes!quotes_booking_id_fkey(status, valid_until)';
   // Open orders always load in full (an old open job never drops off behind a long history); the history shows the latest,
   // and older ones a tap away (one more row tells whether there are more).
   const openAll = async () => {
@@ -109,7 +108,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
       <div key={b.id} className={`card bk ocard${role === 'client' ? ' has-ava' : ''}`}>
         {role === 'client' && <span className="ocard-ava" aria-hidden><Figure name={who || '?'} accent={b.pro?.accent ?? '#B57A50'} photo={b.pro?.photo_url ?? null} /></span>}
         <span style={{ minWidth: 0 }}><span className={`ostatus ${ph.tone}`} style={{ fontSize: 14 }}>{tr(ph.text)}</span><br />
-          <Link href={`/orders/${b.id}`} className="ocard-link"><b>{b.quote?.title || b.photo?.title || svcName(serviceById(b.service_id ?? ''), lang) || tr('Estimate visit')}</b></Link>
+          <Link href={`/orders/${b.id}`} className="ocard-link"><b>{jobName(b, lang, tr('Estimate visit'))}</b></Link>
           <span className="mu sm"> · {role === 'client' ? who || tr('Your pro') : b.client_name || tr('Client')}{role === 'office' && b.pro ? ` · ${tr('Tech:')} ${b.pro.display_name}` : ''}{b.starts_at ? ` · ${slotLabel(b.starts_at, tr).join(' ')}` : ''}</span>
           {noPrice && <><br /><span className="mu xs">{tr(noPrice)}</span></>}
           {bills.map((v: any) => { const st = clientBill(v, today, lang, tr); return <span key={v.id} className="obill sm">🧾 {tr('Bill')} <span className="num">{usd(Number(v.total))}</span> <span className={`badge ${st.tone}`}>{st.tone === 'e' ? '⚠ ' : ''}{st.text}</span></span>; })}

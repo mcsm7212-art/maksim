@@ -54,6 +54,7 @@ const SAY: [RegExp, string][] = [
   [/bookings_no_double|bookings_no_overlap|time was just taken/, 'That time was just taken. Please pick another.'],
   [/pick a time in the future/, 'That time is too soon or has passed. Please pick another time.'],
   [/pick a time from the calendar/, 'Please pick one of the times shown in the calendar.'],
+  [/too late for this job/, 'The whole job does not fit before the end of that day. Please pick an earlier time or another day.'],
   [/cannot be moved/, 'This visit cannot be moved now. Write to the pro in the chat.'],
   [/pro not accepting/, 'This pro is not taking new jobs right now.'],
   [/address/, 'Please enter the job address.'],
@@ -88,6 +89,15 @@ export function jobStepError(m: string): string {
   if (/company job/i.test(m)) return 'The chat with the client opens here once the visit is confirmed. Until then the client writes to the office.';
   if (/account closed/i.test(m)) return 'This client closed the account, so nobody would read it.';
   return 'Something went wrong. Please try again.';
+}
+
+/** Why the length of a visit was not saved (0104). The next visit's start comes as the database writes it (pacific_stamp). */
+export function lengthError(m: string): { text: string; at?: string } {
+  const next = m.match(/next visit starts at (\d{4}-\d{2}-\d{2} \d{2}:\d{2})/);
+  if (next) return { text: 'Not saved: your next visit starts at {time}. Pick a shorter time, or move one of the two visits.', at: next[1] };
+  if (/pick how long/i.test(m)) return { text: 'Choose how long the visit takes.' };
+  if (/not allowed/i.test(m)) return { text: 'This visit is no longer yours to change. Reload the page to see it as it is now.' };
+  return { text: jobStepError(m) };
 }
 
 /** Why "I can't make it" or "I want another technician" did not reach the office (0088), in words. */
@@ -151,8 +161,8 @@ export function orderSteps(b: OrderLike & { quote_id?: string | null }, priced: 
  *  (the office picks the technician again; a technician cannot be booked around the office). `from` lets the form fill in
  *  that job's address (only for its own client); nothing is sent until the client presses Send. Null when neither can be
  *  linked (a pro or company the client cannot see any more). */
-export function bookAgainHref(b: { id?: string; service_id?: string | null; company_id?: string | null; pro?: { slug?: string | null } | null; company?: { slug?: string | null } | null }): string | null {
-  const rest: Record<string, string> = { ...(b.service_id ? { svc: b.service_id } : {}), ...(b.id ? { from: b.id } : {}) };
+export function bookAgainHref(b: { id?: string; service_id?: string | null; own_job?: string | null; company_id?: string | null; pro?: { slug?: string | null } | null; company?: { slug?: string | null } | null }): string | null {
+  const rest: Record<string, string> = { ...(b.service_id ? { svc: b.service_id } : b.own_job && !b.company_id ? { own: b.own_job } : {}), ...(b.id ? { from: b.id } : {}) };
   if (b.company_id) return b.company?.slug ? `/book?${new URLSearchParams({ company: b.company.slug, ...rest })}` : null;
   return b.pro?.slug ? `/book?${new URLSearchParams({ pro: b.pro.slug, ...rest })}` : null;
 }

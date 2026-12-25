@@ -115,6 +115,7 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
     if (!opened.current) base.current = snap(f);
     opened.current = true;
     if (done) {
+      setRestored(false); // saved: “Nothing is saved on the site until you press Save” is over
       run.current++; busy.current = false; late.current = {}; // a draft still being put back stops here
       const s = sent.current; sent.current = null;
       if (!s) { base.current = snap(f); clearDraft(key); }

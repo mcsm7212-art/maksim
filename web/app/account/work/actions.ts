@@ -6,11 +6,15 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { pacificDayPlus, pacificToday } from '@/lib/time';
 import { EXT_SITES } from '@/lib/ext-sites';
+import { getT } from '@/lib/i18n';
 import { parseMoney } from '@/lib/money';
+import { wasOf } from '@/lib/profile-known';
 import { DEAL_WHY, dealError, reviewDeal } from '@/lib/text-rules';
+import { HOURS_WRONG, mergeWeek, NO_DAY, saveWeek, weekFromRows, weekOf } from '@/lib/week-hours';
 
 type S = { error?: string; ok?: string } | undefined;
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
+const AGAIN = 'Could not save. Check the connection and try again.';
 const FEE_RANGE = 'Visit fee: type a sum from 0 to 1,000 dollars, for example 95, or leave it empty.';
 async function pro() {
   const me = await getMe(); if (!me) redirect('/login?next=/account/work');
@@ -29,28 +33,24 @@ export async function setAccepting(_p: S, f: FormData): Promise<S> {
   // the end of a pause is the day the pro takes jobs again: after today (a pause "until today" did nothing), within a year
   if (!take && until && (until <= pacificToday() || until > pacificDayPlus(366))) return { error: 'Pick a day after today and within a year: on that day you take jobs again.' };
   const { error } = await sb.rpc('set_accepting', { take, until: !take && until ? until : null });
-  if (error) return { error: /pause end date/.test(error.message) ? 'Pick a day after today and within a year: on that day you take jobs again.' : 'Could not save. Check the connection and try again.' };
+  if (error) return { error: /pause end date/.test(error.message) ? 'Pick a day after today and within a year: on that day you take jobs again.' : AGAIN };
+  if (!take) { await sb.rpc('set_online_spot', { hours: 0 }); revalidatePath('/online'); } // "Online now" is for pros who take jobs
   refreshPro(me.pro!.slug);
   return { ok: 'ok' };
 }
 
-/** Working days with their own hours. */
+/** Working days with their own hours. Only the days changed on this page are written (lib/week-hours). */
 export async function saveSchedule(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const { me, sb } = await pro();
-  const rows: { pro_id: string; weekday: number; start_time: string; end_time: string }[] = [];
-  for (let d = 0; d < 7; d++) {
-    if (!f.get(`on_${d}`)) continue;
-    const a = String(f.get(`start_${d}`) ?? ''), b = String(f.get(`end_${d}`) ?? '');
-    if (!/^\d{2}:\d{2}$/.test(a) || !/^\d{2}:\d{2}$/.test(b) || b <= a) return { error: 'Check the hours: the end must be after the start.' };
-    rows.push({ pro_id: me.id, weekday: d, start_time: a, end_time: b });
-  }
-  if (!rows.length) return { error: 'Choose at least one working day, or pause new jobs instead.' };
-  await sb.from('availability_rules').delete().eq('pro_id', me.id);
-  const { error } = await sb.from('availability_rules').insert(rows);
-  if (error) return { error: error.message };
+  const now = weekOf(f); if (!now) return { error: HOURS_WRONG };
+  const { data: rows, error } = await sb.from('availability_rules').select('weekday, start_time, end_time').eq('pro_id', me.id);
+  if (error) return { error: AGAIN };
+  const saved = weekFromRows(rows); const { week, newer } = mergeWeek(now, wasOf(f)?.week ?? saved, saved);
+  if (!Object.keys(now).length || !Object.keys(week).length) return { error: NO_DAY };
+  if (!(await saveWeek(sb, me.id, week))) return { error: AGAIN };
   refreshPro(me.pro!.slug);
-  return { ok: 'Schedule saved.' };
+  return { ok: newer ? 'Schedule saved. Days you changed meanwhile in another tab or on another device keep those newer hours: they are in the list now.' : 'Schedule saved.' };
 }
 
 /** Who may message me: all pros, only my colleagues, or nobody. */
@@ -73,16 +73,10 @@ export async function saveContact(_p: S, f: FormData): Promise<S> {
   const ok = phone.replace(/\D/g, '').length >= 10;
   if (phone && !ok) return { error: 'Enter a phone number with area code.' };
   const onlyClients = f.get('call_from') === 'clients';
-  let days: Record<string, { start: string; end: string }> | null = null;
-  if (f.get('call_sched') === 'own') {
-    days = {};
-    for (let d = 0; d < 7; d++) {
-      if (!f.get(`day_${d}`)) continue;
-      const start = String(f.get(`start_${d}`) ?? ''), end = String(f.get(`end_${d}`) ?? '');
-      if (!/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end) || end <= start) return { error: 'The end must be after the start' };
-      days[d] = { start, end };
-    }
-  }
+  // Own call hours need a day: a week without one said "no hours", and the "Call" button then stood on the page at any hour.
+  const days = f.get('call_sched') === 'own' ? weekOf(f) : null;
+  if (f.get('call_sched') === 'own' && !days) return { error: HOURS_WRONG };
+  if (days && !Object.keys(days).length) return { error: 'Choose at least one day when you take calls, or “Same as my work schedule”. If you do not want calls, choose “Only my clients” or leave the phone empty.' };
   const { error } = await sb.from('pros').update({ public_phone: ok && !onlyClients ? phone : null, call_hours: null, call_from: onlyClients ? 'clients' : 'all', call_days: days,
     call_pause: Boolean(f.get('call_pause')), hide_paused: Boolean(f.get('hide_paused')) }).eq('id', me.id);
   if (error) return { error: 'Could not save. Try again.' };
@@ -100,7 +94,8 @@ export async function saveExtLinks(_p: S, f: FormData): Promise<S> {
   for (const site of EXT_SITES) {
     const v = String(f.get(site.key) ?? '').trim().split('?')[0].slice(0, 400);
     if (!v) continue;
-    if (!site.re.test(v)) return { error: `This does not look like a ${site.name} profile link. Open your profile on ${site.name} and copy the address from the browser.` };
+    // said in the reader's language here: the form shows an error as one text, without places to fill
+    if (!site.re.test(v)) return { error: (await getT())('This does not look like a {site} profile link. Open your profile on {site} and copy the address from the browser.', { site: site.name }) };
     links[site.key] = v;
   }
   const { error } = await sb.from('pros').update({ ext_links: links }).eq('id', me.id);
@@ -135,10 +130,13 @@ export async function saveTerms(_p: S, f: FormData): Promise<S> {
 /** Ready replies for the chat (up to 10). */
 export async function addSnippet(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
-  const { sb } = await pro();
+  const { me, sb } = await pro();
   const body = String(f.get('body') ?? '').trim().slice(0, 300);
   if (body.length < 2) return { error: 'Write a few words.' };
   const deal = reviewDeal(body); if (deal) return { error: DEAL_WHY[deal] };
+  // The same words twice are two equal buttons over the message box, and both count toward the ten.
+  const { data: have } = await sb.from('pro_snippets').select('body').eq('pro_id', me.id);
+  if ((have ?? []).some((x) => x.body.trim().toLowerCase() === body.toLowerCase())) return { error: 'You have this reply already.' };
   const { error } = await sb.from('pro_snippets').insert({ body });
   if (error) return { error: dealError(error.message) ?? (error.message.includes('limit') ? 'You can keep up to 10 ready replies.' : error.message.includes('inappropriate') ? 'Please remove rude or offensive words. Clients see this text.' : 'Could not save. Try again.') };
   revalidatePath('/account/work');

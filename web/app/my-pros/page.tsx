@@ -1,18 +1,21 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import Figure from '@/components/Figure';
+import LicenseTag from '@/components/LicenseTag';
 import SaveButton from '@/components/SaveButton';
 import { inTurn } from '@/components/LineCard';
 import CopyLink from '@/components/CopyLink';
 import { shareList } from './actions';
+import { blockPerson } from '@/app/report/actions';
 import { getMe } from '@/lib/auth';
-import { serviceById, TRADES, type Trade } from '@/lib/catalog';
+import { serviceById, tradeLabel, type Trade } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import { mySaves } from '@/lib/social';
 import PeerPicks from '@/components/PeerPicks';
 import { similarPicks } from '@/lib/discovery';
-import { clientArea, listPros } from '@/lib/data';
+import { clientArea, listPros, takesJobs } from '@/lib/data';
+import { LICENSE_COLS, licenseOf, ownTrade, type LicenseInfo } from '@/lib/license-of';
 import { getLoc } from '@/lib/loc';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -21,9 +24,11 @@ import { bookAgainHref } from '@/lib/orders';
 
 export const generateMetadata = titled('My pros');
 /* eslint-disable @typescript-eslint/no-explicit-any */
-type Row = { id: string; slug: string; name: string; trade: Trade; photo: string | null; accent: string; area: string; status: 'saved' | 'hidden' | null;
+type Row = { id: string; slug: string; name: string; trade: Trade; customTrade: string | null; photo: string | null; accent: string; area: string; status: 'saved' | 'hidden' | null;
+  lic: LicenseInfo; unchecked: boolean; demo: boolean; /** takes new jobs now */ open: boolean; /** by me */ blocked: boolean;
   // the last finished job, and where "Book again" sends it: through the company office when a company did the job
-  lastJob?: { id: string; service: string | null; date: string; serviceId: string | null; tier: string; again: string | null } ; jobs: number };
+  lastJob?: { id: string; service: string | null; date: string; serviceId: string | null; tier: string; again: string | null; co: boolean }; jobs: number };
+const COLS = 'id, slug, status, is_demo, accepting, paused_until, display_name, trade, custom_trade, photo_url, accent, area, ' + LICENSE_COLS;
 
 export default async function MyPros() {
   const tr = await getT(); const lang = await getLang();
@@ -32,23 +37,28 @@ export default async function MyPros() {
   if (!me) redirect('/login?next=/my-pros');
   const sb = await supabaseServer();
   const saves = await mySaves();
-  const [{ data: bookings }, { data: savedPros }] = await Promise.all([
-    sb.from('bookings').select('id, status, created_at, starts_at, service_id, tier, company_id, company:companies(slug), pro:pros!bookings_pro_id_fkey(id, slug, display_name, trade, photo_url, accent, area, license_status, license_no, company:companies(status, license_no))').eq('client_id', me.id).not('pro_id', 'is', null).order('created_at', { ascending: false }).limit(200),
-    saves.size ? sb.from('pros').select('id, slug, display_name, trade, photo_url, accent, area, license_status, license_no, company:companies(status, license_no)').in('id', [...saves.keys()]) : Promise.resolve({ data: [] as any[] }),
+  const [{ data: bookings }, { data: savedPros }, { data: blocks }] = await Promise.all([
+    sb.from('bookings').select('id, status, created_at, starts_at, service_id, tier, company_id, company:companies(slug), pro:pros!bookings_pro_id_fkey(' + COLS + ')').eq('client_id', me.id).not('pro_id', 'is', null).order('created_at', { ascending: false }).limit(200),
+    saves.size ? sb.from('pros').select(COLS).in('id', [...saves.keys()]) : Promise.resolve({ data: [] as any[] }),
+    sb.from('user_blocks').select('blocked_id').eq('user_id', me.id),
   ]);
+  const blocked = new Set((blocks ?? []).map((b) => b.blocked_id as string));
   const rows = new Map<string, Row>();
-  const add = (p: any) => { if (p && !rows.has(p.id)) rows.set(p.id, { id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, photo: p.photo_url, accent: p.accent ?? '#B57A50', area: clientArea(p), status: saves.get(p.id) ?? null, jobs: 0 }); };
+  const add = (p: any) => { if (p && !rows.has(p.id)) rows.set(p.id, { id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: ownTrade(p.custom_trade, licenseOf(p).license), photo: p.photo_url, accent: p.accent ?? '#B57A50', area: clientArea(p), status: saves.get(p.id) ?? null,
+    lic: licenseOf(p), unchecked: p.status === 'pending' && !p.is_demo, demo: Boolean(p.is_demo), open: takesJobs(p), blocked: blocked.has(p.id), jobs: 0 }); };
   (savedPros ?? []).forEach(add);
   for (const b of (bookings ?? []) as any[]) {
     add(b.pro); const r = rows.get(b.pro?.id); if (!r) continue;
     if (b.status === 'done') r.jobs++;
     // "Last job" is the last finished one (a cancelled or open request is not a job done together)
     if (!r.lastJob && b.status === 'done') r.lastJob = { id: b.id, service: svcName(serviceById(b.service_id ?? ''), lang) || null, date: b.starts_at ?? b.created_at, serviceId: b.service_id, tier: b.tier,
-      again: bookAgainHref({ id: b.id, service_id: b.service_id, company_id: b.company_id, pro: { slug: b.pro?.slug }, company: b.company }) };
+      again: bookAgainHref({ id: b.id, service_id: b.service_id, company_id: b.company_id, pro: { slug: b.pro?.slug }, company: b.company }), co: Boolean(b.company_id) };
   }
   const shareToken = ((await sb.from('pro_lists').select('token').eq('user_id', me.id).maybeSingle()).data?.token as string | undefined) ?? null;
   const all = [...rows.values()];
   const saved = all.filter((r) => r.status === 'saved').sort((a, b) => a.trade.localeCompare(b.trade));
+  // a saved pro whose page is closed cannot be shown: the list says so instead of just getting shorter
+  const gone = [...saves].some(([id, s]) => s === 'saved' && !rows.has(id));
   const history = all.filter((r) => !r.status);
   const hidden = all.filter((r) => r.status === 'hidden');
   const simMap = await similarPicks(null, 8);
@@ -61,13 +71,19 @@ export default async function MyPros() {
       <span style={{ display: 'flex', gap: 12, alignItems: 'center', minWidth: 0 }}>
         <Link href={`/${r.slug}`} style={{ width: 56, height: 64, borderRadius: 12, overflow: 'hidden', flex: 'none', display: 'block' }}><Figure name={r.name} accent={r.accent} photo={r.photo} /></Link>
         <span style={{ minWidth: 0 }}><Link href={`/${r.slug}`}><b>{r.name}</b></Link><br />
-          <span className="mu sm">{tr(TRADES[r.trade]?.name ?? '')}{r.area ? ` · ${r.area}` : ''}{r.jobs ? ` · ${tr(r.jobs === 1 ? '{n} job together' : '{n} jobs together', { n: r.jobs })}` : ''}</span>
-          {r.lastJob && <><br /><span className="mu xs">{tr('Last job')}: {r.lastJob.service ?? tr('Estimate visit')} · {dateLabel(r.lastJob.date, lang)}</span></>}</span>
+          <span className="mu sm">{tr(tradeLabel(r))}{r.area ? ` · ${r.area}` : ''}{r.jobs ? ` · ${tr(r.jobs === 1 ? '{n} job together' : '{n} jobs together', { n: r.jobs })}` : ''}</span>
+          {r.lastJob && <><br /><span className="mu xs">{tr('Last job')}: {r.lastJob.service ?? tr('Estimate visit')} · {dateLabel(r.lastJob.date, lang)}</span></>}
+          {/* the same marks as on the pro's card in the search (California: the license line goes wherever a pro is shown) */}
+          <span className="pc-badges">{r.demo ? <span className="badge p">{tr('Demo profile')}</span> : <LicenseTag license={r.lic.license} state={r.lic.state} company={r.lic.company} tr={tr} className="lic-tag xs" />}
+            {r.unchecked && <span className="badge p">{tr('New · not checked yet')}</span>}{!r.demo && !r.open && <span className="badge n">{tr('Not taking jobs now')}</span>}
+            {r.blocked && <span className="badge e">🚫 {tr('You blocked this pro')}</span>}</span></span>
       </span>
       <span className="chips">
-        {/* a company's job is booked again through that company; when it is not shown any more, there is no button */}
-        {r.status !== 'hidden' && (r.lastJob ? r.lastJob.again && <Link className="btn sm" href={r.lastJob.again}>{tr('Book again')}</Link>
+        {/* a company's job is booked again through that company; when it is not shown any more, there is no button. Nor for a
+            pro who is paused or whom I blocked: the form would only refuse at its end */}
+        {r.status !== 'hidden' && !r.blocked && (r.open || r.lastJob?.co) && (r.lastJob ? r.lastJob.again && <Link className="btn sm" href={r.lastJob.again}>{tr('Book again')}</Link>
           : <Link className="btn sm" href={`/book?${new URLSearchParams({ pro: r.slug })}`}>{tr('Book')}</Link>)}
+        {r.blocked && <form action={blockPerson}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="on" value="0" /><input type="hidden" name="back" value="/my-pros" /><button className="btn ghost sm">{tr('Unblock')}</button></form>}
         <SaveButton proId={r.id} initial={r.status} count={0} compact />
       </span>
     </div>
@@ -77,10 +93,11 @@ export default async function MyPros() {
       <div className="eyebrow">{tr('Your address book of trusted pros')}</div><h1 className="pt">♥ {tr('My pros')}</h1>
       <h2 className="h3">{tr('Saved')} <span className="mu sm">({saved.length})</span></h2>
       <div className="list">{saved.map((r) => <Card key={r.id} r={r} />)}
-        {!saved.length && <div className="card empty">{tr('Tap ♡ Save on a pro’s page: they appear here first, their new work shows in your feed, and they come first in your search.')}</div>}</div>
+        {!saved.length && <div className="card empty">{tr('Press “♡ Save” on a pro’s page, and the pro appears here. Their new work shows in “Work & tips” under “My pros”, and in the search they have the mark “♥ My pro”.')}</div>}</div>
+      {gone && <p className="mu sm">{tr('Some pros you saved are not shown: their pages are closed now.')}</p>}
       {saved.length > 0 && <div className="card share-list" style={{ padding: 14, marginTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
         <b>🔗 {tr('Share this list with neighbors')}</b>
-        <span className="mu sm">{tr('By your link people see only the pros you saved. Your address, orders, prices and chats are never shown.')}</span>
+        <span className="mu sm">{tr('By your link people see your first name, the pros you saved and the mark “Hired” on those who finished a job for you. Your address, the jobs, prices and chats are never shown.')}</span>
         {shareToken ? <div className="chips" style={{ alignItems: 'center' }}>
           <code className="sm" style={{ wordBreak: 'break-all' }}>novafides.pro/my-pros/shared/{shareToken}</code>
           <CopyLink url={`/my-pros/shared/${shareToken}`} />

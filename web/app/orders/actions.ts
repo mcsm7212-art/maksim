@@ -5,12 +5,15 @@ import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { blockedSay } from '@/lib/things';
-import { ASKED_ALREADY, jobStepError, LINE_KINDS, officeAskError, orderSay, photoError, PROBLEM_KINDS, problemKinds, type ProblemKind, type QuoteLine } from '@/lib/orders';
+import { ASKED_ALREADY, jobStepError, lengthError, LINE_KINDS, officeAskError, orderSay, photoError, PROBLEM_KINDS, problemKinds, type ProblemKind, type QuoteLine } from '@/lib/orders';
 import { parseMoney } from '@/lib/money';
 import { safePath } from '@/lib/safe-path';
 import { pacificToday } from '@/lib/time';
 import { dealError } from '@/lib/text-rules';
 import { addressArea, NO_TOWN, withState } from '@/lib/address-area';
+import { lengthOk } from '@/lib/visit-length';
+import { stampText } from '@/lib/notes';
+import { getLang, getT } from '@/lib/i18n';
 
 type S = { error?: string; ok?: string } | undefined;
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
@@ -111,7 +114,7 @@ export async function sendQuote(_p: S, f: FormData): Promise<S> {
     if ((open ?? []).length) return (await alreadySent()) ?? { error: 'Choose whether this is a new version of the open quote or another job.' };
   }
   const { error } = await sb.rpc('send_quote', { conv, title, lines, includes: str(f, 'includes') || null, notes: str(f, 'notes') || null,
-    valid_until: validUntil, service, booking, dur: str(f, 'duration', 60) || null,
+    valid_until: validUntil, service, booking, dur: str(f, 'duration', 60) || null, hrs: Number(str(f, 'hrs', 4)) || null,
     // No open quote was seen: another job. A quote sent meanwhile from another tab stays open too (never replaced unasked).
     replace_id: !booking && /^[0-9a-f-]{36}$/i.test(rep) ? rep : null, separate: !booking && (rep === 'separate' || !rep), permit, submit_key: submitKey });
   if (error) return { error: quoteError(error.message) };
@@ -243,6 +246,16 @@ export async function reschedule(_p: S, f: FormData): Promise<S> {
   if (error) return { error: error.message.includes('license needed') ? 'This pro has no valid CSLB license for this job now ($1,000 or more, or a permit), so the visit cannot be scheduled. Write to the pro, or cancel the job.' : nice(error.message) };
   revalidatePath(`/orders/${id}`); revalidatePath('/orders'); revalidatePath('/account');
   return { ok: 'New time sent to the pro.' };
+}
+/** The pro or the office says how long the visit takes: the calendar keeps all of it (0104). */
+export async function setVisitHours(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`); const hrs = Number(str(f, 'hrs', 4));
+  if (!lengthOk(hrs)) return { error: 'Choose how long the visit takes.' };
+  const { error } = await sb.rpc('set_visit_hours', { b_id: id, hrs });
+  if (error) { const why = lengthError(error.message); return { error: why.at ? (await getT())(why.text, { time: stampText(why.at, await getLang()) }) : why.text }; }
+  revalidatePath(`/orders/${id}`); revalidatePath('/pro'); revalidatePath('/business'); revalidatePath('/business/board'); revalidatePath('/account/calendar');
+  return { ok: 'Saved. The calendar keeps this time.' };
 }
 /** The pro states the warranty on the work. */
 export async function setWarranty(_p: unknown, f: FormData): Promise<{ error?: string; ok?: string }> {

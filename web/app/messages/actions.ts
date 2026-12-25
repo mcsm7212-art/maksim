@@ -4,46 +4,59 @@ import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { signInAgain } from '@/lib/again';
 import { saveFirstName } from '@/lib/first-name';
+import { whyNot } from '@/lib/requests';
+import { SIGNED_OUT } from '@/lib/signed-out';
 import { blockedSay } from '@/lib/things';
 
 /** Why a chat with this person does not open: they take no messages from other pros, or one of the two blocked the other. */
 const closed = (m: string) => m.startsWith('colleague chat closed') || m.startsWith('neighbor chat closed') || m.includes('not accepting messages');
 
 /** Opens (or reuses) the chat between the signed-in person and a pro or a company office. Two pros have one chat, whoever
- *  opened it (database: open_pro_chat, 0093). */
+ *  opened it (database: open_pro_chat, 0093). When it cannot open, the page the person came from says why, in sight
+ *  (#chat-note): closed, blocked, own, gone, busy; a guest comes back from the sign-in to the same button. */
 export async function startChat(f: FormData) {
   const pro = String(f.get('pro') ?? ''), company = String(f.get('company') ?? '');
   const back = pro ? `/pro/${pro}` : `/company/${company}`;
   if (!isLive()) redirect(`${back}?chat=demo`);
   const me = await getMe();
-  if (!me) redirect(`/login?next=${encodeURIComponent(back)}`);
+  if (!me) redirect(signInAgain(back, pro ? 'message' : 'office'));
   const sb = await supabaseServer();
+  // "takes no messages from other pros" is for a colleague only; a client a pro blocked reads that they take none now
+  const no = (m?: string): never => redirect(`${back}?chat=${m?.includes('not accepting messages') ? 'blocked' : m ? whyNot(m) : 'gone'}#chat-note`);
   const target = pro
     ? (await sb.from('pros').select('id').eq('slug', pro).maybeSingle()).data
     : (await sb.from('companies').select('id').eq('slug', company).maybeSingle()).data;
-  if (!target) redirect(back);
-  if (target.id === me.id) redirect('/messages');
+  if (!target) return no();
+  if (target.id === me.id) return no('own chat');
   if (pro) {
     const { data: chat, error } = await sb.rpc('open_pro_chat', { p: target.id });
-    // "takes no messages from other pros" is for a colleague only; a client a pro blocked reads that the chat did not open
-    if (error || !chat) redirect(`${back}?chat=${error?.message.startsWith('colleague chat closed') ? 'closed' : 'error'}`);
+    if (error || !chat) return no(error?.message);
     redirect(`/messages/${chat}`);
   }
-  const { data: found } = await sb.from('conversations').select('id').eq('client_id', me.id).eq('company_id', target.id).is('pro_id', null).maybeSingle();
+  const mine = () => sb.from('conversations').select('id').eq('client_id', me.id).eq('company_id', target.id).is('pro_id', null).maybeSingle();
+  const { data: found } = await mine();
   if (found) redirect(`/messages/${found.id}`);
   const { data, error } = await sb.from('conversations').insert({ client_id: me.id, company_id: target.id }).select('id').single();
-  if (error) redirect(`${back}?chat=error`);
-  redirect(`/messages/${data.id}`);
+  const chat = data ?? (error?.code === '23505' ? (await mine()).data : null); // 23505: opened at the same moment in another tab
+  if (!chat) return no(error?.message);
+  redirect(`/messages/${chat.id}`);
 }
 
-export async function sendMessage(f: FormData) {
-  const me = await getMe(); if (!me) redirect('/login?next=/messages');
-  const id = String(f.get('id') ?? ''), body = String(f.get('body') ?? '').trim().slice(0, 4000);
+/** Nothing is cut and nothing is left out in silence: what does not fit comes back as a sentence, and the words stay in the box. */
+export async function sendMessage(f: FormData): Promise<{ error?: string }> {
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT };
+  const id = String(f.get('id') ?? ''), body = String(f.get('body') ?? '').replace(/\r\n?/g, '\n').trim(); // a form sends its line ends as two signs
   const { ownPhotoUrl, ownChatPhoto } = await import('@/lib/photos');
-  const photos = f.getAll('photo_url').map(String).filter((u) => ownChatPhoto(u, me.id) || ownPhotoUrl(u, me.id)).slice(0, 6);
+  const photos = f.getAll('photo_url').map(String).filter((u) => ownChatPhoto(u, me.id) || ownPhotoUrl(u, me.id));
   if (!body && !photos.length) return {};
+  if (body.length > 4000) return { error: 'Please make the text shorter: up to 4,000 letters.' };
+  if (photos.length > 6) return { error: 'Up to 6 photos in one message.' };
   const sb = await supabaseServer();
+  // Whom I blocked I do not write to either: they could not answer.
+  const { data: other } = await sb.rpc('chat_other', { cid: id, me: me.id });
+  if (other && (await sb.from('user_blocks').select('blocked_id').eq('user_id', me.id).eq('blocked_id', other).maybeSingle()).data) return { error: 'You blocked this person. Unblock them first: My account → Who can contact me.' };
   // A client without a name (sign-in asks none) gives it with the first message.
   const nameErr = await saveFirstName(sb, me, f); if (nameErr) return { error: nameErr };
   // Each photo is its own message; the text goes with the first one.
@@ -52,30 +65,23 @@ export async function sendMessage(f: FormData) {
   revalidatePath(`/messages/${id}`);
   const deal = (await import('@/lib/text-rules')).dealError(error?.message);
   if (deal) return { error: deal };
-  if (error) return { error: error.message.startsWith('colleague chat closed') ? 'This pro does not take messages from other pros right now.' : error.message.startsWith('neighbor chat closed') ? 'This neighbor is no longer available for chat.' : error.message.includes('not accepting messages') ? 'This person is not accepting messages right now.' : 'Could not send. Please try again.' };
+  if (error) return { error: error.message.startsWith('colleague chat closed') ? 'This pro does not take messages from other pros right now.' : error.message.startsWith('neighbor chat closed') ? 'This neighbor is no longer available for chat.' : error.message.startsWith('account closed') ? 'This client closed the account, so nobody would read it.' : error.message.includes('not accepting messages') ? 'This person is not accepting messages right now.' : 'Could not send. Please try again.' };
   return {};
 }
 
-/** Block or unblock the other person of a chat. They are not told; their messages just stop being accepted. */
-export async function blockUser(f: FormData) {
-  const me = await getMe(); if (!me) redirect('/login?next=/messages');
-  const conv = String(f.get('conv') ?? ''); const sb = await supabaseServer();
-  const { data: other } = await sb.rpc('chat_other', { cid: conv, me: me.id });
-  if (!other) return;
-  if (f.get('on') === '1') await sb.from('user_blocks').upsert({ user_id: me.id, blocked_id: other }, { onConflict: 'user_id,blocked_id', ignoreDuplicates: true });
-  else await sb.from('user_blocks').delete().eq('user_id', me.id).eq('blocked_id', other);
-  revalidatePath(`/messages/${conv}`);
-}
-/** Report the other person of a chat to the NovaFides admin. */
+/** Report the other person of a chat to the NovaFides admin: what happened, and the person's own words. The chat then says
+ *  what became of it (my_chat_report, 0103). */
 export async function reportUser(_p: { error?: string; ok?: string } | undefined, f: FormData): Promise<{ error?: string; ok?: string }> {
-  const me = await getMe(); if (!me) redirect('/login?next=/messages');
-  const conv = String(f.get('conv') ?? ''); const kind = String(f.get('kind') ?? '');
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT };
+  const conv = String(f.get('conv') ?? ''); const kind = String(f.get('kind') ?? ''), words = String(f.get('details') ?? '').trim();
   if (!['rude', 'spam', 'scam', 'unsafe', 'other'].includes(kind)) return { error: 'Choose what happened.' };
+  if (words.length < 5) return { error: 'Write in a few words what is wrong.' };
   const sb = await supabaseServer();
   const { data: other } = await sb.rpc('chat_other', { cid: conv, me: me.id });
   if (!other) return { error: 'Could not send. Please try again.' };
-  const { error } = await sb.from('user_reports').insert({ target_id: other, conversation_id: conv, kind, body: String(f.get('details') ?? '').trim().slice(0, 1000) });
-  if (error) return { error: 'Could not send the report. You may already have several open reports.' };
+  const { error } = await sb.from('user_reports').insert({ target_id: other, conversation_id: conv, kind, body: words.slice(0, 1000) });
+  if (error) return { error: error.message.includes('report limit') ? 'You have 5 open reports already. Wait until NovaFides answers one of them.' : 'Could not send. Please try again.' };
+  revalidatePath(`/messages/${conv}`);
   return { ok: 'Report sent. A NovaFides moderator will look at the chat and answer within 3 business days.' };
 }
 
@@ -129,9 +135,9 @@ export async function sendProTo(f: FormData) {
   const conv = await chatWith(sb, me.id, String(f.get('to') ?? ''));
   if (conv && typeof conv === 'object') redirect(`${back}?sent=closed#send`);
   if (!conv) redirect(`${back}?sent=pick#send`);
-  const { getT } = await import('@/lib/i18n'); const { SITE } = await import('@/lib/seo'); const tr = await getT();
+  const { SITE } = await import('@/lib/seo');
   const note = String(f.get('note') ?? '').trim().slice(0, 300);
-  const { error } = await sb.from('messages').insert({ conversation_id: conv, sender_id: me.id, body: `👍 ${note || tr('Take a look at this pro: {name}', { name: p.display_name })}\n${SITE}/${p.slug}` });
+  const { error } = await sb.from('messages').insert({ conversation_id: conv, sender_id: me.id, body: `👍 ${note || `Take a look at this pro: ${p.display_name}`}\n${SITE}/${p.slug}` }); // read in the reader's language (./words)
   if (error) redirect(`${back}?sent=${closed(error.message) ? 'closed' : 'error'}#send`);
   redirect(`/messages/${conv}`);
 }

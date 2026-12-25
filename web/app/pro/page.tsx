@@ -1,5 +1,8 @@
 import { redirect } from 'next/navigation';
+import { getMe } from '@/lib/auth';
+import { titled } from '@/lib/i18n';
 
-/** Notes and emails to a technician link to /pro ("You have a new job assigned.", "… gave your visit to another
- *  technician."): their jobs are on the orders page. */
-export default function ProHome() { redirect('/orders'); }
+export const generateMetadata = titled('Orders');
+/** Notes and emails to a pro link to /pro: a technician's "You have a new job assigned." is about their jobs (Orders), "Your
+ *  profile was not approved" about the reason and the way back (the card at the top of Today). */
+export default async function ProHome() { redirect((await getMe())?.pro?.status === 'suspended' ? '/account#check' : '/orders'); }

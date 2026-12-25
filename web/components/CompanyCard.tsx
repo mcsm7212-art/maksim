@@ -32,7 +32,7 @@ export default async function CompanyCard({ co, techs, rating, reviewCount, coun
         <span className="mu sm" style={{ display: 'block' }}>{tr(TRADES[co.trade].name)} · {techs > 0 ? svc ? nForm(techs, lang, FORMS.techsDo) : nForm(techs, lang, FORMS.techs) : tr('No technicians listed yet')}{co.city ? ` · ${co.city}` : ''}</span>
         <span className="pc-badges">
           {co.license && <span className="badge ok" title={`CSLB #${co.license}`}>CSLB #{co.license}</span>}
-          {showStars({ rating, reviewCount, counted }) ? <span className="badge cu">★ {rating!.toFixed(1)} · {reviewCount}</span> : <span className="badge n">{reviewCount > 0 ? tr(reviewCount > 1 ? '{n} reviews' : '{n} review', { n: reviewCount }) : tr('New')}</span>}
+          {showStars({ rating, reviewCount, counted }) ? <span className="badge cu">★ {rating!.toFixed(1)} · {reviewCount}</span> : <span className="badge n">{reviewCount > 0 ? nForm(reviewCount, lang, FORMS.reviewsN) : tr('New')}</span>}
           {saved && <span className="badge cu">♥ {tr('My pro')}</span>}
         </span>
         {open && techs > 0 && <span className={`pc-next xs${next ? '' : ' mu'}`}>📅 {lead ? tr(LEAD[lead], { what: [d == null ? '' : d < 1 ? tr('<1 mi') : nForm(d, lang, FORMS.miles), when.charAt(0).toLocaleLowerCase(lang) + when.slice(1)].filter(Boolean).join(' · ') }) : when}</span>}

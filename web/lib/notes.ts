@@ -1,6 +1,6 @@
 // Notifications are stored in English by the database; this shows them in the reader's language.
 import { SERVICES } from './catalog';
-import { nForm, svcName, type Forms, type Lang, type T } from './i18n-base';
+import { FORMS, nForm, svcName, type Forms, type Lang, type T } from './i18n-base';
 import { dayWords } from './time';
 
 // A visit time as the database writes it (public.pacific_stamp: Pacific wall clock "YYYY-MM-DD HH:MM"), shown in the
@@ -14,7 +14,16 @@ export function stampText(s: string, lang: Lang = 'en'): string {
     { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(d);
 }
 
+// A length the database writes (visit_hours_words, 0104): "1 hour", "4 hours", "3 days".
+const LEN = /^(\d+) (hour|day)s?$/;
+const L = '(\\d+ (?:hour|day)s?)';
+
 const PATTERNS: [RegExp, string][] = [
+  // How long a visit takes (0104).
+  [new RegExp(`^The job with (.+) takes ${L} by your quote, but your next visit starts at ${S}\\. Move one of the two visits\\.$`), 'The job with {a} takes {b} by your quote, but your next visit starts at {c}. Move one of the two visits.'],
+  [new RegExp(`^The job with (.+) takes ${L} by the quote of (.+), but their next visit starts at ${S}\\. Move one of the two visits\\.$`), 'The job with {a} takes {b} by the quote of {c}, but their next visit starts at {d}. Move one of the two visits.'],
+  [new RegExp(`^(.+): your visit on ${S} will take about ${L}\\.$`), '{a}: your visit on {b} will take about {c}.'],
+  [new RegExp(`^(.+): the visit with (.+) on ${S} will take about ${L}\\.$`), '{a}: the visit with {b} on {c} will take about {d}.'],
   // The big check (0102, 0103): who and when in every note; a stopped page and its visits, reports with their answer, photos of a
   // client's home, bills above the agreed price. They stand first: some of the older patterns below are broader.
   [/^New invoice (\S+) from (.+): \$([\d.,]+) — (.+)\. It is \$([\d.,]+) more than the agreed price\.$/, 'New invoice {a} from {b}: ${c} — {d}. It is ${e} more than the agreed price.'],
@@ -252,7 +261,8 @@ export function noteText(body: string, tr: T, lang: Lang = 'en'): string {
   const direct = tr(body);
   if (direct !== body) return direct;
   for (const [re, f] of COUNTS) { const m = body.match(re); if (m) return nForm(Number(m[1]), lang, f); }
-  const v = (x: string | undefined) => (x && STAMP.test(x) ? stampText(x, lang) : x && DAY.test(x) ? dayWords(x, lang) : x ?? '');
+  const long = (x: string) => { const m = x.match(LEN); return m ? nForm(Number(m[1]), lang, m[2] === 'day' ? FORMS.days : FORMS.hours) : x; };
+  const v = (x: string | undefined) => (x && STAMP.test(x) ? stampText(x, lang) : x && DAY.test(x) ? dayWords(x, lang) : long(x ?? ''));
   for (const [re, key] of PATTERNS) {
     const m = body.match(re);
     // a time that ends in a period ("2:00 p.m.") does not get a second one from the sentence

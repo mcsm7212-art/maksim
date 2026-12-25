@@ -20,7 +20,7 @@ const remember = (x: Pick) => {
 // The search the Filters panel was left open on, in this tab. Back from a profile, the panel opens again for that search,
 // so the list sits where the client left it (closed, every card would be higher by the panel's height).
 let openFor: string | null = null;
-const CHOICES = ['sort', 'f', 'lang', 'max', 'sf', 'today'];
+const CHOICES = ['sort', 'f', 'lang', 'max', 'sf', 'today', 'alert', 'again'];
 
 type Props = {
   sort: string; filters: string[]; langs: string[]; lang: string; max: string; hasPrice: boolean; few?: boolean; restored?: boolean;
@@ -64,7 +64,9 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
     const set = (k: string, v: string) => (v ? p.set(k, v) : p.delete(k));
     set('sort', next.sort === 'best' ? '' : next.sort); set('f', next.f.join(',')); set('lang', next.lang); set('max', next.max);
     // "today=1" (from Urgent or the home page) only turns Today on once; from here the filters say it, so Today can go off.
-    p.delete('today'); p.delete('edit'); p.set('sf', '1');
+    // The answer to a press of the alert button (alert, again) belongs to the page as it was then.
+    for (const k of ['today', 'edit', 'alert', 'again']) p.delete(k);
+    p.set('sf', '1');
     return p;
   };
   const go = (patch: Partial<Pick>) => {
@@ -113,7 +115,7 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
   // The choices that are on, each with its own way off (shown outside the panel, so nothing has to be opened first).
   const offs: { k: string; label: string; patch: Partial<Pick> }[] = [
     ...fs.map((k) => ({ k, label: t(FILTER_LABEL[k] ?? k), patch: { f: flip(k) } })),
-    ...(now.lang ? [{ k: 'lang', label: now.lang, patch: { lang: '' } }] : []),
+    ...(now.lang ? [{ k: 'lang', label: t(now.lang), patch: { lang: '' } }] : []),
     ...(now.max ? [{ k: 'max', label: `≤ $${Number(now.max).toLocaleString('en-US')}`, patch: { max: '' } }] : []),
   ];
   const clear = to({ f: kindOnly, lang: '', max: '' });
@@ -159,7 +161,7 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
         <summary ref={sumRef}>{t('Filters')}{count > 0 && <span className="cnt">{count}</span>}</summary>
         {FILTER_GROUPS.map(([g, items]) => row('f', g, <>{online && g === 'When' && onlineChip()}{items.map(([k, v]) => { const on = now.f.includes(k); return chip(k, t(v), on, on ? undefined : cnt[k], 'f', { f: flip(k) }); })}</>))}
         {/* Also with one language only, and always with the chosen one, so it can be turned off again. */}
-        {(langs.length > 0 || now.lang) && row('lang', 'Language', (now.lang && !langs.includes(now.lang) ? [...langs, now.lang] : langs).map((l) => { const on = now.lang === l; return chip(l, l, on, on ? undefined : lcnt[l], 'lang', { lang: on ? '' : l }); }))}
+        {(langs.length > 0 || now.lang) && row('lang', 'Language', (now.lang && !langs.includes(now.lang) ? [...langs, now.lang] : langs).map((l) => { const on = now.lang === l; return chip(l, t(l), on, on ? undefined : lcnt[l], 'lang', { lang: on ? '' : l }); }))}
         {hasPrice && row('max', 'Price up to', PRICE_CAPS.map((m) => { const on = now.max === m; return chip(m, `$${Number(m).toLocaleString('en-US')}`, on, on ? undefined : pcnt[m], 'max', { max: on ? '' : m }); }))}
       </details>
       {/* What is on, outside the panel: each choice off with one tap, or all of them at once. */}

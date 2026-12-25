@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import LineCard, { linesFor } from '@/components/LineCard';
 import { mayTake } from '@/components/ProCard';
 import { serviceById, SERVICES, TRADES, usd } from '@/lib/catalog';
+import { askJob, canAsk } from '@/lib/ask-who';
 import { listPros } from '@/lib/data';
 import { getLang } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
@@ -11,27 +12,34 @@ import { SITE } from '@/lib/seo';
 import { PRICE_FACTORS, TRADE_LICENSE_NOTE } from '@/lib/service-info';
 import { GAS_SERVICES } from '@/lib/danger';
 import GasAlert from '@/components/GasAlert';
+import { ownPros, ownSay } from '@/lib/own-pros';
+import { mySaves } from '@/lib/social';
 
 type Props = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: Props) {
-  const s = serviceById((await params).id);
-  if (!s) return { title: 'Service not found', robots: { index: false } };
+  const s = serviceById((await params).id), lang = await getLang(), tr = makeT(lang);
+  if (!s) return { title: tr('Service not found'), robots: { index: false } };
   return {
-    title: `${s.name} in the Bay Area: typical price ${usd(s.lo)}–${usd(s.hi)}`,
+    title: tr('{job} in the Bay Area: typical price {from}–{to}', { job: svcName(s, lang), from: usd(s.lo), to: usd(s.hi) }),
     description: `${s.name}: typical Bay Area total ${usd(s.lo)}–${usd(s.hi)}${s.permit ? ', permit usually required' : ''}. What changes the price, and pros who do this job. Compare pros and ask up to three; your request goes only to the ones you choose.`,
     alternates: { canonical: `${SITE}/services/${s.id}` },
   };
 }
 
-/** One service: typical Bay Area price, what changes it, license rules, and verified pros who do it. */
+/** One service: typical Bay Area price, what changes it, license rules, and the pros who do it. */
 export default async function ServicePage({ params }: Props) {
   const s = serviceById((await params).id); if (!s) notFound();
   const lang = await getLang(); const tr = makeT(lang);
-  const [people, loc] = await Promise.all([listPros({ serviceId: s.id }), getLoc()]);
+  const [people, loc, saves] = await Promise.all([listPros({ serviceId: s.id }), getLoc(), mySaves()]);
   // Only those who may take it (a job of $1,000+ or with a permit needs a CSLB license); the order and the lines (one per
-  // company) are those of the results page, whose first lines these are.
-  const lines = (await linesFor(people.filter((p) => mayTake(p, s.id)), loc.pt))({ svc: s.id }).slice(0, 6);
+  // company) are those of the results page, whose first lines these are. Pros this client hid are left out, as there.
+  const able = people.filter((p) => mayTake(p, s.id)), seen = able.filter((p) => saves.get(p.id) !== 'hidden');
+  const lines = (await linesFor(seen, loc.pt))({ svc: s.id }).slice(0, 6);
+  // After them those who do it by a trade or a job in their own words, as in the search.
+  const own = lines.length < 6 ? (await ownPros('', [s], s)).filter((x) => saves.get(x.p.id) !== 'hidden') : [], ownLines = own.length ? (await linesFor(own.map((x) => x.p), loc.pt))().slice(0, 6 - lines.length) : [];
+  // Nobody does it yet: "Describe your job" (/ask) is offered only when somebody of the trade would get it there.
+  const reaches = !lines.length && !ownLines.length && (await listPros({ trade: s.trade })).some((p) => canAsk(p, askJob(s.name, s.trade)) && saves.get(p.id) !== 'hidden');
   const related = SERVICES.filter((x) => x.group === s.group && x.trade === s.trade && x.id !== s.id).slice(0, 8);
   // The site publishes the page; the work is done by independent pros, so NovaFides is the publisher, not the provider.
   // Offers are listed only when real pros on the page take this job, priced from their own prices (never the usual Bay
@@ -52,11 +60,11 @@ export default async function ServicePage({ params }: Props) {
         <div className="chips">
           {s.permit && <span className="badge p">{tr('Permit usually required')}</span>}
           {s.emergency && <span className="badge urg">⚡ {tr('Same-day possible')}</span>}
-          {s.handymanOk && !s.permit && s.hi <= 1000 && <span className="badge n">{tr('A handyman can do it')}</span>}
+          {s.handymanOk && !s.permit && s.hi < 1000 && <span className="badge n">{tr('A handyman can do it')}</span>}
         </div>
         <div className="chips"><Link className="btn" href={`/search?svc=${s.id}`}>{tr('Find a pro')}</Link><Link className="btn ghost" href={`/questions?ask=1&trade=${s.trade}`}>{tr('Ask in Questions')}</Link></div>
       </div>
-      <p className="mu xs">{tr('Labor and standard parts. Your pro gives the exact price in a quote before the work starts.')}</p>
+      <p className="mu xs">{tr('Labor and standard parts. You agree on the price in a quote before work starts.')}</p>
 
       <h3>{tr('What changes the price')}</h3>
       <ul className="mu" style={{ lineHeight: 1.7 }}>{PRICE_FACTORS[s.trade].map((f) => <li key={f}>{tr(f)}</li>)}</ul>
@@ -65,9 +73,12 @@ export default async function ServicePage({ params }: Props) {
       <h3 style={{ marginTop: 24 }}>{tr('Pros who do this job')}</h3>
       <div className="list">
         {lines.map((l) => <LineCard key={l.key} line={l} serviceId={s.id} />)}
-        {!lines.length && <div className="card empty">{tr('No pros on the site take this job yet.')} <Link href={`/ask?trade=${s.trade}&q=${encodeURIComponent(s.name)}`}>{tr('Describe your job')}</Link></div>}
+        {ownLines.map((l) => <LineCard key={l.key} line={l} say={own.filter((x) => l.team.some((c) => c.p.id === x.p.id)).flatMap((x) => ownSay(x, Boolean(l.co))).slice(0, 1)} />)}
+        {!lines.length && !ownLines.length && <div className="card empty">{able.length ? <>{tr('No pros to show: you hid the ones who fit this search.')} <Link href="/my-pros">{tr('My pros')} →</Link></>
+          : <>{tr('No pros on the site take this job yet.')} 
+            <span className="chips" style={{ justifyContent: 'center', marginTop: 10 }}><Link className="chip" href={`/search?svc=${s.id}#alert`}>🔔 {tr('Tell me when a new pro joins here')}</Link>{reaches && <Link className="chip" href={`/ask?trade=${s.trade}&q=${encodeURIComponent(s.name)}`}>{tr('Describe your job')}</Link>}</span></>}</div>}
       </div>
-      {lines.length > 0 && <p><Link href={`/search?svc=${s.id}`}>{tr('See all pros for this job')} →</Link></p>}
+      {lines.length + ownLines.length > 0 && <p><Link href={`/search?svc=${s.id}`}>{tr('See all pros for this job')} →</Link></p>}
 
       {related.length > 0 && <><h3 style={{ marginTop: 24 }}>{tr('Related jobs')}</h3>
         <div className="chips">{related.map((r) => <Link key={r.id} className="chip" href={`/services/${r.id}`}>{svcName(r, lang)} · {usd(r.lo)}–{usd(r.hi)}</Link>)}</div></>}

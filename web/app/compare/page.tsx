@@ -2,9 +2,11 @@ import { JOBS_COUNTER_MIN, showStars } from '@/lib/levels';
 import Link from 'next/link';
 import Figure from '@/components/Figure';
 import CompareNav from '@/components/CompareNav';
+import { CompareGone } from '@/components/CompareToggle';
+import LicenseTag from '@/components/LicenseTag';
 import { startChat } from '@/app/messages/actions';
-import { atLeast, jobPrice, lowestJob, proPrice } from '@/components/ProCard';
-import { canTakeJob, priceUnit, serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
+import { atLeast, jobPrice, lowestOffer, proPrice } from '@/components/ProCard';
+import { canTakeJob, priceUnit, serviceById, usd, tradeLabel } from '@/lib/catalog';
 import { getPro, openSlots, resolveHandle } from '@/lib/data';
 import { showDemo } from '@/lib/demo-view';
 import { getLang } from '@/lib/i18n';
@@ -22,30 +24,36 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams; const lang = await getLang(); const tr = makeT(lang);
   // Old addresses of renamed pros still open (as their profile does); the same pro twice counts once.
   const asked = one(sp.p).split(',').map((s) => s.trim().toLowerCase()).filter((s) => /^[a-z0-9-]{2,80}$/.test(s)).slice(0, 6);
-  const slugs = [...new Set((await Promise.all(asked.map((s) => resolveHandle(s)))).filter((s): s is string => Boolean(s)))];
+  const now = await Promise.all(asked.map((s) => resolveHandle(s))); const slugs = [...new Set(now.filter((s): s is string => Boolean(s)))];
   // Demo profiles are compared only by people who opened the demo (as in search), never in a shared link to a client.
   const demoOk = await showDemo();
   // A paused pro who chose to be hidden while paused stays hidden here too (as in search), also in an old shared link.
   // Three pros that can be shown (a hidden one in an old link does not take a place).
-  const pros = (await Promise.all(slugs.map((s) => getPro(s)))).filter((p): p is Pro => Boolean(p) && (!p!.isDemo || demoOk) && (p!.accepting || !p!.hidePaused)).slice(0, 3);
+  const open = (await Promise.all(slugs.map((s) => getPro(s)))).filter((p): p is Pro => Boolean(p) && (!p!.isDemo || demoOk) && (p!.accepting || !p!.hidePaused)), pros = open.slice(0, 3);
+  // Picked, but not in the lists now (left, hidden, stopped): the page says so and takes them out of the picks of this browser.
+  const gone = asked.filter((_, i) => !now[i] || !open.some((p) => p.slug === now[i]));
   const svc = one(sp.svc) ? serviceById(one(sp.svc)) : undefined;
   const yes = (v: boolean, date?: string | null) => (v ? <span className="tchip">✓ {date ? new Date(date).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', year: 'numeric' }) : ''}</span> : <span className="mu">{tr('No')}</span>);
   // The job is one the pro offers and may take (a permit job or one over $1,000 needs a CSLB license, as in search).
   const does = (p: Pro) => !svc || p.services.some((x) => x.id === svc.id);
   // A smallest job of $1,000 or more without a license: every job needs one, so the pro takes none (as on the booking page).
-  const minBlocked = (p: Pro) => (p.minJob ?? 0) >= 1000 && !(p.trade !== 'handyman' && Boolean(p.license));
+  const big = (p: Pro) => p.trade !== 'handyman' && Boolean(p.license); const minBlocked = (p: Pro) => (p.minJob ?? 0) >= 1000 && !big(p);
   const offers = (p: Pro) => (svc ? does(p) && canTakeJob(p, svc, jobPrice(p, svc.id)) : !minBlocked(p));
-  // Only prices the pros set themselves (the card says the same); a pro without one: "Price on request".
-  const priceInfo = (p: Pro): number | null => (svc ? (offers(p) ? proPrice(p, svc.id) : null) : lowestJob(p)?.price ?? null);
-  // What that price is for: an hour or one piece; without a job, the job it belongs to.
-  const perOf = (p: Pro) => { const u = priceUnit(svc ?? serviceById(lowestJob(p)?.id ?? '')); return u ? ` ${tr(u)}` : ''; };
+  // Only prices the pros set themselves, by the rule of their card and page: the price of the job, else the lowest one of
+  // all their jobs, own ones too, with its name; never under their smallest job (`set`: as they set it), and a price per
+  // hour or per piece stays one. A pro without a price: "Price on request".
+  type Shown = { price: number; set: number; per: string | null; name: string | null; own: boolean };
+  const priceInfo = (p: Pro): Shown | null => {
+    if (!svc) { const o = lowestOffer(p, lang); return o && { price: o.price, set: o.set, per: o.per, name: o.name, own: o.own != null }; }
+    const set = offers(p) ? proPrice(p, svc.id) : null; return set == null ? null : { price: atLeast(p, set, svc.id)!, set, per: priceUnit(svc), name: null, own: false };
+  };
   // Who leads on what (audit p7). A mark only where the pros differ, so a tie gives nobody a star. Only pros who can
   // take the job lead on anything (a pro who does not do it, or may not take it, never wins "Free soonest" or "Best
   // rated" for it), and the price compared is what the client would really pay: a $150 price from a pro whose smallest
   // job is $500 is $500.
   // A paused pro leads on nothing (they take no job now).
   const can = (p: Pro) => !p.isDemo && p.accepting && offers(p);
-  const priceOf = (p: Pro) => (svc ? atLeast(p, priceInfo(p), svc.id) : null); // without a job the lowest prices are of different jobs: nobody leads
+  const priceOf = (p: Pro) => (svc ? priceInfo(p)?.price ?? null : null); // without a job the lowest prices are of different jobs: nobody leads
   const slotOf = (p: Pro) => (p.isDemo ? null : openSlots(p, 7)[0] ?? null);
   // alone: the only pro with a value still leads (the only one with free time this week is the soonest).
   const lead = (val: (p: Pro) => number | null, low: boolean, alone = false) => {
@@ -96,6 +104,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
     const out: string[] = [];
     if (!p.accepting) out.push(tr('Not taking new jobs now'));
     if (!offers(p)) out.push(cant(p));
+    if (!big(p)) out.push(tr('Jobs under $1,000'));
     if (p.availability.length && lastHour(p) < latest) out.push(tr('Visits until {t}', { t: clock(lastHour(p)) }));
     if (p.availability.length && anyWeekend && !days(p).some((d) => d === 0 || d === 6)) out.push(tr('No weekends'));
     if (anyUrgent && !p.urgent) out.push(tr('No urgent visits right now'));
@@ -109,14 +118,14 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   const rows: [string, (p: Pro) => React.ReactNode][] = [
     [tr('Trade'), (p) => <>{tr(tradeLabel(p))}<br /><span className="mu xs">{p.company ? p.company.name : p.inCompany ? tr('Technician at a company') : p.businessName ?? tr('Independent')}{p.area ? ` · ${p.area}` : ''}</span>{p.unchecked && <><br /><span className="badge p">{tr('New · not checked yet')}</span></>}</>],
     [tr('Rating'), (p) => (showStars(p) ? <>★ {p.rating!.toFixed(1)} <span className="mu xs">· {tr(p.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: p.reviewCount })}</span>{star(win.rating === p.id)}</> : <span className="mu">{p.reviewCount > 0 ? tr(p.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: p.reviewCount }) : tr('No reviews yet')}</span>)],
-    [svc ? svcName(svc, lang) : tr('Price'), (p) => { const v = priceInfo(p); if (!offers(p)) return <span className="cmp-no">{cant(p)}</span>; return v != null ? <><b className="num">{svc ? '' : `${tr('from')} `}{usd(v)}</b>{perOf(p)}{!svc && <span className="mu xs"> · {svcName(serviceById(lowestJob(p)!.id), lang)}</span>}{p.minJob != null && p.minJob > v && <><br /><span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(p.minJob) })}</span></>}{star(win.price === p.id)}</> : <span className="mu">{tr('Price on request')}</span>; }],
+    [svc ? svcName(svc, lang) : tr('Price'), (p) => { const v = priceInfo(p); if (!offers(p)) return <span className="cmp-no">{cant(p)}</span>;
+      return <>{v ? <><b className="num">{svc ? '' : `${tr('from')} `}{usd(v.price)}</b>{v.per && ` ${tr(v.per)}`}{v.name && <span className="mu xs"> · {v.own ? <span lang="en">{v.name}</span> : v.name}</span>}</> : <span className="mu">{tr('Price on request')}</span>}
+        {p.minJob != null && p.minJob > (v?.set ?? 0) && <><br /><span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(p.minJob) })}</span></>}{star(win.price === p.id)}</>; }],
     [tr('Visit fee'), (p) => (p.tripFee == null ? ask(p) : p.tripFee > 0 ? <>{usd(p.tripFee)}<br /><span className="mu xs">{tr('goes toward the job if you hire')}</span></> : <>{tr('No visit fee.')}</>)],
-    [tr('Urgent visit'), (p) => (p.urgent ? (p.urgentFee ? `+${usd(p.urgentFee)}` : tr('No extra fee')) : <span className="mu xs">{tr('No urgent calls')}</span>)],
-    // The license the pro works under, as on the card and in the "License checked" filter: a technician's comes from
-    // the checked company.
-    [tr('CSLB license'), (p) => (p.licenseFrom === 'company' ? <span className="tchip">✓ {tr('company license')}</span>
-      : p.verified.license ? yes(true, p.checkedAt.license)
-      : !TRADES[p.trade].license ? <span className="mu xs">{tr('Not required for small jobs')}</span> : yes(false))],
+    [tr('Urgent visit'), (p) => (p.urgent ? (p.urgentFee ? `+${usd(p.urgentFee)}` : tr('No extra fee')) : <span className="mu xs">{tr('No urgent visits right now')}</span>)],
+    // The license the pro works under, in the words of the card and with the number: a technician's comes from the checked
+    // company. Without one the cell says why, and that only small jobs may be taken.
+    [tr('CSLB license'), (p) => <><LicenseTag license={p.license} state={p.licenseState} tr={tr} company={p.licenseFrom === 'company'} className="cmp-lic" />{p.licenseFrom === 'own' && p.verified.license && p.checkedAt.license && <> {yes(true, p.checkedAt.license)}</>}</>],
     [tr('ID checked'), (p) => yes(p.verified.id, p.checkedAt.id)],
     // Insurance is named by its kind (California), with the month it was seen; without a kind recorded, none is claimed.
     [tr('Insurance'), (p) => (p.verified.insured && p.insuranceKind ? <span className="tchip">✓ {tr(INSURANCE[p.insuranceKind].chip)}{p.checkedAt.insured ? ` · ${new Date(p.checkedAt.insured).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', year: 'numeric' })}` : ''}</span> : yes(false))],
@@ -127,13 +136,14 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
     // A count that can be opened (audit p7): the jobs behind the number.
     [tr('Jobs on NovaFides'), (p) => { const n = svc ? (p.services.find((x) => x.id === svc.id)?.jobs ?? 0) : p.jobs; if (p.jobs < JOBS_COUNTER_MIN) return <span className="mu xs">{tr('Fewer than {n}', { n: JOBS_COUNTER_MIN })}</span>; if (n < 1) return <span className="mu xs">{tr('None yet')}</span>; return !p.isDemo ? <Link href={`/pro/${p.slug}/jobs`}>{n} →</Link> : n; }],
     [tr('Experience'), (p) => (p.years ? nForm(p.years, lang, FORMS.yrs) : <span className="mu xs">{tr('Not given')}</span>)],
-    [tr('Languages'), (p) => p.languages.join(', ') || <span className="mu xs">{tr('Not given')}</span>],
+    [tr('Languages'), (p) => p.languages.map((l) => tr(l)).join(', ') || <span className="mu xs">{tr('Not given')}</span>],
     [tr('Work photos'), (p) => p.photos.length],
   ];
   return (
     <section className="sec pad"><div className="in">
       <div className="eyebrow">{tr('Side by side')}</div><h1 className="pt">{tr('Compare pros')}{svc ? `: ${svcName(svc, lang)}` : ''}</h1>
-      {pros.length < 2 ? <div className="card empty">{tr('Pick 2 or 3 pros in the search with “Compare”.')} <Link href="/search">{tr('Find a pro')}</Link></div> :
+      {gone.length > 0 && <CompareGone slugs={gone} />}
+      {pros.length < 2 ? <div className="card empty">{pros[0] ? tr('Pick one more pro to compare with {name}.', { name: pros[0].name }) : tr('Pick 2 or 3 pros in the search with “Compare”.')} <Link href={pros[0] ? `/search?${new URLSearchParams({ ...(svc ? { svc: svc.id } : { trade: pros[0].trade }), new: '1' })}` : '/search'}>{tr('Find a pro')}</Link></div> :
       <>
       {common.length > 0 && <div className="chips cmp-svc" role="group" aria-label={tr('Compare the price for one job')}>
         <span className="mu xs">{tr('Compare the price for one job')}:</span>

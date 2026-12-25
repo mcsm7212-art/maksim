@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import GasLine from '@/components/GasLine';
 import House from '@/components/house/House';
 import Icon from '@/components/Icon';
 import SearchBox from '@/components/SearchBox';
@@ -17,10 +18,10 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { unread } from '@/lib/unread';
 import { visionEnabled } from '@/lib/vision';
 
-/** Whom to look for, in one short word (en, es, ru): it has to fit a quarter of a phone screen. \u00AD: where a long word may break. */
+/** Whom to look for, in one short word (en, es, ru): it has to fit a quarter of a phone screen whole, never broken inside. */
 const TILE: Partial<Record<Trade, [string, string, string]>> = {
-  plumbing: ['Plumbers', 'Plomeros', 'Сантехники'], electrical: ['Electri\u00ADcians', 'Electri\u00ADcistas', 'Электрики'],
-  handyman: ['Handymen', 'Handyman', 'Мастера на\u00A0все руки'], construction: ['Construc\u00ADtion', 'Construc\u00ADción', 'Строители'],
+  plumbing: ['Plumbers', 'Plomeros', 'Сантехники'], electrical: ['Electricians', 'Electricistas', 'Электрики'],
+  handyman: ['Handymen', 'Handyman', 'Мастера на\u00A0все руки'], construction: ['Construction', 'Construcción', 'Строители'],
 };
 
 /** The companies and pros of the client's finished jobs, newest first: one tap opens a new request to them (a company job goes to its office). */
@@ -80,8 +81,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         find: t('Find a pro'), looking: t('Looking for pros…'), done: t('Done'), mainValve: t('It does not hold or does not turn: the main valve'), not: t('Not in the picture?'),
       }} />
 
-      {/* Gas, the way PG&E says it: leave, then call from outside. Both numbers dial with one tap. */}
-      <div className="pad"><p className="in urg-gas"><b>⚠ {t('Smell gas? Leave the house first.')}</b> <span>{t('From outside call')} <a href="tel:911">911</a>, {t('then PG&E')} <a href="tel:+18007435000">1&#8209;800&#8209;743&#8209;5000</a>.</span></p></div>
+      <div className="pad"><GasLine t={t} /></div>
 
       <section className="sec pad"><div className="in">
         <h2>{t('Three simple steps')}</h2>
@@ -98,7 +98,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         <ul className="card why3">
           <li><Icon name="pin" size={20} /><span>{t('Only the pros you pick see your request. They do not pay us for your contact.')}</span></li>
           <li><Icon name="shield" size={20} /><span>{t('Places in the list are never sold.')}</span></li>
-          <li><Icon name="spark" size={20} /><span>{t('Reviews come only after a finished job. We do not remove one for being negative.')}</span></li>
+          <li><Icon name="spark" size={20} /><span>{t('Only reviews of finished jobs booked here count in the stars. We do not remove one for being negative.')}</span></li>
         </ul>
       </div></section>
     </div>

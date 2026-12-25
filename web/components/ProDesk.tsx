@@ -1,22 +1,30 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
 import ActionForm from './ActionForm';
+import AskCheck from './AskCheck';
+import { getMe } from '@/lib/auth';
+import { refusalOf } from '@/lib/refusal';
 import { setAccepting } from '@/app/account/work/actions';
 import { setOnline } from '@/app/account/actions';
 import GoOnline, { OnlineTracker } from './GoOnline';
 import { supabaseServer } from '@/lib/supabase/server';
 import { inlineSlot, pacificDayPlus, pacificToday, shortDay } from '@/lib/time';
-import { FORMS, nForm, type T } from '@/lib/i18n-core';
+import { getLang } from '@/lib/i18n';
+import { FORMS, nForm, nWord, type T } from '@/lib/i18n-core';
 import { showStars, STARS_MIN } from '@/lib/levels';
 
 /* eslint-disable @next/next/no-img-element */
 const Di = ({ n, size = 44 }: { n: string; size?: number }) => <img className="di" src={`/icons/desk/${n}.webp`} alt="" width={size} height={Math.round(size * 0.69)} loading="lazy" />;
-const CALLBACK = '📞 Call-back request';
 
 /**
  * Taking jobs or not, and "Online now": the first row of Today, under its heading. What clients see is said in words.
+ * A pro whose page NovaFides did not approve or stopped sees the reason and the way back instead: there is nothing to turn on.
  */
-export function DeskTop({ row, tr, lang, rep }: { row: any; tr: T; lang: 'en' | 'es' | 'ru'; rep?: { rating: number | null; reviews: number; counted?: number; reply: number | null } }) {
+export async function DeskTop({ row, tr, lang, rep }: { row: any; tr: T; lang: 'en' | 'es' | 'ru'; rep?: { rating: number | null; reviews: number; counted?: number; reply: number | null } }) {
+  const me = row?.status === 'suspended' ? await getMe() : null;
+  if (me) return await refusalOf('pro', me.id)
+    ? <div style={{ marginBottom: 12 }}><AskCheck kind="pro" id={me.id} tr={tr} lang={lang} number={row.license_no} noNumber={Boolean(row.company_id) || row.trade === 'handyman'} /></div>
+    : <section className="card formcard refusal" id="check" style={{ marginBottom: 12 }}><h2 className="h4">{tr('Clients do not see your page now')}</h2><p className="mu sm" style={{ margin: 0 }}>{tr('New visits are closed until your page is approved. Write to support@novafides.pro: we say what to correct.')}</p></section>;
   const today = pacificToday();
   const accepting = row?.accepting !== false || (row?.paused_until && row.paused_until <= today);
   const online = row?.online_until && new Date(row.online_until) > new Date();
@@ -27,11 +35,9 @@ export function DeskTop({ row, tr, lang, rep }: { row: any; tr: T; lang: 'en' | 
       <div className={`card desk-top ${accepting ? 'on' : 'off'}`}>
         <div className="desk-acc"><Di n="accepting" size={48} />
           <span className="desk-acc-t"><b className="desk-state">{accepting ? `● ${tr('I take new jobs')}` : `⏸ ${tr('I do not take new jobs')}`}</b>
-          <span className="mu xs">{row?.status === 'suspended'
-            // A profile that was not approved is hidden whether or not the pro takes jobs: say that instead of what clients would see.
+          <span className="mu xs">{
             // A new profile is shown right away with a "New · not checked yet" label until the NovaFides check.
-            ? tr('Your page is hidden from clients: it was not approved. Our message about it is in Notifications.')
-            : accepting ? tr(row?.status === 'pending' ? 'Clients can book you and write to you. Your page shows “New · not checked yet” until our check.' : 'Clients can book you and write to you.')
+            accepting ? tr(row?.status === 'pending' ? 'Clients can book you and write to you. Your page shows “New · not checked yet” until our check.' : 'Clients can book you and write to you.')
             : `${row?.paused_until ? tr('Back on {date}.', { date: shortDay(row.paused_until, lang) }) : tr('Until you turn it back on.')} ${tr(PAUSE)}`}</span>
           {/* what clients see about the pro, in one line, with how it is counted one tap away */}
           {rep && (rep.reviews > 0 || rep.reply != null) && <span className="desk-rep xs">
@@ -48,7 +54,7 @@ export function DeskTop({ row, tr, lang, rep }: { row: any; tr: T; lang: 'en' | 
             ? <details className="pause-pick">
                 <summary className="btn ghost sm">⏸ {tr('Stop taking jobs')}</summary>
                 <ActionForm action={setAccepting} className="pause-form"><input type="hidden" name="take" value="0" />
-                  <span className="sm pause-q">{tr('How long?')}</span>
+                  <span className="sm pause-q">{tr('How long?')}{online && <span className="mu xs"> · {tr('With a pause you also go offline.')}</span>}</span>
                   <button className="btn ghost sm" name="until" value={pacificDayPlus(1)}>{tr('until tomorrow')}</button>
                   <button className="btn ghost sm" name="until" value={pacificDayPlus(3)}>{tr('for 3 days')}</button>
                   <button className="btn ghost sm" name="until" value={pacificDayPlus(7)}>{tr('for a week')}</button>
@@ -64,7 +70,7 @@ export function DeskTop({ row, tr, lang, rep }: { row: any; tr: T; lang: 'en' | 
                 {/* who sees the place: clients an approximate area (GoOnline rounds it), the office the miles to its visits */}
                 <span className="mu xs" style={{ display: 'block', flexBasis: '100%' }}>{tr(row?.company_id ? 'Clients see only your area, never your exact position. Your office sees about how far you are from your visits.' : 'Clients see only your area, never your exact position.')}</span>
                 <ActionForm action={setOnline}><input type="hidden" name="hours" value={0} /><button className="btn ghost sm">{tr('Go offline')}</button></ActionForm></div>
-            : <GoOnline city={row?.online_area ?? row?.area ?? ''} radius={Number(row?.service_radius_mi ?? 10)} />}
+            : <GoOnline city={row?.online_area ?? row?.area ?? ''} radius={Number(row?.service_radius_mi ?? 10)} paused={!accepting} />}
           {online && row?.online_live && <OnlineTracker />}
         </div>
       </div>
@@ -72,55 +78,36 @@ export function DeskTop({ row, tr, lang, rep }: { row: any; tr: T; lang: 'en' | 
   );
 }
 
-/** The last 30 days in numbers, low on the page (a now-card it is not). */
+/** The last 30 days in numbers, low on the page (a now-card it is not). Booked: visits that were confirmed; a request nobody
+ *  confirmed is not a booked job. */
 export async function DeskStats({ tr }: { tr: T }) {
-  const { data: st } = await (await supabaseServer()).rpc('pro_stats');
-  const stats = (st ?? null) as { views: number; chats: number; jobs: number; done: number } | null;
-  if (!stats) return null;
-  return <div className="desk-row desk-stats sm card" title={tr('Last 30 days')}><span className="mu">{tr('Last 30 days')}:</span><span><b>{stats.views}</b> {tr('page views')}</span><span><b>{stats.chats}</b> {tr('new chats')}</span><span><b>{stats.jobs}</b> {tr('jobs booked')}</span><span><b>{stats.done}</b> {tr('jobs done')}</span></div>;
+  const [me, lang] = await Promise.all([getMe(), getLang()]); if (!me) return null;
+  const sb = await supabaseServer();
+  const [{ data: st }, { count: booked }] = await Promise.all([sb.rpc('pro_stats'),
+    sb.from('bookings').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).in('status', ['confirmed', 'on_the_way', 'in_progress', 'done']).gt('created_at', new Date(Date.now() - 30 * 864e5).toISOString())]);
+  const x = (st ?? null) as { views: number; chats: number; done: number } | null;
+  if (!x) return null;
+  return <p className="card desk-stats sm"><span className="mu">{tr('Last 30 days')}:</span> {([[x.views, FORMS.pageViews], [x.chats, FORMS.newChats], [booked ?? 0, FORMS.jobsBooked], [x.done, FORMS.jobsDone]] as const)
+    .map(([n, form], i) => <span key={i}><b>{n}</b> {nWord(n, lang, form)}</span>)}</p>;
 }
 
 /**
- * The rest of a pro's Today, under "Do now": call-back requests (a card once there is one), then `after` (the
- * notifications), then one row of links to what the bottom bar does not have (reviews, clients, pro friends, how clients
- * reach the pro, the page as clients see it, settings). Clients waiting for a reply are lines of "Do now"; all chats are
- * on the Messages tab.
+ * The rest of a pro's Today, under "Do now": `after` (the notifications and the cards of the page), then one row of links to
+ * what the bottom bar does not have (reviews, clients, pro friends, how clients reach the pro, the page as clients see it,
+ * settings). Clients who wait, call-back requests too, are lines of "Waiting for you"; all chats are on the Messages tab.
  */
 export default async function ProDesk({ me, row, tr, after }: { me: { id: string; pro: { slug: string } }; row: any; tr: T; after?: React.ReactNode }) {
   const sb = await supabaseServer();
-  const { data: convs } = await sb.from('conversations').select('id, client_id, between_pros, client_name, client:profiles!conversations_client_id_fkey(full_name)')
-    .eq('pro_id', me.id).is('peer_id', null).order('last_message_at', { ascending: false, nullsFirst: false }).limit(30);
-  // Unread chats: notifications about a chat that were not opened yet.
-  const { data: un } = await sb.from('notifications').select('link').eq('user_id', me.id).is('read_at', null).like('link', '/messages/%').limit(200);
-  const unread = new Set((un ?? []).map((n: any) => String(n.link).slice(10)));
-  // Chats of two pros are friend chats: they are not client chats (nor call-backs). A pro who asked for work is a client.
-  const clientIds = new Set((convs ?? []).filter((c: any) => !c.between_pros).map((c: any) => c.id as string));
-  // New from friends: unread chats that are not client chats, friend requests and accepted ones.
-  const { data: addedMe } = await sb.from('notifications').select('id').eq('user_id', me.id).is('read_at', null).like('link', '/friends?tab=friends%').limit(20);
-  const friendNews = [...unread].filter((k) => !clientIds.has(k)).length + (addedMe ?? []).length;
-  // The latest call-back requests from clients (the form sends them as a chat message).
-  const { data: cb } = clientIds.size ? await sb.from('messages').select('conversation_id, body, sender_id, created_at').in('conversation_id', [...clientIds])
-    .neq('sender_id', me.id).like('body', `${CALLBACK}%`).order('created_at', { ascending: false }).limit(4) : { data: [] as any[] };
-  const calls = cb ?? [];
-  const newCalls = calls.some((m: any) => unread.has(m.conversation_id));
-  const field = (body: string, k: string) => body.split('\n').find((l) => l.startsWith(k + ':'))?.slice(k.length + 1).trim() ?? '';
-  const nameOf = (c: any) => c?.client?.full_name || c?.client_name || tr('Client');
+  // New from friends: chats of two pros with a notification not opened yet, friend requests and accepted ones.
+  const [{ data: un }, { data: addedMe }] = await Promise.all([
+    sb.from('notifications').select('link').eq('user_id', me.id).is('read_at', null).like('link', '/messages/%').limit(200),
+    sb.from('notifications').select('id').eq('user_id', me.id).is('read_at', null).like('link', '/friends?tab=friends%').limit(20)]);
+  const ids = [...new Set((un ?? []).map((n: any) => String(n.link).slice(10)).filter((x) => /^[0-9a-f-]{36}$/.test(x)))];
+  const { data: chats } = ids.length ? await sb.from('conversations').select('id, between_pros').in('id', ids) : { data: [] as any[] };
+  const friendNews = (chats ?? []).filter((c: any) => c.between_pros).length + (addedMe ?? []).length;
   const lic: string = row?.license_status ?? 'none';
   return (
     <div className="desk">
-      {calls.length > 0 && <div className="desk-grid one">
-        {/* call-back requests (the card shows once there is one) */}
-        <div className={`card desk-card${newCalls ? ' pulse-green' : ''}`}>
-          <Link className="card-link" href="/messages" aria-label={tr('Call-back requests')} />
-          <div className="desk-h"><b><Di n="callback" />{tr('Call-back requests')}{newCalls && <span className="badge ok" style={{ marginLeft: 8 }}>{tr('New')}</span>}</b></div>
-          {calls.map((m: any) => { const c = (convs ?? []).find((x: any) => x.id === m.conversation_id); const fresh = unread.has(m.conversation_id); const ph = field(m.body, 'Phone'); return (
-            <div key={m.conversation_id + m.created_at} className={`desk-msg${fresh ? ' new' : ''}`}>
-              <span><b>{nameOf(c)}</b> · <a href={`tel:${ph.replace(/[^\d+]/g, '')}`}>{ph}</a><br /><span className="mu xs">{field(m.body, 'When')}{field(m.body, 'Problem') ? ` · ${field(m.body, 'Problem').slice(0, 60)}` : ''}</span></span>
-              <Link className="xs" href={`/messages/${m.conversation_id}`}>{tr('Chat')} →</Link>
-            </div>); })}
-        </div>
-      </div>}
-
       {after}
 
       {/* everything else is one tap away */}
@@ -132,7 +119,8 @@ export default async function ProDesk({ me, row, tr, after }: { me: { id: string
         <Link className="di-link" href="/account/contact"><Di n="profile" size={40} />{tr('How clients reach you')}</Link>
         <Link className="di-link" href={`/pro/${me.pro.slug}`}><Di n="profile" size={40} />{tr('My page as clients see it')}</Link>
         <Link className="di-link" href="/account/work"><Di n="settings" size={40} />{tr('Settings')}</Link>
-        {!row?.company_id && row?.trade !== 'handyman' && <span>{tr('CSLB license')}: <b>{tr(lic === 'verified' ? 'checked' : lic === 'pending' ? 'being checked' : lic === 'expired' ? 'expired' : 'none')}</b> · <Link href="/account/profile#license">{tr(lic === 'expired' ? 'Renew' : 'Change')}</Link></span>}
+        {/* a checked number changes only with a new check: the link leads to what the profile page says about it */}
+        {!row?.company_id && row?.trade !== 'handyman' && <span>{tr('CSLB license')}: <b>{tr(lic === 'verified' ? 'checked' : lic === 'pending' ? 'being checked' : lic === 'expired' ? 'expired' : 'none')}</b> · <Link href="/account/profile#license">{tr(lic === 'verified' ? 'Details' : lic === 'expired' ? 'Renew' : lic === 'pending' ? 'Correct the number' : 'Add')}</Link></span>}
       </nav>
     </div>
   );

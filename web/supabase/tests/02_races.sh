@@ -1434,3 +1434,36 @@ grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine t
 grep -q 'ERROR' "$T/w" && fail "'I found someone' failed: $(cat "$T/w")"
 grep -q 'found already' "$T/x" || fail "an answer to a settled question got in: $(cat "$T/x")"
 echo "ok  two answers of one neighbor at the same moment never pass the limit, and none comes to a question just settled (0101)"
+
+# 47) a client accepts a quote for four hours at the moment another client asks the same pro for a time two hours later: the
+# request waits for the yes and is refused; the other way round, the yes waits for the request and goes through all the same:
+# the visit keeps the hours that are free, and the pro hears which two visits stand too close (0104)
+quote47() { # $1 the day: a confirmed visit at 8 AM and a waiting quote for it, 4 hours
+  B=$(q "set session_replication_role = replica; insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$UC', '$MIKE', 'faucet-replacement', 'confirmed', 'client', 350, '47 Race St, San Mateo, CA 94401', $(at "$1" 8)) returning id;")
+  C=$(q "set session_replication_role = replica; insert into public.conversations (client_id, pro_id) select '$UC', '$MIKE' where not exists (select 1 from public.conversations where client_id = '$UC' and pro_id = '$MIKE' and company_id is null); select id from public.conversations where client_id = '$UC' and pro_id = '$MIKE' and company_id is null limit 1;" | tail -1)
+  Q=$(q "set session_replication_role = replica; insert into public.quotes (conversation_id, booking_id, pro_id, client_id, title, lines, total, status, hours) values ('$C', '$B', '$MIKE', '$UC', 'New faucet', '[{\"kind\":\"labor\",\"label\":\"Work\",\"amount\":350}]', 350, 'sent', 4) returning id;")
+  [ -n "$B" ] && [ -n "$C" ] && [ -n "$Q" ] || fail "could not make the visit and the quote for case 47"
+}
+rm -f "${T:?}"/*.pid; q "delete from public.bookings where pro_id = '$MIKE' and starts_at > now() and status <> 'done';" >/dev/null 2>&1 || true
+quote47 11
+{ me a; as $UC; echo "begin; select public.accept_quote('$Q'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $UD; book $UD $MIKE "$(at 11 10)"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the request did not wait for the accepted quote:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "accepting the quote failed: $(cat "$T/w")"
+grep -q 'bookings_no_overlap' "$T/x" || fail "a request in the middle of a four-hour job was taken: $(cat "$T/x")"
+[ "$(q "select status || ',' || hours from public.bookings where id = '$B'")" = 'confirmed,4' ] || fail "the visit does not take the quote's four hours"
+rm -f "${T:?}"/*.pid
+quote47 12
+{ me a; as $UD; echo "begin;"; book $UD $MIKE "$(at 12 10)"; echo "select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $UC; echo "select public.accept_quote('$Q');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "accepting the quote did not wait for the request:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the request or the yes failed: $(cat "$T/w" "$T/x")"
+[ "$(q "select (select status from public.quotes where id = '$Q') || ',' || coalesce(hours, 2) from public.bookings where id = '$B'")" = 'accepted,2' ] || fail "the yes was lost, or the visit took hours that are not free: $(q "select status || ',' || coalesce(hours, 2) from public.bookings where id = '$B'")"
+[ "$(q "select count(*) from public.notifications where user_id = '$MIKE' and link = '/orders/$B' and body like '%takes 4 hours by your quote, but your next visit starts at%'")" = 1 ] || fail "the pro does not hear that the two visits stand too close"
+echo "ok  a quote for four hours accepted at the moment another client asks for a time inside it: the request is refused, or the yes keeps the free hours and the pro is told (0104)"

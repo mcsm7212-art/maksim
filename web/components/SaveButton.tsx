@@ -19,12 +19,12 @@ export default function SaveButton({ proId, initial, count, compact }: { proId: 
     if (r?.error) { setStatus(prev); setN(n); setMsg(t(r.error)); } else router.refresh();
   });
   if (status === 'hidden') return (
-    <span className="chips"><span className="mu sm">{t('Hidden from your search')}</span>
+    <span className="chips" style={{ alignItems: 'center' }}><span className="mu sm">{t('Hidden from your search')}</span>
       <button type="button" className="btn ghost sm" disabled={pending} onClick={() => apply('')}>{t('Show again')}</button></span>
   );
   return (
     <span className="chips" style={{ alignItems: 'center' }}>
-      <button type="button" className={`btn sm ${status === 'saved' ? '' : 'ghost'}`} disabled={pending} aria-pressed={status === 'saved'} onClick={() => apply(status === 'saved' ? '' : 'saved')}>
+      <button type="button" data-again="save" className={`btn sm ${status === 'saved' ? '' : 'ghost'}`} disabled={pending} aria-pressed={status === 'saved'} onClick={() => apply(status === 'saved' ? '' : 'saved')}>
         {/* the heart is part of the text: "Saved" alone is the name of the list (Сохранённые), the button says Сохранено */}
         {t(status === 'saved' ? '♥ Saved' : '♡ Save')}{n > 0 && !compact ? ` · ${n}` : ''}
       </button>

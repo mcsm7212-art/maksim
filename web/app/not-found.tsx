@@ -1,5 +1,7 @@
 import Link from 'next/link';
-import { getT } from '@/lib/i18n';
+import { getT, titled } from '@/lib/i18n';
+
+export const generateMetadata = titled('Page not found');
 
 export default async function NotFound() {
   const t = await getT();

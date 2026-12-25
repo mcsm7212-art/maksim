@@ -1,5 +1,5 @@
 'use client';
-import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
+import { createContext, startTransition, useContext, useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useT } from './I18n';
 
@@ -8,9 +8,11 @@ const Ctx = createContext<() => void>(() => {});
 
 /**
  * A delete with a few seconds to change one's mind: the row hides at once and "Undo" brings it back; only then is the
- * delete sent. Leaving the page meanwhile sends it right away. `run` is a server action bound to the item.
+ * delete sent. Leaving the page meanwhile sends it right away. `run` is a server action bound to the item; `leave` is an
+ * address that does the same for a page that is closing: the browser cuts off an action that starts then, and several
+ * wait for one another, while a beacon outlives the page.
  */
-export default function DeleteLater({ run, done, children }: { run: () => Promise<{ error?: string } | void>; done: string; children: React.ReactNode }) {
+export default function DeleteLater({ run, leave, done, children }: { run: () => Promise<{ error?: string } | void>; leave?: string; done: string; children: React.ReactNode }) {
   const t = useT(); const router = useRouter(); const id = useId();
   const box = useRef<HTMLDivElement>(null); const undoBtn = useRef<HTMLButtonElement>(null); const back = useRef(false);
   const [phase, setPhase] = useState<'shown' | 'wait' | 'send' | 'gone'>('shown');
@@ -32,10 +34,17 @@ export default function DeleteLater({ run, done, children }: { run: () => Promis
   }, [phase, left]);
   // leaving the page (or the app going to the background) during the wait sends the delete at once
   useEffect(() => {
-    const now = () => { if (phaseRef.current === 'wait') void send(); };
-    const hidden = () => { if (document.visibilityState === 'hidden') now(); };
-    window.addEventListener('pagehide', now); document.addEventListener('visibilitychange', hidden);
-    return () => { window.removeEventListener('pagehide', now); document.removeEventListener('visibilitychange', hidden); now(); };
+    let sent = false;
+    const now = () => {
+      if (phaseRef.current !== 'wait') return;
+      if (!leave || !navigator.sendBeacon?.(leave)) { void send(); return; }
+      sent = true; phaseRef.current = 'send'; setPhase('send');
+    };
+    // Back on the page after a beacon: the list is read again, so the row is gone, or it shows again if the delete did not get through.
+    const again = () => { if (sent) { sent = false; startTransition(() => { router.refresh(); setPhase('shown'); }); } };
+    const seen = () => { if (document.visibilityState === 'hidden') now(); else again(); };
+    window.addEventListener('pagehide', now); window.addEventListener('pageshow', again); document.addEventListener('visibilitychange', seen);
+    return () => { window.removeEventListener('pagehide', now); window.removeEventListener('pageshow', again); document.removeEventListener('visibilitychange', seen); now(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // the keyboard follows: to "Undo" when the row hides, back to the delete button when the row comes back

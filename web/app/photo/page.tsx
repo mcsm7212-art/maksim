@@ -12,6 +12,7 @@ import { getLang, getT, titled } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import { getLoc } from '@/lib/loc';
 import { inOrder } from '@/lib/rank';
+import { mySaves } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { pacificToday } from '@/lib/time';
@@ -30,7 +31,8 @@ export default async function Photo({ searchParams }: { searchParams: Promise<{ 
   const ids = (sp.svc ?? '').split(',').filter((id) => serviceById(id)).slice(0, 3);
   // Who offers these jobs and may take them (a job of $1,000 or more, or with a permit, needs a license).
   const does = (p: Pro, id: string) => p.services.some((s) => s.id === id) && mayTake(p, id);
-  const pros = ids.length ? (await listPros()).filter((p) => p.accepting && ids.some((id) => does(p, id))) : [];
+  const [found, saves] = ids.length ? await Promise.all([listPros(), mySaves()]) : [[], null]; // not those this client hid, as in the search
+  const pros = found.filter((p) => p.accepting && saves?.get(p.id) !== 'hidden' && ids.some((id) => does(p, id)));
   const photos = new Map<string, { id: string; url: string; kind: string }[]>();
   if (ids.length && isLive() && pros.length) {
     const { data } = await (await supabaseServer()).from('pro_photos').select('id, pro_id, url, kind, created_at').in('service_id', ids).in('pro_id', pros.map((p) => p.id)).order('created_at', { ascending: false }).limit(200);
@@ -49,16 +51,11 @@ export default async function Photo({ searchParams }: { searchParams: Promise<{ 
     <section className="sec pad"><div className="in" style={{ maxWidth: 860 }}>
       <div className="eyebrow">{tr('Like Google Lens, for home repairs')}</div>
       <h1 className="pt h-ic"><Ic3d name="photo-search" size={54} />{tr('Search by photo')}</h1>
-      {!visionEnabled() && <div className="card" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <b>{tr('Automatic photo recognition is coming soon.')}</b>
-        <span className="mu sm">{tr('For now, send your photos straight to a pro: they will tell you what it is and what it costs.')}</span>
-        <div className="chips"><Link className="btn sm" href="/ask">📷 {tr('Describe the problem with photos')}</Link><Link className="btn ghost sm" href="/search">{tr('Find a pro')}</Link><Link className="btn ghost sm" href="/questions?ask=1">{tr('Ask in Questions')}</Link></div>
-      </div>}
-      {visionEnabled() && <div className="chips" style={{ marginBottom: 14 }}>
+      <div className="chips" style={{ marginBottom: 14 }}>
         <Link className="chip" aria-current={(sp.mode !== 'part') ? 'true' : undefined} href="/photo">📷 {tr('What is wrong?')}</Link>
         <Link className="chip" aria-current={(sp.mode === 'part') ? 'true' : undefined} href="/photo?mode=part">🔩 {tr('Find a part')}</Link>
-      </div>}
-      {visionEnabled() && (sp.mode === 'part' ? <PartSearch /> : <PhotoSearch />)}
+      </div>
+      {sp.mode === 'part' ? <PartSearch /> : <PhotoSearch />}
 
       {sp.mode !== 'part' && ids.length > 0 && <>
         <div className="card" style={{ padding: 18, marginTop: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>

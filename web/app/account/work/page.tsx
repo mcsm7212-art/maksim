@@ -3,17 +3,17 @@ import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import { addSnippet, deleteSnippet, saveContact, saveExtLinks, saveSchedule, saveTerms, setAccepting } from './actions';
 import CallSettings from '@/components/CallSettings';
+import WeekHours from '@/components/WeekHours';
 import { callHoursText } from '@/lib/calls';
 import { getMe } from '@/lib/auth';
 import { EXT_SITES } from '@/lib/ext-sites';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { supabaseServer } from '@/lib/supabase/server';
 import { pacificDayPlus, pacificToday, shortDay } from '@/lib/time';
+import { weekFromRows } from '@/lib/week-hours';
 
 export const generateMetadata = titled('Work & chat settings');
 export const dynamic = 'force-dynamic';
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const HOURS = Array.from({ length: 33 }, (_, i) => `${String(5 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`); // 05:00 … 21:00
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export default async function Work() {
@@ -21,29 +21,30 @@ export default async function Work() {
   if (!me.pro) redirect('/join/pro');
   const tr = await getT(); const lang = await getLang(); const sb = await supabaseServer();
   const [{ data: pRow }, { data: rules }, { data: priv }] = await Promise.all([
-    sb.from('pros').select('accepting, paused_until, slug, public_phone, call_from, call_days, call_pause, hide_paused, auto_reply, min_job, trip_fee, ext_links, ext_checked_at').eq('id', me.id).single(),
+    sb.from('pros').select('status, accepting, paused_until, online_until, slug, public_phone, call_from, call_days, call_pause, hide_paused, auto_reply, min_job, trip_fee, ext_links, ext_checked_at').eq('id', me.id).single(),
     sb.from('availability_rules').select('weekday, start_time, end_time').eq('pro_id', me.id),
     sb.from('pro_client_phone').select('phone').eq('pro_id', me.id).maybeSingle(),
   ]);
   const p: any = pRow ?? {};
   const { data: snips } = await sb.from('pro_snippets').select('id, body').order('id');
-  const workDays = Object.fromEntries((rules ?? []).map((r: any) => [r.weekday, { start: r.start_time.slice(0, 5), end: r.end_time.slice(0, 5) }]));
+  const workDays = weekFromRows(rules);
   const today = pacificToday();
   const accepting = p.accepting || (p.paused_until && p.paused_until <= today);
-  const rule = (d: number) => (rules ?? []).find((r: any) => r.weekday === d);
+  const online = p.online_until && new Date(p.online_until) > new Date();
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/account">{tr('My account')}</Link></div>
       <h1 className="pt">{tr('Work & chat settings')}</h1>
 
       <h2 className="h3" id="calls" style={{ scrollMarginTop: 90 }}>{tr('Phone and calls')}</h2>
-      <ActionForm action={saveContact} className="card formcard" style={{ marginBottom: 18 }} okText>
+      <ActionForm action={saveContact} className="card formcard" style={{ marginBottom: 18 }} okText keep>
         <p className="mu sm" style={{ margin: 0 }}>{tr('Optional. If you add a number, clients see a “Call” button on your page. Without it, clients write to you or ask for a call back.')}</p>
         <CallSettings phone={p.public_phone ?? priv?.phone ?? ''} from={p.call_from === 'clients' ? 'clients' : 'all'} days={p.call_days ?? null} pause={p.call_pause !== false} hide={Boolean(p.hide_paused)} workText={callHoursText(workDays, tr)} />
         <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
       </ActionForm>
 
-      <h2 className="h3" id="reviews-elsewhere">{tr('Reviews on other sites')}</h2>
+      {/* notes about these links lead here (#links) */}
+      <h2 className="h3" id="links" style={{ scrollMarginTop: 90 }}>{tr('Reviews on other sites')}</h2>
       <ActionForm action={saveExtLinks} className="card formcard" style={{ marginBottom: 18 }} okText>
         <p className="mu sm" style={{ margin: 0 }}>{tr('Already have reviews on Yelp, Google or Thumbtack? Add the links: clients see buttons to your profiles there and can read your history. We show only links, never copy ratings.')}</p>
         {EXT_SITES.map((x) => <label key={x.key} className="f">{x.name}<input className="inp" name={x.key} type="url" defaultValue={p.ext_links?.[x.key] ?? ''} placeholder={x.hint} /></label>)}
@@ -71,8 +72,9 @@ export default async function Work() {
         {(snips ?? []).length < 10 && <ActionForm action={addSnippet} className="chips" okText><input className="inp" name="body" required minLength={2} maxLength={300} aria-label={tr('New ready reply')} placeholder={tr('e.g. I can come tomorrow between 8 and 10 am.')} style={{ flex: '1 1 260px' }} /><button className="btn sm">+ {tr('Add')}</button></ActionForm>}
       </div>
 
-      <h2 className="h3">{tr('New jobs')}</h2>
-      <div className="card bk" style={{ marginBottom: 18 }}>
+      <h2 className="h3" id="jobs" style={{ scrollMarginTop: 90 }}>{tr('New jobs')}</h2>
+      {p.status === 'suspended' ? <div className="card bk" style={{ marginBottom: 18 }}><span><b>{tr('Clients do not see your page now')}</b><br /><Link className="sm" href="/account#check">{tr('Why, and what to do')} →</Link></span></div>
+      : <div className="card bk" style={{ marginBottom: 18 }}>
         <span><b>{accepting ? `● ${tr('Taking new jobs')}` : `⏸ ${tr('Not taking new jobs')}`}</b><br />
           <span className="mu sm">{accepting ? tr('Clients can book you and see your open times.')
             : `${p.paused_until ? tr('Back on {date}.', { date: shortDay(p.paused_until, lang) }) : tr('Until you turn it back on.')} ${tr('New clients see “not taking new jobs” and can only write (no notification to you). Booked visits, your clients’ chats and quotes you sent go on.')}`}</span></span>
@@ -80,22 +82,17 @@ export default async function Work() {
           ? <ActionForm action={setAccepting} className="chips"><input type="hidden" name="take" value="0" />
               {/* the day the pro takes jobs again: tomorrow at the earliest */}
               <label className="sm mu">{tr('back on (optional)')} <input className="inp" type="date" name="until" min={pacificDayPlus(1)} max={pacificDayPlus(366)} style={{ width: 'auto', padding: '6px 8px' }} /></label>
-              <button className="btn ghost sm">⏸ {tr('Pause new jobs')}</button></ActionForm>
+              <button className="btn ghost sm">⏸ {tr('Pause new jobs')}</button>
+              {online && <span className="mu xs">{tr('With a pause you also go offline.')}</span>}</ActionForm>
           : <ActionForm action={setAccepting}><input type="hidden" name="take" value="1" /><button className="btn sm">▶ {tr('Take jobs again')}</button></ActionForm>}
-      </div>
+      </div>}
 
-      <h2 className="h3">{tr('My schedule')}</h2>
-      <ActionForm action={saveSchedule} className="card formcard" style={{ marginBottom: 18 }} okText>
+      <h2 className="h3" id="hours" style={{ scrollMarginTop: 90 }}>{tr('My schedule')}</h2>
+      <ActionForm action={saveSchedule} className="card formcard" style={{ marginBottom: 18 }} okText keep>
         <span className="mu sm">{tr('Choose your working days and hours for each day. Clients only see open times inside them.')}</span>
-        <div className="sched">
-          {[1, 2, 3, 4, 5, 6, 0].map((d) => { const r: any = rule(d); return (
-            <label key={d} className="sched-row">
-              <span><input type="checkbox" name={`on_${d}`} defaultChecked={Boolean(r)} /> {tr(DAYS[d])}</span>
-              <select className="inp" name={`start_${d}`} defaultValue={r?.start_time?.slice(0, 5) ?? '08:00'} aria-label={tr('From')}>{HOURS.map((h) => <option key={h}>{h}</option>)}</select>
-              <span className="mu">—</span>
-              <select className="inp" name={`end_${d}`} defaultValue={r?.end_time?.slice(0, 5) ?? '17:00'} aria-label={tr('To')}>{HOURS.map((h) => <option key={h}>{h}</option>)}</select>
-            </label>); })}
-        </div>
+        {/* what this page knew as saved: only the days changed here are written (lib/week-hours mergeWeek) */}
+        <input type="hidden" name="was" value={JSON.stringify({ week: workDays })} />
+        <WeekHours initial={workDays} />
         <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save schedule')}</button>
       </ActionForm>
 

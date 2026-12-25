@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import LicenseTag from '@/components/LicenseTag';
 import PrintButton from '@/components/PrintButton';
 import ShareLink from '@/components/ShareLink';
@@ -12,8 +12,8 @@ import { monthLabel } from '@/lib/time';
 
 export const dynamic = 'force-dynamic';
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
-  const pro = await getPro((await params).slug);
-  return { title: pro ? `${pro.name}: card with QR code` : 'Card with QR code', robots: { index: false, follow: true } };
+  const pro = await getPro((await params).slug); const tr = await getT();
+  return { title: pro ? `${pro.name} · ${tr('Card with QR code')}` : tr('Card with QR code'), robots: { index: false, follow: true } };
 }
 
 /**
@@ -22,6 +22,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
  */
 export default async function ProCardPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params; const pro = await getPro(slug); if (!pro) notFound();
+  if (pro.slug !== slug) redirect(`/pro/${pro.slug}/card`); // opened by an address the pro had before
   const tr = await getT(); const lang = await getLang();
   const url = `${await siteUrl()}/${pro.slug}`;
   const svg = await qrSvg(url);

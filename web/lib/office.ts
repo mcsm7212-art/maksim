@@ -4,14 +4,16 @@ import { atPacific, inlineSlot, pacificParts, pacificToday, prefLabel, shortDay 
 import { FORMS, nForm, type Lang, type T } from './i18n-base';
 import { acceptingNow } from './data';
 import { miles, placeOf } from './geo';
+import { dayOfVisit, freeAt, visitsOn, type FreeState, type Taken } from './office-free';
 import type { supabaseServer } from './supabase/server';
+import { lengthChoices, lengthWords, visitEndMs } from './visit-length';
 import { phoneOfNotes } from '@/lib/today-offline';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type SB = Awaited<ReturnType<typeof supabaseServer>>;
-/** A visit holds two hours (the database's visit_range). */
-export const VISIT_MS = 2 * 36e5;
-const MIN = 6e4;
+const MIN = 6e4, DAY = 864e5;
+/** The longest visit is 14 days (322 hours, 0104): a visit that starts so long before a day can still stand on it. */
+const LONGEST_MS = 14 * DAY;
 
 /** A technician as the office plans with them: hours, booked visits, calendar blocks and where they work from. */
 export type PlanTech = {
@@ -26,19 +28,17 @@ export type PlanTech = {
   /** where the point comes from: the phone's live place now, the area they went online in, their base, or their typed area */
   pointKind: 'live' | 'online' | 'base' | 'area' | null;
   services: string[];
-  /** working hours: Pacific weekday (0 Sunday) and minutes from midnight */
-  hours: { wd: number; s: number; e: number }[];
-  /** the technician's visits (any of the company's, not cancelled) and the busy times of their own calendar, in ms */
-  visits: { id: string; at: number; status: string }[];
-  busy: [number, number][];
-};
+  /** their working hours, their visits (any of the company's, not cancelled) and the busy times of their own calendar */
+} & Taken;
 
 const toMin = (hm: string) => { const [h, m] = String(hm).split(':').map(Number); return (h || 0) * 60 + (m || 0); };
 
-/** Whether clients can ask this company for a visit now: a checked technician of its team takes new jobs. The company page, the
- *  booking form and the chats with the office follow the same rule; with nobody bookable a client can still write to the office. */
+/** Whether clients can ask this company for a visit now: NovaFides checked the company, and a checked technician of its team takes
+ *  new jobs. The company page, the booking form and the chats with the office follow the same rule; with nobody bookable a client
+ *  can still write to the office. */
 export async function officeBookable(sb: SB, companyId: string): Promise<boolean> {
-  const { data } = await sb.from('pros').select('id').eq('company_id', companyId).eq('status', 'verified').eq('is_demo', false).or(acceptingNow()).limit(1);
+  const { data } = await sb.from('pros').select('id, company:companies!inner(status)').eq('company_id', companyId).eq('company.status', 'verified')
+    .eq('status', 'verified').eq('is_demo', false).or(acceptingNow()).limit(1);
   return Boolean(data?.length);
 }
 
@@ -46,6 +46,8 @@ export async function officeBookable(sb: SB, companyId: string): Promise<boolean
  *  that is read already). */
 export const pauseOf = (p: { accepting?: boolean | null; paused_until?: string | null }): { paused: boolean; pausedUntil: string | null } =>
   p.accepting !== false || Boolean(p.paused_until && p.paused_until <= pacificToday()) ? { paused: false, pausedUntil: null } : { paused: true, pausedUntil: p.paused_until ?? null };
+/** Whether the pause still lasts on that day ("2026-12-30"): from the day they named on, they are back. */
+export const pausedOn = (p: { paused: boolean; pausedUntil: string | null }, day: string): boolean => p.paused && (!p.pausedUntil || day < p.pausedUntil);
 /** The same in words for the office: "not taking new jobs", "not taking new jobs until Dec 30". */
 export const pauseWords = (p: { pausedUntil: string | null }, tr: T): string => (p.pausedUntil ? tr('not taking new jobs until {date}', { date: shortDay(p.pausedUntil, tr.lang) }) : tr('not taking new jobs'));
 
@@ -75,10 +77,11 @@ export async function teamPlan(sb: SB, coId: string, from: Date, to: Date, extra
   const list = (pros ?? []) as any[];
   const ids = list.map((p) => p.id);
   if (!ids.length) return [];
-  const span0 = new Date(from.getTime() - VISIT_MS).toISOString(), span1 = to.toISOString();
+  const span0 = new Date(from.getTime() - LONGEST_MS).toISOString(), span1 = to.toISOString();
   const [vs, bz, { data: other }] = await Promise.all([
-    allRows<any>((a, b) => sb.from('bookings').select('id, pro_id, starts_at, status').in('pro_id', ids).not('status', 'in', '(cancelled)')
-      .gte('starts_at', span0).lt('starts_at', span1).order('starts_at').order('id').range(a, b)),
+    // (a job of several days can have started up to two weeks before `from`: those that ended before it are left out)
+    allRows<any>((a, b) => sb.from('bookings').select('id, pro_id, starts_at, hours, status').in('pro_id', ids).not('status', 'in', '(cancelled)')
+      .gte('starts_at', span0).lt('starts_at', span1).order('starts_at').order('id').range(a, b)).then((all) => all.filter((b) => visitEndMs(b.starts_at, b.hours) > from.getTime())),
     allRows<any>((a, b) => sb.from('pro_busy').select('pro_id, starts_at, ends_at').in('pro_id', ids).lt('starts_at', span1).gt('ends_at', from.toISOString())
       .order('starts_at').order('pro_id').range(a, b)),
     sb.rpc('pros_busy_ranges', { p_ids: ids }),
@@ -103,35 +106,27 @@ export async function teamPlan(sb: SB, coId: string, from: Date, to: Date, extra
       // only the services they do now (one turned off keeps its row and job count)
       services: ((p.pro_services ?? []) as any[]).filter((x) => x.active !== false).map((x) => x.service_id),
       hours: ((p.availability_rules ?? []) as any[]).map((a) => ({ wd: a.weekday, s: toMin(a.start_time), e: toMin(a.end_time) })),
-      visits: own.map((b) => ({ id: b.id, at: new Date(b.starts_at).getTime(), status: b.status })),
+      visits: own.map((b) => ({ id: b.id, at: new Date(b.starts_at).getTime(), hours: b.hours ?? null, status: b.status })),
       busy: [...cal, ...(otherOf.get(p.id) ?? []).filter(([a, b]) => !own.some((v) => new Date(v.starts_at).getTime() === a)
         && !cal.some(([x, y]) => x === a && y === b))],
     };
   });
 }
 
-/** Can this technician take a two-hour visit at `t`? 'free', or why not: another visit, their own calendar, a day off
- *  or outside their hours ('free' also when they set no hours at all: then only visits and the calendar count). */
-export type FreeState = 'free' | 'visit' | 'calendar' | 'off' | 'hours';
-export function freeAt(tech: PlanTech, t: number, except?: string): FreeState {
-  if (tech.visits.some((v) => v.id !== except && !['done', 'cancelled'].includes(v.status) && v.at < t + VISIT_MS && t < v.at + VISIT_MS)) return 'visit';
-  if (tech.busy.some(([a, b]) => a < t + VISIT_MS && t < b)) return 'calendar';
-  if (!tech.hours.length) return 'free';
-  const p = pacificParts(new Date(t));
-  const day = tech.hours.filter((h) => h.wd === p.weekday);
-  if (!day.length) return 'off';
-  const m = p.h * 60 + p.min;
-  return day.some((h) => h.s <= m && m + 120 <= h.e) ? 'free' : 'hours';
+/** Which day of a visit this Pacific day is on the office's pages: 1 is the day it starts, 2 the second day of a longer job;
+ *  0: it is not on that day. A job of several days that was finished sooner leaves the days after that free. */
+export function dayNo(b: { starts_at: string | null; hours?: number | null; status: string; done_at?: string | null }, y: number, m: number, d: number): number {
+  if (!b.starts_at) return 0;
+  const n = dayOfVisit(b.starts_at, b.hours, y, m, d);
+  return n > 1 && b.status === 'done' && b.done_at && new Date(b.done_at).getTime() < atPacific(y, m, d, 0).getTime() ? 0 : n;
 }
-
-/** The visits a technician has on one Pacific day (not cancelled), leaving out the visit `except`. */
-export function visitsOn(tech: PlanTech, y: number, m: number, d: number, except?: string): number {
-  const a = atPacific(y, m, d, 0).getTime(), b = atPacific(y, m, d + 1, 0).getTime();
-  return tech.visits.filter((v) => v.id !== except && v.at >= a && v.at < b && v.status !== 'cancelled').length;
-}
+/** The filter for the visits that stand on the days from `from`: those that start then, and the jobs of several days that began
+ *  up to two weeks before (dayNo says which of them still last). Together with `starts_at` before the end of those days. */
+export const standsFrom = (from: Date): string => `starts_at.gte."${from.toISOString()}",and(hours.gt.12,starts_at.gte."${new Date(from.getTime() - LONGEST_MS).toISOString()}")`;
 
 /** A technician's day: 'off' (no hours that weekday), 'unknown' (no hours set at all), or the free windows of an hour
- *  or more between visits and calendar blocks within their hours, from now on (today's past hours are not free time). */
+ *  or more between visits (each with its whole length) and calendar blocks within their hours, from now on (today's past hours
+ *  are not free time). A visit that is done holds nothing any more, also when it ended sooner than planned. */
 export function dayWindows(tech: PlanTech, y: number, m: number, d: number, now: number = Date.now()): { state: 'off' | 'unknown' | 'open'; free: [number, number][]; blocked: boolean } {
   const wd = pacificParts(atPacific(y, m, d, 12)).weekday;
   const dayA = atPacific(y, m, d, 0).getTime(), dayB = atPacific(y, m, d + 1, 0).getTime();
@@ -140,7 +135,7 @@ export function dayWindows(tech: PlanTech, y: number, m: number, d: number, now:
   const rules = tech.hours.filter((h) => h.wd === wd).sort((a, b) => a.s - b.s);
   if (!rules.length) return { state: 'off', free: [], blocked };
   const taken: [number, number][] = [
-    ...tech.visits.filter((v) => v.status !== 'cancelled').map((v) => [v.at, v.at + VISIT_MS] as [number, number]),
+    ...tech.visits.filter((v) => !['done', 'cancelled'].includes(v.status)).map((v) => [v.at, visitEndMs(v.at, v.hours)] as [number, number]),
     ...tech.busy,
   ].filter(([a, b]) => a < dayB && dayA < b).sort((a, b) => a[0] - b[0]);
   const free: [number, number][] = [];
@@ -177,26 +172,24 @@ export function lateness(b: { status: string; starts_at: string | null; eta_at?:
 }
 
 /** The technicians the office can give a visit to, each as one line ("Theo · free then · 1 visit that day · does this
- *  job · 4 mi · online") with what the form's warning needs; free and suitable ones first, those who stopped taking new jobs
- *  after them (the office may still choose them). The technician on the visit stays on the list only when a new time can be set
- *  (`keep`), also one whom NovaFides has not checked: the client chose them, so the database lets the office move that visit. */
-export function assignOptions(techs: PlanTech[], b: { id: string; starts_at: string | null; service_id: string | null; address: string | null; pro_id: string | null },
+ *  job · 4 mi · online"): the form puts it together, because "free then" and the visits of that day change with the time and the
+ *  length the office picks (lib/office-free.ts). Free and suitable ones first, those who stopped taking new jobs after them (the
+ *  office may still choose them). The technician on the visit stays on the list only when a new time can be set (`keep`), also
+ *  one whom NovaFides has not checked: the client chose them, so the database lets the office move that visit. */
+export function assignOptions(techs: PlanTech[], b: { id: string; starts_at: string | null; hours?: number | null; service_id: string | null; address: string | null; pro_id: string | null },
   tr: T, keep: boolean) {
   const at = b.starts_at ? new Date(b.starts_at).getTime() : null;
-  const p = at != null ? pacificParts(new Date(at)) : null;
-  const STATE: Record<FreeState, string> = { free: 'free then', visit: 'has a visit then', calendar: 'busy in their calendar then', off: 'day off', hours: 'outside their hours' };
   const rows = techs.filter((t) => t.onTeam && (t.id === b.pro_id ? keep && t.status !== 'suspended' : t.status === 'verified')).map((t) => {
-    const st = at != null ? freeAt(t, at, b.id) : null;
-    const n = p ? visitsOn(t, p.y, p.m, p.d, b.id) : null;
+    const st = at != null ? freeAt(t, at, b.hours, b.id) : null;
+    const n = at != null ? visitsOn(t, at, b.id) : null;
     const fits = Boolean(b.service_id) && t.services.includes(b.service_id as string);
     const mi = milesTo(t, b.address);
-    const bits = [t.name, t.id === b.pro_id ? tr('on this visit now') : '', t.paused ? pauseWords(t, tr) : '', st ? tr(STATE[st]) : '',
-      n != null ? (n === 0 ? tr('no other visits that day') : n === 1 ? tr('1 other visit that day') : tr('{n} other visits that day', { n })) : '',
-      fits ? tr('does this job') : '', mi != null ? nForm(mi, tr.lang ?? 'en', FORMS.miles) : '', t.online ? tr('online') : ''].filter(Boolean);
     return { t, st, n, fits, mi, opt: {
-      id: t.id, label: bits.join(' · '), paused: t.paused,
-      visits: t.visits.filter((v) => v.id !== b.id && !['done', 'cancelled'].includes(v.status)).map((v) => [v.at, v.at + VISIT_MS] as [number, number]),
-      busy: t.busy, hours: t.hours } };
+      id: t.id, name: t.name, paused: t.paused,
+      before: [t.id === b.pro_id ? tr('on this visit now') : '', t.paused ? pauseWords(t, tr) : ''].filter(Boolean),
+      after: [fits ? tr('does this job') : '', mi != null ? nForm(mi, tr.lang ?? 'en', FORMS.miles) : '', t.online ? tr('online') : ''].filter(Boolean),
+      // (the same lists for every card of the page, so they go to the browser once)
+      visits: t.visits, busy: t.busy, hours: t.hours } };
   });
   rows.sort((x, y) => Number(y.st === 'free') - Number(x.st === 'free') || Number(x.t.paused) - Number(y.t.paused) || Number(y.fits) - Number(x.fits)
     || (x.n ?? 0) - (y.n ?? 0) || (x.mi ?? 999) - (y.mi ?? 999) || x.t.name.localeCompare(y.t.name));
@@ -215,13 +208,21 @@ export function assignNotes(techs: PlanTech[], b: { pro_id: string | null }, tr:
   };
 }
 
-/** The words of the assign form's warnings and of its ready times ({name}: the technician picked). */
-export const assignWords = (tr: T) => ({ visit: tr('{name} already has a visit at that time.'), calendar: tr('{name} is busy at that time in their own calendar.'), off: tr('{name} does not work that day.'),
-  hours: tr('That time is outside the hours of {name}.'), paused: tr('{name} is not taking new jobs now. You can still give them this visit: call them first.'), pick: tr('Ready times'), team: tr('Open Team') });
+/** The words of the assign form: what stands beside each name (`is`: free or not at the time and for the length picked; `day`:
+ *  no, one or {n} other visits that day), the warnings for the technician picked ({name}), the ready times and the length. */
+export const assignWords = (tr: T) => ({
+  is: { free: tr('free then'), visit: tr('has a visit then'), calendar: tr('busy in their calendar then'), off: tr('day off'), offin: tr('a day off on one of those days'), hours: tr('outside their hours') } satisfies Record<FreeState, string>,
+  day: [tr('no other visits that day'), tr('1 other visit that day'), tr('{n} other visits that day')],
+  warn: { visit: tr('{name} already has a visit at that time.'), calendar: tr('{name} is busy at that time in their own calendar.'), off: tr('{name} does not work that day.'),
+    offin: tr('{name} does not work on one of those days.'), hours: tr('That time is outside the hours of {name}.') } satisfies Record<Exclude<FreeState, 'free'>, string>,
+  paused: tr('{name} is not taking new jobs now. You can still give them this visit: call them first.'), pick: tr('Ready times'), team: tr('Open Team'),
+  long: tr('How long will it take?'), keeps: tr('The calendar keeps this time. Count the road too.') });
+/** The lengths the office can choose from, in words, with the one the visit has now. */
+export const lengthList = (hours: number | null | undefined, lang: Lang): [number, string][] => lengthChoices(hours).map((h) => [h, lengthWords(h, lang)]);
 
 /** Why clients can book nobody of a checked company (officeBookable said no), for its office: nobody joined, nobody is checked, or
  *  everybody stopped taking new jobs. */
-export const whyNobody = (techs: PlanTech[]): string => { const team = techs.filter((t) => t.onTeam && t.status !== 'suspended');
+export const whyNobody = (techs: Pick<PlanTech, 'onTeam' | 'status'>[]): string => { const team = techs.filter((t) => t.onTeam && t.status !== 'suspended');
   return !team.length ? 'Nobody can book you yet: invite a technician' : team.some((t) => t.status === 'verified') ? 'Nobody can book you now: your technicians are not taking new jobs' : 'Nobody can book you yet: NovaFides has not checked your technicians'; };
 
 /** The day the client would like, counted from the day they asked (yesterday's "today" is a date by now), with the time they

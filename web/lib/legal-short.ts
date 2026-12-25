@@ -1,16 +1,14 @@
 // Small legal texts used in forms (kept apart from the long Terms and Privacy so pages stay light).
 import type { Lang } from './i18n-core';
 
-export const LEGAL_VERSION = '2026-11-19';
+export const LEGAL_VERSION = '2026-12-25';
 export const CONTACT_EMAIL = 'support@novafides.pro';
-
-
 
 /** Short notice shown where a quote is sent or accepted and where a visit is booked. */
 export const DISCLAIMER: Record<Lang, string> = {
-  en: 'NovaFides is an information platform. It is not a party to the agreement between the client and the pro: the scope of work, price, payment, timing and warranty are agreed directly between them. Each pro is an independent business responsible for their own licenses, permits and insurance.',
-  es: 'NovaFides es una plataforma de información. No es parte del acuerdo entre el cliente y el profesional: el alcance del trabajo, el precio, el pago, los plazos y la garantía se acuerdan directamente entre ellos. Cada profesional es un negocio independiente, responsable de sus propias licencias, permisos y seguro.',
-  ru: 'NovaFides — информационная площадка. Она не является стороной договора между клиентом и мастером: объём работ, цена, оплата, сроки и гарантия согласуются напрямую между ними. Каждый мастер — независимый исполнитель и сам отвечает за свои лицензии, разрешения и страховку.',
+  en: 'NovaFides is an information platform. It is not a party to the agreement between the client and the pro: the scope of work, price, payment, timing and warranty are agreed directly between them. Each pro and each company is an independent business responsible for its own licenses, permits and insurance.',
+  es: 'NovaFides es una plataforma de información. No es parte del acuerdo entre el cliente y el profesional: el alcance del trabajo, el precio, el pago, los plazos y la garantía se acuerdan directamente entre ellos. Cada profesional y cada empresa es un negocio independiente, responsable de sus propias licencias, permisos y seguro.',
+  ru: 'NovaFides — информационная площадка. Она не является стороной договора между клиентом и мастером: объём работ, цена, оплата, сроки и гарантия согласуются напрямую между ними. Каждый мастер и каждая компания — независимый исполнитель и сами отвечают за свои лицензии, разрешения и страховку.',
 };
 
 /** The same notice in one line with the Terms link, for pages seen again and again (the order page, a quote card in the

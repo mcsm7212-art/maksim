@@ -7,9 +7,9 @@ import { CITIES } from '@/lib/areas';
 import { placeOf } from '@/lib/geo';
 import { licenseNeeded, marketMid, roundPrice, serviceById } from '@/lib/catalog';
 import { saveFirstName } from '@/lib/first-name';
-import { getLang } from '@/lib/i18n';
-import { makeT, svcName } from '@/lib/i18n-core';
 import { ownPhotoUrl } from '@/lib/photos';
+import { officeBookable } from '@/lib/office';
+import { estimateBody } from '@/lib/request-frame';
 import { requestToPro } from '@/lib/requests';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -20,7 +20,8 @@ export type BookState = { error?: string; demo?: boolean } | undefined;
 export async function createBooking(_prev: BookState, form: FormData): Promise<BookState> {
   const get = (k: string) => String(form.get(k) ?? '').trim();
   const proSlug = get('pro'), companySlug = get('company'), t = get('t'), dayPref = get('day');
-  const other = get('svc') === '__other'; const svcId = other ? '' : get('svc');
+  // The job: one of the site's list, one of the pro's own ("own:" and its name), or one the client describes.
+  const other = get('svc') === '__other', ownName = get('svc').startsWith('own:') ? get('svc').slice(4) : ''; const svcId = other || ownName ? '' : get('svc');
   const estimate = (Boolean(get('estimate')) || other) && Boolean(proSlug);
   // The phone goes with a visit only: it stays hidden until the visit is confirmed (0102). An estimate request is a chat,
   // where nothing can be hidden later, so its form does not ask for one.
@@ -37,13 +38,14 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   if (other && get('notes').length < 10) return { error: 'Describe the job in a few words: what needs to be done and where.' };
   // A request says what the job is: a job from the list, or a few of the client's own words (a pro got "a visit" and had to
   // ask in the chat what for).
-  if (!svcId && get('notes').length < 5) return { error: 'Describe the job in a few words or choose a service.' };
+  if (!svcId && !ownName && get('notes').length < 5) return { error: 'Describe the job in a few words or choose a service.' };
   if (!estimate && address.length < 5) return { error: 'Please enter the job address.' };
   if (phone && phone.replace(/\D/g, '').length < 10) return { error: 'Write the phone with its area code, or leave it empty.' };
   if (proSlug && !estimate && !t) return { error: 'Please pick a time.' };
+  if (!proSlug && !['today', 'tomorrow', 'week'].includes(dayPref)) return { error: 'Choose a day.' };
   if (!isLive()) return { demo: true };
 
-  const back = `/book?${new URLSearchParams({ ...(proSlug ? { pro: proSlug } : { company: companySlug }), ...(estimate ? { estimate: '1' } : {}), ...(svcId ? { svc: svcId } : {}) })}`;
+  const back = `/book?${new URLSearchParams({ ...(proSlug ? { pro: proSlug } : { company: companySlug }), ...(estimate ? { estimate: '1' } : {}), ...(svcId ? { svc: svcId } : ownName ? { own: ownName } : {}) })}`;
   const me = await getMe();
   if (!me) redirect(`/login?next=${encodeURIComponent(back)}`);
   // A client who signed in with only an email gives a name with the first request (the pro sees it).
@@ -62,6 +64,9 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   if (proSlug) {
     const { data: pro } = await sb.from('pros').select('id, trade, min_job').eq('slug', proSlug).maybeSingle();
     if (!pro) return { error: 'This pro is not available.' };
+    // One of the pro's own jobs, as it stands in the list now (the database reads its price the same way, 0105).
+    const own = ownName ? (await sb.from('pro_custom_services').select('name, price').eq('pro_id', pro.id).eq('needs_approval', false).eq('name', ownName).order('id').limit(1).maybeSingle()).data : null;
+    if (ownName && !own) { revalidatePath('/book'); return { error: 'That job is not in the pro’s list any more. Choose another one, or describe the job.' }; }
     // "Ask for a job like this": the pro's own photo or post of this job, if the client started from one (for an
     // estimate too). Only while it is the same job: a client who started from a faucet photo and then chose a toilet
     // repair is not asking for the job in that photo any more.
@@ -69,18 +74,16 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
     // A photo of a job the pro turned off no longer counts (the page does not offer it; the database drops it too).
     const refOff = refRow?.service_id ? Boolean((await sb.from('pro_services').select('service_id').eq('pro_id', pro.id).eq('service_id', refRow.service_id).eq('active', false).maybeSingle()).data) : false;
     // A job that is not in the list is not the job of a photo that names a job from the list (a photo without a job stays).
-    const refPhoto = refRow && !refOff && (other ? !refRow.service_id : !svc || refRow.service_id === svc.id) ? refRow : null;
+    const refPhoto = refRow && !refOff && (other || own ? !refRow.service_id : !svc || refRow.service_id === svc.id) ? refRow : null;
     const refPost = ref?.post ? (await sb.from('posts').select('id').eq('id', ref.post).eq('pro_id', pro.id).maybeSingle()).data : null;
     const refOk = refPhoto || refPost ? { post: refPost?.id ?? null, photo: refPhoto?.id ?? null } : undefined;
     if (estimate) {
       // An estimate is a conversation first: the pro answers or sends a quote in the chat.
-      const lang = await getLang(); const tr = makeT(lang);
-      const msg = [`📋 ${tr('Estimate request')}${svc ? `: ${svcName(svc, lang)}` : other ? `: ${tr('a job that is not in the list')}` : ''}`, `${tr('Area')}: ${[city, zip].filter(Boolean).join(' ')}`, notes].filter(Boolean).join('\n');
-      const conv = await requestToPro(sb, me.id, pro.id, msg, photos, refOk);
+      const conv = await requestToPro(sb, me.id, pro.id, estimateBody({ svc: svc ?? (own ? { name: own.name } : null), other, area: [city, zip].filter(Boolean).join(' '), words: notes }), photos, refOk);
       if (!conv) return { error: 'This pro does not take messages right now.' };
       redirect(`/messages/${conv}?sent=estimate`);
     }
-    let price: number | null = null;
+    let price: number | null = own?.price != null ? Number(own.price) : null;
     if (svc && refPhoto?.service_id === svc.id && refPhoto.price != null) price = Number(refPhoto.price); // the price the pro showed for that job
     else if (svc) {
       const { data: ps } = await sb.from('pro_services').select('price').eq('pro_id', pro.id).eq('service_id', svc.id).eq('active', true).maybeSingle();
@@ -91,10 +94,10 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
     const licensed = Boolean((await sb.rpc('pro_works_licensed', { p: pro.id })).data);
     // The pro's smallest job counts: a $250 job with a $1,200 minimum is a $1,200 job.
     // Without a job picked, the smallest job alone decides: a pro whose smallest job is $1,000 or more takes no job under it.
-    const least = svc ? Math.max(price ?? marketMid(svc), Number(pro.min_job ?? 0)) : Number(pro.min_job ?? 0);
+    const least = svc ? Math.max(price ?? marketMid(svc), Number(pro.min_job ?? 0)) : Math.max(price ?? 0, Number(pro.min_job ?? 0));
     if (!licensed && (svc ? licenseNeeded(svc, least) || (refPhoto?.service_id === svc.id && refPhoto.permit) : least >= 1000))
       return { error: 'This job needs a CSLB contractor license ($1,000 or more, or a permit). This pro has no license, so it cannot be booked with them.' };
-    const { data, error } = await sb.from('bookings').insert({ client_id: me.id, service_id: svc?.id ?? null, address, notes: notes || null, photos,
+    const { data, error } = await sb.from('bookings').insert({ client_id: me.id, service_id: svc?.id ?? null, own_job: own?.name ?? null, address, notes: notes || null, photos,
       pro_id: pro.id, chosen_by: 'client', status: 'requested', starts_at: t || null, price_estimate: svc ? least : null, ...(refPhoto ? { ref_photo_id: refPhoto.id } : {}), ...(key ? { submit_key: key } : {}) }).select('id').single();
     if (error) { const first = await again(); if (first) redirect(`/orders/${first}?sent=1`);
       // the calendar of the page is read again, so a time somebody took meanwhile is no longer offered
@@ -104,8 +107,9 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   }
   const { data: co } = await sb.from('companies').select('id').eq('slug', companySlug).maybeSingle();
   if (!co) return { error: 'This company is not available.' };
+  if (!(await officeBookable(sb, co.id))) return { error: 'Nobody of this company can take a visit now. Write to its office instead.' };
   const { data, error } = await sb.from('bookings').insert({ client_id: me.id, service_id: svc?.id ?? null, address, notes: notes || null, photos,
-    company_id: co.id, chosen_by: 'office', status: 'assigning', day_pref: ['today', 'tomorrow', 'week'].includes(dayPref) ? dayPref : 'week',
+    company_id: co.id, chosen_by: 'office', status: 'assigning', day_pref: dayPref,
     price_estimate: svc ? roundPrice(marketMid(svc)) : null, ...(key ? { submit_key: key } : {}) }).select('id').single();
   if (error) { const first = await again(); if (first) redirect(`/orders/${first}?sent=1`); return { error: nice(error.message) }; }
   redirect(`/orders/${data.id}?sent=1`);

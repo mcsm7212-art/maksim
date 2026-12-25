@@ -2,6 +2,7 @@ import 'server-only';
 import { CITIES, cityIn, fold, locCity } from './areas';
 import { TRADE_KEYS, type Trade } from './catalog';
 import { nameFit, plainName } from './find-name';
+import { ownFit } from './find-own';
 import { covers, miles, placeOf, proPoint, type Place } from './geo';
 import type { T } from './i18n-base';
 import { asFriend, FRIEND_COLS, proHints, type Friend, type Hint } from './social';
@@ -21,7 +22,7 @@ export type ProSearch = {
 export const OWN = 'own:';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const COLS = 'id, display_name, business_name, trade, custom_trade, area, base_lat, base_lng, service_radius_mi, service_polygon, online_area, online_lat, online_lng, online_radius_mi, online_until, company:companies(name, status)';
+const COLS = 'id, display_name, business_name, trade, custom_trade, area, base_lat, base_lng, service_radius_mi, service_polygon, online_area, online_lat, online_lng, online_radius_mi, online_until, company:companies(name, status), own:pro_custom_services(name, needs_approval)';
 const placeOfRow = (p: any) => {
   const on = Boolean(p.online_until && new Date(p.online_until) > new Date());
   return { area: p.area ?? '', onlineArea: on ? p.online_area : null,
@@ -78,7 +79,11 @@ export async function findPros({ uid, q, skip, others, tr }: { uid: string; q: P
     const w = rest.split(/\s+/), t = w.map((x) => whoAsked(x)?.trade ?? null), left = w.filter((_, i) => !t[i]).join(' ');
     if (left && t.some(Boolean)) { trade ??= t.find(Boolean)!; names = byName(left); }
   }
-  if (rest) for (const { p } of all) if (p.trade === 'other' && p.custom_trade && sameTrade(rest, [p.custom_trade, tr(p.custom_trade)])) inTrade.add(p.id);
+  // Trades and jobs in the pros' own words: "roofer", "chimney cleaning".
+  if (rest) for (const { p } of all) {
+    const own = { trade: p.trade === 'other' ? p.custom_trade ?? null : null, jobs: ((p.own ?? []) as any[]).filter((x) => !x.needs_approval).map((x) => x.name as string) };
+    if ((own.trade && sameTrade(rest, [own.trade, tr(own.trade)])) || ownFit(rest, own) !== undefined) inTrade.add(p.id);
+  }
   // a California town that is not in our list ("Los Gatos"), when it is nobody's name or trade
   if (rest && !names?.size && !inTrade.size && !city) { const x = placeOf(rest); if (x) { city = x.name; rest = ''; names = null; } }
   const from = point(city || null) ?? me; const asked = Boolean(text || trade || ownTrade || city);

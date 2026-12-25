@@ -7,7 +7,7 @@ import { miles, proPoint } from '@/lib/geo';
 import { getLang, titled } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
 
-export const generateMetadata = titled('Home services and typical Bay Area prices', { description: 'Typical Bay Area prices for plumbing, electrical, handyman and building jobs, and verified pros who do them.' });
+export const generateMetadata = titled('Home services and typical Bay Area prices', { description: 'Typical Bay Area prices for plumbing, electrical, handyman and building jobs, and local pros who do them. What NovaFides checked is shown on every profile.' });
 
 /** All services with typical Bay Area price ranges, grouped by trade. */
 export default async function Services() {
@@ -18,7 +18,7 @@ export default async function Services() {
     <section className="sec pad"><div className="in">
       <div className="eyebrow">{tr('Bay Area · San Francisco to San Jose')}</div>
       <h1 className="pt">{tr('Services and typical prices')}</h1>
-      <p className="mu" style={{ maxWidth: '64ch' }}>{tr('Typical totals for the Bay Area (labor and standard parts). Your pro gives the exact price in a quote before the work starts.')}</p>
+      <p className="mu" style={{ maxWidth: '64ch' }}>{tr('Typical totals for the Bay Area (labor and standard parts). You agree on the price in a quote before work starts.')}</p>
       {GROUPS.map(({ trade, groups }) => (
         <div key={trade} style={{ marginTop: 26 }}>
           <h3 id={trade}>{tr(TRADES[trade].name)}</h3>

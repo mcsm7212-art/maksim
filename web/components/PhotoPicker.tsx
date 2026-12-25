@@ -3,14 +3,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { isLive } from '@/lib/supabase/config';
-import { uploadClosedPhotos, uploadPhotos } from '@/lib/upload';
+import { canRead, uploadClosedPhotos, uploadEach, type Up } from '@/lib/upload';
+import { SIGNED_OUT } from '@/lib/signed-out';
 import { sendForm } from '@/lib/keep-form';
 import { useT } from './I18n';
 import { UndoBar } from './Undo';
 
 /** Picks photos, uploads them right away, and puts their URLs into hidden inputs named `name`. */
-export default function PhotoPicker({ name, max = 1, prefix, label, onChange, required, draftKey, lazy, saved, disabled, closed }: {
-  name: string; max?: number; prefix: string; label: string; onChange?: (previews: string[]) => void; required?: boolean; draftKey?: string; lazy?: boolean;
+export default function PhotoPicker({ name, max = 1, prefix, label, onChange, required, draftKey, restore, lazy, saved, disabled, closed }: {
+  name: string; max?: number; prefix: string; label: string; onChange?: (previews: string[], urls: string[]) => void; required?: boolean; draftKey?: string; lazy?: boolean;
+  /** Addresses of photos that went up earlier and come back with the form's own draft (a form that keeps everything in one place). */
+  restore?: string[];
   /** No new photos meanwhile (the form is being sent). */
   disabled?: boolean;
   /** Not for everybody (posts for friends, the Lounge): the files go to the closed storage. */
@@ -22,11 +25,11 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
   // waits here (marked) and goes up again when the form is sent.
   const [items, setItems] = useState<{ url: string; preview: string; file?: File; failed?: boolean; up?: boolean }[]>([]);
   const root = useRef<HTMLDivElement>(null); const itemsRef = useRef(items); itemsRef.current = items;
-  const upload = (files: File[]) => (closed ? uploadClosedPhotos(files, prefix) : uploadPhotos(files, prefix));
+  const upload = (files: File[]): Promise<Up[]> => (closed ? uploadClosedPhotos(files, prefix) : uploadEach(files, prefix)).catch(() => files.map(() => ({ why: 'send' as const })));
   const [busy, setBusy] = useState(false); const t = useT(); const tRef = useRef(t); tRef.current = t;
   const [err, setErr] = useState<string | null>(null);
   // the ref holds the newest list at once (an upload that ends before the next render must not bring back a saved photo)
-  const set = (next: typeof items) => { itemsRef.current = next; setItems(next); onChange?.(next.map((i) => i.preview)); };
+  const set = (next: typeof items) => { itemsRef.current = next; setItems(next); onChange?.(next.map((i) => i.preview), next.map((i) => i.url).filter(Boolean)); };
   // A tap on a photo removes it; "Undo" puts it back in its place for 8 seconds (a photo still uploading has no undo:
   // its upload may end while it is out of the list).
   const [undo, setUndo] = useState<{ it: (typeof items)[number]; at: number } | null>(null);
@@ -56,6 +59,10 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
     if (!draftKey || !loaded.current) return;
     try { const urls = items.map((i) => i.url).filter(Boolean); if (urls.length) localStorage.setItem(draftKey, JSON.stringify(urls)); else localStorage.removeItem(draftKey); } catch { /* storage off */ }
   }, [items, draftKey]);
+  useEffect(() => {
+    if (restore?.length && !itemsRef.current.length) set(restore.slice(0, max).map((u) => ({ url: u, preview: u })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restore]);
 
   const savedKey = (saved ?? []).join('\n');
   useEffect(() => {
@@ -73,12 +80,14 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
     // A one-photo picker takes a new photo once the last one is up (its input waits meanwhile): a photo that went up
     // while a newer pick replaced it, and the newer one then failed, could leave the form without either.
     if (max === 1 && jobs.current.size) return;
-    // Only photos: a file the browser cannot tell is a picture (no type) or a document is left out, with a word why.
+    // Only photos: a document, or a file the browser cannot open as a picture, is left out, named with a word why.
+    const names = (fs: File[]) => (fs.length ? tRef.current('We cannot open {names} as a photo here. Pick a JPG or PNG photo.', { names: fs.map((f) => f.name).join(', ') }) : '');
     const pics = [...list].filter((f) => f.type.startsWith('image/'));
     // the tiles already here hold their places, uploading or not (two quick picks cannot both take the last place)
     const files = pics.slice(0, max === 1 ? 1 : Math.max(0, max - itemsRef.current.length));
-    setErr(pics.length < list.length ? t('This file is not a photo. Pick a JPG or PNG photo.')
-      : files.length < pics.length ? t('Up to {max} photos: the extra ones were not added.', { max }) : null);
+    const extra = files.length < pics.length ? t('Up to {max} photos: the extra ones were not added.', { max }) : '';
+    const tell = (bad: File[] = [], ...more: string[]) => setErr([names([...[...list].filter((f) => !pics.includes(f)), ...bad]), extra, ...more].filter(Boolean).join(' ') || null);
+    tell();
     if (!files.length) return;
     // A photo that did not upload waits in the picker only where the form uploads it again when sent (data-flush: the
     // forms that call nfFlush first); in a plain form, and in a one-photo picker, the message asks to pick it again.
@@ -87,19 +96,21 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
     const added: typeof items = files.map((f) => ({ url: '', preview: URL.createObjectURL(f), file: isLive() ? f : undefined, up: uploading }));
     const before = itemsRef.current; // a one-photo picker gets its photo back if the new one does not upload
     set(max === 1 ? added : [...before, ...added]);
-    if (!uploading) return; // a guest's photos wait here until sign-in (nfFlush uploads them)
-    setBusy(true);
+    if (uploading) setBusy(true);
     const job = (async () => {
-      let urls: string[] = [];
-      // all or nothing: a partial answer could put one photo's address under another tile
-      try { urls = await upload(files); if (urls.length !== files.length || urls.some((u) => !u)) urls = []; } catch { urls = []; }
-      const now = itemsRef.current; const mine = (i: (typeof items)[number]) => added.includes(i);
+      // Each file by itself: one that cannot be opened or sent does not hold the others back. A guest's photos wait here until
+      // the sign-in (nfFlush uploads them), but a file that is no picture for this browser is said at once.
+      const got: (Up | null)[] = [];
+      if (uploading) got.push(...await upload(files)); else for (const f of files) got.push(await canRead(f) ? null : { why: 'read' });
+      const now = itemsRef.current; const of = (i: (typeof items)[number]) => { const k = added.indexOf(i); return k >= 0 ? got[k] : null; };
+      const lost = now.map(of).filter((x) => x?.why); // a tile removed meanwhile has nothing to say
       // by the tile itself, into the list as it is now: a tile removed meanwhile stays removed, a newer pick stays
-      if (urls.length) { set(now.map((i) => { const k = added.indexOf(i); return k >= 0 ? { ...i, url: urls[k], file: undefined, up: false } : i; })); return; }
-      if (!now.some(mine)) return; // removed meanwhile: nothing to say, and the form may still send the others
+      const next = now.flatMap((i) => { const x = of(i); return !x ? [i] : x.url ? [{ ...i, url: x.url, file: undefined, up: false }] : x.why !== 'read' && retry ? [{ ...i, failed: true, up: false }] : []; });
+      if (!lost.length) { if (uploading) set(next); return; }
       fails.current += 1;
-      setErr(t(retry ? 'A photo did not upload. It goes up again when you send, or you can remove it.' : 'The photo did not upload. Check the connection and try again.'));
-      set(retry ? now.map((i) => (mine(i) ? { ...i, failed: true, up: false } : i)) : max === 1 ? before : now.filter((i) => !mine(i)));
+      tell(files.filter((_, k) => got[k]?.why === 'read' && now.includes(added[k])), lost.some((x) => x!.why === 'out') ? tRef.current(SIGNED_OUT) : '',
+        lost.some((x) => x!.why === 'send') ? tRef.current(retry ? 'A photo did not upload. It goes up again when you send, or you can remove it.' : 'The photo did not upload. Check the connection and try again.') : '');
+      set(max === 1 && !next.length ? before : next);
     })();
     jobs.current.add(job);
     try { await job; } finally { jobs.current.delete(job); setBusy(jobs.current.size > 0); }
@@ -146,14 +157,14 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
         while (jobs.current.size) await Promise.all([...jobs.current]);
         const wait = itemsRef.current.filter((i) => i.file && !i.url);
         if (!wait.length) break;
-        let urls: string[] = [];
-        try { urls = await upload(wait.map((i) => i.file!)); } catch { /* said below */ }
-        if (urls.length < wait.length || urls.some((u) => !u)) {
-          setErr(tRef.current(max > 1 ? 'A photo did not upload. It goes up again when you send, or you can remove it.' : 'The photo did not upload. Check the connection and try again.'));
+        const got = await upload(wait.map((i) => i.file!));
+        // into the list as it is now, not as it was before the upload: a photo removed meanwhile stays removed
+        set(itemsRef.current.map((i) => { const x = got[wait.indexOf(i)]; return !x ? i : x.url ? { ...i, url: x.url, file: undefined, failed: false, up: false } : { ...i, failed: true, up: false }; }));
+        const bad = got.find((x) => x.why);
+        if (bad || got.length < wait.length) {
+          setErr(tRef.current(bad?.why === 'out' ? SIGNED_OUT : max > 1 ? 'A photo did not upload. It goes up again when you send, or you can remove it.' : 'The photo did not upload. Check the connection and try again.'));
           throw new Error('photo upload failed');
         }
-        // into the list as it is now, not as it was before the upload: a photo removed meanwhile stays removed
-        set(itemsRef.current.map((i) => { const k = wait.indexOf(i); return k >= 0 ? { ...i, url: urls[k], file: undefined, failed: false, up: false } : i; }));
       }
       setErr(null);
       // a state change alone reaches the page a moment later: the form reads its fields right after this
@@ -170,9 +181,9 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
       </label>
       {max > 1 && items.length > 0 && (
         <div className="works" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(84px,1fr))' }}>
-          {items.map((it) => (
+          {items.map((it, n) => (
             <button type="button" key={it.preview} disabled={disabled} className={`work${it.failed ? ' failed' : ''}`} onClick={() => remove(it)} title={t('Remove')}>
-              <img src={it.preview} alt="" style={{ aspectRatio: '1', objectFit: 'cover' }} /><span className="xs mu">{it.up ? t('Uploading…') : it.failed ? t('Not uploaded yet · Remove') : t('Remove')}</span>
+              <img src={it.preview} alt={t('Photo {n}', { n: n + 1 })} style={{ aspectRatio: '1', objectFit: 'cover' }} /><span className="xs mu" style={it.failed ? { whiteSpace: 'normal' } : undefined}>{it.up ? t('Uploading…') : it.failed ? t('Not uploaded yet · Remove') : t('Remove')}</span>
             </button>
           ))}
         </div>

@@ -59,10 +59,11 @@ export function lowestOffer(pro: Pro, lang: Lang = 'en'): Offer | null {
   return all.length ? all.reduce((a, b) => (b.price < a.price || (b.price === a.price && b.set < a.set) ? b : a)) : null;
 }
 
-/** `next`: the pro's first free time for this search (a day filter picks one on that day); with `showNext` the card
- *  always says when the pro is free, or that there is no open time this week. */
+/** `next`: the pro's first free time for this search (a day filter picks one on that day); with `showNext` the card has the next
+ *  step as a small button of its own: that time, or "Ask for a time", opens the booking form. */
+/** `loc`: the place of this search for that form, when it stands in the address of the list (a typed one is remembered). */
 /** `extra`: a small control of the list on the card (Compare), above the card's own link. */
-export default async function ProCard({ pro, serviceId, saved, reasons, next, showNext, extra }: { pro: Pro; serviceId?: string | null; saved?: boolean; reasons?: string[]; next?: string | null; showNext?: boolean; extra?: React.ReactNode }) {
+export default async function ProCard({ pro, serviceId, saved, reasons, next, showNext, loc, extra }: { pro: Pro; serviceId?: string | null; saved?: boolean; reasons?: string[]; next?: string | null; showNext?: boolean; loc?: string | null; extra?: React.ReactNode }) {
   const lang = await getLang(); const tr = makeT(lang);
   // Without a job searched the card names the job of the lowest price: "from $90 · Faucet replacement".
   const low = serviceId ? null : lowestOffer(pro, lang), own = serviceId ? proPrice(pro, serviceId) : low?.set ?? null, price = serviceId ? atLeast(pro, own, serviceId) : low?.price ?? null;
@@ -78,10 +79,12 @@ export default async function ProCard({ pro, serviceId, saved, reasons, next, sh
     saved && <span key="mine" className="badge cu">♥ {tr('My pro')}</span>,
     pro.reviewCount === 0 && extList(pro.extLinks).length > 0 && <span key="ext" className="badge n" title={tr('Reviews on other sites')}>{tr('Reviews on')} {extList(pro.extLinks).map((x) => x.name).join(', ')}</span>,
   ].filter(Boolean).slice(0, Math.min(4, 5 - Number(Boolean(pro.online)) - Number(Boolean(pro.urgent))));
-  // When the pro is free: the fact clients choose by (a paused pro or a demo has its own label instead).
-  // Booked times that could not be read are not "no open time": the card says they could not be checked.
-  const freeLine = showNext && !pro.isDemo && pro.accepting
-    ? <span className={`pc-next xs${next ? '' : ' mu'}`}>{next ? `📅 ${tr('Free {when}', { when: slotLabel(next, tr).join(' ') })}` : `📅 ${tr(pro.busyUnknown ? 'Open times could not be checked: ask the pro' : 'No open time this week: ask for a time')}`}</span> : null;
+  // When the pro is free is the fact clients choose by, and the next step: a tap opens the booking form with that time. Without
+  // one the form is opened to ask for a time. A paused pro and a demo have their own label instead.
+  const when = next ? tr('Free {when}', { when: slotLabel(next, tr).join(' ') }) : tr('Ask for a time');
+  const go = new URLSearchParams({ pro: pro.slug, ...(serviceId ? { svc: serviceId } : {}), ...(next ? { t: next } : {}), ...(loc ? { loc } : {}) });
+  const step = showNext && !pro.isDemo && pro.accepting
+    ? <Link className="pc-go" href={`/book?${go}`} prefetch={false} aria-label={`${when} · ${pro.name}`} title={next ? undefined : tr(pro.busyUnknown ? 'Open times could not be checked: ask the pro' : 'No open time this week: ask for a time')}>📅 {when} <span aria-hidden>›</span></Link> : null;
   return (
     // The card opens the profile from anywhere on it, but only the name is the link: a screen reader hears
     // "Daniel Ortez, link", not the whole card read out as one link.
@@ -94,11 +97,11 @@ export default async function ProCard({ pro, serviceId, saved, reasons, next, sh
         {/* A technician of a company being checked is no "Independent": the card says they work in a company. */}
         <span className="mu sm" style={{ display: 'block' }}>{tr(tradeLabel(pro))} · {pro.company ? pro.company.name : pro.inCompany ? tr('Technician at a company') : pro.businessName ?? tr('Independent')}{pro.area ? ` · ${pro.area}` : proPoint(pro) ? '' : ` · ${tr('Area not listed')}`}{pro.years ? ` · ${nForm(pro.years, lang, FORMS.yrs)}` : ''}</span>
         <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>{badges}</span>
-        {freeLine}
+        {step}
         {reasons && reasons.length > 0 && <span className="why xs">{reasons.map((r) => <span key={r}>{r}</span>)}</span>}
       </span>
       <span className="side">
-        {price == null ? <span className="mu sm">{tr('Price on request')}</span>
+        {price == null ? <span className="mu sm">{tr(pro.tripFee == null && !pro.isDemo ? 'Price and visit fee: ask first' : 'Price on request')}</span>
           : serviceId ? <span className="pc-price"><span className="price">{usd(price)}</span>{per} <span className="mu xs">{tr('pro’s own price')}</span></span>
           : <span className="mu sm pc-from">{tr('from')} <b className="price">{usd(price)}</b>{per}{low && <> · {low.own ? <span lang="en">{low.name}</span> : low.name}</>}</span>}
         {/* The pro's smallest job is above their price: the number is that job, and the card says why, not first the profile. */}

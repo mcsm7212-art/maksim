@@ -21,12 +21,13 @@ export function step(s: Standing): 0 | 1 | 2 | 3 {
 
 export type Ranked = Standing & {
   id: string; demo: boolean; /** taking jobs now */ open: boolean;
-  /** Comes to the client's place: the pro's area covers it, or is not drawn and the pro is within 25 miles, or no place was given. */ comes: boolean;
+  /** Comes to the client's place: the pro's area covers it, or is not drawn and the pro is within 25 miles, or no place was given.
+   *  A pro whose place is not known is asked, not promised. */ comes: boolean;
   mi: number | null; /** the first free time shown (ms) */ soon: number | null;
   /** The pro's own price for the job, not below their smallest job; null when the pro set none. */ price: number | null;
 };
 /** The pro's area covers the place (true), does not (false), or is not drawn (null). */
-export const comesTo = (cov: boolean | null, mi: number | null, place: boolean) => !place || cov === true || (cov === null && (mi == null || mi <= 25));
+export const comesTo = (cov: boolean | null, mi: number | null, place: boolean) => !place || cov === true || (cov === null && mi != null && mi <= 25);
 
 type Cmp = (a: Ranked, b: Ranked) => number;
 /** Smaller first; an unknown number goes last. */
