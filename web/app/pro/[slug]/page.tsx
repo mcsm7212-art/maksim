@@ -428,7 +428,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           </div>
           <div className="figcol">
             <div className="lbl">{tr(tradeLabel(pro)).toUpperCase()} / {tr(colorWord(pro.accent))}</div>
-            <Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} figure={pro.figureUrl} big soon={tr('photo coming soon')} />
+            <Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} figure={pro.figureUrl} big />
           </div>
         </div>
 
@@ -609,7 +609,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           {isOwner && !colleagues.length && <p className="mu sm">{tr('Open another pro’s page and press “Recommend” to vouch for a colleague you trust: an electrician, a handyman, a drain specialist.')}</p>}
           <div className="colls">{colleagues.map((c) => (
             <div key={c.id} className="card coll" style={{ ['--acc' as string]: c.accent }}>
-              <a href={`/${c.slug}`} className="ava"><Figure name={c.name} accent={c.accent} photo={c.photoUrl} soon={tr('photo coming soon')} /></a>
+              <a href={`/${c.slug}`} className="ava"><Figure name={c.name} accent={c.accent} photo={c.photoUrl} /></a>
               <span style={{ minWidth: 0 }}><a href={`/${c.slug}`}><b>{c.name}</b></a><br /><span className="mu xs">{tr(tradeLabel(c as { trade: Trade; customTrade?: string | null }))}{c.note ? ` · “${c.note}”` : ''}</span><br /><LicenseTag license={c.license} state={c.licenseState} tr={tr} company={c.company} className="lic-tag xs" /></span>
               {isOwner && <form action={unrecommendPro} style={{ marginLeft: 'auto' }}><input type="hidden" name="colleague" value={c.id} /><input type="hidden" name="path" value={`/${pro.slug}`} /><button className="btn ghost sm" aria-label={tr('Remove')}>✕</button></form>}
             </div>))}</div>

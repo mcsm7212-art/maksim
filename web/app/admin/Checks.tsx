@@ -52,6 +52,8 @@ export type Refused = { reason: string; at: string; again_at: string | null; aga
 const RefusedSay = ({ r, tr, lang }: { r: Refused } & Say) => (<>
   <span className="sm"><b>{tr('Why:')}</b> <span className="rep-text">{r.reason}</span> <span className="mu xs">· {dateLabel(r.at, lang)}</span></span>
   {r.again_at && <span className="note sm"><b>{tr('Asks to look again:')}</b> <span className="rep-text">“{r.again_words}”</span> <span className="mu xs">· {dateLabel(r.again_at, lang)}</span></span>}</>);
+/** Nobody asked again: the card is one line with the reason, and the check itself is folded. */
+const shut = (r?: Refused | null): r is Refused => Boolean(r && !r.again_at);
 
 /** A pro to check: who it is, what is missing, the license, the boxes for what was seen, and the two answers. */
 export function ProCheck({ p, r, at, visits, tr, lang }: { p: any; r?: Refused | null; at: Queue; visits?: Visits } & Say) {
@@ -68,7 +70,7 @@ export function ProCheck({ p, r, at, visits, tr, lang }: { p: any; r?: Refused |
           <Link className="sm tap" href={`/pro/${p.slug}`} target="_blank">{tr('Open profile')} ↗</Link>
         </div>
       </div>
-      {r && <RefusedSay r={r} tr={tr} lang={lang} />}
+      {r?.again_at && <RefusedSay r={r} tr={tr} lang={lang} />}
       {miss.length > 0 && <span className="sm"><b>{tr('Still missing:')}</b> {miss.join(', ')}</span>}
       <span className="sm">{own ? <><b>{tr('License')}:</b> <Num n={own} tr={tr} /></> : co?.license_no ? <><b>{tr('License of the company')}:</b> <Num n={co.license_no} tr={tr} /></> : <b>{tr('No license: jobs under $1,000 only.')}</b>}</span>
       {own && <CslbMark a={auto} admin proName={p.display_name} />}
@@ -88,7 +90,7 @@ export function ProCheck({ p, r, at, visits, tr, lang }: { p: any; r?: Refused |
       <button className="btn">{tr('Approve')}</button>
     </ActionForm>);
   const no = <RefuseStep key={r?.at} page={{ kind: 'pro', id: p.id, name: p.display_name, status: p.status, office: co?.status === 'verified' ? co.name : null, visits: visits ?? { closes: 0, back: 0, on: 0 } }} at={at} tr={tr} />;
-  if (r && !r.again_at) return <Closed name={p.display_name} what={tr(tradeLabel({ trade: p.trade as Trade, customTrade: p.custom_trade }))} r={r} tr={tr} lang={lang}>{form}</Closed>;
+  if (shut(r)) return <Closed name={p.display_name} what={tr(tradeLabel({ trade: p.trade as Trade, customTrade: p.custom_trade }))} r={r} tr={tr} lang={lang}>{form}</Closed>;
   return <article className="card formcard">{form}{no}</article>;
 }
 /** A company to check: its license number, what the official list says about it, and the two answers. */
@@ -99,12 +101,12 @@ export function CompanyCheck({ c, r, at, auto, visits, tr, lang }: { c: any; r?:
       <input type="hidden" name="id" value={c.id} /><input type="hidden" name="lic" value={c.license_no ?? ''} /><input type="hidden" name="at" value={at} />
       <div><b>{c.name}</b> <span className="mu sm">· {trade}{c.city ? ` · ${c.city}` : ''} · {tr('on the site since {date}', { date: dateLabel(c.created_at, lang) })}</span><br />
         <Link className="sm tap" href={`/${c.slug}`} target="_blank">{tr('Open the company page')} ↗</Link></div>
-      {r && <RefusedSay r={r} tr={tr} lang={lang} />}
+      {r?.again_at && <RefusedSay r={r} tr={tr} lang={lang} />}
       {cslbNo(c.license_no) ? <><span className="sm"><b>{tr('License')}:</b> <Num n={c.license_no} tr={tr} /></span><CslbMark a={auto ?? null} admin company /><button className="btn">{tr('Approve')}</button></>
         : <span className="note sm">{tr('No right license number: a company cannot be approved without one. Refuse it and write that the number is needed.')}</span>}
     </ActionForm>);
   const no = <RefuseStep key={r?.at} page={{ kind: 'company', id: c.id, name: c.name, status: c.status, office: null, visits: visits ?? { closes: 0, back: 0, on: 0 } }} at={at} tr={tr} />;
-  if (r && !r.again_at) return <Closed name={c.name} what={trade} r={r} tr={tr} lang={lang}>{form}</Closed>;
+  if (shut(r)) return <Closed name={c.name} what={trade} r={r} tr={tr} lang={lang}>{form}</Closed>;
   return <article className="card formcard">{form}{no}</article>;
 }
 /** Refused or stopped, and nobody asked again: who, why and when; the check opens with a tap. */
@@ -112,7 +114,7 @@ function Closed({ name, what, r, children, tr, lang }: { name: string; what: str
   return (
     <article className="card formcard">
       <span><b>{name}</b> <span className="mu sm">· {what}</span></span>
-      <span className="sm"><b>{tr('Why:')}</b> <span className="rep-text">{r.reason}</span> <span className="mu xs">· {dateLabel(r.at, lang)}</span></span>
+      <RefusedSay r={r} tr={tr} lang={lang} />
       <details className="rep-ask"><summary className="btn ghost sm">{tr('Approve after all')}</summary><div style={{ marginTop: 14 }}>{children}</div></details>
     </article>);
 }

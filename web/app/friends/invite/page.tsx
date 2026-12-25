@@ -141,8 +141,8 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
         <label className="f">{tr('Start time')}<select key={time} className="inp" name="at" defaultValue={time}>{times.sort().map((x) => <option key={x} value={x}>{clockText(+x.slice(0, 2), +x.slice(3), lang)}</option>)}</select></label>
         <label className="f">{tr('How long')}<select className="inp" name="hours" defaultValue={String(hours)}>{[...new Set([...HOURS, hours])].sort((a, b) => a - b).map((h) => <option key={h} value={h}>{nForm(h, lang, FORMS.hours)}</option>)}</select></label>
       </div>
-      <label className="f">{tr('What to do')}<textarea className="inp" name="task" required minLength={5} maxLength={600} style={{ minHeight: 84 }} defaultValue={old?.task ?? String(post?.body ?? '').slice(0, 600)} placeholder={tr('E.g. “Help carry a 75-gallon water heater up the stairs and connect it. Bring your own gloves.”')} /></label>
-      <label className="f">{tr('Pay')}<input className="inp" name="pay" required minLength={2} maxLength={160} defaultValue={old?.pay ?? ''} placeholder={tr('E.g. “$200 for the morning, paid the same day”')} /></label>
+      <label className="f">{tr('What to do')}<textarea className="inp eg" name="task" required minLength={5} maxLength={600} defaultValue={old?.task ?? String(post?.body ?? '').slice(0, 600)} placeholder={tr('E.g. “Help carry a 75-gallon water heater up the stairs and connect it. Bring your own gloves.”')} /></label>
+      <label className="f">{tr('Pay')}<input className="inp" name="pay" required minLength={2} maxLength={160} defaultValue={old?.pay ?? ''} placeholder={tr('E.g. “$200, paid that day”')} /></label>
       <OpenText names="task pay" say="Your colleague reads this before the answer: no client names, phones or street addresses here." />
       {!visit && <div className="inv-addr"><span>{tr('Address')}</span><AddressInput required placeholder={post?.city ? `${tr('Street and house number')}, ${post.city}` : '12 Oak St, San Mateo'} initial={place?.address || undefined} />
         <span className="mu xs">{tr('Before the “Yes” your colleague sees only the city.')}</span></div>}

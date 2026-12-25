@@ -33,6 +33,7 @@ function quoteError(m: string): string {
   if (m.includes('license needed')) return 'Without a CSLB license you can only quote jobs under $1,000 in total (labor and materials). Lower the total or add your license in “Edit profile”.';
   if (m.includes('valid until is in the past')) return 'The “valid until” date has passed. Pick today or a later day.';
   if (m.includes('english only: duration')) return 'Write how long the job takes in English, please.';
+  if (/pick how long/i.test(m)) return 'Choose how long the visit takes.';
   if (m.includes('quote to replace is no longer open')) return 'The quote you chose to replace is no longer open: the client may have just answered it. Reload the chat and choose again.';
   if (m.includes('bad quote line')) return 'Check the lines: each needs a description and an amount like 12.50.';
   if (m.includes('not your job')) return 'This job is no longer open for you: it was finished, cancelled or given to another technician. Reload the chat to see it as it is now.';

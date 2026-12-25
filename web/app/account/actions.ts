@@ -7,7 +7,6 @@ import { namesMatch } from '@/lib/names';
 import { supabaseServer } from '@/lib/supabase/server';
 import { isLive } from '@/lib/supabase/config';
 import { ownPhotoUrl } from '@/lib/photos';
-import { isHex } from '@/lib/colors';
 import { CITIES } from '@/lib/areas';
 import { miles, nameAt } from '@/lib/geo';
 import { jobStepError } from '@/lib/orders';
@@ -177,21 +176,6 @@ export async function deletePhotoNow(id: string): Promise<{ error?: string }> {
   revalidatePath('/account'); if (me.pro) { revalidatePath(`/pro/${me.pro.slug}`); revalidatePath(`/${me.pro.slug}`); }
   return {};
 }
-
-/** Full-height cutout for the pro page and its glow colour (picked from the clothes). Empty url removes the figure. */
-export async function saveFigure(f: FormData): Promise<{ error?: string; ok?: string }> {
-  if (!isLive()) return { error: 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.' };
-  const { me, sb } = await need();
-  if (!me.pro) return { error: 'Only pros can do this.' };
-  const url = s(f, 'figure_url').slice(0, 500);
-  if (url && !ownPhotoUrl(url, me.id)) return { error: 'Upload the photo again.' };
-  const accent = isHex(f.get('accent')) ? String(f.get('accent')) : null;
-  const { error } = await sb.from('pros').update(url ? { figure_url: url, ...(accent ? { accent } : {}) } : { figure_url: null }).eq('id', me.id);
-  if (error) return { error: AGAIN };
-  revalidatePath('/account/profile'); revalidatePath(`/pro/${me.pro.slug}`);
-  return { ok: url ? 'Saved. This is how clients see you now.' : 'Removed.' };
-}
-
 
 /** Pro records a part installed on a job (builds NovaFides' parts database). */
 export async function addJobPart(_p: S, f: FormData): Promise<S> {

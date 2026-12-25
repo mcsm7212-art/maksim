@@ -115,7 +115,7 @@ export async function licenseEnded(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), kind = s(f, 'kind') === 'company' ? 'company' : 'pro', gone = s(f, 'gone') === '1';
   const { data, error } = await sb.rpc('license_decide', { p_kind: kind, who: id, num: s(f, 'lic'), gone });
   if (error) return error.message.includes('license changed') ? done('changed', 'lapsed', { kind, who: id }) : NOT_SAVED;
-  return done(!gone ? 'active' : kind === 'company' ? 'stopped' : 'ended', 'lapsed', { kind, who: id, n: data?.closed, on: data?.under_way });
+  return done(!gone ? 'active' : kind === 'company' ? 'ended-co' : 'ended', 'lapsed', { kind, who: id, n: data?.closed, on: data?.under_way });
 }
 
 // "Profiles on other sites": the admin opened the links and decides about the ones shown on the page (the hidden "links" field).

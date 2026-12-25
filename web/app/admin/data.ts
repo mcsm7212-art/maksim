@@ -119,7 +119,7 @@ const DID = {
   approved: '{name}: approved. Clients see the page without the “not checked yet” label.', 'approved-no': '{name}: approved without a license. The number is removed: jobs under $1,000 only.', 'approved-co': '{name}: approved. Clients see the company page now.',
   stopped: '{name}: clients do not see the page now. Your reason is sent.',
   confirmed: '{name}: the license is confirmed. The jobs that need it are open.', 'not-found': '{name}: the number is removed. Jobs under $1,000 only, until a right number is sent.',
-  active: '{name}: the license counts as before.', ended: '{name}: jobs of $1,000 or more and jobs with a permit are closed until an active number is sent.',
+  active: '{name}: the license counts as before.', 'ended-co': '{name}: clients do not see the company page now, until an active number is sent.', ended: '{name}: jobs of $1,000 or more and jobs with a permit are closed until an active number is sent.',
   'links-ok': '{name}: the links are confirmed.', 'links-off': '{name}: the links are removed.',
   changed: 'The license number changed while you were checking it, so nothing was confirmed. Check the new number on the CSLB site and decide again.', 'links-changed': '{name}: the links changed while you were looking at them, so nothing was changed. Look at the new ones.',
   hidden: 'The review is hidden. The one who wrote it and the one who reported it got a note.', kept: 'The review stays. The one who reported it got a note.', before: 'This was decided already.',

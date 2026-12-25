@@ -88,7 +88,7 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
         <Fold label={tr('Ask your neighbors')} id="ask" open={(near > 0 && !asks.length) || sp.ask === '1'}>
           <ActionForm action={askNeighbors} className="card formcard" at="/neighbors?ask=1">
             <b>{tr('Whom do you recommend?')}</b><input type="hidden" name="city" value={city} />
-            <textarea className="inp" name="body" required minLength={5} maxLength={300} style={{ minHeight: 74 }} placeholder={tr('What the pro is for, e.g. “A plumber to replace the water heater in a 1950s house.”')} aria-label={tr('What the pro is for')} />
+            <textarea className="inp eg" name="body" required minLength={5} maxLength={300} placeholder={tr('What the pro is for, e.g. “A plumber to replace the water heater in a 1950s house.”')} aria-label={tr('What the pro is for')} />
             <DangerWatch names="body" />
             <OpenText />
             <select className="inp" name="trade" defaultValue="" style={{ width: 'auto', alignSelf: 'flex-start' }} aria-label={tr('Trade')}>

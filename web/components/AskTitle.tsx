@@ -19,7 +19,7 @@ export default function AskTitle({ start }: { start?: string }) {
   };
   useEffect(() => { if (start) look(start); return () => clearTimeout(timer.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (<div className="ask-line">
-    <input className="inp" name="title" maxLength={140} required defaultValue={start} onChange={(e) => look(e.target.value)} placeholder={t('E.g. “Why does my water heater make popping sounds?”')} aria-label={t('Your question')} />
+    <input className="inp" name="title" maxLength={140} required defaultValue={start} onChange={(e) => look(e.target.value)} placeholder={t('E.g. “Why does my faucet drip?”')} aria-label={t('Your question')} />
     <div role="status" className={list.length ? 'similar' : undefined}>{list.length > 0 && <>
       <b className="sm">{t('Similar questions, already answered')}</b>
       <ul>{list.map((x) => <li key={x.id}><Link className="tap" href={`/questions/${x.id}`} target="_blank" prefetch={false}>{x.title} ↗</Link> <span className="mu xs">{nForm(x.answers, lang, FORMS.answers)}{x.solved && ` · ✓ ${t('Solved')}`}</span></li>)}</ul>

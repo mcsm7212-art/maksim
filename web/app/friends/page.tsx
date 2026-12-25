@@ -182,7 +182,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
                 <summary className="add-own"><i aria-hidden>+</i><b>{tr(tab === 'stores' ? 'Add a store' : 'Add a tool')}</b></summary>
                 <ActionForm action={addTip} className="fr-tipform" okText>
                   <input type="hidden" name="kind" value={kind} />
-                  <input className="inp" name="name" required minLength={2} maxLength={80} placeholder={tr(tab === 'stores' ? 'Store name, e.g. Ferguson Plumbing Supply' : 'Tool, e.g. Milwaukee M18 press tool')} aria-label={tr('Name')} />
+                  <input className="inp" name="name" required minLength={2} maxLength={80} placeholder={tr(tab === 'stores' ? 'Store name, e.g. Ferguson' : 'Tool, e.g. Milwaukee M18')} aria-label={tr('Name')} />
                   <input className="inp" name="place" maxLength={60} placeholder={tr(tab === 'stores' ? 'City or area' : 'Where to buy')} aria-label={tr(tab === 'stores' ? 'City or area' : 'Where to buy')} />
                   <textarea className="inp" name="note" maxLength={300} rows={2} placeholder={tr('Your advice in English: why it is good, what to know')} aria-label={tr('Your advice')} />
                   <input className="inp" name="url" maxLength={300} placeholder={tr('Link (optional)')} aria-label={tr('Link (optional)')} />
@@ -197,7 +197,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
             <div className="fr-tip-t">
               <b>{x.name}</b>{x.place && <span className="mu sm"> · {x.place}</span>}
               {x.note && <p>{x.note}</p>}
-              <span className="mu xs">{tr('Advice from')} {x.by?.slug ? <Link href={`/${x.by.slug}`}>{x.by.display_name}</Link> : '—'}{x.url && <> · <a href={x.url} target="_blank" rel="noreferrer nofollow">{tr('Open the site')} ↗</a></>}</span>
+              <span className="mu xs" style={{ display: 'block' }}>{x.by?.slug && <>{tr('Advice from')} <Link href={`/${x.by.slug}`}>{x.by.display_name}</Link></>}{x.by?.slug && x.url && ' · '}{x.url && <a href={x.url} target="_blank" rel="noreferrer nofollow">{tr('Open the site')} ↗</a>}</span>
             </div>
             <span className="chips">
               {x.pro_id === me.id

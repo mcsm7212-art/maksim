@@ -19,7 +19,7 @@ export default function CommentForm({ post, path, guest }: { post: string; path:
   return (
     <ActionForm action={addComment} className="cmt-form">
       <input type="hidden" name="post" value={post} /><input type="hidden" name="path" value={path} />{guest && <input type="hidden" name="guest" value="1" />}
-      <input ref={line} className="inp" name="body" maxLength={500} placeholder={t('Write a comment…')} aria-label={t('Write a comment…')} required data-again="comment" onChange={guest ? (e) => keep(e.target.value) : undefined} />
+      <input ref={line} className="inp" name="body" maxLength={500} placeholder={t('Your comment…')} aria-label={t('Write a comment…')} required data-again="comment" onChange={guest ? (e) => keep(e.target.value) : undefined} />
       <button className="btn ghost sm">{t('Send')}</button><OpenText quiet />
       {guest && <span className="mu xs cmt-in">{t('You sign in when you send it. What you wrote is not lost.')}</span>}
     </ActionForm>

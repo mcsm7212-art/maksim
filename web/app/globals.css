@@ -312,7 +312,7 @@ details.formcard:not([open]){gap:0}
 .note{border-left:3px solid var(--cu);background:#1A1512;padding:12px 14px;border-radius:0 12px 12px 0;font-size:14px}
 .demo{background:#1E1712;border-bottom:1px solid var(--line);font-size:13px;color:var(--cu-l);text-align:center;padding:6px 12px}
 .list{display:flex;flex-direction:column;gap:10px}
-.sv-row{display:grid;grid-template-columns:auto minmax(0,1fr) 110px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #222;font-size:14px}
+.sv-row{display:grid;grid-template-columns:auto minmax(0,1fr) 110px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
 .sv-row input[type=number]{width:100%}
 .sv-row small{color:var(--mu2)}
 details.grp{border:1px solid var(--line);border-radius:14px;padding:10px 14px;background:var(--card)}
@@ -562,10 +562,6 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .lpost .kind.help{color:var(--warn)}.lpost .kind.handoff{color:var(--ok)}.card.handoff{padding:14px;display:flex;flex-direction:column;gap:8px;margin:10px 0;border-color:var(--ok)}.lpost .kind.talk{color:var(--mu)}.lpost .kind.idea{color:var(--acc,var(--ok))}.idea-st.done{color:var(--ok)}.idea-st.planned{color:var(--warn)}.idea-st.later{color:var(--mu)}.btn.vote[aria-pressed=true]{border-color:var(--ok);color:var(--ok)}
 .lreplies{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:10px}
 @media (min-width:861px){.grid4{grid-template-columns:repeat(4,minmax(0,1fr))}}
-.sched{display:flex;flex-direction:column;gap:6px}
-.sched-row{display:grid;grid-template-columns:150px 110px 16px 110px;gap:8px;align-items:center}
-.sched-row .inp{padding:6px 8px}
-@media (max-width:520px){.sched-row{grid-template-columns:1fr 90px 12px 90px}}
 @media (min-width:701px) and (max-width:1120px){.nav a{padding:7px 7px;font-size:13.5px}.bar .in{gap:10px}}
 /* photo search */
 .photo-drop{display:flex;gap:14px;align-items:center}
@@ -854,7 +850,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 .sa{display:flex;flex-direction:column;gap:8px}
 .sa-bar{display:flex;gap:6px;flex-wrap:wrap}
 .sa-bar .inp{flex:1 1 200px}
-.sa-map{height:340px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#111;z-index:0}
+.sa-map{height:340px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:var(--card2);z-index:0}
 .sa.ro .sa-map{height:300px}
 .sa-radius{display:flex;flex-direction:column;gap:4px;font-size:14px}
 .sa-radius input{width:100%;accent-color:var(--cu-l,#C08A62)}
@@ -2814,16 +2810,12 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 @media (max-width:700px){.fsteps-top:has(.btn) .fsteps-now{flex:none}.fsteps-top:has(.btn) .fsteps-t{display:none}.fsteps-top .btn.wrapbtn{flex:1 1 0;min-width:0;max-width:none}}
 /* a field the browser jumps to (a wrong value, the Tab key) stops under the bar of the steps, not behind it */
 form:has(>.fsteps) :is(input,textarea,select,button,summary){scroll-margin-top:90px}
-/* the lines between the services take the colour of the theme (a fixed dark one was black on the light page) */
-.sv-row{border-bottom-color:var(--line)}
 /* service groups on a phone: where the words "Select all" are long (Spanish, Russian) the tick stands alone, so the heading is read whole; a screen reader still hears them */
 @media (max-width:430px){.grp-all:not(:lang(en)){padding-inline:11px}.grp-all:not(:lang(en))>span{display:none}}
 @media (max-width:340px){.grp-all{padding-inline:11px}.grp-all>span{display:none}}
 /* the photo part of the form is never wider than its card (320 px) */
 @media (max-width:620px){.figfield{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:350px){.ptips-ex .peek{flex:0 1 74px;min-width:0}.ptips-ex .peek-thumb{width:100%}}
-/* the map before it is loaded: a quiet field on the light page, not a black one */
-[data-theme="light"] .sa-map{background:var(--card2)}
 /* "Строительство" fits in its button on a phone */
 @media (max-width:420px){.trade-pick label{padding:10px 7px;font-size:13.5px}}
 /* the preview of the page on a phone: the photo is as high as the words beside it, as on the page itself */
@@ -2912,6 +2904,9 @@ form:has(>.fsteps) :is(input,textarea,select,button,summary){scroll-margin-top:9
 .fr-note{flex-wrap:wrap}.fr-note .inp{flex:1 1 200px}.fr-note>.err,.fr-note>.okmsg{flex:1 1 100%}
 .fr-tipform>.err,.fr-tipform>.okmsg{grid-column:1/-1}
 .fr-tip{flex-wrap:wrap}.fr-tip:has(.confirmstep)>.chips{flex:1 1 100%}
+/* the example in a box is read whole: on the narrowest phones 4 lines, as in the quote form; a one-line hint that is too long ends with "…", not with half a letter */
+@media (max-width:374px){textarea.inp.eg{min-height:118px}}
+.soc input.inp:placeholder-shown{text-overflow:ellipsis}
 /* the folded lines of the friends page: on a phone they are flex lines, which have no mark of their own: the arrow of .fold */
 @media (max-width:760px),(pointer:coarse){.fr-qr>summary::after,.fr-old>summary::after{content:"";flex:none;width:7px;height:7px;border-right:2px solid;border-bottom:2px solid;transform:translateY(-2px) rotate(45deg);opacity:.7}
 .fr-qr[open]>summary::after,.fr-old[open]>summary::after{transform:translateY(2px) rotate(225deg)}}

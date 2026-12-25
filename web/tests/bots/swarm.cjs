@@ -595,7 +595,9 @@ async function proInbox(t) {
         const title = t.page.locator('.quoteform input[name=title]'); if (!(await title.inputValue())) await title.fill('Repair visit');
         const lab = t.page.locator('.quoteform input[name=label]').first(); if (!(await lab.inputValue())) await lab.fill('Labor');
         const amt = t.page.locator('.quoteform input[name=amount]').first(); if (!(await amt.inputValue())) await amt.fill(String(120 + Math.floor(Math.random() * 500)));
-        const dur = t.page.locator('.quoteform input[name=duration]'); if (await dur.count()) await dur.fill(pick(['About 2 hours', 'Half a day', '1 hour']));
+        // how long the visit takes (0104): a choice, not a free text any more
+        const dur = t.page.locator('.quoteform select[name=hrs]');
+        if (await dur.count()) { const hs = await dur.locator('option').evaluateAll((os) => os.map((o) => o.value).filter(Boolean)); if (hs.length) await dur.selectOption(pick(hs.slice(0, 6))); }
         // without a license and without a service that says it, the form asks about a city permit and waits for the answer
         const permit = t.page.locator('.quoteform input[name=permit][value=no]'); if (await permit.count()) await permit.check();
         await t.click(t.btn(t.L('Send quote'), '.quoteform'), { wait: 1500 });

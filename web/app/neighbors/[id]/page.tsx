@@ -82,7 +82,7 @@ export default async function Ask({ params }: { params: Promise<{ id: string }> 
         <ActionForm action={recommendTo} className="card formcard" okText>
           <input type="hidden" name="ask" value={k.id} />
           <PickPro mine={known.map((p) => ({ slug: p.slug, name: p.name, sub: `${tr(tradeLabel({ trade: p.trade as Trade, customTrade: p.customTrade }))} · ${tr(p.hadJob ? 'worked for you' : 'in My pros')}` }))} trades={Object.fromEntries(TRADE_KEYS.map((t) => [t, tr(TRADES[t].name)]))} />
-          <label className="f">{tr('A few words (optional)')}<textarea className="inp" name="note" maxLength={300} placeholder={tr('e.g. “Replaced our water heater last spring. Came on time, fair price.”')} /></label>
+          <label className="f">{tr('A few words (optional)')}<textarea className="inp eg" name="note" maxLength={300} placeholder={tr('e.g. “Replaced our water heater last spring. Came on time, fair price.”')} /></label>
           <OpenText names="note" />
           <p className="mu xs" style={{ margin: 0 }}>👁 {tr('Neighbors who can read this question see your first name with the first letter of your last name, your words, and whether this pro finished a job for you here. The pro’s own page shows only how many neighbors recommend them, from which city, and how many of them had a finished job here.')}</p>
           <button className="btn" style={{ alignSelf: 'flex-start' }}>{tr('Recommend')}</button>
