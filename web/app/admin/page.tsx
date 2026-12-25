@@ -43,14 +43,14 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
     adminWaiting(), didSay(sp, tr),
     waitRows('problems', '*, booking:bookings(client_id, pro_id, company_id, client_name, pro_name, company_name)', sp.problems),
     openReports(sp.reports), removedThings('again', sp.again),
-    waitRows('review-reports', `id, reason, details, created_at, reporter:profiles(full_name), review:reviews(id, body, ${STARS}, author_name, client_id, created_at, pro:pros(display_name, slug))`, sp['review-reports']),
-    waitRows('patterns', `id, client_id, author_name, body, ${STARS}, weight, weight_reason, created_at, pro:pros(display_name, slug)`, sp.patterns),
+    waitRows('review-reports', `id, reason, details, created_at, reporter:profiles(full_name), review:reviews(id, body, ${STARS}, author_name, client_id, created_at, updated_once, pro:pros(display_name, slug))`, sp['review-reports']),
+    waitRows('patterns', `id, client_id, author_name, body, ${STARS}, weight, weight_reason, created_at, updated_once, pro:pros(display_name, slug)`, sp.patterns),
     waitRows('pros', PRO_COLS, sp.pros), waitRows('companies', `${CO_COLS}, refusal:refusals(reason, at, again_at, again_words)`, sp.companies),
     waitRows('licenses', 'id, display_name, trade, custom_trade, license_no, license_auto', sp.licenses), lapsedRows(),
     waitRows('links', 'id, slug, display_name, trade, custom_trade, area, ext_links', sp.links),
     removedThings('all', sp.removed), journalLines(tr, sp.journal),
     sb.from('pros').select('id', { count: 'exact', head: true }).eq('status', 'verified').eq('is_demo', false),
-    sb.from('cslb_imports').select('rows, data_date').order('id', { ascending: false }).limit(1).maybeSingle(),
+    sb.from('cslb_imports').select('rows, data_date').not('done_at', 'is', null).order('id', { ascending: false }).limit(1).maybeSingle(), // (an upload that broke off is not the list of the site)
     sb.from('lounge_posts').select('id', { count: 'exact', head: true }).eq('kind', 'idea').is('idea_status', null),
     sb.from('trade_requests').select('name').order('created_at', { ascending: false }).limit(500),
     // who was refused or stopped: the ones who ask again first (a company that asks is among the companies waiting)

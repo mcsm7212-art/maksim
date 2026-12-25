@@ -5263,7 +5263,7 @@ select public.admin_review_hide('71000000-0000-0000-0000-000000000c45', null, 'n
 select pg_temp.act(null); reset role;
 select pg_temp.ok((select hidden and not needs_review and weight_by_admin from public.reviews where id = '71000000-0000-0000-0000-000000000c45')
   and (select count(*) = 2 and bool_and(status = 'upheld') from public.review_reports where review_id = '71000000-0000-0000-0000-000000000c45')
-  and not has_function_privilege('anon', 'public.admin_review_hide(uuid, bigint, text, text)', 'EXECUTE'),
+  and not has_function_privilege('anon', 'public.admin_review_hide(uuid, bigint, text, text, boolean)', 'EXECUTE'),
   'hiding a review from the admin page is one step: hidden, out of the queue, its open reports closed; an admin''s step only (0077)');
 -- A report sent afterwards (from a page opened before the hide) is not taken: the hidden review stays out of the
 -- admin's queue of reports (0077).
@@ -9129,7 +9129,8 @@ select pg_temp.ok(pg_temp.refused($q$select public.replace_week('[{"weekday": 1,
 select public.replace_week('[]'); select pg_temp.ok((select count(*) from public.availability_rules where pro_id = auth.uid()) = 0, 'and it can be empty');
 -- an admin's old page
 select pg_temp.act(pg_temp.pJ(8)::text); select pg_temp.ok(pg_temp.refused($q$select public.refuse_check('pro', pg_temp.pJ(7), 'The name is not a real one', 'pending')$q$, 'refusal: decided meanwhile%') and pg_temp.refused($q$select public.refuse_check('company', pg_temp.pJ(90), 'No license', 'pending')$q$, 'refusal: decided meanwhile%'), 'a page that showed somebody as waiting does not stop who was approved meanwhile (0109)');
-select public.license_decide('pro', pg_temp.pJ(2), '1099501', true); reset role; select pg_temp.ok((select string_agg(name || ':' || needs_approval, ',' order by name) from public.pro_custom_services where pro_id = pg_temp.pJ(2)) = 'Gas line installation / extension:true,Koi pond pump:false', 'when the license ends, the own job with a permit closes (0109)');
+reset role; insert into public.cslb_licenses (license_no, name, status, classes, expires, updated) values ('1099501', 'LICENSED LEN', 'Contr Bond Susp', '{C36}', current_date + 300, current_date + 1) on conflict (license_no) do update set status = excluded.status, updated = excluded.updated;
+select pg_temp.act(pg_temp.pJ(8)::text); select public.license_decide('pro', pg_temp.pJ(2), '1099501', true); reset role; select pg_temp.ok((select string_agg(name || ':' || needs_approval, ',' order by name) from public.pro_custom_services where pro_id = pg_temp.pJ(2)) = 'Gas line installation / extension:true,Koi pond pump:false', 'when the license ends, the own job with a permit closes (0109)');
 select pg_temp.act(pg_temp.pJ(8)::text); select public.refuse_check('pro', pg_temp.pJ(7), 'The name is not a real one', 'verified'); reset role; select pg_temp.ok((select status from public.pros where id = pg_temp.pJ(7)) = 'suspended', 'one that showed the present state does');
 -- who may call what
 select pg_temp.ok(not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and (p.proname in ('visit_meets_busy', 'invites_follow_hours', 'chat_note', 'permit_name', 'pro_photo_before')
@@ -9253,5 +9254,143 @@ reset role;
 select pg_temp.ok(not has_function_privilege('anon', 'public.blocked_people()', 'execute') and not has_function_privilege('anon', 'public.save_calls(text, boolean, jsonb, boolean, boolean)', 'execute') and not has_function_privilege('anon', 'public.replace_week(jsonb, int[])', 'execute')
   and not has_function_privilege('anon', 'public.mark_notes_read(text, bigint[], int[])', 'execute') and not has_function_privilege('authenticated', 'public.known_name(uuid, uuid)', 'execute') and not has_function_privilege('authenticated', 'public.close_invite(public.job_invites, uuid, text)', 'execute')
   and (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('mark_notes_read', 'replace_week', 'known_name', 'blocked_people', 'save_calls', 'shared_pros')) = 6, 'visitors call none of them, the inner ones nobody does, and no old version stays beside a new one (0111)');
+
+-- 0112: the administrator decides once, by what stood on the page
+reset role;
+create function pg_temp.pL(n int) returns uuid language sql immutable as $$ select ('0b200000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.bL(n int) returns uuid language sql immutable as $$ select ('0b210000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.lastL(n int) returns text language sql volatile security definer as $$ select body || ' ' || coalesce(link, '-') from public.notifications where user_id = pg_temp.pL(n) order by created_at desc, id desc limit 1 $$;
+create function pg_temp.notesL(n int, words text default '%') returns int language sql volatile security definer as $$ select count(*)::int from public.notifications where user_id = pg_temp.pL(n) and body like words $$;
+create function pg_temp.licL(n int) returns text language sql volatile security definer as $$ select status || '|' || coalesce(license_no, '-') || '|' || license_status || '|' || id_verified || '|' || insured || '|' || coalesce(insurance_kind, '-') from public.pros where id = pg_temp.pL(n) $$;
+create function pg_temp.jobsL(n int) returns text language sql volatile security definer as $$ select coalesce((select string_agg(case when s.needs_permit then 'permit' else 'small' end || ':' || case when ps.active then 'on' when ps.needs_approval then 'waits' else 'off' end, ',' order by s.needs_permit) from public.pro_services ps join public.services s on s.id = ps.service_id where ps.pro_id = pg_temp.pL(n)), '-')
+  || '|' || coalesce((select string_agg(price::int || ':' || case when needs_approval then 'waits' else 'on' end, ',' order by price) from public.pro_custom_services where pro_id = pg_temp.pL(n)), '-') $$;
+create function pg_temp.logL(words text) returns int language sql volatile security definer as $$ select count(*)::int from public.admin_log where admin_id in (pg_temp.pL(1), pg_temp.pL(2)) and action like words $$;
+grant execute on function pg_temp.pL(int), pg_temp.bL(int), pg_temp.lastL(int), pg_temp.notesL(int, text), pg_temp.licL(int), pg_temp.jobsL(int), pg_temp.logL(text) to authenticated, anon;
+insert into auth.users (id, email, raw_user_meta_data) select pg_temp.pL(i), 'g112-' || i || '@x', jsonb_build_object('role', 'client', 'full_name', n)
+  from (values (1, 'Ada Admin'), (2, 'Bob Admin'), (3, 'Cleo Client'), (4, 'Olga Owner'), (5, 'Mila Manager'), (6, 'Tim Tech'), (7, 'Lee License'), (8, 'Nan Number'), (9, 'Una Ended'), (10, 'New Nick'), (11, 'Bad Ben'), (12, 'Stop Sam'), (13, 'Tia Tech'), (14, 'Ken Thompson')) x(i, n);
+set session_replication_role = replica;
+update public.profiles set role = 'admin' where id in (pg_temp.pL(1), pg_temp.pL(2)); update public.profiles set role = 'pro' where id in (select pg_temp.pL(i) from generate_series(6, 14) i);
+insert into public.companies (id, slug, name, trade, city, owner_id, status, license_no) values (pg_temp.pL(90), 'g112-co', 'Bay Test Plumbing', 'plumbing', 'San Mateo', pg_temp.pL(4), 'pending', '1120090');
+insert into public.company_members (company_id, profile_id, role) values (pg_temp.pL(90), pg_temp.pL(4), 'owner'), (pg_temp.pL(90), pg_temp.pL(5), 'manager'), (pg_temp.pL(90), pg_temp.pL(6), 'technician'), (pg_temp.pL(90), pg_temp.pL(13), 'technician');
+insert into public.pros (id, slug, display_name, trade, status, license_no, license_status, company_id, area) values
+ (pg_temp.pL(6), 'g112-tim', 'Tim Tech', 'plumbing', 'verified', null, 'none', pg_temp.pL(90), 'San Mateo'), (pg_temp.pL(7), 'g112-lee', 'Lee License', 'plumbing', 'verified', '1120007', 'pending', null, 'San Mateo'),
+ (pg_temp.pL(8), 'g112-nan', 'Nan Number', 'plumbing', 'verified', '1120008', 'pending', null, 'San Mateo'), (pg_temp.pL(9), 'g112-una', 'Una Ended', 'plumbing', 'verified', '1120009', 'verified', null, 'San Mateo'),
+ (pg_temp.pL(10), 'g112-nick', 'New Nick', 'plumbing', 'pending', '1120010', 'pending', null, 'San Mateo'), (pg_temp.pL(11), 'g112-ben', 'Bad Ben', 'plumbing', 'pending', '1120011', 'pending', null, 'San Mateo'),
+ (pg_temp.pL(12), 'g112-sam', 'Stop Sam', 'plumbing', 'verified', null, 'none', null, 'San Mateo'), (pg_temp.pL(13), 'g112-tia', 'Tia Tech', 'plumbing', 'verified', '1120013', 'pending', pg_temp.pL(90), 'San Mateo'),
+ (pg_temp.pL(14), 'g112-ken', 'Ken Thompson Electric', 'electrical', 'verified', null, 'none', null, 'San Mateo');
+insert into public.pro_services (pro_id, service_id, price, active, needs_approval) select pg_temp.pL(i), s.id, null, not s.needs_permit, s.needs_permit
+  from unnest(array[6, 7, 8, 10, 11, 13]) i cross join public.services s where s.id in ('faucet-replacement', (select x.id from public.services x where x.needs_permit and x.trade = 'plumbing' order by x.id limit 1));
+insert into public.pro_custom_services (pro_id, name, price, needs_approval) select pg_temp.pL(i), n, p, p >= 1000 from unnest(array[7, 8, 11, 13]) i cross join (values ('Fit a new boiler room', 1500), ('Clean a drain cover', 90)) x(n, p);
+set session_replication_role = origin;
+
+-- 1. a page that was closed always has a way back, once a day
+select pg_temp.act(pg_temp.pL(1)::text); update public.pros set status = 'suspended' where id = pg_temp.pL(12); -- as the old site did it
+select pg_temp.act(pg_temp.pL(12)::text);
+select pg_temp.ok((select reason from public.refusals where pro_id = auth.uid()) = 'please contact support', 'a page closed past refuse_check has its reason and its way back (0112)');
+select public.ask_check('pro', auth.uid(), 'I corrected my photo', null);
+select pg_temp.ok(pg_temp.refused($q$select public.ask_check('pro', auth.uid(), 'And once more', null)$q$, 'check: asked already%'), 'one request a day');
+select pg_temp.act(pg_temp.pL(1)::text); select public.refuse_check('pro', pg_temp.pL(12), 'The photo is still a logo', 'suspended');
+select pg_temp.act(pg_temp.pL(12)::text);
+select pg_temp.ok((select reason || '|' || (again_at is null) || '|' || (asked_at is not null) from public.refusals where pro_id = auth.uid()) = 'The photo is still a logo|true|true' and pg_temp.refused($q$select public.ask_check('pro', auth.uid(), 'And once more', null)$q$, 'check: asked already%'), 'also after an answer the same day: once a day counts from the request (0112)');
+reset role; update public.refusals set asked_at = now() - interval '25 hours' where pro_id = pg_temp.pL(12);
+select pg_temp.act(pg_temp.pL(12)::text); select public.ask_check('pro', auth.uid(), 'A new photo now', null);
+select pg_temp.ok((select again_words from public.refusals where pro_id = auth.uid()) = 'A new photo now', 'and the next day it goes');
+
+-- 2. licenses to check
+select pg_temp.ok(pg_temp.refused($q$select public.license_answer(pg_temp.pL(7), '1120007', true)$q$, 'not allowed%') and pg_temp.refused($q$select public.approve_check('pro', pg_temp.pL(12), '')$q$, 'not allowed%') and pg_temp.refused($q$select public.license_jobs(pg_temp.pL(7))$q$, 'permission denied%') and pg_temp.refused($q$select public.license_off(pg_temp.pL(7))$q$, 'permission denied%'), 'nobody else decides about licenses (0112)');
+select pg_temp.act(pg_temp.pL(1)::text);
+select pg_temp.ok(not public.license_answer(pg_temp.pL(7), '1129999', true) and pg_temp.licL(7) = 'verified|1120007|pending|false|false|-' and pg_temp.notesL(7) = 0, 'another number than the one on the page: nothing is changed (0112)');
+select public.license_answer(pg_temp.pL(7), '1120007', true) as l1 \gset
+select pg_temp.ok(:'l1' = 't' and pg_temp.licL(7) = 'verified|1120007|verified|false|false|-' and pg_temp.jobsL(7) = 'small:on,permit:on|90:on,1500:on' and pg_temp.lastL(7) = 'Your CSLB license is confirmed. Jobs that need a license are open to you now. /account/profile#license', 'confirmed: the jobs that waited are open: ' || pg_temp.jobsL(7));
+select pg_temp.act(pg_temp.pL(2)::text); select public.license_answer(pg_temp.pL(7), '1120007', false) as l2 \gset
+select pg_temp.ok(:'l2' = 'f' and pg_temp.licL(7) = 'verified|1120007|verified|false|false|-' and pg_temp.jobsL(7) = 'small:on,permit:on|90:on,1500:on' and pg_temp.notesL(7) = 1 and pg_temp.logL('License%') = 1, 'the old page of a second administrator takes nothing back (0112)');
+select public.license_answer(pg_temp.pL(8), '1120008', false) as l3 \gset
+select pg_temp.ok(:'l3' = 't' and pg_temp.licL(8) = 'verified|-|none|false|false|-' and pg_temp.jobsL(8) = 'small:on,permit:off|90:on,1500:waits' and pg_temp.lastL(8) like 'We could not confirm your CSLB license number, so it was removed.% /account/profile#license', 'not confirmed: the number and the big jobs go together (0112): ' || pg_temp.jobsL(8));
+select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok(not public.license_answer(pg_temp.pL(8), '1120008', true), 'and "Confirm" on the old page finds nothing to confirm');
+
+-- 3. the check of a new page and of a company
+select pg_temp.ok(public.approve_check('pro', pg_temp.pL(10), '1120010', 'suspended') = 'before' and public.approve_check('pro', pg_temp.pL(10), '', 'pending') = 'changed' and pg_temp.licL(10) = 'pending|1120010|pending|false|false|-' and pg_temp.notesL(10) = 0, 'an approval is about the page and the number that were looked at (0112)');
+select public.approve_check('pro', pg_temp.pL(10), '1120010', 'pending', null, true, true, 'liability') as l4 \gset
+select pg_temp.ok(:'l4' = 'approved' and pg_temp.licL(10) = 'verified|1120010|verified|true|true|liability' and pg_temp.jobsL(10) like 'small:on,permit:on|%' and pg_temp.lastL(10) = 'We checked your profile: the “not checked yet” label is gone from your page. /pro' and pg_temp.logL('Pro approved') = 1, 'approved in one step with what was seen (0112): ' || pg_temp.licL(10));
+select public.approve_check('pro', pg_temp.pL(11), '1120011', 'pending') as l5 \gset
+select pg_temp.ok(:'l5' = 'approved-no' and pg_temp.licL(11) = 'verified|-|none|false|false|-' and pg_temp.jobsL(11) = 'small:on,permit:off|90:on,1500:waits' and pg_temp.lastL(11) like 'We checked your profile. We could not confirm your CSLB license number%#license', 'approved without the number: ' || pg_temp.jobsL(11));
+select pg_temp.ok(public.approve_check('pro', pg_temp.pL(11), '', 'pending') = 'before' and pg_temp.notesL(11) = 1, 'the second window tells nobody anything (0112)');
+select pg_temp.ok(public.approve_check('pro', pg_temp.pL(12), '', 'suspended', now() - interval '1 hour') = 'before' and (select count(*) from public.refusals where pro_id = pg_temp.pL(12)) = 1, 'refused again meanwhile: an older card opens nothing, and the reason stays (0112)');
+select at as l6 from public.refusals where pro_id = pg_temp.pL(12) \gset
+select public.approve_check('pro', pg_temp.pL(12), '', 'suspended', :'l6') as l8 \gset
+select pg_temp.ok(:'l8' = 'approved' and (select count(*) from public.refusals where pro_id = pg_temp.pL(12)) = 0 and pg_temp.lastL(12) = 'We checked your page again: it is open, and clients can ask you for visits. /pro', 'the card of the refusal that stands opens the page');
+select pg_temp.ok(public.approve_check('company', pg_temp.pL(90), '1129090', 'pending') = 'changed', 'a company is approved with the number on the card');
+select public.approve_check('company', pg_temp.pL(90), '1120090', 'pending') as l7 \gset
+select pg_temp.ok(:'l7' = 'approved' and (select status from public.companies where id = pg_temp.pL(90)) = 'verified' and pg_temp.jobsL(6) = 'small:on,permit:on|-' and pg_temp.lastL(4) = 'Your company is verified and now public on NovaFides. /business', 'a checked company opens the jobs of its technicians (0112): ' || pg_temp.jobsL(6));
+select public.license_answer(pg_temp.pL(13), '1120013', false);
+select pg_temp.ok(pg_temp.licL(13) = 'verified|-|none|false|false|-' and pg_temp.jobsL(13) = 'small:on,permit:on|90:on,1500:on', 'the own number of a technician was wrong: the license of the company still covers the jobs (0112): ' || pg_temp.jobsL(13));
+select pg_temp.act(pg_temp.pL(2)::text); select public.refuse_check('company', pg_temp.pL(90), 'The number belongs to somebody else', 'verified');
+select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok(public.approve_check('company', pg_temp.pL(90), '1120090', 'pending') = 'before' and (select status from public.companies where id = pg_temp.pL(90)) = 'suspended' and (select reason from public.refusals where company_id = pg_temp.pL(90)) = 'The number belongs to somebody else', 'an approval begun before a refusal does not undo it, and the reason stays (0112)');
+
+-- 4. licenses that ended
+reset role; insert into public.cslb_licenses (license_no, name, status, classes, expires, updated) values ('1120009', 'UNA ENDED', 'Contr Bond Susp', '{C36}', current_date + 300, current_date - 1);
+select pg_temp.act(pg_temp.pL(1)::text); select public.license_decide('pro', pg_temp.pL(9), '1120009', false);
+select pg_temp.act(pg_temp.pL(2)::text); select pg_temp.ok(pg_temp.refused($q$select public.license_decide('pro', pg_temp.pL(9), '1120009', true)$q$, 'license changed%') and pg_temp.licL(9) like 'verified|1120009|verified|%' and pg_temp.notesL(9) = 0, '"It ended" on an old page does not close what was confirmed a minute ago (0112)');
+
+-- 5. reviews
+reset role; set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, starts_at, address, done_at, client_confirmed_at) select pg_temp.bL(i), pg_temp.pL(3), pg_temp.pL(k), null, 'faucet-replacement', 'done', 'client', now() - interval '20 days', '1 Test St, San Mateo, CA 94401', now() - interval '20 days', now() - interval '20 days' from (values (1, 7), (2, 9), (3, 10)) x(i, k);
+insert into public.reviews (id, booking_id, client_id, pro_id, author_name, overall, body, publish_at, hidden, needs_review, weight, updated_once) values
+ (pg_temp.bL(11), pg_temp.bL(1), pg_temp.pL(3), pg_temp.pL(7), 'Cleo C.', 2, 'Late', now() - interval '3 days', false, false, 1, false), (pg_temp.bL(12), pg_temp.bL(2), pg_temp.pL(3), pg_temp.pL(9), 'Cleo C.', 4, 'Good now', now() - interval '3 days', false, false, 1, true),
+ (pg_temp.bL(13), pg_temp.bL(3), pg_temp.pL(3), pg_temp.pL(10), 'Cleo C.', 1, 'Odd', now() - interval '3 days', false, true, 0.5, false);
+insert into public.review_reports (review_id, reporter_id, reason) values (pg_temp.bL(11), pg_temp.pL(7), 'abuse'), (pg_temp.bL(12), pg_temp.pL(9), 'personal_data');
+set session_replication_role = origin;
+select id as r1 from public.review_reports where review_id = pg_temp.bL(11) \gset
+select id as r2 from public.review_reports where review_id = pg_temp.bL(12) \gset
+select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok(public.admin_review_keep(:r1, 'An honest opinion.'), 'one administrator keeps the review');
+select pg_temp.act(pg_temp.pL(2)::text); select public.admin_review_hide(pg_temp.bL(11), :r1, null, 'Insults') as h1 \gset
+select pg_temp.ok(:'h1' = 'f' and not (select hidden from public.reviews where id = pg_temp.bL(11)) and (select status || ':' || answer from public.review_reports where id = :r1) = 'rejected:An honest opinion.' and pg_temp.notesL(3) = 0 and pg_temp.notesL(7, '%you reported%') = 1, 'the other one, a minute later, neither hides it nor writes over the answer (0112)');
+select pg_temp.ok(pg_temp.refused(format($q$select public.admin_review_hide(pg_temp.bL(12), %s, null, null, false)$q$, :r2), 'review: changed since%') and (select status from public.review_reports where id = :r2) = 'open', 'the writer has corrected the words since: the page is read again first (0112)');
+select public.admin_review_hide(pg_temp.bL(12), :r2, null, null, true) as h2 \gset
+select pg_temp.ok(:'h2' = 't' and (select hidden_reason from public.reviews where id = pg_temp.bL(12)) = 'personal_data' and pg_temp.lastL(3) = 'Your review of Una Ended is hidden: it shows private data. /orders/' || pg_temp.bL(2), 'with the words of now it can be hidden');
+reset role; set session_replication_role = replica; update public.reviews set needs_review = true, weight = 0.5, weight_by_admin = false where id = pg_temp.bL(13); set session_replication_role = origin; -- (the other decisions weighed this client again)
+select pg_temp.act(pg_temp.pL(2)::text); select pg_temp.ok(pg_temp.refused($q$select public.admin_review_decide(pg_temp.bL(13), 'count', true)$q$, 'review: changed since%'), 'corrected since: a review with an odd pattern is read again too');
+select public.admin_review_decide(pg_temp.bL(13), 'count', false) as h3 \gset
+select public.admin_review_decide(pg_temp.bL(13), 'keep', false) as h4 \gset
+select pg_temp.ok(:'h3' = 't' and :'h4' = 'f' and (select weight_reason from public.reviews where id = pg_temp.bL(13)) = 'admin', 'a review with an odd pattern is decided once (0112)');
+select public.admin_review_hide(pg_temp.bL(13), null, 'competitor') as h5 \gset
+select public.admin_review_hide(pg_temp.bL(13), null, 'abuse') as h6 \gset
+select pg_temp.ok(:'h5' = 't' and :'h6' = 'f' and (select hidden_reason from public.reviews where id = pg_temp.bL(13)) = 'competitor', 'hidden once, with the first reason');
+select pg_temp.act(pg_temp.pL(7)::text); select pg_temp.ok(pg_temp.refused($q$select public.admin_review_hide(pg_temp.bL(11), null, 'abuse')$q$, 'not allowed%') and pg_temp.refused($q$select public.admin_review_decide(pg_temp.bL(13), 'count')$q$, 'not allowed%'), 'reviews are decided by the administrator only');
+
+-- 6. who wrote what in the chat of a report
+reset role; set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, starts_at, address) values (pg_temp.bL(20), pg_temp.pL(3), pg_temp.pL(6), pg_temp.pL(90), 'faucet-replacement', 'confirmed', 'office', now() - interval '1 day', '1 Test St, San Mateo, CA 94401');
+insert into public.conversations (id, client_id, company_id, pro_id, peer_id) values (pg_temp.bL(21), pg_temp.pL(3), pg_temp.pL(90), null, null), (pg_temp.bL(22), pg_temp.pL(3), null, pg_temp.pL(6), null), (pg_temp.bL(23), pg_temp.pL(3), null, null, pg_temp.pL(14));
+insert into public.messages (conversation_id, sender_id, body, created_at) values (pg_temp.bL(21), pg_temp.pL(3), 'When?', now() - interval '9 minutes'), (pg_temp.bL(21), pg_temp.pL(5), 'Pay first', now() - interval '8 minutes'), (pg_temp.bL(22), pg_temp.pL(6), 'I am near', now() - interval '7 minutes'), (pg_temp.bL(23), pg_temp.pL(14), 'Hi neighbor', now() - interval '6 minutes');
+insert into public.problems (id, booking_id, reporter_id, kind, body) values (pg_temp.bL(24), pg_temp.bL(20), pg_temp.pL(3), 'price', 'They ask for money first');
+insert into public.user_reports (reporter_id, target_id, conversation_id, kind, body, what) values (pg_temp.pL(3), pg_temp.pL(4), pg_temp.bL(21), 'rude', 'Look', 'chat'), (pg_temp.pL(3), pg_temp.pL(14), pg_temp.bL(23), 'rude', 'Look', 'chat');
+set session_replication_role = origin;
+select pg_temp.act(pg_temp.pL(1)::text);
+select pg_temp.ok((select string_agg(who || '=' || name || ':' || body, ', ' order by at) from public.admin_problem_chat(pg_temp.bL(24))) = 'client=Cleo C.:When?, office=Mila M.:Pay first, pro=Tim Tech:I am near', 'the words of the office do not stand under the name of the technician (0112)');
+select pg_temp.ok((select string_agg(x.who || '=' || x.name || ':' || x.body, ', ' order by x.at) from public.user_reports r, lateral public.admin_report_chat(r.id) x where r.target_id = pg_temp.pL(4)) = 'reporter=Cleo C.:When?, other=Mila M.:Pay first' and (select string_agg(x.name, '') from public.user_reports r, lateral public.admin_report_chat(r.id) x where r.target_id = pg_temp.pL(14)) = 'Ken T.', 'the chat of a report names who wrote; a neighbor stays "Ken T." (0112)');
+
+-- 7. the CSLB list is replaced as a whole
+reset role; delete from public.cslb_licenses; delete from public.cslb_imports;
+insert into public.cslb_licenses (license_no, name, status, classes, expires, updated) select (1120100 + i)::text, 'OLD ' || i, 'CLEAR', '{C36}', current_date + 300, current_date - 30 from generate_series(1, 5) i;
+insert into public.cslb_imports (rows, data_date) values (5, current_date - 30);
+select pg_temp.act(pg_temp.pL(7)::text); select pg_temp.ok(pg_temp.refused('select public.cslb_start()', 'not allowed%') and pg_temp.refused('select public.cslb_finish(1, 1, current_date)', 'not allowed%') and (select count(*) from public.cslb_licenses) = 0, 'the list is the administrator''s');
+select pg_temp.act(pg_temp.pL(1)::text); select public.cslb_start() as i1 \gset
+insert into public.cslb_licenses (license_no, name, status, classes, expires, updated, import_id) select (1120100 + i)::text, 'NEW ' || i, 'CLEAR', '{C36}', current_date + 330, current_date - 1, :i1 from generate_series(1, 3) i on conflict (license_no) do update set name = excluded.name, expires = excluded.expires, updated = excluded.updated, import_id = excluded.import_id;
+select pg_temp.ok((select count(*) from public.cslb_licenses) = 5 and (select count(*) from public.cslb_imports where done_at is not null) = 1 and pg_temp.refused(format('select public.cslb_finish(%s, 9, current_date)', :i1), 'list: lines were lost%') and (select count(*) from public.cslb_licenses) = 5, 'an upload that broke off takes nothing out and is not the list of the site (0112)');
+select public.cslb_start() as i2 \gset
+select pg_temp.ok(pg_temp.refused(format($q$insert into public.cslb_licenses (license_no, status, import_id) values ('1120199', 'CLEAR', %s)$q$, :i1), '%row-level security%') and pg_temp.refused(format('select public.cslb_finish(%s, 3, current_date)', :i1), 'list: another upload was started%'), 'a second upload ends the first one (0112)');
+insert into public.cslb_licenses (license_no, name, status, classes, expires, updated, import_id) select (1120100 + i)::text, 'NEW ' || i, 'CLEAR', '{C36}', current_date + 330, current_date - 1, :i2 from generate_series(2, 5) i on conflict (license_no) do update set name = excluded.name, expires = excluded.expires, updated = excluded.updated, import_id = excluded.import_id;
+select public.cslb_finish(:i2, 4, current_date - 1) as f2 \gset
+select pg_temp.ok((:'f2'::jsonb - 'pros') = '{"rows": 4, "gone": 1}' and (select string_agg(license_no, ',' order by license_no) from public.cslb_licenses) = '1120102,1120103,1120104,1120105' and (select rows || '|' || (data_date = current_date - 1) from public.cslb_imports where id = :i2) = '4|true', 'a license that is not in the new list leaves the site''s copy (0112): ' || :'f2');
+reset role; set session_replication_role = replica; update public.pros set license_no = '1120101', license_status = 'verified', license_checked_at = now() - interval '9 days' where id = pg_temp.pL(7); set session_replication_role = origin;
+select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok((select count(*) from public.licenses_lapsed() where id = pg_temp.pL(7)) = 0, 'while no whole list was uploaded, "not in the list" says nothing');
+reset role; update public.cslb_imports set rows = 20000 where id = :i2;
+select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok((select result from public.licenses_lapsed() where id = pg_temp.pL(7)) = 'not_found', 'after a whole one it is a question for the administrator (0112)');
+select public.cslb_start() as i3 \gset
+insert into public.cslb_licenses (license_no, status, updated, import_id) values ('1120102', 'CLEAR', current_date, :i3) on conflict (license_no) do update set import_id = excluded.import_id;
+select pg_temp.ok(pg_temp.refused(format('select public.cslb_finish(%s, 1, current_date)', :i3), 'list: 1 of 20000%') and (select count(*) from public.cslb_licenses) = 4, 'a file with a part of the list takes nothing out (0112)');
+reset role; delete from public.cslb_licenses; delete from public.cslb_imports;
+select pg_temp.ok((select bool_and(not has_function_privilege('anon', p.oid, 'EXECUTE')) and count(*) = 11 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('license_answer', 'approve_check', 'license_decide', 'admin_review_hide', 'admin_review_decide', 'admin_problem_chat', 'admin_report_chat', 'cslb_start', 'cslb_finish', 'license_jobs', 'license_off')), 'none of it is for a visitor (0112)');
 
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

@@ -3,7 +3,7 @@ import ActionForm from './ActionForm';
 import { askCheck } from '@/app/join/check-actions';
 import type { Lang, T } from '@/lib/i18n-base';
 import { refusalOf } from '@/lib/refusal';
-import { agoWords, dateLabel } from '@/lib/time';
+import { agoWords, dateLabel, sentAt } from '@/lib/time';
 
 /**
  * The card of a page that was not approved or was stopped: the reason in the administrator's words, what to do about it and the
@@ -15,8 +15,9 @@ export default async function AskCheck({ kind, id, tr, lang, mayAsk = true, numb
   const r = await refusalOf(kind, id);
   if (!r) return null;
   const co = kind === 'company';
-  // asked already: a company waits for the answer (its page is among the ones to check), a pro may ask once a day, as the database allows
-  const wait = r.again_at ? co || new Date(r.again_at).getTime() > Date.now() - 864e5 : false;
+  // Asked already: a company waits for the answer (its page is among the ones to check). Once a day, as the database allows, also when the
+  // request of today was answered with another no: then the card says from when the next one goes.
+  const next = r.asked_at ? new Date(r.asked_at).getTime() + 864e5 : 0, wait = Boolean(co && r.again_at) || next > Date.now();
   return (
     <section className="card formcard refusal" id="check" aria-labelledby="check-h">
       <h2 id="check-h" className="h4">{tr(co ? 'Clients do not see the company page now' : 'Clients do not see your page now')}</h2>
@@ -26,7 +27,8 @@ export default async function AskCheck({ kind, id, tr, lang, mayAsk = true, numb
         {mayAsk && !here && <Link href={co ? '/business/profile' : '/account/profile'}>{tr(co ? 'Edit company page' : 'Edit profile')}&nbsp;→</Link>}</p>
       {r.again_at && <p className="note sm" role="status" style={{ margin: 0 }}>{tr('Another check was asked for {t}: “{words}”. The answer comes to Notifications and by email.', { t: agoWords(r.again_at, lang), words: (r.again_words ?? '').replace(/[.\s]+$/, '') })}</p>}
       {!mayAsk ? <p className="mu sm" style={{ margin: 0 }}>{tr('Only the owner of the company can ask for another check.')}</p>
-        : !wait && <ActionForm action={askCheck} className="refusal-ask" okText>
+        : wait ? !r.again_at && <p className="mu sm" style={{ margin: 0 }}>{tr('You can ask for another check once a day, next time from {time}.', { time: sentAt(new Date(next).toISOString(), lang) })}</p>
+        : <ActionForm action={askCheck} className="refusal-ask" okText>
           <input type="hidden" name="kind" value={kind} /><input type="hidden" name="id" value={id} />
           <label className="f">{tr('What did you correct?')}<textarea className="inp" name="words" rows={2} maxLength={500} required /></label>
           {!noNumber && <label className="f">{tr('License number, only if it changed')}<input className="inp" name="number" inputMode="numeric" maxLength={12} placeholder={number ? `#${number}` : undefined} style={{ maxWidth: 220 }} /></label>}

@@ -261,11 +261,11 @@ export function quickSlots(tr: (s: string) => string, label: (iso: string) => st
 // the old time went by), or it is a request nobody confirmed an hour before its time (closed: the time the client
 // asked for can no longer be confirmed, only a new one agreed with the client). A proposal to the client keeps the
 // client's time; a job from a quote waits for the client's own time and address. A confirmed job of several days that has begun
-// and is not over (`begun`) keeps its time: the office may still say how long it takes, and needs a new time only to give the
-// rest to somebody else. With nobody on it there is nothing that began: it asks for a new time as any other.
-export function timing(b: any, now: number = Date.now()) {
+// and is not over (`begun`) keeps its time: the office may still say how long it takes. A new time is needed only to give the rest
+// to somebody else: when the technician or the client asked for that (`asked`), and when nobody is on the job.
+export function timing(b: any, now: number = Date.now(), asked = false) {
   const at = b.starts_at ? new Date(b.starts_at).getTime() : 0;
-  const begun = b.status === 'confirmed' && Boolean(b.pro ?? b.pro_id) && Boolean(b.starts_at) && at <= now && visitDays(b.hours) > 1 && !visitPassed(b, 0, now);
+  const begun = !asked && b.status === 'confirmed' && Boolean(b.pro ?? b.pro_id) && Boolean(b.starts_at) && at <= now && visitDays(b.hours) > 1 && !visitPassed(b, 0, now);
   const passed = Boolean(b.starts_at) && at <= now && !begun;
   // A request is closed for a confirmation from an hour before its time on, also once the time has passed (the
   // database closes it every 15 minutes; until then it must not offer a confirmation the database refuses).

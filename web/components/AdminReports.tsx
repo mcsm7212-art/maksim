@@ -66,11 +66,12 @@ export function Reports({ d, tr, lang }: { d: OpenReports } & Say) {
   return (<>
     {d.chats.map((r) => {
       const office = officeOf(r), from = r.reporter?.full_name || '—', to = office ?? (r.target?.full_name || '—');
+      const side = r.chat?.company && !r.chat.pro_id ? { side: office ? 'other' : 'reporter', name: r.chat.company.name as string } : null; // (a chat with an office: several people write for it)
       return (
         <article key={r.id} className="card formcard rep-card">
           <span><b>{tr('Chat')}: {tr(CHAT_WHY[r.kind] ?? reasonSay(r.kind))}</b> <span className="mu xs">· {dateLabel(r.created_at, lang)}</span><br /><span className="sm">{tr('From {a} about {b}', { a: from, b: to })}</span></span>
           {r.body && <span className="rep-text">{r.body}</span>}
-          <ChatLog rows={r.log} who={{ reporter: from, other: to }} about="other" label={tr('The chat')} tr={tr} lang={lang} />
+          <ChatLog rows={r.log} who={{ reporter: from, other: to }} office={side} about={['other']} label={tr('The chat')} tr={tr} lang={lang} />
           <ActionForm action={closeChatReport} className="list"><input type="hidden" name="id" value={r.id} />
             <label className="f">{tr('Your answer to {name}', { name: from })}<textarea className="inp" name="words" rows={3} minLength={5} maxLength={500} required /></label>
             <button className="btn">{tr('Send the answer and close the report')}</button></ActionForm>

@@ -338,8 +338,10 @@ export async function resolveProblem(_p: S, f: FormData): Promise<S> {
   if (me.role !== 'admin') return { error: 'Something went wrong. Please try again.' };
   const words = str(f, 'resolution');
   if (words.length < 5) return { error: 'Write your answer in a few words.' };
-  // only a report that is still open: the answer another admin has sent meanwhile stays
-  const { data: p, error } = await sb.from('problems').update({ status: 'resolved', resolution: words }).eq('id', str(f, 'id')).eq('status', 'open')
+  // Only a report that is still open: the answer another admin has sent meanwhile stays. `seen`: when the other side had answered, as the
+  // page showed it ('' = not yet): an answer that came meanwhile is read before the report is closed.
+  const seen = f.get('seen'); const q = sb.from('problems').update({ status: 'resolved', resolution: words }).eq('id', str(f, 'id')).eq('status', 'open');
+  const { data: p, error } = await (typeof seen !== 'string' ? q : seen ? q.eq('answered_at', seen) : q.is('answered_at', null))
     .select('kind, booking:bookings(client_name, pro_name, company_name)').maybeSingle();
   // the journal of the team: which report, between whom, and the answer both sides read (T47)
   if (!error && p) {

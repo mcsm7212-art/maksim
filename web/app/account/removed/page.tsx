@@ -2,10 +2,11 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import AskCheck from '@/components/AskCheck';
+import MoreLink from '@/components/MoreLink';
 import PhotoGrid from '@/components/PhotoGrid';
 import { getMe } from '@/lib/auth';
 import { getLang, getT, titled } from '@/lib/i18n';
-import { cut } from '@/lib/more';
+import { cut, howMany, moreHref } from '@/lib/more';
 import { CLOSED, ourPhotos } from '@/lib/photos';
 import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
@@ -13,19 +14,41 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { isThing, reasonSay, thingSay } from '@/lib/things';
 import { dateLabel } from '@/lib/time';
 import { askAgain } from './actions';
+import ToRecord from './ToRecord';
 
 export const generateMetadata = titled('Removed posts and comments', { robots: { index: false } });
 export const dynamic = 'force-dynamic';
 
 /** What the owner of the site took down from this person: the words, the reason, and one chance to ask for a second look. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export default async function Removed() {
-  const tr = await getT(); const lang = await getLang();
+export default async function Removed({ searchParams }: { searchParams: Promise<{ n?: string; r?: string }> }) {
+  const tr = await getT(); const lang = await getLang(); const sp = await searchParams; const n = howMany(sp.n);
   if (!isLive()) redirect('/account');
   const me = await getMe(); if (!me) redirect('/login?next=/account/removed');
-  const { list: rows, more } = cut((read(await (await supabaseServer()).from('removed_things').select('id, what, body, photos, link, reason, words, objection, objected_at, decision, answer, decided_at, created_at')
-    .eq('author_id', me.id).order('created_at', { ascending: false }).limit(51)) ?? []) as any[], 50);
+  const sb = await supabaseServer(); const mine = () => sb.from('removed_things').select('id, what, body, photos, link, reason, words, objection, objected_at, decision, answer, decided_at, created_at').eq('author_id', me.id);
+  const { list: rows, more } = cut((read(await mine().order('created_at', { ascending: false }).order('id').limit(n + 1)) ?? []) as any[], n);
+  // the record a note leads to, when it is older than the ones shown (ToRecord): it stands above the list
+  const far = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(sp.r ?? '') && !rows.some((r) => r.id === sp.r) ? read(await mine().eq('id', sp.r!).maybeSingle()) as any : null;
   const shut = me.pro?.status === 'suspended'; // the page of the pro is closed, and the posts with it (posts_read)
+  const Card = ({ r }: { r: any }) => (
+    <article id={`r-${r.id}`} className="card formcard rep-card">
+      {/* (closed photos: it was a post for friends; without them nothing says who read it) */}
+      <span><b>{tr(isThing(r.what) ? thingSay(r.what, (r.photos ?? []).some((u: string) => u.startsWith(CLOSED)) || undefined).name : 'A post or a comment')}</b> <span className="mu xs">· {dateLabel(r.created_at, lang)}</span>{' '}
+        <span className={`badge ${r.decision === 'back' ? 'ok' : 'n'}`}>{tr(r.decision === 'back' ? 'Back on the site' : 'Removed')}</span></span>
+      {r.body && <blockquote className="rep-text rep-was">{r.body}</blockquote>}
+      <PhotoGrid photos={ourPhotos(r.photos)} tr={tr} />
+      <span><b>{tr('Why:')}</b> {tr(reasonSay(r.reason))}{r.words && <><br /><span className="rep-text">“{r.words}”</span></>}<br /><Link className="sm tap" href="/rules#community">{tr('Read the rule')}</Link></span>
+      {r.objection && <span className="sm"><b>{tr('You asked to look again:')}</b> <span className="rep-text">{r.objection}</span></span>}
+      {r.decision
+        ? <p className="note" style={{ margin: 0 }}>{tr(r.decision === 'back' ? 'We looked again and put it back.' : 'We looked again. It stays removed.')}{r.answer && <><br /><span className="rep-text">“{r.answer}”</span></>}{r.decision === 'back' && r.link && <> <Link href={r.link}>{tr('Open it')}</Link></>}</p>
+        : r.objection ? <p className="note" style={{ margin: 0 }}>{tr('A person looks at it again and answers within 3 business days.')}</p>
+        : <details className="rep-ask"><summary className="btn ghost sm">{tr('Do not agree? Ask to look again')}</summary>
+            <ActionForm action={askAgain} className="list" style={{ marginTop: 10 }}>
+              <input type="hidden" name="id" value={r.id} />
+              <label className="f">{tr('Why should it come back?')}<textarea className="inp" name="words" maxLength={500} required style={{ minHeight: 64 }} /></label>
+              <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Ask to look again')}</button>
+            </ActionForm></details>}
+    </article>);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 680 }}>
       <div className="eyebrow"><Link href="/account">{tr('My account')}</Link></div>
@@ -33,29 +56,13 @@ export default async function Removed() {
       <p className="mu">{tr('A person decides what is removed, not a program. If you do not agree, ask once to look again: the answer comes within 3 business days.')} <Link href="/rules#community">{tr('Rules for posts and comments')}</Link></p>
       {shut && <div className="list" style={{ marginBottom: 18 }}><AskCheck kind="pro" id={me.id} tr={tr} lang={lang} />
         <p className="mu sm">{tr('While your page is closed, others do not see your posts either. They come back by themselves when the page is approved.')}</p></div>}
-      <div className="list">
-        {rows.map((r) => (
-          <article key={r.id} id={`r-${r.id}`} className="card formcard rep-card">
-            {/* (closed photos: it was a post for friends; without them nothing says who read it) */}
-            <span><b>{tr(isThing(r.what) ? thingSay(r.what, (r.photos ?? []).some((u: string) => u.startsWith(CLOSED)) || undefined).name : 'A post or a comment')}</b> <span className="mu xs">· {dateLabel(r.created_at, lang)}</span>{' '}
-              <span className={`badge ${r.decision === 'back' ? 'ok' : 'n'}`}>{tr(r.decision === 'back' ? 'Back on the site' : 'Removed')}</span></span>
-            {r.body && <blockquote className="rep-text rep-was">{r.body}</blockquote>}
-            <PhotoGrid photos={ourPhotos(r.photos)} tr={tr} />
-            <span><b>{tr('Why:')}</b> {tr(reasonSay(r.reason))}{r.words && <><br /><span className="rep-text">“{r.words}”</span></>}<br /><Link className="sm tap" href="/rules#community">{tr('Read the rule')}</Link></span>
-            {r.objection && <span className="sm"><b>{tr('You asked to look again:')}</b> <span className="rep-text">{r.objection}</span></span>}
-            {r.decision
-              ? <p className="note" style={{ margin: 0 }}>{tr(r.decision === 'back' ? 'We looked again and put it back.' : 'We looked again. It stays removed.')}{r.answer && <><br /><span className="rep-text">“{r.answer}”</span></>}{r.decision === 'back' && r.link && <> <Link href={r.link}>{tr('Open it')}</Link></>}</p>
-              : r.objection ? <p className="note" style={{ margin: 0 }}>{tr('A person looks at it again and answers within 3 business days.')}</p>
-              : <details className="rep-ask"><summary className="btn ghost sm">{tr('Do not agree? Ask to look again')}</summary>
-                  <ActionForm action={askAgain} className="list" style={{ marginTop: 10 }}>
-                    <input type="hidden" name="id" value={r.id} />
-                    <label className="f">{tr('Why should it come back?')}<textarea className="inp" name="words" maxLength={500} required style={{ minHeight: 64 }} /></label>
-                    <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Ask to look again')}</button>
-                  </ActionForm></details>}
-          </article>))}
-        {more && <p className="mu xs more-end">{tr('The newest {n} are shown.', { n: 50 })}</p>}
+      {far && <div className="list" style={{ marginBottom: 18 }}><Card r={far} /></div>}
+      <div className="list" id="records">
+        {rows.map((r) => <Card key={r.id} r={r} />)}
         {!rows.length && <div className="card empty">{tr('Nothing of yours was removed.')}</div>}
       </div>
+      <MoreLink href={moreHref('/account/removed', { r: far?.id }, n)} more={more} n={rows.length} />
+      <ToRecord />
     </div></section>
   );
 }

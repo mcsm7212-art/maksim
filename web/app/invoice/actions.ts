@@ -8,6 +8,7 @@ import { SIGNED_OUT } from '@/lib/signed-out';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dealError } from '@/lib/text-rules';
+import { billWait } from './new/not-yet';
 
 /** `agreedNow`: the job's agreed price when a send was refused because it changed (the form shows it to check). `vars`: the
  *  sums the words of the error name. */
@@ -119,6 +120,11 @@ export async function saveInvoice(_p: InvoiceState, f: FormData): Promise<Invoic
     const cents = now.total + others.reduce((n, x) => n + Math.round(Number(x.total) * 100), 0);
     return { error: licenseWords(cents, now.tax > 0 || others.some((x) => Number(x.tax) > 0)), vars: { sum: usd(cents / 100) } };
   }
+  if (res.error && res.error.message.includes('work has not started')) {
+    // The page was opened while the job could be billed, or it is a draft from before the work: the same words as on the page.
+    const { data: bk } = await sb.from('bookings').select('status').eq('id', String(f.get('booking') ?? '')).maybeSingle();
+    return { error: billWait(bk?.status) ?? invError('') };
+  }
   if (res.error || !res.data) return { error: invError(res.error?.message ?? '') };
   revalidatePath('/account'); revalidatePath('/business/board');
   redirect(`/invoice/${res.data.id}`);
@@ -143,6 +149,8 @@ async function setInvoiceStatus(f: FormData, status: 'sent' | 'paid' | 'void') {
   if (status === 'void' && was === 'sent' && f.get('told') === '0') upd = upd.is('client_paid_at', null);
   const { data, error } = await upd.select('id');
   revalidatePath(`/invoice/${id}`); revalidatePath('/account'); revalidatePath('/business/board');
+  // A draft whose job has not begun is not sent yet: its own form says so, with the way to the job.
+  if (error?.message.includes('work has not started')) redirect(`/invoice/new?edit=${id}`);
   // The database checks the license again when an invoice is sent; the pro sees why it was not.
   if (error) redirect(`/invoice/${id}?err=${error.message.includes('agreed price changed') ? 'agreed' : error.message.includes('above the agreed price') ? 'above' : error.message.includes('license needed') ? 'license' : error.message.includes('permission denied') ? 'denied' : 'failed'}`);
   if (!data?.length) redirect(`/invoice/${id}?err=stale`);

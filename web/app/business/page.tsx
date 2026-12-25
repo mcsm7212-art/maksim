@@ -212,8 +212,8 @@ export default async function Business({ searchParams }: { searchParams: Promise
           const rank = (b: any) => { const tm = timing(b); return !b.pro_id ? 0 : reqs.some((r) => r.booking_id === b.id) || visitUnclosed(b) ? 1 : b.status === 'requested' ? 2 : !under(b) && (tm.passed || tm.late || tm.askTime) ? 3 : 4; };
           const sorted = [...bookings].sort((x: any, y: any) => rank(x) - rank(y));
           const shown = Math.max(4, sorted.filter((b: any) => rank(b) <= 1).length);
-          const jobCard = (b: any) => { const tm = timing(b);
-          const ask = reqs.filter((r) => r.booking_id === b.id);
+          const jobCard = (b: any) => { const ask = reqs.filter((r) => r.booking_id === b.id);
+          const tm = timing(b, now, ask.length > 0);
           const since = askedAt.get(b.id) ?? b.created_at;
           // The client asked for another technician: the office's pick applies at once (no proposal to the client), and
           // the technician on it now is not offered again ("Keep the technician" answers the request instead).
@@ -236,7 +236,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
                     label={tr(b.pro ? (proposal ? 'Propose another technician' : asked ? 'Give it to another technician' : 'Technician (keep or change)') : 'Assign technician')}
                     choose={tr('Choose…')} time={timeMode}
                     timeLabel={tr(tm.passed ? 'New arrival time (the old one has passed)' : tm.late ? 'New arrival time (agreed with the client)' : tm.askTime ? 'Arrival time' : tm.begun ? 'New arrival time (empty: only the length changes)' : 'New arrival time (empty keeps the time)')}
-                    min={nowLocal} slots={tm.clientPicks ? [] : slots} hours={b.hours ?? null} lens={lengthList(b.hours, lang)} at={b.starts_at ? new Date(b.starts_at).getTime() : null}
+                    min={nowLocal} slots={tm.clientPicks ? [] : slots} hours={b.hours ?? null} lens={lengthList(b.hours, lang)} at={b.starts_at && timeMode !== 'required' ? new Date(b.starts_at).getTime() : null}
                     button={tr(proposal ? 'Send proposal' : 'Save')}
                     words={assignWords(tr)} />;
           return (

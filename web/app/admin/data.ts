@@ -89,6 +89,12 @@ export async function offices(ids: (string | null | undefined)[]): Promise<Map<s
   return new Map(((read(cos) ?? []) as any[]).map((c) => [c.id as string, { id: c.owner_id, name: c.name, page: { kind: 'company' as const, id: c.id, name: c.name, status: c.status, office: null, visits: visits.get(c.id)! } }]));
 }
 
+/** Why a page was closed: the owner's own words, or one of the two reasons the database writes itself (a license that ended, and a page
+ *  closed without a reason: 0112), said in the reader's language. */
+export function whySay(why: string, tr: T): string {
+  const lic = /^the CSLB license #(\d+) is not active in the official list$/.exec(why);
+  return lic ? tr('the CSLB license #{a} is not active in the official list', { a: lic[1] }) : why === 'please contact support' ? tr('no reason was written down') : why;
+}
 /** The journal, newest first, in the reader's words. Older lines name a review or a chat report by its number: here it is said
  *  between whom it was. */
 export type JournalLine = { id: number; at: string; action: string; target: string; note: string };
@@ -107,7 +113,7 @@ export async function journalLines(tr: T, ask?: string): Promise<{ list: Journal
     const say = journalSay(j.action, j.note ?? '', tr) ?? { action: tr(j.action), note: j.note ?? '' };
     // "Pro did not come · Anna C. · Max Solo": the first words are the site's own
     const target = names.get(j.target) ?? (/^(review [0-9a-f-]{36}|report \d+)$/.test(j.target) ? '' : j.action === 'Problem answered' ? String(j.target).split(' · ').map((x, i) => (i ? x : tr(x))).join(' · ') : j.target);
-    return { id: j.id, at: j.created_at, action: say.action, target, note: /^\d{5,8}$/.test(say.note) ? `#${say.note}` : say.note };
+    return { id: j.id, at: j.created_at, action: say.action, target, note: /^\d{5,8}$/.test(say.note) ? `#${say.note}` : whySay(say.note, tr) };
   }) };
 }
 /** A client's chat with an office has the name of the company, not of the person who owns it. */

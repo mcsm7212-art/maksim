@@ -15,6 +15,7 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
 import InvoiceForm from './InvoiceForm';
+import { billWait } from './not-yet';
 
 export const generateMetadata = titled('Invoice');
 const STATUS: Record<string, string> = { draft: 'Draft', sent: 'Awaiting payment', paid: 'Paid', void: 'Void' };
@@ -33,11 +34,11 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
     if (inv.status !== 'draft') redirect(`/invoice/${inv.id}`);
   }
   const bookingId = inv?.booking_id ?? sp.booking;
-  const b = found(await sb.from('bookings').select('id, client_id, pro_id, company_id, ' + JOB_NAME_COLS + ', price_estimate, price_usual, quote_id, address, starts_at, client_name, client:profiles!bookings_client_id_fkey(full_name), jpro:pros!bookings_pro_id_fkey(trade, license_no, license_status), jco:companies(license_no, status)').eq('id', bookingId ?? '').maybeSingle()) as any;
+  const b = found(await sb.from('bookings').select('id, status, client_id, pro_id, company_id, ' + JOB_NAME_COLS + ', price_estimate, price_usual, quote_id, address, starts_at, client_name, client:profiles!bookings_client_id_fkey(full_name), jpro:pros!bookings_pro_id_fkey(trade, license_no, license_status), jco:companies(license_no, status)').eq('id', bookingId ?? '').maybeSingle()) as any;
   // The bill is written by the pro on the job or the company's office. The client of the job (and anybody else who may read it)
   // goes to the order, where the bills stand.
   if (b.pro_id !== me.id && !me.companies.some((c) => c.id === b.company_id && c.role !== 'technician')) redirect(`/orders/${b.id}`);
-  const [jobInvs, acc, { data: last }] = await Promise.all([
+  const [jobInvs, acc, last] = await Promise.all([
     sb.from('invoices').select('id, number, status, total, subtotal, tax, created_at').eq('booking_id', b.id).neq('status', 'void').order('created_at', { ascending: false }).then(read),
     // The job's price as agreed: the newest accepted quote (an accepted change replaces the earlier price and lines).
     sb.from('quotes').select('title, lines, total').eq('booking_id', b.id).eq('status', 'accepted').order('decided_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle().then(read),
@@ -45,7 +46,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
     // their own jobs (a pro's own Zelle never lands on a company's invoice, nor one company's on another's).
     (b.company_id ? sb.from('invoices').select('payment_instructions, tax_rate').eq('company_id', b.company_id)
       : sb.from('invoices').select('payment_instructions, tax_rate').is('company_id', null))
-      .eq('created_by', me.id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+      .eq('created_by', me.id).order('created_at', { ascending: false }).limit(1).maybeSingle().then(read),
   ]);
   const others = (jobInvs ?? []).filter((x: any) => x.id !== inv?.id);
   const svc = serviceById(b.service_id ?? '');
@@ -59,18 +60,24 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
       <p className="mu sm"><span lang={proWords ? 'en' : undefined}>{title}</span> · {client}{b.starts_at ? ` · ${tr('Visit')}: ${dateLabel(b.starts_at, lang)}` : ''}{b.address ? ` · ${b.address}` : ''}</p>
     </>
   );
+  // The work has not started (or the order is cancelled): no form the database would refuse, but why, and the way back to the job.
+  // A draft written before may still be changed.
+  const wait = billWait(b.status);
   // One invoice per job: a job that has one shows it; a second one only when the pro means it.
-  if (!inv && others.length && sp.another !== '1') {
+  if (!inv && (wait || (others.length && sp.another !== '1'))) {
     return (
       <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
         {head}
         <div className="card formcard">
-          <b>{tr(others.length === 1 ? 'This job already has an invoice:' : 'This job already has invoices:')}</b>
-          <ul className="list" style={{ margin: 0, paddingLeft: 18 }}>
-            {others.map((x: any) => <li key={x.id}><Link href={`/invoice/${x.id}`}>{tr('Invoice')} {x.number}</Link> · {usd(Number(x.total))} · {tr(STATUS[x.status] ?? x.status)}</li>)}
-          </ul>
-          <span className="mu sm">{tr('To change a sent invoice, void it and send a new one. A second invoice is for separate work on the same job.')}</span>
-          <div className="chips"><Link className="btn ghost sm" href={`/invoice/new?booking=${b.id}&another=1`}>{tr('Add another invoice for this job')}</Link></div>
+          {wait && <><b>{tr(wait)}</b>
+            {b.status !== 'cancelled' && <span className="mu sm">{tr('When the work begins, mark it on the page of the job. “Create invoice” opens there.')}</span>}</>}
+          {others.length > 0 && <><b>{tr(others.length === 1 ? 'This job already has an invoice:' : 'This job already has invoices:')}</b>
+            <ul className="list" style={{ margin: 0, paddingLeft: 18 }}>
+              {others.map((x: any) => <li key={x.id}><Link href={`/invoice/${x.id}`}>{tr('Invoice')} {x.number}</Link> · {usd(Number(x.total))} · {tr(STATUS[x.status] ?? x.status)}</li>)}
+            </ul></>}
+          {wait ? <div className="chips"><Link className="btn sm" href={`/orders/${b.id}`}>{tr('Back to the job')}</Link></div>
+            : <><span className="mu sm">{tr('To change a sent invoice, void it and send a new one. A second invoice is for separate work on the same job.')}</span>
+              <div className="chips"><Link className="btn ghost sm" href={`/invoice/new?booking=${b.id}&another=1`}>{tr('Add another invoice for this job')}</Link></div></>}
         </div>
       </div></section>
     );
@@ -96,6 +103,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
       {head}
+      {wait && <p className="note sm" role="status">{tr(b.status === 'cancelled' ? wait : 'The work has not started yet. You can change this draft now and send the bill once it has.')}{' '}<Link href={`/orders/${b.id}`}>{tr('Back to the job')}</Link></p>}
       <InvoiceForm booking={b.id} id={inv?.id} rev={inv?.rev ?? undefined} formKey={inv ? undefined : randomUUID()} another={!inv && others.length > 0} initial={initial}
         tax={Number(inv ? inv.tax_rate : last?.tax_rate ?? 0)} due={Number(inv?.due_days ?? 0)}
         notes={inv?.notes ?? ''} payment={inv ? inv.payment_instructions ?? '' : last?.payment_instructions ?? ''}

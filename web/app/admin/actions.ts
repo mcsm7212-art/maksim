@@ -1,6 +1,5 @@
 'use server';
 import { resolveProblem } from '@/app/orders/actions';
-import { licenseNeeded, serviceById } from '@/lib/catalog';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
@@ -36,53 +35,14 @@ function done(did: Did, at: Queue, more: Record<string, string | number | undefi
 /** The queue the form stands in (a pro can wait among the new ones or among the ones that were refused). */
 const queueOf = (f: FormData, or: Queue): Queue => { const at = s(f, 'at'); return isQueue(at) ? at : or; };
 
-/** Moderation journal: what was decided, about whom, and why. (Refusals, warnings, removals and chat reports are written there by the
- *  database itself.) */
+/** Moderation journal: what was decided, about whom, and why. (Licenses, approvals, refusals, warnings, removals and chat reports are
+ *  written there by the database itself, in the same step as the decision and the note to the person.) */
 async function log(sb: Sb, action: string, target: string, note?: string) {
   await sb.from('admin_log').insert({ action, target: target.slice(0, 200), note: note?.trim().slice(0, 500) || null });
 }
 const proName = async (sb: Sb, id: string) => ((await sb.from('pros').select('display_name').eq('id', id).maybeSingle()).data?.display_name as string | undefined) ?? id;
 const notePro = (sb: Sb, uid: string, msg: string, link?: string) => sb.rpc('admin_notify', { uid, msg, ...(link ? { link } : {}) });
-const LICENSE = '/account/profile#license', LINKS = '/account/work#links';
-
-// The license number was not confirmed with CSLB: remove it and switch off what needs a license
-// (jobs with a permit or priced $1,000+ and own jobs of $1,000+). Small jobs stay.
-// lic is the number the admin looked at: if the pro sent another one meanwhile, nothing is removed. `waits`: it must still wait for
-// the check on an open page (it was confirmed, or the page was stopped, in another window: nothing is removed either).
-async function dropLicense(sb: Sb, id: string, lic: string, waits = false): Promise<Hit> {
-  // Own jobs of $1,000+ wait again while the number still stands there: without one the database takes no change of such a job.
-  const { data: now, error } = await sb.from('pros').select('license_no, license_status, status').eq('id', id).maybeSingle();
-  if (error) return 'failed'; if (now?.license_no !== lic || (waits && (now.license_status !== 'pending' || now.status !== 'verified'))) return 'changed';
-  if ((await sb.from('pro_custom_services').update({ needs_approval: true }).eq('pro_id', id).gte('price', 1000)).error) return 'failed';
-  const hit = await ifLicense(() => { const q = sb.from('pros').update({ license_no: null, license_status: 'none', license_checked_at: new Date().toISOString() }).eq('id', id); return waits ? q.eq('license_status', 'pending').eq('status', 'verified') : q; }, lic);
-  if (hit !== 'ok') return hit;
-  const { data: svcs } = await sb.from('pro_services').select('service_id, price').eq('pro_id', id).eq('active', true);
-  const off = (svcs ?? []).filter((x) => { const sv = serviceById(x.service_id); return sv && licenseNeeded(sv, x.price != null ? Number(x.price) : null); }).map((x) => x.service_id);
-  if (off.length) await sb.from('pro_services').update({ active: false }).eq('pro_id', id).in('service_id', off);
-  await sb.from('pro_services').update({ needs_approval: false }).eq('pro_id', id).eq('needs_approval', true);
-  return 'ok';
-}
-// License confirmed: the jobs that waited for it are switched on.
-async function openLicenseJobs(sb: Sb, id: string) {
-  await sb.from('pro_services').update({ active: true, needs_approval: false }).eq('pro_id', id).eq('needs_approval', true);
-  await sb.from('pro_custom_services').update({ needs_approval: false }).eq('pro_id', id).eq('needs_approval', true);
-}
-const NOT_FOUND = 'We could not confirm your CSLB license number, so it was removed. For now you take jobs under $1,000 without a permit. Check the number and send it again in your account.';
-
-// The admin decides about the license number shown on the page (the hidden "lic" field). The pro or the company
-// may send another number while the admin checks the first one on the CSLB site: then the update finds no row,
-// nothing is confirmed, and the admin is asked to look at the new number.
-// make() builds the update; it runs only on a row whose number is still lic ('' = no number: null or blank).
-// Two plain filters instead of one "or": an "or" filter is refused on updates by some versions of the database API.
-type Hit = 'ok' | 'changed' | 'failed';
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function ifLicense(make: () => any, lic: string): Promise<Hit> {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const hit = async (q: any): Promise<Hit> => { const { data, error } = await q.select('id'); return error ? 'failed' : data?.length ? 'ok' : 'changed'; };
-  if (lic) return hit(make().eq('license_no', lic));
-  const none = await hit(make().is('license_no', null));
-  return none === 'changed' ? hit(make().eq('license_no', '')) : none;
-}
+const LINKS = '/account/work#links';
 
 /** Nothing was changed by the press: the pro sent another number meanwhile, or this one does not wait any more (it was decided, or the
  *  page was stopped, in another window). */
@@ -91,37 +51,27 @@ const licenseMoved = async (sb: Sb, id: string, lic: string) => {
   return done(p?.status === 'verified' && p.license_status === 'pending' && p.license_no !== lic ? 'changed' : 'before', 'licenses', { who: id });
 };
 
-// "Licenses to check": the admin opened the number on the CSLB site and decides.
-export async function licenseFound(_p: S, f: FormData): Promise<S> {
+// Only a number of 5 to 8 digits is a CSLB license (the database counts no other): such a number is not confirmed.
+const NOT_CSLB = { error: 'This is not a CSLB license number (it has 5 to 8 digits), so the license was not confirmed. Ask the pro for the license number.' };
+/** "Licenses to check": the admin opened the number on the CSLB site and decides. The number, the jobs that need it, the note to the pro
+ *  and the journal are one step of the database (license_answer, 0112): it changes nothing when this number does not wait any more. */
+async function answerLicense(f: FormData, ok: boolean): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), lic = s(f, 'lic');
-  // Only a number of 5 to 8 digits is a CSLB license (the database counts no other): such a number is not confirmed.
-  if (!cslbNo(lic)) return { error: 'This is not a CSLB license number (it has 5 to 8 digits), so the license was not confirmed. Ask the pro for the license number.' };
-  const { data: hit, error } = await sb.from('pros').update({ license_status: 'verified', license_checked_at: new Date().toISOString() }).eq('id', id).eq('license_no', lic).eq('license_status', 'pending').eq('status', 'verified').select('id');
-  if (error) return NOT_SAVED; if (!hit?.length) return licenseMoved(sb, id, lic);
-  await openLicenseJobs(sb, id);
-  await notePro(sb, id, 'Your CSLB license is confirmed. Jobs that need a license are open to you now.', LICENSE);
-  await log(sb, 'License confirmed', await proName(sb, id), lic);
-  return done('confirmed', 'licenses', { who: id });
+  if (ok && !cslbNo(lic)) return NOT_CSLB;
+  const { data, error } = await sb.rpc('license_answer', { who: id, num: lic, ok });
+  if (error) return NOT_SAVED; if (!data) return licenseMoved(sb, id, lic);
+  return done(ok ? 'confirmed' : 'not-found', 'licenses', { who: id });
 }
-export async function licenseNotFound(_p: S, f: FormData): Promise<S> {
-  const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), lic = s(f, 'lic');
-  const hit = await dropLicense(sb, id, lic, true);
-  if (hit === 'failed') return NOT_SAVED;
-  if (hit === 'changed') return licenseMoved(sb, id, lic);
-  await notePro(sb, id, NOT_FOUND, LICENSE);
-  await log(sb, 'License not confirmed, number removed', await proName(sb, id), lic);
-  return done('not-found', 'licenses', { who: id });
-}
+export async function licenseFound(_p: S, f: FormData): Promise<S> { return answerLicense(f, true); }
+export async function licenseNotFound(_p: S, f: FormData): Promise<S> { return answerLicense(f, false); }
 /** "Licenses that ended": a confirmed number that is not active in the official list any more. It counts on (the list was late), or
- *  the jobs that need it are closed and a company's page stops (database: license_decide, 0103, with the note and the journal). */
+ *  the jobs that need it are closed and a company's page stops (database: license_decide, 0112, with the note and the journal). The
+ *  card must still stand in that list: "Still active" or a stopped page in another window took it out. */
 export async function licenseEnded(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), kind = s(f, 'kind') === 'company' ? 'company' : 'pro', gone = s(f, 'gone') === '1', lic = s(f, 'lic');
-  // it must still stand in the list of the page: "Still active" or a stopped page in another window took it out
-  const { data: ended, error: silent } = await sb.rpc('licenses_lapsed'); if (silent) return NOT_SAVED;
-  const stands = ((ended ?? []) as { kind: string; id: string; license_no: string }[]).some((x) => x.kind === kind && x.id === id && x.license_no === lic);
-  const { data, error } = stands ? await sb.rpc('license_decide', { p_kind: kind, who: id, num: lic, gone }) : { data: null, error: null };
+  const { data, error } = await sb.rpc('license_decide', { p_kind: kind, who: id, num: lic, gone });
   if (error && !error.message.includes('license changed')) return NOT_SAVED;
-  if (!stands || error) {
+  if (error) {
     const { data: now } = await sb.from(kind === 'company' ? 'companies' : 'pros').select('license_no').eq('id', id).maybeSingle(); // (the same number: decided in another window)
     return done(!now?.license_no || now.license_no === lic ? 'before' : 'changed', 'lapsed', { kind, who: id });
   }
@@ -159,51 +109,31 @@ const refusal = async (sb: Sb, kind: 'pro' | 'company', id: string) => {
   const { data, error } = await sb.from('refusals').select('at, again_at').eq(kind === 'company' ? 'company_id' : 'pro_id', id).maybeSingle();
   return { silent: Boolean(error), at: data?.at as string | undefined, again: data?.again_at as string | null | undefined };
 };
-/** An approval that found no row: decided in that very moment in another window, or the license number is another one now. */
-const missed = async (sb: Sb, kind: 'pro' | 'company', id: string, was: string, at: Queue) =>
-  done((await sb.from(kind === 'company' ? 'companies' : 'pros').select('status').eq('id', id).maybeSingle()).data?.status === was ? 'changed' : 'before', at, { kind, who: id });
+/** An approval: the page, the boxes, the jobs a license opens, the note and the journal are one step of the database (approve_check,
+ *  0112). It approves what stood on the card: when the number, the state or the refusal is another one now, nothing is changed. */
+async function approve(sb: Sb, f: FormData, kind: 'pro' | 'company', saw: { lic_ok?: boolean; id_ok?: boolean; ins?: string | null } = {}): Promise<S> {
+  const id = s(f, 'id'), at = queueOf(f, kind === 'company' ? 'companies' : 'pros');
+  const { data, error } = await sb.rpc('approve_check', { p_kind: kind, who: id, num: s(f, 'lic'), seen: s(f, 'was') || null, refused: s(f, 'refused') || null, ...saw });
+  if (error) return error.message.includes('not found') ? GONE : NOT_SAVED;
+  return done(data === 'before' || data === 'changed' || data === 'approved-no' ? data : kind === 'company' ? 'approved-co' : 'approved', at, { kind, who: id });
+}
 /** A new pro, or one whose page was refused or stopped, is checked: the page is open, without the "not checked yet" label. */
 export async function approvePro(_p: S, f: FormData): Promise<S> {
-  const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), lic = s(f, 'lic'), at = queueOf(f, 'pros');
-  const licOk = Boolean(lic) && Boolean(f.get('license_ok'));
-  const [{ data: cur, error }, shut] = await Promise.all([sb.from('pros').select('license_no, company_id, status').eq('id', id).maybeSingle(), refusal(sb, 'pro', id)]);
-  if (error || shut.silent) return NOT_SAVED; if (!cur) return GONE;
-  if (cur.status === 'verified' || movedOn(f, cur.status, shut.at)) return done('before', at); // (nobody is told twice)
-  // the number the admin saw is the one decided on; another number sent meanwhile waits for its own check
-  if ((cur.license_no ?? '') !== lic) return done('changed', at, { who: id });
-  if (licOk && !cslbNo(lic)) return { error: 'This is not a CSLB license number (it has 5 to 8 digits), so the license was not confirmed. Ask the pro for the license number.' };
+  const sb = await admin(); if (!sb) return OUT; const lic = s(f, 'lic'), licOk = Boolean(lic) && Boolean(f.get('license_ok'));
+  if (licOk && !cslbNo(lic)) return NOT_CSLB;
   // The kind of insurance the admin saw goes with "Insurance seen": the page names it (California), so insurance is not
-  // confirmed without one. The database clears the kind when there is no insurance (0086).
+  // confirmed without one.
   const kind = s(f, 'insurance_kind'), insured = Boolean(f.get('insured_ok'));
   if (insured && !['liability', 'workers_comp', 'both'].includes(kind)) return { error: 'Choose the kind of insurance you saw: the pro page names it. Nothing was saved.' };
-  const bad = Boolean(lic) && !licOk && !cur.company_id;
-  const row = { status: 'verified', license_status: licOk ? 'verified' : 'none', id_verified: Boolean(f.get('id_ok')), insured, insurance_kind: insured ? kind : null, license_checked_at: new Date().toISOString() };
-  const hit = await ifLicense(() => sb.from('pros').update(row).eq('id', id).eq('status', cur.status), lic);
-  if (hit === 'failed') return NOT_SAVED; if (hit === 'changed') return missed(sb, 'pro', id, cur.status, at);
-  if (bad) await dropLicense(sb, id, lic);
-  if (licOk) await openLicenseJobs(sb, id);
-  await notePro(sb, id, bad ? `We checked your profile. ${NOT_FOUND}` : cur.status === 'suspended' ? 'We checked your page again: it is open, and clients can ask you for visits.'
-    : 'We checked your profile: the “not checked yet” label is gone from your page.', bad ? LICENSE : '/pro');
-  await log(sb, bad ? 'Pro approved, license not confirmed' : 'Pro approved', await proName(sb, id));
-  return done(bad ? 'approved-no' : 'approved', at, { who: id });
+  return approve(sb, f, 'pro', { lic_ok: licOk, id_ok: Boolean(f.get('id_ok')), ins: insured ? kind : null });
 }
+/** A company: its license covers its technicians, so the jobs that waited for one are open. */
 export async function approveCompany(_p: S, f: FormData): Promise<S> {
-  const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), lic = s(f, 'lic'), at = queueOf(f, 'companies');
+  const sb = await admin(); if (!sb) return OUT;
   // Only a number of 5 to 8 digits is a CSLB license (the database counts no other), so a company without one is not
   // approved (the database refuses a checked company without it too).
-  if (!cslbNo(lic)) return { error: 'This is not a CSLB license number (it has 5 to 8 digits), so the company was not approved. Ask the company for its license number.' };
-  const [{ data: co, error }, shut] = await Promise.all([sb.from('companies').select('name, owner_id, license_no, status').eq('id', id).maybeSingle(), refusal(sb, 'company', id)]);
-  if (error || shut.silent) return NOT_SAVED; if (!co) return GONE;
-  if (co.status === 'verified' || movedOn(f, co.status, shut.at)) return done('before', at);
-  // approved with the license number the admin checked; a company that changed it meanwhile stays waiting
-  const hit = await ifLicense(() => sb.from('companies').update({ status: 'verified' }).eq('id', id).eq('status', co.status), lic);
-  if (hit === 'failed') return NOT_SAVED; if (hit === 'changed') return missed(sb, 'company', id, co.status, at);
-  // A verified company's license covers its technicians: the license jobs they added while it was checked are switched on.
-  const { data: techs } = await sb.from('pros').select('id').eq('company_id', id);
-  for (const t of techs ?? []) await openLicenseJobs(sb, t.id);
-  await notePro(sb, co.owner_id, 'Your company is verified and now public on NovaFides.', '/business');
-  await log(sb, 'Company approved', co.name);
-  return done('approved-co', at, { kind: 'company', who: id });
+  if (!cslbNo(s(f, 'lic'))) return { error: 'This is not a CSLB license number (it has 5 to 8 digits), so the company was not approved. Ask the company for its license number.' };
+  return approve(sb, f, 'company');
 }
 /** "Do not approve", "Refuse again" and "Stop this page", for a pro and for a company: one step of the database (refuse_check, 0103)
  *  closes the page and its open visits, tells the person the reason and the clients that the visit is closed, and writes the journal. */
@@ -234,24 +164,29 @@ const reviewName = async (sb: Sb, id: string) => {
   const r = (await sb.from('reviews').select('author_name, pro:pros(display_name)').eq('id', id).maybeSingle()).data as any;
   return [r?.author_name, r?.pro?.display_name].filter(Boolean).join(' → ') || `review ${id}`;
 };
+/** Whether the writer had used the one correction when the page was opened (reviews.updated_once): a review is not decided about by
+ *  words that were corrected since. The card is drawn again with the new words, and what was typed stays. */
+const edited = (f: FormData) => (s(f, 'edited') ? s(f, 'edited') === '1' : null);
+const REWRITTEN = { error: 'The client has changed this review since you opened this page, and the new words stand above now. Read them, then press the button again: your words are still here.' };
 /** Hides a review with a reason. Hiding it and closing its reports are one step in the database: a report is never closed with its
  *  review still shown, nor a hidden review left in a queue; the log says only what was done (Codex Part 6 reviews 13, 14). */
-async function hide(sb: Sb, f: FormData, report: number | null): Promise<S> {
+async function hide(sb: Sb, f: FormData, report: number | null, at: Queue): Promise<S> {
   if (!REVIEW_REASONS.includes(s(f, 'why'))) return { error: 'Pick a reason.' };
   if (s(f, 'why') === 'other' && words(f).length < 5) return { error: 'Write in a few words why.' };
-  const { error } = await sb.rpc('admin_review_hide', { rid: s(f, 'review'), report, why: s(f, 'why'), words: words(f) || null });
+  const { data, error } = await sb.rpc('admin_review_hide', { rid: s(f, 'review'), report, why: s(f, 'why'), words: words(f) || null, edited: edited(f) });
+  if (error?.message.includes('changed since')) { revalidatePath('/admin'); return REWRITTEN; }
   if (error) return { error: error.message.includes('no such review') ? 'It is not on the site any more.' : 'The review was not hidden, and nothing else was changed. Please try again.' };
+  if (!data) return done('before', at);
 }
 /** A report about a review: it breaks a rule and is hidden, or it stays. The one who reported it reads the answer (0103). */
 export async function decideReport(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const report = Number(s(f, 'id')) || null, what = s(f, 'do');
-  const { data: q, error: silent } = await sb.from('review_reports').select('status').eq('id', report ?? 0).maybeSingle();
-  // decided already (another admin, another tab): the page shows where it stands, and nothing is told or logged again
-  if (silent) return NOT_SAVED; if (q?.status !== 'open') return done('before', 'review-reports');
-  if (what === 'hide') { const no = await hide(sb, f, report); if (no) return no; }
+  // (decided already, by another admin or in another tab: the database changes nothing, and nothing is told or logged again)
+  if (!report) return done('before', 'review-reports');
+  if (what === 'hide') { const no = await hide(sb, f, report, 'review-reports'); if (no) return no; }
   else if (what === 'keep') {
     const { data, error } = await sb.rpc('admin_review_keep', { report, words: words(f) || null });
-    if (error) return NOT_SAVED; if (data === false) return done('before', 'review-reports');
+    if (error) return NOT_SAVED; if (!data) return done('before', 'review-reports');
   } else return { error: 'Press one of the two buttons.' };
   await log(sb, what === 'hide' ? 'Review hidden after a report' : 'Review kept after a report', await reviewName(sb, s(f, 'review')), words(f));
   return done(what === 'hide' ? 'hidden' : 'kept', 'review-reports');
@@ -262,8 +197,12 @@ export async function decideFlagged(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const what = s(f, 'do');
   const { data: r, error } = await sb.from('reviews').select('needs_review, hidden').eq('id', s(f, 'review')).maybeSingle();
   if (error) return NOT_SAVED; if (!r?.needs_review || r.hidden) return done('before', 'patterns');
-  if (what === 'hide') { const no = await hide(sb, f, null); if (no) return no; }
-  else if (what === 'count' || what === 'keep') { if ((await sb.rpc('admin_review_decide', { rid: s(f, 'review'), decision: what })).error) return NOT_SAVED; }
+  if (what === 'hide') { const no = await hide(sb, f, null, 'patterns'); if (no) return no; }
+  else if (what === 'count' || what === 'keep') {
+    const { data, error: no } = await sb.rpc('admin_review_decide', { rid: s(f, 'review'), decision: what, edited: edited(f) });
+    if (no?.message.includes('changed since')) { revalidatePath('/admin'); return REWRITTEN; }
+    if (no) return NOT_SAVED; if (!data) return done('before', 'patterns');
+  }
   else return { error: 'Press one of the buttons.' };
   await log(sb, what === 'hide' ? 'Flagged review hidden' : what === 'count' ? 'Flagged review counted in full' : 'Flagged review kept with reduced weight', await reviewName(sb, s(f, 'review')), words(f));
   return done(what === 'hide' ? 'hidden-own' : what === 'count' ? 'counted' : 'reduced', 'patterns');

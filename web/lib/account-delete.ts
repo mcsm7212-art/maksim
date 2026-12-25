@@ -8,7 +8,8 @@ export async function deleteBlock(me: Me): Promise<string | null> {
   const sb = await supabaseServer();
   const [o, u] = await Promise.all([
     sb.from('bookings').select('id', { count: 'exact', head: true }).eq('client_id', me.id).not('status', 'in', '(done,cancelled)'),
-    sb.from('invoices').select('id', { count: 'exact', head: true }).eq('client_id', me.id).eq('status', 'sent').is('client_paid_at', null),
+    // (a bill of $0, sent before 0103 for free work, is no debt)
+    sb.from('invoices').select('id', { count: 'exact', head: true }).eq('client_id', me.id).eq('status', 'sent').gt('total', 0).is('client_paid_at', null),
   ]);
   // a check that could not be read is not a yes
   if (o.error || u.error || o.count == null || u.count == null) return 'Your orders and bills could not be checked. Check the connection and try again.';

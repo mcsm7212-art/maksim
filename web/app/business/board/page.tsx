@@ -98,7 +98,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
 
   /** The office gives the visit to a technician, or another one, with the same form as on the office page. */
   const assignBox = (b: any) => {
-    const tm = timing(b, now);
+    const tm = timing(b, now, asks.some((q) => q.booking_id === b.id));
     const asked = asks.some((q) => q.booking_id === b.id && q.kind === 'other_tech');
     const proposal = Boolean(b.pro_id) && tm.byClient && !asked;
     const timeMode = tm.clientPicks || proposal ? 'none' : tm.askTime || tm.passed || tm.late ? 'required' : 'optional';
@@ -106,7 +106,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
     return <AssignForm key={`${b.pro_id ?? ''}|${b.starts_at ?? ''}|${b.hours ?? ''}`} id={b.id} seen={b.starts_at ?? null} shown={b.pro_id ?? ''} techs={assignOptions(plan, b, tr, timeMode !== 'none' && !asked)} notes={assignNotes(plan, b, tr)} back={here}
       label={tr(b.pro_id ? (proposal ? 'Propose another technician' : 'Technician (keep or change)') : 'Assign technician')} choose={tr('Choose…')} time={timeMode}
       timeLabel={tr(tm.passed ? 'New arrival time (the old one has passed)' : tm.late ? 'New arrival time (agreed with the client)' : tm.askTime ? 'Arrival time' : tm.begun ? 'New arrival time (empty: only the length changes)' : 'New arrival time (empty keeps the time)')}
-      min={nowLocal} slots={tm.clientPicks ? [] : slots} hours={b.hours ?? null} lens={lengthList(b.hours, lang)} at={b.starts_at ? new Date(b.starts_at).getTime() : null} button={tr(proposal ? 'Send proposal' : 'Save')} words={words} />;
+      min={nowLocal} slots={tm.clientPicks ? [] : slots} hours={b.hours ?? null} lens={lengthList(b.hours, lang)} at={b.starts_at && timeMode !== 'required' ? new Date(b.starts_at).getTime() : null} button={tr(proposal ? 'Send proposal' : 'Save')} words={words} />;
   };
 
   const Job = ({ b }: { b: any }) => {

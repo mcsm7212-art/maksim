@@ -2,11 +2,12 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabaseBrowser } from '@/lib/supabase/client';
+import { SIGNED_OUT } from '@/lib/signed-out';
 import { dateLabel } from '@/lib/time';
 import { useLang, useT } from './I18n';
 import { readXlsxRows } from '@/lib/xlsx-rows';
 
-type Row = { license_no: string; name: string; name2: string; city: string; status: string; status2: string; classes: string[]; expires: string | null; updated: string | null };
+type Row = { license_no: string; name: string; name2: string; city: string; status: string; status2: string; classes: string[]; expires: string | null; updated: string | null; import_id?: number };
 
 /** Splits CSV text into rows of fields (quotes and commas inside quotes handled). Keeps the unfinished tail. */
 function parseChunk(text: string, final: boolean): { rows: string[][]; rest: string } {
@@ -26,19 +27,26 @@ function parseChunk(text: string, final: boolean): { rows: string[][]; rest: str
 }
 /** What went wrong in words for the person. Any other error comes from reading the file: it is not the list or is broken. */
 class Say extends Error {}
-const day = (v: string) => {
-  const s = v.trim(); const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  if (m) return `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+/** A date of the list as 2027-10-31; '': the cell is empty; null: it cannot be read (no such day, or written in another way). */
+const day = (v: string): string | null => {
+  const s = v.trim(); if (!s) return '';
+  const real = (y: number, m: number, d: number) => { const x = new Date(Date.UTC(y, m - 1, d)); return x.getUTCFullYear() === y && x.getUTCMonth() === m - 1 && x.getUTCDate() === d ? x.toISOString().slice(0, 10) : null; };
+  const us = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?!\d)/); if (us) return real(Number(us[3]), Number(us[1]), Number(us[2]));
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})(?!\d)/); if (iso) return real(Number(iso[1]), Number(iso[2]), Number(iso[3]));
   // Excel keeps dates as day numbers counted from 1899-12-30
   if (/^\d{4,5}(\.\d+)?$/.test(s)) return new Date(Date.UTC(1899, 11, 30) + Math.floor(Number(s)) * 86400000).toISOString().slice(0, 10);
   return null;
 };
+/** So many lines with a date that cannot be read are left out (such a license is "not in the list", and the owner looks at the CSLB
+ *  site); with more of them the file itself is wrong. */
+const BAD_DATES = 50;
 const classes = (v: string) => [...new Set(v.toUpperCase().split(/[|,;/\s]+/).map((x) => x.replace(/[^A-Z0-9]/g, '')).filter(Boolean))];
 
 /**
  * Admin: upload the CSLB master list (CSV from the CSLB Data Portal). The file is read in the browser piece by piece,
- * only the needed columns are kept and sent to the database in batches; then every pro's number is checked again.
+ * only the needed columns are kept and sent to the database in batches. Every line carries the number of its upload (cslb_start, 0112):
+ * the end of a whole upload (cslb_finish) takes out what the file does not have and checks every pro's number again. One that broke off
+ * takes nothing out: the same file is simply uploaded once more.
  */
 export default function CslbUpload() {
   const t = useT(); const lang = useLang(); const router = useRouter();
@@ -47,13 +55,25 @@ export default function CslbUpload() {
   async function run(file?: File) {
     if (!file) return; setErr(null); setBusy(true); setMsg(t('Reading the file…'));
     const sb = supabaseBrowser();
-    let head: string[] | null = null; let idx: Record<string, number> = {}; let sent = 0; let dataDate: string | null = null;
+    let head: string[] | null = null; let idx: Record<string, number> = {}; let sent = 0; let dataDate: string | null = null; let left = 0; let dated = false;
+    const soon = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10); // (a list from the future: a wrong date too)
     let batch: Row[] = []; const jobs: Promise<void>[] = [];
+    // (a line is refused by the rules of the table when a newer upload was started, or when the sign-in has ended)
+    const stopped = async (e?: { code?: string; message?: string } | null) => new Say(t(e?.code !== '42501' && !/another upload|not allowed/.test(e?.message ?? '') ? 'The upload stopped. Check your connection and upload the same file again: nothing is counted twice.'
+      : (await sb.auth.getUser()).data.user ? 'Another upload of the list was started after this one, maybe in another window, so this one was stopped. Wait until it ends. If nobody is uploading, upload the file once more.' : SIGNED_OUT));
+    let number: Promise<number> | null = null;
+    /** The number of this upload: asked for when the first lines go, so a wrong file starts none. */
+    const start = () => (number ??= (async () => { const { data, error } = await sb.rpc('cslb_start'); if (error || !data) throw await stopped(error); return Number(data); })());
     const flush = async () => {
-      if (!batch.length) return; const b = batch; batch = [];
-      const { error } = await sb.from('cslb_licenses').upsert(b, { onConflict: 'license_no' });
-      if (error) throw new Say(t('The upload stopped. Check your connection and upload the same file again: nothing is counted twice.'));
+      if (!batch.length) return; const b = batch; batch = []; const imp = await start();
+      const { error } = await sb.from('cslb_licenses').upsert(b.map((x) => ({ ...x, import_id: imp })), { onConflict: 'license_no' });
+      if (error) throw await stopped(error);
       sent += b.length; setMsg(t('Uploaded {n} licenses…', { n: sent.toLocaleString('en-US') }));
+    };
+    /** Sends the lines read so far. A file whose expiration dates are all empty is stopped before the first line leaves the browser. */
+    const send = () => {
+      if (batch.length && !dated) throw new Say(t('This file has no expiration dates, so it does not show which licenses are active. Download the list again on the CSLB Data Portal and upload it here.'));
+      const j = flush(); j.catch(() => {}); jobs.push(j); // (an error is said below, where the jobs are awaited)
     };
     const take = async (rows: string[][]) => {
       for (const r of rows) {
@@ -61,14 +81,18 @@ export default function CslbUpload() {
           head = r.map((x) => x.trim());
           const need = { no: 'LicenseNo', upd: 'LastUpdate', name: 'BusinessName', name2: 'BUS-NAME-2', city: 'City', st: 'PrimaryStatus', st2: 'SecondaryStatus', cls: 'Classifications(s)', exp: 'ExpirationDate' };
           for (const [k, v] of Object.entries(need)) idx[k] = head.findIndex((h) => h.toLowerCase() === v.toLowerCase());
-          if (idx.no < 0 || idx.st < 0 || idx.cls < 0) throw new Say(t('This is not the CSLB master list: the LicenseNo, PrimaryStatus or Classifications column is missing. Download the CSV “License Master” file.'));
+          // (without the two dates a license that ended would count as active)
+          const lost = (['no', 'st', 'cls', 'upd', 'exp'] as const).filter((k) => idx[k] < 0).map((k) => need[k]);
+          if (lost.length) throw new Say(t('This is not the CSLB master list. Missing columns: {list}. Download the CSV “License Master” file.', { list: lost.join(', ') }));
           continue;
         }
         const no = (r[idx.no] ?? '').replace(/\.0+$/, '').replace(/\D/g, ''); if (!no) continue;
-        const upd = idx.upd >= 0 ? day(r[idx.upd] ?? '') : null; if (upd && (!dataDate || upd > dataDate)) dataDate = upd;
         const g = (k: string, n = 120) => (idx[k] >= 0 ? (r[idx[k]] ?? '').trim().slice(0, n) : '');
-        batch.push({ license_no: no.replace(/^0+(?=\d)/, ''), name: g('name'), name2: g('name2'), city: g('city', 60), status: g('st', 40), status2: g('st2', 120), classes: classes(g('cls', 200)), expires: day(g('exp', 12)), updated: upd });
-        if (batch.length >= 1000) { jobs.push(flush()); if (jobs.length >= 3) await jobs.shift(); }
+        const upd = day(g('upd', 24)), exp = day(g('exp', 24)), odd = upd === null || upd > soon ? g('upd', 24) : exp === null ? g('exp', 24) : '';
+        if (odd) { left += 1; if (left > BAD_DATES) throw new Say(t('More than {n} lines of this file have a date that cannot be read, for example “{x}”, so the upload was stopped. Download the list again on the CSLB Data Portal and upload it here.', { n: BAD_DATES, x: odd })); continue; }
+        if (upd && (!dataDate || upd > dataDate)) dataDate = upd; if (exp) dated = true;
+        batch.push({ license_no: no.replace(/^0+(?=\d)/, ''), name: g('name'), name2: g('name2'), city: g('city', 60), status: g('st', 40), status2: g('st2', 120), classes: classes(g('cls', 200)), expires: exp || null, updated: upd || null });
+        if (batch.length >= 1000) { send(); if (jobs.length >= 3) await jobs.shift(); }
       }
     };
     try {
@@ -83,15 +107,21 @@ export default function CslbUpload() {
         await take(rows); if (done) break;
       }
       }
-      jobs.push(flush()); await Promise.all(jobs);
+      send(); await Promise.all(jobs);
       if (!sent) throw new Say(t('No licenses were found in the file.'));
-      const { error: noted } = await sb.from('cslb_imports').insert({ rows: sent, data_date: dataDate });
       setMsg(t('Checking every pro again…'));
-      const { data: k, error } = await sb.rpc('cslb_recheck_all');
-      if (noted || error) throw new Say(t('The list is uploaded, but the numbers of the pros were not compared with it. Upload the same file once more.'));
-      setMsg(t('Done: {n} licenses uploaded (list of {d}). {k} pros checked again.', { n: sent.toLocaleString('en-US'), d: dataDate ? dateLabel(`${dataDate}T12:00:00Z`, lang) : '—', k: Number(k ?? 0) }));
+      const { data: end, error } = await sb.rpc('cslb_finish', { imp: await start(), sent, dated: dataDate });
+      const less = error?.message.match(/^list: (\d+) of (\d+)$/), many = (n: unknown) => Number(n ?? 0).toLocaleString('en-US');
+      if (less) throw new Say(t('Licenses in this file: {n}; in the last whole list: {m}. So it was not taken as the new list. Download the whole list on the CSLB Data Portal and upload it here.', { n: many(less[1]), m: many(less[2]) }));
+      if (error?.message.includes('lines were lost')) throw new Say(t('Some lines of the file did not arrive, so the new list is not complete. Upload the same file once more.'));
+      if (error?.message.includes('another upload')) throw await stopped(error);
+      if (error) throw new Say(t('The list is uploaded, but the numbers of the pros were not compared with it. Upload the same file once more.'));
+      setMsg([t('Done: {n} licenses uploaded (list of {d}). {k} pros checked again.', { n: many(end?.rows), d: dataDate ? dateLabel(`${dataDate}T12:00:00Z`, lang) : '—', k: many(end?.pros) }),
+        end?.gone > 0 && t('Licenses that are not in the list any more: {n}.', { n: many(end.gone) }),
+        left > 0 && t('Lines left out because their date cannot be read: {n}.', { n: left })].filter(Boolean).join(' '));
       router.refresh(); // the lists above: a license that is not active in the new list stands there now
     } catch (e) { setErr(e instanceof Say ? e.message : t('This file could not be read. Download the list again on the CSLB Data Portal and upload it here.')); setMsg(null); }
+    await Promise.allSettled(jobs); // (a batch still under way does not run into the next file)
     setBusy(false);
   }
 

@@ -11,16 +11,17 @@ import type { Person } from './data';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Say = { tr: T; lang: Lang };
 
-/** A chat somebody reported, folded: when, who, what, and the photos. `who`: the names of its sides; `about`: the side the report is
- *  about. The team reads only the chats people reported (admin_problem_chat 0087, admin_report_chat 0103). `rows`: null when it could
- *  not be read. */
-export function ChatLog({ rows, who, about, label, tr, lang }: { rows: any[] | null; who: Record<string, string>; about?: string; label: string } & Say) {
+/** A chat somebody reported, folded: when, who, what, and the photos. The team reads only the chats people reported (admin_problem_chat,
+ *  admin_report_chat, 0112). `rows`: null when it could not be read; `who`: the names of its sides, for a writer who has none any more;
+ *  `office`: the side that is the office of a company, whose name stands before the person's; `about`: the sides the report is about. */
+export function ChatLog({ rows, who, office, about, label, tr, lang }: { rows: any[] | null; who: Record<string, string>; office?: { side: string; name: string } | null; about: string[]; label: string } & Say) {
+  const by = (m: any) => m.who === 'auto' ? tr('Automatic') : office && m.who === office.side ? (m.name ? `${office.name} (${m.name})` : office.name) : m.name || who[m.who] || '—';
   if (!rows) return <span className="err xs">{tr('The chat could not be loaded. Reload the page.')}</span>;
   if (!rows.length) return <span className="mu xs">{tr('There are no messages in this chat.')}</span>;
   return (
     <details className="admin-chat"><summary className="sm">💬 {label} ({rows.length})</summary>
-      <ol className="admin-chat-list">{rows.map((m, k) => <li key={k} className={`xs${m.who === about ? ' who-client' : ''}`}>
-        <span className="mu">{sentAt(m.at, lang)} · {m.who === 'auto' ? tr('Automatic') : who[m.who] || '—'}:</span> <span className="rep-text">{m.body}</span>
+      <ol className="admin-chat-list">{rows.map((m, k) => <li key={k} className={`xs${about.includes(m.who) ? ' who-client' : ''}`}>
+        <span className="mu">{sentAt(m.at, lang)} · {by(m)}:</span> <span className="rep-text">{m.body}</span>
         {/* a private chat photo opens through the site's own address, which lets admins in (chat_photo_visible) */}
         {m.photo_url && (String(m.photo_url).startsWith('/chat-photo/') || /^https?:\/\//.test(String(m.photo_url))) && <> <a className="tap" href={m.photo_url} target="_blank" rel="noopener noreferrer">📷 {tr('Photo')}</a></>}</li>)}</ol></details>);
 }
@@ -39,7 +40,7 @@ export function Problem({ p, chat, about, tr, lang }: { p: any; chat: any[] | nu
       {p.kind !== 'behavior' && (p.answer ? <div className="note"><b className="xs acc-t" style={{ display: 'block' }}>{tr('Answer of the other side')}{p.answered_at ? ` · ${sentAt(p.answered_at, lang)}` : ''}</b><span className="rep-text">{p.answer}</span></div>
         : <span className="mu xs">⏳ {Date.now() < until ? tr('The other side has not answered yet: it has until {time}.', { time: sentAt(new Date(until).toISOString(), lang) }) : tr('The other side has not answered in 48 hours.')}</span>)}
       {p.kind === 'behavior' && <span className="mu xs">🔒 {tr('About behavior: only the person who wrote it and the team see this report. Your answer goes to them only.')}</span>}
-      {(!chat || chat.length > 0) && <ChatLog rows={chat} who={{ client, pro }} about={byClient ? 'pro' : 'client'} label={tr('The job’s chat')} tr={tr} lang={lang} />}
+      {(!chat || chat.length > 0) && <ChatLog rows={chat} who={{ client, pro }} office={b.company_name && { side: 'office', name: tr('{company}, office', { company: b.company_name }) }} about={byClient ? ['pro', 'office'] : ['client']} label={tr('The job’s chat')} tr={tr} lang={lang} />}
       <ActionForm action={answerProblem} className="list"><input type="hidden" name="id" value={p.id} /><input type="hidden" name="seen" value={p.answered_at ?? ''} />
         <label className="f">{tr(p.kind === 'behavior' ? 'Answer to the person who wrote it (they will see it on the order)' : 'Answer to both sides (they will see it on the order)')}<textarea className="inp" name="resolution" required minLength={5} maxLength={1000} rows={3} /></label>
         <button className="btn">{tr('Send the answer')}</button>
@@ -57,13 +58,16 @@ const ReviewSay = ({ r, tr, lang }: { r: any } & Say) => (
   <div className="note">★ {starText(reviewStars(r))} <span className="rep-text">“{r.body || tr('(no text)')}”</span><br />
     <span className="mu xs">{r.author_name} → <Link className="tap" href={`/pro/${r.pro?.slug}`} target="_blank">{r.pro?.display_name}</Link> · {dateLabel(r.created_at, lang)}</span></div>);
 
+/** Which review is decided about, and whether its writer had corrected it when the page was opened (the database compares it, 0112). */
+const Of = ({ r }: { r: any }) => <><input type="hidden" name="review" value={r.id} /><input type="hidden" name="edited" value={r.updated_once ? '1' : '0'} /></>;
+
 /** A review somebody asked to look at: does it break a rule? The one who reported it reads the words. */
 export function ReviewReport({ r, author, tr, lang }: { r: any; author?: Person } & Say) {
   const rv = r.review; const from = r.reporter?.full_name || '—';
   return (
     <article className="card formcard">
       <ActionForm action={decideReport} className="list" keep>
-        <input type="hidden" name="id" value={r.id} /><input type="hidden" name="review" value={rv.id} />
+        <input type="hidden" name="id" value={r.id} /><Of r={rv} />
         <span><b>{tr(REASON[r.reason])}</b> <span className="mu xs">· {dateLabel(r.created_at, lang)}</span><br /><span className="sm">{tr('From {a} about {b}', { a: from, b: rv.author_name })}</span></span>
         {r.details && <span className="rep-text">{r.details}</span>}
         <ReviewSay r={rv} tr={tr} lang={lang} />
@@ -83,10 +87,10 @@ export function Flagged({ r, history, tr, lang }: { r: any; history: any[] } & S
       <span><b>{tr(WHY[r.weight_reason] ?? 'Unusual pattern')}</b> <span className="mu xs">· {tr('counts')} {Math.round(Number(r.weight) * 100)}%</span></span>
       <ReviewSay r={r} tr={tr} lang={lang} />
       <span className="sm mu">{tr('All reviews by this author')}: {history.map((h) => `${h.pro?.display_name} ★ ${starText(reviewStars(h))}`).join(' · ')}</span>
-      <ActionForm action={decideFlagged} className="chips"><input type="hidden" name="review" value={r.id} />
+      <ActionForm action={decideFlagged} className="chips"><Of r={r} />
         <button className="btn" name="do" value="count">{tr('Count in full')}</button><button className="btn ghost" name="do" value="keep">{tr('Keep reduced')}</button></ActionForm>
       <details className="rep-ask"><summary className="btn ghost sm">{tr('Hide (rule broken)')}</summary>
-        <ActionForm action={decideFlagged} className="list" style={{ marginTop: 10 }} keep><input type="hidden" name="review" value={r.id} /><input type="hidden" name="do" value="hide" />
+        <ActionForm action={decideFlagged} className="list" style={{ marginTop: 10 }} keep><Of r={r} /><input type="hidden" name="do" value="hide" />
           <Reasons tr={tr} />
           <label className="f">{tr('Why, for the journal (needed for “Other”)')}<textarea className="inp" name="words" rows={2} maxLength={500} /></label>
           <button className="btn">{tr('Hide review')}</button></ActionForm></details>

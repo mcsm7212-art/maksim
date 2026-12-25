@@ -9,7 +9,7 @@ import { yearsWord, type Lang, type T } from '@/lib/i18n-base';
 import { namesMatch } from '@/lib/names';
 import { dateLabel } from '@/lib/time';
 import { approveCompany, approvePro, extOk, extRemove, licenseEnded, licenseFound, licenseNotFound, refusePage, warnPerson } from './actions';
-import type { Person, Queue, Visits } from './data';
+import { whySay, type Person, type Queue, type Visits } from './data';
 
 /* eslint-disable @typescript-eslint/no-explicit-any, @next/next/no-img-element */
 type Say = { tr: T; lang: Lang };
@@ -51,7 +51,7 @@ export function PersonTools({ p, at, tr }: { p: Person | undefined; at: Queue; t
 /** Refused before and asks again: the old reason and what the person says now. */
 export type Refused = { reason: string; at: string; again_at: string | null; again_words: string | null };
 const RefusedSay = ({ r, tr, lang }: { r: Refused } & Say) => (<>
-  <span className="sm"><b>{tr('Why:')}</b> <span className="rep-text">{r.reason}</span> <span className="mu xs">· {dateLabel(r.at, lang)}</span></span>
+  <span className="sm"><b>{tr('Why:')}</b> <span className="rep-text">{whySay(r.reason, tr)}</span> <span className="mu xs">· {dateLabel(r.at, lang)}</span></span>
   {r.again_at && <span className="note sm"><b>{tr('Asks to look again:')}</b> <span className="rep-text">“{r.again_words}”</span> <span className="mu xs">· {dateLabel(r.again_at, lang)}</span></span>}</>);
 /** Nobody asked again: the card is one line with the reason, and the check itself is folded. */
 const shut = (r?: Refused | null): r is Refused => Boolean(r && !r.again_at);

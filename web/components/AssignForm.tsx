@@ -38,7 +38,7 @@ export default function AssignForm({ id, seen, shown, label, choose, techs, note
   slots: { label: string; value: string }[]; button: string;
   /** how long the visit takes (null: nobody said, the calendar keeps two hours) and the lengths to choose from, in words */
   hours: number | null; lens: [number, string][];
-  /** the visit's own time (ms), checked when no new time is typed */
+  /** the visit's own time (ms), checked when no new time is typed (null: it has none, or it is over and a new one is asked for) */
   at: number | null; words: Words;
   /** the page that says at its top what was saved (the day board sends its own address); the office page by default */
   back?: string;

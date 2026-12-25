@@ -86,7 +86,7 @@ export async function GET(req: Request) {
   const [companyPages, companyPhones, companyRefusals] = !ownedIds.length ? [[], [], []] : await Promise.all([
     all('my_companies', (a, b) => sb.from('companies').select('*').in('id', ownedIds).order('id').range(a, b)),
     all('my_companies', (a, b) => sb.from('company_private').select('company_id, office_phone').in('company_id', ownedIds).order('company_id').range(a, b)),
-    all('my_companies', (a, b) => sb.from('refusals').select('company_id, reason, at, again_at, again_words').in('company_id', ownedIds).order('at').order('id').range(a, b)),
+    all('my_companies', (a, b) => sb.from('refusals').select('company_id, reason, at, again_at, again_words, asked_at').in('company_id', ownedIds).order('at').order('id').range(a, b)),
   ]);
   // the neighbors' side: what I set there, what I asked them, and whom I recommended (to one person or on the pro's page)
   const [neighbor, asks, recs] = await Promise.all([
@@ -204,7 +204,7 @@ export async function GET(req: Request) {
       own('recommendations', 'pro_recommendations', 'note, created_at, by:pros!pro_recommendations_pro_id_fkey(display_name, slug)', 'colleague_id', 'pro_id'),
       own('lounge_votes', 'lounge_votes', 'post_id, created_at', 'pro_id', 'post_id'),
       own('views_of_my_page', 'pro_views', 'day, views', 'pro_id', 'day', 'day'),
-      own('refusals', 'refusals', 'reason, at, again_at, again_words', 'pro_id', 'id', 'at'),
+      own('refusals', 'refusals', 'reason, at, again_at, again_words, asked_at', 'pro_id', 'id', 'at'),
       own('plans', 'subscriptions', 'plan, status, current_period_end, created_at', 'pro_id'),
     ]);
     const { is_demo: _d, founding_pro: _f, ...pageRow } = page[0] ?? {};
