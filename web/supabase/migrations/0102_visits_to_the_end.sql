@@ -75,9 +75,9 @@ begin
      or (new_status = 'done' and b.status <> 'in_progress' and not missed) then
     raise exception 'step changed: the job is now %', b.status;
   end if;
-  -- A profile that was not approved (suspended) takes no new visit: its page is hidden. The request closes by itself
-  -- an hour before the visit, or a company office proposes another technician to the client.
-  if new_status = 'confirmed' and exists (select 1 from public.pros p where p.id = b.pro_id and p.status = 'suspended') then
+  -- A profile that was not approved (suspended) takes no new visit and sets off to none: its page is hidden. Its open visits are
+  -- closed when it is stopped (0103); work that was under way at that moment can still be marked done.
+  if new_status in ('confirmed', 'on_the_way', 'in_progress') and exists (select 1 from public.pros p where p.id = b.pro_id and p.status = 'suspended') then
     raise exception 'technician unavailable: this profile cannot take new visits now';
   end if;
   if new_status = 'confirmed' and b.starts_at is not null then
@@ -126,6 +126,11 @@ begin
   if new_status = 'confirmed' then
     perform public.notify(b.client_id, case when b.starts_at is null then format('%s confirmed your visit.', who)
       else format('%s confirmed your visit for %s.', who, public.pacific_stamp(b.starts_at)) end, '/orders/' || b_id);
+    -- the office confirmed it: the technician who has to come hears it too, with the client and the day
+    if b.pro_id is not null and b.pro_id is distinct from auth.uid() then
+      perform public.notify(b.pro_id, case when b.starts_at is null then format('%s confirmed your visit with %s.', who, public.public_name(b.client_id))
+        else format('%s confirmed your visit with %s for %s.', who, public.public_name(b.client_id), public.pacific_stamp(b.starts_at)) end, '/orders/' || b_id);
+    end if;
   end if;
   if new_status = 'cancelled' then
     if client_acts then
@@ -201,7 +206,8 @@ begin
         from public.company_members m where m.company_id = b.company_id and m.role in ('owner', 'manager') and m.profile_id is distinct from b.pro_id;
     end if;
   elsif b.pro_id is not null then
-    perform public.notify(b.pro_id, 'The client confirmed the job is complete.', '/orders/' || b_id);
+    perform public.notify(b.pro_id, case when b.starts_at is null then format('%s confirmed the job is done.', public.public_name(b.client_id))
+      else format('%s confirmed the job is done: the visit for %s.', public.public_name(b.client_id), public.pacific_stamp(b.starts_at)) end, '/orders/' || b_id);
   end if;
 end;
 $$;
@@ -430,7 +436,7 @@ alter table public.problems add constraint problems_kind_check check (kind in ('
 -- The last text is 0087's.
 create or replace function public.problem_after() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare b public.bookings; by_client boolean;
+declare b public.bookings; by_client boolean; who text; other text;
 begin
   if tg_op = 'INSERT' then
     -- before the insert: five already sent in a day means this sixth one is refused
@@ -441,32 +447,38 @@ begin
     new.resolution := null; new.resolved_at := null; new.answer := null; new.answered_by := null; new.answered_at := null;
     select * into b from public.bookings where id = new.booking_id;
     by_client := new.reporter_id = b.client_id;
+    -- the one who reports, as the other side knows them: the client by name, an office by the company's name, a pro by theirs
+    who := case when by_client or new.reporter_id = b.pro_id then public.public_name(new.reporter_id)
+                else coalesce((select name from public.companies where id = b.company_id), public.public_name(new.reporter_id)) end;
     perform public.notify(p.id, 'New problem report on a job.', '/admin') from public.profiles p where p.role = 'admin';
     -- the other side hears about a report on the job, but not about one on their behavior (only the team sees that)
     if new.kind <> 'behavior' then
       if by_client then
-        if b.pro_id is not null then perform public.notify(b.pro_id, 'A problem was reported on your job. You have 48 hours to answer on the order.', '/orders/' || new.booking_id); end if;
+        if b.pro_id is not null then perform public.notify(b.pro_id, format('%s reported a problem on your job. You have 48 hours to answer on the order.', who), '/orders/' || new.booking_id); end if;
       else
-        perform public.notify(b.client_id, 'A problem was reported on your job. You have 48 hours to answer on the order.', '/orders/' || new.booking_id);
+        perform public.notify(b.client_id, format('%s reported a problem on your job. You have 48 hours to answer on the order.', who), '/orders/' || new.booking_id);
         -- the office reported: its technician knows about it
         if b.pro_id is distinct from new.reporter_id and b.pro_id is not null then
-          perform public.notify(b.pro_id, 'A problem was reported on your job. The NovaFides team will help.', '/orders/' || new.booking_id);
+          perform public.notify(b.pro_id, format('%s reported a problem on your job with %s. The NovaFides team will help.', who, public.public_name(b.client_id)), '/orders/' || new.booking_id);
         end if;
       end if;
       -- the company answers for its job: the office hears about a report of the client, and of its own technician
       if b.company_id is not null then
-        perform public.notify(m.profile_id, case when by_client then 'A problem was reported on a job of your company. You have 48 hours to answer on the order.'
-            else 'A problem was reported on a job of your company. The NovaFides team will help.' end, '/orders/' || new.booking_id)
+        perform public.notify(m.profile_id, case when by_client then format('%s reported a problem on a job of your company. You have 48 hours to answer on the order.', who)
+            else format('%s reported a problem on your company''s job with %s. The NovaFides team will help.', who, public.public_name(b.client_id)) end, '/orders/' || new.booking_id)
           from public.company_members m where m.company_id = b.company_id and m.role in ('owner', 'manager') and m.profile_id <> new.reporter_id and m.profile_id is distinct from b.pro_id;
       end if;
     end if;
   elsif new.status = 'resolved' and old.status = 'open' then
     new.resolved_at := now();
-    perform public.notify(new.reporter_id, 'Your problem report was answered.', '/orders/' || new.booking_id);
+    select * into b from public.bookings where id = new.booking_id;
+    -- each side reads the job by the other's name: the client by the pro's (or the company's), the others by the client's
+    who := public.public_name(b.client_id);
+    other := coalesce((select name from public.companies where id = b.company_id), public.public_name(b.pro_id));
+    perform public.notify(new.reporter_id, format('The NovaFides team answered your problem report about the job with %s.', case when new.reporter_id = b.client_id then other else who end), '/orders/' || new.booking_id);
     -- the other side was told about the report, so it is told how it ended
     if new.kind <> 'behavior' then
-      select * into b from public.bookings where id = new.booking_id;
-      perform public.notify(x, 'The NovaFides team answered the problem report on your job.', '/orders/' || new.booking_id)
+      perform public.notify(x, format('The NovaFides team answered the problem report on your job with %s.', case when x = b.client_id then other else who end), '/orders/' || new.booking_id)
         from (select unnest(array[b.client_id, b.pro_id]) as x
               union select m.profile_id from public.company_members m where m.company_id = b.company_id and m.role in ('owner', 'manager')) o
         where x is not null and x is distinct from new.reporter_id;
@@ -712,7 +724,8 @@ begin
     urgent_fee = case when (starts at time zone 'America/Los_Angeles')::date = (now() at time zone 'America/Los_Angeles')::date then urgent_fee end
    where id = b_id;
   insert into public.booking_events (booking_id, actor_id, type, payload) values (b_id, auth.uid(), 'rescheduled', jsonb_build_object('from', b.starts_at, 'to', starts));
-  perform public.notify(b.pro_id, 'The client moved the visit to another time. Please confirm the new time.', '/orders/' || b_id);
+  perform public.notify(b.pro_id, format('%s moved the visit from %s to %s. Please confirm the new time.', public.public_name(b.client_id),
+    public.pacific_stamp(b.starts_at), public.pacific_stamp(starts)), '/orders/' || b_id);
   -- The office of a company visit hears it too (it used to hear only of a cancel).
   if b.company_id is not null then
     perform public.notify(m.profile_id, format('%s moved the visit with %s from %s to %s. The new time needs a confirmation.',
@@ -743,15 +756,18 @@ create policy client_ratings_read on public.client_ratings for select using (pro
 -- 9. Emails -----------------------------------------------------------------------------------------------------------------
 
 -- Last text: 0097. Added: what the office of a company has to do (the technician can't make it, a visit moved, late or without
--- a technician, a manager to approve), the news of a check and of the team on /account, a project that waits for the pro's
--- yes, a home reminder and the new pro a client asked to be told about. What people say about records (comments, answers,
--- friends) stays on the site.
+-- a technician, a manager to approve), the news of a check and of the team (on /account, at the license field, at the links to
+-- other sites, a warning), what waits for the administrator, a project that waits for the pro's yes and the pro's answer to the
+-- client, a friend request and its answer, a home reminder and the new pro a client asked to be told about. Each kind has its
+-- switch (0100). What people say about records (comments, answers, posts) stays on the site.
 create or replace function public.note_emailable(link text, body text) returns boolean
 language sql immutable set search_path = public as $$
-  select coalesce(link like '/messages/%' or link like '/orders/%' or link like '/invoice/%' or link like '/friends/job/%'
-    or link in ('/admin', '/business', '/business#reviews', '/business#jobs', '/business#team', '/business/board', '/pro', '/account/reviews', '/account/projects', '/my-home#reminders')
+  select coalesce(link like '/messages/%' or link like '/orders/%' or link like '/invoice/%' or link like '/friends/job/%' or link like '/client/%'
+    or link in ('/admin', '/business', '/business#reviews', '/business#jobs', '/business#team', '/business/board', '/pro', '/account/reviews', '/account/projects', '/my-home#reminders',
+                '/account/profile#license', '/account/work#links', '/rules#limits')
+    or link like '/admin#%'
     or (link = '/account' and public.note_kind(link, body) is null)
-    or public.note_kind(link, body) = 'newpros' or body = 'New booking request.', false);
+    or link like '/friends?tab=friends%' or public.note_kind(link, body) = 'newpros' or body = 'New booking request.', false);
 $$;
 
 -- The day board's notes (a technician runs late, nobody has set off) are the office's too: like its other notes they go only to
@@ -763,6 +779,13 @@ language sql stable security definer set search_path = public as $$
                    and (c.client_id = nt.user_id or c.pro_id = nt.user_id or c.peer_id = nt.user_id
                         or (c.company_id is not null and exists (select 1 from public.company_members m
                               where m.company_id = c.company_id and m.profile_id = nt.user_id and m.role in ('owner', 'manager')))))
+              -- an order: its client, the pro on it, the owner and managers of its company, the team
+              when nt.link ~ '^/orders/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(#|$)' then
+                exists (select 1 from public.profiles a where a.id = nt.user_id and a.role = 'admin')
+                or not exists (select 1 from public.bookings b where b.id = substr(nt.link, 9, 36)::uuid)
+                or exists (select 1 from public.bookings b where b.id = substr(nt.link, 9, 36)::uuid
+                   and (b.client_id = nt.user_id or b.pro_id = nt.user_id
+                        or exists (select 1 from public.company_members m where m.company_id = b.company_id and m.profile_id = nt.user_id and m.role in ('owner', 'manager'))))
               when nt.link in ('/business', '/business/board') or nt.link like '/business#%' then nt.company_id is not null and exists (
                 select 1 from public.company_members m where m.profile_id = nt.user_id and m.company_id = nt.company_id
                    and m.role in ('owner', 'manager'))
