@@ -2854,28 +2854,6 @@ form:has(>.fsteps) :is(input,textarea,select,button,summary){scroll-margin-top:9
 :root:not([data-theme="light"]) :is(.inv,.passport) .badge.p{color:#8A5000}
 }
 /* <<< MONEY */
-/* >>> admin */
-/* the page of the owner of the site: one place for every queue (the notes lead there), cards with big buttons */
-.adm-q{margin-top:28px;scroll-margin-top:84px}
-.adm-q>h2.h3{margin-top:0}
-.adm-q>.list{margin-top:12px}
-.adm .btn{min-height:44px}
-.adm .chip.hot{min-height:44px;display:inline-flex;align-items:center;gap:6px}
-.adm .formcard{padding:16px 18px;gap:12px;min-width:0}
-.adm .formcard .list{gap:12px;min-width:0}
-.adm .formcard form.list>.btn{align-self:flex-start}
-.adm-who{display:flex;gap:12px;align-items:flex-start}
-.adm-who>img{width:56px;height:56px;border-radius:12px;object-fit:cover;flex:none}
-.adm-who>div{min-width:0;overflow-wrap:anywhere}
-.adm-boxes{display:flex;flex-direction:column}
-.adm-person{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:12px}
-.adm-person>.mu{flex-basis:100%}
-.adm-none{list-style:none;margin:0;padding:4px 18px}
-.adm-none>li{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;padding:10px 0;border-top:1px solid var(--line);scroll-margin-top:90px}
-.adm-none>li:first-child{border-top:0}
-.adm-none>li:target{color:var(--ink);box-shadow:-3px 0 0 var(--cu);padding-left:10px}
-.adm .admin-log>div{overflow-wrap:anywhere}
-/* <<< admin */
 /* >>> acc */
 /* the account: the name's form is a line under the name, "Sign out on every device" a line under the other small links */
 .my-name{margin:-14px 0 6px}.acct-end .my-name{margin:-6px 0 8px}.my-name .list{max-width:420px;margin:0 0 10px}
@@ -2918,3 +2896,26 @@ form:has(>.fsteps) :is(input,textarea,select,button,summary){scroll-margin-top:9
 @media (max-width:760px),(pointer:coarse){.fr-qr>summary::after,.fr-old>summary::after{content:"";flex:none;width:7px;height:7px;border-right:2px solid;border-bottom:2px solid;transform:translateY(-2px) rotate(45deg);opacity:.7}
 .fr-qr[open]>summary::after,.fr-old[open]>summary::after{transform:translateY(2px) rotate(225deg)}}
 /* <<< social */
+/* >>> admin */
+/* the page of the owner of the site: one place for every queue (the notes lead there), cards with big buttons */
+.adm-q{margin-top:28px;scroll-margin-top:84px}
+.adm-q>h2.h3{margin-top:0}
+.adm-q>.list{margin-top:12px}
+.adm .btn{min-height:44px;white-space:normal;text-align:center}
+.adm .chip.hot{min-height:44px;display:inline-flex;align-items:center;gap:6px}
+.adm .formcard{padding:16px 18px;gap:12px;min-width:0}
+.adm .formcard .list{gap:12px;min-width:0}
+.adm .formcard form.list>.btn{align-self:flex-start}
+.adm-who{display:flex;gap:12px;align-items:flex-start}
+.adm-who>img{width:56px;height:56px;border-radius:12px;object-fit:cover;flex:none}
+.adm-who>div{min-width:0;overflow-wrap:anywhere}
+.adm-boxes{display:flex;flex-direction:column}
+.adm-person{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:12px}
+.adm-person>.mu{flex-basis:100%}
+.in>.mod+.adm-person{margin-top:16px}
+.adm-none{list-style:none;margin:0;padding:4px 18px}
+.adm-none>li{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;padding:10px 0;border-top:1px solid var(--line);scroll-margin-top:90px}
+.adm-none>li:first-child{border-top:0}
+.adm-none>li:target{color:var(--ink);box-shadow:-3px 0 0 var(--cu);padding-left:10px}
+.adm .admin-log>div{overflow-wrap:anywhere}
+/* <<< admin */

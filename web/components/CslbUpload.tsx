@@ -1,7 +1,9 @@
 'use client';
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { supabaseBrowser } from '@/lib/supabase/client';
-import { useT } from './I18n';
+import { dateLabel } from '@/lib/time';
+import { useLang, useT } from './I18n';
 import { readXlsxRows } from '@/lib/xlsx-rows';
 
 type Row = { license_no: string; name: string; name2: string; city: string; status: string; status2: string; classes: string[]; expires: string | null; updated: string | null };
@@ -22,6 +24,8 @@ function parseChunk(text: string, final: boolean): { rows: string[][]; rest: str
   if (final) { if (f || row.length) { row.push(f); rows.push(row); } return { rows, rest: '' }; }
   return { rows, rest: text.slice(start) };
 }
+/** What went wrong in words for the person. Any other error comes from reading the file: it is not the list or is broken. */
+class Say extends Error {}
 const day = (v: string) => {
   const s = v.trim(); const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
   if (m) return `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
@@ -37,7 +41,7 @@ const classes = (v: string) => [...new Set(v.toUpperCase().split(/[|,;/\s]+/).ma
  * only the needed columns are kept and sent to the database in batches; then every pro's number is checked again.
  */
 export default function CslbUpload() {
-  const t = useT();
+  const t = useT(); const lang = useLang(); const router = useRouter();
   const [msg, setMsg] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
 
   async function run(file?: File) {
@@ -48,7 +52,7 @@ export default function CslbUpload() {
     const flush = async () => {
       if (!batch.length) return; const b = batch; batch = [];
       const { error } = await sb.from('cslb_licenses').upsert(b, { onConflict: 'license_no' });
-      if (error) throw new Error(error.message);
+      if (error) throw new Say(t('The upload stopped. Check your connection and upload the same file again: nothing is counted twice.'));
       sent += b.length; setMsg(t('Uploaded {n} licenses…', { n: sent.toLocaleString('en-US') }));
     };
     const take = async (rows: string[][]) => {
@@ -57,7 +61,7 @@ export default function CslbUpload() {
           head = r.map((x) => x.trim());
           const need = { no: 'LicenseNo', upd: 'LastUpdate', name: 'BusinessName', name2: 'BUS-NAME-2', city: 'City', st: 'PrimaryStatus', st2: 'SecondaryStatus', cls: 'Classifications(s)', exp: 'ExpirationDate' };
           for (const [k, v] of Object.entries(need)) idx[k] = head.findIndex((h) => h.toLowerCase() === v.toLowerCase());
-          if (idx.no < 0 || idx.st < 0 || idx.cls < 0) throw new Error(t('This is not the CSLB master list: the LicenseNo, PrimaryStatus or Classifications column is missing. Download the CSV “License Master” file.'));
+          if (idx.no < 0 || idx.st < 0 || idx.cls < 0) throw new Say(t('This is not the CSLB master list: the LicenseNo, PrimaryStatus or Classifications column is missing. Download the CSV “License Master” file.'));
           continue;
         }
         const no = (r[idx.no] ?? '').replace(/\.0+$/, '').replace(/\D/g, ''); if (!no) continue;
@@ -68,7 +72,7 @@ export default function CslbUpload() {
       }
     };
     try {
-      if (/\.xls$/i.test(file.name)) throw new Error(t('Please upload the .xlsx or .csv version of the list.'));
+      if (/\.xls$/i.test(file.name)) throw new Say(t('Please upload the .xlsx or .csv version of the list.'));
       if (/\.xlsx$/i.test(file.name)) {
         await readXlsxRows(new Uint8Array(await file.arrayBuffer()), take);
       } else {
@@ -80,12 +84,14 @@ export default function CslbUpload() {
       }
       }
       jobs.push(flush()); await Promise.all(jobs);
-      if (!sent) throw new Error(t('No licenses were found in the file.'));
-      await sb.from('cslb_imports').insert({ rows: sent, data_date: dataDate });
+      if (!sent) throw new Say(t('No licenses were found in the file.'));
+      const { error: noted } = await sb.from('cslb_imports').insert({ rows: sent, data_date: dataDate });
       setMsg(t('Checking every pro again…'));
-      const { data: k } = await sb.rpc('cslb_recheck_all');
-      setMsg(t('Done: {n} licenses uploaded (list of {d}). {k} pros checked again.', { n: sent.toLocaleString('en-US'), d: dataDate ?? '—', k: Number(k ?? 0) }));
-    } catch (e) { setErr((e as Error).message); setMsg(null); }
+      const { data: k, error } = await sb.rpc('cslb_recheck_all');
+      if (noted || error) throw new Say(t('The list is uploaded, but the numbers of the pros were not compared with it. Upload the same file once more.'));
+      setMsg(t('Done: {n} licenses uploaded (list of {d}). {k} pros checked again.', { n: sent.toLocaleString('en-US'), d: dataDate ? dateLabel(`${dataDate}T12:00:00Z`, lang) : '—', k: Number(k ?? 0) }));
+      router.refresh(); // the lists above: a license that is not active in the new list stands there now
+    } catch (e) { setErr(e instanceof Say ? e.message : t('This file could not be read. Download the list again on the CSLB Data Portal and upload it here.')); setMsg(null); }
     setBusy(false);
   }
 
@@ -97,8 +103,8 @@ export default function CslbUpload() {
         <span><b>{busy ? t('Uploading… keep this page open') : t('Upload the CSLB list (CSV or Excel)')}</b><br /><span className="mu xs">{t('About 45 MB, takes a few minutes')}</span></span>
       </label>
       <a className="xs" href="https://www.cslb.ca.gov/onlineservices/dataportal/ContractorList" target="_blank" rel="noreferrer">{t('Open the CSLB Data Portal')} ↗</a>
-      {msg && <span className="okmsg xs">{msg}</span>}
-      {err && <span className="err xs">{err}</span>}
+      {msg && <span className="okmsg xs" role="status">{msg}</span>}
+      {err && <span className="err xs" role="alert">{err}</span>}
     </div>
   );
 }

@@ -144,6 +144,8 @@ export async function extRemove(_p: S, f: FormData): Promise<S> {
   return done('links-off', 'links', { who: id });
 }
 
+/** Decided in another tab meanwhile: the card showed (`was`) another state of the page than the one it has now. */
+const movedOn = (f: FormData, now: string) => Boolean(s(f, 'was')) && s(f, 'was') !== now;
 /** A new pro, or one whose page was refused or stopped, is checked: the page is open, without the "not checked yet" label. */
 export async function approvePro(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), lic = s(f, 'lic'), at = queueOf(f, 'pros');
@@ -151,6 +153,7 @@ export async function approvePro(_p: S, f: FormData): Promise<S> {
   const { data: cur, error } = await sb.from('pros').select('license_no, company_id, status').eq('id', id).maybeSingle();
   if (error) return NOT_SAVED; if (!cur) return GONE;
   if (cur.status === 'verified') return done('approved', at, { who: id }); // decided in another tab: nobody is told twice
+  if (movedOn(f, cur.status)) return done('before', at);
   // the number the admin saw is the one decided on; another number sent meanwhile waits for its own check
   if ((cur.license_no ?? '') !== lic) return done('changed', at, { who: id });
   if (licOk && !cslbNo(lic)) return { error: 'This is not a CSLB license number (it has 5 to 8 digits), so the license was not confirmed. Ask the pro for the license number.' };
@@ -177,6 +180,7 @@ export async function approveCompany(_p: S, f: FormData): Promise<S> {
   const { data: co, error } = await sb.from('companies').select('name, owner_id, license_no, status').eq('id', id).maybeSingle();
   if (error) return NOT_SAVED; if (!co) return GONE;
   if (co.status === 'verified' && (co.license_no ?? '') === lic) return done('approved-co', at, { kind: 'company', who: id });
+  if (movedOn(f, co.status)) return done('before', at);
   // approved with the license number the admin checked; a company that changed it meanwhile stays waiting
   const hit = await ifLicense(() => sb.from('companies').update({ status: 'verified' }).eq('id', id).in('status', ['pending', 'suspended']), lic);
   if (hit === 'failed') return NOT_SAVED; if (hit === 'changed') return done('changed', at, { kind: 'company', who: id });
@@ -191,10 +195,12 @@ export async function approveCompany(_p: S, f: FormData): Promise<S> {
  *  closes the page and its open visits, tells the person the reason and the clients that the visit is closed, and writes the journal. */
 export async function refusePage(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), kind = s(f, 'kind') === 'company' ? 'company' : 'pro', at = queueOf(f, kind === 'company' ? 'companies' : 'pros');
-  // refused in another tab, and nobody has asked to look again since: the person is not told twice
-  const { data: was } = await sb.from('refusals').select('again_at').eq(kind === 'company' ? 'company_id' : 'pro_id', id).maybeSingle();
-  if (was && !was.again_at) return done('before', at);
-  const { data, error } = await sb.rpc('refuse_check', { p_kind: kind, who: id, why: words(f) });
+  // approved in another tab: an old page does not stop it. Refused there, and nobody has asked to look again since: the person is not told twice
+  const [{ data: now }, { data: shut }] = await Promise.all([sb.from(kind === 'company' ? 'companies' : 'pros').select('status').eq('id', id).maybeSingle(),
+    sb.from('refusals').select('again_at').eq(kind === 'company' ? 'company_id' : 'pro_id', id).maybeSingle()]);
+  if ((now && movedOn(f, now.status)) || (shut && !shut.again_at)) return done('before', at);
+  const { data, error } = await sb.rpc('refuse_check', { p_kind: kind, who: id, why: words(f), seen: s(f, 'was') || null }); // (`seen`: 0109, the same question asked under the lock)
+  if (error?.message.includes('decided meanwhile')) return done('before', at);
   if (error) return error.message.includes('say why') ? { error: 'Write in a few words why.' } : error.message.includes('not found') ? GONE : NOT_SAVED;
   return done('stopped', at, { kind, who: id, n: data?.closed, on: data?.under_way });
 }
@@ -281,9 +287,12 @@ export async function removeThing(_p: S, f: FormData): Promise<S> {
 }
 /** It breaks no rule: the reports on it are closed, the people who sent them get a note, the record stays. */
 export async function keepThing(_p: S, f: FormData): Promise<S> {
-  const sb = await admin(); if (!sb) return OUT;
+  const sb = await admin(); if (!sb) return OUT; const back = s(f, 'back') && safePath(s(f, 'back'), '/admin');
+  // no report on it is open any more: decided in another tab, and maybe it was removed there
+  const { count, error } = await sb.from('user_reports').select('id', { count: 'exact', head: true }).eq('what', s(f, 'what')).eq('thing_id', s(f, 'id')).eq('status', 'open');
+  if (error) return NOT_SAVED; if (!count) { if (back) redirect(back); return done('before', 'reports'); }
   if ((await sb.rpc('keep_thing', { w: s(f, 'what'), i: s(f, 'id'), note: words(f) })).error) return NOT_SAVED;
-  if (s(f, 'back')) { revalidatePath('/admin'); redirect(`${safePath(s(f, 'back'), '/admin')}?done=kept`); }
+  if (back) { revalidatePath('/admin'); redirect(`${back}?done=kept`); }
   return done(s(f, 'gone') ? 'gone' : 'stays', 'reports');
 }
 /** The second look at a removed record: back on the site, or it stays removed; the writer reads the answer. */

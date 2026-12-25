@@ -14,6 +14,7 @@ import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { atPacific, dateLabel, inlineDay, pacificParts, slotLabel } from '@/lib/time';
+import { visitDays } from '@/lib/visit-length';
 import { waitFor } from '@/lib/wait';
 import { makeFeedLink, saveBusyLink, syncNow } from './actions';
 
@@ -42,9 +43,9 @@ export default async function CalendarPage() {
   const JOB = 'id, status, starts_at, hours, address, client_name, ' + JOB_NAME_COLS;
   const [jobs, past, busy, { count }, invites] = await Promise.all([
     sb.from('bookings').select(JOB)
-      .eq('pro_id', me.id).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).gte('starts_at', from).lt('starts_at', until).order('starts_at').limit(100).then(read),
-    // visits of past days nobody closed: they stay here until the pro says how each one went (0102)
-    sb.from('bookings').select(JOB).eq('pro_id', me.id).in('status', ['confirmed', 'on_the_way']).lt('starts_at', from).order('starts_at').limit(50).then(read),
+      .eq('pro_id', me.id).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).gte('last_day', from).lt('starts_at', until).order('starts_at').limit(100).then(read),
+    // visits of past days nobody closed (a longer job: its last day is over, 0109): they stay here until the pro says how each one went (0102)
+    sb.from('bookings').select(JOB).eq('pro_id', me.id).in('status', ['confirmed', 'on_the_way']).lt('last_day', from).order('starts_at').limit(50).then(read),
     sb.from('pro_busy').select('starts_at, ends_at').eq('pro_id', me.id).eq('from_invite', false).lt('starts_at', until).gt('ends_at', from).order('starts_at').limit(1000).then(read),
     sb.from('pro_busy').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).eq('from_invite', false).gt('ends_at', new Date().toISOString()),
     myInvites().then((x) => x.open.filter((v) => new Date(v.startsAt) < new Date(until))),
@@ -60,8 +61,9 @@ export default async function CalendarPage() {
   for (const j of (jobs ?? []) as any[]) {
     const first = firstOf(j); const name = nameOf(j);
     const [state, tone] = requestClosing(j) ? ['Not confirmed in time', 'n'] : STATE[j.status] ?? ['', 'n'];
-    add(dayOf(j.starts_at), { key: j.id, at: j.starts_at, node: <Link className={`cal-row s-${j.status}`} href={`/orders/${j.id}`}>
-      <span className="cal-t num">{clock(j.starts_at)}</span>
+    // a job of several days stands on each of its days
+    for (let i = 0; i < visitDays(j.hours); i++) add(dayOf(j.starts_at) + i, { key: `${j.id}-${i}`, at: j.starts_at, node: <Link className={`cal-row s-${j.status}`} href={`/orders/${j.id}`}>
+      <span className="cal-t num">{i ? tr('Day {a} of {b}', { a: i + 1, b: visitDays(j.hours) }) : clock(j.starts_at)}</span>
       <span className="cal-w"><b>{name}</b>{first && ` · ${first}`}{j.address && <span className="mu xs"> · {String(j.address).split(',').slice(-2, -1)[0]?.trim() || j.address}</span>}</span>
       <span className={`badge ${tone}`}>{tr(state)}</span></Link> });
   }

@@ -56,7 +56,9 @@ const wanted: [string, string[]][] = [...FINE.map((t) => [t, []] as [string, str
 for (const [t, want] of wanted) { const got = openProblems(t); if (got.join() !== want.join()) say(`JS  ${JSON.stringify(t)}: got ${got.join() || 'fine'}, want ${want.join() || 'fine'}`); }
 
 // The database has the same lists, letter for letter.
-const sql = readFileSync(new URL('../supabase/migrations/0094_safety.sql', import.meta.url), 'utf8');
+const file = (n: string) => readFileSync(new URL(`../supabase/migrations/${n}.sql`, import.meta.url), 'utf8');
+const PLAIN_FN = /create or replace function public\.bad_text_plain\([\s\S]*?\n\$\$;/; // (0103 wrote the words again: its text counts)
+const sql = file('0094_safety').replace(PLAIN_FN, () => file('0103_checks_and_answers').match(PLAIN_FN)![0]);
 const lists: [string, string][] = [['THING_NO', THING_NO], ['EMAIL', EMAIL_RULE], ['RUDE_ANY', RUDE_ANY], ['RUDE_WORD', RUDE_WORD], ['RUDE_START', RUDE_START], ['VALVES', VALVES], ['PLAIN_NUMBER', PLAIN_NUMBER], ['WIDE_SPACES', WIDE_SPACES], ['UNSEEN', UNSEEN],
   ...PHONE_RULES.map((r, i) => [`phone ${i + 1}`, r] as [string, string]), ...ADDRESS_RULES.map((r, i) => [`address ${i + 1}`, r] as [string, string])];
 for (const [name, src] of lists) if (!sql.includes(`$r$${src}$r$`)) say(`the database does not have the pattern ${name}:\n  ${src}`);

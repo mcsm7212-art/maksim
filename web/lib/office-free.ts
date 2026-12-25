@@ -2,7 +2,8 @@
 // (components/AssignForm), which counts again when the office picks another time or another length: the list and the warning under
 // it never say two different things. Nothing here talks to the database, which checks the visits and the calendar again on "Save".
 import { atPacific, pacificParts } from './time';
-import { visitEndMs } from './visit-length';
+import { visitDays, visitEndMs } from './visit-length';
+export { visitDays };
 
 /** What is taken of a technician's time: their visits, each with its length (null: nobody said, two hours), the busy times of
  *  their own calendar in ms, and their working hours (Pacific weekday, 0 Sunday, and minutes from midnight; empty: none set). */
@@ -11,9 +12,6 @@ export type Taken = {
   busy: [number, number][];
   hours: { wd: number; s: number; e: number }[];
 };
-
-/** How many days a visit stands in the calendar: one, or the days of a job of several days. */
-export const visitDays = (h: number | null | undefined): number => (h && h > 12 ? Math.ceil(h / 24) : 1);
 
 /** Which day of the visit this Pacific day is: 1 is the day it starts, 0 means that the visit is not on that day. */
 export function dayOfVisit(start: string | number, h: number | null | undefined, y: number, m: number, d: number): number {

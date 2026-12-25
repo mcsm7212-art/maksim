@@ -103,7 +103,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
       <div className="eyebrow">{tr("Moderation")}</div><h1 className="pt">{tr("Admin")}</h1>
       <nav className="adm-wait" aria-labelledby="waiting-h">
         <h2 className="h3" id="waiting-h">{all ? `${tr('Waiting for you')}: ${all}` : tr('Nothing waits for you now.')}</h2>
-        {all > 0 && <div className="chips">{QUEUE_KEYS.filter((k) => w[k] > 0).map((k) => <a key={k} href={`#${k}`} className="chip hot">{tr(QUEUES[k])} · <b>{w[k]}</b></a>)}</div>}
+        {all > 0 && <div className="chips">{QUEUE_KEYS.filter((k) => w[k] > 0).map((k) => <a key={k} href={`#${k}`} className="chip hot">{tr(QUEUES[k])}{'\u00a0'}· <b>{w[k]}</b></a>)}</div>}
       </nav>
 
       {QUEUE_KEYS.filter((k) => here(k) && !(k === 'refused' && list)).map((k) => <Section key={k} k={k} title={k === 'refused' ? 'Refused or stopped' : undefined} count={k === 'refused' ? refused.all : undefined} />)}

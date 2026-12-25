@@ -68,7 +68,7 @@ export function ReviewReport({ r, author, tr, lang }: { r: any; author?: Person 
         {r.details && <span className="rep-text">{r.details}</span>}
         <ReviewSay r={rv} tr={tr} lang={lang} />
         <Reasons is={r.reason} tr={tr} />
-        <label className="f">{tr('Your words to {name} (optional)', { name: from })}<textarea className="inp" name="words" rows={2} maxLength={500} /></label>
+        <label className="f">{tr('Your answer to {name} (optional)', { name: from })}<textarea className="inp" name="words" rows={2} maxLength={500} /></label>
         <div className="chips"><button className="btn" name="do" value="keep">{tr('Keep review')}</button><button className="btn ghost" name="do" value="hide">{tr('Hide review')}</button></div>
       </ActionForm>
       <PersonTools p={author} at="review-reports" tr={tr} />

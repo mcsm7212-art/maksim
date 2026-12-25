@@ -153,6 +153,8 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 as() { echo "select set_config('role', 'authenticated', false); select set_config('request.jwt.claim.sub', '$1', false);"; }
 q() { $P -c "$1"; }
 fail() { echo "FAIL: $1"; exit 1; }
+# puts jobs into a state past the rules: a bill can be written only once the work has started (0109)
+put() { q "set session_replication_role = replica; update public.bookings set status = '$1' where id in ('$2', '${3:-$2}');" >/dev/null; }
 # A session writes its own process number to a file first (to know exactly which session to watch).
 me() { echo "select pg_backend_pid() \\g $T/$1.pid"; }
 pid() { for _ in $(seq 1 100); do [ -s "$T/$1.pid" ] && { cat "$T/$1.pid"; return 0; }; sleep 0.05; done; fail "session $1 did not start"; }
@@ -585,10 +587,12 @@ M3=00000000-0000-0000-0000-000000000ab3; JOB19=70000000-0000-0000-0000-000000000
 I3=50000000-0000-0000-0000-000000000ab3; I4=50000000-0000-0000-0000-000000000ab4; I5=50000000-0000-0000-0000-000000000ab9
 q "insert into auth.users (id, email) values ('$M3', 'ab3@x') on conflict do nothing;" >/dev/null
 q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$M3', 'ab-three', 'Abe Three', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$M3', 'manager') on conflict do nothing; insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, starts_at) values ('$JOB19', '$CL18', '$M3', '$CO18', 'faucet-replacement', 'confirmed', 'client', 200, $(at 5 11));" >/dev/null
+put in_progress "$JOB19"
 { as $M3; echo "insert into public.invoices (id, booking_id, created_by, items, status) values ('$I3', '$JOB19', '$M3', '[{\"kind\":\"labor\",\"description\":\"Race visit three\",\"qty\":1,\"price\":90}]', 'sent');"; } | $P >/dev/null
 { as $M3; echo "insert into public.invoices (id, booking_id, created_by, items, status, extra) values ('$I4', '$JOB19', '$M3', '[{\"kind\":\"labor\",\"description\":\"Race visit four\",\"qty\":1,\"price\":30}]', 'sent', true);"; } | $P >/dev/null
 { as $M3; echo "insert into public.invoices (id, booking_id, created_by, items, status, extra) values ('$I5', '$JOB19', '$M3', '[{\"kind\":\"labor\",\"description\":\"Race visit five\",\"qty\":1,\"price\":40}]', 'sent', true);"; } | $P >/dev/null
 [ "$(q "select count(*) from public.invoices where id in ('$I3', '$I4', '$I5') and status = 'sent'")" = 3 ] || fail "could not write the three invoices for case 19"
+put confirmed "$JOB19"
 rm -f "${T:?}"/*.pid
 { me a; echo "begin; select 1 from public.company_members where company_id = '$CO18' and profile_id = '$M3' for update; select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
 held a
@@ -675,8 +679,10 @@ T22A=00000000-0000-0000-0000-000000000ad2; T22B=00000000-0000-0000-0000-00000000
 JOB22=70000000-0000-0000-0000-000000000ad2; I22=50000000-0000-0000-0000-000000000ad2
 q "insert into auth.users (id, email) values ('$T22A', 'ad2@x'), ('$T22B', 'ad3@x') on conflict do nothing;" >/dev/null
 q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$T22A', 'ad-two', 'Ada Two', 'plumbing', 'verified', 'none', '$CO18'), ('$T22B', 'ad-three', 'Ada Three', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$T22A', 'technician'), ('$CO18', '$T22B', 'technician') on conflict do nothing; insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$JOB22', '$CL18', '$T22A', '$CO18', 'faucet-replacement', 'confirmed', 'office', 200, '22 Race St, San Mateo, CA 94401', $(at 9 12));" >/dev/null
+put in_progress "$JOB22"
 q "$(as $T22A) insert into public.invoices (id, booking_id, created_by, items, status) values ('$I22', '$JOB22', '$T22A', '[{\"kind\":\"labor\",\"description\":\"Race twenty-two\",\"qty\":1,\"price\":150}]', 'draft');" >/dev/null
 [ "$(q "select status from public.invoices where id = '$I22'")" = draft ] || fail "could not write the draft for case 22"
+put confirmed "$JOB22"
 rm -f "${T:?}"/*.pid
 { me a; as $OWN18; echo "begin; select public.office_assign('$JOB22', '$T22B', null, (select starts_at from public.bookings where id = '$JOB22')); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
 held a
@@ -739,10 +745,12 @@ T25=00000000-0000-0000-0000-000000000ae0; J25A=70000000-0000-0000-0000-000000000
 I25A=50000000-0000-0000-0000-000000000ae1; I25B=50000000-0000-0000-0000-000000000ae2
 q "insert into auth.users (id, email) values ('$T25', 'ae0@x') on conflict do nothing;" >/dev/null
 q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$T25', 'ae-zero', 'Ada Ten', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$T25', 'technician') on conflict do nothing; insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$J25A', '$CL18', '$T25', '$CO18', 'faucet-replacement', 'confirmed', 'office', 200, '25 Race St, San Mateo, CA 94401', $(at 10 10)), ('$J25B', '$CL18', '$T25', '$CO18', 'faucet-replacement', 'confirmed', 'office', 200, '25 Race St, San Mateo, CA 94401', $(at 10 14));" >/dev/null
+put in_progress "$J25A" "$J25B"
 q "insert into public.invoices (id, booking_id, created_by, items, status) values ('$I25A', '$J25A', '$T25', '[{\"kind\":\"labor\",\"description\":\"Race twenty-five A\",\"qty\":1,\"price\":100}]', 'sent'), ('$I25B', '$J25B', '$T25', '[{\"kind\":\"labor\",\"description\":\"Race twenty-five B\",\"qty\":1,\"price\":100}]', 'sent');" >/dev/null
 # the second job's invoice was sent first (the reminders used to go by the date sent: the second job, then the first)
 q "set session_replication_role = replica; update public.invoices set issued_at = now() - interval '29 days' where id = '$I25A'; update public.invoices set issued_at = now() - interval '30 days' where id = '$I25B';" >/dev/null
 [ "$(q "select count(*) from public.invoices where id in ('$I25A', '$I25B') and status = 'sent' and reminders = 0")" = 2 ] || fail "could not write the invoices for case 25"
+put confirmed "$J25A" "$J25B"
 rm -f "${T:?}"/*.pid
 { me c; echo "begin; select 1 from public.bookings where id = '$J25A' for share; select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/v" &
 held c
@@ -1467,3 +1475,30 @@ grep -q 'ERROR' "$T/w" "$T/x" && fail "the request or the yes failed: $(cat "$T/
 [ "$(q "select (select status from public.quotes where id = '$Q') || ',' || coalesce(hours, 2) from public.bookings where id = '$B'")" = 'accepted,2' ] || fail "the yes was lost, or the visit took hours that are not free: $(q "select status || ',' || coalesce(hours, 2) from public.bookings where id = '$B'")"
 [ "$(q "select count(*) from public.notifications where user_id = '$MIKE' and link = '/orders/$B' and body like '%takes 4 hours by your quote, but your next visit starts at%'")" = 1 ] || fail "the pro does not hear that the two visits stand too close"
 echo "ok  a quote for four hours accepted at the moment another client asks for a time inside it: the request is refused, or the yes keeps the free hours and the pro is told (0104)"
+
+# 48) NovaFides stops a company at the moment a client asks it for a visit: the request waits and is refused; the other way round, the
+# stop waits for the request and closes it with the others. Before, the request stayed with a company nobody vouches for (0109)
+rm -f "${T:?}"/*.pid
+B48=70000000-0000-0000-0000-0000000004f8; C48=10000000-0000-0000-0000-0000000004f8; A48=00000000-0000-0000-0000-0000000004f8
+q "insert into auth.users (id, email, raw_user_meta_data) values ('$A48', 'race48a@t.co', '{\"full_name\":\"Race Admin\"}');" >/dev/null
+q "set session_replication_role = replica; update public.profiles set role = 'admin' where id = '$A48'; insert into public.companies (id, slug, name, trade, owner_id, status, license_no) values ('$C48', 'race-stopped', 'Race Stopped Co', 'plumbing', '$HOST', 'verified', '1000048');" >/dev/null
+ask48() { echo "insert into public.bookings (id, client_id, company_id, service_id, status, chosen_by, address) values ('$B48', '$UD', '$C48', 'faucet-replacement', 'assigning', 'office', 'San Mateo, CA 94401');"; }
+{ me a; as $A48; echo "begin; select public.refuse_check('company', '$C48', 'The license is not theirs'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $UD; ask48; } | $P >/dev/null 2>"$T/x" &
+waited a b "the request did not wait for the stop of the company:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "stopping the company failed: $(cat "$T/w")"
+grep -q 'this company is not available' "$T/x" || fail "a company that was just stopped got a request: $(cat "$T/x")"
+rm -f "${T:?}"/*.pid
+q "update public.companies set status = 'verified' where id = '$C48';" >/dev/null
+{ me a; as $UD; echo "begin;"; ask48; echo "select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $A48; echo "select public.refuse_check('company', '$C48', 'The license is not theirs');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the stop did not wait for the request:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the request or the stop failed: $(cat "$T/w" "$T/x")"
+[ "$(q "select b.status || ',' || c.status from public.bookings b join public.companies c on c.id = b.company_id where b.id = '$B48'")" = 'cancelled,suspended' ] || fail "the request stayed open with a stopped company"
+echo "ok  a company is stopped at the moment a client asks it for a visit: the request is refused, or closed with the others (0109)"

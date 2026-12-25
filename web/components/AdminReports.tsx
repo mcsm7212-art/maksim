@@ -78,7 +78,7 @@ export function Reports({ d, tr, lang }: { d: OpenReports } & Say) {
     })}
     {d.groups.list.map((g) => (
       <article key={g.key} className="card formcard rep-card">
-        <span><b>{tr(thingSay(g.what, g.friends).name)}</b> · {g.author} {g.reports.length > 1 && <span className="badge e">{tr('Reported by {n} people', { n: g.reports.length })}</span>}{g.link && !g.gone && <> · <Link className="tap" href={g.link} target="_blank">{tr('Open it')} ↗</Link></>}</span>
+        <span><b>{tr(thingSay(g.what, g.friends).name)}</b> · {g.author} {g.reports.length > 1 && <span className="badge e">{tr('Reported by {n} people', { n: g.reports.length })}</span>}{g.link && !g.gone && <><br /><Link className="tap sm" href={g.link} target="_blank">{tr('Open it')} ↗</Link></>}</span>
         {g.body && <blockquote className="rep-text rep-was">{g.body}</blockquote>}
         <PhotoGrid photos={g.photos} tr={tr} />
         <ModerateThing what={g.what} id={g.id} reports={g.reports} gone={g.gone} tr={tr} lang={lang} />

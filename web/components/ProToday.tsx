@@ -11,6 +11,7 @@ import { namedPrice, ownUnit, priceKind, stepAsk } from '@/lib/order-price';
 import { lateWords } from '@/lib/invoices';
 import { inviteEnd, invitePlace, myInvites, type InviteWith } from '@/lib/job-invites';
 import { jobWords } from '@/lib/job-name';
+import { dayOfVisit, visitDays } from '@/lib/office-free';
 import { ownTitle, proReady, proToday, type KeptJob, type TodayJob } from '@/lib/pro-today';
 import { frameText, notesText } from '@/lib/request-frame';
 import { friendAsks } from '@/lib/social';
@@ -44,14 +45,17 @@ function keptDays(kept: KeptJob[], uid: string, tr: T, lang: Lang, job: (j: Kept
   for (const j of kept) {
     const on = j.starts_at ? pacificToday(new Date(j.starts_at)) : '';
     const under = j.status !== 'confirmed';
-    if (!under && !days[on]) continue;
+    // a job of several days stands under each of its days that is kept, the later ones as "Day 2 of 3" (0109)
+    const nth = (day: string) => { const [y, m, d] = day.split('-').map(Number); return j.starts_at ? dayOfVisit(j.starts_at, j.hours, y, m, d) : 0; };
+    const stands = under ? [] : [today, tomorrow].filter((d) => nth(d) > 0);
+    if (!under && !stands.length) continue;
     const { text: said, tel, telText } = phoneOfNotes(j.notes), text = notesText(said, tr, lang);
-    const row: OfflineJob = {
-      id: j.id, t: !j.starts_at ? tr('Time to be agreed') : under ? `${shortDay(on, lang)} · ${slotLabel(j.starts_at, tr)[1]}` : slotLabel(j.starts_at, tr)[1],
-      job: job(j), who: shortName(j.client), addr: j.address ?? '',
+    const row = (t: string): OfflineJob => ({
+      id: j.id, t, job: job(j), who: shortName(j.client), addr: j.address ?? '',
       notes: text.length > NOTES_MAX ? `${text.slice(0, NOTES_MAX).trimEnd()}…` : text, tel, telText, st: tr(ST[j.status] ?? ''),
-    };
-    if (under) going.push(row); else days[on].jobs.push(row);
+    });
+    if (under) going.push(row(j.starts_at ? `${shortDay(on, lang)} · ${slotLabel(j.starts_at, tr)[1]}` : tr('Time to be agreed')));
+    else for (const d of stands) days[d].jobs.push(row(nth(d) > 1 ? tr('Day {a} of {b}', { a: nth(d), b: visitDays(j.hours) }) : slotLabel(j.starts_at!, tr)[1]));
   }
   return { v: 1, uid, at: Date.now(), lang, going, days, w: {
     today: tr('Today'), tomorrow: tr('Tomorrow'), call: tr('Call'), dir: tr('Directions'), none: tr('No visits today.'),
@@ -204,7 +208,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
       {/* the number is the list under it: the job of the moment stands above, and is not counted here again */}
       <h2 id="visits-h" className="do-h">{d.visits.length + jobsToday.length > 0 ? <>{tr(d.currentToday ? 'More visits today' : 'Visits today')} <span className="mu sm">({d.visits.length + jobsToday.length})</span></> : tr(d.currentToday ? 'No more visits today' : 'No visits today')}</h2>
       {d.visits.length > 0 && <ul className="today-list">{d.visits.slice(0, SHOW).map((v) => (
-        <li key={v.id}><Link href={`/orders/${v.id}`}><span className="num">{v.starts_at ? slotLabel(v.starts_at, tr)[1] : ''}</span>
+        <li key={v.id}><Link href={`/orders/${v.id}`}><span className="num">{nthDay(v, tr) ?? (v.starts_at ? slotLabel(v.starts_at, tr)[1] : '')}</span>
           <span>{job(v)}</span><span className="mu">{first(v.client)}</span></Link></li>))}</ul>}
       {jobsToday.length > 0 && <ul className="today-list">{jobsToday.slice(0, SHOW).map((v) => (
         <li key={v.id}><Link href={`/friends/job/${v.id}`}><span className="num">{on(v) < days[0] ? tr('until {time}', { time: slotLabel(inviteEnd(v).toISOString(), tr)[1] }) : slotLabel(v.startsAt, tr)[1]}</span>
@@ -218,6 +222,9 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
   </>;
 }
 
+/** "Day 2 of 3" on the later days of a job of several days; null on the day it begins. */
+const nthDay = (j: TodayJob, tr: T): string | null => (j.day ? tr('Day {a} of {b}', { a: j.day.n, b: j.day.of }) : null);
+
 /** The job of the moment: where and when, and its one next step as a big button (the other steps are on its page);
  *  "On my way" asks the minutes and shows the client's note first, and each step waits for Undo before it is sent. */
 function NowJob({ j, tr, job, me }: { j: TodayJob; tr: T; job: string; me: string }) {
@@ -230,10 +237,10 @@ function NowJob({ j, tr, job, me }: { j: TodayJob; tr: T; job: string; me: strin
   // before "Start work" on a job without an accepted quote, and "Job done" while a quote has no answer, the pro is asked once, as on the job's page
   const own = priceKind(j) === 'own' ? namedPrice(j) : null, unit = ownUnit(j);
   const ask = stepAsk(to, j, j.waits, own != null ? `${usdShort(own)}${unit ? ` ${tr(unit)}` : ''}` : null, tr);
-  const started = j.status === 'in_progress' && j.starts_at && new Date(j.starts_at).getTime() < Date.now() - 864e5;
+  const started = j.status === 'in_progress' && !j.day && j.starts_at && new Date(j.starts_at).getTime() < Date.now() - 864e5;
   return (
     <section className={`card now-job s-${j.status}`} aria-labelledby="now-h">
-      <div className="now-top"><span className="now-k">{tr(head)}</span>{j.starts_at && <span className="num">{slotLabel(j.starts_at, tr).join(' · ')}</span>}</div>
+      <div className="now-top"><span className="now-k">{tr(head)}</span>{j.starts_at && <span className="num">{nthDay(j, tr) ?? slotLabel(j.starts_at, tr).join(' · ')}</span>}</div>
       <h2 id="now-h">{job}</h2>
       <p className="mu sm" style={{ margin: 0 }}>{[first(j.client), j.address].filter(Boolean).join(' · ')}</p>
       {started && <p className="note sm" style={{ margin: 0 }}>{tr('Started on another day and not marked done yet.')}</p>}

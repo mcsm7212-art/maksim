@@ -4,13 +4,13 @@ import { CLAIM_ERROR, HANDLE_CLAIM_ERROR, LANG_CLAIM_ERROR, LETTERS_ERROR, NAME_
 // Russian, also with tricks like sh1t or f*ck. Used to warn in the form; the database refuses them anyway.
 // The lists are kept letter for letter as in the database: scripts/check-open-text.mts compares them.
 /** Anywhere in a word: no ordinary word has these inside ("Matsushita", "niggling" and «скипидар», turpentine, are looked at). */
-export const RUDE_ANY = '(fuck|shit(?!a)|bitch|cunt(?!h)|asshole|whore|nigg(?!l)|fagg|porn|pussy|motherf|mierda|chingad|pendej|cabron|maricon|пизд|шлюх|дерьм|говн|залуп|пидор|(?<!ски)пидар|гандон|pizd|blyad|blyat|pidor|zalup)';
+export const RUDE_ANY = '(fuck|shit(?!a|o|su|zu|eru)|bitch|cunt(?!h)|asshole|whore|nigg(?!l)|fagg|porn(?!chai|sak|thip|tip)|pussy(?![ -]willow)|motherf|mierda|chingad|pendej|cabron|maricon|пизд|шлюх|дерьм|говн|залуп(?!ил|лен)|пидор|(?<!ски)пидар|гандон|pizd|blyad|blyat|pidor|zalup)';
 /** Whole words only ("sex bolt" is a door bolt, "bastard file" is a file). */
-export const RUDE_WORD = '(^|[^a-zа-я])(cock|cocks|sex(?![ -]bolt)|sexy|anal|cum|tits|boobs?|penis|vagina|rape|slut|bastard(?![ -](file|cut|rasp|saw|thread))|retard|nude|ass|puta|puto|culo|verga|joto|pinche|жоп[аыуе]|сук[аи]|мудак|мраз[ьи]|еба[лт]|ебл[аио]|zhop[ae]|suka)($|[^a-zа-я])';
+export const RUDE_WORD = '(^|[^a-zа-я])(cock|cocks|sex(?![ -]bolt)|sexy|anal|cum|tits|boobs?|penis|vagina|rape|slut|bastard(?![ -](file|cut|rasp|saw|thread|size))|retard|nude|ass|puta|puto|culo|verga|joto|pinche|жоп[аыуе]|сук[аи]|мудак|мраз[ьи]|еба[лт]|ебл[аио]|zhop[ae]|suka)($|[^a-zа-я])';
 /** At the start of a word: "страхуем" (we insure) and "ослаблять" (to loosen) are ordinary words with the same letters inside. */
 export const RUDE_START = '(^|[^a-zа-я])(ебан|заеб|уеб|выеб|отъеб|выбляд|бля([дт]|$|[^а-я])|(на|по|ни|до|о|а|за|от)?ху[йяеию])';
 /** Valves are called so: ball cock, sill cock, stopcock, petcock. */
-export const VALVES = '(ball|sill|stop|pet|bib|gas|curb|corporation|drain|hose|air|water|shut-?off|cut-?off)[ -]?cocks?';
+export const VALVES = '(ball|sill|stop|pet|bib|gas|curb|corporation|drain|hose|air|water|angle|test|gauge|pilot|shut-?off|cut-?off)[ -]?cocks?|boob lights?|nude (paint|colou?r|shade|tone)s?|ass[\'’]y|cum laude|same[ -]sex|pinche (aqui|aca|el boton|el enlace|de cocina)';
 /** Plain numbers are not letters in disguise: "455 dollars" is not "ass dollars". */
 export const PLAIN_NUMBER = '(^|[^a-z0-9@$!|*])[0-9][0-9.,]*(?![a-z0-9@$!|*])';
 // (an old iPhone cannot read a pattern that looks behind, the whole page would stop: «скипидар» is taken out of the text instead)

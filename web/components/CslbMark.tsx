@@ -13,7 +13,7 @@ export default function CslbMark({ a, admin, proName, company }: { a: CslbAuto; 
   const text: Record<string, string> = {
     ok: 'Found in the CSLB list: active, the class fits the trade',
     class: 'Found in the CSLB list, but the class does not fit the trade',
-    inactive: 'Found in the CSLB list, but the license is not active or expired',
+    inactive: 'Found in the CSLB list, but the license has expired or is not active',
     not_found: 'Not found in the CSLB list',
   };
   // An independent pro's license must be in their own name (a company license belongs to a company sign-up).

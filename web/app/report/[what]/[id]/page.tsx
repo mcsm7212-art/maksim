@@ -16,6 +16,7 @@ import { thingOf } from '@/lib/thing-of';
 import { isThing, REASONS, REASON_SAY, thingSay } from '@/lib/things';
 import { dateLabel } from '@/lib/time';
 import { reportThing } from '../../actions';
+import ToTop from '../../ToTop';
 
 export const generateMetadata = titled('Report', { robots: { index: false } });
 export const dynamic = 'force-dynamic';
@@ -35,6 +36,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
     <section className="sec pad"><div className="in" style={{ maxWidth: 640 }}>
       <div className="eyebrow"><Link href={say.home}>{tr(say.homeName)}</Link></div>
       <h1 className="pt">{h}</h1>
+      {(sp.sent || sp.done) && <ToTop />}
       {children}
     </div></section>);
   const Back = () => <Link className="btn" href={back}>{tr('Go back')}</Link>;
@@ -51,7 +53,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         <div className="chips"><Back /></div>
       </div>
       {/* (after a block the record is not shown to me any more: the list of blocked people opens, with the way back) */}
-      {t?.authorId && !sp.blocked && t.authorId !== me.id && <div style={{ marginTop: 12 }}><BlockPerson id={t.authorId} name={t.author} blocked={false} back="/account/contact#blocked" go pros={Boolean(me.pro && t.slug)} tr={tr} /></div>}
+      {t?.authorId && !sp.blocked && t.authorId !== me.id && <div style={{ marginTop: 12 }}><BlockPerson id={t.authorId} name={t.author} blocked={false} back="/account/contact#blocked" go pros={Boolean(me.pro && t.slug)} tr={tr} className="btn ghost sm" /></div>}
     </Page>);
   if (sp.done) return (
     <Page h={tr(sp.done === 'kept' ? 'It stays on the site' : 'It is removed')}>
@@ -91,7 +93,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         <label className="f">{tr('What is wrong, in a few words (needed for “Something else”)')}<textarea className="inp" name="words" maxLength={1000} style={{ minHeight: 70 }} /></label>
         {t.authorId && <label className="rep-opt rep-block"><input type="checkbox" name="block" value="1" /> <span><b>{tr('Also block {name}', { name: first })}</b><br /><span className="mu xs">{blockSay(tr, Boolean(me.pro && t.slug))}</span></span></label>}
         <div className="chips"><button className="btn">{tr('Send the report')}</button><Link className="btn ghost" href={back}>{tr('Go back')}</Link></div>
-        <span className="mu xs">{tr('A person, not a program, looks at it within 3 business days. The writer does not learn who reported it.')} <Link href="/rules#community" target="_blank">{tr('Rules for posts and comments')} ↗</Link></span>
+        <span className="mu xs">{tr('A person, not a program, looks at it within 3 business days. The writer does not learn who reported it.')} <Link href="/rules#community" target="_blank">{tr('Rules for posts and comments')}{'\u00a0'}↗</Link></span>
       </ActionForm>
       <p className="mu xs">{tr('If someone is in danger right now, call 911.')}</p>
     </Page>

@@ -13,11 +13,12 @@ export const ownOrders = (me: Me): string => [`client_id.eq.${me.id}`, `pro_id.e
 /** Whose chats somebody's own Messages list and count: with a pro, with a neighbor, and the chats of the company they run. The
  *  team may open a chat that was reported; the other people's chats are not in its own list. */
 export const ownChats = (me: Me): string => [`client_id.eq.${me.id}`, `pro_id.eq.${me.id}`, `peer_id.eq.${me.id}`, ...(offices(me).length ? [`company_id.in.(${offices(me).join(',')})`] : [])].join(',');
-/** The start of a Bay Area day, `back` days ago (0: today): a confirmed visit from before today is not closed yet (visitUnclosed). */
+/** The start of a Bay Area day, `back` days ago (0: today): a confirmed visit whose last day (the database's `last_day`, 0109: a
+ *  job may take several days) was before today is not closed yet (visitUnclosed). */
 export const dayStart = (back = 0): string => { const n = pacificParts(new Date()); return atPacific(n.y, n.m, n.d - back, 0).toISOString(); };
 /** The client's own orders that wait for them, as orderPhrase says "act": a time to pick, a finished job to confirm, and a
  *  visit nobody closed, from the second day after it on. */
-export const clientActs = (): string => `status.eq.needs_time,and(status.eq.done,client_confirmed_at.is.null),and(status.in.(confirmed,on_the_way),starts_at.lt.${dayStart(1)})`;
+export const clientActs = (): string => `status.eq.needs_time,and(status.eq.done,client_confirmed_at.is.null),and(status.in.(confirmed,on_the_way),last_day.lt.${dayStart(1)})`;
 /** How many of the client's own orders wait for them: the ones above, and the ones with a quote they have not answered yet. */
 export const clientActCount = cache(async (uid: string): Promise<number> => {
   if (!isLive()) return 0;
@@ -26,7 +27,7 @@ export const clientActCount = cache(async (uid: string): Promise<number> => {
     sb.from('bookings').select('id', { count: 'exact', head: true }).eq('client_id', uid).or(clientActs()),
     sb.from('bookings').select('id, quotes!quotes_booking_id_fkey!inner(id)', { count: 'exact', head: true }).eq('client_id', uid)
       .eq('quotes.status', 'sent').or(`valid_until.is.null,valid_until.gte.${pacificToday()}`, { referencedTable: 'quotes' })
-      .in('status', ['assigning', 'requested', 'confirmed', 'on_the_way', 'in_progress']).or(`status.in.(assigning,requested,in_progress),starts_at.is.null,starts_at.gte.${dayStart(1)}`),
+      .in('status', ['assigning', 'requested', 'confirmed', 'on_the_way', 'in_progress']).or(`status.in.(assigning,requested,in_progress),starts_at.is.null,last_day.gte.${dayStart(1)}`),
   ]);
   return (steps ?? 0) + (quotes ?? 0);
 });
@@ -41,7 +42,7 @@ export const actionCount = cache(async (me: Me): Promise<number> => {
   const [mine, { count: theirs }] = await Promise.all([
     clientActCount(me.id),
     sb.from('bookings').select('id', { count: 'exact', head: true }).neq('client_id', me.id).or(ownOrders(me))
-      .or([`and(status.eq.requested,or(starts_at.is.null,starts_at.gt.${new Date(Date.now() + 36e5).toISOString()}))`, `and(status.in.(confirmed,on_the_way),starts_at.lt.${dayStart()})`,
+      .or([`and(status.eq.requested,or(starts_at.is.null,starts_at.gt.${new Date(Date.now() + 36e5).toISOString()}))`, `and(status.in.(confirmed,on_the_way),last_day.lt.${dayStart()})`,
         ...(cos.length ? [`and(status.eq.assigning,company_id.in.(${cos.join(',')}))`] : [])].join(',')),
   ]);
   return mine + (theirs ?? 0);
@@ -49,7 +50,7 @@ export const actionCount = cache(async (me: Me): Promise<number> => {
 
 /** The company's open jobs that wait for its office: no technician yet, a visit nobody confirmed, or one of a past day that
  *  nobody closed. The Jobs tab counts them, and the office's list puts them first. */
-export const officeWaits = (): string => `pro_id.is.null,status.eq.requested,and(status.in.(confirmed,on_the_way),starts_at.lt.${dayStart()})`;
+export const officeWaits = (): string => `pro_id.is.null,status.eq.requested,and(status.in.(confirmed,on_the_way),last_day.lt.${dayStart()})`;
 /** Company office (Jobs tab): how many jobs wait for the office (officeWaits). */
 export const officeCount = cache(async (companyId: string): Promise<number> => {
   if (!isLive()) return 0;

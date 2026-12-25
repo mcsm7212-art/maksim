@@ -13,5 +13,7 @@ export const lengthChoices = (now?: number | null): number[] => (now && !VISIT_L
 export const lengthOk = (h: number): boolean => Number.isInteger(h) && ((h >= 1 && h <= 12) || (h >= 34 && h <= 322 && h % 24 === 10));
 /** "4 hours", "3 days" in the reader's language. */
 export const lengthWords = (h: number | null | undefined, lang: Lang = 'en'): string => { const n = h ?? USUAL_LENGTH; return n > 12 ? nForm(Math.ceil(n / 24), lang, FORMS.days) : nForm(n, lang, FORMS.hours); };
+/** How many days a visit stands in the calendar: one, or the days of a job of several days. */
+export const visitDays = (h: number | null | undefined): number => (h && h > 12 ? Math.ceil(h / 24) : 1);
 /** When the visit ends, in milliseconds. */
 export const visitEndMs = (start: string | number | Date, h: number | null | undefined): number => new Date(start).getTime() + (h ?? USUAL_LENGTH) * 36e5;

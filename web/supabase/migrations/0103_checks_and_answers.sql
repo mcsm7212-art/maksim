@@ -47,12 +47,12 @@ create policy refusals_read on public.refusals for select using (pro_id = auth.u
 
 -- The ones there are: the reason stands in the note that was sent then.
 insert into public.refusals (pro_id, reason)
-  select p.id, coalesce((select nullif(left(rtrim(substr(n.body, char_length('Your profile was not approved: ') + 1), '. '), 500), '') from public.notifications n
-                          where n.user_id = p.id and n.body like 'Your profile was not approved: %' order by n.id desc limit 1), 'please contact support')
+  select p.id, coalesce((select case when char_length(x.t) >= 3 then x.t end from (select n.id, left(rtrim(btrim(substr(n.body, char_length('Your profile was not approved: ') + 1)), '. '), 500) as t from public.notifications n
+                          where n.user_id = p.id and n.body like 'Your profile was not approved: %') x order by x.id desc limit 1), 'please contact support')
     from public.pros p where p.status = 'suspended' on conflict do nothing;
 insert into public.refusals (company_id, reason)
-  select c.id, coalesce((select nullif(left(rtrim(substr(n.body, char_length('Your company was not approved: ') + 1), '. '), 500), '') from public.notifications n
-                          where n.user_id = c.owner_id and n.body like 'Your company was not approved: %' order by n.id desc limit 1), 'please contact support')
+  select c.id, coalesce((select case when char_length(x.t) >= 3 then x.t end from (select n.id, left(rtrim(btrim(substr(n.body, char_length('Your company was not approved: ') + 1)), '. '), 500) as t from public.notifications n
+                          where n.user_id = c.owner_id and n.body like 'Your company was not approved: %') x order by x.id desc limit 1), 'please contact support')
     from public.companies c where c.status = 'suspended' on conflict do nothing;
 
 -- Approved after all: the refusal is over.
@@ -1744,11 +1744,11 @@ $$;
 -- (last text: 0094)
 create or replace function public.bad_text_plain(s text) returns boolean
 language sql immutable as $$
-  select t ~ $r$(fuck|shit(?!a)|bitch|cunt(?!h)|asshole|whore|nigg(?!l)|fagg|porn|pussy|motherf|mierda|chingad|pendej|cabron|maricon|пизд|шлюх|дерьм|говн|залуп|пидор|(?<!ски)пидар|гандон|pizd|blyad|blyat|pidor|zalup)$r$
-      or t ~ $r$(^|[^a-zа-я])(cock|cocks|sex(?![ -]bolt)|sexy|anal|cum|tits|boobs?|penis|vagina|rape|slut|bastard(?![ -](file|cut|rasp|saw|thread))|retard|nude|ass|puta|puto|culo|verga|joto|pinche|жоп[аыуе]|сук[аи]|мудак|мраз[ьи]|еба[лт]|ебл[аио]|zhop[ae]|suka)($|[^a-zа-я])$r$
+  select t ~ $r$(fuck|shit(?!a|o|su|zu|eru)|bitch|cunt(?!h)|asshole|whore|nigg(?!l)|fagg|porn(?!chai|sak|thip|tip)|pussy(?![ -]willow)|motherf|mierda|chingad|pendej|cabron|maricon|пизд|шлюх|дерьм|говн|залуп(?!ил|лен)|пидор|(?<!ски)пидар|гандон|pizd|blyad|blyat|pidor|zalup)$r$
+      or t ~ $r$(^|[^a-zа-я])(cock|cocks|sex(?![ -]bolt)|sexy|anal|cum|tits|boobs?|penis|vagina|rape|slut|bastard(?![ -](file|cut|rasp|saw|thread|size))|retard|nude|ass|puta|puto|culo|verga|joto|pinche|жоп[аыуе]|сук[аи]|мудак|мраз[ьи]|еба[лт]|ебл[аио]|zhop[ae]|suka)($|[^a-zа-я])$r$
       or t ~ $r$(^|[^a-zа-я])(ебан|заеб|уеб|выеб|отъеб|выбляд|бля([дт]|$|[^а-я])|(на|по|ни|до|о|а|за|от)?ху[йяеию])$r$
     -- valves are called so: ball cock, sill cock, stopcock
-    from (select regexp_replace(s, $r$(ball|sill|stop|pet|bib|gas|curb|corporation|drain|hose|air|water|shut-?off|cut-?off)[ -]?cocks?$r$, ' ', 'g') as t) x
+    from (select regexp_replace(s, $r$(ball|sill|stop|pet|bib|gas|curb|corporation|drain|hose|air|water|angle|test|gauge|pilot|shut-?off|cut-?off)[ -]?cocks?|boob lights?|nude (paint|colou?r|shade|tone)s?|ass['’]y|cum laude|same[ -]sex|pinche (aqui|aca|el boton|el enlace|de cocina)$r$, ' ', 'g') as t) x
 $$;
 
 -- (last text: 0071)

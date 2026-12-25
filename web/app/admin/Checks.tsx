@@ -30,7 +30,7 @@ const visitsSay = (tr: T, v: Visits | undefined, office: string | null) => {
 /** "Do not approve", "Refuse again" or "Stop this page": says first what happens, and does not go without the reason the person will read. */
 export function RefuseStep({ page, at, tr, className = 'btn ghost' }: { page: NonNullable<Person['page']>; at: Queue; tr: T; className?: string }) {
   const { kind, id, name, status, office, visits } = page; const open = status === 'verified', again = status === 'suspended';
-  return <ConfirmStep act={refusePage} must fields={{ kind, id, at }} label={tr(open ? 'Stop this page' : again ? 'Refuse again' : 'Do not approve')} who={name} className={className}
+  return <ConfirmStep act={refusePage} must fields={{ kind, id, at, was: status }} label={tr(open ? 'Stop this page' : again ? 'Refuse again' : 'Do not approve')} who={name} className={className}
     ask={tr(open ? 'Stop the page of {name}?' : 'Do not approve {name}?', { name })}
     note={again ? tr('The page stays closed. A new request to look again is possible once a day.') : `${tr('Clients will not see the page.')} ${visitsSay(tr, visits, office)}`}
     words={tr(kind === 'company' ? 'Why (the company reads these words)' : 'Why (the pro reads these words)')} yes={tr(open ? 'Yes, stop the page' : 'Yes, do not approve')} />;
@@ -61,7 +61,7 @@ export function ProCheck({ p, r, at, visits, tr, lang }: { p: any; r?: Refused |
   const miss = [!p.photo_url && tr('a photo'), !many(p.services) && !many(p.own) && tr('prices'), !p.service_polygon && p.base_lat == null && tr('a work area on the map'), !many(p.work) && tr('photos of their work'), !p.bio && tr('a few words about themselves')].filter(Boolean);
   const form = (
     <ActionForm action={approvePro} className="list" keep>
-      <input type="hidden" name="id" value={p.id} /><input type="hidden" name="lic" value={own} /><input type="hidden" name="at" value={at} />
+      <input type="hidden" name="id" value={p.id} /><input type="hidden" name="lic" value={own} /><input type="hidden" name="at" value={at} /><input type="hidden" name="was" value={p.status} />
       <div className="adm-who">
         {p.photo_url && <img src={p.photo_url} alt="" />}
         <div>
@@ -98,9 +98,9 @@ export function CompanyCheck({ c, r, at, auto, visits, tr, lang }: { c: any; r?:
   const trade = tr(TRADES[c.trade as Trade]?.name ?? '');
   const form = (
     <ActionForm action={approveCompany} className="list" keep>
-      <input type="hidden" name="id" value={c.id} /><input type="hidden" name="lic" value={c.license_no ?? ''} /><input type="hidden" name="at" value={at} />
+      <input type="hidden" name="id" value={c.id} /><input type="hidden" name="lic" value={c.license_no ?? ''} /><input type="hidden" name="at" value={at} /><input type="hidden" name="was" value={c.status} />
       <div><b>{c.name}</b> <span className="mu sm">· {trade}{c.city ? ` · ${c.city}` : ''} · {tr('on the site since {date}', { date: dateLabel(c.created_at, lang) })}</span><br />
-        <Link className="sm tap" href={`/${c.slug}`} target="_blank">{tr('Open the company page')} ↗</Link></div>
+        <Link className="sm tap" href={`/company/${c.slug}`} target="_blank">{tr('Open the company page')} ↗</Link></div>
       {r?.again_at && <RefusedSay r={r} tr={tr} lang={lang} />}
       {cslbNo(c.license_no) ? <><span className="sm"><b>{tr('License')}:</b> <Num n={c.license_no} tr={tr} /></span><CslbMark a={auto ?? null} admin company /><button className="btn">{tr('Approve')}</button></>
         : <span className="note sm">{tr('No right license number: a company cannot be approved without one. Refuse it and write that the number is needed.')}</span>}
@@ -122,14 +122,16 @@ function Closed({ name, what, r, children, tr, lang }: { name: string; what: str
 /** A number sent by a pro whose page is open already. */
 export function LicenseCheck({ p, tr }: { p: any; tr: T }) {
   const fields = { id: p.id as string, lic: (p.license_no ?? '') as string };
+  // "Confirm" is the highlighted button only when the list agrees: never right under "do not confirm it".
+  const fits = p.license_auto?.result === 'ok' && namesMatch(p.display_name, p.license_auto.name, p.license_auto.name2);
   return (
     <article className="card formcard lic-q">
       <span><b>{p.display_name}</b> <span className="mu sm">· {tr(tradeLabel({ trade: p.trade as Trade, customTrade: p.custom_trade }))} · {tr('wants license')} <b>#{p.license_no}</b> ({TRADES[p.trade as Trade]?.license || 'B'})</span></span>
       <CslbMark a={p.license_auto} admin proName={p.display_name} />
       <span className="sm">{tr('Check: the license is active, the class fits the trade, the name matches the pro.')}<br /><a className="tap" href={cslbUrl(p.license_no)} target="_blank" rel="noreferrer">{tr('Open in CSLB')} ↗</a></span>
       <div className="chips">
-        <ActionForm action={licenseFound}><input type="hidden" name="id" value={fields.id} /><input type="hidden" name="lic" value={fields.lic} /><button className="btn">✓ {tr('Confirm')}</button></ActionForm>
-        <ConfirmStep act={licenseNotFound} fields={fields} label={`✕ ${tr('Not found')}`} who={p.display_name} ask={tr('Remove the number #{n}?', { n: fields.lic })}
+        <ActionForm action={licenseFound}><input type="hidden" name="id" value={fields.id} /><input type="hidden" name="lic" value={fields.lic} /><button className={fits ? 'btn' : 'btn ghost'}>✓ {tr('Confirm')}</button></ActionForm>
+        <ConfirmStep act={licenseNotFound} fields={fields} label={`✕ ${tr('Do not confirm')}`} who={p.display_name} ask={tr('Remove the number #{n}?', { n: fields.lic })}
           note={tr('Jobs of $1,000 or more and jobs with a permit are closed until the pro sends a right number. The pro gets a note.')} yes={tr('Yes, remove the number')} />
       </div>
     </article>);
@@ -139,7 +141,7 @@ export function LicenseEnded({ x, visits, tr }: { x: any; visits?: Visits; tr: T
   const co = x.kind === 'company'; const fields = { kind: x.kind as string, id: x.id as string, lic: x.license_no as string };
   return (
     <article className="card formcard lic-q">
-      <span><Link href={co ? `/${x.slug}` : `/pro/${x.slug}`} target="_blank"><b>{x.name}</b></Link> <span className="mu sm">· {tr(co ? 'Company' : 'Pro')} · {tr('License')} <b>#{x.license_no}</b></span></span>
+      <span><Link href={co ? `/company/${x.slug}` : `/pro/${x.slug}`} target="_blank"><b>{x.name}</b></Link> <span className="mu sm">· {co && `${tr('Company')} · `}{tr('License')} <b>#{x.license_no}</b></span></span>
       <CslbMark a={x.found} />
       <span className="sm">{tr('Is this license still active? Look at the CSLB site: the list can be a few days late.')}<br /><a className="tap" href={cslbUrl(x.license_no)} target="_blank" rel="noreferrer">{tr('Open in CSLB')} ↗</a></span>
       <div className="chips">

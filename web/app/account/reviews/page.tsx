@@ -35,8 +35,9 @@ export default async function MyReviews({ searchParams }: { searchParams: Promis
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/account">{tr("My account")}</Link> {tr("· Reviews")}</div><h1>{tr("Reviews about you")}</h1>
       <p className="mu sm">{tr("A review becomes public when you rate the client on the order page, or 14 days after the client wrote it. You can reply once, up to 600 characters. Honest negative reviews are never removed; a calm, short reply helps more than an argument.")}</p>
+      <details className="rep-ask" style={{ marginTop: 10 }}><summary className="btn ghost sm">{tr('A review seems unfair? What you can do')}</summary>
       <p className="mu sm">{tr('If a review breaks the rules (it is not about your job, has a threat, insults or private data, or comes from a competitor), press “Report review”. A moderator looks at it, and you read the answer here, under the review, and in Notifications.')} <Link href="/rules#reviews">{tr('Rules for reviews')}</Link></p>
-      <p className="mu sm">{tr('If the client reported a problem on the order and the NovaFides team has answered it, the client can change the review once.')}</p>
+      <p className="mu sm">{tr('If the client reported a problem on the order and the NovaFides team has answered it, the client can change the review once.')}</p></details>
       <ToReview />
       <div className="list" id="records" style={{ marginTop: 18 }}>
         {reviews.map((r) => {
@@ -46,7 +47,7 @@ export default async function MyReviews({ searchParams }: { searchParams: Promis
           return (
             <div key={r.id} id={`r-${r.id}`} className="card formcard" style={{ scrollMarginTop: 90 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><b>{r.author_name}</b><Stars n={avg} label={tr('{n} of 5 stars', { n: starText(avg) })} /></div>
-              <div className="mu xs">{jobName(r.booking ?? r, lang, tr('Service'))} · {dateLabel(r.created_at, lang)}{skills.length > 0 && ` · ${skills.map(([k, v]) => `${tr(SKILL_NAMES[k])} ${v}`).join(', ')}`}{r.updated_once && ` · ${tr('updated after the problem was solved')}`}</div>
+              <div className="mu xs">{jobName(r.booking ?? r, lang, tr('Service'))} · {dateLabel(r.created_at, lang)}{skills.length > 0 && ` · ${skills.map(([k, v]) => `${tr(SKILL_NAMES[k])}\u00a0${v}`).join(', ')}`}{r.updated_once && ` · ${tr('updated after the problem was solved')}`}</div>
               {r.hidden && <p className="note sm" style={{ margin: 0 }}>{r.hidden_reason ? tr('A moderator hid this review: {why}. Clients do not see it, and it does not count in your rating.', { why: tr(HIDDEN_WHY[r.hidden_reason] ?? HIDDEN_WHY.other) }) : tr('A moderator hid this review. Clients do not see it, and it does not count in your rating.')}{rep?.answer && <><br /><span className="rep-text">“{rep.answer}”</span></>}</p>}
               {!r.hidden && Number(r.weight ?? 1) < 1 && <div className="rv-why">{tr('Counts {p}% in your rating', { p: Math.round(Number(r.weight) * 100) })}{r.weight_reason === 'resolved' ? ` — ${tr('the problem was resolved with you')}` : ` — ${tr('this author rates very differently from other clients; a moderator checks it')}`}</div>}
               {Number(r.helpful_count ?? 0) > 0 && <div className="mu xs">👍 {tr('{n} found this helpful', { n: r.helpful_count })}</div>}

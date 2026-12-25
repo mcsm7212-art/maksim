@@ -1,11 +1,12 @@
 // One clear phrase for every order state, from the point of view of the person looking at it.
+import { visitDays } from './visit-length';
 /** 'pro': the one on the visit; 'office': the owner or a manager of its company. */
 export type OrderRole = 'client' | 'pro' | 'office';
 /** How a cancelled order ended, when it was not simply cancelled: nobody confirmed it in time, a "no" to the request, a visit
  *  that did not take place (0102), or NovaFides stopped the page of the pro or the company (0103). */
 export type OrderEnd = 'expired' | 'declined' | 'missed' | 'stopped' | null;
 export type OrderLike = { status: string; client_confirmed_at?: string | null; /** null: no quote was accepted (undefined: the page did not ask) */ quote_id?: string | null;
-  starts_at?: string | null; end?: OrderEnd };
+  starts_at?: string | null; /** the length of the visit (0104), null: nobody said; undefined: the page does not know it */ hours: number | null | undefined; end?: OrderEnd };
 
 /** The day of a visit is over in the Bay Area (and `days` more days after it): the database counts the same (0102). */
 export function dayPassed(startsAt: string | null | undefined, days = 0, now = Date.now()): boolean {
@@ -14,9 +15,11 @@ export function dayPassed(startsAt: string | null | undefined, days = 0, now = D
   const [y, m, d] = day(new Date(startsAt).getTime()).split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10) < day(now);
 }
+/** The last day of a visit is over (and `days` more days after it): a job of several days ends with its last one (0109). */
+export const visitPassed = (b: { starts_at?: string | null; hours: number | null | undefined }, days = 0, now = Date.now()): boolean => dayPassed(b.starts_at, visitDays(b.hours) - 1 + days, now);
 /** A confirmed visit whose day has passed and that nobody closed: the work is done, or it did not take place. */
-export const visitUnclosed = (b: { status: string; starts_at?: string | null }): boolean =>
-  ['confirmed', 'on_the_way'].includes(b.status) && dayPassed(b.starts_at);
+export const visitUnclosed = (b: { status: string; starts_at?: string | null; hours: number | null | undefined }): boolean =>
+  ['confirmed', 'on_the_way'].includes(b.status) && visitPassed(b);
 
 type Ev = { type: string; payload?: { status?: string; declined?: boolean; missed?: boolean; stopped?: boolean; kept?: boolean; nobody?: boolean } | null; actor_id?: string | null; created_at?: string };
 /** The step that closed a cancelled order, from its record: who and when (null: it closed by itself). */
@@ -30,7 +33,7 @@ export function orderEnd(status: string, events: Ev[]): OrderEnd {
 
 export function orderPhrase(b: OrderLike, role: OrderRole): { text: string; tone: 'wait' | 'act' | 'ok' | 'off' } {
   // the pro is asked first; from the second day after it the client can close the visit too
-  if (visitUnclosed(b)) return role === 'client' ? { text: 'The day of the visit has passed', tone: dayPassed(b.starts_at, 1) ? 'act' : 'wait' } : { text: 'The day has passed: say how it went', tone: 'act' };
+  if (visitUnclosed(b)) return role === 'client' ? { text: 'The day of the visit has passed', tone: visitPassed(b, 1) ? 'act' : 'wait' } : { text: 'The day has passed: say how it went', tone: 'act' };
   switch (b.status) {
     case 'assigning': return role === 'office' ? { text: 'Choose a technician', tone: 'act' } : { text: 'The office is choosing your technician', tone: 'wait' };
     case 'needs_time': return role === 'client' ? { text: b.quote_id === null ? 'Pick a time' : 'Price agreed: pick a time', tone: 'act' } : { text: b.quote_id === null ? 'Waiting for the client to pick a time' : 'Price agreed: waiting for the client to pick a time', tone: 'wait' };
