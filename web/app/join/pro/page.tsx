@@ -32,16 +32,16 @@ export default async function JoinPro({ searchParams }: { searchParams: Promise<
     if (!me) redirect(`/login?next=${encodeURIComponent(`/join/pro${asked ? `?invite=${asked}` : by ? `?by=${by}` : biz === '1' ? '?biz=1' : ''}`)}`);
     if (me.pro && lost) {
       // The profile is made, some of its parts did not reach the database: each one still missing leads to its place.
-      const sb = await supabaseServer(), named = PARTS.filter(([k]) => lost.split(',').includes(k));
-      const have = await Promise.all(named.map(([, , , table]) => sb.from(table).select('pro_id', { count: 'exact', head: true }).eq('pro_id', me.id)));
-      const left = named.filter((_, i) => !have[i].count), next = `/account?${new URLSearchParams(Object.entries({ joined, team, mate }).filter((x): x is [string, string] => Boolean(x[1])))}`;
+      const sb = await supabaseServer(), named = PARTS.filter(([k]) => String(lost).split(',').includes(k));
+      const have = await Promise.all(named.map(async ([, , , table]) => { const r = await sb.from(table).select('pro_id', { count: 'exact', head: true }).eq('pro_id', me.id); read(r); return r.count; }));
+      const left = named.filter((_, i) => !have[i]), next = `/account?${new URLSearchParams(Object.entries({ joined, team, mate }).filter((x): x is [string, string] => Boolean(x[1])))}`;
       if (!left.length) redirect(next);
       return (
         <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
           <h1 className="pt">{tr('Your profile is saved, but not all of it')}</h1>
           <div className="card formcard" role="alert">
             <span>⚠ {tr('These parts were not saved. Open each one and add it again.')}</span>
-            <ul className="chk-steps" style={{ margin: 0 }}>{left.map(([k, name, href]) => <li key={k} className="w"><Link href={href}>{tr(name)}</Link></li>)}</ul>
+            <ul className="chk-steps" style={{ margin: 0, display: 'grid', gap: 10 }}>{left.map(([k, name, href]) => <li key={k} className="w"><Link href={href}>{tr(name)}</Link></li>)}</ul>
             <Link className="btn" style={{ alignSelf: 'flex-start' }} href={next}>{tr('My account')}</Link>
           </div>
         </div></section>

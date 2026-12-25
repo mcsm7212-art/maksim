@@ -17,6 +17,13 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { blockedSay } from '@/lib/things';
 
 export type BookState = { error?: string; demo?: boolean } | undefined;
+const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The order a form has already made, by the form's key: the answer to its send was lost, and the page was loaded again. */
+export async function orderOf(key: string): Promise<string | null> {
+  const me = KEY.test(key) ? await getMe() : null; if (!me) return null;
+  return (await (await supabaseServer()).from('bookings').select('id').eq('client_id', me.id).eq('submit_key', String(key)).maybeSingle()).data?.id ?? null;
+}
 
 export async function createBooking(_prev: BookState, form: FormData): Promise<BookState> {
   const get = (k: string) => String(form.get(k) ?? '').trim();
@@ -56,7 +63,7 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   const photos = form.getAll('photo_url').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 6);
   // One send per form: a second tap, or a retry after a lost answer, finds the booking the first one made (whatever the
   // retry ran into: by then the time is the first booking's own, or too close).
-  const key = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(get('key')) ? get('key') : null;
+  const key = KEY.test(get('key')) ? get('key') : null;
   const again = async () => key ? (await sb.from('bookings').select('id').eq('client_id', me.id).eq('submit_key', key).maybeSingle()).data?.id as string | undefined : undefined;
   const [refKind, refId] = get('ref').split(':');
   const ref = /^[0-9a-f-]{36}$/.test(refId ?? '') ? { post: refKind === 'post' ? refId : null, photo: refKind === 'photo' ? refId : null } : undefined;

@@ -26,7 +26,7 @@ import { JOBS_COUNTER_MIN } from '@/lib/levels';
 import { askReaches } from '@/lib/ask-reach';
 import { getLoc } from '@/lib/loc';
 import { findByName, type NameHit } from '@/lib/names-index';
-import { ownPros, ownSay } from '@/lib/own-pros';
+import { ownPros } from '@/lib/own-pros';
 import { inOrder, shownStars } from '@/lib/rank';
 import { candidate, countLines, isCompany, lineKey, toLines, type Cand, type Line } from '@/lib/results';
 import { confident } from '@/lib/search';
@@ -197,7 +197,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // bookings first (one call for the whole list).
   const people = [...pros.filter((p) => !ownIn.has(p.id)), ...ownHits.map((x) => x.p)];
   const [busy, scores] = await Promise.all([withBusy(people), scoresOf(people)]);
-  const before: Cand[] = busy.map((p) => { const own = ownIn.get(p.id); return own ? { ...asCand(p), price: atLeast(p, own.job?.price ?? null, null) } : asCand(p, svc?.id); });
+  const before: Cand[] = busy.map((p) => { const own = ownIn.get(p.id), v = own?.job?.price ?? null; return own?.job ? { ...asCand(p), own: v, ownJob: own.job.name, price: atLeast(p, v, null) } : asCand(p, own ? undefined : svc?.id); });
   const isOwn = (c: Cand) => ownIn.has(c.p.id), listed = before.some((c) => !isOwn(c));
   // The stars the client sees: a company line shows its whole team's rating, so the filter goes by that one too.
   const stars = (c: Cand) => { const k = lineKey(c.p); const s = isCompany(k) ? scores.get(c.p.company!.id) : c.p; return s ? shownStars(s) : null; };
@@ -229,17 +229,21 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const kept = before.filter((r) => pass(r));
   // In each order a company is represented by the technician who fits it best, so every order has its own lines. A company of
   // both parts (one technician lists the job, another does it by their own words) stands in the first of them: with a job
-  // chosen that is the list, after words it is "Found by trade or job".
+  // chosen that is the list, after words it is "Found by trade or job". Both do the chosen job, so the nearest, the soonest
+  // and the cheapest of them stand in one list; in the order "Best" those who list the job come first.
   const linesBy = (k: Sort, own: boolean, from = kept) => { const first = new Set(own === Boolean(svc) ? from.filter((c) => isOwn(c) !== own).map((c) => lineKey(c.p)) : []);
     return toLines(from.filter((c) => isOwn(c) === own && !first.has(lineKey(c.p))), scores, { place, sort: k }).sort(inOrder(k, day)); };
-  const lines = linesBy(by, false), ownLines = linesBy(by, true), total = lines.length + ownLines.length;
+  const oneList = (k: Sort) => Boolean(svc) && k !== 'best';
+  const asOnPage = (k: Sort, from = kept) => { const a = [...linesBy(k, !svc, from), ...linesBy(k, Boolean(svc), from)]; return oneList(k) ? a.sort(inOrder(k, day)) : a; };
+  const lines = oneList(by) ? asOnPage(by) : linesBy(by, false), ownLines = oneList(by) ? [] : linesBy(by, true), both = [...lines, ...ownLines], total = both.length;
   // Why each one is here: at most two short reasons, the distance first.
   const why = (r: Line) => {
     const far = r.d != null && r.d >= 1 ? ` · ${nForm(r.d, lang, FORMS.miles)}` : '';
     // Several technicians: the card says how far one of them is, beside that one's free time and price.
     const near = r.lead ? (r.cov ? tr('📍 Works in your area') : r.cov === false ? tr('🚗 Outside their usual area: ask if they travel to you') : null) : r.cov ? tr('📍 Works in your area') + far : r.cov === false ? tr('🚗 Outside their usual area: ask if they travel to you') + far : r.d != null && r.d <= 30 ? (r.d < 1 ? tr('📍 In your city') : nForm(r.d, lang, FORMS.mi)) : null;
     const fast = r.reply ? tr('⏱ Usually replies in ~{n} min', { n: r.reply }) : null;
-    const jobs = r.jobs > 0 && r.team.some((c) => c.p.jobs >= JOBS_COUNTER_MIN) ? nForm(r.jobs, lang, svc ? FORMS.suchJobs : FORMS.jobs) : null;
+    // "Such jobs" only of those who list the job: of the others all their jobs are counted.
+    const jobs = r.jobs > 0 && r.team.some((c) => c.p.jobs >= JOBS_COUNTER_MIN) ? nForm(r.jobs, lang, svc && r.team.some((c) => c.p.services.some((x) => x.id === svc.id)) ? FORMS.suchJobs : FORMS.jobs) : null;
     // The free time has its own line on the card, so it is not one of the reasons.
     return [near, jobs, fast].filter((x): x is string => Boolean(x)).slice(0, 2);
   };
@@ -269,7 +273,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const says: Record<string, string> = {}; const unit = priceUnit(svc);
   for (const k of SORTS) {
     if (k === 'price' && !svc && !onlyOwn) { if (before.some((c) => c.price != null)) says.price = tr('pick a job'); continue; }
-    const top = (k === by ? [...lines, ...ownLines] : [...linesBy(k, false), ...linesBy(k, true)]).find((l) => !l.demo); if (!top) continue; const s = shownStars(top);
+    const top = asOnPage(k).find((l) => !l.demo); if (!top) continue; const s = shownStars(top);
     const v = k === 'best' ? (s != null ? `★ ${s.toFixed(1)}` : '') : k === 'near' ? (!place || top.d == null ? '' : top.d < 1 ? tr('<1 mi') : nForm(top.d, lang, FORMS.miles))
       : k === 'soon' ? (top.shown ? slotLabel(top.shown, tr)[0] : '') : top.price != null ? [usd(top.price), unit && tr(unit)].filter(Boolean).join(' ') : '';
     if (v) says[k] = v;
@@ -297,7 +301,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // Nobody on the chosen day: the same pros with their first free time of the week, the soonest first, stand under the
   // message (after "Urgent" in the evening the page is never empty). `soonest`: the one the message itself offers.
   const anyDay = (c: Cand): Cand => ({ ...c, shown: c.slots[0] ?? null });
-  const next = emptyDay ? before.filter((r) => pass(r, dayOn)).map(anyDay) : [], later = [...linesBy('soon', false, next), ...linesBy('soon', true, next)].sort(inOrder('soon', day));
+  const later = emptyDay ? asOnPage('soon', before.filter((r) => pass(r, dayOn)).map(anyDay)).sort(inOrder('soon', day)) : [];
   // Those with a free time first, also one farther away (the message then says so); after them the ones to ask for a time.
   const timed = later.filter((l) => l.shown && l.open && !l.demo).slice(0, 5), untimed = later.filter((l) => !timed.includes(l)).slice(0, 5 - timed.length), soonest = timed[0] ?? null;
   const noDay = filters.filter((f) => !DAY_FILTERS.includes(f)).join(',') || null;
@@ -308,7 +312,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // Fewer than three ready to come for this job, and no filter to blame: others who may take it but do not list it (the
   // same trade, and handymen for the small jobs a handyman may do). They are asked, never shown as doing it. Nobody for the
   // job and nobody of these comes to the client: those farther away then, the nearest first (`far`).
-  const ready = lines.filter((l) => l.open && l.comes && !l.demo).length;
+  const ready = both.filter((l) => l.open && l.comes && !l.demo).length;
   let others: Line[] = [], far: Line[] = [], reaches = false, barred = false;
   if (svc && !sp.online && (!listed || (!active.length && ready < 3))) {
     const taken = new Set(before.map((c) => lineKey(c.p)));
@@ -323,8 +327,9 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
     // Nobody of the trade may take it by the law, also none who is paused or hidden by this client.
     barred = licenseNeeded(svc) && !near.flat().some((p) => !p.isDemo && canTakeJob(p, svc, jobPrice(p, svc.id)));
   }
-  // Those found by their own trade or job, each with that job and its price (as on their card, not under their smallest job).
-  const ownOf = (l: Line) => l.team.flatMap((c) => ownIn.get(c.p.id) ?? []), ownWhy = (l: Line) => ownOf(l).flatMap((x) => ownSay(x, Boolean(l.co))).slice(0, 1);
+  // Those found by their own trade or job: the card names that job and its price in place of their lowest one (of a company
+  // the cheapest, as in its line); with no price set the job stands among the reasons.
+  const ownOf = (l: Line) => l.team.flatMap((c) => ownIn.get(c.p.id) ?? []).sort((a, b) => (a.job?.price ?? 1e9) - (b.job?.price ?? 1e9)), ownWhy = (l: Line) => ownOf(l).slice(0, 1).flatMap((x) => (x.job && x.job.price == null ? [x.job.name] : []));
   // Where those farther away work: "1 pro in Belmont, 32 mi".
   const townsOf = (ls: Line[]) => {
     const m = new Map<string, { n: number; d: number }>();
@@ -333,10 +338,10 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   };
   const card = (l: Line, job?: string, extra?: React.ReactNode, first: string[] = []) => (l.co
     ? <CompanyCard co={l.co} techs={l.team.length} rating={l.rating} reviewCount={l.reviewCount} counted={l.counted} serviceId={job} price={l.own} priceJob={l.ownJob} minJob={l.minJob} lead={l.lead} d={l.d} next={l.shown} busyUnknown={l.busyUnknown} open={l.open} online={l.online} urgent={l.urgent} saved={l.fav} reasons={[...first, ...why(l)]} />
-    : <ProCard pro={l.team[0].p} serviceId={job} saved={l.fav} reasons={[...first, ...why(l)]} next={l.shown} showNext loc={sp.loc} extra={extra} />);
+    : <ProCard pro={l.team[0].p} serviceId={job} own={ownOf(l)[0]?.job} saved={l.fav} reasons={[...first, ...why(l)]} next={l.shown} showNext loc={sp.loc} extra={extra} />);
   // Twenty cards at a time: a long list stays quick on a phone.
   const show = Math.min(200, Math.max(20, Math.floor(Number(sp.n)) || 20)); const shown = lines.slice(0, show);
-  const comparable = (lines.length ? lines : later).filter((l) => !l.co && !l.demo).length > 1;
+  const comparable = (lines.length ? lines : later).filter((l) => !l.co && !l.demo && !ownOf(l).length).length > 1;
   // The client's own pros keep their place in the order (reputation, then distance); if that is below the first three, a
   // line over the list leads to them.
   const mineBelow = lines.slice(3).filter((l) => l.fav && l.open).slice(0, 3);
@@ -354,7 +359,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   };
   const moreLines = (n: number) => n > show && <Link className="btn ghost wrapbtn more-lines" scroll={false} href={link({ n: String(show + 20) })}>{tr('Show {n} more', { n: Math.min(20, n - show) })}</Link>;
   // One or two reviews are no star rating yet ("1 review" on the card), so the line speaks of ratings, not of reviews.
-  const both = [...lines, ...ownLines], rated = both.some((l) => shownStars(l) != null), checked = both.some((l) => l.open && l.comes && !l.unchecked);
+  const rated = both.some((l) => shownStars(l) != null), checked = both.some((l) => l.open && l.comes && !l.unchecked);
   const order = pickJob ? tr('To compare prices, pick a job first.') : by === 'best' ? tr(rated ? (place ? 'Good reviews first, then the nearest.' : 'Good reviews first. Add your city to see the nearest.')
     : place ? (checked ? 'No star ratings here yet: the nearest checked pros first.' : 'No star ratings here yet: the nearest first.') : 'No star ratings here yet. Add your city to see the nearest.')
     : by === 'near' ? tr(place ? 'The nearest come first.' : 'Add your city or ZIP to see who is nearest.') : tr(ORDER_SAY[by]);

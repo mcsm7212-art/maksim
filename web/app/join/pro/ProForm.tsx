@@ -164,9 +164,9 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
     const f = formRef.current; if (!f) return;
     const m: string[] = [];
     if ((f.querySelector<HTMLInputElement>('input[name=name]')?.value.trim().length ?? 0) < 3) m.push('Your name (at least 3 letters)');
-    if (f.querySelector('.sv-row.lic input[type=checkbox]:checked, .cs-row.lic')) m.push(trade === 'handyman' ? 'Jobs marked red need a CSLB license: untick them or lower the price' : 'Jobs marked red need a CSLB license: untick them, lower the price, or add your license number');
-    // an own job that cannot be saved as it is: its name is too short, or stands in the list already (said under the job too)
-    for (const e of new Set([...f.querySelectorAll<HTMLElement>('.cs-row[data-bad]')].map((x) => x.dataset.bad!))) m.push(e);
+    if (f.querySelector('.sv-row.lic input[type=checkbox]:checked')) m.push(trade === 'handyman' ? 'Jobs marked red need a CSLB license: untick them or lower the price' : 'Jobs marked red need a CSLB license: untick them, lower the price, or add your license number');
+    // an own job that cannot be saved as it is: its name is too short or stands in the list already, or it needs a license (said under the job too)
+    for (const e of new Set([...f.querySelectorAll<HTMLElement>('.cs-row[data-bad]')].flatMap((x) => x.dataset.bad!.split('\n')))) m.push(e);
     const week = weekOf(new FormData(f)); if (!week) m.push(HOURS_WRONG); else if (!Object.keys(week).length) m.push(NO_DAY);
     const val = (sel: string) => [...f.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(sel)].map((x) => x.value).join(' ');
     if (badText(val('input[name=name], input[name=business_name], textarea[name=bio], textarea[name=experience], input[name=skills], input[name=custom_trade], input[name=custom_name], .cs-cat-h input'))) m.push('Please remove rude or offensive words. Clients see this text.');

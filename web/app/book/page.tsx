@@ -30,6 +30,7 @@ import { postById } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { getLoc } from '@/lib/loc';
+import { bookKey, picsKey } from '@/lib/drafts';
 import { showStars } from '@/lib/levels';
 
 type SP = Promise<Record<string, string | undefined>>;
@@ -239,7 +240,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
           urgent: pro?.urgent && pro.urgentFee ? { fee: `+${usd(pro.urgentFee)}`, slots: days[0]?.slots.map((x) => x.iso) ?? [] } : undefined,
           services: Object.fromEntries(options.map((o) => [o.id, { name: o.name, price: o.price, per: o.per }])),
           slots: Object.fromEntries(slots.map((x) => [x, slotLabel(x, tr).join(' · ')])) }}
-        guest={guest} askName={askName} lastPhone={lastPhone} keepsPhone={Boolean(accPhone)} live={isLive()} ctaOther={tr('Send to {name}', { name: first })}
+        guest={guest} askName={askName} lastPhone={lastPhone} lastAddress={againAddr} keepsPhone={Boolean(accPhone)} live={isLive()} ctaOther={tr('Send to {name}', { name: first })}
         when={whenStep} where={whereStep} whereOther={cityStep(2)}>
         <div key="what" className="card step">
           <h2><i>1</i>{tr('What needs doing')}</h2>
@@ -255,7 +256,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
           <AskText pro={notePro} className="inp" name="notes" maxLength={2000} aria-label={tr('Describe the problem')} placeholder={tr('What happened, where in the house, since when. E.g. “Water drips under the kitchen sink when the dishwasher runs.”')} style={{ minHeight: 80 }} />
           {/* "I smell gas" typed here: what to do first comes up at once, before a visit is asked for. */}
           <DangerWatch names="notes" />
-          <PhotoPicker name="photo_url" prefix="request" max={6} label={tr('Add photos of the problem')} lazy={guest} />
+          <PhotoPicker name="photo_url" prefix="request" max={6} label={tr('Add photos of the problem')} lazy={guest} tabKey={picsKey(bookKey((pro ?? company)!.slug, estimate))} />
           <span className="mu xs">{tr('Best: the whole place, the problem up close, and the label with the brand. No faces or house numbers, please.')}</span>
         </div>
 

@@ -25,8 +25,8 @@ const listOf = (r: Row[], grouped?: boolean) => JSON.stringify(r.filter((x) => !
 
 /**
  * A pro's own jobs that are not in the catalog (name + price). Kept in their own draft (data-own-draft: the form's
- * draft leaves these fields alone); $1,000 or more, or a permit, needs a license. A row that cannot be saved says why
- * (data-bad: the form's button waits for it).
+ * draft leaves these fields alone); $1,000 or more, or a permit, needs a license. A job that cannot be saved as it is says
+ * why (data-bad: the form's button waits and says it too).
  * `grouped` (a pro with their own trade, which has no catalog): jobs are grouped in the pro's own categories.
  */
 export default function CustomServices({ initial, licensed, draftKey, grouped, waiting, noLicense, saved }: {
@@ -79,17 +79,17 @@ export default function CustomServices({ initial, licensed, draftKey, grouped, w
   const edited = <input type="hidden" name="custom_edit" value={now !== known ? '1' : ''} />;
 
   const row = (r: Row, i: number) => {
-    const needs = ownNeedsLicense(r), lic = !licensed && needs, bad = ownProblem(rows, i);
+    const needs = ownNeedsLicense(r), lic = !licensed && needs;
+    const bad = [ownProblem(rows, i), lic ? ownLicense(r.name, noLicense) : null].filter((x): x is string => Boolean(x));
     const edit = (v: Partial<Item>) => set(items.map((x, j) => (j === i ? { ...x, ...v } : x)));
     return (
-      <div key={i} className={`sv-row cs-row${lic ? ' lic' : ''}`} data-bad={bad ?? undefined}>
-        <input className="inp" name="custom_name" value={r.name} maxLength={80} placeholder={t(grouped ? 'Job name, e.g. Shingle repair' : 'e.g. Water softener service')} onChange={(e) => edit({ name: e.target.value })} aria-label={t('Service name')} aria-invalid={bad ? true : undefined} />
+      <div key={i} className={`sv-row cs-row${lic ? ' lic' : ''}`} data-bad={bad.join('\n') || undefined}>
+        <input className="inp" name="custom_name" value={r.name} maxLength={80} placeholder={t(grouped ? 'Job name, e.g. Shingle repair' : 'e.g. Water softener service')} onChange={(e) => edit({ name: e.target.value })} aria-label={t('Service name')} aria-invalid={bad.length > 0 || undefined} />
         <input className="inp" type="number" name="custom_price" min={1} max={999999} value={r.price} placeholder="$" onChange={(e) => edit({ price: e.target.value })} aria-label={t('price')} />
         <input type="hidden" name="custom_cat" value={grouped ? r.cat : ''} />
         <button type="button" className="clear-btn cs-del" onClick={() => { tell(); set(items.filter((_, j) => j !== i)); }} title={t('Remove')} aria-label={t('Remove')}>✕</button>
         {(badText(r.name) || notEnglish(r.name)) && <small className="lic-msg">⚠ {t(badText(r.name) ? 'Please remove rude or offensive words. Clients see this text.' : ENGLISH_ONLY)}</small>}
-        {bad && <small className="lic-msg" role="status">⚠ {t(bad)}</small>}
-        {lic && <small className="lic-msg">⚠ {t(ownLicense(r.name, noLicense))}</small>}
+        {bad.map((e) => <small key={e} className="lic-msg">⚠ {t(e)}</small>)}
         {waiting && needs && <small className="wait-msg">⏳ {t('Waiting for the admin to approve your license')}</small>}
       </div>);
   };

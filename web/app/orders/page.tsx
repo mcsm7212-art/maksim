@@ -11,6 +11,7 @@ import { clientBill } from '@/lib/invoices';
 import { usd, usdShort } from '@/lib/money';
 import { namedPrice, noPriceWords, ownPriceWords, ownUnit, priceFrom, priceKind, quoteWaits } from '@/lib/order-price';
 import { bookAgainHref, orderEnd, orderPhrase, visitUnclosed, type OrderRole } from '@/lib/orders';
+import { lengthWords, visitDays } from '@/lib/visit-length';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { pacificToday, slotLabel } from '@/lib/time';
@@ -113,7 +114,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
         {role === 'client' && <span className="ocard-ava" aria-hidden><Figure name={who || '?'} accent={b.pro?.accent ?? '#B57A50'} photo={b.pro?.photo_url ?? null} /></span>}
         <span style={{ minWidth: 0 }}><span className={`ostatus ${ph.tone}`} style={{ fontSize: 14 }}>{tr(ph.text)}</span><br />
           <Link href={`/orders/${b.id}`} className="ocard-link"><b>{jobName(b, lang, tr('Estimate visit'))}</b></Link>
-          <span className="mu sm"> · {role === 'client' ? who || tr('Your pro') : b.client_name || tr('Client')}{role === 'office' && b.pro ? ` · ${tr('Tech:')} ${b.pro.display_name}` : ''}{b.starts_at ? ` · ${slotLabel(b.starts_at, tr).join(' ')}` : ''}</span>
+          <span className="mu sm"> · {role === 'client' ? who || tr('Your pro') : b.client_name || tr('Client')}{role === 'office' && b.pro ? ` · ${tr('Tech:')} ${b.pro.display_name}` : ''}{b.starts_at ? ` · ${slotLabel(b.starts_at, tr).join(' ')}` : ''}{b.starts_at && !off && visitDays(b.hours) > 1 ? ` · ${tr('about {time}', { time: lengthWords(b.hours, lang) })}` : ''}</span>
           {noPrice && <><br /><span className="mu xs">{tr(noPrice)}</span></>}
           {bills.map((v: any) => { const st = clientBill(v, today, lang, tr); return <span key={v.id} className="obill sm">🧾 {tr('Bill')} <span className="num">{usd(Number(v.total))}</span> <span className={`badge ${st.tone}`}>{st.tone === 'e' ? '⚠ ' : ''}{st.text}</span></span>; })}
           {role !== 'client' && b.status === 'requested' && ph.tone === 'act' && <><br /><span className="wait-badge xs">⏰ {tr('waiting {t}', { t: waitFor(b.asked_at, tr) })}</span>{role === 'pro' && !b.company_id && <span className="mu xs"> · {tr('sent only to you · free')}</span>}</>}</span>

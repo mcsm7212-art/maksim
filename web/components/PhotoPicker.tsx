@@ -40,27 +40,30 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
   const [err, setErr] = useState<string | null>(null);
   // the ref holds the newest list at once (an upload that ends before the next render must not bring back a saved photo)
   const set = (next: typeof items) => { itemsRef.current = next; setItems(next); keepTab(); onChange?.(next.map((i) => i.preview), next.map((i) => i.url).filter(Boolean)); };
-  // `tabKey`: what of the photos would not come back if the page was loaded again now is written down too (`lost`).
-  const copies = useRef(new Map<File, string>()); const [lost, setLost] = useState(false); const lostRef = useRef(false); const tabRead = useRef(false);
-  const tellLost = (x: boolean) => { lostRef.current = x; setLost(x); };
+  // `tabKey`: the copies of the photos that wait here, and `gone`: photos of before a reload that did not come back.
+  const copies = useRef(new Map<File, string>()); const [gone, setGone] = useState(false); const goneRef = useRef(false); const tabOn = useRef(false);
+  const tellGone = (x: boolean) => { goneRef.current = x; setGone(x); };
   const keepTab = () => {
-    if (!tabKey || !tabRead.current) return;
+    if (!tabKey || !tabOn.current) return;
     const all = itemsRef.current, wait = all.filter((i) => !i.url), pics = wait.flatMap((i) => (i.file && copies.current.get(i.file)) || []);
-    // a tab holds a few megabytes: a copy that does not fit is left out
-    for (let n = pics.length; n >= 0; n--) try {
-      if (all.length || lostRef.current) sessionStorage.setItem(tabKey, JSON.stringify({ urls: all.flatMap((i) => i.url || []), pics: pics.slice(0, n), lost: lostRef.current || n < wait.length })); else sessionStorage.removeItem(tabKey);
+    // A tab holds a few megabytes, and the words of the form need their room too: copies that do not fit are left out, and then
+    // `lost` says that not all of them come back. Until a photo is up or copied, it is one of those.
+    let n = pics.length; while (n && pics.slice(0, n).join('').length > 2_200_000) n--;
+    for (; n >= 0; n--) try {
+      if (all.length || goneRef.current) sessionStorage.setItem(tabKey, JSON.stringify({ urls: all.flatMap((i) => i.url || []), pics: pics.slice(0, n), lost: goneRef.current || n < wait.length })); else sessionStorage.removeItem(tabKey);
       return;
     } catch { /* no room, or storage off */ }
   };
-  const keepCopy = async (f: File) => { if (!tabKey) return; try { copies.current.set(f, await asText(await shrink(f, MEDIUM_PX, 0.75))); keepTab(); } catch { /* said if the page is loaded again */ } };
+  const keepCopy = async (f: File) => { if (tabKey) try { copies.current.set(f, await asText(await shrink(f, MEDIUM_PX, 0.75))); keepTab(); } catch { /* one of the lost ones, if the page is loaded again */ } };
   useEffect(() => {
-    if (!tabKey || tabRead.current) return; tabRead.current = true;
+    if (!tabKey) return; tabOn.current = true;
     try {
-      const d = JSON.parse(sessionStorage.getItem(tabKey) ?? 'null') as { urls?: string[]; pics?: string[]; lost?: boolean } | null; if (!d) return;
-      const waiting = (d.pics ?? []).map((x) => { const file = asFile(x); copies.current.set(file, x); return { url: '', preview: URL.createObjectURL(file), file }; });
-      const back = [...(d.urls ?? []).map((u) => ({ url: u, preview: u })), ...waiting].slice(0, max);
-      if (d.lost) tellLost(true); if (back.length) set(back);
+      const d = JSON.parse(sessionStorage.getItem(tabKey) ?? 'null') as { urls?: string[]; pics?: string[]; lost?: boolean } | null;
+      const waiting = (d?.pics ?? []).map((x) => { const file = asFile(x); copies.current.set(file, x); return { url: '', preview: URL.createObjectURL(file), file }; });
+      const back = [...(d?.urls ?? []).map((u) => ({ url: u, preview: u })), ...waiting].slice(0, max);
+      if (d?.lost) tellGone(true); if (back.length) set(back);
     } catch { /* none */ }
+    return () => { tabOn.current = false; }; // an upload that ends after the page was left writes nothing any more
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // A tap on a photo removes it; "Undo" puts it back in its place for 8 seconds (a photo still uploading has no undo:
@@ -122,7 +125,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
     const tell = (bad: File[] = [], ...more: string[]) => setErr([names([...others, ...bad]), extra, ...more].filter(Boolean).join(' ') || null);
     tell();
     if (!files.length) return;
-    if (lostRef.current) tellLost(false); // added again
+    if (goneRef.current) tellGone(false); // added again
     // A photo that did not upload waits in the picker only where the form uploads it again when sent (data-flush: the
     // forms that call nfFlush first); in a plain form, and in a one-photo picker, the message asks to pick it again.
     const retry = max > 1 && Boolean(root.current?.closest('form')?.hasAttribute('data-flush'));
@@ -174,7 +177,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
   // leave the picker through `saved`, and photos that were not saved stay for the next try.
   useEffect(() => {
     const form = root.current?.closest('form'); if (!form || !form.hasAttribute('data-flush')) return;
-    const onReset = () => { tellLost(false); set([]); setErr(null); };
+    const onReset = () => { tellGone(false); set([]); setErr(null); };
     form.addEventListener('reset', onReset);
     return () => form.removeEventListener('reset', onReset);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -208,7 +211,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefix]);
   return (
-    <div className="list" style={{ gap: 8 }} ref={root} data-lost={lost ? '' : undefined}>
+    <div className="list" style={{ gap: 8 }} ref={root} data-lost={gone ? '' : undefined}>
       <label className="drop">
         <input type="file" accept="image/*" multiple={max > 1} disabled={(max === 1 && busy) || disabled} onChange={(e) => { pick(e.target.files); e.target.value = ''; }} required={required && !items.some((i) => i.url || i.file)} />
         <span><b>{busy ? t('Uploading…') : label}</b><br /><span className="mu xs">{max > 1 ? t('{n} of up to {max} photos', { n: items.length, max }) : items.length ? t('Tap to replace') : t('JPG or PNG from your phone')}</span></span>
@@ -222,7 +225,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
           ))}
         </div>
       )}
-      {lost && <p className="note sm" role="status" style={{ margin: 0 }}>{t(items.length ? 'Not all of your photos came back with the page. Please add the missing ones again.' : 'Your photos did not come back with the page. Please add them again.')}</p>}
+      {gone && <p className="note sm" role="status" style={{ margin: 0 }}>{t(items.length ? 'Not all of your photos came back with the page. Please add the missing ones again.' : 'Your photos did not come back with the page. Please add them again.')}</p>}
       {undo && <UndoBar text={t('Photo removed.')} onUndo={putBack} full={items.length >= max} />}
       {/* said aloud by screen readers when an upload starts and ends */}
       <span className="sr-only" role="status">{busy ? t('Uploading…') : ''}</span>

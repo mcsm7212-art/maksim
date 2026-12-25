@@ -2,6 +2,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { UndoBar, useUndo } from './Undo';
 import { sendQuote } from '@/app/orders/actions';
+import { newKey } from '@/lib/drafts';
 import { LINE_KINDS, type QuoteLine } from '@/lib/orders';
 import { parseMoney, usd, usdShort } from '@/lib/money';
 import { dayWords, pacificToday } from '@/lib/time';
@@ -549,14 +550,6 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
   // as well (Codex Part 6 review 31): a form restored unchanged with the mark of a send (a page reloaded, a second tab),
   // this same form again after the answer to its send was lost, or this same form sent in any tab within 2 minutes of that
   // send while its quote is not in the chat (review 38).
-  // a random UUID (also where crypto.randomUUID is missing: older iPhones, a page opened over plain http)
-  const newKey = () => {
-    try { return crypto.randomUUID(); } catch {
-      const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
-      const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
-      return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-    }
-  };
   const send = async (p: Parameters<typeof sendQuote>[0], f: FormData) => {
     let cur: string | null = null; let d: QDraft | null = null;
     try { cur = localStorage.getItem(key); d = cur ? (JSON.parse(cur) as QDraft | null) : null; } catch { /* storage off */ }

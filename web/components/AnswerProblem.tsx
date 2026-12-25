@@ -11,7 +11,7 @@ export default function AnswerProblem({ id, problem, answer, seen, until }: { id
   /** Until when the answer is due, in words. */ until: string }) {
   const t = useT(); const [open, setOpen] = useState(!answer);
   return (
-    <details className="notes-box" style={{ marginTop: 8 }} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details className={answer ? 'notes-box' : undefined} style={{ marginTop: 8 }} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="sm" hidden={!answer && open}>{t(answer ? 'Change your answer' : 'Your answer')}</summary>
       <ActionForm action={answerProblem} className="list" style={{ gap: 8, marginTop: answer ? 8 : 0 }} okText keep>
         <input type="hidden" name="id" value={id} /><input type="hidden" name="problem" value={problem} /><input type="hidden" name="seen" value={seen} />

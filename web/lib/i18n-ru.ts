@@ -5564,5 +5564,7 @@ const RU: Record<string, string> = {
 "These parts were not saved. Open each one and add it again.": "Эти части не сохранились. Откройте каждую и добавьте заново.",
 "You are signed in. Press “Helpful” once more.": "Вы вошли. Нажмите «Полезно» ещё раз.",
 "You are signed in. Press “Hide” once more.": "Вы вошли. Нажмите «Скрыть» ещё раз.",
+"Not all of your photos came back with the page. Please add the missing ones again.": "Вместе со страницей вернулись не все фотографии. Добавьте недостающие, пожалуйста, ещё раз.",
+"Not sent yet: there were photos here that did not come back with the page. Add them again, or press the button once more to send without them.": "Ещё не отправлено: здесь были фотографии, которые не вернулись вместе со страницей. Добавьте их ещё раз или нажмите кнопку ещё раз, чтобы отправить без них.",
 };
 export default RU;

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { extList } from '@/lib/ext-sites';
 import { canTakeJob, marketMid, perPiece, priceUnit, roundPrice, serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
-import type { Pro } from '@/lib/types';
+import type { OwnJob, Pro } from '@/lib/types';
 import Figure from './Figure';
 import { getLang } from '@/lib/i18n';
 import { FORMS, makeT, nForm, svcName, type Lang } from '@/lib/i18n-core';
@@ -43,12 +43,13 @@ export const atLeast = (pro: Pro, v: number | null, serviceId: string | null): n
  *  `per` for a price per hour or per piece (translate it), the job's `name` in the language asked for (an own job's name is
  *  the pro's English words). `id`: a job of the site's list (/book?svc=), `own`: one of the pro's own (/book?own=). */
 export type Offer = { price: number; set: number; per: string | null; name: string; id: string | null; own: number | null };
+const ofOwn = (pro: Pro, c: OwnJob): Offer | null => (c.price == null ? null : { price: atLeast(pro, c.price, null)!, set: c.price, per: null, name: c.name, id: null, own: c.id });
 /** The one rule for "from $…" everywhere (card, page, compare, lists): the least among the jobs of the site's list and the
  *  pro's own jobs that the pro may take now and set a price for, or null when there is none. */
 export function lowestOffer(pro: Pro, lang: Lang = 'en'): Offer | null {
   const all: Offer[] = [
     ...pro.services.filter((x) => x.price != null && mayTake(pro, x.id)).map((x) => { const s = serviceById(x.id); return { price: atLeast(pro, x.price, x.id)!, set: x.price!, per: priceUnit(s), name: svcName(s, lang), id: x.id, own: null }; }),
-    ...ownOffered(pro).filter((c) => c.price != null).map((c) => ({ price: atLeast(pro, c.price, null)!, set: c.price!, per: null, name: c.name, id: null, own: c.id })),
+    ...ownOffered(pro).flatMap((c) => ofOwn(pro, c) ?? []),
   ];
   return all.length ? all.reduce((a, b) => (b.price < a.price || (b.price === a.price && b.set < a.set) ? b : a)) : null;
 }
@@ -57,10 +58,11 @@ export function lowestOffer(pro: Pro, lang: Lang = 'en'): Offer | null {
  *  step as a small button of its own: that time, or "Ask for a time", opens the booking form. */
 /** `loc`: the place of this search for that form, when it stands in the address of the list (a typed one is remembered). */
 /** `extra`: a small control of the list on the card (Compare), above the card's own link. */
-export default async function ProCard({ pro, serviceId, saved, reasons, next, showNext, loc, extra }: { pro: Pro; serviceId?: string | null; saved?: boolean; reasons?: string[]; next?: string | null; showNext?: boolean; loc?: string | null; extra?: React.ReactNode }) {
+/** `own`: the pro was found by this job of their own: the card and its next step are about it, not about their lowest price. */
+export default async function ProCard({ pro, serviceId, own: ownJob, saved, reasons, next, showNext, loc, extra }: { pro: Pro; serviceId?: string | null; own?: OwnJob | null; saved?: boolean; reasons?: string[]; next?: string | null; showNext?: boolean; loc?: string | null; extra?: React.ReactNode }) {
   const lang = await getLang(); const tr = makeT(lang);
   // Without a job searched the card names the job of the lowest price: "from $90 · Faucet replacement".
-  const low = serviceId ? null : lowestOffer(pro, lang), own = serviceId ? proPrice(pro, serviceId) : low?.set ?? null, price = serviceId ? atLeast(pro, own, serviceId) : low?.price ?? null;
+  const low = serviceId ? null : ownJob ? ofOwn(pro, ownJob) : lowestOffer(pro, lang), own = serviceId ? proPrice(pro, serviceId) : low?.set ?? null, price = serviceId ? atLeast(pro, own, serviceId) : low?.price ?? null;
   const unit = serviceId ? priceUnit(serviceById(serviceId)) : low?.per, per = unit ? ` ${tr(unit)}` : '';
   const q = new URLSearchParams(); if (serviceId) q.set('svc', serviceId);
   // At most four marks, the ones a client decides by first: what the pro may legally take, whether NovaFides checked
@@ -76,7 +78,7 @@ export default async function ProCard({ pro, serviceId, saved, reasons, next, sh
   // When the pro is free is the fact clients choose by, and the next step: a tap opens the booking form with that time. Without
   // one the form is opened to ask for a time. A paused pro and a demo have their own label instead.
   const when = next ? tr('Free {when}', { when: dayClock(next, tr) }) : tr('Ask for a time');
-  const go = new URLSearchParams({ pro: pro.slug, ...(serviceId ? { svc: serviceId } : {}), ...(next ? { t: next } : {}), ...(loc ? { loc } : {}) });
+  const go = new URLSearchParams({ pro: pro.slug, ...(serviceId ? { svc: serviceId } : ownJob ? { own: ownJob.name } : {}), ...(next ? { t: next } : {}), ...(loc ? { loc } : {}) });
   const step = showNext && !pro.isDemo && pro.accepting
     ? <Link className="pc-go" href={`/book?${go}`} prefetch={false} aria-label={`${when} · ${pro.name}`} title={next ? undefined : tr(pro.busyUnknown ? 'Open times could not be checked: ask the pro' : 'No open time this week: ask for a time')}>📅 {when} <span aria-hidden>›</span></Link> : null;
   return (

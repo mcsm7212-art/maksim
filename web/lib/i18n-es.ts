@@ -5564,5 +5564,7 @@ const ES: Record<string, string> = {
 "These parts were not saved. Open each one and add it again.": "Estas partes no se guardaron. Abra cada una y agréguela de nuevo.",
 "You are signed in. Press “Helpful” once more.": "Ya inició sesión. Pulse «Útil» otra vez.",
 "You are signed in. Press “Hide” once more.": "Ya inició sesión. Pulse «Ocultar» otra vez.",
+"Not all of your photos came back with the page. Please add the missing ones again.": "No todas sus fotos volvieron con la página. Agregue de nuevo las que faltan, por favor.",
+"Not sent yet: there were photos here that did not come back with the page. Add them again, or press the button once more to send without them.": "Todavía no se ha enviado: aquí había fotos que no volvieron con la página. Agréguelas de nuevo o pulse el botón otra vez para enviar sin ellas.",
 };
 export default ES;
