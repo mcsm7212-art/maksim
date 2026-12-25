@@ -3,6 +3,7 @@ import Ic3d from '@/components/Ic3d';
 import { notFound } from 'next/navigation';
 import Figure from '@/components/Figure';
 import ActionForm from '@/components/ActionForm';
+import ConfirmStep from '@/components/ConfirmStep';
 import BlockPerson from '@/components/BlockPerson';
 import FriendButtons from '@/components/FriendButtons';
 import OpenText from '@/components/OpenText';
@@ -270,7 +271,7 @@ export default async function ProPage({ params, searchParams }: Props) {
   const iBlocked = me && !isOwner && !pro.isDemo ? Boolean((await (await supabaseServer()).from('user_blocks').select('blocked_id').eq('user_id', me.id).eq('blocked_id', pro.id).maybeSingle()).data) : false;
   // A client who turned neighbors on may recommend a checked pro to them: on this page only the number grows.
   const mayRec = Boolean(me && !isOwner && !pro.isDemo && !pro.unchecked && !iBlocked && (await myNeighborhood(me.id, Boolean(me.pro || me.companies.length))).on);
-  const iRec = mayRec && await iRecommend(me!.id, pro.id);
+  const iRec = mayRec ? await iRecommend(me!.id, pro.id) : null; // how many of my answers to neighbors name this pro
   if (isOwner) await (await supabaseServer()).rpc('mark_notes_read', { p_link: `/pro/${pro.slug}` }); // "A neighbor from … recommends you."
   const bookHref = (t?: string) => `/book?pro=${pro.slug}${svcId ? `&svc=${svcId}` : ''}${t ? `&t=${encodeURIComponent(t)}` : ''}`;
   const estHref = `/book?pro=${pro.slug}&estimate=1${svcId ? `&svc=${svcId}` : ''}`;
@@ -635,7 +636,9 @@ export default async function ProPage({ params, searchParams }: Props) {
           {nb.people > 0 ? <p><b>👍 {nForm(nb.people, lang, FORMS.nbFor).replace('{who}', first)}</b><br />
             <span className="mu sm">{nb.cities.map((c) => (nb.cities.length > 1 ? `${c.city} (${c.people})` : c.city)).join(', ')}{nb.jobs > 0 && ` · ${tr('With a finished job here: {n}', { n: nb.jobs })}`}</span></p>
             : <p className="mu">{tr('Did {name} do good work for you? Tell your neighbors.', { name: first })}</p>}
-          {mayRec && (iRec ? <form action={takeBack} className="chips"><input type="hidden" name="pro" value={pro.id} /><input type="hidden" name="back" value={`/pro/${pro.slug}`} /><span className="sm">✓ {tr('You recommend {name} to neighbors.', { name: first })}</span><button className="btn ghost sm">{tr('Take back')}</button></form>
+          {mayRec && (iRec !== null ? <div className="chips"><span className="sm">✓ {tr('You recommend {name} to neighbors.', { name: first })}</span>
+              {iRec > 0 ? <ConfirmStep act={takeBack} fields={{ pro: pro.id, back: `/pro/${pro.slug}` }} label={tr('Take back')} ask={tr('Take back your recommendation of {name}?', { name: first })} note={tr('Your answers to neighbors about this pro go with it, the words too.')} yes={tr('Yes, take it back')} className="btn ghost sm" />
+                : <ActionForm action={takeBack}><input type="hidden" name="pro" value={pro.id} /><input type="hidden" name="back" value={`/pro/${pro.slug}`} /><button className="btn ghost sm">{tr('Take back')}</button></ActionForm>}</div>
             : <ActionForm action={recommendHere}><input type="hidden" name="pro" value={pro.id} /><input type="hidden" name="back" value={`/pro/${pro.slug}`} /><button className="btn ghost sm">👍 {tr('Recommend to neighbors')}</button>
               <span className="mu xs">{tr('Your name is not shown here: only the number of neighbors and your city.')}</span></ActionForm>)}
         </div>}

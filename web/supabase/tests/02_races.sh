@@ -1403,3 +1403,34 @@ grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine t
 grep -q 'ERROR' "$T/w" "$T/x" && fail "the comment or the opened post failed: $(cat "$T/w" "$T/x")"
 case "$(n45)" in '2 new comments on your post. x2 read | '*' commented on your post. x1') ;; *) fail "a comment at the moment the post was opened gave: $(n45)" ;; esac
 echo "ok  two comments at one moment are one notification, and one written while the post is being opened is not lost (0100)"
+
+# 46) a neighbor who has named two pros under a question sends two more at the same moment (two tabs): the second waits for
+# the first, counts it in and is refused, so there are never more than three; and "I found someone" at the moment of an
+# answer: the answer waits and hears that the question is closed, so the asker gets no note about it (0101)
+rm -f "${T:?}"/*.pid
+A46=46000000-0000-0000-0000-000000000001; N46=46000000-0000-0000-0000-000000000002; M46=46000000-0000-0000-0000-000000000003; Q46=46000000-0000-0000-0000-0000000000a1
+q "insert into auth.users (id, email, raw_user_meta_data) values ('$A46', 'a46@x', '{\"role\":\"client\",\"full_name\":\"Asker Race\"}'), ('$N46', 'n46@x', '{\"role\":\"client\",\"full_name\":\"Near Race\"}'), ('$M46', 'm46@x', '{\"role\":\"client\",\"full_name\":\"Mild Race\"}');
+ insert into public.neighbor_settings (user_id, open, city, scope) values ('$A46', true, 'Racetown', 'city'), ('$N46', true, 'Racetown', 'city'), ('$M46', true, 'Racetown', 'city');
+ insert into public.neighbor_asks (id, user_id, body) values ('$Q46', '$A46', 'Who is good with old pipes?');" >/dev/null
+V46=($(q "select id from public.pros where status = 'verified' and not coalesce(is_demo, false) order by id limit 5")); [ "${#V46[@]}" = 5 ] || fail "not enough checked pros for case 46"
+rec46() { echo "insert into public.neighbor_recs (ask_id, user_id, pro_id) values ('$Q46', auth.uid(), '$1');"; }
+{ as $N46; rec46 "${V46[0]}"; rec46 "${V46[1]}"; } | $P >/dev/null 2>"$T/w"; grep -q 'ERROR' "$T/w" && fail "the first two answers failed: $(cat "$T/w")"
+{ me a; as $N46; echo "begin; $(rec46 "${V46[2]}") select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $N46; rec46 "${V46[3]}"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the fourth pro did not wait for the third:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the third pro was refused: $(cat "$T/w")"
+grep -q '3 pros for one question' "$T/x" || fail "a fourth pro got in: $(cat "$T/x")"
+[ "$(q "select count(*) from public.neighbor_recs where ask_id = '$Q46'")" = 3 ] || fail "not three pros under the question"
+rm -f "${T:?}"/*.pid
+{ me a; as $A46; echo "begin; select public.ask_found('$Q46', true); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $M46; rec46 "${V46[4]}"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the answer did not wait for 'I found someone':" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "'I found someone' failed: $(cat "$T/w")"
+grep -q 'found already' "$T/x" || fail "an answer to a settled question got in: $(cat "$T/x")"
+echo "ok  two answers of one neighbor at the same moment never pass the limit, and none comes to a question just settled (0101)"

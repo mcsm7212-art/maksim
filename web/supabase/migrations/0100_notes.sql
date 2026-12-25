@@ -4,7 +4,7 @@
 --     reader may switch that kind off. The rest always comes.
 --  2. Several comments on one post, replies to one Lounge post or answers to one question are one notification with their
 --     number, until it is read.
---  3. A Lounge post has a page of its own: notifications lead there.
+--  3. Notifications about the Lounge open the post they speak of, an idea for the site too.
 
 -- 1. Kinds --------------------------------------------------------------------------------------------------------------
 
@@ -104,18 +104,42 @@ begin
 end;
 $$;
 
--- 3. A Lounge post has a page of its own ---------------------------------------------------------------------------------
+-- 3. The Lounge -------------------------------------------------------------------------------------------------------------
 
+-- A Lounge post has a page of its own now, /lounge/<id>; the address in a notification stays the one written so far, and the
+-- site sends it on there: it opens the post both before and after the new pages are out, and old notifications need no change.
 create or replace function public.lounge_reply_notify() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  perform public.notify_again(p.pro_id, '/lounge/' || p.id, format('%s replied in the Lounge.', new.author_name), '%s new replies in the Lounge.')
+  perform public.notify_again(p.pro_id, '/lounge?id=' || p.id || '#' || p.id, format('%s replied in the Lounge.', new.author_name), '%s new replies in the Lounge.')
     from public.lounge_posts p where p.id = new.post_id and p.pro_id <> new.pro_id;
   return new;
 end;
 $$;
 
--- the links written before lead to the same page
-update public.notifications set link = '/lounge/' || substr(link, 12, 36) where link ~ '^/lounge[?]id=[0-9a-f-]{36}';
-update public.user_reports set link = '/lounge/' || substr(link, 12, 36) where link ~ '^/lounge[?]id=[0-9a-f-]{36}';
-update public.removed_things set link = '/lounge/' || substr(link, 12, 36) where link ~ '^/lounge[?]id=[0-9a-f-]{36}';
+-- An idea for the site: its own post, not the list of ideas, where a new one without votes stands below the others.
+create or replace function public.idea_notify() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.kind = 'idea' then
+    insert into public.notifications (user_id, body, link) select id, 'New idea for the site from ' || new.author_name || '.', '/lounge?id=' || new.id || '#' || new.id from public.profiles where role = 'admin';
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.set_idea_status(p uuid, s text) returns void
+language plpgsql security definer set search_path = public as $$
+declare author uuid;
+begin
+  if not public.is_admin() then raise exception 'not allowed'; end if;
+  if s is not null and s not in ('planned', 'done', 'later') then raise exception 'bad status'; end if;
+  update public.lounge_posts set idea_status = s where id = p and kind = 'idea' returning pro_id into author;
+  if author is not null and s is not null then
+    insert into public.notifications (user_id, body, link)
+    values (author, case s when 'planned' then 'Your idea for the site is planned.' when 'done' then 'Your idea for the site is done.' else 'Your idea for the site is set aside for later.' end, '/lounge?id=' || p || '#' || p);
+  end if;
+end;
+$$;
+revoke all on function public.set_idea_status(uuid, text) from public, anon;
+grant execute on function public.set_idea_status(uuid, text) to authenticated;

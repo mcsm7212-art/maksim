@@ -5,6 +5,7 @@ import { getMe } from '@/lib/auth';
 import { openRefusal, openTextError } from '@/lib/open-text';
 import { dropPhotos, placePhotos } from '@/lib/photo-place';
 import { ownClosedPhoto, ownPhotoUrl } from '@/lib/photos';
+import { SIGNED_OUT } from '@/lib/signed-out';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { blockedSay } from '@/lib/things';
@@ -43,7 +44,7 @@ export async function toggleHelpful(reviewId: string, on: boolean, back: string)
 }
 
 export async function createPost(_p: SocialState, f: FormData): Promise<SocialState> {
-  const me = await signedIn('/feed'); if (!me) return { error: 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.' };
+  const me = isLive() ? await getMe() : null; if (!me) return { error: isLive() ? SIGNED_OUT : 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.' };
   if (!me.pro) return { error: 'Only pros can post.' };
   const body = String(f.get('body') ?? '').trim().slice(0, 1000);
   const picked = f.getAll('work_url').map(String).filter((u) => ownPhotoUrl(u, me.id) || ownClosedPhoto(u, me.id)).slice(0, 6);
@@ -62,14 +63,17 @@ export async function createPost(_p: SocialState, f: FormData): Promise<SocialSt
   return { ok: me.pro.status === 'verified' ? 'Posted.' : 'Posted. Others will see it once your profile is checked.' };
 }
 
-export async function deletePost(f: FormData) {
-  const me = await signedIn('/feed'); if (!me) return;
+const NOT_SAVED = 'Could not save. Please try again.';
+export async function deletePost(_p: SocialState, f: FormData): Promise<SocialState> {
+  const me = await signedIn('/feed'); if (!me) return { error: NOT_SAVED };
   const id = String(f.get('id'));
   const sb = await supabaseServer();
-  const { data } = await sb.from('posts').delete().eq('id', id).select('photos');
+  const { data, error } = await sb.from('posts').delete().eq('id', id).select('photos');
+  if (error) return { error: NOT_SAVED };
   await dropPhotos(sb, (data ?? []).flatMap((r) => r.photos ?? []));
   refresh('/feed', '/friends', me.pro ? `/pro/${me.pro.slug}` : '/feed');
   if (String(f.get('path') ?? '') === `/feed/${id}`) redirect('/feed'); // its own page is gone with it
+  return { ok: 'ok' };
 }
 
 export async function recommendPro(_p: SocialState, f: FormData): Promise<SocialState> {
@@ -89,7 +93,7 @@ export async function unrecommendPro(f: FormData) {
 
 export async function addComment(_p: SocialState, f: FormData): Promise<SocialState> {
   const path = String(f.get('path') ?? '/feed');
-  const me = await signedIn(path); if (!me) return { error: 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.' };
+  const me = isLive() ? await getMe() : null; if (!me) return { error: isLive() ? SIGNED_OUT : 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.' };
   const body = String(f.get('body') ?? '').trim().slice(0, 500);
   if (!body) return { error: 'Write a comment first.' };
   const bad = openTextError(body); if (bad) return { error: bad };
@@ -98,10 +102,12 @@ export async function addComment(_p: SocialState, f: FormData): Promise<SocialSt
   refresh(path, '/feed');
   return { ok: 'ok' };
 }
-export async function deleteComment(f: FormData) {
-  const me = await signedIn('/feed'); if (!me) return;
-  await (await supabaseServer()).from('post_comments').delete().eq('id', Number(f.get('id')));
+export async function deleteComment(_p: SocialState, f: FormData): Promise<SocialState> {
+  const me = await signedIn('/feed'); if (!me) return { error: NOT_SAVED };
+  const { error } = await (await supabaseServer()).from('post_comments').delete().eq('id', Number(f.get('id')));
+  if (error) return { error: NOT_SAVED };
   refresh(String(f.get('path') ?? '/feed'), '/feed');
+  return { ok: 'ok' };
 }
 
 export async function togglePin(f: FormData) {

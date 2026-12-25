@@ -80,9 +80,9 @@ export default async function Contact({ searchParams }: { searchParams: Promise<
       {said === 'failed' && <p className="err sm" role="alert">{tr('Could not save. Please try again.')}</p>}
       <form action={setNotes} className="card formcard" style={{ marginBottom: 18 }}>
         <span className="mu sm">{tr('Leave a tick at what you want to hear about. News about your jobs, chats, bills and your account always comes.')}</span>
-        {KINDS.filter((x) => !x.who || (x.who === 'pro') === Boolean(me.pro)).map((x) => <label key={x.k} className="check">
-          <input type="hidden" name="kind" value={x.k} /><input type="checkbox" name="on" value={x.k} defaultChecked={!((p?.notes_off as string[] | null) ?? []).includes(x.k)} />
-          <span><b>{tr(x.t)}</b><br /><span className="mu sm">{tr(me.pro && x.pro ? x.pro : x.s)}</span></span></label>)}
+        {KINDS.filter((x) => !x.who || (x.who === 'pro') === Boolean(me.pro)).map((x) => { const on = !((p?.notes_off as string[] | null) ?? []).includes(x.k); return <label key={x.k} className="check">
+          <input type="hidden" name="kind" value={x.k} />{on && <input type="hidden" name="was" value={x.k} />}<input type="checkbox" name="on" value={x.k} defaultChecked={on} />
+          <span><b>{tr(x.t)}</b><br /><span className="mu sm">{tr(me.pro && x.pro ? x.pro : x.s)}</span></span></label>; })}
         <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
       </form>
 

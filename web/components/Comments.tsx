@@ -19,7 +19,7 @@ export default function Comments({ postId, items, meId, admin, isPostOwner, tr, 
         <div key={c.id} id={`c-${c.id}`} className="cmt">
           <span>{c.slug ? <Link href={`/${c.slug}`}><b>{c.name}</b></Link> : <b>{c.name}</b>} {c.slug && <span className="badge cu" style={{ fontSize: 10, padding: '0 6px' }}>{tr('Pro')}</span>} <span style={{ whiteSpace: 'pre-wrap' }}>{c.body}</span></span>
           <span className="mu2 xs"><Ago at={c.createdAt} lang={lang} />
-            {(c.userId === meId || isPostOwner) && <> · <ConfirmStep action={deleteComment} fields={{ id: String(c.id), path }} label={tr('Delete')} ask={tr('Delete this comment?')} yes={tr('Yes, delete')} className="linkbtn" /></>}
+            {(c.userId === meId || isPostOwner) && <> · <ConfirmStep act={deleteComment} fields={{ id: String(c.id), path }} label={tr('Delete')} ask={tr('Delete this comment?')} yes={tr('Yes, delete')} className="linkbtn" /></>}
             {c.userId !== meId && <> · <ReportLink what="comment" id={c.id} tr={tr} admin={admin} /></>}
           </span>
         </div>

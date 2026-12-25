@@ -4452,5 +4452,12 @@ const RU: Record<string, string> = {
 "We looked again. Your question to neighbors stays removed.": "Мы посмотрели ещё раз. Ваш вопрос соседям не возвращаем.",
 "We looked again. Your recommendation stays removed.": "Мы посмотрели ещё раз. Вашу рекомендацию не возвращаем.",
 "Read more": "Читать дальше",
+"Take back your recommendation of {name}?": "Отозвать рекомендацию мастера {name}?",
+"Your answers to neighbors about this pro go with it, the words too.": "Вместе с ней удалятся ваши ответы соседям об этом мастере, и слова в них тоже.",
+"You live in {city} now, so your former neighbors do not see this question any more. Still looking? Ask again.": "Теперь ваш город: {city}. Прежние соседи этот вопрос больше не видят. Всё ещё ищете? Спросите снова.",
+"Neighbors are off, so nobody sees this question now.": "«Соседи» выключены, поэтому сейчас этот вопрос никто не видит.",
+"Your city has changed since this page was opened. Check above who will read this now, then send it again.": "Пока страница была открыта, ваш город изменился. Проверьте выше, кто теперь прочитает вопрос, и отправьте ещё раз.",
+"This neighbor has just found someone, so the question is closed. Your answer was not sent.": "Сосед только что нашёл мастера, поэтому вопрос закрыт. Ваш ответ не отправлен.",
+"This neighbor has recommended the same pro under the same question since then. One is enough.": "С тех пор этот сосед снова посоветовал того же мастера под тем же вопросом. Одной рекомендации достаточно.",
 };
 export default RU;

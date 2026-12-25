@@ -28,6 +28,21 @@ $$;
 revoke all on function public.open_neighbor(uuid) from public, anon, authenticated;
 revoke all on function public.city_neighbors(uuid, uuid) from public, anon, authenticated;
 
+-- The list of neighbors to talk to, as before (0015), and one more than the two hundred the page shows: it says when there are more.
+create or replace function public.my_neighbors(lim int default 60)
+returns table (user_id uuid, name text, city text, street text, interests text[], about text)
+language sql stable security definer set search_path = public as $$
+  select b.user_id, public.public_name(b.user_id), b.city,
+    case when a.street is not null and lower(trim(a.street)) = lower(trim(b.street)) and lower(a.city) = lower(b.city) then b.street end,
+    b.interests, b.about
+  from public.neighbor_settings a join public.neighbor_settings b on b.user_id <> a.user_id
+  where a.user_id = auth.uid() and public.neighbors_match(a.user_id, b.user_id)
+  order by (lower(b.city) = lower(a.city)) desc, b.updated_at desc
+  limit least(coalesce(lim, 60), 201);
+$$;
+revoke all on function public.my_neighbors(int) from public, anon;
+grant execute on function public.my_neighbors(int) to authenticated;
+
 create table if not exists public.neighbor_asks (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles(id) on delete cascade,
@@ -60,6 +75,7 @@ create or replace function public.neighbor_ask_before() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   if not public.open_neighbor(new.user_id) then raise exception 'neighbors: turn it on first'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('nf_neighbor:' || new.user_id::text, 0)); -- two at one moment are counted one after the other
   if public.daily_count('neighbor_asks', 'user_id', new.user_id) >= 3 then raise exception 'neighbors limit: 3 questions per day'; end if;
   new.author_name := public.public_name(new.user_id);
   new.city := (select s.city from public.neighbor_settings s where s.user_id = new.user_id);
@@ -79,14 +95,16 @@ begin
   if not public.open_neighbor(new.user_id) then raise exception 'neighbors: turn it on first'; end if;
   if not exists (select 1 from public.pros p where p.id = new.pro_id and p.status = 'verified' and not coalesce(p.is_demo, false)) then raise exception 'neighbors: only a checked pro'; end if;
   perform public.refuse_blocked(new.user_id, new.pro_id);
+  perform pg_advisory_xact_lock(hashtextextended('nf_neighbor:' || new.user_id::text, 0)); -- two at one moment are counted one after the other
   if public.daily_count('neighbor_recs', 'user_id', new.user_id) >= 10 then raise exception 'neighbors limit: 10 recommendations per day'; end if;
   new.city := (select s.city from public.neighbor_settings s where s.user_id = new.user_id);
   if new.ask_id is null then
     new.note := ''; -- nobody would read the words
   else
-    select * into k from public.neighbor_asks where id = new.ask_id and hidden_at is null;
+    select * into k from public.neighbor_asks where id = new.ask_id and hidden_at is null for share; -- "I found someone" waits for this answer, or the answer for it
     if k.id is null or (k.user_id <> new.user_id and (lower(k.city) <> lower(new.city) or not public.city_neighbors(new.user_id, k.user_id))) then raise exception 'neighbors: no such question'; end if;
     if k.user_id = new.user_id then raise exception 'neighbors: your own question'; end if;
+    if k.found_at is not null then raise exception 'neighbors: found already'; end if;
     if (select count(*) from public.neighbor_recs r where r.ask_id = k.id and r.user_id = new.user_id and r.hidden_at is null) >= 3 then raise exception 'neighbors limit: 3 pros for one question'; end if;
     new.note := btrim(new.note);
   end if;
@@ -106,6 +124,7 @@ declare url text := '/pro/' || (select slug from public.pros where id = new.pro_
 begin
   perform public.notify_again(k.user_id, '/neighbors/' || k.id, format('%s recommends a pro to you.', new.author_name), '%s new recommendations from neighbors.')
     from public.neighbor_asks k where k.id = new.ask_id;
+  perform pg_advisory_xact_lock(hashtextextended('nf_note:' || new.pro_id::text || ':' || url, 0)); -- two neighbors at one moment: one note
   if not exists (select 1 from public.neighbor_recs r where r.user_id = new.user_id and r.pro_id = new.pro_id and r.id <> new.id)
      and not exists (select 1 from public.notifications n where n.user_id = new.pro_id and n.link = url and n.created_at > now() - interval '1 day') then
     perform public.notify(new.pro_id, format('A neighbor from %s recommends you.', new.city), url);
@@ -155,7 +174,7 @@ create or replace function public.neighbor_asks_here(p_id uuid default null, p_l
 returns table (id uuid, user_id uuid, name text, city text, trade text, body text, created_at timestamptz, found boolean, mine boolean, recs int, did boolean)
 language sql stable security definer set search_path = public as $$
   select k.id, k.user_id, k.author_name, k.city, k.trade, k.body, k.created_at, k.found_at is not null, k.user_id = auth.uid(),
-         (select count(*)::int from public.neighbor_recs r join public.pros p on p.id = r.pro_id and p.status = 'verified' where r.ask_id = k.id and r.hidden_at is null and not public.i_blocked(r.user_id)),
+         (select count(*)::int from public.neighbor_recs r join public.pros p on p.id = r.pro_id and p.status = 'verified' where r.ask_id = k.id and r.hidden_at is null and public.open_neighbor(r.user_id) and not public.i_blocked(r.user_id)),
          exists (select 1 from public.neighbor_recs r where r.ask_id = k.id and r.user_id = auth.uid() and r.hidden_at is null)
     from public.neighbor_asks k
    where auth.uid() is not null and k.hidden_at is null and (p_id is null or k.id = p_id)
@@ -168,17 +187,18 @@ $$;
 revoke all on function public.neighbor_asks_here(uuid, int) from public, anon;
 grant execute on function public.neighbor_asks_here(uuid, int) to authenticated;
 
--- Whom they recommend under a question I may read (or one answer by its number). The name stands there for the asker and for
--- whoever is that person's neighbor too: someone who opened themselves to one street only is "a neighbor" for the rest.
+-- Whom they recommend under a question I may read (or one answer by its number), while they are neighbors themselves: whoever
+-- turned neighbors off is not shown there any more. The name stands there for whoever is that person's neighbor now: someone
+-- who opened themselves to one street only is "a neighbor" for the rest, and so is someone who blocked me.
 create or replace function public.ask_recs(p_ask uuid, p_rec bigint default null)
 returns table (id bigint, ask_id uuid, pro_id uuid, user_id uuid, name text, note text, created_at timestamptz, mine boolean, had_job boolean)
 language sql stable security definer set search_path = public as $$
   select r.id, r.ask_id, r.pro_id, case when v.named then r.user_id end, case when v.named then r.author_name end, r.note, r.created_at, r.user_id = auth.uid(),
          exists (select 1 from public.bookings b where b.client_id = r.user_id and b.pro_id = r.pro_id and b.status = 'done')
     from public.neighbor_recs r join public.neighbor_asks k on k.id = r.ask_id join public.pros p on p.id = r.pro_id and p.status = 'verified'
-    cross join lateral (select r.user_id = auth.uid() or k.user_id = auth.uid() or public.is_admin() or public.city_neighbors(auth.uid(), r.user_id) as named) v
+    cross join lateral (select r.user_id = auth.uid() or public.is_admin() or public.city_neighbors(auth.uid(), r.user_id) as named) v
    where r.hidden_at is null and (p_ask is null or r.ask_id = p_ask) and (p_rec is null or r.id = p_rec) and (p_ask is not null or p_rec is not null)
-     and not public.i_blocked(r.user_id) and exists (select 1 from public.neighbor_asks_here(r.ask_id))
+     and (v.named or public.open_neighbor(r.user_id)) and not public.i_blocked(r.user_id) and exists (select 1 from public.neighbor_asks_here(r.ask_id))
    order by r.created_at, r.id;
 $$;
 revoke all on function public.ask_recs(uuid, bigint) from public, anon;
@@ -225,14 +245,15 @@ $$;
 revoke all on function public.my_waiting() from public, anon;
 grant execute on function public.my_waiting() to authenticated;
 
--- One such note at a time: nothing when nothing new came since the last one; the one still unread gets the new number.
+-- One such note at a time: nothing when nothing new came since the last one (a question that was being saved while the last
+-- one was sent is new); the one still unread gets the new number.
 create or replace function public.note_waiting(uid uuid, url text, say text, newest timestamptz) returns int
 language plpgsql security definer set search_path = public as $$
 declare n public.notifications;
 begin
   select * into n from public.notifications t where t.user_id = uid and t.link = url and public.note_kind(t.link, t.body) = public.note_kind(url, say)
-   order by t.created_at desc, t.id desc limit 1;
-  if n.created_at >= newest then return 0; end if;
+   order by t.created_at desc, t.id desc limit 1 for update;
+  if n.created_at - interval '5 seconds' >= newest then return 0; end if;
   if n.id is not null and n.read_at is null then update public.notifications set body = say, created_at = now() where id = n.id;
   else perform public.notify(uid, say, url); end if;
   return 1;
@@ -254,9 +275,10 @@ begin
   for w in select s.user_id as id, s.city from public.neighbor_settings s where s.open and public.open_neighbor(s.user_id)
              and exists (select 1 from public.neighbor_asks k where lower(k.city) = lower(s.city) and k.hidden_at is null and k.found_at is null and k.created_at > now() - interval '14 days')
              and not public.note_off(s.user_id, '/neighbors', '1 neighbor asks whom you recommend.') order by s.user_id loop
-    select count(distinct k.user_id), max(k.created_at) into n, newest from public.neighbor_asks k
-     where lower(k.city) = lower(w.city) and k.hidden_at is null and k.found_at is null and k.created_at > now() - interval '14 days' and k.user_id <> w.id
-       and public.city_neighbors(w.id, k.user_id) and not exists (select 1 from public.neighbor_recs r where r.ask_id = k.id and r.user_id = w.id);
+    select count(*), max(a.newest) into n, newest from (select k.user_id, max(k.created_at) as newest from public.neighbor_asks k
+      where lower(k.city) = lower(w.city) and k.hidden_at is null and k.found_at is null and k.created_at > now() - interval '14 days' and k.user_id <> w.id
+        and not exists (select 1 from public.neighbor_recs r where r.ask_id = k.id and r.user_id = w.id) group by k.user_id) a
+     where public.city_neighbors(w.id, a.user_id);
     if n > 0 then sent := sent + public.note_waiting(w.id, '/neighbors', case when n = 1 then '1 neighbor asks whom you recommend.' else n || ' neighbors ask whom you recommend.' end, newest); end if;
   end loop;
   return sent;
@@ -368,7 +390,7 @@ begin
     if x.what = 'answer' and exists (select 1 from public.answers a join public.answers b on b.question_id = a.question_id and b.pro_id = a.pro_id and b.hidden_at is null
       where a.id = x.thing_id::bigint and b.id <> a.id) then raise exception 'thing: another answer'; end if;
     if x.what = 'rec' and exists (select 1 from public.neighbor_recs a join public.neighbor_recs b on b.ask_id = a.ask_id and b.pro_id = a.pro_id and b.user_id = a.user_id and b.hidden_at is null
-      where a.id = x.thing_id::bigint and b.id <> a.id) then raise exception 'thing: another answer'; end if;
+      where a.id = x.thing_id::bigint and b.id <> a.id) then raise exception 'thing: recommended again'; end if;
     perform public.hide_thing(x.what, x.thing_id, false);
     if x.was_best then update public.questions set best_answer_id = x.thing_id::bigint where best_answer_id is null and id = (select question_id from public.answers where id = x.thing_id::bigint); end if;
   end if;

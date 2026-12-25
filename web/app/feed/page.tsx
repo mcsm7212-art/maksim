@@ -21,7 +21,7 @@ export default async function Feed({ searchParams }: { searchParams: Promise<{ t
   const tr = await getT(); const lang = await getLang(); const me = await getMe();
   const sp = await searchParams; const n = howMany(sp.n);
   const tab = sp.tab === 'following' && me ? 'following' : 'discover';
-  const tag = sp.tag && Object.hasOwn(POST_TAGS, sp.tag) ? (sp.tag as PostTag) : null;
+  const tag = tab !== 'following' && sp.tag && Object.hasOwn(POST_TAGS, sp.tag) ? (sp.tag as PostTag) : null; // My pros: everything they and their clients posted
   // Client projects (confirmed by the pro) appear among the posts, newest first; with a tag filter only posts are shown.
   const savedIds = tab === 'following' ? [...(await mySaves()).entries()].filter(([, v]) => v === 'saved').map(([k]) => k) : undefined;
   const [posts, projects] = await Promise.all([feed(tab, n + 1, tag), tag ? [] : listProjects({ proIds: savedIds, limit: n + 1 })]);
@@ -47,7 +47,7 @@ export default async function Feed({ searchParams }: { searchParams: Promise<{ t
           : tag ? <>{tr('No posts of this kind yet.')} <Link href="/feed">{tr('All')}</Link></>
           : <>{tr('No posts yet. Pros will share their work here.')} {me?.pro ? <Link href="/feed?new=1">{tr('Share your work')}</Link> : <Link href="/search">{tr('Find a pro')}</Link>}</>}</div>}
       </div>
-      <MoreLink href={moreHref('/feed', { tab: following ? 'following' : null, tag: following ? null : tag }, n)} more={more} n={list.length} />
+      <MoreLink href={moreHref('/feed', { tab: following ? 'following' : null, tag }, n)} more={more} n={list.length} />
       <RulesLine tr={tr} />
     </div></section>
   );

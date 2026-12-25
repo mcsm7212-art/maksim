@@ -4138,7 +4138,7 @@ const ES: Record<string, string> = {
 "Take the invite back": "Retirar la invitación",
 "Take the invite back?": "¿Retirar la invitación?",
 "{name} can no longer answer it and gets no notification.": "{name} ya no podrá responder y no recibirá ningún aviso.",
-"Yes, take it back": "Sí, retirarla",
+"Yes, take it back": "Sí, retirar",
 "Call off the job": "Cancelar el trabajo",
 "Call off the job with {name}?": "¿Cancelar el trabajo con {name}?",
 "Yes, call it off": "Sí, cancelar",
@@ -4452,5 +4452,12 @@ const ES: Record<string, string> = {
 "We looked again. Your question to neighbors stays removed.": "Lo revisamos otra vez. Su pregunta a los vecinos sigue quitada.",
 "We looked again. Your recommendation stays removed.": "Lo revisamos otra vez. Su recomendación sigue quitada.",
 "Read more": "Leer más",
+"Take back your recommendation of {name}?": "¿Retirar su recomendación de {name}?",
+"Your answers to neighbors about this pro go with it, the words too.": "También se borran sus respuestas a los vecinos sobre este profesional, con sus palabras.",
+"You live in {city} now, so your former neighbors do not see this question any more. Still looking? Ask again.": "Ahora usted vive en {city}, así que sus antiguos vecinos ya no ven esta pregunta. ¿Sigue buscando? Pregunte de nuevo.",
+"Neighbors are off, so nobody sees this question now.": "Vecinos está desactivado, así que ahora nadie ve esta pregunta.",
+"Your city has changed since this page was opened. Check above who will read this now, then send it again.": "Su ciudad cambió desde que abrió esta página. Vea arriba quién leerá esto ahora y envíelo de nuevo.",
+"This neighbor has just found someone, so the question is closed. Your answer was not sent.": "Este vecino acaba de encontrar a alguien, así que la pregunta está cerrada. Su respuesta no se envió.",
+"This neighbor has recommended the same pro under the same question since then. One is enough.": "Desde entonces este vecino volvió a recomendar al mismo profesional en la misma pregunta. Con una basta.",
 };
 export default ES;

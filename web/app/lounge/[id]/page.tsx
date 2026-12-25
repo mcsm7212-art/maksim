@@ -27,7 +27,7 @@ export default async function LoungeRecord({ params }: { params: Promise<{ id: s
   if (!me) redirect(`/login?next=${encodeURIComponent(`/lounge/${id}`)}`);
   const pro = me.pro?.status === 'verified', admin = me.role === 'admin';
   if (!pro && !admin) redirect('/lounge'); // it says there what the Lounge is and when it opens
-  const [p, may] = await Promise.all([loungeOne(id, me.id), pro ? mayInvite(me.id) : null, (await supabaseServer()).rpc('mark_notes_read', { p_link: `/lounge/${id}` })]);
+  const [p, may] = await Promise.all([loungeOne(id, me.id), pro ? mayInvite(me.id) : null, (await supabaseServer()).rpc('mark_notes_read', { p_link: `/lounge?id=${id}` })]); // the address the notes carry (0100)
   const top = <div className="eyebrow"><Link className="tap" href="/lounge">← {tr('Pro Lounge')}</Link></div>;
   if (!p) return (
     <section className="sec pad soc"><div className="in" style={{ maxWidth: 760 }}>{top}
@@ -46,7 +46,7 @@ export default async function LoungeRecord({ params }: { params: Promise<{ id: s
           <h2 className="h3">{p.replies.length ? nForm(p.replies.length, lang, FORMS.replies) : tr('No replies yet')}</h2>
           {p.replies.map((r, i) => (
             <div key={r.id} id={`r-${r.id}`} className="cmt"><span>{r.slug ? <Link className="tap" href={`/${r.slug}`}><b>{r.name}</b></Link> : <b>{r.name}</b>} <span className="user-text">{r.body}</span></span>
-              <span className="mu2 xs"><Ago at={r.createdAt} lang={lang} />{r.proId === me.id && <> · <ConfirmStep action={loungeDelete} fields={{ reply: String(r.id) }} label={tr('Delete')} ask={tr('Delete this reply?')} yes={tr('Yes, delete')} className="linkbtn" /></>}
+              <span className="mu2 xs"><Ago at={r.createdAt} lang={lang} />{r.proId === me.id && <> · <ConfirmStep act={loungeDelete} fields={{ reply: String(r.id) }} label={tr('Delete')} ask={tr('Delete this reply?')} yes={tr('Yes, delete')} className="linkbtn" /></>}
                 {/* my own request for a hand: whoever answered can be invited right here, with the day and the words filled in */}
                 {p.kind === 'help' && mine && may === 'yes' && r.proId !== me.id && r.slug && loungeOpen(p) && p.replies.findIndex((x) => x.proId === r.proId) === i && !noInvite.has(r.proId) && <> · <Link className="tap" href={`/friends/invite?to=${r.slug}&post=${p.id}`}>🗓 {tr('Invite to this job')}</Link></>}
                 {r.proId !== me.id && <> · <ReportLink what="reply" id={r.id} tr={tr} admin={admin} /></>}</span></div>

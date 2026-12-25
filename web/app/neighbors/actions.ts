@@ -5,12 +5,14 @@ import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
 import { openRefusal, openTextError } from '@/lib/open-text';
 import { safePath } from '@/lib/safe-path';
+import { SIGNED_OUT } from '@/lib/signed-out';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { blockedSay } from '@/lib/things';
 
 type S = { error?: string; ok?: string } | undefined;
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
+const NOT_SAVED = 'Could not save. Please try again.';
 const TRADES = ['plumbing', 'electrical', 'handyman', 'construction'];
 async function who(next = '/neighbors') { const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(next)}`); return { me, sb: await supabaseServer() }; }
 
@@ -48,37 +50,44 @@ export async function messageNeighbor(f: FormData) {
 const refused = (e: { message: string; code?: string }): string => openRefusal(e.message) ?? blockedSay(e.message) ?? (e.code === '23505' ? 'You have already recommended this pro here.'
   : ([[/turn it on first/, 'Turn neighbors on first: it takes a minute, on the Neighbors page.'], [/3 questions per day/, 'You asked your neighbors 3 times today. Try again tomorrow.'],
     [/10 recommendations per day/, 'You recommended 10 pros today. Try again tomorrow.'], [/3 pros for one question/, 'You recommended 3 pros here already, the most for one question.'],
-    [/only a checked pro/, 'Only a pro checked by NovaFides can be recommended.'], [/no such question/, 'This question is not open to you any more.'], [/your own question/, 'This is your own question: your neighbors answer it.']] as [RegExp, string][])
+    [/only a checked pro/, 'Only a pro checked by NovaFides can be recommended.'], [/no such question/, 'This question is not open to you any more.'], [/your own question/, 'This is your own question: your neighbors answer it.'],
+    [/found already/, 'This neighbor has just found someone, so the question is closed. Your answer was not sent.']] as [RegExp, string][])
     .find(([r]) => r.test(e.message))?.[1] ?? 'Could not send. Please try again.');
 
 /** "Who would you recommend?": the neighbors of my city read it (whom each of them opened themselves to is their choice). */
 export async function askNeighbors(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
-  const { me, sb } = await who();
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT }; const sb = await supabaseServer();
   const body = String(f.get('body') ?? '').trim().slice(0, 300), trade = String(f.get('trade') ?? '');
   if (body.length < 5) return { error: 'Write in a few words what the pro is for.' };
   const bad = openTextError(body); if (bad) return { error: bad };
+  // The form says who will read the question: the city was changed in another tab since, so it is shown again first.
+  const { data: mine } = await sb.from('neighbor_settings').select('city').eq('user_id', me.id).maybeSingle();
+  if (mine?.city && f.get('city') && mine.city !== f.get('city')) { revalidatePath('/neighbors'); return { error: 'Your city has changed since this page was opened. Check above who will read this now, then send it again.' }; }
   const { data, error } = await sb.from('neighbor_asks').insert({ user_id: me.id, trade: TRADES.includes(trade) ? trade : null, body }).select('id').single();
   if (error) return { error: refused(error) };
   revalidatePath('/neighbors'); redirect(`/neighbors/${data.id}`);
 }
-export async function askFound(f: FormData) {
-  if (!isLive()) return;
-  const { sb } = await who(); const id = String(f.get('id') ?? '');
-  await sb.rpc('ask_found', { p_ask: id, yes: f.get('found') === '1' });
+export async function askFound(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const id = String(f.get('id') ?? ''); const { sb } = await who(`/neighbors/${id}`);
+  const { error } = await sb.rpc('ask_found', { p_ask: id, yes: f.get('found') === '1' });
+  if (error) return { error: NOT_SAVED };
   revalidatePath('/neighbors', 'layout');
+  return { ok: 'ok' };
 }
-export async function deleteAsk(f: FormData) {
-  if (!isLive()) return;
-  const { me, sb } = await who();
-  await sb.from('neighbor_asks').delete().eq('id', String(f.get('id') ?? '')).eq('user_id', me.id);
+export async function deleteAsk(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const id = String(f.get('id') ?? ''); const { me, sb } = await who(`/neighbors/${id}`);
+  const { error } = await sb.from('neighbor_asks').delete().eq('id', id).eq('user_id', me.id);
+  if (error) return { error: NOT_SAVED };
   revalidatePath('/neighbors', 'layout'); redirect('/neighbors');
 }
 
 /** A pro for a neighbor who asked, with a few words. */
 export async function recommendTo(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
-  const ask = String(f.get('ask') ?? ''), page = `/neighbors/${ask}`; const { me, sb } = await who(page);
+  const ask = String(f.get('ask') ?? ''); const me = await getMe(); if (!me) return { error: SIGNED_OUT }; const sb = await supabaseServer();
   const note = String(f.get('note') ?? '').trim().slice(0, 300); const bad = openTextError(note); if (bad) return { error: bad };
   const { data: pro } = await sb.from('pros').select('id, slug').eq('slug', String(f.get('pro') ?? '')).maybeSingle();
   if (!pro) return { error: 'Choose a pro.' };
@@ -97,10 +106,12 @@ export async function recommendHere(_p: S, f: FormData): Promise<S> {
   return { ok: 'ok' };
 }
 /** Taken back: one answer (`rec`), or this pro everywhere (`pro`), so the number on their page goes down too. */
-export async function takeBack(f: FormData) {
-  if (!isLive()) return;
+export async function takeBack(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
   const back = safePath(String(f.get('back') ?? ''), '/neighbors'); const { me, sb } = await who(back);
-  const rec = String(f.get('rec') ?? ''), pro = String(f.get('pro') ?? ''); if (!rec && !pro) return;
-  await (rec ? sb.from('neighbor_recs').delete().eq('user_id', me.id).eq('id', rec) : sb.from('neighbor_recs').delete().eq('user_id', me.id).eq('pro_id', pro));
+  const rec = String(f.get('rec') ?? ''), pro = String(f.get('pro') ?? ''); if (!rec && !pro) return { error: NOT_SAVED };
+  const { error } = await (rec ? sb.from('neighbor_recs').delete().eq('user_id', me.id).eq('id', rec) : sb.from('neighbor_recs').delete().eq('user_id', me.id).eq('pro_id', pro));
+  if (error) return { error: NOT_SAVED };
   revalidatePath(back.split(/[?#]/)[0]); revalidatePath('/neighbors', 'layout');
+  return { ok: 'ok' };
 }

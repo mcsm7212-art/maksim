@@ -188,7 +188,7 @@ export async function closeChatReport(f: FormData) {
 
 type S = { error?: string; ok?: string } | undefined;
 const thingError = (m: string) => m.includes('pick a reason') ? 'Pick a reason.' : m.includes('say why') ? 'Write in a few words why.' : m.includes('removed already') ? 'It is removed already.'
-  : m.includes('another answer') ? 'This pro has written another answer to the same question since then. One question takes one answer from a pro.' : m.includes('not found') ? 'It is not on the site any more.' : 'The decision was not saved, and nothing was changed. Please try again.';
+  : m.includes('another answer') ? 'This pro has written another answer to the same question since then. One question takes one answer from a pro.' : m.includes('recommended again') ? 'This neighbor has recommended the same pro under the same question since then. One is enough.' : m.includes('not found') ? 'It is not on the site any more.' : 'The decision was not saved, and nothing was changed. Please try again.';
 /** The pages that show records people write. */
 const refreshOpen = () => { for (const x of ['/admin', '/feed', '/questions', '/lounge', '/neighbors']) revalidatePath(x, x === '/admin' ? undefined : 'layout'); };
 

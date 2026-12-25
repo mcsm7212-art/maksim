@@ -36,7 +36,7 @@ export default function LoungeCard({ p, me, tr, lang, closed, full, children }: 
         {p.slug && !mine && (closed ? <NoMessages tr={tr} /> : <form action={startChat} data-nav><input type="hidden" name="pro" value={p.slug} /><button className="btn ghost sm" aria-label={`${tr('Message')}: ${p.name}`}>{full ? tr('Message {name}', { name: p.name.split(' ')[0] }) : tr('Message')}</button></form>)}
         {mine && (p.kind === 'help' || p.kind === 'handoff') && <form action={loungeFound}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="found" value={p.foundAt ? '0' : '1'} />
           <button className="btn ghost sm">{p.foundAt ? tr('Still looking') : `✓ ${tr(p.kind === 'handoff' ? 'Already passed' : 'Already found')}`}</button></form>}
-        {mine && full && <ConfirmStep action={loungeDelete} fields={{ id: p.id }} label={tr('Delete')} ask={tr('Delete this post?')} note={tr('The replies go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
+        {mine && full && <ConfirmStep act={loungeDelete} fields={{ id: p.id }} label={tr('Delete')} ask={tr('Delete this post?')} note={tr('The replies go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
       </div>
       {children}
     </article>

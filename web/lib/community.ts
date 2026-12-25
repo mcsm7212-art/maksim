@@ -1,6 +1,7 @@
 import 'server-only';
 import { getMe } from './auth';
 import { briefPros, type BriefPro } from './data';
+import { MOST } from './more';
 import { ourPhotos } from './photos';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
@@ -74,8 +75,9 @@ export async function loungeFeed(kind?: string | null, meId?: string | null, lim
       base().eq('kind', kind).or(`found_at.not.is.null,need_on.lt.${today}`)]);
     return [...(open.data ?? []), ...(old.data ?? [])].slice(0, limit).map(loungeRow(meId));
   }
-  // ideas: the most wanted first, among the newest two hundred (the votes are counted when a post is read)
-  if (kind === 'idea') return ((await sb.from('lounge_posts').select(LOUNGE).eq('kind', kind).order('created_at', { ascending: false }).limit(200)).data ?? []).map(loungeRow(meId))
+  // ideas: the most wanted first, among the newest two hundred (the votes are counted when a post is read); one more tells
+  // the page that there are older ones
+  if (kind === 'idea') return ((await sb.from('lounge_posts').select(LOUNGE).eq('kind', kind).order('created_at', { ascending: false }).limit(MOST + 1)).data ?? []).map(loungeRow(meId))
     .sort((a, b) => b.votes - a.votes || b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
   return ((await (kind === 'talk' ? base().eq('kind', kind) : base())).data ?? []).map(loungeRow(meId));
 }

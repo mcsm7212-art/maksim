@@ -42,7 +42,7 @@ export default async function Question({ params }: { params: Promise<{ id: strin
       <div className="mu xs">{q.name} · {q.trade ? tr(TRADES[q.trade as Trade].name) + ' · ' : ''}{q.city ? q.city + ' · ' : ''}<Ago at={q.createdAt} lang={lang} />{!mineQ && <> · <ReportLink what="question" id={q.id} tr={tr} admin={admin} /></>}</div>
       {q.body && <p style={{ whiteSpace: 'pre-wrap' }}>{q.body}</p>}
       {q.photos.length > 0 && <div className="q-photos"><PhotoGrid photos={q.photos} tr={tr} /></div>}
-      {mineQ && <ConfirmStep action={deleteQuestion} fields={{ id: q.id }} label={tr('Delete question')} ask={tr('Delete this question?')} note={tr('The answers go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
+      {mineQ && <ConfirmStep act={deleteQuestion} fields={{ id: q.id }} label={tr('Delete question')} ask={tr('Delete this question?')} note={tr('The answers go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
 
       <h2 className="h3" style={{ marginTop: 26 }}>{nForm(answers.length, lang, FORMS.answers)}</h2>
       <div className="list">
@@ -67,7 +67,7 @@ export default async function Question({ params }: { params: Promise<{ id: strin
                   <Link className="btn ghost sm" href={`/book?pro=${a.pro.slug}`}>{tr('Book {name}', { name: a.name.split(' ')[0] })}</Link>
                   {closed.has(a.proId) ? <NoMessages tr={tr} /> : <form action={startChat} data-nav><input type="hidden" name="pro" value={a.pro.slug} /><button className="btn ghost sm">{tr('Message')}</button></form>}
                 </>}
-                {me?.id === a.proId && <ConfirmStep action={deleteAnswer} fields={{ question: q.id, id: String(a.id) }} label={tr('Delete')} ask={tr('Delete this answer?')} note={tr('Its votes go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
+                {me?.id === a.proId && <ConfirmStep act={deleteAnswer} fields={{ question: q.id, id: String(a.id) }} label={tr('Delete')} ask={tr('Delete this answer?')} note={tr('Its votes go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
               </div>
             </div>
           </article>

@@ -40,7 +40,7 @@ export default async function PostCard({ p, tr, lang, mine, meId = null, admin, 
         {!mine && p.audience !== 'friends' && path !== '/friends' && <Link className="btn sm same" href={`/book?pro=${p.pro.slug}&estimate=1&ref=post:${p.id}`}>🙋 {tr('I have the same')}</Link>}
         {mine && asked > 0 && <span className="badge cu">🙋 {nForm(asked, lang, FORMS.workAsks)}</span>}
         {mine && tools && p.audience !== 'friends' && <form action={togglePin}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="on" value={p.pinned ? '0' : '1'} /><button className="btn ghost sm">📌 {tr(p.pinned ? 'Unpin' : 'Pin to my page')}</button></form>}
-        {mine && tools && <ConfirmStep action={deletePost} fields={{ id: p.id, path }} label={tr('Delete')} ask={tr('Delete this post?')} note={tr('Its photos, comments and likes go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
+        {mine && tools && <ConfirmStep act={deletePost} fields={{ id: p.id, path }} label={tr('Delete')} ask={tr('Delete this post?')} note={tr('Its photos, comments and likes go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
       </footer>
       {full && <Comments postId={p.id} items={p.comments} meId={meId} admin={admin} isPostOwner={Boolean(mine)} tr={tr} lang={lang} path={path} />}
     </article>

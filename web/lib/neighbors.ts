@@ -52,16 +52,17 @@ export const myNeighborhood = cache(async (uid: string | null | undefined, selle
   return { on: Boolean(!seller && data?.open && (data.city ?? '').trim()), city: data?.city ?? null, row: data ?? null };
 });
 
-/** Whom I recommend (each pro once, however many questions I answered with them), the newest first. */
-export async function myRecommended(uid: string): Promise<{ pro: BriefPro; at: string; notes: string[] }[]> {
+/** Whom I recommend (each pro once, however many questions I answered with them: `answers`), the newest first. */
+export async function myRecommended(uid: string): Promise<{ pro: BriefPro; at: string; notes: string[]; answers: number }[]> {
   if (!isLive()) return [];
-  const { data } = await (await supabaseServer()).from('neighbor_recs').select('pro_id, note, created_at').eq('user_id', uid).is('hidden_at', null).order('created_at', { ascending: false }).limit(500);
-  const by = new Map<string, { at: string; notes: string[] }>();
-  for (const r of (data ?? []) as any[]) { const x = by.get(r.pro_id); if (!x) by.set(r.pro_id, { at: r.created_at, notes: r.note ? [r.note] : [] }); else if (r.note) x.notes.push(r.note); }
+  const { data } = await (await supabaseServer()).from('neighbor_recs').select('pro_id, ask_id, note, created_at').eq('user_id', uid).is('hidden_at', null).order('created_at', { ascending: false }).limit(500);
+  const by = new Map<string, { at: string; notes: string[]; answers: number }>();
+  for (const r of (data ?? []) as any[]) { const x = by.get(r.pro_id) ?? { at: r.created_at as string, notes: [] as string[], answers: 0 }; by.set(r.pro_id, x); if (r.note) x.notes.push(r.note); if (r.ask_id) x.answers++; }
   const pros = await briefPros([...by.keys()]);
   return [...by].flatMap(([id, x]) => { const pro = pros.get(id); return pro ? [{ pro, ...x }] : []; });
 }
-/** Do I recommend this pro? */
-export async function iRecommend(uid: string, proId: string): Promise<boolean> {
-  return isLive() && ((await (await supabaseServer()).from('neighbor_recs').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('pro_id', proId).is('hidden_at', null)).count ?? 0) > 0;
+/** Do I recommend this pro: null when not, else how many neighbors' questions I answered with them. */
+export async function iRecommend(uid: string, proId: string): Promise<number | null> {
+  const rows = isLive() ? (await (await supabaseServer()).from('neighbor_recs').select('ask_id').eq('user_id', uid).eq('pro_id', proId).is('hidden_at', null)).data ?? [] : [];
+  return rows.length ? rows.filter((r) => r.ask_id).length : null;
 }

@@ -48,9 +48,10 @@ export default async function Ask({ params }: { params: Promise<{ id: string }> 
       <h1 className="pt rec-h">{k.body}</h1>
       <p className="mu xs">{k.mine ? tr('Your question') : k.name} · {k.trade ? `${tr(TRADES[k.trade as Trade].name)} · ` : ''}{k.city} · <Ago at={k.createdAt} lang={lang} />{!k.mine && <> · <ReportLink what="ask" id={k.id} tr={tr} admin={admin} /></>}</p>
       {k.found && <p className="okmsg">✓ {k.mine ? tr('You found someone. We do not remind your neighbors of this question any more.') : tr('{name} has found someone already.', { name: k.name })}</p>}
+      {k.mine && !k.found && (!hood.on || hood.city?.toLowerCase() !== k.city.toLowerCase()) && <p className="note">{hood.on ? tr('You live in {city} now, so your former neighbors do not see this question any more. Still looking? Ask again.', { city: hood.city! }) : tr('Neighbors are off, so nobody sees this question now.')} <Link className="tap" href={hood.on ? '/neighbors?ask=1' : '/neighbors'}>{tr(hood.on ? 'Ask your neighbors' : 'Turn neighbors on')} →</Link></p>}
       {k.mine && <div className="chips">
-        <form action={askFound}><input type="hidden" name="id" value={k.id} /><input type="hidden" name="found" value={k.found ? '0' : '1'} /><button className={k.found ? 'btn ghost sm' : 'btn sm'}>{k.found ? tr('I am still looking') : `✓ ${tr('I found someone')}`}</button></form>
-        <ConfirmStep action={deleteAsk} fields={{ id: k.id }} label={tr('Delete')} ask={tr('Delete this question?')} note={tr('The answers go with it. The pros your neighbors named stay recommended, without the words.')} yes={tr('Yes, delete')} className="btn ghost sm" />
+        <ActionForm action={askFound}><input type="hidden" name="id" value={k.id} /><input type="hidden" name="found" value={k.found ? '0' : '1'} /><button className={k.found ? 'btn ghost sm' : 'btn sm'}>{k.found ? tr('I am still looking') : `✓ ${tr('I found someone')}`}</button></ActionForm>
+        <ConfirmStep act={deleteAsk} fields={{ id: k.id }} label={tr('Delete')} ask={tr('Delete this question?')} note={tr('The answers go with it. The pros your neighbors named stay recommended, without the words.')} yes={tr('Yes, delete')} className="btn ghost sm" />
       </div>}
 
       <h2 className="h3" style={{ marginTop: 22 }}>{nForm(all.length, lang, FORMS.nbRecs)}</h2>
@@ -64,7 +65,7 @@ export default async function Ask({ params }: { params: Promise<{ id: string }> 
                 <div key={r.id} id={`r-${r.id}`} className="rec-line">
                   <span className="xs mu">👍 <b>{r.mine ? tr('You') : r.name ?? tr('A neighbor')}</b>{r.hadJob && <> · ✓ {tr('had a finished job here')}</>} · <Ago at={r.createdAt} lang={lang} />{!r.mine && <> · <ReportLink what="rec" id={r.id} tr={tr} admin={admin} /></>}</span>
                   {r.note && <p className="user-text">{r.note}</p>}
-                  {r.mine && <form action={takeBack}><input type="hidden" name="rec" value={r.id} /><input type="hidden" name="back" value={page} /><button className="linkbtn xs mu tap" aria-label={`${tr('Take back')}: ${pro.name}`}>{tr('Take back')}</button></form>}
+                  {r.mine && <ActionForm action={takeBack}><input type="hidden" name="rec" value={r.id} /><input type="hidden" name="back" value={page} /><button className="linkbtn xs mu tap" aria-label={`${tr('Take back')}: ${pro.name}`}>{tr('Take back')}</button></ActionForm>}
                 </div>))}
               {!me.pro && <div className="chips" style={{ marginTop: 10 }}>
                 <Link className="btn ghost sm" href={`/book?pro=${pro.slug}`}>{tr('Book {name}', { name: pro.name.split(' ')[0] })}</Link>

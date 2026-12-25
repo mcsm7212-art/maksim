@@ -76,7 +76,7 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
       {hood.on && <>
         <Fold label={tr('Ask your neighbors')} id="ask" open={!asks.length || sp.ask === '1'}>
           <ActionForm action={askNeighbors} className="card formcard">
-            <b>{tr('Whom do you recommend?')}</b>
+            <b>{tr('Whom do you recommend?')}</b><input type="hidden" name="city" value={city} />
             <textarea className="inp" name="body" required minLength={5} maxLength={300} style={{ minHeight: 74 }} placeholder={tr('What the pro is for, e.g. “A plumber to replace the water heater in a 1950s house.”')} aria-label={tr('What the pro is for')} />
             <OpenText />
             <select className="inp" name="trade" defaultValue="" style={{ width: 'auto', alignSelf: 'flex-start' }} aria-label={tr('Trade')}>
@@ -131,7 +131,8 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
             <div style={{ minWidth: 0 }}>
               <span className="ans-who"><Link className="tap" href={`/${r.pro.slug}`}><b>{r.pro.name}</b></Link><ProFacts p={r.pro} tr={tr} lang={lang} after={<Ago at={r.at} lang={lang} />} /></span>
               {r.notes.map((x, i) => <p key={i} className="sm user-text">“{x}”</p>)}
-              <form action={takeBack}><input type="hidden" name="pro" value={r.pro.id} /><input type="hidden" name="back" value="/neighbors" /><button className="btn ghost sm" aria-label={`${tr('Take back')}: ${r.pro.name}`}>{tr('Take back')}</button></form>
+              {r.answers > 0 ? <ConfirmStep act={takeBack} fields={{ pro: r.pro.id, back: '/neighbors' }} label={tr('Take back')} who={r.pro.name} ask={tr('Take back your recommendation of {name}?', { name: r.pro.name })} note={tr('Your answers to neighbors about this pro go with it, the words too.')} yes={tr('Yes, take it back')} className="btn ghost sm" />
+                : <ActionForm action={takeBack}><input type="hidden" name="pro" value={r.pro.id} /><input type="hidden" name="back" value="/neighbors" /><button className="btn ghost sm" aria-label={`${tr('Take back')}: ${r.pro.name}`}>{tr('Take back')}</button></ActionForm>}
             </div>
           </article>))}</div>
       </Fold>}

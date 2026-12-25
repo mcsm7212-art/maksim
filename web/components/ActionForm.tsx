@@ -1,5 +1,6 @@
 'use client';
 import { useActionState, useEffect, useRef } from 'react';
+import FormError from './FormError';
 import { useT } from './I18n';
 import { sendKeeping } from '@/lib/keep-form';
 
@@ -19,7 +20,7 @@ export default function ActionForm({ action, children, className, style, okText,
   return (
     <form ref={ref} action={run} onSubmit={(e) => sendKeeping(e, run)} data-flush className={className} style={style} aria-busy={pending}>
       <fieldset disabled={pending} style={{ border: 0, padding: 0, margin: 0, display: 'contents' }}>{children}</fieldset>
-      {state?.error && <span className="err xs" role="alert">{t(state.error)}</span>}
+      <FormError error={state?.error} />
       {okText && state?.ok && state.ok !== 'ok' && <span className="okmsg xs" role="status">{t(state.ok)}</span>}
     </form>
   );

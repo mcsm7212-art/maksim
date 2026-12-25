@@ -16,6 +16,8 @@ function watch(p){p.on('pageerror',e=>errs.push((p.__who||'page')+' '+p.url()+' 
    if(/ERR_TUNNEL_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED/.test(m.text())&&/^https:\/\/tile\.openstreetmap\.org\//.test(u))return;
    errs.push((p.__who||'page')+' '+p.url()+' console '+m.text().slice(0,200)+(u?' ('+u.slice(0,120)+')':'')+' [after: '+lastStep+']')});}
 let lastStep='start';const step=s=>{lastStep=s.slice(0,60);console.log('✓',s)};
+// A form folded into its button is open by itself while the list under it is empty: the button is pressed only when it is closed
+const unfold=async(p,sel)=>{const d=p.locator(sel);await d.waitFor();if(!(await d.evaluate((e)=>e.open)))await d.locator('summary').first().click();};
 const IMG=n=>(process.env.IMG_DIR||__dirname)+'/'+n+'.jpg';
 // The owner's rule for prices: a number beside a pro or a company is the one they set themselves. The usual price of a job in
 // the area stands only on the pages about services; anywhere else a client would read it as this pro's offer. The words of a
@@ -244,7 +246,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  step('client saved Max (♥ My pro in search) and hid Tom: the line of his company, where he is the only technician, left the list; a pro without prices says "Price on request" on his page');
  await c.goto(B+'/my-pros');const mp=await c.textContent('main');if(!mp.includes('Max Solo')||!mp.includes('Book again')||!mp.includes('Tom Tech'))throw new Error('my pros page wrong');await c.screenshot({path:D+'e_mypros.png',fullPage:true});
  step('My pros: saved Max with "Book again", Tom under Hidden');
- await s.goto(B+'/feed');await s.click('#new>summary');await s.fill('textarea[name=body]','Swapped an old faucet for a new pull-down in Redwood City.');await s.setInputFiles('.drop input >> nth=0',IMG('w1'));await s.waitForSelector('input[name=work_url]',{state:'attached'});
+ await s.goto(B+'/feed');await unfold(s,'#new');await s.fill('textarea[name=body]','Swapped an old faucet for a new pull-down in Redwood City.');await s.setInputFiles('.drop input >> nth=0',IMG('w1'));await s.waitForSelector('input[name=work_url]',{state:'attached'});
  await s.click('button:has-text("Post")');await s.waitForSelector('text=Posted.');if(sql("select count(*) from posts")!=='1')throw new Error('post not stored');
  step('pro posted new work with a photo');
  await c.goto(B+'/feed?tab=following');await c.waitForSelector('text=pull-down in Redwood City');await c.click('.post button[aria-label=Like]');await c.waitForSelector('.post button[aria-pressed=true]');
@@ -258,7 +260,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await c.goto(B+'/feed');if(await c.locator('.cmt-form').count())throw new Error('a comment box stands in the list');await c.click('.post a[href$="#comments"]');await c.waitForURL(/feed\/[0-9a-f-]{36}/);await c.fill('.post .cmt-form input[name=body]','Nice clean job!');await c.click('.post .cmt-form button');await c.waitForSelector('.post .cmt >> text=Nice clean job!');
  if(sql("select count(*) from notifications where body like '%commented on your post.'")!=='1')throw new Error('pro not notified about comment');
  step('client commented on a post → pro notified');
- await c.goto(B+'/questions');await c.click('.askbox>summary');await c.fill('input[name=title]','Why does my faucet drip at night?');await c.fill('textarea[name=body]','Kitchen faucet, 10 years old.');await c.selectOption('select[name=trade]','plumbing');
+ await c.goto(B+'/questions');if(!(await c.locator('.askbox').evaluate((e)=>e.open)))throw new Error('nobody has asked anything yet, and the question form is closed');await c.fill('input[name=title]','Why does my faucet drip at night?');await c.fill('textarea[name=body]','Kitchen faucet, 10 years old.');await c.selectOption('select[name=trade]','plumbing');
  await c.click('.askbox button:has-text("Post the question")');await c.waitForURL(/questions\/[0-9a-f-]{36}/);const qurl=c.url();
  await t.goto(qurl);await t.fill('textarea[name=body]','Worn cartridge most likely. A new one is $20-40; replacing it takes about an hour.');await t.click('button:has-text("Post answer")');await t.waitForSelector('.ans >> text=Worn cartridge');
  await c.goto(qurl);await c.click('.ans button:has-text("Best answer")');await c.waitForSelector('.ans.best');
@@ -268,7 +270,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  if(!/Tom Tech[\s\S]*(CSLB #|company license|No contractor license)/.test(await c.textContent('.ans')))throw new Error('the answer card has no license line');
  await o.goto(B+'/questions?ask=1');await o.fill('input[name=title]','Faucet dripping at night');await o.waitForSelector('.similar a:has-text("Why does my faucet drip at night?")');
  step('client asked a question → Tom answered, client picked best, Max upvoted; the next person who types the same sees it with its answer');
- await s.goto(B+'/lounge');await s.click('#new>summary');await s.check('input[name=kind][value=handoff]');await s.fill('textarea[name=body]','Water heater swap in Belmont Friday, I am booked. Who can take it?');await s.click('button:has-text("Post")');await s.waitForSelector('.lpost >> text=Water heater swap');
+ await s.goto(B+'/lounge');await unfold(s,'#new');await s.check('input[name=kind][value=handoff]');await s.fill('textarea[name=body]','Water heater swap in Belmont Friday, I am booked. Who can take it?');await s.click('button:has-text("Post")');await s.waitForSelector('.lpost >> text=Water heater swap');
  await t.goto(B+'/lounge');await t.click('.lpost a[href$="#replies"]');await t.waitForURL(/lounge\/[0-9a-f-]{36}/);await t.fill('.lpost .cmt-form input[name=body]','I can take it.');await t.click('.lpost .cmt-form button');await t.waitForSelector('.lreplies >> text=I can take it.');
  await c.goto(B+'/lounge');if(!(await c.textContent('main')).includes('only for verified pros')&&!(await c.textContent('main')).includes('for verified pros'))throw new Error('client saw the lounge');
  await t.goto(B+'/lounge');await t.click('.lpost button:has-text("Message")');await t.waitForURL(/messages\/[0-9a-f-]{36}/);await t.fill('textarea[name=body]','Call me 650-555-0199');await t.click('form button:has-text("Send")');await t.waitForSelector('text=Call me 650-555-0199');
@@ -1221,7 +1223,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   sql("insert into messages (conversation_id,sender_id,body) values ('"+nConv+"','"+anId+"','see https://novafides.pro.example.com/x')");
   if(sql("select flagged::text from messages where conversation_id='"+nConv+"' order by id desc limit 1")!=='true')throw new Error('a look-alike link was not flagged');
   await c.goto(B+'/messages');for(const x of ['Neighbors','My pros'])if(!(await c.textContent('.social-strip')).includes(x))throw new Error('Messages lacks the '+x+' shortcut');
-  await s.goto(B+'/messages');for(const x of ['Friends','Pros I need','All pros'])if(!(await s.textContent('.social-strip')).includes(x))throw new Error('pro Messages lacks the '+x+' shortcut');
+  await s.goto(B+'/messages');for(const x of ['My pro friends','Pros I need','Pro Lounge'])if(!(await s.textContent('.social-strip')).includes(x))throw new Error('pro Messages lacks the '+x+' shortcut');
   step('pro network: Max keeps Tom in Pros I need from Tom\u2019s page and invites him to a visit: its day and its 1 PM come along; Tom sees the city, the hour and the pay, says yes and reads the street, and the job stands in both calendars; Anna sends Max to her neighbor as a link that opens here and is not flagged; Messages has the social shortcuts');}
  // "My pros" by link
  sql("insert into pro_saves (user_id,pro_id,status) select u.id,'"+maxId+"','saved' from auth.users u where u.email='client@test.local' on conflict (user_id,pro_id) do update set status='saved'");

@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useActionState, useState } from 'react';
 import { createPost } from '@/app/social/actions';
+import FormError from './FormError';
 import { useT } from './I18n';
 import OpenText from './OpenText';
 import PhotoPicker from './PhotoPicker';
@@ -29,7 +30,7 @@ export default function PostForm({ friends }: { friends?: boolean }) {
       <textarea className="inp" name="body" maxLength={1000} readOnly={pending} placeholder={t('What did you do today? E.g. “Replaced a 50-gal water heater in San Carlos, new expansion tank and shut-off.”')} style={{ minHeight: 70 }} aria-label={t('What did you do today?')} />
       <OpenText say="No client names, faces, house numbers or addresses. Up to 3 posts a day." />
       <PhotoPicker name="work_url" prefix="post" max={6} label={t('Add photos')} disabled={pending} closed={friends} />
-      {state?.error && <span className="err">{t(state.error)}</span>}
+      <FormError error={state?.error} className="err" />
       {state?.ok && <span className="okmsg">{t(state.ok)}</span>}
       <button className="btn" disabled={pending} style={{ alignSelf: 'flex-start' }}>{t('Post')}</button>
       <p className="mu xs" style={{ margin: 0 }}>{t('A question for the pros?')} <Link className="tap" href="/questions?ask=1">{t('Questions')}</Link> · {t('Need a hand on a job?')} <Link className="tap" href="/lounge?kind=help&new=1">{t('Pro Lounge')}</Link></p>

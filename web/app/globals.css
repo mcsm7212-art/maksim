@@ -2632,7 +2632,7 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 .rec-line:target{outline:2px solid var(--acc);outline-offset:6px;border-radius:8px}
 .pickpro{border:0;margin:0;padding:0;min-width:0;display:flex;flex-direction:column;gap:6px}.pickpro legend{padding:0;margin-bottom:2px}
 .check{display:flex;align-items:flex-start;gap:12px;min-height:44px;cursor:pointer}.check input{flex:none;width:22px;height:22px;margin:1px 0 0;accent-color:var(--acc)}.check>span{min-width:0}
-.nb-rec form{margin-top:12px}.nb-rec form:not(.chips){display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.nb-rec>form,.nb-rec>.chips{margin-top:12px}.nb-rec>form{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
 .lpost{padding:16px;display:flex;flex-direction:column;gap:10px}
 .fr-me-n{font-size:19px;line-height:1.25;overflow-wrap:anywhere}
 .fr-me-t{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.fr-stats span{white-space:nowrap}.fr-me>.fr-stats{margin:0 4px 0 auto}
