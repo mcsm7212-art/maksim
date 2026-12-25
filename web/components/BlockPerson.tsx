@@ -10,7 +10,7 @@ export const blockSay = (tr: T, pros?: boolean) => (pros ? `${tr(BLOCK_STOPS)} $
 
 /** "Block" with a question first; for a person who is blocked: what that means, and "Unblock". `pros`: both are pros.
  *  `go`: after the block the page `back` opens, for a place that is not there any more once its writer is blocked. */
-export default function BlockPerson({ id, name, blocked, back, pros, go, tr, className = 'linkbtn xs mu2 tap' }: { id: string; name: string; blocked: boolean; back: string; pros?: boolean; go?: boolean; tr: T; className?: string }) {
+export default function BlockPerson({ id, name, blocked, back, pros, go, tr, className = 'linkbtn xs mu2' }: { id: string; name: string; blocked: boolean; back: string; pros?: boolean; go?: boolean; tr: T; className?: string }) {
   if (!blocked) return <ConfirmStep action={blockPerson} fields={{ id, on: '1', back, ...(go ? { go: '1' } : {}) }} label={tr('Block {name}', { name })} ask={tr('Block {name}?', { name })} note={blockSay(tr, pros)} yes={tr('Yes, block')} className={className} />;
   return (
     <form action={blockPerson} className="note blocked-note">

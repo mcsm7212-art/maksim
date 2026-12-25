@@ -39,7 +39,7 @@ export default async function ProProjects({ searchParams }: { searchParams: Prom
           </ProjectCard>))}
         {!pending.length && <div className="card empty">{tr('Nothing to confirm.')}</div>}
       </div>
-      {waits.more && <MoreLink href={moreHref('/account/projects', params, w, 'w')} more n={pending.length} list="waiting" />}
+      <MoreLink href={moreHref('/account/projects', params, w, 'w')} more={waits.more} n={pending.length} list="waiting" />
       {done.length > 0 && <><h2 className="h3" style={{ marginTop: 24 }}>{tr('Confirmed')}</h2><div className="list" id="records">{done.map((p) => <ProjectCard key={p.id} p={p} tr={tr} lang={lang} />)}</div>
         <MoreLink href={moreHref('/account/projects', params, n)} more={yes.more} n={done.length} /></>}
     </div></section>

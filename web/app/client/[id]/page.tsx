@@ -49,7 +49,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
     const here = new Set([...projects, ...pending, ...declined].map((p) => p.id)); await notesSeen(sb, `/client/${id}`, notesShown(notes, new Set(all.filter((x) => !here.has(x)))));
   }
   const kept = { n: n > FIRST ? String(n) : null, w: w > FIRST ? String(w) : null, d: d > FIRST ? String(d) : null };
-  const More = ({ k, many, l, box }: { k: string; many: number; l: { list: unknown[]; more: boolean }; box: string }) => (l.more ? <MoreLink href={moreHref(`/client/${id}`, kept, many, k)} more n={l.list.length} list={box} /> : null);
+  const More = ({ k, many, l, box }: { k: string; many: number; l: { list: unknown[]; more: boolean }; box: string }) => <MoreLink href={moreHref(`/client/${id}`, kept, many, k)} more={l.more} n={l.list.length} list={box} />;
   return (
     <section className="sec pad soc"><div className="in" style={{ maxWidth: 720 }}>
       <div className="eyebrow">{tr('NovaFides member')}</div>

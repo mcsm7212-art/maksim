@@ -34,7 +34,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   const gone = asked.filter((_, i) => !now[i] || !open.some((p) => p.slug === now[i]));
   const svc = one(sp.svc) ? serviceById(one(sp.svc)) : undefined;
   const yes = (v: boolean, date?: string | null) => (v ? <span className="tchip">✓ {date ? monthLabel(date, lang) : ''}</span> : <span className="mu">{tr('No')}</span>);
-  // The job is one the pro offers and may take (a permit job or one over $1,000 needs a CSLB license, as in search).
+  // The job is one the pro offers and may take (a permit job or one of $1,000 or more needs a CSLB license, as in search).
   const does = (p: Pro) => !svc || p.services.some((x) => x.id === svc.id);
   // A smallest job of $1,000 or more without a license: every job needs one, so the pro takes none (as on the booking page).
   const big = (p: Pro) => p.trade !== 'handyman' && Boolean(p.license); const minBlocked = (p: Pro) => (p.minJob ?? 0) >= 1000 && !big(p);

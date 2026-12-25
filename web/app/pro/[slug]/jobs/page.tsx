@@ -54,8 +54,7 @@ export default async function Jobs({ params, searchParams }: { params: Promise<{
           </article>); })}
         {!jobs.length && <div className="card empty">{tr(pro.isDemo ? 'This is an example profile: it has no real jobs.' : 'No finished jobs yet. The first ones appear here right after they are done.')}</div>}
       </div>
-      {all.length > n ? <MoreLink href={moreHref(`/pro/${pro.slug}/jobs`, {}, n)} more n={jobs.length} />
-        : pro.jobs > all.length && all.length > 0 && <p className="mu xs more-end">{tr('The newest {n} are shown.', { n: all.length })}</p>}
+      <MoreLink href={moreHref(`/pro/${pro.slug}/jobs`, {}, n)} more={all.length > n} n={jobs.length} end={pro.jobs > all.length && all.length > 0 ? tr('The newest {n} are shown.', { n: all.length }) : null} />
       <div className="chips" style={{ marginTop: 16 }}><Link className="btn" href={`/book?pro=${pro.slug}`}>{tr('Request a time')}</Link><Link className="btn ghost" href={`/pro/${pro.slug}`}>{tr('Profile')}</Link></div>
     </div></section>
   );

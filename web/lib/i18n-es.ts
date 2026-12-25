@@ -26,7 +26,7 @@ const ES: Record<string, string> = {
 "Book a pro for later": "Reservar un profesional para después",
 "Book {name}": "Reservar con {name}",
 "Booking": "Reserva",
-"Business": "Empresa",
+"Business": "Oficina",
 "Business page": "página de la empresa",
 "CSLB license and ID checked. One person, one profile.": "Licencia CSLB e identidad verificadas. Una persona, un perfil.",
 "CSLB {lic} license checked": "Licencia CSLB {lic} verificada",
