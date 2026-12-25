@@ -86,6 +86,11 @@ export default async function Messages({ searchParams }: { searchParams: Promise
     ids.length ? sb.from('notifications').select('link').eq('user_id', me.id).is('read_at', null).in('link', ids.map((x) => `/messages/${x}`)).limit(2000) : Promise.resolve({ data: [] as any[] }),
   ]);
   const lastQuote = new Map<string, any>(); for (const q of qs ?? []) if (!lastQuote.has(q.conversation_id)) lastQuote.set(q.conversation_id, q);
+  // The pro or the office of a visit may have opened the chat themselves and not written yet (open_job_chat): an empty chat
+  // with them stands here once there is a word. The order page leads to it.
+  const bare = me.pro ? [] : data.filter((c: any) => c.client_id === me.id && !c.peer_id && !c.messages?.length && !lastQuote.has(c.id));
+  const { data: visits } = bare.length ? await sb.from('bookings').select('pro_id, company_id').eq('client_id', me.id).limit(1000) : { data: [] as any[] };
+  const rows = data.filter((c: any) => !bare.includes(c) || !(visits ?? []).some((b: any) => (c.company_id ? b.company_id === c.company_id : b.pro_id === c.pro_id)));
   // A quote that waits for this client's answer: sent to them and still open (not answered, replaced, withdrawn or past
   // its "valid until" day), shown on the chat's row also after newer messages.
   const today = pacificToday();
@@ -137,7 +142,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
         {SHELVES.filter(([k]) => count(k) > 0 || k === shelf).map(([k, l]) => <Link key={k} className={`chip${(k === 'new' || k === 'mine') && count(k) > 0 ? ' hot' : ''}`} aria-current={shelf === k ? 'true' : undefined} href={`/messages?shelf=${k}`}>{tr(l)} <b>{count(k)}</b></Link>)}
       </div>}
       <div className="list">
-        {data.map((c: any) => {
+        {rows.map((c: any) => {
           const iAmClient = c.client_id === me.id;
           const mate = mateOf(c);
           const title = mate ? mate.display_name : c.peer_id || c.between_pros ? peerNames.get(c.id) : iAmClient ? (c.pro?.display_name ?? c.pro_name ?? c.company?.name ?? c.company_name ?? tr('Pro')) : `${shownName(c.client?.full_name || c.client_name, tr, 'Client')}${c.company ? ` · ${c.company.name}` : ''}`;
@@ -157,7 +162,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
           );
         })}
         {shelf && !data.length && all.length > 0 && <div className="card empty">{tr('Nothing on this shelf.')}</div>}
-        {!data.length && !older && !all.length && (office ? <div className="card empty">{office.status === 'verified'
+        {!rows.length && !older && !all.length && (office ? <div className="card empty">{office.status === 'verified'
             ? <>{tr('Clients who write to your office appear here. They write from the page of your company.')} <Link href={`/company/${office.slug}`}>{tr('Company page')}</Link></>
             : tr('Clients can write to your office once NovaFides has checked your company. Their chats appear here.')}</div>
           : tech ? <div className="card empty"><p style={{ margin: '0 0 10px' }}>{tr('The office answers the clients of your company. Here you see your office, your colleagues and the clients who write to you yourself.')}</p>

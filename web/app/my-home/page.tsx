@@ -7,9 +7,8 @@ import PrintButton from '@/components/PrintButton';
 import ShareLink from '@/components/ShareLink';
 import StartHere from '@/components/StartHere';
 import { getMe } from '@/lib/auth';
-import { serviceById } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
-import { svcName } from '@/lib/i18n-core';
+import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
 import { clientBill } from '@/lib/invoices';
 import { usd, usdShort } from '@/lib/money';
 import { namedPrice, ownPriceWords, priceFrom, priceKind } from '@/lib/order-price';
@@ -31,7 +30,7 @@ export default async function MyHome() {
   const me = await getMe(); if (!me) redirect('/login?next=/my-home');
   const sb = await supabaseServer();
   const { data: jobs } = await sb.from('bookings')
-    .select('id, address, service_id, company_id, starts_at, created_at, price_estimate, price_usual, quote_id, client_confirmed_at, warranty_days, done_at, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url, accent, trade), company:companies(name, slug), quote:quotes!bookings_quote_fk(title, total)')
+    .select('id, address, ' + JOB_NAME_COLS + ', company_id, starts_at, created_at, price_estimate, price_usual, quote_id, client_confirmed_at, warranty_days, done_at, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url, accent, trade), company:companies(name, slug)')
     .eq('client_id', me.id).eq('status', 'done').order('done_at', { ascending: false, nullsFirst: false }).limit(100);
   const ids = (jobs ?? []).map((j: any) => j.id as string);
   const empty = { data: [] as any[] };
@@ -49,7 +48,7 @@ export default async function MyHome() {
   const full = (rems ?? []).length >= REM_MAX;
   const addresses = [...new Set((jobs ?? []).map((j: any) => String(j.address ?? '').trim()).filter(Boolean))];
   const jobById = new Map<string, any>((jobs ?? []).map((j: any) => [j.id, j]));
-  const titleOf = (j: any) => j.quote?.title || svcName(serviceById(j.service_id ?? ''), lang) || tr('Estimate visit');
+  const titleOf = (j: any) => jobName(j, lang, tr('Estimate visit'));
   // The warranty's last day (Bay Area), from the day the work was done.
   const warEnd = (j: any): string | null => (j.warranty_days > 0 && j.done_at ? pacificDayPlus(Number(j.warranty_days), new Date(j.done_at)) : null);
   return (

@@ -22,7 +22,7 @@ export default async function Jobs({ params }: { params: Promise<{ slug: string 
   const { slug } = await params; const pro = await getPro(slug); if (!pro) notFound();
   const tr = await getT(); const lang = await getLang();
   const { data } = isLive() && !pro.isDemo ? await (await supabaseServer()).rpc('pro_jobs', { p: pro.id, lim: 60 }) : { data: [] as any[] };
-  const jobs = (data ?? []) as { id: string; day: string; service_id: string | null; rating: number | null; review: string | null; author: string | null; before_urls: string[]; after_urls: string[] }[];
+  const jobs = (data ?? []) as { id: string; day: string; service_id: string | null; rating: number | null; review: string | null; author: string | null; before_urls: string[]; after_urls: string[]; job?: string | null }[];
   const rated = jobs.filter((j) => j.rating != null);
   return (
     <section className="sec pad" style={{ ['--acc' as string]: pro.accent }}><div className="in" style={{ maxWidth: 860 }}>
@@ -36,7 +36,7 @@ export default async function Jobs({ params }: { params: Promise<{ slug: string 
       <div className="list">
         {jobs.map((j) => { const s = j.service_id ? serviceById(j.service_id) : undefined; return (
           <article key={j.id} className="card jh">
-            <div className="jh-head"><b>{s ? svcName(s, lang) : tr('Job by agreement')}</b><span className="mu sm">{dateLabel(j.day + 'T12:00:00', lang)}</span>
+            <div className="jh-head"><b>{s ? svcName(s, lang) : j.job || tr('Job by agreement')}</b><span className="mu sm">{dateLabel(j.day + 'T12:00:00', lang)}</span>
               {j.rating != null ? <span className="badge ok">★ {Number(j.rating).toFixed(1)}</span> : <span className="badge n">{tr('No review yet')}</span>}</div>
             {(j.before_urls.length > 0 || j.after_urls.length > 0) && <div className="jh-photos">
               {j.before_urls.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" loading="lazy" /><small>{tr('Before')}</small></a>)}

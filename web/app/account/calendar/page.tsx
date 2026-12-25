@@ -3,11 +3,11 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { busyIsOld, syncBusy } from '@/lib/calendar-sync';
-import { serviceById } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { inviteEnd, myInvites } from '@/lib/job-invites';
 import { requestClosing } from '@/lib/orders';
-import { FORMS, nForm, svcName } from '@/lib/i18n-core';
+import { FORMS, nForm } from '@/lib/i18n-core';
+import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { atPacific, dateLabel, pacificParts, slotLabel } from '@/lib/time';
@@ -35,7 +35,7 @@ export default async function CalendarPage() {
   const n = pacificParts(new Date());
   const from = atPacific(n.y, n.m, n.d, 0).toISOString(); const until = atPacific(n.y, n.m, n.d + 7, 0).toISOString();
   // (a job agreed with a colleague takes its hours too, 0097; it has its own row below, so it is not "busy in your calendar")
-  const JOB = 'id, service_id, status, starts_at, address, client_name, quote:quotes!bookings_quote_fk(title), photo:pro_photos!bookings_ref_photo_id_fkey(title)';
+  const JOB = 'id, status, starts_at, hours, address, client_name, ' + JOB_NAME_COLS;
   const [{ data: jobs }, { data: past }, { data: busy }, { count }, invites] = await Promise.all([
     sb.from('bookings').select(JOB)
       .eq('pro_id', me.id).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).gte('starts_at', from).lt('starts_at', until).order('starts_at').limit(100),
@@ -52,7 +52,7 @@ export default async function CalendarPage() {
   const days = new Map<number, Item[]>();
   const add = (d: number, it: Item) => { if (d < 0 || d > 6) return; if (!days.has(d)) days.set(d, []); days.get(d)!.push(it); };
   const firstOf = (j: any) => String(j.client_name ?? '').trim().split(/\s+/)[0];
-  const nameOf = (j: any) => j.quote?.title || j.photo?.title || svcName(serviceById(j.service_id ?? ''), lang) || tr('Estimate visit');
+  const nameOf = (j: any) => jobName(j, lang, tr('Estimate visit'));
   for (const j of (jobs ?? []) as any[]) {
     const first = firstOf(j); const name = nameOf(j);
     const [state, tone] = requestClosing(j) ? ['Not confirmed in time', 'n'] : STATE[j.status] ?? ['', 'n'];

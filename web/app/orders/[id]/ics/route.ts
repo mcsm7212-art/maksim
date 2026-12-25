@@ -1,7 +1,8 @@
 import { getMe } from '@/lib/auth';
-import { serviceById } from '@/lib/catalog';
 import { getLang } from '@/lib/i18n';
-import { makeT, svcName } from '@/lib/i18n-core';
+import { makeT } from '@/lib/i18n-core';
+import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
+import { visitEndMs } from '@/lib/visit-length';
 import { buildFeed } from '@/lib/ics';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -16,19 +17,19 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (!isLive() || !/^[0-9a-f-]{36}$/.test(id)) return new Response('Not found', { status: 404 });
   const me = await getMe(); if (!me) return new Response('Sign in first', { status: 401 });
   const sb = await supabaseServer();
-  const { data: b } = await sb.from('bookings').select('id, client_id, status, starts_at, address, service_id, pro:pros!bookings_pro_id_fkey(display_name), company:companies(name)').eq('id', id).maybeSingle();
+  const { data: b } = await sb.from('bookings').select('id, client_id, client_name, status, starts_at, hours, address, ' + JOB_NAME_COLS + ', pro:pros!bookings_pro_id_fkey(display_name), company:companies(name)').eq('id', id).maybeSingle();
   const o = b as any;
   if (!o || !o.starts_at || !['confirmed', 'on_the_way', 'in_progress'].includes(o.status)) return new Response('Not found', { status: 404 });
   const client = o.client_id === me.id; const lang = await getLang(); const tr = makeT(lang);
   const site = new URL(req.url).origin;
-  const who = client ? (o.pro?.display_name ?? o.company?.name ?? '') : '';
+  const who = client ? (o.pro?.display_name ?? o.company?.name ?? '') : (o.client_name ?? '');
   const ics = buildFeed('NovaFides', [{
     uid: o.id, // the same as in the pro's subscribed calendar (api/cal): one visit is one event
     start: new Date(o.starts_at),
-    end: new Date(new Date(o.starts_at).getTime() + 2 * 36e5),
-    summary: `NovaFides: ${svcName(serviceById(o.service_id ?? ''), lang) || tr('Estimate visit')}${who ? ` · ${who}` : ''}`,
+    end: new Date(visitEndMs(o.starts_at, o.hours)),
+    summary: `NovaFides: ${jobName(o, lang, tr('Estimate visit'))}${who ? ` · ${who}` : ''}`,
     location: o.address ?? undefined,
-    description: `${tr('The pro arrives at the start time (Bay Area time).')} ${site}/orders/${o.id}`,
+    description: `${client ? `${tr('The pro arrives at the start time (Bay Area time).')} ` : ''}${site}/orders/${o.id}`,
     status: 'CONFIRMED',
   }]);
   return new Response(ics, { headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'private, no-store', 'content-disposition': 'attachment; filename="novafides-visit.ics"' } });

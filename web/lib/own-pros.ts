@@ -15,7 +15,10 @@ export async function ownPros(typed: string, jobs: Service[], svc?: Service): Pr
   const ids = await ownIds(typed, jobs.map((j) => j.name)); if (!ids.length) return [];
   return (await listPros({ ids })).flatMap((p) => {
     const mine = ownOffered(p), own = { trade: p.trade === 'other' ? p.customTrade : null, jobs: mine.map((c) => c.name) };
-    const hit = [typed.trim() ? ownFit(typed.slice(0, 80), own) : undefined, ...jobs.map((j) => ownDoes(j.name, own))].find((x) => x !== undefined); if (hit === undefined) return [];
+    // The words surely name a job of the list, and it has nothing to do with this trade: one word had another meaning
+    // («ventilador de techo» is a ceiling fan, no work for a roofer).
+    const said = typed.trim() ? ownFit(typed.slice(0, 80), own) : undefined, stray = said === null && jobs.length > 0 && jobs.every((j) => ownFit(j.name, own) === undefined);
+    const hit = [stray ? undefined : said, ...jobs.map((j) => ownDoes(j.name, own))].find((x) => x !== undefined); if (hit === undefined) return [];
     const job = mine.find((c) => c.name === hit) ?? null;
     if (svc && (p.services.some((x) => x.id === svc.id) || !canTakeJob(p, svc, atLeast(p, job?.price ?? null, null) ?? jobPrice(p, svc.id)))) return [];
     return [{ p, job }];

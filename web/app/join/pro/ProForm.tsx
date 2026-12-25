@@ -220,7 +220,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
           <label className="f">{tt("Name clients see")}<span className="fieldwrap"><input className="inp" name="name" required maxLength={60} defaultValue={name} onInput={(e) => setName(e.currentTarget.value)} placeholder="Mike Reyes" autoComplete="name" /></span>{claimName && <span className="err xs" role="alert">{tt(NAME_CLAIM_ERROR)}</span>}</label>
           {!invite && !I?.inCompany && <label className="f"><span>{tt('Business name')} <span className="mu xs">· {tt('optional')}</span></span><span className="fieldwrap"><input className="inp" name="business_name" maxLength={60} defaultValue={biz} onInput={(e) => setBiz(e.currentTarget.value)} placeholder="Bay Handy Services" autoComplete="organization" /><ClearBtn /></span>
             {claimBiz ? <span className="err xs" role="alert">{tt(CLAIM_ERROR)}</span> : bizHidden ? <span className="err xs" role="status">{tt('Clients do not see this business name now: it says “licensed” or “contractor”, and NovaFides has no checked license for you at the moment. Change the name, or have your license checked again.')}</span> : <span className="mu xs">{tt('If you work under a business name, clients see it on your page instead of “Independent”.')}</span>}</label>}
-          <div className="f" style={{ gridColumn: '1/-1' }} role="radiogroup" aria-label={tt("Trade")}>{tt("Trade")}
+          <div className="f" style={{ gridColumn: '1/-1' }} role="radiogroup" aria-label={tt("Trade")}><span className="mu" style={{ display: 'block', fontSize: 13, marginBottom: 6 }}>{tt("Trade")}</span>
             <div className="trade-pick">{TRADE_KEYS.map((t) => (
               <label key={t}><input type="radio" name="trade" value={t} checked={trade === t} disabled={edit && trade !== t} onChange={() => setTrade(t)} />
                 <Icon name={TRADES[t].icon} size={18} /> {tt(TRADES[t].name)}</label>))}
@@ -230,7 +230,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
             </div>
             {ownTrade && trade === 'other' && <input type="hidden" name="custom_trade" value={ownTrade} />}
             <FieldNote err={textErr.custom_trade} hidden={textNote.includes('custom_trade')} />
-            {edit && <span className="mu xs">{tt('The trade cannot be changed here: a new trade needs a new check. If it is wrong, write to support@novafides.pro.')}</span>}
+            {edit && <span className="mu xs" style={{ display: 'block', marginTop: 6 }}>{tt('The trade cannot be changed here: a new trade needs a new check. If it is wrong, write to support@novafides.pro.')}</span>}
             {!edit && <TradeRequest onAdd={addOwnTrade} current={ownTrade} />}
           </div>
           {!invite && !edit && trade !== 'handyman' && <label className="f"><span>{tt('CSLB license number')}{TRADES[trade].license ? ` (${TRADES[trade].license})` : ''} <span className="mu xs">· {tt('optional')}</span></span><span className="fieldwrap"><input className="inp" name="license" defaultValue={licText} onInput={(e) => setLicText((e.target as HTMLInputElement).value)} inputMode="numeric" placeholder="1234567" /><ClearBtn /></span>
@@ -244,7 +244,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
             </span>}
             {licText && !licValid && <span className="err xs">{tt('A CSLB license number has 5 to 8 digits.')}</span>}
             <span className="mu xs">{tt(licValid && (autoOk || review) ? 'Your page is public right away, marked “License not checked yet”. We check this number with CSLB: the name on the license must match your ID. Until then, and if the number is wrong, you take only jobs under $1,000 without a permit.' : 'No license? You can still join: you take jobs under $1,000 with materials, without a permit. Jobs that need a license are marked red below.')}</span></label>}
-          <label className="f">{tt("Years of experience")}<span className="fieldwrap"><input className="inp" name="years" type="number" min={0} max={60} defaultValue={(I?.years ?? prefill?.years) || ''} inputMode="numeric" /><ClearBtn /></span></label>
+          <label className="f">{tt("Years of experience")}<span className="fieldwrap"><input className="inp" name="years" type="number" min={0} max={60} defaultValue={(I?.years ?? prefill?.years) || ''} inputMode="numeric" placeholder=" " /><ClearBtn /></span></label>
           <label className="f">{tt("Languages")}<span className="fieldwrap"><input className="inp" name="languages" defaultValue={I?.languages} maxLength={120} placeholder="English, Spanish" /><ClearBtn /></span><FieldNote err={textErr.languages} /></label>
         </div>
         <label className="f">{tt("Short intro (shown in search)")}<span className="fieldwrap"><textarea className="inp" name="bio" defaultValue={I?.bio} maxLength={300} placeholder={tt('What you are best at and how you work.')} style={{ minHeight: 70 }} /><ClearBtn /></span><FieldNote err={textErr.bio} hidden={textNote.includes('bio')} /></label>

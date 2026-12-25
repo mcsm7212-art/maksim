@@ -3,6 +3,7 @@ import Disclaimer from '@/components/Disclaimer';
 import GuestCode from '@/components/GuestCode';
 import { startTransition, useActionState, useEffect, useRef, useState } from 'react';
 import { createBooking } from './actions';
+import { placeSay } from '@/app/ask/actions';
 import { useT } from '@/components/I18n';
 import { LEGAL_VERSION } from '@/lib/legal-short';
 import { supabaseBrowser } from '@/lib/supabase/client';
@@ -45,6 +46,13 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const svc = summary.services[v.svc ?? summary.svc ?? ''];
   const where2 = mode === 'estimate' ? [v.city, v.zip].filter(Boolean).join(' ') : v.address;
   const whenTxt = mode === 'book' ? summary.slots[(readOnce ? v.t : summary.t) ?? ''] : mode === 'company' && v.day ? t(({ today: 'Today', tomorrow: 'Tomorrow', week: 'This week' } as Record<string, string>)[v.day] ?? 'This week') : null;
+  // What is odd about the place of an estimate request (the ZIP of another town, outside the Bay Area) is said at once, as on /ask.
+  const [odd, setOdd] = useState<string | null>(null); const looked = useRef(0);
+  const city = mode === 'estimate' ? v.city ?? '' : '', zip = mode === 'estimate' ? (v.zip ?? '').trim() : '';
+  useEffect(() => { const n = ++looked.current;
+    if ((!city && !zip) || (zip && zip.length < 5)) { setOdd(null); return; }
+    placeSay(city, zip).then((s) => { if (n === looked.current) setOdd(s); }, () => { /* no connection: the send says it */ });
+  }, [city, zip]);
   const next = other ? 'The pro looks at your description and photos, then answers with a price and about how long the job takes. After that you pick a time.'
     : mode === 'book' ? 'This is a visit request. The pro confirms the time and you get a notification. Agree on the final price in a quote before work starts.'
     : mode === 'estimate' ? 'Your request, area and photos go to the pro in a chat. The pro answers there or sends a quote you can accept.'
@@ -240,6 +248,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
             <input type="hidden" name="estimate" value="1" /></div>
         : when}
       {other ? whereOther : where}
+      {odd && <p className="note sm" role="status" style={{ margin: 0 }}>{odd}</p>}
 
       {!guest && (askName || phoneField) && <div className="card step">
         <h2><i>✉</i>{t(askName ? 'How to reach you' : 'Your phone')}</h2>

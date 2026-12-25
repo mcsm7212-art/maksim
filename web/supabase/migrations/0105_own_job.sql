@@ -104,7 +104,9 @@ language sql stable security definer set search_path = public as $$
   select coalesce(
     (select nullif(btrim(q.title), '') from public.quotes q where q.booking_id = bk and q.status = 'accepted'
       order by q.decided_at desc nulls last, q.created_at desc limit 1),
-    (select coalesce(b.own_job, s.name) from public.bookings b left join public.services s on s.id = b.service_id where b.id = bk));
+    -- the same order as on every page (lib/job-name.ts): the work photo the client started from, the pro's own job, the catalog
+    (select coalesce(nullif(btrim(ph.title), ''), b.own_job, s.name) from public.bookings b left join public.pro_photos ph on ph.id = b.ref_photo_id
+      left join public.services s on s.id = b.service_id where b.id = bk));
 $$;
 
 -- The phone's calendar calls a visit what the order page calls it. (A new column in the answer: the function is made again.)
@@ -140,3 +142,48 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.calendar_feed(text) from public;
 grant execute on function public.calendar_feed(text) to anon, authenticated, service_role;
+
+-- The pro's public history and passport call such a job by its name too, not "Job by agreement". (A new column: made again.)
+drop function if exists public.pro_jobs(uuid, integer);
+create function public.pro_jobs(p uuid, lim integer default 40)
+returns table (id uuid, day date, service_id text, rating numeric, review text, author text, before_urls text[], after_urls text[], job text)
+language sql stable security definer set search_path = public as $$
+  select b.id, (coalesce(b.starts_at, b.created_at) at time zone 'America/Los_Angeles')::date, b.service_id,
+    round(public.review_score(r), 1), left(r.body, 500), r.author_name,
+    array(select ph.url from public.pro_photos ph where ph.booking_id = b.id and ph.kind = 'before' and ph.public and not ph.client_hidden order by ph.created_at),
+    array(select ph.url from public.pro_photos ph where ph.booking_id = b.id and ph.kind = 'after' and ph.public and not ph.client_hidden order by ph.created_at),
+    coalesce(nullif(btrim(ref.title), ''), b.own_job)
+  from public.bookings b
+  left join public.reviews r on r.booking_id = b.id and r.publish_at <= now() and not r.hidden
+  left join public.pro_photos ref on ref.id = b.ref_photo_id
+  where b.pro_id = p and b.status = 'done' and exists (select 1 from public.pros x where x.id = p and x.status in ('verified', 'pending'))
+  order by 2 desc limit least(greatest(lim, 1), 100);
+$$;
+revoke all on function public.pro_jobs(uuid, integer) from public;
+grant execute on function public.pro_jobs(uuid, integer) to anon, authenticated, service_role;
+
+create or replace function public.pro_passport(p uuid)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select case when not exists (select 1 from public.pros x where x.id = p and x.status in ('verified', 'pending') and x.is_demo is not true) then null else jsonb_build_object(
+    'jobs', (select count(*) from public.bookings b where b.pro_id = p and b.status = 'done'),
+    'first_day', (select min((coalesce(b.done_at, b.starts_at, b.created_at) at time zone 'America/Los_Angeles')::date) from public.bookings b where b.pro_id = p and b.status = 'done'),
+    'last_day', (select max((coalesce(b.done_at, b.starts_at, b.created_at) at time zone 'America/Los_Angeles')::date) from public.bookings b where b.pro_id = p and b.status = 'done'),
+    'repeat_clients', (select count(*) from (select b.client_id from public.bookings b where b.pro_id = p and b.status = 'done' group by b.client_id having count(*) > 1) t),
+    'clients', (select count(distinct b.client_id) from public.bookings b where b.pro_id = p and b.status = 'done'),
+    'by_service', coalesce((select jsonb_agg(jsonb_build_object('service_id', t.service_id, 'job', t.job, 'n', t.n) order by t.n desc, t.service_id, t.job)
+      from (select b.service_id, case when b.service_id is null then coalesce(nullif(btrim(ref.title), ''), b.own_job) end job, count(*) n
+            from public.bookings b left join public.pro_photos ref on ref.id = b.ref_photo_id where b.pro_id = p and b.status = 'done' group by 1, 2) t), '[]'::jsonb),
+    'reviews', (select count(*) from public.reviews r where r.pro_id = p and r.publish_at <= now() and not r.hidden),
+    'skills', (select jsonb_build_object(
+        'punctuality', round(avg(r.punctuality), 1), 'workmanship', round(avg(r.workmanship), 1), 'cleanliness', round(avg(r.cleanliness), 1),
+        'communication', round(avg(r.communication), 1), 'pricing', round(avg(r.pricing), 1))
+      from public.reviews r where r.pro_id = p and r.publish_at <= now() and not r.hidden),
+    'colleagues', (select count(*) from public.pro_contacts c where c.colleague_id = p),
+    'warranty_jobs', (select count(*) from public.bookings b where b.pro_id = p and b.status = 'done' and coalesce(b.warranty_days, 0) > 0),
+    'outside', (select count(*) from public.outside_reviews o where o.pro_id = p and not o.hidden)
+  ) end;
+$function$;

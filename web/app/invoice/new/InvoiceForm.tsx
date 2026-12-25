@@ -1,10 +1,11 @@
 'use client';
 import { Fragment, useActionState, useEffect, useState } from 'react';
+import FormError from '@/components/FormError';
 import { useT } from '@/components/I18n';
 import { UndoBar, useUndo } from '@/components/Undo';
 import { saveInvoice } from '../actions';
 import { sendKeeping } from '@/lib/keep-form';
-import { DUE_DAYS, INV_KINDS, invoiceSums, KIND_LABEL, lineCents, MAX_LINES, twoDecimals, type InvLine } from '@/lib/invoices';
+import { DUE_DAYS, INV_KINDS, invoiceSums, KIND_LABEL, licenseWords, lineCents, MAX_LINES, twoDecimals, type InvLine } from '@/lib/invoices';
 import { parseMoney, parseQty, usd } from '@/lib/money';
 import { DEAL_WHY, reviewDeal } from '@/lib/text-rules';
 import { careful } from '@/lib/careful';
@@ -12,7 +13,7 @@ import { careful } from '@/lib/careful';
 /** A line as typed: the quantity and the price stay text while typing ("12." is fine until the next key). */
 type Row = { kind: InvLine['kind']; description: string; qty: string; price: string };
 
-export default function InvoiceForm({ booking, id, rev, formKey, another, initial, tax, due, notes, payment, agreed, billedOther, written }: {
+export default function InvoiceForm({ booking, id, rev, formKey, another, initial, tax, due, notes, payment, agreed, billedOther, written, licensed, rest }: {
   booking: string; id?: string; formKey?: string; another?: boolean; initial: InvLine[]; tax: number; due: number; notes: string; payment: string;
   /** The draft's edit number when the form was opened: a save after a change made elsewhere is refused. */
   rev?: number;
@@ -20,6 +21,8 @@ export default function InvoiceForm({ booking, id, rev, formKey, another, initia
   agreed: number | null; billedOther: number;
   /** A draft's agreed price its lines were written for (null: none); undefined for a new invoice. */
   written?: number | null;
+  /** Whether a CSLB license covers this job, and what the job's other bills that are not void come to with their tax (cents). */
+  licensed: boolean; rest: { cents: number; tax: boolean };
 }) {
   const t = useT();
   const [state, action, pending] = useActionState(careful(saveInvoice), undefined);
@@ -84,7 +87,12 @@ export default function InvoiceForm({ booking, id, rev, formKey, another, initia
     : checks.every((c) => c.empty) ? 'Add at least one line.' : '';
   // Same check as the database (0078): an invoice cannot offer anything for a review or limit reviews.
   const deal = reviewDeal([note, pay, ...rows.map((r) => r.description)].join('\n'));
-  const over = latest != null ? billedOther + sums.sub - Math.round(latest * 100) : 0;
+  // (an empty second bill warns of nothing: there is no sum yet)
+  const over = latest != null && sums.sub > 0 ? billedOther + sums.sub - Math.round(latest * 100) : 0;
+  // A bill above the agreed price is sent only with a word why (the database refuses it without one, 0103).
+  const sayWhy = over > 0 && !note.trim();
+  const jobSum = sums.total + rest.cents; const noLic = !licensed && sums.total > 0 && jobSum >= 100000;
+  const noPay = !pay.trim() && sums.total > 0;
   return (
     <form action={action} onSubmit={(e) => sendKeeping(e, action)} className="list">
       <input type="hidden" name="booking" value={booking} />
@@ -149,8 +157,10 @@ export default function InvoiceForm({ booking, id, rev, formKey, another, initia
           <div><span><b>{t('Total')}</b></span><b>{usd(sums.total / 100)}</b></div>
         </div>
         {latest != null && (over > 0
-          ? <span className="qwarn sm" role="status">⚠ {t('This is {over} above the agreed price of {agreed}. Send a change quote first, or explain the difference in the notes: the client will see it on the bill.', { over: usd(over / 100), agreed: usd(latest) })}</span>
-          : <span className="mu sm">{t('Agreed price of the job: {agreed} (before tax).', { agreed: usd(latest) })}</span>)}
+          ? <span className="qwarn sm" role="status">⚠ {billedOther > 0
+            ? t('Together with the other bills of this job this is {over} above the agreed price of {agreed}. Send a change quote first, or explain the difference in the notes: the client will see it on the bill.', { over: usd(over / 100), agreed: usd(latest) })
+            : t('This is {over} above the agreed price of {agreed}. Send a change quote first, or explain the difference in the notes: the client will see it on the bill.', { over: usd(over / 100), agreed: usd(latest) })}</span>
+          : <span className="mu sm">{t('Agreed price of the job: {agreed} (before tax).', { agreed: usd(latest) })}{billedOther > 0 && <> {t('Billed already: {billed}.', { billed: usd(billedOther / 100) })}</>}</span>)}
       </div>
       <div className="card formcard">
         <label className="f" style={{ maxWidth: 320 }}>{t('When is it due?')}
@@ -158,15 +168,19 @@ export default function InvoiceForm({ booking, id, rev, formKey, another, initia
             {DUE_DAYS.map((d) => <option key={d} value={d}>{d ? t('{n} days after it is sent', { n: d }) : t('When the client gets it')}</option>)}
           </select>
         </label>
-        <label className="f">{t('How the client can pay')}<textarea className="inp" name="payment" value={pay} onChange={(e) => setPay(e.target.value)} maxLength={500} placeholder={t('E.g. Zelle to (650) 555-0100, or card link, or check payable to …')} style={{ minHeight: 70 }} lang="en" /></label>
-        <label className="f">{t('Notes for the client')}<textarea className="inp" name="notes" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder={t('Warranty, what was done, recommendations')} style={{ minHeight: 70 }} lang="en" /></label>
+        <label className="f" id="inv-pay">{t('How the client can pay')}<textarea className="inp" name="payment" value={pay} onChange={(e) => setPay(e.target.value)} maxLength={500} placeholder={t('E.g. Zelle to (650) 555-0100, or card link, or check payable to …')} aria-describedby={noPay ? 'pay-help' : undefined} style={{ minHeight: 70 }} lang="en" /></label>
+        {noPay && <span className="qwarn xs" id="pay-help" style={{ marginTop: -4 }}>{t('Without this the client does not know how to pay: the bill will tell them to ask you in the chat.')}</span>}
+        <label className="f" id="inv-notes">{t('Notes for the client')}<textarea className="inp" name="notes" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder={t('Warranty, what was done, recommendations')} aria-invalid={sayWhy || undefined} aria-describedby={sayWhy ? 'why-help' : undefined} style={{ minHeight: 70 }} lang="en" /></label>
+        {sayWhy && <span className="err xs" id="why-help" role="status" style={{ marginTop: -4 }}>{t('Say here why the bill is higher than the agreed price: without it the bill cannot be sent.')}</span>}
       </div>
-      {state?.error && <div className="err" role="alert">{t(state.error)}</div>}
+      {/* the refusal named a sum: said again below with the sum as it is now */}
+      {state?.error && (state.vars ? !noLic && <div className="err" role="alert">{t(state.error, state.vars)}</div> : <FormError error={state.error} className="err" />)}
+      {noLic && <div className="err sm" role="status">{t(licenseWords(jobSum, sums.tax > 0 || rest.tax), { sum: usd(jobSum / 100) })}</div>}
       {deal && <div className="err" role="alert">{t(DEAL_WHY[deal])}</div>}
       {why && <span className="err xs" role="status">{t(why)}</span>}
       <div className="chips">
-        <button className="btn" name="send" value="1" disabled={pending || Boolean(why) || Boolean(deal)}>{t('Send to client')}</button>
-        <button className="btn ghost" disabled={pending || Boolean(why) || Boolean(deal)}>{t('Save draft')}</button>
+        <button className="btn" name="send" value="1" disabled={pending || Boolean(why) || Boolean(deal) || noLic || sayWhy}>{t('Send to client')}</button>
+        <button className="btn ghost" disabled={pending || Boolean(why) || Boolean(deal) || noLic}>{t('Save draft')}</button>
       </div>
       <span className="mu xs">{t('A sent invoice cannot be changed: to correct it, void it and send a new one.')}</span>
       <span className="mu xs">{t('NovaFides does not take payments. The client pays you directly; mark the invoice paid when the money arrives.')}</span>

@@ -161,7 +161,6 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         <select className="inp" name="city" defaultValue={loc.city ?? ''} data-base={loc.city ?? ''} style={{ width: 'auto' }} aria-label={tr('City')}><option value="">{tr('City')}…</option>{cityNames.map((c) => <option key={c} value={c}>{c}</option>)}</select>
         <input className="inp" name="zip" inputMode="numeric" maxLength={5} placeholder="ZIP" aria-label="ZIP" style={{ width: 110 }} defaultValue={loc.zip ?? ''} data-base={loc.zip ?? ''} />
         <span className="mu xs" style={{ flexBasis: '100%' }}>{tr('City or ZIP is enough for an estimate. The full address is needed only when you pick a visit time.')}</span>
-        {loc.zip && !loc.city && <span className="note xs" role="status" style={{ flexBasis: '100%' }}>{tr('ZIP {zip} is not in our city list yet, so the area needs confirming: pick the city by hand.', { zip: loc.zip })}</span>}
       </div>
     </div>);
   // A company is asked for a day, not an hour; nothing is ticked for the client. Late in the evening "Today" is over.

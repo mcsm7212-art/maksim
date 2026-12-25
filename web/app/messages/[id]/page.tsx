@@ -273,8 +273,8 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
               </div>}
         </details>}
       <Thread id={id} title={other} empty={empty} notes={notes} shut={shut} today={pacificToday()} prefill={prefill} booked={(bk ?? []).length > 0 || Boolean(cc.peer_id) || colleagueChat} quotes={quotes} role={cc.pro_id === me.id && !cc.peer_id ? 'pro' : 'client'} business={business} quoteForm={quoteForm} snippets={snippets} askName={iAmClient && !cc.peer_id && !me.name.trim()} notePro={iAmClient ? facts : null} asked={asked}
-        me={me.id} messages={[...(msgs ?? [])].reverse().map((m: any) => ({ id: m.id, body: messageText(m.body, tr, lang), photo: m.photo_url, mine: m.sender_id === me.id, ours: m.sender_id === me.id || (iAmOffice && m.sender_id !== cc.client_id), at: m.created_at, flagged: m.flagged,
-          who: names.get(m.sender_id) ?? other, auto: Boolean(m.auto), scam: Boolean(m.scam), call: iAmPro || iAmOffice ? callPhone(m.body) : null }))} />
+        me={me.id} messages={[...(msgs ?? [])].reverse().map((m: any) => ({ m, call: callPhone(m.body) })).map(({ m, call }) => ({ id: m.id, body: messageText(m.body, tr, lang), photo: m.photo_url, mine: m.sender_id === me.id, ours: m.sender_id === me.id || (iAmOffice && m.sender_id !== cc.client_id), at: m.created_at, flagged: m.flagged && !call, // (the site's own call-back form asked for that phone)
+          who: names.get(m.sender_id) ?? other, auto: Boolean(m.auto), scam: Boolean(m.scam), call: iAmPro || iAmOffice ? call : null }))} />
     </div></section>
   );
 }

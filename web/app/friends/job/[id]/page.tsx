@@ -6,9 +6,10 @@ import ActionForm from '@/components/ActionForm';
 import ConfirmStep from '@/components/ConfirmStep';
 import DropKept from '@/components/DropKept';
 import { getMe } from '@/lib/auth';
-import { serviceById } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
-import { FORMS, nForm, svcName } from '@/lib/i18n-core';
+import { FORMS, nForm } from '@/lib/i18n-core';
+import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
+import { visitEndMs } from '@/lib/visit-length';
 import { inviteById, inviteEnd, invitePlace, inviteState, inviteWhen } from '@/lib/job-invites';
 import { LICENSE_COLS, licenseOf } from '@/lib/license-of';
 import { asFriend, closedToMe, FRIEND_COLS } from '@/lib/social';
@@ -38,11 +39,12 @@ export default async function InviteView({ params, searchParams }: { params: Pro
   const [{ data: p }, place, { data: visits }, { data: busy }, { data: job }] = await Promise.all([
     sb.from('pros').select(FRIEND_COLS).eq('id', other).maybeSingle(),
     invitePlace(id),
-    // What I have at that time already: my visits (two hours each), and times taken in my own calendar.
-    !mine && asked ? sb.from('bookings').select('id, service_id, status, starts_at, quote:quotes!bookings_quote_fk(title)').eq('pro_id', me.id).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress'])
-      .gt('starts_at', new Date(from.getTime() - 2 * 36e5).toISOString()).lt('starts_at', end.toISOString()).order('starts_at').limit(5) : Promise.resolve({ data: [] as any[] }),
+    // What I have at that time already: my visits (each as long as it takes, 0104; one said to last days began up to two weeks ago),
+    // and times taken in my own calendar.
+    !mine && asked ? sb.from('bookings').select('id, status, starts_at, hours, ' + JOB_NAME_COLS).eq('pro_id', me.id).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress'])
+      .gt('starts_at', new Date(from.getTime() - 15 * 864e5).toISOString()).lt('starts_at', end.toISOString()).order('starts_at').limit(100) : Promise.resolve({ data: [] as any[] }),
     !mine && asked ? sb.from('pro_busy').select('starts_at, ends_at').eq('pro_id', me.id).lt('starts_at', end.toISOString()).gt('ends_at', from.toISOString()).order('starts_at').limit(5) : Promise.resolve({ data: [] as any[] }),
-    mine && v.bookingId ? sb.from('bookings').select('id, service_id, status, pro_id, starts_at, quote:quotes!bookings_quote_fk(title)').eq('id', v.bookingId).maybeSingle() : Promise.resolve({ data: null }),
+    mine && v.bookingId ? sb.from('bookings').select('id, status, pro_id, starts_at, ' + JOB_NAME_COLS).eq('id', v.bookingId).maybeSingle() : Promise.resolve({ data: null }),
   ]);
   const f = p ? asFriend(p as any, 'friend') : null; const name = f?.name ?? tr('A colleague'); const first = name.split(' ')[0];
   const st = inviteState(v, mine, name, tr); const noChat = (await closedToMe([other])).chat.has(other);
@@ -51,9 +53,9 @@ export default async function InviteView({ params, searchParams }: { params: Pro
   // the visit this was for can still get a helper: it stands, and it is mine
   const staff = !v.bookingId || Boolean(job && (job as any).pro_id === me.id && ['confirmed', 'on_the_way', 'in_progress'].includes((job as any).status));
   const clock = (iso: string) => slotLabel(iso, tr)[1];
-  const jobName = (b: any) => b?.quote?.title || svcName(serviceById(b?.service_id ?? ''), lang) || tr('Estimate visit');
+  const nameOf = (b: any) => jobName(b ?? {}, lang, tr('Estimate visit'));
   const phone = place?.phone ?? ''; const tel = phone.replace(/[^\d+]/g, '');
-  const clash = [...((visits ?? []) as any[]).map((b) => `${clock(b.starts_at)} · ${jobName(b)}`), ...((busy ?? []) as any[]).map((b) => `${clock(b.starts_at)}–${clock(b.ends_at)} · ${tr('busy')}`)];
+  const clash = [...((visits ?? []) as any[]).filter((b) => visitEndMs(b.starts_at, b.hours) > from.getTime()).map((b) => `${clock(b.starts_at)} · ${nameOf(b)}`), ...((busy ?? []) as any[]).map((b) => `${clock(b.starts_at)}–${clock(b.ends_at)} · ${tr('busy')}`)];
   const note = v.status === 'yes' || v.status === 'no' ? v.answerNote : ''; const byMe = v.closedBy === me.id;
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 640 }}>
@@ -75,7 +77,7 @@ export default async function InviteView({ params, searchParams }: { params: Pro
             {!place && asked && <><br /><span className="mu xs">{tr('You see the address and the phone after you say yes.')}</span></>}</dd></div>
           <div><dt>{tr('What to do')}</dt><dd style={{ whiteSpace: 'pre-wrap' }}>{v.task}</dd></div>
           <div><dt>{tr('Pay')}</dt><dd>{v.pay}</dd></div>
-          {mine && job && <div><dt>{tr('Your visit')}</dt><dd><Link href={`/orders/${v.bookingId}`}>{jobName(job)}</Link>{(job as any).status === 'cancelled' && <> · {tr('the visit was cancelled')}</>}</dd></div>}
+          {mine && job && <div><dt>{tr('Your visit')}</dt><dd><Link href={`/orders/${v.bookingId}`}>{nameOf(job)}</Link>{(job as any).status === 'cancelled' && <> · {tr('the visit was cancelled')}</>}</dd></div>}
           {mine && phone && <div><dt>{tr('Your phone for that day')}</dt><dd>{phone}</dd></div>}
           {note && <div><dt>{tr(mine ? 'They wrote' : 'You wrote')}</dt><dd style={{ whiteSpace: 'pre-wrap' }}>“{note}”</dd></div>}
           {v.closeNote && <div><dt>{tr(byMe ? 'You wrote' : 'They wrote')}</dt><dd style={{ whiteSpace: 'pre-wrap' }}>“{v.closeNote}”</dd></div>}

@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 type Passport = {
   jobs: number; first_day: string | null; last_day: string | null; repeat_clients: number; clients: number; reviews: number; colleagues: number; warranty_jobs: number; outside: number;
-  by_service: { service_id: string | null; n: number }[]; skills: Record<string, number | null> | null;
+  by_service: { service_id: string | null; job?: string | null; n: number }[]; skills: Record<string, number | null> | null;
 };
 const SKILLS = [['punctuality', 'Punctuality'], ['workmanship', 'Workmanship'], ['cleanliness', 'Cleanliness'], ['communication', 'Communication'], ['pricing', 'Pricing transparency']] as const;
 
@@ -61,7 +61,7 @@ export default async function PassportPage({ params }: { params: Promise<{ slug:
           <h2 className="h3">{tr('What was done')}</h2>
           <div className="card" style={{ padding: 14 }}>
             {pp.by_service.map((s) => { const sv = s.service_id ? serviceById(s.service_id) : undefined; return (
-              <div key={s.service_id ?? 'x'} className="pp-row"><span>{sv ? svcName(sv, lang) : tr('Job by agreement')}</span>{showJobs && s.n > 0 && <b>{s.n}</b>}</div>); })}
+              <div key={s.service_id ?? `own:${s.job ?? ''}`} className="pp-row"><span>{sv ? svcName(sv, lang) : s.job || tr('Job by agreement')}</span>{showJobs && s.n > 0 && <b>{s.n}</b>}</div>); })}
           </div>
 
           <h2 className="h3">{tr('Skills from client reviews')}</h2>

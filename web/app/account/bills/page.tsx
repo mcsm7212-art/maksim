@@ -30,7 +30,7 @@ export default async function MyBills() {
   // reached the client, so it is left out.
   // The unpaid ones are read on their own, oldest first (all of them), then the ones the client said were paid, then the
   // paid and cancelled ones as the newest 300: a long history never pushes an unpaid bill off the page.
-  const COLS = 'id, booking_id, number, total, status, issued_at, due_days, client_paid_at, paid_at, voided_at, created_at, sent_as, pro:pros(display_name), company:companies(name), booking:bookings(service_id)';
+  const COLS = 'id, booking_id, number, total, status, issued_at, due_days, client_paid_at, paid_at, voided_at, created_at, sent_as, pro:pros(display_name), company:companies(name), booking:bookings(service_id, own_job)';
   const HIST = 300;
   const [u, s, d] = await Promise.all([
     sb.from('invoices').select(COLS).eq('client_id', me.id).eq('status', 'sent').is('client_paid_at', null).not('issued_at', 'is', null).order('issued_at').order('id').limit(1000),
@@ -45,7 +45,7 @@ export default async function MyBills() {
   const all = ([...open, ...done] as any[]).map((v) => {
     const kept = v.sent_as && typeof v.sent_as === 'object' ? v.sent_as : {};
     return { ...v, total: Number(v.total), late: overdueDays(v, today), from: kept.from ?? v.company?.name ?? v.pro?.display_name ?? tr('Your pro'),
-      job: billJob(kept.job, serviceById(v.booking?.service_id ?? ''), lang) };
+      job: billJob(kept.job || v.booking?.own_job, serviceById(v.booking?.service_id ?? ''), lang) };
   });
   const at = (iso: string | null) => (iso ? new Date(iso).getTime() : 0);
   const toPay = all.filter((v) => v.status === 'sent' && !v.client_paid_at).sort((a, b) => b.late - a.late || at(a.issued_at) - at(b.issued_at));

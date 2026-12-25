@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { serviceById } from '@/lib/catalog';
+import { cslbNo } from '@/lib/claims';
 import { getLang, getT, titled } from '@/lib/i18n';
-import { svcName } from '@/lib/i18n-core';
+import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
 import { quoteLines, type InvLine } from '@/lib/invoices';
 import { usd } from '@/lib/money';
 import { namedPrice } from '@/lib/order-price';
@@ -32,13 +33,13 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
     if (inv.status !== 'draft') redirect(`/invoice/${inv.id}`);
   }
   const bookingId = inv?.booking_id ?? sp.booking;
-  const { data: b } = await sb.from('bookings').select('id, client_id, pro_id, company_id, service_id, price_estimate, price_usual, quote_id, address, starts_at, client_name, client:profiles!bookings_client_id_fkey(full_name)').eq('id', bookingId ?? '').maybeSingle();
-  if (!b) notFound();
+  const { data: visit } = await sb.from('bookings').select('id, client_id, pro_id, company_id, ' + JOB_NAME_COLS + ', price_estimate, price_usual, quote_id, address, starts_at, client_name, client:profiles!bookings_client_id_fkey(full_name), jpro:pros!bookings_pro_id_fkey(trade, license_no, license_status), jco:companies(license_no, status)').eq('id', bookingId ?? '').maybeSingle();
+  if (!visit) notFound(); const b = visit as any;
   // The bill is written by the pro on the job or the company's office. The client of the job (and anybody else who may read it)
   // goes to the order, where the bills stand.
   if (b.pro_id !== me.id && !me.companies.some((c) => c.id === b.company_id && c.role !== 'technician')) redirect(`/orders/${b.id}`);
   const [{ data: jobInvs }, { data: acc }, { data: last }] = await Promise.all([
-    sb.from('invoices').select('id, number, status, total, subtotal, created_at').eq('booking_id', b.id).neq('status', 'void').order('created_at', { ascending: false }),
+    sb.from('invoices').select('id, number, status, total, subtotal, tax, created_at').eq('booking_id', b.id).neq('status', 'void').order('created_at', { ascending: false }),
     // The job's price as agreed: the newest accepted quote (an accepted change replaces the earlier price and lines).
     sb.from('quotes').select('title, lines, total').eq('booking_id', b.id).eq('status', 'accepted').order('decided_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle(),
     // How to pay and the tax rate come from this author's last invoice of the same side: the same company's jobs, or
@@ -49,8 +50,8 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
   ]);
   const others = (jobInvs ?? []).filter((x: any) => x.id !== inv?.id);
   const svc = serviceById(b.service_id ?? '');
-  const title: string = (acc as any)?.title || svcName(svc, lang) || tr('Service visit');
-  const client = (b as any).client?.full_name || (b as any).client_name || tr('Client');
+  const title: string = (acc as any)?.title || jobName(b, lang, tr('Service visit'));
+  const client = b.client?.full_name || b.client_name || tr('Client');
   const head = (
     <>
       <div className="eyebrow"><Link href={`/orders/${b.id}`}>{tr('Order')}</Link> · {tr('Invoice')}</div>
@@ -84,6 +85,11 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
   // The agreed price counts only when it came from an accepted quote (a request's "from" price is an estimate).
   const agreed = b.quote_id && b.price_estimate != null ? Number(b.price_estimate) : null;
   const billedOther = others.filter((x: any) => x.status === 'sent' || x.status === 'paid').reduce((s: number, x: any) => s + Math.round(Number(x.subtotal) * 100), 0);
+  // Without a CSLB license for the job all its bills together stay under $1,000, tax included, drafts too: the form says so before
+  // the database refuses (job_licensed: a company job goes under the company's license or the technician's, a handyman's under none).
+  const own = b.jpro?.license_status === 'verified' ? cslbNo(b.jpro.license_no) : null;
+  const licensed = !b.pro_id || (b.jpro?.trade !== 'handyman' && Boolean(b.company_id ? (b.jco?.status === 'verified' ? cslbNo(b.jco.license_no) : null) ?? own : own));
+  const restCents = others.reduce((s: number, x: any) => s + Math.round(Number(x.total) * 100), 0);
   // A draft keeps the agreed price its lines were written for (none: the page that wrote it showed none). The form starts
   // from it and says so when the job's agreed price is another one now (Codex Part 6 review 9).
   const written = inv ? (inv.agreed != null ? Number(inv.agreed) : null) : undefined;
@@ -93,7 +99,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
       <InvoiceForm booking={b.id} id={inv?.id} rev={inv?.rev ?? undefined} formKey={inv ? undefined : randomUUID()} another={!inv && others.length > 0} initial={initial}
         tax={Number(inv ? inv.tax_rate : last?.tax_rate ?? 0)} due={Number(inv?.due_days ?? 0)}
         notes={inv?.notes ?? ''} payment={inv ? inv.payment_instructions ?? '' : last?.payment_instructions ?? ''}
-        agreed={agreed} billedOther={billedOther} written={written} />
+        agreed={agreed} billedOther={billedOther} written={written} licensed={licensed} rest={{ cents: restCents, tax: others.some((x: any) => Number(x.tax) > 0) }} />
     </div></section>
   );
 }

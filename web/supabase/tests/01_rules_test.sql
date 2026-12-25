@@ -8781,6 +8781,18 @@ select pg_temp.ok(pg_temp.jobF(3) like '-|%' and pg_temp.jobF(4) like '-|%' and 
 select pg_temp.ok(pg_temp.jobF(6) = 'Gate repair|250.00|false|-' and pg_temp.jobF(7) = 'Whole fence|2400.00|false|-', 'never under the smallest job; $2,400 with a license');
 select pg_temp.ok(pg_temp.jobF(8) like '-|%|new-fence-installation', 'a job of the site''s list wins: one job, one price');
 select pg_temp.ok(public.invoice_job_title(pg_temp.bF(1)) = 'Gutter cleaning' and public.invoice_job_title(pg_temp.bF(8)) = (select name from public.services where id = 'new-fence-installation'), 'the bill calls the job the same');
+set session_replication_role = replica;
+insert into public.pro_photos (id, pro_id, url, kind, title) values (pg_temp.pF(70), pg_temp.pF(3), 'https://x.example/gate.jpg', 'portfolio', 'Cedar gate with a new post');
+update public.bookings set ref_photo_id = pg_temp.pF(70) where id = pg_temp.bF(6);
+set session_replication_role = origin;
+select pg_temp.ok(public.invoice_job_title(pg_temp.bF(6)) = 'Cedar gate with a new post', 'a job started from a work photo has the name of that photo on the bill too');
+set session_replication_role = replica;
+update public.bookings set status = 'done', done_at = now() where id in (pg_temp.bF(1), pg_temp.bF(2));
+set session_replication_role = origin;
+select pg_temp.act(null); select pg_temp.ok((select string_agg(job, ',' order by job) from public.pro_jobs(pg_temp.pF(2))) = 'Gutter cleaning,Shed repair' and (public.pro_passport(pg_temp.pF(2))->'by_service') @> '[{"job": "Gutter cleaning", "n": 1}, {"job": "Shed repair", "n": 1}]', 'the public history and the passport name the jobs of the own list');
+reset role; set session_replication_role = replica;
+update public.bookings set status = 'requested', done_at = null where id in (pg_temp.bF(1), pg_temp.bF(2));
+set session_replication_role = origin;
 select pg_temp.act(null); select pg_temp.ok((select string_agg(coalesce(job, '-'), ',' order by starts_at) from public.calendar_feed('e105-own-job-e105-own-job')) = 'Gutter cleaning,Shed repair,-,-,-', 'and the calendar on the phone too');
 reset role; update public.pros set license_status = 'expired' where id = pg_temp.pF(3);
 select pg_temp.act(pg_temp.pF(1)::text); select pg_temp.ok(pg_temp.refused($q$select pg_temp.askF(10, 3, pg_temp.slot(4, 8), 'Whole fence')$q$, 'license needed%'), 'without a license no own job of $1,000 or more');

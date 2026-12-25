@@ -82,11 +82,11 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
     if (max === 1 && jobs.current.size) return;
     // Only photos: a document, or a file the browser cannot open as a picture, is left out, named with a word why.
     const names = (fs: File[]) => (fs.length ? tRef.current('We cannot open {names} as a photo here. Pick a JPG or PNG photo.', { names: fs.map((f) => f.name).join(', ') }) : '');
-    const pics = [...list].filter((f) => f.type.startsWith('image/'));
+    const pics = [...list].filter((f) => f.type.startsWith('image/')), others = [...list].filter((f) => !f.type.startsWith('image/')); // (read now: the list is empty once the field is cleared for the next pick)
     // the tiles already here hold their places, uploading or not (two quick picks cannot both take the last place)
     const files = pics.slice(0, max === 1 ? 1 : Math.max(0, max - itemsRef.current.length));
     const extra = files.length < pics.length ? t('Up to {max} photos: the extra ones were not added.', { max }) : '';
-    const tell = (bad: File[] = [], ...more: string[]) => setErr([names([...[...list].filter((f) => !pics.includes(f)), ...bad]), extra, ...more].filter(Boolean).join(' ') || null);
+    const tell = (bad: File[] = [], ...more: string[]) => setErr([names([...others, ...bad]), extra, ...more].filter(Boolean).join(' ') || null);
     tell();
     if (!files.length) return;
     // A photo that did not upload waits in the picker only where the form uploads it again when sent (data-flush: the

@@ -14,12 +14,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ token: 
   const { data, error } = await sb.rpc('calendar_feed', { token: t });
   if (error) return new Response('Calendar unavailable', { status: 503 });
   const site = process.env.NEXT_PUBLIC_SITE_URL ?? '';
-  const ics = buildFeed('NovaFides jobs', (data ?? []).map((b: { id: string; starts_at: string; status: string; service_id: string | null; address: string | null; notes: string | null; client_name: string | null; hours?: number; kind?: 'visit' | 'help' | 'host' }) => ({
+  const ics = buildFeed('NovaFides jobs', (data ?? []).map((b: { id: string; starts_at: string; status: string; service_id: string | null; address: string | null; notes: string | null; client_name: string | null; hours?: number; job?: string | null; kind?: 'visit' | 'help' | 'host' }) => ({
     uid: b.id,
     start: new Date(b.starts_at),
     end: new Date(new Date(b.starts_at).getTime() + (b.hours ?? 2) * 36e5),
     // a job with a colleague (0097): I help them, or they help me
-    summary: b.kind === 'help' ? `NovaFides: helping ${b.client_name ?? 'a colleague'}` : b.kind === 'host' ? `NovaFides: job with ${b.client_name ?? 'a colleague'}` : `NovaFides: ${serviceById(b.service_id ?? '')?.name ?? 'Estimate visit'}${b.client_name ? ` · ${b.client_name}` : ''}${b.status === 'requested' ? ' (not confirmed yet)' : ''}`,
+    summary: b.kind === 'help' ? `NovaFides: helping ${b.client_name ?? 'a colleague'}` : b.kind === 'host' ? `NovaFides: job with ${b.client_name ?? 'a colleague'}` : `NovaFides: ${b.job || (serviceById(b.service_id ?? '')?.name ?? 'Estimate visit')}${b.client_name ? ` · ${b.client_name}` : ''}${b.status === 'requested' ? ' (not confirmed yet)' : ''}`,
     location: b.address ?? undefined,
     description: [b.notes, site && `${site}${b.kind === 'help' || b.kind === 'host' ? `/friends/job/${b.id}` : '/account'}`].filter(Boolean).join('\n'),
     status: b.status === 'requested' ? 'TENTATIVE' as const : 'CONFIRMED' as const,

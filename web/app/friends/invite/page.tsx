@@ -6,9 +6,10 @@ import AddressInput from '@/components/AddressInput';
 import OpenText from '@/components/OpenText';
 import { startChat } from '@/app/messages/actions';
 import { getMe } from '@/lib/auth';
-import { serviceById, tradeLabel, type Trade } from '@/lib/catalog';
+import { tradeLabel, type Trade } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
-import { FORMS, nForm, svcName } from '@/lib/i18n-core';
+import { FORMS, nForm } from '@/lib/i18n-core';
+import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
 import { inviteById, invitePlace, mayInvite } from '@/lib/job-invites';
 import { asFriend, closedToMe, FRIEND_COLS, myFriends, type Friend } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
@@ -78,7 +79,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
   // What the form starts with: my visit, my request in the Lounge, or an earlier invite.
   const today = pacificToday(); const old = prev && prev.fromId === me.id ? prev : null; const asked = uuid(sp.job) ?? old?.bookingId ?? null;
   // My own confirmed visits (a company's visits are its office's to staff).
-  const own = () => sb.from('bookings').select('id, service_id, starts_at, address, quote:quotes!bookings_quote_fk(title), client:profiles!bookings_client_id_fkey(full_name)').eq('pro_id', me.id).is('company_id', null).in('status', ['confirmed', 'on_the_way', 'in_progress']);
+  const own = () => sb.from('bookings').select('id, starts_at, address, ' + JOB_NAME_COLS + ', client:profiles!bookings_client_id_fkey(full_name)').eq('pro_id', me.id).is('company_id', null).in('status', ['confirmed', 'on_the_way', 'in_progress']);
   const now = pacificParts(new Date());
   const [{ data: rows }, { data: one }, { data: post }, { data: prof }] = await Promise.all([
     own().gt('starts_at', new Date(Date.now() - 6 * 36e5).toISOString()).order('starts_at').limit(30),
@@ -87,7 +88,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
     uuid(sp.post) ? sb.from('lounge_posts').select('body, city, need_on').eq('id', sp.post!).eq('pro_id', me.id).maybeSingle() : Promise.resolve({ data: null }),
     sb.from('profiles').select('phone').eq('id', me.id).maybeSingle(),
   ]);
-  const asVisit = (b: any) => ({ id: b.id as string, at: b.starts_at as string, address: String(b.address ?? ''), name: (b.quote?.title || svcName(serviceById(b.service_id ?? ''), lang) || tr('Estimate visit')) as string,
+  const asVisit = (b: any) => ({ id: b.id as string, at: b.starts_at as string, address: String(b.address ?? ''), name: jobName(b, lang, tr('Estimate visit')),
     client: String(b.client?.full_name ?? '').trim().split(/\s+/)[0] });
   const visits = ((rows ?? []) as any[]).map(asVisit), visit = one ? asVisit(one) : null;
   const place = old && !visit ? await invitePlace(old.id) : null;

@@ -8,9 +8,9 @@ import CopyLink from '@/components/CopyLink';
 import { shareList } from './actions';
 import { blockPerson } from '@/app/report/actions';
 import { getMe } from '@/lib/auth';
-import { serviceById, tradeLabel, type Trade } from '@/lib/catalog';
+import { tradeLabel, type Trade } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
-import { svcName } from '@/lib/i18n-core';
+import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
 import { mySaves } from '@/lib/social';
 import PeerPicks from '@/components/PeerPicks';
 import { similarPicks } from '@/lib/discovery';
@@ -38,7 +38,7 @@ export default async function MyPros() {
   const sb = await supabaseServer();
   const saves = await mySaves();
   const [{ data: bookings }, { data: savedPros }, { data: blocks }] = await Promise.all([
-    sb.from('bookings').select('id, status, created_at, starts_at, service_id, tier, company_id, company:companies(slug), pro:pros!bookings_pro_id_fkey(' + COLS + ')').eq('client_id', me.id).not('pro_id', 'is', null).order('created_at', { ascending: false }).limit(200),
+    sb.from('bookings').select('id, status, created_at, starts_at, tier, company_id, ' + JOB_NAME_COLS + ', company:companies(slug), pro:pros!bookings_pro_id_fkey(' + COLS + ')').eq('client_id', me.id).not('pro_id', 'is', null).order('created_at', { ascending: false }).limit(200),
     saves.size ? sb.from('pros').select(COLS).in('id', [...saves.keys()]) : Promise.resolve({ data: [] as any[] }),
     sb.from('user_blocks').select('blocked_id').eq('user_id', me.id),
   ]);
@@ -51,8 +51,8 @@ export default async function MyPros() {
     add(b.pro); const r = rows.get(b.pro?.id); if (!r) continue;
     if (b.status === 'done') r.jobs++;
     // "Last job" is the last finished one (a cancelled or open request is not a job done together)
-    if (!r.lastJob && b.status === 'done') r.lastJob = { id: b.id, service: svcName(serviceById(b.service_id ?? ''), lang) || null, date: b.starts_at ?? b.created_at, serviceId: b.service_id, tier: b.tier,
-      again: bookAgainHref({ id: b.id, service_id: b.service_id, company_id: b.company_id, pro: { slug: b.pro?.slug }, company: b.company }), co: Boolean(b.company_id) };
+    if (!r.lastJob && b.status === 'done') r.lastJob = { id: b.id, service: jobName(b, lang, '') || null, date: b.starts_at ?? b.created_at, serviceId: b.service_id, tier: b.tier,
+      again: bookAgainHref({ id: b.id, service_id: b.service_id, own_job: b.own_job, company_id: b.company_id, pro: { slug: b.pro?.slug }, company: b.company }), co: Boolean(b.company_id) };
   }
   const shareToken = ((await sb.from('pro_lists').select('token').eq('user_id', me.id).maybeSingle()).data?.token as string | undefined) ?? null;
   const all = [...rows.values()];

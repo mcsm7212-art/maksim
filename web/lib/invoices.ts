@@ -117,9 +117,6 @@ export function clientBill(inv: InvState, today: string, lang: Lang, tr: T): { t
   return { text: invoiceWords(inv, today, lang, tr), tone: invoiceStatus(inv, today).tone };
 }
 
-/** A sentence that ends with a filled-in word which has a full stop of its own ("24 декабря 2026 г.", "Ken T.") keeps one stop. */
-export const oneStop = (s: string) => s.replace(/([^.])\.\.(?!\.)/g, '$1.');
-
 /** Why a bill is refused without a CSLB license. The rule counts every bill of the job that is not void, with its tax (`cents`):
  *  the words name that sum, as the lines alone may stay under $1,000 while the tax takes the bill over it. A smaller sum is
  *  refused for the job itself (its permit, its agreed price). */
@@ -164,6 +161,6 @@ export function reminderPlan(inv: RemState, tr: T, words: (iso: string) => strin
   const after = new Date(last ?? inv.issued_at).getTime() + 864e5;
   const can = n < 5 && after <= now;
   const why = can ? null : n >= 5 ? tr('Five reminders went out. Write to the client in the job’s chat instead.')
-    : oneStop(tr('One reminder a day: the next one can go out after {d}.', { d: clock(new Date(after).toISOString()) }));
-  return { text: oneStop(text), can, why, more: nextMs != null };
+    : tr('One reminder a day: the next one can go out after {d}.', { d: clock(new Date(after).toISOString()) });
+  return { text, can, why, more: nextMs != null };
 }

@@ -16,6 +16,7 @@ import { cityOf } from '@/lib/areas';
 import { canTakeJob, licenseNeeded, priceUnit, searchRanked, serviceById, TRADES, typoFix, usd, type Service, type Trade, TRADE_KEYS } from '@/lib/catalog';
 import { companyScores, getCompany, listPros, withBusy } from '@/lib/data';
 import { dangerOf, GAS_SERVICES, worstDanger } from '@/lib/danger';
+import { ownFit } from '@/lib/find-own';
 import { holdsName } from '@/lib/find-typing';
 import { houseSpot } from '@/lib/house';
 import { getLang } from '@/lib/i18n';
@@ -134,8 +135,10 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // A trade or a job in a pro's own words ("Roofing", "Chimney cleaning"): the site lets a pro add both, so who types it finds
   // them. With a job of the list chosen: those who do the same by their own words, when the license rule lets them.
   const ownHits = sp.ask || sp.online ? [] : (await ownPros(svc ? '' : sp.q ?? '', svc ? [svc] : sureJob ? matches.slice(0, 1) : [], svc)).filter((x) => saves.get(x.p.id) !== 'hidden');
-  // Nothing in the site's own list for these words: those pros are the whole answer.
-  const onlyOwn = !svc && !nameCards.length && ownHits.length > 0 && (!matches.length || noTrade), only = onlyNames || onlyOwn;
+  // Nothing in the site's own list for these words, or only jobs with a word like "cleaning" in common ("chimney cleaning" is
+  // no gutter work): those pros are the whole answer.
+  const beside = !sureJob && matches.every((m) => ownFit(sp.q!.slice(0, 80), { trade: m.name, jobs: [] }) === undefined);
+  const onlyOwn = !svc && !nameCards.length && ownHits.length > 0 && (beside || noTrade), only = onlyNames || onlyOwn;
   if (noTrade && !nameCards.length && !onlyOwn) return <NoTrade q={sp.q!} loc={loc.text} jobs={matches.slice(0, 3)} lang={lang} />;
   if (sp.today && !sp.f) sp.f = 'today';
   // Sort and filters: from the address, or the visitor's last choice (remembered in a cookie). A search started from the
@@ -360,11 +363,11 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // The alert for this trade and place: whether it is on, and the answer to the last press (?alert=, app/social/actions).
   // Once on the page: in the message of an empty list, else under the list. A trade in a pro's own words has no alerts.
   const alertFor = [scope ? tr(TRADES[scope].name) : tr('All trades'), loc.city].filter(Boolean).join(' · ');
-  const alertSaid = sp.alert === 'on' && watching ? tr('The alert is on: {what}. You get a message when a new checked pro joins.', { what: alertFor }) : sp.alert === 'other' ? tr('There are no alerts for this trade.')
+  const alertSaid = sp.alert === 'on' && watching ? tr('The alert is on: {what}. You get a message when a new checked pro joins.', { what: alertFor }) : sp.alert === 'off' && !watching ? tr('The alert is off: {what}.', { what: alertFor }) : sp.alert === 'other' ? tr('There are no alerts for this trade.')
     : sp.alert === 'full' && !watching ? tr('You already have 10 alerts, the most you can have. Open one of them to turn it off:') : sp.alert === 'fail' ? tr('Could not save. Try again.') : null;
   const alertBox = (first = false) => isLive() && (scope !== 'other' || alertSaid) && (
     <div id="alert" className="alert-box">
-      {alertSaid && <p className={`sm ${sp.alert === 'on' ? 'okmsg' : 'err'}`} role="status">{alertSaid}</p>}{sp.alert && <AlertAnswer say={sp.alert} />}
+      {alertSaid && <p className={`sm ${sp.alert === 'on' || sp.alert === 'off' ? 'okmsg' : 'err'}`} role="status">{alertSaid}</p>}{sp.alert && <AlertAnswer say={sp.alert} />}
       {sp.alert === 'full' && !watching && <div className="chips">{alerts.map((a, i) => <Link key={i} className="chip" href={`/search?${new URLSearchParams({ trade: a.trade ?? 'all', loc: a.city ?? '', new: '1' })}#alert`}>{[a.trade ? tr(TRADES[a.trade].name) : tr('All trades'), a.city].filter(Boolean).join(' · ')}</Link>)}</div>}
       {scope !== 'other' && <form action={watching ? unsaveSearch : saveSearch} className="savesearch">
         <input type="hidden" name="trade" value={scope ?? ''} /><input type="hidden" name="city" value={loc.city ?? ''} /><input type="hidden" name="back" value={link({})} />
@@ -378,6 +381,8 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
       <h2 id="own-h">{tr('Found by trade or job')}</h2>
       <div className="list">{ownLines.map((l) => <div key={l.key} className="pc-wrap" data-kind={l.kind}>{card(l, undefined, undefined, ownWhy(l))}
         {!l.co && ownOf(l)[0].job && <Link className="btn ghost sm wrapbtn ask-one" href={`/book?${new URLSearchParams({ pro: l.team[0].p.slug, own: ownOf(l)[0].job!.name, ...(sp.loc ? { loc: sp.loc } : {}) })}`}>{tr('Ask about this job')} →</Link>}</div>)}</div>
+      {onlyOwn && matches.length > 0 && <><p className="sm">{tr('Or did you mean one of these jobs?')}</p>
+        <div className="chips">{matches.slice(0, 3).map((m) => <Link key={m.id} className="chip" href={toJob({ svc: m.id, q: keepQ, trade: null })}>{svcName(m, lang)}</Link>)}</div></>}
       {onlyOwn && <p className="mu sm">{tr('Not what you need?')} <Link href="/search?trade=all&new=1">{tr('See all pros')} →</Link></p>}
     </section>);
   // The way to ask the one who is free first: at that very time, or the office of a company (it answers for a day, not an hour).
