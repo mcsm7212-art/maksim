@@ -1,15 +1,17 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
-import { notFound, redirect } from 'next/navigation';
+import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { serviceById } from '@/lib/catalog';
 import { getLang, getT } from '@/lib/i18n';
-import { makeT } from '@/lib/i18n-core';
+import { makeT, svcName } from '@/lib/i18n-core';
+import { jobWords } from '@/lib/job-name';
+import { found, read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, dayWords, inlineSlot, momentDayWords, pacificToday } from '@/lib/time';
 import { claimsLicense, cslbNo } from '@/lib/claims';
-import { billJob, clientBill, dueDay, invoiceStatus, invoiceWords, KIND_LABEL, licenseWords, lineCents, nothingToPay, overdueDays, PAID_HOW, reminderPlan, type InvKind } from '@/lib/invoices';
+import { clientBill, dueDay, invoiceStatus, invoiceWords, KIND_LABEL, licenseWords, lineCents, nothingToPay, overdueDays, PAID_HOW, reminderPlan, type InvKind } from '@/lib/invoices';
 import { usd } from '@/lib/money';
 import PrintButton from '@/components/PrintButton';
 import ConfirmStep from '@/components/ConfirmStep';
@@ -38,17 +40,16 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const { id } = await params; const { err, ok } = await searchParams;
   const me = await getMe(); if (!me) redirect(`/login?next=/invoice/${id}`);
   const sb = await supabaseServer();
-  const { data: inv } = await sb.from('invoices')
+  const inv = found(await sb.from('invoices')
     .select('*, client_name, pro:pros(display_name, business_name, company_id, license_no, license_status, slug), company:companies(name, license_no, city, status, slug), client:profiles!invoices_client_id_fkey(full_name), booking:bookings(id, address, starts_at, price_estimate, quote_id, service_id, own_job, photo:pro_photos!bookings_ref_photo_id_fkey(title), client_id, pro_id, company_id, jpro:pros!bookings_pro_id_fkey(display_name, license_no, license_status), jco:companies(license_no, status))')
-    .eq('id', id).maybeSingle();
-  if (!inv) notFound();
+    .eq('id', id).maybeSingle());
   // Opening the invoice reads its notifications (sent, the client says it is paid, a reminder went out).
   await sb.rpc('mark_notes_read', { p_link: `/invoice/${id}` });
   const i = inv as any; const b = i.booking ?? {};
   const isClient = i.client_id === me.id;
-  const [{ data: acc }, { data: jobInvs }, { data: chats }, { data: writer }] = await Promise.all([
+  const [{ data: acc }, jobInvs, { data: chats }, { data: writer }] = await Promise.all([
     sb.from('quotes').select('title').eq('booking_id', i.booking_id).eq('status', 'accepted').order('decided_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle(),
-    sb.from('invoices').select('id, status, subtotal, total, tax').eq('booking_id', i.booking_id),
+    sb.from('invoices').select('id, status, subtotal, total, tax').eq('booking_id', i.booking_id).then(read), // what the job is billed in all
     // This job's chats: the client with the pro on the job, and with the office of the company.
     b.pro_id || b.company_id ? sb.from('conversations').select('id, pro_id').eq('client_id', i.client_id).is('peer_id', null)
       .or([b.pro_id && `pro_id.eq.${b.pro_id}`, b.company_id && `company_id.eq.${b.company_id}`].filter(Boolean).join(',')) : Promise.resolve({ data: [] }),
@@ -81,9 +82,10 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const from: string = sent?.from ?? i.company?.name ?? biz ?? i.pro?.display_name ?? 'NovaFides pro';
   // (a company invoice names its technician also when the client can no longer see the company: Codex Part 6 review 15)
   const techName: string | null = sent ? (sent.tech ?? null) : (tech?.display_name ?? null);
-  // the catalog name of the service is shown in the reader's language; a quote's title stays as the pro wrote it
-  const jobName = billJob(sent?.job || (acc as any)?.title || b.photo?.title || b.own_job || null, serviceById(b.service_id ?? ''), lang);
-  const job: string = jobName.text || tr('Service visit');
+  // a sent bill keeps the name its job went out with; the pro's words stay as written, the name of a catalog job is read in the reader's language
+  const own: string = sent?.job || (acc as any)?.title || b.photo?.title || b.own_job || '';
+  const job = jobWords(own, lang) || svcName(serviceById(b.service_id ?? ''), lang) || tr('Service visit');
+  const lineWords = (w: string) => <span lang={jobWords(w, lang) === w ? 'en' : undefined}>{jobWords(w, lang)}</span>;
   const billTo: string | null = sent ? (sent.bill ?? null) : (i.client?.full_name || i.client_name || null);
   const address: string | null = sent ? (sent.address ?? null) : (b.address ?? null);
   const visit: string | null = sent ? (sent.visit ?? null) : (b.starts_at ?? null);
@@ -153,7 +155,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
             : <><span className="mu sm">{tr(i.status === 'draft' ? 'Total' : 'Amount due')}</span><b className="invbig">{usd(Number(i.total))}</b>
                 {i.status === 'sent' && <span className="sm">{due ? tr('Due {d}', { d: dayWords(due, lang) }) : tr(isClient ? 'Due when you get it' : 'Due when the client gets it')}{late > 0 && <b className="err" style={{ fontSize: "inherit" }}> · {st.text}</b>}</span>}
                 {i.status === 'draft' && Number(i.total) === 0 && <span className="sm">{tr('The total is $0: the client will read “Nothing to pay”.')}</span>}</>}
-          <span className="sm"><span className="mu">{tr('Job')}:</span> <Link href={`/orders/${i.booking_id}`} lang={jobName.en || !jobName.text ? 'en' : undefined}>{job}</Link>{visit ? <> · {tr('Visit')}: {dateLabel(visit, lang)}</> : null}</span>
+          <span className="sm"><span className="mu">{tr('Job')}:</span> <Link href={`/orders/${i.booking_id}`} lang={job === own ? 'en' : undefined}>{job}</Link>{visit ? <> · {tr('Visit')}: {dateLabel(visit, lang)}</> : null}</span>
         </div>
         <div className="sm"><span className="mu">{tr('Bill to')}:</span> <b>{billTo || tr('Client')}</b>{address ? ` · ${address}` : ''}</div>
         <div className="invtable" tabIndex={0} role="region" aria-label={tr('Invoice lines')}>
@@ -164,7 +166,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
               {/* On a phone the quantity and price go under the description ("0.5 × $2.01") and the amount stays on the right,
                   so no column is hidden sideways (globals.css .invtable) */}
               {(i.items as any[]).map((l, k) => (
-                <tr key={k}><td><span lang="en">{l.description}</span><br /><span className="mu xs">{tr(KIND_LABEL[l.kind as InvKind] ?? 'Fee')}<span className="invqp"> · {Number(l.qty)} × {usd(Math.abs(Number(l.price)))}</span></span></td>
+                <tr key={k}><td>{lineWords(l.description)}<br /><span className="mu xs">{tr(KIND_LABEL[l.kind as InvKind] ?? 'Fee')}<span className="invqp"> · {Number(l.qty)} × {usd(Math.abs(Number(l.price)))}</span></span></td>
                   <td className="r qp">{Number(l.qty)}</td><td className="r qp">{usd(Math.abs(Number(l.price)))}</td><td className="r">{usd(lineCents(l) / 100)}</td></tr>
               ))}
             </tbody>

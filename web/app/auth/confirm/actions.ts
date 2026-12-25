@@ -1,6 +1,8 @@
 'use server';
 import { redirect } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
+import { keepFirstLang } from '@/lib/first-lang';
+import { getLang } from '@/lib/i18n';
 import { LEGAL_VERSION } from '@/lib/legal-short';
 import { safePath } from '@/lib/safe-path';
 
@@ -11,8 +13,9 @@ export async function confirmSignIn(f: FormData) {
   const next = safePath(String(f.get('next') ?? ''));
   if (!tokenHash || !(type === 'magiclink' || type === 'email' || type === 'signup')) redirect('/login?error=link');
   const sb = await supabaseServer();
-  const { error } = await sb.auth.verifyOtp({ token_hash: tokenHash, type });
-  if (error) redirect('/login?error=link');
+  const { data, error } = await sb.auth.verifyOtp({ token_hash: tokenHash, type });
+  if (error) redirect(`/login?error=link&next=${encodeURIComponent(next)}`);
   await sb.rpc('accept_terms', { v: LEGAL_VERSION });
+  await keepFirstLang(sb, data.user, await getLang());
   redirect(next);
 }

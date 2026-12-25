@@ -11,6 +11,7 @@ import { nothingToPay, overdueDays } from '@/lib/invoices';
 import { HIDDEN_AMOUNT, usdShort } from '@/lib/money';
 import { moneyHidden } from '@/lib/money-view';
 import { allRows } from '@/lib/office';
+import { read } from '@/lib/read';
 import { pacificToday } from '@/lib/time';
 import MoneyToggle from '@/components/MoneyToggle';
 import InvList from '@/components/InvList';
@@ -34,15 +35,19 @@ export default async function CompanyInvoices() {
   // own read: an old invoice paid this week counts too
   const ours = () => sb.from('invoices').select(cols, { count: 'exact' }).eq('company_id', co.id);
   const since = new Date(Date.now() - 30 * 864e5).toISOString();
-  const [{ data: sent, count: nSent }, { data: draft, count: nDraft }, { data: paidRows, count: nPaid }, { data: voidRows, count: nVoid }, p30, owedRows] = await Promise.all([
-    ours().eq('status', 'sent').order('issued_at', { ascending: true }).limit(1000),
-    ours().eq('status', 'draft').order('created_at', { ascending: false }).limit(200),
-    ours().eq('status', 'paid').order('paid_at', { ascending: false, nullsFirst: false }).limit(100),
-    ours().eq('status', 'void').order('created_at', { ascending: false }).limit(100),
+  const [lists, p30, owedRows] = await Promise.all([
+    Promise.all([
+      ours().eq('status', 'sent').order('issued_at', { ascending: true }).limit(1000),
+      ours().eq('status', 'draft').order('created_at', { ascending: false }).limit(200),
+      ours().eq('status', 'paid').order('paid_at', { ascending: false, nullsFirst: false }).limit(100),
+      ours().eq('status', 'void').order('created_at', { ascending: false }).limit(100),
+    ]),
     // the sums count every invoice, page by page (a list shows at most what it says)
     allRows<{ total: number | string }>((a, b) => sb.from('invoices').select('total').eq('company_id', co.id).eq('status', 'paid').gte('paid_at', since).order('id').range(a, b)),
     allRows<any>((a, b) => sb.from('invoices').select('id, total, status, issued_at, due_days, client_paid_at').eq('company_id', co.id).eq('status', 'sent').order('id').range(a, b)),
   ]);
+  lists.forEach((r) => { read<unknown>(r); }); // a database that does not answer never looks like “nothing unpaid”
+  const [{ data: sent, count: nSent }, { data: draft, count: nDraft }, { data: paidRows, count: nPaid }, { data: voidRows, count: nVoid }] = lists;
   const hide = await moneyHidden();
   const today = pacificToday();
   const rows = [...(sent ?? []), ...(draft ?? []), ...(paidRows ?? []), ...(voidRows ?? [])] as any[];

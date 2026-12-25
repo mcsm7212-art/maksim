@@ -124,11 +124,11 @@ export async function togglePin(_p: SocialState, f: FormData): Promise<SocialSta
   return { ok: 'ok' };
 }
 
-// "Tell me when a new verified pro joins" for a trade and city. The list opens again with the answer (?alert=on, full: ten
+// "Tell me when a new verified pro joins" for a trade and city. The list opens again with the answer (?alert=on, off, full: ten
 // alerts already, other: a trade in the pro's own words has no alerts, fail) and shows it beside the button (id "alert").
 const ALERT_TRADES = ['plumbing', 'electrical', 'handyman', 'construction'];
 const alertOf = (f: FormData) => ({ trade: String(f.get('trade') ?? '') || null, city: String(f.get('city') ?? '').slice(0, 60) || null });
-function alertBack(f: FormData, say?: 'on' | 'full' | 'other' | 'fail') {
+function alertBack(f: FormData, say?: 'on' | 'off' | 'full' | 'other' | 'fail') {
   const u = new URL(safePath(String(f.get('back') ?? ''), '/search'), 'https://same.invalid');
   for (const k of ['alert', 'again']) u.searchParams.delete(k); // of an earlier press
   if (say) u.searchParams.set('alert', say);
@@ -153,5 +153,5 @@ export async function unsaveSearch(f: FormData) {
   let q = (await supabaseServer()).from('saved_searches').delete().eq('user_id', me.id);
   q = trade ? q.eq('trade', trade) : q.is('trade', null); q = city ? q.eq('city', city) : q.is('city', null);
   const { error } = await q; revalidatePath('/search');
-  redirect(`${alertBack(f, error ? 'fail' : undefined)}#alert`);
+  redirect(`${alertBack(f, error ? 'fail' : 'off')}#alert`);
 }

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { randomUUID } from 'crypto';
 import Link from 'next/link';
-import { notFound, redirect } from 'next/navigation';
+import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { serviceById } from '@/lib/catalog';
 import { cslbNo } from '@/lib/claims';
@@ -10,6 +10,7 @@ import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
 import { quoteLines, type InvLine } from '@/lib/invoices';
 import { usd } from '@/lib/money';
 import { namedPrice } from '@/lib/order-price';
+import { found, read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
@@ -28,20 +29,18 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
   const sb = await supabaseServer();
   let inv: Record<string, any> | null = null;
   if (sp.edit) {
-    inv = (await sb.from('invoices').select('*').eq('id', sp.edit).maybeSingle()).data;
-    if (!inv) notFound();
+    inv = found(await sb.from('invoices').select('*').eq('id', sp.edit).maybeSingle()) as Record<string, any>;
     if (inv.status !== 'draft') redirect(`/invoice/${inv.id}`);
   }
   const bookingId = inv?.booking_id ?? sp.booking;
-  const { data: visit } = await sb.from('bookings').select('id, client_id, pro_id, company_id, ' + JOB_NAME_COLS + ', price_estimate, price_usual, quote_id, address, starts_at, client_name, client:profiles!bookings_client_id_fkey(full_name), jpro:pros!bookings_pro_id_fkey(trade, license_no, license_status), jco:companies(license_no, status)').eq('id', bookingId ?? '').maybeSingle();
-  if (!visit) notFound(); const b = visit as any;
+  const b = found(await sb.from('bookings').select('id, client_id, pro_id, company_id, ' + JOB_NAME_COLS + ', price_estimate, price_usual, quote_id, address, starts_at, client_name, client:profiles!bookings_client_id_fkey(full_name), jpro:pros!bookings_pro_id_fkey(trade, license_no, license_status), jco:companies(license_no, status)').eq('id', bookingId ?? '').maybeSingle()) as any;
   // The bill is written by the pro on the job or the company's office. The client of the job (and anybody else who may read it)
   // goes to the order, where the bills stand.
   if (b.pro_id !== me.id && !me.companies.some((c) => c.id === b.company_id && c.role !== 'technician')) redirect(`/orders/${b.id}`);
-  const [{ data: jobInvs }, { data: acc }, { data: last }] = await Promise.all([
-    sb.from('invoices').select('id, number, status, total, subtotal, tax, created_at').eq('booking_id', b.id).neq('status', 'void').order('created_at', { ascending: false }),
+  const [jobInvs, acc, { data: last }] = await Promise.all([
+    sb.from('invoices').select('id, number, status, total, subtotal, tax, created_at').eq('booking_id', b.id).neq('status', 'void').order('created_at', { ascending: false }).then(read),
     // The job's price as agreed: the newest accepted quote (an accepted change replaces the earlier price and lines).
-    sb.from('quotes').select('title, lines, total').eq('booking_id', b.id).eq('status', 'accepted').order('decided_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle(),
+    sb.from('quotes').select('title, lines, total').eq('booking_id', b.id).eq('status', 'accepted').order('decided_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle().then(read),
     // How to pay and the tax rate come from this author's last invoice of the same side: the same company's jobs, or
     // their own jobs (a pro's own Zelle never lands on a company's invoice, nor one company's on another's).
     (b.company_id ? sb.from('invoices').select('payment_instructions, tax_rate').eq('company_id', b.company_id)
@@ -50,8 +49,8 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
   ]);
   const others = (jobInvs ?? []).filter((x: any) => x.id !== inv?.id);
   const svc = serviceById(b.service_id ?? '');
-  const title: string = (acc as any)?.title || jobName(b, lang, tr('Service visit'));
-  const proWords = (acc as any)?.title || b.quote?.title || b.photo?.title || b.own_job; // written by the pro, in English
+  const title = jobName(acc ? { ...b, quote: acc } : b, lang, tr('Service visit'));
+  const proWords = [acc?.title, b.quote?.title, b.photo?.title, b.own_job].some((x) => x?.trim() === title); // written by the pro, in English
   const client = b.client?.full_name || b.client_name || tr('Client');
   const head = (
     <>

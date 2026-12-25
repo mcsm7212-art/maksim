@@ -3,7 +3,7 @@ import { perPiece, priceUnit, serviceById, TRADES, usd } from '@/lib/catalog';
 import { getLang } from '@/lib/i18n';
 import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
 import { showStars } from '@/lib/levels';
-import { slotLabel } from '@/lib/time';
+import { dayClock } from '@/lib/time';
 import type { Company } from '@/lib/types';
 
 /**
@@ -13,7 +13,7 @@ import type { Company } from '@/lib/types';
  */
 const LEAD = { near: 'Nearest technician: {what}', soon: 'First free technician: {what}', price: 'Technician with the lowest price: {what}' };
 export default async function CompanyCard({ co, techs, rating, reviewCount, counted, serviceId, price, priceJob, minJob, lead, d, next, busyUnknown, open = true, online, urgent, saved, reasons }: {
-  co: Company; /** technicians who fit the search */ techs: number; rating: number | null; reviewCount: number; counted?: number; serviceId?: string | null; /** the lowest price a technician set */ price: number | null; /** without a job searched: the job of that price */ priceJob?: string | null; /** the smallest job of that one */ minJob?: number | null;
+  co: Company; /** technicians who fit the search */ techs: number; rating: number | null; reviewCount: number; counted?: number; serviceId?: string | null; /** the lowest price a technician set */ price: number | null; /** without a job searched: the job of that price, an id of the site's list or the technician's own words */ priceJob?: string | null; /** the smallest job of that one */ minJob?: number | null;
   /** which technician the distance and the time belong to; null: the only one */ lead?: 'near' | 'soon' | 'price' | null; /** miles to them */ d?: number | null;
   next?: string | null; busyUnknown?: boolean; /** somebody takes jobs now */ open?: boolean; online?: boolean; urgent?: boolean; saved?: boolean; reasons?: string[];
 }) {
@@ -21,7 +21,8 @@ export default async function CompanyCard({ co, techs, rating, reviewCount, coun
   const job = svc ?? (priceJob ? serviceById(priceJob) : undefined), unit = priceUnit(job), per = unit ? ` ${tr(unit)}` : '';
   // As on a pro's card (atLeast): not less than that technician's smallest job, except a price per hour or per piece.
   const sum = price == null ? 0 : perPiece(job) ? price : Math.max(price, minJob ?? 0);
-  const when = next ? tr('Free {when}', { when: slotLabel(next, tr).join(' ') }) : tr(busyUnknown ? 'Open times could not be checked: ask the office' : 'No open time this week: ask for a time');
+  // ("First free technician: today 10:00 AM" says "free" already)
+  const when = next ? lead === 'soon' ? dayClock(next, tr) : tr(lead ? 'free {when}' : 'Free {when}', { when: dayClock(next, tr) }) : tr(busyUnknown ? 'Open times could not be checked: ask the office' : 'No open time this week: ask for a time');
   return (
     <div className="card pc pc-co" style={{ ['--acc' as string]: co.accent }}>
       <span className="fig">{co.logoUrl ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={co.logoUrl} alt="" className="pc-logo" loading="lazy" />
@@ -41,7 +42,7 @@ export default async function CompanyCard({ co, techs, rating, reviewCount, coun
       <span className="side">
         {price == null ? <span className="mu sm">{tr('Price on request')}</span>
           : svc ? <span className="pc-price">{lead && <span className="mu sm">{tr('from')} </span>}<span className="price">{usd(sum)}</span>{per} <span className="mu xs">{tr('technician’s own price')}</span></span>
-          : <span className="mu sm pc-from">{tr('from')} <b className="price">{usd(sum)}</b>{per}{job && ` · ${svcName(job, lang)}`}</span>}
+          : <span className="mu sm pc-from">{tr('from')} <b className="price">{usd(sum)}</b>{per}{job ? ` · ${svcName(job, lang)}` : priceJob ? ` · ${priceJob}` : ''}</span>}
         {minJob != null && minJob > (price ?? 0) && <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(minJob) })}</span>}
       </span>
     </div>

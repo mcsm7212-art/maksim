@@ -10,7 +10,9 @@ import { getPro, movedTo } from '@/lib/data';
 import { getLang, getT } from '@/lib/i18n';
 import { FORMS, nForm, nWord } from '@/lib/i18n-base';
 import { svcName } from '@/lib/i18n-core';
+import { jobWords } from '@/lib/job-name';
 import { JOBS_COUNTER_MIN, showStars } from '@/lib/levels';
+import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
@@ -32,7 +34,7 @@ export default async function PassportPage({ params, searchParams }: { params: P
   const { slug } = await params; const pro = await getPro(slug); if (!pro) notFound();
   if (pro.slug !== slug) redirect(movedTo(`/pro/${pro.slug}/passport`, await searchParams)); // opened by an address the pro had before
   const tr = await getT(); const lang = await getLang();
-  const { data } = isLive() && !pro.isDemo ? await (await supabaseServer()).rpc('pro_passport', { p: pro.id }) : { data: null };
+  const data = isLive() && !pro.isDemo ? read(await (await supabaseServer()).rpc('pro_passport', { p: pro.id })) : null;
   const pp = (data ?? null) as Passport | null;
   const showJobs = pro.jobs >= JOBS_COUNTER_MIN && pp != null && pp.jobs >= JOBS_COUNTER_MIN;
   const since = pro.memberSince ?? (pp?.first_day ? pp.first_day + 'T12:00:00' : null);
@@ -65,7 +67,7 @@ export default async function PassportPage({ params, searchParams }: { params: P
           <h2 className="h3">{tr('What was done')}</h2>
           <div className="card" style={{ padding: 14 }}>
             {pp.by_service.map((s) => { const sv = s.service_id ? serviceById(s.service_id) : undefined; return (
-              <div key={s.service_id ?? `own:${s.job ?? ''}`} className="pp-row"><span>{sv ? svcName(sv, lang) : s.job || tr('Job by agreement')}</span>{showJobs && s.n > 0 && <b>{s.n}</b>}</div>); })}
+              <div key={s.service_id ?? `own:${s.job ?? ''}`} className="pp-row"><span>{sv ? svcName(sv, lang) : jobWords(s.job ?? '', lang) || tr('Job by agreement')}</span>{showJobs && s.n > 0 && <b>{s.n}</b>}</div>); })}
           </div>
 
           <h2 className="h3">{tr('Skills from client reviews')}</h2>

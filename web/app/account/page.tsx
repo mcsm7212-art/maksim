@@ -35,7 +35,7 @@ export const generateMetadata = titled('My account');
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const PRO_FIELDS = 'id, slug, display_name, accent, photo_url';
 
-export default async function Account({ searchParams }: { searchParams: Promise<{ booked?: string; joined?: string; find?: string; team?: string; left?: string; swap?: string; own?: string; mate?: string }> }) {
+export default async function Account({ searchParams }: { searchParams: Promise<{ booked?: string; joined?: string; find?: string; team?: string; left?: string; swap?: string; own?: string; mate?: string; out?: string }> }) {
   const lang = await getLang(); const tr = makeT(lang);
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('My account')}</h2><p className="mu">{tr('Demo mode: accounts turn on when the database is connected.')}</p></div></section>;
   const me = await getMe();
@@ -203,6 +203,12 @@ export default async function Account({ searchParams }: { searchParams: Promise<
       <p className="sm" style={{ marginTop: 8 }}><Link className="tap-link" href="/account/contact">{tr('Who can contact me')} · {tr('Quiet hours')} · {tr('Blocked people')} →</Link></p>
       {(taken ?? 0) > 0 && <p className="sm" style={{ marginTop: 4 }}><Link className="tap-link" href="/account/removed">{tr('Removed posts and comments')} ({taken}) →</Link></p>}
       <p className="sm" style={{ marginTop: 4 }}><Link className="tap-link" href="/account/privacy">🔒 {tr('My data')} · {tr('Download a copy')} · {tr('Delete the account')} →</Link></p>
+      <details className="rights sm" id="out-all" open={sp.out === 'failed'}>
+        <summary>{tr('Sign out on every device')}</summary>
+        <p className="mu" style={{ margin: '0 0 10px' }}>{tr('You will be signed out on all your phones and computers, on this one too. To sign in again you will need a new code from the email.')}</p>
+        {sp.out === 'failed' && <p className="err" role="alert" style={{ margin: '0 0 10px' }}>{tr('We could not sign you out on the other devices. Check the connection and try again.')}</p>}
+        <SignOut all label={tr('Yes, sign out everywhere')} className="btn ghost sm" />
+      </details>
       {me.pro && <div className="card acct-end">{whoAmI('h2')}{modeSwitch}</div>}
     </div></section>
   );

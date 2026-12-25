@@ -2,7 +2,7 @@
 // same numbers (public.invoice_before): a line is round(qty × price, 2), tax is round(materials × rate / 100, 2), both
 // rounded half away from zero. Here they are integer cents, so the form, the page, the print and the database agree.
 
-import { FORMS, nForm, svcName, type Lang, type T } from './i18n-base';
+import { FORMS, nForm, type Lang, type T } from './i18n-base';
 
 export type InvKind = 'labor' | 'material' | 'fee' | 'discount';
 export type InvLine = { kind: InvKind; description: string; qty: number; price: number };
@@ -124,15 +124,6 @@ export function licenseWords(cents: number, tax: boolean): string {
   return cents < 100000 ? 'This job needs a CSLB contractor license (a permit, or $1,000 or more in total), so it cannot be billed without one.'
     : tax ? 'This brings the job to {sum} in bills, sales tax included. Without a CSLB license for it, a job must stay under $1,000 in total: lower a price or add a discount.'
     : 'This brings the job to {sum} in bills. Without a CSLB license for it, a job must stay under $1,000 in total: lower a price or add a discount.';
-}
-
-/** The job's name on a bill in the reader's language. A sent bill keeps the name it went out with: the accepted quote's
- *  title (the pro's words, in English) or the catalog name of the service, which is shown translated. `en` says the text
- *  stays English (for the lang attribute). */
-export function billJob(kept: string | null | undefined, svc: { name: string; ru: string; es: string } | undefined, lang: Lang): { text: string; en: boolean } {
-  if (kept && !(svc && kept === svc.name)) return { text: kept, en: true };
-  const text = svcName(svc, lang) || kept || '';
-  return { text, en: lang === 'en' || text === kept };
 }
 
 /** How the client says they paid (I've paid), as the database stores it. */

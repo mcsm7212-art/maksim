@@ -116,8 +116,9 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   // A team invite counts only while it still works for this person (checked before anything else, so a
   // made-up or used link cannot lend the company's license to a new profile).
   const asked = str(f, 'invite', 40);
-  const st = asked && isLive() ? ((await (await supabaseServer()).rpc('invite_status', { invite_code: asked })).data ?? null) as InviteStatus | null : null;
-  if (asked && isLive() && !isTeamInvite(st)) return { error: 'This team invite link cannot be used any more. Open the link again to see why, or remove it and sign up as an independent pro.' };
+  const { data: st, error: silent } = asked && isLive() ? await (await supabaseServer()).rpc('invite_status', { invite_code: asked }) : { data: null, error: null };
+  if (silent) return { error: AGAIN };
+  if (asked && isLive() && !isTeamInvite(st as InviteStatus | null)) return { error: 'This team invite link cannot be used any more. Open the link again to see why, or remove it and sign up as an independent pro.' };
   const invite = asked;
   const tiers = ['standard'] as Tier[]; // one price per job; levels are no longer used
   // Only name, trade and the agreement are needed to sign up; the rest can be filled in later in the account.

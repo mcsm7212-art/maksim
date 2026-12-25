@@ -15,6 +15,8 @@ export type QuoteView = { id: string; conv: string; title: string; lines: QuoteL
   validUntil: string | null; /** How long the job takes (0104); a quote from before it has only words. */ hours?: number | null; duration?: string | null; license?: string | null; permit?: boolean | null; service?: string | null; servicePermit?: boolean; version: number; status: string; bookingId: string | null; at: string;
   /** When it was accepted, declined, withdrawn, replaced or closed. */
   decidedAt?: string | null; declineReason?: string | null;
+  /** Its title and lines that are the exact name of a catalog job, with the names in the other languages (quoteViews). */
+  names?: Record<string, { ru: string; es: string }>;
   /** The version this one replaces: the card says what changed. */
   prev?: QuoteView | null;
   /** The newest quote of this chat that the client can no longer accept (expired, declined, withdrawn): it offers to ask again. */
@@ -71,6 +73,8 @@ export default function QuoteCard({ q, role, inOrder, mine = true, today, back }
   const change = Boolean(q.bookingId), first = change && !q.jobAgreed;
   const STATUS: Record<string, string> = { sent: expired ? 'Expired' : role === 'client' ? 'Waiting for your answer' : 'Waiting for the client',
     accepted: 'Accepted: price agreed', declined: 'Declined', replaced: 'Replaced by a newer version', withdrawn: 'Withdrawn', closed: 'No longer open' };
+  // the pro's words as written; the exact name of a catalog job in the reader's language, as the order's own title
+  const names = { ...q.prev?.names, ...q.names }, say = (w: string) => (lang !== 'en' && names[w]?.[lang]) || w, en = (w: string) => (say(w) === w ? 'en' : undefined);
   const dim = expired || ['replaced', 'withdrawn', 'closed'].includes(q.status);
   const base = <><input type="hidden" name="id" value={q.id} /><input type="hidden" name="conv" value={q.conv} />{back && <input type="hidden" name="back" value={back} />}</>;
   const d = q.prev && q.version > 1 ? changes(q.prev, q) : null;
@@ -79,20 +83,20 @@ export default function QuoteCard({ q, role, inOrder, mine = true, today, back }
   const ver = q.version > 1 ? ` (${t('version {n}', { n: q.version })})` : '';
   return (
     <div className={`card quote ${q.status}${expired ? ' expired' : ''}${dim ? ' dim' : ''}`} style={{ alignSelf: 'stretch' }}>
-      <div className="quote-head"><span>🧾 <b lang="en">{q.title}</b>{q.version > 1 && <span className="mu xs"> · {t('version {n}', { n: q.version })}</span>}</span>
+      <div className="quote-head"><span>🧾 <b lang={en(q.title)}>{say(q.title)}</b>{q.version > 1 && <span className="mu xs"> · {t('version {n}', { n: q.version })}</span>}</span>
         <span className={`badge ${q.status === 'accepted' ? 'ok' : open ? 'cu' : 'n'}`}>{t(STATUS[q.status] ?? q.status)}</span></div>
       <div className="qtotal"><span className="mu sm">{t('Total')}</span> <b className="num">{total}</b></div>
       {(open || q.status === 'accepted') && <div className="mu xs">{t('Before sales tax on materials, if any')}</div>}
       <LicenseTag license={q.license} tr={t} className="lic-tag xs" />
       {d && q.prev && (d.added.length + d.removed.length + d.changed.length > 0 || q.prev.total !== q.total) && <div className="qdiff sm">
         <div><b>{t('Changes since version {n}', { n: q.prev.version })}:</b> {t('total')} {usd(q.prev.total)} → <b>{total}</b></div>
-        {d.added.length > 0 && <div>+ {t('Added')}: {d.added.map((l) => `${l.label} ${usd(signed(l))}`).join('; ')}</div>}
-        {d.removed.length > 0 && <div>− {t('Removed')}: {d.removed.map((l) => `${l.label} ${usd(signed(l))}`).join('; ')}</div>}
-        {d.changed.length > 0 && <div>± {t('Changed')}: {d.changed.map(([o, n]) => `${n.label} ${usd(signed(o))} → ${usd(signed(n))}`).join('; ')}</div>}
+        {d.added.length > 0 && <div>+ {t('Added')}: {d.added.map((l) => `${say(l.label)} ${usd(signed(l))}`).join('; ')}</div>}
+        {d.removed.length > 0 && <div>− {t('Removed')}: {d.removed.map((l) => `${say(l.label)} ${usd(signed(l))}`).join('; ')}</div>}
+        {d.changed.length > 0 && <div>± {t('Changed')}: {d.changed.map(([o, n]) => `${say(n.label)} ${usd(signed(o))} → ${usd(signed(n))}`).join('; ')}</div>}
       </div>}
       <table className="qtable"><tbody>
         {/* on a phone the kind moves under the line's name, so neither column breaks a word */}
-        {q.lines.map((l, i) => <tr key={i}><td className="mu xs qk">{t(LINE_KINDS[l.kind] ?? 'Other')}</td><td><span lang="en">{l.label}</span><span className="qk2 mu xs">{t(LINE_KINDS[l.kind] ?? 'Other')}</span></td><td className="r">{usd(signed(l))}</td></tr>)}
+        {q.lines.map((l, i) => <tr key={i}><td className="mu xs qk">{t(LINE_KINDS[l.kind] ?? 'Other')}</td><td><span lang={en(l.label)}>{say(l.label)}</span><span className="qk2 mu xs">{t(LINE_KINDS[l.kind] ?? 'Other')}</span></td><td className="r">{usd(signed(l))}</td></tr>)}
         <tr className="tot"><td className="qk" /><td>{t('Total')}</td><td className="r">{total}</td></tr>
       </tbody></table>
       {(q.hours || q.duration) && <div className="sm">⏱ <span className="mu">{t('About how long')}:</span> {q.hours ? <b>{lengthWords(q.hours, lang)}</b> : <b lang="en">{q.duration}</b>}</div>}

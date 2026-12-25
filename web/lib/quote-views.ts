@@ -1,5 +1,5 @@
 import type { QuoteView } from '@/components/QuoteCard';
-import { serviceById } from '@/lib/catalog';
+import { serviceById, SERVICES } from '@/lib/catalog';
 import { pacificToday } from '@/lib/time';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -11,12 +11,17 @@ export function quoteViews(rows: any[], conv?: string, extra: any[] = [], msgs: 
   const today = pacificToday();
   const jobAgreed = (q: any) => Boolean(q.booking_id) && rows.some((r) => r.booking_id === q.booking_id && r.status === 'accepted');
   const view = (q: any): QuoteView => ({ id: q.id, conv: conv ?? q.conversation_id, title: q.title, lines: q.lines ?? [], total: Number(q.total),
-    includes: q.includes, notes: q.notes, validUntil: q.valid_until, hours: q.hours ?? null, duration: q.duration, license: q.pro_license, permit: q.permit ?? null, service: q.service_id ?? null, servicePermit: q.service_id ? serviceById(q.service_id)?.permit === true : false, version: q.version,
+    includes: q.includes, notes: q.notes, validUntil: q.valid_until, hours: q.hours ?? null, duration: q.duration, license: q.pro_license, permit: q.permit ?? null, service: q.service_id ?? null, servicePermit: q.service_id ? serviceById(q.service_id)?.permit === true : false, names: named([q.title, ...(q.lines ?? []).map((l: any) => l.label)]), version: q.version,
     status: q.status, bookingId: q.booking_id, at: q.created_at, decidedAt: q.decided_at ?? null, declineReason: q.decline_reason ?? null, jobAgreed: jobAgreed(q), together: together(rows, q, today) });
   const all = new Map([...extra, ...rows].map((q) => [q.id, view(q)]));
   const list = rows.map((q) => ({ ...all.get(q.id)!, prev: q.replaces ? all.get(q.replaces) ?? null : null }));
   const newest = list.reduce<QuoteView | null>((a, q) => (!a || q.at > a.at ? q : a), null);
   return list.map((q) => ({ ...q, askable: newest?.id === q.id, askedAt: newest?.id === q.id ? asked(msgs, rows.find((r) => r.id === q.id)) : null }));
+}
+/** The words of a quote that are exactly the name of a catalog job, with its names in Russian and Spanish: what jobWords
+ *  (lib/job-name.ts) does on the server, for the card, which is drawn in the browser without the catalog. */
+function named(words: unknown[]): QuoteView['names'] {
+  return Object.fromEntries(words.map(String).flatMap((w) => { const s = SERVICES.find((x) => x.name.toLowerCase() === w.trim().toLowerCase()); return s ? [[w, { ru: s.ru, es: s.es }]] : []; }));
 }
 /** When the client asked for a new version of this quote (askNewQuote in app/orders/actions.ts writes the words), while
  *  nobody has answered and three days have not passed: as long as that the action does not send the same words again. */

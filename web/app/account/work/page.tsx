@@ -8,6 +8,7 @@ import { callHoursText } from '@/lib/calls';
 import { getMe } from '@/lib/auth';
 import { EXT_SITES } from '@/lib/ext-sites';
 import { getLang, getT, titled } from '@/lib/i18n';
+import { read } from '@/lib/read';
 import { supabaseServer } from '@/lib/supabase/server';
 import { pacificDayPlus, pacificToday, shortDay } from '@/lib/time';
 import { weekFromRows } from '@/lib/week-hours';
@@ -20,13 +21,15 @@ export default async function Work() {
   const me = await getMe(); if (!me) redirect('/login?next=/account/work');
   if (!me.pro) redirect('/join/pro');
   const tr = await getT(); const lang = await getLang(); const sb = await supabaseServer();
-  const [{ data: pRow }, { data: rules }, { data: priv }] = await Promise.all([
+  const got = await Promise.all([
     sb.from('pros').select('status, accepting, paused_until, online_until, slug, public_phone, call_from, call_days, call_pause, hide_paused, auto_reply, min_job, trip_fee, ext_links, ext_checked_at').eq('id', me.id).single(),
     sb.from('availability_rules').select('weekday, start_time, end_time').eq('pro_id', me.id),
     sb.from('pro_client_phone').select('phone').eq('pro_id', me.id).maybeSingle(),
+    sb.from('pro_snippets').select('id, body').order('id'),
   ]);
+  got.forEach((r) => { read<unknown>(r); }); // a database that does not answer never looks like empty settings (saving them would write the empty ones)
+  const [{ data: pRow }, { data: rules }, { data: priv }, { data: snips }] = got;
   const p: any = pRow ?? {};
-  const { data: snips } = await sb.from('pro_snippets').select('id, body').order('id');
   const workDays = weekFromRows(rules);
   const today = pacificToday();
   const accepting = p.accepting || (p.paused_until && p.paused_until <= today);

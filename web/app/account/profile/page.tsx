@@ -9,6 +9,7 @@ import { claimsLicense } from '@/lib/claims';
 import { INSURANCE } from '@/lib/insurance';
 import { licenseOf } from '@/lib/license-of';
 import { insuranceSeen, knownFromRows } from '@/lib/profile-known';
+import { read } from '@/lib/read';
 import { dateLabel } from '@/lib/time';
 import type { InsuranceKind } from '@/lib/types';
 import { weekFromRows } from '@/lib/week-hours';
@@ -25,7 +26,7 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
   if (!me.pro) redirect('/join/pro');
   const sp = await searchParams;
   const sb = await supabaseServer();
-  const [{ data: p }, { data: own }, { data: svcs }, { data: hours }, { data: worksUnder }, { data: stats }] = await Promise.all([
+  const got = await Promise.all([
     sb.from('pros').select('*, company:companies(license_no, status)').eq('id', me.id).single(),
     sb.from('pro_custom_services').select('name, price, category').eq('pro_id', me.id).order('id'),
     sb.from('pro_services').select('service_id, price, active, needs_approval').eq('pro_id', me.id),
@@ -33,6 +34,8 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
     sb.rpc('pro_license_no', { p: me.id }), // own checked license, or the company's once the company is verified
     sb.from('pro_stats').select('reviews').eq('pro_id', me.id).maybeSingle(),
   ]);
+  got.slice(0, 4).forEach((r) => { read<unknown>(r); }); // a database that does not answer never looks like a profile without services or hours
+  const [{ data: p }, { data: own }, { data: svcs }, { data: hours }, { data: worksUnder }, { data: stats }] = got;
   const lic = licenseOf(p); const company = (me.companies.find((c) => c.id === p.company_id)?.name ?? tr('Company')).replace(/\.$/, ''); // a sentence ends with it: “Bay Plumbing Inc.”
   const noNumber = Boolean(p.company_id) || p.trade === 'handyman'; // a technician works under the company's license, a handyman without one
   // Lists saved another way may hold a list inside a list or other values: the form shows only the text items.

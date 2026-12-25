@@ -10,7 +10,7 @@ import { FORMS, nForm } from '@/lib/i18n-core';
 import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { atPacific, dateLabel, pacificParts, slotLabel } from '@/lib/time';
+import { atPacific, dateLabel, inlineDay, pacificParts, slotLabel } from '@/lib/time';
 import { waitFor } from '@/lib/wait';
 import { makeFeedLink, saveBusyLink, syncNow } from './actions';
 
@@ -74,7 +74,7 @@ export default async function CalendarPage() {
     const d0 = Math.max(0, dayOf(b.starts_at));
     add(d0, { key: `b${b.starts_at}`, at: b.starts_at, node: <div className="cal-row cal-busy">
       <span className="cal-t num">{dayOf(b.starts_at) < d0 ? '…' : clock(b.starts_at)}</span>
-      <span className="cal-w mu">{tr('Busy in your own calendar')} · {tr('until {time}', { time: dayOf(b.ends_at) === d0 ? clock(b.ends_at) : `${slotLabel(b.ends_at, tr)[0]} ${clock(b.ends_at)}` })}</span></div> });
+      <span className="cal-w mu">{tr('Busy in your own calendar')} · {tr('until {time}', { time: dayOf(b.ends_at) === d0 ? clock(b.ends_at) : `${inlineDay(b.ends_at, tr, lang)} ${clock(b.ends_at)}` })}</span></div> });
   }
   const agreed = invites.filter((v) => v.status === 'yes' && !(v.mine && v.bookingId)).length;
   const visits = (jobs ?? []).length; const waiting = (jobs ?? []).filter((j: any) => j.status === 'requested' && !requestClosing(j)).length;

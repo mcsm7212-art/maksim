@@ -14,7 +14,7 @@ import { jobWords } from '@/lib/job-name';
 import { ownTitle, proReady, proToday, type KeptJob, type TodayJob } from '@/lib/pro-today';
 import { frameText, notesText } from '@/lib/request-frame';
 import { friendAsks } from '@/lib/social';
-import { pacificDayPlus, pacificToday, shortDay, slotLabel } from '@/lib/time';
+import { inlineDay, pacificDayPlus, pacificToday, shortDay, slotLabel } from '@/lib/time';
 import { phoneOfNotes, type OfflineDay, type OfflineJob, type OfflineToday } from '@/lib/today-offline';
 import { waitFor } from '@/lib/wait';
 import KeepToday from './KeepToday';
@@ -129,7 +129,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
     { id: 'claimed', lines: d.claimed.map((v) => ({ key: v.id, href: `/invoice/${v.id}`, kind: tr('Invoice'), hot: true,
       text: <>{tr('Invoice')} {v.number} · {amt(v.total)}: {tr('the client says it is paid')}</>, note: tr('Check and mark it paid') })) },
     { id: 'invoice', more: ['/orders', 'All requests'], lines: d.toInvoice.map((b: any) => ({ key: b.id, href: `/orders/${b.id}#invoice`, kind: tr('To invoice'),
-      text: <><b>{job({ service_id: b.service_id, title: ownTitle(b) })}</b> · {tr('done')} {slotLabel(b.done_at, tr)[0]}</>, note: tr('Create invoice') })) },
+      text: <><b>{job({ service_id: b.service_id, title: ownTitle(b) })}</b> · {tr('done')} {inlineDay(b.done_at, tr, lang)}</>, note: tr('Create invoice') })) },
     { id: 'reviews', more: ['/account/reviews', 'All reviews'], lines: d.reviews.map((r: any) => ({ key: r.id, href: `/account/reviews#r-${r.id}`, kind: tr('Review'),
       text: <>{tr('Review from {name}', { name: first(r.author_name) || tr('a client') })}{r.overall ? ` · ${'★'.repeat(Math.round(r.overall))}` : ''}</>, note: tr('Reply…') })) },
     // a past client put a job of this pro on the site: it shows on the pro's page after a yes
@@ -139,7 +139,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
     { id: 'pick', more: ['/orders', 'All requests'], lines: d.toPick.map((j) => ({ key: j.id, href: j.chat ? `/messages/${j.chat}` : `/orders/${j.id}`, kind: tr('Price agreed'),
       text: <><b>{job(j)}</b>{first(j.client) && ` · ${first(j.client)}`}</>, note: `${tr('waiting for the client to pick a time')} · ${waitFor(j.agreed_at ?? j.created_at, tr)}` })) },
     { id: 'quotes', more: ['/messages', 'All messages'], lines: d.quotes.map((q) => ({ key: q.id, href: `/messages/${q.conversation_id}`, kind: tr('Quote'),
-      text: <>“{q.title}” · {amt(q.total)}</>, note: tr('no answer yet · {t}', { t: waitFor(q.created_at, tr) }) })) },
+      text: <>“{jobWords(q.title ?? '', lang)}” · {amt(q.total)}</>, note: tr('no answer yet · {t}', { t: waitFor(q.created_at, tr) }) })) },
     // last: it holds nobody's work up
     { id: 'friends', more: ['/friends?tab=friends', 'All friend requests'], lines: asks.map((a) => ({ key: a.id, href: `/friends?tab=friends#r-${a.id}`, kind: tr('Friend request'),
       text: <b>{tr('{a} wants to add you as a friend.', { a: a.name })}</b>, note: tr('waiting {t}', { t: waitFor(a.since, tr) }) })) },

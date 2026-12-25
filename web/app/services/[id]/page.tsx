@@ -13,7 +13,7 @@ import { PRICE_FACTORS, TRADE_LICENSE_NOTE } from '@/lib/service-info';
 import { GAS_SERVICES } from '@/lib/danger';
 import GasAlert from '@/components/GasAlert';
 import { ownPros, ownSay } from '@/lib/own-pros';
-import { mySaves } from '@/lib/social';
+import { listSaves } from '@/lib/list-saves';
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -31,7 +31,7 @@ export async function generateMetadata({ params }: Props) {
 export default async function ServicePage({ params }: Props) {
   const s = serviceById((await params).id); if (!s) notFound();
   const lang = await getLang(); const tr = makeT(lang);
-  const [people, loc, saves] = await Promise.all([listPros({ serviceId: s.id }), getLoc(), mySaves()]);
+  const [people, loc, saves] = await Promise.all([listPros({ serviceId: s.id }), getLoc(), listSaves()]);
   // Only those who may take it (a job of $1,000+ or with a permit needs a CSLB license); the order and the lines (one per
   // company) are those of the results page, whose first lines these are. Pros this client hid are left out, as there.
   const able = people.filter((p) => mayTake(p, s.id)), seen = able.filter((p) => saves.get(p.id) !== 'hidden');
@@ -74,7 +74,7 @@ export default async function ServicePage({ params }: Props) {
       <div className="list">
         {lines.map((l) => <LineCard key={l.key} line={l} serviceId={s.id} />)}
         {ownLines.map((l) => <LineCard key={l.key} line={l} say={own.filter((x) => l.team.some((c) => c.p.id === x.p.id)).flatMap((x) => ownSay(x, Boolean(l.co))).slice(0, 1)} />)}
-        {!lines.length && !ownLines.length && <div className="card empty">{able.length ? <>{tr('No pros to show: you hid the ones who fit this search.')} <Link href="/my-pros">{tr('My pros')} →</Link></>
+        {!lines.length && !ownLines.length && <div className="card empty">{able.length ? <>{tr('No pros to show: you hid or blocked the ones who fit this search.')} <Link href="/my-pros">{tr('My pros')} →</Link></>
           : <>{tr('No pros on the site take this job yet.')} 
             <span className="chips" style={{ justifyContent: 'center', marginTop: 10 }}><Link className="chip" href={`/search?svc=${s.id}#alert`}>🔔 {tr('Tell me when a new pro joins here')}</Link>{reaches && <Link className="chip" href={`/ask?trade=${s.trade}&q=${encodeURIComponent(svcName(s, lang))}`}>{tr('Describe your job')}</Link>}</span></>}</div>}
       </div>

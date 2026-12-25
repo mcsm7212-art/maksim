@@ -2,9 +2,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { LEGAL_VERSION } from '@/lib/legal-short';
 import { supabaseBrowser } from '@/lib/supabase/client';
-import { useT } from './I18n';
+import { useLang, useT } from './I18n';
 import { sendForm } from '@/lib/keep-form';
 import { sendError, verifyError } from '@/lib/code-msg';
+import { dropSent, keepSent, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
+import { keepFirstLang } from '@/lib/first-lang';
 import GuestCode from './GuestCode';
 
 type NfForm = HTMLFormElement & { nfFlush?: () => Promise<void> };
@@ -14,12 +16,18 @@ type NfForm = HTMLFormElement & { nfFlush?: () => Promise<void> };
  * no separate sign-in page. While the gate is open it holds the form back and shows its own button instead.
  */
 export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: string }) {
-  const t = useT(); const box = useRef<HTMLDivElement>(null);
+  const t = useT(); const lang = useLang(); const box = useRef<HTMLDivElement>(null);
   const [signed, setSigned] = useState(false); const [step, setStep] = useState<'form' | 'code'>('form');
   const [name, setName] = useState(''); const [email, setEmail] = useState(''); const [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null); const [sentAt, setSentAt] = useState(0); const [sends, setSends] = useState(0);
+  const [many, setMany] = useState(false); // too many codes were asked for: the last one can still be typed
   const lock = useRef(false); // one send or check at a time, also between fast taps
+  // The step of the code, as it is after a send. It is kept in this tab: the person goes to the mail program for the code, and the
+  // phone may load the page again. (The box "I agree" was ticked before the code was sent.)
+  const toCode = (x: Omit<SentCode, 'place'>) => { keepSent({ ...x, place: loginNext }); setEmail(x.email); setName(x.name ?? ''); setSends(x.n); setSentAt(x.at); setAgree(true); setMany(false); setStep('code'); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { const s = keptSent(loginNext); if (s) toCode(s); }, []);
   const form = () => box.current?.closest('form') as NfForm | null;
   // Safari before 15.4 has no :has(): the open gate also marks its form, so the form's own send button is hidden there too.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -36,19 +44,23 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
   };
   const sendCode = async (again: boolean) => {
     if (lock.current) return;
-    lock.current = true; setBusy(true); setMsg(null); setInfo(null);
+    lock.current = true; setBusy(true); setMsg(null); setInfo(null); setMany(false);
     const { error } = await supabaseBrowser().auth.signInWithOtp({ email: email.trim(), options: { data: { full_name: name, terms_version: LEGAL_VERSION } } });
     lock.current = false; setBusy(false);
-    if (error) { setMsg(sendError(error.message, t)); return; }
-    setSends((n) => n + 1); setSentAt(Date.now()); setStep('code');
+    // Asked again within a minute, the mail server sends nothing, but the code on its way works: its field opens as after a send.
+    const before = error && !again ? sentJustNow(error.message) : null;
+    if (error && before === null) { setMany(!again && tooManyCodes(error.message)); setMsg(sendError(error.message, t)); return; }
+    toCode({ email: email.trim(), name, at: before ?? Date.now(), n: Math.max(1, sends + (error ? 0 : 1)) });
     if (again) setInfo(t('We sent a new code. Use the code from the newest email: the old one no longer works.'));
   };
   const verify = async (code: string) => {
     if (lock.current) return;
     lock.current = true; setBusy(true); setMsg(null); setInfo(null); const sb = supabaseBrowser();
-    const { error } = await sb.auth.verifyOtp({ email: email.trim(), token: code, type: 'email' });
+    const { data, error } = await sb.auth.verifyOtp({ email: email.trim(), token: code, type: 'email' });
     if (error) { lock.current = false; setBusy(false); setMsg(verifyError(error.message, sentAt, sends, t)); return; }
+    dropSent();
     await sb.rpc('accept_terms', { v: LEGAL_VERSION });
+    await keepFirstLang(sb, data.user, lang);
     try { await form()?.nfFlush?.(); } catch { /* photos can be added later in the chat */ }
     lock.current = false; setSigned(true); setBusy(false);
     setTimeout(() => sendForm(form()), 150);
@@ -61,7 +73,7 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
       <span className="mu sm">{t('No password and no separate sign-up page: we email you a 6-digit code, you type it here and the request is sent. The answer of the pro comes to this email.')}</span>
       <div className="row2">
         <label className="f">{t('Your name')}<input className="inp" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} value={name} onChange={(e) => setName(e.target.value)} data-guest="name" /></label>
-        <label className="f">{t('Email')}<input className="inp" type="email" required autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} data-guest="email" /></label>
+        <label className="f">{t('Email')}<input className="inp" type="email" required autoComplete="email" placeholder="you@example.com" value={email} readOnly={step === 'code'} onChange={(e) => setEmail(e.target.value)} data-guest="email" /></label>
       </div>
       <label className="agree"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} data-guest="agree" />
         <span>{t('I am 18 or older and agree to the')} <a href="/terms" target="_blank">{t('Terms of Use')}</a> {t('and the')} <a href="/privacy" target="_blank">{t('Privacy Policy')}</a>.</span></label>
@@ -70,8 +82,9 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
       {msg && step !== 'code' && <div className="err" role="alert">{msg}</div>}
       {step === 'code'
         ? <GuestCode email={email.trim()} sentAt={sentAt} busy={busy} msg={msg} info={info} cta={t('Confirm and send')}
-            onVerify={verify} onResend={() => sendCode(true)} onChange={() => { setStep('form'); setMsg(null); setInfo(null); setSends(0); }} />
-        : <button type="button" className="btn guest-go" disabled={busy} onClick={send}>{busy ? t('Sending…') : cta}</button>}
+            onVerify={verify} onResend={() => sendCode(true)} onChange={() => { dropSent(); setStep('form'); setMsg(null); setInfo(null); setSends(0); }} />
+        : <><button type="button" className="btn guest-go" disabled={busy} onClick={send}>{busy ? t('Sending…') : cta}</button>
+            {many && <button type="button" className="btn ghost" onClick={() => { setMsg(null); toCode({ email: email.trim(), name, at: Date.now() - 60_000, n: 2 }); }}>{t('I have a code')}</button>}</>}
       <a className="xs" href={`/login?next=${encodeURIComponent(loginNext)}`}>{t('Already have an account? Sign in')} →</a>
     </div>
   );

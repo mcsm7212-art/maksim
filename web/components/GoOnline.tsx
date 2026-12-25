@@ -70,7 +70,7 @@ export default function GoOnline({ city, radius = 10, paused }: { city: string; 
 export function OnlineTracker() {
   useEffect(() => {
     if (!navigator.geolocation) return; let last = '';
-    const tick = () => navigator.geolocation.getCurrentPosition((p) => { const lat = round(p.coords.latitude), lng = round(p.coords.longitude); const k = `${lat},${lng}`; if (k !== last) { last = k; moveOnline(lat, lng).catch(() => {}); } }, () => {}, { maximumAge: 60000, timeout: 15000 });
+    const tick = () => navigator.geolocation.getCurrentPosition((p) => { const lat = round(p.coords.latitude), lng = round(p.coords.longitude); const k = `${lat},${lng}`; if (k !== last) moveOnline(lat, lng).then(() => { last = k; }, () => { /* no signal: the next look sends it again */ }); }, () => {}, { maximumAge: 60000, timeout: 15000 });
     tick(); const id = setInterval(tick, 180000); return () => clearInterval(id);
   }, []);
   return null;

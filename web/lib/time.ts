@@ -62,9 +62,19 @@ export function slotLabel(iso: string, tr: ((s: string) => string) & { lang?: st
 /** A visit time inside a sentence ("by 1:00 PM tomorrow"): the clock first, then the day; "today" and "tomorrow" in lower
  *  case, and in Russian and Spanish the weekday too (those languages write it so; English keeps "Tue"). */
 export function inlineSlot(iso: string, tr: ((s: string) => string) & { lang?: string } = (s) => s, lang: string = tr.lang ?? 'en'): string {
-  const [day, clock] = slotLabel(iso, tr, lang);
-  const low = day === tr('Today') || day === tr('Tomorrow') || lang !== 'en';
-  return `${clock} ${low ? day.charAt(0).toLocaleLowerCase(lang) + day.slice(1) : day}`;
+  return `${slotLabel(iso, tr, lang)[1]} ${inlineDay(iso, tr, lang)}`;
+}
+/** The same with the day first ("Free today 10:00 AM"), as lists and cards say it. */
+export const dayClock = (iso: string, tr: ((s: string) => string) & { lang?: string } = (s) => s, lang: string = tr.lang ?? 'en') => `${inlineDay(iso, tr, lang)} ${slotLabel(iso, tr, lang)[1]}`;
+/** The day a company is asked for (/book, `day=`) that holds this moment: 'today', 'tomorrow', else 'week' (the next seven days), or null. */
+export function askDay(iso: string, now: Date = new Date()): 'today' | 'tomorrow' | 'week' | null {
+  const p = pacificParts(new Date(iso)), n = pacificParts(now); const d = Math.round((Date.UTC(p.y, p.m - 1, p.d) - Date.UTC(n.y, n.m - 1, n.d)) / 864e5);
+  return d === 0 ? 'today' : d === 1 ? 'tomorrow' : d > 1 && d < 7 ? 'week' : null;
+}
+/** Only the day of it: "today", "Tue 12/22", "вт 22.12". */
+export function inlineDay(iso: string, tr: ((s: string) => string) & { lang?: string } = (s) => s, lang: string = tr.lang ?? 'en'): string {
+  const [day] = slotLabel(iso, tr, lang);
+  return day === tr('Today') || day === tr('Tomorrow') || lang !== 'en' ? day.charAt(0).toLocaleLowerCase(lang) + day.slice(1) : day;
 }
 // (Russian writes "25 дек. 2026 г.": without the "г.", or a sentence that ends with a date ends with two dots)
 export const noG = (s: string) => s.replace(/\s*г\.$/, '');

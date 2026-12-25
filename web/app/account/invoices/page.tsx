@@ -9,6 +9,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { nothingToPay, overdueDays } from '@/lib/invoices';
 import { HIDDEN_AMOUNT, usdShort } from '@/lib/money';
 import { moneyHidden } from '@/lib/money-view';
+import { read } from '@/lib/read';
 import { pacificToday } from '@/lib/time';
 import MoneyToggle from '@/components/MoneyToggle';
 import InvList from '@/components/InvList';
@@ -33,13 +34,15 @@ export default async function InvoicesPage() {
   const cols = 'id, number, total, status, issued_at, due_days, client_paid_at, paid_at, voided_at, created_at, reminders, reminded_at, auto_remind, sent_as, client_name, client:profiles!invoices_client_id_fkey(full_name)';
   // each list with its true count: a list longer than it shows says so
   const mine = () => sb.from('invoices').select(cols, { count: 'exact' }).eq('pro_id', me.id).is('company_id', null);
-  const [{ data: sent }, { data: draft, count: nDraft }, { data: paidRows, count: nPaid }, { data: voidRows, count: nVoid }, { data: totals }] = await Promise.all([
+  const got = await Promise.all([
     mine().eq('status', 'sent').order('issued_at', { ascending: true }).limit(1000),
     mine().eq('status', 'draft').order('created_at', { ascending: false }).limit(200),
     mine().eq('status', 'paid').order('paid_at', { ascending: false, nullsFirst: false }).limit(100),
     mine().eq('status', 'void').order('created_at', { ascending: false }).limit(100),
     sb.rpc('my_invoice_totals'),
   ]);
+  got.slice(0, 4).forEach((r) => { read<unknown>(r); }); // a database that does not answer never looks like “nothing unpaid”
+  const [{ data: sent }, { data: draft, count: nDraft }, { data: paidRows, count: nPaid }, { data: voidRows, count: nVoid }, { data: totals }] = got;
   const data = [...(sent ?? []), ...(draft ?? []), ...(paidRows ?? []), ...(voidRows ?? [])];
   const tot = totals && typeof totals === 'object' ? (totals as { owed: number | string; owed_n: number; late?: number | string; late_n?: number; paid7: number | string; paid30: number | string }) : null;
   const hide = await moneyHidden();

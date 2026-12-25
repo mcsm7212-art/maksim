@@ -9,7 +9,7 @@ import { safePath } from '@/lib/safe-path';
 
 export const generateMetadata = titled('Sign in');
 
-export default async function Login({ searchParams }: { searchParams: Promise<{ next?: string; error?: string }> }) {
+export default async function Login({ searchParams }: { searchParams: Promise<{ next?: string; error?: string; out?: string }> }) {
   const sp = await searchParams;
   const next = safePath(sp.next);
   if (await getMe()) redirect(next);
@@ -26,7 +26,8 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 480 }}>
       <div className="eyebrow">{tr('Clients, pros and companies')}</div><h1 className="pt">{tr('Sign in or create an account')}</h1>
-      {sp.error === 'link' && <div className="note" style={{ marginBottom: 14 }}>{tr('That sign-in link did not work. Open the link on the same phone or computer, in the same browser, where you asked for it. Or ask for a new email below.')}</div>}
+      {sp.error === 'link' && <div className="note" role="alert" style={{ marginBottom: 14 }}>{tr('This sign-in link was used already or is too old: a link works once, for 1 hour. Write your email below, and we send you a new one.')}</div>}
+      {sp.out === 'all' && <div className="okmsg" role="status" style={{ marginBottom: 14 }}>{tr('You are signed out on every device.')}</div>}
       {/* Where the person is going decides the hint: a sign-up or a team invite says its step above the form, before the
           email is typed; a client's hint stays under it. */}
       {flow && <div className="note" style={{ marginBottom: 14 }}>{flow}</div>}

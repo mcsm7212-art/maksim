@@ -6,7 +6,7 @@ import Figure from './Figure';
 import { getLang } from '@/lib/i18n';
 import { FORMS, makeT, nForm, svcName, type Lang } from '@/lib/i18n-core';
 import { showStars } from '@/lib/levels';
-import { slotLabel } from '@/lib/time';
+import { dayClock } from '@/lib/time';
 import { proPoint } from '@/lib/geo';
 
 /** The pro's own price for a job, exactly as the pro set it ($129 stays $129), or the Bay Area typical price (an
@@ -31,12 +31,6 @@ export function mayTake(pro: Pro, serviceId: string): boolean {
 /** The price the pro set for this job, or null when they set none. A list of pros shows only this (the owner's rule,
  *  24 Dec 2026): the usual Bay Area price is nobody's offer, it stays in the license rule above. */
 export const proPrice = (pro: Pro, serviceId: string): number | null => pro.services.find((x) => x.id === serviceId)?.price ?? null;
-/** The lowest price among the jobs of the site's list only. For a price of the pro use `lowestOffer`: it knows the own jobs too. */
-export function lowestJob(pro: Pro): { id: string; price: number } | null {
-  let low: { id: string; price: number } | null = null;
-  for (const x of pro.services) if (x.price != null && (!low || x.price < low.price) && mayTake(pro, x.id)) low = { id: x.id, price: x.price };
-  return low;
-}
 /** Whether the pro may take this job of their own now: the license rule of the list's jobs, by its price or the pro's smallest job. */
 export const mayTakeOwn = (pro: Pro, c: { price: number | null }): boolean => (pro.trade !== 'handyman' && Boolean(pro.license)) || Math.max(c.price ?? 0, pro.minJob ?? 0) < 1000;
 /** The pro's own jobs that they may take now, in the pro's order. */
@@ -81,7 +75,7 @@ export default async function ProCard({ pro, serviceId, saved, reasons, next, sh
   ].filter(Boolean).slice(0, Math.min(4, 5 - Number(Boolean(pro.online)) - Number(Boolean(pro.urgent))));
   // When the pro is free is the fact clients choose by, and the next step: a tap opens the booking form with that time. Without
   // one the form is opened to ask for a time. A paused pro and a demo have their own label instead.
-  const when = next ? tr('Free {when}', { when: slotLabel(next, tr).join(' ') }) : tr('Ask for a time');
+  const when = next ? tr('Free {when}', { when: dayClock(next, tr) }) : tr('Ask for a time');
   const go = new URLSearchParams({ pro: pro.slug, ...(serviceId ? { svc: serviceId } : {}), ...(next ? { t: next } : {}), ...(loc ? { loc } : {}) });
   const step = showNext && !pro.isDemo && pro.accepting
     ? <Link className="pc-go" href={`/book?${go}`} prefetch={false} aria-label={`${when} · ${pro.name}`} title={next ? undefined : tr(pro.busyUnknown ? 'Open times could not be checked: ask the pro' : 'No open time this week: ask for a time')}>📅 {when} <span aria-hidden>›</span></Link> : null;

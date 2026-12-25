@@ -15,7 +15,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { getLoc } from '@/lib/loc';
 import { inOrder, shownStars, step, type Standing } from '@/lib/rank';
 import { candidate, lineKey, toLines } from '@/lib/results';
-import { mySaves } from '@/lib/social';
+import { listSaves } from '@/lib/list-saves';
 import { pacificToday } from '@/lib/time';
 import { searchRanked } from '@/lib/catalog';
 import type { Pro } from '@/lib/types';
@@ -33,14 +33,13 @@ export default async function Ask({ searchParams }: { searchParams: Promise<{ tr
   const choose = !given && !guessed;
   const trade = (given ?? guessed ?? 'plumbing') as Trade;
   const keep = (t: Trade) => `/ask?${new URLSearchParams({ trade: t, ...(sp.photo === '1' ? { photo: '1' } : {}), ...(q ? { q: q.slice(0, 300) } : {}) })}`;
-  const [loc, meNow, saves] = await Promise.all([getLoc(), isLive() ? getMe() : null, mySaves()]);
+  const [loc, meNow, saves] = await Promise.all([getLoc(), isLive() ? getMe() : null, listSaves()]);
   const sb = meNow ? await supabaseServer() : null;
   // Words that clearly name a job for a contractor's license ("change the water heater"): only those who may take it are
   // listed, by the same check as the search list. Other words, and words typed here later, hide nobody (see AskForm).
-  // Nor is anybody offered whom the client blocked, or hid from their lists, or the pro who reads the page.
+  // Nor is anybody offered whom the client blocked or hid from their lists (listSaves), or the pro who reads the page.
   const job = askJob(q, trade);
-  const mine = new Set([meNow?.id, ...(((await sb?.from('user_blocks').select('blocked_id').eq('user_id', meNow!.id))?.data ?? []).map((x) => x.blocked_id as string))]);
-  const gets = async (t: Trade) => (choose ? [] : (await listPros({ trade: t })).filter((p) => canAsk(p, job) && !mine.has(p.id)));
+  const gets = async (t: Trade) => (choose ? [] : (await listPros({ trade: t })).filter((p) => canAsk(p, job) && p.id !== meNow?.id));
   const able = await gets(trade), may = await withBusy(able.filter((p) => saves.get(p.id) !== 'hidden'));
   // The order and the lines of the search list: a good reputation first, then the nearest to the client, and a company is one
   // line for its whole team. The request goes to a person's chat, so in a company's line the client picks the technician.
@@ -73,7 +72,7 @@ export default async function Ask({ searchParams }: { searchParams: Promise<{ tr
       {choose && <>{q && <p style={{ overflowWrap: 'anywhere' }}>“{q.slice(0, 300)}”</p>}<b style={{ display: 'block', marginBottom: 8 }}>{tr('What kind of job is it?')}</b></>}
       <div className="chips" style={{ marginBottom: 16 }}>{TRADE_KEYS.map((t) => <Link key={t} className="chip" aria-current={(!choose && t === trade) ? 'true' : undefined} href={keep(t)}>{tr(TRADES[t].name)}</Link>)}</div>
       {choose ? null : nobody ? <div className="card formcard ask-none">
-        <b role="status">{able.length ? tr('No pros to show: you hid the ones who fit this search.')
+        <b role="status">{able.length ? tr('No pros to show: you hid or blocked the ones who fit this search.')
           : job && others ? tr('In California “{job}” needs a contractor license. Nobody listed under “{trade}” may take it.', { job: svcName(job, lang), trade: tr(TRADES[trade].name) })
           : job ? tr('Nobody here may take “{job}” yet: in California it needs a contractor license.', { job: svcName(job, lang) })
           : tr('No {trade} pros take requests on the site yet, so there is nobody to send this to. We never pass a request to anyone you did not choose.', { trade: lower(trade) })}</b>

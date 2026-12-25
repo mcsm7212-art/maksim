@@ -499,7 +499,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
 /* ===== light theme ===== */
 [data-theme="light"]{
   --bg:#F6F3EE; --bg2:#EFEAE3; --card:#FFFFFF; --card2:#F2ECE4; --line:#E3DBD0; --ink:#1A1714; --mu:#5F564D; --mu2:#70665C;
-  --cu-l:#9A5A2E; --ok:#136B35; color-scheme:light;
+  --cu-l:#9A5A2E; --ok:#136B35; --warn:#8A5000; color-scheme:light;
 }
 [data-theme="light"] .bar{background:rgba(246,243,238,.92)}
 [data-theme="light"] .demo{background:#FFF1E4}
@@ -2100,7 +2100,7 @@ main:focus{outline:none}
 .now-step{flex:1 1 220px}
 .btn.big-step{width:100%;min-height:52px;font-size:17px;justify-content:center;white-space:normal;text-align:center}
 .today-next{display:block;margin:0 0 12px;padding:12px 16px;color:var(--ink);text-decoration:none}
-.today-visits .today-next{margin:10px 0 0;padding:0;font-size:14px}
+.today-visits .today-next{margin:10px 0 0;padding:10px 12px;font-size:14px}
 .do-now,.today-visits{margin-bottom:12px;padding:14px 16px;min-width:0}
 .do-h{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:18px}
 .do-n{min-width:24px;height:24px;padding:0 7px;border-radius:99px;background:var(--cu);color:#1A110A;font-size:13px;display:inline-grid;place-items:center}
@@ -2441,7 +2441,6 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 .office-now-list{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 14px}
 .office-now-list a{font-weight:600;font-size:14.5px;display:inline-block;padding-block:3px}
 .office-now-list a.hot{color:var(--warn)}
-[data-theme="light"] .office-now-list a.hot,[data-theme="light"] .late-t{color:#8A5000}
 .office-ask{border-color:rgba(240,160,75,.45)}
 .job-card{scroll-margin-top:80px}
 .job-card:target{border-color:var(--cu);box-shadow:0 0 0 2px rgba(181,122,80,.35)}
@@ -2701,22 +2700,6 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 /* "What NovaFides checked" shows that it opens, like "Your rights when hiring" (a flex row has no mark of its own). */
 .trustinfo>summary::after{content:'▾';color:var(--mu)}.trustinfo[open]>summary::after{content:'▴'}
 /* <<< PROPAGE */
-/* >>> MONEY */
-/* The folded cancelled bills show that they open, as the other folded groups do (a flex row has no mark of its own). */
-.inv-void>summary::before{content:'▸';color:var(--mu);margin-right:8px}.inv-void[open]>summary::before{content:'▾'}
-/* Who sent the bill: at the right edge beside its number, at the left edge when it stands under it on a phone. */
-.inv-from{text-align:right}@media (max-width:480px){.inv-from{text-align:left}}
-/* On paper a bill and the passport are dark on white from the dark theme too: the light theme's colours. */
-@media print{
-:root:not([data-theme="light"]) :is(.inv,.passport){--card:#fff;--card2:#F2ECE4;--line:#ccc;--ink:#1A1714;--mu:#5F564D;--mu2:#70665C;--cu-l:#9A5A2E;--ok:#136B35;color:#1A1714;color-scheme:light}
-:root:not([data-theme="light"]) :is(.inv,.passport) .note{background:#FFF3E3;color:#3B2A1C}
-:root:not([data-theme="light"]) :is(.inv,.passport) .qwarn{color:#8A5300}
-:root:not([data-theme="light"]) :is(.inv,.passport) .err{color:#A4231A}
-:root:not([data-theme="light"]) :is(.inv,.passport) .badge.ok{color:#106633}
-:root:not([data-theme="light"]) :is(.inv,.passport) .badge.e{color:#A3301F}
-:root:not([data-theme="light"]) :is(.inv,.passport) .badge.p{color:#8A5000}
-}
-/* <<< MONEY */
 /* >>> company */
 /* the company form: the logo as it is now, with the button that takes it away */
 .logo-now{display:flex;align-items:center;gap:12px}.logo-now img{border-radius:12px;object-fit:cover;flex:none}
@@ -2759,7 +2742,6 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 /* The comparison: the license line is a little smaller, so that the number and its arrow stand on one line of a phone; a link of two lines begins at the left; "Does not do this job" can be read on a light page too. */
 .cmp-lic{font-size:14px}
 .cmp-table td .linkbtn{text-align:left}
-[data-theme="light"] .cmp-no{color:#8A5000}
 @media (max-width:760px){.cmp-lic{font-size:13.5px}}
 /* "Where do you need the pro?" on a narrow phone: the words in the box stay whole, the button goes under it when both do not fit. */
 .where1>span{flex-wrap:wrap}.where1 .inp{flex:99 1 128px;padding-right:6px}.where1 .btn{flex:1 0 auto}
@@ -2852,3 +2834,25 @@ form:has(>.fsteps) :is(input,textarea,select,button,summary){scroll-margin-top:9
 .urgent-fold{padding:0 16px}.urgent-fold[open]{padding-bottom:16px}
 .di-h>b+*,.di-h>.badge{margin-left:6px}
 /* <<< join */
+/* >>> MONEY */
+/* The folded cancelled bills show that they open, as the other folded groups do (a flex row has no mark of its own). */
+.inv-void>summary::before{content:'▸';color:var(--mu);margin-right:8px}.inv-void[open]>summary::before{content:'▾'}
+/* Who sent the bill: at the right edge beside its number, at the left edge when it stands under it on a phone. */
+.inv-from{text-align:right}@media (max-width:480px){.inv-from{text-align:left}}
+/* On paper a bill and the passport are dark on white from the dark theme too: the light theme's colours. */
+@media print{
+:root:not([data-theme="light"]) :is(.inv,.passport){--card:#fff;--card2:#F2ECE4;--line:#ccc;--ink:#1A1714;--mu:#5F564D;--mu2:#70665C;--cu-l:#9A5A2E;--ok:#136B35;color:#1A1714;color-scheme:light}
+:root:not([data-theme="light"]) :is(.inv,.passport) .note{background:#FFF3E3;color:#3B2A1C}
+:root:not([data-theme="light"]) :is(.inv,.passport) .qwarn{color:#8A5300}
+:root:not([data-theme="light"]) :is(.inv,.passport) .err{color:#A4231A}
+:root:not([data-theme="light"]) :is(.inv,.passport) :is(.badge.ok,.lic-tag.ok){color:#106633}
+:root:not([data-theme="light"]) :is(.inv,.passport) .badge.e{color:#A3301F}
+:root:not([data-theme="light"]) :is(.inv,.passport) .badge.p{color:#8A5000}
+}
+/* <<< MONEY */
+/* >>> social */
+/* the pin of a post: the answer of the button stands on its own line under it */
+.pin-form{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;max-width:100%}.pin-form:has(.err){flex:1 1 100%}
+/* a comment: what a guest is told stands under the line of writing */
+.cmt-form>.cmt-in{flex:1 1 100%;margin:0}
+/* <<< social */

@@ -446,7 +446,7 @@ export default async function ProPage({ params, searchParams }: Props) {
         <div className="tchips">
           {pro.verified.id && <CheckChip target="checked" className="tchip">{tr('ID checked')}{pro.checkedAt.id ? ` · ${monthLabel(pro.checkedAt.id, lang)}` : ''}</CheckChip>}
           {ins && <CheckChip target="checked" className="tchip">{tr(ins.chip)}{pro.checkedAt.insured ? ` · ${tr('seen {date}', { date: monthLabel(pro.checkedAt.insured, lang) })}` : ''}</CheckChip>}
-          {pro.languages.length > 0 && <span className="tchip" lang="en">{pro.languages.join(', ')}</span>}
+          {pro.languages.length > 0 && <span className="tchip">{pro.languages.map((l) => tr(l)).join(', ')}</span>}
         </div>
         {/* Links to the parts clients look for, near the top (Part 8, DT-3): one row, only the parts this page has. */}
         <nav className="pf-toc" aria-label={tr('On this page')}>

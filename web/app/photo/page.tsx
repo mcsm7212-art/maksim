@@ -12,7 +12,7 @@ import { getLang, getT, titled } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import { getLoc } from '@/lib/loc';
 import { inOrder } from '@/lib/rank';
-import { mySaves } from '@/lib/social';
+import { listSaves } from '@/lib/list-saves';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { pacificToday } from '@/lib/time';
@@ -31,7 +31,7 @@ export default async function Photo({ searchParams }: { searchParams: Promise<{ 
   const ids = (sp.svc ?? '').split(',').filter((id) => serviceById(id)).slice(0, 3);
   // Who offers these jobs and may take them (a job of $1,000 or more, or with a permit, needs a license).
   const does = (p: Pro, id: string) => p.services.some((s) => s.id === id) && mayTake(p, id);
-  const [found, saves] = ids.length ? await Promise.all([listPros(), mySaves()]) : [[], null]; // not those this client hid, as in the search
+  const [found, saves] = ids.length ? await Promise.all([listPros(), listSaves()]) : [[], null]; // not those this client hid or blocked, as in the search
   const pros = found.filter((p) => p.accepting && saves?.get(p.id) !== 'hidden' && ids.some((id) => does(p, id)));
   const photos = new Map<string, { id: string; url: string; kind: string }[]>();
   if (ids.length && isLive() && pros.length) {

@@ -1,7 +1,7 @@
-// Search check: everyday phrases (from the 14 Dec 2026 audit and more) and the first service the site suggests.
+// Search check: everyday phrases (from the audits of 14 and 24 Dec 2026 and more) and the first service the site suggests.
 // Run from web/:  node --experimental-strip-types tests/search/phrases.mjs
 import { readFileSync } from 'node:fs';
-import { rank } from '../../lib/search.ts';
+import { rank, confident } from '../../lib/search.ts';
 import { dangerOf, gasDanger } from '../../lib/danger.ts';
 
 const raw = JSON.parse(readFileSync(new URL('../../lib/services.json', import.meta.url)));
@@ -120,6 +120,22 @@ const CASES = [
   ["I can't use the outlet without smoke coming out", 'ELEC'], ['no puedo conectar nada sin chispas', 'ELEC'], ['розеткой невозможно пользоваться без искр', 'ELEC'],
   // Short typos next to other words ("leek" with "sink" used to stay as typed and "leek in ceiling" found a ceiling fan).
   ['sink leek', [UNDER]], ['leek under sink', [UNDER]], ['leek in ceiling', ['leak-detection', 'pipe-leak-repair']],
+  // the 45 phrases of the audit of 24 Dec 2026: the thing and what is to be done with it are two questions ("unclog the sink" installs no sink)
+  ['Unclog kitchen sink', [DRAIN]], ['Прочистить засор в мойке', [DRAIN]], ['Destapar el fregadero de la cocina', [DRAIN]],
+  ['Unclog bathroom sink P-trap', [DRAIN]], ['Прочистка сифона в ванной', [DRAIN]], ['Destapar el sifón del lavabo', [DRAIN]],
+  ['My toilet is clogged', [CLOG_WC]], ['Унитаз засорился', [CLOG_WC]], ['El inodoro está tapado', [CLOG_WC]],
+  ['Toilet runs all night', ['running-toilet-repair']], ['Вода в унитазе постоянно течет', ['running-toilet-repair']], ['El inodoro no deja de correr', ['running-toilet-repair']],
+  ['Replace two angle stops under sink', ['shut-off-valve-replacement']], ['Нужно поменять два вентиля под раковиной', ['shut-off-valve-replacement']], ['Cambiar las válvulas de cierre bajo el lavabo', ['shut-off-valve-replacement']],
+  ['Sewer camera inspection', ['sewer-camera-inspection']], ['Видеоинспекция канализации', ['sewer-camera-inspection']], ['Inspección de alcantarillado con cámara', ['sewer-camera-inspection']],
+  ['Install earthquake gas shutoff valve', ['seismic-gas-shut-off-valve']], ['Установить сейсмический газовый клапан', ['seismic-gas-shut-off-valve']], ['Instalar válvula sísmica de gas', ['seismic-gas-shut-off-valve']],
+  ['Install a whole house water softener', ['water-filtration-or-softener-installation']], ['Установка умягчителя воды', ['water-filtration-or-softener-installation']], ['Instalar un ablandador de agua en la casa', ['water-filtration-or-softener-installation']],
+  ['Install a Navien tankless water heater', ['tankless-water-heater-installation']], ['Установка проточного водонагревателя', ['tankless-water-heater-installation']], ['Instalar calentador de agua sin tanque', ['tankless-water-heater-installation']],
+  ['Install a two way sewer cleanout', ['cleanout-installation']], ['Установка ревизии канализации', ['cleanout-installation']], ['Instalar registro de limpieza de drenaje', ['cleanout-installation']],
+  ['Replace water pressure regulator', ['pressure-regulator-prv-replacement']], ['Замена редуктора давления воды', ['pressure-regulator-prv-replacement']], ['Cambiar regulador de presión de agua', ['pressure-regulator-prv-replacement']],
+  ['Leaking under bathroom sink', [UNDER]], ['Течет под раковиной в ванной', [UNDER]], ['Hay una fuga debajo del lavabo', [UNDER]],
+  ['Replace garbage disposal', ['garbage-disposal-installation']], ['Замена измельчителя отходов', ['garbage-disposal-installation']], ['Reemplazar triturador de basura', ['garbage-disposal-installation']],
+  ['Install hot water recirculation pump', ['hot-water-recirculation-pump']], ['Рециркуляция горячей воды', ['hot-water-recirculation-pump']], ['Instalar bomba de recirculación de agua caliente', ['hot-water-recirculation-pump']],
+  ['No hot water', [HEATER]], ['Нет горячей воды', [HEATER]], ['No hay agua caliente', [HEATER]],
 ];
 // planned work that only sounds like danger: no warning at all
 const CALM = ['install flood-light', 'install flood-sensor', 'instalar alarma de humo cerca del enchufe', 'замена щита и дымового датчика',
@@ -160,6 +176,156 @@ const CALM = ['install flood-light', 'install flood-sensor', 'instalar alarma de
   'el agua de mi casa huele a huevo podrido', 'necesito un detector de gas', 'outlet near the stove which is hot',
   "my CO detector won't stop chirping every 60 seconds", 'my hot water started smelling like rotten eggs', 'hot water is starting to smell like rotten eggs',
   'el agua del fregadero huele a huevo podrido', 'вода после фильтра пахнет тухлыми яйцами', 'вода стала пахнуть тухлыми яйцами'];
+// One wish for every job in each language, the way people type it (25 Dec 2026): the job stands first.
+const WISHES = {
+  'faucet-replacement': ['my tap wont stop dripping', 'из крана капает всю ночь', 'poner mezcladora nueva que compre'],
+  'kitchen-sink-installation': ['old cast iron kitchen sink is chipped, want a stainless one', 'заменить раковину на кухне', 'tarja nueva para la cocina'],
+  'bathroom-vanity-and-sink-installation': ['bought a 36 inch vanity at costco, need it installed', 'тумба с умывальником из икеи, нужно повесить и подключить', 'cambiar el gabinete del lavamanos'],
+  'garbage-disposal-installation': ['insinkerator evolution to be fitted under my sink', 'поставить новый диспоузер вместо сгоревшего', 'triturador nuevo porque el viejo se quemó'],
+  'garbage-disposal-repair': ['food disposer jammed with a bone', 'диспоузер гудит но не крутит', 'se atoró una cuchara en el triturador'],
+  'shut-off-valve-replacement': ["angle stop won't turn", 'вентиль под раковиной не закрывается', 'no cierra la llave general del agua'],
+  'under-sink-leak-repair': ['puddle in the cupboard beneath the kitchen basin', 'протекает сифон', 'hay un charco debajo del fregadero'],
+  'running-toilet-repair': ["loo won't stop filling", 'вода в унитазе всё время бежит', 'el excusado tira agua todo el tiempo'],
+  'toilet-installation-replacement': ['bowl has a crack, time for a new john', 'поставить новый туалет', 'cambiar la taza del baño'],
+  'toilet-reseal-wax-ring': ['commode wobbles and the floor is damp near it', 'вода вокруг унитаза на полу', 'gotea la taza por abajo'],
+  'clogged-toilet': ['paper towels went down the toilet and now it backs up', 'туалет не смывает забит', 'se tapó el baño'],
+  'bidet-seat-installation': ['put on a toto washlet', 'хотим биде приставку на унитаз', 'instalar bidet en el inodoro'],
+  'sink-tub-or-shower-drain-clearing': ['bathtub takes an hour to empty', 'волосы забили слив', 'el fregadero drena muy lento'],
+  'main-sewer-line-clearing': ['sewage coming up in the bathtub', 'во всём доме не уходит вода', 'sale agua negra por la regadera'],
+  'hydro-jetting': ['jetter service for restaurant grease line', 'промыть канализацию под давлением', 'hidrolavado de drenaje con raices'],
+  'sewer-camera-inspection': ['video scope of drain line', 'видеоинспекция труб перед покупкой дома', 'camara para ver la tuberia'],
+  'sewer-line-repair-replacement': ['clay sewer pipe collapsed in the front yard', 'поменять старую глиняную канализацию', 'las raíces rompieron el drenaje'],
+  'cleanout-installation': ['add clean out in the yard', 'нужен лючок для прочистки канализации', 'instalar un registro para el drenaje'],
+  'water-heater-repair': ['shower goes cold after two minutes', 'горячая вода быстро кончается', 'el boiler se apaga solo'],
+  'tank-water-heater-replacement': ['swap out my 15 year old hot water tank', 'нужен новый накопительный водонагреватель', 'cambiar el boiler'],
+  'tankless-water-heater-installation': ['put in a rinnai tankless', 'хочу безбаковый нагреватель', 'poner boiler de paso'],
+  'tankless-flush-and-descaling': ['clean out mineral in my rinnai tankless', 'удалить накипь из танклеса', 'quitar sarro al tankless'],
+  'expansion-tank-installation': ['add expansion vessel to water heater', 'поставить расширительный бачок к бойлеру', 'instalar tanque de expansion en el boiler'],
+  'hot-water-recirculation-pump': ['takes forever to get hot water in the back bathroom', 'горячая вода долго идёт до ванной', 'quiero agua caliente al instante en el baño'],
+  'leak-detection': ['water meter spinning with everything off', 'счет за воду вырос вдвое', 'el medidor gira con todo cerrado'],
+  'pipe-leak-repair': ['pipe dripping in the crawl space', 'капает медная труба в подвале', 'reparar tubo que gotea'],
+  'burst-pipe-emergency': ['pipe froze and exploded', 'лопнула труба в стене', 'sale agua a chorros de la pared'],
+  'whole-house-repipe-pex-copper': ['replace all the galvanized pipes', 'новая разводка воды по дому', 'tuberia galvanizada vieja cambiar'],
+  'pressure-regulator-prv-replacement': ['pressure reducing valve by the front hose went bad', 'напор воды слишком сильный, срывает шланги', 'la presion del agua esta muy fuerte'],
+  'outdoor-spigot-hose-bib-replacement': ['garden faucet leaks', 'кран на улице для шланга течёт', 'la llave del patio gotea'],
+  'slab-leak-repair': ['hot spot on the floor', 'труба течёт под бетонным полом', 'fuga de agua debajo de la losa'],
+  'water-service-line-replacement-meter-to-house': ['main water pipe from the meter is leaking', 'поменять водяную линию с улицы', 'fuga entre el medidor y la casa'],
+  'shower-valve-cartridge-replacement': ["shower keeps dripping when it's off", 'в душе не регулируется температура', 'gotea la regadera apagada'],
+  'showerhead-or-handheld-shower-install': ['put a hand held sprayer in our shower', 'установить тропический душ', 'cambiar la regadera por una de lluvia'],
+  'bathtub-or-shower-installation': ['rip out the tub and put a walk in shower', 'демонтаж старой ванны и установка новой', 'cambiar la bañera'],
+  'tub-and-shower-re-caulking': ['reseal bathtub edges', 'плесень на силиконе в ванной', 'el silicón de la regadera está negro'],
+  'dishwasher-installation': ['new bosch dishwasher hookup, old one is out', 'подключить новую посудомоечную машину', 'cambiar el lavavajillas'],
+  'washing-machine-hookup': ['hook up my washer', 'переехали, подключить стиралку к воде', 'conectar lavadora en casa nueva'],
+  'fridge-water-line-ice-maker': ['copper line to the refrigerator dispenser', 'подключить ледогенератор', 'poner agua al refri'],
+  'water-filtration-or-softener-installation': ['whole house carbon filter', 'жёсткая вода поставить смягчитель', 'el agua es muy dura'],
+  'reverse-osmosis-system': ['ro water filter under sink', 'фильтр для питьевой воды осмос', 'poner ósmosis debajo del fregadero'],
+  'gas-leak-detection-and-repair': ['gas company red tagged our line, find the leak', 'найти утечку на газовой трубе', 'revisar si hay fuga en la tubería de gas'],
+  'gas-line-installation-extension': ['cap off and move a gas stub for new range location', 'протянуть газ к барбекю на заднем дворе', 'llevar gas a la estufa nueva'],
+  'seismic-gas-shut-off-valve': ['automatic gas shutoff for earthquakes', 'сейсмоклапан', 'que se corte el gas si hay terremoto'],
+  'gas-appliance-hookup-range-dryer': ['hook up my new gas stove', 'подключить газовую плиту', 'conectar la estufa nueva al gas'],
+  'backflow-preventer-testing': ['city sent letter to test backflow device', 'проверка бэкфлоу', 'la ciudad pide prueba de contraflujo'],
+  'sump-pump-installation-repair': ["sump doesn't kick on", 'помпа в подвале', 'se mete agua al sotano cuando llueve, poner bomba'],
+  'plumbing-diagnostic-visit': ['plumber to come take a look', 'слабый напор воды во всём доме', 'plomero que venga a revisar'],
+  'outlet-replacement': ['plug falls right out of the wall socket', 'поменять старые розетки на новые', 'el contacto está flojo'],
+  'gfci-outlet-installation': ["gfi in kitchen won't reset", 'розетка с кнопкой не сбрасывается на кухне', 'contacto con botón para la cocina'],
+  'usb-or-smart-outlet': ['wifi plug in-wall receptacle', 'поставить розетку с usb у кровати', 'poner contactos con usb en la recámara'],
+  'light-switch-or-dimmer-replacement': ['put dimmers in the dining room', 'хочу регулятор яркости в столовой', 'atenuador para el comedor'],
+  'smart-switch-installation': ['control lights from my phone', 'управлять светом с телефона', 'controlar las luces con el teléfono'],
+  'new-outlet-new-wire-run': ['need another plug in the bedroom', 'нужна ещё одна розетка на кухне', 'agregar contacto en la cochera'],
+  'light-fixture-replacement': ['bathroom sconce hanging by its wires', 'поменять плафон в коридоре', 'cambiar luminaria'],
+  'recessed-lighting': ['cut in six can lights in the living room', 'встроенный свет в гостиной', 'luces de bote en el techo de la cocina'],
+  'ceiling-fan-installation': ['replace old fan with new one in bedroom', 'вентилятор на потолке шатается', 'cambiar el ventilador viejo'],
+  'chandelier-installation': ['hang a chandelier over the dining table', 'тяжёлую люстру повесить в холле', 'instalar candil en la entrada'],
+  'under-cabinet-lighting': ['led strips beneath my kitchen cupboards', 'светодиодная лента под шкафчики', 'luces debajo de los gabinetes'],
+  'outdoor-and-landscape-lighting': ['uplights for the palm trees in the front yard', 'подсветка дорожки в саду', 'luces en el patio'],
+  'troubleshooting-tripping-breaker-partial-outage': ['half my outlets are dead', 'в половине дома нет света', 'no hay luz en media casa'],
+  'breaker-replacement': ["bad breaker won't reset", 'автомат не включается обратно', 'la pastilla no sube'],
+  'new-dedicated-circuit': ['separate circuit for a chest freezer', 'выделенная линия для кондиционера', 'circuito separado para el aire'],
+  '240v-appliance-circuit-range-dryer-oven': ['need 220 plug for electric stove', 'провести питание под индукционную плиту', 'contacto 220 para el horno'],
+  'panel-upgrade-100a-to-200a': ['replace fuse box with breakers', 'старый щиток с пробками поменять', 'cambiar tablero electrico'],
+  'subpanel-installation': ['add a sub panel', 'ещё один щит в мастерскую', 'otro panel en la cochera'],
+  'whole-home-surge-protector': ['protect everything in the house from power surges', 'узип в щиток', 'supresor de picos en el panel'],
+  'level-2-ev-charger-installation': ['48 amp tesla wall connector', 'установить зарядку tesla', 'instalar cargador tesla'],
+  'ev-charger-with-panel-upgrade': ['100 amp panel but want tesla charger', 'зарядка для машины и новый щиток, места не хватает', 'el panel no aguanta el cargador del tesla'],
+  'generator-transfer-switch-or-interlock': ['plug my honda generator into the house safely', 'подключить генератор к дому', 'conectar generador a la casa'],
+  'home-battery-backup-preparation': ['tesla powerwall prep', 'батарея для дома при отключениях', 'instalar powerwall'],
+  'hardwired-smoke-and-co-detectors': ['wired smoke alarms in every bedroom for permit', 'датчики дыма от сети во все комнаты', 'detector de monoxido conectado a la electricidad'],
+  'electrical-safety-inspection': ['electrician check if wiring is safe', 'проверить проводку в старом доме', 'revisar el cableado viejo'],
+  'sparking-outlet-or-burning-smell': ['rocker switch crackles when flipped', 'розетка почернела и воняет', 'el apagador truena'],
+  'knob-and-tube-wiring-replacement': ['get rid of cloth wiring from the attic', 'дом 1925 года, проводка на изоляторах, поменять', 'quitar cables de tela del atico'],
+  'aluminum-wiring-remediation': ['copalum repair', 'переделать алюминиевые провода', 'el seguro no acepta cable de aluminio'],
+  'room-rewiring': ['redo the electric in one bedroom', 'новая проводка на кухне', 'cables nuevos en la cocina'],
+  'video-doorbell-installation': ['ring doorbell pro wired install', 'дверной звонок с камерой', 'poner un ring en la puerta'],
+  'smart-thermostat-installation': ['put in ecobee', 'установить nest', 'instalar termostato nest'],
+  'hot-tub-or-spa-wiring': ['jacuzzi in the yard needs 50 amp power', 'питание для спа во дворе', 'conectar tina de hidromasaje afuera'],
+  'outdoor-outlet-weatherproof': ['outside plug with cover', 'розетка на улице с крышкой', 'contacto en el patio'],
+  'electrical-diagnostic-visit': ['need electrician to diagnose problem', 'свет тускнеет когда включаю чайник', 'electricista que encuentre la falla'],
+  'tv-wall-mounting': ['tv bracket install hide wires', 'закрепить телек и спрятать провода', 'montar televisión'],
+  'shelves-installation': ['shelf fell off wall', 'прикрутить стеллаж к стене', 'colgar estantes en la pared'],
+  'pictures-mirrors-and-art-hanging': ['put up artwork', 'развесить фотографии', 'poner fotos en la pared'],
+  'curtain-rods-and-blinds': ['roller shades for four windows', 'повесить шторы', 'poner cortinero'],
+  'wall-cabinet-mounting': ['put a medicine cabinet in the bathroom', 'аптечка в ванную на стену', 'colgar alacena en la cocina'],
+  'furniture-assembly': ['put together ikea dresser', 'собрать кухонный стол и стулья', 'armar mesa y sillas'],
+  'bed-or-wardrobe-assembly': ['set up king bed frame', 'сборка шкафа купе', 'armar la cuna'],
+  'outdoor-furniture-and-grill-assembly': ['build a gazebo from costco', 'собрать беседку', 'armar un gazebo'],
+  'exercise-equipment-assembly': ['assemble my home gym rack', 'беговая дорожка в коробке, собрать', 'armar bicicleta estática'],
+  'kids-playset-assembly': ['assemble swing set', 'качели для детей поставить', 'armar columpios para los niños'],
+  'drywall-patch-and-repair': ['fix crack in ceiling', 'заделать дырку в стене', 'tapar hoyo en la pared'],
+  'paint-touch-up-one-wall-or-room': ['scuffed hallway needs fresh paint', 'перекрасить спальню', 'pintar la sala'],
+  'caulking-kitchen-bath-windows': ['gap between backsplash and countertop', 'герметик на кухне вокруг раковины', 'rendija entre el fregadero y la cubierta'],
+  'wallpaper-removal-small-area': ['take down wall paper', 'ободрать старые обои в маленькой комнате', 'despegar el tapiz viejo del baño'],
+  'door-repair-and-adjustment': ["door won't close all the way", 'раздвижная дверь шкафа слетела с рельсов', 'se salió la puerta corrediza del riel'],
+  'door-lock-and-hardware-replacement': ['schlage keypad deadbolt put on', 'кодовый замок на входную дверь', 'cambiar la chapa'],
+  'interior-door-replacement-pre-hung': ['hollow bedroom door kicked in, replace', 'поставить новую дверь в спальню', 'poner puerta nueva en la recamara'],
+  'weatherstripping': ['draft coming under front door', 'сквозняк из окна', 'entra frio por la puerta'],
+  'window-and-door-screen-repair': ["sliding screen door won't roll", 'натянуть новую сетку на окно', 'cambiar la malla de la ventana'],
+  'cabinet-door-and-drawer-fixes': ['soft close hinges for kitchen cabinets', 'дверца кухонного шкафа отвалилась', 'bisagra del gabinete rota'],
+  'baseboard-and-trim-repair': ['crown moulding separated from ceiling', 'плинтус отошёл от стены', 'el perro se comió el zoclo'],
+  'fence-and-gate-repair': ['replace a few fence boards', 'сломались ворота', 'se cayó la cerca con el viento'],
+  'deck-board-replacement-small-area': ['fix a soft spot on my deck', 'доска на веранде проваливается', 'arreglar el deck'],
+  'handrail-installation': ['stair railing is loose', 'поручень в ванную для бабушки', 'barandal para los escalones'],
+  'gutter-cleaning': ['downspouts overflow when it rains', 'листья в желобах', 'hojas en las canaletas'],
+  'pressure-washing': ['oil stains on driveway', 'масляное пятно на драйввее', 'mancha de aceite en el driveway'],
+  'grout-repair-and-regrouting': ['grout is crumbling between tiles', 'обновить швы плитки в душе', 'emboquillar azulejos del baño'],
+  'tile-replacement-a-few-tiles': ['one cracked tile by the toilet', 'треснула одна плитка у ванны', 'cambiar losetas rotas'],
+  'squeaky-floor-fix': ['squeaking hardwood in hallway', 'скрипучая лестница', 'las escaleras truenan'],
+  'battery-smoke-detector-replacement': ['swap smoke alarm batteries', 'поменять батарейку в датчике дыма', 'cambiar pila del detector'],
+  'hvac-filter-replacement': ['swap furnace filters in high ceiling', 'воздушный фильтр под потолком сменить', 'cambiar filtro del aire acondicionado'],
+  'childproofing': ['install baby gate at stairs', 'поставить детские ворота на лестницу', 'hacer la casa segura para el bebé'],
+  'holiday-lights-installation': ['string xmas lights along the roof', 'повесить новогодние гирлянды на дом', 'colgar luces en el techo para navidad'],
+  'small-repairs-hourly': ['handyman for a few hours', 'мастер на полдня список мелочей', 'varios arreglitos en la casa'],
+  'kitchen-remodel': ['new cabinets counters and layout for kitchen', 'поменять кухонные шкафы и столешницу', 'gabinetes nuevos y encimera'],
+  'bathroom-remodel': ['renovate guest bath', 'полностью обновить санузел', 'rehacer el baño completo'],
+  'interior-wall-removal': ['open up floor plan', 'объединить кухню с залом', 'abrir el espacio de la cocina'],
+  'drywall-installation-whole-room': ['sheetrock the basement', 'повесить гипсокартон на потолок', 'poner tablaroca en el garaje'],
+  'flooring-installation-per-room': ['new vinyl plank in bedroom', 'поменять ковролин на винил', 'quitar alfombra y poner madera'],
+  'window-replacement': ['foggy double pane windows, want new ones', 'поставить стеклопакеты', 'se quebró el vidrio de la ventana'],
+  'adu-construction': ['tiny house behind my house', 'домик во дворе для родителей', 'casita en el patio trasero'],
+  'room-addition': ['add a bedroom to house', 'надстроить второй этаж', 'construir segundo piso'],
+  'garage-conversion': ['make the garage into a studio', 'из гаража сделать студию', 'hacer un estudio en la cochera'],
+  'deck-building': ['redwood deck in backyard', 'сделать деревянный настил во дворе', 'construir terraza'],
+  'new-fence-installation': ['privacy fence between us and the neighbor', 'огородить участок', 'cercar el terreno'],
+  'concrete-patio-or-driveway': ['pour a slab in the backyard', 'забетонировать подъезд к гаражу', 'banqueta rota'],
+  'foundation-repair': ['floors are uneven foundation problem', 'дом просел на один угол', 'la casa se está hundiendo'],
+  'roof-repair': ['missing shingles after the storm', 'сорвало черепицу ветром', 'se volaron las tejas'],
+  'siding-repair': ['stucco falling off outside', 'трещины в штукатурке снаружи', 'arreglar estuco'],
+  'structural-framing-repair': ['rotten floor joists under bathroom', 'прогнили балки под ванной', 'termitas en las vigas del piso'],
+};
+// Two honest readings, or only a thing with no word of what is to be done: the search is not sure, so the page asks. One of these stands first.
+const ASK = [
+  ['water heater', [HEATER, 'tank-water-heater-replacement']], ['бойлер', [HEATER, 'tank-water-heater-replacement']], ['calentador de agua', [HEATER, 'tank-water-heater-replacement']],
+  ['toilet', ['running-toilet-repair', 'toilet-installation-replacement']], ['сломался унитаз', ['running-toilet-repair', 'toilet-installation-replacement']], ['el baño no sirve', ['running-toilet-repair', CLOG_WC, 'bathroom-remodel']],
+  ['sink problem', [UNDER, DRAIN]], ['проблема с раковиной', [UNDER, DRAIN]], ['problema con el lavabo', [UNDER, DRAIN]],
+  ['ceiling is leaking', ['leak-detection', 'pipe-leak-repair', 'roof-repair']], ['мокрое пятно на стене', ['leak-detection', 'pipe-leak-repair']], ['fuga de agua', ['leak-detection', 'pipe-leak-repair']],
+  ['install a new outlet', ['new-outlet-new-wire-run', 'outlet-replacement']], ['не работает розетка', ['outlet-replacement', 'troubleshooting-tripping-breaker-partial-outage']], ['no funciona un enchufe', ['outlet-replacement', 'troubleshooting-tripping-breaker-partial-outage']],
+  ['fence', ['fence-and-gate-repair', 'new-fence-installation']], ['забор', ['fence-and-gate-repair', 'new-fence-installation']], ['cerca', ['fence-and-gate-repair', 'new-fence-installation']],
+  ['window problem', ['window-replacement', 'window-and-door-screen-repair']], ['окно не закрывается', ['window-replacement', 'window-and-door-screen-repair']], ['piso', ['flooring-installation-per-room', 'squeaky-floor-fix']],
+  ['water filter', ['water-filtration-or-softener-installation', 'reverse-osmosis-system']], ['датчик дыма', ['hardwired-smoke-and-co-detectors', 'battery-smoke-detector-replacement']], ['remodelar la casa', ['kitchen-remodel', 'bathroom-remodel']],
+];
+// Work of trades that are not here yet: a word in common ("cleaning", "removal") opens no job. (Whom the site has no pro for, "fridge repair", "garage door", lib/who-asked.ts says before any job is looked for.)
+const NOBODY = ['lawn mowing', 'house cleaning weekly', 'window cleaning', 'tree trimming', 'rats in attic', 'junk removal', 'pest control', 'ac repair', 'furnace not working', 'dog walker',
+  'стрижка газона', 'мытье окон', 'чистка бассейна', 'солнечные панели', 'вывоз мусора', 'спилить дерево', 'ремонт кондиционера', 'няня для ребенка',
+  'cortar el pasto', 'limpieza de casa', 'limpiar ventanas', 'control de plagas', 'flete para mudanza', 'podar arbol', 'reparar aire acondicionado', 'paseador de perros'];
 let bad = 0;
 for (const [q, want] of CASES) {
   if (want === 'GAS') { const ok = gasDanger(q); if (!ok) bad++; console.log(`${ok ? 'ok ' : 'BAD'} ${q} → ${ok ? 'gas warning' : 'no gas warning'}`); continue; }
@@ -171,6 +337,12 @@ for (const [q, want] of CASES) {
   console.log(`${ok ? 'ok ' : 'BAD'} ${q} → ${top.join(', ') || 'nothing'}`);
 }
 for (const q of CALM) { const d = dangerOf(q); if (d) bad++; console.log(`${d ? 'BAD' : 'ok '} ${q} → ${d ? `${d} warning on planned work` : 'no warning'}`); }
-const all = CASES.length + CALM.length;
+const say = (ok, q, hits) => { if (!ok) bad++; console.log(`${ok ? 'ok ' : 'BAD'} ${q} → ${hits.slice(0, 3).map((h) => `${h.s.id}(${h.score.toFixed(1)})`).join(', ') || 'nothing'}`); };
+let wishes = 0;
+for (const [id, list] of Object.entries(WISHES)) for (const q of list) { const h = rank(SERVICES, q); wishes++; say(h[0]?.s.id === id, q, h); }
+for (const s of SERVICES) if (!WISHES[s.id]) { bad++; console.log(`BAD no wish here for ${s.id}`); }
+for (const [q, want] of ASK) { const h = rank(SERVICES, q); say(want.includes(h[0]?.s.id) && !confident(h), q, h); }
+for (const q of NOBODY) { const h = rank(SERVICES, q); say(!confident(h), q, h); }
+const all = CASES.length + CALM.length + wishes + ASK.length + NOBODY.length;
 console.log(`\n${all - bad} of ${all} right`);
 process.exit(bad ? 1 : 0);

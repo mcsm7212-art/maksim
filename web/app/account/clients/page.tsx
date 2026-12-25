@@ -5,6 +5,7 @@ import { getMe } from '@/lib/auth';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-base';
 import { usdShort } from '@/lib/money';
+import { read } from '@/lib/read';
 import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -23,7 +24,7 @@ export default async function Clients() {
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('My clients')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/account/clients');
   if (!me.pro) redirect('/account');
-  const sb = await supabaseServer(); const rows = (((await sb.rpc('pro_clients')).data ?? []) as Row[]);
+  const sb = await supabaseServer(); const rows = (read(await sb.rpc('pro_clients')) ?? []) as Row[];
   // A client without a chat: the pro opens it from their own open job with them (0091).
   const noChat = rows.filter((r) => !r.conv).map((r) => r.client_id);
   const { data: open } = noChat.length ? await sb.from('bookings').select('id, client_id').eq('pro_id', me.id).is('company_id', null).in('status', ['confirmed', 'on_the_way', 'in_progress']).in('client_id', noChat) : { data: [] };

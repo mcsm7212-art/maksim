@@ -9,7 +9,9 @@ import { getPro, movedTo } from '@/lib/data';
 import { getLang, getT } from '@/lib/i18n';
 import { FORMS, nForm, nWord } from '@/lib/i18n-base';
 import { svcName } from '@/lib/i18n-core';
+import { jobWords } from '@/lib/job-name';
 import { howMany, moreHref } from '@/lib/more';
+import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
@@ -27,7 +29,7 @@ export default async function Jobs({ params, searchParams }: { params: Promise<{
   const tr = await getT(); const lang = await getLang();
   // 60 jobs, then "Show more"; the database gives the newest 100 at most, and the foot of the list says so
   const n = Math.max(60, howMany(sp.n));
-  const { data } = isLive() && !pro.isDemo ? await (await supabaseServer()).rpc('pro_jobs', { p: pro.id, lim: 100 }) : { data: [] as any[] };
+  const data = isLive() && !pro.isDemo ? read(await (await supabaseServer()).rpc('pro_jobs', { p: pro.id, lim: 100 })) : [];
   const all = (data ?? []) as { id: string; day: string; service_id: string | null; rating: number | null; review: string | null; author: string | null; before_urls: string[]; after_urls: string[]; job?: string | null }[];
   const jobs = all.slice(0, n);
   return (
@@ -42,7 +44,7 @@ export default async function Jobs({ params, searchParams }: { params: Promise<{
       <div className="list" id="records">
         {jobs.map((j) => { const s = j.service_id ? serviceById(j.service_id) : undefined; return (
           <article key={j.id} className="card jh">
-            <div className="jh-head"><b>{s ? svcName(s, lang) : j.job || tr('Job by agreement')}</b><span className="mu sm">{dateLabel(j.day + 'T12:00:00', lang)}</span>
+            <div className="jh-head"><b>{s ? svcName(s, lang) : jobWords(j.job ?? '', lang) || tr('Job by agreement')}</b><span className="mu sm">{dateLabel(j.day + 'T12:00:00', lang)}</span>
               {j.rating != null ? <span className="badge ok">★ {Number(j.rating).toFixed(1)}</span> : <span className="badge n">{tr('No review yet')}</span>}</div>
             {(j.before_urls.length > 0 || j.after_urls.length > 0) && <div className="jh-photos">
               {j.before_urls.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" loading="lazy" /><small>{tr('Before')}</small></a>)}

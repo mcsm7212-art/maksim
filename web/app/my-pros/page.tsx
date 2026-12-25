@@ -108,6 +108,7 @@ export default async function MyPros() {
       <PeerPicks pros={simPros} counts={simMap} title={tr('You may also like')} note={tr('Pros that clients with picks like yours are happy with, in any trade. Shown only when at least 3 clients agree; nobody sees who.')} />
       {history.length > 0 && <><h2 className="h3" style={{ marginTop: 26 }}>{tr('Pros you booked')}</h2><div className="list">{history.map((r) => <Card key={r.id} r={r} />)}</div></>}
       {hidden.length > 0 && <><h2 className="h3" style={{ marginTop: 26 }}>{tr('Hidden')}</h2><p className="mu xs">{tr('These pros do not appear in your search.')}</p><div className="list">{hidden.map((r) => <Card key={r.id} r={r} />)}</div></>}
+      {(blocks ?? []).length > 0 && <p className="mu xs" style={{ marginTop: 22 }}>🚫 {tr('Pros you blocked do not appear in your search either.')} <Link href="/account/contact#blocked">{tr('Blocked people')} →</Link></p>}
     </div></section>
   );
 }

@@ -9,7 +9,7 @@ import { getLang } from '@/lib/i18n';
 import { makeT } from '@/lib/i18n-core';
 import { lineKey } from '@/lib/results';
 import { cityBySlug, citySlug, SITE } from '@/lib/seo';
-import { mySaves } from '@/lib/social';
+import { listSaves } from '@/lib/list-saves';
 import type { Pro } from '@/lib/types';
 
 type Props = { params: Promise<{ city: string }> };
@@ -35,7 +35,7 @@ export default async function CityPage({ params }: Props) {
   const lang = await getLang(); const tr = makeT(lang);
   // Trade by trade, so no trade is cut off by the others. Pros this client hid are in no list.
   const kinds: Trade[] = [...TRADE_KEYS, 'other'];
-  const [found, saves] = await Promise.all([Promise.all(kinds.map((t) => listPros({ trade: t }))), mySaves()]);
+  const [found, saves] = await Promise.all([Promise.all(kinds.map((t) => listPros({ trade: t }))), listSaves()]);
   const hidden = (p: Pro) => saves.get(p.id) === 'hidden'; const all = found.flat().filter((p) => !hidden(p));
   const here = { lat: c.lat, lng: c.lon };
   const dist = (p: Pro) => { const pp = proPoint(p); return pp ? miles(here, pp) : 99; };
@@ -59,7 +59,7 @@ export default async function CityPage({ params }: Props) {
           <div key={t} style={{ marginTop: 24 }}>
             <h2 className="h3">{tr(t === 'other' ? 'Other trades' : TRADES[t].name)}</h2>
             <div className="list">{list.map((l) => <LineCard key={l.key} line={l} city={c.name} />)}
-              {!list.length && <div className="card empty">{found[i].some((p) => hidden(p) && isNear(p)) ? <>{tr('No pros to show: you hid the ones who fit this search.')} <Link href="/my-pros">{tr('My pros')} →</Link></>
+              {!list.length && <div className="card empty">{found[i].some((p) => hidden(p) && isNear(p)) ? <>{tr('No pros to show: you hid or blocked the ones who fit this search.')} <Link href="/my-pros">{tr('My pros')} →</Link></>
                 : <>{tr('No pros here yet. Pros are joining now.')} <Link href={`${search}#alert`}>{tr('Tell me when a new pro joins here')}</Link></>}</div>}
               {n > list.length && <p style={{ margin: 0 }}><Link href={search}>{list.length ? tr(ALL[t], { city: c.name, n }) : tr('See pros farther away ({n})', { n })} →</Link></p>}</div>
           </div>);

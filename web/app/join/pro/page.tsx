@@ -8,6 +8,7 @@ import ProForm from './ProForm';
 import { TRADE_KEYS } from '@/lib/catalog';
 import Link from 'next/link';
 import { INVITE_PROBLEM, isTeamInvite, type InviteStatus } from '@/lib/invites';
+import { read } from '@/lib/read';
 
 import { joinMeta } from '../meta';
 import { claimsLicense } from '@/lib/claims';
@@ -29,7 +30,8 @@ export default async function JoinPro({ searchParams }: { searchParams: Promise<
     const from = by ? await proOfLink(by) : null; if (from) friend = { code: by!, name: from.name };
     if (me.name && !me.name.includes('@')) prefill = { name: me.name }; // the name given when signing in
     // The form joins a team only with a link that still works for this person; otherwise say why and sign up alone.
-    const st = asked ? ((await (await supabaseServer()).rpc('invite_status', { invite_code: asked })).data ?? { state: 'missing' }) as InviteStatus : null;
+    // (a database that does not answer is not a broken link: the technician would sign up alone)
+    const st: InviteStatus | null = asked ? read<InviteStatus | null>(await (await supabaseServer()).rpc('invite_status', { invite_code: asked })) ?? { state: 'missing' } : null;
     if (st && isTeamInvite(st)) invite = asked;
     else if (st) problem = st.state === 'valid' && st.role === 'manager'
       ? { text: INVITE_PROBLEM.manager, company: st.company ?? '', manager: true }

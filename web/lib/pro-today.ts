@@ -7,6 +7,7 @@ import { overdueDays } from './invoices';
 import { lastAsked } from './asked-at';
 import { priceKind, quoteWaits } from './order-price';
 import { requestClosing, visitUnclosed } from './orders';
+import { read } from './read';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Waiting = { conversation_id: string; client_id: string; client_name: string | null; since: string; quiet: boolean };
@@ -56,8 +57,7 @@ async function chatAsks(uid: string, waiting: Waiting[]): Promise<Map<string, Ch
  *  makes the number on Today, the marks in "Messages from clients" and the Messages tab, so they agree. */
 export const waitingChats = cache(async (): Promise<Waiting[]> => {
   if (!isLive()) return [];
-  const { data } = await (await supabaseServer()).rpc('pro_waiting_chats');
-  return (data ?? []) as Waiting[];
+  return read<Waiting[] | null>(await (await supabaseServer()).rpc('pro_waiting_chats')) ?? [];
 });
 
 /** The number on a pro's Messages tab: chats where the client waits for a reply, and chats with a notice not opened yet,
@@ -92,7 +92,7 @@ export async function proToday(uid: string) {
   const day2End = atPacific(n.y, n.m, n.d + 2, 0).getTime();
   const today = pacificToday();
   const since7 = new Date(Date.now() - 7 * 864e5).toISOString();
-  const [{ data: open }, waiting, { data: quotes }, { data: invs }, { data: revs }, { data: done }, { data: totals }, { data: mine }, { data: kept, error: keptErr }, { data: projects }] = await Promise.all([
+  const [opened, waiting, { data: quotes }, billed, { data: revs }, { data: done }, { data: totals }, { data: mine }, { data: kept, error: keptErr }, { data: projects }] = await Promise.all([
     // Every open job of the pro: requests, visits, the job under way (whatever day it started), agreed prices without a time.
     sb.from('bookings').select('id, service_id, own_job, status, starts_at, created_at, address, price_estimate, price_usual, quote_id, ref_photo_id, eta_at, client_name, quote:quotes!bookings_quote_fk(title, conversation_id, decided_at), photo:pro_photos!bookings_ref_photo_id_fkey(title), quotes!quotes_booking_id_fkey(status, valid_until)')
       .eq('pro_id', uid).in('status', ['needs_time', 'requested', 'confirmed', 'on_the_way', 'in_progress']).order('starts_at', { ascending: true, nullsFirst: false }).limit(200),
@@ -123,6 +123,7 @@ export async function proToday(uid: string) {
     // projects of past clients that name this pro and wait for a yes or a no (/account/projects)
     sb.from('client_projects').select('id, author_name, created_at').eq('pro_id', uid).eq('status', 'pending').order('created_at').limit(50),
   ]);
+  const open = read<any[] | null>(opened), invs = read<any[] | null>(billed); // a database that does not answer never looks like a free day or “nothing owed”
   const asks = await chatAsks(uid, waiting);
   const jobs: TodayJob[] = ((open ?? []) as any[]).map((b) => ({ id: b.id, service_id: b.service_id, status: b.status, starts_at: b.starts_at, created_at: b.created_at,
     address: b.address, title: ownTitle(b), own_job: b.own_job, client: b.client_name ?? null, eta_at: b.eta_at ?? null, unpriced: !priceKind(b) && !quoteWaits(b.quotes, today),

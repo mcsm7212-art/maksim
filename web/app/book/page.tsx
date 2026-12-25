@@ -163,14 +163,15 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         <span className="mu xs" style={{ flexBasis: '100%' }}>{tr('City or ZIP is enough for an estimate. The full address is needed only when you pick a visit time.')}</span>
       </div>
     </div>);
-  // A company is asked for a day, not an hour; nothing is ticked for the client. Late in the evening "Today" is over.
+  // A company is asked for a day, not an hour; nothing is ticked for the client, except the day the list just offered (`day`).
+  // Late in the evening "Today" is over.
   const askDays = [['today', 'Today'], ['tomorrow', 'Tomorrow'], ['week', 'This week']].filter(([v]) => v !== 'today' || pacificParts(new Date()).h < 20);
   const whenStep = mode === 'estimate' ? null : (
     <div key="when" className="card step">
       <h2><i>2</i>{tr('When')} <Ic3d name="calendar" size={30} className="h3-ic" /></h2>
       {pro ? <SlotPicker days={days} picked={sp.t} /> : (
         <div className="tbtn">
-          {askDays.map(([v, l]) => <label key={v}><input type="radio" name="day" value={v} />{tr(l)}</label>)}
+          {askDays.map(([v, l]) => <label key={v}><input type="radio" name="day" value={v} defaultChecked={v === sp.day} />{tr(l)}</label>)}
         </div>)}
       {pro && <Link className="xs tap" href={`/book?${new URLSearchParams({ pro: pro.slug, estimate: '1', ...(own ? { own: String(own.id) } : svc ? { svc: svc.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}), ...(sp.loc ? { loc: sp.loc } : {}) })}`}>{tr('Need to discuss first? Ask for an estimate instead')} →</Link>}
     </div>);

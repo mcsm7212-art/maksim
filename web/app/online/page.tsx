@@ -10,7 +10,7 @@ import { getLang, getT } from '@/lib/i18n';
 import { FORMS, makeT, nForm } from '@/lib/i18n-core';
 import { getLoc } from '@/lib/loc';
 import { TRADE_PROS } from '@/lib/search-ui';
-import { mySaves } from '@/lib/social';
+import { listSaves } from '@/lib/list-saves';
 import type { Pro } from '@/lib/types';
 
 type Props = { searchParams: Promise<{ trade?: string; city?: string; urgent?: string }> };
@@ -23,7 +23,7 @@ export default async function Online({ searchParams }: Props) {
   const urgent = sp.urgent === '1'; const city = CITIES.find((c) => c.name === sp.city)?.name ?? null;
   // Online pros come from their own query: the one pro on call may be past the first 200 pros (/urgent sends clients here).
   // Urgent pros have their own query too: with many pros online, the ones on call may be past the first 200 online.
-  const [onNow, onCall, loc, saves] = await Promise.all([listPros({ trade, online: true }), listPros({ trade, urgent: true }), getLoc(), mySaves()]);
+  const [onNow, onCall, loc, saves] = await Promise.all([listPros({ trade, online: true }), listPros({ trade, urgent: true }), getLoc(), listSaves()]);
   // The page says these pros "can come soon": a pro who is online but paused (not taking jobs) is not listed, and one this
   // client hid stands in no list and in no number.
   const seen = (p: Pro) => saves.get(p.id) !== 'hidden';
@@ -66,7 +66,7 @@ export default async function Online({ searchParams }: Props) {
       <div className="list">
         {shown.map((p) => <div key={p.id}>{at(p) && <div className="mu xs" style={{ margin: '0 0 4px 4px' }}>● {tr('now in {city}', { city: at(p)! })}</div>}<ProCard pro={p} next={openSlots(p, 7)[0] ?? null} showNext /></div>)}
         {/* Nobody: which choice empties the list, those it leaves out, and who is free later today or the next days. */}
-        {!shown.length && <div className="card empty"><p><b>{hid ? tr('No pros to show: you hid the ones who fit this search.')
+        {!shown.length && <div className="card empty"><p><b>{hid ? tr('No pros to show: you hid or blocked the ones who fit this search.')
           : urgent ? (city ? tr('Nobody takes urgent calls in {city} right now.', { city }) : tr('Nobody takes urgent calls right now.')) : city ? tr('Nobody is online in {city} right now.', { city })
           : trade ? tr('{what}: no pros are online right now.', { what: tr(TRADE_PROS[trade]) }) : tr('No pros are online right now.')}</b></p>
           <p className="chips">{hid && <Link className="chip" href="/my-pros">{tr('My pros')}</Link>}

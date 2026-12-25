@@ -1,5 +1,5 @@
 import 'server-only';
-import { atLeast, lowestJob, proPrice } from '@/components/ProCard';
+import { atLeast, lowestOffer, proPrice } from '@/components/ProCard';
 import { openSlots, type Score } from './data';
 import { covers, miles, proPoint } from './geo';
 import { comesTo, type Ranked } from './rank';
@@ -8,14 +8,14 @@ import type { Company, Pro } from './types';
 
 /** One person who may do the job, with what the list needs to know about them for this client. */
 export type Cand = { p: Pro; /** miles, exact and rounded */ dr: number | null; d: number | null; cov: boolean | null; slots: string[]; shown: string | null;
-  /** The pro's own price for the job (without a job: their lowest, and `ownJob` is the job it is for), and the number the card shows for it (atLeast). */ own: number | null; ownJob: string | null; price: number | null; jobs: number; fav: boolean };
+  /** The pro's own price for the job (without a job: their lowest, and `ownJob` is the job it is for: its id in the site's list, or the pro's own words), and the number the card shows for it (atLeast). */ own: number | null; ownJob: string | null; price: number | null; jobs: number; fav: boolean };
 
 type Place = { lat: number; lng: number } | null;
 export function candidate(p: Pro, o: { pt: Place; svc?: string; fav: boolean; pick: (slots: string[]) => string | null }): Cand {
   const slots = openSlots(p, 7); const from = o.pt ? proPoint(p) : null; const dr = o.pt && from ? miles(o.pt, from) : null;
-  const low = o.svc ? null : lowestJob(p), own = o.svc ? proPrice(p, o.svc) : low?.price ?? null;
+  const low = o.svc ? null : lowestOffer(p), own = o.svc ? proPrice(p, o.svc) : low?.set ?? null;
   // Sorted by the exact distance within the rules of lib/rank; only the card rounds it.
-  return { p, dr, d: dr != null ? Math.round(dr) : null, cov: covers(p, o.pt), slots, shown: o.pick(slots), own, ownJob: low?.id ?? null, price: atLeast(p, own, o.svc ?? low?.id ?? null),
+  return { p, dr, d: dr != null ? Math.round(dr) : null, cov: covers(p, o.pt), slots, shown: o.pick(slots), own, ownJob: low ? low.id ?? low.name : null, price: o.svc ? atLeast(p, own, o.svc) : low?.price ?? null,
     jobs: o.svc ? (p.services.find((x) => x.id === o.svc)?.jobs ?? 0) : p.jobs, fav: o.fav };
 }
 
@@ -25,7 +25,7 @@ export function candidate(p: Pro, o: { pt: Place; svc?: string; fav: boolean; pi
 export type Line = Ranked & {
   key: string; kind: 'pro' | 'co'; /** the pro; for a company only the page's own use, never shown by name */ team: Cand[]; co: Company | null;
   /** Why this technician speaks for the company: the nearest, the first free or the cheapest (null: a pro, or a company of one). */ lead: 'near' | 'soon' | 'price' | null;
-  d: number | null; cov: boolean | null; slots: string[]; shown: string | null; /** the price as that pro set it (`price`: not less than their smallest job) */ own: number | null; /** without a job searched: the job of that price */ ownJob: string | null; /** the smallest job of the one with that price */ minJob: number | null; /** the fastest reply of the team, in minutes */ reply: number | null; jobs: number; fav: boolean; online: boolean; urgent: boolean; busyUnknown: boolean;
+  d: number | null; cov: boolean | null; slots: string[]; shown: string | null; /** the price as that pro set it (`price`: not less than their smallest job) */ own: number | null; /** without a job searched: the job of that price (an id of the site's list, or the technician's own words) */ ownJob: string | null; /** the smallest job of the one with that price */ minJob: number | null; /** the fastest reply of the team, in minutes */ reply: number | null; jobs: number; fav: boolean; online: boolean; urgent: boolean; busyUnknown: boolean;
 };
 /** Technicians of a checked company stand as one line, the company; everybody else for themselves (a technician not
  *  checked yet, or of a company still being checked, too). */

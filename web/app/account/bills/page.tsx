@@ -6,8 +6,9 @@ import { getMe } from '@/lib/auth';
 import { serviceById } from '@/lib/catalog';
 import { getLang, getT } from '@/lib/i18n';
 import { makeT, type Lang, type T } from '@/lib/i18n-core';
-import { FORMS, nForm } from '@/lib/i18n-base';
-import { billJob, clientBill, nothingToPay, overdueDays } from '@/lib/invoices';
+import { FORMS, nForm, svcName } from '@/lib/i18n-base';
+import { jobWords } from '@/lib/job-name';
+import { clientBill, nothingToPay, overdueDays } from '@/lib/invoices';
 import { usd } from '@/lib/money';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -43,9 +44,10 @@ export default async function MyBills() {
   const partial = done.length >= HIST; const cut = (u.data ?? []).length >= 1000;
   const today = pacificToday();
   const all = ([...open, ...done] as any[]).map((v) => {
-    const kept = v.sent_as && typeof v.sent_as === 'object' ? v.sent_as : {};
-    return { ...v, total: Number(v.total), late: overdueDays(v, today), from: kept.from ?? v.company?.name ?? v.pro?.display_name ?? tr('Your pro'),
-      job: billJob(kept.job || v.booking?.own_job, serviceById(v.booking?.service_id ?? ''), lang) };
+    // the job keeps the name the bill went out with: the pro's words, or the name of a catalog job in the reader's language
+    const kept = v.sent_as && typeof v.sent_as === 'object' ? v.sent_as : {}; const own: string = kept.job || v.booking?.own_job || '';
+    return { ...v, own, total: Number(v.total), late: overdueDays(v, today), from: kept.from ?? v.company?.name ?? v.pro?.display_name ?? tr('Your pro'),
+      job: jobWords(own, lang) || svcName(serviceById(v.booking?.service_id ?? ''), lang) || tr('Service visit') };
   });
   const at = (iso: string | null) => (iso ? new Date(iso).getTime() : 0);
   // (a bill of $0 sent before 0103, when the database began to mark them paid, asks for nothing: it stands with the paid ones)
@@ -86,7 +88,7 @@ function Bills({ xs, tr, lang, today }: { xs: any[]; tr: T; lang: Lang; today: s
       const day = v.status === 'paid' ? v.paid_at : v.status === 'void' ? v.voided_at : v.issued_at;
       return <li key={v.id}><Link href={`/invoice/${v.id}`}>
         <span className="inv-l"><b>{v.number}</b> · {v.from}
-          <span className="mu xs"> · <span lang={v.job.text && v.job.en ? 'en' : undefined}>{v.job.text || tr('Service visit')}</span>{day ? ` · ${momentDayWords(day, lang)}` : ''}</span></span>
+          <span className="mu xs"> · <span lang={v.job === v.own ? 'en' : undefined}>{v.job}</span>{day ? ` · ${momentDayWords(day, lang)}` : ''}</span></span>
         <b className="num">{usd(v.total)}</b>
         <span className={`badge ${st.tone}`}>{st.tone === 'e' && v.status === 'sent' ? '⚠ ' : ''}{st.text}</span>
       </Link></li>;
