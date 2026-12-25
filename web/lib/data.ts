@@ -36,8 +36,10 @@ function sumScore(team: { rating: number | null; reviewCount: number; counted?: 
 }
 const teamScore = (c: Company, team: Pro[]): Company => Object.assign(c, sumScore(team));
 
-const PRO_SELECT = `*, company:companies(*), pro_photos(id, url, caption, kind, created_at, public, title, price, city, done_month, duration, warranty, permit, materials, service_id), pro_services(service_id, price, jobs_count, active), availability_rules(weekday, start_time, end_time),
+const PRO_SELECT = `*, company:companies(*), pro_photos(id, url, caption, kind, created_at, public, title, price, city, done_month, duration, warranty, permit, materials, service_id), pro_services(service_id, price, jobs_count, active), pro_custom_services(id, name, price, category, needs_approval), availability_rules(weekday, start_time, end_time),
   reviews(id, author_name, created_at, service_id, tier, overall, punctuality, workmanship, cleanliness, communication, pricing, body, resolved, weight, weight_reason, helpful_count, publish_at, hidden, review_replies(body, created_at, publish_at))`;
+// The page of one pro also asks which office wrote a reply (the database works it out reply by reply, so the lists do not ask).
+const ONE_PRO = PRO_SELECT.replace('review_replies(body', 'review_replies(office_name, body') as typeof PRO_SELECT;
 
 /** The area a client sees in a short list of pros (as mapPro): text that claims a license shows only with a license
  *  NovaFides checked (the pro's own, or a checked company's). Select license_status, license_no and
@@ -61,7 +63,7 @@ function mapPro(p: Row, stats?: Row): Pro {
     return {
       id: r.id, who: r.author_name, date: r.created_at, service: serviceById(r.service_id)?.name ?? 'Service', tier: r.tier as Tier,
       scores: { punctuality: r.punctuality, workmanship: r.workmanship, cleanliness: r.cleanliness, communication: r.communication, pricing: r.pricing },
-      stars: reviewStars(r), text: r.body ?? '', reply: reply?.body ?? null, replyDate: reply?.created_at ?? null, resolved: r.resolved,
+      stars: reviewStars(r), text: r.body ?? '', reply: reply?.body ?? null, replyDate: reply?.created_at ?? null, replyOffice: reply?.office_name ?? null, resolved: r.resolved,
       weight: r.weight != null ? Number(r.weight) : 1, why: r.weight_reason ?? null, helpful: Number(r.helpful_count ?? 0),
     };
   }).sort((a: Review, b: Review) => b.date.localeCompare(a.date));
@@ -120,6 +122,8 @@ function mapPro(p: Row, stats?: Row): Pro {
     services: (p.pro_services ?? []).filter((x: Row) => x.active !== false).map((x: Row) => ({ id: x.service_id, jobs: x.jobs_count, price: x.price != null ? Number(x.price) : null }))
       .sort((a: { jobs: number }, b: { jobs: number }) => b.jobs - a.jobs),
     servicesOff: (p.pro_services ?? []).filter((x: Row) => x.active === false).map((x: Row) => String(x.service_id)),
+    // A job that waits for a license check is shown to nobody (the database gives it to its pro and to the administrator only).
+    ownJobs: (p.pro_custom_services ?? []).filter((x: Row) => !x.needs_approval).sort((a: Row, b: Row) => a.id - b.id).map((x: Row) => ({ id: x.id, name: x.name, price: x.price != null ? Number(x.price) : null, category: x.category ?? null })),
     reviews,
     availability: (p.availability_rules ?? []).map((a: Row) => ({ weekday: a.weekday, start: a.start_time.slice(0, 5), end: a.end_time.slice(0, 5) })),
     busy: [],
@@ -212,12 +216,21 @@ export const resolveHandle = cache(async (handle: string): Promise<string | null
   const { data: old } = await sb.from('pro_handles').select('pro:pros(slug)').eq('handle', h).maybeSingle();
   return (old as { pro?: { slug?: string } } | null)?.pro?.slug ?? null;
 });
+/** The same page at the pro's current address, with what the link asked for (?photo=…, ?svc=…), for a page opened by an old
+ *  one: `if (pro.slug !== slug) redirect(movedTo(`/pro/${pro.slug}`, sp))`. */
+export function movedTo(path: string, sp: Record<string, string | string[] | undefined>): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(sp)) for (const x of [v].flat()) if (typeof x === 'string') q.append(k, x);
+  return `${path}${q.size ? `?${q}` : ''}`;
+}
 
+/** One pro by their short address. An address the pro had before finds them too ("your old address keeps working"): the
+ *  pro's `slug` is then another one than was asked for, and the pages of the pro move to it (`movedTo`). */
 export const getPro = cache(async (slug: string): Promise<Pro | null> => {
   if (!isLive()) return DEMO_PROS.find((p) => p.slug === slug) ?? null;
   const sb = await supabaseServer();
-  const { data } = await sb.from('pros').select(PRO_SELECT).eq('slug', slug).maybeSingle();
-  if (!data) return null;
+  const { data } = await sb.from('pros').select(ONE_PRO).eq('slug', slug).maybeSingle();
+  if (!data) { const now = await resolveHandle(slug); return now && now !== slug ? getPro(now) : null; }
   const stats = await statsFor([data.id]);
   const pro = mapPro(data, stats.get(data.id));
   // One row with all the pro's booked and busy times of the next 15 days in a list (0072; the booking calendar shows 14):

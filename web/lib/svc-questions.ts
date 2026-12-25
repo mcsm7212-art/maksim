@@ -36,7 +36,7 @@ export const SVC_QUESTIONS: Record<string, Q[]> = {
   'shower-valve-cartridge-replacement': [['What is wrong?', ['Drips', 'No hot water', 'Hard to turn', 'Not sure']], ['Do you know the brand?', ['Moen', 'Delta', 'Kohler', 'Other or not sure']]],
   'dishwasher-installation': [['Is there a dishwasher now?', ['Yes, replace it', 'No, first one']], HAVE('dishwasher')],
   'washing-machine-hookup': [['Are the water valves and drain already there?', ['Yes', 'No', 'Not sure']]],
-  'gas-leak-detection-and-repair': [['Do you smell gas right now?', ['Yes: leave the house and call PG&E 1-800-743-5000', 'No, only sometimes']], ['Is the gas shut off?', YN]],
+  'gas-leak-detection-and-repair': [['Do you smell gas right now?', ['Yes: leave the house, call 911 first, then PG&E 1-800-743-5000', 'No, only sometimes']], ['Is the gas shut off?', YN]],
   // electrical
   'outlet-replacement': [HOWMANY('outlets'), ['Any sparks or heat?', YN]],
   'gfci-outlet-installation': [HOWMANY('outlets'), ['Where?', ['Kitchen', 'Bathroom', 'Garage', 'Outside']]],
@@ -65,17 +65,17 @@ export const SVC_QUESTIONS: Record<string, Q[]> = {
 
 // Answers that usually mean a bigger job: the client sees a short note before sending. Keyed by "question|answer" or by
 // the answer alone. The page shows a price only when the pro set one, so no note counts on "the price above" being there.
-const MORE_THAN_ONE = 'The pro gives the total for all of them in the quote.';
-const ONE_PRICE = 'The price above is for one. The pro gives the total for all of them in the quote.';
+const MORE_THAN_ONE = 'Ask the pro for one total for all of them.';
+const ONE_PRICE = 'The price above is for one. Ask the pro for one total for all of them.';
 const BIGGER: Record<string, string> = {
-  'Several drains': 'Several drains at once often means the main sewer line, which is a different job. The pro confirms the price in the quote before work.',
-  'Fully blocked': 'A fully blocked drain can take longer than a slow one. The pro confirms the price in the quote before work.',
+  'Several drains': 'Several drains at once often means the main sewer line, which is a different job. Agree on the price in a quote before work starts.',
+  'Fully blocked': 'A fully blocked drain can take longer than a slow one. Agree on the price in a quote before work starts.',
   'Is sewage backing up into the house?|Yes': 'Sewage coming back into the house is urgent: stop using water and drains until the pro comes.',
   'Leaks inside the wall': 'A leak inside the wall usually means opening the wall, so the price may be higher.',
   'Attic or crawl space': 'A water heater in an attic or crawl space is harder to reach, so the price may be higher.',
   'High, a tall ladder is needed': 'Work on a high ceiling takes more time and a tall ladder, so the price may be higher.',
   'Brick or concrete': 'Brick or concrete takes more time than drywall, so the price may be higher.',
-  'Large': 'A large job usually costs more. The pro confirms the price in the quote before work.',
+  'Large': 'A large job usually costs more. Agree on the price in a quote before work starts.',
   '2–4': MORE_THAN_ONE, '5 or more': MORE_THAN_ONE, 'Two or more': MORE_THAN_ONE,
 };
 /** The note for an answer, if it has one. `priced`: the pro's own price for this job stands above, and it is for one. */

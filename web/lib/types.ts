@@ -42,6 +42,16 @@ export interface ProService {
   price: number | null;
 }
 
+/** A job the pro added in their own words, beside the site's list (its name is English, as the pro wrote it). */
+export interface OwnJob {
+  /** its number in pro_custom_services: `own=` in the address of the booking form */
+  id: number;
+  name: string;
+  /** null: no price set */
+  price: number | null;
+  category: string | null;
+}
+
 export interface Review {
   id: string;
   who: string;
@@ -56,6 +66,8 @@ export interface Review {
   reply?: string | null;
   /** When the pro replied (ISO). */
   replyDate?: string | null;
+  /** The reply was written by the office of this company, not by the technician (null: by the pro). */
+  replyOffice?: string | null;
   resolved?: boolean;
   /** How much this review counts in the rating, 0..1 (every review stays visible) */
   weight?: number;
@@ -149,6 +161,9 @@ export interface Pro {
   services: ProService[];
   /** Jobs the pro turned off in their list (an old link to one of them books nothing). */
   servicesOff?: string[];
+  /** The pro's own jobs, as they added them (one that waits for a license check is not here). Which of them the pro may take now
+   *  and at what price: `ownOffered` and `lowestOffer` in components/ProCard.tsx. */
+  ownJobs?: OwnJob[];
   reviews: Review[];
   /** weekday 0..6, hours "08:00" */
   availability: { weekday: number; start: string; end: string }[];

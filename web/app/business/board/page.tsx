@@ -10,7 +10,7 @@ import { serviceById } from '@/lib/catalog';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { atPacific, pacificParts, prefLabel, slotLabel } from '@/lib/time';
-import { assignOptions, clientPhone, dayWindows, lateness, milesTo, quickSlots, teamPlan, timing, type PlanTech } from '@/lib/office';
+import { assignNotes, assignOptions, assignWords, clientPhone, dayWindows, lateness, milesTo, quickSlots, teamPlan, timing, type PlanTech } from '@/lib/office';
 import { tooEarly, visitUnclosed } from '@/lib/orders';
 import AssignForm from '@/components/AssignForm';
 import AutoRefresh from '@/components/AutoRefresh';
@@ -76,7 +76,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
   const INV: Record<string, string> = { draft: 'Draft', sent: 'Awaiting payment', paid: 'Paid' };
   const nowLocal = (() => { const p = pacificParts(new Date()); const pad = (n: number) => String(n).padStart(2, '0'); return `${p.y}-${pad(p.m)}-${pad(p.d)}T${pad(p.h)}:${pad(p.min)}`; })();
   const slots = quickSlots(tr, clock);
-  const words = { visit: tr('{name} already has a visit at that time.'), calendar: tr('{name} is busy at that time in their own calendar.'), off: tr('{name} does not work that day.'), hours: tr('That time is outside the hours of {name}.'), pick: tr('Ready times') };
+  const words = assignWords(tr);
 
   /** The office gives the visit to a technician, or another one, with the same form as on the office page. */
   const assignBox = (b: any) => {
@@ -85,7 +85,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
     const proposal = Boolean(b.pro_id) && tm.byClient && !asked;
     const timeMode = tm.clientPicks || proposal ? 'none' : tm.askTime || tm.passed || tm.late ? 'required' : 'optional';
     // keyed by the technician and time: a change by someone else starts the form again (see the office page)
-    return <AssignForm key={`${b.pro_id ?? ''}|${b.starts_at ?? ''}`} id={b.id} seen={b.starts_at ?? null} shown={b.pro_id ?? ''} techs={assignOptions(plan, b, tr, timeMode !== 'none' && !asked)} back={here}
+    return <AssignForm key={`${b.pro_id ?? ''}|${b.starts_at ?? ''}`} id={b.id} seen={b.starts_at ?? null} shown={b.pro_id ?? ''} techs={assignOptions(plan, b, tr, timeMode !== 'none' && !asked)} notes={assignNotes(plan, b, tr)} back={here}
       label={tr(b.pro_id ? (proposal ? 'Propose another technician' : 'Technician (keep or change)') : 'Assign technician')} choose={tr('Choose…')} time={timeMode}
       timeLabel={tr(tm.passed ? 'New arrival time (the old one has passed)' : tm.late ? 'New arrival time (agreed with the client)' : tm.askTime ? 'Arrival time' : 'New arrival time (empty keeps the time)')}
       min={nowLocal} slots={tm.clientPicks ? [] : slots} at={b.starts_at ? new Date(b.starts_at).getTime() : null} button={tr(proposal ? 'Send proposal' : 'Save')} words={words} />;

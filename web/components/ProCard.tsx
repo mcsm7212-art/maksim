@@ -4,7 +4,7 @@ import { canTakeJob, marketMid, perPiece, priceUnit, roundPrice, serviceById, TR
 import type { Pro } from '@/lib/types';
 import Figure from './Figure';
 import { getLang } from '@/lib/i18n';
-import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
+import { FORMS, makeT, nForm, svcName, type Lang } from '@/lib/i18n-core';
 import { showStars } from '@/lib/levels';
 import { slotLabel } from '@/lib/time';
 import { proPoint } from '@/lib/geo';
@@ -31,15 +31,33 @@ export function mayTake(pro: Pro, serviceId: string): boolean {
 /** The price the pro set for this job, or null when they set none. A list of pros shows only this (the owner's rule,
  *  24 Dec 2026): the usual Bay Area price is nobody's offer, it stays in the license rule above. */
 export const proPrice = (pro: Pro, serviceId: string): number | null => pro.services.find((x) => x.id === serviceId)?.price ?? null;
-/** The lowest price the pro set for a job they may take, with that job, or null. */
+/** The lowest price among the jobs of the site's list only. For a price of the pro use `lowestOffer`: it knows the own jobs too. */
 export function lowestJob(pro: Pro): { id: string; price: number } | null {
   let low: { id: string; price: number } | null = null;
   for (const x of pro.services) if (x.price != null && (!low || x.price < low.price) && mayTake(pro, x.id)) low = { id: x.id, price: x.price };
   return low;
 }
+/** Whether the pro may take this job of their own now: the license rule of the list's jobs, by its price or the pro's smallest job. */
+export const mayTakeOwn = (pro: Pro, c: { price: number | null }): boolean => (pro.trade !== 'handyman' && Boolean(pro.license)) || Math.max(c.price ?? 0, pro.minJob ?? 0) < 1000;
+/** The pro's own jobs that they may take now, in the pro's order. */
+export const ownOffered = (pro: Pro) => (pro.ownJobs ?? []).filter((c) => mayTakeOwn(pro, c));
 /** The number that stands for the pro's own price `v` of this job: a $129 job from a pro whose smallest job is $300 is $300.
  *  A price per hour or per piece stays as the pro set it (`perPiece`). `serviceId`: null for a job in the pro's own words. */
 export const atLeast = (pro: Pro, v: number | null, serviceId: string | null): number | null => (v == null ? null : perPiece(serviceById(serviceId ?? '')) ? v : Math.max(v, pro.minJob ?? 0));
+
+/** The lowest price of a pro: `price` as the client sees it (never under the pro's smallest job), `set` as the pro set it,
+ *  `per` for a price per hour or per piece (translate it), the job's `name` in the language asked for (an own job's name is
+ *  the pro's English words). `id`: a job of the site's list (/book?svc=), `own`: one of the pro's own (/book?own=). */
+export type Offer = { price: number; set: number; per: string | null; name: string; id: string | null; own: number | null };
+/** The one rule for "from $…" everywhere (card, page, compare, lists): the least among the jobs of the site's list and the
+ *  pro's own jobs that the pro may take now and set a price for, or null when there is none. */
+export function lowestOffer(pro: Pro, lang: Lang = 'en'): Offer | null {
+  const all: Offer[] = [
+    ...pro.services.filter((x) => x.price != null && mayTake(pro, x.id)).map((x) => { const s = serviceById(x.id); return { price: atLeast(pro, x.price, x.id)!, set: x.price!, per: priceUnit(s), name: svcName(s, lang), id: x.id, own: null }; }),
+    ...ownOffered(pro).filter((c) => c.price != null).map((c) => ({ price: atLeast(pro, c.price, null)!, set: c.price!, per: null, name: c.name, id: null, own: c.id })),
+  ];
+  return all.length ? all.reduce((a, b) => (b.price < a.price || (b.price === a.price && b.set < a.set) ? b : a)) : null;
+}
 
 /** `next`: the pro's first free time for this search (a day filter picks one on that day); with `showNext` the card
  *  always says when the pro is free, or that there is no open time this week. */
@@ -47,8 +65,8 @@ export const atLeast = (pro: Pro, v: number | null, serviceId: string | null): n
 export default async function ProCard({ pro, serviceId, saved, reasons, next, showNext, extra }: { pro: Pro; serviceId?: string | null; saved?: boolean; reasons?: string[]; next?: string | null; showNext?: boolean; extra?: React.ReactNode }) {
   const lang = await getLang(); const tr = makeT(lang);
   // Without a job searched the card names the job of the lowest price: "from $90 · Faucet replacement".
-  const low = serviceId ? null : lowestJob(pro), own = serviceId ? proPrice(pro, serviceId) : low?.price ?? null, price = atLeast(pro, own, serviceId ?? low?.id ?? null);
-  const job = serviceById(serviceId ?? low?.id ?? ''), unit = priceUnit(job), per = unit ? ` ${tr(unit)}` : '';
+  const low = serviceId ? null : lowestOffer(pro, lang), own = serviceId ? proPrice(pro, serviceId) : low?.set ?? null, price = serviceId ? atLeast(pro, own, serviceId) : low?.price ?? null;
+  const unit = serviceId ? priceUnit(serviceById(serviceId)) : low?.per, per = unit ? ` ${tr(unit)}` : '';
   const q = new URLSearchParams(); if (serviceId) q.set('svc', serviceId);
   // At most four marks, the ones a client decides by first: what the pro may legally take, whether NovaFides checked
   // the profile, the reviews; then the client's own mark. The pro's text (English only) and photos are on the profile.
@@ -82,7 +100,7 @@ export default async function ProCard({ pro, serviceId, saved, reasons, next, sh
       <span className="side">
         {price == null ? <span className="mu sm">{tr('Price on request')}</span>
           : serviceId ? <span className="pc-price"><span className="price">{usd(price)}</span>{per} <span className="mu xs">{tr('pro’s own price')}</span></span>
-          : <span className="mu sm pc-from">{tr('from')} <b className="price">{usd(price)}</b>{per}{job && ` · ${svcName(job, lang)}`}</span>}
+          : <span className="mu sm pc-from">{tr('from')} <b className="price">{usd(price)}</b>{per}{low && <> · {low.own ? <span lang="en">{low.name}</span> : low.name}</>}</span>}
         {/* The pro's smallest job is above their price: the number is that job, and the card says why, not first the profile. */}
         {pro.minJob != null && pro.minJob > (own ?? 0) && <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span>}
         {/* The visit fee before any contact, only when the pro set one: it goes toward the job if the client hires them. */}

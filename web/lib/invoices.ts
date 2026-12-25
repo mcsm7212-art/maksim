@@ -76,17 +76,27 @@ export function dueDay(issuedAt: string | null | undefined, days: number | null 
 export function remindDay(issuedAt: string | null | undefined, days: number | null | undefined): string | null {
   return dueDay(issuedAt, days && days > 0 ? days : 7);
 }
-type InvState = { status: string; issued_at?: string | null; due_days?: number | null; client_paid_at?: string | null };
+type InvState = { status: string; issued_at?: string | null; due_days?: number | null; client_paid_at?: string | null; total?: number | string | null };
+/** A bill of $0 (a repair under warranty) asks for nothing: no debt and no reminder. The database marks it paid when it is
+ *  sent (0103); the ones sent before that still say "sent". */
+export const nothingToPay = (inv: Pick<InvState, 'status' | 'total'>): boolean =>
+  (inv.status === 'sent' || inv.status === 'paid') && inv.total != null && Number(inv.total) === 0;
 /** Whole days an unpaid sent invoice is past its due day (0: not overdue). `today` is a Pacific YYYY-MM-DD. */
 export function overdueDays(inv: InvState, today: string): number {
-  if (inv.status !== 'sent' || inv.client_paid_at) return 0;
+  if (inv.status !== 'sent' || inv.client_paid_at || nothingToPay(inv)) return 0;
   const due = remindDay(inv.issued_at, inv.due_days);
   if (!due || today <= due) return 0;
   return Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${due}T00:00:00Z`)) / 864e5);
 }
+/** Those days in words a person can count: "Overdue by 2 days" from the due day; a bill due when it arrives has no due day,
+ *  so its days are the ones since it was sent: "Unpaid for 9 days" (it counts as late after a week). `oldest`: the oldest of several. */
+export function lateWords(inv: Pick<InvState, 'due_days'>, late: number, lang: Lang, oldest = false): string {
+  return inv.due_days && inv.due_days > 0 ? nForm(late, lang, oldest ? FORMS.lateOld : FORMS.late) : nForm(late + 7, lang, oldest ? FORMS.unpaidOld : FORMS.unpaidFor);
+}
 /** One honest status in words for an invoice, from the point of view of the person who sent it or got it. */
 export function invoiceStatus(inv: InvState, today: string): { text: string; days?: number; tone: 'ok' | 'p' | 'e' | 'n' } {
   if (inv.status === 'draft') return { text: 'Draft', tone: 'n' };
+  if (nothingToPay(inv)) return { text: 'Nothing to pay', tone: 'ok' };
   if (inv.status === 'paid') return { text: 'Paid', tone: 'ok' };
   if (inv.status === 'void') return { text: 'Void', tone: 'e' };
   if (inv.client_paid_at) return { text: 'The client says it is paid', tone: 'p' };
@@ -96,14 +106,27 @@ export function invoiceStatus(inv: InvState, today: string): { text: string; day
 /** The same status as words in the reader's language ("Overdue by 3 days" with the right word form). */
 export function invoiceWords(inv: InvState, today: string, lang: Lang, tr: T): string {
   const st = invoiceStatus(inv, today);
-  return st.days ? nForm(st.days, lang, FORMS.late) : tr(st.text);
+  return st.days ? lateWords(inv, st.days, lang) : tr(st.text);
 }
 
-/** The status of a bill as its client reads it: after "I've paid" the bill waits for the pro to mark it paid. */
+/** The status of a bill as its client reads it: after "I've paid" the bill waits for the pro to mark it paid; a bill cancelled
+ *  after that keeps the client's word, or the payment would be gone from the client's own list. */
 export function clientBill(inv: InvState, today: string, lang: Lang, tr: T): { text: string; tone: 'ok' | 'p' | 'e' | 'n' } {
-  if (inv.status === 'sent' && inv.client_paid_at) return { text: tr('You said you paid'), tone: 'p' };
-  const st = invoiceStatus(inv, today);
-  return { text: inv.status === 'void' ? tr('Cancelled: nothing to pay') : st.days ? nForm(st.days, lang, FORMS.late) : tr(st.text), tone: st.tone };
+  if (inv.status === 'sent' && inv.client_paid_at && !nothingToPay(inv)) return { text: tr('You said you paid'), tone: 'p' };
+  if (inv.status === 'void') return { text: tr(inv.client_paid_at ? 'Cancelled after you said you paid' : 'Cancelled: nothing to pay'), tone: 'e' };
+  return { text: invoiceWords(inv, today, lang, tr), tone: invoiceStatus(inv, today).tone };
+}
+
+/** A sentence that ends with a filled-in word which has a full stop of its own ("24 декабря 2026 г.", "Ken T.") keeps one stop. */
+export const oneStop = (s: string) => s.replace(/([^.])\.\.(?!\.)/g, '$1.');
+
+/** Why a bill is refused without a CSLB license. The rule counts every bill of the job that is not void, with its tax (`cents`):
+ *  the words name that sum, as the lines alone may stay under $1,000 while the tax takes the bill over it. A smaller sum is
+ *  refused for the job itself (its permit, its agreed price). */
+export function licenseWords(cents: number, tax: boolean): string {
+  return cents < 100000 ? 'This job needs a CSLB contractor license (a permit, or $1,000 or more in total), so it cannot be billed without one.'
+    : tax ? 'This brings the job to {sum} in bills, sales tax included. Without a CSLB license for it, a job must stay under $1,000 in total: lower a price or add a discount.'
+    : 'This brings the job to {sum} in bills. Without a CSLB license for it, a job must stay under $1,000 in total: lower a price or add a discount.';
 }
 
 /** The job's name on a bill in the reader's language. A sent bill keeps the name it went out with: the accepted quote's
@@ -118,31 +141,29 @@ export function billJob(kept: string | null | undefined, svc: { name: string; ru
 /** How the client says they paid (I've paid), as the database stores it. */
 export const PAID_HOW: [string, string][] = [['zelle', 'Zelle'], ['venmo', 'Venmo'], ['cash', 'Cash'], ['check', 'Paper check'], ['card', 'Card'], ['transfer', 'Bank transfer'], ['other', 'Other']];
 
-type RemState = { status: string; issued_at?: string | null; due_days?: number | null; client_paid_at?: string | null;
-  reminders?: number | null; reminded_at?: string | null; auto_remind?: boolean | null };
+type RemState = InvState & { reminders?: number | null; reminded_at?: string | null; auto_remind?: boolean | null };
 /** The reminders of an unpaid invoice as its sender sees them, by the database's rules (invoice_reminders and
- *  remind_invoice, 0083): what went out, what goes out next on its own, and whether "Remind now" can go now (one a day,
- *  five in all). `words` turns a moment into a day in the reader's language, `clock` into a time and day ("9:15 PM
- *  tomorrow"). Null when nothing is waited for. */
+ *  remind_invoice, 0083 and 0103): what went out, what goes out next on its own, and whether "Remind now" can go now (one a
+ *  day, five in all). `more`: an automatic one can still follow, so its switch has something to switch. `words` turns a moment
+ *  into a day in the reader's language, `clock` into a time and day ("9:15 PM tomorrow"). Null when nothing is waited for. */
 export function reminderPlan(inv: RemState, tr: T, words: (iso: string) => string, clock: (iso: string) => string, now: number = Date.now()):
-  { text: string; can: boolean; why: string | null } | null {
-  if (inv.status !== 'sent' || inv.client_paid_at || !inv.issued_at) return null;
+  { text: string; can: boolean; why: string | null; more: boolean } | null {
+  if (inv.status !== 'sent' || inv.client_paid_at || !inv.issued_at || nothingToPay(inv)) return null;
   const n = Number(inv.reminders ?? 0); const auto = inv.auto_remind !== false;
   const last = inv.reminded_at ?? null; const lastMs = last ? new Date(last).getTime() : null;
   // the next automatic one: at the due moment (a week after it was sent, for an invoice due on receipt) and a week after
   // it, each unless a reminder went out in the 24 hours before it or since; never within a day of the last one, five in all
   const d1 = new Date(inv.issued_at).getTime() + (inv.due_days && inv.due_days > 0 ? inv.due_days : 7) * 864e5; const d2 = d1 + 7 * 864e5;
   const covered = (slot: number) => lastMs != null && lastMs >= slot - 864e5;
-  const slot = !auto || n >= 5 ? null : now < d2 && !covered(d1) ? d1 : !covered(d2) ? d2 : null;
+  const slot = n >= 5 ? null : now < d2 && !covered(d1) ? d1 : !covered(d2) ? d2 : null;
   const nextMs = slot == null ? null : Math.max(slot, lastMs != null ? lastMs + 864e5 : 0);
   const next = nextMs == null ? '' : nextMs <= now ? tr('The next automatic one goes out soon.') : tr('The next automatic one goes out on {d}.', { d: words(new Date(nextMs).toISOString()) });
   const sent = n > 0 ? (last ? tr('{n} sent, the last on {d}.', { n, d: words(last) }) : tr('{n} sent.', { n })) : tr('None sent yet.');
-  const text = !auto ? `${tr('Automatic reminders are off.')} ${sent}`
-    : nextMs == null ? `${sent} ${tr('No more automatic ones: two at most.')}`
-    : `${sent} ${next}`;
+  const text = nextMs == null ? (n >= 5 ? sent : `${sent} ${tr('No more automatic ones: two at most.')}`)
+    : auto ? `${sent} ${next}` : `${tr('Automatic reminders are off.')} ${sent}`;
   const after = new Date(last ?? inv.issued_at).getTime() + 864e5;
   const can = n < 5 && after <= now;
   const why = can ? null : n >= 5 ? tr('Five reminders went out. Write to the client in the job’s chat instead.')
-    : tr('One reminder a day: the next one can go out after {d}.', { d: clock(new Date(after).toISOString()) });
-  return { text, can, why };
+    : oneStop(tr('One reminder a day: the next one can go out after {d}.', { d: clock(new Date(after).toISOString()) }));
+  return { text: oneStop(text), can, why, more: nextMs != null };
 }

@@ -2,22 +2,24 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
-import { DUE_DAYS, INV_KINDS, lineCents, MAX_LINES, twoDecimals, type InvLine } from '@/lib/invoices';
+import { DUE_DAYS, INV_KINDS, invoiceSums, licenseWords, lineCents, MAX_LINES, twoDecimals, type InvLine } from '@/lib/invoices';
+import { usd } from '@/lib/money';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dealError } from '@/lib/text-rules';
 
-/** `agreedNow`: the job's agreed price when a send was refused because it changed (the form shows it to check). */
-export type InvoiceState = { error?: string; agreedNow?: number | null } | undefined;
+/** `agreedNow`: the job's agreed price when a send was refused because it changed (the form shows it to check). `vars`: the
+ *  sums the words of the error name. */
+export type InvoiceState = { error?: string; vars?: Record<string, string>; agreedNow?: number | null } | undefined;
 const CHANGED = 'This draft was changed in another tab or by a teammate after you opened it, so your changes were not saved. Open the draft again to see it as it is now.';
 const AGREED = 'The agreed price of the job changed while this page was open. Check the lines against the new price, then send again.';
-const LICENSE = 'This brings the job to $1,000 or more in invoices (or the job needs a permit). In California that needs a CSLB contractor license, so it cannot be billed without one.';
+const ABOVE = 'This bill is above the agreed price of the job. Say why in “Notes for the client”, then send it again.';
 
 /** What the database said, in words the pro understands (never its raw message). */
 function invError(m: string): string {
   const deal = dealError(m); if (deal) return deal;
   if (m.includes('agreed price changed')) return AGREED;
-  if (m.includes('license needed')) return LICENSE;
+  if (m.includes('above the agreed price')) return ABOVE;
   if (m.includes('sent invoice cannot')) return 'This invoice was already sent, so it cannot be changed. Void it and send a new one.';
   if (m.includes('paid or void') || m.includes('void invoice') || m.includes('paid invoice')) return 'This invoice is already paid or void, so it cannot be changed.';
   if (m.includes('assign a technician')) return 'Assign a technician to this job before billing it.';
@@ -109,6 +111,13 @@ export async function saveInvoice(_p: InvoiceState, f: FormData): Promise<Invoic
     const { data: bk } = await sb.from('bookings').select('quote_id, price_estimate').eq('id', String(f.get('booking') ?? '')).maybeSingle();
     return { error: AGREED, ...(bk ? { agreedNow: bk.quote_id && bk.price_estimate != null ? Number(bk.price_estimate) : null } : {}) };
   }
+  if (res.error && res.error.message.includes('license needed')) {
+    // The refusal names the sum the rule counts, with the tax: the lines alone may be under $1,000.
+    const { data: rest } = await sb.from('invoices').select('id, total, tax').eq('booking_id', String(f.get('booking') ?? '')).neq('status', 'void');
+    const others = (rest ?? []).filter((x) => x.id !== id); const now = invoiceSums(items, rate);
+    const cents = now.total + others.reduce((n, x) => n + Math.round(Number(x.total) * 100), 0);
+    return { error: licenseWords(cents, now.tax > 0 || others.some((x) => Number(x.tax) > 0)), vars: { sum: usd(cents / 100) } };
+  }
   if (res.error || !res.data) return { error: invError(res.error?.message ?? '') };
   revalidatePath('/account'); revalidatePath('/business/board');
   redirect(`/invoice/${res.data.id}`);
@@ -134,7 +143,7 @@ async function setInvoiceStatus(f: FormData, status: 'sent' | 'paid' | 'void') {
   const { data, error } = await upd.select('id');
   revalidatePath(`/invoice/${id}`); revalidatePath('/account'); revalidatePath('/business/board');
   // The database checks the license again when an invoice is sent; the pro sees why it was not.
-  if (error) redirect(`/invoice/${id}?err=${error.message.includes('agreed price changed') ? 'agreed' : error.message.includes('license needed') ? 'license' : error.message.includes('permission denied') ? 'denied' : 'failed'}`);
+  if (error) redirect(`/invoice/${id}?err=${error.message.includes('agreed price changed') ? 'agreed' : error.message.includes('above the agreed price') ? 'above' : error.message.includes('license needed') ? 'license' : error.message.includes('permission denied') ? 'denied' : 'failed'}`);
   if (!data?.length) redirect(`/invoice/${id}?err=stale`);
   redirect(`/invoice/${id}`);
 }

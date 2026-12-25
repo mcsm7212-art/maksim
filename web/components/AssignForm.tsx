@@ -1,11 +1,16 @@
 'use client';
-import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useActionState, useMemo, useState } from 'react';
 import { assign } from '@/app/business/actions';
+import { careful } from '@/lib/careful';
+import { sendKeeping } from '@/lib/keep-form';
 import { atPacific, pacificParts } from '@/lib/time';
+import FormError from './FormError';
 
-/** One technician in the list: the line the office reads, and their visits, calendar blocks and hours for the warning. */
-export type AssignTech = { id: string; label: string; visits: [number, number][]; busy: [number, number][]; hours: { wd: number; s: number; e: number }[] };
-type Words = { visit: string; calendar: string; off: string; hours: string; pick: string };
+/** One technician in the list: the line the office reads, their visits, calendar blocks and hours for the warning, and whether
+ *  they stopped taking new jobs. */
+export type AssignTech = { id: string; label: string; paused: boolean; visits: [number, number][]; busy: [number, number][]; hours: { wd: number; s: number; e: number }[] };
+type Words = { visit: string; calendar: string; off: string; hours: string; paused: string; pick: string; team: string };
 
 const VISIT_MS = 2 * 36e5;
 /** A datetime-local value ("2026-12-24T15:00", Bay Area wall clock) as a moment, with its Pacific weekday and minutes. */
@@ -20,20 +25,26 @@ function moment(v: string): { t: number; wd: number; min: number } | null {
  * The office gives a visit to a technician (or proposes one, or sets a new time). The list says for each technician
  * whether they are free at the visit's time, how many visits they have that day, whether they do this job and how far
  * they are; the warning under it says, before Save, when the technician picked is busy at the time picked (the database
- * still checks it on Save). Ready times fill the time field in one tap.
+ * still checks it on Save) or takes no new jobs now. Ready times fill the time field in one tap. With nobody to choose the
+ * form gives way to one line and the way to the team. What the database answers stands under the button, and what was
+ * picked stays.
  */
-export default function AssignForm({ id, seen, shown, label, choose, techs, time, timeLabel, min, slots, button, at, words, back }: {
+export default function AssignForm({ id, seen, shown, label, choose, techs, notes, time, timeLabel, min, slots, button, at, words, back }: {
   id: string; seen: string | null; shown: string; label: string; choose: string; techs: AssignTech[];
+  /** who of the team is not in the list and why, and what an empty list means (lib/office assignNotes) */
+  notes: { out: string[]; none: string };
   /** the time field: none (the client's time stays or the client picks it), optional (empty keeps the client's time) or required */
   time: 'none' | 'optional' | 'required'; timeLabel: string; min: string;
   slots: { label: string; value: string }[]; button: string;
   /** the visit's own time (ms), checked when no new time is typed */
   at: number | null; words: Words;
-  /** the page to come back to with an error (the day board); the office page by default */
+  /** the page that says at its top what was saved (the day board sends its own address); the office page by default */
   back?: string;
 }) {
+  const [state, run, pending] = useActionState(careful(assign), undefined, `/business?open=${id}#job-${id}`);
   const [pro, setPro] = useState('');
   const [when, setWhen] = useState('');
+  const picked = techs.find((x) => x.id === pro);
   const warn = useMemo(() => {
     const tech = techs.find((x) => x.id === pro);
     if (!tech) return '';
@@ -55,8 +66,10 @@ export default function AssignForm({ id, seen, shown, label, choose, techs, time
     }
     return '';
   }, [pro, when, techs, at, words]);
+  const out = notes.out.map((x) => <p key={x} className="mu xs assign-out">{x}</p>);
+  if (!techs.length) return <div className="assign-form"><p className="note sm assign-out">{notes.none} <Link href="/business/team">{words.team}&nbsp;→</Link></p>{out}</div>;
   return (
-    <form action={assign} className="assign-form">
+    <form action={run} onSubmit={(e) => sendKeeping(e, run)} className="assign-form" aria-busy={pending}>
       <input type="hidden" name="id" value={id} />
       {seen && <input type="hidden" name="seen" value={seen} />}
       <input type="hidden" name="shown" value={shown} />
@@ -74,7 +87,10 @@ export default function AssignForm({ id, seen, shown, label, choose, techs, time
         </span>}
       </div>}
       {warn && <p className="note sm assign-warn" role="status" style={{ margin: 0 }}>⚠ {warn}</p>}
-      <button className="btn">{button}</button>
+      {picked?.paused && <p className="note sm assign-warn" role="status" style={{ margin: 0 }}>⏸ {words.paused.replace('{name}', picked.label.split(' · ')[0])}</p>}
+      <button className="btn" disabled={pending}>{button}</button>
+      {out}
+      <FormError error={state?.error} className="err sm assign-warn" />
     </form>
   );
 }

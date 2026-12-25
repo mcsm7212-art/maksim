@@ -5,7 +5,7 @@ import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { blockedSay } from '@/lib/things';
-import { jobStepError, LINE_KINDS, officeAskError, orderSay, problemKinds, type QuoteLine } from '@/lib/orders';
+import { ASKED_ALREADY, jobStepError, LINE_KINDS, officeAskError, orderSay, photoError, PROBLEM_KINDS, problemKinds, type ProblemKind, type QuoteLine } from '@/lib/orders';
 import { parseMoney } from '@/lib/money';
 import { safePath } from '@/lib/safe-path';
 import { pacificToday } from '@/lib/time';
@@ -23,6 +23,8 @@ function quoteError(m: string): string {
   const no = dealError(m) ?? blockedSay(m); if (no) return no;
   if (m.includes('not your client chat')) return 'This is a chat between two pros. A quote goes to a client, in the chat with that client.';
   if (m.includes('total below zero')) return 'The discount is bigger than the total.';
+  if (m.includes('total is zero')) return 'This quote comes to $0. Write what the job costs.';
+  if (/account closed/i.test(m)) return 'This client closed the account, so nobody can accept a quote.';
   if (m.includes('needs a permit')) return 'This job needs a permit, so it needs a CSLB license. Without one you can only quote jobs under $1,000 with no permit. Add your license in “Edit profile”.';
   if (m.includes('license needed')) return 'Without a CSLB license you can only quote jobs under $1,000 in total (labor and materials). Lower the total or add your license in “Edit profile”.';
   if (m.includes('valid until is in the past')) return 'The “valid until” date has passed. Pick today or a later day.';
@@ -80,7 +82,8 @@ export async function sendQuote(_p: S, f: FormData): Promise<S> {
   if (rows.some((l) => Number.isNaN(l.amount) || l.amount > 500000)) return { error: 'Check the amounts: type them like 12.50.' };
   if (rows.some((l) => !l.label && l.amount > 0)) return { error: 'A line has a price but no description. Describe it or remove it.' };
   const lines = rows.filter((l) => l.label); // only rows with neither a description nor a price are left out
-  if (!lines.length) return { error: 'Add at least one line with a price.' };
+  // words without any price are not a quote yet: a forgotten amount went out as "$0.00", and the client could accept it (M1)
+  if (!lines.some((l) => l.kind !== 'discount' && l.amount > 0)) return { error: 'Add at least one line with a price.' };
   const title = str(f, 'title', 120);
   if (title.length < 3) return { error: 'Name the job in a few words.' };
   const until = str(f, 'valid_until');
@@ -148,6 +151,16 @@ export async function askNewQuote(f: FormData) {
   const body = str(f, 'why') === 'declined' ? `Could you send me a new version of the quote for “${q.title}”?`
     : str(f, 'why') === 'expired' ? `Could you send me a new quote for “${q.title}”? The one I have has expired.`
     : `Could you send me a new quote for “${q.title}”?`;
+  // The same words do not go out twice while the pro has not answered them: with a message, or with a quote (M20). After three
+  // days without a word the client may ask again.
+  const { data: asked } = await sb.from('messages').select('created_at').eq('conversation_id', q.conversation_id).eq('sender_id', me.id).eq('body', body)
+    .gt('created_at', new Date(Date.now() - 3 * 864e5).toISOString()).order('id', { ascending: false }).limit(1).maybeSingle();
+  if (asked) {
+    const [{ data: words }, { data: quotes }] = await Promise.all([
+      sb.from('messages').select('id').eq('conversation_id', q.conversation_id).neq('sender_id', me.id).eq('auto', false).gt('created_at', asked.created_at).limit(1),
+      sb.from('quotes').select('id').eq('conversation_id', q.conversation_id).gt('created_at', asked.created_at).limit(1)]);
+    if (!words?.length && !quotes?.length) redirect(`/messages/${q.conversation_id}?q=${encodeURIComponent(ASKED_ALREADY)}`);
+  }
   const { error } = await sb.from('messages').insert({ conversation_id: q.conversation_id, sender_id: me.id, body });
   revalidatePath(`/messages/${q.conversation_id}`);
   redirect(`/messages/${q.conversation_id}${error ? `?q=${encodeURIComponent('Could not send. Please try again.')}` : ''}`);
@@ -283,8 +296,46 @@ export async function resolveProblem(_p: S, f: FormData): Promise<S> {
   if (me.role !== 'admin') return { error: 'Something went wrong. Please try again.' };
   const words = str(f, 'resolution');
   if (words.length < 5) return { error: 'Write your answer in a few words.' };
-  const { error } = await sb.from('problems').update({ status: 'resolved', resolution: words }).eq('id', str(f, 'id'));
+  const { data: p, error } = await sb.from('problems').update({ status: 'resolved', resolution: words }).eq('id', str(f, 'id'))
+    .select('kind, booking:bookings(client_name, pro_name, company_name)').maybeSingle();
+  // the journal of the team: which report, between whom, and the answer both sides read (T47)
+  if (!error && p) {
+    const b = (Array.isArray(p.booking) ? p.booking[0] : p.booking) as { client_name?: string | null; pro_name?: string | null; company_name?: string | null } | null;
+    await sb.from('admin_log').insert({ action: 'Problem answered', target: [PROBLEM_KINDS[p.kind as ProblemKind] ?? p.kind, b?.client_name, b?.pro_name ?? b?.company_name].filter(Boolean).join(' · ').slice(0, 200), note: words.slice(0, 500) });
+  }
   revalidatePath('/admin');
+  return error ? { error: 'Could not save. Check the connection and try again.' } : { ok: 'ok' };
+}
+
+/** Pages that show the photos of a pro's jobs: read again after a yes, a no, or when the pro hides them. */
+async function freshPhotoPages(sb: Awaited<ReturnType<typeof supabaseServer>>, id: string) {
+  revalidatePath(`/orders/${id}`); revalidatePath('/account');
+  const { data: b } = await sb.from('bookings').select('pro:pros!bookings_pro_id_fkey(slug)').eq('id', id).maybeSingle();
+  const pro = (Array.isArray(b?.pro) ? b?.pro[0] : b?.pro) as { slug?: string | null } | null | undefined;
+  if (pro?.slug) { revalidatePath(`/pro/${pro.slug}`); revalidatePath(`/pro/${pro.slug}/jobs`); revalidatePath(`/${pro.slug}`); }
+}
+/** Photos of a client's home (0103): the pro asks, the client answers on this page, and only then they are on the pro's page. */
+export async function askJobPhotos(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const id = str(f, 'booking', 40); const { sb } = await who(`/orders/${id}`);
+  const { error } = await sb.rpc('ask_job_photos', { b_id: id });
+  revalidatePath(`/orders/${id}`);
+  return error ? { error: photoError(error.message) } : { ok: 'ok' };
+}
+/** The client's yes or no; it can be changed at any time. */
+export async function answerJobPhotos(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const id = str(f, 'booking', 40); const { sb } = await who(`/orders/${id}`);
+  const { error } = await sb.rpc('answer_job_photos', { b_id: id, ok: str(f, 'ok') === '1' ? true : str(f, 'ok') === '0' ? false : null });
+  await freshPhotoPages(sb, id);
+  return error ? { error: photoError(error.message) } : { ok: 'ok' };
+}
+/** The pro takes the photos the client agreed to off their page, or puts them back (the database lets only agreed ones through). */
+export async function showJobPhotos(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const id = str(f, 'booking', 40); const { me, sb } = await who(`/orders/${id}`);
+  const { error } = await sb.from('pro_photos').update({ public: str(f, 'on') === '1' }).eq('pro_id', me.id).eq('booking_id', id).in('kind', ['before', 'after']);
+  await freshPhotoPages(sb, id);
   return error ? { error: 'Could not save. Check the connection and try again.' } : { ok: 'ok' };
 }
 

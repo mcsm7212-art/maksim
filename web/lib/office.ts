@@ -1,6 +1,7 @@
 import { visitUnclosed } from './orders';
 import 'server-only';
-import { atPacific, pacificParts } from './time';
+import { atPacific, inlineSlot, pacificParts, pacificToday, prefLabel, shortDay } from './time';
+import { FORMS, nForm, type Lang, type T } from './i18n-base';
 import { acceptingNow } from './data';
 import { miles, placeOf } from './geo';
 import type { supabaseServer } from './supabase/server';
@@ -17,6 +18,9 @@ export type PlanTech = {
   id: string; name: string; slug: string; status: string;
   /** on the company's team now (a technician who left keeps the visits that were under way) */
   onTeam: boolean;
+  /** they stopped taking new jobs and have not come back yet (the day they come back, when they named one): clients cannot
+   *  book them, the office still may give them a visit */
+  paused: boolean; pausedUntil: string | null;
   online: boolean; onlineArea: string | null; onlineLive: boolean;
   point: { lat: number; lng: number } | null;
   /** where the point comes from: the phone's live place now, the area they went online in, their base, or their typed area */
@@ -37,6 +41,13 @@ export async function officeBookable(sb: SB, companyId: string): Promise<boolean
   const { data } = await sb.from('pros').select('id').eq('company_id', companyId).eq('status', 'verified').eq('is_demo', false).or(acceptingNow()).limit(1);
   return Boolean(data?.length);
 }
+
+/** Whether a pro stopped taking new jobs, and the day they come back when they named one (the rule of acceptingNow, for a row
+ *  that is read already). */
+export const pauseOf = (p: { accepting?: boolean | null; paused_until?: string | null }): { paused: boolean; pausedUntil: string | null } =>
+  p.accepting !== false || Boolean(p.paused_until && p.paused_until <= pacificToday()) ? { paused: false, pausedUntil: null } : { paused: true, pausedUntil: p.paused_until ?? null };
+/** The same in words for the office: "not taking new jobs", "not taking new jobs until Dec 30". */
+export const pauseWords = (p: { pausedUntil: string | null }, tr: T): string => (p.pausedUntil ? tr('not taking new jobs until {date}', { date: shortDay(p.pausedUntil, tr.lang) }) : tr('not taking new jobs'));
 
 /** All rows of a read, page by page: the API gives at most 1000 rows a call, so a long read would be cut without a word
  *  (a busy team's visits over a few weeks). At most 10 pages. A first page that fails gives nothing, as a single read
@@ -59,9 +70,9 @@ export async function allRows<R>(page: (a: number, b: number) => PromiseLike<{ d
 export async function teamPlan(sb: SB, coId: string, from: Date, to: Date, extraIds: string[] = []): Promise<PlanTech[]> {
   const extra = [...new Set(extraIds.filter((x) => /^[0-9a-f-]{36}$/i.test(x)))];
   const { data: pros } = await sb.from('pros')
-    .select('id, display_name, slug, status, company_id, online_until, online_area, online_live, online_lat, online_lng, base_lat, base_lng, area, pro_services(service_id, active), availability_rules(weekday, start_time, end_time)')
+    .select('id, display_name, slug, status, company_id, accepting, paused_until, online_until, online_area, online_live, online_lat, online_lng, base_lat, base_lng, area, pro_services(service_id, active), availability_rules(weekday, start_time, end_time)')
     .or(`company_id.eq.${coId}${extra.length ? `,id.in.(${extra.join(',')})` : ''}`).order('display_name');
-  const list = ((pros ?? []) as any[]).filter((p) => p.status !== 'suspended' || extra.includes(p.id));
+  const list = (pros ?? []) as any[];
   const ids = list.map((p) => p.id);
   if (!ids.length) return [];
   const span0 = new Date(from.getTime() - VISIT_MS).toISOString(), span1 = to.toISOString();
@@ -85,7 +96,7 @@ export async function teamPlan(sb: SB, coId: string, from: Date, to: Date, extra
     const own = vs.filter((b) => b.pro_id === p.id && b.starts_at);
     const cal = bz.filter((b) => b.pro_id === p.id).map((b) => [new Date(b.starts_at).getTime(), new Date(b.ends_at).getTime()] as [number, number]);
     return {
-      id: p.id, name: p.display_name, slug: p.slug, status: p.status, onTeam: p.company_id === coId,
+      id: p.id, name: p.display_name, slug: p.slug, status: p.status, onTeam: p.company_id === coId, ...pauseOf(p),
       online, onlineArea: online ? p.online_area ?? null : null, onlineLive: Boolean(p.online_live),
       point: spot ?? base ?? (typed ? { lat: typed.lat, lng: typed.lng } : null),
       pointKind: spot ? (p.online_live ? 'live' : 'online') : base ? 'base' : typed ? 'area' : null,
@@ -166,29 +177,61 @@ export function lateness(b: { status: string; starts_at: string | null; eta_at?:
 }
 
 /** The technicians the office can give a visit to, each as one line ("Theo · free then · 1 visit that day · does this
- *  job · 4 mi · online") with what the form's warning needs; free and suitable ones first. The technician on the visit
- *  stays on the list only when a new time can be set (`keep`). */
+ *  job · 4 mi · online") with what the form's warning needs; free and suitable ones first, those who stopped taking new jobs
+ *  after them (the office may still choose them). The technician on the visit stays on the list only when a new time can be set
+ *  (`keep`), also one whom NovaFides has not checked: the client chose them, so the database lets the office move that visit. */
 export function assignOptions(techs: PlanTech[], b: { id: string; starts_at: string | null; service_id: string | null; address: string | null; pro_id: string | null },
-  tr: (s: string, v?: Record<string, string | number>) => string, keep: boolean) {
+  tr: T, keep: boolean) {
   const at = b.starts_at ? new Date(b.starts_at).getTime() : null;
   const p = at != null ? pacificParts(new Date(at)) : null;
   const STATE: Record<FreeState, string> = { free: 'free then', visit: 'has a visit then', calendar: 'busy in their calendar then', off: 'day off', hours: 'outside their hours' };
-  const rows = techs.filter((t) => t.onTeam && t.status === 'verified' && (t.id !== b.pro_id || keep)).map((t) => {
+  const rows = techs.filter((t) => t.onTeam && (t.id === b.pro_id ? keep && t.status !== 'suspended' : t.status === 'verified')).map((t) => {
     const st = at != null ? freeAt(t, at, b.id) : null;
     const n = p ? visitsOn(t, p.y, p.m, p.d, b.id) : null;
     const fits = Boolean(b.service_id) && t.services.includes(b.service_id as string);
     const mi = milesTo(t, b.address);
-    const bits = [t.name, t.id === b.pro_id ? tr('on this visit now') : '', st ? tr(STATE[st]) : '',
+    const bits = [t.name, t.id === b.pro_id ? tr('on this visit now') : '', t.paused ? pauseWords(t, tr) : '', st ? tr(STATE[st]) : '',
       n != null ? (n === 0 ? tr('no other visits that day') : n === 1 ? tr('1 other visit that day') : tr('{n} other visits that day', { n })) : '',
-      fits ? tr('does this job') : '', mi != null ? tr('{n} mi', { n: mi }) : '', t.online ? tr('online') : ''].filter(Boolean);
+      fits ? tr('does this job') : '', mi != null ? nForm(mi, tr.lang ?? 'en', FORMS.miles) : '', t.online ? tr('online') : ''].filter(Boolean);
     return { t, st, n, fits, mi, opt: {
-      id: t.id, label: bits.join(' · '),
+      id: t.id, label: bits.join(' · '), paused: t.paused,
       visits: t.visits.filter((v) => v.id !== b.id && !['done', 'cancelled'].includes(v.status)).map((v) => [v.at, v.at + VISIT_MS] as [number, number]),
       busy: t.busy, hours: t.hours } };
   });
-  rows.sort((x, y) => Number(y.st === 'free') - Number(x.st === 'free') || Number(y.fits) - Number(x.fits)
+  rows.sort((x, y) => Number(y.st === 'free') - Number(x.st === 'free') || Number(x.t.paused) - Number(y.t.paused) || Number(y.fits) - Number(x.fits)
     || (x.n ?? 0) - (y.n ?? 0) || (x.mi ?? 999) - (y.mi ?? 999) || x.t.name.localeCompare(y.t.name));
   return rows.map((r) => r.opt);
+}
+
+/** Beside that list: who of the team is not in it and why, and what an empty list means. A person missing from the list without
+ *  a word looks like a mistake of the site. */
+export function assignNotes(techs: PlanTech[], b: { pro_id: string | null }, tr: T): { out: string[]; none: string } {
+  const names = (status: string) => techs.filter((t) => t.onTeam && t.id !== b.pro_id && t.status === status).map((t) => t.name).join(', ');
+  const wait = names('pending'), no = names('suspended');
+  return {
+    out: [wait && tr('Not in the list: {names}. The office can give them visits after NovaFides has checked their ID.', { names: wait }),
+      no && tr('Not in the list: {names}. NovaFides did not approve their page, so they take no visits.', { names: no })].filter(Boolean),
+    none: tr(techs.some((t) => t.onTeam && t.status === 'verified') ? 'Your team has no other checked technician.' : 'Your team has no checked technician yet.'),
+  };
+}
+
+/** The words of the assign form's warnings and of its ready times ({name}: the technician picked). */
+export const assignWords = (tr: T) => ({ visit: tr('{name} already has a visit at that time.'), calendar: tr('{name} is busy at that time in their own calendar.'), off: tr('{name} does not work that day.'),
+  hours: tr('That time is outside the hours of {name}.'), paused: tr('{name} is not taking new jobs now. You can still give them this visit: call them first.'), pick: tr('Ready times'), team: tr('Open Team') });
+
+/** Why clients can book nobody of a checked company (officeBookable said no), for its office: nobody joined, nobody is checked, or
+ *  everybody stopped taking new jobs. */
+export const whyNobody = (techs: PlanTech[]): string => { const team = techs.filter((t) => t.onTeam && t.status !== 'suspended');
+  return !team.length ? 'Nobody can book you yet: invite a technician' : team.some((t) => t.status === 'verified') ? 'Nobody can book you now: your technicians are not taking new jobs' : 'Nobody can book you yet: NovaFides has not checked your technicians'; };
+
+/** The day the client would like, counted from the day they asked (yesterday's "today" is a date by now), with the time they
+ *  asked; a day that is over says so: the office agrees on another one. */
+export function wishedDay(b: { day_pref?: string | null; created_at: string }, tr: T, lang: Lang): string {
+  const day = prefLabel(b.day_pref, b.created_at, tr);
+  if (!b.day_pref) return day;
+  const c = pacificParts(new Date(b.created_at));
+  const over = Date.now() >= atPacific(c.y, c.m, c.d + (b.day_pref === 'today' ? 1 : b.day_pref === 'tomorrow' ? 2 : 7), 0).getTime();
+  return tr(over ? '{day} (asked at {t}): that day is over' : '{day} (asked at {t})', { day, t: inlineSlot(b.created_at, tr, lang) });
 }
 
 /** Ready arrival times for the office's time field: the next round hours today (from an hour ahead) and tomorrow's

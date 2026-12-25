@@ -189,23 +189,6 @@ export async function saveFigure(f: FormData): Promise<{ error?: string; ok?: st
   return { ok: url ? 'Saved. This is how clients see you now.' : 'Removed.' };
 }
 
-/** Pro shows (or hides) a job's before/after photos on their public page. */
-export async function publishJobPhotos(_p: S, f: FormData): Promise<S> {
-  const { me, sb } = await need();
-  const { error } = await sb.from('pro_photos').update({ public: f.get('on') === '1' }).eq('pro_id', me.id).eq('booking_id', s(f, 'booking'));
-  if (error) return { error: AGAIN };
-  revalidatePath('/account'); revalidatePath(`/orders/${s(f, 'booking')}`); if (me.pro) { revalidatePath(`/pro/${me.pro.slug}`); revalidatePath(`/${me.pro.slug}`); }
-  return { ok: 'ok' };
-}
-/** The client of a job keeps its photos private for good. */
-export async function hideJobPhotos(_p: S, f: FormData): Promise<S> {
-  const { sb } = await need();
-  const { error } = await sb.rpc('hide_job_photos', { b_id: s(f, 'booking') });
-  if (error) return { error: AGAIN };
-  // the button sits on the job's own page now (it used to be on the profile)
-  revalidatePath('/account'); revalidatePath(`/orders/${s(f, 'booking')}`);
-  return { ok: 'ok' };
-}
 
 /** Pro records a part installed on a job (builds NovaFides' parts database). */
 export async function addJobPart(_p: S, f: FormData): Promise<S> {

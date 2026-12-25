@@ -4,6 +4,7 @@ import { deletePost, togglePin } from '@/app/social/actions';
 import { TRADES, type Trade } from '@/lib/catalog';
 import { FORMS, nForm, type Lang, type T } from '@/lib/i18n-base';
 import { POST_TAGS, type PostView } from '@/lib/social';
+import ActionForm from './ActionForm';
 import Ago from './Ago';
 import ConfirmStep from './ConfirmStep';
 import Figure from './Figure';
@@ -36,7 +37,8 @@ export default function PostCard({ p, tr, lang, mine, meId = null, admin, path =
         {!full && <Link className="btn ghost sm" href={`/feed/${p.id}#comments`} aria-label={p.commentCount ? nForm(p.commentCount, lang, FORMS.comments) : tr('Write a comment…')}>💬 {p.commentCount || tr('Comment')}</Link>}
         {!mine && p.audience !== 'friends' && path !== '/friends' && <Link className="btn sm same" href={`/book?pro=${p.pro.slug}&estimate=1&ref=post:${p.id}`}>🙋 {tr('I have the same')}</Link>}
         {mine && asked > 0 && <span className="badge cu">🙋 {nForm(asked, lang, FORMS.workAsks)}</span>}
-        {mine && tools && p.audience !== 'friends' && <form action={togglePin}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="on" value={p.pinned ? '0' : '1'} /><button className="btn ghost sm">📌 {tr(p.pinned ? 'Unpin' : 'Pin to my page')}</button></form>}
+        {/* (three posts can be pinned: the fourth one is refused in words beside the button) */}
+        {mine && tools && p.audience !== 'friends' && <ActionForm action={togglePin} className="pin-form"><input type="hidden" name="id" value={p.id} /><input type="hidden" name="on" value={p.pinned ? '0' : '1'} /><button className="btn ghost sm">📌 {tr(p.pinned ? 'Unpin' : 'Pin to my page')}</button></ActionForm>}
         {mine && tools && <ConfirmStep act={deletePost} fields={{ id: p.id, path }} label={tr('Delete')} ask={tr('Delete this post?')} note={tr('Its photos, comments and likes go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
       </footer>
       {full && <Comments postId={p.id} items={p.comments} meId={meId} admin={admin} isPostOwner={Boolean(mine)} tr={tr} lang={lang} path={path} />}

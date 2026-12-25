@@ -1,9 +1,9 @@
 // One clear phrase for every order state, from the point of view of the person looking at it.
 /** 'pro': the one on the visit; 'office': the owner or a manager of its company. */
 export type OrderRole = 'client' | 'pro' | 'office';
-/** How a cancelled order ended, when it was not simply cancelled: nobody confirmed it in time, a "no" to the request, or a
- *  visit that did not take place (0102). */
-export type OrderEnd = 'expired' | 'declined' | 'missed' | null;
+/** How a cancelled order ended, when it was not simply cancelled: nobody confirmed it in time, a "no" to the request, a visit
+ *  that did not take place (0102), or NovaFides stopped the page of the pro or the company (0103). */
+export type OrderEnd = 'expired' | 'declined' | 'missed' | 'stopped' | null;
 export type OrderLike = { status: string; client_confirmed_at?: string | null; /** null: no quote was accepted (undefined: the page did not ask) */ quote_id?: string | null;
   starts_at?: string | null; end?: OrderEnd };
 
@@ -18,14 +18,14 @@ export function dayPassed(startsAt: string | null | undefined, days = 0, now = D
 export const visitUnclosed = (b: { status: string; starts_at?: string | null }): boolean =>
   ['confirmed', 'on_the_way'].includes(b.status) && dayPassed(b.starts_at);
 
-type Ev = { type: string; payload?: { status?: string; declined?: boolean; missed?: boolean; kept?: boolean; nobody?: boolean } | null; actor_id?: string | null; created_at?: string };
+type Ev = { type: string; payload?: { status?: string; declined?: boolean; missed?: boolean; stopped?: boolean; kept?: boolean; nobody?: boolean } | null; actor_id?: string | null; created_at?: string };
 /** The step that closed a cancelled order, from its record: who and when (null: it closed by itself). */
 export const cancelStep = <E extends Ev>(events: E[]): E | null => events.filter((e) => e.type === 'status' && e.payload?.status === 'cancelled').pop() ?? null;
 export function orderEnd(status: string, events: Ev[]): OrderEnd {
   if (status !== 'cancelled') return null;
   const c = cancelStep(events);
   if (!c) return events.some((e) => e.type === 'expired' && !e.payload?.kept && !e.payload?.nobody) ? 'expired' : null;
-  return c.payload?.missed ? 'missed' : c.payload?.declined ? 'declined' : null;
+  return c.payload?.stopped ? 'stopped' : c.payload?.missed ? 'missed' : c.payload?.declined ? 'declined' : null;
 }
 
 export function orderPhrase(b: OrderLike, role: OrderRole): { text: string; tone: 'wait' | 'act' | 'ok' | 'off' } {
@@ -41,7 +41,7 @@ export function orderPhrase(b: OrderLike, role: OrderRole): { text: string; tone
     case 'in_progress': return { text: 'Work in progress', tone: 'ok' };
     case 'done': return b.client_confirmed_at ? { text: 'Job complete', tone: 'ok' }
       : role === 'client' ? { text: 'The pro reported the job done: please confirm', tone: 'act' } : { text: 'Waiting for the client to confirm', tone: 'wait' };
-    case 'cancelled': return { text: b.end === 'expired' ? 'Not confirmed in time' : b.end === 'declined' ? 'Request declined' : b.end === 'missed' ? 'The visit did not take place' : 'Cancelled', tone: 'off' };
+    case 'cancelled': return { text: b.end === 'expired' ? 'Not confirmed in time' : b.end === 'declined' ? 'Request declined' : b.end === 'missed' ? 'The visit did not take place' : b.end === 'stopped' ? 'Closed by NovaFides' : 'Cancelled', tone: 'off' };
     default: return { text: b.status, tone: 'wait' };
   }
 }
@@ -62,9 +62,11 @@ const SAY: [RegExp, string][] = [
   [/license lapsed/, 'This quote was sent under a CSLB license that is not valid now, so it cannot be accepted. Ask the pro for a new quote.'],
 ];
 const SORRY = 'Something went wrong. Please try again.';
+/** "Ask for a new quote" pressed again while the pro has not answered: the same words are not sent twice (M20). */
+export const ASKED_ALREADY = 'You have already asked for a new quote. The pro has not answered yet.';
 export const orderSay = (m: string): string => SAY.find(([re]) => re.test(m))?.[1] ?? SORRY;
 /** A page shows the text of its address (?q=) only when it is one of these: a link cannot put words of its own there. */
-export const knownSay = (q: string | undefined): string | null => (q && (q === SORRY || q === 'Could not send. Please try again.' || SAY.some(([, t]) => t === q)) ? q : null);
+export const knownSay = (q: string | undefined): string | null => (q && (q === SORRY || q === ASKED_ALREADY || q === 'Could not send. Please try again.' || SAY.some(([, t]) => t === q)) ? q : null);
 
 /** Why a job did not move to its next step: the database refused it (shown next to the button). */
 export function jobStepError(m: string): string {
@@ -82,6 +84,9 @@ export function jobStepError(m: string): string {
   if (/office cancels/i.test(m)) return 'This visit is your company’s: its office cancels it. Tap “I can’t make it” to tell the office, and it decides.';
   if (/too early/i.test(m)) return '“On my way” and “Start work” open on the day of the visit. To go earlier, agree on a new time first.';
   if (/technician changed/i.test(m)) return 'This visit was given to another technician meanwhile. Reload the page to see it as it is now.';
+  // the technician's chat with the client of a company visit (0103)
+  if (/company job/i.test(m)) return 'The chat with the client opens here once the visit is confirmed. Until then the client writes to the office.';
+  if (/account closed/i.test(m)) return 'This client closed the account, so nobody would read it.';
   return 'Something went wrong. Please try again.';
 }
 
@@ -161,6 +166,18 @@ export type ProblemKind = keyof typeof PROBLEM_KINDS;
 export const problemKinds = (role: OrderRole): ProblemKind[] => (role === 'client' ? ['no_show', 'quality', 'price', 'damage', 'behavior', 'other'] : ['no_access', 'unpaid', 'behavior', 'other']);
 /** How long the other side has to answer a report (/rules), in hours. */
 export const ANSWER_HOURS = 48;
+
+/** Why the question about photos of the client's home, or its answer, was refused (0103), in words. */
+export function photoError(m: string): string {
+  if (/after the work/i.test(m)) return 'You can ask once the work has started.';
+  if (/account closed/i.test(m)) return 'This client closed the account, so nobody can agree. The photos stay private.';
+  if (/none yet/i.test(m)) return 'Add the photos first, then ask.';
+  if (/said no/i.test(m)) return 'The client asked to keep these photos private.';
+  if (/asked already/i.test(m)) return 'You have already asked. The client has not answered yet.';
+  if (/nothing new/i.test(m)) return 'The client has already agreed to these photos.';
+  if (/nobody asked/i.test(m)) return 'The pro has not asked about these photos.';
+  return 'Could not save. Check the connection and try again.';
+}
 
 /** How many minutes until the pro arrives ("On my way") or how late they run ("Running late"): the choices offered. */
 export const ETA_MINUTES = [15, 30, 45, 60] as const;

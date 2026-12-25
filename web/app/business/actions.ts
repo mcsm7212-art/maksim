@@ -29,6 +29,7 @@ function assignError(m: string): string {
   if (m.includes('technician busy')) return 'This technician is busy at that time in their own calendar. Pick another time or another technician.';
   if (m.includes('visit is under way')) return 'The visit is under way: the technician cannot be changed now.';
   if (m.includes('not on this company team')) return 'This technician is not on your team any more.';
+  if (m.includes('technician not checked')) return 'NovaFides has not checked this technician yet, so the office cannot give them visits. Choose another technician.';
   if (m.includes('technician unavailable')) return 'This technician cannot take jobs now. Choose another technician.';
   if (m.includes('request closed')) return 'This request closed an hour before the visit: nobody confirmed it in time. The client gets a notification and can book again.';
   if (m.includes('job is closed')) return 'This job is already closed.';
@@ -36,24 +37,32 @@ function assignError(m: string): string {
 }
 async function need() { const me = await getMe(); if (!me) redirect('/login?next=/business'); return await supabaseServer(); }
 
-export async function assign(f: FormData) {
+/** What a form of the office gives back: words under its button (the form stays as it was typed). */
+export type OfficeState = { error?: string; ok?: string } | undefined;
+
+export async function assign(_p: OfficeState, f: FormData): Promise<OfficeState> {
   const sb = await need();
   const t = s(f, 'time');
-  const back0 = safePath(s(f, 'back'), '/business'); const to0 = back0.startsWith('/business') ? back0 : '/business';
+  // The page the form stands on (the office page or a day of the board): it says at its top what was saved, because the
+  // card itself moves to another place of the list, to a technician's column or to another day.
+  const back = safePath(s(f, 'back'), '/business'); const page = back.startsWith('/business') ? back : '/business';
+  const to = (k: string, v: string) => `${page}${page.includes('?') ? '&' : '?'}${k}=${encodeURIComponent(v)}#${page === '/business' ? 'jobs' : 'said'}`;
   // A wall-clock time the spring clock change skips (2:30 AM that Sunday) does not exist: say so, never move it quietly.
   const iso = t ? fromLocal(t) : null;
   if (t && (!iso || (() => { const p = pacificParts(new Date(iso)); const m = t.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/)!;
     return p.y !== +m[1] || p.m !== +m[2] || p.d !== +m[3] || p.h !== +m[4] || p.min !== +m[5]; })()))
-    redirect(`${to0}${to0.includes('?') ? '&' : '?'}error=${encodeURIComponent('That time does not exist: the clocks move forward then. Pick another time.')}${to0 === '/business' ? '#jobs' : ''}`);
+    return { error: 'That time does not exist: the clocks move forward then. Pick another time.' };
   // The visit time the office saw: keeping it confirms the client's request only if the client has not moved it since.
   // The technician the page showed ('' for none) too: a save from a page that is out of date changes nothing.
   const { error } = await sb.rpc('office_assign', { b_id: s(f, 'id'), new_pro: s(f, 'pro'), new_start: iso, seen_start: s(f, 'seen') || null,
     seen_pro: f.has('shown') ? s(f, 'shown') : null });
-  // The day board sends its own address back, so an error shows where the office pressed Save.
-  const back = safePath(s(f, 'back'), '/business');
-  const to = back.startsWith('/business') ? back : '/business';
-  if (error) redirect(`${to}${to.includes('?') ? '&' : '?'}error=${encodeURIComponent(assignError(error.message))}${to === '/business' ? '#jobs' : ''}`);
+  if (error) {
+    // Someone changed the visit meanwhile: the page is drawn again with what is true now, and the form starts again.
+    if (/changed|closed|under way/.test(error.message)) { revalidatePath('/business'); revalidatePath('/business/board'); redirect(to('error', assignError(error.message))); }
+    return { error: assignError(error.message) };
+  }
   revalidatePath('/business'); revalidatePath('/business/board');
+  redirect(to('saved', s(f, 'id')));
 }
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 async function createInvite(f: FormData, role: 'technician' | 'manager') {

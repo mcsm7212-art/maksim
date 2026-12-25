@@ -17,7 +17,10 @@ export default function AddressInput({ name = 'address', placeholder, required, 
     const ctl = new AbortController();
     const id = setTimeout(() => {
       fetch(`/api/address?q=${encodeURIComponent(q)}`, { signal: ctl.signal }).then((r) => (r.ok ? r.json() : { items: [] }))
-        .then((d: { items?: string[] }) => { setList(d.items ?? []); setOpen(true); setAt(-1); }).catch(() => {});
+        .then((d: { items?: string[] }) => { setList(d.items ?? []); setAt(-1);
+          // only while the person is in the field: a draft put back after a reload or a sign-in fills it by itself, and the
+          // list used to stand open over the form
+          setOpen(document.activeElement === inp.current); }).catch(() => {});
     }, 280);
     return () => { clearTimeout(id); ctl.abort(); };
   }, [v]);

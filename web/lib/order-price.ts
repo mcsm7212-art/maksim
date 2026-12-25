@@ -31,7 +31,18 @@ export function noPriceWords(b: PricedJob, reader: PriceReader, waits = false): 
   if (waits) return reader === 'client' ? 'The pro sent a quote: it waits for your answer.' : 'Quote sent: waiting for the client’s answer.';
   if (reader === 'pro') return 'No price agreed yet: send a quote.';
   if (reader === 'office') return 'No price agreed yet: the technician sends the quote.';
-  return beforeWork(b.status) ? 'The price comes in the quote before work starts.' : 'No price agreed yet: ask the pro for a quote.';
+  return beforeWork(b.status) ? 'No price agreed yet. Agree on it in a quote before work starts.' : 'No price agreed yet: ask the pro for a quote.';
+}
+/**
+ * Before "Start work" on a job whose quote the client has not accepted: the site tells every client to agree on the price in
+ * a quote before the work, so the pro is asked once (the work can still start: the price may be agreed in person). `sum`: the
+ * pro's own price as the page shows it. null: there is an accepted quote, nothing to ask.
+ */
+export function startAsk(b: Omit<PricedJob, 'status'>, waits: boolean, sum: string | null): { text: string; vars?: { sum: string }; go: string } | null {
+  if (priceKind(b) === 'agreed') return null;
+  if (waits) return { text: 'Your quote waits for the client’s answer. Ask them to accept it, so the price is agreed before you start.', go: 'Open the chat' };
+  if (sum) return { text: 'The client saw your price, {sum}, and no quote yet. If this job costs exactly that, agree on it with the client and start. If not, send a quote first.', vars: { sum }, go: 'Send a quote first' };
+  return { text: 'The client has seen no price for this job yet. Send a quote first, so both of you know what it costs.', go: 'Send a quote first' };
 }
 /** Small words beside a pro's own price, as on the cards of the search list. */
 export const ownPriceWords = (reader: PriceReader, company: boolean) => (reader === 'pro' ? 'your price' : company ? 'technician’s own price' : 'pro’s own price');

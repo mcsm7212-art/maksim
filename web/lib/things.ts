@@ -6,7 +6,7 @@ export const isThing = (x: string): x is Thing => (THINGS as readonly string[]).
 
 type Say = { /** the link beside the record */ link: string; /** the heading for the owner of the site */ remove: string; own: string; name: string; /** where such records live */ home: string; homeName: string };
 export const THING_SAY: Record<Thing, Say> = {
-  post: { link: 'Report this post', remove: 'Remove this post', own: 'This is your own post. You can delete it yourself.', name: 'A post in Work & tips', home: '/feed', homeName: 'Work & tips' },
+  post: { link: 'Report this post', remove: 'Remove this post', own: 'This is your own post. You can delete it yourself.', name: 'A pro’s post', home: '/feed', homeName: 'Work & tips' },
   comment: { link: 'Report this comment', remove: 'Remove this comment', own: 'This is your own comment. You can delete it yourself.', name: 'A comment', home: '/feed', homeName: 'Work & tips' },
   question: { link: 'Report this question', remove: 'Remove this question', own: 'This is your own question. You can delete it yourself.', name: 'A question', home: '/questions', homeName: 'Questions' },
   answer: { link: 'Report this answer', remove: 'Remove this answer', own: 'This is your own answer. You can delete it yourself.', name: 'An answer', home: '/questions', homeName: 'Questions' },
@@ -16,6 +16,13 @@ export const THING_SAY: Record<Thing, Say> = {
   // what neighbors of one city write to each other: "Who would you recommend?" and the answers to it
   ask: { link: 'Report this question', remove: 'Remove this question', own: 'This is your own question. You can delete it yourself.', name: 'A question to neighbors', home: '/neighbors', homeName: 'Neighbors' },
   rec: { link: 'Report this recommendation', remove: 'Remove this recommendation', own: 'This is your own recommendation. You can take it back yourself.', name: 'A neighbor’s recommendation', home: '/neighbors', homeName: 'Neighbors' },
+};
+/** The same, once it is known who reads the post (ThingView.friends): one for friends, and the comments under it, live in
+ *  "My pro friends", not in Work & tips. */
+export const thingSay = (what: Thing, friends?: boolean): Say => {
+  const s = THING_SAY[what];
+  if (friends && (what === 'post' || what === 'comment')) return { ...s, home: '/friends', homeName: 'My pro friends', name: what === 'post' ? 'A post for friends' : s.name };
+  return what === 'post' && friends === false ? { ...s, name: 'A post in Work & tips' } : s;
 };
 
 /** Why a record is reported and why it is removed: the same six reasons on both sides (user_reports.kind, removed_things.reason). */

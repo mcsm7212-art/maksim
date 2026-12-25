@@ -2,10 +2,12 @@
 import ActionForm from './ActionForm';
 import PhotoPicker from './PhotoPicker';
 import SubmitButton from './SubmitButton';
-import { addJobPart, addPhotos, deleteJobPart, publishJobPhotos } from '@/app/account/actions';
-import type { T } from '@/lib/i18n-core';
+import { addJobPart, addPhotos, deleteJobPart } from '@/app/account/actions';
+import { askJobPhotos, showJobPhotos } from '@/app/orders/actions';
+import type { Lang, T } from '@/lib/i18n-core';
+import { dateLabel } from '@/lib/time';
 
-type Photo = { id: string; url: string; kind: string; public?: boolean | null; client_hidden?: boolean | null };
+type Photo = { id: string; url: string; kind: string; public?: boolean | null; client_hidden?: boolean | null; created_at?: string };
 type Part = { id: number | string; brand: string | null; part_no: string | null; name: string; photo_url: string | null };
 
 /** A job's BEFORE and AFTER photos, side by side in two rows. */
@@ -24,22 +26,41 @@ export function JobPhotos({ photos, tr }: { photos: Photo[]; tr: T }) {
   );
 }
 
+/** What the client said about showing the photos of their home (0103): asked when, yes or no, answered when. */
+export type PhotoConsent = { asked: string | null; ok: boolean | null; answered: string | null };
+
+/** The photos on the pro's page: the pro asks, the client answers on the order; the pro can take them off the page again.
+ *  Photos added after the client's yes wait for a new question. */
+function ShowPhotos({ booking, after, photos, consent, tr, lang, vision }: { booking: string; after: boolean; photos: Photo[]; consent: PhotoConsent; tr: T; lang: Lang; vision: boolean }) {
+  const at = (x: string | null | undefined) => (x ? new Date(x).getTime() : 0);
+  const waits = Boolean(consent.asked) && at(consent.answered) < at(consent.asked);
+  const agreed = photos.filter((p) => consent.ok && at(p.created_at) <= at(consent.answered)); const fresh = photos.length - agreed.length;
+  const shown = agreed.some((p) => p.public);
+  if (consent.ok === false && !waits) return <span className="mu xs">{tr('The client asked to keep these photos private.')}</span>;
+  return <div className="list" style={{ gap: 6 }}>
+    {agreed.length > 0 && <ActionForm action={showJobPhotos} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="booking" value={booking} /><input type="hidden" name="on" value={shown ? '0' : '1'} />
+      <span className="sm">{tr(shown ? '✓ On your page: the client agreed.' : 'The client agreed, and the photos are not on your page.')}</span>
+      <button className="btn ghost sm">{tr(shown ? 'Take them off my page' : 'Show them on my page')}</button></ActionForm>}
+    {waits ? <span className="mu xs">✉ {tr('You asked the client on {date}. The photos show on your page after a yes.', { date: dateLabel(consent.asked!, lang) })}</span>
+      : !after ? <span className="mu xs">{tr('Once the work has started, you can ask the client to show the photos on your page.')}</span>
+      : fresh > 0 && <ActionForm action={askJobPhotos} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="booking" value={booking} />
+          <button className="btn ghost sm wrapbtn">{tr(consent.ok ? 'Ask the client about the new photos' : 'Ask the client to show these photos on my page')}</button>
+          <span className="mu xs">{tr('It is their home, so they decide: they get a note and answer on their order. Only photos without faces, house numbers, addresses or personal items.')}{vision ? ` ${tr('Clients find you by photo search.')}` : ''}</span></ActionForm>}
+  </div>;
+}
+
 /**
- * The pro's work on one job, on the job's own page (it used to fill Today): BEFORE and AFTER photos with the choice to
- * show them on the pro's page, and the parts installed. Shown from the confirmed visit on.
+ * The pro's work on one job, on the job's own page (it used to fill Today): BEFORE and AFTER photos with the question to
+ * the client about showing them on the pro's page, and the parts installed. Shown from the confirmed visit on.
  */
-export default function JobWork({ booking, status, photos, parts, tr }: { booking: string; status: string; photos: Photo[]; parts: Part[]; tr: T }) {
+export default function JobWork({ booking, status, photos, parts, tr, lang, consent, vision }: { booking: string; status: string; photos: Photo[]; parts: Part[]; tr: T; lang: Lang; consent: PhotoConsent;
+  /** search by photo is switched on: only then the page promises that clients find the pro by it */ vision: boolean }) {
   const after = status === 'in_progress' || status === 'done';
-  const shown = photos.some((p) => p.public);
   return (
     <section className="card formcard job-work" id="job-photos" aria-labelledby="job-photos-h">
       <h2 id="job-photos-h" className="h3">{tr('Job photos and parts')}</h2>
       <JobPhotos photos={photos} tr={tr} />
-      {photos.length > 0 && (photos.some((p) => p.client_hidden)
-        ? <span className="mu xs">{tr('The client asked to keep these photos private.')}</span>
-        : <ActionForm action={publishJobPhotos} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="booking" value={booking} /><input type="hidden" name="on" value={shown ? '0' : '1'} />
-            <button className="btn ghost sm">{shown ? `✓ ${tr('Shown on my page')} · ${tr('Hide')}` : tr('Show these photos on my page')}</button>
-            <span className="mu xs">{tr('Only if there are no faces, house numbers, addresses or personal items. Clients find you by photo search.')}</span></ActionForm>)}
+      {photos.length > 0 && <ShowPhotos booking={booking} after={after} photos={photos} consent={consent} tr={tr} lang={lang} vision={vision} />}
       <ActionForm action={addPhotos} className="list">
         <input type="hidden" name="booking" value={booking} /><input type="hidden" name="kind" value={after ? 'after' : 'before'} />
         {/* saved photos leave the picker, so BEFORE photos are not sent again as AFTER */}
@@ -56,7 +77,7 @@ export default function JobWork({ booking, status, photos, parts, tr }: { bookin
           <input className="inp" name="name" minLength={2} maxLength={120} required placeholder={tr('What part (e.g. shower cartridge)')} aria-label={tr('Part')} />
           <PhotoPicker saved={parts.map((x) => x.photo_url).filter(Boolean) as string[]} name="part_photo" prefix="part" max={1} label={tr('Photo of the old part (optional)')} />
           <SubmitButton className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Add part')}</SubmitButton>
-          <span className="mu xs">{tr('Clients who photograph the same part will find you.')}</span></ActionForm>
+          {vision && <span className="mu xs">{tr('Clients who photograph the same part will find you.')}</span>}</ActionForm>
       </div>}
     </section>
   );

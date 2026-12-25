@@ -1,50 +1,54 @@
 'use server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { signInAgain } from '@/lib/again';
 import { getMe } from '@/lib/auth';
 import { openRefusal, openTextError } from '@/lib/open-text';
 import { dropPhotos, placePhotos } from '@/lib/photo-place';
 import { ownClosedPhoto, ownPhotoUrl } from '@/lib/photos';
+import { safePath } from '@/lib/safe-path';
 import { SIGNED_OUT } from '@/lib/signed-out';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { blockedSay } from '@/lib/things';
 
 export type SocialState = { error?: string; ok?: string } | undefined;
-async function signedIn(next = '/') {
+const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.', NOT_SAVED = 'Could not save. Please try again.';
+/** `again`: what a guest pressed (lib/again.ts). After the sign-in they are back at `next`, and the page says to press it once more. */
+async function signedIn(next = '/', again?: string) {
   if (!isLive()) return null;
-  const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(next)}`);
+  const me = await getMe(); if (!me) redirect(again ? signInAgain(next, again) : `/login?next=${encodeURIComponent(next)}`);
   return me;
 }
 const refresh = (...paths: string[]) => paths.forEach((p) => revalidatePath(p));
 
 /** Save a pro to "My pros", hide them, or clear (status = ''). */
 export async function setSave(proId: string, status: 'saved' | 'hidden' | '', path = '/'): Promise<SocialState> {
-  const me = await signedIn(path); if (!me) return { error: 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.' };
+  const me = await signedIn(path, status === 'hidden' ? 'hide' : 'save'); if (!me) return { error: DEMO };
   const sb = await supabaseServer();
   const { error } = status
     ? await sb.from('pro_saves').upsert({ user_id: me.id, pro_id: proId, status }, { onConflict: 'user_id,pro_id' })
     : await sb.from('pro_saves').delete().eq('user_id', me.id).eq('pro_id', proId);
-  refresh(path, '/my-pros', '/feed', '/search');
-  return error ? { error: error.message } : { ok: 'ok' };
+  refresh(path.split(/[?#]/)[0], '/my-pros', '/feed', '/search');
+  return error ? { error: NOT_SAVED } : { ok: 'ok' };
 }
 
 export async function toggleLike(postId: string, like: boolean): Promise<SocialState> {
-  const me = await signedIn('/feed'); if (!me) return { error: 'demo' };
+  const me = await signedIn(`/feed/${postId}`, 'like'); if (!me) return { error: DEMO }; // the post's own page: there the button is not lost among others
   const sb = await supabaseServer();
   const { error } = like ? await sb.from('post_likes').insert({ post_id: postId, user_id: me.id }) : await sb.from('post_likes').delete().eq('post_id', postId).eq('user_id', me.id);
-  return error && error.code !== '23505' ? { error: blockedSay(error.message) ?? 'Could not save. Please try again.' } : { ok: 'ok' };
+  return error && error.code !== '23505' ? { error: blockedSay(error.message) ?? NOT_SAVED } : { ok: 'ok' };
 }
 
 export async function toggleHelpful(reviewId: string, on: boolean, back: string): Promise<SocialState> {
-  const me = await signedIn(back); if (!me) return { error: 'demo' };
+  const me = await signedIn(back, 'helpful'); if (!me) return { error: DEMO };
   const sb = await supabaseServer();
   const { error } = on ? await sb.from('review_helpful').insert({ review_id: reviewId, user_id: me.id }) : await sb.from('review_helpful').delete().eq('review_id', reviewId).eq('user_id', me.id);
-  return error && error.code !== '23505' ? { error: error.message } : { ok: 'ok' };
+  return error && error.code !== '23505' ? { error: blockedSay(error.message) ?? NOT_SAVED } : { ok: 'ok' };
 }
 
 export async function createPost(_p: SocialState, f: FormData): Promise<SocialState> {
-  const me = isLive() ? await getMe() : null; if (!me) return { error: isLive() ? SIGNED_OUT : 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.' };
+  const me = isLive() ? await getMe() : null; if (!me) return { error: isLive() ? SIGNED_OUT : DEMO };
   if (!me.pro) return { error: 'Only pros can post.' };
   const body = String(f.get('body') ?? '').trim().slice(0, 1000);
   const picked = f.getAll('work_url').map(String).filter((u) => ownPhotoUrl(u, me.id) || ownClosedPhoto(u, me.id)).slice(0, 6);
@@ -63,16 +67,16 @@ export async function createPost(_p: SocialState, f: FormData): Promise<SocialSt
   return { ok: me.pro.status === 'verified' ? 'Posted.' : 'Posted. Others will see it once your profile is checked.' };
 }
 
-const NOT_SAVED = 'Could not save. Please try again.';
 export async function deletePost(_p: SocialState, f: FormData): Promise<SocialState> {
   const me = await signedIn('/feed'); if (!me) return { error: NOT_SAVED };
   const id = String(f.get('id'));
   const sb = await supabaseServer();
-  const { data, error } = await sb.from('posts').delete().eq('id', id).select('photos');
+  const { data, error } = await sb.from('posts').delete().eq('id', id).select('photos, audience');
   if (error) return { error: NOT_SAVED };
   await dropPhotos(sb, (data ?? []).flatMap((r) => r.photos ?? []));
   refresh('/feed', '/friends', me.pro ? `/pro/${me.pro.slug}` : '/feed');
-  if (String(f.get('path') ?? '') === `/feed/${id}`) redirect('/feed'); // its own page is gone with it
+  // its own page is gone with it: back to the place where such posts stand
+  if (String(f.get('path') ?? '') === `/feed/${id}`) redirect(data?.[0]?.audience === 'friends' ? '/friends' : '/feed');
   return { ok: 'ok' };
 }
 
@@ -93,7 +97,9 @@ export async function unrecommendPro(f: FormData) {
 
 export async function addComment(_p: SocialState, f: FormData): Promise<SocialState> {
   const path = String(f.get('path') ?? '/feed');
-  const me = isLive() ? await getMe() : null; if (!me) return { error: isLive() ? SIGNED_OUT : 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.' };
+  const me = isLive() ? await getMe() : null;
+  if (!me && isLive() && f.get('guest') === '1') redirect(signInAgain(path, 'comment')); // the words wait in the browser (CommentForm)
+  if (!me) return { error: isLive() ? SIGNED_OUT : DEMO };
   const body = String(f.get('body') ?? '').trim().slice(0, 500);
   if (!body) return { error: 'Write a comment first.' };
   const bad = openTextError(body); if (bad) return { error: bad };
@@ -110,24 +116,42 @@ export async function deleteComment(_p: SocialState, f: FormData): Promise<Socia
   return { ok: 'ok' };
 }
 
-export async function togglePin(f: FormData) {
-  const me = await signedIn('/feed'); if (!me?.pro) return;
+export async function togglePin(_p: SocialState, f: FormData): Promise<SocialState> {
+  const me = await signedIn('/feed'); if (!me?.pro) return { error: NOT_SAVED };
   const { error } = await (await supabaseServer()).from('posts').update({ pinned: f.get('on') === '1' }).eq('id', String(f.get('id'))).eq('pro_id', me.id);
-  refresh('/feed', `/pro/${me.pro.slug}`, `/${me.pro.slug}`);
-  if (error?.message.includes('pin limit')) redirect(`/pro/${me.pro.slug}?pin=limit`);
+  if (error) return { error: error.message.includes('pin limit') ? 'You can pin up to 3 posts. Unpin one first.' : NOT_SAVED };
+  refresh('/feed', `/feed/${String(f.get('id'))}`, '/friends', `/pro/${me.pro.slug}`, `/${me.pro.slug}`);
+  return { ok: 'ok' };
 }
 
-// "Tell me when a new verified pro joins" for a trade and city.
+// "Tell me when a new verified pro joins" for a trade and city. The list opens again with the answer (?alert=on, full: ten
+// alerts already, other: a trade in the pro's own words has no alerts, fail) and shows it beside the button (id "alert").
+const ALERT_TRADES = ['plumbing', 'electrical', 'handyman', 'construction'];
+const alertOf = (f: FormData) => ({ trade: String(f.get('trade') ?? '') || null, city: String(f.get('city') ?? '').slice(0, 60) || null });
+function alertBack(f: FormData, say?: 'on' | 'full' | 'other' | 'fail') {
+  const u = new URL(safePath(String(f.get('back') ?? ''), '/search'), 'https://same.invalid');
+  for (const k of ['alert', 'again']) u.searchParams.delete(k); // of an earlier press
+  if (say) u.searchParams.set('alert', say);
+  return `${u.pathname}${u.search}`;
+}
 export async function saveSearch(f: FormData) {
-  const back = String(f.get('back') ?? '/search'); const me = await signedIn(back); if (!me) return;
-  const trade = String(f.get('trade') ?? '') || null; const city = String(f.get('city') ?? '').slice(0, 60) || null;
-  await (await supabaseServer()).from('saved_searches').insert({ user_id: me.id, trade, city });
+  const me = await signedIn(alertBack(f), 'alert'); if (!me) return;
+  const { trade, city } = alertOf(f);
+  if (trade && !ALERT_TRADES.includes(trade)) redirect(`${alertBack(f, 'other')}#alert`);
+  const sb = await supabaseServer();
+  // pressed twice: one alert (the database cannot tell two "All trades" apart)
+  let q = sb.from('saved_searches').select('id').eq('user_id', me.id);
+  q = trade ? q.eq('trade', trade) : q.is('trade', null); q = city ? q.eq('city', city) : q.is('city', null);
+  const { data: there } = await q.limit(1);
+  const { error } = there?.length ? { error: null } : await sb.from('saved_searches').insert({ user_id: me.id, trade, city });
   revalidatePath('/search');
+  redirect(`${alertBack(f, !error || error.code === '23505' ? 'on' : error.message.includes('saved search limit') ? 'full' : 'fail')}#alert`);
 }
 export async function unsaveSearch(f: FormData) {
-  const back = String(f.get('back') ?? '/search'); const me = await signedIn(back); if (!me) return;
-  const trade = String(f.get('trade') ?? '') || null; const city = String(f.get('city') ?? '').slice(0, 60) || null;
+  const me = await signedIn(alertBack(f)); if (!me) return;
+  const { trade, city } = alertOf(f);
   let q = (await supabaseServer()).from('saved_searches').delete().eq('user_id', me.id);
   q = trade ? q.eq('trade', trade) : q.is('trade', null); q = city ? q.eq('city', city) : q.is('city', null);
-  await q; revalidatePath('/search');
+  const { error } = await q; revalidatePath('/search');
+  redirect(`${alertBack(f, error ? 'fail' : undefined)}#alert`);
 }

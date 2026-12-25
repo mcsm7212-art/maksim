@@ -1,7 +1,9 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import ActionForm from './ActionForm';
 import { useLang, useT } from './I18n';
+import { openJobChat } from '@/app/orders/actions';
 import { ETA_MINUTES, LATE_MINUTES } from '@/lib/orders';
 
 /** Seconds a step waits for "Undo" before anything is sent (the client hears nothing about an undone step). */
@@ -25,13 +27,16 @@ async function post(body: Record<string, unknown>, keepalive = false): Promise<{
  * gets; then every step waits a few seconds with "Undo" before it is sent, announced in a live region. If the pro leaves
  * the page during the wait, the step goes out at once as the page closes (keepalive), so a tap is never lost.
  */
+/** `priceAsk`: no quote is accepted yet, so "Start work" first says so once (lib/order-price startAsk, already in the
+ *  reader's language): send a quote, or start on a price agreed in person. */
 /** `seenPro`: the technician the page showed (the office's page): a step from a page that is out of date (the office gave
  *  the visit to someone else meanwhile) changes nothing. */
-export default function StepButton({ id, to, label, me, seenPro, small }: { id: string; to: Step; label: string; me: string; seenPro?: string | null;
+export default function StepButton({ id, to, label, me, seenPro, small, priceAsk }: { id: string; to: Step; label: string; me: string; seenPro?: string | null;
+  priceAsk?: { text: string; go: string } | null;
   /** a second choice beside the big one ("I am already there: start work") */
   small?: boolean }) {
   const t = useT(); const lang = useLang(); const router = useRouter();
-  const [phase, setPhase] = useState<'idle' | 'pick' | 'wait' | 'send' | 'sent'>('idle');
+  const [phase, setPhase] = useState<'idle' | 'pick' | 'price' | 'wait' | 'send' | 'sent'>('idle');
   const [mins, setMins] = useState<number>(30); const [left, setLeft] = useState(UNDO_S); const [err, setErr] = useState('');
   const timer = useRef<ReturnType<typeof setInterval> | null>(null); const gone = useRef(false);
   const body = useCallback(() => ({ id, to, eta: to === 'on_the_way' ? mins : null, ...(seenPro ? { seen_pro: seenPro } : {}) }), [id, to, mins, seenPro]);
@@ -78,11 +83,19 @@ export default function StepButton({ id, to, label, me, seenPro, small }: { id: 
     : t('Marking the job done in {n} s…', { n: Math.max(0, left) });
   return (
     <div className="stepbtn">
-      {phase === 'idle' && <button type="button" className={small ? 'btn ghost sm' : 'btn big-step'} onClick={() => (to === 'on_the_way' ? setPhase('pick') : start())}>{label}</button>}
+      {phase === 'idle' && <button type="button" className={small ? 'btn ghost sm' : 'btn big-step'} onClick={() => (to === 'on_the_way' ? setPhase('pick') : to === 'in_progress' && priceAsk ? setPhase('price') : start())}>{label}</button>}
+      {phase === 'price' && priceAsk && <div className="card eta-pick" role="group" aria-label={t('No price is agreed yet')}>
+        <b>{t('No price is agreed yet')}</b>
+        <span className="sm">{priceAsk.text}</span>
+        <div className="chips">
+          <ActionForm action={openJobChat}><input type="hidden" name="id" value={id} /><button className="btn">{priceAsk.go}</button></ActionForm>
+          <button type="button" className="btn ghost" onClick={start}>{t('The price is agreed: start work')}</button>
+          <button type="button" className="btn ghost sm" onClick={() => setPhase('idle')}>{t('Go back')}</button></div>
+      </div>}
       {phase === 'pick' && <div className="card eta-pick" role="group" aria-label={t('When do you arrive?')}>
         <b>{t('When do you arrive?')}</b>
         <div className="chips">{ETA_MINUTES.map((m) => <button key={m} type="button" className={`chip${m === mins ? ' on' : ''}`} aria-pressed={m === mins} onClick={() => setMins(m)}>{t('{n} min', { n: m })}</button>)}</div>
-        <span className="mu sm">{t('The client gets this note by email and on the order page (free):')}</span>
+        <span className="mu sm">{t('The client gets this note at once, on the site and by email if their emails are on:')}</span>
         <q className="eta-note">{note}</q>
         <div className="chips"><button type="button" className="btn" onClick={start}>{t('Send: on my way')}</button>
           <button type="button" className="btn ghost sm" onClick={() => setPhase('idle')}>{t('Go back')}</button></div>
@@ -122,7 +135,7 @@ export function LateButton({ id, base, me }: { id: string; base: string | null; 
       {open && <div className="card eta-pick" role="group" aria-label={t('How late?')}>
         <b>{t('How late?')}</b>
         <div className="chips">{LATE_MINUTES.map((m) => <button key={m} type="button" className={`chip${m === mins ? ' on' : ''}`} aria-pressed={m === mins} onClick={() => setMins(m)}>{t('{n} min', { n: m })}</button>)}</div>
-        <span className="mu sm">{t('The client gets this note by email and on the order page (free):')}</span>
+        <span className="mu sm">{t('The client gets this note at once, on the site and by email if their emails are on:')}</span>
         <q className="eta-note">{t('{a} is running about {b} min late: new arrival around {c}.', { a: me, b: mins, c: eta })}</q>
         <div className="chips"><button type="button" className="btn sm" disabled={state === 'send'} onClick={send}>{t('Send the new time')}</button>
           <button type="button" className="btn ghost sm" onClick={() => setOpen(false)}>{t('Go back')}</button></div>
