@@ -1,10 +1,11 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import ActionForm from '@/components/ActionForm';
 import { CardBack, CardFront } from '@/components/BizCard';
 import { getMe } from '@/lib/auth';
 import { cardData } from '@/lib/card-data';
 import { getPro } from '@/lib/data';
-import { getT, titled } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 import { siteUrl } from '@/lib/site';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -23,7 +24,7 @@ export default async function CardPage() {
   if (!pro) redirect('/account');
   const sb = await supabaseServer();
   const { data: priv } = await sb.from('pro_private').select('card_phone').eq('pro_id', me.id).maybeSingle();
-  const d = await cardData(pro, priv?.card_phone ?? null, tr);
+  const d = await cardData(pro, priv?.card_phone ?? null, tr, await getLang());
   const site = await siteUrl();
   const url = `${site}/${pro.slug}`;
   return (
@@ -41,10 +42,10 @@ export default async function CardPage() {
         <h2 className="h3" style={{ margin: 0 }}>2. {tr('Card preview')}</h2>
         {!pro.photoUrl && <div className="note">{tr('Add your real photo in “Edit profile”: cards with a face get more calls.')}</div>}
         <div className="cardpair"><CardFront d={d} /><CardBack d={d} /></div>
-        <form action={saveCardPhone} className="row2" style={{ alignItems: 'end' }}>
-          <label className="f">{tr('Phone on the card (optional, printed only, not shown on the site)')}<input className="inp" name="phone" defaultValue={priv?.card_phone ?? ''} inputMode="tel" placeholder="(650) 555-0100" /></label>
-          <button className="btn ghost sm" style={{ alignSelf: 'end' }}>{tr('Save phone')}</button>
-        </form>
+        <ActionForm action={saveCardPhone} className="list" style={{ gap: 8 }} okText keep>
+          <label className="f">{tr('Phone on the card (optional, printed only, not shown on the site)')}<input className="inp" name="phone" type="tel" defaultValue={priv?.card_phone ?? ''} maxLength={30} autoComplete="tel" placeholder="(650) 555-0100" /></label>
+          <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Save phone')}</button>
+        </ActionForm>
       </div>
 
       <div className="card formcard">

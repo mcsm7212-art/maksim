@@ -12,10 +12,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const { data: { user } } = await sb.auth.getUser();
   if (!user) return NextResponse.redirect(new URL(`/login?next=/account/notifications`, req.url), 303);
   const { data: n } = await sb.from('notifications').select('id, link, read_at').eq('id', id).eq('user_id', user.id).maybeSingle();
+  // the note is gone (a newer one of its kind took its place), or its page is: the list says so
+  back.searchParams.set('gone', '1');
   if (!n) return NextResponse.redirect(back, 303);
   if (!n.read_at) await sb.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', n.id).eq('user_id', user.id);
-  const link = typeof n.link === 'string' && /^\/(?!\/)[A-Za-z0-9/_#?=&.%-]*$/.test(n.link) ? n.link : '/account/notifications';
-  const res = NextResponse.redirect(new URL(link, req.url), 303);
+  const link = typeof n.link === 'string' && /^\/(?!\/)[A-Za-z0-9/_#?=&.%-]*$/.test(n.link) ? new URL(n.link, req.url) : back;
+  const res = NextResponse.redirect(link, 303);
   res.headers.set('Cache-Control', 'private, no-store');
   return res;
 }

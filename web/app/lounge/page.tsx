@@ -40,7 +40,7 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
       <div className="eyebrow">{tr('For verified pros only')}</div>
       <h1 className="pt">{tr('Pro Lounge')}</h1>
       <p className="mu soc-why">{kind === 'idea' ? tr('Tell us what to add or fix on NovaFides. Colleagues vote, the most wanted ideas go first, and the site owner answers each one.')
-        : tr('Talk shop with other verified pros, ask for a hand on a big job, or pass a job you cannot take to a colleague you trust. Clients never see this page.')}</p>
+        : tr('Talk shop with other verified pros, ask for a hand on a big job, or pass a job you cannot take to a colleague you trust. Clients never see what is written here.')}</p>
       {!ok && <div className="card empty">{me?.pro ? <>{tr('The Lounge opens once your profile is verified.')} <Link href="/account#first-steps">{tr('First steps')}</Link></> : <>{tr('The Lounge is for verified pros.')} <Link href="/join">{tr('Join as a pro')}</Link></>}</div>}
       {ok && <>
         {pro && <Fold label={tr('New post')} id="new" open={sp.new === '1' || (!list.length && !kind)}>

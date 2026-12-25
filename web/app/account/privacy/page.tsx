@@ -32,10 +32,10 @@ export default async function MyData() {
       <div className="card formcard" id="delete" style={{ marginTop: 16 }}>
         <h2 className="h3" style={{ margin: 0 }}>🗑 {tr('Delete the account')}</h2>
         <div className="sm">
-          <b>{tr('What is removed')}:</b> {tr('your name, email and phone in your profile, sign-in, saved pros and shared lists, neighbor settings, your questions to neighbors and your recommendations, reminders, notifications, saved searches and blocks, the photos you attached to visit requests and questions, the full address of requests that never became a visit, and the notes and ratings pros kept about you.')}
+          <b>{tr('What is removed')}:</b> {tr('your name, email and phone in your profile, sign-in, saved pros and shared lists, neighbor settings, your questions to neighbors and your recommendations, the projects you shared, your likes, reminders, notifications, saved searches and blocks, the photos you attached to visit requests and questions, the phone you gave with a visit request, the full address of requests that never became a visit, and the notes and ratings pros kept about you.')}
         </div>
         <div className="sm">
-          <b>{tr('What stays')}:</b> {tr('what the pros already have stays with them as their business and tax records: the jobs and the bills as they were issued, with the name and the visit address on them, your chat messages with their photos (also photos sent with an estimate request), and the notifications they got. Your reviews and your questions to pros stay public under “Former client”. Reports to the NovaFides team stay with the team.')}
+          <b>{tr('What stays')}:</b> {tr('what the pros already have stays with them as their business and tax records: the jobs and the bills as they were issued, with the name and the visit address on them, what you wrote in your requests, your chat messages with their photos (also photos sent with an estimate request), and the notifications they got. A phone number you wrote in a chat, in a call-back request or in your own words stays there too. Your reviews, your questions to pros and your comments under posts stay public under “Former client”. Reports to the NovaFides team stay with the team.')}
         </div>
         <div className="mu xs">{tr('You can sign up again later with the same email: it will be a new, empty account.')}</div>
         {block ? <p className="note sm" role="status" style={{ margin: 0 }}>{tr(block)}</p> : me.email && <DeleteAccount email={me.email} />}

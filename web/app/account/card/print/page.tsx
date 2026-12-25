@@ -4,7 +4,7 @@ import PrintButton from '@/components/PrintButton';
 import { getMe } from '@/lib/auth';
 import { cardData } from '@/lib/card-data';
 import { getPro } from '@/lib/data';
-import { getT, titled } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
@@ -19,7 +19,7 @@ export default async function PrintCards() {
   const pro = await getPro(me.pro.slug);
   if (!pro) redirect('/account');
   const { data: priv } = await (await supabaseServer()).from('pro_private').select('card_phone').eq('pro_id', me.id).maybeSingle();
-  const d = await cardData(pro, priv?.card_phone ?? null, tr);
+  const d = await cardData(pro, priv?.card_phone ?? null, tr, await getLang());
   const ten = Array.from({ length: 10 });
   return (
     <div className="printwrap">

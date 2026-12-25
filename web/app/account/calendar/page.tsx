@@ -125,9 +125,9 @@ export default async function CalendarPage() {
           <code style={{ wordBreak: 'break-all', padding: 10, border: '1px solid var(--line)', borderRadius: 10 }}>{feed}</code>
           <div className="chips"><a className="btn sm" href={feed.replace(/^https?:/, 'webcal:')}>{tr('Open in Apple Calendar')}</a>
             <a className="btn ghost sm" href={`https://calendar.google.com/calendar/r?cid=${encodeURIComponent(feed.replace(/^https?:/, 'webcal:'))}`} target="_blank" rel="noreferrer">{tr('Add to Google Calendar')}</a></div>
-          <span className="mu xs">{tr('Keep this link private: anyone with it can see your job times and addresses.')}</span>
+          <span className="mu xs">{tr('Keep this link private: anyone who has it sees your visits without signing in: the time, the address, the client’s name and request, and the phone if they gave one.')}</span>
           <form action={makeFeedLink}><button className="btn ghost sm wrapbtn">{tr('Make a new link (the old one stops working)')}</button></form>
-        </> : <form action={makeFeedLink}><button className="btn">{tr('Create my calendar link')}</button></form>}
+        </> : <form action={makeFeedLink}><button className="btn wrapbtn">{tr('Create my calendar link')}</button></form>}
       </div>
 
       <details className="card formcard cal-import" open={!priv?.busy_ics_url}>

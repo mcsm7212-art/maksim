@@ -22,6 +22,7 @@ import { FRIEND_SAY } from '@/lib/friend-say';
 import { cut, howMany, moreHref } from '@/lib/more';
 import { asFriend, askedAfter, closedToMe, FRIEND_COLS, friendsFeed, myFriends, myPostCounts, proHints } from '@/lib/social';
 import { mayInvite, myInvites } from '@/lib/job-invites';
+import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
@@ -36,8 +37,8 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   const me = await getMe(); if (!me) redirect('/login?next=/friends');
   if (!me.pro) redirect('/join/pro');
   const sp = await searchParams; const sb = await supabaseServer();
-  const [{ data: row }, all] = await Promise.all([
-    sb.from('pros').select('display_name, trade, custom_trade, photo_url, accent, area, online_until, colleague_chat').eq('id', me.id).single(),
+  const [row, all] = await Promise.all([
+    sb.from('pros').select('display_name, trade, custom_trade, photo_url, accent, area, online_until, colleague_chat').eq('id', me.id).single().then((r) => read<any>(r)),
     myFriends(),
   ]);
   const friends = all.filter((f) => f.kind === 'friend'), incoming = all.filter((f) => f.kind === 'incoming');
@@ -58,9 +59,9 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   // The friends tab is open: the notes that lead here are read.
   if (tab === 'friends') await sb.rpc('mark_notes_read', { p_link: '/friends?tab=friends' });
   // Pros I need: my private list (any trade), with my note
-  const { data: hRows } = await sb.from('pro_helpers').select('helper_id, note, created_at').order('created_at');
+  const hRows = read(await sb.from('pro_helpers').select('helper_id, note, created_at').order('created_at'));
   const hIds = (hRows ?? []).map((h) => h.helper_id);
-  const { data: hPros } = hIds.length ? await sb.from('pros').select(FRIEND_COLS).in('id', hIds) : { data: [] as any[] };
+  const hPros = hIds.length ? read<any[] | null>(await sb.from('pros').select(FRIEND_COLS).in('id', hIds)) : [];
   const helpers = (hRows ?? []).flatMap((h) => { const p = (hPros ?? []).find((x: any) => x.id === h.helper_id); return p ? [{ note: h.note as string, f: asFriend(p, 'outgoing') }] : []; });
   const helperSet = new Set(hIds);
   // Pros to add: the ones asked for, or the closest who are not in my list yet; and friends in common with the ones who ask me.
@@ -79,9 +80,9 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   // Stores and tools: advice from pros of my trade, best first
   const kind = tab === 'tools' ? 'tool' : 'store';
   const verified = me.pro.status === 'verified';
-  const { data: tipRows } = tab === 'stores' || tab === 'tools'
-    ? await sb.from('pro_tips').select('id, pro_id, name, place, note, url, created_at, pros!pro_tips_pro_id_fkey(display_name, slug), pro_tip_votes(user_id)').eq('kind', kind).limit(200)
-    : { data: null as any[] | null };
+  const tipRows = tab === 'stores' || tab === 'tools'
+    ? read<any[] | null>(await sb.from('pro_tips').select('id, pro_id, name, place, note, url, created_at, pros!pro_tips_pro_id_fkey(display_name, slug), pro_tip_votes(user_id)').eq('kind', kind).limit(200))
+    : null;
   const tips = (tipRows ?? []).map((x: any) => ({ ...x, votes: (x.pro_tip_votes ?? []).length as number, voted: (x.pro_tip_votes ?? []).some((v: any) => v.user_id === me.id), by: Array.isArray(x.pros) ? x.pros[0] : x.pros }))
     .sort((a, b) => b.votes - a.votes || (a.created_at < b.created_at ? 1 : -1));
   const myTrade = label({ trade: row?.trade ?? 'plumbing', customTrade: row?.custom_trade });

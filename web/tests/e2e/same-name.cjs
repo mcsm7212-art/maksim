@@ -6,13 +6,14 @@
 const { chromium } = require('playwright');
 const { execSync } = require('child_process');
 const B = process.env.BASE || 'http://localhost:3100';
+const MAIL=process.env.MAIL||'http://127.0.0.1:54324'; // the mail of the test copy (another copy: its own port, and PGDATABASE for its database)
 const sql = (q) => execSync(`PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -tAc "${q}"`).toString().trim();
 const RUN = Date.now().toString(36).slice(-5);
 async function code(email, after) {
   for (let i = 0; i < 40; i++) {
-    const r = await (await fetch('http://127.0.0.1:54324/api/v1/search?query=to:' + encodeURIComponent(email))).json();
+    const r = await (await fetch(MAIL+'/api/v1/search?query=to:' + encodeURIComponent(email))).json();
     const l = (r.messages || []).filter((m) => new Date(m.Created).getTime() >= after - 2000);
-    if (l.length) { const m = await (await fetch('http://127.0.0.1:54324/api/v1/message/' + l[0].ID)).json(); const c = (m.Text || m.HTML).match(/\b(\d{6})\b/); if (c) return c[1]; }
+    if (l.length) { const m = await (await fetch(MAIL+'/api/v1/message/' + l[0].ID)).json(); const c = (m.Text || m.HTML).match(/\b(\d{6})\b/); if (c) return c[1]; }
     await new Promise((r) => setTimeout(r, 400));
   }
   throw new Error('no code for ' + email);

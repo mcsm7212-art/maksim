@@ -49,7 +49,8 @@ export default function ServiceAreaMap({ polygon, lat, lng, radius = 15, readOnl
       const L = (await import('leaflet')).default; Lref.current = L;
       if (!alive || !box.current || map.current) return;
       const start = pts ? center(pts) : BAY;
-      const m = L.map(box.current, { zoomSnap: 0.25, scrollWheelZoom: !readOnly, zoomControl: true, doubleClickZoom: false, zoomAnimation: !readOnly, fadeAnimation: !readOnly, markerZoomAnimation: !readOnly }).setView(start, pts ? 10 : 9);
+      const m = L.map(box.current, { zoomSnap: 0.25, scrollWheelZoom: !readOnly, zoomControl: false, doubleClickZoom: false, zoomAnimation: !readOnly, fadeAnimation: !readOnly, markerZoomAnimation: !readOnly }).setView(start, pts ? 10 : 9);
+      L.control.zoom({ zoomInTitle: t('Zoom in'), zoomOutTitle: t('Zoom out') }).addTo(m); // the library's own buttons speak English only
       L.tileLayer(TILES, { attribution: ATTR, maxZoom: 19 }).addTo(m);
       map.current = m; layer.current = L.layerGroup().addTo(m); draw();
       // No area yet: the first click drops a shape around that spot.

@@ -105,7 +105,7 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
         <button type="button" className="btn ghost sm" onClick={() => { setLast(null); try { localStorage.removeItem(LAST); } catch { /* */ } }}>{t('Use another email')}</button>
       </div>}
       {!(last && !email) && <>
-        <label className="f">{t('Email')}<input className="inp login-inp" type="email" inputMode="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus placeholder="you@example.com" /></label>
+        <label className="f">{t('Email')}<input className="inp login-inp" type="email" inputMode="email" required value={email} onChange={(e) => { setEmail(e.target.value); setMany(false); }} autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus placeholder="you@example.com" /></label>
         {msg && <div className="err" role="alert">{msg}</div>}
         <button className="btn" disabled={busy}>{busy ? t('Sending…') : t('Send code')}</button>
       </>}

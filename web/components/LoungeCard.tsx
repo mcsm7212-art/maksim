@@ -27,7 +27,7 @@ export default function LoungeCard({ p, me, tr, lang, closed, full, children }: 
       {!loungeOpen(p) && <span><span className={`badge ${p.foundAt ? 'ok' : 'n'}`}>{p.foundAt ? `✓ ${tr(p.kind === 'handoff' ? 'Already passed' : 'Already found')}` : tr('The day has passed')}</span></span>}
       <p className="user-text">{p.body}</p>
       <PhotoGrid photos={p.photos} tr={tr} {...(full ? {} : { href: page })} />
-      <div className="chips">
+      <div className="chips" style={{ alignItems: 'center' }}>
         {!full && <Link className="btn ghost sm" href={`${page}#replies`} aria-label={p.replyCount ? nForm(p.replyCount, lang, FORMS.replies) : tr('Reply…')}>💬 {p.replyCount || tr('Reply…').replace('…', '')/* the verb: «Reply» alone is the noun */}</Link>}
         {p.kind === 'idea' && (me?.pro?.status === 'verified'
           ? <ActionForm action={ideaVote} className="vote-form"><input type="hidden" name="id" value={p.id} />{p.voted && <input type="hidden" name="off" value="1" />}<button className="btn ghost sm vote" aria-pressed={p.voted}>▲ {tr('I want this too')} · <b>{p.votes}</b></button></ActionForm>

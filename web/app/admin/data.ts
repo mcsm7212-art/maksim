@@ -1,0 +1,145 @@
+import 'server-only';
+import { cache } from 'react';
+import type { T } from '@/lib/i18n-base';
+import { cut, howMany } from '@/lib/more';
+import { dayStart } from '@/lib/order-count';
+import { read } from '@/lib/read';
+import { isLive } from '@/lib/supabase/config';
+import { supabaseServer } from '@/lib/supabase/server';
+import { journalSay } from '@/lib/things';
+
+/** What can wait for the owner of the site, in the order of the page (what presses most stands first). The keys are the ids of the
+ *  places on /admin: the notes lead there. */
+export const QUEUES = {
+  problems: 'Problems on orders', reports: 'Reports from people', again: 'Writers ask to look again', 'review-reports': 'Review reports', patterns: 'Suspicious review patterns',
+  pros: 'Pros waiting', companies: 'Companies waiting', refused: 'Pros who ask for another check', licenses: 'Licenses to check', lapsed: 'Licenses that ended', links: 'Profiles on other sites to check',
+} as const;
+export type Queue = keyof typeof QUEUES;
+export const isQueue = (x: string): x is Queue => Object.hasOwn(QUEUES, x);
+export const QUEUE_KEYS = Object.keys(QUEUES) as Queue[];
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/** Which rows wait: one rule for the lists of the page and for the numbers. (Reports are counted by the record they are about, and
+ *  the licenses that ended are found by the database itself.) */
+const WAITS: Record<Exclude<Queue, 'reports' | 'lapsed'>, { table: string; by: string; rule: (q: any) => any }> = {
+  problems: { table: 'problems', by: 'created_at', rule: (q) => q.eq('status', 'open') },
+  again: { table: 'removed_things', by: 'objected_at', rule: (q) => q.not('objection', 'is', null).is('decision', null) },
+  'review-reports': { table: 'review_reports', by: 'created_at', rule: (q) => q.eq('status', 'open') },
+  patterns: { table: 'reviews', by: 'created_at', rule: (q) => q.eq('needs_review', true).eq('hidden', false) },
+  pros: { table: 'pros', by: 'created_at', rule: (q) => q.eq('status', 'pending') },
+  companies: { table: 'companies', by: 'created_at', rule: (q) => q.eq('status', 'pending') },
+  refused: { table: 'refusals', by: 'again_at', rule: (q) => q.not('pro_id', 'is', null).not('again_at', 'is', null) }, // (a company that asks is among the companies waiting)
+  licenses: { table: 'pros', by: 'created_at', rule: (q) => q.eq('status', 'verified').eq('license_status', 'pending').not('license_no', 'is', null) },
+  links: { table: 'pros', by: 'created_at', rule: (q) => q.eq('is_demo', false).is('ext_checked_at', null).neq('ext_links', '{}') },
+};
+/** The cards of a queue, the longest wait first: ten, and ten more with every "Show more" (?pros=20). */
+export async function waitRows(queue: keyof typeof WAITS, cols: string, ask?: string): Promise<{ list: any[]; more: boolean; n: number }> {
+  const w = WAITS[queue], n = howMany(ask);
+  return { ...cut((read(await w.rule((await supabaseServer()).from(w.table).select(cols)).order(w.by).order('id').limit(n + 1)) ?? []) as any[], n), n };
+}
+/** The licenses that ended by the official list (database: licenses_lapsed, 0103). */
+export const lapsedRows = cache(async (): Promise<any[]> => (read(await (await supabaseServer()).rpc('licenses_lapsed')) ?? []) as any[]);
+
+/** How much waits in every queue, for the owner of the site: the numbers of /admin, and (added up) the one beside "Admin" in a menu. */
+export const adminWaiting = cache(async (): Promise<Record<Queue, number>> => {
+  const none = Object.fromEntries(QUEUE_KEYS.map((k) => [k, 0])) as Record<Queue, number>;
+  if (!isLive()) return none;
+  const sb = await supabaseServer();
+  const [said, ended, ...rest] = await Promise.all([
+    sb.from('user_reports').select('id, what, thing_id').eq('status', 'open').limit(1000), lapsedRows(),
+    ...Object.entries(WAITS).map(async ([k, w]) => { const r = await w.rule(sb.from(w.table).select('id', { count: 'exact', head: true })); read(r); return [k, r.count ?? 0] as const; }),
+  ]);
+  return { ...none, ...Object.fromEntries(rest), lapsed: ended.length, reports: new Set(((read(said) ?? []) as any[]).map((r) => (r.what === 'chat' ? `chat:${r.id}` : `${r.what}:${r.thing_id}`))).size };
+});
+/** All of it as one number. */
+export const adminWaitingCount = async (): Promise<number> => Object.values(await adminWaiting()).reduce((a, b) => a + b, 0);
+
+/** What stopping a page does to its visits (database: stop_visits, 0103): how many are closed, how many of a technician go back to the
+ *  office of the company, and how many are under way and go on. By the id of the pro or the company. */
+export type Visits = { closes: number; back: number; on: number };
+export async function openVisits(pros: string[], cos: string[] = []): Promise<Map<string, Visits>> {
+  const m = new Map<string, Visits>([...pros, ...cos].map((id) => [id, { closes: 0, back: 0, on: 0 }])); if (!m.size) return m;
+  const or = [pros.length ? `pro_id.in.(${pros.join(',')})` : '', cos.length ? `company_id.in.(${cos.join(',')})` : ''].filter(Boolean).join(',');
+  const rows = (read(await (await supabaseServer()).from('bookings').select('pro_id, company_id, status, starts_at').not('status', 'in', '(done,cancelled)').or(or).limit(1000)) ?? []) as any[];
+  const today = dayStart();
+  for (const b of rows) for (const id of [b.pro_id, b.company_id]) {
+    const v = id && m.get(id); if (!v) continue;
+    // (a visit of a past day that nobody closed stays as it is)
+    if (b.status === 'in_progress') v.on += 1; else if (!b.starts_at || Date.parse(b.starts_at) >= Date.parse(today)) v[id === b.pro_id && b.company_id ? 'back' : 'closes'] += 1;
+  }
+  return m;
+}
+
+/** The people reports are about: their names, and the page a pro has (what "Stop this page" needs to say). */
+export type Person = { id: string; name: string; /** the page that can be stopped */ page?: { kind: 'pro' | 'company'; id: string; name: string; status: string; office: string | null; visits: Visits } };
+export async function people(ids: (string | null | undefined)[]): Promise<Map<string, Person>> {
+  const want = [...new Set(ids.filter((x): x is string => Boolean(x)))]; if (!want.length) return new Map();
+  const sb = await supabaseServer();
+  const [who, pros, visits] = await Promise.all([
+    sb.from('profiles').select('id, full_name').in('id', want), sb.from('pros').select('id, display_name, status, company:companies(name, status)').in('id', want), openVisits(want)]);
+  const pro = new Map(((read(pros) ?? []) as any[]).map((p) => [p.id as string, p]));
+  return new Map(((read(who) ?? []) as any[]).map((x) => { const p = pro.get(x.id); return [x.id as string, { id: x.id, name: p?.display_name || x.full_name || '—',
+    page: p ? { kind: 'pro' as const, id: p.id, name: p.display_name, status: p.status, office: p.company?.status === 'verified' ? p.company.name : null, visits: visits.get(p.id)! } : undefined }]; }));
+}
+
+/** The same for companies: a report about the chat or the job of an office is about the company, and a warning goes to its owner. */
+export async function offices(ids: (string | null | undefined)[]): Promise<Map<string, Person>> {
+  const want = [...new Set(ids.filter((x): x is string => Boolean(x)))]; if (!want.length) return new Map();
+  const [cos, visits] = await Promise.all([(await supabaseServer()).from('companies').select('id, name, status, owner_id').in('id', want), openVisits([], want)]);
+  return new Map(((read(cos) ?? []) as any[]).map((c) => [c.id as string, { id: c.owner_id, name: c.name, page: { kind: 'company' as const, id: c.id, name: c.name, status: c.status, office: null, visits: visits.get(c.id)! } }]));
+}
+
+/** The journal, newest first, in the reader's words. Older lines name a review or a chat report by its number: here it is said
+ *  between whom it was. */
+export type JournalLine = { id: number; at: string; action: string; target: string; note: string };
+export async function journalLines(tr: T, ask?: string): Promise<{ list: JournalLine[]; more: boolean; n: number }> {
+  const sb = await supabaseServer(); const n = howMany(ask);
+  const { list, more } = cut((read(await sb.from('admin_log').select('id, action, target, note, created_at').order('id', { ascending: false }).limit(n + 1)) ?? []) as any[], n);
+  const ids = (re: RegExp) => [...new Set(list.map((j) => re.exec(j.target)?.[1]).filter((x): x is string => Boolean(x)))];
+  const rv = ids(/^review ([0-9a-f-]{36})$/), ch = ids(/^report (\d+)$/); const pair = (a?: string | null, b?: string | null) => [a, b].filter(Boolean).join(' → ');
+  const [reviews, chats] = await Promise.all([
+    rv.length ? sb.from('reviews').select('id, author_name, pro:pros(display_name)').in('id', rv) : null,
+    ch.length ? sb.from('user_reports').select('id, reporter_id, reporter:profiles!user_reports_reporter_id_fkey(full_name), target:profiles!user_reports_target_id_fkey(full_name), chat:conversations(client_id, pro_id, company:companies(name))').in('id', ch) : null]);
+  const names = new Map<string, string>([
+    ...((reviews?.data ?? []) as any[]).map((r) => [`review ${r.id}`, pair(r.author_name, r.pro?.display_name)] as [string, string]),
+    ...((chats?.data ?? []) as any[]).map((r) => [`report ${r.id}`, pair(r.reporter?.full_name, officeOf(r) ?? r.target?.full_name)] as [string, string])]);
+  return { more, n, list: list.map((j) => {
+    const say = journalSay(j.action, j.note ?? '', tr) ?? { action: tr(j.action), note: j.note ?? '' };
+    // "Pro did not come · Anna C. · Max Solo": the first words are the site's own
+    const target = names.get(j.target) ?? (/^(review [0-9a-f-]{36}|report \d+)$/.test(j.target) ? '' : j.action === 'Problem answered' ? String(j.target).split(' · ').map((x, i) => (i ? x : tr(x))).join(' · ') : j.target);
+    return { id: j.id, at: j.created_at, action: say.action, target, note: /^\d{5,8}$/.test(say.note) ? `#${say.note}` : say.note };
+  }) };
+}
+/** A client's chat with an office has the name of the company, not of the person who owns it. */
+export const officeOf = (r: any): string | null => (r.chat?.company && !r.chat.pro_id && r.chat.client_id === r.reporter_id ? r.chat.company.name : null);
+
+/** What was just decided (?did=…&at=…): one line under the heading of its queue. The words are fixed and the names come from the
+ *  database, so an address made by somebody else can say nothing of its own. */
+const DID = {
+  approved: '{name}: approved. Clients see the page without the “not checked yet” label.', 'approved-no': '{name}: approved without a license. The number is removed: jobs under $1,000 only.', 'approved-co': '{name}: approved. Clients see the company page now.',
+  stopped: '{name}: clients do not see the page now. Your reason is sent.',
+  confirmed: '{name}: the license is confirmed. The jobs that need it are open.', 'not-found': '{name}: the number is removed. Jobs under $1,000 only, until a right number is sent.',
+  active: '{name}: the license counts as before.', ended: '{name}: jobs of $1,000 or more and jobs with a permit are closed until an active number is sent.',
+  'links-ok': '{name}: the links are confirmed.', 'links-off': '{name}: the links are removed.',
+  changed: 'The license number changed while you were checking it, so nothing was confirmed. Check the new number on the CSLB site and decide again.', 'links-changed': '{name}: the links changed while you were looking at them, so nothing was changed. Look at the new ones.',
+  hidden: 'The review is hidden. The one who wrote it and the one who reported it got a note.', kept: 'The review stays. The one who reported it got a note.', before: 'This was decided already.',
+  counted: 'The review counts in full now.', reduced: 'The review stays, and counts less in the rating.', 'hidden-own': 'The review is hidden. The one who wrote it got a note.',
+  removed: 'It is removed. The writer got a note with your reason and may ask once to look again.', stays: 'It stays on the site. The reports are closed, and the people who sent them got a note.', gone: 'The reports are closed, and the people who sent them got a note.',
+  back: 'It is back on the site. The writer got a note.', 'stays-removed': 'It stays removed. The writer got a note with your answer.',
+  chat: 'The report is closed, and your answer is sent.', answered: 'Your answer is sent.',
+} as const;
+export type Did = keyof typeof DID;
+export async function didSay(sp: Record<string, string | undefined>, tr: T): Promise<{ at: Queue; text: string; alarm: boolean } | null> {
+  const did = sp.did ?? '', at = sp.at ?? ''; if (!Object.hasOwn(DID, did) || !isQueue(at)) return null;
+  const words = DID[did as Did]; let name = '', office = false;
+  if (words.includes('{name}')) {
+    if (!/^[0-9a-f-]{36}$/.test(sp.who ?? '')) return null; const sb = await supabaseServer();
+    if (sp.kind === 'company') name = (await sb.from('companies').select('name').eq('id', sp.who!).maybeSingle()).data?.name ?? '';
+    else { const p = (await sb.from('pros').select('display_name, company:companies(status)').eq('id', sp.who!).maybeSingle()).data as any; name = p?.display_name ?? ''; office = p?.company?.status === 'verified'; }
+    if (!name) return null;
+  }
+  const num = (x?: string) => (/^\d{1,4}$/.test(x ?? '') ? Number(x) : 0); const n = num(sp.n), on = num(sp.on);
+  return { at, alarm: did === 'changed' || did === 'links-changed', text: [tr(words, { name }),
+    n > 0 ? tr(office ? 'Open visits closed or given back to the office: {n}. The clients got a note.' : 'Open visits closed: {n}. The clients got a note.', { n }) : '',
+    on > 0 ? tr('Under way right now: {n}. These visits go on.', { n: on }) : ''].filter(Boolean).join(' ') };
+}

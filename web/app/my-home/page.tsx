@@ -13,6 +13,7 @@ import { clientBill } from '@/lib/invoices';
 import { usd, usdShort } from '@/lib/money';
 import { namedPrice, ownPriceWords, priceFrom, priceKind } from '@/lib/order-price';
 import { bookAgainHref } from '@/lib/orders';
+import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { addMonths, dateLabel, dayWords, pacificDayPlus, pacificToday } from '@/lib/time';
@@ -29,21 +30,21 @@ export default async function MyHome() {
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('My home')}</h1><p className="mu">{tr('Demo mode: nothing was saved. Connect the database to accept real sign-ups.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/my-home');
   const sb = await supabaseServer();
-  const { data: jobs } = await sb.from('bookings')
+  const jobs = read(await sb.from('bookings')
     .select('id, address, ' + JOB_NAME_COLS + ', company_id, starts_at, created_at, price_estimate, price_usual, quote_id, client_confirmed_at, warranty_days, done_at, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url, accent, trade), company:companies(name, slug)')
-    .eq('client_id', me.id).eq('status', 'done').order('done_at', { ascending: false, nullsFirst: false }).limit(100);
+    .eq('client_id', me.id).eq('status', 'done').order('done_at', { ascending: false, nullsFirst: false }).limit(100));
   const ids = (jobs ?? []).map((j: any) => j.id as string);
-  const empty = { data: [] as any[] };
-  const [{ data: parts }, { data: photos }, { data: invs }] = ids.length ? await Promise.all([
+  const empty = { data: [] as any[], error: null };
+  const [parts, photos, invs] = (ids.length ? await Promise.all([
     sb.from('job_parts').select('booking_id, brand, part_no, name').in('booking_id', ids),
     sb.from('pro_photos').select('booking_id, url, kind').in('booking_id', ids),
     // every bill of each job (a job can have more than one), the client's own
     sb.from('invoices').select('id, number, total, status, booking_id, issued_at, due_days, client_paid_at').in('booking_id', ids).eq('client_id', me.id).in('status', ['sent', 'paid']).order('issued_at'),
-  ]) : [empty, empty, empty];
-  const [{ data: rems }, { data: past }] = await Promise.all([
+  ]) : [empty, empty, empty]).map((x) => read<any[] | null>(x));
+  const [rems, past] = (await Promise.all([
     sb.from('home_reminders').select('id, title, due, booking_id').eq('user_id', me.id).is('done_at', null).order('due').limit(REM_MAX + 10),
     sb.from('outside_reviews').select('id, job, job_year, rating, pro:pros(slug, display_name, accent, photo_url)').eq('client_id', me.id).order('created_at', { ascending: false }).limit(20),
-  ]);
+  ])).map((x) => read<any[] | null>(x));
   const today = pacificToday(); const inMonth = pacificDayPlus(30);
   const full = (rems ?? []).length >= REM_MAX;
   const addresses = [...new Set((jobs ?? []).map((j: any) => String(j.address ?? '').trim()).filter(Boolean))];
@@ -119,13 +120,14 @@ export default async function MyHome() {
                 {(p || (!remFor && !full) || (warRemOn && !full) || (!j.client_confirmed_at && again)) && <details className="more-acts"><summary className="btn ghost sm">{tr('More')}</summary>
                   <div className="chips">
                     {!j.client_confirmed_at && again && <Link className="btn ghost sm" href={again}>{tr('Book again')}</Link>}
-                    {p && <Link className="btn ghost sm" href={`/projects/new?pro=${p.id}`}>📸 {tr('Share a project')}</Link>}
+                    {/* (projects are for clients: a pro shows work in posts) */}
+                    {p && !me.pro && <Link className="btn ghost sm" href={`/projects/new?pro=${p.id}`}>📸 {tr('Share a project')}</Link>}
                     {p && <ShareLink url={`/${p.slug}`} title={p.display_name} />}
                   </div>
                   {warRemOn && !full && <ActionForm action={addReminder} className="chips" style={{ alignItems: 'center' }}>
                     <input type="hidden" name="booking" value={j.id} /><input type="hidden" name="due" value={warRemDay!} />
                     <input type="hidden" name="title" value={`${tr('Warranty ends {date}', { date: dayWords(until!, lang) })}: ${title}`.slice(0, 160)} />
-                    <button className="btn ghost sm">🛡 {tr('Remind me a month before the warranty ends')}</button></ActionForm>}
+                    <button className="btn ghost sm wrapbtn">🛡 {tr('Remind me a month before the warranty ends')}</button></ActionForm>}
                   {!remFor && !full && <ActionForm action={addReminder} className="chips" style={{ alignItems: 'center' }}>
                     <input type="hidden" name="booking" value={j.id} /><input type="hidden" name="title" value={`${tr('Check')}: ${title}`.slice(0, 160)} />
                     <span className="mu xs">⏰ {tr('Remind me to check this')}:</span>

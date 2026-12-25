@@ -772,7 +772,7 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
       <textarea className="inp" name="notes" {...x('notes')} maxLength={1000} placeholder={t('What may need a separate agreement (e.g. if the valve body is damaged)')} />
       <label className="f sm">{t('About how long the job takes')}
         <select className="inp" name="hrs" {...x('hrs')}>
-          <option value="">{ex.booking ? t('Not said: as it is now') : t('Not said ({length})', { length: lengthWords(2, lang) })}</option>
+          <option value="">{ex.booking ? t('Not said: as it is now') : t('Not said ({length})', { length: lengthWords(null, lang) })}</option>
           {lengthChoices(Number(ex.hrs) || null).map((h) => <option key={h} value={h}>{lengthWords(h, lang)}</option>)}
         </select>
         <span className="mu xs">{t('The calendar keeps this time. Count the road too.')}{ex.duration && !ex.hrs && <> {t('Written before: “{words}”.', { words: ex.duration })}</>}</span></label>

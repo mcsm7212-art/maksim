@@ -55,7 +55,7 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
       <div className="chips">
         <select className="inp" name="city" defaultValue={s.city ?? ''} style={{ width: 'auto' }} aria-label={tr('City')}><option value="">{tr('My city')}…</option>
           {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}</select>
-        <input className="inp" name="street" defaultValue={s.street ?? ''} maxLength={80} placeholder={tr('Street name, no house number (e.g. Elm St)')} style={{ flex: 1, minWidth: 200 }} aria-label={tr('Street')} />
+        <input className="inp" name="street" defaultValue={s.street ?? ''} maxLength={80} placeholder={tr('Street, no house number')} style={{ flex: 1, minWidth: 200 }} aria-label={tr('Street')} />
       </div>
       <fieldset className="pickpro"><legend><b className="sm">{tr('Who can find me')}</b></legend>{SCOPES.map(([v, a, b]) => (
         <label key={v} className="check sm"><input type="radio" name="scope" value={v} defaultChecked={s.scope === v} /> <span><b>{tr(a)}</b> <span className="mu">· {tr(b)}</span></span></label>))}</fieldset>
@@ -63,7 +63,7 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
       <span className="mu xs">{tr('Pick what you care about to meet neighbors with the same interests and those who picked none. Leave empty to meet everyone in your circle.')}</span>
       <div className="chips">{TRADE_KEYS.map((t) => (
         <label key={t} className="chip" style={{ cursor: 'pointer' }}><input type="checkbox" name="interest" value={t} defaultChecked={(s.interests ?? []).includes(t)} style={{ marginRight: 6 }} />{tr(TRADES[t].name)}</label>))}</div>
-      <input className="inp" name="about" defaultValue={s.about ?? ''} maxLength={200} placeholder={tr('A few words, e.g. “Remodeling our 1950s kitchen, happy to share contractor tips.”')} aria-label={tr('About me')} />
+      <input className="inp" name="about" defaultValue={s.about ?? ''} maxLength={200} placeholder={tr('A few words about you')} aria-label={tr('About me')} />
       <OpenText names="about" />
       {/* Who reads this and who may write then: said before it is turned on. */}
       <p className="mu xs" style={{ margin: 0 }}>👁 {tr(named ? 'Neighbors in your circle can write to you. They see your first name, the first letter of your last name, your city and what you fill in here; your street only if they live on it too.'

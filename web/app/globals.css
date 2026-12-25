@@ -3,6 +3,8 @@
   --bg:#0C0C0E; --bg2:#121215; --card:#16161A; --card2:#1C1C21; --line:#2A2622; --ink:#F3EDE7; --mu:#A89C91; --mu2:#998E84;
   --cu:#B57A50; --cu-l:#E2B48C; --ok:#3CCB7F; --warn:#F0A04B; --red:#E5604D; --acc:#B57A50;
   --foil:linear-gradient(100deg,#E9C3A0,#B57A50 40%,#7C4B2E 72%,#D4A27C);
+  /* under the words of a button: the darkest band still gives them 4.6:1 (the band of --foil gave 2.6:1) */
+  --foil-btn:linear-gradient(100deg,#E9C3A0,#BE8559 40%,#AA724B 70%,#DDAE8A);
   --fd:var(--f-sora,"Sora"),var(--f-inter,"Inter"),system-ui,sans-serif; --fb:var(--f-inter,"Inter"),system-ui,sans-serif; --fn:var(--f-barlow,"Barlow Condensed"),var(--f-oswald,"Oswald"),var(--f-sora,"Sora"),sans-serif;
   color-scheme:dark;
 }
@@ -39,7 +41,7 @@ button{cursor:pointer}
 h1,h2,h3{font-family:var(--fd);letter-spacing:-.02em;text-wrap:balance}
 .eyebrow{font-size:11.5px;letter-spacing:.24em;text-transform:uppercase;color:var(--cu-l)}
 .mu{color:var(--mu)} .mu2{color:var(--mu2)} .sm{font-size:13px} .xs{font-size:12px}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:12px;padding:12px 18px;font-weight:600;background:var(--foil);color:#1A110A;text-decoration:none;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:12px;padding:12px 18px;font-weight:600;background:var(--foil-btn);color:#1A110A;text-decoration:none;white-space:nowrap}
 .btn.ghost{background:var(--card2);color:var(--ink);border:1px solid var(--line)}
 .btn.sm{padding:8px 12px;font-size:13.5px;border-radius:10px}
 .btn.red{background:#E5604D;color:#fff}
@@ -656,7 +658,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
     background-image:radial-gradient(360px circle at var(--mx,50%) var(--my,50%),rgba(226,180,140,.10),transparent 45%);
     border-color:rgba(192,138,98,.6);
     box-shadow:0 12px 32px rgba(0,0,0,.35),0 0 0 1px rgba(192,138,98,.18),0 0 28px rgba(192,138,98,.12)}
-  .btn:hover{background-image:radial-gradient(120px circle at var(--mx,50%) var(--my,50%),rgba(255,255,255,.22),transparent 60%),var(--foil);box-shadow:0 4px 18px rgba(192,138,98,.28),0 0 0 1px rgba(226,180,140,.25)}
+  .btn:hover{background-image:radial-gradient(120px circle at var(--mx,50%) var(--my,50%),rgba(255,255,255,.22),transparent 60%),var(--foil-btn);box-shadow:0 4px 18px rgba(192,138,98,.28),0 0 0 1px rgba(226,180,140,.25)}
   .btn.ghost:hover{background-image:radial-gradient(120px circle at var(--mx,50%) var(--my,50%),rgba(226,180,140,.14),transparent 60%);border-color:rgba(192,138,98,.6)}
   .chip:hover,.nav a:hover,.hdr-me .ico:hover{box-shadow:0 0 14px rgba(192,138,98,.18)}
   [data-theme="light"] a.card:hover,[data-theme="light"] .card.pc:hover{background-image:radial-gradient(360px circle at var(--mx,50%) var(--my,50%),rgba(192,138,98,.10),transparent 45%);box-shadow:0 12px 30px rgba(60,40,20,.12),0 0 0 1px rgba(192,138,98,.22)}
@@ -1111,7 +1113,7 @@ details.grp:not([open]):has(.sv-row.lic input[type=checkbox]:checked){animation:
 .add-own{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;padding:8px 14px 8px 8px;border:1px solid var(--line);border-radius:10px;background:var(--card2);color:var(--ink);
   cursor:pointer;font:inherit;font-size:13.5px;font-weight:600;white-space:nowrap;transition:border-color .15s ease}
 .add-own:hover{border-color:var(--cu-l,#C08A62)}
-.add-own i{flex:none;width:22px;height:22px;border-radius:6px;display:grid;place-items:center;font-style:normal;font-size:17px;line-height:1;font-weight:600;color:#1A110A;background:var(--foil)}
+.add-own i{flex:none;width:22px;height:22px;border-radius:6px;display:grid;place-items:center;font-style:normal;font-size:17px;line-height:1;font-weight:600;color:#1A110A;background:var(--foil-btn)}
 .add-own b{font-size:inherit;font-weight:inherit}
 .cs-h{margin:6px 0 0;font-size:20px}
 .custom-svcs{display:flex;flex-direction:column;gap:10px}
@@ -2788,17 +2790,6 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 .ocard-sum .num{white-space:nowrap}
 @media (max-width:620px){.ocard-end{flex-wrap:wrap}.ocard-end>.ocard-btns{margin-left:auto}}
 /* <<< LEAD */
-/* >>> social */
-/* the pin of a post: the answer of the button stands on its own line under it */
-.pin-form{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;max-width:100%}.pin-form:has(.err){flex:1 1 100%}
-/* a comment: what a guest is told stands under the line of writing */
-.cmt-form>.cmt-in{flex:1 1 100%;margin:0}
-/* friends: the answer of a button in the row of that pro, on a line of its own */
-.fr-row .chips:has(>.fr-said){flex-wrap:wrap}.fr-row .chips>.fr-said{flex:1 1 100%}.fr-said{scroll-margin:90px 0 110px}
-.fr-note{flex-wrap:wrap}.fr-note>.err,.fr-note>.okmsg{flex:1 1 100%}
-.fr-tipform>.err,.fr-tipform>.okmsg{grid-column:1/-1}
-.fr-tip{flex-wrap:wrap}.fr-tip:has(.confirmstep)>.chips{flex:1 1 100%}
-/* <<< social */
 /* >>> join */
 /* working hours on a phone: the pill of a day keeps its three letters inside */
 @media (max-width:520px){.wh-row .wh-day{padding:7px 8px;gap:6px}}
@@ -2871,6 +2862,28 @@ form:has(>.fsteps) :is(input,textarea,select,button,summary){scroll-margin-top:9
 :root:not([data-theme="light"]) :is(.inv,.passport) .badge.p{color:#8A5000}
 }
 /* <<< MONEY */
+/* >>> admin */
+/* the page of the owner of the site: one place for every queue (the notes lead there), cards with big buttons */
+.adm-q{margin-top:28px;scroll-margin-top:84px}
+.adm-q>h2.h3{margin-top:0}
+.adm-q>.list{margin-top:12px}
+.adm .btn{min-height:44px}
+.adm .chip.hot{min-height:44px;display:inline-flex;align-items:center;gap:6px}
+.adm .formcard{padding:16px 18px;gap:12px;min-width:0}
+.adm .formcard .list{gap:12px;min-width:0}
+.adm .formcard form.list>.btn{align-self:flex-start}
+.adm-who{display:flex;gap:12px;align-items:flex-start}
+.adm-who>img{width:56px;height:56px;border-radius:12px;object-fit:cover;flex:none}
+.adm-who>div{min-width:0;overflow-wrap:anywhere}
+.adm-boxes{display:flex;flex-direction:column}
+.adm-person{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:12px}
+.adm-person>.mu{flex-basis:100%}
+.adm-none{list-style:none;margin:0;padding:4px 18px}
+.adm-none>li{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;padding:10px 0;border-top:1px solid var(--line);scroll-margin-top:90px}
+.adm-none>li:first-child{border-top:0}
+.adm-none>li:target{color:var(--ink);box-shadow:-3px 0 0 var(--cu);padding-left:10px}
+.adm .admin-log>div{overflow-wrap:anywhere}
+/* <<< admin */
 /* >>> acc */
 /* the account: the name's form is a line under the name, "Sign out on every device" a line under the other small links */
 .my-name{margin:-14px 0 6px}.acct-end .my-name{margin:-6px 0 8px}.my-name .list{max-width:420px;margin:0 0 10px}
@@ -2878,4 +2891,27 @@ form:has(>.fsteps) :is(input,textarea,select,button,summary){scroll-margin-top:9
 @media (max-width:389px){.bnav{grid-template-columns:repeat(var(--tabs,5),minmax(44px,auto))}}
 /* "Hiring" on My account: the pro's Today stands below the client's side, as a part of the page */
 .today-head:has(>h2){margin-top:30px}.today-head h2{margin:0;font-size:clamp(23px,5.4vw,30px);line-height:1.1}
+/* the lower cards of Today stand apart by the gap of their column alone: their own margins came on top of it (40-50 px) */
+.notes-box{margin-bottom:18px}
+.desk{gap:12px}.desk>.card,.desk>.desk-links{margin-block:0}
+.desk>#first-steps:empty{display:none}.desk>#first-steps>:last-child{margin-bottom:0!important}
+.notes-box:not([open]){padding:8px 16px}.desk-links{align-items:center}
+/* the calendar's second card: what stands inside a fold has no gap of its own */
+.cal-import>.grp,.cal-import>form,.cal-import>span{margin-top:12px}
+/* who I am: "Sign out" stays beside the name, a long name or an email breaks inside its own column */
+.acct-who{display:flex;justify-content:space-between;align-items:center;gap:12px}.acct-who>div{min-width:0;flex:1}.acct-who .acct-name{overflow-wrap:anywhere}.acct-who .acct-name.long{font-size:23px;line-height:1.2}.acct-who .acct-name.mail{font-size:19px;letter-spacing:0;line-height:1.3}
 /* <<< acc */
+/* >>> social */
+/* the pin of a post: the answer of the button stands on its own line under it */
+.pin-form{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;max-width:100%}.pin-form:has(.err){flex:1 1 100%}
+/* a comment: what a guest is told stands under the line of writing */
+.cmt-form>.cmt-in{flex:1 1 100%;margin:0}
+/* friends: the answer of a button in the row of that pro, on a line of its own */
+.fr-row .chips:has(>.fr-said){flex-wrap:wrap}.fr-row .chips>.fr-said{flex:1 1 100%}.fr-said{scroll-margin:90px 0 110px}
+.fr-note{flex-wrap:wrap}.fr-note>.err,.fr-note>.okmsg{flex:1 1 100%}
+.fr-tipform>.err,.fr-tipform>.okmsg{grid-column:1/-1}
+.fr-tip{flex-wrap:wrap}.fr-tip:has(.confirmstep)>.chips{flex:1 1 100%}
+/* the folded lines of the friends page: on a phone they are flex lines, which have no mark of their own: the arrow of .fold */
+@media (max-width:760px),(pointer:coarse){.fr-qr>summary::after,.fr-old>summary::after{content:"";flex:none;width:7px;height:7px;border-right:2px solid;border-bottom:2px solid;transform:translateY(-2px) rotate(45deg);opacity:.7}
+.fr-qr[open]>summary::after,.fr-old[open]>summary::after{transform:translateY(2px) rotate(225deg)}}
+/* <<< social */

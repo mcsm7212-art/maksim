@@ -12,7 +12,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ handle:
   const [first, ...rest] = pro.name.split(' ');
   const title = `${tradeLabel(pro)}${pro.license ? ` · CSLB #${pro.license}${pro.licenseFrom === 'company' ? ' (company license)' : ''}` : ''}`;
   const lines = ['BEGIN:VCARD', 'VERSION:3.0', `N:${esc(rest.join(' '))};${esc(first)};;;`, `FN:${esc(pro.name)}`, `ORG:${esc(pro.company?.name ?? pro.businessName ?? 'NovaFides Marketplace')}`,
-    `TITLE:${esc(title)}`, `URL:${url}`, `NOTE:${esc(`Book online, see work photos and reviews: ${url}`)}`];
+    `TITLE:${esc(title)}`, `URL:${url}`, `NOTE:${esc(`${pro.photos.length && pro.reviewCount ? 'Book online, see work photos and reviews' : 'Book online'}: ${url}`)}`];
   if (pro.photoUrl && pro.photoUrl.startsWith('https://')) lines.push(`PHOTO;VALUE=URI:${pro.photoUrl}`);
   if (pro.area) lines.push(`ADR;TYPE=WORK:;;;${esc(pro.area)};CA;;USA`);
   lines.push('END:VCARD');

@@ -70,10 +70,10 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
   return (
     <div ref={box} className="card step guest-step guest-wait">
       <h3><i>✉</i>{t('How to reach you')}</h3>
-      <span className="mu sm">{t('No password and no separate sign-up page: we email you a 6-digit code, you type it here and the request is sent. The answer of the pro comes to this email.')}</span>
+      <span className="mu sm">{t('No password and no separate sign-up page: we email you a 6-digit code, you type it here and the request is sent. When the pro answers, a link to the answer comes to this email.')}</span>
       <div className="row2">
         <label className="f">{t('Your name')}<input className="inp" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} value={name} onChange={(e) => setName(e.target.value)} data-guest="name" /></label>
-        <label className="f">{t('Email')}<input className="inp" type="email" required autoComplete="email" placeholder="you@example.com" value={email} readOnly={step === 'code'} onChange={(e) => setEmail(e.target.value)} data-guest="email" /></label>
+        <label className="f">{t('Email')}<input className="inp" type="email" required autoComplete="email" placeholder="you@example.com" value={email} readOnly={step === 'code'} onChange={(e) => { setEmail(e.target.value); setMany(false); }} data-guest="email" /></label>
       </div>
       <label className="agree"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} data-guest="agree" />
         <span>{t('I am 18 or older and agree to the')} <a href="/terms" target="_blank">{t('Terms of Use')}</a> {t('and the')} <a href="/privacy" target="_blank">{t('Privacy Policy')}</a>.</span></label>

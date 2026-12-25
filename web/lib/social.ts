@@ -2,9 +2,11 @@ import 'server-only';
 import { cache } from 'react';
 import { getMe } from './auth';
 import { clientArea } from './data';
+import { getT } from './i18n';
 import { LICENSE_COLS, licenseOf, ownTrade, type LicenseInfo } from './license-of';
 import { ourPhotos } from './photos';
 import { read } from './read';
+import { shownName } from './shown-name';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
 import { pacificToday } from './time';
@@ -23,7 +25,7 @@ export type Colleague = { id: string; slug: string; name: string; trade: string;
 export const mySaves = cache(async (): Promise<Map<string, 'saved' | 'hidden'>> => {
   if (!isLive()) return new Map();
   const me = await getMe(); if (!me) return new Map();
-  const { data } = await (await supabaseServer()).from('pro_saves').select('pro_id, status').eq('user_id', me.id);
+  const data = read(await (await supabaseServer()).from('pro_saves').select('pro_id, status').eq('user_id', me.id));
   return new Map((data ?? []).map((r) => [r.pro_id as string, r.status as 'saved' | 'hidden']));
 });
 
@@ -52,7 +54,7 @@ function mapPosts(rows: any[], meId: string | null): PostView[] {
 export async function postsOf(proId: string, limit = 6): Promise<PostView[]> {
   if (!isLive()) return [];
   const me = await getMe();
-  const { data } = await (await supabaseServer()).from('posts').select(POST_SELECT).eq('pro_id', proId).order('pinned', { ascending: false }).order('created_at', { ascending: false }).limit(limit);
+  const data = read<any[] | null>(await (await supabaseServer()).from('posts').select(POST_SELECT).eq('pro_id', proId).order('pinned', { ascending: false }).order('created_at', { ascending: false }).limit(limit));
   return mapPosts(data ?? [], me?.id ?? null);
 }
 
@@ -170,11 +172,12 @@ export async function friendsFeed(ids: string[], limit = 11): Promise<PostView[]
 export async function myPostCounts(uid: string): Promise<{ posts: number; friendPhotos: string[] }> {
   if (!isLive()) return { posts: 0, friendPhotos: [] };
   const sb = await supabaseServer();
-  const [{ count }, { data }] = await Promise.all([
+  const [n, own] = await Promise.all([
     sb.from('posts').select('id', { count: 'exact', head: true }).eq('pro_id', uid),
     sb.from('posts').select('photos').eq('pro_id', uid).eq('audience', 'friends').order('created_at', { ascending: false }).limit(1000),
   ]);
-  return { posts: count ?? 0, friendPhotos: (data ?? []).flatMap((r) => ourPhotos(r.photos)) };
+  read(n);
+  return { posts: n.count ?? 0, friendPhotos: (read(own) ?? []).flatMap((r) => ourPhotos(r.photos)) };
 }
 
 /** Of these pros, the ones who take nothing from me as a colleague (their "Messages from other pros" setting): `mate`, no
@@ -208,12 +211,12 @@ export type KnownPro = { id: string; slug: string; name: string; trade: string; 
 export async function knownPros(uid: string): Promise<KnownPro[]> {
   if (!isLive()) return [];
   const sb = await supabaseServer(); const COLS = 'id, slug, display_name, trade, custom_trade, is_demo, status, ' + LICENSE_COLS;
-  const [{ data: b }, { data: s }] = await Promise.all([
-    sb.from('bookings').select(`pro:pros!bookings_pro_id_fkey(${COLS})`).eq('client_id', uid).eq('status', 'done'),
-    sb.from('pro_saves').select(`pro:pros(${COLS})`).eq('user_id', uid).eq('status', 'saved'),
+  const [b, s] = await Promise.all([
+    sb.from('bookings').select(`pro:pros!bookings_pro_id_fkey(${COLS})`).eq('client_id', uid).eq('status', 'done').then((r) => read<any[] | null>(r)),
+    sb.from('pro_saves').select(`pro:pros(${COLS})`).eq('user_id', uid).eq('status', 'saved').then((r) => read<any[] | null>(r)),
   ]);
   const seen = new Map<string, KnownPro>();
-  for (const [list, hadJob] of [[b, true], [s, false]] as const) for (const { pro: p } of (list ?? []) as any[])
+  for (const [list, hadJob] of [[b, true], [s, false]] as const) for (const { pro: p } of list ?? [])
     if (p && !p.is_demo && p.status === 'verified' && !seen.has(p.id)) seen.set(p.id, { id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: ownTrade(p.custom_trade, licenseOf(p).license), hadJob });
   return [...seen.values()];
 }
@@ -236,10 +239,11 @@ export async function sendTargets(skipProId?: string): Promise<SendTarget[]> {
     for (const p of helpers) if (!seen.has(p.id) && !closed.has(p.id)) out.push({ key: `pro:${p.slug}`, name: p.display_name, group: 'helpers' });
   }
   const { data: nb } = await sb.from('conversations').select('id, client_id, peer_id').not('peer_id', 'is', null).order('last_message_at', { ascending: false }).limit(30);
+  const tr = await getT();
   await Promise.all((nb ?? []).map(async (c: any) => {
     const other = c.client_id === me.id ? c.peer_id : c.client_id;
-    const name = ((await sb.rpc('public_name', { uid: other })).data as string) || '';
-    if (name) out.push({ key: `conv:${c.id}`, name, group: 'neighbors' });
+    const name = ((await sb.rpc('neighbor_name', { uid: other })).data as string) || ''; // the name of the chat itself
+    if (name) out.push({ key: `conv:${c.id}`, name: shownName(name, tr), group: 'neighbors' });
   }));
   return out;
 }

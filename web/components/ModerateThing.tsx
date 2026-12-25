@@ -25,11 +25,11 @@ export default function ModerateThing({ what, id, reports, back, gone, tr, lang 
         <label className="f">{tr('Why it is removed (the writer will see it)')}
           <select className="inp" name="why" defaultValue={most(reports)} required><option value="" disabled>{tr('Pick a reason')}</option>{REASONS.map((r) => <option key={r} value={r}>{tr(REASON_SAY[r])}</option>)}</select></label>
         <label className="f">{tr('Your words to the writer (optional)')}<textarea className="inp" name="words" maxLength={500} style={{ minHeight: 56 }} placeholder={tr('E.g. “Please post it again without the street address.”')} /></label>
-        <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Remove from the site')}</button>
+        <button className="btn" style={{ alignSelf: 'flex-start' }}>{tr('Remove from the site')}</button>
       </ActionForm>}
-      {reports.length > 0 && <form action={keepThing} className="chips">
-        <input type="hidden" name="what" value={what} /><input type="hidden" name="id" value={id} />{back && <input type="hidden" name="back" value={back} />}
-        <button className="btn ghost sm">{tr(gone ? 'Close report' : 'It breaks no rule: leave it on the site')}</button></form>}
+      {reports.length > 0 && <ActionForm action={keepThing} className="chips">
+        <input type="hidden" name="what" value={what} /><input type="hidden" name="id" value={id} />{back && <input type="hidden" name="back" value={back} />}{gone && <input type="hidden" name="gone" value="1" />}
+        <button className="btn ghost wrapbtn">{tr(gone ? 'Close report' : 'It breaks no rule: leave it on the site')}</button></ActionForm>}
     </div>
   );
 }

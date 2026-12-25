@@ -36,11 +36,11 @@ export async function myInvites(o: { past?: number } = {}): Promise<{ open: Invi
   const sb = await supabaseServer(); const now = Date.now();
   const [a, z] = await Promise.all([
     sb.from('job_invites').select(WITH).in('status', ['asked', 'yes']).gt('starts_at', new Date(now - 12 * 36e5).toISOString()).order('starts_at').limit(200),
-    o.past ? sb.from('job_invites').select(WITH).order('created_at', { ascending: false }).limit(200) : Promise.resolve({ data: [] as any[] }),
+    o.past ? sb.from('job_invites').select(WITH).order('created_at', { ascending: false }).limit(200) : null,
   ]);
-  const open = ((a.data ?? []) as any[]).map(withName(me.id)).filter((v) => inviteOpen(v, now));
+  const open = ((read(a) ?? []) as any[]).map(withName(me.id)).filter((v) => inviteOpen(v, now));
   const ids = new Set(open.map((v) => v.id));
-  return { open, past: ((z.data ?? []) as any[]).map(withName(me.id)).filter((v) => !ids.has(v.id) && !inviteOpen(v, now)).slice(0, o.past ?? 0) };
+  return { open, past: (((z ? read(z) : null) ?? []) as any[]).map(withName(me.id)).filter((v) => !ids.has(v.id) && !inviteOpen(v, now)).slice(0, o.past ?? 0) };
 }
 export async function inviteById(id: string): Promise<JobInvite | null> {
   if (!isLive() || !/^[0-9a-f-]{36}$/.test(id)) return null;
@@ -52,7 +52,7 @@ export async function invitesWith(proId: string): Promise<InviteWith[]> { return
 /** The help asked for one of my visits, the newest first (only the pro of the visit reads it). */
 export async function invitesOfVisit(bookingId: string): Promise<InviteWith[]> {
   const me = isLive() ? await getMe() : null; if (!me?.pro) return [];
-  const { data } = await (await supabaseServer()).from('job_invites').select(WITH).eq('booking_id', bookingId).eq('from_id', me.id).order('created_at', { ascending: false }).limit(20);
+  const data = read(await (await supabaseServer()).from('job_invites').select(WITH).eq('booking_id', bookingId).eq('from_id', me.id).order('created_at', { ascending: false }).limit(20));
   return ((data ?? []) as any[]).map(withName(me.id));
 }
 /** Who comes to a visit together with its pro: the helpers who said yes (the visit's client and its pro may ask, 0097). */

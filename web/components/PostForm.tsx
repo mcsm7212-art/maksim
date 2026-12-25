@@ -28,7 +28,7 @@ export default function PostForm({ friends, waits }: { friends?: boolean; /** th
       <div className="chips only-public" role="group" aria-label={t('What is it?')}>{([['work', 'Finished work'], ['tip', 'Tip']] as const).map(([v, l], i) => (
         <label key={v} className="chip" style={{ cursor: 'pointer' }}><input type="radio" name="tag" value={v} defaultChecked={i === 0} disabled={pending} style={{ marginRight: 6 }} />{t(l)}</label>))}</div>
       {/* nothing can be changed while the post is being sent: after it is saved the form starts empty */}
-      <textarea className="inp" name="body" maxLength={1000} readOnly={pending} placeholder={t('What did you do today? E.g. “Replaced a 50-gal water heater in San Carlos, new expansion tank and shut-off.”')} style={{ minHeight: 70 }} aria-label={t('What did you do today?')} />
+      <textarea className="inp" name="body" maxLength={1000} readOnly={pending} placeholder={t('What did you do today? E.g. “Replaced a 50-gal water heater in San Carlos, new expansion tank and shut-off.”')} style={{ minHeight: 94 }} aria-label={t('What did you do today?')} />
       <OpenText say="No client names, faces, house numbers or addresses. Up to 3 posts a day." />
       <PhotoPicker name="work_url" prefix="post" max={6} label={t('Add photos')} disabled={pending} closed={friends} />
       {(waits || !friends) && <p className="mu xs" style={{ margin: 0 }}>👁 {t(waits ? 'Others will see your posts once your profile is checked.' : 'Everyone can see this post: here and on your page.')}</p>}

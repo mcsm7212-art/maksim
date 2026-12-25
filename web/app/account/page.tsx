@@ -91,10 +91,12 @@ export default async function Account({ searchParams }: { searchParams: Promise<
       </form>
     );
   })();
+  const nameLook = `acct-name${!me.name ? ' mail' : me.name.length > 20 ? ' long' : ''}`;
   const whoAmI = (h: 'h1' | 'h2') => (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-      <div><div className="eyebrow">{tr(me.role === 'client' ? 'Client' : me.role === 'pro' ? 'Pro' : me.role === 'company' ? 'Company' : 'Admin')}</div>
-        {h === 'h1' ? <h1 className="acct-name">{me.name || me.email}</h1> : <h2 className="acct-name">{me.name || me.email}</h2>}</div>
+    <div className="acct-who">
+      {/* (a manager of an office signs in with a client's account: the bar and the pages are the office's) */}
+      <div><div className="eyebrow">{tr(me.role === 'admin' ? 'Admin' : me.role === 'pro' ? 'Pro' : me.role === 'company' || me.companies.some((c) => c.role !== 'technician') ? 'Company' : 'Client')}</div>
+        {h === 'h1' ? <h1 className={nameLook}>{me.name || me.email}</h1> : <h2 className={nameLook}>{me.name || me.email}</h2>}</div>
       <SignOut label={tr('Sign out')} className="btn ghost sm" />
     </div>
   );
@@ -204,12 +206,12 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         {/* a company's technician does not turn on urgent calls with a fee of their own (the office sets the prices);
             one that is already on stays here, so it can be turned off */}
         {proRow?.urgent_ok
-          ? <div className="card bk urgent-set" style={{ marginBottom: 12 }}>
+          ? <div className="card bk urgent-set">
               <span className="di-row"><img className="di" src="/icons/desk/urgent.webp" alt="" width={44} height={30} /><span><b>{tr('Urgent calls')}: {tr('on')}</b><br />
                 <span className="mu sm">{proRow?.urgent_fee != null ? tr('Clients see you as ready for urgent calls while you are online. Urgent call-out: +${fee}.', { fee: Number(proRow.urgent_fee) }) : tr('Clients see you as ready for urgent calls while you are online.')}</span></span></span>
               <ActionForm action={setUrgent}><input type="hidden" name="take" value="0" /><button className="btn ghost sm">{tr('Turn off')}</button></ActionForm>
             </div>
-          : !teamOf && <details className="card urgent-set urgent-fold" style={{ marginBottom: 12 }}>
+          : !teamOf && <details className="card urgent-set urgent-fold">
               <summary className="di-row"><img className="di" src="/icons/desk/urgent.webp" alt="" width={44} height={30} /><span><b>{tr('Urgent calls')}: {tr('off')}</b> <span className="mu sm">· {tr('Turn on')}</span></span></summary>
               <p className="mu sm" style={{ margin: '8px 0' }}>{tr('Turn on if you can come fast: while you are online, clients find you in “Urgent help”.')}</p>
               <ActionForm action={setUrgent} className="chips"><input type="hidden" name="take" value="1" />
