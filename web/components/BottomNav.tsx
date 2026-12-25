@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { loginHref, withQuery } from './SignInLink';
-import { useT } from './I18n';
+import { FORMS, nForm } from '@/lib/i18n-base';
+import { useLang, useT } from './I18n';
 
 const I = {
   find: <><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></>,
@@ -36,7 +37,7 @@ function items(kind: Kind, act: number, msgs: number): Item[] {
   return [find, ['/my-pros', 'heart', 'Saved'], ['/messages', 'chat', 'Messages', msgs], ['/orders', 'orders', 'Orders', act], ['/account', 'me', 'Profile', undefined, HUB]];
 }
 export default function BottomNav({ kind, act, msgs = 0 }: { kind: Kind; act: number; msgs?: number }) {
-  const t = useT(); const path = usePathname(); const router = useRouter();
+  const t = useT(); const lang = useLang(); const path = usePathname(); const router = useRouter();
   const list = items(kind, act, msgs);
   // A tab may open a part of a page (/page#part): it is the current tab while that part is open (none does now: the
   // office's Team tab has its own page, /business/team).
@@ -70,7 +71,7 @@ export default function BottomNav({ kind, act, msgs = 0 }: { kind: Kind; act: nu
   // "page" on the tab of this very page, "true" on the tab of its section (a pro page under Search, an order under Orders).
   const current = (h: string, also?: string[]) => (at(h) ? 'page' as const : h.includes('#') || best < 0 || match(h, also) !== best || list.some(([o]) => at(o)) ? undefined : 'true' as const);
   // A pro's Messages number counts chats waiting for them (the client spoke last, or something new in it), not notices.
-  const badge = (label: string, n: number) => (label === 'Messages' ? (kind === 'pro' ? t('Messages: {n} chats waiting for you', { n }) : t('Messages, {n} unread', { n })) : t('{what}: {n} waiting for you', { what: t(label), n }));
+  const badge = (label: string, n: number) => (label === 'Messages' ? (kind === 'pro' ? nForm(n, lang, FORMS.chatsWait) : t('Messages, {n} unread', { n })) : t('{what}: {n} waiting for you', { what: t(label), n }));
   return (
     <nav className="bnav" aria-label={t('Sections')} ref={bar} style={{ ['--tabs' as string]: list.length }}>
       {list.map(([h, ic, label, n, also]) => (

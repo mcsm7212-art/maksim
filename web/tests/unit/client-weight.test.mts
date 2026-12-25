@@ -1,13 +1,16 @@
 // What the browser gets with a page. A client component must not pull in, by plain imports, the dictionaries of all languages
-// or the word tables of the search: together they weigh several times more than a whole page. (25 Dec 2026: one import of
-// lib/i18n-core in a client component had tripled /ask, /book and the chat.) They come by import(), when they are needed.
+// or the word tables of the search and of the license rules: together they weigh several times more than a whole page. (25 Dec
+// 2026: one import of lib/i18n-core in a client component had tripled /ask, /book and the chat.) They come by import(), when
+// they are needed.
 // Run from web/: node --experimental-strip-types --no-warnings tests/unit/client-weight.test.mts
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const HEAVY = ['lib/i18n-es.ts', 'lib/i18n-ru.ts', 'lib/i18n-dict.ts', 'lib/search.ts', 'lib/find-jobs.ts'];
+const HEAVY = ['lib/i18n-es.ts', 'lib/i18n-ru.ts', 'lib/i18n-dict.ts', 'lib/search.ts', 'lib/find-jobs.ts', 'lib/claims.ts'];
+/** The profile form checks what a pro writes about a license while they type: the one place that carries those tables. */
+const MAY: Record<string, string[]> = { 'lib/claims.ts': ['app/join/pro/ProForm.tsx'] };
 
 const find = (from: string, spec: string): string | null => {
   const base = spec.startsWith('@/') ? join(ROOT, spec.slice(2)) : spec.startsWith('.') ? resolve(dirname(from), spec) : null;
@@ -41,7 +44,7 @@ const clients = all.filter((f) => look(f).client);
 let bad = 0;
 for (const h of HEAVY) {
   const target = join(ROOT, h); if (!existsSync(target)) { bad++; console.log(`FAIL ${h} is gone: name its new place in this test`); continue; }
-  const ways = clients.map((c) => way(c, target)).filter((w) => w !== null); bad += ways.length;
+  const ways = clients.filter((c) => !MAY[h]?.includes(relative(ROOT, c))).map((c) => way(c, target)).filter((w) => w !== null); bad += ways.length;
   console.log(`${ways.length ? 'FAIL' : 'ok  '} ${h}${ways.map((w) => `\n       ${w.join(' > ')}`).join('')}`);
 }
 // The reading itself works: a component is known to reach the small dictionary helpers, and the server module does reach both languages.

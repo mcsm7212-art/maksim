@@ -11,6 +11,8 @@ import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-core';
 import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
 import { inviteById, invitePlace, mayInvite } from '@/lib/job-invites';
+import { read } from '@/lib/read';
+import { shownName } from '@/lib/shown-name';
 import { asFriend, closedToMe, FRIEND_COLS, myFriends, type Friend } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -37,11 +39,11 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
   if (!me.pro) redirect('/join/pro');
   const sb = await supabaseServer(); const checked = me.pro.status === 'verified';
   const slug = typeof sp.to === 'string' && /^[\w-]{1,80}$/.test(sp.to) ? sp.to : null;
-  const [may, all, { data: target }, { data: self }, prev] = await Promise.all([mayInvite(me.id), myFriends(),
-    slug ? sb.from('pros').select(`is_demo, ${FRIEND_COLS}`).eq('slug', slug).maybeSingle() : Promise.resolve({ data: null }),
+  const [may, all, target, { data: self }, prev] = await Promise.all([mayInvite(me.id), myFriends(),
+    slug ? sb.from('pros').select(`is_demo, ${FRIEND_COLS}`).eq('slug', slug).maybeSingle().then((r) => read<any>(r)) : null,
     sb.from('pros').select('public_phone').eq('id', me.id).maybeSingle(),
     uuid(sp.again) ? inviteById(sp.again!) : null]);
-  const to = target && !(target as any).is_demo && (target as any).id !== me.id ? asFriend(target as any, 'outgoing') : null;
+  const to = target && !target.is_demo && target.id !== me.id ? asFriend(target, 'outgoing') : null;
   const head = <><div className="eyebrow"><Link href="/friends?tab=friends">{tr('My pro friends')}</Link></div>
     <h1 className="pt" style={{ marginBottom: 6 }}>{tr('Invite a colleague to a job')}</h1></>;
   const chat = to && <form action={startChat} data-nav><input type="hidden" name="pro" value={to.slug} /><button className="btn ghost sm">💬 {tr('Message {name}', { name: to.name.split(' ')[0] })}</button></form>;
@@ -79,18 +81,18 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
   // What the form starts with: my visit, my request in the Lounge, or an earlier invite.
   const today = pacificToday(); const old = prev && prev.fromId === me.id ? prev : null; const asked = uuid(sp.job) ?? old?.bookingId ?? null;
   // My own confirmed visits (a company's visits are its office's to staff).
-  const own = () => sb.from('bookings').select('id, starts_at, address, ' + JOB_NAME_COLS + ', client:profiles!bookings_client_id_fkey(full_name)').eq('pro_id', me.id).is('company_id', null).in('status', ['confirmed', 'on_the_way', 'in_progress']);
+  const own = () => sb.from('bookings').select('id, starts_at, address, client_name, ' + JOB_NAME_COLS).eq('pro_id', me.id).is('company_id', null).in('status', ['confirmed', 'on_the_way', 'in_progress']);
   const now = pacificParts(new Date());
-  const [{ data: rows }, { data: one }, { data: post }, { data: prof }] = await Promise.all([
-    own().gt('starts_at', new Date(Date.now() - 6 * 36e5).toISOString()).order('starts_at').limit(30),
+  const [rows, one, { data: post }, { data: prof }] = await Promise.all([
+    own().gt('starts_at', new Date(Date.now() - 6 * 36e5).toISOString()).order('starts_at').limit(30).then((r) => read<any[] | null>(r)),
     // the visit this was opened from is read by itself: neither a long list nor a visit that began this morning hides it
-    asked ? own().eq('id', asked).gte('starts_at', atPacific(now.y, now.m, now.d, 0).toISOString()).maybeSingle() : Promise.resolve({ data: null }),
+    asked ? own().eq('id', asked).gte('starts_at', atPacific(now.y, now.m, now.d, 0).toISOString()).maybeSingle().then((r) => read<any>(r)) : null,
     uuid(sp.post) ? sb.from('lounge_posts').select('body, city, need_on').eq('id', sp.post!).eq('pro_id', me.id).maybeSingle() : Promise.resolve({ data: null }),
     sb.from('profiles').select('phone').eq('id', me.id).maybeSingle(),
   ]);
   const asVisit = (b: any) => ({ id: b.id as string, at: b.starts_at as string, address: String(b.address ?? ''), name: jobName(b, lang, tr('Estimate visit')),
-    client: String(b.client?.full_name ?? '').trim().split(/\s+/)[0] });
-  const visits = ((rows ?? []) as any[]).map(asVisit), visit = one ? asVisit(one) : null;
+    client: b.client_name ? shownName(String(b.client_name), tr) : '' });
+  const visits = (rows ?? []).map(asVisit), visit = one ? asVisit(one) : null;
   const place = old && !visit ? await invitePlace(old.id) : null;
   // help for a visit is for the day of the visit (0097); the time of an earlier invite is kept when it still fits; for a
   // visit that has begun, the next half hour
@@ -105,9 +107,9 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
   const phone = place?.phone || self?.public_phone || prof?.phone || '';
 
   // Whom I can ask: my friends and Pros I need, except those who take no messages from other pros.
-  const { data: helpers } = await sb.from('pro_helpers').select(`helper:pros!pro_helpers_helper_id_fkey(${FRIEND_COLS})`).eq('pro_id', me.id).limit(200);
+  const helpers = read<any[] | null>(await sb.from('pro_helpers').select(`helper:pros!pro_helpers_helper_id_fkey(${FRIEND_COLS})`).eq('pro_id', me.id).limit(200));
   const friends = all.filter((f) => f.kind === 'friend' && f.checked);
-  const need = ((helpers ?? []) as any[]).map((h) => h.helper).filter((p) => p?.status === 'verified' && !friends.some((f) => f.id === p.id)).map((p) => asFriend(p, 'outgoing'));
+  const need = (helpers ?? []).map((h) => h.helper).filter((p) => p?.status === 'verified' && !friends.some((f) => f.id === p.id)).map((p) => asFriend(p, 'outgoing'));
   const { mate: closed } = await closedToMe([...friends, ...need, ...(to ? [to] : [])].map((f) => f.id));
   const line = (f: Friend): WhoGroup['people'][number] => ({ id: f.id, name: f.name, state: licState(f), about: `${tr(tradeLabel({ trade: f.trade as Trade, customTrade: f.customTrade }))} · ${tr(licWord(f))}` });
   const groups: WhoGroup[] = [{ label: tr('Friends'), people: friends.filter((f) => !closed.has(f.id)).map(line) }, { label: tr('Pros I need'), people: need.filter((f) => !closed.has(f.id)).map(line) }];

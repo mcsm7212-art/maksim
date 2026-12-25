@@ -4,7 +4,7 @@ import { toneCheck } from '@/lib/tone';
 import { DEAL_WHY, reviewDeal } from '@/lib/text-rules';
 import { reportReview, replyToReview } from './actions';
 import { useLang, useT } from '@/components/I18n';
-import { TZ } from '@/lib/time';
+import { momentClock } from '@/lib/time';
 import { sendKeeping } from '@/lib/keep-form';
 import { careful } from '@/lib/careful';
 
@@ -20,7 +20,7 @@ export function ReplyForm({ review, waitUntil }: { review: string; waitUntil: st
   const deal = reviewDeal(text);
   const hint = deal ? DEAL_WHY[deal] : text.length > 15 ? toneCheck(text) : null;
   if (state?.ok) return <div className="okmsg">{tt(state.ok)}</div>;
-  if (waitUntil && new Date(waitUntil) > new Date()) return <div className="note">{tt('Low rating. You can reply after {time}. A calm reply an hour later reads much better to future clients.', { time: new Date(waitUntil).toLocaleTimeString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }) })}</div>;
+  if (waitUntil && new Date(waitUntil) > new Date()) return <div className="note">{tt('Low rating. You can reply after {time}. A calm reply an hour later reads much better to future clients.', { time: momentClock(waitUntil, lang) })}</div>;
   return (
     <form action={action} onSubmit={(e) => sendKeeping(e, action)} className="list" style={{ gap: 8 }}>
       <input type="hidden" name="review" value={review} />

@@ -45,7 +45,7 @@ export default async function Clients() {
                 : jobOf.has(r.client_id) && <ActionForm action={openJobChat}><input type="hidden" name="id" value={jobOf.get(r.client_id)} /><button className="btn ghost sm">💬 {tr('Message')}</button></ActionForm>}
             </div>
             <ActionForm action={saveClientNote} className="chips" okText keep><input type="hidden" name="client" value={r.client_id} />
-              <KeptInput draft={`client_${me.id}_${r.client_id}`} className="inp" name="note" defaultValue={r.note} maxLength={500} placeholder={tr('My note: gate code, pets, what was installed…')} aria-label={tr('My note')} style={{ flex: '1 1 260px' }} />
+              <KeptInput draft={`client_${me.id}_${r.client_id}`} className="inp" name="note" defaultValue={r.note} maxLength={500} placeholder={tr('My note: gate code, pets…')} aria-label={tr('My note')} style={{ flex: '1 1 260px' }} />
               <button className="btn ghost sm">{tr('Save')}</button></ActionForm>
           </div>))}
         {!rows.length && <div className="card empty">{tr('No clients yet. A client appears here when you confirm their first visit.')}</div>}

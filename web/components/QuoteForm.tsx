@@ -726,14 +726,14 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
     <ActionForm action={send} className="card formcard quoteform" okText onOk={sent}>
       <input type="hidden" name="conv" value={conv} />
       <b>🧾 {t('Quote')}</b>
-      <input className="inp" name="title" required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('What job? e.g. “Replace shower cartridge”')} aria-label={t('Job')} />
+      <label className="f sm">{t('Job')} <input className="inp" name="title" required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('E.g. faucet repair')} /></label>
       <div className="chips">
         <select className="inp" name="service" value={ex.service} style={{ width: 'auto', maxWidth: '100%' }} aria-label={t('Service')} onChange={(e) => { setEx({ ...ex, service: e.target.value }); fromPrice(e.target.value); }}><option value="">{t('Service (optional)')}</option>{services.map((s) => <option key={s.id} value={s.id}>{s.label}{s.price != null ? ` · ${usdShort(s.price)}` : ''}</option>)}</select>
         {(jobs.length > 0 || lostJob) && <select className="inp" name="booking" value={ex.booking} onChange={(e) => pickJob(e.target.value)} style={{ width: 'auto', maxWidth: '100%' }} aria-label={t('For an existing job')} aria-invalid={lostJob || undefined}><option value="">{t('New job')}</option>{jobs.map((j) => <option key={j.id} value={j.id}>{t(j.agreed ? 'Change for' : 'Price for')}: {j.label}</option>)}{lostJob && <option value={ex.booking} disabled>{t('A job no longer open for you')}</option>}</select>}
       </div>
       {lostJob && <div className="err" role="alert">{t('The job you chose this change for is no longer open for you: it was finished, cancelled or given to another technician. Choose again: a change for another job, or a new job.')}</div>}
       {came && <div className="note sm" role="status" style={{ margin: 0 }}>{t('You came from the order “{job}”, but this quote is not for it.', { job: came.label })} <button type="button" className="linkbtn" onClick={() => begin(came)}>{t('Start a new one for that order')}</button> <span className="mu xs">{t('What is written here will be cleared.')}</span></div>}
-      {due && <span className="xs swapq">{t('No agreed price yet: {job}.', { job: due.label })} <button type="button" className="linkbtn xs" onClick={() => pickJob(due.id)}>{t('This quote is for that job')}</button></span>}
+      {due && <span className="xs swapq">{t('No agreed price yet: {job}.', { job: due.label.replace(/\.$/, '') })} <button type="button" className="linkbtn xs" onClick={() => pickJob(due.id)}>{t('This quote is for that job')}</button></span>}
       {choose && <label className="f sm">{t(lostQuote ? 'The quote you chose to replace is no longer open: the client may have just answered it. Choose again: is this one…' : openQuotes.length === 1 ? 'You have an open quote in this chat. Is this one…' : 'You have open quotes in this chat. Is this one…')}
         <select className="inp" name="replace" required value={ex.replace} onChange={(e) => pickReplace(e.target.value)}>
           <option value="" disabled>{t('Choose')}</option>
@@ -772,7 +772,7 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
       <textarea className="inp" name="notes" {...x('notes')} maxLength={1000} placeholder={t('What may need a separate agreement (e.g. if the valve body is damaged)')} />
       <label className="f sm">{t('About how long the job takes')}
         <select className="inp" name="hrs" {...x('hrs')}>
-          <option value="">{t(ex.booking ? 'Not said: the visit keeps its length' : 'Not said: the calendar keeps 2 hours')}</option>
+          <option value="">{ex.booking ? t('Not said: as it is now') : t('Not said ({length})', { length: lengthWords(2, lang) })}</option>
           {lengthChoices(Number(ex.hrs) || null).map((h) => <option key={h} value={h}>{lengthWords(h, lang)}</option>)}
         </select>
         <span className="mu xs">{t('The calendar keeps this time. Count the road too.')}{ex.duration && !ex.hrs && <> {t('Written before: “{words}”.', { words: ex.duration })}</>}</span></label>

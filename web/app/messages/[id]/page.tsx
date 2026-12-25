@@ -133,11 +133,11 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     : cc.client_gone && !iAmClient ? say(tr('This client closed the account, so nobody reads this chat any more. The messages stay here for you.'))
     : colleagueChat && otherId && (await sb.rpc('pro_chat_allowed', { sender: me.id, target: otherId })).data === false ? say(tr('This pro does not take messages from other pros right now.'))
     : otherId ? null : say(tr('You are not in this chat, so you cannot write here.'));
-  const quotes = quoteViews(qs ?? [], id); const spx = await searchParams; const qErr = knownSay(spx.q);
+  const quotes = quoteViews(qs ?? [], id, [], msgs ?? []); const spx = await searchParams; const qErr = knownSay(spx.q);
   let quoteForm = null; let snippets: string[] = []; let prices: Record<string, number> = {}; let licensed = false;
   if (iAmPro && !shut) {
     const { data: pr } = await sb.from('pros').select('trade').eq('id', me.id).single();
-    const { data: open } = await sb.from('bookings').select('id, service_id, starts_at, status, quote_id, price_estimate, price_usual').eq('pro_id', me.id).eq('client_id', cc.client_id).not('status', 'in', '(done,cancelled)').order('starts_at');
+    const { data: open } = await sb.from('bookings').select(`id, starts_at, status, hours, quote_id, price_estimate, price_usual, ref_photo_id, ${JOB_NAME_COLS}`).eq('pro_id', me.id).eq('client_id', cc.client_id).not('status', 'in', '(done,cancelled)').order('starts_at');
     // The license the database checks for a quote (0078): a new job, the pro's own or current company's license for this
     // trade; a change quote, the license that covers that job (a job of a team the pro left keeps that team's license).
     const [{ data: works }, jobLic] = await Promise.all([
@@ -151,8 +151,8 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     // the key of the send that made each of my quotes: the form knows the quote of its own send by it (Codex Part 6 review 33)
     const keyOf = new Map(((qs ?? []) as any[]).filter((q) => q.pro_id === me.id && q.submit_key).map((q) => [q.id as string, q.submit_key as string]));
     quoteForm = <QuoteForm conv={id} me={me.id} recent={quotes.map((q) => ({ id: q.id, title: q.title, at: q.at, key: keyOf.get(q.id) ?? null }))} licensed={licensed} job={typeof spx.job === 'string' ? spx.job : undefined}
-      openQuotes={quotes.filter((q) => q.status === 'sent' && !q.bookingId).map((q) => ({ id: q.id, title: q.title, total: q.total, version: q.version, lines: q.lines, includes: q.includes, notes: q.notes, service: q.service ?? null, permit: q.permit ?? null, duration: q.duration ?? null, validUntil: q.validUntil ?? null }))} services={SERVICES.filter((s) => s.trade === pr?.trade).map((s) => ({ id: s.id, label: svcName(s, lang), name: s.name, price: prices[s.id] ?? null }))}
-      jobs={(open ?? []).map((b: any) => ({ id: b.id, licensed: licOf[b.id] ?? false, agreed: Boolean(b.quote_id), svc: b.service_id, price: namedPrice(b), label: `${svcName(SERVICES.find((s) => s.id === b.service_id), lang) || tr('Job')}${b.starts_at ? ' · ' + new Date(b.starts_at).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric' }) : ''}` }))} />;
+      openQuotes={quotes.filter((q) => q.status === 'sent' && !q.bookingId).map((q) => ({ id: q.id, title: q.title, total: q.total, version: q.version, lines: q.lines, includes: q.includes, notes: q.notes, service: q.service ?? null, permit: q.permit ?? null, hours: q.hours ?? null, duration: q.duration ?? null, validUntil: q.validUntil ?? null }))} services={SERVICES.filter((s) => s.trade === pr?.trade).map((s) => ({ id: s.id, label: svcName(s, lang), name: s.name, price: prices[s.id] ?? null }))}
+      jobs={(open ?? []).map((b: any) => ({ id: b.id, licensed: licOf[b.id] ?? false, agreed: Boolean(b.quote_id), svc: b.service_id, price: namedPrice(b), name: jobName(b, 'en', ''), hours: b.hours, now: quotes.filter((q) => q.bookingId === b.id && (q.status === 'sent' || q.status === 'accepted')).pop() ?? null, label: `${jobName(b, lang, tr('Job'))}${b.starts_at ? ' · ' + new Date(b.starts_at).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric' }) : ''}` }))} />;
   }
   // "Pass the job": the latest suggestion in this chat, and the pro's own colleagues to pick from
   const isClientChat = Boolean(cc.pro_id && !cc.peer_id && !cc.company_id && !colleagueChat);

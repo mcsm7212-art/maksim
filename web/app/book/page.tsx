@@ -112,9 +112,16 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       // a job from before the addresses were kept apart (0074) still has its address on the job itself
       ?? ((await sb.from('bookings').select('address').eq('id', fromId).eq('client_id', meNow.id).maybeSingle()).data as { address?: string } | null)?.address ?? '';
   }
-  // The phone the client gave with their last visit comes back the same way (only from their own orders).
-  const lastPhone = meNow && mode !== 'estimate' ? String(((await (await supabaseServer()).from('booking_address').select('phone, booking:bookings!inner(client_id)').eq('booking.client_id', meNow.id)
-    .not('phone', 'is', null).neq('phone', '').order('updated_at', { ascending: false }).limit(1).maybeSingle()).data as { phone?: string } | null)?.phone ?? '') : '';
+  // The phone the client gave with their last visit comes back the same way (only from their own orders), else the one of
+  // their account: that one the pro reads after the yes also when this field is left empty.
+  const [lastPhone, accPhone] = meNow && mode !== 'estimate' ? await (async (sb) => {
+    const [{ data: v }, { data: p }] = await Promise.all([
+      sb.from('booking_address').select('phone, booking:bookings!inner(client_id)').eq('booking.client_id', meNow.id).not('phone', 'is', null).neq('phone', '').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
+      sb.from('profiles').select('phone').eq('id', meNow.id).maybeSingle(),
+    ]);
+    const own = String((p as { phone?: string | null } | null)?.phone ?? '').trim();
+    return [String((v as { phone?: string } | null)?.phone ?? '') || own, own];
+  })(await supabaseServer()) : ['', ''];
   // Sign-in asks only for the email: a signed-in client without a name gives it with the first request.
   const askName = Boolean(meNow && !meNow.pro && !meNow.name.trim());
   const accent = pro?.accent ?? company!.accent;
@@ -232,7 +239,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
           urgent: pro?.urgent && pro.urgentFee ? { fee: `+${usd(pro.urgentFee)}`, slots: days[0]?.slots.map((x) => x.iso) ?? [] } : undefined,
           services: Object.fromEntries(options.map((o) => [o.id, { name: o.name, price: o.price, per: o.per }])),
           slots: Object.fromEntries(slots.map((x) => [x, slotLabel(x, tr).join(' · ')])) }}
-        guest={guest} askName={askName} lastPhone={lastPhone} live={isLive()} ctaOther={tr('Send to {name}', { name: first })}
+        guest={guest} askName={askName} lastPhone={lastPhone} keepsPhone={Boolean(accPhone)} live={isLive()} ctaOther={tr('Send to {name}', { name: first })}
         when={whenStep} where={whereStep} whereOther={cityStep(2)}>
         <div key="what" className="card step">
           <h2><i>1</i>{tr('What needs doing')}</h2>

@@ -1,4 +1,4 @@
-import { CLAIM_ERROR, HANDLE_CLAIM_ERROR, LANG_CLAIM_ERROR, LETTERS_ERROR, NAME_CLAIM_ERROR, TEXT_CLAIM_ERROR, TEXT_LETTERS_ERROR, TRADE_CLAIM_ERROR } from './claims';
+import { CLAIM_ERROR, HANDLE_CLAIM_ERROR, LANG_CLAIM_ERROR, LETTERS_ERROR, NAME_CLAIM_ERROR, TEXT_CLAIM_ERROR, TEXT_LETTERS_ERROR, TRADE_CLAIM_ERROR } from './claim-errors';
 
 // Same rule as public.bad_text() in the database (migrations 0033, 0094 and 0103): rude words in English, Spanish and
 // Russian, also with tricks like sh1t or f*ck. Used to warn in the form; the database refuses them anyway.

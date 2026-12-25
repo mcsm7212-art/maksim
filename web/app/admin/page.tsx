@@ -16,7 +16,7 @@ import { TRADES, type Trade } from '@/lib/catalog';
 import { journalSay } from '@/lib/things';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { dateLabel, TZ } from '@/lib/time';
+import { dateLabel, sentAt } from '@/lib/time';
 import { approveCompany, approvePro, countFlagged, hideFlagged, hideReview, keepFlagged, keepReview, rejectCompany, rejectPro, licenseFound, licenseNotFound, extOk, extRemove } from './actions';
 
 export const generateMetadata = titled('Admin');
@@ -207,16 +207,16 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <div className="list">
         {(problems ?? []).map((p: any) => (
           <ActionForm key={p.id} action={resolveProblem} className="card formcard"><input type="hidden" name="id" value={p.id} />
-            <span><b>{tr(PROBLEM_KINDS[p.kind as keyof typeof PROBLEM_KINDS] ?? p.kind)}</b> · <Link href={`/orders/${p.booking_id}`}>{tr('Open order')}</Link> <span className="mu xs">· {new Date(p.created_at).toLocaleString('en-US', { timeZone: TZ })}</span></span>
+            <span><b>{tr(PROBLEM_KINDS[p.kind as keyof typeof PROBLEM_KINDS] ?? p.kind)}</b> · <Link href={`/orders/${p.booking_id}`}>{tr('Open order')}</Link> <span className="mu xs">· {sentAt(p.created_at, lang)}</span></span>
             <span className="sm" style={{ whiteSpace: 'pre-wrap' }}>{p.body}</span>
             {/* the other side's answer (48 hours by /rules): the team reads both before it answers */}
-            {p.kind !== 'behavior' && (p.answer ? <div className="reply"><b className="xs acc-t" style={{ display: 'block' }}>{tr('Answer of the other side')}{p.answered_at ? ` · ${new Date(p.answered_at).toLocaleString('en-US', { timeZone: TZ })}` : ''}</b><span className="sm" style={{ whiteSpace: 'pre-wrap' }}>{p.answer}</span></div>
-              : <span className="mu xs">⏳ {Date.now() - new Date(p.created_at).getTime() < ANSWER_HOURS * 36e5 ? tr('The other side has not answered yet: it has until {time}.', { time: new Date(new Date(p.created_at).getTime() + ANSWER_HOURS * 36e5).toLocaleString('en-US', { timeZone: TZ }) }) : tr('The other side has not answered in 48 hours.')}</span>)}
+            {p.kind !== 'behavior' && (p.answer ? <div className="reply"><b className="xs acc-t" style={{ display: 'block' }}>{tr('Answer of the other side')}{p.answered_at ? ` · ${sentAt(p.answered_at, lang)}` : ''}</b><span className="sm" style={{ whiteSpace: 'pre-wrap' }}>{p.answer}</span></div>
+              : <span className="mu xs">⏳ {Date.now() - new Date(p.created_at).getTime() < ANSWER_HOURS * 36e5 ? tr('The other side has not answered yet: it has until {time}.', { time: sentAt(new Date(new Date(p.created_at).getTime() + ANSWER_HOURS * 36e5).toISOString(), lang) }) : tr('The other side has not answered in 48 hours.')}</span>)}
             {p.kind === 'behavior' && <span className="mu xs">🔒 {tr('About behavior: only the person who wrote it and the team see this report. Your answer goes to them only.')}</span>}
             {problemChats.get(p.id) === null && <span className="err xs">{tr('The job’s chat could not be loaded. Reload the page.')}</span>}
             {(problemChats.get(p.id) ?? []).length > 0 && <details className="admin-chat"><summary className="sm">💬 {tr('The job’s chat')} ({(problemChats.get(p.id) ?? []).length})</summary>
               <ol className="admin-chat-list">{(problemChats.get(p.id) ?? []).map((m: any, k: number) => <li key={k} className={`xs who-${m.who}`}>
-                <span className="mu">{new Date(m.at).toLocaleString('en-US', { timeZone: TZ })} · {tr(m.who === 'client' ? 'Client' : m.who === 'auto' ? 'Automatic' : 'Pro')}:</span> <span style={{ whiteSpace: 'pre-wrap' }}>{m.body}</span>
+                <span className="mu">{sentAt(m.at, lang)} · {tr(m.who === 'client' ? 'Client' : m.who === 'auto' ? 'Automatic' : 'Pro')}:</span> <span style={{ whiteSpace: 'pre-wrap' }}>{m.body}</span>
                 {/* a private chat photo opens through the site's own address, which lets admins in (chat_photo_visible) */}
                 {m.photo_url && (String(m.photo_url).startsWith('/chat-photo/') || /^https?:\/\//.test(String(m.photo_url))) && <> <a href={m.photo_url} target="_blank" rel="noopener noreferrer">📷 {tr('Photo')}</a></>}</li>)}</ol></details>}
             <textarea className="inp" name="resolution" required minLength={5} maxLength={1000} placeholder={tr(p.kind === 'behavior' ? 'Answer to the person who wrote it (they will see it on the order)' : 'Answer to both sides (they will see it on the order)')} style={{ minHeight: 60 }} />
@@ -228,7 +228,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <h2 className="h3" style={{ marginTop: 28 }}>{tr('Journal')} ({(journal ?? []).length})</h2>
       <p className="mu xs">{tr('The last 50 decisions made on this page. Entries cannot be edited or erased.')}</p>
       <div className="list admin-log" style={{ gap: 4 }}>
-        {(journal ?? []).map((j: any) => { const say = journalSay(j.action, j.note ?? '', tr) ?? { action: tr(j.action), note: j.note }; return <div key={j.id} className="sm"><span className="mu xs">{new Date(j.created_at).toLocaleString({ en: 'en-US', es: 'es-US', ru: 'ru-RU' }[lang], { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span> · <b>{say.action}</b> · {j.target}{say.note ? <span className="mu"> — {say.note}</span> : null}</div>; })}
+        {(journal ?? []).map((j: any) => { const say = journalSay(j.action, j.note ?? '', tr) ?? { action: tr(j.action), note: j.note }; return <div key={j.id} className="sm"><span className="mu xs">{sentAt(j.created_at, lang)}</span> · <b>{say.action}</b> · {j.target}{say.note ? <span className="mu"> — {say.note}</span> : null}</div>; })}
         {!(journal ?? []).length && <div className="mu sm">{tr('Nothing yet.')}</div>}
       </div>
     </div></section>

@@ -81,7 +81,7 @@ export default async function CompanyInvoices() {
         <div className="money-fig"><span className="money-k">{tr('Paid in the last 30 days')}</span><b className="num">{amt(sum(paid30))}</b><span className="mu sm">{paid30.length ? nForm(paid30.length, lang, FORMS.invoices) : tr('none')}</span></div>
       </div>
       <h2 className="inv-h">{tr('Waiting for payment')} <span className="mu sm">({owed.length})</span></h2>
-      {unpaid.length ? <InvList xs={unpaid} tr={tr} lang={lang} today={today} hide={hide} /> : <p className="mu sm">{tr('No unpaid invoices.')}</p>}
+      {unpaid.length ? <InvList xs={unpaid} tr={tr} lang={lang} today={today} hide={hide} /> : <p className="mu sm">{tr(all.length ? 'No unpaid invoices.' : 'No invoices yet. When the work has started, open the job and press “Create invoice”.')}</p>}
       {of(unpaid.length, nSent != null ? owed.length : null)}
       {drafts.length > 0 && <><h2 className="inv-h">{tr('Drafts, not sent')} <span className="mu sm">({nDraft ?? drafts.length})</span></h2>
         <InvList xs={drafts} tr={tr} lang={lang} today={today} hide={hide} />{of(drafts.length, nDraft)}</>}

@@ -1,11 +1,16 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import ActionForm from '@/components/ActionForm';
 import { getMe } from '@/lib/auth';
 import { getLang, getT, titled } from '@/lib/i18n';
+import { read } from '@/lib/read';
+import { shownName } from '@/lib/shown-name';
 import { clockText, pacificToday, shortDay } from '@/lib/time';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { setEmail, setNotes, setQuiet, unblock } from './actions';
+import { setEmailNotify } from '../actions';
+import { setNotes, setQuiet, unblock } from './actions';
+import { emailSays } from './words';
 
 export const generateMetadata = titled('Who can contact me', { robots: { index: false } });
 export const dynamic = 'force-dynamic';
@@ -25,45 +30,57 @@ const KINDS: { k: string; who?: 'pro' | 'client'; t: string; s: string; /** what
 
 /** One place for "who can reach me and how": emails and quiet hours, blocked people, and for pros the links to calls, terms and colleague chat. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export default async function Contact({ searchParams }: { searchParams: Promise<{ notes?: string }> }) {
+export default async function Contact() {
   const tr = await getT(); const lang = await getLang();
   const H = (h: number) => clockText(h, 0, lang); // 24-hour in Russian
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Who can contact me')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/account/contact');
-  const said = (await searchParams).notes;
   const sb = await supabaseServer();
-  const [{ data: p }, { data: blocks }, { data: pro }] = await Promise.all([
-    sb.from('profiles').select('email_notify, quiet_from, quiet_to, notes_off').eq('id', me.id).maybeSingle(),
-    sb.from('user_blocks').select('blocked_id, created_at').order('created_at', { ascending: false }),
-    me.pro ? sb.from('pros').select('accepting, paused_until, public_phone, call_from, colleague_chat, auto_reply, min_job').eq('id', me.id).maybeSingle() : Promise.resolve({ data: null as any }),
+  const [p, blocks, pro, given, hood] = await Promise.all([
+    sb.from('profiles').select('email_notify, quiet_from, quiet_to, notes_off').eq('id', me.id).maybeSingle().then((r) => read<any>(r)),
+    sb.from('user_blocks').select('blocked_id, created_at').order('created_at', { ascending: false }).then((r) => read<any[] | null>(r)),
+    me.pro ? sb.from('pros').select('accepting, paused_until, public_phone, call_from, colleague_chat, auto_reply, min_job').eq('id', me.id).maybeSingle().then((r) => read<any>(r)) : null,
+    // the number that only the pro's own clients see
+    me.pro ? sb.from('pro_client_phone').select('phone').eq('pro_id', me.id).maybeSingle().then((r) => read<any>(r)) : null,
+    sb.from('neighbor_settings').select('open').eq('user_id', me.id).maybeSingle().then((r) => read<any>(r)),
   ]);
   const names = new Map<string, string>();
-  for (const b of blocks ?? []) names.set(b.blocked_id, (((await sb.rpc('public_name', { uid: b.blocked_id })).data as string) || tr('Person')));
+  for (const b of blocks ?? []) names.set(b.blocked_id, shownName((await sb.rpc('public_name', { uid: b.blocked_id })).data as string | null, tr));
   const emailOn = p?.email_notify ?? true; const quiet = p?.quiet_from != null && p?.quiet_to != null;
-  const Row = ({ title, value, href }: { title: string; value: string; href: string }) => (
-    <Link className="card bk" href={href} style={{ textDecoration: 'none', color: 'var(--ink)' }}><span><b>{title}</b><br /><span className="mu sm">{value}</span></span><span className="btn ghost sm">{tr('Change')}</span></Link>);
+  const office = me.companies.filter((c) => c.role !== 'technician');
+  const Row = ({ title, value, href, go = tr('Change') }: { title: string; value: string; href: string; go?: string }) => (
+    <Link className="card bk" href={href} style={{ textDecoration: 'none', color: 'var(--ink)' }}><span><b>{title}</b><br /><span className="mu sm">{value}</span></span><span className="btn ghost sm">{go}</span></Link>);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 720 }}>
       <div className="eyebrow"><Link href="/account">{tr('My account')}</Link></div>
       <h1 className="pt">{tr('Who can contact me')}</h1>
-      <p className="mu">{tr(me.pro ? 'Clients always write first: you never get messages from people you did not serve, unless they chose you. Here you decide the rest.' : 'Only pros you contacted yourself can write to you. Nobody else gets your email or phone.')}</p>
+      {office.map((c) => <p key={c.id} className="mu">{tr('Clients and technicians write to the office of {company}. The owner and the managers read these chats and answer them in Messages.', { company: c.name })}</p>)}
+      <p className="mu">{tr(me.pro ? 'Clients write to you from your page and about the visits they asked you for. Who else can write to you, you choose here.'
+        : hood?.open ? 'Pros and companies you contacted yourself can write to you. Neighbors in your circle can too, because you turned Neighbors on.' : 'Only pros and companies you contacted yourself can write to you.')}</p>
+      {/* the same rule for everybody who hires (database: shares_booking) */}
+      {!me.pro && <p className="mu">{tr('Your email is not shown to anyone on the site. A pro or a company sees your full name and phone only after they confirm your visit, or if you write them yourself.')}</p>}
 
-      {me.pro && <div className="list" style={{ marginBottom: 18 }}>
-        {/* a pause with an end date is over on that day (the database counts it so too) */}
-        <Row title={tr('New jobs')} value={pro?.accepting === false && !(pro?.paused_until && pro.paused_until <= pacificToday())
+      <div className="list" style={{ marginBottom: 18 }}>
+        {me.pro && <>
+        {/* a page that was not approved is closed; a pause with an end date is over on that day (the database counts it so too) */}
+        {me.pro.status === 'suspended' ? <Row title={tr('New jobs')} value={tr('Clients do not see your page now')} href="/account#check" go={tr('Why, and what to do')} />
+        : <Row title={tr('New jobs')} value={pro?.accepting === false && !(pro?.paused_until && pro.paused_until <= pacificToday())
           ? `${tr('Paused: clients can write, but cannot book')}${pro?.paused_until ? ` · ${tr('back on {date}', { date: shortDay(pro.paused_until, lang) })}` : ''}`
-          : tr('Open: clients can book and write')} href="/account/work" />
-        <Row title={tr('Phone and calls')} value={tr(pro?.public_phone ? 'Everyone sees the Call button' : pro?.call_from === 'clients' ? 'Only my clients see my number' : 'No phone: clients write or ask for a call back')} href="/account/work#calls" />
+          : tr('Open: clients can book and write')} href="/account/work" />}
+        <Row title={tr('Phone and calls')} value={tr(pro?.public_phone ? 'Everyone sees the Call button' : given?.phone && pro?.call_from === 'clients' ? 'Only my clients see my number' : 'No phone: clients write or ask for a call back')} href="/account/work#calls" go={pro?.public_phone || given?.phone ? undefined : tr('Add a number')} />
         <Row title={tr('My terms for clients')} value={[pro?.auto_reply ? tr('Auto-reply is on') : tr('No auto-reply'), pro?.min_job ? tr('Takes jobs from {sum}', { sum: `$${pro.min_job}` }) : tr('No smallest job')].join(' · ')} href="/account/work#terms" />
         <Row title={tr('Messages from other pros')} value={tr(pro?.colleague_chat === 'off' ? 'Nobody: messages from other pros are off' : pro?.colleague_chat === 'contacts' ? 'Only my friends and pros I asked to be friends' : 'Any verified pro can message me')} href="/friends?tab=friends" />
-      </div>}
+        </>}
+        <Row title={tr('Neighbors')} value={tr(hood?.open ? 'On: neighbors in your circle can write to you' : 'Off: neighbors cannot write to you')} href={hood?.open ? '/neighbors?set=1#set' : '/neighbors'} />
+      </div>
 
       <h2 className="h3">{tr('Email notifications')}</h2>
-      <form action={setEmail} className="card bk" style={{ marginBottom: 10 }}>
-        <span><b>✉ {emailOn ? tr('on') : tr('off')}</b><br /><span className="mu sm">{tr('New messages, requests, quotes and order steps come to your email, in the language you chose on the site. Likes and comments stay on the site.')}</span></span>
+      <ActionForm action={setEmailNotify} className="card bk" style={{ marginBottom: 10 }}>
+        <span><b>✉ {emailOn ? tr('on') : tr('off')}</b><br /><span className="mu sm">{tr(emailSays(emailOn))}</span></span>
         <input type="hidden" name="on" value={emailOn ? '0' : '1'} /><button className={`btn sm${emailOn ? ' ghost' : ''}`}>{tr(emailOn ? 'Turn off' : 'Turn on')}</button>
-      </form>
-      <form action={setQuiet} className="card formcard" style={{ marginBottom: 18 }}>
+      </ActionForm>
+      {/* kept after saving: the two boxes show the hours that were saved, as the title does */}
+      <ActionForm action={setQuiet} className="card formcard" style={{ marginBottom: 18 }} keep okText>
         <b>🌙 {tr('Quiet hours')}{quiet ? `: ${H(p!.quiet_from!)} – ${H(p!.quiet_to!)}` : `: ${tr('off')}`}</b>
         <span className="mu sm">{tr('No emails between these hours (Bay Area time). What comes in meanwhile arrives in one email when they end, and waits for you on the site.')}</span>
         <div className="chips" style={{ alignItems: 'center' }}>
@@ -73,24 +90,22 @@ export default async function Contact({ searchParams }: { searchParams: Promise<
           <button className="btn sm">{tr('Save')}</button>
           {quiet && <button className="btn ghost sm" name="off" value="1">{tr('Turn off')}</button>}
         </div>
-      </form>
+      </ActionForm>
 
       <h2 className="h3" id="notes">{tr('Notifications on the site')}</h2>
-      {said === 'saved' && <p className="okmsg sm" role="status">✓ {tr('Saved.')}</p>}
-      {said === 'failed' && <p className="err sm" role="alert">{tr('Could not save. Please try again.')}</p>}
-      <form action={setNotes} className="card formcard" style={{ marginBottom: 18 }}>
+      <ActionForm action={setNotes} className="card formcard" style={{ marginBottom: 18 }} keep okText>
         <span className="mu sm">{tr('Leave a tick at what you want to hear about. News about your jobs, chats, bills and your account always comes.')}</span>
         {KINDS.filter((x) => !x.who || (x.who === 'pro') === Boolean(me.pro)).map((x) => { const on = !((p?.notes_off as string[] | null) ?? []).includes(x.k); return <label key={x.k} className="check">
           <input type="hidden" name="kind" value={x.k} />{on && <input type="hidden" name="was" value={x.k} />}<input type="checkbox" name="on" value={x.k} defaultChecked={on} />
           <span><b>{tr(x.t)}</b><br /><span className="mu sm">{tr(me.pro && x.pro ? x.pro : x.s)}</span></span></label>; })}
         <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
-      </form>
+      </ActionForm>
 
       <h2 className="h3" id="blocked">{tr('Blocked people')} <span className="mu sm">({(blocks ?? []).length})</span></h2>
       <div className="list">
         {(blocks ?? []).map((b: any) => (
-          <form key={b.blocked_id} action={unblock} className="card bk"><input type="hidden" name="id" value={b.blocked_id} />
-            <span><b>{names.get(b.blocked_id)}</b><br /><span className="mu xs">{tr('Cannot write to you, comment on your posts, ask to be friends or send you new requests.')}</span></span><button className="btn ghost sm">{tr('Unblock')}</button></form>))}
+          <ActionForm key={b.blocked_id} action={unblock} className="card bk"><input type="hidden" name="id" value={b.blocked_id} />
+            <span><b>{names.get(b.blocked_id)}</b><br /><span className="mu xs">{tr('Cannot write to you, comment on your posts, ask to be friends or send you new requests.')}</span></span><button className="btn ghost sm" aria-label={`${tr('Unblock')}: ${names.get(b.blocked_id)}`}>{tr('Unblock')}</button></ActionForm>))}
         {!(blocks ?? []).length && <div className="card empty">{tr('Nobody is blocked. You can block a person in any chat, on their page, or when you report what they wrote.')}</div>}
       </div>
     </div></section>

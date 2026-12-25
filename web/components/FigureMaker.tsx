@@ -3,12 +3,17 @@
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { saveFigure } from '@/app/account/actions';
+import { careful } from '@/lib/careful';
 import { colorWord } from '@/lib/colors';
 import { cutOut } from '@/lib/cutout';
 import { uploadBlob } from '@/lib/upload';
 import { isLive } from '@/lib/supabase/config';
 import Figure from './Figure';
 import { useT } from './I18n';
+
+type Said = { ok?: string; error?: string };
+/** The save that says when the site did not answer, instead of an error of the browser. */
+const put = careful<Said>((_p, f) => saveFigure(f));
 
 /** Pro uploads an ordinary full-height phone photo; the background is removed in the browser and the glow colour comes from the clothes. */
 export default function FigureMaker({ name, initial, accent: initialAccent, trade }: { name: string; initial: string | null; accent: string; trade: string }) {
@@ -18,7 +23,7 @@ export default function FigureMaker({ name, initial, accent: initialAccent, trad
   const [accent, setAccent] = useState(initialAccent);
   const [auto, setAuto] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ ok?: string; error?: string } | null>(null);
+  const [msg, setMsg] = useState<Said | null>(null);
   const [pending, start] = useTransition();
 
   async function pick(file: File | undefined) {
@@ -26,9 +31,9 @@ export default function FigureMaker({ name, initial, accent: initialAccent, trad
     setMsg(null); setBusy(t('Removing the background… (the first time takes up to a minute)'));
     try {
       const c = await cutOut(file);
-      if (c.personShare < 0.06) throw new Error(t('Stand farther back? We need you in full height, head to shoes.'));
+      if (c.personShare < 0.06) throw new Error('Stand farther back? We need you in full height, head to shoes.');
       setFig(c.preview); setBlob(c.blob); setAccent(c.accent); setAuto(c.accent);
-    } catch (e) { setMsg({ error: (e as Error).message || t('Could not find a person in this photo.') }); }
+    } catch (e) { setMsg({ error: t((e as Error).message || 'Could not find a person in this photo.') }); }
     setBusy(null);
   }
   const save = () => start(async () => {
@@ -38,12 +43,12 @@ export default function FigureMaker({ name, initial, accent: initialAccent, trad
       if (blob) { if (!isLive()) { setMsg({ error: t('Demo mode: nothing was saved. Connect the database to accept real sign-ups.') }); return; } fd.set('figure_url', await uploadBlob(blob, 'figure')); }
       else if (fig) fd.set('figure_url', fig);
       fd.set('accent', accent);
-      const r = await saveFigure(fd); setMsg({ ok: r.ok && t(r.ok), error: r.error && t(r.error) });
+      const r = await put({}, fd); setMsg({ ok: r.ok && t(r.ok), error: r.error && t(r.error) });
       if (r.ok) { setBlob(null); router.refresh(); }
-    } catch (e) { setMsg({ error: (e as Error).message }); }
+    } catch (e) { setMsg({ error: t((e as Error).message) }); } // the upload's own words (lib/upload.ts)
   });
   const remove = () => start(async () => {
-    const fd = new FormData(); const r = await saveFigure(fd);
+    const r = await put({}, new FormData());
     setMsg({ ok: r.ok && t(r.ok), error: r.error && t(r.error) }); if (r.ok) { setFig(null); setBlob(null); router.refresh(); }
   });
 

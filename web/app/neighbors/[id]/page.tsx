@@ -16,6 +16,7 @@ import { tradeLabel, TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-base';
 import { askOne, myNeighborhood, recsOn } from '@/lib/neighbors';
+import { nameForms, nameInText, shownName } from '@/lib/shown-name';
 import { knownPros } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -46,8 +47,8 @@ export default async function Ask({ params }: { params: Promise<{ id: string }> 
     <section className="sec pad soc"><div className="in" style={{ maxWidth: 760 }}>{top}
       <p className="mu sm ask-over">{tr('Whom do you recommend?')}</p>
       <h1 className="pt rec-h">{k.body}</h1>
-      <p className="mu xs">{k.mine ? tr('Your question') : k.name} · {k.trade ? `${tr(TRADES[k.trade as Trade].name)} · ` : ''}{k.city} · <Ago at={k.createdAt} lang={lang} />{!k.mine && <> · <ReportLink what="ask" id={k.id} tr={tr} admin={admin} /></>}</p>
-      {k.found && <p className="okmsg">✓ {k.mine ? tr('You found someone. We do not remind your neighbors of this question any more.') : tr('{name} has found someone already.', { name: k.name })}</p>}
+      <p className="mu xs">{k.mine ? tr('Your question') : shownName(k.name, tr)} · {k.trade ? `${tr(TRADES[k.trade as Trade].name)} · ` : ''}{k.city} · <Ago at={k.createdAt} lang={lang} />{!k.mine && <> · <ReportLink what="ask" id={k.id} tr={tr} admin={admin} /></>}</p>
+      {k.found && <p className="okmsg">✓ {k.mine ? tr('You found someone. We do not remind your neighbors of this question any more.') : nameForms(tr('{name} has found someone already.', { name: nameInText(k.name, tr, lang) }), lang)}</p>}
       {k.mine && !k.found && (!hood.on || hood.city?.toLowerCase() !== k.city.toLowerCase()) && <p className="note">{hood.on ? tr('You live in {city} now, so your former neighbors do not see this question any more. Still looking? Ask again.', { city: hood.city! }) : tr('Neighbors are off, so nobody sees this question now.')} <Link className="tap" href={hood.on ? '/neighbors?ask=1' : '/neighbors'}>{tr(hood.on ? 'Ask your neighbors' : 'Turn neighbors on')} →</Link></p>}
       {k.mine && <div className="chips">
         <ActionForm action={askFound}><input type="hidden" name="id" value={k.id} /><input type="hidden" name="found" value={k.found ? '0' : '1'} /><button className={k.found ? 'btn ghost sm' : 'btn sm'}>{k.found ? tr('I am still looking') : `✓ ${tr('I found someone')}`}</button></ActionForm>
@@ -63,9 +64,9 @@ export default async function Ask({ params }: { params: Promise<{ id: string }> 
               <span className="ans-who"><Link className="tap" href={`/${pro.slug}`}><b>{pro.name}</b></Link><ProFacts p={pro} tr={tr} lang={lang} /></span>
               {recs.map((r) => (
                 <div key={r.id} id={`r-${r.id}`} className="rec-line">
-                  <span className="xs mu">👍 <b>{r.mine ? tr('You') : r.name ?? tr('A neighbor')}</b>{r.hadJob && <> · ✓ {tr('had a finished job here')}</>} · <Ago at={r.createdAt} lang={lang} />{!r.mine && <> · <ReportLink what="rec" id={r.id} tr={tr} admin={admin} /></>}</span>
+                  <span className="xs mu">👍 <b>{r.mine ? tr('You') : shownName(r.name, tr, 'A neighbor')}</b>{r.hadJob && <> · ✓ {tr('had a finished job here')}</>} · <Ago at={r.createdAt} lang={lang} />{!r.mine && <> · <ReportLink what="rec" id={r.id} tr={tr} admin={admin} /></>}</span>
                   {r.note && <p className="user-text">{r.note}</p>}
-                  {r.mine && <ActionForm action={takeBack}><input type="hidden" name="rec" value={r.id} /><input type="hidden" name="back" value={page} /><button className="linkbtn xs mu tap" aria-label={`${tr('Take back')}: ${pro.name}`}>{tr('Take back')}</button></ActionForm>}
+                  {r.mine && <ActionForm action={takeBack}><input type="hidden" name="rec" value={r.id} /><input type="hidden" name="back" value={page} /><button className="linkbtn xs mu" aria-label={`${tr('Take back')}: ${pro.name}`}>{tr('Take back')}</button></ActionForm>}
                 </div>))}
               {!me.pro && <div className="chips" style={{ marginTop: 10 }}>
                 <Link className="btn ghost sm" href={`/book?pro=${pro.slug}`}>{tr('Book {name}', { name: pro.name.split(' ')[0] })}</Link>

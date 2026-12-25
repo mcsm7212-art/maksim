@@ -78,7 +78,7 @@ export default async function PassportPage({ params, searchParams }: { params: P
 
       {pp && pp.outside > 0 && <p className="sm">📎 {nForm(pp.outside, lang, FORMS.outsideRev)} <Link className="noprint" href={`/pro/${pro.slug}#outside`}>{`${tr('Read')}\u00a0→`}</Link></p>}
 
-      <p className="mu xs">{showJobs && tr('Summary made on {date}: {jobs}, {reviews}.', { date: dateLabel(new Date().toISOString(), lang), jobs: nForm(pp.jobs, lang, FORMS.doneJobs), reviews: nForm(pp.reviews, lang, FORMS.reviewsN) })} {tr('Checked facts')}: {[pro.license && tr('CSLB license'), pro.verified.id && tr('Identity'), pro.verified.insured && tr('Insurance')].filter(Boolean).join(', ') || tr('none yet')}. · novafides.pro/{pro.slug}</p>
+      <p className="mu xs">{showJobs && tr('Summary made on {date}: {jobs}, {reviews}.', { date: dateLabel(new Date().toISOString(), lang), jobs: nForm(pp.jobs, lang, FORMS.doneJobs), reviews: nForm(pp.reviews, lang, FORMS.reviewsN) })} {tr('Checked facts')}: {[pro.license && tr('CSLB license'), pro.verified.id && tr('Identity'), pro.verified.insured && tr('Insurance')].filter((x): x is string => Boolean(x)).map((x) => x.replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase())).join(', ') || tr('none yet')} · novafides.pro/{pro.slug}</p>
       <div className="chips noprint" style={{ marginTop: 14 }}>
         <PrintButton label={`⬇ ${tr('Print or save as PDF')}`} /><ShareLink url={`/pro/${pro.slug}/passport`} title={tr('{name}: pro passport', { name: pro.name })} />
         <Link className="btn ghost sm" href={`/pro/${pro.slug}/jobs`}>📒 {tr('Job history')}</Link>

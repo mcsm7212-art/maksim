@@ -1,4 +1,5 @@
 'use server';
+import { SIGNED_OUT } from '@/lib/signed-out';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { addressArea, NO_TOWN, withState } from '@/lib/address-area';
@@ -45,9 +46,8 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   if (!proSlug && !['today', 'tomorrow', 'week'].includes(dayPref)) return { error: 'Choose a day.' };
   if (!isLive()) return { demo: true };
 
-  const back = `/book?${new URLSearchParams({ ...(proSlug ? { pro: proSlug } : { company: companySlug }), ...(estimate ? { estimate: '1' } : {}), ...(svcId ? { svc: svcId } : ownName ? { own: ownName } : {}) })}`;
   const me = await getMe();
-  if (!me) redirect(`/login?next=${encodeURIComponent(back)}`);
+  if (!me) return { error: SIGNED_OUT }; // no jump to the sign-in: what was typed stays on the page
   // A client who signed in with only an email gives a name with the first request (the pro sees it).
   const nameErr = await saveFirstName(await supabaseServer(), me, form); if (nameErr) return { error: nameErr };
   const sb = await supabaseServer();

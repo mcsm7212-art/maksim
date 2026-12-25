@@ -79,7 +79,7 @@ export async function GET(req: Request) {
   // of the work at my home: the parts that were put in and the photos of it (whose public ones the person said yes to)
   const [parts, homePhotos] = await Promise.all([
     all('parts_in_my_home', (a, b) => sb.from('job_parts').select('booking_id, name, brand, part_no, photo_url, created_at, booking:bookings!inner(client_id)').eq('booking.client_id', me.id).order('created_at').order('id').range(a, b)),
-    all('photos_of_work_at_my_home', (a, b) => sb.from('pro_photos').select('booking_id, kind, url, public, client_hidden, created_at, booking:bookings!inner(client_id)').eq('booking.client_id', me.id).order('created_at').order('id').range(a, b)),
+    all('photos_of_work_at_my_home', (a, b) => sb.from('pro_photos').select('booking_id, kind, url, public, client_hidden, created_at, booking:bookings!pro_photos_booking_id_fkey!inner(client_id)').eq('booking.client_id', me.id).order('created_at').order('id').range(a, b)),
   ]);
   // the page of a company is its owner's; the company's jobs, bills and chats are the company's own
   const ownedIds = me.companies.filter((c) => c.role === 'owner').map((c) => c.id);
@@ -212,7 +212,7 @@ export async function GET(req: Request) {
       page: page[0] ? { ...pageRow, short_addresses: handles, phone_on_the_business_card: priv[0]?.card_phone ?? null, phone_for_my_clients: phone[0]?.phone ?? null, my_other_calendar: priv[0]?.busy_ics_url ?? null } : null,
       services: services.map(({ service, ...x }: any) => ({ name: service?.name ?? null, ...x })), own_services: jobs, working_hours: hours, busy_times: busy, photos,
       visits: visits.map(({ price_usual, price_estimate, quote, photo, notes, ...v }: any) => ({ job: jobName({ ...v, quote, photo }, 'en', '') || null, ...v, price_estimate: price_usual && !v.quote_id ? null : price_estimate, what_the_client_wrote: phoneOfNotes(notes).text || null })),
-      quotes_i_made: quotesMade, bills_i_made: bills, parts_i_put_in: partsPut,
+      quotes_i_made: quotesMade, bills_i_made: bills.map(({ sent_as, ...x }: any) => ({ ...x, sent_as: sent_as && { ...sent_as, address: undefined } })), parts_i_put_in: partsPut,
       reviews_about_me: got, my_replies_to_reviews: replies, jobs_before_novafides_about_me: before, projects_clients_showed: shown, clients_i_passed_on: passedOn,
       my_notes_about_clients: await each(notesKept, async (x: any) => ({ client: await nameOf(x.client_id), note: x.note, updated_at: x.updated_at })), my_ratings_of_clients: ratings, my_ready_replies: snippets, my_tips: tips,
       recommendations: { i_recommend: recommend, recommend_me: recommended }, lounge_votes: votes, views_of_my_page: views, refusals: refused, plans,

@@ -14,8 +14,12 @@ export const generateMetadata = titled('Share a project');
 export default async function NewProject({ searchParams }: { searchParams: Promise<{ pro?: string }> }) {
   const tr = await getT(); const sp = await searchParams;
   const me = await getMe();
-  if (isLive() && !me) redirect('/login?next=/projects/new');
-  if (me?.pro) redirect('/feed');
+  if (isLive() && !me) redirect(`/login?next=${encodeURIComponent(sp.pro ? `/projects/new?pro=${encodeURIComponent(sp.pro)}` : '/projects/new')}`);
+  // A pro shows work in posts: said here, instead of another page that opens without a word.
+  if (me?.pro) return (
+    <section className="sec pad soc"><div className="in" style={{ maxWidth: 640 }}><h1 className="pt">📸 {tr('Share a project')}</h1>
+      <div className="card empty">{tr('Projects are for clients. Pros share work in their posts.')} <Link href="/feed">{tr('Work & tips')} →</Link></div>
+    </div></section>);
   const pros = me ? await knownPros(me.id) : [];
   return (
     <section className="sec pad soc"><div className="in" style={{ maxWidth: 640 }}>

@@ -84,7 +84,7 @@ export default async function InvoicesPage() {
       </div>
 
       <h2 className="inv-h">{tr('Waiting for payment')} <span className="mu sm">({owedN})</span></h2>
-      {unpaid.length ? <InvList xs={unpaid} tr={tr} lang={lang} today={today} hide={hide} /> : <p className="mu sm">{tr('No unpaid invoices.')}</p>}
+      {unpaid.length ? <InvList xs={unpaid} tr={tr} lang={lang} today={today} hide={hide} /> : <p className="mu sm">{tr(all.length ? 'No unpaid invoices.' : 'No invoices yet. When the work has started, open the job and press “Create invoice”.')}</p>}
       {/* the list shows the oldest 1,000; the sums above count them all */}
       {owedN > unpaid.length && unpaid.length > 0 && <p className="mu xs">{tr('Shown: the {n} oldest. Mark the paid ones paid to see the rest here.', { n: unpaid.length })}</p>}
 

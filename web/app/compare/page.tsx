@@ -11,7 +11,7 @@ import { getPro, openSlots, resolveHandle } from '@/lib/data';
 import { showDemo } from '@/lib/demo-view';
 import { getLang } from '@/lib/i18n';
 import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
-import { slotLabel, TZ } from '@/lib/time';
+import { amPm, monthLabel, slotLabel, TZ } from '@/lib/time';
 import type { Pro } from '@/lib/types';
 import { INSURANCE } from '@/lib/insurance';
 
@@ -33,7 +33,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   // Picked, but not in the lists now (left, hidden, stopped): the page says so and takes them out of the picks of this browser.
   const gone = asked.filter((_, i) => !now[i] || !open.some((p) => p.slug === now[i]));
   const svc = one(sp.svc) ? serviceById(one(sp.svc)) : undefined;
-  const yes = (v: boolean, date?: string | null) => (v ? <span className="tchip">✓ {date ? new Date(date).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', year: 'numeric' }) : ''}</span> : <span className="mu">{tr('No')}</span>);
+  const yes = (v: boolean, date?: string | null) => (v ? <span className="tchip">✓ {date ? monthLabel(date, lang) : ''}</span> : <span className="mu">{tr('No')}</span>);
   // The job is one the pro offers and may take (a permit job or one over $1,000 needs a CSLB license, as in search).
   const does = (p: Pro) => !svc || p.services.some((x) => x.id === svc.id);
   // A smallest job of $1,000 or more without a license: every job needs one, so the pro takes none (as on the booking page).
@@ -76,7 +76,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   // Hours and limits (audit p7: "visits until 5 PM", "does not do this job"): said plainly, before the client asks.
   const loc = lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US';
   const dayName = (wd: number) => new Date(Date.UTC(2024, 0, 7 + wd)).toLocaleDateString(loc, { weekday: 'short', timeZone: 'UTC' });
-  const clock = (hm: string) => { const [h, m] = hm.split(':').map(Number); return new Date(Date.UTC(2024, 0, 1, h, m)).toLocaleTimeString(loc, { hour: 'numeric', minute: m ? '2-digit' : undefined, timeZone: 'UTC' }); };
+  const clock = (hm: string) => { const [h, m] = hm.split(':').map(Number); return amPm(new Date(Date.UTC(2024, 0, 1, h, m)).toLocaleTimeString(loc, { hour: 'numeric', minute: m ? '2-digit' : undefined, timeZone: 'UTC' })); };
   const days = (p: Pro) => [...new Set(p.availability.map((a) => a.weekday))];
   const lastHour = (p: Pro) => p.availability.reduce((z, a) => (a.end > z ? a.end : z), '');
   const WEEK = [1, 2, 3, 4, 5, 6, 0];
@@ -128,7 +128,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
     [tr('CSLB license'), (p) => <><LicenseTag license={p.license} state={p.licenseState} tr={tr} company={p.licenseFrom === 'company'} className="cmp-lic" />{p.licenseFrom === 'own' && p.verified.license && p.checkedAt.license && <> {yes(true, p.checkedAt.license)}</>}</>],
     [tr('ID checked'), (p) => yes(p.verified.id, p.checkedAt.id)],
     // Insurance is named by its kind (California), with the month it was seen; without a kind recorded, none is claimed.
-    [tr('Insurance'), (p) => (p.verified.insured && p.insuranceKind ? <span className="tchip">✓ {tr(INSURANCE[p.insuranceKind].chip)}{p.checkedAt.insured ? ` · ${new Date(p.checkedAt.insured).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', year: 'numeric' })}` : ''}</span> : yes(false))],
+    [tr('Insurance'), (p) => (p.verified.insured && p.insuranceKind ? <span className="tchip">✓ {tr(INSURANCE[p.insuranceKind].chip)}{p.checkedAt.insured ? ` · ${monthLabel(p.checkedAt.insured, lang)}` : ''}</span> : yes(false))],
     [tr('Next free time'), (p) => { if (!offers(p)) return <span className="mu xs">{cant(p)}</span>; if (p.busyUnknown && p.accepting && !p.isDemo) return <span className="mu xs">{tr('Open times could not be checked: ask the pro')}</span>; const s = slotOf(p); return s ? <>{slotLabel(s, tr).join(' ')}{star(win.soon === p.id)}</> : <span className="mu xs">{tr(p.isDemo ? 'Demo profile' : !p.accepting ? 'Not taking jobs now' : 'No open time this week')}</span>; }],
     [tr('Working hours'), (p) => (p.availability.length ? <>{hoursLines(p).map((l, i) => <span key={l} className={i ? 'mu xs' : undefined} style={{ display: 'block' }}>{l}</span>)}</> : ask(p))],
     [tr('Limits'), (p) => { const l = limits(p); return l.length ? <ul className="cmp-limits">{l.map((x) => <li key={x}>{x}</li>)}</ul> : <span className="mu xs">{tr('None compared with the others')}</span>; }],

@@ -13,7 +13,7 @@ import { useLang, useT } from '@/components/I18n';
 import { hasSignal } from '@/lib/signal';
 import { SIGNED_OUT } from '@/lib/signed-out';
 import { sendMessage } from '../actions';
-import { TZ } from '@/lib/time';
+import { sentAt } from '@/lib/time';
 import QuoteCard, { type QuoteView } from '@/components/QuoteCard';
 
 // Links to NovaFides pages (a pro sent by a friend) open here; any other text stays plain.
@@ -220,7 +220,7 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
               {m.call && <a className="btn sm" href={`tel:${m.call.tel}`} style={{ marginTop: 8 }}>📞 {t('Call {phone}', { phone: m.call.text })}</a>}
             </div>
             {m.scam && !m.ours && <div className="note scam-tip xs" role="note">⚠️ {t(SCAM_TIP)} <a href="?report=scam#report">{t('Report this message')}</a></div>}
-            <div className="mu2 xs" style={{ textAlign: m.ours ? 'right' : 'left', marginTop: 2 }} suppressHydrationWarning>{m.auto ? `🤖 ${t('Auto-reply')} · ` : ''}{m.mine ? t('You') : m.who} · <time dateTime={m.at}>{new Date(m.at).toLocaleString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time>{m.flagged && ` · ${t('contact details shared before booking')}`}</div>
+            <div className="mu2 xs" style={{ textAlign: m.ours ? 'right' : 'left', marginTop: 2 }} suppressHydrationWarning>{m.auto ? `🤖 ${t('Auto-reply')} · ` : ''}{m.mine ? t('You') : m.who} · <time dateTime={m.at}>{sentAt(m.at, lang)}</time>{m.flagged && ` · ${t('contact details shared before booking')}`}</div>
             {/* A job this pro may not take without a license: a quiet line under the newest such message only. The pro sees a
                 hint what to answer, never a reproach. */}
             {asked?.id === m.id && (role === 'pro' ? <div className="note" role="note" style={{ marginTop: 6, padding: '8px 12px', fontSize: 13 }}>{t('Looks like “{job}”: it needs a contractor license, so you can’t take it. Say so to the client.', { job: asked.job })}</div>

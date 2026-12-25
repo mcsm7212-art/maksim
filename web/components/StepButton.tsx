@@ -7,16 +7,14 @@ import { openJobChat, sendAgreedSum } from '@/app/orders/actions';
 import { ETA_MINUTES, LATE_MINUTES } from '@/lib/orders';
 import type { PriceAsk } from '@/lib/order-price';
 import { usd } from '@/lib/money';
+import { stampWords } from '@/lib/time';
 
 /** Seconds a step waits for "Undo" before anything is sent (the client hears nothing about an undone step). */
 const UNDO_S = 6;
 type Step = 'on_the_way' | 'in_progress' | 'done';
 
 /** A moment as the client's note shows it ("Mon, Dec 21, 7:45 PM"): the same words as a time in a notification. */
-function stamp(ms: number, lang: string) {
-  return new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : lang === 'ru' ? 'ru-RU' : 'en-US',
-    { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles' }).format(new Date(ms));
-}
+const stamp = (ms: number, lang: string) => stampWords(new Date(ms), lang);
 
 async function post(body: Record<string, unknown>, keepalive = false): Promise<{ ok?: boolean; error?: string; eta?: string | null }> {
   const r = await fetch('/api/job-step', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive });

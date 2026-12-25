@@ -11,7 +11,7 @@ import { isHex } from '@/lib/colors';
 import { CITIES } from '@/lib/areas';
 import { miles, nameAt } from '@/lib/geo';
 import { jobStepError } from '@/lib/orders';
-import { badText } from '@/lib/clean-words';
+import { badText, cleanWordsError } from '@/lib/clean-words';
 import { cleanName, NO_NAME } from '@/lib/first-name';
 import { SIGNED_OUT } from '@/lib/signed-out';
 
@@ -118,7 +118,7 @@ export async function addPhotos(_p: S, f: FormData): Promise<S> {
   if (!sent.length) return { error: 'Choose a photo first.' };
   if (urls.length) {
     const { error } = await sb.from('pro_photos').insert(urls.map((url) => ({ pro_id: me.id, url, kind, booking_id: kind === 'portfolio' ? null : booking, ...(service ? { service_id: service } : {}) })));
-    if (error) return { error: 'Could not save the photos. Check the connection and try again.' };
+    if (error) return { error: /photo limit/.test(error.message) ? 'A page holds up to 200 work photos. Delete some old ones first.' : 'Could not save the photos. Check the connection and try again.' };
   }
   revalidatePath('/account'); if (booking) revalidatePath(`/orders/${booking}`);
   return { ok: 'ok' };
@@ -136,8 +136,8 @@ export async function savePhotoDetails(_: unknown, f: FormData): Promise<{ ok?: 
   if (badText(words)) return { error: 'Please remove rude or offensive words. Clients see this text.' };
   if ([title, materials, caption].some((x) => notEnglish(x)) || nonLatin(city)) return { error: ENGLISH_ONLY };
   const priceRaw = s(f, 'price').replace(/[$,\s]/g, '');
-  const price = priceRaw ? Math.round(Number(priceRaw)) : null;
-  if (price != null && (!Number.isFinite(price) || price < 0 || price > 1000000)) return { error: 'Write the price as a number of dollars, for example 2400.' };
+  const sum = priceRaw ? Math.round(Number(priceRaw)) : 0, price = sum || null; // 0 is no price: "$0" under a photo would promise free work
+  if (!Number.isFinite(sum) || sum < 0 || sum > 1000000) return { error: 'Write the price as a number of dollars, for example 2400.' };
   const month = s(f, 'done_month');
   if (month && !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) return { error: 'Pick the month from the list.' };
   if (month && month > new Date().toISOString().slice(0, 7)) return { error: 'The month cannot be in the future.' };
@@ -148,7 +148,7 @@ export async function savePhotoDetails(_: unknown, f: FormData): Promise<{ ok?: 
     title, price, city, done_month: month || null, duration, warranty, permit: f.get('permit') === '1' ? true : null, materials, caption,
     ...(svc ? { service_id: svc.id } : s(f, 'service') === '' ? { service_id: null } : {}),
   }).eq('id', s(f, 'id')).eq('pro_id', me.id);
-  if (error) return { error: error.message };
+  if (error) return { error: cleanWordsError(error.message) ?? AGAIN };
   revalidatePath('/account'); revalidatePath(`/pro/${me.pro.slug}`); revalidatePath(`/${me.pro.slug}`);
   return { ok: 'Saved. Clients see this under the photo.' };
 }
@@ -162,7 +162,7 @@ export async function switchToCopies(id: string, from: string, to: string) {
   const there = await fetch(to, { method: 'HEAD', cache: 'no-store' }).then((r) => r.ok, () => false);
   if (!there) return { error: 'The new file is not there yet.' };
   const { data, error } = await sb.from('pro_photos').update({ url: to }).eq('id', id).eq('pro_id', me.id).eq('url', from).select('id');
-  if (error) return { error: error.message };
+  if (error) return { error: AGAIN };
   if (!data?.length) return { error: 'Not this photo.' };
   revalidatePath('/account'); revalidatePath(`/pro/${me.pro.slug}`); revalidatePath(`/${me.pro.slug}`); revalidatePath('/');
   return { ok: true };
@@ -187,7 +187,7 @@ export async function saveFigure(f: FormData): Promise<{ error?: string; ok?: st
   if (url && !ownPhotoUrl(url, me.id)) return { error: 'Upload the photo again.' };
   const accent = isHex(f.get('accent')) ? String(f.get('accent')) : null;
   const { error } = await sb.from('pros').update(url ? { figure_url: url, ...(accent ? { accent } : {}) } : { figure_url: null }).eq('id', me.id);
-  if (error) return { error: error.message };
+  if (error) return { error: AGAIN };
   revalidatePath('/account/profile'); revalidatePath(`/pro/${me.pro.slug}`);
   return { ok: url ? 'Saved. This is how clients see you now.' : 'Removed.' };
 }
@@ -254,7 +254,7 @@ export async function setEmailNotify(_p: S, f: FormData): Promise<S> {
   const { sb } = await need();
   const { error } = await sb.rpc('set_email_prefs', { notify: s(f, 'on') === '1' });
   if (error) return { error: AGAIN };
-  revalidatePath('/account');
+  revalidatePath('/account'); revalidatePath('/account/contact');
   return { ok: 'ok' };
 }
 

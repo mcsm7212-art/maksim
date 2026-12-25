@@ -8923,4 +8923,32 @@ select pg_temp.ok((select string_agg(coalesce(r.review_job, '-'), ';' order by r
   'a visitor reads the own job and the photo''s title, never the title of a quote');
 reset role;
 
+-- 0108: a client who closed the account waits for nothing; a report about the chat with an office is answered with the company's name
+reset role;
+create function pg_temp.pI(n int) returns uuid language sql immutable as $$ select ('0a800000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.lastI(n int) returns text language sql stable security definer as $$ select body || ' ' || coalesce(link, '-') from public.notifications where user_id = pg_temp.pI(n) order by created_at desc, id desc limit 1 $$;
+grant execute on function pg_temp.pI(int), pg_temp.lastI(int) to authenticated, anon;
+insert into auth.users (id, email, raw_user_meta_data) select pg_temp.pI(i), 'f108-' || i || '@x', jsonb_build_object('role', 'client', 'full_name', n)
+  from (values (1, 'Cleo Closed'), (2, 'Pete Waits'), (3, 'Olga Answers'), (4, 'Dan Stays'), (5, 'Ada Admin')) x(i, n);
+set session_replication_role = replica;
+update public.profiles set role = 'pro' where id = pg_temp.pI(2); update public.profiles set role = 'admin' where id = pg_temp.pI(5);
+insert into public.companies (id, slug, name, trade, owner_id, status, license_no) values (pg_temp.pI(90), 'f108-co', 'Good Answer Plumbing', 'plumbing', pg_temp.pI(3), 'verified', '1099490');
+insert into public.company_members (company_id, profile_id, role) values (pg_temp.pI(90), pg_temp.pI(3), 'owner') on conflict do nothing;
+insert into public.pros (id, slug, display_name, trade, status, license_status, accepting, area) values (pg_temp.pI(2), 'f108-pete', 'Pete Waits', 'plumbing', 'verified', 'none', true, 'San Mateo');
+insert into public.conversations (id, client_id, pro_id, company_id) values (pg_temp.pI(61), pg_temp.pI(1), pg_temp.pI(2), null), (pg_temp.pI(62), pg_temp.pI(4), pg_temp.pI(2), null), (pg_temp.pI(63), pg_temp.pI(4), null, pg_temp.pI(90));
+insert into public.messages (conversation_id, sender_id, body) values (pg_temp.pI(61), pg_temp.pI(1), 'Can you come today?'), (pg_temp.pI(62), pg_temp.pI(4), 'And to me?'), (pg_temp.pI(63), pg_temp.pI(4), 'Hello'), (pg_temp.pI(63), pg_temp.pI(3), 'Pay first');
+set session_replication_role = origin;
+select pg_temp.act(pg_temp.pI(2)::text); select pg_temp.ok((select count(*) from public.pro_waiting_chats()) = 2 and public.pro_chat_badge() = 2, 'two clients wait for the pro (0108)');
+select pg_temp.act(pg_temp.pI(1)::text); select public.delete_my_account();
+select pg_temp.act(pg_temp.pI(2)::text); select pg_temp.ok((select string_agg(client_name, ',') from public.pro_waiting_chats()) = 'Dan S.' and public.pro_chat_badge() = 1, 'the one who closed the account no longer does (0108)');
+select pg_temp.act(pg_temp.pI(4)::text); insert into public.user_reports (target_id, conversation_id, kind, body) values (pg_temp.pI(3), pg_temp.pI(63), 'rude', 'Look');
+select pg_temp.act(pg_temp.pI(3)::text); insert into public.user_reports (target_id, conversation_id, kind, body) values (pg_temp.pI(4), pg_temp.pI(63), 'spam', 'Look here');
+reset role; create temp table repI as select reporter_id as who, id from public.user_reports where conversation_id = pg_temp.pI(63); grant select on repI to authenticated;
+select pg_temp.act(pg_temp.pI(5)::text); select public.close_chat_report(id, 'We wrote to them.') from repI;
+reset role;
+select pg_temp.ok(pg_temp.lastI(4) = 'The NovaFides team answered your report about the chat with Good Answer Plumbing. /messages/' || pg_temp.pI(63), 'the client reads the company''s name: ' || pg_temp.lastI(4));
+select pg_temp.ok(pg_temp.lastI(3) = 'The NovaFides team answered your report about the chat with Dan S.. /messages/' || pg_temp.pI(63), 'the office reads the client''s: ' || pg_temp.lastI(3));
+select pg_temp.act(null); select pg_temp.refused($q$select * from public.pro_waiting_chats()$q$, 'permission denied%'); select pg_temp.refused($q$select public.close_chat_report(1, 'All fine')$q$, 'permission denied%');
+reset role;
+
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

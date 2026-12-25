@@ -1,18 +1,17 @@
 // Notifications are stored in English by the database; this shows them in the reader's language.
 import { SERVICES } from './catalog';
 import { FORMS, nForm, svcName, type Forms, type Lang, type T } from './i18n-base';
-import { dayWords } from './time';
+import { dayWords, stampWords } from './time';
 import { nameForms, nameInText } from './shown-name';
 
 // A visit time as the database writes it (public.pacific_stamp: Pacific wall clock "YYYY-MM-DD HH:MM"), shown in the
-// reader's language: "Sun, Dec 20, 2:00 PM", "dom, 20 dic, 2:00 p. m.", "вс, 20 дек., 14:00".
+// reader's language: "Sun, Dec 20, 2:00 PM", "dom, 20 de dic, 2:00 PM", "вс, 20 дек., 14:00".
 const STAMP = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/;
 const S = '(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2})';
 export function stampText(s: string, lang: Lang = 'en'): string {
   const m = s.match(STAMP); if (!m) return s;
   const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]));
-  return new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : lang === 'ru' ? 'ru-RU' : 'en-US',
-    { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(d);
+  return stampWords(d, lang, 'UTC');
 }
 
 // A length the database writes (visit_hours_words, 0104): "1 hour", "4 hours", "3 days".

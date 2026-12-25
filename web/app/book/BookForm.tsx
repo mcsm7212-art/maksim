@@ -4,11 +4,14 @@ import GuestCode from '@/components/GuestCode';
 import { startTransition, useActionState, useEffect, useRef, useState } from 'react';
 import { createBooking } from './actions';
 import { placeSay } from '@/app/ask/actions';
-import { useT } from '@/components/I18n';
+import { useLang, useT } from '@/components/I18n';
+import FormError from '@/components/FormError';
 import { LEGAL_VERSION } from '@/lib/legal-short';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { sendForm } from '@/lib/keep-form';
 import { sendError, verifyError } from '@/lib/code-msg';
+import { dropSent, keepSent, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
+import { keepFirstLang } from '@/lib/first-lang';
 import { careful } from '@/lib/careful';
 
 // `price` of a job: only one the pro set themselves (page.tsx), else null.
@@ -24,13 +27,13 @@ export const OTHER = '__other';
  * Missing answers are listed above the send button (in the page's language, not the browser's), each one a link to
  * its field, and the list shrinks as they are filled in.
  */
-export default function BookForm({ hidden, children, when, where, whereOther, cta, ctaOther, summary, off: offAll, bookOff, guest, askName, lastPhone, live }: {
+export default function BookForm({ hidden, children, when, where, whereOther, cta, ctaOther, summary, off: offAll, bookOff, guest, askName, lastPhone, keepsPhone, live }: {
   hidden: Record<string, string>; children: React.ReactNode; when?: React.ReactNode; where: React.ReactNode; whereOther?: React.ReactNode;
-  cta: string; ctaOther?: string; summary: Summary; off?: boolean; bookOff?: boolean; guest?: boolean; askName?: boolean; /** the phone the signed-in client gave with their last visit */ lastPhone?: string; live?: boolean;
+  cta: string; ctaOther?: string; summary: Summary; off?: boolean; bookOff?: boolean; guest?: boolean; askName?: boolean; /** the phone the signed-in client gave with their last visit, or the one of their account */ lastPhone?: string; /** the account has a phone */ keepsPhone?: boolean; live?: boolean;
 }) {
   // What was typed stays in this tab (below) until the request has really gone: only then is the draft forgotten.
   const draftKey = `nf_book_${hidden.pro ?? hidden.company ?? ''}${hidden.estimate ? '_e' : ''}`;
-  const [state, action, pending] = useActionState(careful(createBooking, () => { try { sessionStorage.removeItem(draftKey); } catch { /* storage off */ } }), undefined); const t = useT();
+  const [state, action, pending] = useActionState(careful(createBooking, () => { try { sessionStorage.removeItem(draftKey); } catch { /* storage off */ } }), undefined); const t = useT(); const lang = useLang();
   const ref = useRef<HTMLFormElement>(null);
   const [v, setV] = useState<Record<string, string>>({});
   // read: the form was read at least once; from then on a time that is not ticked is no time (a day switched without
@@ -62,7 +65,12 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const [signed, setSigned] = useState(!guest);
   const [step, setStep] = useState<'form' | 'code'>('form'); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null); const [sentAt, setSentAt] = useState(0); const [sends, setSends] = useState(0);
+  const [codeTo, setCodeTo] = useState(''); // the email the code went to
+  const [many, setMany] = useState(false); // too many codes were asked for: the last one can still be typed
   const lock = useRef(false); // one send or check at a time, also between fast taps
+  // The step of the code, as it is after a send. Kept in this tab beside the draft: the person goes to the mail program for the
+  // code, and the phone may load the page again (the same on the other forms: components/GuestGate.tsx).
+  const toCode = (x: Omit<SentCode, 'place'>) => { keepSent({ ...x, place: draftKey }); setCodeTo(x.email); setSends(x.n); setSentAt(x.at); setMany(false); setStep('code'); };
   const flush = async () => { const f = ref.current as (HTMLFormElement & { nfFlush?: () => Promise<void> }) | null; if (f?.nfFlush) await f.nfFlush(); };
   // Photos go up before the form is sent (an upload on its way, or photos waiting in the browser); if they fail, the form
   // waits with a message instead of going without them.
@@ -146,6 +154,8 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
         el.dispatchEvent(new Event('input', { bubbles: true }));
       }
     }
+    const sent = guest && live ? keptSent(draftKey) : null; // the box "I agree" was ticked before that code was sent
+    if (sent) { const tick = f.querySelector<HTMLInputElement>('input[name="g_agree"]'); if (tick) tick.checked = true; toCode(sent); }
     read();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restore]);
@@ -200,11 +210,14 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
 
   const sendCode = async (again: boolean) => {
     if (lock.current) return;
-    lock.current = true; setBusy(true); setMsg(null); setInfo(null);
-    const { error } = await supabaseBrowser().auth.signInWithOtp({ email: v.g_email, options: { data: { full_name: v.g_name, terms_version: LEGAL_VERSION } } });
+    const email = again ? codeTo : (v.g_email ?? '').trim();
+    lock.current = true; setBusy(true); setMsg(null); setInfo(null); setMany(false);
+    const { error } = await supabaseBrowser().auth.signInWithOtp({ email, options: { data: { full_name: v.g_name, terms_version: LEGAL_VERSION } } });
     lock.current = false; setBusy(false);
-    if (error) { setMsg(sendError(error.message, t)); return; }
-    setSends((n) => n + 1); setSentAt(Date.now()); setStep('code');
+    // Asked again within a minute, the mail server sends nothing, but the code on its way works: its field opens as after a send.
+    const before = error && !again ? sentJustNow(error.message) : null;
+    if (error && before === null) { setMany(!again && tooManyCodes(error.message)); setMsg(sendError(error.message, t)); return; }
+    toCode({ email, name: v.g_name, at: before ?? Date.now(), n: Math.max(1, sends + (error ? 0 : 1)) });
     if (again) setInfo(t('We sent a new code. Use the code from the newest email: the old one no longer works.'));
   };
   const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -218,9 +231,11 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     if (lock.current) return;
     lock.current = true; setBusy(true); setMsg(null); setInfo(null);
     const sb = supabaseBrowser();
-    const { error } = await sb.auth.verifyOtp({ email: v.g_email, token: code, type: 'email' });
+    const { data, error } = await sb.auth.verifyOtp({ email: codeTo, token: code, type: 'email' });
     if (error) { lock.current = false; setBusy(false); setMsg(verifyError(error.message, sentAt, sends, t)); return; }
+    dropSent();
     await sb.rpc('accept_terms', { v: LEGAL_VERSION });
+    await keepFirstLang(sb, data.user, lang);
     lock.current = false; setSigned(true); setStep('form'); setBusy(false);
     // Signed in now: the same form is sent (its photos go up first; if they fail, the form waits with a message).
     setTimeout(() => sendForm(ref.current), 120);
@@ -254,14 +269,14 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
         <h2><i>✉</i>{t(askName ? 'How to reach you' : 'Your phone')}</h2>
         {askName && <label className="f">{t('Your name for the pro')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} /></label>}
         {phoneField}
-        {phoneField && lastPhone && <span className="mu xs">{t('The phone from your last visit is filled in. Clear it to send none.')}</span>}
+        {phoneField && lastPhone && <span className="mu xs">{t(keepsPhone ? 'Your phone is filled in. You can give another one for this visit.' : 'The phone from your last visit is filled in. Clear it to send none.')}</span>}
       </div>}
       {guest && <div className="card step guest-step" hidden={signed}>
         <h2><i>✉</i>{t('How to reach you')}</h2>
         <span className="mu sm">{t('No password: we email you a 6-digit code, and you type it here.')} {signIn}</span>
         <div className="row2">
           <label className="f">{t('Your name')}<input className="inp" name="g_name" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} /></label>
-          <label className="f">{t('Email')}<input className="inp" name="g_email" type="email" required autoComplete="email" placeholder="you@example.com" /></label>
+          <label className="f">{t('Email')}<input className="inp" name="g_email" type="email" required autoComplete="email" placeholder="you@example.com" readOnly={step === 'code'} /></label>
         </div>
         {phoneField}
         <label className="agree"><input type="checkbox" name="g_agree" value="1" />
@@ -288,14 +303,15 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
         <b>{t('Before sending, please fill in:')}</b>
         <ul>{errs.map((m) => <li key={m.msg + m.sel}><a href="#" onClick={(e) => { e.preventDefault(); goTo(m.sel); }}>{t(m.msg)}</a></li>)}</ul>
       </div>}
-      {state?.error && <div className="err" role="alert">{t(state.error)}</div>}
+      <FormError error={state?.error} className="err" />
       {msg && step !== 'code' && <div className="err" role="alert">{msg}</div>}
       {state?.demo && <div className="note">{t('Demo mode: the request was not sent. When the database is connected, this creates a real booking.')}</div>}
       {step === 'code'
-        ? <GuestCode email={v.g_email ?? ''} sentAt={sentAt} busy={busy} msg={msg} info={info} cta={t('Confirm and send')}
-            onVerify={verify} onResend={() => sendCode(true)} onChange={() => { setStep('form'); setMsg(null); setInfo(null); setSends(0); }} />
+        ? <GuestCode email={codeTo} sentAt={sentAt} busy={busy} msg={msg} info={info} cta={t('Confirm and send')}
+            onVerify={verify} onResend={() => sendCode(true)} onChange={() => { dropSent(); setStep('form'); setMsg(null); setInfo(null); setSends(0); }} />
         : !signed && live
           ? <><button className="btn" disabled={busy || off}>{busy ? t('Sending…') : t('Get a code by email')}</button>
+              {many && <button type="button" className="btn ghost" onClick={() => { setMsg(null); toCode({ email: (v.g_email ?? '').trim(), name: v.g_name, at: Date.now() - 60_000, n: 2 }); }}>{t('I have a code')}</button>}
               <span className="mu xs">{t('Nothing is sent yet: the request goes once you type the code from the email.')}</span></>
           : <button className="btn" disabled={pending || busy || off}>{pending || busy ? t('Sending…') : other ? ctaOther ?? cta : cta}</button>}
     </form>

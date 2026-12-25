@@ -9,7 +9,9 @@ const offline = (m: string) => /failed to fetch|load failed|network|fetch/i.test
 export function sendError(m: string, t: Tr): string {
   return /security purposes|after \d+ seconds/i.test(m) ? t('A code was sent less than a minute ago. Wait a minute, then send a new one.')
     : /rate limit/i.test(m) ? t('Too many codes were sent to this email. Please wait an hour and try again, or use the last code you got.')
-    : offline(m) ? t('No connection. Check the internet and try again.') : m;
+    : offline(m) ? t('No connection. Check the internet and try again.')
+    : /invalid|validate email/i.test(m) ? t('This does not look like an email address. Check it and try again.')
+    : t('The code was not sent. Check the connection and try again.'); // never the mail server's own words
 }
 
 /** A typed code did not work: expired, mistyped, an older code, too many tries or no connection. */

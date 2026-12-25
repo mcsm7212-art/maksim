@@ -19,6 +19,8 @@ const closed = (m: string) => m.startsWith('colleague chat closed') || m.startsW
 export async function startChat(f: FormData) {
   const pro = String(f.get('pro') ?? ''), company = String(f.get('company') ?? '');
   const back = pro ? `/pro/${pro}` : `/company/${company}`;
+  // opened from a bill (app/invoice/[id]): the chat names it, as the link to a chat that exists already does
+  const inv = String(f.get('inv') ?? ''), at = (id: string) => `/messages/${id}${/^[0-9a-f-]{36}$/.test(inv) ? `?inv=${inv}` : ''}`;
   if (!isLive()) redirect(`${back}?chat=demo`);
   const me = await getMe();
   if (!me) redirect(signInAgain(back, pro ? 'message' : 'office'));
@@ -33,15 +35,15 @@ export async function startChat(f: FormData) {
   if (pro) {
     const { data: chat, error } = await sb.rpc('open_pro_chat', { p: target.id });
     if (error || !chat) return no(error?.message);
-    redirect(`/messages/${chat}`);
+    redirect(at(chat));
   }
   const mine = () => sb.from('conversations').select('id').eq('client_id', me.id).eq('company_id', target.id).is('pro_id', null).maybeSingle();
   const { data: found } = await mine();
-  if (found) redirect(`/messages/${found.id}`);
+  if (found) redirect(at(found.id));
   const { data, error } = await sb.from('conversations').insert({ client_id: me.id, company_id: target.id }).select('id').single();
   const chat = data ?? (error?.code === '23505' ? (await mine()).data : null); // 23505: opened at the same moment in another tab
   if (!chat) return no(error?.message);
-  redirect(`/messages/${chat.id}`);
+  redirect(at(chat.id));
 }
 
 /** Nothing is cut and nothing is left out in silence: what does not fit comes back as a sentence, and the words stay in the box. */

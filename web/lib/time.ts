@@ -142,8 +142,17 @@ export function agoWords(iso: string, lang: string = 'en', now: Date = new Date(
   if (days < 1) return rtf.format(-Math.floor(mins / 60), 'hour');
   return days < 7 ? rtf.format(-days, 'day') : dateLabel(iso, lang);
 }
+/** Clock times of a page look alike: clockText writes "6:54 AM" in Spanish too, while the browser says "6:54 a.m." or
+ *  "6:54 a. m.", by its age (and a sentence that ends with it would end with two periods). */
+export const amPm = (s: string) => s.replace(/[\s\u00a0\u202f]([ap])\.[\s\u00a0\u202f]?m\./g, (_, x: string) => ` ${x.toUpperCase()}M`);
 /** The exact moment, for the title of such a label: "Dec 24, 2026, 3:15 PM". */
-export const momentText = (iso: string, lang: string = 'en') => new Date(iso).toLocaleString(LOC(lang), { timeZone: TZ, dateStyle: 'medium', timeStyle: 'short' });
+export const momentText = (iso: string, lang: string = 'en') => amPm(new Date(iso).toLocaleString(LOC(lang), { timeZone: TZ, dateStyle: 'medium', timeStyle: 'short' }));
+/** A moment with its weekday: "Mon, Dec 21, 7:45 PM", "lun, 21 de dic, 7:45 PM", "пн, 21 дек., 19:45". */
+export const stampWords = (d: Date, lang: string = 'en', tz: string = TZ) => amPm(new Intl.DateTimeFormat(LOC(lang), { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: tz }).format(d));
+/** The same without the weekday, for the line under a message: "Dec 21, 7:45 PM". */
+export const sentAt = (iso: string, lang: string = 'en') => amPm(new Date(iso).toLocaleString(LOC(lang), { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+/** Only the clock of a moment: "7:45 PM", "19:45". */
+export const momentClock = (iso: string, lang: string = 'en') => { const p = pacificParts(new Date(iso)); return clockText(p.h, p.min, lang); };
 /** Today in the Bay Area with its weekday, for the pro's Today heading: "Monday, December 21", "lunes, 21 de diciembre",
  *  "понедельник, 21 декабря". */
 export function todayWords(lang: string = 'en', now: Date = new Date()): string {

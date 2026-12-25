@@ -111,6 +111,7 @@ export const FORMS = {
   newChats: { en: ['{n} new chat', '{n} new chats'], es: ['{n} chat nuevo', '{n} chats nuevos'], ru: ['{n} новый чат', '{n} новых чата', '{n} новых чатов'] },
   jobsBooked: { en: ['{n} job booked', '{n} jobs booked'], es: ['{n} trabajo reservado', '{n} trabajos reservados'], ru: ['{n} заказ записан', '{n} заказа записано', '{n} заказов записано'] },
   jobsDone: { en: ['{n} job done', '{n} jobs done'], es: ['{n} trabajo hecho', '{n} trabajos hechos'], ru: ['{n} заказ выполнен', '{n} заказа выполнено', '{n} заказов выполнено'] },
+  chatsWait: { en: ['Messages: {n} chat waiting for you', 'Messages: {n} chats waiting for you'], es: ['Mensajes: {n} chat espera su respuesta', 'Mensajes: {n} chats esperan su respuesta'], ru: ['Сообщения: {n} чат ждёт вашего ответа', 'Сообщения: {n} чата ждут вашего ответа', 'Сообщения: {n} чатов ждут вашего ответа'] },
 } satisfies Record<string, Forms>;
 /** "2 years of experience" with the right word form: Russian has three (1 год, 2 года, 5 лет). */
 export function yearsWord(n: number, lang: Lang): string {

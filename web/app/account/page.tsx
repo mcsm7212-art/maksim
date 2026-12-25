@@ -30,6 +30,7 @@ import { navKind, workKind } from '@/lib/mode';
 import { addPhotos, answerSwap, deletePhotoNow, saveMyName, setEmailNotify, setUrgent } from './actions';
 import DeleteLater, { DeleteLaterButton } from '@/components/DeleteLater';
 import { moneyHidden } from '@/lib/money-view';
+import { emailSays } from './contact/words';
 
 export const generateMetadata = titled('My account');
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -142,20 +143,20 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         <details className="card desk-photos" id="work-photos"><summary className="di-h"><img className="di" src="/icons/desk/photos.webp" alt="" width={44} height={30} /><b>{tr('My work photos')}</b> <span className="mu sm">({(portfolio ?? []).length})</span></summary>
         <div className="formcard" style={{ marginTop: 10 }}>
           {(portfolio ?? []).length > 0 && <>
-            {(portfolio ?? []).some((p: any) => !p.title && !p.caption && p.price == null) && <p className="note sm" style={{ margin: '0 0 10px' }}>{tr('Add what was done and the price under your photos: clients look for this first.')}</p>}
+            {(portfolio ?? []).some((p: any) => !p.title && !p.caption && !p.price) && <p className="note sm" style={{ margin: '0 0 10px' }}>{tr('Add what was done and the price under your photos: clients look for this first.')}</p>}
             <div className="pd-list">
             {[...(portfolio ?? [])].sort(byUpload).map((p: any) => {
               const sv = p.service_id ? serviceById(p.service_id) : null;
               const head = p.title || (sv ? svcName(sv, lang) : '');
-              const bits = [p.price != null ? usd(p.price) : '', p.city ?? '', monthLabel(p.done_month, lang)].filter(Boolean);
+              const bits = [p.price ? usd(p.price) : '', p.city ?? '', monthLabel(p.done_month, lang)].filter(Boolean);
               return (
-              <DeleteLater key={p.id} run={deletePhotoNow.bind(null, p.id)} done="Photo deleted."><div className="pd-row">
+              <DeleteLater key={p.id} run={deletePhotoNow.bind(null, p.id)} leave={`/api/photo-delete?id=${p.id}`} done="Photo deleted."><div className="pd-row">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <a href={`/${me.pro!.slug}?photo=${p.id}`} className="pd-thumb" aria-label={tr('See it as clients do')}><img src={thumbOf(p.url)} alt="" loading="lazy" /></a>
                 <div className="pd-sum">
                   <b>{head || <span className="mu">{tr('No details yet')}</span>}</b>
                   {bits.length > 0 && <span className="mu sm">{bits.join(' · ')}</span>}
-                  <details className="pd-edit"><summary className="btn ghost sm">{tr(head || p.caption || p.price != null ? 'Edit details' : 'Add details')}</summary>
+                  <details className="pd-edit"><summary className="btn ghost sm">{tr(head || p.caption || p.price ? 'Edit details' : 'Add details')}</summary>
                     <PhotoDetailsForm p={p} services={tradeSvcs} cities={CITIES.map((c) => c.name)} licensed={proRow?.trade !== 'handyman' && (Boolean(proRow?.company_id) || proRow?.license_status === 'verified')} /></details>
                   <DeleteLaterButton className="btn ghost sm pd-del" label={tr('Delete photo')} />
                 </div>
@@ -213,7 +214,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         {!clientJobs && !me.pro && <StartHere tr={tr} what="Your orders, bills and finished jobs will appear here. Start by finding a pro for your job." />}
       </>}
       <ActionForm action={setEmailNotify} className="card bk" style={{ marginTop: 18 }}>
-        <span><b>✉ {tr('Email notifications')}: {emailOn ? tr('on') : tr('off')}</b><br /><span className="mu sm">{tr('New messages, requests, quotes and order steps come to your email, in the language you chose on the site. Likes and comments stay on the site.')}</span></span>
+        <span><b>✉ {tr('Email notifications')}: {emailOn ? tr('on') : tr('off')}</b><br /><span className="mu sm">{tr(emailSays(emailOn))}</span></span>
         <input type="hidden" name="on" value={emailOn ? '0' : '1'} /><button className={`btn sm${emailOn ? ' ghost' : ''}`}>{tr(emailOn ? 'Turn off' : 'Turn on')}</button>
       </ActionForm>
       <p className="sm" style={{ marginTop: 8 }}><Link className="tap-link" href="/account/contact">{tr('Who can contact me')} · {tr('Quiet hours')} · {tr('Blocked people')} →</Link></p>

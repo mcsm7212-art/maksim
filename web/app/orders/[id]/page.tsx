@@ -236,7 +236,8 @@ export default async function Order({ params, searchParams }: { params: Promise<
     : end === 'declined' ? tr(offBy === 'me' ? 'You declined this request on {date}.' : '{name} declined this request on {date}. Nothing is booked.', { name: offName, date: offAt })
     : tr(offBy === 'me' ? 'You cancelled this order on {date}.' : offBy === 'client' ? 'The client cancelled this order on {date}.' : '{name} cancelled this order on {date}.', { name: offName, date: offAt });
   // The client's own phone, given with the request: the pro reads it once the visit is confirmed (then it is in the request).
-  const myPhone = asClient && !['done', 'cancelled'].includes(o.status) ? String((addr as any)?.phone ?? '').trim() : ''; const phoneShown = Boolean(phoneOfNotes(o.notes).tel);
+  // None given: the one of their account, which the pro reads in its place.
+  const myPhone = asClient && !['done', 'cancelled'].includes(o.status) ? String((addr as any)?.phone || o.client?.phone || '').trim() : ''; const phoneShown = Boolean(phoneOfNotes(o.notes).tel);
   const clientLine = [o.pro ? '' : o.pro_name ? `${tr('Your pro')}: ${o.pro_name}` : office && !['assigning', 'requested'].includes(o.status) ? `${tr('Company')}: ${office}` : '', o.starts_at ? slotLabel(o.starts_at, tr).join(' · ') : '', long && o.status !== 'cancelled' ? tr('about {time}', { time: long }) : '', fullAddr].filter(Boolean).join(' · ');
   const next: Record<string, [string, string]> = { requested: ['confirmed', 'Confirm visit'], confirmed: ['on_the_way', 'On my way'], on_the_way: ['in_progress', 'Start work'], in_progress: ['done', 'Job done'] };
   return (
@@ -517,7 +518,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
             {refPhoto.price != null && <><br /><b className="num refprice">${Number(refPhoto.price).toLocaleString('en-US')}</b> <span className="mu xs">{tr('job price')}</span></>}</span>
         </div>}
         {o.notes && <p className="sm" style={{ whiteSpace: 'pre-wrap', marginTop: 0 }}>{notesText(o.notes, tr, lang)}</p>}
-        {myPhone && !phoneShown && <p className="sm" style={{ marginTop: 0 }}>📞 <span className="num">{myPhone}</span> <span className="mu xs">· {tr('your phone: the pro sees it once the visit is confirmed')}</span></p>}
+        {myPhone && !phoneShown && <p className="sm" style={{ marginTop: 0 }}>📞 <span className="num">{myPhone}</span> <span className="mu xs">· {tr(['confirmed', 'on_the_way', 'in_progress'].includes(o.status) ? 'your phone: the pro sees it' : 'your phone: the pro sees it once the visit is confirmed')}</span></p>}
         {(o.photos ?? []).length > 0 && <div className="jobstrip">{o.photos.map((u: string) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" /></a>)}</div>}</>}
       <div id="photos" style={{ scrollMarginTop: 90 }}>{myWork ? <div style={{ marginTop: 22 }}><JobWork booking={id} status={o.status} photos={pics} parts={(parts ?? []) as any[]} tr={tr} lang={lang} consent={consent} vision={visionEnabled()} /></div>
         : pics.length > 0 && <><h2 className="h3" style={{ marginTop: 22 }}>{tr('Photos')}</h2>

@@ -4,6 +4,7 @@ import ActionForm from '@/components/ActionForm';
 import Ago from '@/components/Ago';
 import { BLOCK_STOPS } from '@/components/BlockPerson';
 import ConfirmStep from '@/components/ConfirmStep';
+import DangerWatch from '@/components/DangerWatch';
 import Figure from '@/components/Figure';
 import Fold from '@/components/Fold';
 import MoreLink from '@/components/MoreLink';
@@ -18,6 +19,8 @@ import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm, nWord } from '@/lib/i18n-base';
 import { cut, howMany, moreHref } from '@/lib/more';
 import { asksHere, myNeighborhood, myRecommended, neighborsNear } from '@/lib/neighbors';
+import { read } from '@/lib/read';
+import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
@@ -36,13 +39,16 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
   const seller = Boolean(me.pro || me.companies.length);
   const hood = await myNeighborhood(me.id, seller);
   const s: any = hood.row ?? { open: false, scope: 'city', interests: [] };
-  const [asks, near, recs, { data: list }, { count: blocked }] = await Promise.all([
+  const [asks, near, recs, list, { count: blocked }] = await Promise.all([
     hood.on ? asksHere(n + 1) : [], hood.on ? neighborsNear() : 0, seller ? [] : myRecommended(me.id),
-    sb.rpc('my_neighbors', { lim: p + 1 }),
+    sb.rpc('my_neighbors', { lim: p + 1 }).then((r) => read<any[] | null>(r)),
     sb.from('user_blocks').select('blocked_id', { count: 'exact', head: true }).eq('user_id', me.id),
     sb.rpc('mark_notes_read', { p_link: '/neighbors' }), // the daily note leads here: opened, it is read
   ]);
-  const here = cut(asks, n), people = cut((list ?? []) as any[], p); const city = hood.city ?? '';
+  const here = cut(asks, n), people = cut(list ?? [], p); const city = hood.city ?? '';
+  // Neighbors see a first name with one letter; whoever has no name yet stands there under the site's own words.
+  const named = Boolean(me.pro || me.name.trim());
+  const noName = named ? null : <>{tr('Your account has no name yet, so they see “{name}”.', { name: shownName(null, tr) })} <Link className="tap" href="/account#my-name">{tr('Add my name')} →</Link></>;
   const settings = (
     <ActionForm action={saveNeighbor} className="card formcard" okText at="/neighbors?set=1">
       <label className="check"><input type="checkbox" name="open" value="1" defaultChecked={s.open} /> <span><b>{tr('I am open to chat with neighbors')}</b>{!seller && <><br /><span className="mu xs">{tr('You can then ask each other whom you recommend, too.')}</span></>}</span></label>
@@ -54,11 +60,14 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
       <fieldset className="pickpro"><legend><b className="sm">{tr('Who can find me')}</b></legend>{SCOPES.map(([v, a, b]) => (
         <label key={v} className="check sm"><input type="radio" name="scope" value={v} defaultChecked={s.scope === v} /> <span><b>{tr(a)}</b> <span className="mu">· {tr(b)}</span></span></label>))}</fieldset>
       <b className="sm">{tr('Interests (optional)')}</b>
-      <span className="mu xs">{tr('Pick what you care about to meet only neighbors with the same interests. Leave empty to meet everyone in your circle.')}</span>
+      <span className="mu xs">{tr('Pick what you care about to meet neighbors with the same interests and those who picked none. Leave empty to meet everyone in your circle.')}</span>
       <div className="chips">{TRADE_KEYS.map((t) => (
         <label key={t} className="chip" style={{ cursor: 'pointer' }}><input type="checkbox" name="interest" value={t} defaultChecked={(s.interests ?? []).includes(t)} style={{ marginRight: 6 }} />{tr(TRADES[t].name)}</label>))}</div>
       <input className="inp" name="about" defaultValue={s.about ?? ''} maxLength={200} placeholder={tr('A few words, e.g. “Remodeling our 1950s kitchen, happy to share contractor tips.”')} aria-label={tr('About me')} />
       <OpenText names="about" />
+      {/* Who reads this and who may write then: said before it is turned on. */}
+      <p className="mu xs" style={{ margin: 0 }}>👁 {tr(named ? 'Neighbors in your circle can write to you. They see your first name, the first letter of your last name, your city and what you fill in here; your street only if they live on it too.'
+        : 'Neighbors in your circle can write to you. They see your city and what you fill in here; your street only if they live on it too.')} {me.pro?.status === 'verified' && tr('The mark “Pro” stands beside your name.')}{noName}</p>
       <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
     </ActionForm>);
   return (
@@ -74,17 +83,19 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
       {!s.open && <>{!seller && <h2 className="h3">{tr('Turn neighbors on')}</h2>}{settings}</>}
 
       {hood.on && <>
-        <Fold label={tr('Ask your neighbors')} id="ask" open={!asks.length || sp.ask === '1'}>
+        {/* An honest number: an empty circle answers nobody, and Questions reach the pros today. Said before anybody writes. */}
+        {!near && <p className="note">{s.scope === 'street' ? tr('Nobody in your circle yet. Your circle is your street only: the rest of {city} does not see your questions.', { city }) : tr('Nobody in your circle yet. A question here waits for the first neighbor from {city}.', { city })} {s.scope === 'street' && <><Link className="tap" href="/neighbors?set=1#set">{tr('Change my settings')} →</Link> </>}<Link className="tap" href="/questions?ask=1">{tr('Ask in Questions')} →</Link></p>}
+        <Fold label={tr('Ask your neighbors')} id="ask" open={(near > 0 && !asks.length) || sp.ask === '1'}>
           <ActionForm action={askNeighbors} className="card formcard" at="/neighbors?ask=1">
             <b>{tr('Whom do you recommend?')}</b><input type="hidden" name="city" value={city} />
             <textarea className="inp" name="body" required minLength={5} maxLength={300} style={{ minHeight: 74 }} placeholder={tr('What the pro is for, e.g. “A plumber to replace the water heater in a 1950s house.”')} aria-label={tr('What the pro is for')} />
+            <DangerWatch names="body" />
             <OpenText />
             <select className="inp" name="trade" defaultValue="" style={{ width: 'auto', alignSelf: 'flex-start' }} aria-label={tr('Trade')}>
               <option value="">{tr('Any trade')}</option>
               {TRADE_KEYS.map((t) => <option key={t} value={t}>{tr(TRADES[t].name)}</option>)}
             </select>
-            {/* An honest number: an empty town answers nobody, and Questions reach the pros today. */}
-            <p className="mu xs" style={{ margin: 0 }}>👁 {near ? nForm(near, lang, FORMS.nbSee).replace('{city}', city) : tr('No other neighbors from {city} are here yet: your question waits for the first of them.', { city })} {tr('They see your first name, the first letter of your last name and your city.')}{!near && <> <Link className="tap" href="/questions?ask=1">{tr('Ask in Questions')} →</Link></>}</p>
+            <p className="mu xs" style={{ margin: 0 }}>👁 {near ? nForm(near, lang, FORMS.nbSee).replace('{city}', city) : tr('Nobody can read it yet: it waits for the first neighbor in your circle.')} {named ? tr('They see your first name, the first letter of your last name and your city.') : noName}</p>
             <button className="btn" style={{ alignSelf: 'flex-start' }}>{tr('Ask your neighbors')}</button>
           </ActionForm>
         </Fold>
@@ -98,10 +109,10 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
               <span style={{ minWidth: 0 }}>
                 <b className="ask-t">{k.body}</b>
                 {k.found && <span className="badge ok">✓ {tr('Found')}</span>}{k.did && <span className="badge n">{tr('You answered')}</span>}
-                <span className="mu xs">{k.mine ? tr('Your question') : k.name} · {k.trade ? `${tr(TRADES[k.trade as Trade].name)} · ` : ''}<Ago at={k.createdAt} lang={lang} /></span>
+                <span className="mu xs">{k.mine ? tr('Your question') : shownName(k.name, tr)} · {k.trade ? `${tr(TRADES[k.trade as Trade].name)} · ` : ''}<Ago at={k.createdAt} lang={lang} /></span>
               </span>
             </Link>))}
-          {!here.list.length && <div className="card empty">{tr('Nobody from {city} has asked yet.', { city })} <Link href="/neighbors?ask=1#ask">{tr('Ask the first question')}</Link></div>}
+          {!here.list.length && <div className="card empty">{tr('Nobody in your circle has asked yet.')} {near > 0 && <Link href="/neighbors?ask=1#ask">{tr('Ask the first question')}</Link>}</div>}
         </div>
         <MoreLink href={moreHref('/neighbors', { p: sp.p }, n)} more={here.more} n={here.list.length} />
       </>}
@@ -109,9 +120,9 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
       {s.open && <>
         <h2 className="h3">{tr('Neighbors you can talk to')}</h2>
         <div className="list" id="people">
-          {people.list.map((x) => (
+          {people.list.map((x) => ({ ...x, name: shownName(x.name, tr) })).map((x) => (
             <div key={x.user_id} className="card bk">
-              <span style={{ minWidth: 0 }}><b>{x.name}</b> <span className="mu xs">· {x.street ? `${x.street}, ` : ''}{x.city}</span>
+              <span style={{ minWidth: 0 }}><b>{x.name}</b>{x.is_pro && <> <span className="badge cu">{tr('Pro')}</span></>} <span className="mu xs">· {x.street ? `${x.street}, ` : ''}{x.city}</span>
                 {(x.interests ?? []).length > 0 && <span className="chips" style={{ marginTop: 4 }}>{x.interests.map((t: string) => <span key={t} className="badge n">{tr(TRADES[t as Trade]?.name ?? t)}</span>)}</span>}
                 {x.about && <span className="sm" style={{ display: 'block', marginTop: 6 }}>{x.about}</span>}</span>
               <span className="chips">
