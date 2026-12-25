@@ -45,7 +45,7 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
       {!ok && <div className="card empty">{me?.pro ? <>{tr('The Lounge opens once your profile is verified.')} <Link href="/account#first-steps">{tr('First steps')}</Link></> : <>{tr('The Lounge is for verified pros.')} <Link href="/join">{tr('Join as a pro')}</Link></>}</div>}
       {ok && <>
         {pro && <Fold label={tr('New post')} id="new" open={sp.new === '1' || (!list.length && !kind)}>
-          <ActionForm action={loungePost} className="card formcard lounge-form" okText>
+          <ActionForm action={loungePost} className="card formcard lounge-form" okText at={`/lounge?${kind ? `kind=${kind}&` : ''}new=1`}>
             <div className="chips" role="group" aria-label={tr('What is it?')}>{KINDS.map((k, i) => (
               <label key={k} className="chip" style={{ cursor: 'pointer' }}><input type="radio" name="kind" value={k} defaultChecked={kind ? k === kind : i === 0} style={{ marginRight: 6 }} />{tr(LOUNGE_KINDS[k])}</label>))}</div>
             {/* what California law says about these two, right at the choice (shown with it: .only-help, .only-handoff) */}

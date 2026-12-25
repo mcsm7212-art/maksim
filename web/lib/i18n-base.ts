@@ -88,7 +88,7 @@ export const FORMS = {
   replies: { en: ['{n} reply', '{n} replies'], es: ['{n} respuesta', '{n} respuestas'], ru: ['{n} ответ', '{n} ответа', '{n} ответов'] },
   // Neighbors: who would see my question, what came in answer, and the line on a pro's page ({who}: the pro's first name).
   nbSee: { en: ['{n} neighbor from {city} will see it.', '{n} neighbors from {city} will see it.'], es: ['La verá {n} vecino de {city}.', 'La verán {n} vecinos de {city}.'], ru: ['Вопрос увидит {n} сосед из {city}.', 'Вопрос увидят {n} соседа из {city}.', 'Вопрос увидят {n} соседей из {city}.'] },
-  nbRecs: { en: ['{n} recommendation', '{n} recommendations'], es: ['{n} recomendación', '{n} recomendaciones'], ru: ['{n} совет', '{n} совета', '{n} советов'] },
+  nbRecs: { en: ['{n} recommendation', '{n} recommendations'], es: ['{n} recomendación', '{n} recomendaciones'], ru: ['{n} рекомендация', '{n} рекомендации', '{n} рекомендаций'] },
   nbFor: { en: ['{n} neighbor recommends {who}', '{n} neighbors recommend {who}'], es: ['{n} vecino recomienda a {who}', '{n} vecinos recomiendan a {who}'], ru: ['{n} сосед советует {who}', '{n} соседа советуют {who}', '{n} соседей советуют {who}'] },
   projects: { en: ['{n} project', '{n} projects'], es: ['{n} proyecto', '{n} proyectos'], ru: ['{n} проект', '{n} проекта', '{n} проектов'] },
   doneJobs: { en: ['{n} finished job', '{n} finished jobs'], es: ['{n} trabajo terminado', '{n} trabajos terminados'], ru: ['{n} завершённый заказ', '{n} завершённых заказа', '{n} завершённых заказов'] },

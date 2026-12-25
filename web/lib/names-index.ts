@@ -46,8 +46,9 @@ const load = unstable_cache(async (): Promise<Entry[]> => {
  * Pros and companies whose name fits the typed words, the closest first. A paused pro who asked not to be listed is left
  * out, and so is a technician found only by the company's name when the company is here: one line for its whole team.
  * `forAll`: the same answer whoever asks (no demo profiles, nobody's account is read), and names that cannot be read are an error.
+ * `people`: checked pros only (whom one may recommend): a company's name then finds everybody who works there.
  */
-export async function findByName(typed: string, limit = 8, forAll = false): Promise<NameHit[]> {
+export async function findByName(typed: string, limit = 8, forAll = false, people = false): Promise<NameHit[]> {
   const q = typed.trim().slice(0, 80); if (q.length < 2) return [];
   const demo = !forAll && await showDemo();
   let all: Entry[] = [];
@@ -57,7 +58,7 @@ export async function findByName(typed: string, limit = 8, forAll = false): Prom
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
   const out: NameHit[] = [];
   for (const { demo: d, off, until, hide, ...e } of all) {
-    const paused = off && !(until && until <= today); if ((d && !demo) || (paused && hide)) continue;
+    const paused = off && !(until && until <= today); if ((d && !demo) || (paused && hide) || (people && (e.kind === 'co' || e.fresh))) continue;
     const fit = nameFit(q, [e.name, e.kind === 'pro' ? e.firm : null]); if (fit) out.push({ ...e, paused, fit });
   }
   const cos = new Set(out.filter((h) => h.kind === 'co').map((h) => h.name));

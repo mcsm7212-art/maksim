@@ -24,6 +24,13 @@ export async function thingOf(what: Thing, id: string): Promise<ThingView | null
   if (what === 'reply') { const r = await one('lounge_replies', 'body, created_at, pro_id, post_id, author_name, author_slug'); return r && row(r, { authorId: r.pro_id, author: r.author_name, slug: r.author_slug, link: `/lounge/${r.post_id}#r-${id}` }); }
   // what neighbors wrote: read by the database's own functions, which say who may (0101); a name can stay unsaid there
   if (what === 'ask') { const r = ((await sb.rpc('neighbor_asks_here', { p_id: id })).data as any[] | null)?.[0]; return r ? row(r, { authorId: r.user_id, author: r.name, link: `/neighbors/${id}` }) : null; }
-  if (what === 'rec') { const r = ((await sb.rpc('ask_recs', { p_ask: null, p_rec: Number(id) })).data as any[] | null)?.[0]; return r ? row({ ...r, body: r.note }, { authorId: r.user_id ?? '', author: r.name ?? '', link: `/neighbors/${r.ask_id}#r-${id}` }) : null; }
+  if (what === 'rec') {
+    const seen = ((await sb.rpc('ask_recs', { p_ask: null, p_rec: Number(id) })).data as any[] | null)?.[0];
+    // One given by the button on a pro's page answers no question: only its writer and the owner of the site can read it.
+    const r = seen ?? await one('neighbor_recs', 'user_id, pro_id, ask_id, note, created_at'); if (!r) return null;
+    const { data: pro } = await sb.from('pros').select('display_name, slug').eq('id', r.pro_id).maybeSingle();
+    const name = seen ? seen.name : (await sb.rpc('public_name', { uid: r.user_id })).data;
+    return row({ ...r, body: r.note }, { authorId: r.user_id ?? '', author: name ?? '', title: pro ? `👍 ${pro.display_name}` : null, link: r.ask_id ? `/neighbors/${r.ask_id}#r-${id}` : `/pro/${pro?.slug}#neighbors` });
+  }
   const r = await one('client_projects', 'body, photos, created_at, client_id, author_name'); return r && row(r, { authorId: r.client_id, author: r.author_name, link: `/client/${r.client_id}` });
 }

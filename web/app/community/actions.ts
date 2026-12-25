@@ -74,12 +74,14 @@ export async function voteAnswer(_p: S, f: FormData): Promise<S> {
   return { ok: 'ok' };
 }
 
-export async function markBest(f: FormData) {
+export async function markBest(_p: S, f: FormData): Promise<S> {
   const q = str(f, 'question');
-  const me = await who(`/questions/${q}`); if (!me) return;
+  const me = await who(`/questions/${q}`); if (!me) return { error: DEMO };
   const a = str(f, 'id');
-  await (await supabaseServer()).rpc('mark_best', { q, a: a ? Number(a) : null });
+  const { error } = await (await supabaseServer()).rpc('mark_best', { q, a: a ? Number(a) : null });
+  if (error) return { error: NOT_SAVED };
   revalidatePath(`/questions/${q}`);
+  return { ok: 'ok' };
 }
 
 export async function loungePost(_p: S, f: FormData): Promise<S> {
@@ -104,10 +106,12 @@ export async function loungePost(_p: S, f: FormData): Promise<S> {
 }
 
 /** "Already found" under one's own request for a hand or a job to pass, and back. */
-export async function loungeFound(f: FormData) {
-  const me = await who('/lounge'); if (!me) return;
-  await (await supabaseServer()).rpc('lounge_found', { p: str(f, 'id', 40), found: f.get('found') === '1' });
+export async function loungeFound(_p: S, f: FormData): Promise<S> {
+  const me = await who('/lounge'); if (!me) return { error: DEMO };
+  const { error } = await (await supabaseServer()).rpc('lounge_found', { p: str(f, 'id', 40), found: f.get('found') === '1' });
+  if (error) return { error: NOT_SAVED };
   revalidatePath('/lounge', 'layout');
+  return { ok: 'ok' };
 }
 
 export async function loungeReply(_p: S, f: FormData): Promise<S> {

@@ -17,7 +17,7 @@ import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nWord } from '@/lib/i18n-base';
 import { findHref, findPros } from '@/lib/find-pros';
 import { cut, howMany, moreHref } from '@/lib/more';
-import { asFriend, closedToMe, FRIEND_COLS, friendsFeed, myFriends, myPostCounts, proHints } from '@/lib/social';
+import { asFriend, askedAfter, closedToMe, FRIEND_COLS, friendsFeed, myFriends, myPostCounts, proHints } from '@/lib/social';
 import { mayInvite, myInvites } from '@/lib/job-invites';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -51,6 +51,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   // what waits for me on the Friends tab: requests to be friends, and job invites I have not answered
   const news = incoming.length + invites.open.filter((v) => !v.mine && v.status === 'asked').length;
   const { list: shown, more } = cut(page, n);
+  const asked = view === 'mine' ? await askedAfter(shown.map((p) => p.id)) : new Map<string, number>();
   // The friends tab is open: the notes that lead here are read.
   if (tab === 'friends') await sb.rpc('mark_notes_read', { p_link: '/friends?tab=friends' });
   // Pros I need: my private list (any trade), with my note
@@ -125,7 +126,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
                 : <div className="card empty">{tr('No photos for friends yet. Clients never see what you share with “Friends only”.')} <Link href="/friends?v=photos&new=1">{tr('Share with your friends')}</Link></div>)
             : <>
                 <div className="list" id="records">
-                  {shown.map((p) => <PostCard key={p.id} p={p} tr={tr} lang={lang} mine={p.pro.id === me.id} meId={me.id} admin={me.role === 'admin'} path="/friends" tools={view === 'mine'} />)}
+                  {shown.map((p) => <PostCard key={p.id} p={p} tr={tr} lang={lang} mine={p.pro.id === me.id} meId={me.id} admin={me.role === 'admin'} path="/friends" tools={view === 'mine'} asked={asked.get(p.id)} />)}
                   {!shown.length && <div className="card empty">{tr('Nothing here yet. Write the first post: your friends will see it.')} {!friends.length && <Link href="/friends?tab=friends">{tr('Find and add friends')}</Link>}</div>}
                 </div>
                 <MoreLink href={moreHref('/friends', { v: view === 'mine' ? 'mine' : null }, n)} more={more} n={shown.length} />

@@ -6,15 +6,17 @@ import { sendKeeping } from '@/lib/keep-form';
 
 type State = { error?: string; ok?: string } | undefined;
 /** Small form around a server action: shows the error or success text and clears itself after success. */
-export default function ActionForm({ action, children, className, style, okText, keep, onOk }: {
+export default function ActionForm({ action, children, className, style, okText, keep, onOk, at }: {
   action: (p: State, f: FormData) => Promise<State>; children: React.ReactNode; className?: string; style?: React.CSSProperties; okText?: boolean;
   /** Keep what was typed after saving (settings, notes), instead of clearing the form for the next entry. */
   keep?: boolean;
   /** Runs once after each successful save (e.g. to forget a draft). */
   onOk?: () => void;
+  /** The address with this form unfolded. Sent before the page's script has loaded, it answers there, in sight. */
+  at?: string;
 }) {
   const t = useT(); const ref = useRef<HTMLFormElement>(null);
-  const [state, run, pending] = useActionState(action, undefined);
+  const [state, run, pending] = useActionState(action, undefined, at);
   const okRef = useRef(onOk); okRef.current = onOk;
   useEffect(() => { if (state?.ok) { if (!keep) ref.current?.reset(); okRef.current?.(); } }, [state, keep]);
   return (

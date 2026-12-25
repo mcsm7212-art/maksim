@@ -11,14 +11,11 @@ import PhotoGrid from './PhotoGrid';
 import LikeButton from './LikeButton';
 import ReportLink from './ReportLink';
 import Comments from './Comments';
-import { supabaseServer } from '@/lib/supabase/server';
-import { isLive } from '@/lib/supabase/config';
 
 /** In a list: the post, its photos and the number of comments; they are read and written on the post's own page (`full`).
- *  `tools`: pin and delete stand on one's own posts there too (My posts, my own page), not in the feed. */
-export default async function PostCard({ p, tr, lang, mine, meId = null, admin, path = '/feed', full, tools = full }: { p: PostView; tr: T; lang: Lang; mine?: boolean; meId?: string | null; /** the owner of the site: "Remove" instead of "Report" */ admin?: boolean; path?: string; full?: boolean; tools?: boolean }) {
-  // the pro sees how many people asked them after seeing this work (on the post's page, on My posts and on their own page)
-  const asked = mine && tools && isLive() ? (await (await supabaseServer()).from('work_requests').select('id', { count: 'exact', head: true }).eq('post_id', p.id)).count ?? 0 : 0;
+ *  `tools`: pin and delete stand on one's own posts there too (My posts, my own page), not in the feed.
+ *  `asked`: how many people asked for the same after seeing this work (askedAfter), told to its pro where the tools are. */
+export default function PostCard({ p, tr, lang, mine, meId = null, admin, path = '/feed', full, tools = full, asked = 0 }: { p: PostView; tr: T; lang: Lang; mine?: boolean; meId?: string | null; /** the owner of the site: "Remove" instead of "Report" */ admin?: boolean; path?: string; full?: boolean; tools?: boolean; asked?: number }) {
   const marked = p.audience === 'friends' || p.pinned || p.tag !== 'work';
   return (
     <article className="card post" id={`post-${p.id}`} style={{ ['--acc' as string]: p.pro.accent }}>

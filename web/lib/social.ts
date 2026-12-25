@@ -78,6 +78,13 @@ export async function postById(id: string): Promise<PostView | null> {
   return data ? mapPosts([data], me?.id ?? null)[0] ?? null : null;
 }
 
+/** How many people asked for the same after seeing these posts, which are mine: one question for the whole list. */
+export async function askedAfter(ids: string[]): Promise<Map<string, number>> {
+  if (!isLive() || !ids.length) return new Map();
+  const { data } = await (await supabaseServer()).from('posts').select('id, work_requests(count)').in('id', ids);
+  return new Map(((data ?? []) as any[]).map((r) => [r.id as string, Number(r.work_requests?.[0]?.count ?? 0)]));
+}
+
 export async function colleaguesOf(proId: string): Promise<Colleague[]> {
   if (!isLive()) return [];
   const { data } = await (await supabaseServer()).from('pro_recommendations')
@@ -179,13 +186,7 @@ export async function closedToMe(ids: string[]): Promise<Shut> {
   if (!isLive() || !ids.length) return none;
   const me = await getMe(); if (!me?.pro || me.pro.status === 'pending') return none;
   const sb = await supabaseServer();
-  const { data } = await sb.from('pros').select('id, colleague_chat, status').in('id', ids);
-  await Promise.all(((data ?? []) as any[]).map(async (p) => {
-    if (p.status !== 'verified' || !p.colleague_chat || p.colleague_chat === 'all') return;
-    if (p.colleague_chat === 'off') { out.add(p.id); return; }
-    const { data: ok } = await sb.rpc('pro_chat_allowed', { sender: me.id, target: p.id });
-    if (ok === false) out.add(p.id);
-  }));
+  for (const id of ((await sb.rpc('chats_closed_to_me', { ids })).data ?? []) as string[]) out.add(id);
   if (!out.size) return none;
   const list = [...out], some = `(${list.join(',')})`;
   const [{ data: chats }, { data: jobs }, { data: asks }] = await Promise.all([

@@ -44,7 +44,7 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
   ]);
   const here = cut(asks, n), people = cut((list ?? []) as any[], p); const city = hood.city ?? '';
   const settings = (
-    <ActionForm action={saveNeighbor} className="card formcard" okText>
+    <ActionForm action={saveNeighbor} className="card formcard" okText at="/neighbors?set=1">
       <label className="check"><input type="checkbox" name="open" value="1" defaultChecked={s.open} /> <span><b>{tr('I am open to chat with neighbors')}</b>{!seller && <><br /><span className="mu xs">{tr('You can then ask each other whom you recommend, too.')}</span></>}</span></label>
       <div className="chips">
         <select className="inp" name="city" defaultValue={s.city ?? ''} style={{ width: 'auto' }} aria-label={tr('City')}><option value="">{tr('My city')}…</option>
@@ -75,7 +75,7 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
 
       {hood.on && <>
         <Fold label={tr('Ask your neighbors')} id="ask" open={!asks.length || sp.ask === '1'}>
-          <ActionForm action={askNeighbors} className="card formcard">
+          <ActionForm action={askNeighbors} className="card formcard" at="/neighbors?ask=1">
             <b>{tr('Whom do you recommend?')}</b><input type="hidden" name="city" value={city} />
             <textarea className="inp" name="body" required minLength={5} maxLength={300} style={{ minHeight: 74 }} placeholder={tr('What the pro is for, e.g. “A plumber to replace the water heater in a 1950s house.”')} aria-label={tr('What the pro is for')} />
             <OpenText />

@@ -73,7 +73,7 @@ export default async function Ask({ params }: { params: Promise<{ id: string }> 
               </div>}
             </div>
           </article>))}
-        {!list.length && <div className="card empty">{k.mine ? <>{tr('No answers yet. Your neighbors hear about new questions once a day.')} <Link href="/questions?ask=1">{tr('Ask in Questions')}</Link></> : <>{tr('Nobody has named a pro yet.')} {may && <a href="#say">{tr('Recommend a pro')}</a>}</>}</div>}
+        {!list.length && <div className="card empty">{k.mine && !k.found && hood.on && hood.city === k.city ? <>{tr('No answers yet. Your neighbors hear about new questions once a day.')} <Link href="/questions?ask=1">{tr('Ask in Questions')}</Link></> : <>{tr('Nobody has named a pro yet.')} {may && <a href="#say">{tr('Recommend a pro')}</a>}</>}</div>}
       </div>
 
       {may && left > 0 && <div id="say" style={{ marginTop: 18 }}>
@@ -82,7 +82,7 @@ export default async function Ask({ params }: { params: Promise<{ id: string }> 
           <PickPro mine={known.map((p) => ({ slug: p.slug, name: p.name, sub: `${tr(tradeLabel({ trade: p.trade as Trade, customTrade: p.customTrade }))} · ${tr(p.hadJob ? 'worked for you' : 'in My pros')}` }))} trades={Object.fromEntries(TRADE_KEYS.map((t) => [t, tr(TRADES[t].name)]))} />
           <label className="f">{tr('A few words (optional)')}<textarea className="inp" name="note" maxLength={300} placeholder={tr('e.g. “Replaced our water heater last spring. Came on time, fair price.”')} /></label>
           <OpenText names="note" />
-          <p className="mu xs" style={{ margin: 0 }}>👁 {tr('Neighbors who can read this question see your first name, your words, and whether this pro finished a job for you here. The pro’s own page shows only how many neighbors recommend them and from which city.')}</p>
+          <p className="mu xs" style={{ margin: 0 }}>👁 {tr('Neighbors who can read this question see your first name with the first letter of your last name, your words, and whether this pro finished a job for you here. The pro’s own page shows only how many neighbors recommend them, from which city, and how many of them had a finished job here.')}</p>
           <button className="btn" style={{ alignSelf: 'flex-start' }}>{tr('Recommend')}</button>
         </ActionForm>
         <p className="mu sm">{tr('Your pro is not on NovaFides yet? Send them the page to join.')} <CopyLink url="/join" /></p>

@@ -30,7 +30,8 @@ export async function saveNeighbor(_p: S, f: FormData): Promise<S> {
   // Turning it off always works: words the rules do not take (written before the rules, perhaps) stay as they were, unseen.
   const { error } = bad ? await sb.from('neighbor_settings').update({ open: false, updated_at: new Date().toISOString() }).eq('user_id', me.id)
     : await sb.from('neighbor_settings').upsert({ user_id: me.id, open, city: city || null, street, scope, interests, about, updated_at: new Date().toISOString() });
-  if (error) return { error: openRefusal(error.message) ?? 'Could not save. Try again.' };
+  if (error) return { error: openRefusal(error.message) ?? (/no such city/.test(error.message) ? 'Choose your city.'
+    : /3 cities per week/.test(error.message) ? 'You changed your city several times this week already. Try again in a few days.' : 'Could not save. Try again.') };
   revalidatePath('/neighbors', 'layout');
   redirect(`/neighbors?ok=${open ? 'on' : 'off'}`);
 }
@@ -50,6 +51,7 @@ export async function messageNeighbor(f: FormData) {
 const refused = (e: { message: string; code?: string }): string => openRefusal(e.message) ?? blockedSay(e.message) ?? (e.code === '23505' ? 'You have already recommended this pro here.'
   : ([[/turn it on first/, 'Turn neighbors on first: it takes a minute, on the Neighbors page.'], [/3 questions per day/, 'You asked your neighbors 3 times today. Try again tomorrow.'],
     [/10 recommendations per day/, 'You recommended 10 pros today. Try again tomorrow.'], [/3 pros for one question/, 'You recommended 3 pros here already, the most for one question.'],
+    [/removed by NovaFides/, 'NovaFides removed your recommendation of this pro, so it cannot be given again. If you do not agree, ask to look again: My account → Removed posts and comments.'],
     [/only a checked pro/, 'Only a pro checked by NovaFides can be recommended.'], [/no such question/, 'This question is not open to you any more.'], [/your own question/, 'This is your own question: your neighbors answer it.'],
     [/found already/, 'This neighbor has just found someone, so the question is closed. Your answer was not sent.']] as [RegExp, string][])
     .find(([r]) => r.test(e.message))?.[1] ?? 'Could not send. Please try again.');

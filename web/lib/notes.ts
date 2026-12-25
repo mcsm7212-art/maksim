@@ -150,7 +150,7 @@ const COUNTS: [RegExp, Forms][] = [
   [/^(\d+) new repl(?:y|ies) in the Lounge\.$/, { en: ['{n} new reply in the Lounge.', '{n} new replies in the Lounge.'], es: ['{n} respuesta nueva en la Sala.', '{n} respuestas nuevas en la Sala.'],
     ru: ['{n} новый ответ в Мастерской.', '{n} новых ответа в Мастерской.', '{n} новых ответов в Мастерской.'] }],
   [/^(\d+) new recommendations? from neighbors\.$/, { en: ['{n} new recommendation from neighbors.', '{n} new recommendations from neighbors.'], es: ['{n} recomendación nueva de sus vecinos.', '{n} recomendaciones nuevas de sus vecinos.'],
-    ru: ['{n} новый совет от соседей.', '{n} новых совета от соседей.', '{n} новых советов от соседей.'] }],
+    ru: ['{n} новая рекомендация от соседей.', '{n} новые рекомендации от соседей.', '{n} новых рекомендаций от соседей.'] }],
   [/^(\d+) questions? waits? for an answer in your trade\.$/, { en: ['{n} question waits for an answer in your trade.', '{n} questions wait for an answer in your trade.'], es: ['{n} pregunta de su oficio espera respuesta.', '{n} preguntas de su oficio esperan respuesta.'],
     ru: ['{n} вопрос по вашей профессии ждёт ответа.', '{n} вопроса по вашей профессии ждут ответа.', '{n} вопросов по вашей профессии ждут ответа.'] }],
   [/^(\d+) neighbors? asks? whom you recommend\.$/, { en: ['{n} neighbor asks whom you recommend.', '{n} neighbors ask whom you recommend.'], es: ['{n} vecino pregunta a quién recomienda usted.', '{n} vecinos preguntan a quién recomienda usted.'],

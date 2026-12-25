@@ -11,7 +11,7 @@ import { sendKeeping } from '@/lib/keep-form';
 /** Finished work or advice for everyone, or (from the friends page) for friends only. Stands inside a fold with its name on it. */
 export default function PostForm({ friends }: { friends?: boolean }) {
   const t = useT();
-  const [state, action, pending] = useActionState(createPost, undefined);
+  const [state, action, pending] = useActionState(createPost, undefined, friends ? '/friends?new=1' : '/feed?new=1'); // (sent before the script has loaded, it answers there)
   // An empty form (no text, no photos) only after each new successful post: the key changes once per success, so a
   // later post that fails (the daily limit, a lost connection) keeps what was typed and picked.
   const [posted, setPosted] = useState(0);

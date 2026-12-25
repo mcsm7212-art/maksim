@@ -61,8 +61,8 @@ export default async function Question({ params }: { params: Promise<{ id: strin
                   ? <ActionForm action={voteAnswer} className="vote-form"><input type="hidden" name="question" value={q.id} /><input type="hidden" name="id" value={a.id} /><input type="hidden" name="on" value={a.voted ? '0' : '1'} />
                       <button className={`btn sm ${a.voted ? '' : 'ghost'}`} aria-pressed={a.voted} title={tr('Helpful')}>▲ {tr('Helpful')} · {a.votes}</button></ActionForm>
                   : <span className="mu xs">▲ {a.votes}</span>}
-                {mineQ && <form action={markBest}><input type="hidden" name="question" value={q.id} /><input type="hidden" name="id" value={a.id === q.bestId ? '' : a.id} />
-                  <button className="btn ghost sm">{a.id === q.bestId ? tr('Unmark best') : `★ ${tr('Best answer')}`}</button></form>}
+                {mineQ && <ActionForm action={markBest} className="vote-form"><input type="hidden" name="question" value={q.id} /><input type="hidden" name="id" value={a.id === q.bestId ? '' : a.id} />
+                  <button className="btn ghost sm">{a.id === q.bestId ? tr('Unmark best') : `★ ${tr('Best answer')}`}</button></ActionForm>}
                 {a.pro && me?.id !== a.proId && <>
                   <Link className="btn ghost sm" href={`/book?pro=${a.pro.slug}`}>{tr('Book {name}', { name: a.name.split(' ')[0] })}</Link>
                   {closed.has(a.proId) ? <NoMessages tr={tr} /> : <form action={startChat} data-nav><input type="hidden" name="pro" value={a.pro.slug} /><button className="btn ghost sm">{tr('Message')}</button></form>}
@@ -72,7 +72,7 @@ export default async function Question({ params }: { params: Promise<{ id: strin
             </div>
           </article>
         ))}
-        {!answers.length && <div className="card empty">{tr('No answers yet. Local pros will see your question and reply here; you will get a notification.')}</div>}
+        {!answers.length && <div className="card empty">{tr(mineQ ? 'No answers yet. Local pros will see your question and reply here; you will get a notification.' : 'No answers yet.')}</div>}
       </div>
 
       {canAnswer && <ActionForm action={answerQuestion} className="card formcard" style={{ marginTop: 16 }}>

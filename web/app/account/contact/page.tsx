@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
  *  or the account itself always comes. */
 const KINDS: { k: string; who?: 'pro' | 'client'; t: string; s: string; /** what it means for a pro, when that differs */ pro?: string }[] = [
   { k: 'answers', t: 'Answers to my questions', s: 'A pro answered the question you asked.', pro: 'A colleague answered your question, or your answer was picked as the best.' },
-  { k: 'neighbors', t: 'Neighbors', s: 'A neighbor recommends a pro to you.', pro: 'A neighbor recommends you on your page.' },
+  { k: 'neighbors', t: 'Neighbors', s: 'A neighbor recommends a pro to you, or neighbors ask whom you recommend (once a day at most).', pro: 'A neighbor recommends you on your page.' },
   { k: 'comments', who: 'pro', t: 'Comments and replies', s: 'Under your posts, here and in the Pro Lounge. Several in a row come as one.' },
   { k: 'waiting', who: 'pro', t: 'Questions in my trade', s: 'At most once a day: how many questions wait for an answer. Nothing comes when there is nothing new.' },
   { k: 'friends', who: 'pro', t: 'Friend requests', s: 'A colleague asks to be friends, says yes or recommends you.' },

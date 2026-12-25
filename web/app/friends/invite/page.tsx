@@ -54,7 +54,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
     <b>{tr('What you can do')}</b>
     <ul className="law-ways">
       <li>{tr('Pass the job to a colleague: open the chat with the client and press “Cannot take it? Pass the job to a colleague”. The client is asked first.')} <Link href="/messages">{tr('Messages')} →</Link></li>
-      <li>{tr('Offer it to all pros in the Lounge, under “Passing a job”.')} <Link href="/lounge?kind=handoff">{tr('Pro Lounge')} →</Link></li>
+      <li>{tr('Offer it to all pros in the Lounge, under “Passing a job”.')} <Link href="/lounge?kind=handoff&new=1">{tr('Pro Lounge')} →</Link></li>
       <li>{tr('Ask for advice in a chat.')}</li>
       <li>{tr('Help others: a pro with a license can invite you to a job.')}</li>
     </ul>
@@ -114,7 +114,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
 
   if (to && closed.has(to.id)) return notThis(`🔕 ${tr('This pro does not take messages or invites from other pros right now.')}`);
   if (!to && !groups.some((g) => g.people.length)) return page(<div className="card empty">{tr('Add a pro to your friends or to Pros I need first. Then you can invite them to a job.')}
-    <div className="chips" style={{ marginTop: 10 }}><Link className="btn sm" href="/friends?tab=friends">{tr('Find a pro')}</Link><Link className="btn ghost sm" href="/lounge?kind=help">{tr('Ask all pros in the Lounge')}</Link></div></div>);
+    <div className="chips" style={{ marginTop: 10 }}><Link className="btn sm" href="/friends?tab=friends">{tr('Find a pro')}</Link><Link className="btn ghost sm" href="/lounge?kind=help&new=1">{tr('Ask all pros in the Lounge')}</Link></div></div>);
 
   return page(<>
     <p className="mu sm" style={{ marginTop: 0 }}>{tr('They answer “Yes” or “Can’t make it”. After a “Yes” the job stands in both calendars, and they see the address and your phone.')}</p>
