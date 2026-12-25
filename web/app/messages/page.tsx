@@ -92,8 +92,8 @@ export default async function Messages({ searchParams }: { searchParams: Promise
       {/* The social side, one tap from the Messages tab: pro friends and Pros I need, or neighbors for clients */}
       <nav className="chips social-strip" aria-label={tr('People')}>
         {me.pro
-          ? <><Link className="chip" href="/friends?tab=friends">🤝 {tr('Friends')}</Link><Link className="chip" href="/friends?tab=helpers">🧰 {tr('Pros I need')}</Link>
-              <Link className="chip" href="/friends">📰 {tr('Friends feed')}</Link><Link className="chip" href="/lounge">💬 {tr('All pros')}</Link></>
+          ? <><Link className="chip" href="/friends">🤝 {tr('My pro friends')}</Link><Link className="chip" href="/friends?tab=helpers">🧰 {tr('Pros I need')}</Link><Link className="chip" href="/lounge">🛠 {tr('Pro Lounge')}</Link>
+              {show.questions && <Link className="chip" href="/questions">❓ {tr('Questions')}</Link>}{show.feed && <Link className="chip" href="/feed">📰 {tr('Work & tips')}</Link>}</>
           : <><Link className="chip" href="/neighbors">🏘 {tr('Neighbors')}</Link>{show.feed && <Link className="chip" href="/feed">📰 {tr('Work & tips')}</Link>}
               {show.questions && <Link className="chip" href="/questions">❓ {tr('Questions')}</Link>}<Link className="chip" href="/my-pros">♥ {tr('My pros')}</Link></>}
       </nav>
@@ -126,7 +126,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
           );
         })}
         {data.length > 0 && !rows.length && <div className="card empty">{tr('Nothing on this shelf.')}</div>}
-        {!data.length && !older && (me.pro ? <div className="card empty">{tr('No conversations yet. Open a pro or company page and press “Message”.')}</div>
+        {!data.length && !older && (me.pro ? <div className="card empty">{tr('No conversations yet. Clients write to you from your page; a colleague you can write to yourself.')} <Link href="/friends?tab=friends">{tr('Find a colleague')}</Link></div>
           : <StartHere tr={tr} what="Your chats with pros will appear here: their questions, quotes and photos. Find a pro and press “Message” on their page." />)}
         {!data.length && older && <div className="card empty">{tr('No older chats.')}</div>}
       </div>

@@ -52,7 +52,7 @@ export default async function Photo({ searchParams }: { searchParams: Promise<{ 
       {!visionEnabled() && <div className="card" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <b>{tr('Automatic photo recognition is coming soon.')}</b>
         <span className="mu sm">{tr('For now, send your photos straight to a pro: they will tell you what it is and what it costs.')}</span>
-        <div className="chips"><Link className="btn sm" href="/ask">📷 {tr('Describe the problem with photos')}</Link><Link className="btn ghost sm" href="/search">{tr('Find a pro')}</Link><Link className="btn ghost sm" href="/questions">{tr('Ask the pros')}</Link></div>
+        <div className="chips"><Link className="btn sm" href="/ask">📷 {tr('Describe the problem with photos')}</Link><Link className="btn ghost sm" href="/search">{tr('Find a pro')}</Link><Link className="btn ghost sm" href="/questions?ask=1">{tr('Ask in Questions')}</Link></div>
       </div>}
       {visionEnabled() && <div className="chips" style={{ marginBottom: 14 }}>
         <Link className="chip" aria-current={(sp.mode !== 'part') ? 'true' : undefined} href="/photo">📷 {tr('What is wrong?')}</Link>
@@ -83,7 +83,7 @@ export default async function Photo({ searchParams }: { searchParams: Promise<{ 
                 {!l.demo && <Link className="btn sm same" href={l.co && !shots[0] ? `/company/${l.co.slug}?svc=${id}` : `/book?${new URLSearchParams({ pro: shots[0]?.by ?? l.team[0].p.slug, estimate: '1', svc: id, ...(shots[0] ? { ref: `photo:${shots[0].id}` } : {}) })}`}>🙋 {tr('I have the same')}</Link>}
                 {done > 0 && <span className="mu xs">{tr('{n} such jobs on NovaFides', { n: done })}</span>}</div>
             </div>))}
-          {!list.length && <div className="card empty">{tr('No pros for this job yet.')} <Link href="/ask">{tr('Describe your job')}</Link> · <Link href="/questions">{tr('Ask the pros')}</Link></div>}
+          {!list.length && <div className="card empty">{tr('No pros for this job yet.')} <Link href="/ask">{tr('Describe your job')}</Link> · <Link href="/questions?ask=1">{tr('Ask in Questions')}</Link></div>}
         </div>
       </>}
     </div></section>

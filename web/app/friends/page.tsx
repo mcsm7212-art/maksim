@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ConfirmStep from '@/components/ConfirmStep';
 import Figure from '@/components/Figure';
+import Fold from '@/components/Fold';
+import MoreLink from '@/components/MoreLink';
 import PostCard from '@/components/PostCard';
 import PostForm from '@/components/PostForm';
 import { addHelper, addTip, deleteTip, removeHelper, saveHelperNote, voteTip } from './actions';
@@ -14,6 +16,7 @@ import { tradeLabel, type Trade } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nWord } from '@/lib/i18n-base';
 import { findHref, findPros } from '@/lib/find-pros';
+import { cut, howMany, moreHref } from '@/lib/more';
 import { asFriend, closedToMe, FRIEND_COLS, friendsFeed, myFriends, myPostCounts, proHints } from '@/lib/social';
 import { mayInvite, myInvites } from '@/lib/job-invites';
 import { isLive } from '@/lib/supabase/config';
@@ -22,8 +25,9 @@ import { supabaseServer } from '@/lib/supabase/server';
 export const generateMetadata = titled('My pro friends', { robots: { index: false } });
 export const dynamic = 'force-dynamic';
 
-/** The pro's own corner: avatar, friends (who is online), friend requests, a feed and photos that only friends see. */
-export default async function Friends({ searchParams }: { searchParams: Promise<{ find?: string; trade?: string; city?: string; tab?: string; v?: string; err?: string; ok?: string; say?: string; before?: string }> }) {
+/** The pro's own corner: friends (who is online), friend requests, pros of other trades to keep, a feed and photos that only
+ *  friends see. Ten posts at a time; comments stand on each post's own page. */
+export default async function Friends({ searchParams }: { searchParams: Promise<{ find?: string; trade?: string; city?: string; tab?: string; v?: string; err?: string; ok?: string; say?: string; n?: string; new?: string }> }) {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('My pro friends')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/friends');
@@ -40,14 +44,13 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   type Tab = 'feed' | 'friends' | 'helpers' | 'stores' | 'tools';
   const tab: Tab = (['friends', 'helpers', 'stores', 'tools'] as const).find((x) => x === sp.tab) ?? 'feed';
   const view = sp.tab === 'photos' || sp.v === 'photos' ? 'photos' : sp.tab === 'mine' || sp.v === 'mine' ? 'mine' : 'feed';
-  // The numbers are counted in the database; the feed itself comes a page at a time ("Older posts").
-  const PAGE = 20; const before = sp.before && !Number.isNaN(Date.parse(sp.before)) ? sp.before : null;
+  // The numbers are counted in the database; the feed itself comes ten at a time.
+  const n = howMany(sp.n);
   const [counts, invites, page] = await Promise.all([myPostCounts(me.id), myInvites({ past: tab === 'friends' ? 10 : 0 }),
-    tab === 'feed' && view !== 'photos' ? friendsFeed(view === 'mine' ? [me.id] : [me.id, ...friends.map((f) => f.id)], { before, limit: PAGE + 1 }) : []]);
+    tab === 'feed' && view !== 'photos' ? friendsFeed(view === 'mine' ? [me.id] : [me.id, ...friends.map((f) => f.id)], n + 1) : []]);
   // what waits for me on the Friends tab: requests to be friends, and job invites I have not answered
   const news = incoming.length + invites.open.filter((v) => !v.mine && v.status === 'asked').length;
-  const shown = page.slice(0, PAGE); const older = page.length > PAGE ? shown[PAGE - 1].createdAt : null;
-  const feedHref = (b?: string | null) => { const q = new URLSearchParams({ ...(view === 'mine' ? { v: 'mine' } : {}), ...(b ? { before: b } : {}) }); return `/friends${q.size ? `?${q}` : ''}`; };
+  const { list: shown, more } = cut(page, n);
   // The friends tab is open: the notes that lead here are read.
   if (tab === 'friends') await sb.rpc('mark_notes_read', { p_link: '/friends?tab=friends' });
   // Pros I need: my private list (any trade), with my note
@@ -84,15 +87,16 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   };
 
   return (
-    <section className="sec pad"><div className="in fr" style={{ ['--acc' as string]: acc }}>
+    <section className="sec pad soc"><div className="in fr" style={{ ['--acc' as string]: acc }}>
+      <h1 className="pt">{tr('My pro friends')}</h1>
+      <p className="mu soc-why">{tr('Colleagues you know: who can lend a hand, to whom you can pass a job, and posts and photos that only they see.')}</p>
       {/* my card */}
       <header className="card fr-me">
         <span className="fr-me-ava"><Figure name={row?.display_name ?? me.name} accent={acc} photo={row?.photo_url} />{online && <i className="fr-on" title={tr('Online')} />}</span>
         <div className="fr-me-t">
-          <div className="eyebrow">🛠 {tr('Pro Lounge')}</div>
-          <h1 className="pt" style={{ margin: '2px 0' }}>{row?.display_name ?? me.name}</h1>
+          <b className="fr-me-n">{row?.display_name ?? me.name}</b>
           <span className="mu sm">{label({ trade: row?.trade ?? 'plumbing', customTrade: row?.custom_trade })}{row?.area ? ` · ${row.area}` : ''}</span>
-          <div className="fr-stats">{([[friends.length, FORMS.friends], [counts.posts, FORMS.posts], [counts.friendPhotos.length, FORMS.friendPhotos]] as const).map(([n, f], i) => <span key={i}><b>{n}</b> {nWord(n, lang, f)}</span>)}</div>
+          <div className="fr-stats">{([[friends.length, FORMS.friends], [counts.posts, FORMS.posts], [counts.friendPhotos.length, FORMS.friendPhotos]] as const).map(([k, f], i) => <span key={i}><b>{k}</b> {nWord(k, lang, f)}</span>)}</div>
         </div>
         <span className="chips fr-me-btn"><Link className="btn ghost sm" href={`/pro/${me.pro.slug}`}>👁 {tr('My page as clients see it')}</Link><Link className="btn ghost sm" href="/account">{tr('My account')}</Link></span>
       </header>
@@ -103,21 +107,13 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
         <Link aria-current={tab === 'helpers' ? 'page' : undefined} href="/friends?tab=helpers">🧰 {tr('Pros I need')} <span className="mu">{helpers.length}</span></Link>
         <Link aria-current={tab === 'stores' ? 'page' : undefined} href="/friends?tab=stores">🏪 {tr('Stores')}</Link>
         <Link aria-current={tab === 'tools' ? 'page' : undefined} href="/friends?tab=tools">🔧 {tr('Tools')}</Link>
-        <Link href="/lounge" title={tr('Questions, job passes and talk with all verified pros.')}>💬 {tr('All pros')}</Link>
+        <Link href="/lounge" title={tr('Talk, a hand on a job and jobs to pass, with all checked pros.')}>🛠 {tr('Pro Lounge')}</Link>
       </nav>
 
       {tab === 'feed' && <div className="fr-grid">
-        <section className="fr-side" aria-label={tr('Friends')}>
-          <div className="card fr-box">
-            <b><Link href="/friends?tab=friends">{tr('Friends')}</Link> <span className="mu sm">({friends.length})</span></b>
-            {friends.slice(0, 8).map((f) => <Person key={f.id} f={f} tr={tr}><ChatButton f={f} closed={shut.chat.has(f.id)} tr={tr} /></Person>)}
-            {!friends.length && <span className="mu sm">{tr('No friends yet.')}</span>}
-            <Link className="xs" href="/friends?tab=friends">{tr(friends.length > 8 ? 'All friends' : 'Find and add friends')} →</Link>
-          </div>
-        </section>
-        {/* right: feed */}
+        {/* the feed comes first in the page (on a phone it stands above the short list of friends); a wide screen shows it on the right */}
         <div className="fr-main">
-          <PostForm friends />
+          <Fold label={tr('Share with your friends')} id="new" open={sp.new === '1' || (!shown.length && view !== 'photos')}><PostForm friends /></Fold>
           <nav className="chips" aria-label={tr('Which posts')}>
             <Link className="chip" aria-current={(view === 'feed') ? 'true' : undefined} href="/friends">{tr('All posts')}</Link>
             <Link className="chip" aria-current={(view === 'mine') ? 'true' : undefined} href="/friends?v=mine">{tr('My posts')}</Link>
@@ -126,13 +122,23 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
           {view === 'photos'
             ? (counts.friendPhotos.length
                 ? <div className="fr-photos">{counts.friendPhotos.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" loading="lazy" /></a>)}</div>
-                : <div className="card empty">{tr('No photos for friends yet. Post a photo above and choose “Friends only”: clients will not see it.')}</div>)
-            : <div className="list">
-                {shown.map((p) => <PostCard key={p.id} p={p} tr={tr} lang={lang} mine={p.pro.id === me.id} meId={me.id} admin={me.role === 'admin'} path="/friends" />)}
-                {!shown.length && <div className="card empty">{tr('Nothing here yet. Write the first post: your friends will see it.')}</div>}
-                {(older || before) && <p className="chips">{before && <Link className="btn ghost sm" href={feedHref()}>↑ {tr('To the newest')}</Link>}{older && <Link className="btn ghost sm" href={feedHref(older)}>{tr('Older posts')} →</Link>}</p>}
-              </div>}
+                : <div className="card empty">{tr('No photos for friends yet. Clients never see what you share with “Friends only”.')} <Link href="/friends?v=photos&new=1">{tr('Share with your friends')}</Link></div>)
+            : <>
+                <div className="list" id="records">
+                  {shown.map((p) => <PostCard key={p.id} p={p} tr={tr} lang={lang} mine={p.pro.id === me.id} meId={me.id} admin={me.role === 'admin'} path="/friends" tools={view === 'mine'} />)}
+                  {!shown.length && <div className="card empty">{tr('Nothing here yet. Write the first post: your friends will see it.')} {!friends.length && <Link href="/friends?tab=friends">{tr('Find and add friends')}</Link>}</div>}
+                </div>
+                <MoreLink href={moreHref('/friends', { v: view === 'mine' ? 'mine' : null }, n)} more={more} n={shown.length} />
+              </>}
         </div>
+        <section className="fr-side" aria-label={tr('Friends')}>
+          <div className="card fr-box">
+            <b><Link href="/friends?tab=friends">{tr('Friends')}</Link> <span className="mu sm">({friends.length})</span></b>
+            {friends.slice(0, 8).map((f) => <Person key={f.id} f={f} tr={tr}><ChatButton f={f} closed={shut.chat.has(f.id)} tr={tr} /></Person>)}
+            {!friends.length && <span className="mu sm">{tr('No friends yet.')}</span>}
+            <Link className="xs" href="/friends?tab=friends">{tr(friends.length > 8 ? 'All friends' : 'Find and add friends')} →</Link>
+          </div>
+        </section>
       </div>}
 
       {tab === 'friends' && <FriendsTab all={all} invites={invites} may={may} shut={shut} q={q} search={search!} hints={hints} checked={me.pro.status === 'verified'} chatMode={row?.colleague_chat ?? 'all'} say={sp.say} saved={sp.ok} tr={tr} lang={lang} />}
@@ -167,7 +173,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
             : 'Tools that pros of your trade recommend, with their advice. Only pros of your trade see this list and vote, so the rating is from people who do the same work.')}</span>
           {sp.err && ERR[sp.err] && <span className="err sm">⚠ {tr(ERR[sp.err])}</span>}
           {verified
-            ? <details className="fr-add" open={Boolean(sp.err)}>
+            ? <details className="fr-add" open={Boolean(sp.err) || !tips.length}>
                 <summary className="add-own"><i aria-hidden>+</i><b>{tr(tab === 'stores' ? 'Add a store' : 'Add a tool')}</b></summary>
                 <form action={addTip} className="fr-tipform">
                   <input type="hidden" name="kind" value={kind} />

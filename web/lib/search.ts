@@ -228,6 +228,20 @@ const CUT = new WeakMap<Searchable, Cut>();
 const cutOf = (s: Searchable): Cut => { let c = CUT.get(s); if (!c) { c = { name: stems(`${s.name} ${s.ru} ${s.es}`), group: stems(`${s.group} ${s.groupRu} ${s.groupEs}`), en: norm(s.name), ru: norm(s.ru), es: norm(s.es) }; CUT.set(s, c); } return c; };
 const TRIG = new Map<string, string>();
 const trig = (t: string) => { let x = TRIG.get(t); if (x === undefined) { x = t.includes(' ') ? norm(t) : stem(norm(t)); TRIG.set(t, x); } return x; };
+// Helpers of the ranking that repeat a word another topic already has, and words that stand in many questions.
+const TOPIC_HELPERS = new Set(['tank', 'valve', 'mesh', 'innards', 'heatpart', 'panelbox', 'onebreaker', 'techo', 'gasline', 'lightswitch', 'roofer', 'plumber', 'electrician', 'handyman', 'mainsewer', 'nohot', 'dead', 'more', 'hookup', 'build']);
+/** What a text is about: the everyday things and troubles it names ("faucet", "leak") in any of the three languages, and the
+ *  stems of its other words. Two questions that say one thing in different words, or languages, share the topics (lib/similar.ts). */
+export function topicsOf(text: string): { topics: string[]; words: string[] } {
+  const q = norm(text), qs = [...new Set(stems(text))], used = new Set<string>(), topics: string[] = [];
+  for (const c of C) {
+    let hit = false;
+    for (const t of c.t) { const x = trig(t); if (t.includes(' ')) { if (q.includes(x)) { hit = true; for (const w of stems(t)) used.add(w); } } else for (const w of qs) if (same(w, x)) { hit = true; used.add(w); } }
+    if (hit && !TOPIC_HELPERS.has(c.k)) topics.push(c.k);
+  }
+  if (REPLACE.some((t) => qs.some((w) => same(w, trig(t)) && (used.add(w), true)))) topics.push('new');
+  return { topics, words: qs.filter((w) => w.length > 2 && !used.has(w)) };
+}
 export function rankExact<S extends Searchable>(services: S[], query: string): Hit<S>[] {
   const q = norm(query); if (!q) return [];
   const qs = stems(query);

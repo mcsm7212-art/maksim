@@ -1,52 +1,53 @@
 import Link from 'next/link';
+import Fold from '@/components/Fold';
+import MoreLink from '@/components/MoreLink';
 import PostCard from '@/components/PostCard';
 import PostForm from '@/components/PostForm';
 import ProjectCard from '@/components/ProjectCard';
 import RulesLine from '@/components/RulesLine';
-import { listProjects } from '@/lib/projects';
-import { mySaves } from '@/lib/social';
 import { getMe } from '@/lib/auth';
 import { getLang, getT, titled } from '@/lib/i18n';
-import { feed, POST_TAGS } from '@/lib/social';
+import { cut, howMany, moreHref } from '@/lib/more';
+import { listProjects } from '@/lib/projects';
+import { feed, mySaves, POST_TAGS, type PostTag } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 
 export const generateMetadata = titled('Work & tips');
 export const dynamic = 'force-dynamic';
 
-export default async function Feed({ searchParams }: { searchParams: Promise<{ tab?: string; tag?: string }> }) {
-  const tr = await getT(); const lang = await getLang();
-  const me = await getMe();
-  const sp = await searchParams;
+/** Finished jobs and advice of checked pros, and clients' projects their pros confirmed. Ten at a time; comments are read
+ *  and written on each record's own page. */
+export default async function Feed({ searchParams }: { searchParams: Promise<{ tab?: string; tag?: string; n?: string; new?: string }> }) {
+  const tr = await getT(); const lang = await getLang(); const me = await getMe();
+  const sp = await searchParams; const n = howMany(sp.n);
   const tab = sp.tab === 'following' && me ? 'following' : 'discover';
-  const tag = sp.tag && sp.tag in POST_TAGS ? sp.tag : null;
-  const posts = await feed(tab, 30, tag);
+  const tag = sp.tag && Object.hasOwn(POST_TAGS, sp.tag) ? (sp.tag as PostTag) : null;
   // Client projects (confirmed by the pro) appear among the posts, newest first; with a tag filter only posts are shown.
   const savedIds = tab === 'following' ? [...(await mySaves()).entries()].filter(([, v]) => v === 'saved').map(([k]) => k) : undefined;
-  const projects = tag ? [] : await listProjects({ proIds: savedIds, limit: 15 });
+  const [posts, projects] = await Promise.all([feed(tab, n + 1, tag), tag ? [] : listProjects({ proIds: savedIds, limit: n + 1 })]);
   const items: { at: string; post?: (typeof posts)[number]; project?: (typeof projects)[number] }[] = [...posts.map((p) => ({ at: p.createdAt, post: p })), ...projects.map((p) => ({ at: p.createdAt, project: p }))].sort((a, b) => b.at.localeCompare(a.at));
+  const { list, more } = cut(items, n); const following = tab === 'following';
   return (
-    <section className="sec pad"><div className="in" style={{ maxWidth: 680 }}>
+    <section className="sec pad soc"><div className="in" style={{ maxWidth: 680 }}>
       <div className="eyebrow">{tr('Real work from real pros')}</div>
-      <h2>{tr('Work & tips')}</h2>
-      <div className="tabs-row">
-        <Link className="chip" aria-current={(tab === 'discover') ? 'true' : undefined} href="/feed">{tr('Newest first')}</Link>
-        {me && <Link className="chip" aria-current={(tab === 'following') ? 'true' : undefined} href="/feed?tab=following">♥ {tr('My pros')}</Link>}
-        <Link className="chip" href="/questions">{tr('Ask the pros')}</Link>
-        {me?.pro && <Link className="chip" href="/lounge">{tr('Pro Lounge')}</Link>}
-      </div>
-      <div className="chips" style={{ margin: '8px 0 14px' }}>
-        <Link className="chip" aria-current={(!tag) ? 'true' : undefined} href={`/feed${tab === 'following' ? '?tab=following' : ''}`}>{tr('All')}</Link>
-        {Object.entries(POST_TAGS).map(([k, v]) => <Link key={k} className="chip" aria-current={(tag === k) ? 'true' : undefined} href={`/feed?${new URLSearchParams({ ...(tab === 'following' ? { tab } : {}), tag: k })}`}>{tr(v)}</Link>)}
-      </div>
+      <h1 className="pt">{tr('Work & tips')}</h1>
+      <p className="mu soc-why">{tr(me?.pro ? 'Show what you finished and what you learned: clients find you by it.' : 'Finished jobs and advice from checked pros. See work like yours? Ask the same pro.')}</p>
       {!isLive() && <p className="note">{tr('Demo mode: the feed turns on when the database is connected.')}</p>}
-      {me?.pro && <div style={{ marginBottom: 16 }}><PostForm /></div>}
-      {me && !me.pro && <p style={{ margin: '0 0 14px' }}><Link className="btn ghost sm" href="/projects/new">📸 {tr('Share a project')}</Link> <span className="mu xs">{tr('Show finished work in your home and tag the pro.')}</span></p>}
-      <div className="list">
-        {items.map((it) => it.post ? <PostCard key={it.post.id} p={it.post} tr={tr} lang={lang} mine={it.post.pro.id === me?.id} meId={me?.id ?? null} admin={me?.role === 'admin'} path={tab === 'following' ? '/feed?tab=following' : '/feed'} /> : it.project ? <ProjectCard key={it.project.id} p={it.project} tr={tr} lang={lang} meId={me?.id ?? null} admin={me?.role === 'admin'} /> : null)}
-        {isLive() && !items.length && <div className="card empty">{tab === 'following'
+      {me?.pro && <Fold label={tr('Share your work')} id="new" open={sp.new === '1'}><PostForm /></Fold>}
+      {me && !me.pro && <p className="soc-in"><Link className="btn" href="/projects/new">📸 {tr('Share a project')}</Link> <span className="mu xs">{tr('Show finished work in your home and tag the pro.')}</span></p>}
+      <nav className="chips" style={{ margin: '14px 0' }} aria-label={tr('Which posts')}>
+        <Link className="chip" aria-current={!following && !tag ? 'true' : undefined} href="/feed">{tr('All')}</Link>
+        {(['work', 'tip'] as const).map((k) => <Link key={k} className="chip" aria-current={!following && tag === k ? 'true' : undefined} href={`/feed?tag=${k}`}>{tr(k === 'tip' ? 'Tips' : POST_TAGS[k])}</Link>)}
+        {me && <Link className="chip" aria-current={following ? 'true' : undefined} href="/feed?tab=following">♥ {tr('My pros')}</Link>}
+      </nav>
+      <div className="list" id="records">
+        {list.map((it) => it.post ? <PostCard key={it.post.id} p={it.post} tr={tr} lang={lang} mine={it.post.pro.id === me?.id} meId={me?.id ?? null} admin={me?.role === 'admin'} /> : it.project ? <ProjectCard key={it.project.id} p={it.project} tr={tr} lang={lang} meId={me?.id ?? null} admin={me?.role === 'admin'} /> : null)}
+        {isLive() && !list.length && <div className="card empty">{following
           ? <>{tr('Save pros with ♥ on their page and their new work will show up here.')} <Link href="/search">{tr('Find a pro')}</Link></>
-          : tr('No posts yet. Pros will share their work here.')}</div>}
+          : tag ? <>{tr('No posts of this kind yet.')} <Link href="/feed">{tr('All')}</Link></>
+          : <>{tr('No posts yet. Pros will share their work here.')} {me?.pro ? <Link href="/feed?new=1">{tr('Share your work')}</Link> : <Link href="/search">{tr('Find a pro')}</Link>}</>}</div>}
       </div>
+      <MoreLink href={moreHref('/feed', { tab: following ? 'following' : null, tag: following ? null : tag }, n)} more={more} n={list.length} />
       <RulesLine tr={tr} />
     </div></section>
   );

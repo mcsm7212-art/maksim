@@ -93,7 +93,7 @@ export async function loungePost(_p: S, f: FormData): Promise<S> {
   const { error } = await sb.from('lounge_posts').insert({ pro_id: me.id, kind, body, photos: place.photos, trade, city: str(f, 'city', 60) || null, need_on: day || null });
   await (error ? place.undo() : place.saved());
   if (error) return { error: refused(error.message) };
-  revalidatePath('/lounge');
+  revalidatePath('/lounge', 'layout');
   return { ok: 'Posted.' };
 }
 
@@ -101,7 +101,7 @@ export async function loungePost(_p: S, f: FormData): Promise<S> {
 export async function loungeFound(f: FormData) {
   const me = await who('/lounge'); if (!me) return;
   await (await supabaseServer()).rpc('lounge_found', { p: str(f, 'id', 40), found: f.get('found') === '1' });
-  revalidatePath('/lounge');
+  revalidatePath('/lounge', 'layout');
 }
 
 export async function loungeReply(_p: S, f: FormData): Promise<S> {
@@ -112,7 +112,7 @@ export async function loungeReply(_p: S, f: FormData): Promise<S> {
   const bad = openTextError(body); if (bad) return { error: bad };
   const { error } = await (await supabaseServer()).from('lounge_replies').insert({ post_id: str(f, 'post'), pro_id: me.id, body });
   if (error) return { error: refused(error.message) };
-  revalidatePath('/lounge');
+  revalidatePath('/lounge', 'layout');
   return { ok: 'ok' };
 }
 
@@ -123,8 +123,9 @@ export async function loungeDelete(f: FormData) {
   else {
     const { data } = await sb.from('lounge_posts').delete().eq('id', str(f, 'id')).select('photos');
     await dropPhotos(sb, (data ?? []).flatMap((r) => r.photos ?? []));
+    revalidatePath('/lounge', 'layout'); redirect('/lounge'); // its own page is gone with it
   }
-  revalidatePath('/lounge');
+  revalidatePath('/lounge', 'layout');
 }
 
 export async function ideaVote(f: FormData) {
@@ -132,12 +133,12 @@ export async function ideaVote(f: FormData) {
   const sb = await supabaseServer(); const post = str(f, 'id');
   if (f.get('off')) await sb.from('lounge_votes').delete().eq('post_id', post).eq('pro_id', me.id);
   else await sb.from('lounge_votes').insert({ post_id: post, pro_id: me.id });
-  revalidatePath('/lounge');
+  revalidatePath('/lounge', 'layout');
 }
 
 export async function ideaStatus(f: FormData) {
   const me = await who('/lounge'); if (!me || me.role !== 'admin') return;
   const s = str(f, 'status');
   await (await supabaseServer()).rpc('set_idea_status', { p: str(f, 'id'), s: ['planned', 'done', 'later'].includes(s) ? s : null });
-  revalidatePath('/lounge'); revalidatePath('/admin');
+  revalidatePath('/lounge', 'layout'); revalidatePath('/admin');
 }

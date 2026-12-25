@@ -53,8 +53,10 @@ import { isLive } from '@/lib/supabase/config';
 import { FRIEND_SAY } from '@/lib/friend-say';
 import { closedToMe, colleaguesOf, friendKinds, mySaves, postsOf, saveCount, sendTargets } from '@/lib/social';
 import { mayInvite } from '@/lib/job-invites';
+import { iRecommend, myNeighborhood, neighborsOf } from '@/lib/neighbors';
 import { addHelper } from '@/app/friends/actions';
 import { sendProTo } from '@/app/messages/actions';
+import { recommendHere, takeBack } from '@/app/neighbors/actions';
 import { recommendPro, unrecommendPro } from '@/app/social/actions';
 import { callHoursText, callsOpenNow } from '@/lib/calls';
 import LicenseTag from '@/components/LicenseTag';
@@ -171,7 +173,7 @@ export default async function ProPage({ params, searchParams }: Props) {
   const tl = tradeLine(pro);
   const line = pro.company || !pro.businessName ? tr(tl.key, tl.vars) : tl.key;
   const role = tl.role ? tr(tl.role) : '';
-  const [me, saves, saved, posts, colleagues, projects] = await Promise.all([getMe(), mySaves(), saveCount(pro.id), postsOf(pro.id), colleaguesOf(pro.id), listProjects({ proId: pro.id, limit: 6 })]);
+  const [me, saves, saved, posts, colleagues, projects, nb] = await Promise.all([getMe(), mySaves(), saveCount(pro.id), postsOf(pro.id), colleaguesOf(pro.id), listProjects({ proId: pro.id, limit: 6 }), neighborsOf(pro.id)]);
   // Not taking jobs: a new client is asked before writing (clients the pro already knows are not asked).
   const knownClient = me && isLive() && !pro.isDemo ? Boolean((await (await supabaseServer()).from('conversations').select('id').eq('client_id', me.id).eq('pro_id', pro.id).limit(1)).data?.length) : false;
   const pausedAsk = !pro.accepting && !pro.isDemo && !knownClient && me?.id !== pro.id
@@ -266,6 +268,10 @@ export default async function ProPage({ params, searchParams }: Props) {
   const targets = me && !isOwner && !pro.isDemo ? await sendTargets(pro.id) : [];
   const myRec = me?.pro && !isOwner ? (await (await supabaseServer()).from('pro_recommendations').select('colleague_id').eq('pro_id', me.id).eq('colleague_id', pro.id).maybeSingle()).data : null;
   const iBlocked = me && !isOwner && !pro.isDemo ? Boolean((await (await supabaseServer()).from('user_blocks').select('blocked_id').eq('user_id', me.id).eq('blocked_id', pro.id).maybeSingle()).data) : false;
+  // A client who turned neighbors on may recommend a checked pro to them: on this page only the number grows.
+  const mayRec = Boolean(me && !isOwner && !pro.isDemo && !pro.unchecked && !iBlocked && (await myNeighborhood(me.id, Boolean(me.pro || me.companies.length))).on);
+  const iRec = mayRec && await iRecommend(me!.id, pro.id);
+  if (isOwner) await (await supabaseServer()).rpc('mark_notes_read', { p_link: `/pro/${pro.slug}` }); // "A neighbor from … recommends you."
   const bookHref = (t?: string) => `/book?pro=${pro.slug}${svcId ? `&svc=${svcId}` : ''}${t ? `&t=${encodeURIComponent(t)}` : ''}`;
   const estHref = `/book?pro=${pro.slug}&estimate=1${svcId ? `&svc=${svcId}` : ''}`;
   // An estimate for one of the pro's own jobs: the client describes it (a job chosen before is not carried over).
@@ -414,6 +420,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           {(offered.length > 0 || ownShown.length > 0) && <a href="#prices">{tr('Prices')}</a>}
           {pro.photos.length > 0 && <a href="#photos">{tr('Photos')} <small>{pro.photos.length}</small></a>}
           <a href="#reviews">{tr('Reviews')}{pro.reviewCount > 0 && <> <small>{pro.reviewCount}</small></>}</a>
+          {nb.people > 0 && <a href="#neighbors">{tr('Neighbors')} <small>{nb.people}</small></a>}
           {pro.serviceArea && <a href="#area">{tr('Area')}</a>}
         </nav>
 
@@ -555,7 +562,7 @@ export default async function ProPage({ params, searchParams }: Props) {
         {(posts.length > 0 || isOwner) && <div className="blk">
           <h2>{tr('Posts')} <small><a href="/feed">{tr('Work & tips')} →</a></small></h2>
           {isOwner && <p className="mu sm" style={{ marginTop: 0 }}>{tr('Share new work in the')} <a href="/feed">{tr('Work & tips')}</a>.</p>}
-          <div className="list">{posts.map((p) => <PostCard key={p.id} p={p} tr={tr} lang={lang} mine={isOwner} meId={me?.id ?? null} admin={me?.role === 'admin'} path={`/pro/${pro.slug}`} />)}</div>
+          <div className="list">{posts.map((p) => <PostCard key={p.id} p={p} tr={tr} lang={lang} mine={isOwner} meId={me?.id ?? null} admin={me?.role === 'admin'} path={`/pro/${pro.slug}`} tools />)}</div>
         </div>}
 
         {projects.length > 0 && <div className="blk">
@@ -620,6 +627,17 @@ export default async function ProPage({ params, searchParams }: Props) {
         {stats && rows.length > 0 && <div className="blk">
           <h2>{tr('NovaFides record')} <small>{tr('from client reviews')}</small></h2>
           <SkillPassport rows={rows} closed />
+        </div>}
+
+        {/* What neighbors say of this pro (0101): a number and their cities, never a name; it is not a review and does not
+            move the pro in the lists. */}
+        {(nb.people > 0 || mayRec) && <div className="blk nb-rec" id="neighbors" style={{ scrollMarginTop: 90 }}>
+          {nb.people > 0 ? <p><b>👍 {nForm(nb.people, lang, FORMS.nbFor).replace('{who}', first)}</b><br />
+            <span className="mu sm">{nb.cities.map((c) => (nb.cities.length > 1 ? `${c.city} (${c.people})` : c.city)).join(', ')}{nb.jobs > 0 && ` · ${tr('With a finished job here: {n}', { n: nb.jobs })}`}</span></p>
+            : <p className="mu">{tr('Did {name} do good work for you? Tell your neighbors.', { name: first })}</p>}
+          {mayRec && (iRec ? <form action={takeBack} className="chips"><input type="hidden" name="pro" value={pro.id} /><input type="hidden" name="back" value={`/pro/${pro.slug}`} /><span className="sm">✓ {tr('You recommend {name} to neighbors.', { name: first })}</span><button className="btn ghost sm">{tr('Take back')}</button></form>
+            : <ActionForm action={recommendHere}><input type="hidden" name="pro" value={pro.id} /><input type="hidden" name="back" value={`/pro/${pro.slug}`} /><button className="btn ghost sm">👍 {tr('Recommend to neighbors')}</button>
+              <span className="mu xs">{tr('Your name is not shown here: only the number of neighbors and your city.')}</span></ActionForm>)}
         </div>}
 
         <div className="blk" id="reviews" style={{ scrollMarginTop: 90 }}>

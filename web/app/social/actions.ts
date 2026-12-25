@@ -50,8 +50,8 @@ export async function createPost(_p: SocialState, f: FormData): Promise<SocialSt
   if (!body && !picked.length) return { error: 'Add a photo or a few words about the job.' };
   const bad = openTextError(body); if (bad) return { error: bad };
   const sb = await supabaseServer();
-  const tag = ['work', 'tip', 'question', 'partner'].includes(String(f.get('tag'))) ? String(f.get('tag')) : 'work';
   const audience = f.get('audience') === 'friends' ? 'friends' : 'public';
+  const tag = audience === 'public' && f.get('tag') === 'tip' ? 'tip' : 'work'; // a question or a call for a hand has its own place (Questions, the Pro Lounge)
   const place = await placePhotos(sb, me.id, picked, 'post', audience === 'friends');
   if (!place) return { error: 'The photo did not upload. Check the connection and try again.' };
   const { error } = await sb.from('posts').insert({ pro_id: me.id, body, photos: place.photos, tag, audience });

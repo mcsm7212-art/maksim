@@ -4,14 +4,18 @@ import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
 import { openRefusal, openTextError } from '@/lib/open-text';
+import { safePath } from '@/lib/safe-path';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { blockedSay } from '@/lib/things';
 
 type S = { error?: string; ok?: string } | undefined;
-async function who() { const me = await getMe(); if (!me) redirect('/login?next=/neighbors'); return { me, sb: await supabaseServer() }; }
+const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
+const TRADES = ['plumbing', 'electrical', 'handyman', 'construction'];
+async function who(next = '/neighbors') { const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(next)}`); return { me, sb: await supabaseServer() }; }
 
 export async function saveNeighbor(_p: S, f: FormData): Promise<S> {
-  if (!isLive()) return { error: 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.' };
+  if (!isLive()) return { error: DEMO };
   const { me, sb } = await who();
   const open = f.get('open') === '1';
   const city = String(f.get('city') ?? '');
@@ -20,13 +24,13 @@ export async function saveNeighbor(_p: S, f: FormData): Promise<S> {
   if (open && !CITIES.some((c) => c.name === city)) return { error: 'Choose your city.' };
   if (open && scope === 'street' && !street) return { error: 'Enter your street name (no house number) to talk with neighbors on your street.' };
   const about = String(f.get('about') ?? '').trim().slice(0, 200) || null; const bad = openTextError(about, street); if (bad && open) return { error: bad };
-  const interests = f.getAll('interest').map(String).filter((x) => ['plumbing', 'electrical', 'handyman', 'construction'].includes(x));
+  const interests = f.getAll('interest').map(String).filter((x) => TRADES.includes(x));
   // Turning it off always works: words the rules do not take (written before the rules, perhaps) stay as they were, unseen.
   const { error } = bad ? await sb.from('neighbor_settings').update({ open: false, updated_at: new Date().toISOString() }).eq('user_id', me.id)
     : await sb.from('neighbor_settings').upsert({ user_id: me.id, open, city: city || null, street, scope, interests, about, updated_at: new Date().toISOString() });
-  if (error) return { error: openRefusal(error.message) ?? error.message };
-  revalidatePath('/neighbors');
-  return { ok: open ? 'Saved. Neighbors who match your settings are below.' : 'Saved. Neighbors can no longer see or message you.' };
+  if (error) return { error: openRefusal(error.message) ?? 'Could not save. Try again.' };
+  revalidatePath('/neighbors', 'layout');
+  redirect(`/neighbors?ok=${open ? 'on' : 'off'}`);
 }
 
 export async function messageNeighbor(f: FormData) {
@@ -38,4 +42,65 @@ export async function messageNeighbor(f: FormData) {
   const { data, error } = await sb.from('conversations').insert({ client_id: me.id, peer_id: peer }).select('id').single();
   if (error) redirect('/neighbors?err=closed');
   redirect(`/messages/${data.id}`);
+}
+
+/** What the database refused (0101), in the visitor's words. */
+const refused = (e: { message: string; code?: string }): string => openRefusal(e.message) ?? blockedSay(e.message) ?? (e.code === '23505' ? 'You have already recommended this pro here.'
+  : ([[/turn it on first/, 'Turn neighbors on first: it takes a minute, on the Neighbors page.'], [/3 questions per day/, 'You asked your neighbors 3 times today. Try again tomorrow.'],
+    [/10 recommendations per day/, 'You recommended 10 pros today. Try again tomorrow.'], [/3 pros for one question/, 'You recommended 3 pros here already, the most for one question.'],
+    [/only a checked pro/, 'Only a pro checked by NovaFides can be recommended.'], [/no such question/, 'This question is not open to you any more.'], [/your own question/, 'This is your own question: your neighbors answer it.']] as [RegExp, string][])
+    .find(([r]) => r.test(e.message))?.[1] ?? 'Could not send. Please try again.');
+
+/** "Who would you recommend?": the neighbors of my city read it (whom each of them opened themselves to is their choice). */
+export async function askNeighbors(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const { me, sb } = await who();
+  const body = String(f.get('body') ?? '').trim().slice(0, 300), trade = String(f.get('trade') ?? '');
+  if (body.length < 5) return { error: 'Write in a few words what the pro is for.' };
+  const bad = openTextError(body); if (bad) return { error: bad };
+  const { data, error } = await sb.from('neighbor_asks').insert({ user_id: me.id, trade: TRADES.includes(trade) ? trade : null, body }).select('id').single();
+  if (error) return { error: refused(error) };
+  revalidatePath('/neighbors'); redirect(`/neighbors/${data.id}`);
+}
+export async function askFound(f: FormData) {
+  if (!isLive()) return;
+  const { sb } = await who(); const id = String(f.get('id') ?? '');
+  await sb.rpc('ask_found', { p_ask: id, yes: f.get('found') === '1' });
+  revalidatePath('/neighbors', 'layout');
+}
+export async function deleteAsk(f: FormData) {
+  if (!isLive()) return;
+  const { me, sb } = await who();
+  await sb.from('neighbor_asks').delete().eq('id', String(f.get('id') ?? '')).eq('user_id', me.id);
+  revalidatePath('/neighbors', 'layout'); redirect('/neighbors');
+}
+
+/** A pro for a neighbor who asked, with a few words. */
+export async function recommendTo(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const ask = String(f.get('ask') ?? ''), page = `/neighbors/${ask}`; const { me, sb } = await who(page);
+  const note = String(f.get('note') ?? '').trim().slice(0, 300); const bad = openTextError(note); if (bad) return { error: bad };
+  const { data: pro } = await sb.from('pros').select('id, slug').eq('slug', String(f.get('pro') ?? '')).maybeSingle();
+  if (!pro) return { error: 'Choose a pro.' };
+  const { error } = await sb.from('neighbor_recs').insert({ user_id: me.id, ask_id: ask, pro_id: pro.id, note });
+  if (error) return { error: refused(error) };
+  revalidatePath('/neighbors', 'layout'); revalidatePath(`/pro/${pro.slug}`);
+  return { ok: 'Thank you. Your neighbor gets a note.' };
+}
+/** The button on a pro's page: my recommendation counts there, without a question and without words. */
+export async function recommendHere(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const back = safePath(String(f.get('back') ?? ''), '/neighbors'); const { me, sb } = await who(back);
+  const { error } = await sb.from('neighbor_recs').insert({ user_id: me.id, pro_id: String(f.get('pro') ?? '') });
+  if (error && error.code !== '23505') return { error: refused(error) };
+  revalidatePath(back); revalidatePath('/neighbors', 'layout');
+  return { ok: 'ok' };
+}
+/** Taken back: one answer (`rec`), or this pro everywhere (`pro`), so the number on their page goes down too. */
+export async function takeBack(f: FormData) {
+  if (!isLive()) return;
+  const back = safePath(String(f.get('back') ?? ''), '/neighbors'); const { me, sb } = await who(back);
+  const rec = String(f.get('rec') ?? ''), pro = String(f.get('pro') ?? ''); if (!rec && !pro) return;
+  await (rec ? sb.from('neighbor_recs').delete().eq('user_id', me.id).eq('id', rec) : sb.from('neighbor_recs').delete().eq('user_id', me.id).eq('pro_id', pro));
+  revalidatePath(back.split(/[?#]/)[0]); revalidatePath('/neighbors', 'layout');
 }

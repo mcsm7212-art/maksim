@@ -17,8 +17,9 @@ import { reportThing } from '../../actions';
 export const generateMetadata = titled('Report', { robots: { index: false } });
 export const dynamic = 'force-dynamic';
 
-/** Report one record (a post, a comment, a question, an answer, a Lounge post or reply, a client's project), and block its
- *  writer if you like. The owner of the site gets "Remove" with a reason on the same page. */
+/** Report one record (a post, a comment, a question, an answer, a Lounge post or reply, a client's project, a neighbor's
+ *  question or recommendation), and block its writer if you like. The owner of the site gets "Remove" with a reason on the
+ *  same page. A neighbor whose name is not shown to me (lib/thing-of.ts) can be reported, not blocked: that would tell who. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export default async function ReportPage({ params, searchParams }: { params: Promise<{ what: string; id: string }>; searchParams: Promise<{ sent?: string; blocked?: string; done?: string }> }) {
   const { what, id } = await params; const sp = await searchParams;
@@ -47,7 +48,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         <div className="chips"><Back /></div>
       </div>
       {/* (after a block the record is not shown to me any more: the list of blocked people opens, with the way back) */}
-      {t && !sp.blocked && t.authorId !== me.id && <div style={{ marginTop: 12 }}><BlockPerson id={t.authorId} name={t.author} blocked={false} back="/account/contact#blocked" go pros={Boolean(me.pro && t.slug)} tr={tr} /></div>}
+      {t?.authorId && !sp.blocked && t.authorId !== me.id && <div style={{ marginTop: 12 }}><BlockPerson id={t.authorId} name={t.author} blocked={false} back="/account/contact#blocked" go pros={Boolean(me.pro && t.slug)} tr={tr} /></div>}
     </Page>);
   if (sp.done) return (
     <Page h={tr(sp.done === 'kept' ? 'It stays on the site' : 'It is removed')}>
@@ -63,7 +64,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
 
   const Record = () => (
     <blockquote className="card rep-what">
-      <span className="mu xs">{t.author} · {dateLabel(t.createdAt, lang)}</span>
+      <span className="mu xs">{t.author || tr('A neighbor')} · {dateLabel(t.createdAt, lang)}</span>
       {t.title && <b>{t.title}</b>}
       {t.body && <span className="rep-text">{t.body}</span>}
       <PhotoGrid photos={t.photos} tr={tr} />
@@ -84,7 +85,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
           {REASONS.map((r) => <label key={r} className="rep-opt"><input type="radio" name="kind" value={r} required /> <span>{tr(REASON_SAY[r])}</span></label>)}
         </fieldset>
         <label className="f">{tr('A few words (optional)')}<textarea className="inp" name="words" maxLength={1000} style={{ minHeight: 70 }} /></label>
-        <label className="rep-opt rep-block"><input type="checkbox" name="block" value="1" /> <span><b>{tr('Also block {name}', { name: first })}</b><br /><span className="mu xs">{blockSay(tr, Boolean(me.pro && t.slug))}</span></span></label>
+        {t.authorId && <label className="rep-opt rep-block"><input type="checkbox" name="block" value="1" /> <span><b>{tr('Also block {name}', { name: first })}</b><br /><span className="mu xs">{blockSay(tr, Boolean(me.pro && t.slug))}</span></span></label>}
         <div className="chips"><button className="btn">{tr('Send the report')}</button><Link className="btn ghost" href={back}>{tr('Go back')}</Link></div>
         <span className="mu xs">{tr('A person, not a program, looks at it within 3 business days. The writer does not learn who reported it.')} <Link href="/rules#community" target="_blank">{tr('Rules for posts and comments')} ↗</Link></span>
       </ActionForm>

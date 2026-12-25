@@ -1,6 +1,7 @@
 import 'server-only';
 import { cache } from 'react';
 import { getMe } from './auth';
+import { clientArea } from './data';
 import { LICENSE_COLS, licenseOf, type LicenseInfo } from './license-of';
 import { ourPhotos } from './photos';
 import { isLive } from './supabase/config';
@@ -10,8 +11,8 @@ import { pacificToday } from './time';
 export type CommentView = { id: number; userId: string; name: string; slug: string | null; body: string; createdAt: string };
 export type PostTag = 'work' | 'tip' | 'question' | 'partner';
 export const POST_TAGS: Record<PostTag, string> = { work: 'Finished work', tip: 'Tip', question: 'Question', partner: 'Looking for a partner' };
-export type PostView = { id: string; body: string; photos: string[]; createdAt: string; likes: number; liked: boolean; comments: CommentView[]; tag: PostTag; pinned: boolean; audience: 'public' | 'friends';
-  pro: { id: string; slug: string; name: string; photoUrl: string | null; accent: string; trade: string; license: string | null; licenseState: LicenseInfo['state']; licenseCo?: boolean } };
+export type PostView = { id: string; body: string; photos: string[]; createdAt: string; likes: number; liked: boolean; /** the comments themselves come only with the post's own page */ commentCount: number; comments: CommentView[]; tag: PostTag; pinned: boolean; audience: 'public' | 'friends';
+  pro: { id: string; slug: string; name: string; photoUrl: string | null; accent: string; trade: string; area: string; license: string | null; licenseState: LicenseInfo['state']; licenseCo?: boolean } };
 /** `license`: the license the colleague works under (their own checked one, or a checked company's), as on their page;
  *  `licenseState` says why there is none (being checked, expired, or no license). */
 export type Colleague = { id: string; slug: string; name: string; trade: string; photoUrl: string | null; accent: string; note: string | null;
@@ -33,13 +34,15 @@ export async function saveCount(proId: string): Promise<number> {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // How many likes comes as a number (database: like_count, 0094); of the likes themselves everyone reads only their own.
-const POST_SELECT = 'id, body, photos, created_at, tag, pinned, audience, like_count, pro:pros(id, slug, display_name, photo_url, accent, trade, ' + LICENSE_COLS + '), post_likes(user_id), post_comments(id, user_id, author_name, author_slug, body, created_at)';
+const POST_SELECT = 'id, body, photos, created_at, tag, pinned, audience, like_count, pro:pros(id, slug, display_name, photo_url, accent, trade, area, ' + LICENSE_COLS + '), post_likes(user_id), post_comments(count)';
+const POST_ONE = POST_SELECT.replace('(count)', '(id, user_id, author_name, author_slug, body, created_at)');
 function mapPosts(rows: any[], meId: string | null): PostView[] {
   return rows.filter((r) => r.pro).map((r) => ({
     id: r.id, body: r.body, photos: ourPhotos(r.photos), createdAt: r.created_at, tag: (r.tag ?? 'work') as PostTag, pinned: Boolean(r.pinned), audience: r.audience === 'friends' ? 'friends' : 'public',
     likes: Number(r.like_count ?? 0), liked: Boolean(meId && (r.post_likes ?? []).some((l: any) => l.user_id === meId)),
-    comments: (r.post_comments ?? []).sort((a: any, b: any) => a.created_at.localeCompare(b.created_at)).map((c: any) => ({ id: c.id, userId: c.user_id, name: c.author_name, slug: c.author_slug, body: c.body, createdAt: c.created_at })),
-    pro: { id: r.pro.id, slug: r.pro.slug, name: r.pro.display_name, photoUrl: r.pro.photo_url, accent: r.pro.accent ?? '#B57A50', trade: r.pro.trade,
+    ...((l: any[]) => (l.length && 'count' in l[0] ? { commentCount: l[0].count as number, comments: [] }
+      : { commentCount: l.length, comments: l.sort((a, b) => a.created_at.localeCompare(b.created_at)).map((c) => ({ id: c.id, userId: c.user_id, name: c.author_name, slug: c.author_slug, body: c.body, createdAt: c.created_at })) }))(r.post_comments ?? []),
+    pro: { id: r.pro.id, slug: r.pro.slug, name: r.pro.display_name, photoUrl: r.pro.photo_url, accent: r.pro.accent ?? '#B57A50', trade: r.pro.trade, area: clientArea(r.pro),
       // As on the profile: a technician of a checked company works under the company's license, and the post says so.
       ...((l) => ({ license: l.license, licenseState: l.state, licenseCo: l.company }))(licenseOf(r.pro)) },
   }));
@@ -53,7 +56,7 @@ export async function postsOf(proId: string, limit = 6): Promise<PostView[]> {
 }
 
 /** Feed: posts from pros the user saved (following), or the newest posts from everyone (discover). */
-export async function feed(kind: 'following' | 'discover', limit = 30, tag?: string | null): Promise<PostView[]> {
+export async function feed(kind: 'following' | 'discover', limit = 11, tag?: string | null): Promise<PostView[]> {
   if (!isLive()) return [];
   const me = await getMe();
   const sb = await supabaseServer();
@@ -71,7 +74,7 @@ export async function feed(kind: 'following' | 'discover', limit = 30, tag?: str
 export async function postById(id: string): Promise<PostView | null> {
   if (!isLive() || !/^[0-9a-f-]{36}$/.test(id)) return null;
   const me = await getMe();
-  const { data } = await (await supabaseServer()).from('posts').select(POST_SELECT).eq('id', id).maybeSingle();
+  const { data } = await (await supabaseServer()).from('posts').select(POST_ONE).eq('id', id).maybeSingle();
   return data ? mapPosts([data], me?.id ?? null)[0] ?? null : null;
 }
 
@@ -149,13 +152,11 @@ export async function myFriends(): Promise<Friend[]> {
     .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
 }
 /** The friends feed: my posts and my friends' posts (public and friends-only; the database hides what I may not see),
- *  the newest first; `before` is the time of the last one on the page before. */
-export async function friendsFeed(ids: string[], o: { limit?: number; before?: string | null } = {}): Promise<PostView[]> {
+ *  the newest first. */
+export async function friendsFeed(ids: string[], limit = 11): Promise<PostView[]> {
   if (!isLive() || !ids.length) return [];
   const me = await getMe();
-  let q = (await supabaseServer()).from('posts').select(POST_SELECT).in('pro_id', ids).order('created_at', { ascending: false }).limit(o.limit ?? 20);
-  if (o.before) q = q.lt('created_at', o.before);
-  return mapPosts((await q).data ?? [], me?.id ?? null);
+  return mapPosts((await (await supabaseServer()).from('posts').select(POST_SELECT).in('pro_id', ids).order('created_at', { ascending: false }).order('id').limit(limit)).data ?? [], me?.id ?? null);
 }
 /** My own numbers, counted in the database (not on the newest page of the feed): posts, and the photos only friends see. */
 export async function myPostCounts(uid: string): Promise<{ posts: number; friendPhotos: string[] }> {
@@ -198,6 +199,21 @@ export async function closedToMe(ids: string[]): Promise<Shut> {
     return c ? Boolean(c.between_pros) : ![...(jobs ?? []), ...(asks ?? [])].some((x) => x.pro_id === id);
   }));
   return { chat, mate: out };
+}
+
+/** Pros I know: a finished job with me here, or saved. For "who did this work" and "whom do you recommend". */
+export type KnownPro = { id: string; slug: string; name: string; trade: string; customTrade: string | null; hadJob: boolean };
+export async function knownPros(uid: string): Promise<KnownPro[]> {
+  if (!isLive()) return [];
+  const sb = await supabaseServer(); const COLS = 'id, slug, display_name, trade, custom_trade, is_demo, status';
+  const [{ data: b }, { data: s }] = await Promise.all([
+    sb.from('bookings').select(`pro:pros!bookings_pro_id_fkey(${COLS})`).eq('client_id', uid).eq('status', 'done'),
+    sb.from('pro_saves').select(`pro:pros(${COLS})`).eq('user_id', uid).eq('status', 'saved'),
+  ]);
+  const seen = new Map<string, KnownPro>();
+  for (const [list, hadJob] of [[b, true], [s, false]] as const) for (const { pro: p } of (list ?? []) as any[])
+    if (p && !p.is_demo && p.status === 'verified' && !seen.has(p.id)) seen.set(p.id, { id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: p.custom_trade ?? null, hadJob });
+  return [...seen.values()];
 }
 
 /** People I can send something to in a chat: pro friends and my "Pros I need" (as pro:slug), and neighbors I already talk to (as conv:id). */

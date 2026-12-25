@@ -1,15 +1,23 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
-import ConfirmStep from '@/components/ConfirmStep';
-import OpenText from '@/components/OpenText';
+import Ago from '@/components/Ago';
 import { BLOCK_STOPS } from '@/components/BlockPerson';
+import ConfirmStep from '@/components/ConfirmStep';
+import Figure from '@/components/Figure';
+import Fold from '@/components/Fold';
+import MoreLink from '@/components/MoreLink';
+import OpenText from '@/components/OpenText';
+import ProFacts from '@/components/ProFacts';
 import { blockPerson } from '@/app/report/actions';
-import { messageNeighbor, saveNeighbor } from './actions';
+import { askNeighbors, messageNeighbor, saveNeighbor, takeBack } from './actions';
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
 import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
-import { getT, titled } from '@/lib/i18n';
+import { getLang, getT, titled } from '@/lib/i18n';
+import { FORMS, nForm, nWord } from '@/lib/i18n-base';
+import { cut, howMany, moreHref } from '@/lib/more';
+import { asksHere, myNeighborhood, myRecommended, neighborsNear } from '@/lib/neighbors';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
@@ -17,62 +25,120 @@ export const generateMetadata = titled('Neighbors');
 export const dynamic = 'force-dynamic';
 const SCOPES = [['street', 'My street', 'Only people on the same street in my city'], ['city', 'My city', 'Everyone in my city who opted in'], ['bayarea', 'Whole Bay Area', 'From San Francisco to San Jose']] as const;
 
+/** Clients who chose to know their neighbors: they ask each other whom they recommend and write to each other. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export default async function Neighbors({ searchParams }: { searchParams: Promise<{ err?: string }> }) {
-  const tr = await getT();
-  if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('Neighbors')}</h2><p className="mu">{tr('Demo mode: nothing was saved. Connect the database to accept real sign-ups.')}</p></div></section>;
+export default async function Neighbors({ searchParams }: { searchParams: Promise<{ err?: string; ok?: string; n?: string; p?: string; ask?: string; set?: string }> }) {
+  const tr = await getT(); const lang = await getLang();
+  if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Neighbors')}</h1><p className="mu">{tr('Demo mode: nothing was saved. Connect the database to accept real sign-ups.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/neighbors');
-  const sb = await supabaseServer(); const sp = await searchParams;
-  const [{ data: st }, { data: list }, { count: blocked }] = await Promise.all([
-    sb.from('neighbor_settings').select('*').eq('user_id', me.id).maybeSingle(),
-    sb.rpc('my_neighbors', { lim: 60 }),
+  const sb = await supabaseServer(); const sp = await searchParams; const n = howMany(sp.n), p = howMany(sp.p);
+  // Pros and companies meet clients in Questions: here they may write to neighbors, but neither ask for a pro nor name one.
+  const seller = Boolean(me.pro || me.companies.length);
+  const hood = await myNeighborhood(me.id, seller);
+  const s: any = hood.row ?? { open: false, scope: 'city', interests: [] };
+  const [asks, near, recs, { data: list }, { count: blocked }] = await Promise.all([
+    hood.on ? asksHere(n + 1) : [], hood.on ? neighborsNear() : 0, seller ? [] : myRecommended(me.id),
+    sb.rpc('my_neighbors', { lim: p + 1 }),
     sb.from('user_blocks').select('blocked_id', { count: 'exact', head: true }).eq('user_id', me.id),
+    sb.rpc('mark_notes_read', { p_link: '/neighbors' }), // the daily note leads here: opened, it is read
   ]);
-  const s: any = st ?? { open: false, scope: 'city', interests: [] };
+  const here = cut(asks, n), people = cut((list ?? []) as any[], p); const city = hood.city ?? '';
+  const settings = (
+    <ActionForm action={saveNeighbor} className="card formcard" okText>
+      <label className="check"><input type="checkbox" name="open" value="1" defaultChecked={s.open} /> <span><b>{tr('I am open to chat with neighbors')}</b>{!seller && <><br /><span className="mu xs">{tr('You can then ask each other whom you recommend, too.')}</span></>}</span></label>
+      <div className="chips">
+        <select className="inp" name="city" defaultValue={s.city ?? ''} style={{ width: 'auto' }} aria-label={tr('City')}><option value="">{tr('My city')}…</option>
+          {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}</select>
+        <input className="inp" name="street" defaultValue={s.street ?? ''} maxLength={80} placeholder={tr('Street name, no house number (e.g. Elm St)')} style={{ flex: 1, minWidth: 200 }} aria-label={tr('Street')} />
+      </div>
+      <fieldset className="pickpro"><legend><b className="sm">{tr('Who can find me')}</b></legend>{SCOPES.map(([v, a, b]) => (
+        <label key={v} className="check sm"><input type="radio" name="scope" value={v} defaultChecked={s.scope === v} /> <span><b>{tr(a)}</b> <span className="mu">· {tr(b)}</span></span></label>))}</fieldset>
+      <b className="sm">{tr('Interests (optional)')}</b>
+      <span className="mu xs">{tr('Pick what you care about to meet only neighbors with the same interests. Leave empty to meet everyone in your circle.')}</span>
+      <div className="chips">{TRADE_KEYS.map((t) => (
+        <label key={t} className="chip" style={{ cursor: 'pointer' }}><input type="checkbox" name="interest" value={t} defaultChecked={(s.interests ?? []).includes(t)} style={{ marginRight: 6 }} />{tr(TRADES[t].name)}</label>))}</div>
+      <input className="inp" name="about" defaultValue={s.about ?? ''} maxLength={200} placeholder={tr('A few words, e.g. “Remodeling our 1950s kitchen, happy to share contractor tips.”')} aria-label={tr('About me')} />
+      <OpenText names="about" />
+      <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
+    </ActionForm>);
   return (
-    <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
+    <section className="sec pad soc"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow">{tr('Only if you want it')}</div>
-      <h2>{tr('Neighbors')}</h2>
-      <p className="mu" style={{ maxWidth: '62ch' }}>{tr('Swap tips with neighbors: who fixed their water heater, which electrician they trust, who is remodeling too. Off by default. You choose how far and with whom; your full name, address and house number are never shown.')}</p>
+      <h1 className="pt">{tr('Neighbors')}</h1>
+      <p className="mu soc-why">{tr('Ask the people next door whom they trust with their home, and tell them whom you do. You turn it on yourself; your full name, address and house number are never shown.')}</p>
       {sp.err === 'closed' && <p className="err">{tr('This neighbor is no longer available for chat.')}</p>}
+      {sp.ok === 'on' && s.open && <p className="okmsg" role="status">{tr('Saved. Neighbors are on.')}</p>}
+      {sp.ok === 'off' && !s.open && <p className="okmsg" role="status">{tr(seller ? 'Saved. Neighbors are off: nobody finds you here.' : 'Saved. Neighbors are off: nobody finds you here, and your questions and recommendations are not shown either.')}</p>}
 
-      <ActionForm action={saveNeighbor} className="card formcard" style={{ marginBottom: 20 }} okText>
-        <label className="sm" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" name="open" value="1" defaultChecked={s.open} /> <b>{tr('I am open to chat with neighbors')}</b></label>
-        <div className="chips">
-          <select className="inp" name="city" defaultValue={s.city ?? ''} style={{ width: 'auto' }} aria-label={tr('City')}><option value="">{tr('My city')}…</option>
-            {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}</select>
-          <input className="inp" name="street" defaultValue={s.street ?? ''} maxLength={80} placeholder={tr('Street name, no house number (e.g. Elm St)')} style={{ flex: 1, minWidth: 200 }} aria-label={tr('Street')} />
+      {seller && <p className="note">{tr('Pros and companies answer clients in Questions, so here you can only write to neighbors.')} <Link className="tap" href="/questions">{tr('Questions')} →</Link></p>}
+      {!s.open && <>{!seller && <h2 className="h3">{tr('Turn neighbors on')}</h2>}{settings}</>}
+
+      {hood.on && <>
+        <Fold label={tr('Ask your neighbors')} id="ask" open={!asks.length || sp.ask === '1'}>
+          <ActionForm action={askNeighbors} className="card formcard">
+            <b>{tr('Whom do you recommend?')}</b>
+            <textarea className="inp" name="body" required minLength={5} maxLength={300} style={{ minHeight: 74 }} placeholder={tr('What the pro is for, e.g. “A plumber to replace the water heater in a 1950s house.”')} aria-label={tr('What the pro is for')} />
+            <OpenText />
+            <select className="inp" name="trade" defaultValue="" style={{ width: 'auto', alignSelf: 'flex-start' }} aria-label={tr('Trade')}>
+              <option value="">{tr('Any trade')}</option>
+              {TRADE_KEYS.map((t) => <option key={t} value={t}>{tr(TRADES[t].name)}</option>)}
+            </select>
+            {/* An honest number: an empty town answers nobody, and Questions reach the pros today. */}
+            <p className="mu xs" style={{ margin: 0 }}>👁 {near ? nForm(near, lang, FORMS.nbSee).replace('{city}', city) : tr('No other neighbors from {city} are here yet: your question waits for the first of them.', { city })} {tr('They see your first name, the first letter of your last name and your city.')}{!near && <> <Link className="tap" href="/questions?ask=1">{tr('Ask in Questions')} →</Link></>}</p>
+            <button className="btn" style={{ alignSelf: 'flex-start' }}>{tr('Ask your neighbors')}</button>
+          </ActionForm>
+        </Fold>
+
+        <h2 className="h3">{tr('Who would you recommend?')}</h2>
+        <p className="mu sm">{tr('Neighbors from {city} ask. Answer with a pro you know.', { city })}</p>
+        <div className="list" id="records">
+          {here.list.map((k) => (
+            <Link key={k.id} href={`/neighbors/${k.id}`} className="card qrow">
+              <span className="qcount" aria-label={nForm(k.recs, lang, FORMS.answers)}><b className="num">{k.recs}</b><small>{nWord(k.recs, lang, FORMS.answers)}</small></span>
+              <span style={{ minWidth: 0 }}>
+                <b className="ask-t">{k.body}</b>
+                {k.found && <span className="badge ok" style={{ marginLeft: 8 }}>✓ {tr('Found')}</span>}{k.did && <span className="badge n" style={{ marginLeft: 8 }}>{tr('You answered')}</span>}
+                <br /><span className="mu xs">{k.mine ? tr('Your question') : k.name} · {k.trade ? `${tr(TRADES[k.trade as Trade].name)} · ` : ''}<Ago at={k.createdAt} lang={lang} /></span>
+              </span>
+            </Link>))}
+          {!here.list.length && <div className="card empty">{tr('Nobody from {city} has asked yet.', { city })} <Link href="/neighbors?ask=1#ask">{tr('Ask the first question')}</Link></div>}
         </div>
-        <b className="sm">{tr('Who can find me')}</b>
-        <div className="list" style={{ gap: 6 }}>{SCOPES.map(([v, a, b]) => (
-          <label key={v} className="sm" style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}><input type="radio" name="scope" value={v} defaultChecked={s.scope === v} /> <span><b>{tr(a)}</b> <span className="mu">· {tr(b)}</span></span></label>))}</div>
-        <b className="sm">{tr('Interests (optional)')}</b>
-        <span className="mu xs">{tr('Pick what you care about to meet only neighbors with the same interests. Leave empty to meet everyone in your circle.')}</span>
-        <div className="chips">{TRADE_KEYS.map((t) => (
-          <label key={t} className="chip" style={{ cursor: 'pointer' }}><input type="checkbox" name="interest" value={t} defaultChecked={(s.interests ?? []).includes(t)} style={{ marginRight: 6 }} />{tr(TRADES[t].name)}</label>))}</div>
-        <input className="inp" name="about" defaultValue={s.about ?? ''} maxLength={200} placeholder={tr('A few words, e.g. “Remodeling our 1950s kitchen, happy to share contractor tips.”')} aria-label={tr('About me')} />
-        <OpenText names="about" />
-        <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
-      </ActionForm>
+        <MoreLink href={moreHref('/neighbors', { p: sp.p }, n)} more={here.more} n={here.list.length} />
+      </>}
 
       {s.open && <>
-        <h3>{tr('Neighbors you can talk to')} <span className="mu sm">({(list ?? []).length})</span></h3>
-        <div className="list">
-          {(list ?? []).map((n: any) => (
-            <div key={n.user_id} className="card bk">
-              <span style={{ minWidth: 0 }}><b>{n.name}</b> <span className="mu xs">· {n.street ? `${n.street}, ` : ''}{n.city}</span>
-                {(n.interests ?? []).length > 0 && <><br /><span className="chips" style={{ marginTop: 4 }}>{n.interests.map((t: string) => <span key={t} className="badge n">{tr(TRADES[t as Trade]?.name ?? t)}</span>)}</span></>}
-                {n.about && <><br /><span className="sm">{n.about}</span></>}</span>
+        <h2 className="h3">{tr('Neighbors you can talk to')}</h2>
+        <div className="list" id="people">
+          {people.list.map((x) => (
+            <div key={x.user_id} className="card bk">
+              <span style={{ minWidth: 0 }}><b>{x.name}</b> <span className="mu xs">· {x.street ? `${x.street}, ` : ''}{x.city}</span>
+                {(x.interests ?? []).length > 0 && <><br /><span className="chips" style={{ marginTop: 4 }}>{x.interests.map((t: string) => <span key={t} className="badge n">{tr(TRADES[t as Trade]?.name ?? t)}</span>)}</span></>}
+                {x.about && <><br /><span className="sm">{x.about}</span></>}</span>
               <span className="chips">
-                <form action={messageNeighbor}><input type="hidden" name="id" value={n.user_id} /><button className="btn sm">{tr('Message')}</button></form>
-                <ConfirmStep action={blockPerson} fields={{ id: n.user_id, on: '1', back: '/neighbors' }} label={tr('Block')} ask={tr('Block {name}?', { name: n.name })} note={tr(BLOCK_STOPS)} yes={tr('Yes, block')} className="btn ghost sm" />
+                <form action={messageNeighbor}><input type="hidden" name="id" value={x.user_id} /><button className="btn sm" aria-label={`${tr('Message')}: ${x.name}`}>{tr('Message')}</button></form>
+                <ConfirmStep action={blockPerson} fields={{ id: x.user_id, on: '1', back: '/neighbors' }} label={tr('Block')} who={x.name} ask={tr('Block {name}?', { name: x.name })} note={tr(BLOCK_STOPS)} yes={tr('Yes, block')} className="btn ghost sm" />
               </span>
             </div>))}
-          {!(list ?? []).length && <div className="card empty">{tr('No neighbors match yet. Try a wider circle, or fewer interests. New neighbors appear here as they join.')}</div>}
+          {!people.list.length && <div className="card empty">{tr('No neighbors match yet. Try a wider circle, or fewer interests. New neighbors appear here as they join.')} <Link href="/neighbors?set=1#set">{tr('Change my settings')}</Link></div>}
         </div>
+        <MoreLink href={moreHref('/neighbors', { n: sp.n }, p, 'p')} more={people.more} n={people.list.length} list="people" />
       </>}
+
+      {recs.length > 0 && <Fold label={`${tr('My recommendations')} (${recs.length})`} className="ghost">
+        <div className="list">{recs.map((r) => (
+          <article key={r.pro.id} className="card ans" style={{ ['--acc' as string]: r.pro.accent }}>
+            <Link href={`/${r.pro.slug}`} className="post-ava"><Figure name={r.pro.name} accent={r.pro.accent} photo={r.pro.photoUrl} /></Link>
+            <div style={{ minWidth: 0 }}>
+              <span className="ans-who"><Link className="tap" href={`/${r.pro.slug}`}><b>{r.pro.name}</b></Link><ProFacts p={r.pro} tr={tr} lang={lang} after={<Ago at={r.at} lang={lang} />} /></span>
+              {r.notes.map((x, i) => <p key={i} className="sm user-text">“{x}”</p>)}
+              <form action={takeBack}><input type="hidden" name="pro" value={r.pro.id} /><input type="hidden" name="back" value="/neighbors" /><button className="btn ghost sm" aria-label={`${tr('Take back')}: ${r.pro.name}`}>{tr('Take back')}</button></form>
+            </div>
+          </article>))}</div>
+      </Fold>}
+
+      {s.open && <Fold label={tr('My settings')} className="ghost" id="set" open={sp.set === '1'}>{settings}</Fold>}
       {(blocked ?? 0) > 0 && <p className="sm" style={{ marginTop: 18 }}><Link className="tap-link" href="/account/contact#blocked">🚫 {tr('Blocked people')} ({blocked}) →</Link></p>}
-      <p className="mu xs" style={{ marginTop: 18 }}>{tr('Never share your house number or send money to people you have not met. Each pro page shows what NovaFides checked; neighbors are not checked.')} <Link href="/rules">{tr('Rules & reviews policy')}</Link></p>
+      <p className="mu xs" style={{ marginTop: 18 }}>{tr('Never share your house number or send money to people you have not met. Each pro page shows what NovaFides checked; neighbors are not checked.')} <Link className="tap" href="/rules">{tr('Rules & reviews policy')}</Link></p>
     </div></section>
   );
 }

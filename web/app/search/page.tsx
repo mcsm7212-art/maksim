@@ -376,7 +376,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
         {sp.q && !matches.length && !svc && <div className="card" style={{ marginTop: 18, padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <b>{tr('We found no job and no name for “{q}”.', { q: sp.q.slice(0, 60) })}</b>
           <span className="mu sm">{tr('Try other words, pick a trade above, or describe the problem with a photo: pros will tell you what it is.')}</span>
-          <div className="chips"><Link className="btn sm" href={`/ask?${new URLSearchParams({ ...(trade ? { trade } : {}), q: sp.q })}`}>{tr('Describe the problem')}</Link><Link className="btn ghost sm" href="/questions">{tr('Ask the pros')}</Link></div>
+          <div className="chips"><Link className="btn sm" href={`/ask?${new URLSearchParams({ ...(trade ? { trade } : {}), q: sp.q })}`}>{tr('Describe the problem')}</Link><Link className="btn ghost sm" href={`/questions?${new URLSearchParams({ ask: '1', ...(trade ? { trade } : {}), q: sp.q.slice(0, 140) })}`}>{tr('Ask in Questions')}</Link></div>
         </div>}
 
         {/* Words that match no job: the list below is everybody, under its own heading, not a list of matches. */}

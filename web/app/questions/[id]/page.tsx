@@ -1,14 +1,15 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
+import Ago from '@/components/Ago';
 import ConfirmStep from '@/components/ConfirmStep';
 import DangerNote from '@/components/DangerNote';
 import Figure from '@/components/Figure';
 import GasAlert from '@/components/GasAlert';
-import LicenseTag from '@/components/LicenseTag';
 import NoMessages from '@/components/NoMessages';
 import OpenText from '@/components/OpenText';
 import PhotoGrid from '@/components/PhotoGrid';
+import ProFacts from '@/components/ProFacts';
 import ReportLink from '@/components/ReportLink';
 import { answerQuestion, deleteAnswer, deleteQuestion, markBest, voteAnswer } from '@/app/community/actions';
 import { startChat } from '@/app/messages/actions';
@@ -19,7 +20,7 @@ import { worstDanger } from '@/lib/danger';
 import { getLang, getT } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-base';
 import { closedToMe } from '@/lib/social';
-import { dateLabel } from '@/lib/time';
+import { supabaseServer } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,31 +29,32 @@ export default async function Question({ params }: { params: Promise<{ id: strin
   const [data, me, tr, lang] = await Promise.all([getQuestion(id), getMe(), getT(), getLang()]);
   if (!data) notFound();
   const { q, answers } = data;
+  if (me) await (await supabaseServer()).rpc('mark_notes_read', { p_link: `/questions/${q.id}` }); // the notes that lead here are read
   const mineQ = me?.id === q.userId; const admin = me?.role === 'admin';
   const risk = worstDanger(q.title, q.body); // a gas smell, fire or a burst pipe: what to do first stands above everything
   const canAnswer = me?.pro?.status === 'verified' && !answers.some((a) => a.proId === me.id) && !mineQ;
   const { chat: closed } = await closedToMe(answers.map((a) => a.proId)); // for another pro only: a client can always write
   return (
-    <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
-      <div className="eyebrow"><Link href="/questions">{tr('Ask the pros')}</Link></div>
+    <section className="sec pad soc"><div className="in" style={{ maxWidth: 760 }}>
+      <div className="eyebrow"><Link className="tap" href="/questions">← {tr('Questions')}</Link></div>
       {risk === 'gas' ? <GasAlert t={tr} compact /> : risk ? <DangerNote t={tr} kind={risk} compact /> : null}
-      <h2 style={{ marginBottom: 6 }}>{q.title}</h2>
-      <div className="mu xs">{q.name} · {q.trade ? tr(TRADES[q.trade as Trade].name) + ' · ' : ''}{q.city ? q.city + ' · ' : ''}{dateLabel(q.createdAt, lang)}{!mineQ && <> · <ReportLink what="question" id={q.id} tr={tr} admin={admin} /></>}</div>
+      <h1 className="pt rec-h">{q.title}</h1>
+      <div className="mu xs">{q.name} · {q.trade ? tr(TRADES[q.trade as Trade].name) + ' · ' : ''}{q.city ? q.city + ' · ' : ''}<Ago at={q.createdAt} lang={lang} />{!mineQ && <> · <ReportLink what="question" id={q.id} tr={tr} admin={admin} /></>}</div>
       {q.body && <p style={{ whiteSpace: 'pre-wrap' }}>{q.body}</p>}
       {q.photos.length > 0 && <div style={{ marginBottom: 12 }}><PhotoGrid photos={q.photos} tr={tr} /></div>}
       {mineQ && <ConfirmStep action={deleteQuestion} fields={{ id: q.id }} label={tr('Delete question')} ask={tr('Delete this question?')} note={tr('The answers go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
 
-      <h3 style={{ marginTop: 26 }}>{nForm(answers.length, lang, FORMS.answers)}</h3>
+      <h2 className="h3" style={{ marginTop: 26 }}>{nForm(answers.length, lang, FORMS.answers)}</h2>
       <div className="list">
         {answers.map((a) => (
-          <article key={a.id} id={`a-${a.id}`} className={`card ans${a.id === q.bestId ? ' best' : ''}`} style={{ ['--acc' as string]: a.accent }}>
-            {a.slug ? <Link href={`/${a.slug}`} className="post-ava"><Figure name={a.name} accent={a.accent} photo={a.photoUrl} /></Link> : <span className="post-ava" />}
+          <article key={a.id} id={`a-${a.id}`} className={`card ans${a.id === q.bestId ? ' best' : ''}`} style={{ ['--acc' as string]: a.pro?.accent }}>
+            {a.pro ? <Link href={`/${a.pro.slug}`} className="post-ava"><Figure name={a.name} accent={a.pro.accent} photo={a.pro.photoUrl} /></Link> : <span className="post-ava" />}
             <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <span>{a.slug ? <Link className="tap" href={`/${a.slug}`}><b>{a.name}</b></Link> : <b>{a.name}</b>} {a.verified && <span className="badge ok" style={{ fontSize: 11 }}>✓ {tr('Verified pro')}</span>}
-                {a.id === q.bestId && <span className="badge ok" style={{ marginLeft: 6 }}>★ {tr('Best answer')}</span>}
-                <br /><span className="mu xs">{a.trade ? tr(TRADES[a.trade as Trade].name) + ' · ' : ''}{dateLabel(a.createdAt, lang)}{me?.id !== a.proId && <> · <ReportLink what="answer" id={a.id} tr={tr} admin={admin} /></>}</span>
-                {/* "Verified" is about who the person is; whether they hold a license is said next to it. */}
-                {a.lic && <><br /><LicenseTag license={a.lic.license} state={a.lic.state} company={a.lic.company} tr={tr} className="lic-tag xs" /></>}</span>
+              {/* Who answers: what they do and where, the license they work under and the reviews. No green "verified" mark: every
+                  answer here comes from a checked pro, and beside a pro without a license it read as a license. */}
+              <span className="ans-who"><span>{a.pro ? <Link className="tap" href={`/${a.pro.slug}`}><b>{a.name}</b></Link> : <b>{a.name}</b>}
+                {a.id === q.bestId && <span className="badge ok" style={{ marginLeft: 6 }}>★ {tr('Best answer')}</span>}</span>
+                {((when) => (a.pro ? <ProFacts p={a.pro} tr={tr} lang={lang} after={when} /> : <span className="mu xs">{when}</span>))(<><Ago at={a.createdAt} lang={lang} />{me?.id !== a.proId && <> · <ReportLink what="answer" id={a.id} tr={tr} admin={admin} /></>}</>)}</span>
               <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{a.body}</p>
               <div className="chips" style={{ alignItems: 'center' }}>
                 {me && me.id !== a.proId
@@ -61,9 +63,9 @@ export default async function Question({ params }: { params: Promise<{ id: strin
                   : <span className="mu xs">▲ {a.votes}</span>}
                 {mineQ && <form action={markBest}><input type="hidden" name="question" value={q.id} /><input type="hidden" name="id" value={a.id === q.bestId ? '' : a.id} />
                   <button className="btn ghost sm">{a.id === q.bestId ? tr('Unmark best') : `★ ${tr('Best answer')}`}</button></form>}
-                {a.slug && me?.id !== a.proId && <>
-                  <Link className="btn ghost sm" href={`/book?pro=${a.slug}`}>{tr('Book {name}', { name: a.name.split(' ')[0] })}</Link>
-                  {closed.has(a.proId) ? <NoMessages tr={tr} /> : <form action={startChat} data-nav><input type="hidden" name="pro" value={a.slug} /><button className="btn ghost sm">{tr('Message')}</button></form>}
+                {a.pro && me?.id !== a.proId && <>
+                  <Link className="btn ghost sm" href={`/book?pro=${a.pro.slug}`}>{tr('Book {name}', { name: a.name.split(' ')[0] })}</Link>
+                  {closed.has(a.proId) ? <NoMessages tr={tr} /> : <form action={startChat} data-nav><input type="hidden" name="pro" value={a.pro.slug} /><button className="btn ghost sm">{tr('Message')}</button></form>}
                 </>}
                 {me?.id === a.proId && <ConfirmStep action={deleteAnswer} fields={{ question: q.id, id: String(a.id) }} label={tr('Delete')} ask={tr('Delete this answer?')} note={tr('Its votes go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
               </div>
@@ -80,7 +82,7 @@ export default async function Question({ params }: { params: Promise<{ id: strin
         <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Post answer')}</button>
       </ActionForm>}
       {me?.pro && me.pro.status !== 'verified' && <p className="mu sm">{tr('You can answer once your profile is verified.')}</p>}
-      {me && !me.pro && !mineQ && <p className="mu sm qa-who">{tr('Only verified pros answer here, so every answer comes from someone who does this work. Have the same problem? Vote ▲ for the answer that helped, or ask your own question.')} <Link href="/questions">{tr('Ask a question')}</Link></p>}
+      {me && !me.pro && !mineQ && <p className="mu sm qa-who">{tr('Only verified pros answer here, so every answer comes from someone who does this work. Have the same problem? Vote ▲ for the answer that helped, or ask your own question.')} <Link className="tap" href="/questions?ask=1">{tr('Ask a question')}</Link></p>}
       {!me && <p className="mu sm"><Link href={`/login?next=/questions/${q.id}`}>{tr('Sign in')}</Link> {tr('to vote for helpful answers.')}</p>}
     </div></section>
   );

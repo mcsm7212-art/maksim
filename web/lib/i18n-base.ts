@@ -84,6 +84,12 @@ export const FORMS = {
   posts: { en: ['{n} post', '{n} posts'], es: ['{n} publicación', '{n} publicaciones'], ru: ['{n} запись', '{n} записи', '{n} записей'] },
   friendPhotos: { en: ['{n} photo for friends', '{n} photos for friends'], es: ['{n} foto para amigos', '{n} fotos para amigos'], ru: ['{n} фото для друзей', '{n} фото для друзей', '{n} фото для друзей'] },
   answers: { en: ['{n} answer', '{n} answers'], es: ['{n} respuesta', '{n} respuestas'], ru: ['{n} ответ', '{n} ответа', '{n} ответов'] },
+  comments: { en: ['{n} comment', '{n} comments'], es: ['{n} comentario', '{n} comentarios'], ru: ['{n} комментарий', '{n} комментария', '{n} комментариев'] },
+  replies: { en: ['{n} reply', '{n} replies'], es: ['{n} respuesta', '{n} respuestas'], ru: ['{n} ответ', '{n} ответа', '{n} ответов'] },
+  // Neighbors: who would see my question, what came in answer, and the line on a pro's page ({who}: the pro's first name).
+  nbSee: { en: ['{n} neighbor from {city} will see it.', '{n} neighbors from {city} will see it.'], es: ['La verá {n} vecino de {city}.', 'La verán {n} vecinos de {city}.'], ru: ['Вопрос увидит {n} сосед из {city}.', 'Вопрос увидят {n} соседа из {city}.', 'Вопрос увидят {n} соседей из {city}.'] },
+  nbRecs: { en: ['{n} recommendation', '{n} recommendations'], es: ['{n} recomendación', '{n} recomendaciones'], ru: ['{n} совет', '{n} совета', '{n} советов'] },
+  nbFor: { en: ['{n} neighbor recommends {who}', '{n} neighbors recommend {who}'], es: ['{n} vecino recomienda a {who}', '{n} vecinos recomiendan a {who}'], ru: ['{n} сосед советует {who}', '{n} соседа советуют {who}', '{n} соседей советуют {who}'] },
   projects: { en: ['{n} project', '{n} projects'], es: ['{n} proyecto', '{n} proyectos'], ru: ['{n} проект', '{n} проекта', '{n} проектов'] },
   doneJobs: { en: ['{n} finished job', '{n} finished jobs'], es: ['{n} trabajo terminado', '{n} trabajos terminados'], ru: ['{n} завершённый заказ', '{n} завершённых заказа', '{n} завершённых заказов'] },
   workAsks: { en: ['{n} request from this work', '{n} requests from this work'], es: ['{n} solicitud por este trabajo', '{n} solicitudes por este trabajo'], ru: ['{n} запрос по этой работе', '{n} запроса по этой работе', '{n} запросов по этой работе'] },

@@ -12,6 +12,7 @@ import { byUpload } from './photo-info';
 import { reviewIsPublic, reviewStars } from './reviews';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
+import { LICENSE_COLS, licenseOf, type LicenseInfo } from './license-of';
 import type { Base, Company, InsuranceKind, Pro, Review } from './types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -132,6 +133,18 @@ async function statsFor(ids: string[]) {
   const sb = await supabaseServer();
   const { data } = await sb.from('pro_stats').select('*').in('pro_id', ids);
   return new Map((data ?? []).map((r) => [r.pro_id as string, r]));
+}
+
+/** What stands beside a pro's name in a short list (an answer to a question, a neighbor's recommendation): what they do and
+ *  where, the license they work under and the reviews. `checked`: NovaFides checked the profile. */
+export type BriefPro = LicenseInfo & Score & { id: string; slug: string; name: string; trade: Trade; customTrade: string | null; photoUrl: string | null; accent: string; area: string; checked: boolean };
+/** These pros, by id. One whose page is closed (stopped by the owner of the site) is not among them: no link, no mark. */
+export async function briefPros(ids: (string | null | undefined)[]): Promise<Map<string, BriefPro>> {
+  const list = [...new Set(ids.filter((x): x is string => Boolean(x)))]; if (!isLive() || !list.length) return new Map();
+  const [{ data }, stats] = await Promise.all([(await supabaseServer()).from('pros').select('id, slug, status, display_name, trade, custom_trade, photo_url, accent, area, ' + LICENSE_COLS).in('id', list), statsFor(list)]);
+  return new Map(((data ?? []) as unknown as Row[]).map((p) => { const s = stats.get(p.id);
+    return [p.id as string, { id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: p.custom_trade ?? null, photoUrl: p.photo_url, accent: p.accent ?? '#B57A50', area: clientArea(p), checked: p.status === 'verified',
+      rating: s?.rating != null ? Number(s.rating) : null, reviewCount: Number(s?.reviews ?? 0), counted: Number(s?.counted ?? s?.reviews ?? 0), ...licenseOf(p) }]; }));
 }
 
 /** The query form of `accepting` in mapPro: not paused, or paused until a day that has come (Pacific). */

@@ -11,7 +11,7 @@ import PhotoGrid from './PhotoGrid';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Group = { key: string; what: Thing; id: string; author: string; authorId: string; body: string; photos: string[]; link: string | null; reports: ThingReport[]; /** the writer deleted it meanwhile */ gone?: boolean };
-const TABLE: Record<Thing, string> = { post: 'posts', comment: 'post_comments', question: 'questions', answer: 'answers', lounge: 'lounge_posts', reply: 'lounge_replies', project: 'client_projects' };
+const TABLE: Record<Thing, string> = { post: 'posts', comment: 'post_comments', question: 'questions', answer: 'answers', lounge: 'lounge_posts', reply: 'lounge_replies', project: 'client_projects', ask: 'neighbor_asks', rec: 'neighbor_recs' };
 export type OpenReports = { groups: Group[]; chats: any[]; again: any[]; removed: any[]; failed: boolean };
 
 /** Everything people reported and what was removed, for the owner of the site: read once for the page and its counts. */

@@ -54,7 +54,7 @@ export default async function ServicePage({ params }: Props) {
           {s.emergency && <span className="badge urg">⚡ {tr('Same-day possible')}</span>}
           {s.handymanOk && !s.permit && s.hi <= 1000 && <span className="badge n">{tr('A handyman can do it')}</span>}
         </div>
-        <div className="chips"><Link className="btn" href={`/search?svc=${s.id}`}>{tr('Find a pro')}</Link><Link className="btn ghost" href="/questions">{tr('Ask the pros')}</Link></div>
+        <div className="chips"><Link className="btn" href={`/search?svc=${s.id}`}>{tr('Find a pro')}</Link><Link className="btn ghost" href={`/questions?ask=1&trade=${s.trade}`}>{tr('Ask in Questions')}</Link></div>
       </div>
       <p className="mu xs">{tr('Labor and standard parts. Your pro gives the exact price in a quote before the work starts.')}</p>
 

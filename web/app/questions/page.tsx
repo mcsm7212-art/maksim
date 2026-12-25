@@ -1,6 +1,10 @@
 import Link from 'next/link';
 import ActionForm from '@/components/ActionForm';
+import Ago from '@/components/Ago';
+import AskTitle from '@/components/AskTitle';
 import DangerWatch from '@/components/DangerWatch';
+import Fold from '@/components/Fold';
+import MoreLink from '@/components/MoreLink';
 import OpenText from '@/components/OpenText';
 import RulesLine from '@/components/RulesLine';
 import PhotoPicker from '@/components/PhotoPicker';
@@ -8,37 +12,40 @@ import { askQuestion } from '@/app/community/actions';
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
 import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
-import { listQuestions } from '@/lib/community';
+import { listQuestions, waitingCount } from '@/lib/community';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm, nWord } from '@/lib/i18n-base';
+import { cut, howMany, moreHref } from '@/lib/more';
 import { isLive } from '@/lib/supabase/config';
-import { dateLabel } from '@/lib/time';
+import { supabaseServer } from '@/lib/supabase/server';
 
-export const generateMetadata = titled('Ask the pros');
+export const generateMetadata = titled('Questions');
 export const dynamic = 'force-dynamic';
+type Show = 'all' | 'open' | 'mine' | 'trade';
 
-export default async function Questions({ searchParams }: { searchParams: Promise<{ trade?: string; show?: string; q?: string }> }) {
+/** Questions to checked pros: read, search among the answered ones while typing, ask. The only place to ask one. */
+export default async function Questions({ searchParams }: { searchParams: Promise<{ trade?: string; show?: string; q?: string; n?: string; /** "Ask a question" was pressed elsewhere: the form is open */ ask?: string }> }) {
   const sp = await searchParams; const tr = await getT(); const lang = await getLang(); const me = await getMe();
-  const trade = sp.trade && Object.hasOwn(TRADES, sp.trade) ? (sp.trade as Trade) : null;
-  const show = sp.show === 'mine' && me ? 'mine' : sp.show === 'open' ? 'open' : 'all';
-  const list = await listQuestions({ trade, mine: show === 'mine', unanswered: show === 'open' });
-  const href = (p: { trade?: string | null; show?: string }) => {
-    const q = new URLSearchParams(); const t = p.trade !== undefined ? p.trade : trade; const s = p.show ?? show;
-    if (t) q.set('trade', t); if (s !== 'all') q.set('show', s); return `/questions${q.size ? `?${q}` : ''}`;
-  };
+  const answers = me?.pro?.status === 'verified'; // may answer: the ones of their trade that wait are one tap away
+  const show: Show = sp.show === 'mine' && me ? 'mine' : sp.show === 'open' ? 'open' : sp.show === 'trade' && answers ? 'trade' : 'all';
+  const trade = show !== 'trade' && sp.trade && Object.hasOwn(TRADES, sp.trade) ? (sp.trade as Trade) : null; const n = howMany(sp.n);
+  const [rows, waiting] = await Promise.all([listQuestions({ trade, mine: show === 'mine', unanswered: show === 'open', waiting: show === 'trade' }, n + 1), answers ? waitingCount() : 0]);
+  const { list, more } = cut(rows, n);
+  // The daily note leads here: opened, it is read.
+  if (show === 'trade') await (await supabaseServer()).rpc('mark_notes_read', { p_link: '/questions?show=trade' });
+  const params = (p: { trade?: string | null; show?: Show }) => { const s = p.show ?? show; return { trade: s === 'trade' ? null : p.trade !== undefined ? p.trade : trade, show: s === 'all' ? null : s }; };
+  const href = (p: { trade?: string | null; show?: Show }) => { const q = new URLSearchParams(Object.entries(params(p)).filter((x): x is [string, string] => Boolean(x[1]))); return `/questions${q.size ? `?${q}` : ''}`; };
+  const none = !list.length, bare = show === 'all' && !trade; // nobody has asked anything yet: the form is all there is
   return (
-    <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
+    <section className="sec pad soc"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow">{tr('Free answers from verified pros')}</div>
-      <h2>{tr('Ask the pros')}</h2>
-      <p className="mu" style={{ maxWidth: '60ch' }}>{tr('Not sure what is wrong or what it should cost? Ask here. Only verified local pros can answer, and you pick the most helpful answer.')}</p>
+      <h1 className="pt">{tr('Questions')}</h1>
+      <p className="mu soc-why">{tr('Not sure what is wrong or what it should cost? Ask here. Only verified local pros can answer, and you pick the most helpful answer.')}</p>
       {!isLive() && <p className="note">{tr('Demo mode: questions turn on when the database is connected.')}</p>}
 
-      {me ? <details className="card formcard askbox" open={!list.length || Boolean(sp.q)}>
-        <summary><b>{tr('Ask a question')}</b></summary>
-        {/* Public vs private (audit p8): say who reads this, and offer the private way. */}
-        <p className="mu xs" style={{ margin: '8px 0 10px' }}>👁 {tr('Everyone on NovaFides can read this question and the answers. Do not write your address or phone.')} <Link href="/ask">{tr('Need a private answer? Send a request to pros you choose')} →</Link></p>
-        <ActionForm action={askQuestion} className="list" style={{ gap: 10 }}>
-          <input className="inp" name="title" maxLength={140} required defaultValue={sp.q?.slice(0, 140)} placeholder={tr('E.g. “Why does my water heater make popping sounds?”')} aria-label={tr('Your question')} />
+      {me ? <Fold label={tr('Ask a question')} className="askbox" id="ask" open={(none && bare) || Boolean(sp.q) || sp.ask === '1'}>
+        <ActionForm action={askQuestion} className="card formcard">
+          <AskTitle start={sp.q?.slice(0, 140)} />
           <textarea className="inp" name="body" maxLength={2000} style={{ minHeight: 80 }} placeholder={tr('Details: what happens, since when, how old is the house or the appliance.')} aria-label={tr('Details')} />
           <DangerWatch names="title body" />
           <OpenText names="title body" say="Do not post your address, phone or other private details. Up to 5 questions a day." />
@@ -53,33 +60,43 @@ export default async function Questions({ searchParams }: { searchParams: Promis
             </select>
           </div>
           <PhotoPicker name="q_photo" prefix="question" max={4} label={tr('Add photos')} />
-          <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Ask the pros')}</button>
+          {/* Public vs private (audit p8): say who reads this, and offer the private way. */}
+          <p className="mu xs" style={{ margin: 0 }}>👁 {tr('Everyone on NovaFides can read this question and the answers.')} <Link href="/ask">{tr('Need a private answer? Send a request to pros you choose')} →</Link></p>
+          <button className="btn" style={{ alignSelf: 'flex-start' }}>{tr('Post the question')}</button>
         </ActionForm>
-      </details>
-        : <div className="card bk"><span>{tr('Sign in to ask a question. It is free.')}</span><Link className="btn sm" href={`/login?next=${encodeURIComponent(`/questions${sp.q || trade ? `?${new URLSearchParams({ ...(trade ? { trade } : {}), ...(sp.q ? { q: sp.q.slice(0, 140) } : {}) })}` : ''}`)}`}>{tr('Sign in')}</Link></div>}
+      </Fold>
+        : <p className="soc-in"><Link className="btn" href={`/login?next=${encodeURIComponent(`/questions?${new URLSearchParams({ ask: '1', ...(trade ? { trade } : {}), ...(sp.q ? { q: sp.q.slice(0, 140) } : {}) })}`)}`}>{tr('Ask a question')}</Link> <span className="mu xs">{tr('Sign in to ask a question. It is free.')}</span></p>}
 
-      <div className="chips" style={{ margin: '18px 0 8px' }}>
-        <Link className="chip" aria-current={(show === 'all') ? 'true' : undefined} href={href({ show: 'all' })}>{tr('All')}</Link>
-        <Link className="chip" aria-current={(show === 'open') ? 'true' : undefined} href={href({ show: 'open' })}>{tr('Waiting for an answer')}</Link>
-        {me && <Link className="chip" aria-current={(show === 'mine') ? 'true' : undefined} href={href({ show: 'mine' })}>{tr('My questions')}</Link>}
-      </div>
-      <div className="chips" style={{ marginBottom: 14 }}>
-        <Link className="chip" aria-current={(!trade) ? 'true' : undefined} href={href({ trade: null })}>{tr('All trades')}</Link>
-        {TRADE_KEYS.map((t) => <Link key={t} className="chip" aria-current={(trade === t) ? 'true' : undefined} href={href({ trade: t })}>{tr(TRADES[t].name)}</Link>)}
-      </div>
+      <nav className="chips" style={{ margin: '14px 0 8px' }} aria-label={tr('Which questions')}>
+        <Link className="chip" aria-current={show === 'all' ? 'true' : undefined} href={href({ show: 'all' })}>{tr('All')}</Link>
+        {answers && <Link className="chip" aria-current={show === 'trade' ? 'true' : undefined} href="/questions?show=trade">{tr('Waiting in my trade')} ({waiting})</Link>}
+        <Link className="chip" aria-current={show === 'open' ? 'true' : undefined} href={href({ show: 'open' })}>{tr('Waiting for an answer')}</Link>
+        {me && <Link className="chip" aria-current={show === 'mine' ? 'true' : undefined} href={href({ show: 'mine' })}>{tr('My questions')}</Link>}
+      </nav>
+      {show !== 'trade' && <nav className="chips" style={{ marginBottom: 14 }} aria-label={tr('Trade')}>
+        <Link className="chip" aria-current={!trade ? 'true' : undefined} href={href({ trade: null })}>{tr('All trades')}</Link>
+        {TRADE_KEYS.map((t) => <Link key={t} className="chip" aria-current={trade === t ? 'true' : undefined} href={href({ trade: t })}>{tr(TRADES[t].name)}</Link>)}
+      </nav>}
 
-      <div className="list">
+      <div className="list" id="records">
         {list.map((q) => (
           <Link key={q.id} href={`/questions/${q.id}`} className="card qrow">
             <span className="qcount" aria-label={nForm(q.answers, lang, FORMS.answers)}><b className="num">{q.answers}</b><small>{nWord(q.answers, lang, FORMS.answers)}</small></span>
             <span style={{ minWidth: 0 }}>
               <b>{q.title}</b>{q.bestId && <span className="badge ok" style={{ marginLeft: 8 }}>✓ {tr('Solved')}</span>}
-              <br /><span className="mu xs">{q.name} · {q.trade ? tr(TRADES[q.trade as Trade].name) + ' · ' : ''}{q.city ? q.city + ' · ' : ''}{dateLabel(q.createdAt, lang)}</span>
+              <br /><span className="mu xs">{q.name} · {q.trade ? tr(TRADES[q.trade as Trade].name) + ' · ' : ''}{q.city ? q.city + ' · ' : ''}<Ago at={q.createdAt} lang={lang} /></span>
             </span>
           </Link>
         ))}
-        {isLive() && !list.length && <div className="card empty">{tr('No questions here yet. Be the first to ask.')}</div>}
+        {isLive() && none && <div className="card empty">{show === 'trade' ? <>{tr('Every question in your trade has an answer. Well done.')} <Link href="/questions">{tr('All questions')}</Link></>
+          : show === 'open' ? <>{tr('No question waits for an answer here.')} <Link href={href({ show: 'all', trade: null })}>{tr('All questions')}</Link></>
+          : show === 'mine' ? <>{tr('You have not asked anything yet.')} <Link href="/questions?ask=1">{tr('Ask a question')}</Link></>
+          : trade ? <>{tr('No questions here yet. Be the first to ask.')} <Link href={href({ trade: null })}>{tr('All trades')}</Link></>
+          : <>{tr('No questions here yet. Be the first to ask.')} {!me && <Link href="/login?next=/questions%3Fask%3D1">{tr('Ask a question')}</Link>}</>}</div>}
       </div>
+      <MoreLink href={moreHref('/questions', params({}), n)} more={more} n={list.length} />
+      {/* a name instead of an answer: that one is asked of neighbors (pros answer here) */}
+      {!me?.pro && <p className="mu sm">{tr('Need a name, not an answer?')} <Link className="tap" href="/neighbors">🏘 {tr('Ask your neighbors whom they recommend')} →</Link></p>}
       <RulesLine tr={tr} />
     </div></section>
   );
