@@ -22,6 +22,7 @@ import { FRIEND_SAY } from '@/lib/friend-say';
 import { cut, howMany, moreHref } from '@/lib/more';
 import { asFriend, askedAfter, closedToMe, FRIEND_COLS, friendsFeed, myFriends, myPostCounts, proHints } from '@/lib/social';
 import { mayInvite, myInvites } from '@/lib/job-invites';
+import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -37,7 +38,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   const sp = await searchParams; // (the letter about a friend request leads to its tab: also through the sign-in)
   const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(sp.tab ? `/friends?tab=${encodeURIComponent(sp.tab)}` : '/friends')}`);
   if (!me.pro) redirect('/join/pro');
-  const sb = await supabaseServer();
+  const sb = await supabaseServer(); const notes = sp.tab === 'friends' ? await notesTo(sb, me.id, '/friends?tab=friends') : [];
   const [row, all] = await Promise.all([
     sb.from('pros').select('display_name, trade, custom_trade, photo_url, accent, area, online_until, colleague_chat').eq('id', me.id).single().then((r) => read<any>(r)),
     myFriends(),
@@ -61,7 +62,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   const hRows = read(await sb.from('pro_helpers').select('helper_id, note, created_at').order('created_at'));
   const hIds = (hRows ?? []).map((h) => h.helper_id);
   const hPros = hIds.length ? read<any[] | null>(await sb.from('pros').select(FRIEND_COLS).in('id', hIds)) : [];
-  const helpers = (hRows ?? []).flatMap((h) => { const p = (hPros ?? []).find((x: any) => x.id === h.helper_id); return p ? [{ note: h.note as string, f: asFriend(p, 'outgoing') }] : []; });
+  const helpers = (hRows ?? []).flatMap((h) => { const p = (hPros ?? []).find((x: any) => x.id === h.helper_id); return p && !p.is_demo ? [{ note: h.note as string, f: asFriend(p, 'outgoing') }] : []; });
   const helperSet = new Set(hIds);
   // Pros to add: the ones asked for, or the closest who are not in my list yet; and friends in common with the ones who ask me.
   const q = { text: String(sp.find ?? '').trim().slice(0, 60), trade: String(sp.trade ?? '').slice(0, 60), city: String(sp.city ?? '').slice(0, 60) };
@@ -74,7 +75,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   // Pros who take no messages from other pros: say that instead of a button that leads nowhere.
   const shut = await closedToMe([...friends.map((f) => f.id), ...hIds]);
   // The friends tab has come: the notes that lead here are read.
-  if (tab === 'friends') await sb.rpc('mark_notes_read', { p_link: '/friends?tab=friends' });
+  await notesSeen(sb, '/friends?tab=friends', notes);
   const byTrade = new Map<string, typeof helpers>();
   for (const h of helpers) { const k = label(h.f); byTrade.set(k, [...(byTrade.get(k) ?? []), h]); }
 

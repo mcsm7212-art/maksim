@@ -16,6 +16,7 @@ import { listQuestions, waitingCount } from '@/lib/community';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm, nWord } from '@/lib/i18n-base';
 import { cut, howMany, moreHref } from '@/lib/more';
+import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -30,10 +31,11 @@ export default async function Questions({ searchParams }: { searchParams: Promis
   const answers = me?.pro?.status === 'verified'; // may answer: the ones of their trade that wait are one tap away
   const show: Show = sp.show === 'mine' && me ? 'mine' : sp.show === 'open' ? 'open' : sp.show === 'trade' && answers ? 'trade' : 'all';
   const trade = show !== 'trade' && sp.trade && Object.hasOwn(TRADES, sp.trade) ? (sp.trade as Trade) : null; const n = howMany(sp.n);
+  // The daily note leads to the questions of my trade: with them on the page, it is read.
+  const sb = show === 'trade' && me ? await supabaseServer() : null, daily = '/questions?show=trade', notes = sb ? await notesTo(sb, me!.id, daily) : [];
   const [rows, waiting] = await Promise.all([listQuestions({ trade, mine: show === 'mine', unanswered: show === 'open', waiting: show === 'trade' }, n + 1), answers ? waitingCount() : 0]);
   const { list, more } = cut(rows, n);
-  // The daily note leads here: opened, it is read.
-  if (show === 'trade') await (await supabaseServer()).rpc('mark_notes_read', { p_link: '/questions?show=trade' });
+  if (sb) await notesSeen(sb, daily, notes);
   const params = (p: { trade?: string | null; show?: Show }) => { const s = p.show ?? show; return { trade: s === 'trade' ? null : p.trade !== undefined ? p.trade : trade, show: s === 'all' ? null : s }; };
   const href = (p: { trade?: string | null; show?: Show }) => { const q = new URLSearchParams(Object.entries(params(p)).filter((x): x is [string, string] => Boolean(x[1]))); return `/questions${q.size ? `?${q}` : ''}`; };
   const none = !list.length, bare = show === 'all' && !trade; // nobody has asked anything yet: the form is all there is

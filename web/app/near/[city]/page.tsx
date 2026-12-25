@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import LineCard, { linesFor } from '@/components/LineCard';
 import { CITIES, milesBetween } from '@/lib/areas';
-import { miles, proPoint } from '@/lib/geo';
+import { covers, miles, placeOf } from '@/lib/geo';
 import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
 import { listPros } from '@/lib/data';
 import { getLang } from '@/lib/i18n';
@@ -38,9 +38,10 @@ export default async function CityPage({ params }: Props) {
   const [found, saves] = await Promise.all([Promise.all(kinds.map((t) => listPros({ trade: t }))), listSaves()]);
   const hidden = (p: Pro) => saves.get(p.id) === 'hidden'; const all = found.flat().filter((p) => !hidden(p));
   const here = { lat: c.lat, lng: c.lon };
-  const dist = (p: Pro) => { const pp = proPoint(p); return pp ? miles(here, pp) : 99; };
-  // In the pro's map circle, or within 12 miles when the pro has not drawn one.
-  const isNear = (p: Pro) => (p.serviceArea ? dist(p) <= p.serviceArea.radius + 0.5 : dist(p) <= 12); const near = all.filter(isNear);
+  const home = (p: Pro) => { const at = placeOf(p.area); return at ? miles(here, at) : 99; };
+  // The pro's own map decides, as "Works in my area" of the search does (the area they drew, or where they are online right
+  // now); without a map, 12 miles from the city they named: being online far away takes nobody off the page of their city.
+  const isNear = (p: Pro) => covers(p, here) ?? home(p) <= 12; const near = all.filter(isNear);
   // As in the results: a company is one line, a good reputation comes first, then the nearest to this city.
   const lines = await linesFor(near, here);
   const others = CITIES.filter((x) => x.name !== c.name).sort((a, b) => (milesBetween(c.name, a.name) ?? 99) - (milesBetween(c.name, b.name) ?? 99)).slice(0, 8);

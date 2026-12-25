@@ -1,5 +1,7 @@
 import Link from 'next/link';
-import { getT } from '@/lib/i18n';
+import { getT, titled } from '@/lib/i18n';
+
+export const generateMetadata = titled('Company not found');
 
 /** A company without a public page: it was stopped or closed, or the address has a mistake. A client who has a visit or a bill
  *  with it finds them in the account. */

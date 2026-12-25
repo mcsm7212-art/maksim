@@ -19,7 +19,7 @@ import SvcQuestions from '@/components/SvcQuestions';
 import { getMe } from '@/lib/auth';
 import { dayViews, getCompany, getPro, listPros } from '@/lib/data';
 import { callName } from '@/lib/display-name';
-import { pacificParts, slotLabel } from '@/lib/time';
+import { pacificParts, prefLabel, slotLabel } from '@/lib/time';
 import BookForm, { OTHER } from './BookForm';
 import { getLang } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
@@ -31,6 +31,7 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { getLoc } from '@/lib/loc';
 import { bookKey, picsKey } from '@/lib/drafts';
+import { ownPriceWords } from '@/lib/order-price';
 import { showStars } from '@/lib/levels';
 
 type SP = Promise<Record<string, string | undefined>>;
@@ -236,10 +237,10 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
 
       {!noForm && <BookForm off={Boolean(demo)} bookOff={minLic} cta={estimate ? tr('Send to {name}', { name: first }) : pro ? tr('Send booking request') : tr('Request a visit')}
         hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(sp.ref && !blocked && (refPost || refPhoto) ? { ref: sp.ref } : {}), key: randomUUID() }}
-        summary={{ mode, to: name, svc: chosen, t: sp.t, trip: !pro ? tr('Set by the company') : pro.tripFee == null ? tr('Not set: ask before the visit') : pro.tripFee > 0 ? tr('{fee}, credited if you hire', { fee: usd(pro.tripFee) }) : tr('No visit fee.'),
+        summary={{ mode, to: name, office: pro?.company?.name, own: tr(ownPriceWords('client', Boolean(pro?.company))), svc: chosen, t: sp.t, trip: !pro ? tr('Set by the company') : pro.tripFee == null ? tr('Not set: ask before the visit') : pro.tripFee > 0 ? tr('{fee}, credited if you hire', { fee: usd(pro.tripFee) }) : tr('No visit fee.'),
           urgent: pro?.urgent && pro.urgentFee ? { fee: `+${usd(pro.urgentFee)}`, slots: days[0]?.slots.map((x) => x.iso) ?? [] } : undefined,
           services: Object.fromEntries(options.map((o) => [o.id, { name: o.name, price: o.price, per: o.per }])),
-          slots: Object.fromEntries(slots.map((x) => [x, slotLabel(x, tr).join(' · ')])) }}
+          slots: Object.fromEntries(slots.map((x) => [x, slotLabel(x, tr).join(' · ')])), ...(pro ? {} : { days: Object.fromEntries(askDays.map(([v]) => [v, prefLabel(v, new Date().toISOString(), tr)])) }) }}
         guest={guest} askName={askName} lastPhone={lastPhone} lastAddress={againAddr} keepsPhone={Boolean(accPhone)} live={isLive()} ctaOther={tr('Send to {name}', { name: first })}
         when={whenStep} where={whereStep} whereOther={cityStep(2)}>
         <div key="what" className="card step">

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { getLang, getT } from '@/lib/i18n';
 import { JOB_NAME_COLS, jobName } from '@/lib/job-name';
+import { read } from '@/lib/read';
 import { supabaseServer } from '@/lib/supabase/server';
 import { slotLabel } from '@/lib/time';
 import { lengthWords } from '@/lib/visit-length';
@@ -12,9 +13,8 @@ import { lengthWords } from '@/lib/visit-length';
 export default async function Saved({ id, company, kept }: { id?: string; company: string; kept?: boolean }) {
   if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return null;
   const tr = await getT(); const lang = await getLang();
-  const { data } = await (await supabaseServer()).from('bookings').select(`id, starts_at, hours, ${JOB_NAME_COLS}, pro:pros!bookings_pro_id_fkey(display_name), proposed:pros!bookings_swap_proposed_pro_fkey(display_name)`)
-    .eq('id', id).eq('company_id', company).maybeSingle();
-  const b = data as any;
+  const b = read(await (await supabaseServer()).from('bookings').select(`id, starts_at, hours, ${JOB_NAME_COLS}, pro:pros!bookings_pro_id_fkey(display_name), proposed:pros!bookings_swap_proposed_pro_fkey(display_name)`)
+    .eq('id', id).eq('company_id', company).maybeSingle()) as any;
   if (!b) return null;
   return (
     <p className="okmsg sm" role="status" style={{ margin: '0 0 12px' }}>✓ {kept ? tr('Saved: the calendar keeps {time} for this visit.', { time: lengthWords(b.hours, lang) }) : b.proposed ? tr('Sent: the client decides about {name}.', { name: b.proposed.display_name }) : tr('Saved.')}{' '}

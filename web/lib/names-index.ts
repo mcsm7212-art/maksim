@@ -58,16 +58,18 @@ const loadOwn = unstable_cache(async (): Promise<(OwnWords & { id: string })[]> 
   return [...by.values()];
 }, ['own-words-1'], { revalidate: 60 });
 /** Pros whose own trade or own job the typed words name, or one of these jobs of the site's list (`jobs`: English names). Who
- *  they are now, and whether they may take it, is for the caller to check: this list is a minute old. */
+ *  they are now, and whether they may take it, is for the caller to check: this list is a minute old. A list that was not read
+ *  is an error, never "nobody". */
 export async function ownIds(typed: string, jobs: string[]): Promise<string[]> {
   if (!isLive() || (!typed.trim() && !jobs.length)) return [];
-  try { return (await loadOwn()).filter((o) => ownFit(typed.slice(0, 80), o) !== undefined || jobs.some((j) => ownDoes(j, o) !== undefined)).map((o) => o.id).slice(0, 50); } catch { return []; /* not read: the rest of the search works */ }
+  return (await loadOwn()).filter((o) => ownFit(typed.slice(0, 80), o) !== undefined || jobs.some((j) => ownDoes(j, o) !== undefined)).map((o) => o.id).slice(0, 50);
 }
 
 /**
  * Pros and companies whose name fits the typed words, the closest first. A paused pro who asked not to be listed is left
  * out, and so is a technician found only by the company's name when the company is here: one line for its whole team.
- * `forAll`: the same answer whoever asks (no demo profiles, nobody's account is read), and names that cannot be read are an error.
+ * Names that cannot be read are an error: the page says that it did not load, the search box shows its jobs without names.
+ * `forAll`: the same answer whoever asks (no demo profiles, nobody's account is read).
  * `people`: checked pros only (whom one may recommend): a company's name then finds everybody who works there.
  */
 export async function findByName(typed: string, limit = 8, forAll = false, people = false): Promise<NameHit[]> {
@@ -76,7 +78,7 @@ export async function findByName(typed: string, limit = 8, forAll = false, peopl
   let all: Entry[] = [];
   if (!isLive()) all = [...DEMO_COMPANIES.map((c) => ({ kind: 'co' as const, id: c.id, slug: c.slug, name: c.name, trade: c.trade, custom: null, firm: null, area: c.city, fresh: false, demo: false, off: false, until: null, hide: false })),
     ...DEMO_PROS.map((p) => ({ kind: 'pro' as const, id: p.id, slug: p.slug, name: p.name, trade: p.trade, custom: null, firm: p.company?.name ?? p.businessName ?? null, area: p.area, fresh: false, demo: false, off: !p.accepting, until: null, hide: false }))];
-  else try { all = await load(); } catch (e) { if (forAll) throw e; return []; /* the names could not be read: the search by problem still works */ }
+  else all = await load();
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
   const out: NameHit[] = [];
   for (const { demo: d, off, until, hide, ...e } of all) {

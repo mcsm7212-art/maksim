@@ -1,6 +1,6 @@
 'use client';
 import { useEffect } from 'react';
-import { tradeLabel, type Trade } from '@/lib/catalog';
+import { tradeLabel, usd, type Trade } from '@/lib/catalog';
 import { colorWord } from '@/lib/colors';
 import { callName, tradeLine } from '@/lib/display-name';
 import Figure from './Figure';
@@ -10,9 +10,10 @@ import Icon from './Icon';
 import LicenseTag from './LicenseTag';
 import { FORMS, nForm, yearsWord } from '@/lib/i18n-base';
 import type { LicenseInfo } from '@/lib/license-of';
+import { atLeast } from '@/lib/pro-price';
 
 export type PreviewData = { /** what stands above the name on the real page */ marks: LicenseInfo & { unchecked: boolean; hideLicense?: boolean };
-  /** public reviews the page has already */ reviews?: number; name: string; businessName?: string; /** a technician's company: its name, '' while clients cannot see it yet */ company?: string; trade: Trade; area: string; years: number; languages: string; bio: string; experience: string; skills: string[]; photo: string | null; figure: string | null; accent: string; customTrade?: string; jobs?: { id: string; name: string; price: number | null; per?: string; own?: boolean }[] };
+  /** public reviews the page has already */ reviews?: number; name: string; businessName?: string; /** a technician's company: its name, '' while clients cannot see it yet */ company?: string; trade: Trade; area: string; years: number; languages: string; bio: string; experience: string; skills: string[]; photo: string | null; figure: string | null; accent: string; customTrade?: string; /** the pro's smallest job ("My terms for clients"), when they set one */ minJob?: number | null; jobs?: { id: string; name: string; price: number | null; per?: string; own?: boolean }[] };
 
 /** "This is how clients will see your page": the top of the pro page built from what is typed in the form, before saving:
  *  the same marks, words, jobs and places as in app/pro/[slug]. */
@@ -22,7 +23,9 @@ export default function ProPreview({ d, onClose, onMirror, busy }: { d: PreviewD
   const first = callName(d.name) || t('Your name');
   const tl = tradeLine({ ...d, company: d.company ? { name: d.company } : null, inCompany: d.company != null });
   const line = (d.businessName ? tl.key : t(tl.key, tl.vars)).toUpperCase(), role = tl.role ? t(tl.role).toUpperCase() : '';
-  const jobs = d.jobs ?? [], ask = jobs.every((j) => j.price == null);
+  // The prices as the page will show them: never under the pro's smallest job, and then the line under the jobs says why.
+  const jobs = (d.jobs ?? []).map((j) => ({ ...j, set: j.price, price: atLeast(d, j.price, j.own ? null : j.id) })), ask = jobs.every((j) => j.price == null);
+  const min = d.minJob && (ask || jobs.some((j) => j.price !== j.set || (j.per && d.minJob! > (j.price ?? 0)))) ? t('Takes jobs from {sum}', { sum: usd(d.minJob) }) : null;
   const skills = d.skills; // one tag per skill, all of them, like on the page (the form decides the list)
   return (
     <div className="pv" role="dialog" aria-modal="true" aria-label={t('Preview of your page')} onClick={onClose}>
@@ -47,7 +50,7 @@ export default function ProPreview({ d, onClose, onMirror, busy }: { d: PreviewD
                 <span className="pco" style={{ ['--pl' as string]: Math.max(8, ...`${line} ${role}`.split(/\s+/).map((w) => w.length)) + 1 }}>{line}{role && <><br />{role}</>}<b>.</b></span>
                 {d.area && <div className="locline"><Icon name="pin" size={18} /> {d.area} · San Francisco Bay Area</div>}
               </div>
-              <div className="pf-details"><HeroJobs title={ask ? t('What {name} does', { name: first }) : t('Starting prices')} note={ask ? t('Price on request') : undefined} jobs={jobs} /></div>
+              <div className="pf-details"><HeroJobs title={ask ? t('What {name} does', { name: first }) : t('Starting prices')} note={[ask && t('Price on request'), min].filter(Boolean).join(' · ') || undefined} jobs={jobs} /></div>
               <div className="figcol">
                 <div className="lbl">{t(tradeLabel(d)).toUpperCase()} / {t(colorWord(d.accent))}</div>
                 <Figure name={d.name || t('You')} accent={d.accent} photo={d.photo} figure={d.figure} big />

@@ -5566,5 +5566,16 @@ const ES: Record<string, string> = {
 "You are signed in. Press “Hide” once more.": "Ya inició sesión. Pulse «Ocultar» otra vez.",
 "Not all of your photos came back with the page. Please add the missing ones again.": "No todas sus fotos volvieron con la página. Agregue de nuevo las que faltan, por favor.",
 "Not sent yet: there were photos here that did not come back with the page. Add them again, or press the button once more to send without them.": "Todavía no se ha enviado: aquí había fotos que no volvieron con la página. Agréguelas de nuevo o pulse el botón otra vez para enviar sin ellas.",
+"The technicians for this job are not taking new jobs right now.": "Los técnicos para este trabajo no aceptan trabajos nuevos ahora.",
+"The technicians are not shown here while they are not taking new jobs.": "Los técnicos no se muestran aquí mientras no aceptan trabajos nuevos.",
+"This was decided already, maybe in another window, so nothing was changed now. The page is up to date.": "Esto ya se había decidido, quizá en otra ventana, así que ahora no ha cambiado nada. La página está al día.",
+"The other side has answered since you opened this page, and its answer stands above now. Read it, then press the button again: your words are still here.": "La otra parte ha respondido después de que usted abrió esta página, y la respuesta ya está arriba. Léala y vuelva a pulsar el botón: lo que usted escribió sigue aquí.",
+"time checked when you save": "la hora se comprueba al guardar",
+"Busy times show here for the next 15 days. A later time is checked when you save: if {name} is busy then, nothing changes and you read why.": "Aquí se ve la ocupación de los próximos 15 días. Una hora posterior se comprueba al guardar: si {name} ya tiene algo a esa hora, no cambia nada y verá el motivo.",
+"New arrival time (empty: only the length changes)": "Nueva hora de llegada (vacío: solo cambia la duración)",
+"More than two weeks ahead: the technicians’ own visits and calendars may not all be here yet. The time is checked when you save a visit.": "Faltan más de dos semanas: puede que aún no estén aquí todas las visitas propias y los calendarios de los técnicos. La hora se comprueba al guardar la visita.",
+"Nobody is on the list now, but the link still works.": "Ahora no hay nadie en la lista, pero el enlace sigue funcionando.",
+"You were already signed out here, so your other devices stay signed in. Sign in, then press “Sign out on every device” in your account.": "Aquí su sesión ya estaba cerrada, así que sigue abierta en sus otros dispositivos. Inicie sesión y pulse “Cerrar sesión en todos los dispositivos” en su cuenta.",
+"A pro answered under their post where you left a comment.": "Un profesional respondió en su publicación, donde usted dejó un comentario.",
 };
 export default ES;

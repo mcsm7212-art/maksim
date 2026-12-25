@@ -20,7 +20,7 @@ export const dynamic = 'force-dynamic';
 const KINDS: { k: string; who?: 'pro' | 'client'; t: string; s: string; /** what it means for a pro, when that differs */ pro?: string }[] = [
   { k: 'answers', t: 'Answers to my questions', s: 'A pro answered the question you asked.', pro: 'A colleague answered your question, or your answer was picked as the best.' },
   { k: 'neighbors', t: 'Neighbors', s: 'A neighbor recommends a pro to you, or neighbors ask whom you recommend (once a day at most).', pro: 'A neighbor recommends you on your page.' },
-  { k: 'comments', who: 'pro', t: 'Comments and replies', s: 'Under your posts, here and in the Pro Lounge. Several in a row come as one.' },
+  { k: 'comments', t: 'Comments and replies', s: 'A pro answered under their post where you left a comment.', pro: 'Under your posts, here and in the Pro Lounge. Several in a row come as one.' },
   { k: 'waiting', who: 'pro', t: 'Questions in my trade', s: 'At most once a day: how many questions wait for an answer. Nothing comes when there is nothing new.' },
   { k: 'friends', who: 'pro', t: 'Friend requests', s: 'A colleague asks to be friends, says yes or recommends you.' },
   { k: 'posts', t: 'New posts of my pros', s: 'A pro you saved shared their work.', pro: 'A pro you saved or a pro friend shared their work.' },
@@ -38,14 +38,13 @@ export default async function Contact() {
   const sb = await supabaseServer();
   const [p, blocks, pro, given, hood] = await Promise.all([
     sb.from('profiles').select('email_notify, quiet_from, quiet_to, notes_off').eq('id', me.id).maybeSingle().then((r) => read<any>(r)),
-    sb.from('user_blocks').select('blocked_id, created_at').order('created_at', { ascending: false }).then((r) => read<any[] | null>(r)),
+    // named as I know them: a pro I met only as a neighbor stays "Ken T." (0111)
+    sb.rpc('blocked_people').then((r) => read<{ id: string; name: string | null; since: string }[] | null>(r)),
     me.pro ? sb.from('pros').select('accepting, paused_until, public_phone, call_from, colleague_chat, auto_reply, min_job').eq('id', me.id).maybeSingle().then((r) => read<any>(r)) : null,
     // the number that only the pro's own clients see
     me.pro ? sb.from('pro_client_phone').select('phone').eq('pro_id', me.id).maybeSingle().then((r) => read<any>(r)) : null,
     sb.from('neighbor_settings').select('open').eq('user_id', me.id).maybeSingle().then((r) => read<any>(r)),
   ]);
-  const names = new Map<string, string>();
-  for (const b of blocks ?? []) names.set(b.blocked_id, shownName((await sb.rpc('public_name', { uid: b.blocked_id })).data as string | null, tr));
   const emailOn = p?.email_notify ?? true; const quiet = p?.quiet_from != null && p?.quiet_to != null;
   const office = me.companies.filter((c) => c.role !== 'technician');
   const Row = ({ title, value, href, go = tr('Change') }: { title: string; value: string; href: string; go?: string }) => (
@@ -69,7 +68,7 @@ export default async function Contact() {
           : tr('Open: clients can book and write')} href="/account/work" />}
         <Row title={tr('Phone and calls')} value={tr(pro?.public_phone ? 'Everyone sees the Call button' : given?.phone && pro?.call_from === 'clients' ? 'Only my clients see my number' : 'No phone: clients write or ask for a call back')} href="/account/work#calls" go={pro?.public_phone || given?.phone ? undefined : tr('Add a number')} />
         <Row title={tr('My terms for clients')} value={[pro?.auto_reply ? tr('Auto-reply is on') : tr('No auto-reply'), pro?.min_job ? tr('Takes jobs from {sum}', { sum: `$${pro.min_job}` }) : tr('No smallest job')].join(' · ')} href="/account/work#terms" />
-        <Row title={tr('Messages from other pros')} value={tr(pro?.colleague_chat === 'off' ? 'Nobody: messages from other pros are off' : pro?.colleague_chat === 'contacts' ? 'Only my friends and pros I asked to be friends' : 'Any verified pro can message me')} href="/friends?tab=friends" />
+        <Row title={tr('Messages from other pros')} value={tr(pro?.colleague_chat === 'off' ? 'Nobody: messages from other pros are off' : pro?.colleague_chat === 'contacts' ? 'Only my friends and pros I asked to be friends' : 'Any verified pro can message me')} href="/friends?tab=friends#messages" />
         </>}
         <Row title={tr('Neighbors')} value={tr(hood?.open ? 'On: neighbors in your circle can write to you' : 'Off: neighbors cannot write to you')} href={hood?.open ? '/neighbors?set=1#set' : '/neighbors'} />
       </div>
@@ -103,9 +102,9 @@ export default async function Contact() {
 
       <h2 className="h3" id="blocked">{tr('Blocked people')} <span className="mu sm">({(blocks ?? []).length})</span></h2>
       <div className="list">
-        {(blocks ?? []).map((b: any) => (
-          <ActionForm key={b.blocked_id} action={unblock} className="card bk"><input type="hidden" name="id" value={b.blocked_id} />
-            <span><b>{names.get(b.blocked_id)}</b><br /><span className="mu xs">{tr('Cannot write to you, comment on your posts, ask to be friends or send you new requests.')}</span></span><button className="btn ghost sm" aria-label={`${tr('Unblock')}: ${names.get(b.blocked_id)}`}>{tr('Unblock')}</button></ActionForm>))}
+        {(blocks ?? []).map((b) => ({ ...b, name: shownName(b.name, tr) })).map((b) => (
+          <ActionForm key={b.id} action={unblock} className="card bk"><input type="hidden" name="id" value={b.id} />
+            <span><b>{b.name}</b><br /><span className="mu xs">{tr('Cannot write to you, comment on your posts, ask to be friends or send you new requests.')}</span></span><button className="btn ghost sm" aria-label={`${tr('Unblock')}: ${b.name}`}>{tr('Unblock')}</button></ActionForm>))}
         {!(blocks ?? []).length && <div className="card empty">{tr('Nobody is blocked. You can block a person in any chat, on their page, or when you report what they wrote.')}</div>}
       </div>
     </div></section>

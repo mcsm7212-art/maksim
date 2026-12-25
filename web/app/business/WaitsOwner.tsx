@@ -1,10 +1,11 @@
 import Link from 'next/link';
 import { getT } from '@/lib/i18n';
+import { read } from '@/lib/read';
 import { supabaseServer } from '@/lib/supabase/server';
 
-/** The company whose owner has not answered yet, or null. */
+/** The company whose owner has not answered yet, or null (read strictly: a silent database would send them to register a company). */
 export async function waitedCompany(): Promise<string | null> {
-  return ((await (await supabaseServer()).rpc('my_waiting_office')).data as string | null) || null;
+  return (read(await (await supabaseServer()).rpc('my_waiting_office')) as string | null) || null;
 }
 
 /** A manager who accepted an invite opened the office before the owner answered. */

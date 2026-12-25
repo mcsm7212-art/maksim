@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { extList } from '@/lib/ext-sites';
-import { canTakeJob, marketMid, perPiece, priceUnit, roundPrice, serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
+import { canTakeJob, marketMid, priceUnit, roundPrice, serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
+import { atLeast } from '@/lib/pro-price';
 import type { OwnJob, Pro } from '@/lib/types';
 import Figure from './Figure';
 import { getLang } from '@/lib/i18n';
@@ -35,9 +36,8 @@ export const proPrice = (pro: Pro, serviceId: string): number | null => pro.serv
 export const mayTakeOwn = (pro: Pro, c: { price: number | null }): boolean => (pro.trade !== 'handyman' && Boolean(pro.license)) || Math.max(c.price ?? 0, pro.minJob ?? 0) < 1000;
 /** The pro's own jobs that they may take now, in the pro's order. */
 export const ownOffered = (pro: Pro) => (pro.ownJobs ?? []).filter((c) => mayTakeOwn(pro, c));
-/** The number that stands for the pro's own price `v` of this job: a $129 job from a pro whose smallest job is $300 is $300.
- *  A price per hour or per piece stays as the pro set it (`perPiece`). `serviceId`: null for a job in the pro's own words. */
-export const atLeast = (pro: Pro, v: number | null, serviceId: string | null): number | null => (v == null ? null : perPiece(serviceById(serviceId ?? '')) ? v : Math.max(v, pro.minJob ?? 0));
+/** The number that stands for the pro's own price: never under their smallest job (lib/pro-price.ts, for the browser too). */
+export { atLeast };
 
 /** The lowest price of a pro: `price` as the client sees it (never under the pro's smallest job), `set` as the pro set it,
  *  `per` for a price per hour or per piece (translate it), the job's `name` in the language asked for (an own job's name is

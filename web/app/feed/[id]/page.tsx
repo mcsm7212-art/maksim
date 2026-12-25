@@ -5,6 +5,7 @@ import PostCard from '@/components/PostCard';
 import RulesLine from '@/components/RulesLine';
 import { getMe } from '@/lib/auth';
 import { getLang, getT } from '@/lib/i18n';
+import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { mediumOf } from '@/lib/photo-info';
 import { askedAfter, POST_TAGS, postById } from '@/lib/social';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -23,9 +24,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 /** One post with all its photos and comments. */
 export default async function PostPage({ params }: Props) {
-  const { id } = await params;
-  const [p, me, tr, lang] = await Promise.all([postById(id), getMe(), getT(), getLang()]);
-  if (me) await (await supabaseServer()).rpc('mark_notes_read', { p_link: `/feed/${id}` }); // the notes that lead here are read, also when it is gone
+  const { id } = await params; const me = await getMe(), sb = me && await supabaseServer();
+  const notes = sb ? await notesTo(sb, me.id, `/feed/${id}`) : [];
+  const [p, tr, lang] = await Promise.all([postById(id), getT(), getLang()]);
+  if (sb) await notesSeen(sb, `/feed/${id}`, notes); // the notes that lead here are read, also when it is gone
   if (!p) notFound();
   const friends = p.audience === 'friends', mine = p.pro.id === me?.id;
   return (

@@ -22,6 +22,8 @@ export default function ModerateThing({ what, id, reports, back, gone, tr, lang 
       {gone && <p className="note sm" style={{ margin: 0 }}>{tr('The writer deleted it already. Close the report: the people who sent it get a note about that.')}</p>}
       {!gone && <ActionForm action={removeThing} className="list" keep>
         <input type="hidden" name="what" value={what} /><input type="hidden" name="id" value={id} />{back && <input type="hidden" name="back" value={back} />}
+        {/* (decided in another window meanwhile: no report is open any more, and this page removes nothing) */}
+        {reports.length > 0 && <input type="hidden" name="open" value={reports.length} />}
         <label className="f">{tr('Why it is removed (the writer will see it)')}
           <select className="inp" name="why" defaultValue={most(reports)} required><option value="" disabled>{tr('Pick a reason')}</option>{REASONS.map((r) => <option key={r} value={r}>{tr(REASON_SAY[r])}</option>)}</select></label>
         <label className="f">{tr('Your words to the writer (optional)')}<textarea className="inp" name="words" maxLength={500} style={{ minHeight: 56 }} placeholder={tr('E.g. “Please post it again without the street address.”')} /></label>

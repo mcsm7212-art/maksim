@@ -66,9 +66,10 @@ export async function assign(_p: OfficeState, f: FormData): Promise<OfficeState>
   if (error) {
     // Someone changed the visit meanwhile: the page is drawn again with what is true now, and the form starts again.
     if (/changed|closed|under way/.test(error.message)) { revalidatePath('/business'); revalidatePath('/business/board'); redirect(to('error', assignError(error.message))); }
-    // The same technician and time, only longer, and their next visit stands in the way: the database says when that one starts.
-    const next = lengthError(error.message).at;
-    if (next) return { error: (await getT())('Not saved: the next visit of this technician starts at {time}. Pick a shorter time, or move one of the two visits.', { time: stampText(next, await getLang()) }) };
+    // The same technician and time, only longer, and their next visit or a promise to a colleague stands in the way: the database
+    // says when that one starts.
+    const next = lengthError(error.message, true);
+    if (next.at) return { error: (await getT())(next.text, { time: stampText(next.at, await getLang()) }) };
     return { error: assignError(error.message) };
   }
   revalidatePath('/business'); revalidatePath('/business/board');

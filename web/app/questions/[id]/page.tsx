@@ -21,6 +21,7 @@ import { worstDanger } from '@/lib/danger';
 import { callName } from '@/lib/display-name';
 import { getLang, getT } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-base';
+import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { shownName } from '@/lib/shown-name';
 import { closedToMe } from '@/lib/social';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -36,9 +37,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function Question({ params }: Props) {
-  const { id } = await params;
-  const [data, me, tr, lang] = await Promise.all([getQuestion(id), getMe(), getT(), getLang()]);
-  if (me) await (await supabaseServer()).rpc('mark_notes_read', { p_link: `/questions/${id}` }); // the notes that lead here are read, also when it is gone
+  const { id } = await params; const me = await getMe(), sb = me && await supabaseServer();
+  const notes = sb ? await notesTo(sb, me.id, `/questions/${id}`) : [];
+  const [data, tr, lang] = await Promise.all([getQuestion(id), getT(), getLang()]);
+  if (sb) await notesSeen(sb, `/questions/${id}`, notes); // the notes that lead here are read, also when it is gone
   if (!data) notFound();
   const { q, answers } = data;
   const mineQ = me?.id === q.userId; const admin = me?.role === 'admin';

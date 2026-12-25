@@ -6,6 +6,7 @@ import CompanyForm from '@/app/join/company/CompanyForm';
 import AskCheck from '@/components/AskCheck';
 import { getMe } from '@/lib/auth';
 import { TRADES, type Trade } from '@/lib/catalog';
+import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
@@ -17,7 +18,7 @@ export default async function EditCompany() {
   if (!me) redirect('/login?next=/business/profile');
   const co = me.companies.find((c) => c.role !== 'technician');
   if (!co) { const tech = me.companies[0]; if (tech) return <TechOnly company={tech.name} />; redirect('/business'); }
-  const { data: c } = await (await supabaseServer()).from('companies').select('*').eq('id', co.id).single();
+  const c = read(await (await supabaseServer()).from('companies').select('*').eq('id', co.id).single());
   // Only the owner changes the page (the database keeps to it too): a manager reads what it says.
   const owner = co.role === 'owner';
   const facts: [string, React.ReactNode][] = [['Company name', c.name], ['Main trade', TRADES[c.trade as Trade] ? tr(TRADES[c.trade as Trade].name) : c.trade], ['CSLB license #', c.license_no], ['City', c.city], ['In business since', c.since_year],

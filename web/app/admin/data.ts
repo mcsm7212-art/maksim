@@ -30,7 +30,7 @@ const WAITS: Record<Exclude<Queue, 'reports' | 'lapsed'>, { table: string; by: s
   companies: { table: 'companies', by: 'created_at', rule: (q) => q.eq('status', 'pending') },
   refused: { table: 'refusals', by: 'again_at', rule: (q) => q.not('pro_id', 'is', null).not('again_at', 'is', null) }, // (a company that asks is among the companies waiting)
   licenses: { table: 'pros', by: 'created_at', rule: (q) => q.eq('status', 'verified').eq('license_status', 'pending').not('license_no', 'is', null) },
-  links: { table: 'pros', by: 'created_at', rule: (q) => q.eq('is_demo', false).is('ext_checked_at', null).neq('ext_links', '{}') },
+  links: { table: 'pros', by: 'created_at', rule: (q) => q.eq('is_demo', false).neq('status', 'suspended').is('ext_checked_at', null).neq('ext_links', '{}') }, // (nobody sees the links of a stopped page)
 };
 /** The cards of a queue, the longest wait first: ten, and ten more with every "Show more" (?pros=20). */
 export async function waitRows(queue: keyof typeof WAITS, cols: string, ask?: string): Promise<{ list: any[]; more: boolean; n: number }> {
@@ -60,12 +60,12 @@ export type Visits = { closes: number; back: number; on: number };
 export async function openVisits(pros: string[], cos: string[] = []): Promise<Map<string, Visits>> {
   const m = new Map<string, Visits>([...pros, ...cos].map((id) => [id, { closes: 0, back: 0, on: 0 }])); if (!m.size) return m;
   const or = [pros.length ? `pro_id.in.(${pros.join(',')})` : '', cos.length ? `company_id.in.(${cos.join(',')})` : ''].filter(Boolean).join(',');
-  const rows = (read(await (await supabaseServer()).from('bookings').select('pro_id, company_id, status, starts_at').not('status', 'in', '(done,cancelled)').or(or).limit(1000)) ?? []) as any[];
+  const rows = (read(await (await supabaseServer()).from('bookings').select('pro_id, company_id, status, last_day').not('status', 'in', '(done,cancelled)').or(or).limit(1000)) ?? []) as any[];
   const today = dayStart();
   for (const b of rows) for (const id of [b.pro_id, b.company_id]) {
     const v = id && m.get(id); if (!v) continue;
-    // (a visit of a past day that nobody closed stays as it is)
-    if (b.status === 'in_progress') v.on += 1; else if (!b.starts_at || Date.parse(b.starts_at) >= Date.parse(today)) v[id === b.pro_id && b.company_id ? 'back' : 'closes'] += 1;
+    // (a visit whose last day has passed and that nobody closed stays as it is; `last_day`: 0109, a job of several days ends later)
+    if (b.status === 'in_progress') v.on += 1; else if (!b.last_day || Date.parse(b.last_day) >= Date.parse(today)) v[id === b.pro_id && b.company_id ? 'back' : 'closes'] += 1;
   }
   return m;
 }
@@ -113,6 +113,8 @@ export async function journalLines(tr: T, ask?: string): Promise<{ list: Journal
 /** A client's chat with an office has the name of the company, not of the person who owns it. */
 export const officeOf = (r: any): string | null => (r.chat?.company && !r.chat.pro_id && r.chat.client_id === r.reporter_id ? r.chat.company.name : null);
 
+/** An old page never undoes a decision: the press changed nothing, and the page that opens is the one of now. */
+export const DECIDED = 'This was decided already, maybe in another window, so nothing was changed now. The page is up to date.';
 /** What was just decided (?did=…&at=…): one line under the heading of its queue. The words are fixed and the names come from the
  *  database, so an address made by somebody else can say nothing of its own. */
 const DID = {
@@ -122,7 +124,7 @@ const DID = {
   active: '{name}: the license counts as before.', 'ended-co': '{name}: clients do not see the company page now, until an active number is sent.', ended: '{name}: jobs of $1,000 or more and jobs with a permit are closed until an active number is sent.',
   'links-ok': '{name}: the links are confirmed.', 'links-off': '{name}: the links are removed.',
   changed: 'The license number changed while you were checking it, so nothing was confirmed. Check the new number on the CSLB site and decide again.', 'links-changed': '{name}: the links changed while you were looking at them, so nothing was changed. Look at the new ones.',
-  hidden: 'The review is hidden. The one who wrote it and the one who reported it got a note.', kept: 'The review stays. The one who reported it got a note.', before: 'This was decided already.',
+  hidden: 'The review is hidden. The one who wrote it and the one who reported it got a note.', kept: 'The review stays. The one who reported it got a note.', before: DECIDED,
   counted: 'The review counts in full now.', reduced: 'The review stays, and counts less in the rating.', 'hidden-own': 'The review is hidden. The one who wrote it got a note.',
   removed: 'It is removed. The writer got a note with your reason and may ask once to look again.', stays: 'It stays on the site. The reports are closed, and the people who sent them got a note.', gone: 'The reports are closed, and the people who sent them got a note.',
   back: 'It is back on the site. The writer got a note.', 'stays-removed': 'It stays removed. The writer got a note with your answer.',
@@ -139,7 +141,7 @@ export async function didSay(sp: Record<string, string | undefined>, tr: T): Pro
     if (!name) return null;
   }
   const num = (x?: string) => (/^\d{1,4}$/.test(x ?? '') ? Number(x) : 0); const n = num(sp.n), on = num(sp.on);
-  return { at, alarm: did === 'changed' || did === 'links-changed', text: [tr(words, { name }),
+  return { at, alarm: did === 'before' || did === 'changed' || did === 'links-changed', text: [tr(words, { name }),
     n > 0 ? tr(office ? 'Open visits closed or given back to the office: {n}. The clients got a note.' : 'Open visits closed: {n}. The clients got a note.', { n }) : '',
     on > 0 ? tr('Under way right now: {n}. These visits go on.', { n: on }) : ''].filter(Boolean).join(' ') };
 }

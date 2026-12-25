@@ -53,12 +53,14 @@ function readError(m: string): string {
 
 /** Re-imports busy ranges for the next 30 days from the pro's own calendar. Returns the number of busy blocks, or -1.
  *  The old blocks are replaced in one step by the database only after a good read: when the calendar cannot be read
- *  or the save fails, they stay as they were and the error is kept to show (busy_synced_at = the last good read). */
+ *  or the save fails, they stay as they were and the error is kept to show (busy_synced_at = the last good read).
+ *  `url` is the address as it is saved. A read takes seconds: when the pro has turned it off meanwhile, or has another
+ *  calendar now, neither its times nor its error are kept (0: nothing to do). */
 export async function syncBusy(proId: string, url: string, as?: SupabaseClient): Promise<number> {
   const sb = as ?? await supabaseServer();
   const fail = async (msg: string) => {
-    await sb.from('pro_private').update({ busy_tried_at: new Date().toISOString(), busy_sync_error: msg.slice(0, 200) }).eq('pro_id', proId);
-    return -1;
+    const { data, error } = await sb.from('pro_private').update({ busy_tried_at: new Date().toISOString(), busy_sync_error: msg.slice(0, 200) }).eq('pro_id', proId).eq('busy_ics_url', url).select('pro_id');
+    return error || data.length ? -1 : 0;
   };
   // the stored link is checked again before it is fetched (a pro can change their own row directly): only the calendar
   // hosts above, over https
@@ -74,9 +76,9 @@ export async function syncBusy(proId: string, url: string, as?: SupabaseClient):
   } catch (e) { return fail(readError((e as Error).message)); }
   // never cut short (the last days would look free): too many, and the old busy times stay (Codex Part 7 review 2)
   if (ranges.length > MAX_BUSY) return fail(TOO_MANY);
-  const { data, error } = await sb.rpc('replace_pro_busy', { blocks: ranges.map((r) => ({ s: r.start.toISOString(), e: r.end.toISOString() })) });
+  const { data, error } = await sb.rpc('replace_pro_busy', { blocks: ranges.map((r) => ({ s: r.start.toISOString(), e: r.end.toISOString() })), read_from: url });
   if (error) return fail('Could not save the busy times. Try again in a minute.');
-  return Number(data ?? ranges.length);
+  return Math.max(0, Number(data ?? 0)); // (-1 from the database: another calendar now)
 }
 
 /** Busy times are read again when the last try is older than this (a failed try waits too, so a broken link is not fetched

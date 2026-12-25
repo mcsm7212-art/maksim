@@ -20,6 +20,7 @@ import { getLoc } from '@/lib/loc';
 import { signInAgain } from '@/lib/again';
 import { officeBookable, whyNobody } from '@/lib/office';
 import { thumbOf } from '@/lib/photo-info';
+import { read } from '@/lib/read';
 import { refusalOf } from '@/lib/refusal';
 import { SITE } from '@/lib/seo';
 import { dateLabel, monthLabel } from '@/lib/time';
@@ -73,12 +74,15 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   // The team in the order of every list of the site: a good reputation first, then the nearest to the client. Each with the
   // times that are taken: the card shows a client the first free one (its own people book nobody here).
   const team = inTurn(staff ? people : await withBusy(people), loc.pt);
+  // A technician who paused with "Do not show me to new clients" is not on this page: no card, no photos, no name, not for
+  // Google either. The rating, the license rules and "can somebody come" go by the whole team, and its own office sees it whole.
+  const seen = staff ? team : team.filter((p) => p.accepting || !p.hidePaused), shown = new Set(seen.map((p) => p.id));
   const sb = isLive() && c.id ? await supabaseServer() : null;
   const [os, row, takes, refusal] = await Promise.all([
     // The office has its own score (how the visit was organized), apart from the technicians' work. Published reviews only (RLS).
     sb ? sb.from('reviews').select('office_score').eq('company_id', c.id).not('office_score', 'is', null)
-      .lte('publish_at', new Date().toISOString()).eq('hidden', false).limit(10000).then(({ data }) => (data ?? []) as { office_score: number }[]) : [],
-    sb ? sb.from('companies').select('status, license_no, license_checked_at').eq('id', c.id).maybeSingle().then(({ data }) => data as { status: string; license_no: string | null; license_checked_at: string | null } | null) : null,
+      .lte('publish_at', new Date().toISOString()).eq('hidden', false).limit(10000).then((r) => (read(r) ?? []) as { office_score: number }[]) : [],
+    sb ? sb.from('companies').select('status, license_no, license_checked_at').eq('id', c.id).maybeSingle().then((r) => read(r) as { status: string; license_no: string | null; license_checked_at: string | null } | null) : null,
     // Clients can ask for a visit now: the one rule of this page, the booking form and the chat with the office.
     sb ? officeBookable(sb, c.id) : true,
     staff ? refusalOf('company', c.id) : null,
@@ -88,12 +92,12 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   const closed = row && row.status !== 'verified' ? row.status : null;
 
   // Everything below comes from the checked technicians: their work photos, where they work, their prices, their reviews.
-  const photos = team.flatMap((p) => p.photos.filter((x) => !x.url.startsWith('demo:')).map((x) => ({ ...x, pro: p }))).slice(0, 12);
-  const areas = [...new Set([c.city, ...team.map((p) => p.area)].map((a) => (a ?? '').trim()).filter(Boolean))];
+  const photos = seen.flatMap((p) => p.photos.filter((x) => !x.url.startsWith('demo:')).map((x) => ({ ...x, pro: p }))).slice(0, 12);
+  const areas = [...new Set([c.city, ...seen.map((p) => p.area)].map((a) => (a ?? '').trim()).filter(Boolean))];
   // New requests go only to technicians taking new jobs (the team list and the rating keep everyone checked).
   const bookable = takes && !closed ? team.filter((p) => p.accepting && !p.isDemo) : [];
   // Its own office reads why nobody can be booked, with the way to the team.
-  const nobody = staff && !closed && !bookable.length && sb ? whyNobody(((await sb.from('pros').select('status').eq('company_id', c.id)).data ?? []).map((p) => ({ onTeam: true, status: p.status as string }))) : null;
+  const nobody = staff && !closed && !bookable.length && sb ? whyNobody((read(await sb.from('pros').select('status').eq('company_id', c.id)) ?? []).map((p) => ({ onTeam: true, status: p.status as string }))) : null;
   /** The technician has the job in their list and may take it (a job that needs a license only with one). */
   const does = (p: Pro, id: string) => p.services.some((s) => s.id === id) && mayTake(p, id);
   // The job the client came with (?svc=…, from the results or a link). Only a one-person business works without a
@@ -103,8 +107,10 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   const svc = beyond ? undefined : asked;
   // Who does it, and the lowest price they set. As in the results, those taking jobs now speak for the company, not a
   // paused colleague.
-  const able = svc ? team.filter((p) => does(p, svc.id)) : []; const ready = able.filter((p) => p.accepting && !p.isDemo);
-  const rest = team.filter((p) => !able.includes(p));
+  const able = svc ? seen.filter((p) => does(p, svc.id)) : []; const ready = able.filter((p) => p.accepting && !p.isDemo);
+  const rest = seen.filter((p) => !able.includes(p));
+  // Somebody does it, but asked not to be shown while they take no new jobs: "nobody lists this job" would not be true.
+  const away = Boolean(svc && !able.length && team.some((p) => does(p, svc.id)));
   // A job of another trade that nobody here lists: the office's request form has only the company's own trade, so nothing is promised.
   const elsewhere = Boolean(svc && svc.trade !== c.trade && !able.length);
   const price = svc ? cheapest(ready.length ? ready : able, svc.id) : null;
@@ -118,14 +124,15 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   // Jobs nobody priced: no number, only their names, each leading to the office's request form for that job.
   // (a job of another trade that nobody priced is left out: the office's booking form lists the company's own trade)
   const onAsk = jobs.filter((j) => !j.best && j.trade === c.trade).sort((a, b) => a.name.localeCompare(b.name, lang));
-  // The latest reviews of the team's work, each with the technician it is about (bad ones too: nothing is filtered).
+  // The latest reviews of the team's work, each with the technician it is about (bad ones too: nothing is filtered; one who
+  // is not shown now is not named).
   const latest = team.flatMap((p) => p.reviews.map((r) => ({ ...r, pro: p }))).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
   // Which office wrote a reply, and a job named in the pro's own words: the lists of pros do not ask for them
   // (lib/data.ts), so this page asks for the few reviews it shows.
-  const extra: any[] = sb && latest.length ? (await sb.from('reviews').select('id, review_job, review_replies(office_name)').in('id', latest.map((r) => r.id))).data ?? [] : [];
+  const extra: any[] = sb && latest.length ? read(await sb.from('reviews').select('id, review_job, review_replies(office_name)').in('id', latest.map((r) => r.id))) ?? [] : [];
   const fromOffice = new Map(extra.map((x) => [x.id as string, (Array.isArray(x.review_replies) ? x.review_replies[0] : x.review_replies)?.office_name as string | null | undefined]));
   const reviews = latest.map((r) => ({ ...r, service: (extra.find((x) => x.id === r.id)?.review_job as string | null) ?? r.service }));
-  const solo = team.length === 1 ? team[0] : null;
+  const solo = team.length === 1 ? seen[0] ?? null : null;
   /** The office's request form, with the job already chosen in it. */
   const office = (id?: string) => `/book?company=${c.slug}${id ? `&svc=${id}` : ''}`;
   const paused = closed ? tr('New visits open after NovaFides has approved the company.')
@@ -149,7 +156,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
           {!price && <Link className="xs" href={`/services/${svc.id}`}>{tr('What this job usually costs')}&nbsp;→</Link>}
         </div>
         <span className="mu sm co-who">{solo ? <b>{tr('Who comes: {name}', { name: solo.name })}</b> : nForm(able.length, lang, FORMS.techsDo)}{!ready.length && bookable.length > 0 && ` · ${tr('Not taking new jobs right now')}`}</span>
-      </> : team.length > 0 && <p>{elsewhere ? tr('No technician here lists this job. The trade of the company: {trade}.', { trade: tr(TRADES[c.trade].name) }) : tr('No technician here lists this job. The office may still take it: ask.')}</p>}
+      </> : team.length > 0 && <p>{away ? tr('The technicians for this job are not taking new jobs right now.') : elsewhere ? tr('No technician here lists this job. The trade of the company: {trade}.', { trade: tr(TRADES[c.trade].name) }) : tr('No technician here lists this job. The office may still take it: ask.')}</p>}
       <div className="co-ways">
         {bookable.length > 0 && !elsewhere && <Link className="btn" href={office(svc.id)}>{solo ? tr('Request a visit') : tr('Let the office choose')} <Icon name="arrow" /></Link>}
         {/* Nobody here for this job now: the others who do it. */}
@@ -196,7 +203,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
     foundingDate: c.since ? String(c.since) : undefined,
     aggregateRating: showStars(c) ? { '@type': 'AggregateRating', ratingValue: c.rating!.toFixed(1), reviewCount: c.counted ?? c.reviewCount, bestRating: 5, worstRating: 1 } : undefined,
     hasCredential: c.license ? { '@type': 'EducationalOccupationalCredential', credentialCategory: 'license', name: `CSLB license ${c.license}` } : undefined,
-    employee: team.length ? team.map((p) => ({ '@type': 'Person', name: p.name, url: `${SITE}/${p.slug}` })) : undefined,
+    employee: seen.length ? seen.map((p) => ({ '@type': 'Person', name: p.name, url: `${SITE}/${p.slug}` })) : undefined,
   };
   return (
     <div className={`themed ${theme === 'light' ? 'light' : c.base}`} style={{ ['--acc' as string]: c.accent, minHeight: '70vh' }}>
@@ -249,7 +256,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
                 </div>
                 <div className="card">
                   <b>{tr('Choose a technician yourself')}</b>
-                  <span className="mu sm">{tr('{techs}. Your request goes to the one you pick.', { techs: nForm(team.length, lang, FORMS.techs) })}</span>
+                  <span className="mu sm">{tr('{techs}. Your request goes to the one you pick.', { techs: nForm(seen.length, lang, FORMS.techs) })}</span>
                   <a className="btn ghost" href="#team">{tr('See the team')} ↓</a>
                 </div>
               </div>
@@ -258,7 +265,10 @@ export default async function CompanyPage({ params, searchParams }: Props) {
           </>}
         </div>
 
-        {team.length > 0 && <div className="sec" id="team" style={{ paddingBottom: 0 }}>
+        {team.length > 0 && !seen.length && <div className="sec" id="team" style={{ paddingBottom: 0 }}>
+          <h2>{tr('Team')}</h2><p className="mu">{tr('The technicians are not shown here while they are not taking new jobs.')}</p>
+        </div>}
+        {seen.length > 0 && <div className="sec" id="team" style={{ paddingBottom: 0 }}>
           <div className="eyebrow acc-t">{tr('Team')}</div><h2>{solo ? tr('Technician') : tr('Choose a technician')}</h2>
           {/* With a job chosen: first those who do it, with their own price for it, then the rest of the team. */}
           {svc && able.length > 0 && !solo && <p className="mu sm" style={{ marginTop: -6 }}>{svcName(svc, lang)}: {nForm(able.length, lang, FORMS.techsDo)}</p>}
@@ -309,9 +319,9 @@ export default async function CompanyPage({ params, searchParams }: Props) {
             <div className="list">{reviews.map((r) => (
               <div key={r.id} className="card rv">
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><b>{r.who}</b><Stars n={r.stars} label={tr('{n} of 5 stars', { n: r.stars.toFixed(1) })} /></div>
-                <span className="mu xs">{svcName(SERVICES.find((x) => x.name === r.service), lang) || tr(r.service)} · {dateLabel(r.date, lang)} · <Link href={`/pro/${r.pro.slug}#reviews`}>{tr('Technician: {name}', { name: r.pro.name })}</Link></span>
+                <span className="mu xs">{svcName(SERVICES.find((x) => x.name === r.service), lang) || tr(r.service)} · {dateLabel(r.date, lang)}{shown.has(r.pro.id) && <> · <Link href={`/pro/${r.pro.slug}#reviews`}>{tr('Technician: {name}', { name: r.pro.name })}</Link></>}</span>
                 {r.text && <p lang="en" style={{ margin: 0 }}>{r.text}</p>}
-                {r.reply && <div className="reply" lang="en"><b className="xs acc-t" style={{ display: 'block' }} lang={lang}>{fromOffice.get(r.id) ? tr('Reply from the office of {company}', { company: fromOffice.get(r.id)! }) : tr('Reply from {name}', { name: callName(r.pro.name) })}{r.replyDate ? ` · ${dateLabel(r.replyDate, lang)}` : ''}</b>{r.reply}</div>}
+                {r.reply && <div className="reply" lang="en"><b className="xs acc-t" style={{ display: 'block' }} lang={lang}>{fromOffice.get(r.id) ? tr('Reply from the office of {company}', { company: fromOffice.get(r.id)! }) : shown.has(r.pro.id) ? tr('Reply from {name}', { name: callName(r.pro.name) }) : tr('Reply')}{r.replyDate ? ` · ${dateLabel(r.replyDate, lang)}` : ''}</b>{r.reply}</div>}
               </div>
             ))}</div>
           </> : <p className="mu">{tr('No reviews yet. Reviews come only from clients who booked through NovaFides.')}</p>}

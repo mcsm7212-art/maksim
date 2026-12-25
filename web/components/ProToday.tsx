@@ -137,7 +137,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
     { id: 'reviews', more: ['/account/reviews', 'All reviews'], lines: d.reviews.map((r: any) => ({ key: r.id, href: `/account/reviews#r-${r.id}`, kind: tr('Review'),
       text: <>{tr('Review from {name}', { name: first(r.author_name) || tr('a client') })}{r.overall ? ` · ${'★'.repeat(Math.round(r.overall))}` : ''}</>, note: tr('Reply…') })) },
     // a past client put a job of this pro on the site: it shows on the pro's page after a yes
-    { id: 'projects', more: ['/account/projects', 'Client projects'], lines: d.projects.map((x) => ({ key: x.id, href: '/account/projects', kind: tr('Client project'),
+    { id: 'projects', more: ['/account/projects', 'Client projects'], lines: d.projects.map((x) => ({ key: x.id, href: `/account/projects#p-${x.id}`, kind: tr('Client project'),
       text: <>{tr('{a} shared a project with your work. Was it your job?', { a: first(x.author_name) || tr('A client') })}</>, note: tr('waiting {t}', { t: waitFor(x.created_at, tr) }) })) },
     // the price is agreed and the client has not picked a time: nothing to do but remind them in the chat
     { id: 'pick', more: ['/orders', 'All requests'], lines: d.toPick.map((j) => ({ key: j.id, href: j.chat ? `/messages/${j.chat}` : `/orders/${j.id}`, kind: tr('Price agreed'),

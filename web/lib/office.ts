@@ -1,12 +1,13 @@
-import { visitUnclosed } from './orders';
+import { visitPassed, visitUnclosed } from './orders';
 import 'server-only';
 import { atPacific, inlineSlot, pacificParts, pacificToday, prefLabel, shortDay } from './time';
 import { FORMS, nForm, type Lang, type T } from './i18n-base';
 import { acceptingNow } from './data';
 import { miles, placeOf } from './geo';
 import { dayOfVisit, freeAt, visitsOn, type FreeState, type Taken } from './office-free';
+import { read } from './read';
 import type { supabaseServer } from './supabase/server';
-import { lengthChoices, lengthWords, visitEndMs } from './visit-length';
+import { lengthChoices, lengthWords, visitDays, visitEndMs } from './visit-length';
 import { phoneOfNotes } from '@/lib/today-offline';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -14,6 +15,8 @@ type SB = Awaited<ReturnType<typeof supabaseServer>>;
 const MIN = 6e4, DAY = 864e5;
 /** The longest visit is 14 days (322 hours, 0104): a visit that starts so long before a day can still stand on it. */
 const LONGEST_MS = 14 * DAY;
+/** How far ahead the busy times every page shows go (pros_busy_ranges): what a technician does outside the company is not known later. */
+const BUSY_MS = 15 * DAY;
 
 /** A technician as the office plans with them: hours, booked visits, calendar blocks and where they work from. */
 export type PlanTech = {
@@ -28,7 +31,7 @@ export type PlanTech = {
   /** where the point comes from: the phone's live place now, the area they went online in, their base, or their typed area */
   pointKind: 'live' | 'online' | 'base' | 'area' | null;
   services: string[];
-  /** their working hours, their visits (any of the company's, not cancelled) and the busy times of their own calendar */
+  /** their working hours, their visits (any of the company's, not cancelled), the busy times of their own calendar and how far they were read */
 } & Taken;
 
 const toMin = (hm: string) => { const [h, m] = String(hm).split(':').map(Number); return (h || 0) * 60 + (m || 0); };
@@ -37,9 +40,8 @@ const toMin = (hm: string) => { const [h, m] = String(hm).split(':').map(Number)
  *  new jobs. The company page, the booking form and the chats with the office follow the same rule; with nobody bookable a client
  *  can still write to the office. */
 export async function officeBookable(sb: SB, companyId: string): Promise<boolean> {
-  const { data } = await sb.from('pros').select('id, company:companies!inner(status)').eq('company_id', companyId).eq('company.status', 'verified')
-    .eq('status', 'verified').eq('is_demo', false).or(acceptingNow()).limit(1);
-  return Boolean(data?.length);
+  return Boolean(read(await sb.from('pros').select('id, company:companies!inner(status)').eq('company_id', companyId).eq('company.status', 'verified')
+    .eq('status', 'verified').eq('is_demo', false).or(acceptingNow()).limit(1))?.length);
 }
 
 /** Whether a pro stopped taking new jobs, and the day they come back when they named one (the rule of acceptingNow, for a row
@@ -52,13 +54,13 @@ export const pausedOn = (p: { paused: boolean; pausedUntil: string | null }, day
 export const pauseWords = (p: { pausedUntil: string | null }, tr: T): string => (p.pausedUntil ? tr('not taking new jobs until {date}', { date: shortDay(p.pausedUntil, tr.lang) }) : tr('not taking new jobs'));
 
 /** All rows of a read, page by page: the API gives at most 1000 rows a call, so a long read would be cut without a word
- *  (a busy team's visits over a few weeks). At most 10 pages. A first page that fails gives nothing, as a single read
- *  would; a later page that fails stops with an error, so a sum of only the first pages never shows as the whole. */
+ *  (a busy team's visits over a few weeks). At most 10 pages. A page that fails stops with an error, the first one too: a
+ *  database that does not answer never looks like "nothing unpaid", nor a sum of only the first pages like the whole. */
 export async function allRows<R>(page: (a: number, b: number) => PromiseLike<{ data: R[] | null; error?: unknown }>): Promise<R[]> {
   const out: R[] = [];
   for (let i = 0; i < 10; i++) {
     const { data, error } = await page(i * 1000, i * 1000 + 999);
-    if (error && i > 0) throw new Error('Could not read every row. Reload the page.');
+    if (error) throw new Error('Could not read every row. Reload the page.', { cause: error });
     out.push(...(data ?? []));
     if (!data || data.length < 1000) break;
   }
@@ -68,29 +70,28 @@ export async function allRows<R>(page: (a: number, b: number) => PromiseLike<{ d
 /** The company's technicians (and anyone else on the given visits, such as a technician who left during a visit) with
  *  what the office needs to plan from `from` to `to`. Read with the office's own rights, plus the busy times every
  *  page of the site already shows for a pro (pros_busy_ranges: times only, for the next 15 days): a technician's own
- *  visits from outside the company count as busy too. */
+ *  visits from outside the company count as busy too. `until` says how far all of it goes. */
 export async function teamPlan(sb: SB, coId: string, from: Date, to: Date, extraIds: string[] = []): Promise<PlanTech[]> {
   const extra = [...new Set(extraIds.filter((x) => /^[0-9a-f-]{36}$/i.test(x)))];
-  const { data: pros } = await sb.from('pros')
+  const list = (read(await sb.from('pros')
     .select('id, display_name, slug, status, company_id, accepting, paused_until, online_until, online_area, online_live, online_lat, online_lng, base_lat, base_lng, area, pro_services(service_id, active), availability_rules(weekday, start_time, end_time)')
-    .or(`company_id.eq.${coId}${extra.length ? `,id.in.(${extra.join(',')})` : ''}`).order('display_name');
-  const list = (pros ?? []) as any[];
+    .or(`company_id.eq.${coId}${extra.length ? `,id.in.(${extra.join(',')})` : ''}`).order('display_name')) ?? []) as any[];
   const ids = list.map((p) => p.id);
   if (!ids.length) return [];
   const span0 = new Date(from.getTime() - LONGEST_MS).toISOString(), span1 = to.toISOString();
-  const [vs, bz, { data: other }] = await Promise.all([
+  const [vs, bz, other] = await Promise.all([
     // (a job of several days can have started up to two weeks before `from`: those that ended before it are left out)
-    allRows<any>((a, b) => sb.from('bookings').select('id, pro_id, starts_at, hours, status').in('pro_id', ids).not('status', 'in', '(cancelled)')
+    allRows<any>((a, b) => sb.from('bookings').select('id, pro_id, starts_at, hours, status, done_at').in('pro_id', ids).not('status', 'in', '(cancelled)')
       .gte('starts_at', span0).lt('starts_at', span1).order('starts_at').order('id').range(a, b)).then((all) => all.filter((b) => visitEndMs(b.starts_at, b.hours) > from.getTime())),
     allRows<any>((a, b) => sb.from('pro_busy').select('pro_id, starts_at, ends_at').in('pro_id', ids).lt('starts_at', span1).gt('ends_at', from.toISOString())
       .order('starts_at').order('pro_id').range(a, b)),
-    sb.rpc('pros_busy_ranges', { p_ids: ids }),
+    sb.rpc('pros_busy_ranges', { p_ids: ids }).then(read),
   ]);
   // busy times the office cannot read itself (the technician's own visits outside the company): any range that is not
   // one of the visits or calendar times read above
   const otherOf = new Map<string, [number, number][]>(((other ?? []) as { pro_id: string; ranges: [string, string][] }[]).map((r) => [r.pro_id,
     (r.ranges ?? []).map(([a, b]) => [new Date(a).getTime(), new Date(b).getTime()] as [number, number])]));
-  const now = Date.now();
+  const now = Date.now(), until = Math.min(to.getTime(), now + BUSY_MS);
   return list.map((p): PlanTech => {
     const online = Boolean(p.online_until && new Date(p.online_until).getTime() > now);
     const spot = online && p.online_lat != null && p.online_lng != null ? { lat: Number(p.online_lat), lng: Number(p.online_lng) } : null;
@@ -106,9 +107,10 @@ export async function teamPlan(sb: SB, coId: string, from: Date, to: Date, extra
       // only the services they do now (one turned off keeps its row and job count)
       services: ((p.pro_services ?? []) as any[]).filter((x) => x.active !== false).map((x) => x.service_id),
       hours: ((p.availability_rules ?? []) as any[]).map((a) => ({ wd: a.weekday, s: toMin(a.start_time), e: toMin(a.end_time) })),
-      visits: own.map((b) => ({ id: b.id, at: new Date(b.starts_at).getTime(), hours: b.hours ?? null, status: b.status })),
+      visits: own.map((b) => ({ id: b.id, at: new Date(b.starts_at).getTime(), hours: b.hours ?? null, status: b.status, ...(b.done_at ? { done: new Date(b.done_at).getTime() } : {}) })),
       busy: [...cal, ...(otherOf.get(p.id) ?? []).filter(([a, b]) => !own.some((v) => new Date(v.starts_at).getTime() === a)
         && !cal.some(([x, y]) => x === a && y === b))],
+      until,
     };
   });
 }
@@ -160,22 +162,24 @@ export function milesTo(tech: PlanTech, address: string | null | undefined): num
 }
 
 /** Is the visit late? Its time passed 10 minutes ago and nobody set off, or the arrival time the technician gave is later
- *  than the visit time, or that arrival time passed 10 minutes ago with the work not started. */
+ *  than the visit time (that day: setting off on a later day of a longer job is no delay of its first one), or that arrival time
+ *  passed 10 minutes ago with the work not started. */
 export function lateness(b: { status: string; starts_at: string | null; hours: number | null | undefined; eta_at?: string | null }, now = Date.now()): 'not_set_off' | 'eta_late' | 'overdue' | null {
   // (a visit of a past day is not late any more: nobody closed it, and the pages ask how it went)
   if (!b.starts_at || visitUnclosed(b)) return null;
   const at = new Date(b.starts_at).getTime(), eta = b.eta_at ? new Date(b.eta_at).getTime() : null;
   if (b.status === 'confirmed' && at <= now - 10 * MIN) return 'not_set_off';
   if (b.status === 'on_the_way' && eta != null && eta < now - 10 * MIN) return 'overdue';
-  if (b.status === 'on_the_way' && eta != null && eta > at + 10 * MIN) return 'eta_late';
+  if (b.status === 'on_the_way' && eta != null && eta > at + 10 * MIN && eta < at + DAY / 2) return 'eta_late';
   return null;
 }
 
 /** The technicians the office can give a visit to, each as one line ("Theo · free then · 1 visit that day · does this
  *  job · 4 mi · online"): the form puts it together, because "free then" and the visits of that day change with the time and the
- *  length the office picks (lib/office-free.ts). Free and suitable ones first, those who stopped taking new jobs after them (the
- *  office may still choose them). The technician on the visit stays on the list only when a new time can be set (`keep`), also
- *  one whom NovaFides has not checked: the client chose them, so the database lets the office move that visit. */
+ *  length the office picks (lib/office-free.ts); for a time later than the plan was read the line says that "Save" checks it. Free
+ *  and suitable ones first, those who stopped taking new jobs after them (the office may still choose them). The technician on the
+ *  visit stays on the list only when a new time can be set (`keep`), also one whom NovaFides has not checked: the client chose
+ *  them, so the database lets the office move that visit. */
 export function assignOptions(techs: PlanTech[], b: { id: string; starts_at: string | null; hours?: number | null; service_id: string | null; address: string | null; pro_id: string | null },
   tr: T, keep: boolean) {
   const at = b.starts_at ? new Date(b.starts_at).getTime() : null;
@@ -189,9 +193,10 @@ export function assignOptions(techs: PlanTech[], b: { id: string; starts_at: str
       before: [t.id === b.pro_id ? tr('on this visit now') : '', t.paused ? pauseWords(t, tr) : ''].filter(Boolean),
       after: [fits ? tr('does this job') : '', mi != null ? nForm(mi, tr.lang ?? 'en', FORMS.miles) : '', t.online ? tr('online') : ''].filter(Boolean),
       // (the same lists for every card of the page, so they go to the browser once)
-      visits: t.visits, busy: t.busy, hours: t.hours } };
+      visits: t.visits, busy: t.busy, hours: t.hours, until: t.until } };
   });
-  rows.sort((x, y) => Number(y.st === 'free') - Number(x.st === 'free') || Number(x.t.paused) - Number(y.t.paused) || Number(y.fits) - Number(x.fits)
+  const open = (st: FreeState | null) => Number(st === 'free' || st === 'later');
+  rows.sort((x, y) => open(y.st) - open(x.st) || Number(x.t.paused) - Number(y.t.paused) || Number(y.fits) - Number(x.fits)
     || (x.n ?? 0) - (y.n ?? 0) || (x.mi ?? 999) - (y.mi ?? 999) || x.t.name.localeCompare(y.t.name));
   return rows.map((r) => r.opt);
 }
@@ -211,9 +216,9 @@ export function assignNotes(techs: PlanTech[], b: { pro_id: string | null }, tr:
 /** The words of the assign form: what stands beside each name (`is`: free or not at the time and for the length picked; `day`:
  *  no, one or {n} other visits that day), the warnings for the technician picked ({name}), the ready times and the length. */
 export const assignWords = (tr: T) => ({
-  is: { free: tr('free then'), visit: tr('has a visit then'), calendar: tr('busy in their calendar then'), off: tr('day off'), offin: tr('a day off on one of those days'), hours: tr('outside their hours') } satisfies Record<FreeState, string>,
+  is: { free: tr('free then'), later: tr('time checked when you save'), visit: tr('has a visit then'), calendar: tr('busy in their calendar then'), off: tr('day off'), offin: tr('a day off on one of those days'), hours: tr('outside their hours') } satisfies Record<FreeState, string>,
   day: [tr('no other visits that day'), tr('1 other visit that day'), tr('{n} other visits that day')],
-  warn: { visit: tr('{name} already has a visit at that time.'), calendar: tr('{name} is busy at that time in their own calendar.'), off: tr('{name} does not work that day.'),
+  warn: { later: tr('Busy times show here for the next 15 days. A later time is checked when you save: if {name} is busy then, nothing changes and you read why.'), visit: tr('{name} already has a visit at that time.'), calendar: tr('{name} is busy at that time in their own calendar.'), off: tr('{name} does not work that day.'),
     offin: tr('{name} does not work on one of those days.'), hours: tr('That time is outside the hours of {name}.') } satisfies Record<Exclude<FreeState, 'free'>, string>,
   paused: tr('{name} is not taking new jobs now. You can still give them this visit: call them first.'), pick: tr('Ready times'), team: tr('Open Team'),
   long: tr('How long will it take?'), keeps: tr('The calendar keeps this time. Count the road too.') });
@@ -255,17 +260,20 @@ export function quickSlots(tr: (s: string) => string, label: (iso: string) => st
 // When a job's card asks the office for an arrival time: the job has none, its time has passed (a technician left and
 // the old time went by), or it is a request nobody confirmed an hour before its time (closed: the time the client
 // asked for can no longer be confirmed, only a new one agreed with the client). A proposal to the client keeps the
-// client's time; a job from a quote waits for the client's own time and address.
+// client's time; a job from a quote waits for the client's own time and address. A confirmed job of several days that has begun
+// and is not over (`begun`) keeps its time: the office may still say how long it takes, and needs a new time only to give the
+// rest to somebody else. With nobody on it there is nothing that began: it asks for a new time as any other.
 export function timing(b: any, now: number = Date.now()) {
   const at = b.starts_at ? new Date(b.starts_at).getTime() : 0;
-  const passed = Boolean(b.starts_at) && at <= now;
+  const begun = b.status === 'confirmed' && Boolean(b.pro ?? b.pro_id) && Boolean(b.starts_at) && at <= now && visitDays(b.hours) > 1 && !visitPassed(b, 0, now);
+  const passed = Boolean(b.starts_at) && at <= now && !begun;
   // A request is closed for a confirmation from an hour before its time on, also once the time has passed (the
   // database closes it every 15 minutes; until then it must not offer a confirmation the database refuses).
   const closed = b.status === 'requested' && Boolean(b.starts_at) && at <= now + 36e5;
   const late = closed && !passed;
   const byClient = Boolean(b.pro ?? b.pro_id) && b.chosen_by === 'client';
   const clientPicks = !b.starts_at && Boolean(b.quote_id) && !String(b.address ?? '').trim();
-  return { passed, late, closed, byClient, clientPicks, askTime: !clientPicks && !byClient && (!b.starts_at || passed || late) };
+  return { passed, late, closed, begun, byClient, clientPicks, askTime: !clientPicks && !byClient && (!b.starts_at || passed || late) };
 }
 
 /** The client's phone for a visit: the one they gave with the booking (the booking form adds it as the last line of the

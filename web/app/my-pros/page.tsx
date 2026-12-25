@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import ActionForm from '@/components/ActionForm';
 import Figure from '@/components/Figure';
 import LicenseTag from '@/components/LicenseTag';
 import SaveButton from '@/components/SaveButton';
@@ -17,6 +18,7 @@ import { similarPicks } from '@/lib/discovery';
 import { clientArea, listPros, takesJobs } from '@/lib/data';
 import { LICENSE_COLS, licenseOf, ownTrade, type LicenseInfo } from '@/lib/license-of';
 import { getLoc } from '@/lib/loc';
+import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
@@ -37,10 +39,12 @@ export default async function MyPros() {
   if (!me) redirect('/login?next=/my-pros');
   const sb = await supabaseServer();
   const saves = await mySaves();
-  const [{ data: bookings }, { data: savedPros }, { data: blocks }] = await Promise.all([
-    sb.from('bookings').select('id, status, created_at, starts_at, tier, company_id, ' + JOB_NAME_COLS + ', company:companies(slug), pro:pros!bookings_pro_id_fkey(' + COLS + ')').eq('client_id', me.id).not('pro_id', 'is', null).order('created_at', { ascending: false }).limit(200),
-    saves.size ? sb.from('pros').select(COLS).in('id', [...saves.keys()]) : Promise.resolve({ data: [] as any[] }),
-    sb.from('user_blocks').select('blocked_id').eq('user_id', me.id),
+  // (a database that does not answer never looks like an empty address book: read())
+  const [bookings, savedPros, blocks, list] = await Promise.all([
+    sb.from('bookings').select('id, status, created_at, starts_at, tier, company_id, ' + JOB_NAME_COLS + ', company:companies(slug), pro:pros!bookings_pro_id_fkey(' + COLS + ')').eq('client_id', me.id).not('pro_id', 'is', null).order('created_at', { ascending: false }).limit(200).then((r) => read<any[] | null>(r)),
+    saves.size ? sb.from('pros').select(COLS).in('id', [...saves.keys()]).then((r) => read<any[] | null>(r)) : [],
+    sb.from('user_blocks').select('blocked_id').eq('user_id', me.id).then((r) => read<any[] | null>(r)),
+    sb.from('pro_lists').select('token').eq('user_id', me.id).maybeSingle().then((r) => read<any>(r)),
   ]);
   const blocked = new Set((blocks ?? []).map((b) => b.blocked_id as string));
   const rows = new Map<string, Row>();
@@ -54,7 +58,7 @@ export default async function MyPros() {
     if (!r.lastJob && b.status === 'done') r.lastJob = { id: b.id, service: jobName(b, lang, '') || null, date: b.starts_at ?? b.created_at, serviceId: b.service_id, tier: b.tier,
       again: bookAgainHref({ id: b.id, service_id: b.service_id, own_job: b.own_job, company_id: b.company_id, pro: { slug: b.pro?.slug }, company: b.company }), co: Boolean(b.company_id) };
   }
-  const shareToken = ((await sb.from('pro_lists').select('token').eq('user_id', me.id).maybeSingle()).data?.token as string | undefined) ?? null;
+  const shareToken = (list?.token as string | undefined) ?? null;
   const all = [...rows.values()];
   const saved = all.filter((r) => r.status === 'saved').sort((a, b) => a.trade.localeCompare(b.trade));
   // a saved pro whose page is closed cannot be shown: the list says so instead of just getting shorter
@@ -95,15 +99,17 @@ export default async function MyPros() {
       <div className="list">{saved.map((r) => <Card key={r.id} r={r} />)}
         {!saved.length && <div className="card empty">{tr('Press “♡ Save” on a pro’s page, and the pro appears here. Their new work shows in “Work & tips” under “My pros”, and in the search they have the mark “♥ My pro”.')}</div>}</div>
       {gone && <p className="mu sm">{tr('Some pros you saved are not shown: their pages are closed now.')}</p>}
-      {saved.length > 0 && <div className="card share-list" style={{ padding: 14, marginTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {/* a link that is on can be turned off also when the last pro has left the list */}
+      {(saved.length > 0 || shareToken) && <div className="card share-list" style={{ padding: 14, marginTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
         <b>🔗 {tr('Share this list with neighbors')}</b>
         <span className="mu sm">{tr('By your link people see your first name, the pros you saved and the mark “Hired” on those who finished a job for you. Your address, the jobs, prices and chats are never shown.')}</span>
+        {!saved.length && <span className="sm">{tr('Nobody is on the list now, but the link still works.')}</span>}
         {shareToken ? <div className="chips" style={{ alignItems: 'center' }}>
           <code className="sm" style={{ wordBreak: 'break-all' }}>novafides.pro/my-pros/shared/{shareToken}</code>
           <CopyLink url={`/my-pros/shared/${shareToken}`} />
           <Link className="btn ghost sm" href={`/my-pros/shared/${shareToken}`}>{tr('See how it looks')}</Link>
-          <form action={shareList}><button className="btn ghost sm">{tr('Turn the link off')}</button></form>
-        </div> : <form action={shareList}><input type="hidden" name="on" value="1" /><button className="btn sm">{tr('Create a link')}</button></form>}
+          <ActionForm action={shareList}><button className="btn ghost sm">{tr('Turn the link off')}</button></ActionForm>
+        </div> : <ActionForm action={shareList}><input type="hidden" name="on" value="1" /><button className="btn sm">{tr('Create a link')}</button></ActionForm>}
       </div>}
       <PeerPicks pros={simPros} counts={simMap} title={tr('You may also like')} note={tr('Pros that clients with picks like yours are happy with, in any trade. Shown only when at least 3 clients agree; nobody sees who.')} />
       {history.length > 0 && <><h2 className="h3" style={{ marginTop: 26 }}>{tr('Pros you booked')}</h2><div className="list">{history.map((r) => <Card key={r.id} r={r} />)}</div></>}

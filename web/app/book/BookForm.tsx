@@ -18,7 +18,7 @@ import { bookKey, newKey, picsKey } from '@/lib/drafts';
 import Phrase from '@/components/Phrase';
 
 // `price` of a job: only one the pro set themselves (page.tsx), else null.
-type Summary = { mode: 'book' | 'estimate' | 'company'; to: string; svc?: string; t?: string; services: Record<string, { name: string; price: number | null; /** " per hour": the price is not the whole job's */ per?: string }>; slots: Record<string, string>; trip: string;
+type Summary = { mode: 'book' | 'estimate' | 'company'; to: string; /** the company of the technician: its office reads a visit too (an estimate request is a chat with the technician only) */ office?: string; /** "pro’s own price", as the orders name it */ own: string; svc?: string; t?: string; services: Record<string, { name: string; price: number | null; /** " per hour": the price is not the whole job's */ per?: string }>; slots: Record<string, string>; /** a company is asked for a day: each choice in the words of the order page ("This week" is the next seven days) */ days?: Record<string, string>; trip: string;
   /** the extra for an urgent visit: only for a visit of today (`slots`: today's times), as the database counts it */ urgent?: { fee: string; slots: string[] } };
 export const OTHER = '__other';
 
@@ -37,9 +37,9 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   // What was typed stays in this tab (below) until the request has really gone: only then is the draft forgotten.
   const draftKey = bookKey(hidden.pro ?? hidden.company ?? '', Boolean(hidden.estimate));
   // The database keeps one booking per key, so the key stays with the draft: a press after a lost answer and a reload does not
-  // send the request twice. The next request gets a new one (the page's own may be used up: Back shows the page as it was).
-  const key = useRef(hidden.key); const tried = useRef(false); const router = useRouter();
-  const forget = () => { key.current = newKey(); tried.current = false; try { sessionStorage.removeItem(draftKey); sessionStorage.removeItem(picsKey(draftKey)); } catch { /* storage off */ } };
+  // send the request twice. A form without a draft takes a new one (not the page's: Back shows the page of a request that has gone).
+  const key = useRef(hidden.key); const tried = useRef(false), done = useRef(false); const router = useRouter();
+  const forget = () => { done.current = true; try { sessionStorage.removeItem(draftKey); sessionStorage.removeItem(picsKey(draftKey)); } catch { /* storage off */ } };
   const [state, action, pending] = useActionState(careful(createBooking, forget), undefined); const t = useT(); const lang = useLang();
   const ref = useRef<HTMLFormElement>(null);
   const [v, setV] = useState<Record<string, string>>({});
@@ -55,7 +55,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const off = offAll || (bookOff && mode === 'book');
   const svc = summary.services[v.svc ?? summary.svc ?? ''];
   const where2 = mode === 'estimate' ? [v.city, v.zip].filter(Boolean).join(' ') : v.address;
-  const whenTxt = mode === 'book' ? summary.slots[(readOnce ? v.t : summary.t) ?? ''] : mode === 'company' && v.day ? t(({ today: 'Today', tomorrow: 'Tomorrow', week: 'This week' } as Record<string, string>)[v.day] ?? 'This week') : null;
+  const whenTxt = mode === 'book' ? summary.slots[(readOnce ? v.t : summary.t) ?? ''] : mode === 'company' ? summary.days?.[v.day ?? ''] : null;
   // What is odd about the place of an estimate request (the ZIP of another town, outside the Bay Area) is said at once, as on /ask.
   const [odd, setOdd] = useState<string | null>(null); const looked = useRef(0);
   const city = mode === 'estimate' ? v.city ?? '' : '', zip = mode === 'estimate' ? (v.zip ?? '').trim() : '';
@@ -75,6 +75,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const [codeTo, setCodeTo] = useState(''); // the email the code went to
   const [many, setMany] = useState(false); // too many codes were asked for: the last one can still be typed
   const lock = useRef(false); // one send or check at a time, also between fast taps
+  const [look, setLook] = useState(false); // looking whether the last send has made its order (below)
   // The step of the code, as it is after a send. Kept in this tab beside the draft: the person goes to the mail program for the
   // code, and the phone may load the page again (the same on the other forms: components/GuestGate.tsx).
   const toCode = (x: Omit<SentCode, 'place'>) => { keepSent({ ...x, place: draftKey }); setCodeTo(x.email); setSends(x.n); setSentAt(x.at); setMany(false); setStep('code'); };
@@ -100,7 +101,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const linkTime = () => ref.current?.querySelector<HTMLElement>('.daypick[data-base]')?.dataset.base;
   // An empty job choice is kept too (a client who cleared the link's job on purpose does not get it back on reload),
   // and so are the emptied fields the page had filled in.
-  const saveDraft = () => { const f = ref.current; if (!f) return; const fd = new FormData(f);
+  const saveDraft = () => { const f = ref.current; if (!f || done.current) return; const fd = new FormData(f);
     try { sessionStorage.setItem(draftKey, JSON.stringify({ ...Object.fromEntries(KEEP.map((k) => [k, String(fd.get(k) ?? '')]).filter(([k, x]) => x || ((k === 'svc' || PREFILL.includes(k)) && fd.has(k)))),
       _link: linkSvc(), _key: key.current, ...(tried.current ? { _sent: '1' } : {}), ...Object.fromEntries(PREFILL.filter((k) => fd.has(k)).map((k) => [`_base_${k}`, prefilled(k)])),
       ...(linkTime() !== undefined ? { _base_t: linkTime() } : {}) })); } catch { /* storage off */ } };
@@ -111,10 +112,14 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     const f = ref.current; if (!f) return;
     let d: Record<string, string> = {}; try { d = JSON.parse(sessionStorage.getItem(draftKey) ?? '{}'); } catch { /* none */ }
     if (!d || typeof d !== 'object') d = {};
-    // The same request goes on under its key; the job of another link is another request. A send was tried, and only its answer
-    // may have been lost: then the order it made opens (a second visit would be asked for otherwise: its own time is taken).
+    // The same request goes on under its key; the job of another link is another request. Its send was tried, and maybe only the
+    // answer was lost: then the order it made opens (its time is taken now, so the client would pick another one and wonder).
+    // Nothing is sent meanwhile. No connection: the next press finds the order by the key.
     const old = (d._link ?? '') === linkSvc() ? d._key : undefined; key.current = old || newKey(); tried.current = Boolean(old && d._sent);
-    if (old && tried.current) orderOf(old).then((id) => { if (id) { forget(); router.replace(`/orders/${id}?sent=1`); } }, () => { /* no connection: the next press finds it */ });
+    if (old && tried.current) {
+      const free = () => { lock.current = false; setLook(false); }; lock.current = true; setLook(true);
+      orderOf(old).then((id) => { if (!id) { free(); return; } forget(); router.replace(`/orders/${id}?sent=1`); }, free);
+    }
     const el = f.querySelector<HTMLSelectElement>('select[name="svc"]');
     // a new link's job wins over an older draft
     if (el && typeof d.svc === 'string' && (d._link ?? '') === linkSvc() && [...el.options].some((o) => o.value === d.svc) && el.value !== d.svc) {
@@ -170,6 +175,9 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     const sent = guest && live ? keptSent(draftKey) : null; // the box "I agree" was ticked before that code was sent
     if (sent) { const tick = f.querySelector<HTMLInputElement>('input[name="g_agree"]'); if (tick) tick.checked = true; toCode(sent); }
     read();
+    // The address field shows what was put into it only after this: the summary and the draft are written once more then
+    // (the draft had kept the address of before, and a second reload brought that one back).
+    if (Object.keys(d).length) setTimeout(() => { read(); saveDraft(); }, 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restore]);
   // A refusal from the server (the time was just taken, …) or a lost connection keeps the draft.
@@ -303,9 +311,9 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
       <div className="card summary">
         <b>{t('Check your request')}</b>
         <dl>
-          <dt>{t('Goes only to')}</dt><dd>{summary.to}</dd>
+          <dt>{t('Goes only to')}</dt><dd>{summary.to}{mode === 'book' && summary.office ? ` · ${summary.office}` : ''}</dd>
           <dt>{t('Job')}</dt><dd>{other ? t('Not in the list: described by you') : svc?.name ?? ((v.notes ?? '').trim().length >= 5 ? t('Described by you') : <span className="mu">{t('Not filled in yet')}</span>)}</dd>
-          <dt>{t('Price')}</dt><dd>{svc?.price != null ? <>${svc.price.toLocaleString('en-US')}{svc.per} <span className="mu xs">{t('pro’s own price')}</span></>
+          <dt>{t('Price')}</dt><dd>{svc?.price != null ? <>${svc.price.toLocaleString('en-US')}{svc.per} <span className="mu xs">{summary.own}</span></>
             : <span className="mu">{t(other ? 'The pro answers with a price' : 'Agreed in a quote before work starts')}</span>}</dd>
           <dt>{t('Visit fee')}</dt><dd>{summary.trip}</dd>
           {urgent && <><dt>{t('Urgent visit')}</dt><dd>{urgent} <span className="mu xs">{t('for a visit today')}</span></dd></>}
@@ -330,7 +338,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
           ? <><button className="btn" disabled={busy || off}>{busy ? t('Sending…') : t('Get a code by email')}</button>
               {many && <button type="button" className="btn ghost" onClick={() => { setMsg(null); toCode({ email: (v.g_email ?? '').trim(), name: v.g_name, at: Date.now() - 60_000, n: 2 }); }}>{t('I have a code')}</button>}
               <span className="mu xs">{t('Nothing is sent yet: the request goes once you type the code from the email.')}</span></>
-          : <button className="btn" disabled={pending || busy || off}>{pending || busy ? t('Sending…') : other ? ctaOther ?? cta : cta}</button>}
+          : <button className="btn" disabled={pending || busy || look || off}>{look ? t('Checking…') : pending || busy ? t('Sending…') : other ? ctaOther ?? cta : cta}</button>}
     </form>
   );
 }

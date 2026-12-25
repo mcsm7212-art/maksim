@@ -96,10 +96,10 @@ export async function GET(req: Request) {
   ]);
   // who I blocked, and what of mine was removed from the site, with the reason
   const [blocks, removed] = await Promise.all([
-    all('blocked_people', (a, b) => sb.from('user_blocks').select('blocked_id, created_at').eq('user_id', me.id).order('created_at').order('blocked_id').range(a, b)),
+    all('blocked_people', (a, b) => sb.rpc('blocked_people').range(a, b)), // named as the person knows them: a neighbor stays "Ken T.
     all('removed_records', (a, b) => sb.from('removed_things').select('what, body, photos, reason, words, objection, objected_at, decision, answer, decided_at, created_at').eq('author_id', me.id).order('created_at').order('id').range(a, b)),
   ]);
-  const blocked = await each(blocks, async (x: any) => ({ name: await nameOf(x.blocked_id), created_at: x.created_at }));
+  const blocked = blocks.map((x: any) => ({ name: x.name, created_at: x.since }));
   // a pro's own side of the site: what they wrote, friends and requests, the list of useful pros with the notes, invites to
   // a job both ways (without the address and the phone: those are other people's), the personal link
   const WHO = 'display_name, slug';

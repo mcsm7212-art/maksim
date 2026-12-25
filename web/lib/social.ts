@@ -150,7 +150,7 @@ export async function proOfLink(code: string): Promise<Friend | null> {
   const p = read<any>(await sb.from('pros').select(FRIEND_COLS).eq('id', id).maybeSingle());
   return p ? asFriend(p, (await friendKinds()).get(id) ?? 'outgoing') : null;
 }
-export const FRIEND_COLS = 'id, slug, status, display_name, trade, custom_trade, photo_url, accent, area, online_until, public_phone, accepting, paused_until, call_pause, ' + LICENSE_COLS;
+export const FRIEND_COLS = 'id, slug, status, is_demo, display_name, trade, custom_trade, photo_url, accent, area, online_until, public_phone, accepting, paused_until, call_pause, ' + LICENSE_COLS;
 /** Calls are off while the pro is paused, unless they chose to take them then (the same rule as on their page). */
 const takesCalls = (p: any) => p.call_pause === false || p.accepting !== false || Boolean(p.paused_until && p.paused_until <= pacificToday());
 export const asFriend = (p: any, kind: FriendKind): Friend => ({ id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: ownTrade(p.custom_trade, licenseOf(p).license), photoUrl: p.photo_url, accent: p.accent ?? '#B57A50', area: p.area ?? null,

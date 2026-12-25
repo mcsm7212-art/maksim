@@ -24,9 +24,10 @@ function moment(v: string): number | null {
  * The office gives a visit to a technician (or proposes one, or sets a new time), and may say how long it takes. The list says
  * for each technician whether they are free for the whole visit, how many visits they have that day, whether they do this job
  * and how far they are; it is counted again when another time or length is picked. The warning under it says, before Save, when
- * the technician picked is busy then (the database still checks it on Save) or takes no new jobs now. Ready times fill the time
- * field in one tap. With nobody to choose the form gives way to one line and the way to the team. What the database answers
- * stands under the button, and what was picked stays.
+ * the technician picked is busy then (the database still checks it on Save), when the time is later than this page knows ("time
+ * checked when you save"), or when they take no new jobs now. Ready times fill the time field in one tap. With nobody to choose
+ * the form gives way to one line and the way to the team. What the database answers stands under the button, and what was picked
+ * stays.
  */
 export default function AssignForm({ id, seen, shown, label, choose, techs, notes, time, timeLabel, min, slots, hours, lens, button, at, words, back }: {
   id: string; seen: string | null; shown: string; label: string; choose: string; techs: AssignTech[];
@@ -50,7 +51,8 @@ export default function AssignForm({ id, seen, shown, label, choose, techs, note
   const t = (when ? moment(when) : null) ?? at;
   const rows = useMemo(() => techs.map((x) => {
     const is = t == null ? null : freeAt(x, t, len, id), n = t == null ? null : visitsOn(x, t, id);
-    return { ...x, is, line: [x.name, ...x.before, is ? words.is[is] : '', n == null ? '' : words.day[Math.min(n, 2)].replace('{n}', String(n)), ...x.after].filter(Boolean).join(' · ') };
+    // ("no other visits that day" is not said of a day later than what was read)
+    return { ...x, is, line: [x.name, ...x.before, is ? words.is[is] : '', n == null || (!n && is === 'later') ? '' : words.day[Math.min(n, 2)].replace('{n}', String(n)), ...x.after].filter(Boolean).join(' · ') };
   }), [techs, t, len, id, words]);
   const picked = rows.find((x) => x.id === pro);
   const warn = picked?.is && picked.is !== 'free' ? words.warn[picked.is].replace('{name}', picked.name) : '';
@@ -82,7 +84,7 @@ export default function AssignForm({ id, seen, shown, label, choose, techs, note
           </select></label>
         <span className="mu xs">{words.keeps}</span>
       </div>
-      {warn && <p className="note sm assign-warn" role="status" style={{ margin: 0 }}>⚠ {warn}</p>}
+      {warn && <p className="note sm assign-warn" role="status" style={{ margin: 0 }}>{picked?.is === 'later' ? '' : '⚠ '}{warn}</p>}
       {picked?.paused && <p className="note sm assign-warn" role="status" style={{ margin: 0 }}>⏸ {words.paused.replace('{name}', picked.name)}</p>}
       <button className="btn" disabled={pending}>{button}</button>
       {out}

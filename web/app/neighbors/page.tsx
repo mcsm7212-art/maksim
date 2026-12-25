@@ -19,7 +19,8 @@ import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm, nWord } from '@/lib/i18n-base';
 import { cut, howMany, moreHref } from '@/lib/more';
 import { asksHere, myNeighborhood, myRecommended, neighborsNear } from '@/lib/neighbors';
-import { read } from '@/lib/read';
+import { counted, read } from '@/lib/read';
+import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -37,14 +38,14 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
   const sb = await supabaseServer(); const n = howMany(sp.n), p = howMany(sp.p);
   // Pros and companies meet clients in Questions: here they may write to neighbors, but neither ask for a pro nor name one.
   const seller = Boolean(me.pro || me.companies.length);
-  const hood = await myNeighborhood(me.id, seller);
+  const notes = await notesTo(sb, me.id, '/neighbors'); const hood = await myNeighborhood(me.id, seller);
   const s: any = hood.row ?? { open: false, scope: 'city', interests: [] };
-  const [asks, near, recs, list, { count: blocked }] = await Promise.all([
+  const [asks, near, recs, list, blocked] = await Promise.all([
     hood.on ? asksHere(n + 1) : [], hood.on ? neighborsNear() : 0, seller ? [] : myRecommended(me.id),
     sb.rpc('my_neighbors', { lim: p + 1 }).then((r) => read<any[] | null>(r)),
-    sb.from('user_blocks').select('blocked_id', { count: 'exact', head: true }).eq('user_id', me.id),
+    sb.from('user_blocks').select('blocked_id', { count: 'exact', head: true }).eq('user_id', me.id).then(counted),
   ]);
-  await sb.rpc('mark_notes_read', { p_link: '/neighbors' }); // the daily note leads here: read, now that the questions have come
+  await notesSeen(sb, '/neighbors', notes); // the daily note leads here: read, now that the questions have come
   const here = cut(asks, n), people = cut(list ?? [], p); const city = hood.city ?? '';
   // Neighbors see a first name with one letter; whoever has no name yet stands there under the site's own words.
   const named = Boolean(me.pro || me.name.trim());

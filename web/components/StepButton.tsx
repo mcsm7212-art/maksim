@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import ActionForm from './ActionForm';
 import { useLang, useT } from './I18n';
 import { openJobChat, sendAgreedSum } from '@/app/orders/actions';
+import { newKey } from '@/lib/drafts';
 import { ETA_MINUTES, LATE_MINUTES } from '@/lib/orders';
 import type { PriceAsk } from '@/lib/order-price';
 import { usd } from '@/lib/money';
@@ -76,7 +77,7 @@ export default function StepButton({ id, to, label, me, seenPro, small, priceAsk
   }, [phase, send]);
   const sendSum = async (e: React.FormEvent) => {
     e.preventDefault(); if (sumBusy) return; setSumBusy(true); setErr('');
-    if (sumKey.current.of !== sum) sumKey.current = { of: sum, key: crypto.randomUUID() };
+    if (sumKey.current.of !== sum) sumKey.current = { of: sum, key: newKey() };
     try {
       const r = await sendAgreedSum(id, sum, sumKey.current.key);
       if (r.error || !r.sum) setErr(r.error ?? 'Could not send. Please try again.'); else { setSumSent(r.sum); start(); }

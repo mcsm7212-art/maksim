@@ -11,6 +11,7 @@ import { atPacific, dateLabel, inlineSlot, pacificParts, pacificToday, slotLabel
 import { lastAsked } from '@/lib/asked-at';
 import { officeWaits } from '@/lib/order-count';
 import { visitUnclosed } from '@/lib/orders';
+import { read } from '@/lib/read';
 import { allRows, assignNotes, assignOptions, assignWords, clientPhone, dayNo, lateness, lengthList, officeBookable, quickSlots, standsFrom, teamPlan, timing, whyNobody, wishedDay } from '@/lib/office';
 import { lengthWords } from '@/lib/visit-length';
 import AskCheck from '@/components/AskCheck';
@@ -58,25 +59,26 @@ export default async function Business({ searchParams }: { searchParams: Promise
   const dayA = atPacific(np.y, np.m, np.d, 0), dayB = atPacific(np.y, np.m, np.d + 1, 0);
   // Open jobs: every job that waits for the office (no technician yet, or a visit nobody confirmed), however old, plus the
   // newest of the others and every job someone asked the office about; the Jobs tab counts the first kind, so the list
-  // never shows fewer than the tab says.
+  // never shows fewer than the tab says. Everything is read strictly (lib/read.ts): when the database does not answer, the page
+  // says that it did not load, and never "Nothing waits for the office right now."
   const JOB = `*, ${JOB_NAME_COLS}, client_name, pro:pros!bookings_pro_id_fkey(id, display_name, slug), proposed:pros!bookings_swap_proposed_pro_fkey(display_name), client:profiles!bookings_client_id_fkey(full_name, phone)`;
   const openJobs = () => sb.from('bookings').select(JOB).eq('company_id', co.id).not('status', 'in', '(done,cancelled)').order('created_at', { ascending: false });
-  const [{ data: waitingJobs }, { data: newest }, { data: staff }, { data: waiting }, { data: reqRows }, { data: dayRows }, { data: chats }, { data: unpaid }] = await Promise.all([
-    openJobs().or(officeWaits()).limit(200),
-    openJobs().limit(50),
-    sb.rpc('company_staff_list', { cid: co.id }),
-    owner ? sb.rpc('company_waiting_managers', { cid: co.id }) : Promise.resolve({ data: [] }),
+  const [waitingJobs, newest, staff, waiting, reqRows, dayRows, chats, unpaid] = await Promise.all([
+    openJobs().or(officeWaits()).limit(200).then(read),
+    openJobs().limit(50).then(read),
+    sb.rpc('company_staff_list', { cid: co.id }).then(read),
+    owner ? sb.rpc('company_waiting_managers', { cid: co.id }).then(read) : [],
     // what technicians and clients asked the office (0088): "can't make it", "another technician"
-    sb.from('office_requests').select('id, booking_id, kind, note, author_id, created_at').eq('company_id', co.id).is('closed_at', null).order('created_at'),
+    sb.from('office_requests').select('id, booking_id, kind, note, author_id, created_at').eq('company_id', co.id).is('closed_at', null).order('created_at').then(read),
     // today's visits (also the jobs of several days that last today): the day's summary and who is late
-    sb.from('bookings').select('id, status, starts_at, hours, done_at, eta_at, pro_id').eq('company_id', co.id).or(standsFrom(dayA)).lt('starts_at', dayB.toISOString()).neq('status', 'cancelled'),
-    sb.rpc('office_waiting_chats', { cid: co.id }),
-    allRows<any>((a, b) => sb.from('invoices').select('id, total, status, issued_at, due_days, client_paid_at').eq('company_id', co.id).eq('status', 'sent').order('id').range(a, b)).then((data) => ({ data })),
+    sb.from('bookings').select('id, status, starts_at, hours, done_at, eta_at, pro_id').eq('company_id', co.id).or(standsFrom(dayA)).lt('starts_at', dayB.toISOString()).neq('status', 'cancelled').then(read),
+    sb.rpc('office_waiting_chats', { cid: co.id }).then(read),
+    allRows<any>((a, b) => sb.from('invoices').select('id, total, status, issued_at, due_days, client_paid_at').eq('company_id', co.id).eq('status', 'sent').order('id').range(a, b)),
   ]);
   const reqs = (reqRows ?? []) as { id: string; booking_id: string; kind: 'cant_make' | 'other_tech'; note: string; author_id: string | null; created_at: string }[];
   const listed = new Set([...(waitingJobs ?? []), ...(newest ?? [])].map((b: any) => b.id));
   const askedIds = [...new Set(reqs.map((r) => r.booking_id))].filter((x) => !listed.has(x));
-  const { data: askedJobs } = askedIds.length ? await openJobs().in('id', askedIds) : { data: [] as any[] };
+  const askedJobs = askedIds.length ? read(await openJobs().in('id', askedIds)) : [];
   const bookings = [...(waitingJobs ?? []), ...(newest ?? []), ...(askedJobs ?? [])].filter((b: any, i, all) => all.findIndex((x: any) => x.id === b.id) === i);
   // when each request was last put to the technician (sent, moved by the client, or its time picked)
   const rqIds = bookings.filter((b: any) => b.status === 'requested').map((b: any) => b.id);
@@ -88,10 +90,10 @@ export default async function Business({ searchParams }: { searchParams: Promise
     new Date(Math.min(now + 120 * 864e5, Math.max(now + 15 * 864e5, ...at.map((t) => t + 15 * 864e5))))); // (the longest visit takes 14 days)
   // Public reviews of company jobs: the office hears about each one and can answer it here (one reply per review,
   // from the technician or the office, whoever answers first). Low marks with no answer come first.
-  const { data: teamReviews } = await sb.from('reviews')
+  const teamReviews = read(await sb.from('reviews')
     .select(`id, author_name, overall, punctuality, workmanship, cleanliness, communication, pricing, body, service_id, created_at, booking:bookings(${JOB_NAME_COLS}), pro:pros(display_name, slug), review_replies(body, created_at)`)
     .eq('company_id', co.id).eq('hidden', false).lte('publish_at', new Date().toISOString())
-    .order('publish_at', { ascending: false }).limit(30);
+    .order('publish_at', { ascending: false }).limit(30));
   const nameOf = new Map<string, string>(((staff ?? []) as any[]).map((m) => [m.profile_id, m.name]));
 
   // ── what needs the office now ──
@@ -233,7 +235,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
           const form = <AssignForm key={`${b.pro_id ?? ''}|${b.starts_at ?? ''}|${b.hours ?? ''}`} id={b.id} seen={b.starts_at ?? null} shown={b.pro_id ?? ''} techs={opts} notes={assignNotes(plan, b, tr)}
                     label={tr(b.pro ? (proposal ? 'Propose another technician' : asked ? 'Give it to another technician' : 'Technician (keep or change)') : 'Assign technician')}
                     choose={tr('Choose…')} time={timeMode}
-                    timeLabel={tr(tm.passed ? 'New arrival time (the old one has passed)' : tm.late ? 'New arrival time (agreed with the client)' : tm.askTime ? 'Arrival time' : 'New arrival time (empty keeps the time)')}
+                    timeLabel={tr(tm.passed ? 'New arrival time (the old one has passed)' : tm.late ? 'New arrival time (agreed with the client)' : tm.askTime ? 'Arrival time' : tm.begun ? 'New arrival time (empty: only the length changes)' : 'New arrival time (empty keeps the time)')}
                     min={nowLocal} slots={tm.clientPicks ? [] : slots} hours={b.hours ?? null} lens={lengthList(b.hours, lang)} at={b.starts_at ? new Date(b.starts_at).getTime() : null}
                     button={tr(proposal ? 'Send proposal' : 'Save')}
                     words={assignWords(tr)} />;

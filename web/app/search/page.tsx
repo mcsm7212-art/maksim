@@ -28,6 +28,7 @@ import { getLoc } from '@/lib/loc';
 import { findByName, type NameHit } from '@/lib/names-index';
 import { ownPros } from '@/lib/own-pros';
 import { inOrder, shownStars } from '@/lib/rank';
+import { read } from '@/lib/read';
 import { candidate, countLines, isCompany, lineKey, toLines, type Cand, type Line } from '@/lib/results';
 import { confident } from '@/lib/search';
 import { askedHref, nobodyFor, placeIn, whoAsked } from '@/lib/who-asked';
@@ -281,7 +282,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // Nobody free today: pros on urgent call right now, with the other choices kept.
   const urgentNow = !total && has('today') ? countLines(before.filter((r) => r.p.urgent && pass(r, 'today'))) : 0;
   // Saved search ("tell me about new pros") for this trade and city, among this person's alerts (ten at most).
-  const alerts = me && isLive() ? ((await (await supabaseServer()).from('saved_searches').select('trade, city').eq('user_id', me.id).order('created_at').limit(20)).data ?? []) as { trade: Trade | null; city: string | null }[] : [];
+  const alerts = me && isLive() ? (read(await (await supabaseServer()).from('saved_searches').select('trade, city').eq('user_id', me.id).order('created_at').limit(20)) ?? []) as { trade: Trade | null; city: string | null }[] : [];
   const watching = alerts.some((a) => a.trade === scope && a.city === loc.city);
   const link = (patch: Record<string, string | null>) => {
     const p = new URLSearchParams(Object.entries(sp).filter(([k, v]) => v && !['edit', 'alert', 'again'].includes(k)) as [string, string][]);

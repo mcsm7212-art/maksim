@@ -21,11 +21,13 @@ import NoMessages from '@/components/NoMessages';
 import { startChat } from '@/app/messages/actions';
 import { LICENSE_WHY, licenseNeeded, priceUnit, serviceById, usd, tradeLabel, type Trade } from '@/lib/catalog';
 import { getPro, listPros, movedTo, openSlots } from '@/lib/data';
+import { read } from '@/lib/read';
 import { refusalOf } from '@/lib/refusal';
 import { signInAgain } from '@/lib/again';
 import { INSURANCE } from '@/lib/insurance';
 import { colorWord } from '@/lib/colors';
 import { JOBS_COUNTER_MIN, levelOf, showStars, showStats, STATS_MIN_JOBS, STATS_MIN_REVIEWS } from '@/lib/levels';
+import { listSaves, myBlocked } from '@/lib/list-saves';
 import { getLoc } from '@/lib/loc';
 import { lineKey, type Line } from '@/lib/results';
 import { dateLabel, monthLabel, pacificParts, slotLabel, shortDay } from '@/lib/time';
@@ -179,7 +181,7 @@ export default async function ProPage({ params, searchParams }: Props) {
     .filter((c) => (drawn ? inPolygon(c.pt, drawn) : miles(sa, c.pt) <= sa.radius + 0.5))
     .sort((a, b) => Number(b.name === hub) - Number(a.name === hub) || a.d - b.d).slice(0, 8).map((c) => c.name) : [];
   const stats = showStats(pro);
-  const { data: outside } = isLive() && !pro.isDemo ? await (await supabaseServer()).from('outside_reviews').select('id, author_name, rating, job, body, job_year, created_at').eq('pro_id', pro.id).eq('hidden', false).order('created_at', { ascending: false }).limit(40) : { data: [] as any[] };
+  const outside = isLive() && !pro.isDemo ? read(await (await supabaseServer()).from('outside_reviews').select('id, author_name, rating, job, body, job_year, created_at').eq('pro_id', pro.id).eq('hidden', false).order('created_at', { ascending: false }).limit(40)) : [];
   // Said next to the first price and in the price list: the visit fee is part of what a client pays.
   // Only what the pro set: a fee nobody chose is never shown, the client is told to ask.
   const feeText = (withFee: string) => (pro.tripFee == null ? tr('Visit fee: not set. Ask before the visit.') : pro.tripFee > 0 ? tr(withFee, { fee: usd(pro.tripFee) }) : tr('No visit fee.'));
@@ -191,15 +193,17 @@ export default async function ProPage({ params, searchParams }: Props) {
   const tl = tradeLine(pro);
   const line = pro.company || !pro.businessName ? tr(tl.key, tl.vars) : tl.key;
   const role = tl.role ? tr(tl.role) : '';
-  const [me, saves, saved, posts, colleagues, projects, nb] = await Promise.all([getMe(), mySaves(), saveCount(pro.id), postsOf(pro.id), colleaguesOf(pro.id), listProjects({ proId: pro.id, limit: 6 }), neighborsOf(pro.id)]);
+  // `saves`: this client's own mark on this pro (Save, Hide). `lists`: who stays out of the lists of other pros here: those this
+  // client hid and those they blocked.
+  const [me, saves, lists, saved, posts, colleagues, projects, nb] = await Promise.all([getMe(), mySaves(), listSaves(), saveCount(pro.id), postsOf(pro.id), colleaguesOf(pro.id), listProjects({ proId: pro.id, limit: 6 }), neighborsOf(pro.id)]);
   // Not taking jobs: a new client is asked before writing (clients the pro already knows are not asked).
-  const knownClient = me && isLive() && !pro.isDemo ? Boolean((await (await supabaseServer()).from('conversations').select('id').eq('client_id', me.id).eq('pro_id', pro.id).limit(1)).data?.length) : false;
+  const knownClient = me && isLive() && !pro.isDemo ? Boolean(read(await (await supabaseServer()).from('conversations').select('id').eq('client_id', me.id).eq('pro_id', pro.id).limit(1))?.length) : false;
   const pausedAsk = !pro.accepting && !pro.isDemo && !knownClient && me?.id !== pro.id
     ? tr('{name} is not taking new jobs right now and may not answer soon. Do you still want to write?', { name: first }) : null;
   // Phone: public, or (for "only my clients") read through the rule that lets clients with a confirmed job see it.
   // Who holds the checked license and for which work, as the state record shows it.
-  const licInfo = isLive() && !pro.isDemo && pro.license ? ((await (await supabaseServer()).rpc('license_public', { no: pro.license })).data?.[0] as { name: string; classes: string[]; expires: string | null } | undefined) : undefined;
-  const clientPhone = me && isLive() && pro.callFrom === 'clients' ? ((await (await supabaseServer()).from('pro_client_phone').select('phone').eq('pro_id', pro.id).maybeSingle()).data?.phone as string | undefined) : undefined;
+  const licInfo = isLive() && !pro.isDemo && pro.license ? (read(await (await supabaseServer()).rpc('license_public', { no: pro.license }))?.[0] as { name: string; classes: string[]; expires: string | null } | undefined) : undefined;
+  const clientPhone = me && isLive() && pro.callFrom === 'clients' ? (read(await (await supabaseServer()).from('pro_client_phone').select('phone').eq('pro_id', pro.id).maybeSingle())?.phone as string | undefined) : undefined;
   const phone = pro.publicPhone ?? clientPhone ?? null;
   const callDays = pro.callDays ?? Object.fromEntries(pro.availability.map((a) => [a.weekday, { start: a.start, end: a.end }]));
   const callText = callHoursText(callDays, tr); const callOpen = callsOpenNow(callDays);
@@ -230,7 +234,7 @@ export default async function ProPage({ params, searchParams }: Props) {
   const alsoMap = pro.isDemo ? new Map<string, number>() : await alsoChosen(pro.id, 6);
   // In the order of every list of pros on the site (a good reputation first, then the nearest); how many clients chose
   // each one is said on the card.
-  const alsoPros = alsoMap.size ? inTurn((await listPros()).filter((p) => alsoMap.has(p.id)), loc.pt) : [];
+  const alsoPros = alsoMap.size ? inTurn((await listPros({ ids: [...alsoMap.keys()] })).filter((p) => lists.get(p.id) !== 'hidden'), loc.pt) : [];
   const voted = new Set<string>();
   if (me && pro.reviews.length) {
     const { data: hv } = await (await supabaseServer()).from('review_helpful').select('review_id').in('review_id', pro.reviews.map((r) => r.id));
@@ -281,10 +285,10 @@ export default async function ProPage({ params, searchParams }: Props) {
   const friendKind = me?.pro && !isOwner ? (await friendKinds()).get(pro.id) : undefined;
   // a pro who takes no messages from other pros takes no job invites either (their own setting); as their client I still write
   const [shut, may] = me?.pro && !isOwner && !pro.isDemo ? await Promise.all([closedToMe([pro.id]), me.pro.status === 'verified' ? mayInvite(me.id) : null]) : [null, null]; const noMates = Boolean(shut?.chat.has(pro.id));
-  const inHelpers = me?.pro && !isOwner ? Boolean((await (await supabaseServer()).from('pro_helpers').select('helper_id').eq('pro_id', me.id).eq('helper_id', pro.id).maybeSingle()).data) : false;
+  const inHelpers = me?.pro && !isOwner ? Boolean(read(await (await supabaseServer()).from('pro_helpers').select('helper_id').eq('pro_id', me.id).eq('helper_id', pro.id).maybeSingle())) : false;
   const targets = me && !isOwner && !pro.isDemo ? await sendTargets(pro.id) : [];
-  const myRec = me?.pro && !isOwner ? (await (await supabaseServer()).from('pro_recommendations').select('colleague_id').eq('pro_id', me.id).eq('colleague_id', pro.id).maybeSingle()).data : null;
-  const iBlocked = me && !isOwner && !pro.isDemo ? Boolean((await (await supabaseServer()).from('user_blocks').select('blocked_id').eq('user_id', me.id).eq('blocked_id', pro.id).maybeSingle()).data) : false;
+  const myRec = me?.pro && !isOwner ? read(await (await supabaseServer()).from('pro_recommendations').select('colleague_id').eq('pro_id', me.id).eq('colleague_id', pro.id).maybeSingle()) : null;
+  const iBlocked = !isOwner && !pro.isDemo && (await myBlocked()).has(pro.id);
   // Why "Message" did not open a chat (startChat sends the reason): said near the top, where the reader lands. That this pro
   // blocked the reader is never told: only that they take no messages now.
   const chatNote = sp.chat === 'closed' ? tr('{name} does not take messages from other pros right now.', { name: first })
@@ -316,9 +320,9 @@ export default async function ProPage({ params, searchParams }: Props) {
   const selMin = selRaised || (Boolean(selPer) && pro.minJob != null && pro.minJob > (selPrice ?? 0));
   // Switch pros and keep the task (audit p6): the lines of the results page in the same order, a good reputation first,
   // then the nearest to the client, a company as one line for its team. Only those who offer this job, may take it and
-  // take jobs now, without the ones this client hid; this pro keeps their own place among them.
+  // take jobs now, without the ones this client hid or blocked; this pro keeps their own place among them.
   const rest = selSvc && !isOwner ? (await listPros({ trade: selSvc.trade, serviceId: selSvc.id }))
-    .filter((p) => p.id !== pro.id && p.isDemo === pro.isDemo && p.accepting && mayTake(p, selSvc.id) && saves.get(p.id) !== 'hidden') : [];
+    .filter((p) => p.id !== pro.id && p.isDemo === pro.isDemo && p.accepting && mayTake(p, selSvc.id) && lists.get(p.id) !== 'hidden') : [];
   const lines = rest.length ? (await linesFor([pro, ...rest], loc.pt))({ svc: svcId }) : [];
   const at = lines.findIndex((l) => l.key === lineKey(pro)), n = lines.length;
   const prevLine = n > 2 ? lines[(at - 1 + n) % n] : null; // with two, one link is enough

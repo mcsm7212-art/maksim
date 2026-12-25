@@ -13,5 +13,9 @@ export function read<T>({ data, error }: Answer<T>): T {
   return data;
 }
 
+/** How many there are (`head: true, count: 'exact'`): a count that did not come is no zero, so a pro with a year of jobs never
+ *  looks like a new one, and "nothing to pay" is never said because of one bad minute. */
+export function counted({ count, error }: { count: number | null; error?: { code?: string; message?: string } | null }): number { read({ data: null, error }); return count ?? 0; }
+
 /** The one record a page is about: when nobody has it, the page is "not found". */
 export function found<T>(r: Answer<T | null>): T { return read(r) ?? notFound(); }

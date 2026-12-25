@@ -101,7 +101,7 @@ export default function FriendsTab({ all, invites, may, shut, q, search, hints, 
           <label key={v} className="sm" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="radio" name="mode" value={v} defaultChecked={chatMode === v} /> {tr(l)}</label>))}
         <span className="mu xs">{tr('Clients can always message you. Turning this off also stops replies in old chats with other pros.')}</span>
         <input type="hidden" name="back" value="/friends?tab=friends&ok=chat" />
-        <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><button className="btn sm">{tr('Save')}</button>{saved === 'chat' && <Said ok text={tr('Saved.')} drop="ok" />}</span>
+        <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><button className="btn sm">{tr('Save')}</button>{(saved === 'chat' || saved === 'nochat') && <Said ok={saved === 'chat'} text={tr(saved === 'chat' ? 'Saved.' : 'Could not save. Try again.')} drop="ok" />}</span>
       </form>
       </div>
     </div>

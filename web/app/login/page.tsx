@@ -28,6 +28,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
       <div className="eyebrow">{tr('Clients, pros and companies')}</div><h1 className="pt">{tr('Sign in or create an account')}</h1>
       {sp.error === 'link' && <div className="note" role="alert" style={{ marginBottom: 14 }}>{tr('This sign-in link was used already or is too old: a link works once, for 1 hour. Write your email below, and we send you a new one.')}</div>}
       {sp.out === 'all' && <div className="okmsg" role="status" style={{ marginBottom: 14 }}>{tr('You are signed out on every device.')}</div>}
+      {sp.out === 'ended' && <div className="note" role="alert" style={{ marginBottom: 14 }}>{tr('You were already signed out here, so your other devices stay signed in. Sign in, then press “Sign out on every device” in your account.')}</div>}
       {/* Where the person is going decides the hint: a sign-up or a team invite says its step above the form, before the
           email is typed; a client's hint stays under it. */}
       {flow && <div className="note" style={{ marginBottom: 14 }}>{flow}</div>}

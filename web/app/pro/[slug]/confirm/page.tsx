@@ -7,6 +7,7 @@ import { getMe } from '@/lib/auth';
 import { getPro } from '@/lib/data';
 import { callName } from '@/lib/display-name';
 import { getT, titled } from '@/lib/i18n';
+import { read } from '@/lib/read';
 import { supabaseServer } from '@/lib/supabase/server';
 import { addOutsideReview } from './actions';
 
@@ -21,7 +22,7 @@ export default async function ConfirmPast({ params }: { params: Promise<{ slug: 
   if (!me) redirect(`/login?next=${encodeURIComponent(`/pro/${pro.slug}/confirm`)}`);
   const year = new Date().getFullYear(); const first = callName(pro.name);
   // One review of a person for a pro: written again, it takes the place of the first (add_outside_review, 0103), so the form opens with it.
-  const was = me.pro ? null : (await (await supabaseServer()).from('outside_reviews').select('job, job_year, rating, body').eq('pro_id', pro.id).eq('client_id', me.id).maybeSingle()).data as { job: string; job_year: number | null; rating: number; body: string | null } | null;
+  const was = me.pro ? null : read(await (await supabaseServer()).from('outside_reviews').select('job, job_year, rating, body').eq('pro_id', pro.id).eq('client_id', me.id).maybeSingle()) as { job: string; job_year: number | null; rating: number; body: string | null } | null;
   const years = Array.from({ length: 12 }, (_, i) => year - i); if (was?.job_year && !years.includes(was.job_year)) years.push(was.job_year);
   return (
     <section className="sec pad" style={{ ['--acc' as string]: pro.accent }}><div className="in" style={{ maxWidth: 640 }}>

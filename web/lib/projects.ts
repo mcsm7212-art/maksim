@@ -9,6 +9,14 @@ export type Project = { id: string; clientId: string; author: string; body: stri
   /** no slug and no name: the page of this pro is closed (only the author still sees the project, asked for with `own`) */
   pro: { id: string; slug: string; name: string; trade: string; customTrade: string | null; accent: string; area: string; license: string | null; licenseState: LicenseInfo['state']; licenseCo: boolean } };
 
+/** How many of the newest records such a list shows first (they are few and stand with their photos); "Show more" adds ten. */
+export const FIRST = 30;
+/** The ids of a person's projects, the newest first: how many there are, and which ones a page has not shown yet. */
+export async function projectIds(o: { proId: string; status: string } | { clientId: string }): Promise<string[]> {
+  const q = (await supabaseServer()).from('client_projects').select('id').order('created_at', { ascending: false }).limit(1000);
+  return ((read(await ('proId' in o ? q.eq('pro_id', o.proId).eq('status', o.status) : q.eq('client_id', o.clientId))) ?? []) as { id: string }[]).map((r) => r.id);
+}
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** Client projects: confirmed ones are public; the client and the tagged pro also see their pending ones, the client also
  *  what the pro did not confirm (`declined`). `own`: the author looks, so nothing of theirs is left out. */

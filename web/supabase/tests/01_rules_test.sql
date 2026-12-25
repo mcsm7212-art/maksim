@@ -5649,7 +5649,7 @@ select pg_temp.act(null); reset role;
 select pg_temp.ok(:m21_one = 1 and :m21_rest = 2
   and (select count(*) = 3 and bool_and(read_at is not null) from public.notifications where user_id = '00000000-0000-0000-0000-000000000c71')
   and (select count(*) from public.notifications where user_id <> '00000000-0000-0000-0000-000000000c71' and read_at is null) = (select others from m21)
-  and not has_function_privilege('anon', 'public.mark_notes_read(text, bigint[])', 'EXECUTE'),
+  and not has_function_privilege('anon', 'public.mark_notes_read(text, bigint[], int[])', 'EXECUTE'),
   'marking notes read takes the person''s own notes only, one page''s alone when named; not for a visitor (0080)');
 -- A quote is the pro's answer too: a chat a new client opened while the pro took no new jobs (a quiet chat, 0035) is a
 -- normal chat once the pro sends a quote, so the client's next message reaches the pro (Codex Part 6 review 24).
@@ -9135,5 +9135,123 @@ select pg_temp.act(pg_temp.pJ(8)::text); select public.refuse_check('pro', pg_te
 select pg_temp.ok(not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and (p.proname in ('visit_meets_busy', 'invites_follow_hours', 'chat_note', 'permit_name', 'pro_photo_before')
       and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')) or p.proname in ('set_booking_status', 'decline_with_note', 'answer_problem', 'answer_job_photos', 'replace_pro_busy', 'replace_week', 'refuse_check', 'last_day') and has_function_privilege('anon', p.oid, 'execute')))
   and (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('set_booking_status', 'decline_with_note', 'answer_problem', 'answer_job_photos', 'replace_pro_busy', 'refuse_check')) = 6, 'visitors call none of them, the inner ones nobody does, and no old version stays beside a new one (0109)');
+
+-- 0111: accounts and the social side after the second reader: projects, names, calls, hours, notes, helpers
+reset role;
+create function pg_temp.pK(n int) returns uuid language sql immutable as $$ select ('0b100000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.bK(n int) returns uuid language sql immutable as $$ select ('0b110000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.lastK(n int) returns text language sql volatile security definer as $$ select body || ' ' || coalesce(link, '-') from public.notifications where user_id = pg_temp.pK(n) order by created_at desc, id desc limit 1 $$;
+create function pg_temp.notesK(n int, words text default '%') returns int language sql volatile security definer as $$ select count(*)::int from public.notifications where user_id = pg_temp.pK(n) and body like words $$;
+create function pg_temp.openK(n int) returns int language sql volatile security definer as $$ select count(*)::int from public.notifications where user_id = pg_temp.pK(n) and read_at is null $$;
+create function pg_temp.callsK(n int) returns text language sql volatile security definer as $$ select coalesce(p.public_phone, '-') || '|' || p.call_from || '|' || coalesce(p.call_days::text, '-') || '|' || coalesce((select phone from public.pro_client_phone c where c.pro_id = p.id), '-') from public.pros p where p.id = pg_temp.pK(n) $$;
+create function pg_temp.weekK(n int) returns text language sql volatile security definer as $$ select string_agg(weekday || ' ' || to_char(start_time, 'HH24') || '-' || to_char(end_time, 'HH24'), ', ' order by weekday) from public.availability_rules where pro_id = pg_temp.pK(n) $$;
+grant execute on function pg_temp.pK(int), pg_temp.bK(int), pg_temp.lastK(int), pg_temp.notesK(int, text), pg_temp.openK(int), pg_temp.callsK(int), pg_temp.weekK(int) to authenticated, anon;
+insert into auth.users (id, email, raw_user_meta_data) select pg_temp.pK(i), 'g111-' || i || '@x', jsonb_build_object('role', 'client', 'full_name', n)
+  from (values (1, 'Cleo Client'), (2, 'Ken Thompson'), (3, 'Pam Pro'), (4, 'Fred Friend'), (5, 'Demo Dan'), (6, 'Nina Neighbor'), (7, 'Ada Admin'), (8, 'New Man'), (9, 'Hal Helper')) x(i, n);
+set session_replication_role = replica;
+update public.profiles set role = 'pro' where id in (select pg_temp.pK(i) from unnest(array[2, 3, 4, 5, 8, 9]) i); update public.profiles set role = 'admin' where id = pg_temp.pK(7);
+insert into public.pros (id, slug, display_name, trade, status, license_no, license_status, accepting, area, is_demo) values
+ (pg_temp.pK(2), 'g111-ken', 'Ken Thompson Electric', 'electrical', 'verified', '1119502', 'verified', true, 'San Mateo', false), (pg_temp.pK(3), 'g111-pam', 'Pam Pro', 'plumbing', 'verified', '1119503', 'verified', true, 'San Mateo', false),
+ (pg_temp.pK(4), 'g111-fred', 'Fred Friend', 'plumbing', 'verified', '1119504', 'verified', true, 'San Mateo', false), (pg_temp.pK(5), 'g111-dan', 'Demo Dan', 'plumbing', 'verified', '1119505', 'verified', true, 'San Mateo', true),
+ (pg_temp.pK(8), 'g111-new', 'New Man', 'plumbing', 'pending', null, 'none', true, 'San Mateo', false), (pg_temp.pK(9), 'g111-hal', 'Hal Helper', 'plumbing', 'verified', '1119509', 'verified', true, 'San Mateo', false);
+select pg_temp.hours(pg_temp.pK(i)) from unnest(array[2, 3, 4, 9]) i;
+insert into public.neighbor_settings (user_id, open, city, scope) values (pg_temp.pK(2), true, 'San Mateo', 'city'), (pg_temp.pK(6), true, 'San Mateo', 'city');
+insert into public.pro_contacts (pro_id, colleague_id) values (pg_temp.pK(3), pg_temp.pK(4)), (pg_temp.pK(4), pg_temp.pK(3));
+insert into public.conversations (id, client_id, pro_id, peer_id) values (pg_temp.bK(60), pg_temp.pK(1), pg_temp.pK(2), null), (pg_temp.bK(61), pg_temp.pK(6), null, pg_temp.pK(2));
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, address, price_estimate) values
+ (pg_temp.bK(1), pg_temp.pK(1), pg_temp.pK(3), 'faucet-replacement', 'confirmed', 'client', pg_temp.slot(4, 9), '1 Test St, San Mateo, CA 94401', 150), (pg_temp.bK(2), pg_temp.pK(1), pg_temp.pK(3), 'faucet-replacement', 'confirmed', 'client', pg_temp.slot(5, 9), '1 Test St, San Mateo, CA 94401', 150);
+insert into public.job_invites (id, from_id, to_id, starts_at, hours, city, task, pay, booking_id, status) values (pg_temp.bK(70), pg_temp.pK(3), pg_temp.pK(9), pg_temp.slot(4, 9), 2, 'San Mateo', 'Hold the sink', '$90', pg_temp.bK(1), 'yes'), (pg_temp.bK(71), pg_temp.pK(3), pg_temp.pK(9), pg_temp.slot(5, 9), 2, 'San Mateo', 'Hold the tub', '$90', pg_temp.bK(2), 'yes');
+insert into public.posts (id, pro_id, body, audience, created_at) values (pg_temp.bK(30), pg_temp.pK(3), 'For my friends', 'friends', now()), (pg_temp.bK(31), pg_temp.pK(3), 'For everybody', 'public', now());
+set session_replication_role = origin;
+
+-- 1. a project the pro did not confirm
+select pg_temp.act(pg_temp.pK(1)::text);
+insert into public.client_projects (id, client_id, pro_id, body, photos) values (pg_temp.bK(10), auth.uid(), pg_temp.pK(3), 'New sink', '{https://x.supabase.co/a1.jpg}'), (pg_temp.bK(11), auth.uid(), pg_temp.pK(3), 'New tub', '{https://x.supabase.co/a2.jpg}');
+reset role; select pg_temp.ok((select count(*) from public.notifications where user_id = pg_temp.pK(3) and link in ('/account/projects#p-' || pg_temp.bK(10), '/account/projects#p-' || pg_temp.bK(11)) and public.note_emailable(link, body)) = 2, 'the note about a project leads to that project, and goes by email (0111)');
+select pg_temp.act(pg_temp.pK(3)::text);
+select pg_temp.ok((select count(*) from public.client_projects where client_id = pg_temp.pK(1)) = 2, 'the pro reads what waits for their yes');
+select public.mark_notes_read('/account/projects#p-' || pg_temp.bK(10)) as k1 \gset
+select pg_temp.ok(:k1 = 1 and pg_temp.openK(3) = 1, 'the page marks only the note of the project it shows (0111)');
+select public.decide_project(pg_temp.bK(10), false); select public.decide_project(pg_temp.bK(11), true);
+select pg_temp.ok((select string_agg(id::text, ',') from public.client_projects where client_id = pg_temp.pK(1)) = pg_temp.bK(11)::text, 'what they said no to is not theirs to read any more, what they confirmed is (0111)');
+select pg_temp.ok(pg_temp.openK(3) = 0 and pg_temp.lastK(1) = 'Pam Pro confirmed your project. It is now public. /client/' || pg_temp.pK(1) || '#p-' || pg_temp.bK(11), 'the question that was answered does not wait, and the client is led to the project (0111): ' || pg_temp.lastK(1));
+select pg_temp.act(pg_temp.pK(1)::text); select pg_temp.ok((select count(*) from public.client_projects where client_id = auth.uid()) = 2, 'the client keeps both');
+select pg_temp.act(pg_temp.pK(7)::text); select pg_temp.ok((select count(*) from public.client_projects where id = pg_temp.bK(10)) = 1, 'and the administrator reads them all');
+
+-- 2. names
+select pg_temp.act(pg_temp.pK(6)::text); insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.pK(2)), (auth.uid(), pg_temp.pK(1));
+select pg_temp.ok((select string_agg(name, ',' order by name) from public.blocked_people()) = 'Cleo C.,Ken T.', 'a neighbor who is a pro stays "Ken T." among the blocked people (0111)');
+select pg_temp.act(pg_temp.pK(1)::text); insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.pK(2));
+select pg_temp.ok((select string_agg(name, ',') from public.blocked_people()) = 'Ken Thompson Electric', 'their client knows the pro by the name of the page');
+delete from public.user_blocks where user_id = auth.uid();
+reset role; set session_replication_role = replica;
+insert into public.user_reports (reporter_id, target_id, conversation_id, kind, body, what) values (pg_temp.pK(6), pg_temp.pK(2), pg_temp.bK(61), 'rude', 'He was rude', 'chat'), (pg_temp.pK(1), pg_temp.pK(2), pg_temp.bK(60), 'rude', 'He was rude', 'chat');
+set session_replication_role = origin;
+select id as kr6 from public.user_reports where reporter_id = pg_temp.pK(6) \gset
+select id as kr1 from public.user_reports where reporter_id = pg_temp.pK(1) \gset
+select pg_temp.act(pg_temp.pK(7)::text); select public.close_chat_report(:kr6, 'We talked to him.'); select public.close_chat_report(:kr1, 'We talked to him.');
+select pg_temp.ok(pg_temp.lastK(6) like 'The NovaFides team answered your report about the chat with Ken T.%' and pg_temp.lastK(1) like '%about the chat with Ken Thompson Electric.%', 'the answer to a report names people as the chat did (0111): ' || pg_temp.lastK(6));
+
+-- 3. phone and calls
+select pg_temp.act(pg_temp.pK(3)::text); select public.save_calls(' (650) 555-0101 ', false, null, true, false);
+select pg_temp.ok(pg_temp.callsK(3) = '(650) 555-0101|all|-|-', 'a number for everybody: ' || pg_temp.callsK(3));
+select public.save_calls('(650) 555-0102', true, '{"1": {"start": "09:00", "end": "17:00"}}', true, false);
+select pg_temp.ok(pg_temp.callsK(3) = '-|clients|{"1": {"end": "17:00", "start": "09:00"}}|(650) 555-0102', 'a number for my clients only: ' || pg_temp.callsK(3));
+select pg_temp.ok(pg_temp.refused($q$select public.save_calls('55', true, null, true, false)$q$, '%pro_client_phone_phone_check%') and pg_temp.callsK(3) = '-|clients|{"1": {"end": "17:00", "start": "09:00"}}|(650) 555-0102', 'when a part is refused, nothing is changed (0111)');
+select public.save_calls('', true, null, false, false); select pg_temp.ok(pg_temp.callsK(3) = '-|clients|-|-', 'and an empty field takes the number away from the clients too (0111)');
+select pg_temp.act(pg_temp.pK(1)::text); select pg_temp.ok(pg_temp.refused($q$select public.save_calls('(650) 555-0103', false, null, true, false)$q$, 'not a pro%'), 'a client has no such settings');
+
+-- 4. working hours: two pages open at once
+select pg_temp.act(pg_temp.pK(4)::text);
+select public.replace_week('[{"weekday": 1, "start_time": "10:00", "end_time": "16:00"}]', array[1]);
+select public.replace_week('[{"weekday": 1, "start_time": "08:00", "end_time": "20:00"}, {"weekday": 5, "start_time": "12:00", "end_time": "18:00"}]', array[5, 6]);
+select pg_temp.ok(pg_temp.weekK(4) = '0 08-20, 1 10-16, 2 08-20, 3 08-20, 4 08-20, 5 12-18', 'each page changes only its own days (0111): ' || pg_temp.weekK(4));
+select public.replace_week('[]', array[0, 1, 2, 3, 4]);
+select pg_temp.ok(pg_temp.refused($q$select public.replace_week('[]', array[5])$q$, 'hours: no working day left%') and pg_temp.weekK(4) = '5 12-18', 'the last working day cannot go this way (0111)');
+select public.replace_week('[{"weekday": 2, "start_time": "09:00", "end_time": "17:00"}]'); select pg_temp.ok(pg_temp.weekK(4) = '2 09-17', 'a whole week is still written whole');
+
+-- 5. comments under a post for friends
+select public.set_notes_off('{}'); insert into public.post_comments (post_id, user_id, author_name, body) values (pg_temp.bK(30), auth.uid(), 'Fred Friend', 'Nice pipes'), (pg_temp.bK(31), auth.uid(), 'Fred Friend', 'Nice work');
+select pg_temp.act(pg_temp.pK(3)::text); insert into public.post_comments (post_id, user_id, author_name, body) values (pg_temp.bK(30), auth.uid(), 'Pam Pro', 'Thank you');
+select pg_temp.ok(pg_temp.notesK(4, 'Pam Pro answered the comments on their post.') = 1, 'a friend hears the answer under a post for friends');
+select public.remove_friend(pg_temp.pK(4)); select pg_temp.act(pg_temp.pK(4)::text); select public.mark_notes_read();
+select pg_temp.act(pg_temp.pK(3)::text); insert into public.post_comments (post_id, user_id, author_name, body) values (pg_temp.bK(30), auth.uid(), 'Pam Pro', 'One more word');
+select pg_temp.ok(pg_temp.openK(4) = 0, 'one who is not a friend any more does not (0111)');
+insert into public.post_comments (post_id, user_id, author_name, body) values (pg_temp.bK(31), auth.uid(), 'Pam Pro', 'Thank you');
+select pg_temp.ok(pg_temp.openK(4) = 1 and pg_temp.lastK(4) like '%/feed/' || pg_temp.bK(31), 'under a public post they do');
+
+-- 6. a note that counts grows while the page opens
+select pg_temp.act(pg_temp.pK(4)::text); select id as k_id, times as k_times from public.notifications where user_id = auth.uid() and read_at is null \gset
+select pg_temp.act(pg_temp.pK(3)::text); insert into public.post_comments (post_id, user_id, author_name, body) values (pg_temp.bK(31), auth.uid(), 'Pam Pro', 'And one more');
+select pg_temp.act(pg_temp.pK(4)::text); select public.mark_notes_read('/feed/' || pg_temp.bK(31), array[:k_id]::bigint[], array[:k_times]) as k2 \gset
+select pg_temp.ok(:k2 = 0 and pg_temp.openK(4) = 1, 'what was written meanwhile keeps the note unread (0111)');
+select times as k_times from public.notifications where id = :k_id \gset
+select public.mark_notes_read('/feed/' || pg_temp.bK(31), array[:k_id]::bigint[], array[:k_times]) as k2 \gset
+select pg_temp.ok(:k2 = 1 and pg_temp.openK(4) = 0 and :k_times = 2, 'and the page that has shown both marks it (0111)');
+
+-- 7. two alerts, one new pro
+select pg_temp.act(pg_temp.pK(1)::text); insert into public.saved_searches (user_id, trade, city) values (auth.uid(), null, 'San Mateo'), (auth.uid(), 'plumbing', 'San Mateo');
+reset role; update public.pros set status = 'verified' where id = pg_temp.pK(8);
+select pg_temp.ok(pg_temp.notesK(1, 'New verified pro on NovaFides: New Man.') = 1, 'one new pro is one note, however many alerts fit (0111)');
+
+-- 8. the promised helper, while the moved visit waits for "Confirm"
+select pg_temp.act(pg_temp.pK(1)::text); select public.reschedule_booking(pg_temp.bK(1), pg_temp.slot(6, 14));
+select pg_temp.act(pg_temp.pK(3)::text); select public.close_job_invite(pg_temp.bK(70), 'I can do it alone');
+select pg_temp.ok(pg_temp.lastK(1) like 'Pam Pro will come to your visit on % without Hal Helper. /orders/' || pg_temp.bK(1), 'the client hears it (0111): ' || pg_temp.lastK(1));
+select pg_temp.act(pg_temp.pK(9)::text); select public.close_job_invite(pg_temp.bK(71), 'Sick');
+select pg_temp.ok(pg_temp.lastK(1) like 'Pam Pro will come to your visit on % without Hal Helper. /orders/' || pg_temp.bK(2), 'and for a confirmed visit as before');
+
+-- 9. example profiles
+select pg_temp.act(pg_temp.pK(3)::text);
+select pg_temp.ok(pg_temp.refused($q$insert into public.pro_helpers (pro_id, helper_id) values (auth.uid(), pg_temp.pK(5))$q$, 'helper: an example profile%'), 'an example profile is nobody''s colleague (0111)');
+insert into public.pro_helpers (pro_id, helper_id) values (auth.uid(), pg_temp.pK(2)); update public.pro_helpers set note = 'good with panels' where pro_id = auth.uid(); select pg_temp.ok((select note from public.pro_helpers where pro_id = auth.uid()) = 'good with panels', 'a real one is added and gets a note');
+select pg_temp.act(pg_temp.pK(1)::text); insert into public.pro_saves (user_id, pro_id, status) values (auth.uid(), pg_temp.pK(5), 'saved'), (auth.uid(), pg_temp.pK(2), 'saved'); insert into public.pro_lists (user_id, token) values (auth.uid(), 'g111-token-g111');
+select pg_temp.act(null); select pg_temp.ok((select string_agg((p->>'slug') || ':' || (p->>'demo'), ',' order by p->>'slug') from jsonb_array_elements(public.shared_pros('g111-token-g111')->'pros') p) = 'g111-dan:true,g111-ken:false', 'the shared list says which profiles are examples (0111)');
+
+-- 10. who may call what
+reset role;
+select pg_temp.ok(not has_function_privilege('anon', 'public.blocked_people()', 'execute') and not has_function_privilege('anon', 'public.save_calls(text, boolean, jsonb, boolean, boolean)', 'execute') and not has_function_privilege('anon', 'public.replace_week(jsonb, int[])', 'execute')
+  and not has_function_privilege('anon', 'public.mark_notes_read(text, bigint[], int[])', 'execute') and not has_function_privilege('authenticated', 'public.known_name(uuid, uuid)', 'execute') and not has_function_privilege('authenticated', 'public.close_invite(public.job_invites, uuid, text)', 'execute')
+  and (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('mark_notes_read', 'replace_week', 'known_name', 'blocked_people', 'save_calls', 'shared_pros')) = 6, 'visitors call none of them, the inner ones nobody does, and no old version stays beside a new one (0111)');
 
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

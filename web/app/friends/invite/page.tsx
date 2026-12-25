@@ -41,7 +41,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
   const sb = await supabaseServer(); const checked = me.pro.status === 'verified';
   const slug = typeof sp.to === 'string' && /^[\w-]{1,80}$/.test(sp.to) ? sp.to : null;
   const [may, all, target, { data: self }, prev] = await Promise.all([mayInvite(me.id), myFriends(),
-    slug ? sb.from('pros').select(`is_demo, ${FRIEND_COLS}`).eq('slug', slug).maybeSingle().then((r) => read<any>(r)) : null,
+    slug ? sb.from('pros').select(FRIEND_COLS).eq('slug', slug).maybeSingle().then((r) => read<any>(r)) : null,
     sb.from('pros').select('public_phone').eq('id', me.id).maybeSingle(),
     uuid(sp.again) ? inviteById(sp.again!) : null]);
   const to = target && !target.is_demo && target.id !== me.id ? asFriend(target, 'outgoing') : null;
@@ -110,7 +110,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
   // Whom I can ask: my friends and Pros I need, except those who take no messages from other pros.
   const helpers = read<any[] | null>(await sb.from('pro_helpers').select(`helper:pros!pro_helpers_helper_id_fkey(${FRIEND_COLS})`).eq('pro_id', me.id).limit(200));
   const friends = all.filter((f) => f.kind === 'friend' && f.checked);
-  const need = (helpers ?? []).map((h) => h.helper).filter((p) => p?.status === 'verified' && !friends.some((f) => f.id === p.id)).map((p) => asFriend(p, 'outgoing'));
+  const need = (helpers ?? []).map((h) => h.helper).filter((p) => p?.status === 'verified' && !p.is_demo && !friends.some((f) => f.id === p.id)).map((p) => asFriend(p, 'outgoing'));
   const { mate: closed } = await closedToMe([...friends, ...need, ...(to ? [to] : [])].map((f) => f.id));
   const line = (f: Friend): WhoGroup['people'][number] => ({ id: f.id, name: f.name, state: licState(f), about: `${tr(tradeLabel({ trade: f.trade as Trade, customTrade: f.customTrade }))} · ${tr(licWord(f))}` });
   const groups: WhoGroup[] = [{ label: tr('Friends'), people: friends.filter((f) => !closed.has(f.id)).map(line) }, { label: tr('Pros I need'), people: need.filter((f) => !closed.has(f.id)).map(line) }];

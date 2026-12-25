@@ -58,11 +58,11 @@ export async function setColleagueChat(f: FormData) {
   if (!isLive()) return;
   const { me, sb } = await pro();
   const v = String(f.get('mode'));
-  if (['all', 'contacts', 'off'].includes(v)) await sb.from('pros').update({ colleague_chat: v }).eq('id', me.id);
+  const { error } = ['all', 'contacts', 'off'].includes(v) ? await sb.from('pros').update({ colleague_chat: v }).eq('id', me.id) : { error: null };
   revalidatePath('/account/work'); revalidatePath('/friends');
-  // From the friends page: come back with a visible "Saved" (bots: the button seemed to do nothing).
+  // Back on the friends page the box says "Saved" (bots: the button seemed to do nothing), or that it was not.
   const back = String(f.get('back') ?? '');
-  if (/^\/friends\?[\w=&]*$/.test(back)) redirect(back);
+  if (/^\/friends\?[\w=&]*$/.test(back)) redirect(error ? '/friends?tab=friends&ok=nochat' : back);
 }
 
 // Phone and calls: who sees the number, call hours, and what happens while the pro is not taking jobs.
@@ -77,11 +77,9 @@ export async function saveContact(_p: S, f: FormData): Promise<S> {
   const days = f.get('call_sched') === 'own' ? weekOf(f) : null;
   if (f.get('call_sched') === 'own' && !days) return { error: HOURS_WRONG };
   if (days && !Object.keys(days).length) return { error: 'Choose at least one day when you take calls, or “Same as my work schedule”. If you do not want calls, choose “Only my clients” or leave the phone empty.' };
-  const { error } = await sb.from('pros').update({ public_phone: ok && !onlyClients ? phone : null, call_hours: null, call_from: onlyClients ? 'clients' : 'all', call_days: days,
-    call_pause: Boolean(f.get('call_pause')), hide_paused: Boolean(f.get('hide_paused')) }).eq('id', me.id);
+  // the settings and the number that only clients see are saved together, or nothing is (0111)
+  const { error } = await sb.rpc('save_calls', { tel: phone, only_clients: onlyClients, days, pause: Boolean(f.get('call_pause')), hide: Boolean(f.get('hide_paused')) });
   if (error) return { error: 'Could not save. Try again.' };
-  if (ok && onlyClients) await sb.from('pro_client_phone').upsert({ pro_id: me.id, phone }, { onConflict: 'pro_id' });
-  else await sb.from('pro_client_phone').delete().eq('pro_id', me.id);
   refreshPro(me.pro!.slug); revalidatePath('/account/work'); revalidatePath('/account');
   return { ok: 'Saved.' };
 }

@@ -5,10 +5,10 @@ import { PersonTools } from '@/app/admin/Checks';
 import { officeOf, offices, people, type Person } from '@/app/admin/data';
 import type { Lang, T } from '@/lib/i18n-base';
 import { cut, howMany } from '@/lib/more';
-import { ourPhotos } from '@/lib/photos';
+import { CLOSED, ourPhotos } from '@/lib/photos';
 import { read } from '@/lib/read';
 import { supabaseServer } from '@/lib/supabase/server';
-import { isThing, reasonSay, THING_SAY, thingSay, type Thing } from '@/lib/things';
+import { isThing, reasonSay, thingSay, type Thing } from '@/lib/things';
 import { dateLabel } from '@/lib/time';
 import ActionForm from './ActionForm';
 import ModerateThing, { type ThingReport } from './ModerateThing';
@@ -58,7 +58,8 @@ export async function removedThings(which: 'again' | 'all', ask?: string): Promi
 /** The reasons as the form of a chat words them (app/messages/[id]). */
 const CHAT_WHY: Record<string, string> = { rude: 'Insults or threats', spam: 'Advertising or spam', scam: 'Asks for money, gift cards or codes', unsafe: 'Unsafe behavior', other: 'Something else' };
 type Say = { tr: T; lang: Lang };
-const Head = ({ what, author, at, tr, lang }: { what: string; author: string; at: string } & Say) => <span><b>{tr(THING_SAY[what as Thing]?.name ?? 'A post or a comment')}</b> · {author} <span className="mu xs">· {dateLabel(at, lang)}</span></span>;
+/** (closed photos: it was a post for friends; without photos nothing says who read it) */
+const Head = ({ r, tr, lang }: { r: any } & Say) => <span><b>{tr(isThing(r.what) ? thingSay(r.what, (r.photos ?? []).some((u: string) => u.startsWith(CLOSED)) || undefined).name : 'A post or a comment')}</b> · {r.author?.full_name || '—'} <span className="mu xs">· {dateLabel(r.created_at, lang)}</span></span>;
 
 /** "Reports from people" on /admin: chats and records, each with what can be decided about it. */
 export function Reports({ d, tr, lang }: { d: OpenReports } & Say) {
@@ -90,15 +91,15 @@ export function Reports({ d, tr, lang }: { d: OpenReports } & Say) {
 export function Again({ list, tr, lang }: { list: any[] } & Say) {
   return (<>{list.map((r) => (
     <article key={r.id} className="card formcard rep-card">
-      <Head what={r.what} author={r.author?.full_name || '—'} at={r.created_at} tr={tr} lang={lang} />
+      <Head r={r} tr={tr} lang={lang} />
       {r.body && <blockquote className="rep-text rep-was">{r.body}</blockquote>}
       <PhotoGrid photos={ourPhotos(r.photos)} tr={tr} />
       <span className="sm"><b>{tr('Why:')}</b> {tr(reasonSay(r.reason))}{r.words && <> <span className="rep-text">“{r.words}”</span></>}</span>
       <span className="note sm"><b>{tr('The writer says:')}</b> <span className="rep-text">{r.objection}</span></span>
-      <ActionForm action={putBack} className="list" keep><input type="hidden" name="id" value={r.id} />
+      <ActionForm action={putBack} className="list" keep><input type="hidden" name="id" value={r.id} /><input type="hidden" name="was" value="none" />
         <label className="f">{tr('Your answer to the writer (optional)')}<textarea className="inp" name="words" maxLength={500} style={{ minHeight: 56 }} /></label>
         <button className="btn" style={{ alignSelf: 'flex-start' }}>{tr('Put it back on the site')}</button></ActionForm>
-      <ActionForm action={staysRemoved} className="list" keep><input type="hidden" name="id" value={r.id} />
+      <ActionForm action={staysRemoved} className="list" keep><input type="hidden" name="id" value={r.id} /><input type="hidden" name="was" value="none" />
         <label className="f">{tr('Why it stays removed (the writer will see it)')}<textarea className="inp" name="words" maxLength={500} required style={{ minHeight: 56 }} /></label>
         <button className="btn ghost" style={{ alignSelf: 'flex-start' }}>{tr('It stays removed')}</button></ActionForm>
     </article>))}</>);
@@ -108,10 +109,10 @@ export function Again({ list, tr, lang }: { list: any[] } & Say) {
 export function Removed({ list, tr, lang }: { list: any[] } & Say) {
   return (<>{list.map((r) => (
     <article key={r.id} className="card formcard rep-card">
-      <Head what={r.what} author={r.author?.full_name || '—'} at={r.created_at} tr={tr} lang={lang} />
+      <Head r={r} tr={tr} lang={lang} />
       {r.body && <blockquote className="rep-text rep-was">{r.body}</blockquote>}
       <span className="sm"><b>{tr('Why:')}</b> {tr(reasonSay(r.reason))}{r.words && <> <span className="rep-text">“{r.words}”</span></>}</span>
       {r.decision === 'back' ? <span className="badge ok">{tr('Back on the site')}</span>
-        : <ActionForm action={putBack} keep><input type="hidden" name="id" value={r.id} /><button className="btn ghost sm">{tr('Put it back on the site')}</button></ActionForm>}
+        : <ActionForm action={putBack} keep><input type="hidden" name="id" value={r.id} /><input type="hidden" name="was" value={r.decision ?? 'none'} /><button className="btn ghost sm">{tr('Put it back on the site')}</button></ActionForm>}
     </article>))}</>);
 }

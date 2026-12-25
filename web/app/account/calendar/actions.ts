@@ -22,11 +22,12 @@ export async function saveBusyLink(_p: S, f: FormData): Promise<S> {
   const me = await pro(); const sb = await supabaseServer();
   const raw = String(f.get('url') ?? ''), url = normalizeIcsUrl(raw);
   const row = () => sb.from('pro_private').select('busy_ics_url, busy_sync_error').eq('pro_id', me.id).maybeSingle();
-  if (!raw.trim() && (await row()).data?.busy_ics_url) {
-    // The busy times go first: with the link gone and the times left, the hours would stay closed and nothing would say why.
-    const { error } = await sb.from('pro_busy').delete().eq('pro_id', me.id).eq('from_invite', false);
-    const off = error ? null : await sb.from('pro_private').upsert({ pro_id: me.id, busy_ics_url: null, busy_sync_error: null, busy_synced_at: null, busy_tried_at: null }, { onConflict: 'pro_id' });
-    if (!off || off.error) return { error: AGAIN };
+  const times = () => sb.from('pro_busy').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).eq('from_invite', false);
+  if (!raw.trim() && ((await row()).data?.busy_ics_url || (await times()).count)) {
+    // The address goes first: a read still on its way finds no calendar and puts no times back. When the times did not go
+    // then, the form says so, and the next press takes them away (they are counted above).
+    const off = await sb.from('pro_private').upsert({ pro_id: me.id, busy_ics_url: null, busy_sync_error: null, busy_synced_at: null, busy_tried_at: null }, { onConflict: 'pro_id' });
+    if (off.error || (await sb.from('pro_busy').delete().eq('pro_id', me.id).eq('from_invite', false)).error) return { error: AGAIN };
     revalidatePath('/account/calendar');
     return { ok: 'We no longer read your calendar. The times that were busy there are free again.' };
   }

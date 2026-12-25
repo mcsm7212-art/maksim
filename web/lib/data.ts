@@ -137,11 +137,13 @@ function mapPro(p: Row, stats?: Row): Pro {
 
 const sk20 = (x: unknown) => (x == null ? null : Number(x) / 20);
 
+/** The reviews and jobs of these pros in numbers. Numbers that were not read are an error, never "New" with no reviews. A hundred
+ *  pros at a time: their ids stand in the address of the question, and a longer address gets no answer. */
 async function statsFor(ids: string[]) {
   if (!ids.length) return new Map<string, Row>();
   const sb = await supabaseServer();
-  const { data } = await sb.from('pro_stats').select('*').in('pro_id', ids);
-  return new Map((data ?? []).map((r) => [r.pro_id as string, r]));
+  const parts = await Promise.all(Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) => sb.from('pro_stats').select('*').in('pro_id', ids.slice(i * 100, (i + 1) * 100))));
+  return new Map(parts.flatMap((r) => (read(r) ?? []) as Row[]).map((r) => [r.pro_id as string, r]));
 }
 
 /** What stands beside a pro's name in a short list (an answer to a question, a neighbor's recommendation): what they do and
@@ -150,8 +152,8 @@ export type BriefPro = LicenseInfo & Score & { id: string; slug: string; name: s
 /** These pros, by id. One whose page is closed (stopped by the owner of the site) is not among them: no link, no mark. */
 export async function briefPros(ids: (string | null | undefined)[]): Promise<Map<string, BriefPro>> {
   const list = [...new Set(ids.filter((x): x is string => Boolean(x)))]; if (!isLive() || !list.length) return new Map();
-  const [{ data }, stats] = await Promise.all([(await supabaseServer()).from('pros').select('id, slug, status, display_name, trade, custom_trade, photo_url, accent, area, ' + LICENSE_COLS).in('id', list), statsFor(list)]);
-  return new Map(((data ?? []) as unknown as Row[]).map((p) => { const s = stats.get(p.id);
+  const [rows, stats] = await Promise.all([(await supabaseServer()).from('pros').select('id, slug, status, display_name, trade, custom_trade, photo_url, accent, area, ' + LICENSE_COLS).in('id', list), statsFor(list)]);
+  return new Map(((read<unknown>(rows) ?? []) as Row[]).map((p) => { const s = stats.get(p.id);
     return [p.id as string, { id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: ownTrade(p.custom_trade, licenseOf(p).license), photoUrl: p.photo_url, accent: p.accent ?? '#B57A50', area: clientArea(p), checked: p.status === 'verified',
       rating: s?.rating != null ? Number(s.rating) : null, reviewCount: Number(s?.reviews ?? 0), counted: Number(s?.counted ?? s?.reviews ?? 0), ...licenseOf(p) }]; }));
 }
@@ -177,7 +179,7 @@ export const listPros = cache(async (opts: { trade?: Trade | null; serviceId?: s
     if (opts.urgent) q = q.eq('urgent_ok', true); // and as `urgent`: takes urgent calls
     // A company's team is asked for by the company, so the list of 200 never leaves a technician out.
     if (opts.companySlug) {
-      const { data: co } = await sb.from('companies').select('id').eq('slug', opts.companySlug).maybeSingle();
+      const co = read(await sb.from('companies').select('id').eq('slug', opts.companySlug).maybeSingle());
       if (!co) return [];
       q = q.eq('company_id', co.id);
     }
@@ -250,7 +252,7 @@ export const getPro = cache(async (slug: string): Promise<Pro | null> => {
 export const listCompanies = cache(async (): Promise<Company[]> => {
   if (!isLive()) return DEMO_COMPANIES;
   const sb = await supabaseServer();
-  const { data } = await sb.from('companies').select('*').eq('status', 'verified');
+  const data = read(await sb.from('companies').select('*').eq('status', 'verified'));
   // Each card shows its team's rating, as the company page does (checked technicians only, paused ones included).
   const pros = await listPros({ inCompany: true });
   return (data ?? []).map((row) => teamScore(mapCompany(row), pros.filter((p) => p.company?.slug === row.slug)));
@@ -262,7 +264,7 @@ export async function companyScores(ids: string[]): Promise<Map<string, Score>> 
   const out = new Map<string, Score>(); if (!ids.length) return out;
   if (!isLive()) { for (const c of DEMO_COMPANIES) if (ids.includes(c.id)) out.set(c.id, { rating: c.rating, reviewCount: c.reviewCount, counted: c.reviewCount }); return out; }
   const demo = await showDemo();
-  const { data } = await (await supabaseServer()).from('pros').select('id, company_id, status, is_demo').in('company_id', ids).in('status', ['verified', 'pending']).limit(2000);
+  const data = read(await (await supabaseServer()).from('pros').select('id, company_id, status, is_demo').in('company_id', ids).in('status', ['verified', 'pending']).limit(2000));
   const team = ((data ?? []) as Row[]).filter((p) => (p.is_demo ? demo : p.status === 'verified'));
   const stats = await statsFor(team.map((p) => p.id));
   for (const id of ids) out.set(id, sumScore(team.filter((p) => p.company_id === id).map((p) => { const x = stats.get(p.id); return { rating: x?.rating != null ? Number(x.rating) : null, reviewCount: Number(x?.reviews ?? 0), counted: x?.counted != null ? Number(x.counted) : undefined }; })));

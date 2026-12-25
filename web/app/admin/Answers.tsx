@@ -40,7 +40,7 @@ export function Problem({ p, chat, about, tr, lang }: { p: any; chat: any[] | nu
         : <span className="mu xs">⏳ {Date.now() < until ? tr('The other side has not answered yet: it has until {time}.', { time: sentAt(new Date(until).toISOString(), lang) }) : tr('The other side has not answered in 48 hours.')}</span>)}
       {p.kind === 'behavior' && <span className="mu xs">🔒 {tr('About behavior: only the person who wrote it and the team see this report. Your answer goes to them only.')}</span>}
       {(!chat || chat.length > 0) && <ChatLog rows={chat} who={{ client, pro }} about={byClient ? 'pro' : 'client'} label={tr('The job’s chat')} tr={tr} lang={lang} />}
-      <ActionForm action={answerProblem} className="list"><input type="hidden" name="id" value={p.id} />
+      <ActionForm action={answerProblem} className="list"><input type="hidden" name="id" value={p.id} /><input type="hidden" name="seen" value={p.answered_at ?? ''} />
         <label className="f">{tr(p.kind === 'behavior' ? 'Answer to the person who wrote it (they will see it on the order)' : 'Answer to both sides (they will see it on the order)')}<textarea className="inp" name="resolution" required minLength={5} maxLength={1000} rows={3} /></label>
         <button className="btn">{tr('Send the answer')}</button>
       </ActionForm>

@@ -4,7 +4,7 @@ import ActionForm from '@/components/ActionForm';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { SERVICES, serviceById, usd } from '@/lib/catalog';
-import { read } from '@/lib/read';
+import { counted, read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { todayWords } from '@/lib/time';
@@ -38,7 +38,7 @@ export const generateMetadata = titled('My account');
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const PRO_FIELDS = 'id, slug, display_name, accent, photo_url';
 
-export default async function Account({ searchParams }: { searchParams: Promise<{ booked?: string; joined?: string; find?: string; team?: string; left?: string; swap?: string; own?: string; mate?: string; out?: string }> }) {
+export default async function Account({ searchParams }: { searchParams: Promise<{ booked?: string; joined?: string; find?: string; team?: string; left?: string; swap?: string; mate?: string; out?: string }> }) {
   const lang = await getLang(); const tr = makeT(lang);
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('My account')}</h2><p className="mu">{tr('Demo mode: accounts turn on when the database is connected.')}</p></div></section>;
   const me = await getMe();
@@ -46,33 +46,33 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const sp = await searchParams;
   const sb = await supabaseServer();
   // (a database that does not answer never looks like an empty account or a pro without a trade, a license and photos: read())
-  const [notes, mine, { count: openCount }, { count: doneCount }, { count: clientJobs }, proRow, { data: repRow }] = await Promise.all([
+  const [notes, mine, openCount, doneCount, clientJobs, proRow, repRow] = await Promise.all([
     sb.from('notifications').select('*').eq('user_id', me.id).order('created_at', { ascending: false }).limit(8).then(read),
     // The profile is a short hub: the orders themselves are on Orders. Here only a company's request to change the
     // technician of an open job, which waits for the client's answer.
     sb.from('bookings').select(`id, status, starts_at, pro_id, company_id, swap_proposed_pro, proposed:pros!bookings_swap_proposed_pro_fkey(${PRO_FIELDS}), company:companies(slug, name)`).eq('client_id', me.id).not('swap_proposed_pro', 'is', null).not('status', 'in', '(done,cancelled,on_the_way,in_progress)').order('created_at', { ascending: false }).limit(10).then(read),
     // The pro's jobs are on Today (now), in Requests (all) and on each job's page: here only how many, for a new pro's start.
-    me.pro ? sb.from('bookings').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).not('status', 'in', '(cancelled,done)') : Promise.resolve({ count: 0 }),
-    me.pro ? sb.from('bookings').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).eq('status', 'done') : Promise.resolve({ count: 0 }),
-    sb.from('bookings').select('id', { count: 'exact', head: true }).eq('client_id', me.id),
+    me.pro ? sb.from('bookings').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).not('status', 'in', '(cancelled,done)').then(counted) : 0,
+    me.pro ? sb.from('bookings').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).eq('status', 'done').then(counted) : 0,
+    sb.from('bookings').select('id', { count: 'exact', head: true }).eq('client_id', me.id).then(counted),
     me.pro ? sb.from('pros').select('ext_links, accepting, paused_until, public_phone, call_from, online_until, online_area, online_radius_mi, online_live, service_radius_mi, area, status, license_status, urgent_ok, urgent_fee, trade, display_name, photo_url, bio, service_polygon, base_lat, license_no, license_auto, company_id, id_verified, id_checked_at, license_checked_at, response_minutes, pro_services(count)').eq('id', me.id).maybeSingle().then(read) as Promise<any> : null as any,
     // the pro's rating as clients see it (weighted overall stars of published reviews)
-    me.pro ? sb.from('pro_stats').select('rating, reviews, counted').eq('pro_id', me.id).maybeSingle() : Promise.resolve({ data: null as any }),
+    me.pro ? sb.from('pro_stats').select('rating, reviews, counted').eq('pro_id', me.id).maybeSingle().then((r) => read<any>(r)) : null,
   ]);
   // Busy times from the pro's own calendar are read again behind this page (every 30 minutes at most).
   if (me.pro) await syncBusyLater(me.id);
   // A pro with no jobs yet sees the first steps right under Today, instead of empty lists.
   const newPro = Boolean(me.pro) && !openCount && !doneCount;
   // Photos: my portfolio (if pro); a client's job photos are on each order's page.
-  const [portfolio, { data: olderRows }, act, { count: toPay }, { count: taken }] = await Promise.all([
+  const [portfolio, { data: olderRows }, act, toPay, taken] = await Promise.all([
     me.pro ? sb.from('pro_photos').select('id, url, caption, title, price, city, done_month, duration, warranty, permit, materials, service_id, created_at').eq('pro_id', me.id).eq('kind', 'portfolio').order('created_at', { ascending: false }).then(read) : [] as any[],
     // my photos saved before the small and screen-size copies existed
     me.pro ? sb.from('pro_photos').select('id, url').eq('pro_id', me.id).not('url', 'like', '%-hdm-%').limit(300) : Promise.resolve({ data: [] as any[] }),
     // the hub's numbers: my orders that wait for me (a time to pick, a quote to answer, a job to confirm) and my bills to pay
     clientActCount(me.id),
-    sb.from('invoices').select('id', { count: 'exact', head: true }).eq('client_id', me.id).eq('status', 'sent').is('client_paid_at', null),
+    sb.from('invoices').select('id', { count: 'exact', head: true }).eq('client_id', me.id).eq('status', 'sent').is('client_paid_at', null).gt('total', 0).then(counted), // a bill of $0 asks for nothing
     // posts, comments… of mine that the owner of the site removed (the reason and a second look: /account/removed)
-    sb.from('removed_things').select('id', { count: 'exact', head: true }).eq('author_id', me.id),
+    sb.from('removed_things').select('id', { count: 'exact', head: true }).eq('author_id', me.id).then(counted),
   ]);
   // the exact number of unread notifications (the box shows the newest 8; all of them are on /account/notifications)
   const unread = (await unreadCounts(me.id)).any;
@@ -80,7 +80,8 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   // My older work photos (saved before the small and screen-size copies existed): the page makes the copies once.
   const oldPhotos = (olderRows ?? []).filter((p: any) => ownPhotoUrl(p.url, me.id) && !dimsOf(p.url) && /\/[a-z]+(?:-hd)?-\d{12,14}-[a-z0-9]+\.jpg$/.test(p.url)).map((p: any) => ({ id: p.id as string, url: p.url as string }));
 
-  const prof = (await sb.from('profiles').select('email_notify, phone').eq('id', me.id).maybeSingle()).data as { email_notify: boolean | null; phone: string | null } | null;
+  // (never an empty phone box that would be saved over the real number)
+  const prof = read<{ email_notify: boolean | null; phone: string | null } | null>(await sb.from('profiles').select('email_notify, phone').eq('id', me.id).maybeSingle());
   const emailOn = prof?.email_notify ?? true;
   // One account, two sides (audit p9): which one the bottom bar and menu lead with. A pro finds it at the end of Today.
   const work = workKind(me), hiring = (await navKind(me)) === 'client';
@@ -157,7 +158,6 @@ export default async function Account({ searchParams }: { searchParams: Promise<
       {sp.joined === 'pro' && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>{tr(proRow?.license_no ? 'Profile created. Clients can already find you: your page is marked “New · not checked yet” until we check your ID and license.' : 'Profile created. Clients can already find you: your page is marked “New · not checked yet” until we check your ID.')}</div>}
       {sp.mate && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>🤝 {tr('When your profile is checked, you and the colleague who invited you are friends.')}</div>}
       {sp.joined === 'pro' && sp.team && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr('Your profile is saved, but you did not join the team: the invite link stopped working ({why}). Ask the office for a new link and open it while signed in.', { why: tr(({ used: 'someone else already used it', expired: 'it expired', missing: 'it does not exist', member: 'you are already on this team', other_office: 'you are in another company office', unchecked: 'the company’s license is still being checked' } as Record<string, string>)[sp.team] ?? 'it could not be used') })}</div>}
-      {sp.own === 'failed' && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr('Your profile is saved, but your own services were not. Open Edit profile and add them again.')}</div>}
       {sp.joined === 'team' && (() => { const team = me.companies.find((c) => c.role === 'technician'); return team && <div className="note" style={{ marginBottom: 14 }}>✅ {tr(team.status !== 'verified' ? 'You joined {company} as a technician. Its office can now see your schedule. Jobs come through the office and you work under the company’s license once NovaFides has checked the company.'
         : me.pro?.status === 'verified' ? 'You joined {company} as a technician. Its office can now see your schedule and assign you jobs; you work under the company’s license.' : 'You joined {company} as a technician. Its office can now see your schedule, and you work under the company’s license.', { company: team.name })}{me.pro?.status !== 'verified' ? ` ${tr('The office can give you visits after NovaFides has checked your ID.')} ${tr('Clients already see your page, marked “New · not checked yet” until we check your ID.')}` : ''}</div>; })()}
       {sp.left === 'office' && <div className="okmsg" role="status" style={{ marginBottom: 14 }}>{tr('You left the company office. Your account stays; the office is closed to you.')}</div>}

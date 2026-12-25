@@ -17,6 +17,7 @@ import { callName } from '@/lib/display-name';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-base';
 import { askOne, myNeighborhood, recsOn } from '@/lib/neighbors';
+import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { nameForms, nameInText, shownName } from '@/lib/shown-name';
 import { knownPros } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
@@ -31,9 +32,9 @@ export default async function Ask({ params }: { params: Promise<{ id: string }> 
   const [tr, lang, me] = await Promise.all([getT(), getLang(), getMe()]);
   if (!me) redirect(`/login?next=${encodeURIComponent(`/neighbors/${id}`)}`);
   const admin = me.role === 'admin', page = `/neighbors/${id}`;
-  const k = await askOne(id);
-  await (await supabaseServer()).rpc('mark_notes_read', { p_link: page }); // the notes that lead here are read, now that the question has come, also when it is gone
+  const sb = await supabaseServer(), notes = await notesTo(sb, me.id, page); const k = await askOne(id);
   const top = <div className="eyebrow"><Link className="tap" href="/neighbors">← {tr('Neighbors')}</Link></div>;
+  if (!k) await notesSeen(sb, page, notes); // the notes that lead here are read, also when it is gone
   // Not told apart: removed, asked in another city, or the asker is not my neighbor any more.
   if (!k) return (
     <section className="sec pad soc"><div className="in" style={{ maxWidth: 760 }}>{top}
@@ -42,6 +43,7 @@ export default async function Ask({ params }: { params: Promise<{ id: string }> 
       <p><Link className="btn" href="/neighbors">{tr('Neighbors')}</Link></p>
     </div></section>);
   const [list, hood] = await Promise.all([recsOn(k.id), myNeighborhood(me.id, Boolean(me.pro || me.companies.length))]);
+  await notesSeen(sb, page, notes); // read, now that the question and its answers have come
   const all = list.flatMap((x) => x.recs), mine = all.filter((r) => r.mine).length;
   const may = hood.on && !k.mine && !k.found, left = 3 - mine;
   const known = may && left > 0 ? (await knownPros(me.id)).filter((p) => !list.some((x) => x.pro.id === p.id && x.recs.some((r) => r.mine))).sort((a, b) => Number(b.trade === k.trade) - Number(a.trade === k.trade)) : [];

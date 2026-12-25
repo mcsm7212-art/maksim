@@ -11,7 +11,7 @@ import Ago from './Ago';
  *  the pro did not confirm: then it is not called their work. */
 export default function ProjectCard({ p, tr, lang, meId, admin, children }: { p: Project; tr: (s: string, v?: Record<string, string | number>) => string; lang: string; /** who looks at it: "Report" stands on other people's projects */ meId?: string | null; admin?: boolean; children?: React.ReactNode }) {
   return (
-    <article className="card post proj" style={{ ['--acc' as string]: p.pro.accent }}>
+    <article id={`p-${p.id}`} className="card post proj" style={{ ['--acc' as string]: p.pro.accent }}>
       <div className="mu xs proj-head">
         <span className="badge cu" title={tr('Shared by the client from their home. The pro confirms it was their job.')}>📸 {tr('Client project')}</span>
         <Link href={`/client/${p.clientId}`}><b>{shownName(p.author, tr)}</b></Link> · <Ago at={p.createdAt} lang={lang} />{p.clientId !== meId && <> · <ReportLink what="project" id={p.id} tr={tr} admin={admin} /></>}

@@ -5,7 +5,7 @@ import BlockPerson, { blockSay } from '@/components/BlockPerson';
 import ModerateThing, { type ThingReport } from '@/components/ModerateThing';
 import PhotoGrid from '@/components/PhotoGrid';
 import { PersonTools } from '@/app/admin/Checks';
-import { people } from '@/app/admin/data';
+import { DECIDED, people } from '@/app/admin/data';
 import { getMe } from '@/lib/auth';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { CONTACT_EMAIL } from '@/lib/legal-short';
@@ -55,7 +55,8 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
       {/* (after a block the record is not shown to me any more: the list of blocked people opens, with the way back) */}
       {t?.authorId && !sp.blocked && t.authorId !== me.id && <div style={{ marginTop: 12 }}><BlockPerson id={t.authorId} name={t.author} blocked={false} back="/account/contact#blocked" go pros={Boolean(me.pro && t.slug)} tr={tr} className="btn ghost sm" /></div>}
     </Page>);
-  if (sp.done) return (
+  // (`before`: the reports were decided in another window, and this press changed nothing: the page as it is now, with that line)
+  if (sp.done && sp.done !== 'before') return (
     <Page h={tr(sp.done === 'kept' ? 'It stays on the site' : 'It is removed')}>
       <div className="card formcard" role="status">
         <p style={{ margin: 0 }}>{tr(sp.done === 'kept' ? 'The reports are closed, and the people who sent them got a note.' : 'Nobody sees it now. The writer got a note with your reason and may ask once to look again.')}</p>
@@ -78,7 +79,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   if (admin) {
     const [open, who] = await Promise.all([sb.from('user_reports').select('id, kind, body, created_at, reporter:profiles!user_reports_reporter_id_fkey(full_name)').eq('what', what).eq('thing_id', id).eq('status', 'open').order('created_at'), people([t.authorId])]);
     const reports: ThingReport[] = ((read(open) ?? []) as any[]).map((r) => ({ id: r.id, kind: r.kind, words: r.body ?? '', name: r.reporter?.full_name ?? '—', at: r.created_at }));
-    return <Page h={tr(say.remove)}><Record /><ModerateThing what={what} id={id} reports={reports} back={`/report/${what}/${id}`} tr={tr} lang={lang} />
+    return <Page h={tr(say.remove)}>{sp.done && <p className="note" role="status">{tr(DECIDED)}</p>}<Record /><ModerateThing what={what} id={id} reports={reports} back={`/report/${what}/${id}`} tr={tr} lang={lang} />
       <PersonTools p={who.get(t.authorId)} at="reports" tr={tr} /></Page>;
   }
   const first = t.author;

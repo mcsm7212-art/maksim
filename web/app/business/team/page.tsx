@@ -10,6 +10,7 @@ import { getMe } from '@/lib/auth';
 import { TRADE_KEYS, TRADES, type Trade } from '@/lib/catalog';
 import { TEAM_WAITS } from '@/lib/invites';
 import { dayNo, pauseOf, pauseWords, standsFrom } from '@/lib/office';
+import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { atPacific, dateLabel, pacificParts } from '@/lib/time';
@@ -44,16 +45,17 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ e
   const owner = co.role === 'owner';
   const now = Date.now(); const np = pacificParts(new Date());
   const dayA = atPacific(np.y, np.m, np.d, 0), dayB = atPacific(np.y, np.m, np.d + 1, 0);
-  const [{ data: team }, { data: invites }, { data: staff }, { data: waiting }, { data: dayRows }, { data: priv }] = await Promise.all([
-    sb.from('pros').select('id, display_name, slug, status, accepting, paused_until, online_until, online_area').eq('company_id', co.id).order('display_name'),
+  // (read strictly, lib/read.ts: a team never looks empty because the database did not answer)
+  const [team, invites, staff, waiting, dayRows, priv] = await Promise.all([
+    sb.from('pros').select('id, display_name, slug, status, accepting, paused_until, online_until, online_area').eq('company_id', co.id).order('display_name').then(read),
     // unused links, the expired ones of the last 30 days too (marked, with a new link a tap away)
     sb.from('company_invites').select('code, role, email, expires_at, prefill, created_at, opened_at, created_by').eq('company_id', co.id).is('used_by', null)
-      .gt('expires_at', new Date(now - 30 * 864e5).toISOString()).order('created_at', { ascending: false }),
-    sb.rpc('company_staff_list', { cid: co.id }),
-    owner ? sb.rpc('company_waiting_managers', { cid: co.id }) : Promise.resolve({ data: [] }),
+      .gt('expires_at', new Date(now - 30 * 864e5).toISOString()).order('created_at', { ascending: false }).then(read),
+    sb.rpc('company_staff_list', { cid: co.id }).then(read),
+    owner ? sb.rpc('company_waiting_managers', { cid: co.id }).then(read) : [],
     // each technician's visits today (on the way, working), also a job of several days that lasts today
-    sb.from('bookings').select('id, status, pro_id, starts_at, hours, done_at').eq('company_id', co.id).or(standsFrom(dayA)).lt('starts_at', dayB.toISOString()).neq('status', 'cancelled'),
-    sb.from('company_private').select('office_phone').eq('company_id', co.id).maybeSingle(),
+    sb.from('bookings').select('id, status, pro_id, starts_at, hours, done_at').eq('company_id', co.id).or(standsFrom(dayA)).lt('starts_at', dayB.toISOString()).neq('status', 'cancelled').then(read),
+    sb.from('company_private').select('office_phone').eq('company_id', co.id).maybeSingle().then(read),
   ]);
   const day = ((dayRows ?? []) as any[]).filter((b) => dayNo(b, np.y, np.m, np.d) > 0);
   const roleOf = new Map<string, string>(((staff ?? []) as any[]).map((m) => [m.profile_id, m.role]));
