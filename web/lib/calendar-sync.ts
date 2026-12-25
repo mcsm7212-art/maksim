@@ -1,5 +1,8 @@
 import 'server-only';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { after } from 'next/server';
 import { busyBlocks, busyRanges } from './ics';
+import { SUPABASE_ANON_KEY, SUPABASE_URL } from './supabase/config';
 import { supabaseServer } from './supabase/server';
 
 // Calendar hosts we accept for importing busy times (the secret iCal addresses of Google, Apple and Outlook calendars).
@@ -51,8 +54,8 @@ function readError(m: string): string {
 /** Re-imports busy ranges for the next 30 days from the pro's own calendar. Returns the number of busy blocks, or -1.
  *  The old blocks are replaced in one step by the database only after a good read: when the calendar cannot be read
  *  or the save fails, they stay as they were and the error is kept to show (busy_synced_at = the last good read). */
-export async function syncBusy(proId: string, url: string): Promise<number> {
-  const sb = await supabaseServer();
+export async function syncBusy(proId: string, url: string, as?: SupabaseClient): Promise<number> {
+  const sb = as ?? await supabaseServer();
   const fail = async (msg: string) => {
     await sb.from('pro_private').update({ busy_tried_at: new Date().toISOString(), busy_sync_error: msg.slice(0, 200) }).eq('pro_id', proId);
     return -1;
@@ -74,4 +77,25 @@ export async function syncBusy(proId: string, url: string): Promise<number> {
   const { data, error } = await sb.rpc('replace_pro_busy', { blocks: ranges.map((r) => ({ s: r.start.toISOString(), e: r.end.toISOString() })) });
   if (error) return fail('Could not save the busy times. Try again in a minute.');
   return Number(data ?? ranges.length);
+}
+
+/** Busy times are read again when the last try is older than this (a failed try waits too, so a broken link is not fetched
+ *  on every page). */
+const FRESH_MS = 30 * 6e4;
+export const busyIsOld = (p: { busy_ics_url?: string | null; busy_tried_at?: string | null; busy_synced_at?: string | null } | null | undefined): boolean => {
+  const tried = p?.busy_tried_at ?? p?.busy_synced_at;
+  return Boolean(p?.busy_ics_url) && (!tried || Date.now() - new Date(tried).getTime() > FRESH_MS);
+};
+/** The same read behind a page the pro opens every day (Today), after the page has gone out, so it waits for nothing. A pro
+ *  who never opened the Calendar page kept offering hours that were busy long ago. Cookies cannot be read after the page is
+ *  done, so the read goes with the pro's own sign-in token, taken before. */
+export async function syncBusyLater(proId: string): Promise<void> {
+  const sb = await supabaseServer();
+  const { data } = await sb.from('pro_private').select('busy_ics_url, busy_tried_at, busy_synced_at').eq('pro_id', proId).maybeSingle();
+  if (!data?.busy_ics_url || !busyIsOld(data)) return;
+  const token = (await sb.auth.getSession()).data.session?.access_token; if (!token) return;
+  const url = data.busy_ics_url as string;
+  after(async () => {
+    try { await syncBusy(proId, url, createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { Authorization: `Bearer ${token}` } } })); } catch { /* the next page tries again */ }
+  });
 }

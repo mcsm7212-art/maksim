@@ -30,7 +30,7 @@ const ERRORS: Record<string, string> = {
 export default async function Invite({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ error?: string }> }) {
   const tr = await getT();
   const { code } = await params; const { error } = await searchParams;
-  if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('Team invite')}</h2><p className="mu">{tr('Demo mode.')}</p></div></section>;
+  if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Team invite')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe();
   // Before signing in, the person sees whose invite it is and whether it still works (not a bare sign-in form).
   if (!me) {
@@ -69,7 +69,7 @@ export default async function Invite({ params, searchParams }: { params: Promise
   const box = (title: string, body: React.ReactNode) => (
     <section className="sec pad"><div className="in" style={{ maxWidth: 560 }}>
       <div className="eyebrow">{tr('Team invite')}</div>
-      <h2>{title}</h2>
+      <h1 className="pt">{title}</h1>
       {body}
       {error && <p className="err" role="alert">{tr(ERRORS[error] ?? 'Could not join. Ask the office for a new link.', { company })}</p>}
     </div></section>

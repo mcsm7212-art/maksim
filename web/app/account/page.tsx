@@ -21,6 +21,8 @@ import StartHere from '@/components/StartHere';
 import { unread as unreadCounts } from '@/lib/unread';
 import { CITIES } from '@/lib/areas';
 import { requestClosing, swapNote } from '@/lib/orders';
+import { clientActs } from '@/lib/order-count';
+import { syncBusyLater } from '@/lib/calendar-sync';
 import { getLang, titled } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
 import { FORMS, nForm } from '@/lib/i18n-base';
@@ -53,6 +55,8 @@ export default async function Account({ searchParams }: { searchParams: Promise<
     // the pro's rating as clients see it (weighted overall stars of published reviews)
     me.pro ? sb.from('pro_stats').select('rating, reviews, counted').eq('pro_id', me.id).maybeSingle() : Promise.resolve({ data: null as any }),
   ]);
+  // Busy times from the pro's own calendar are read again behind this page (every 30 minutes at most).
+  if (me.pro) await syncBusyLater(me.id);
   // A pro with no jobs yet sees the first steps right under Today, instead of empty lists.
   const newPro = Boolean(me.pro) && !openCount && !doneCount;
   // Photos: my portfolio (if pro); a client's job photos are on each order's page.
@@ -61,7 +65,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
     // my photos saved before the small and screen-size copies existed
     me.pro ? sb.from('pro_photos').select('id, url').eq('pro_id', me.id).not('url', 'like', '%-hdm-%').limit(300) : Promise.resolve({ data: [] as any[] }),
     // the hub's numbers: my orders that wait for me (a time to pick, a job to confirm) and my bills to pay
-    sb.from('bookings').select('id', { count: 'exact', head: true }).eq('client_id', me.id).or('status.eq.needs_time,and(status.eq.done,client_confirmed_at.is.null)'),
+    sb.from('bookings').select('id', { count: 'exact', head: true }).eq('client_id', me.id).or(clientActs()),
     sb.from('invoices').select('id', { count: 'exact', head: true }).eq('client_id', me.id).eq('status', 'sent').is('client_paid_at', null),
     // posts, comments… of mine that the owner of the site removed (the reason and a second look: /account/removed)
     sb.from('removed_things').select('id', { count: 'exact', head: true }).eq('author_id', me.id),

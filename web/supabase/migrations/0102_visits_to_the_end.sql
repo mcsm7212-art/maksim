@@ -835,10 +835,6 @@ begin
   update public.bookings set photos = '{}' where client_id = uid and photos <> '{}';
   -- the phone given with a visit (the last line of its request, 0102)
   update public.bookings set notes = public.without_phone(notes) where client_id = uid and public.phone_line(notes) is not null;
-  -- the phone given with a visit (the last line of its request, 0102)
-  update public.bookings set notes = public.without_phone(notes) where client_id = uid and public.phone_line(notes) is not null;
-  -- the phone given with a visit (the last line of its request, 0102)
-  update public.bookings set notes = public.without_phone(notes) where client_id = uid and public.phone_line(notes) is not null;
   update public.questions set photos = '{}' where user_id = uid and photos <> '{}';
 
   -- words this person wrote for others stay, under "Former client" (honest reviews are never removed)

@@ -2,10 +2,11 @@ import Link from 'next/link';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
-import { syncBusy } from '@/lib/calendar-sync';
+import { busyIsOld, syncBusy } from '@/lib/calendar-sync';
 import { serviceById } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { inviteEnd, myInvites } from '@/lib/job-invites';
+import { requestClosing } from '@/lib/orders';
 import { FORMS, nForm, svcName } from '@/lib/i18n-core';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -23,10 +24,8 @@ export default async function CalendarPage() {
   if (!me.pro) redirect('/account');
   const sb = await supabaseServer();
   let { data: priv } = await sb.from('pro_private').select('*').eq('pro_id', me.id).maybeSingle();
-  // Re-read busy times when the last try is older than 30 minutes (a failed try waits too, so a broken link is not
-  // fetched on every visit).
-  const tried = priv?.busy_tried_at ?? priv?.busy_synced_at;
-  if (priv?.busy_ics_url && (!tried || Date.now() - new Date(tried).getTime() > 30 * 6e4)) {
+  // Re-read busy times when the last try is older than 30 minutes (Today does it too, behind the page).
+  if (priv?.busy_ics_url && busyIsOld(priv)) {
     await syncBusy(me.id, priv.busy_ics_url);
     // a different query on purpose: the same request twice in one page render returns the first (memoized) answer
     priv = (await sb.from('pro_private').select('pro_id, calendar_token, busy_ics_url, busy_synced_at, busy_tried_at, busy_sync_error').eq('pro_id', me.id).maybeSingle()).data;
@@ -34,11 +33,14 @@ export default async function CalendarPage() {
   // The pro's week: visits from the start of today to the end of the 7th day (Bay Area days), and busy times from
   // their own calendar in the same days.
   const n = pacificParts(new Date());
-  const from = atPacific(n.y, n.m, n.d, 0).toISOString(); const until = atPacific(n.y, n.m, n.d + 8, 0).toISOString();
+  const from = atPacific(n.y, n.m, n.d, 0).toISOString(); const until = atPacific(n.y, n.m, n.d + 7, 0).toISOString();
   // (a job agreed with a colleague takes its hours too, 0097; it has its own row below, so it is not "busy in your calendar")
-  const [{ data: jobs }, { data: busy }, { count }, invites] = await Promise.all([
-    sb.from('bookings').select('id, service_id, status, starts_at, address, quote:quotes!bookings_quote_fk(title), client:profiles!bookings_client_id_fkey(full_name)')
+  const JOB = 'id, service_id, status, starts_at, address, client_name, quote:quotes!bookings_quote_fk(title), photo:pro_photos!bookings_ref_photo_id_fkey(title)';
+  const [{ data: jobs }, { data: past }, { data: busy }, { count }, invites] = await Promise.all([
+    sb.from('bookings').select(JOB)
       .eq('pro_id', me.id).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).gte('starts_at', from).lt('starts_at', until).order('starts_at').limit(100),
+    // visits of past days nobody closed: they stay here until the pro says how each one went (0102)
+    sb.from('bookings').select(JOB).eq('pro_id', me.id).in('status', ['confirmed', 'on_the_way']).lt('starts_at', from).order('starts_at').limit(50),
     sb.from('pro_busy').select('starts_at, ends_at').eq('pro_id', me.id).eq('from_invite', false).lt('starts_at', until).gt('ends_at', from).order('starts_at').limit(1000),
     sb.from('pro_busy').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).eq('from_invite', false).gt('ends_at', new Date().toISOString()),
     myInvites().then((x) => x.open.filter((v) => new Date(v.startsAt) < new Date(until))),
@@ -48,11 +50,12 @@ export default async function CalendarPage() {
   const clock = (iso: string) => slotLabel(iso, tr)[1];
   const STATE: Record<string, [string, string]> = { requested: ['Needs your OK', 'p'], confirmed: ['Confirmed', 'ok'], on_the_way: ['On the way', 'ok'], in_progress: ['In progress', 'ok'] };
   const days = new Map<number, Item[]>();
-  const add = (d: number, it: Item) => { if (d < 0 || d > 7) return; if (!days.has(d)) days.set(d, []); days.get(d)!.push(it); };
+  const add = (d: number, it: Item) => { if (d < 0 || d > 6) return; if (!days.has(d)) days.set(d, []); days.get(d)!.push(it); };
+  const firstOf = (j: any) => String(j.client_name ?? '').trim().split(/\s+/)[0];
+  const nameOf = (j: any) => j.quote?.title || j.photo?.title || svcName(serviceById(j.service_id ?? ''), lang) || tr('Estimate visit');
   for (const j of (jobs ?? []) as any[]) {
-    const first = String(j.client?.full_name ?? '').trim().split(/\s+/)[0];
-    const name = j.quote?.title || svcName(serviceById(j.service_id ?? ''), lang) || tr('Estimate visit');
-    const [state, tone] = STATE[j.status] ?? ['', 'n'];
+    const first = firstOf(j); const name = nameOf(j);
+    const [state, tone] = requestClosing(j) ? ['Not confirmed in time', 'n'] : STATE[j.status] ?? ['', 'n'];
     add(dayOf(j.starts_at), { key: j.id, at: j.starts_at, node: <Link className={`cal-row s-${j.status}`} href={`/orders/${j.id}`}>
       <span className="cal-t num">{clock(j.starts_at)}</span>
       <span className="cal-w"><b>{name}</b>{first && ` · ${first}`}{j.address && <span className="mu xs"> · {String(j.address).split(',').slice(-2, -1)[0]?.trim() || j.address}</span>}</span>
@@ -74,9 +77,9 @@ export default async function CalendarPage() {
       <span className="cal-w mu">{tr('Busy in your own calendar')} · {tr('until {time}', { time: dayOf(b.ends_at) === d0 ? clock(b.ends_at) : `${slotLabel(b.ends_at, tr)[0]} ${clock(b.ends_at)}` })}</span></div> });
   }
   const agreed = invites.filter((v) => v.status === 'yes' && !(v.mine && v.bookingId)).length;
-  const visits = (jobs ?? []).length; const waiting = (jobs ?? []).filter((j: any) => j.status === 'requested').length;
+  const visits = (jobs ?? []).length; const waiting = (jobs ?? []).filter((j: any) => j.status === 'requested' && !requestClosing(j)).length;
   const dayName = (d: number) => d === 0 ? tr('Today') : d === 1 ? tr('Tomorrow') : slotLabel(atPacific(n.y, n.m, n.d + d, 12).toISOString(), tr)[0];
-  const shown = [0, 1, ...[2, 3, 4, 5, 6, 7].filter((d) => days.has(d))];
+  const shown = [0, 1, ...[2, 3, 4, 5, 6].filter((d) => days.has(d))];
   // how fresh the busy times from the pro's own calendar are
   const good = priv?.busy_synced_at as string | null | undefined;
   const h = await headers();
@@ -89,6 +92,13 @@ export default async function CalendarPage() {
       <p className="mu sm" style={{ marginTop: 0 }}>{visits || agreed
         ? [`${tr('Next 7 days')}: ${nForm(visits, lang, FORMS.visits)}`, waiting ? tr('waiting for your OK: {n}', { n: waiting }) : '', agreed ? tr('jobs with colleagues: {n}', { n: agreed }) : ''].filter(Boolean).join(' · ')
         : tr('Nothing booked in the next 7 days.')}</p>
+      {(past ?? []).length > 0 && <section className="card cal-day cal-past" aria-labelledby="cal-past-h">
+        <h2 id="cal-past-h" className="cal-dh">{tr('The day has passed: say how it went')} <span className="mu sm">({(past ?? []).length})</span></h2>
+        {((past ?? []) as any[]).map((j) => <Link key={j.id} className="cal-row s-requested" href={`/orders/${j.id}#how`}>
+          <span className="cal-t num">{slotLabel(j.starts_at, tr)[0]}</span>
+          <span className="cal-w"><b>{nameOf(j)}</b>{firstOf(j) && ` · ${firstOf(j)}`}<span className="mu xs"> · {clock(j.starts_at)}</span></span>
+          <span className="badge p">{tr('Say how it went')}</span></Link>)}
+      </section>}
       <div className="cal-week">
         {shown.map((d) => { const items = (days.get(d) ?? []).sort((a, b) => a.at.localeCompare(b.at)); return (
           <section key={d} className="card cal-day" aria-labelledby={`cal-d${d}`}>
@@ -104,7 +114,7 @@ export default async function CalendarPage() {
               <span className="sm">{tr(priv.busy_sync_error)}</span>
               <span className="mu sm">{good ? tr('Busy times from the last good read ({t} ago) are kept, so your free times stay as they were.', { t: waitFor(good, tr) }) : tr('No busy times were read yet.')}</span></>
           : <><b>✓ {tr('Busy times from your calendar: {n}', { n: nForm(count ?? 0, lang, FORMS.busyBlocks) })}</b>
-              <span className="mu sm">{good ? tr('Last updated {t} ago. It updates when you open this page (every 30 minutes at most) or press Sync now.', { t: waitFor(good, tr) }) : ''}</span></>}
+              <span className="mu sm">{good ? tr('Last updated {t} ago. It updates when you open Today or this page (every 30 minutes at most) or press Sync now.', { t: waitFor(good, tr) }) : ''}</span></>}
         <form action={syncNow}><button className="btn ghost sm">↻ {tr('Sync now')}</button></form>
       </div>}
 

@@ -32,8 +32,11 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
     if (inv.status !== 'draft') redirect(`/invoice/${inv.id}`);
   }
   const bookingId = inv?.booking_id ?? sp.booking;
-  const { data: b } = await sb.from('bookings').select('id, company_id, service_id, price_estimate, price_usual, quote_id, address, starts_at, client:profiles!bookings_client_id_fkey(full_name)').eq('id', bookingId ?? '').maybeSingle();
+  const { data: b } = await sb.from('bookings').select('id, client_id, pro_id, company_id, service_id, price_estimate, price_usual, quote_id, address, starts_at, client_name, client:profiles!bookings_client_id_fkey(full_name)').eq('id', bookingId ?? '').maybeSingle();
   if (!b) notFound();
+  // The bill is written by the pro on the job or the company's office. The client of the job (and anybody else who may read it)
+  // goes to the order, where the bills stand.
+  if (b.pro_id !== me.id && !me.companies.some((c) => c.id === b.company_id && c.role !== 'technician')) redirect(`/orders/${b.id}`);
   const [{ data: jobInvs }, { data: acc }, { data: last }] = await Promise.all([
     sb.from('invoices').select('id, number, status, total, subtotal, created_at').eq('booking_id', b.id).neq('status', 'void').order('created_at', { ascending: false }),
     // The job's price as agreed: the newest accepted quote (an accepted change replaces the earlier price and lines).
@@ -47,7 +50,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
   const others = (jobInvs ?? []).filter((x: any) => x.id !== inv?.id);
   const svc = serviceById(b.service_id ?? '');
   const title: string = (acc as any)?.title || svcName(svc, lang) || tr('Service visit');
-  const client = (b as any).client?.full_name || tr('Client');
+  const client = (b as any).client?.full_name || (b as any).client_name || tr('Client');
   const head = (
     <>
       <div className="eyebrow"><Link href={`/orders/${b.id}`}>{tr('Order')}</Link> · {tr('Invoice')}</div>

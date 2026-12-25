@@ -23,7 +23,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const site = new URL(req.url).origin;
   const who = client ? (o.pro?.display_name ?? o.company?.name ?? '') : '';
   const ics = buildFeed('NovaFides', [{
-    uid: `visit-${o.id}`,
+    uid: o.id, // the same as in the pro's subscribed calendar (api/cal): one visit is one event
     start: new Date(o.starts_at),
     end: new Date(new Date(o.starts_at).getTime() + 2 * 36e5),
     summary: `NovaFides: ${svcName(serviceById(o.service_id ?? ''), lang) || tr('Estimate visit')}${who ? ` · ${who}` : ''}`,

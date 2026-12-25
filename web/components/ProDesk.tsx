@@ -88,7 +88,7 @@ export async function DeskStats({ tr }: { tr: T }) {
  */
 export default async function ProDesk({ me, row, tr, after }: { me: { id: string; pro: { slug: string } }; row: any; tr: T; after?: React.ReactNode }) {
   const sb = await supabaseServer();
-  const { data: convs } = await sb.from('conversations').select('id, client_id, between_pros, client:profiles!conversations_client_id_fkey(full_name)')
+  const { data: convs } = await sb.from('conversations').select('id, client_id, between_pros, client_name, client:profiles!conversations_client_id_fkey(full_name)')
     .eq('pro_id', me.id).is('peer_id', null).order('last_message_at', { ascending: false, nullsFirst: false }).limit(30);
   // Unread chats: notifications about a chat that were not opened yet.
   const { data: un } = await sb.from('notifications').select('link').eq('user_id', me.id).is('read_at', null).like('link', '/messages/%').limit(200);
@@ -104,7 +104,7 @@ export default async function ProDesk({ me, row, tr, after }: { me: { id: string
   const calls = cb ?? [];
   const newCalls = calls.some((m: any) => unread.has(m.conversation_id));
   const field = (body: string, k: string) => body.split('\n').find((l) => l.startsWith(k + ':'))?.slice(k.length + 1).trim() ?? '';
-  const nameOf = (c: any) => c?.client?.full_name || tr('Client');
+  const nameOf = (c: any) => c?.client?.full_name || c?.client_name || tr('Client');
   const lic: string = row?.license_status ?? 'none';
   return (
     <div className="desk">

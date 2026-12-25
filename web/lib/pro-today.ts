@@ -4,7 +4,9 @@ import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
 import { atPacific, pacificParts, pacificToday } from './time';
 import { overdueDays } from './invoices';
+import { lastAsked } from './asked-at';
 import { priceKind, quoteWaits } from './order-price';
+import { requestClosing, visitUnclosed } from './orders';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Waiting = { conversation_id: string; client_id: string; client_name: string | null; since: string; quiet: boolean };
@@ -44,20 +46,20 @@ export async function proToday(uid: string) {
   const since7 = new Date(Date.now() - 7 * 864e5).toISOString();
   const [{ data: open }, waiting, { data: quotes }, { data: invs }, { data: revs }, { data: done }, { data: totals }, { data: mine }, { data: kept, error: keptErr }] = await Promise.all([
     // Every open job of the pro: requests, visits, the job under way (whatever day it started).
-    sb.from('bookings').select('id, service_id, status, starts_at, created_at, address, price_estimate, price_usual, quote_id, eta_at, quote:quotes!bookings_quote_fk(title), quotes!quotes_booking_id_fkey(status, valid_until), client:profiles!bookings_client_id_fkey(full_name)')
+    sb.from('bookings').select('id, service_id, status, starts_at, created_at, address, price_estimate, price_usual, quote_id, eta_at, client_name, quote:quotes!bookings_quote_fk(title), photo:pro_photos!bookings_ref_photo_id_fkey(title), quotes!quotes_booking_id_fkey(status, valid_until)')
       .eq('pro_id', uid).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).order('starts_at', { ascending: true, nullsFirst: false }).limit(200),
     waitingChats(),
     // Quotes the client has not answered yet (a quote past its "valid until" day can no longer be accepted).
     sb.from('quotes').select('id, conversation_id, title, total, created_at, valid_until').eq('pro_id', uid).eq('status', 'sent').order('created_at').limit(50),
     // The pro's own unpaid invoices (a company's are the office's to follow).
-    sb.from('invoices').select('id, number, total, status, booking_id, issued_at, due_days, client_paid_at, reminders, reminded_at, auto_remind, client:profiles!invoices_client_id_fkey(full_name)')
+    sb.from('invoices').select('id, number, total, status, booking_id, issued_at, due_days, client_paid_at, reminders, reminded_at, auto_remind, client_name, client:profiles!invoices_client_id_fkey(full_name)')
       .eq('pro_id', uid).is('company_id', null).eq('status', 'sent').order('issued_at').limit(1000),
     // Reviews with no reply yet (the reviews the pro can see are the ones they can answer): filtered in the query, so
     // many answered reviews never push a new one out of the list.
     sb.from('reviews').select('id, overall, author_name, created_at, hidden, review_replies(review_id)').eq('pro_id', uid).eq('hidden', false).is('review_replies', null).order('created_at').limit(50),
     // Jobs finished in the last 7 days with no invoice yet (the pro's own jobs: a company's office bills its jobs). Older
     // ones drop off: a job is often paid on the spot, and a list that never empties stops being read.
-    sb.from('bookings').select('id, service_id, done_at, quote:quotes!bookings_quote_fk(title), invoices(id, status)').eq('pro_id', uid).eq('status', 'done').is('company_id', null).gte('done_at', since7).order('done_at').limit(50),
+    sb.from('bookings').select('id, service_id, done_at, quote:quotes!bookings_quote_fk(title), photo:pro_photos!bookings_ref_photo_id_fkey(title), invoices(id, status)').eq('pro_id', uid).eq('status', 'done').is('company_id', null).gte('done_at', since7).order('done_at').limit(50),
     // What is owed and what the pro marked paid in the last 7 days, summed in the database (a list stops at 1,000 rows,
     // a sum must not; Codex Part 7 review 2).
     sb.rpc('my_invoice_totals'),
@@ -66,30 +68,29 @@ export async function proToday(uid: string) {
     // Today's and tomorrow's confirmed visits and the job under way (any day), with the client's notes: kept on the pro's
     // phone so Today opens with no signal (the "No connection" page lists them; package 7). Not requests: before a visit
     // is confirmed the pro sees only the area of the job.
-    sb.from('bookings').select('id, service_id, status, starts_at, address, notes, quote:quotes!bookings_quote_fk(title), client:profiles!bookings_client_id_fkey(full_name)')
+    sb.from('bookings').select('id, service_id, status, starts_at, address, notes, client_name, quote:quotes!bookings_quote_fk(title), photo:pro_photos!bookings_ref_photo_id_fkey(title), client:profiles!bookings_client_id_fkey(full_name)')
       .eq('pro_id', uid).in('status', ['confirmed', 'on_the_way', 'in_progress'])
       .or(`status.neq.confirmed,and(starts_at.gte.${new Date(dayStart).toISOString()},starts_at.lt.${new Date(day2End).toISOString()})`)
       .order('starts_at', { ascending: true, nullsFirst: false }).limit(40),
   ]);
   const jobs: TodayJob[] = ((open ?? []) as any[]).map((b) => ({ id: b.id, service_id: b.service_id, status: b.status, starts_at: b.starts_at, created_at: b.created_at,
-    address: b.address, title: b.quote?.title ?? null, client: b.client?.full_name ?? null, eta_at: b.eta_at ?? null, unpriced: !priceKind(b) && !quoteWaits(b.quotes, today) }));
+    address: b.address, title: b.quote?.title ?? b.photo?.title ?? null, client: b.client_name ?? null, eta_at: b.eta_at ?? null, unpriced: !priceKind(b) && !quoteWaits(b.quotes, today) }));
   const at = (j: TodayJob) => (j.starts_at ? new Date(j.starts_at).getTime() : Infinity);
-  // The job of the moment: the one under way (started or on the way), else the next confirmed visit today.
-  const going = jobs.filter((j) => j.status === 'in_progress' || j.status === 'on_the_way').sort((a, b) => at(a) - at(b));
+  // Visits of a past day that nobody closed (0102): the pro says how each one went, the oldest first.
+  const unclosed = jobs.filter((j) => visitUnclosed(j)).sort((a, b) => at(a) - at(b));
+  // The job of the moment: the one under way (started or on the way), today's before one from another day; else the next
+  // confirmed visit today.
+  const going = jobs.filter((j) => (j.status === 'in_progress' || j.status === 'on_the_way') && !visitUnclosed(j)).sort((a, b) => Number(at(a) < dayStart) - Number(at(b) < dayStart) || at(a) - at(b));
   const todayVisits = jobs.filter((j) => ['confirmed', 'on_the_way', 'in_progress'].includes(j.status) && at(j) >= dayStart && at(j) < dayEnd).sort((a, b) => at(a) - at(b));
   const current = going[0] ?? todayVisits.find((j) => j.status === 'confirmed') ?? null;
   const later = jobs.filter((j) => j.status === 'confirmed' && at(j) >= dayEnd).sort((a, b) => at(a) - at(b));
-  // A request waits from the last time the pro was asked (a request the client moved waits from the move, as on its
-  // page and in the database's reminders), not from when it was first sent.
-  const reqIds = jobs.filter((j) => j.status === 'requested').map((j) => j.id);
-  const { data: asks } = reqIds.length ? await sb.from('booking_events').select('booking_id, created_at').in('booking_id', reqIds)
-    .in('type', ['created', 'rescheduled', 'time_set']).limit(1000) : { data: [] as any[] };
-  const askedAt = new Map<string, string>();
-  for (const e of (asks ?? []) as { booking_id: string; created_at: string }[]) {
-    const was = askedAt.get(e.booking_id); if (!was || e.created_at > was) askedAt.set(e.booking_id, e.created_at);
-  }
-  const requests = jobs.filter((j) => j.status === 'requested').map((j) => ({ ...j, asked_at: askedAt.get(j.id) ?? j.created_at })).sort((a, b) => at(a) - at(b));
-  const money = ((invs ?? []) as any[]).map((v) => ({ ...v, client: v.client?.full_name ?? null, total: Number(v.total), late: overdueDays(v, today) }));
+  // A request waits from the last time the pro was asked (one the client moved waits from the move), not from when it was
+  // first sent. One that can no longer be confirmed (less than an hour is left) waits for nobody: it closes by itself, and
+  // the Requests tab does not count it either.
+  const toConfirm = jobs.filter((j) => j.status === 'requested' && !requestClosing(j));
+  const askedAt = await lastAsked(sb, toConfirm.map((j) => j.id));
+  const requests = toConfirm.map((j) => ({ ...j, asked_at: askedAt.get(j.id) ?? j.created_at })).sort((a, b) => at(a) - at(b));
+  const money = ((invs ?? []) as any[]).map((v) => ({ ...v, client: v.client?.full_name || v.client_name || null, total: Number(v.total), late: overdueDays(v, today) }));
   const sum = (xs: { total: number | string }[]) => Math.round(xs.reduce((n, v) => n + Number(v.total) * 100, 0)) / 100;
   const tot = totals && typeof totals === 'object' ? (totals as { owed: number | string; owed_n: number; late?: number | string; late_n?: number; paid7: number | string; paid7_n: number }) : null;
   return {
@@ -97,7 +98,11 @@ export async function proToday(uid: string) {
     current,
     // today's other visits (the current one is shown on its own), the next visit after today
     visits: todayVisits.filter((j) => j.id !== current?.id),
-    todayCount: todayVisits.length,
+    /** the job of the moment is one of today's visits: the list below holds the others */
+    currentToday: Boolean(current && at(current) >= dayStart && at(current) < dayEnd),
+    unclosed,
+    // started on another day and still not done, while another job is the one of the moment
+    halfDone: going.filter((j) => j.status === 'in_progress' && at(j) < dayStart && j.id !== current?.id),
     next: later[0] ?? null,
     openCount: jobs.length,
     requests,
@@ -115,8 +120,8 @@ export async function proToday(uid: string) {
     reviews: ((revs ?? []) as any[]).filter((r) => !(Array.isArray(r.review_replies) ? r.review_replies.length : r.review_replies)),
     toInvoice: ((done ?? []) as any[]).filter((b) => !(b.invoices ?? []).some((v: any) => v.status !== 'void')),
     // null when the query failed: then the list already on the phone stays as it is (an empty one would replace it)
-    kept: keptErr || !kept ? null : (kept as any[]).map((b): KeptJob => ({ id: b.id, service_id: b.service_id, status: b.status, starts_at: b.starts_at, address: b.address,
-      notes: b.notes ?? null, title: b.quote?.title ?? null, client: b.client?.full_name ?? null })),
+    kept: keptErr || !kept ? null : (kept as any[]).filter((b) => !visitUnclosed(b)).map((b): KeptJob => ({ id: b.id, service_id: b.service_id, status: b.status, starts_at: b.starts_at, address: b.address,
+      notes: b.notes ?? null, title: b.quote?.title ?? b.photo?.title ?? null, client: b.client?.full_name || b.client_name || null })),
   };
 }
 export type Today = Awaited<ReturnType<typeof proToday>>;

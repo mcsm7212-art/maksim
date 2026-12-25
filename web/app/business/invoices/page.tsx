@@ -29,7 +29,7 @@ export default async function CompanyInvoices() {
   const co = me.companies.find((c) => c.role !== 'technician');
   if (!co) { const tech = me.companies[0]; if (tech) return <TechOnly company={tech.name} />; redirect('/join/company'); }
   const sb = await supabaseServer();
-  const cols = 'id, number, total, status, issued_at, due_days, client_paid_at, paid_at, voided_at, created_at, reminders, reminded_at, auto_remind, sent_as, client:profiles!invoices_client_id_fkey(full_name), pro:pros!invoices_pro_id_fkey(display_name)';
+  const cols = 'id, number, total, status, issued_at, due_days, client_paid_at, paid_at, voided_at, created_at, reminders, reminded_at, auto_remind, sent_as, client_name, client:profiles!invoices_client_id_fkey(full_name), pro:pros!invoices_pro_id_fkey(display_name)';
   // each list with its true count (a list longer than it shows says so), and the paid sum of the last 30 days from its
   // own read: an old invoice paid this week counts too
   const ours = () => sb.from('invoices').select(cols, { count: 'exact' }).eq('company_id', co.id);
@@ -46,7 +46,7 @@ export default async function CompanyInvoices() {
   const hide = await moneyHidden();
   const today = pacificToday();
   const all = [...(sent ?? []), ...(draft ?? []), ...(paidRows ?? []), ...(voidRows ?? [])].map((v: any) => ({ ...v, total: Number(v.total), late: overdueDays(v, today),
-    who: [(v.sent_as && typeof v.sent_as === 'object' ? v.sent_as.bill : null) ?? v.client?.full_name ?? null, v.pro?.display_name ? `${tr('Tech:')} ${v.pro.display_name}` : null].filter(Boolean).join(' · ') || null }));
+    who: [(v.sent_as && typeof v.sent_as === 'object' ? v.sent_as.bill : null) ?? (v.client?.full_name || v.client_name || null), v.pro?.display_name ? `${tr('Tech:')} ${v.pro.display_name}` : null].filter(Boolean).join(' · ') || null }));
   const at = (iso: string | null) => (iso ? new Date(iso).getTime() : 0);
   const unpaid = all.filter((v) => v.status === 'sent').sort((a, b) => b.late - a.late || at(a.issued_at) - at(b.issued_at));
   const drafts = all.filter((v) => v.status === 'draft');

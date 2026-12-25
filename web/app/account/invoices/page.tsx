@@ -30,7 +30,7 @@ export default async function InvoicesPage() {
   // The unpaid invoices oldest first (an old debt never drops off the list), the drafts and the latest paid or voided
   // ones on their own; what is owed and paid lately is summed in the database, whatever the lists show (Codex Part 7
   // review 2: a list stops at 1,000 rows).
-  const cols = 'id, number, total, status, issued_at, due_days, client_paid_at, paid_at, voided_at, created_at, reminders, reminded_at, auto_remind, sent_as, client:profiles!invoices_client_id_fkey(full_name)';
+  const cols = 'id, number, total, status, issued_at, due_days, client_paid_at, paid_at, voided_at, created_at, reminders, reminded_at, auto_remind, sent_as, client_name, client:profiles!invoices_client_id_fkey(full_name)';
   const mine = () => sb.from('invoices').select(cols).eq('pro_id', me.id).is('company_id', null);
   const [{ data: sent }, { data: draft }, { data: closed }, { data: totals }] = await Promise.all([
     mine().eq('status', 'sent').order('issued_at', { ascending: true }).limit(1000),
@@ -43,7 +43,7 @@ export default async function InvoicesPage() {
   const hide = await moneyHidden();
   const today = pacificToday();
   const all = ((data ?? []) as any[]).map((v) => ({ ...v, total: Number(v.total), late: overdueDays(v, today),
-    who: (v.sent_as && typeof v.sent_as === 'object' ? v.sent_as.bill : null) ?? v.client?.full_name ?? null }));
+    who: (v.sent_as && typeof v.sent_as === 'object' ? v.sent_as.bill : null) ?? (v.client?.full_name || v.client_name || null) }));
   const at = (iso: string | null) => (iso ? new Date(iso).getTime() : 0);
   // what clients owe: overdue first (the longest overdue first), then the oldest first
   const unpaid = all.filter((v) => v.status === 'sent').sort((a, b) => b.late - a.late || at(a.issued_at) - at(b.issued_at));

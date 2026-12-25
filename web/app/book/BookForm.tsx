@@ -11,7 +11,9 @@ import { sendError, verifyError } from '@/lib/code-msg';
 import { careful } from '@/lib/careful';
 
 // `price` of a job: only one the pro set themselves (page.tsx), else null.
-type Summary = { mode: 'book' | 'estimate' | 'company'; to: string; svc?: string; t?: string; services: Record<string, { name: string; price: number | null; /** " per hour": the price is not the whole job's */ per?: string }>; slots: Record<string, string>; trip: string; urgent?: string };
+type Summary = { mode: 'book' | 'estimate' | 'company'; to: string; svc?: string; t?: string; services: Record<string, { name: string; price: number | null; /** " per hour": the price is not the whole job's */ per?: string }>; slots: Record<string, string>; trip: string;
+  /** the extra for an urgent visit: only for a visit of today (`slots`: today's times), as the database counts it */ urgent?: { fee: string; slots: string[] };
+  /** a company: the day that is ticked first */ day?: string };
 export const OTHER = '__other';
 
 /**
@@ -22,9 +24,9 @@ export const OTHER = '__other';
  * Missing answers are listed above the send button (in the page's language, not the browser's), each one a link to
  * its field, and the list shrinks as they are filled in.
  */
-export default function BookForm({ hidden, children, when, where, whereOther, cta, ctaOther, summary, off: offAll, bookOff, guest, askName, live }: {
+export default function BookForm({ hidden, children, when, where, whereOther, cta, ctaOther, summary, off: offAll, bookOff, guest, askName, lastPhone, live }: {
   hidden: Record<string, string>; children: React.ReactNode; when?: React.ReactNode; where: React.ReactNode; whereOther?: React.ReactNode;
-  cta: string; ctaOther?: string; summary: Summary; off?: boolean; bookOff?: boolean; guest?: boolean; askName?: boolean; live?: boolean;
+  cta: string; ctaOther?: string; summary: Summary; off?: boolean; bookOff?: boolean; guest?: boolean; askName?: boolean; /** the phone the signed-in client gave with their last visit */ lastPhone?: string; live?: boolean;
 }) {
   // What was typed stays in this tab (below) until the request has really gone: only then is the draft forgotten.
   const draftKey = `nf_book_${hidden.pro ?? hidden.company ?? ''}${hidden.estimate ? '_e' : ''}`;
@@ -43,7 +45,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const off = offAll || (bookOff && mode === 'book');
   const svc = summary.services[v.svc ?? summary.svc ?? ''];
   const where2 = mode === 'estimate' ? [v.city, v.zip].filter(Boolean).join(' ') : v.address;
-  const whenTxt = mode === 'book' ? summary.slots[(readOnce ? v.t : summary.t) ?? ''] : mode === 'company' ? t(({ today: 'Today', tomorrow: 'Tomorrow', week: 'This week' } as Record<string, string>)[v.day ?? 'today'] ?? 'This week') : null;
+  const whenTxt = mode === 'book' ? summary.slots[(readOnce ? v.t : summary.t) ?? ''] : mode === 'company' ? t(({ today: 'Today', tomorrow: 'Tomorrow', week: 'This week' } as Record<string, string>)[v.day ?? summary.day ?? 'today'] ?? 'This week') : null;
   const next = other ? 'The pro looks at your description and photos, then answers with a price and about how long the job takes. After that you pick a time.'
     : mode === 'book' ? 'This is a visit request. The pro confirms the time and you get a notification. The final price is in the quote before work starts.'
     : mode === 'estimate' ? 'Your request, area and photos go to the pro in a chat. The pro answers there or sends a quote you can accept.'
@@ -162,11 +164,14 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     const fd = new FormData(f); const s = (k: string) => String(fd.get(k) ?? '').trim(); const has = (q: string) => Boolean(f.querySelector(q));
     const letters = (x: string) => (x.match(/\p{L}/gu) ?? []).length;
     const out: Miss[] = [];
-    if (mode === 'estimate' && !other && !s('svc') && s('notes').length < 5) out.push({ msg: 'Describe the job in a few words or choose a service.', sel: 'select[name="svc"]' });
+    // every request says what the job is: one from the list, or a few words (a pro with no list shows only the box for words)
+    if (!other && !s('svc') && s('notes').length < 5) out.push(has('select[name="svc"]') ? { msg: 'Describe the job in a few words or choose a service.', sel: 'select[name="svc"]' }
+      : { msg: 'Describe the job in a few words: what needs to be done and where.', sel: 'textarea[name="notes"]' });
     if (other && s('notes').length < 10) out.push({ msg: 'Describe the job in a few words: what needs to be done and where.', sel: 'textarea[name="notes"]' });
     if (mode === 'book' && has('.daypick') && !s('t')) out.push({ msg: 'Please pick a time.', sel: '.daypick .day[aria-pressed="true"], .daypick .day:not([disabled])' });
     if (mode === 'estimate' && has('select[name="city"]') && !s('city') && !s('zip')) out.push({ msg: 'Choose your city or enter a ZIP code.', sel: 'select[name="city"]' });
     if (mode !== 'estimate' && has('input[name="address"]') && s('address').length < 5) out.push({ msg: 'Please enter the job address.', sel: 'input[name="address"]' });
+    if (mode !== 'estimate' && s('phone') && s('phone').replace(/\D/g, '').length < 10) out.push({ msg: 'Write the phone with its area code, or leave it empty.', sel: 'input[name="phone"]' });
     if (askName && !guest && has('input[name="my_name"]') && letters(s('my_name')) < 2) out.push({ msg: 'Please write your name: the pro sees it.', sel: 'input[name="my_name"]' });
     if (guest && !signed) {
       if (letters(s('g_name')) < 2) out.push({ msg: 'Please write your name: the pro sees it.', sel: 'input[name="g_name"]' });
@@ -211,6 +216,14 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     setTimeout(() => sendForm(ref.current), 120);
   };
 
+  // The phone goes with a visit: the pro (or the company) reads it once the visit is confirmed. An estimate request is a
+  // chat, where a number cannot be hidden later: there the client gives it when they want to.
+  const phoneField = mode !== 'estimate' && <label className="f">{t('Phone (optional): shown only after the visit is confirmed')}
+    <input className="inp" name="phone" type="tel" inputMode="tel" maxLength={30} autoComplete="tel" placeholder="(650) 555-0123" defaultValue={lastPhone} data-prefill={lastPhone ? '1' : undefined} /></label>;
+  // The extra for an urgent visit: for a time of today, and before a time is chosen while today has open ones.
+  const at = (readOnce ? v.t : summary.t) ?? '';
+  const urgent = mode === 'book' && summary.urgent && (at ? summary.urgent.slots.includes(at) : summary.urgent.slots.length > 0) ? summary.urgent.fee : null;
+
   return (
     <form ref={ref} action={action} className="list" onChange={() => { read(); saveDraft(); }} onInput={() => { read(); saveDraft(); }} onSubmit={onSubmit} noValidate data-flush>
       {Object.entries(hidden).map(([k, x]) => <input key={k} type="hidden" name={k} value={x} />)}
@@ -222,9 +235,11 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
         : when}
       {other ? whereOther : where}
 
-      {askName && !guest && <div className="card step">
-        <h2><i>✉</i>{t('Your name for the pro')}</h2>
-        <label className="f">{t('Your name')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} /></label>
+      {!guest && (askName || phoneField) && <div className="card step">
+        <h2><i>✉</i>{t(askName ? 'How to reach you' : 'Your phone')}</h2>
+        {askName && <label className="f">{t('Your name for the pro')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} /></label>}
+        {phoneField}
+        {phoneField && lastPhone && <span className="mu xs">{t('The phone from your last visit is filled in. Clear it to send none.')}</span>}
       </div>}
       {guest && <div className="card step guest-step" hidden={signed}>
         <h2><i>✉</i>{t('How to reach you')}</h2>
@@ -233,7 +248,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
           <label className="f">{t('Your name')}<input className="inp" name="g_name" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} /></label>
           <label className="f">{t('Email')}<input className="inp" name="g_email" type="email" required autoComplete="email" placeholder="you@example.com" /></label>
         </div>
-        <label className="f">{t('Phone (optional): the pro can call you back')}<input className="inp" name="phone" type="tel" inputMode="tel" maxLength={30} autoComplete="tel" placeholder="(650) 555-0123" /></label>
+        {phoneField}
         <label className="agree"><input type="checkbox" name="g_agree" value="1" />
           <span>{t('I am 18 or older and agree to the')} <a href="/terms" target="_blank">{t('Terms of Use')}</a> {t('and the')} <a href="/privacy" target="_blank">{t('Privacy Policy')}</a>.</span></label>
         {/* Back to this very link: under it the draft in this tab brings back everything the client chose and typed. */}
@@ -245,11 +260,11 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
         <b>{t('Check your request')}</b>
         <dl>
           <dt>{t('Goes only to')}</dt><dd>{summary.to}</dd>
-          <dt>{t('Job')}</dt><dd>{other ? t('Not in the list: described by you') : svc?.name ?? <span className="mu">{t('Not chosen: the pro will help')}</span>}</dd>
+          <dt>{t('Job')}</dt><dd>{other ? t('Not in the list: described by you') : svc?.name ?? ((v.notes ?? '').trim().length >= 5 ? t('Described by you') : <span className="mu">{t('Not filled in yet')}</span>)}</dd>
           <dt>{t('Price')}</dt><dd>{svc?.price != null ? <>${svc.price.toLocaleString('en-US')}{svc.per} <span className="mu xs">{t('pro’s own price')}</span></>
             : <span className="mu">{t(other ? 'The pro answers with a price' : mode === 'company' ? 'The company sends it in a quote before work starts' : 'Comes in the quote before work starts')}</span>}</dd>
           <dt>{t('Visit fee')}</dt><dd>{summary.trip}</dd>
-          {summary.urgent && <><dt>{t('Urgent visit')}</dt><dd>{summary.urgent}</dd></>}
+          {urgent && <><dt>{t('Urgent visit')}</dt><dd>{urgent} <span className="mu xs">{t('for a visit today')}</span></dd></>}
           {other ? <><dt>{t('When')}</dt><dd><span className="mu">{t('After the pro answers')}</span></dd></>
             : whenTxt !== null && <><dt>{t('When')}</dt><dd>{whenTxt || <span className="mu">{t('Pick a time above')}</span>}</dd></>}
           <dt>{t('Where')}</dt><dd>{where2 || <span className="mu">{t('Not filled in yet')}</span>}</dd>

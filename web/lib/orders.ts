@@ -1,21 +1,70 @@
 // One clear phrase for every order state, from the point of view of the person looking at it.
-export type OrderRole = 'client' | 'pro';
-export type OrderLike = { status: string; client_confirmed_at?: string | null; /** null: no quote was accepted (undefined: the page did not ask) */ quote_id?: string | null };
+/** 'pro': the one on the visit; 'office': the owner or a manager of its company. */
+export type OrderRole = 'client' | 'pro' | 'office';
+/** How a cancelled order ended, when it was not simply cancelled: nobody confirmed it in time, a "no" to the request, or a
+ *  visit that did not take place (0102). */
+export type OrderEnd = 'expired' | 'declined' | 'missed' | null;
+export type OrderLike = { status: string; client_confirmed_at?: string | null; /** null: no quote was accepted (undefined: the page did not ask) */ quote_id?: string | null;
+  starts_at?: string | null; end?: OrderEnd };
+
+/** The day of a visit is over in the Bay Area (and `days` more days after it): the database counts the same (0102). */
+export function dayPassed(startsAt: string | null | undefined, days = 0, now = Date.now()): boolean {
+  if (!startsAt) return false;
+  const day = (x: number) => new Date(x).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+  const [y, m, d] = day(new Date(startsAt).getTime()).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10) < day(now);
+}
+/** A confirmed visit whose day has passed and that nobody closed: the work is done, or it did not take place. */
+export const visitUnclosed = (b: { status: string; starts_at?: string | null }): boolean =>
+  ['confirmed', 'on_the_way'].includes(b.status) && dayPassed(b.starts_at);
+
+type Ev = { type: string; payload?: { status?: string; declined?: boolean; missed?: boolean; kept?: boolean; nobody?: boolean } | null; actor_id?: string | null; created_at?: string };
+/** The step that closed a cancelled order, from its record: who and when (null: it closed by itself). */
+export const cancelStep = <E extends Ev>(events: E[]): E | null => events.filter((e) => e.type === 'status' && e.payload?.status === 'cancelled').pop() ?? null;
+export function orderEnd(status: string, events: Ev[]): OrderEnd {
+  if (status !== 'cancelled') return null;
+  const c = cancelStep(events);
+  if (!c) return events.some((e) => e.type === 'expired' && !e.payload?.kept && !e.payload?.nobody) ? 'expired' : null;
+  return c.payload?.missed ? 'missed' : c.payload?.declined ? 'declined' : null;
+}
 
 export function orderPhrase(b: OrderLike, role: OrderRole): { text: string; tone: 'wait' | 'act' | 'ok' | 'off' } {
+  // the pro is asked first; from the second day after it the client can close the visit too
+  if (visitUnclosed(b)) return role === 'client' ? { text: 'The day of the visit has passed', tone: dayPassed(b.starts_at, 1) ? 'act' : 'wait' } : { text: 'The day has passed: say how it went', tone: 'act' };
   switch (b.status) {
-    case 'assigning': return { text: 'The office is choosing your technician', tone: 'wait' };
+    case 'assigning': return role === 'office' ? { text: 'Choose a technician', tone: 'act' } : { text: 'The office is choosing your technician', tone: 'wait' };
     case 'needs_time': return role === 'client' ? { text: b.quote_id === null ? 'Pick a time' : 'Price agreed: pick a time', tone: 'act' } : { text: b.quote_id === null ? 'Waiting for the client to pick a time' : 'Price agreed: waiting for the client to pick a time', tone: 'wait' };
-    case 'requested': return role === 'client' ? { text: 'Waiting for the pro to confirm the visit', tone: 'wait' } : { text: 'Confirm the visit', tone: 'act' };
+    // less than an hour is left: it can no longer be confirmed, and it closes by itself
+    case 'requested': return requestClosing(b) ? { text: 'Not confirmed in time', tone: 'wait' } : role === 'client' ? { text: 'Waiting for the pro to confirm the visit', tone: 'wait' } : { text: 'Confirm the visit', tone: 'act' };
     case 'confirmed': return { text: 'Visit scheduled', tone: 'ok' };
-    case 'on_the_way': return { text: 'The pro is on the way', tone: 'ok' };
+    case 'on_the_way': return { text: role === 'client' ? 'The pro is on the way' : role === 'office' ? 'The technician is on the way' : 'You are on the way', tone: 'ok' };
     case 'in_progress': return { text: 'Work in progress', tone: 'ok' };
     case 'done': return b.client_confirmed_at ? { text: 'Job complete', tone: 'ok' }
       : role === 'client' ? { text: 'The pro reported the job done: please confirm', tone: 'act' } : { text: 'Waiting for the client to confirm', tone: 'wait' };
-    case 'cancelled': return { text: 'Cancelled', tone: 'off' };
+    case 'cancelled': return { text: b.end === 'expired' ? 'Not confirmed in time' : b.end === 'declined' ? 'Request declined' : b.end === 'missed' ? 'The visit did not take place' : 'Cancelled', tone: 'off' };
     default: return { text: b.status, tone: 'wait' };
   }
 }
+
+/** What a person reads when the database refuses a quote, a time or a report (never the database's own words). */
+const SAY: [RegExp, string][] = [
+  [/not picked a time/, 'The client has not picked a time yet.'],
+  [/no longer open/, 'This quote is no longer open.'],
+  [/expired/, 'This quote has expired. Ask the pro for a new one.'],
+  [/bookings_no_double|bookings_no_overlap|time was just taken/, 'That time was just taken. Please pick another.'],
+  [/pick a time in the future/, 'That time is too soon or has passed. Please pick another time.'],
+  [/pick a time from the calendar/, 'Please pick one of the times shown in the calendar.'],
+  [/cannot be moved/, 'This visit cannot be moved now. Write to the pro in the chat.'],
+  [/pro not accepting/, 'This pro is not taking new jobs right now.'],
+  [/address/, 'Please enter the job address.'],
+  [/problem limit/, 'You reached today’s limit. Try again tomorrow.'],
+  [/license needed/, 'This pro has no valid CSLB license for this job now ($1,000 or more, or a permit), so the quote cannot be accepted. Write to the pro, or choose a licensed pro.'],
+  [/license lapsed/, 'This quote was sent under a CSLB license that is not valid now, so it cannot be accepted. Ask the pro for a new quote.'],
+];
+const SORRY = 'Something went wrong. Please try again.';
+export const orderSay = (m: string): string => SAY.find(([re]) => re.test(m))?.[1] ?? SORRY;
+/** A page shows the text of its address (?q=) only when it is one of these: a link cannot put words of its own there. */
+export const knownSay = (q: string | undefined): string | null => (q && (q === SORRY || q === 'Could not send. Please try again.' || SAY.some(([, t]) => t === q)) ? q : null);
 
 /** Why a job did not move to its next step: the database refused it (shown next to the button). */
 export function jobStepError(m: string): string {
@@ -25,10 +74,10 @@ export function jobStepError(m: string): string {
   if (/assign a technician/i.test(m)) return 'Assign a technician to this job first.';
   if (/time changed: reload/i.test(m)) return 'This page is out of date. Reload it, check the visit time and confirm again.';
   if (/time changed/i.test(m)) return 'The client moved this visit to another time. Check the new time above and confirm again.';
-  if (/too late to confirm/i.test(m)) return 'Less than an hour is left before the visit, so the request has closed and can no longer be confirmed. Write to the client in the chat to agree on a new time.';
+  if (/too late to confirm/i.test(m)) return 'Less than an hour is left before the visit, so the request can no longer be confirmed. It closes by itself, and the client gets a notification.';
   if (/technician unavailable/i.test(m)) return 'The visit cannot be confirmed: this profile is not approved now, so it takes no new visits. A company office can propose another technician to the client.';
   if (/step changed/i.test(m)) return 'This job has changed since the page was opened. Reload the page to see where it stands now.';
-  if (/time has passed/i.test(m)) return 'The visit time has already passed, so it cannot be confirmed. Agree on a new time with the client in the chat.';
+  if (/time has passed/i.test(m)) return 'The visit time has already passed, so it cannot be confirmed. The client can pick a new time.';
   if (/too late to cancel/i.test(m)) return 'The work has started, so it can no longer be cancelled here. Write in the chat, or report a problem below.';
   if (/office cancels/i.test(m)) return 'This visit is your company’s: its office cancels it. Tap “I can’t make it” to tell the office, and it decides.';
   if (/too early/i.test(m)) return '“On my way” and “Start work” open on the day of the visit. To go earlier, agree on a new time first.';
@@ -105,7 +154,13 @@ export function bookAgainHref(b: { id?: string; service_id?: string | null; comp
 
 export type QuoteLine = { kind: 'labor' | 'material' | 'trip' | 'urgent' | 'discount' | 'other'; label: string; amount: number };
 export const LINE_KINDS: Record<QuoteLine['kind'], string> = { labor: 'Labor', material: 'Materials', trip: 'Trip / call-out', urgent: 'Urgency', discount: 'Discount', other: 'Other' };
-export const PROBLEM_KINDS = { no_show: 'Pro did not come', quality: 'Quality of the work', price: 'Price is different from the quote', damage: 'Something was damaged', behavior: 'Behavior', other: 'Something else' } as const;
+export const PROBLEM_KINDS = { no_show: 'Pro did not come', quality: 'Quality of the work', price: 'Price is different from the quote', damage: 'Something was damaged',
+  no_access: 'Nobody was there, or no access', unpaid: 'Not paid', behavior: 'Behavior', other: 'Something else' } as const;
+export type ProblemKind = keyof typeof PROBLEM_KINDS;
+/** What each side can report: a pro does not report that "the pro did not come" (0102). */
+export const problemKinds = (role: OrderRole): ProblemKind[] => (role === 'client' ? ['no_show', 'quality', 'price', 'damage', 'behavior', 'other'] : ['no_access', 'unpaid', 'behavior', 'other']);
+/** How long the other side has to answer a report (/rules), in hours. */
+export const ANSWER_HOURS = 48;
 
 /** How many minutes until the pro arrives ("On my way") or how late they run ("Running late"): the choices offered. */
 export const ETA_MINUTES = [15, 30, 45, 60] as const;

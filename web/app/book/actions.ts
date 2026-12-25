@@ -1,5 +1,7 @@
 'use server';
+import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { addressArea, NO_TOWN, withState } from '@/lib/address-area';
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
 import { placeOf } from '@/lib/geo';
@@ -20,19 +22,24 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   const proSlug = get('pro'), companySlug = get('company'), t = get('t'), dayPref = get('day');
   const other = get('svc') === '__other'; const svcId = other ? '' : get('svc');
   const estimate = (Boolean(get('estimate')) || other) && Boolean(proSlug);
-  const phone = get('phone').slice(0, 30).replace(/[^\d+() .-]/g, '');
+  // The phone goes with a visit only: it stays hidden until the visit is confirmed (0102). An estimate request is a chat,
+  // where nothing can be hidden later, so its form does not ask for one.
+  const phone = estimate ? '' : get('phone').slice(0, 30).replace(/[^\d+() .-]/g, '').trim();
   // answers to the quick questions: only the ready-made English lines, never free text
   const qa = get('qa').split('\n').map((l) => l.trim()).filter((l) => /^[\w ?,.'"–:&()\/-]{3,160}$/.test(l)).slice(0, 4).join('\n');
   // the client's own notes cannot carry the phone mark: only the phone field adds the last line "📞 …", which the
   // "No connection" page turns into a Call button (lib/today-offline.ts)
-  const address = get('address').slice(0, 200), notes = [get('notes').replace(/📞/gu, '').slice(0, 2000), qa, phone.replace(/\D/g, '').length >= 10 ? `📞 ${phone}` : ''].filter(Boolean).join('\n');
+  const address = withState(get('address').slice(0, 200)), notes = [get('notes').replace(/📞/gu, '').slice(0, 2000), qa, phone.replace(/\D/g, '').length >= 10 ? `📞 ${phone}` : ''].filter(Boolean).join('\n');
   // A town the page offered (from the client's search, found by the same place list) counts like one of the short list.
   const city = CITIES.some((c) => c.name === get('city')) || (get('city') && placeOf(get('city'))?.name === get('city')) ? get('city') : '', zip = /^\d{5}$/.test(get('zip')) ? get('zip') : '';
   if (!proSlug && !companySlug) return { error: 'Choose a pro or a company.' };
   if (estimate && !city && !zip) return { error: 'Choose your city or enter a ZIP code.' };
   if (other && get('notes').length < 10) return { error: 'Describe the job in a few words: what needs to be done and where.' };
-  if (estimate && !svcId && notes.length < 5) return { error: 'Describe the job in a few words or choose a service.' };
+  // A request says what the job is: a job from the list, or a few of the client's own words (a pro got "a visit" and had to
+  // ask in the chat what for).
+  if (!svcId && get('notes').length < 5) return { error: 'Describe the job in a few words or choose a service.' };
   if (!estimate && address.length < 5) return { error: 'Please enter the job address.' };
+  if (phone && phone.replace(/\D/g, '').length < 10) return { error: 'Write the phone with its area code, or leave it empty.' };
   if (proSlug && !estimate && !t) return { error: 'Please pick a time.' };
   if (!isLive()) return { demo: true };
 
@@ -42,6 +49,7 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   // A client who signed in with only an email gives a name with the first request (the pro sees it).
   const nameErr = await saveFirstName(await supabaseServer(), me, form); if (nameErr) return { error: nameErr };
   const sb = await supabaseServer();
+  if (!estimate && !(await addressArea(sb, address))) return { error: NO_TOWN };
   const svc = svcId ? serviceById(svcId) : undefined;
   const photos = form.getAll('photo_url').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 6);
   // One send per form: a second tap, or a retry after a lost answer, finds the booking the first one made (whatever the
@@ -88,7 +96,9 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
       return { error: 'This job needs a CSLB contractor license ($1,000 or more, or a permit). This pro has no license, so it cannot be booked with them.' };
     const { data, error } = await sb.from('bookings').insert({ client_id: me.id, service_id: svc?.id ?? null, address, notes: notes || null, photos,
       pro_id: pro.id, chosen_by: 'client', status: 'requested', starts_at: t || null, price_estimate: svc ? least : null, ...(refPhoto ? { ref_photo_id: refPhoto.id } : {}), ...(key ? { submit_key: key } : {}) }).select('id').single();
-    if (error) { const first = await again(); if (first) redirect(`/orders/${first}?sent=1`); return { error: nice(error.message) }; }
+    if (error) { const first = await again(); if (first) redirect(`/orders/${first}?sent=1`);
+      // the calendar of the page is read again, so a time somebody took meanwhile is no longer offered
+      revalidatePath('/book'); return { error: nice(error.message) }; }
     if (refOk) await sb.from('work_requests').insert({ client_id: me.id, pro_id: pro.id, post_id: refOk.post, photo_id: refOk.photo });
     redirect(`/orders/${data.id}?sent=1`);
   }

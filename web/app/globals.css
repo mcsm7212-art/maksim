@@ -2158,6 +2158,13 @@ ol.steps li.done{border-color:rgba(60,203,127,.45);color:var(--ok)}
 ol.steps li.now{border-color:var(--cu);color:var(--ink);font-weight:600}
 .job-step{display:flex;flex-direction:column;gap:8px;margin-top:4px}
 .job-step .now-step{width:100%;flex:none} /* in this column the row rule's 220px basis would become height */
+/* the day of a visit has passed and nobody said how it went: two answers side by side, one under the other on a phone */
+.note.unclosed{display:flex;flex-direction:column;gap:8px;border-left-color:var(--cu)}
+.how-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
+.how-acts>*{flex:0 1 auto;min-width:0}
+.how-acts .btn{min-height:44px}
+.fees{display:block}
+.card.problem{display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}
 .stepbtn{display:flex;flex-direction:column;gap:8px;width:100%}
 .eta-pick{display:flex;flex-direction:column;gap:10px;padding:14px;background:var(--card2)}
 .eta-pick .chip{min-height:44px;min-width:64px;font-size:15px}

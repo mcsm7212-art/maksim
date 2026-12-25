@@ -5,31 +5,18 @@ import { getMe } from '@/lib/auth';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { blockedSay } from '@/lib/things';
-import { jobStepError, LINE_KINDS, officeAskError, PROBLEM_KINDS, type QuoteLine } from '@/lib/orders';
+import { jobStepError, LINE_KINDS, officeAskError, orderSay, problemKinds, type QuoteLine } from '@/lib/orders';
 import { parseMoney } from '@/lib/money';
 import { safePath } from '@/lib/safe-path';
 import { pacificToday } from '@/lib/time';
 import { dealError } from '@/lib/text-rules';
+import { addressArea, NO_TOWN, withState } from '@/lib/address-area';
 
 type S = { error?: string; ok?: string } | undefined;
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
 const str = (f: FormData, k: string, max = 1000) => String(f.get(k) ?? '').trim().slice(0, max);
 async function who(next: string) { const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(next)}`); return { me, sb: await supabaseServer() }; }
-const nice = (m: string) => {
-  if (m.includes('not picked a time')) return 'The client has not picked a time yet.';
-  if (m.includes('no longer open')) return 'This quote is no longer open.';
-  if (m.includes('expired')) return 'This quote has expired. Ask the pro for a new one.';
-  if (m.includes('bookings_no_double') || m.includes('bookings_no_overlap') || m.includes('time was just taken')) return 'That time was just taken. Please pick another.';
-  if (m.includes('pick a time in the future')) return 'That time is too soon or has passed. Please pick another time.';
-  if (m.includes('pick a time from the calendar')) return 'Please pick one of the times shown in the calendar.';
-  if (m.includes('cannot be moved')) return 'This visit cannot be moved now. Write to the pro in the chat.';
-  if (m.includes('pro not accepting')) return 'This pro is not taking new jobs right now.';
-  if (m.includes('address')) return 'Please enter the job address.';
-  if (m.includes('problem limit')) return 'You reached today’s limit. Try again tomorrow.';
-  if (m.includes('license needed')) return 'This pro has no valid CSLB license for this job now ($1,000 or more, or a permit), so the quote cannot be accepted. Write to the pro, or choose a licensed pro.';
-  if (m.includes('license lapsed')) return 'This quote was sent under a CSLB license that is not valid now, so it cannot be accepted. Ask the pro for a new quote.';
-  return 'Something went wrong. Please try again.';
-};
+const nice = orderSay;
 
 /** Why the database refused a quote, in words for the pro. */
 function quoteError(m: string): string {
@@ -172,7 +159,10 @@ export async function pickTime(_p: S, f: FormData): Promise<S> {
   const { sb } = await who(`/orders/${id}`);
   const t = str(f, 't');
   if (!t) return { error: 'Please pick a time.' };
-  const { error } = await sb.rpc('set_booking_time', { b_id: id, starts: t, addr: str(f, 'address', 200) });
+  const address = withState(str(f, 'address', 200));
+  if (address.length < 5) return { error: 'Please enter the job address.' };
+  if (!(await addressArea(sb, address))) return { error: NO_TOWN };
+  const { error } = await sb.rpc('set_booking_time', { b_id: id, starts: t, addr: address });
   if (error) return { error: error.message.includes('license needed') ? 'This pro has no valid CSLB license for this job now ($1,000 or more, or a permit), so the visit cannot be scheduled. Write to the pro, or cancel the job.' : nice(error.message) };
   revalidatePath(`/orders/${id}`); revalidatePath('/orders'); revalidatePath('/account');
   return { ok: 'Time sent to the pro.' };
@@ -255,7 +245,7 @@ export async function confirmDone(_p: S, f: FormData): Promise<S> {
   const { sb } = await who(`/orders/${id}`);
   // A confirmation that did not go through says so (it used to refresh the page without a word: Codex Part 9 review).
   const { error } = await sb.rpc('confirm_done', { b_id: id });
-  if (error) return { error: 'The job was not confirmed. Check the connection and try again.' };
+  if (error) return { error: /not marked it done/i.test(error.message) ? 'This job has changed since the page was opened. Reload the page to see where it stands now.' : 'The job was not confirmed. Check the connection and try again.' };
   revalidatePath(`/orders/${id}`); revalidatePath('/orders'); revalidatePath('/account'); revalidatePath('/my-home');
   return { ok: 'ok' };
 }
@@ -265,7 +255,9 @@ export async function reportProblem(_p: S, f: FormData): Promise<S> {
   const id = str(f, 'id');
   const { me, sb } = await who(`/orders/${id}`);
   const kind = str(f, 'kind'); const body = str(f, 'body', 2000);
-  if (!(kind in PROBLEM_KINDS)) return { error: 'Choose what happened.' };
+  // each side has its own list: "Pro did not come" is the client's, "Not paid" the pro's (0102)
+  const { data: b } = await sb.from('bookings').select('client_id').eq('id', id).maybeSingle();
+  if (!(problemKinds(b?.client_id === me.id ? 'client' : 'pro') as string[]).includes(kind)) return { error: 'Choose what happened.' };
   if (body.length < 5) return { error: 'Describe what happened in a few words.' };
   const { error } = await sb.from('problems').insert({ booking_id: id, reporter_id: me.id, kind, body });
   if (error) return { error: nice(error.message) };
@@ -273,11 +265,27 @@ export async function reportProblem(_p: S, f: FormData): Promise<S> {
   return { ok: 'Sent. The NovaFides team will look at it and reply here.' };
 }
 
-export async function resolveProblem(f: FormData) {
+/** The other side answers a report (/rules: 48 hours); until the team has closed it the answer can be written again (0102). */
+export async function answerProblem(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`);
+  const words = str(f, 'answer', 2000);
+  if (words.length < 5) return { error: 'Write your answer in a few words.' };
+  const { error } = await sb.rpc('answer_problem', { p_id: str(f, 'problem', 40), words });
+  revalidatePath(`/orders/${id}`);
+  return error ? { error: /report closed/i.test(error.message) ? 'The NovaFides team has already answered this report. Reload the page to see it.' : 'Could not save. Check the connection and try again.' }
+    : { ok: 'Sent. The other side and the NovaFides team see your answer.' };
+}
+
+/** The team's answer goes to both sides, so it always has words (0102). */
+export async function resolveProblem(_p: S, f: FormData): Promise<S> {
   const { me, sb } = await who('/admin');
-  if (me.role !== 'admin') return;
-  await sb.from('problems').update({ status: 'resolved', resolution: str(f, 'resolution') || null }).eq('id', str(f, 'id'));
+  if (me.role !== 'admin') return { error: 'Something went wrong. Please try again.' };
+  const words = str(f, 'resolution');
+  if (words.length < 5) return { error: 'Write your answer in a few words.' };
+  const { error } = await sb.from('problems').update({ status: 'resolved', resolution: words }).eq('id', str(f, 'id'));
   revalidatePath('/admin');
+  return error ? { error: 'Could not save. Check the connection and try again.' } : { ok: 'ok' };
 }
 
 /** One update of the client's review after the problem with the job was solved. */

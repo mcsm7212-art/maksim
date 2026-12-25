@@ -24,6 +24,7 @@ export default async function PrintCards() {
   return (
     <div className="printwrap">
       <div className="noprint pad" style={{ textAlign: 'center', marginBottom: 16, color: '#222' }}>
+        <h1 style={{ fontSize: 22, margin: '0 0 10px', color: 'inherit' }}>{tr('Print business cards')}</h1>
         <PrintButton label={tr('Print')} /> <span style={{ marginLeft: 10, fontSize: 14 }}>{tr('Page 1: fronts. Page 2: backs. Print both sides at 100% scale.')}</span>
       </div>
       <div className="sheet">{ten.map((_, i) => <CardFront key={i} d={d} />)}</div>

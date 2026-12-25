@@ -1,3 +1,4 @@
+import { visitUnclosed } from './orders';
 import 'server-only';
 import { atPacific, pacificParts } from './time';
 import { miles, placeOf } from './geo';
@@ -147,7 +148,8 @@ export function milesTo(tech: PlanTech, address: string | null | undefined): num
 /** Is the visit late? Its time passed 10 minutes ago and nobody set off, or the arrival time the technician gave is later
  *  than the visit time, or that arrival time passed 10 minutes ago with the work not started. */
 export function lateness(b: { status: string; starts_at: string | null; eta_at?: string | null }, now = Date.now()): 'not_set_off' | 'eta_late' | 'overdue' | null {
-  if (!b.starts_at) return null;
+  // (a visit of a past day is not late any more: nobody closed it, and the pages ask how it went)
+  if (!b.starts_at || visitUnclosed(b)) return null;
   const at = new Date(b.starts_at).getTime(), eta = b.eta_at ? new Date(b.eta_at).getTime() : null;
   if (b.status === 'confirmed' && at <= now - 10 * MIN) return 'not_set_off';
   if (b.status === 'on_the_way' && eta != null && eta < now - 10 * MIN) return 'overdue';

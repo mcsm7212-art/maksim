@@ -7,7 +7,6 @@ import StepButton, { LateButton } from './StepButton';
 import { serviceById } from '@/lib/catalog';
 import { FORMS, nForm, svcName, type Lang, type T } from '@/lib/i18n-core';
 import { HIDDEN_AMOUNT, usd } from '@/lib/money';
-import { requestClosing } from '@/lib/orders';
 import { inviteEnd, invitePlace, myInvites, type InviteWith } from '@/lib/job-invites';
 import { proToday, type KeptJob, type TodayJob } from '@/lib/pro-today';
 import { friendAsks } from '@/lib/social';
@@ -82,12 +81,16 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, start, tea
 
   type Line = { key: string; href: string; kind: string; text: React.ReactNode; note?: React.ReactNode; hot?: boolean };
   type Group = { id: string; lines: Line[]; more?: [string, string] };
+  // Visits of past days first (0102): the client waits for a word, and the job cannot be billed or rated before it.
+  const past = [...d.unclosed.map((j) => ({ j, note: tr('The day has passed: say how it went') })), ...d.halfDone.map((j) => ({ j, note: tr('Started on another day and not marked done yet.') }))];
   const groups: Group[] = [
+    { id: 'past', more: ['/orders', 'All requests'], lines: past.map(({ j, note }) => ({ key: j.id, href: `/orders/${j.id}#how`, kind: tr('Visit'), hot: true,
+      text: <><b>{job(j)}</b> · {when(j.starts_at)}{first(j.client) && ` · ${first(j.client)}`}</>, note })) },
     { id: 'requests', more: ['/orders', 'All requests'], lines: d.requests.map((r) => {
       const soon = r.starts_at && new Date(r.starts_at).getTime() - Date.now() < 2 * 36e5;
       return { key: r.id, href: `/orders/${r.id}`, kind: tr('Visit request'), hot: Boolean(soon),
         text: <><b>{job(r)}</b> · {when(r.starts_at)}{first(r.client) && ` · ${first(r.client)}`}</>,
-        note: `${requestClosing(r) ? tr('Too late to confirm: write to the client') : soon ? tr('Needs your OK: starts in less than 2 hours') : tr('Needs your OK')} · ${tr('waiting {t}', { t: waitFor(r.asked_at ?? r.created_at, tr) })}` };
+        note: `${soon ? tr('Needs your OK: starts in less than 2 hours') : tr('Needs your OK')} · ${tr('waiting {t}', { t: waitFor(r.asked_at ?? r.created_at, tr) })}` };
     }) },
     // a colleague asks me to help: they wait for my answer; and mine that nobody answered, one day before the job
     { id: 'invites', more: ['/friends?tab=friends#jobs', 'All job invites'], lines: invites.filter((v) => v.status === 'asked' && (!v.mine || new Date(v.startsAt).getTime() - Date.now() < 864e5)).map((v) => ({ key: v.id, href: `/friends/job/${v.id}`, kind: tr('Job invite'),
@@ -105,7 +108,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, start, tea
     { id: 'claimed', lines: d.claimed.map((v) => ({ key: v.id, href: `/invoice/${v.id}`, kind: tr('Invoice'), hot: true,
       text: <>{tr('Invoice')} {v.number} · {amt(v.total)}: {tr('the client says it is paid')}</>, note: tr('Check and mark it paid') })) },
     { id: 'invoice', more: ['/orders', 'All requests'], lines: d.toInvoice.map((b: any) => ({ key: b.id, href: `/orders/${b.id}#invoice`, kind: tr('To invoice'),
-      text: <><b>{job({ service_id: b.service_id, title: b.quote?.title })}</b> · {tr('done')} {slotLabel(b.done_at, tr)[0]}</>, note: tr('Create invoice') })) },
+      text: <><b>{job({ service_id: b.service_id, title: b.quote?.title ?? b.photo?.title })}</b> · {tr('done')} {slotLabel(b.done_at, tr)[0]}</>, note: tr('Create invoice') })) },
     { id: 'reviews', more: ['/account/reviews', 'All reviews'], lines: d.reviews.map((r: any) => ({ key: r.id, href: `/account/reviews#r-${r.id}`, kind: tr('Review'),
       text: <>{tr('Review from {name}', { name: first(r.author_name) || tr('a client') })}{r.overall ? ` · ${'★'.repeat(Math.round(r.overall))}` : ''}</>, note: tr('Reply…') })) },
     { id: 'quotes', more: ['/messages', 'All messages'], lines: d.quotes.map((q) => ({ key: q.id, href: `/messages/${q.conversation_id}`, kind: tr('Quote'),
@@ -155,7 +158,8 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, start, tea
 
     {(d.visits.length > 0 || jobsToday.length > 0 || (cur && d.next) || d.owedCount > 0 || d.paid7.count > 0) && <div className="today-side">
     {(d.visits.length > 0 || jobsToday.length > 0 || (cur && d.next)) && <section className="card today-visits" aria-labelledby="visits-h">
-      <h2 id="visits-h" className="do-h">{tr('Visits today')} <span className="mu sm">({d.todayCount + jobsToday.length})</span></h2>
+      {/* the number is the list under it: the job of the moment stands above, and is not counted here again */}
+      <h2 id="visits-h" className="do-h">{d.visits.length + jobsToday.length > 0 ? <>{tr(d.currentToday ? 'More visits today' : 'Visits today')} <span className="mu sm">({d.visits.length + jobsToday.length})</span></> : tr(d.currentToday ? 'No more visits today' : 'No visits today')}</h2>
       {d.visits.length > 0 && <ul className="today-list">{d.visits.slice(0, SHOW).map((v) => (
         <li key={v.id}><Link href={`/orders/${v.id}`}><span className="num">{v.starts_at ? slotLabel(v.starts_at, tr)[1] : ''}</span>
           <span>{job(v)}</span><span className="mu">{first(v.client)}</span></Link></li>))}</ul>}

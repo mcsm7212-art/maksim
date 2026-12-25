@@ -18,7 +18,7 @@ import SvcQuestions from '@/components/SvcQuestions';
 import { getMe } from '@/lib/auth';
 import { dayViews, getCompany, getPro, listPros } from '@/lib/data';
 import { callName } from '@/lib/display-name';
-import { slotLabel } from '@/lib/time';
+import { pacificParts, slotLabel } from '@/lib/time';
 import BookForm, { OTHER } from './BookForm';
 import { getLang } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
@@ -104,6 +104,9 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       // a job from before the addresses were kept apart (0074) still has its address on the job itself
       ?? ((await sb.from('bookings').select('address').eq('id', fromId).eq('client_id', meNow.id).maybeSingle()).data as { address?: string } | null)?.address ?? '';
   }
+  // The phone the client gave with their last visit comes back the same way (only from their own orders).
+  const lastPhone = meNow && mode !== 'estimate' ? String(((await (await supabaseServer()).from('booking_address').select('phone, booking:bookings!inner(client_id)').eq('booking.client_id', meNow.id)
+    .not('phone', 'is', null).neq('phone', '').order('updated_at', { ascending: false }).limit(1).maybeSingle()).data as { phone?: string } | null)?.phone ?? '') : '';
   // Sign-in asks only for the email: a signed-in client without a name gives it with the first request.
   const askName = Boolean(meNow && !meNow.pro && !meNow.name.trim());
   const accent = pro?.accent ?? company!.accent;
@@ -140,12 +143,14 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         {loc.zip && !loc.city && <span className="note xs" role="status" style={{ flexBasis: '100%' }}>{tr('ZIP {zip} is not in our city list yet, so the area needs confirming: pick the city by hand.', { zip: loc.zip })}</span>}
       </div>
     </div>);
+  // A company is asked for a day, not an hour. Late in the evening "Today" is over: the first choice is tomorrow.
+  const askDays = [['today', 'Today'], ['tomorrow', 'Tomorrow'], ['week', 'This week']].filter(([v]) => v !== 'today' || pacificParts(new Date()).h < 20);
   const whenStep = mode === 'estimate' ? null : (
     <div key="when" className="card step">
       <h2><i>2</i>{tr('When')} <Ic3d name="calendar" size={30} className="h3-ic" /></h2>
       {pro ? <SlotPicker days={days} picked={sp.t} /> : (
         <div className="tbtn">
-          {[['today', 'Today'], ['tomorrow', 'Tomorrow'], ['week', 'This week']].map(([v, l], i) => <label key={v}><input type="radio" name="day" value={v} defaultChecked={i === 0} />{tr(l)}</label>)}
+          {askDays.map(([v, l], i) => <label key={v}><input type="radio" name="day" value={v} defaultChecked={i === 0} />{tr(l)}</label>)}
         </div>)}
       {pro && <Link className="xs tap" href={`/book?${new URLSearchParams({ pro: pro.slug, estimate: '1', ...(svc ? { svc: svc.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}) })}`}>{tr('Need to discuss first? Ask for an estimate instead')} →</Link>}
     </div>);
@@ -161,7 +166,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
     <section className="sec pad" style={{ ['--acc' as string]: accent }}><div className="in" style={{ maxWidth: 720 }}>
       <div className="eyebrow">{estimate ? tr('Estimate request') : pro ? tr('Booking') : tr('Request a visit')}</div>
       <h1 className="pt">{estimate ? tr('Ask {name} for an estimate', { name }) : pro ? tr('Book {name}', { name }) : tr('{name}: the office assigns a technician', { name })}</h1>
-      {svc && GAS_SERVICES.has(svc.id) && <GasAlert t={tr} more />}
+      {svc && GAS_SERVICES.has(svc.id) && <GasAlert t={tr} more="book" />}
       {pro && <div className="card pc" style={{ marginBottom: 16 }}>
         <span className="fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} /></span>
         <span><b>{pro.name}</b><br /><span className="mu sm">{pro.company?.name ?? pro.businessName ?? tr('Independent pro')}{showStars(pro) ? ` · ★ ${pro.rating!.toFixed(1)}` : ''}</span></span>
@@ -193,18 +198,19 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       {<BookForm off={Boolean(demo) || paused} bookOff={minLic} cta={estimate ? tr('Send to {name}', { name: first }) : pro ? tr('Send booking request') : tr('Request a visit')}
         hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(sp.ref && !blocked && (refPost || refPhoto) ? { ref: sp.ref } : {}), key: randomUUID() }}
         summary={{ mode, to: name, svc: svc?.id, t: sp.t, trip: !pro ? tr('Set by the company') : pro.tripFee == null ? tr('Not set: ask before the visit') : pro.tripFee > 0 ? tr('{fee}, credited if you hire', { fee: usd(pro.tripFee) }) : tr('No visit fee.'),
-          urgent: pro?.urgent && pro.urgentFee ? `+${usd(pro.urgentFee)}` : undefined,
+          urgent: pro?.urgent && pro.urgentFee ? { fee: `+${usd(pro.urgentFee)}`, slots: days[0]?.slots.map((x) => x.iso) ?? [] } : undefined, day: askDays[0][0],
           services: Object.fromEntries(svcOptions.map((s) => [s.id, { name: optName(s), price: price(s.id), per: per(s.id) }])),
           slots: Object.fromEntries(slots.map((x) => [x, slotLabel(x, tr).join(' · ')])) }}
-        guest={guest} askName={askName} live={isLive()} ctaOther={tr('Send to {name}', { name: first })}
+        guest={guest} askName={askName} lastPhone={lastPhone} live={isLive()} ctaOther={tr('Send to {name}', { name: first })}
         when={whenStep} where={whereStep} whereOther={cityStep(2)}>
         <div key="what" className="card step">
           <h2><i>1</i>{tr('What needs doing')}</h2>
-          <select className="inp" name="svc" defaultValue={svc?.id ?? ''} data-link={svc?.id ?? ''} aria-label={tr('What needs doing')}>
+          {/* no job to choose from (the pro ticked none yet): only the box for the client's own words */}
+          {svcOptions.length > 0 && <select className="inp" name="svc" defaultValue={svc?.id ?? ''} data-link={svc?.id ?? ''} aria-label={tr('What needs doing')}>
             <option value="">{estimate ? tr('Not sure / not in the list') : tr('Choose a service')}</option>
             {svcOptions.map((s) => <option key={s.id} value={s.id}>{optName(s)}{price(s.id) != null ? ` · ${usd(price(s.id)!)}${per(s.id)}` : ''}</option>)}
             {mode === 'book' && <option value={OTHER}>✍ {tr('My job is not in the list: I will describe it')}</option>}
-          </select>
+          </select>}
           {pro?.minJob ? <span className="mu xs">{tr('Takes jobs from {sum}', { sum: usd(pro.minJob) })}</span> : null}
           {/* "The price above is for one": not said of a number that is only the pro's smallest job. */}
           <SvcQuestions initial={svc?.id} priced={priced.filter((id) => price(id) !== pro?.minJob && !onPhoto(id))} />

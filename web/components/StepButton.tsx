@@ -27,7 +27,9 @@ async function post(body: Record<string, unknown>, keepalive = false): Promise<{
  */
 /** `seenPro`: the technician the page showed (the office's page): a step from a page that is out of date (the office gave
  *  the visit to someone else meanwhile) changes nothing. */
-export default function StepButton({ id, to, label, me, seenPro }: { id: string; to: Step; label: string; me: string; seenPro?: string | null }) {
+export default function StepButton({ id, to, label, me, seenPro, small }: { id: string; to: Step; label: string; me: string; seenPro?: string | null;
+  /** a second choice beside the big one ("I am already there: start work") */
+  small?: boolean }) {
   const t = useT(); const lang = useLang(); const router = useRouter();
   const [phase, setPhase] = useState<'idle' | 'pick' | 'wait' | 'send' | 'sent'>('idle');
   const [mins, setMins] = useState<number>(30); const [left, setLeft] = useState(UNDO_S); const [err, setErr] = useState('');
@@ -76,7 +78,7 @@ export default function StepButton({ id, to, label, me, seenPro }: { id: string;
     : t('Marking the job done in {n} s…', { n: Math.max(0, left) });
   return (
     <div className="stepbtn">
-      {phase === 'idle' && <button type="button" className="btn big-step" onClick={() => (to === 'on_the_way' ? setPhase('pick') : start())}>{label}</button>}
+      {phase === 'idle' && <button type="button" className={small ? 'btn ghost sm' : 'btn big-step'} onClick={() => (to === 'on_the_way' ? setPhase('pick') : start())}>{label}</button>}
       {phase === 'pick' && <div className="card eta-pick" role="group" aria-label={t('When do you arrive?')}>
         <b>{t('When do you arrive?')}</b>
         <div className="chips">{ETA_MINUTES.map((m) => <button key={m} type="button" className={`chip${m === mins ? ' on' : ''}`} aria-pressed={m === mins} onClick={() => setMins(m)}>{t('{n} min', { n: m })}</button>)}</div>

@@ -188,6 +188,9 @@ export function busyRanges(ics: string, from: Date, to: Date): { start: Date; en
   for (const e of events) {
     if ((e.STATUS?.[0]?.value ?? '').toUpperCase() === 'CANCELLED') continue;
     if ((e.TRANSP?.[0]?.value ?? '').toUpperCase() === 'TRANSPARENT') continue; // marked "free"
+    // a NovaFides visit the pro added to this calendar takes its time on NovaFides itself, and gives it back when it is
+    // cancelled or moved: the copy in the calendar must not go on holding it
+    if (/@novafides$/i.test((e.UID?.[0]?.value ?? '').trim())) continue;
     const s = e.DTSTART?.[0] && toDate(e.DTSTART[0]); if (!s) continue;
     const en = e.DTEND?.[0] && toDate(e.DTEND[0]);
     const dur = e.DURATION?.[0] ? duration(e.DURATION[0].value) : null;

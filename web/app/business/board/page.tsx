@@ -11,7 +11,7 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { atPacific, pacificParts, prefLabel, slotLabel } from '@/lib/time';
 import { assignOptions, clientPhone, dayWindows, lateness, milesTo, quickSlots, teamPlan, timing, type PlanTech } from '@/lib/office';
-import { tooEarly } from '@/lib/orders';
+import { tooEarly, visitUnclosed } from '@/lib/orders';
 import AssignForm from '@/components/AssignForm';
 import AutoRefresh from '@/components/AutoRefresh';
 
@@ -51,11 +51,11 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
   const now = Date.now();
   const L = lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US';
   const [{ data: day }, { data: queue }, { data: waiting }, { data: reqRows }] = await Promise.all([
-    sb.from('bookings').select('*, client:profiles!bookings_client_id_fkey(full_name, phone)').eq('company_id', co.id)
+    sb.from('bookings').select('*, client_name, client:profiles!bookings_client_id_fkey(full_name, phone)').eq('company_id', co.id)
       .gte('starts_at', r.start.toISOString()).lt('starts_at', r.end.toISOString()).neq('status', 'cancelled').order('starts_at').limit(1000),
-    week ? Promise.resolve({ data: [] as any[] }) : sb.from('bookings').select('*, client:profiles!bookings_client_id_fkey(full_name)').eq('company_id', co.id).in('status', ['assigning', 'requested']).is('pro_id', null).order('created_at'),
+    week ? Promise.resolve({ data: [] as any[] }) : sb.from('bookings').select('*, client_name').eq('company_id', co.id).in('status', ['assigning', 'requested']).is('pro_id', null).order('created_at'),
     // A job from an accepted quote waits for the client to pick the time and address: it has no time, so no day shows it.
-    week ? Promise.resolve({ data: [] as any[] }) : sb.from('bookings').select('id, service_id, pro:pros!bookings_pro_id_fkey(display_name), client:profiles!bookings_client_id_fkey(full_name)').eq('company_id', co.id).eq('status', 'needs_time').order('created_at'),
+    week ? Promise.resolve({ data: [] as any[] }) : sb.from('bookings').select('id, service_id, client_name, pro:pros!bookings_pro_id_fkey(display_name)').eq('company_id', co.id).eq('status', 'needs_time').order('created_at'),
     sb.from('office_requests').select('booking_id, kind').eq('company_id', co.id).is('closed_at', null),
   ]);
   const jobs = (day ?? []) as any[];
@@ -97,7 +97,8 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
     // A request nobody confirmed an hour before its time is closed (the database closes it within 15 minutes): no
     // confirmation the database would refuse. "On my way" and "Start" open on the visit's day only.
     const early = ['confirmed', 'on_the_way'].includes(b.status) && b.starts_at && tooEarly(b.starts_at);
-    const nx = tm.closed || early ? undefined : NEXT[b.status];
+    const ended = visitUnclosed(b); // its day has passed and nobody closed it: the order's page asks how it went
+    const nx = tm.closed || early || ended ? undefined : NEXT[b.status];
     const late = lateness(b, now);
     const tech = b.pro_id ? techOf.get(b.pro_id) : undefined;
     const mi = tech && ['confirmed', 'on_the_way'].includes(b.status) ? milesTo(tech, b.address) : null;
@@ -108,7 +109,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
       <div className={`card bjob${late ? ' bjob-late' : ''}`} style={{ borderLeft: `4px solid ${late ? 'var(--cu)' : color}` }}>
         <div className="bjob-top"><b className="sm">{b.starts_at ? clock(b.starts_at) : tr('No time yet')}</b><span className="xs"><span aria-hidden="true" style={{ color }}>● </span>{tr(label)}</span></div>
         <Link className="sm" href={`/orders/${b.id}`}>{svc(b.service_id)}</Link>
-        <span className="mu xs">{b.address}{b.client?.full_name ? ` · ${b.client.full_name}` : ''}{ph.tel ? <> · <a href={`tel:${ph.tel}`}>📞 {ph.text}</a></> : null}</span>
+        <span className="mu xs">{b.address}{b.client?.full_name || b.client_name ? ` · ${b.client?.full_name || b.client_name}` : ''}{ph.tel ? <> · <a href={`tel:${ph.tel}`}>📞 {ph.text}</a></> : null}</span>
         {/* where the visit is now: set off, at work, finished (from the technician's own buttons) */}
         {b.status === 'on_the_way' && <span className="xs">🚗 {tr('On the way since {t}', { t: b.on_way_at ? clock(b.on_way_at) : '—' })}{b.eta_at ? ` · ${tr('arrives around {t}', { t: clock(b.eta_at) })}` : ''}</span>}
         {b.status === 'in_progress' && <span className="xs">🔧 {tr('Working since {t}', { t: b.started_at ? clock(b.started_at) : '—' })}</span>}
@@ -124,6 +125,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
           ? bills.map((v: any) => <Link key={v.id} className="xs" href={`/invoice/${v.id}`}>{tr('Invoice')} {v.number} · {tr(INV[v.status] ?? v.status)}</Link>)
           : <Link className="xs" href={`/invoice/new?booking=${b.id}`}>{tr('Create invoice')}</Link>)}
         {nx && b.pro_id && <ActionForm action={setStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value={nx[0]} /><input type="hidden" name="seen_pro" value={b.pro_id} />{nx[0] === 'confirmed' && b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}<button className="btn ghost sm" style={{ padding: '5px 10px' }}>{tr(nx[1])}</button></ActionForm>}
+        {ended && <><span className="xs late-t">⚠ {tr('The day has passed: say how it went')}</span><Link className="btn sm" style={{ alignSelf: 'flex-start' }} href={`/orders/${b.id}#how`}>{tr('Say how it went')}</Link></>}
         {early && b.status === 'confirmed' && <span className="mu xs">🗓 {tr('“On the way” opens on the day of the visit.')}</span>}
         {['assigning', 'requested', 'confirmed'].includes(b.status) && !(tm.closed && tm.byClient) && <details className="bd-change"><summary className="linkbtn xs">{tr('Change technician or time…')}</summary>{assignBox(b)}</details>}
       </div>
@@ -167,7 +169,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
         <h2 className="h3" style={{ margin: 0 }}>{tr('Waiting for a technician')}</h2>
         {(queue ?? []).filter((b: any) => !b.starts_at || (new Date(b.starts_at) >= r.start && new Date(b.starts_at) < r.end)).map((b: any) => (
           <div key={b.id} className="list" style={{ borderTop: '1px solid var(--line)', paddingTop: 10, gap: 6 }}>
-            <span className="sm"><Link href={`/orders/${b.id}`}>{svc(b.service_id)}</Link>{b.address ? ` · ${b.address}` : ''}<br /><span className="mu xs">{b.client?.full_name || tr('Client')} · {timing(b, now).clientPicks ? tr('The client picks the time and address') : b.starts_at ? `${tr("Client's time")}: ${slotLabel(b.starts_at, tr).join(' · ')}` : `${tr('Preferred')}: ${prefLabel(b.day_pref, b.created_at, tr)}`}</span></span>
+            <span className="sm"><Link href={`/orders/${b.id}`}>{svc(b.service_id)}</Link>{b.address ? ` · ${b.address}` : ''}<br /><span className="mu xs">{b.client_name || tr('Client')} · {timing(b, now).clientPicks ? tr('The client picks the time and address') : b.starts_at ? `${tr("Client's time")}: ${slotLabel(b.starts_at, tr).join(' · ')}` : `${tr('Preferred')}: ${prefLabel(b.day_pref, b.created_at, tr)}`}</span></span>
             {assignBox(b)}
           </div>
         ))}
@@ -177,7 +179,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
         <h2 className="h3" style={{ margin: 0 }}>{tr('Waiting for the client to pick a time')} ({(waiting ?? []).length})</h2>
         {(waiting ?? []).map((b: any) => (
           <span key={b.id} className="sm" style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }}><Link href={`/orders/${b.id}`}>{svc(b.service_id)}</Link> · {b.pro?.display_name ?? tr('Unassigned')}<br />
-            <span className="mu xs">{b.client?.full_name || tr('Client')}</span></span>
+            <span className="mu xs">{b.client_name || tr('Client')}</span></span>
         ))}
       </div>}
 

@@ -9,6 +9,7 @@ import Figure from '@/components/Figure';
 import StartHere from '@/components/StartHere';
 import { getLang } from '@/lib/i18n';
 import { FORMS, makeT, nForm } from '@/lib/i18n-core';
+import { ownChats } from '@/lib/order-count';
 import { siteState } from '@/lib/site-state';
 import { usd } from '@/lib/money';
 
@@ -30,10 +31,10 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const older = sp.before && AT.test(sp.before) && sp.bid && UUID.test(sp.bid) ? { at: sp.before, id: sp.bid } : null;
   let list = sb.from('conversations')
-    .select('id, client_id, pro_id, peer_id, between_pros, quiet, last_message_at, pro:pros(display_name, slug, photo_url, accent), company:companies(name, slug, logo_url, accent), client:profiles!conversations_client_id_fkey(full_name), messages(body, photo_url, sender_id, created_at, auto)')
+    .select('id, client_id, pro_id, peer_id, between_pros, quiet, last_message_at, client_name, pro:pros(display_name, slug, photo_url, accent), company:companies(name, slug, logo_url, accent), client:profiles!conversations_client_id_fkey(full_name), messages(body, photo_url, sender_id, created_at, auto)').or(ownChats(me))
     .order('last_message_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE + 1);
   if (older) list = list.or(`last_message_at.lt."${older.at}",and(last_message_at.eq."${older.at}",id.lt.${older.id})`);
-  const [{ data: got }, { count: total }] = await Promise.all([list, sb.from('conversations').select('id', { count: 'exact', head: true })]);
+  const [{ data: got }, { count: total }] = await Promise.all([list, sb.from('conversations').select('id', { count: 'exact', head: true }).or(ownChats(me))]);
   const more = (got ?? []).length > PAGE; const data = (got ?? []).slice(0, PAGE); const lastRow: any = data.at(-1);
   // The newest quote of each chat (a chat with only a quote shows it instead of "No messages yet"), and the unread
   // notifications of each chat: one per new message or quote, cleared when the chat is opened.
@@ -109,7 +110,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
         {rows.map((c: any) => {
           const iAmClient = c.client_id === me.id;
           const mate = mateOf(c);
-          const title = mate ? mate.display_name : c.peer_id || c.between_pros ? peerNames.get(c.id) : iAmClient ? (c.pro?.display_name ?? c.company?.name ?? tr('Pro')) : `${c.client?.full_name || tr('Client')}${c.company ? ` · ${c.company.name}` : ''}`;
+          const title = mate ? mate.display_name : c.peer_id || c.between_pros ? peerNames.get(c.id) : iAmClient ? (c.pro?.display_name ?? c.company?.name ?? tr('Pro')) : `${c.client?.full_name || c.client_name || tr('Client')}${c.company ? ` · ${c.company.name}` : ''}`;
           const last = [...(c.messages ?? [])].sort((a: any, b: any) => b.created_at.localeCompare(a.created_at))[0];
           const q = lastQuote.get(c.id); const quoteLast = q && (!last || q.created_at > last.created_at);
           const news = fresh.get(c.id) ?? 0;

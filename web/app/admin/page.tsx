@@ -1,10 +1,11 @@
 import { resolveProblem } from '@/app/orders/actions';
+import ActionForm from '@/components/ActionForm';
 import { reviewStars } from '@/lib/reviews';
 import AdminReports, { openReports } from '@/components/AdminReports';
 import CslbMark from '@/components/CslbMark';
 import { extList } from '@/lib/ext-sites';
 import CslbUpload from '@/components/CslbUpload';
-import { PROBLEM_KINDS } from '@/lib/orders';
+import { ANSWER_HOURS, PROBLEM_KINDS } from '@/lib/orders';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { yearsWord } from '@/lib/i18n-base';
 /* eslint-disable @next/next/no-img-element */
@@ -205,9 +206,12 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <h2 className="h3" id="problems" style={{ marginTop: 28 }}>{tr('Problems on orders')} ({(problems ?? []).length})</h2>
       <div className="list">
         {(problems ?? []).map((p: any) => (
-          <form key={p.id} action={resolveProblem} className="card formcard"><input type="hidden" name="id" value={p.id} />
+          <ActionForm key={p.id} action={resolveProblem} className="card formcard"><input type="hidden" name="id" value={p.id} />
             <span><b>{tr(PROBLEM_KINDS[p.kind as keyof typeof PROBLEM_KINDS] ?? p.kind)}</b> · <Link href={`/orders/${p.booking_id}`}>{tr('Open order')}</Link> <span className="mu xs">· {new Date(p.created_at).toLocaleString('en-US', { timeZone: TZ })}</span></span>
             <span className="sm" style={{ whiteSpace: 'pre-wrap' }}>{p.body}</span>
+            {/* the other side's answer (48 hours by /rules): the team reads both before it answers */}
+            {p.kind !== 'behavior' && (p.answer ? <div className="reply"><b className="xs acc-t" style={{ display: 'block' }}>{tr('Answer of the other side')}{p.answered_at ? ` · ${new Date(p.answered_at).toLocaleString('en-US', { timeZone: TZ })}` : ''}</b><span className="sm" style={{ whiteSpace: 'pre-wrap' }}>{p.answer}</span></div>
+              : <span className="mu xs">⏳ {Date.now() - new Date(p.created_at).getTime() < ANSWER_HOURS * 36e5 ? tr('The other side has not answered yet: it has until {time}.', { time: new Date(new Date(p.created_at).getTime() + ANSWER_HOURS * 36e5).toLocaleString('en-US', { timeZone: TZ }) }) : tr('The other side has not answered in 48 hours.')}</span>)}
             {p.kind === 'behavior' && <span className="mu xs">🔒 {tr('About behavior: only the person who wrote it and the team see this report. Your answer goes to them only.')}</span>}
             {problemChats.get(p.id) === null && <span className="err xs">{tr('The job’s chat could not be loaded. Reload the page.')}</span>}
             {(problemChats.get(p.id) ?? []).length > 0 && <details className="admin-chat"><summary className="sm">💬 {tr('The job’s chat')} ({(problemChats.get(p.id) ?? []).length})</summary>
@@ -215,9 +219,9 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
                 <span className="mu">{new Date(m.at).toLocaleString('en-US', { timeZone: TZ })} · {tr(m.who === 'client' ? 'Client' : m.who === 'auto' ? 'Automatic' : 'Pro')}:</span> <span style={{ whiteSpace: 'pre-wrap' }}>{m.body}</span>
                 {/* a private chat photo opens through the site's own address, which lets admins in (chat_photo_visible) */}
                 {m.photo_url && (String(m.photo_url).startsWith('/chat-photo/') || /^https?:\/\//.test(String(m.photo_url))) && <> <a href={m.photo_url} target="_blank" rel="noopener noreferrer">📷 {tr('Photo')}</a></>}</li>)}</ol></details>}
-            <textarea className="inp" name="resolution" maxLength={1000} placeholder={tr(p.kind === 'behavior' ? 'Answer to the person who wrote it (they will see it on the order)' : 'Answer to both sides (they will see it on the order)')} style={{ minHeight: 60 }} />
-            <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Mark answered')}</button>
-          </form>))}
+            <textarea className="inp" name="resolution" required minLength={5} maxLength={1000} placeholder={tr(p.kind === 'behavior' ? 'Answer to the person who wrote it (they will see it on the order)' : 'Answer to both sides (they will see it on the order)')} style={{ minHeight: 60 }} />
+            <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Send the answer')}</button>
+          </ActionForm>))}
         {problems === null ? <p className="err" role="alert">{tr('The reports could not be loaded. Reload the page.')}</p>
           : !problems.length && <div className="card empty">{tr('No open problems.')}</div>}
       </div>

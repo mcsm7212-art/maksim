@@ -38,7 +38,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const me = await getMe(); if (!me) redirect(`/login?next=/invoice/${id}`);
   const sb = await supabaseServer();
   const { data: inv } = await sb.from('invoices')
-    .select('*, pro:pros(display_name, business_name, company_id, license_no, license_status, slug), company:companies(name, license_no, city, status), client:profiles!invoices_client_id_fkey(full_name), booking:bookings(id, address, starts_at, price_estimate, quote_id, service_id, client_id, pro_id, company_id, jpro:pros!bookings_pro_id_fkey(display_name, license_no, license_status), jco:companies(license_no, status))')
+    .select('*, client_name, pro:pros(display_name, business_name, company_id, license_no, license_status, slug), company:companies(name, license_no, city, status), client:profiles!invoices_client_id_fkey(full_name), booking:bookings(id, address, starts_at, price_estimate, quote_id, service_id, client_id, pro_id, company_id, jpro:pros!bookings_pro_id_fkey(display_name, license_no, license_status), jco:companies(license_no, status))')
     .eq('id', id).maybeSingle();
   if (!inv) notFound();
   // Opening the invoice reads its notifications (sent, the client says it is paid, a reminder went out).
@@ -79,7 +79,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   // the catalog name of the service is shown in the reader's language; a quote's title stays as the pro wrote it
   const jobName = billJob(sent?.job || (acc as any)?.title || null, serviceById(b.service_id ?? ''), lang);
   const job: string = jobName.text || tr('Service visit');
-  const billTo: string | null = sent ? (sent.bill ?? null) : (i.client?.full_name ?? null);
+  const billTo: string | null = sent ? (sent.bill ?? null) : (i.client?.full_name || i.client_name || null);
   const address: string | null = sent ? (sent.address ?? null) : (b.address ?? null);
   const visit: string | null = sent ? (sent.visit ?? null) : (b.starts_at ?? null);
   const due = i.status === 'sent' || i.status === 'paid' ? dueDay(i.issued_at, i.due_days) : null;

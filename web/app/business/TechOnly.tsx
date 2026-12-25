@@ -9,7 +9,7 @@ export default async function TechOnly({ company, join = false }: { company: str
   const tr = await getT();
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 640 }}>
-      <h2>{join ? tr('You are already on a company team') : tr('This page is for the company office')}</h2>
+      <h1 className="pt">{join ? tr('You are already on a company team') : tr('This page is for the company office')}</h1>
       <p className="mu">{join
         ? tr('You work as a technician at {company}. One account works in one company, so this account cannot register another company.', { company })
         : tr('You work as a technician at {company}. The owner and managers run the company page, the schedule and the team.', { company })}</p>

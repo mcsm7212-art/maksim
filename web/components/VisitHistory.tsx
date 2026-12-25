@@ -16,7 +16,7 @@ export default async function VisitHistory({ id, tr }: { id: string; tr: T }) {
   const { data } = await sb.rpc('visit_history', { b_id: id });
   const rows = (data ?? []) as Row[];
   if (!rows.length) return null;
-  const techIds = [...new Set(rows.filter((r) => ['assigned', 'reassigned', 'swap_proposed'].includes(r.type))
+  const techIds = [...new Set(rows.filter((r) => ['assigned', 'reassigned', 'swap_proposed', 'tech_left'].includes(r.type))
     .flatMap((r) => [r.payload?.from, r.payload?.to]).filter((x) => typeof x === 'string' && ID.test(x)))];
   const { data: ps } = techIds.length ? await sb.from('pros').select('id, display_name').in('id', techIds) : { data: [] as any[] };
   const tech = new Map<string, string>(((ps ?? []) as any[]).map((p) => [p.id, p.display_name]));
@@ -26,16 +26,22 @@ export default async function VisitHistory({ id, tr }: { id: string; tr: T }) {
     const p = r.payload ?? {};
     switch (r.type) {
       case 'created': return tr('Request sent');
-      case 'status': return p.status === 'on_the_way' && p.eta_min ? `${tr('On the way')} · ${tr('arrives in about {n} min', { n: p.eta_min })}` : tr(STEP[p.status] ?? String(p.status ?? ''));
+      case 'status': if (p.missed) return tr('Closed: the visit did not take place'); if (p.declined) return tr('Request declined'); if (p.by_client) return tr('The client marked the job done');
+        return p.status === 'on_the_way' && p.eta_min ? `${tr('On the way')} · ${tr('arrives in about {n} min', { n: p.eta_min })}` : tr(STEP[p.status] ?? String(p.status ?? ''));
       case 'assigned': return tr('Assigned {name}', { name: nm(p.to) });
       case 'reassigned': return tr('Changed the technician: {a} → {b}', { a: nm(p.from), b: nm(p.to) });
       case 'swap_proposed': return tr('Asked the client to change the technician to {name}', { name: nm(p.to) });
+      case 'swap_accepted': return tr('The client agreed to the new technician');
+      case 'swap_declined': return tr('The client kept the technician');
+      case 'tech_left': return tr('{name} left the team: the visit needs another technician', { name: nm(p.from) });
       case 'office_time': return tr('Set a new arrival time: {time}', { time: t(p.to) });
       case 'rescheduled': return tr('Moved the visit: {a} → {b}', { a: t(p.from), b: t(p.to) });
       case 'time_set': return tr('Picked the time: {time}', { time: t(p.starts_at) });
       case 'late': return tr('Running late: about {n} min, new arrival around {time}', { n: p.minutes ?? '', time: t(p.eta) });
       case 'late_start': return tr('Not on the way 10 minutes after the visit time ({time})', { time: t(p.for) });
-      case 'expired': return tr('The request closed: nobody confirmed it in time');
+      case 'expired': return tr(p.nobody ? 'The time passed without a technician: the client can pick a new one' : p.kept ? 'Nobody confirmed the time: the client picks a new one, the agreed price stays' : 'The request closed: nobody confirmed it in time');
+      case 'not_closed': return tr(p.client ? 'The client was asked how the visit went' : 'Reminder: the day has passed and the visit is not closed');
+      case 'auto_confirmed': return tr('Counts as complete: the client did not answer for 5 days');
       case 'reminded': return tr('Reminder sent');
       case 'quote_accepted': return tr('Quote accepted');
       case 'client_confirmed': return tr('The client confirmed the job');

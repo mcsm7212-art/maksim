@@ -325,17 +325,18 @@ const dayRules = (pro: Pro, wd: number): [number, number][] =>
 /** The two-hour visit starts of one day (Pacific) by the pro's hours, for the open times and the calendar alike. */
 const dayStarts = (pro: Pro, y: number, m: number, d: number, wd: number) => visitStarts(y, m, d, dayRules(pro, wd));
 
-export type DayCell = { key: string; iso: string; state: 'free' | 'part' | 'full' | 'off' | 'unknown'; slots: string[] };
+export type DayCell = { key: string; iso: string; state: 'free' | 'part' | 'full' | 'off' | 'over' | 'unknown'; slots: string[] };
 /** The next days for the booking calendar: free, partly booked, fully booked or a day off, with the open times of each day;
  *  "unknown" when the pro's booked times could not be read (no day is called full that may be free). */
 export function dayGrid(pro: Pro, days = 14, opts: { existing?: boolean } = {}): DayCell[] {
   const open = new Set(openSlots(pro, days, opts)); const closed = !pro.accepting && !opts.existing; const now = Date.now(); const today = pacificParts(new Date()); const out: DayCell[] = [];
   for (let d = 0; d < days; d++) {
     const noon = atPacific(today.y, today.m, today.d + d, 12); const p = pacificParts(noon);
-    const all = dayStarts(pro, today.y, today.m, today.d + d, p.weekday).filter((x) => x.ms >= now + LEAD_MS).map((x) => new Date(x.ms).toISOString());
+    const day = dayStarts(pro, today.y, today.m, today.d + d, p.weekday); const all = day.filter((x) => x.ms >= now + LEAD_MS).map((x) => new Date(x.ms).toISOString());
     const slots = all.filter((x) => open.has(x));
     out.push({ key: `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`, iso: noon.toISOString(), slots,
-      state: closed || !all.length ? 'off' : pro.busyUnknown ? 'unknown' : !slots.length ? 'full' : slots.length < all.length ? 'part' : 'free' });
+      // a working day whose last start has passed (or is less than two hours away) is over for new visits, not a day off
+      state: closed || !day.length ? 'off' : !all.length ? 'over' : pro.busyUnknown ? 'unknown' : !slots.length ? 'full' : slots.length < all.length ? 'part' : 'free' });
   }
   return out;
 }

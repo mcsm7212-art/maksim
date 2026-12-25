@@ -23,6 +23,7 @@ import { getT } from '@/lib/i18n';
 import { pacificToday, TZ } from '@/lib/time';
 import { quoteViews } from '@/lib/quote-views';
 import { namedPrice } from '@/lib/order-price';
+import { knownSay } from '@/lib/orders';
 import { cache } from 'react';
 import type { Metadata, Viewport } from 'next';
 import type { T } from '@/lib/i18n-core';
@@ -36,7 +37,7 @@ const loadChat = cache(async (id: string) => {
   const me = await getMe(); if (!me) return null;
   const sb = await supabaseServer();
   const { data: c } = await sb.from('conversations')
-    .select('id, client_id, pro_id, company_id, peer_id, between_pros, pro:pros(id, display_name, slug), company:companies(name, slug), client:profiles!conversations_client_id_fkey(full_name)')
+    .select('id, client_id, pro_id, company_id, peer_id, between_pros, client_name, pro:pros(id, display_name, slug), company:companies(name, slug), client:profiles!conversations_client_id_fkey(full_name)')
     .eq('id', id).maybeSingle();
   if (!c) return null;
   const cc = c as any;
@@ -50,7 +51,7 @@ const loadChat = cache(async (id: string) => {
 /** Whom the chat is with: a neighbor's short public name, the pro (a colleague, whoever opened the chat) or the company
  *  office for a client, the client for a pro. */
 const otherOf = (cc: any, me: string, peerName: string | null, tr: T): string => (peerName ? peerName
-  : cc.client_id === me ? (cc.pro?.display_name ?? (cc.company ? tr('{name} office', { name: cc.company.name }) : tr('Pro'))) : (cc.client?.full_name || tr('Client')));
+  : cc.client_id === me ? (cc.pro?.display_name ?? (cc.company ? tr('{name} office', { name: cc.company.name }) : tr('Pro'))) : (cc.client?.full_name || cc.client_name || tr('Client')));
 /** What the license rule reads about the business of this chat when it has no contractor license NovaFides checked (their
  *  own or their company's, decided as in lib/data): the trade, the smallest job, the own prices by job. All of it already
  *  stands on their public page. With a license every job is open to them: null, and nothing goes to the browser. */
@@ -106,7 +107,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   const colleagueChat = Boolean(cc.between_pros);
   // the pro whom a client writes to: quotes, "pass the job", ready replies (none of it between two colleagues)
   const iAmPro = Boolean(cc.pro_id && cc.pro_id === me.id && !cc.peer_id && !colleagueChat); const tr = await getT();
-  const quotes = quoteViews(qs ?? [], id); const spx = await searchParams; const qErr = spx.q;
+  const quotes = quoteViews(qs ?? [], id); const spx = await searchParams; const qErr = knownSay(spx.q);
   let quoteForm = null; let snippets: string[] = []; let prices: Record<string, number> = {}; let licensed = false;
   if (iAmPro) {
     const lang = await getLang();

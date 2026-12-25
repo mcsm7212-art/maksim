@@ -9,6 +9,9 @@ import { serviceById } from '@/lib/catalog';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { atPacific, dateLabel, inlineSlot, pacificParts, pacificToday, prefLabel, slotLabel } from '@/lib/time';
+import { lastAsked } from '@/lib/asked-at';
+import { officeWaits } from '@/lib/order-count';
+import { visitUnclosed } from '@/lib/orders';
 import { allRows, assignOptions, clientPhone, lateness, quickSlots, teamPlan, timing } from '@/lib/office';
 import AssignForm from '@/components/AssignForm';
 import { closeOfficeRequest } from '@/app/orders/actions';
@@ -45,10 +48,10 @@ export default async function Business({ searchParams }: { searchParams: Promise
   // Open jobs: every job that waits for the office (no technician yet, or a visit nobody confirmed), however old, plus the
   // newest of the others and every job someone asked the office about; the Jobs tab counts the first kind, so the list
   // never shows fewer than the tab says.
-  const JOB = '*, pro:pros!bookings_pro_id_fkey(id, display_name, slug), proposed:pros!bookings_swap_proposed_pro_fkey(display_name), client:profiles!bookings_client_id_fkey(full_name, phone)';
+  const JOB = '*, client_name, pro:pros!bookings_pro_id_fkey(id, display_name, slug), proposed:pros!bookings_swap_proposed_pro_fkey(display_name), client:profiles!bookings_client_id_fkey(full_name, phone)';
   const openJobs = () => sb.from('bookings').select(JOB).eq('company_id', co.id).not('status', 'in', '(done,cancelled)').order('created_at', { ascending: false });
   const [{ data: waitingJobs }, { data: newest }, { data: staff }, { data: waiting }, { data: reqRows }, { data: dayRows }, { data: chats }, { data: unpaid }] = await Promise.all([
-    openJobs().or('pro_id.is.null,status.eq.requested').limit(200),
+    openJobs().or(officeWaits()).limit(200),
     openJobs().limit(50),
     sb.rpc('company_staff_list', { cid: co.id }),
     owner ? sb.rpc('company_waiting_managers', { cid: co.id }) : Promise.resolve({ data: [] }),
@@ -66,9 +69,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
   const bookings = [...(waitingJobs ?? []), ...(newest ?? []), ...(askedJobs ?? [])].filter((b: any, i, all) => all.findIndex((x: any) => x.id === b.id) === i);
   // when each request was last put to the technician (sent, moved by the client, or its time picked)
   const rqIds = bookings.filter((b: any) => b.status === 'requested').map((b: any) => b.id);
-  const { data: asks } = rqIds.length ? await sb.from('booking_events').select('booking_id, created_at').in('booking_id', rqIds).in('type', ['created', 'rescheduled', 'time_set']).limit(1000) : { data: [] as any[] };
-  const askedAt = new Map<string, string>();
-  for (const e of (asks ?? []) as any[]) { const was = askedAt.get(e.booking_id); if (!was || e.created_at > was) askedAt.set(e.booking_id, e.created_at); }
+  const askedAt = await lastAsked(sb, rqIds);
   // the team as the office plans with it (the next two weeks, and the days of every job listed here, so a job weeks
   // ahead still shows who is free then): free or busy at a visit's time, visits that day, distance
   const at = bookings.map((b: any) => (b.starts_at ? new Date(b.starts_at).getTime() : NaN)).filter((t) => Number.isFinite(t));
@@ -85,6 +86,8 @@ export default async function Business({ searchParams }: { searchParams: Promise
   // ── what needs the office now ──
   const unassigned = bookings.filter((b: any) => !b.pro_id).length;
   const toConfirm = bookings.filter((b: any) => b.pro_id && b.status === 'requested' && !timing(b).closed).length;
+  // visits of a past day nobody closed (0102): the technician or the office says how each one went
+  const notClosed = bookings.filter((b: any) => visitUnclosed(b));
   const day = (dayRows ?? []) as any[];
   const late = day.filter((b) => lateness(b, now));
   const waitChats = (chats ?? []) as { conversation_id: string; since: string }[];
@@ -100,6 +103,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
     ...(unassigned ? [{ href: '#jobs', text: tr('Unassigned: {n}', { n: unassigned }), hot: true }] : []),
     ...(reqs.length ? [{ href: jobOf.has(reqs[0].booking_id) ? `#job-${reqs[0].booking_id}` : '#asks', text: tr('Asked the office: {n}', { n: reqs.length }), hot: true }] : []),
     ...(late.length ? [{ href: '/business/board', text: tr('Late now: {n}', { n: late.length }), hot: true }] : []),
+    ...(notClosed.length ? [{ href: notClosed.length === 1 ? `/orders/${notClosed[0].id}#how` : '#jobs', text: tr('The day has passed, not closed: {n}', { n: notClosed.length }), hot: true }] : []),
     ...(toConfirm ? [{ href: '#jobs', text: tr('To confirm: {n}', { n: toConfirm }) }] : []),
     ...(waitChats.length ? [{ href: '/messages', text: `${tr('Chats waiting for an answer: {n}', { n: waitChats.length })} · ${tr('longest {t}', { t: waitFor(waitChats[0].since, tr) })}`, hot: now - new Date(waitChats[0].since).getTime() > 36e5 }] : []),
     ...(overdue.length ? [{ href: '/business/invoices', text: tr('Overdue invoices: {n} · {sum}', { n: overdue.length, sum: amt(overdue) }), hot: true }] : []),
@@ -158,7 +162,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
             const moving = Boolean(b && ['on_the_way', 'in_progress'].includes(b.status)); return (
             <div key={r.id} className="card formcard office-ask">
               <span><b>{r.kind === 'cant_make' ? tr('{name} can’t make it to a visit', { name: b?.pro?.display_name ?? nameOf.get(r.author_id ?? '') ?? tr('A technician') })
-                : tr('{name} asks for another technician', { name: b?.client?.full_name?.split(' ')[0] || tr('The client') })}</b>
+                : tr('{name} asks for another technician', { name: (b?.client?.full_name || b?.client_name)?.split(' ')[0] || tr('The client') })}</b>
                 <span className="mu xs"> · {inlineSlot(r.created_at, tr, lang)}</span></span>
               {b && <span className="mu sm">{svcName(serviceById(b.service_id ?? ''), lang) || tr('Estimate visit')}{b.starts_at ? ` · ${slotLabel(b.starts_at, tr).join(' · ')}` : ''}{b.pro ? ` · ${tr('Tech:')} ${b.pro.display_name}` : ''}</span>}
               {r.note && <span className="sm">“{r.note}”</span>}
@@ -181,7 +185,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
           // way needs nothing from the office). Four cards show, and every job with no technician or with an ask (an ask's
           // link opens its card); the rest open with "Show more", so the phone page stays short.
           const under = (b: any) => ['on_the_way', 'in_progress'].includes(b.status);
-          const rank = (b: any) => { const tm = timing(b); return !b.pro_id ? 0 : reqs.some((r) => r.booking_id === b.id) ? 1 : b.status === 'requested' ? 2 : !under(b) && (tm.passed || tm.late || tm.askTime) ? 3 : 4; };
+          const rank = (b: any) => { const tm = timing(b); return !b.pro_id ? 0 : reqs.some((r) => r.booking_id === b.id) || visitUnclosed(b) ? 1 : b.status === 'requested' ? 2 : !under(b) && (tm.passed || tm.late || tm.askTime) ? 3 : 4; };
           const sorted = [...bookings].sort((x: any, y: any) => rank(x) - rank(y));
           const shown = Math.max(4, sorted.filter((b: any) => rank(b) <= 1).length);
           const jobCard = (b: any) => { const tm = timing(b);
@@ -199,6 +203,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
           // every card keeps its form folded behind one button (the phone page stays short); what waits for the office says
           // what to do on that button; the request card's "Give it to another technician" opens it (?open=)
           const fold = Boolean(b.pro) && !ask.length && !tm.passed && !tm.late && !tm.askTime;
+          const ended = visitUnclosed(b);
           const act = !b.pro ? 'Assign technician…' : proposal ? 'Propose another technician…' : ask.length ? 'Give it to another technician…'
             : tm.passed || tm.late || tm.askTime ? 'Set a new time…' : 'Change technician or time…';
           // its key: when someone else changes the technician or the time, the form starts again from what is true now (an
@@ -213,15 +218,16 @@ export default async function Business({ searchParams }: { searchParams: Promise
           return (
           <div key={b.id} id={`job-${b.id}`} className="card formcard job-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-              <span><span className="status">{tr(b.status === 'needs_time' && !b.quote_id ? 'Waiting for the client to pick a time' : STATUS[b.status] ?? b.status)}</span>
+              <span><span className="status">{tr(ended ? 'The day has passed: say how it went' : b.status === 'needs_time' && !b.quote_id ? 'Waiting for the client to pick a time' : STATUS[b.status] ?? b.status)}</span>
                 <h3 style={{ margin: '4px 0' }}><Link href={`/orders/${b.id}`}>{svcName(serviceById(b.service_id ?? ''), lang) || tr('Estimate visit')}</Link></h3>
-                <span className="mu sm">{b.starts_at ? slotLabel(b.starts_at, tr).join(' · ') : `${tr('Preferred')}: ${prefLabel(b.day_pref, b.created_at, tr)}`}{b.address ? ` · ${b.address}` : ''}{b.address && ['assigning', 'needs_time', 'requested'].includes(b.status) ? ` (${tr('area: the exact address once the visit is confirmed')})` : ''} · {b.client?.full_name || tr('Client')}{b.client?.phone && b.client.phone.replace(/\D/g, '') !== ph.tel.replace(/\D/g, '') ? ` · ${b.client.phone}` : ''}</span>
+                <span className="mu sm">{b.starts_at ? slotLabel(b.starts_at, tr).join(' · ') : `${tr('Preferred')}: ${prefLabel(b.day_pref, b.created_at, tr)}`}{b.address ? ` · ${b.address}` : ''}{b.address && ['assigning', 'needs_time', 'requested'].includes(b.status) ? ` (${tr('area: the exact address once the visit is confirmed')})` : ''} · {b.client?.full_name || b.client_name || tr('Client')}{b.client?.phone && b.client.phone.replace(/\D/g, '') !== ph.tel.replace(/\D/g, '') ? ` · ${b.client.phone}` : ''}</span>
                 {ph.notes && <span className="mu xs" style={{ display: 'block' }}>“{ph.notes}”</span>}
                 {ph.tel && <span className="xs" style={{ display: 'block' }}>{tr('Client phone:')} <a href={`tel:${ph.tel}`}>{ph.text}</a></span>}
                 {b.status === 'requested' && <span className="mu xs" style={{ display: 'block' }}>⏳ {tr('waiting {t}', { t: waitFor(since, tr) })}{b.starts_at && !tm.closed ? ` · ${tr('closes at {time}', { time: inlineSlot(new Date(new Date(b.starts_at).getTime() - 36e5).toISOString(), tr, lang) })}` : ''}</span>}</span>
               <span className="sm">{b.pro ? <>{tr('Tech:')} <b>{b.pro.display_name}</b><br /><span className="mu xs">{tr(b.chosen_by === 'client' ? 'Chosen by client: changes need their OK' : 'Assigned by office')}</span>
                 {b.chosen_by === 'office' && ['confirmed', 'needs_time'].includes(b.status) && <><br /><span className="xs">{b.tech_seen_at ? `👁 ${tr('{name} saw it at {time}', { name: b.pro.display_name.split(' ')[0], time: inlineSlot(b.tech_seen_at, tr, lang) })}` : `○ ${tr('{name} has not opened it yet', { name: b.pro.display_name.split(' ')[0] })}`}</span></>}</> : <span className="badge p">{tr("Unassigned")}</span>}</span>
             </div>
+            {ended && <Link className="btn sm" style={{ alignSelf: 'flex-start' }} href={`/orders/${b.id}#how`}>{tr('Say how it went')}</Link>}
             {ask.map((r) => <div key={r.id} className="note sm office-ask" style={{ margin: 0 }}>
               <span>{r.kind === 'cant_make' ? `🙋 ${tr('The technician can’t make it')}` : `🔄 ${tr('The client asks for another technician: your pick applies at once')}`}{r.note ? `: “${r.note}”` : ''} <span className="mu xs">· {inlineSlot(r.created_at, tr, lang)}</span></span>
               <span className="chips" style={{ marginTop: 6 }}>
