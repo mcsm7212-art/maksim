@@ -120,6 +120,7 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
     const l = (to && !byHand ? to.loc : loc).trim().slice(0, 40);
     remember(l);
     if (l) p.set('loc', l);
+    if (!R) p.set('was', loc0.trim()); // the results page reads the words then: it must know a place typed by hand from the one that stood here
     if (fresh) p.set('new', '1');
     openPage(`/search?${p}`);
   };
@@ -188,6 +189,7 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
       </span>
       {trade && <input type="hidden" name="trade" value={trade} />}
       {fresh && <input type="hidden" name="new" value="1" />}
+      <input type="hidden" name="was" value={loc0} />
       <label className="sbox-loc" title={t('City or ZIP')}>
         <Icon name="pin" size={16} />
         <input name="loc" value={loc} onChange={(e) => { setLoc(e.target.value); remember(e.target.value); }} onFocus={(e) => lift(e.currentTarget)} list="nf-cities" placeholder={t('City or ZIP')} aria-label={t('City or ZIP')} autoComplete="postal-code" maxLength={40} enterKeyHint="search" />

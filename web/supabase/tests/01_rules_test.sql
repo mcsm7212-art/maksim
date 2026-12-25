@@ -9037,7 +9037,11 @@ select public.ask_job_photos(pg_temp.bJ(1)); select pg_temp.act(pg_temp.pJ(1)::t
 select pg_temp.act(pg_temp.pJ(2)::text); select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg+a a2.jpg+a' and pg_temp.refused($q$select public.ask_job_photos(pg_temp.bJ(1))$q$, 'photos: nothing new%'), 'asked again about the new one, both are agreed (0109)');
 update public.pro_photos set public = false where id = pg_temp.bJ(20); select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg-a a2.jpg+a', 'the pro takes one off the page'); update public.pro_photos set public = true where id = pg_temp.bJ(20);
 update public.pro_photos set url = 'https://x.supabase.co/a3.jpg' where id = pg_temp.bJ(21); select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg+a a3.jpg-', 'and puts it back; another file under the same photo is a new photo (0109): ' || pg_temp.shotsJ(1));
-select public.ask_job_photos(pg_temp.bJ(1)); select pg_temp.act(pg_temp.pJ(1)::text); select public.hide_job_photos(pg_temp.bJ(1)); reset role; select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg- a3.jpg-', 'a no takes all of them off (0109)');
+select public.ask_job_photos(pg_temp.bJ(1)); select pg_temp.act(pg_temp.pJ(1)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.answer_job_photos(pg_temp.bJ(1), true, array[pg_temp.bJ(21)], array['https://x.supabase.co/a2.jpg'])$q$, 'photos: the photos changed%') and pg_temp.shotsJ(1) = 'a1.jpg+a a3.jpg-', 'the file was changed while the client looked at the old one: the yes is not for the new one (0109)');
+select public.answer_job_photos(pg_temp.bJ(1), true, array[pg_temp.bJ(20), pg_temp.bJ(21)], array['https://x.supabase.co/a1.jpg', 'https://x.supabase.co/a2.jpg']); select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg+a a3.jpg-', 'and beside another photo it stays private too: ' || pg_temp.shotsJ(1));
+select public.answer_job_photos(pg_temp.bJ(1), true, array[pg_temp.bJ(20), pg_temp.bJ(21)], array['https://x.supabase.co/a1.jpg', 'https://x.supabase.co/a3.jpg']); select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg+a a3.jpg+a', 'a yes to the file that stands there counts');
+select public.hide_job_photos(pg_temp.bJ(1)); reset role; select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg- a3.jpg-', 'a no takes all of them off (0109)');
 
 -- 2. a job of three days that began yesterday
 select pg_temp.ok(public.visit_last_day(pg_temp.slot(3, 8), null) = pg_temp.slot(3, 8) and public.visit_last_day(pg_temp.slot(3, 8), 12) = pg_temp.slot(3, 8) and public.visit_last_day(pg_temp.slot(3, 8), 34) = pg_temp.slot(4, 8)
@@ -9100,7 +9104,11 @@ reset role; insert into public.pro_private (pro_id, calendar_token, busy_ics_url
 select pg_temp.act(pg_temp.pJ(9)::text);
 select public.replace_pro_busy(jsonb_build_array(jsonb_build_object('s', pg_temp.slot(3, 9), 'e', pg_temp.slot(3, 10))), 'https://calendar.test/new.ics') as j_new, public.replace_pro_busy('[]', 'https://calendar.test/old.ics') as j_old \gset
 reset role; select pg_temp.ok(:'j_new' = '1' and :'j_old' = '-1' and (select count(*) from public.pro_busy where pro_id = pg_temp.pJ(9) and invite_id is null) = 1, 'a late answer of an old calendar changes nothing (0109)');
-reset role; update public.pro_private set busy_ics_url = null where pro_id = pg_temp.pJ(9); select pg_temp.act(pg_temp.pJ(9)::text); select pg_temp.ok(public.replace_pro_busy('[]', 'https://calendar.test/new.ics') = -1 and public.replace_pro_busy('[]') = 0, 'nor one that comes after it was turned off');
+reset role; insert into public.pro_private (pro_id, calendar_token, busy_ics_url) values (pg_temp.pJ(10), 'g109-token-g109-token-h109', 'https://calendar.test/lee.ics') on conflict (pro_id) do update set busy_ics_url = excluded.busy_ics_url;
+select pg_temp.act(pg_temp.pJ(10)::text); select public.replace_pro_busy(jsonb_build_array(jsonb_build_object('s', pg_temp.slot(3, 9), 'e', pg_temp.slot(3, 10)))); select pg_temp.act(pg_temp.pJ(9)::text); select public.busy_off();
+reset role; select pg_temp.ok((select busy_ics_url is null and busy_synced_at is null from public.pro_private where pro_id = pg_temp.pJ(9)) and (select count(*) filter (where invite_id is null) || ',' || count(*) from public.pro_busy where pro_id = pg_temp.pJ(9)) = '0,1'
+  and (select busy_ics_url from public.pro_private where pro_id = pg_temp.pJ(10)) = 'https://calendar.test/lee.ics' and (select count(*) from public.pro_busy where pro_id = pg_temp.pJ(10)) = 1, 'turned off: the address and its times go in one step, the promise to a colleague and other pros'' calendars stay (0109)');
+select pg_temp.act(pg_temp.pJ(9)::text); select pg_temp.ok(public.replace_pro_busy('[]', 'https://calendar.test/new.ics') = -1 and public.replace_pro_busy('[]') = 0, 'nor one that comes after it was turned off');
 -- photos in a chat: quiet while the note about the first one is unread
 reset role; delete from public.notifications where user_id = pg_temp.pJ(2); select pg_temp.act(pg_temp.pJ(1)::text);
 insert into public.messages (conversation_id, sender_id, body, photo_url) values (pg_temp.bJ(60), auth.uid(), '', '/chat-photo/' || auth.uid() || '/a.jpg'); insert into public.messages (conversation_id, sender_id, body, photo_url) values (pg_temp.bJ(60), auth.uid(), '', '/chat-photo/' || auth.uid() || '/b.jpg');
@@ -9122,6 +9130,10 @@ select pg_temp.ok(pg_temp.refused($q$insert into public.pro_custom_services (pro
 select pg_temp.act(pg_temp.pJ(7)::text); select pg_temp.ok(pg_temp.refused($q$insert into public.pro_custom_services (pro_id, name, price) values (auth.uid(), ' gas LINE installation / extension', 700)$q$, 'license needed%'), 'a permit job under the same words is refused without a license (0109)');
 insert into public.pro_custom_services (pro_id, name, price) values (auth.uid(), 'Koi pond pump', 200); select pg_temp.act(pg_temp.pJ(10)::text); insert into public.pro_custom_services (pro_id, name, price) values (auth.uid(), 'Gas line installation / extension', 700);
 select pg_temp.ok((select needs_approval from public.pro_custom_services where pro_id = auth.uid()), 'and waits while the license is checked');
+reset role; set session_replication_role = replica; insert into public.pro_custom_services (pro_id, name, price) values (pg_temp.pJ(7), 'Seismic gas shut-off valve', 300); insert into public.bookings (id, client_id, pro_id, own_job, status, chosen_by, starts_at, address, price_estimate) values (pg_temp.bJ(80), pg_temp.pJ(6), pg_temp.pJ(7), 'Seismic gas shut-off valve', 'requested', 'client', pg_temp.slot(4, 16), 'San Mateo, CA 94401', 300); set session_replication_role = origin; -- as they were before
+select pg_temp.act(pg_temp.pJ(6)::text); select pg_temp.ok(pg_temp.refused($q$insert into public.bookings (client_id, pro_id, own_job, status, chosen_by, starts_at, address) values (auth.uid(), pg_temp.pJ(7), 'Seismic gas shut-off valve', 'requested', 'client', pg_temp.slot(4, 12), 'San Mateo, CA 94401')$q$, 'license needed%'), 'an own job saved before the rule with the name of a permit job is not booked without a license (0109)');
+select pg_temp.act(pg_temp.pJ(7)::text); select pg_temp.ok(pg_temp.refused($q$select public.set_booking_status(pg_temp.bJ(80), 'confirmed', pg_temp.slot(4, 16))$q$, 'license needed%') and pg_temp.stJ(80) = 'requested|-', 'nor confirmed when it was asked before (0109)');
+reset role; delete from public.bookings where id = pg_temp.bJ(80); delete from public.pro_custom_services where pro_id = pg_temp.pJ(7) and price = 300;
 -- the working week in one step
 select pg_temp.act(pg_temp.pJ(7)::text); select public.replace_week('[{"weekday": 1, "start_time": "09:00", "end_time": "17:00"}, {"weekday": 2, "start_time": "10:00", "end_time": "14:00"}]');
 select pg_temp.ok((select string_agg(weekday || ' ' || start_time || '-' || end_time, ', ' order by weekday) from public.availability_rules where pro_id = auth.uid()) = '1 09:00:00-17:00:00, 2 10:00:00-14:00:00' and (select count(*) from public.availability_rules where pro_id = pg_temp.pJ(10)) = 7, 'the week is saved whole, and only one''s own (0109)');
@@ -9134,7 +9146,7 @@ select pg_temp.act(pg_temp.pJ(8)::text); select public.license_decide('pro', pg_
 select pg_temp.act(pg_temp.pJ(8)::text); select public.refuse_check('pro', pg_temp.pJ(7), 'The name is not a real one', 'verified'); reset role; select pg_temp.ok((select status from public.pros where id = pg_temp.pJ(7)) = 'suspended', 'one that showed the present state does');
 -- who may call what
 select pg_temp.ok(not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and (p.proname in ('visit_meets_busy', 'invites_follow_hours', 'chat_note', 'permit_name', 'pro_photo_before')
-      and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')) or p.proname in ('set_booking_status', 'decline_with_note', 'answer_problem', 'answer_job_photos', 'replace_pro_busy', 'replace_week', 'refuse_check', 'last_day') and has_function_privilege('anon', p.oid, 'execute')))
+      and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')) or p.proname in ('set_booking_status', 'decline_with_note', 'answer_problem', 'answer_job_photos', 'replace_pro_busy', 'busy_off', 'replace_week', 'refuse_check', 'last_day') and has_function_privilege('anon', p.oid, 'execute')))
   and (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('set_booking_status', 'decline_with_note', 'answer_problem', 'answer_job_photos', 'replace_pro_busy', 'refuse_check')) = 6, 'visitors call none of them, the inner ones nobody does, and no old version stays beside a new one (0109)');
 
 -- 0111: accounts and the social side after the second reader: projects, names, calls, hours, notes, helpers
@@ -9238,7 +9250,7 @@ select pg_temp.ok(pg_temp.notesK(1, 'New verified pro on NovaFides: New Man.') =
 -- 8. the promised helper, while the moved visit waits for "Confirm"
 select pg_temp.act(pg_temp.pK(1)::text); select public.reschedule_booking(pg_temp.bK(1), pg_temp.slot(6, 14));
 select pg_temp.act(pg_temp.pK(3)::text); select public.close_job_invite(pg_temp.bK(70), 'I can do it alone');
-select pg_temp.ok(pg_temp.lastK(1) like 'Pam Pro will come to your visit on % without Hal Helper. /orders/' || pg_temp.bK(1), 'the client hears it (0111): ' || pg_temp.lastK(1));
+select pg_temp.ok(pg_temp.lastK(1) like 'Pam Pro will come without Hal Helper if the visit on % is confirmed. /orders/' || pg_temp.bK(1), 'the client hears it, and nobody promises a time the pro has not confirmed (0111): ' || pg_temp.lastK(1));
 select pg_temp.act(pg_temp.pK(9)::text); select public.close_job_invite(pg_temp.bK(71), 'Sick');
 select pg_temp.ok(pg_temp.lastK(1) like 'Pam Pro will come to your visit on % without Hal Helper. /orders/' || pg_temp.bK(2), 'and for a confirmed visit as before');
 
@@ -9299,14 +9311,14 @@ select pg_temp.ok((select again_words from public.refusals where pro_id = auth.u
 -- 2. licenses to check
 select pg_temp.ok(pg_temp.refused($q$select public.license_answer(pg_temp.pL(7), '1120007', true)$q$, 'not allowed%') and pg_temp.refused($q$select public.approve_check('pro', pg_temp.pL(12), '')$q$, 'not allowed%') and pg_temp.refused($q$select public.license_jobs(pg_temp.pL(7))$q$, 'permission denied%') and pg_temp.refused($q$select public.license_off(pg_temp.pL(7))$q$, 'permission denied%'), 'nobody else decides about licenses (0112)');
 select pg_temp.act(pg_temp.pL(1)::text);
-select pg_temp.ok(not public.license_answer(pg_temp.pL(7), '1129999', true) and pg_temp.licL(7) = 'verified|1120007|pending|false|false|-' and pg_temp.notesL(7) = 0, 'another number than the one on the page: nothing is changed (0112)');
+select pg_temp.ok(public.license_answer(pg_temp.pL(7), '1129999', true) is null and pg_temp.licL(7) = 'verified|1120007|pending|false|false|-' and pg_temp.notesL(7) = 0, 'another number than the one on the page: nothing is changed (0112)');
 select public.license_answer(pg_temp.pL(7), '1120007', true) as l1 \gset
-select pg_temp.ok(:'l1' = 't' and pg_temp.licL(7) = 'verified|1120007|verified|false|false|-' and pg_temp.jobsL(7) = 'small:on,permit:on|90:on,1500:on' and pg_temp.lastL(7) = 'Your CSLB license is confirmed. Jobs that need a license are open to you now. /account/profile#license', 'confirmed: the jobs that waited are open: ' || pg_temp.jobsL(7));
-select pg_temp.act(pg_temp.pL(2)::text); select public.license_answer(pg_temp.pL(7), '1120007', false) as l2 \gset
-select pg_temp.ok(:'l2' = 'f' and pg_temp.licL(7) = 'verified|1120007|verified|false|false|-' and pg_temp.jobsL(7) = 'small:on,permit:on|90:on,1500:on' and pg_temp.notesL(7) = 1 and pg_temp.logL('License%') = 1, 'the old page of a second administrator takes nothing back (0112)');
+select pg_temp.ok(:'l1' = 'done' and pg_temp.licL(7) = 'verified|1120007|verified|false|false|-' and pg_temp.jobsL(7) = 'small:on,permit:on|90:on,1500:on' and pg_temp.lastL(7) = 'Your CSLB license is confirmed. Jobs that need a license are open to you now. /account/profile#license', 'confirmed: the jobs that waited are open: ' || pg_temp.jobsL(7));
+select pg_temp.act(pg_temp.pL(2)::text); select coalesce(public.license_answer(pg_temp.pL(7), '1120007', false), 'nothing') as l2 \gset
+select pg_temp.ok(:'l2' = 'nothing' and pg_temp.licL(7) = 'verified|1120007|verified|false|false|-' and pg_temp.jobsL(7) = 'small:on,permit:on|90:on,1500:on' and pg_temp.notesL(7) = 1 and pg_temp.logL('License%') = 1, 'the old page of a second administrator takes nothing back (0112)');
 select public.license_answer(pg_temp.pL(8), '1120008', false) as l3 \gset
-select pg_temp.ok(:'l3' = 't' and pg_temp.licL(8) = 'verified|-|none|false|false|-' and pg_temp.jobsL(8) = 'small:on,permit:off|90:on,1500:waits' and pg_temp.lastL(8) like 'We could not confirm your CSLB license number, so it was removed.% /account/profile#license', 'not confirmed: the number and the big jobs go together (0112): ' || pg_temp.jobsL(8));
-select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok(not public.license_answer(pg_temp.pL(8), '1120008', true), 'and "Confirm" on the old page finds nothing to confirm');
+select pg_temp.ok(:'l3' = 'done' and pg_temp.licL(8) = 'verified|-|none|false|false|-' and pg_temp.jobsL(8) = 'small:on,permit:off|90:on,1500:waits' and pg_temp.lastL(8) like 'We could not confirm your CSLB license number, so it was removed.% /account/profile#license', 'not confirmed: the number and the big jobs go together (0112): ' || pg_temp.jobsL(8));
+select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok(public.license_answer(pg_temp.pL(8), '1120008', true) is null, 'and "Confirm" on the old page finds nothing to confirm');
 
 -- 3. the check of a new page and of a company
 select pg_temp.ok(public.approve_check('pro', pg_temp.pL(10), '1120010', 'suspended') = 'before' and public.approve_check('pro', pg_temp.pL(10), '', 'pending') = 'changed' and pg_temp.licL(10) = 'pending|1120010|pending|false|false|-' and pg_temp.notesL(10) = 0, 'an approval is about the page and the number that were looked at (0112)');
@@ -9322,8 +9334,16 @@ select pg_temp.ok(:'l8' = 'approved' and (select count(*) from public.refusals w
 select pg_temp.ok(public.approve_check('company', pg_temp.pL(90), '1129090', 'pending') = 'changed', 'a company is approved with the number on the card');
 select public.approve_check('company', pg_temp.pL(90), '1120090', 'pending') as l7 \gset
 select pg_temp.ok(:'l7' = 'approved' and (select status from public.companies where id = pg_temp.pL(90)) = 'verified' and pg_temp.jobsL(6) = 'small:on,permit:on|-' and pg_temp.lastL(4) = 'Your company is verified and now public on NovaFides. /business', 'a checked company opens the jobs of its technicians (0112): ' || pg_temp.jobsL(6));
-select public.license_answer(pg_temp.pL(13), '1120013', false);
-select pg_temp.ok(pg_temp.licL(13) = 'verified|-|none|false|false|-' and pg_temp.jobsL(13) = 'small:on,permit:on|90:on,1500:on', 'the own number of a technician was wrong: the license of the company still covers the jobs (0112): ' || pg_temp.jobsL(13));
+select public.license_answer(pg_temp.pL(13), '1120013', false) as l10 \gset
+select pg_temp.ok(:'l10' = 'covered' and pg_temp.licL(13) = 'verified|-|none|false|false|-' and pg_temp.jobsL(13) = 'small:on,permit:on|90:on,1500:on', 'the own number of a technician was wrong: the license of the company still covers the jobs (0112): ' || pg_temp.jobsL(13));
+select pg_temp.ok(pg_temp.lastL(13) = 'We could not confirm your CSLB license number, so it was removed. The license of Bay Test Plumbing still covers your jobs. /account/profile#license', 'and the note says so: ' || pg_temp.lastL(13));
+reset role; set session_replication_role = replica; update public.pros set license_no = '1120113', license_status = 'verified', license_checked_at = now() - interval '9 days' where id = pg_temp.pL(13); set session_replication_role = origin;
+insert into public.cslb_licenses (license_no, name, status, classes, expires, updated) values ('1120113', 'TIA TECH', 'Contr Bond Susp', '{C36}', current_date + 300, current_date - 1);
+select pg_temp.act(pg_temp.pL(1)::text); select public.license_decide('pro', pg_temp.pL(13), '1120113', true) as l9 \gset
+select pg_temp.ok(:'l9' = '{"company": "Bay Test Plumbing"}' and pg_temp.licL(13) like 'verified|1120113|expired|%' and pg_temp.jobsL(13) = 'small:on,permit:on|90:on,1500:on' and pg_temp.lastL(13) = 'Your CSLB license #1120113 is not active in the official list. The license of Bay Test Plumbing still covers your jobs. /account/profile#license', 'an own license that ended under the license of the company closes nothing, and both hear that (0112): ' || pg_temp.lastL(13));
+reset role; set session_replication_role = replica; update public.pros set status = 'pending', license_no = '1120213', license_status = 'pending' where id = pg_temp.pL(13); set session_replication_role = origin;
+select pg_temp.act(pg_temp.pL(1)::text); select public.approve_check('pro', pg_temp.pL(13), '1120213', 'pending') as l11 \gset
+select pg_temp.ok(:'l11' = 'approved-covered' and pg_temp.licL(13) = 'verified|-|none|false|false|-' and pg_temp.jobsL(13) = 'small:on,permit:on|90:on,1500:on' and pg_temp.lastL(13) = 'We checked your profile. We could not confirm your CSLB license number, so it was removed. The license of Bay Test Plumbing still covers your jobs. /account/profile#license', 'the check of a new technician says the same about a wrong number (0112): ' || pg_temp.lastL(13));
 select pg_temp.act(pg_temp.pL(2)::text); select public.refuse_check('company', pg_temp.pL(90), 'The number belongs to somebody else', 'verified');
 select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok(public.approve_check('company', pg_temp.pL(90), '1120090', 'pending') = 'before' and (select status from public.companies where id = pg_temp.pL(90)) = 'suspended' and (select reason from public.refusals where company_id = pg_temp.pL(90)) = 'The number belongs to somebody else', 'an approval begun before a refusal does not undo it, and the reason stays (0112)');
 
@@ -9390,7 +9410,15 @@ select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok((select result from p
 select public.cslb_start() as i3 \gset
 insert into public.cslb_licenses (license_no, status, updated, import_id) values ('1120102', 'CLEAR', current_date, :i3) on conflict (license_no) do update set import_id = excluded.import_id;
 select pg_temp.ok(pg_temp.refused(format('select public.cslb_finish(%s, 1, current_date)', :i3), 'list: 1 of 20000%') and (select count(*) from public.cslb_licenses) = 4, 'a file with a part of the list takes nothing out (0112)');
+-- a list that is a little shorter than the last whole one (0.9 of it here), and a line the page could not read
+reset role; delete from public.cslb_licenses; delete from public.cslb_imports; insert into public.cslb_imports (rows, data_date) values (12000, current_date - 30);
+insert into public.cslb_licenses (license_no, name, status) select (2000000 + i)::text, 'OLD', 'CLEAR' from generate_series(1, 12000) i;
+select pg_temp.act(pg_temp.pL(1)::text); select public.cslb_start() as i4 \gset
+reset role; update public.cslb_licenses set import_id = :i4, name = 'NEW' where license_no::int <= 2010800;
+select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok(pg_temp.refused(format('select public.cslb_finish(%s, 10800, current_date)', :i4), 'list shorter: 10800 of 12000%') and pg_temp.refused(format('select public.cslb_finish(%s, 10800, current_date, null, null)', :i4), 'list shorter%') and (select count(*) from public.cslb_licenses) = 12000, 'a list that lost every tenth license is asked about first: it may be a download that broke off (0112)');
+select public.cslb_finish(:i4, 10800, current_date, array['2011999', '9'], true) as f4 \gset
+select pg_temp.ok((:'f4'::jsonb - 'pros') = '{"rows": 10800, "gone": 1199}' and (select name from public.cslb_licenses where license_no = '2011999') = 'OLD' and (select count(*) from public.cslb_licenses) = 10801, 'said to be whole, it is taken; the license of a line that could not be read keeps its old row (0112): ' || :'f4');
 reset role; delete from public.cslb_licenses; delete from public.cslb_imports;
-select pg_temp.ok((select bool_and(not has_function_privilege('anon', p.oid, 'EXECUTE')) and count(*) = 11 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('license_answer', 'approve_check', 'license_decide', 'admin_review_hide', 'admin_review_decide', 'admin_problem_chat', 'admin_report_chat', 'cslb_start', 'cslb_finish', 'license_jobs', 'license_off')), 'none of it is for a visitor (0112)');
+select pg_temp.ok((select bool_and(not has_function_privilege('anon', p.oid, 'EXECUTE')) and count(*) = 12 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('license_answer', 'approve_check', 'license_decide', 'admin_review_hide', 'admin_review_decide', 'admin_problem_chat', 'admin_report_chat', 'cslb_start', 'cslb_finish', 'license_jobs', 'license_off', 'license_from')), 'none of it is for a visitor (0112)');
 
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

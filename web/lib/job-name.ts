@@ -5,7 +5,7 @@ type Titled = { title: string | null } | { title: string | null }[] | null | und
 const titleOf = (x: Titled) => (Array.isArray(x) ? x[0]?.title : x?.title)?.trim() || '';
 
 /** What jobName reads of a visit (a select of `bookings`). */
-export const JOB_NAME_COLS = 'service_id, own_job, quote:quotes!bookings_quote_fk(title), photo:pro_photos!bookings_ref_photo_id_fkey(title)';
+export const JOB_NAME_COLS = 'service_id, own_job, quote:quotes!bookings_quote_fk(title), photo:pro_photos!bookings_ref_photo_id_fkey(title, price)';
 
 /**
  * One name of a job everywhere (order, office board, calendar file, bills, reviews, history of jobs): the title of the

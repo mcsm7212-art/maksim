@@ -52,7 +52,7 @@ export interface ProInitial {
   nameClaims?: boolean; businessNameClaims?: boolean;
   /** what the site has saved, compared with the form on saving (lib/profile-known) */ known: Known;
   /** the marks at the top of the public page */ marks: LicenseInfo & { unchecked: boolean };
-  /** how many public reviews the page has */ reviews: number;
+  /** how many public reviews the page has */ reviews: number; /** the pro's smallest job ("My terms for clients") */ minJob?: number | null;
   /** the pro's own word; `insuranceSeen`: NovaFides saw the paper (said in words, with the date), then there is no box */ insured: boolean; insuranceSeen?: string | null; licensed?: boolean; licensePending?: boolean; custom?: { name: string; price: number | null; category?: string | null }[]; figure?: string | null; figureAccent?: string | null; baseLat?: number | null; baseLng?: number | null; radius?: number | null; polygon?: [number, number][] | null; uniform: string | null; photo: string | null; tiers: string[]; services: Record<string, number | null>; days: number[]; start: string; end: string; hours?: Record<number, { start: string; end: string }>;
 }
 
@@ -152,7 +152,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
     // The marks at the top of the page: those of the saved profile, or those a new one gets (a technician's page shows the
     // company's license, which this form does not know).
     const marks = I?.marks ?? { unchecked: true, license: null, state: licWait ? 'pending' as const : 'none' as const, company: false };
-    setPreview({ marks: { ...marks, hideLicense: Boolean(invite) }, reviews: I?.reviews, name: v('name'), company: invite ? companyName ?? '' : initial?.inCompany ? initial.companyName ?? '' : undefined, businessName: !invite && !initial?.inCompany && (canClaim || !claimsLicense(v('business_name'))) ? v('business_name').trim() : '', trade, customTrade: ownTrade && (canClaim || !claimsLicense(ownTrade)) ? ownTrade : undefined, area: seen(edit && v('area').trim() === (I?.area ?? '').trim() ? v('area') : v('area').trim().slice(0, 60)), years: Number(v('years')) || 0, languages: langItems(v('languages')).filter((x) => x.trim() && !claimsLicense(x) && !lookAlikeLetters(x)).join(', '), bio: seen(v('bio')), experience: seen(v('experience')), skills: skillItems(v('skills')).filter((x) => x && seen(x)), photo, figure, accent, jobs });
+    setPreview({ marks: { ...marks, hideLicense: Boolean(invite) }, reviews: I?.reviews, minJob: I?.minJob, name: v('name'), company: invite ? companyName ?? '' : initial?.inCompany ? initial.companyName ?? '' : undefined, businessName: !invite && !initial?.inCompany && (canClaim || !claimsLicense(v('business_name'))) ? v('business_name').trim() : '', trade, customTrade: ownTrade && (canClaim || !claimsLicense(ownTrade)) ? ownTrade : undefined, area: seen(edit && v('area').trim() === (I?.area ?? '').trim() ? v('area') : v('area').trim().slice(0, 60)), years: Number(v('years')) || 0, languages: langItems(v('languages')).filter((x) => x.trim() && !claimsLicense(x) && !lookAlikeLetters(x)).join(', '), bio: seen(v('bio')), experience: seen(v('experience')), skills: skillItems(v('skills')).filter((x) => x && seen(x)), photo, figure, accent, jobs });
   }
   // What still stops "Create my profile": shown when the pointer is over the disabled button.
   const [missing, setMissing] = useState<string[]>([]); const [tap, setTap] = useState(false);

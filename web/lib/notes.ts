@@ -60,6 +60,9 @@ const PATTERNS: [RegExp, string][] = [
   [/^NovaFides stopped the page of your company: (.+)\.$/, 'NovaFides stopped the page of your company: {a}.'],
   [/^A warning from NovaFides: (.+)\.$/, 'A warning from NovaFides: {a}.'],
   [/^Your CSLB license #(\S+) is not active in the official list\. Jobs of \$1,000 or more and jobs with a permit are closed until you send an active number\.$/, 'Your CSLB license #{a} is not active in the official list. Jobs of $1,000 or more and jobs with a permit are closed until you send an active number.'],
+  [/^Your CSLB license #(\S+) is not active in the official list\. The license of (.+) still covers your jobs\.$/, 'Your CSLB license #{a} is not active in the official list. The license of {b} still covers your jobs.'],
+  [/^We checked your profile\. We could not confirm your CSLB license number, so it was removed\. The license of (.+) still covers your jobs\.$/, 'We checked your profile. We could not confirm your CSLB license number, so it was removed. The license of {a} still covers your jobs.'],
+  [/^We could not confirm your CSLB license number, so it was removed\. The license of (.+) still covers your jobs\.$/, 'We could not confirm your CSLB license number, so it was removed. The license of {a} still covers your jobs.'],
   [/^The NovaFides team answered your report about the chat with (.+)\.$/, 'The NovaFides team answered your report about the chat with {a}.'],
   [/^The review from (.+) that you reported is hidden now\.$/, 'The review from {a} that you reported is hidden now.'],
   [/^We looked at the review from (.+) that you reported: it stays\.$/, 'We looked at the review from {a} that you reported: it stays.'],
@@ -156,6 +159,7 @@ const PATTERNS: [RegExp, string][] = [
   [new RegExp(`^(.+) moved the job to ${S}\\. Can you still come\\?$`), '{a} moved the job to {b}. Can you still come?'],
   [new RegExp(`^(.+) will bring a helper to your visit on ${S}: (.+)\\.$`), '{a} will bring a helper to your visit on {b}: {c}.'],
   [new RegExp(`^(.+) will come to your visit on ${S} without (.+)\\.$`), '{a} will come to your visit on {b} without {c}.'],
+  [new RegExp(`^(.+) will come without (.+) if the visit on ${S} is confirmed\\.$`), '{a} will come without {b} if the visit on {c} is confirmed.'],
   // A job passed to a colleague (0052, 0093): the client is asked, then both sides hear the answer.
   [/^(.+) cannot take your job and suggests (.+)\. Your answer is needed\.$/, '{a} cannot take your job and suggests {b}. Your answer is needed.'],
   [/^(.+) agreed: the job goes to (.+)\.$/, '{a} agreed: the job goes to {b}.'],

@@ -4,7 +4,7 @@ import { FORMS, makeT, nForm } from '@/lib/i18n-core';
 import { inOrder } from '@/lib/rank';
 import { candidate, toLines, type Cand, type Line } from '@/lib/results';
 import { pacificToday } from '@/lib/time';
-import type { Pro } from '@/lib/types';
+import type { OwnJob, Pro } from '@/lib/types';
 import CompanyCard from './CompanyCard';
 import ProCard from './ProCard';
 
@@ -35,12 +35,13 @@ export function inTurn(pros: Pro[], pt: Place): Pro[] {
 
 /** One line of such a list: the card of a company (with the offer of its nearest technician) or of an independent pro, with
  *  the distance as in the results. `city`: the page of one city: its distances are from that city, not from the client ("3 mi
- *  from you"), so the cards say none; a request from there opens with that city. `say`: why the line is here, first on the card. */
-export default async function LineCard({ line: l, serviceId, city, say = [] }: { line: Line; serviceId?: string; city?: string; say?: string[] }) {
+ *  from you"), so the cards say none; a request from there opens with that city. `say`: why the line is here, first on the card. `own`: the job of the pro's own
+ *  that brought them here: the card and its next step are about it. */
+export default async function LineCard({ line: l, serviceId, city, say = [], own }: { line: Line; serviceId?: string; city?: string; say?: string[]; own?: OwnJob | null }) {
   const lang = await getLang(); const d = city ? null : l.d;
   // A company of several says the distance beside that technician's free time.
   const near = l.lead || d == null || d > 30 ? [] : [d < 1 ? makeT(lang)('📍 In your city') : nForm(d, lang, FORMS.mi)];
   return l.co
     ? <CompanyCard co={l.co} techs={l.team.length} rating={l.rating} reviewCount={l.reviewCount} counted={l.counted} serviceId={serviceId} price={l.own} priceJob={l.ownJob} minJob={l.minJob} lead={l.lead} d={d} next={l.shown} busyUnknown={l.busyUnknown} open={l.open} online={l.online} urgent={l.urgent} reasons={[...say, ...near]} />
-    : <ProCard pro={l.team[0].p} serviceId={serviceId} reasons={[...say, ...near]} next={l.shown} showNext loc={city} />;
+    : <ProCard pro={l.team[0].p} serviceId={own ? undefined : serviceId} own={own} reasons={[...say, ...near]} next={l.shown} showNext loc={city} />;
 }

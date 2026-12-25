@@ -1,5 +1,5 @@
 import 'server-only';
-import { atLeast, jobPrice, lowestOffer, ownOffered } from '@/components/ProCard';
+import { atLeast, jobPrice, ownOffered } from '@/components/ProCard';
 import { canTakeJob, usd, type Service } from './catalog';
 import { listPros } from './data';
 import { ownDoes, ownFit } from './find-own';
@@ -24,9 +24,8 @@ export async function ownPros(typed: string, jobs: Service[], svc?: Service): Pr
     return [{ p, job }];
   });
 }
-/** Why the pro is there, first on the card: the own job and its price ("Chimney cleaning · $180"). Nothing when the price line
- *  of a pro's card names that job already (`co`: a company's card never does). */
-export function ownSay({ p, job }: OwnDoer, co: boolean): string[] {
-  if (!job || (!co && lowestOffer(p)?.own === job.id)) return [];
+/** Why a company is there, first on its card: the technician's own job and its price ("Chimney cleaning · $180"). */
+export function ownSay({ p, job }: OwnDoer): string[] {
+  if (!job) return [];
   const v = atLeast(p, job.price, null); return [v != null ? `${job.name} · ${usd(v)}` : job.name];
 }

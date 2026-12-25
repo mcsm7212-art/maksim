@@ -8,7 +8,7 @@ import ProForm from './ProForm';
 import { TRADE_KEYS } from '@/lib/catalog';
 import Link from 'next/link';
 import { INVITE_PROBLEM, isTeamInvite, type InviteStatus } from '@/lib/invites';
-import { read } from '@/lib/read';
+import { counted, read } from '@/lib/read';
 
 import { joinMeta } from '../meta';
 import { claimsLicense } from '@/lib/claims';
@@ -33,7 +33,7 @@ export default async function JoinPro({ searchParams }: { searchParams: Promise<
     if (me.pro && lost) {
       // The profile is made, some of its parts did not reach the database: each one still missing leads to its place.
       const sb = await supabaseServer(), named = PARTS.filter(([k]) => String(lost).split(',').includes(k));
-      const have = await Promise.all(named.map(async ([, , , table]) => { const r = await sb.from(table).select('pro_id', { count: 'exact', head: true }).eq('pro_id', me.id); read(r); return r.count; }));
+      const have = await Promise.all(named.map(async ([, , , table]) => counted(await sb.from(table).select('pro_id', { count: 'exact', head: true }).eq('pro_id', me.id))));
       const left = named.filter((_, i) => !have[i]), next = `/account?${new URLSearchParams(Object.entries({ joined, team, mate }).filter((x): x is [string, string] => Boolean(x[1])))}`;
       if (!left.length) redirect(next);
       return (

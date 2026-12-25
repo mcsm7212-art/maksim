@@ -35,7 +35,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const page = Math.min(1000, Math.max(0, Math.floor(Number((await searchParams).page) || 0)));
   const from = page * PAST_STEP;
   const own = ownOrders(me);
-  const COLS = 'id, client_id, client_name, pro_id, company_id, service_id, own_job, ref_photo_id, status, starts_at, hours, price_estimate, price_usual, quote_id, client_confirmed_at, created_at, photo:pro_photos!bookings_ref_photo_id_fkey(title), pro:pros!bookings_pro_id_fkey(display_name, slug, photo_url, accent), company:companies(name, slug), quote:quotes!bookings_quote_fk(title), quotes!quotes_booking_id_fkey(status, valid_until)';
+  const COLS = 'id, client_id, client_name, pro_id, company_id, service_id, own_job, ref_photo_id, status, starts_at, hours, price_estimate, price_usual, quote_id, client_confirmed_at, created_at, photo:pro_photos!bookings_ref_photo_id_fkey(title, price), pro:pros!bookings_pro_id_fkey(display_name, slug, photo_url, accent), company:companies(name, slug), quote:quotes!bookings_quote_fk(title), quotes!quotes_booking_id_fkey(status, valid_until)';
   // Open orders always load in full (an old open job never drops off behind a long history); the history shows the latest,
   // and older ones a tap away (one more row tells whether there are more).
   const openAll = async () => {
@@ -91,7 +91,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     if (visitUnclosed(b)) return orderPhrase(b, 'client').tone === 'act' ? { href: `/orders/${b.id}#how`, label: 'Say how it went' } : null;
     if (quoted(b)) return { href: `/orders/${b.id}#quote`, label: 'See the quote' };
     if (b.status === 'done' && !b.client_confirmed_at) return { href: `/orders/${b.id}#rate`, label: '✓ Confirm the job' };
-    const unpaid = billsOf(b.id).find((v: any) => v.status === 'sent' && !v.client_paid_at);
+    const unpaid = billsOf(b.id).find((v: any) => v.status === 'sent' && !v.client_paid_at && Number(v.total) > 0); // (a bill of $0 asks for nothing)
     if (unpaid) return { href: `/invoice/${unpaid.id}`, label: 'Pay the bill' };
     if (b.status !== 'done') return null;
     if (b.pro && !rated.has(b.id)) return { href: `/orders/${b.id}#rate`, label: '★ Rate the work' };

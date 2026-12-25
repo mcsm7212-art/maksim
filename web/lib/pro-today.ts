@@ -19,7 +19,7 @@ export type TodayJob = { id: string; service_id: string | null; status: string; 
   /** nobody named a price for it yet (no quote accepted or waiting, no price of the pro's own): a quote is due before the work */
   unpriced: boolean;
   /** what the price of the job stands on, for the question before "Start work" (lib/order-price startAsk); `waits`: a quote is with the client */
-  price_estimate: number | null; price_usual: boolean | null; quote_id: string | null; ref_photo_id: string | null; own_job: string | null; waits: boolean;
+  price_estimate: number | null; price_usual: boolean | null; quote_id: string | null; ref_photo_id: string | null; photo?: { price?: number | null } | null; own_job: string | null; waits: boolean;
   /** the chat of the accepted quote, and since when the client has it */
   chat: string | null; agreed_at: string | null;
   /** a request: when the pro was last asked for an answer (sent, moved by the client, or its time picked) */
@@ -97,7 +97,7 @@ export async function proToday(uid: string) {
   const since7 = new Date(Date.now() - 7 * 864e5).toISOString();
   const [opened, waiting, { data: quotes }, billed, { data: revs }, { data: done }, { data: totals }, { data: mine }, { data: kept, error: keptErr }, { data: projects }] = await Promise.all([
     // Every open job of the pro: requests, visits, the job under way (whatever day it started), agreed prices without a time.
-    sb.from('bookings').select('id, service_id, own_job, status, starts_at, hours, created_at, address, price_estimate, price_usual, quote_id, ref_photo_id, eta_at, client_name, quote:quotes!bookings_quote_fk(title, conversation_id, decided_at), photo:pro_photos!bookings_ref_photo_id_fkey(title), quotes!quotes_booking_id_fkey(status, valid_until)')
+    sb.from('bookings').select('id, service_id, own_job, status, starts_at, hours, created_at, address, price_estimate, price_usual, quote_id, ref_photo_id, eta_at, client_name, quote:quotes!bookings_quote_fk(title, conversation_id, decided_at), photo:pro_photos!bookings_ref_photo_id_fkey(title, price), quotes!quotes_booking_id_fkey(status, valid_until)')
       .eq('pro_id', uid).in('status', ['needs_time', 'requested', 'confirmed', 'on_the_way', 'in_progress']).order('starts_at', { ascending: true, nullsFirst: false }).limit(200),
     waitingChats(),
     // Quotes the client has not answered yet (a quote past its "valid until" day can no longer be accepted).
@@ -133,7 +133,7 @@ export async function proToday(uid: string) {
   const jobs: TodayJob[] = ((open ?? []) as any[]).map((b) => ({ id: b.id, service_id: b.service_id, status: b.status, starts_at: b.starts_at, hours: b.hours, created_at: b.created_at,
     ...(dayNow(b) > 1 && { day: { n: dayNow(b), of: visitDays(b.hours) } }),
     address: b.address, title: ownTitle(b), own_job: b.own_job, client: b.client_name ?? null, eta_at: b.eta_at ?? null, unpriced: !priceKind(b) && !quoteWaits(b.quotes, today),
-    price_estimate: b.price_estimate, price_usual: b.price_usual, quote_id: b.quote_id, ref_photo_id: b.ref_photo_id, waits: quoteWaits(b.quotes, today), chat: b.quote?.conversation_id ?? null, agreed_at: b.quote?.decided_at ?? null }));
+    price_estimate: b.price_estimate, price_usual: b.price_usual, quote_id: b.quote_id, ref_photo_id: b.ref_photo_id, photo: b.photo ?? null, waits: quoteWaits(b.quotes, today), chat: b.quote?.conversation_id ?? null, agreed_at: b.quote?.decided_at ?? null }));
   const at = (j: TodayJob) => (j.starts_at ? new Date(j.starts_at).getTime() : Infinity);
   // Visits of a past day that nobody closed (0102): the pro says how each one went, the oldest first.
   const unclosed = jobs.filter((j) => visitUnclosed(j)).sort((a, b) => at(a) - at(b));

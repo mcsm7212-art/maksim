@@ -12,8 +12,6 @@
 
 -- 1. Photos of a client's home ----------------------------------------------------------------------------------------------------
 
-alter table public.pro_photos add column if not exists agreed boolean not null default false;
-
 -- (last text: 0103) The mark "agreed" is written by the client's answer only (answer_job_photos), whatever a page sends.
 create or replace function public.pro_photo_before() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -36,8 +34,11 @@ end;
 $$;
 revoke all on function public.pro_photo_before() from public, anon, authenticated;
 
--- The photos the client said yes to until now: the ones that were there when they answered.
+-- The photos the client said yes to until now: the ones that were there when they answered. Only once, when the mark is new: from then on
+-- the client's own answers say which photos they saw.
 do $$ declare r record; begin
+  if exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'pro_photos' and c.column_name = 'agreed') then return; end if;
+  alter table public.pro_photos add column agreed boolean not null default false;
   for r in select b.id, b.photos_answered_at as at from public.bookings b where b.photos_ok and b.photos_answered_at is not null loop
     perform set_config('nf.photos_answer', r.id::text, true);
     update public.pro_photos set agreed = true where booking_id = r.id and kind in ('before', 'after') and not client_hidden and created_at <= r.at;
@@ -63,10 +64,12 @@ begin
 end;
 $$;
 
--- `seen`: the photos that were on the client's page. A photo the pro added after the page was opened waits for the next question.
+-- `seen`: the photos that were on the client's page, `files`: their addresses. A photo the pro added, or another file put in its place, after
+-- the page was opened waits for the next question.
 drop function if exists public.answer_job_photos(uuid, boolean);
+drop function if exists public.answer_job_photos(uuid, boolean, uuid[]);
 
-create or replace function public.answer_job_photos(b_id uuid, ok boolean, seen uuid[] default null) returns void
+create or replace function public.answer_job_photos(b_id uuid, ok boolean, seen uuid[] default null, files text[] default null) returns void
 language plpgsql security definer set search_path = public as $$
 declare b public.bookings; same boolean; n int;
 begin
@@ -80,7 +83,7 @@ begin
   if ok then
     -- (one that was agreed before and that the pro took off the page stays off: the pro puts it back)
     update public.pro_photos ph set agreed = true, client_hidden = false, public = ph.public or not ph.agreed
-     where ph.booking_id = b_id and ph.kind in ('before', 'after') and ph.id = any (seen);
+     where ph.booking_id = b_id and ph.kind in ('before', 'after') and ph.id = any (seen) and (files is null or ph.url = any (files));
     get diagnostics n = row_count;
     if n = 0 then raise exception 'photos: the photos changed, look again'; end if;
   else
@@ -94,8 +97,8 @@ begin
 end;
 $$;
 
-revoke all on function public.answer_job_photos(uuid, boolean, uuid[]) from public, anon;
-grant execute on function public.answer_job_photos(uuid, boolean, uuid[]) to authenticated, service_role;
+revoke all on function public.answer_job_photos(uuid, boolean, uuid[], text[]) from public, anon;
+grant execute on function public.answer_job_photos(uuid, boolean, uuid[], text[]) to authenticated, service_role;
 
 -- 2. Jobs of several days ---------------------------------------------------------------------------------------------------------
 
@@ -1179,7 +1182,8 @@ begin
     end if;
     if not public.pro_works_licensed(new.pro_id)
        and (public.job_needs_license(new.pro_id, new.service_id, est, new.ref_photo_id)
-            or public.photo_needs_license(new.ref_photo_id)) then
+            or public.photo_needs_license(new.ref_photo_id)
+            or public.permit_name(new.own_job)) then
       raise exception 'license needed: this job needs a CSLB license ($1,000 or more, or a permit)';
     end if;
   else
@@ -1271,6 +1275,19 @@ $$;
 
 revoke all on function public.replace_pro_busy(jsonb, text) from public, anon;
 grant execute on function public.replace_pro_busy(jsonb, text) to authenticated, service_role;
+
+-- "Turn off": the address and the times read from it go in one step. In two, the times of another calendar connected in between were lost.
+create or replace function public.busy_off() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  perform 1 from public.pro_private where pro_id = auth.uid() for update;
+  update public.pro_private set busy_ics_url = null, busy_sync_error = null, busy_synced_at = null, busy_tried_at = null where pro_id = auth.uid();
+  delete from public.pro_busy where pro_id = auth.uid() and invite_id is null; -- (jobs promised to colleagues stay)
+end;
+$$;
+revoke all on function public.busy_off() from public, anon;
+grant execute on function public.busy_off() to authenticated, service_role;
 
 -- (last text: 0103) Several photos sent together make one note. The next photo is quiet only for somebody who still has an unread note
 -- of this chat from the last minute: one who opened the chat after the first photo hears of the others.
@@ -1403,6 +1420,31 @@ begin
   return new;
 end;
 $$;
+
+-- (last text: 0078) The same for a visit that is already there: its steps, its technician and its bill ask for the license.
+
+create or replace function public.booking_permit_job(b public.bookings) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select s.needs_permit from public.services s where s.id = b.service_id), false)
+      or coalesce(b.ref_photo_permit, false)
+      or public.permit_name(b.own_job)
+      or exists (select 1 from public.quotes q left join public.services s on s.id = q.service_id
+                 where (coalesce(s.needs_permit, false) or coalesce(q.permit, false))
+                   and (q.id = b.quote_id
+                        or (q.booking_id = b.id and q.status = 'accepted')
+                        -- a quote replaced after the client accepted it (a quote replaced before that was never agreed:
+                        -- a heater quote sent by mistake and corrected does not make a faucet job a permit job, so the
+                        -- office can still give it to a technician without a license, Codex review 8)
+                        or (q.booking_id = b.id and q.status = 'replaced'
+                            and exists (select 1 from public.booking_events e where e.booking_id = b.id
+                                          and e.type = 'quote_accepted' and e.payload->>'quote' = q.id::text))));
+$$;
+
+-- Jobs saved before this rule wait for a license too. (Their own trigger would refuse the change where there is no number at all.)
+alter table public.pro_custom_services disable trigger pro_custom_services_rules;
+update public.pro_custom_services c set needs_approval = true
+ where not c.needs_approval and (c.price >= 1000 or public.permit_name(c.name)) and public.pro_license_no(c.pro_id) is null;
+alter table public.pro_custom_services enable trigger pro_custom_services_rules;
 
 create or replace function public.license_decide(p_kind text, who uuid, num text, gone boolean) returns jsonb
 language plpgsql security definer set search_path = public as $$

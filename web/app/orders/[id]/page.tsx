@@ -155,6 +155,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
   const eta = o.eta_at && ['confirmed', 'on_the_way'].includes(o.status) && new Date(o.eta_at).getTime() > Date.now() - 3 * 36e5 ? o.eta_at : null;
   // The work photo the client started from ("Ask for a job like this").
   const refPhoto: any = o.ref_photo_id ? read(await sb.from('pro_photos').select('id, url, title, price').eq('id', o.ref_photo_id).maybeSingle()) : null;
+  o.photo = refPhoto; // what the photo costs: tells a price per hour from the price of the job on the photo (lib/order-price)
   const ph = orderPhrase({ ...o, end }, asClient ? 'client' : onJob ? 'pro' : 'office');
   // The job's review: the client always sees their own; the pro and the office see it once it is public (the database decides).
   const REVIEW = 'id, overall, punctuality, workmanship, cleanliness, communication, pricing, body, updated_once, resolved, publish_at, hidden, hidden_reason, created_at, review_replies(body, created_at, publish_at, office_name)';
@@ -542,8 +543,8 @@ export default async function Order({ params, searchParams }: { params: Promise<
           {asClient && p.agreed && okPics < pics.length && <span className="pic-ok" role="img" aria-label={tr('you agreed to show this photo')}>✓</span>}</a>)}</div>
         {/* the client decides about pictures of their home; the note about the pro's question leads here */}
         {asClient && <ActionForm action={answerJobPhotos} className={photosWait ? 'note photo-ask noprint' : 'photo-ask noprint'} style={{ marginTop: 8 }}><input type="hidden" name="booking" value={id} />
-          {/* a yes is a yes to the photos that stand here now */}
-          {pics.map((p) => <input key={p.id} type="hidden" name="seen" value={p.id} />)}
+          {/* a yes is a yes to the photos that stand here now: these records with these files */}
+          {pics.map((p) => <span key={p.id} hidden><input type="hidden" name="seen" value={p.id} /><input type="hidden" name="file" value={p.url} /></span>)}
           {photosWait ? <><b className="sm">{tr('{name} asks to show the photos of this job on their page.', { name: who })}</b>
               <span className="mu xs">{tr('People see the work, never your name or address. You can change your answer here at any time.')}</span></>
             : <span className="mu xs">{consent.ok && okPics ? tr(okPics < pics.length ? 'You let {name} show the photos marked ✓ on their page ({date}). The others stay private until you say yes.' : 'You let {name} show these photos on their page ({date}).', { name: who, date: consent.answered ? dateLabel(consent.answered, lang) : '' })

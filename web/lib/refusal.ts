@@ -1,5 +1,6 @@
 import 'server-only';
 import { cache } from 'react';
+import { read } from './read';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
 
@@ -10,6 +11,5 @@ export type Refusal = { reason: string; at: string; again_at: string | null; aga
 /** The open refusal of a page, for the pro, the company's people and the administrator (nobody else may read it); null when there is none. */
 export const refusalOf = cache(async (kind: 'pro' | 'company', id: string): Promise<Refusal | null> => {
   if (!isLive()) return null;
-  const { data } = await (await supabaseServer()).from('refusals').select('reason, at, again_at, again_words, asked_at').eq(kind === 'pro' ? 'pro_id' : 'company_id', id).maybeSingle();
-  return data as Refusal | null;
+  return read(await (await supabaseServer()).from('refusals').select('reason, at, again_at, again_words, asked_at').eq(kind === 'pro' ? 'pro_id' : 'company_id', id).maybeSingle()) as Refusal | null;
 });

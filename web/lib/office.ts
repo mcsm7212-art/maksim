@@ -4,7 +4,7 @@ import { atPacific, inlineSlot, pacificParts, pacificToday, prefLabel, shortDay 
 import { FORMS, nForm, type Lang, type T } from './i18n-base';
 import { acceptingNow } from './data';
 import { miles, placeOf } from './geo';
-import { dayOfVisit, freeAt, visitsOn, type FreeState, type Taken } from './office-free';
+import { dayOfVisit, freeAt, underWay, visitsOn, type FreeState, type Taken } from './office-free';
 import { read } from './read';
 import type { supabaseServer } from './supabase/server';
 import { lengthChoices, lengthWords, visitDays, visitEndMs } from './visit-length';
@@ -137,7 +137,7 @@ export function dayWindows(tech: PlanTech, y: number, m: number, d: number, now:
   const rules = tech.hours.filter((h) => h.wd === wd).sort((a, b) => a.s - b.s);
   if (!rules.length) return { state: 'off', free: [], blocked };
   const taken: [number, number][] = [
-    ...tech.visits.filter((v) => !['done', 'cancelled'].includes(v.status)).map((v) => [v.at, visitEndMs(v.at, v.hours)] as [number, number]),
+    ...tech.visits.filter((v) => !['done', 'cancelled'].includes(v.status)).map((v) => [underWay(v.status) ? Math.min(v.at, now) : v.at, visitEndMs(v.at, v.hours)] as [number, number]),
     ...tech.busy,
   ].filter(([a, b]) => a < dayB && dayA < b).sort((a, b) => a[0] - b[0]);
   const free: [number, number][] = [];

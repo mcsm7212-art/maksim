@@ -67,8 +67,8 @@ export default async function MyPros() {
   const hidden = all.filter((r) => r.status === 'hidden');
   const simMap = await similarPicks(null, 8);
   // In the order of every list of pros on the site (a good reputation first, then the nearest); how many clients chose
-  // each one is said on the card.
-  const simPros = simMap.size ? inTurn((await listPros()).filter((p) => simMap.has(p.id)), (await getLoc()).pt) : [];
+  // each one is said on the card. A pro this client blocked is not proposed.
+  const simPros = simMap.size ? inTurn((await listPros()).filter((p) => simMap.has(p.id) && !blocked.has(p.id)), (await getLoc()).pt) : [];
 
   const Card = ({ r }: { r: Row }) => (
     <div className="card bk" style={{ ['--acc' as string]: r.accent }}>

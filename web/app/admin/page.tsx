@@ -13,7 +13,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, sentAt } from '@/lib/time';
 import { Flagged, Problem, ReviewReport } from './Answers';
 import { CO_COLS, CompanyCheck, LicenseCheck, LicenseEnded, LinksCheck, PRO_COLS, ProCheck } from './Checks';
-import { adminWaiting, didSay, journalLines, lapsedRows, offices, openVisits, people, QUEUE_KEYS, QUEUES, waitRows, type Queue } from './data';
+import { adminWaiting, coveredBy, didSay, journalLines, lapsedRows, offices, openVisits, people, QUEUE_KEYS, QUEUES, waitRows, type Queue } from './data';
 
 export const generateMetadata = titled('Admin');
 export const dynamic = 'force-dynamic';
@@ -61,13 +61,14 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
   const lapsed = { ...cut(ended, howMany(sp.lapsed)), n: howMany(sp.lapsed) };
   // What the cards need beside their own rows: the chats of the problems, the people they are about, the visits a stop would close.
   const authors = [...new Set(flagged.list.map((r) => r.client_id as string))]; const other = (p: any) => (p.reporter_id === p.booking?.client_id ? p.booking?.pro_id : p.booking?.client_id) as string | null;
-  const [chats, folk, office, visits, autos, history] = await Promise.all([
+  const [chats, folk, office, visits, autos, history, covered] = await Promise.all([
     Promise.all(problems.list.map(async (p) => { const { data, error } = await sb.rpc('admin_problem_chat', { p_id: p.id }); return error ? null : ((data ?? []) as any[]).reverse(); })),
     people([...problems.list.map(other), ...reports.list.map((r) => r.review?.client_id)]),
     offices(problems.list.map((p) => (p.reporter_id === p.booking?.client_id ? p.booking?.company_id : null))),
     openVisits([...pros.list.map((p) => p.id), ...refused.list.map((r) => r.pro?.id).filter(Boolean)], [...cos.list.map((c) => c.id), ...lapsed.list.filter((x) => x.kind === 'company').map((x) => x.id)]),
     Promise.all(cos.list.map(async (c) => [c.id, c.license_no ? (await sb.rpc('cslb_check', { num: c.license_no, trd: c.trade })).data : null] as const)).then((x) => new Map(x)),
     authors.length ? sb.from('reviews').select(`client_id, ${STARS}, pro:pros(display_name)`).in('client_id', authors).then((r) => (read(r) ?? []) as any[]) : ([] as any[]),
+    coveredBy([...licenses.list.map((p) => p.id), ...lapsed.list.filter((x) => x.kind === 'pro').map((x) => x.id)]),
   ]);
   const cards: Record<Queue, { rows: React.ReactNode[] | React.ReactNode; more: boolean; n: number }> = {
     problems: { ...problems, rows: problems.list.map((p, i) => <Problem key={p.id} p={p} chat={chats[i]} about={[folk.get(other(p) ?? ''), office.get(p.reporter_id === p.booking?.client_id ? p.booking?.company_id ?? '' : '')].filter((x) => x !== undefined)} tr={tr} lang={lang} />) },
@@ -78,8 +79,8 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
     pros: { ...pros, rows: pros.list.map((p) => <ProCheck key={p.id} p={p} at="pros" visits={visits.get(p.id)} tr={tr} lang={lang} />) },
     companies: { ...cos, rows: cos.list.map((c) => <CompanyCheck key={c.id} c={c} r={c.refusal} at="companies" auto={autos.get(c.id)} visits={visits.get(c.id)} tr={tr} lang={lang} />) },
     refused: { ...refused, rows: refused.list.map((r) => (r.pro ? <ProCheck key={r.id} p={r.pro} r={r} at="refused" visits={visits.get(r.pro.id)} tr={tr} lang={lang} /> : <CompanyCheck key={r.id} c={r.company} r={r} at="refused" tr={tr} lang={lang} />)) },
-    licenses: { ...licenses, rows: licenses.list.map((p) => <LicenseCheck key={p.id} p={p} tr={tr} />) },
-    lapsed: { ...lapsed, rows: lapsed.list.map((x) => <LicenseEnded key={x.id} x={x} visits={visits.get(x.id)} tr={tr} />) },
+    licenses: { ...licenses, rows: licenses.list.map((p) => <LicenseCheck key={p.id} p={p} covered={covered.get(p.id)} tr={tr} />) },
+    lapsed: { ...lapsed, rows: lapsed.list.map((x) => <LicenseEnded key={x.id} x={x} visits={visits.get(x.id)} covered={covered.get(x.id)} tr={tr} />) },
     links: { ...links, rows: links.list.map((p) => <LinksCheck key={p.id} p={p} tr={tr} />) },
   };
   const all = QUEUE_KEYS.reduce((a, k) => a + w[k], 0);

@@ -54,6 +54,7 @@ import { PRICE_FACTORS } from '@/lib/service-info';
 import { alsoChosen } from '@/lib/discovery';
 import PostCard from '@/components/PostCard';
 import { getMe } from '@/lib/auth';
+import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { supabaseServer } from '@/lib/supabase/server';
 import { isLive } from '@/lib/supabase/config';
 import { FRIEND_SAY } from '@/lib/friend-say';
@@ -193,6 +194,8 @@ export default async function ProPage({ params, searchParams }: Props) {
   const tl = tradeLine(pro);
   const line = pro.company || !pro.businessName ? tr(tl.key, tl.vars) : tl.key;
   const role = tl.role ? tr(tl.role) : '';
+  // The owner's notes about this page ("A neighbor from … recommends you."), asked for before the page reads what they are about.
+  const page = `/pro/${pro.slug}`, notes = isLive() && (await getMe())?.id === pro.id ? await notesTo(await supabaseServer(), pro.id, page) : [];
   // `saves`: this client's own mark on this pro (Save, Hide). `lists`: who stays out of the lists of other pros here: those this
   // client hid and those they blocked.
   const [me, saves, lists, saved, posts, colleagues, projects, nb] = await Promise.all([getMe(), mySaves(), listSaves(), saveCount(pro.id), postsOf(pro.id), colleaguesOf(pro.id), listProjects({ proId: pro.id, limit: 6 }), neighborsOf(pro.id)]);
@@ -306,7 +309,7 @@ export default async function ProPage({ params, searchParams }: Props) {
   const iRec = mayRec ? await iRecommend(me!.id, pro.id) : null; // how many of my answers to neighbors name this pro
   const nv = howMany(sp.nb), { list: votes, more: moreVotes } = cut(me?.role === 'admin' ? await votesOf(pro.id, nv + 1) : [], nv); // the owner of the site: who recommends, to remove a false one
   const postAsks = isOwner ? await askedAfter(posts.map((p) => p.id)) : new Map<string, number>();
-  if (isOwner) await (await supabaseServer()).rpc('mark_notes_read', { p_link: `/pro/${pro.slug}` }); // "A neighbor from … recommends you."
+  if (notes.length) await notesSeen(await supabaseServer(), page, notes);
   const bookHref = (t?: string) => `/book?pro=${pro.slug}${svcId ? `&svc=${svcId}` : ''}${t ? `&t=${encodeURIComponent(t)}` : ''}`;
   const estHref = `/book?pro=${pro.slug}&estimate=1${svcId ? `&svc=${svcId}` : ''}`;
   // A job of the list or one of the pro's own: the form opens with that job chosen.
@@ -534,7 +537,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           {isOwner && saved > 0 && <span className="badge cu">♥ {nForm(saved, lang, FORMS.savedYou)}</span>}
           {me?.pro?.status === 'verified' && !isOwner && (inHelpers
             ? <Link className="btn sm" href="/friends?tab=helpers">✓ {tr('In my Pros I need')}</Link>
-            : <form action={addHelper}><input type="hidden" name="id" value={pro.id} /><input type="hidden" name="back" value={`/pro/${pro.slug}`} /><button className="btn ghost sm" title={tr('Your private list: keep this pro for future jobs without adding them as a friend.')}>🧰 {tr('Add to Pros I need')}</button></form>)}
+            : !pro.isDemo && <form action={addHelper}><input type="hidden" name="id" value={pro.id} /><input type="hidden" name="back" value={`/pro/${pro.slug}`} /><button className="btn ghost sm" title={tr('Your private list: keep this pro for future jobs without adding them as a friend.')}>🧰 {tr('Add to Pros I need')}</button></form>)}
           {may === 'yes' && !pro.unchecked && !shut?.mate.has(pro.id) && !iBlocked && <Link className="btn ghost sm" href={`/friends/invite?to=${pro.slug}`}>🗓 {tr('Invite to a job')}</Link>}
           <a className="btn ghost sm" href={`/api/vcard/${pro.slug}`}>{tr('Save to contacts')}</a>
           <Link className="btn ghost sm" href={`/pro/${pro.slug}/card`}>{tr('QR code')}</Link>

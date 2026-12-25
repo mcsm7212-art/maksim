@@ -27,7 +27,7 @@ const RU: [string, string][] = [
 export function cityIn(text: string | null | undefined): { name: string; words: string } | null {
   const t = fold(text ?? '').replace(/[-‐-―]/g, ' ').replace(/\s+/g, ' '); if (!t.trim()) return null;
   const hit = [...CITIES].sort((a, b) => b.name.length - a.name.length).find((c) => t.includes(c.name.toLowerCase())); if (hit) return { name: hit.name, words: hit.name.toLowerCase() };
-  const short = t.match(/\b(sf|sj)\b/)?.[1]; if (short) return { name: short === 'sf' ? 'San Francisco' : 'San Jose', words: short };
+  const short = t.replace(/(^|[^\d.,])(?!9\d{4}\b)\d[\d.,]*\s*sf\b/g, '$1 ').match(/\b(sf|sj)\b/)?.[1]; /* "paint 800 sf" is a size */ if (short) return { name: short === 'sf' ? 'San Francisco' : 'San Jose', words: short };
   if (!/[а-я]/.test(t)) return null;
   const ru = RU.find(([w]) => ` ${t}`.includes(` ${fold(w)}`)); return ru ? { name: ru[1], words: fold(ru[0]) } : null;
 }

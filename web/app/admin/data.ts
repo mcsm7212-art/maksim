@@ -89,6 +89,12 @@ export async function offices(ids: (string | null | undefined)[]): Promise<Map<s
   return new Map(((read(cos) ?? []) as any[]).map((c) => [c.id as string, { id: c.owner_id, name: c.name, page: { kind: 'company' as const, id: c.id, name: c.name, status: c.status, office: null, visits: visits.get(c.id)! } }]));
 }
 
+/** Whose license covers the jobs of a technician whose own number does not count: the checked company they work for. By the id of the pro. */
+export async function coveredBy(ids: string[]): Promise<Map<string, string>> {
+  if (!ids.length) return new Map();
+  return new Map(((read(await (await supabaseServer()).from('pros').select('id, company:companies(name, status)').in('id', ids)) ?? []) as any[]).filter((p) => p.company?.status === 'verified').map((p) => [p.id as string, p.company.name as string]));
+}
+
 /** Why a page was closed: the owner's own words, or one of the two reasons the database writes itself (a license that ended, and a page
  *  closed without a reason: 0112), said in the reader's language. */
 export function whySay(why: string, tr: T): string {
@@ -125,9 +131,12 @@ export const DECIDED = 'This was decided already, maybe in another window, so no
  *  database, so an address made by somebody else can say nothing of its own. */
 const DID = {
   approved: '{name}: approved. Clients see the page without the “not checked yet” label.', 'approved-no': '{name}: approved without a license. The number is removed: jobs under $1,000 only.', 'approved-co': '{name}: approved. Clients see the company page now.',
+  'approved-covered': '{name}: approved. The number was not confirmed and is removed. The license of {company} covers the jobs.',
   stopped: '{name}: clients do not see the page now. Your reason is sent.',
   confirmed: '{name}: the license is confirmed. The jobs that need it are open.', 'not-found': '{name}: the number is removed. Jobs under $1,000 only, until a right number is sent.',
+  covered: '{name}: the number is removed. The license of {company} covers the jobs, so they are open.',
   active: '{name}: the license counts as before.', 'ended-co': '{name}: clients do not see the company page now, until an active number is sent.', ended: '{name}: jobs of $1,000 or more and jobs with a permit are closed until an active number is sent.',
+  'ended-covered': '{name}: this license does not count any more. The license of {company} covers the jobs, so they stay open.',
   'links-ok': '{name}: the links are confirmed.', 'links-off': '{name}: the links are removed.',
   changed: 'The license number changed while you were checking it, so nothing was confirmed. Check the new number on the CSLB site and decide again.', 'links-changed': '{name}: the links changed while you were looking at them, so nothing was changed. Look at the new ones.',
   hidden: 'The review is hidden. The one who wrote it and the one who reported it got a note.', kept: 'The review stays. The one who reported it got a note.', before: DECIDED,
@@ -139,15 +148,15 @@ const DID = {
 export type Did = keyof typeof DID;
 export async function didSay(sp: Record<string, string | undefined>, tr: T): Promise<{ at: Queue; text: string; alarm: boolean } | null> {
   const did = sp.did ?? '', at = sp.at ?? ''; if (!Object.hasOwn(DID, did) || !isQueue(at)) return null;
-  const words = DID[did as Did]; let name = '', office = false;
+  const words = DID[did as Did]; let name = '', company = '', office = false;
   if (words.includes('{name}')) {
     if (!/^[0-9a-f-]{36}$/.test(sp.who ?? '')) return null; const sb = await supabaseServer();
     if (sp.kind === 'company') name = (await sb.from('companies').select('name').eq('id', sp.who!).maybeSingle()).data?.name ?? '';
-    else { const p = (await sb.from('pros').select('display_name, company:companies(status)').eq('id', sp.who!).maybeSingle()).data as any; name = p?.display_name ?? ''; office = p?.company?.status === 'verified'; }
-    if (!name) return null;
+    else { const p = (await sb.from('pros').select('display_name, company:companies(name, status)').eq('id', sp.who!).maybeSingle()).data as any; name = p?.display_name ?? ''; office = p?.company?.status === 'verified'; company = (office && p.company.name) || ''; }
+    if (!name || (words.includes('{company}') && !company)) return null;
   }
   const num = (x?: string) => (/^\d{1,4}$/.test(x ?? '') ? Number(x) : 0); const n = num(sp.n), on = num(sp.on);
-  return { at, alarm: did === 'before' || did === 'changed' || did === 'links-changed', text: [tr(words, { name }),
+  return { at, alarm: did === 'before' || did === 'changed' || did === 'links-changed', text: [tr(words, { name, company }),
     n > 0 ? tr(office ? 'Open visits closed or given back to the office: {n}. The clients got a note.' : 'Open visits closed: {n}. The clients got a note.', { n }) : '',
     on > 0 ? tr('Under way right now: {n}. These visits go on.', { n: on }) : ''].filter(Boolean).join(' ') };
 }

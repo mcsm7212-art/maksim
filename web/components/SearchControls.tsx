@@ -20,7 +20,7 @@ const remember = (x: Pick) => {
 // The search the Filters panel was left open on, in this tab. Back from a profile, the panel opens again for that search,
 // so the list sits where the client left it (closed, every card would be higher by the panel's height).
 let openFor: string | null = null;
-const CHOICES = ['sort', 'f', 'lang', 'max', 'sf', 'today', 'alert', 'again'];
+const CHOICES = ['sort', 'f', 'lang', 'max', 'sf', 'today', 'alert', 'again', 'was'];
 
 type Props = {
   sort: string; filters: string[]; langs: string[]; lang: string; max: string; hasPrice: boolean; few?: boolean; restored?: boolean;
@@ -65,7 +65,7 @@ export default function SearchControls({ sort, filters, langs, lang, max, hasPri
     set('sort', next.sort === 'best' ? '' : next.sort); set('f', next.f.join(',')); set('lang', next.lang); set('max', next.max);
     // "today=1" (from Urgent or the home page) only turns Today on once; from here the filters say it, so Today can go off.
     // The answer to a press of the alert button (alert, again) belongs to the page as it was then.
-    for (const k of ['today', 'edit', 'alert', 'again']) p.delete(k);
+    for (const k of ['today', 'edit', 'alert', 'again', 'was']) p.delete(k);
     p.set('sf', '1');
     return p;
   };

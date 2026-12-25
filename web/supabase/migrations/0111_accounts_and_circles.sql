@@ -24,7 +24,7 @@ create or replace function public.decide_project(pid uuid, ok boolean) returns v
 language plpgsql security definer set search_path = public as $$
 declare r public.client_projects;
 begin
-  select * into r from public.client_projects where id = pid and hidden_at is null;
+  select * into r from public.client_projects where id = pid and hidden_at is null for update; -- two windows give one answer
   if r.id is null or r.pro_id is distinct from auth.uid() then raise exception 'not your project'; end if;
   if r.status <> 'pending' then raise exception 'already decided'; end if;
   update public.client_projects set status = case when ok then 'confirmed' else 'declined' end, decided_at = now() where id = pid;
@@ -210,8 +210,9 @@ begin
   end if;
   -- the client of a visit was told that a second person comes: now they hear that this one does not
   if (v.status = 'yes' or v.was_yes) and v.booking_id is not null and public.is_verified_pro(v.from_id) then
-    perform public.notify(b.client_id, public.public_name(v.from_id) || ' will come to your visit on ' || public.pacific_stamp(b.starts_at) || ' without '
-        || public.public_name(v.to_id) || '.', '/orders/' || b.id)
+    perform public.notify(b.client_id, case when b.status = 'requested' -- the pro has not said yes to the new time: nothing is promised
+          then format('%s will come without %s if the visit on %s is confirmed.', public.public_name(v.from_id), public.public_name(v.to_id), public.pacific_stamp(b.starts_at))
+          else format('%s will come to your visit on %s without %s.', public.public_name(v.from_id), public.pacific_stamp(b.starts_at), public.public_name(v.to_id)) end, '/orders/' || b.id)
       from public.bookings b where b.id = v.booking_id and b.pro_id = v.from_id and b.starts_at > now() and b.status in ('requested', 'confirmed', 'on_the_way', 'in_progress');
   end if;
 end;

@@ -5,7 +5,7 @@ import { clientArea } from './data';
 import { getT } from './i18n';
 import { LICENSE_COLS, licenseOf, ownTrade, type LicenseInfo } from './license-of';
 import { ourPhotos } from './photos';
-import { read } from './read';
+import { extra, read } from './read';
 import { shownName } from './shown-name';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
@@ -31,8 +31,7 @@ export const mySaves = cache(async (): Promise<Map<string, 'saved' | 'hidden'>> 
 
 export async function saveCount(proId: string): Promise<number> {
   if (!isLive()) return 0;
-  const { data } = await (await supabaseServer()).rpc('save_counts', { ids: [proId] });
-  return Number(data?.[0]?.saves ?? 0);
+  return Number(read(await (await supabaseServer()).rpc('save_counts', { ids: [proId] }))?.[0]?.saves ?? 0);
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -84,15 +83,15 @@ export const postById = cache(async (id: string): Promise<PostView | null> => {
 /** How many people asked for the same after seeing these posts, which are mine: one question for the whole list. */
 export async function askedAfter(ids: string[]): Promise<Map<string, number>> {
   if (!isLive() || !ids.length) return new Map();
-  const { data } = await (await supabaseServer()).from('posts').select('id, work_requests(count)').in('id', ids);
+  const data = read(await (await supabaseServer()).from('posts').select('id, work_requests(count)').in('id', ids));
   return new Map(((data ?? []) as any[]).map((r) => [r.id as string, Number(r.work_requests?.[0]?.count ?? 0)]));
 }
 
 export async function colleaguesOf(proId: string): Promise<Colleague[]> {
   if (!isLive()) return [];
-  const { data } = await (await supabaseServer()).from('pro_recommendations')
+  const data = read<any[] | null>(await (await supabaseServer()).from('pro_recommendations')
     .select('note, colleague:pros!pro_recommendations_colleague_id_fkey(id, slug, display_name, trade, custom_trade, photo_url, accent, status, ' + LICENSE_COLS + ')')
-    .eq('pro_id', proId).order('created_at');
+    .eq('pro_id', proId).order('created_at'));
   return (data ?? []).filter((r: any) => r.colleague && r.colleague.status === 'verified').map((r: any) => {
     const l = licenseOf(r.colleague); // the same rule as the colleague's own page (mapPro)
     return {
@@ -105,8 +104,7 @@ export async function colleaguesOf(proId: string): Promise<Colleague[]> {
 
 export async function popularIds(lim = 6): Promise<string[]> {
   if (!isLive()) return [];
-  const { data } = await (await supabaseServer()).rpc('popular_pros', { lim });
-  return (data ?? []).map((r: any) => r.pro_id);
+  return (extra(await (await supabaseServer()).rpc('popular_pros', { lim })) ?? []).map((r: any) => r.pro_id);
 }
 
 /** friend: both added each other. outgoing: I asked. incoming: they asked. declined: they asked and I said no (only I see it). */

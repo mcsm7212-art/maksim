@@ -92,7 +92,7 @@ function mapPro(p: Row, stats?: Row): Pro {
     businessName: !p.company_id && p.business_name && (license || !claimsLicense(p.business_name)) ? p.business_name : null, trade: p.trade as Trade,
     customTrade: ownTrade(p.custom_trade, license), tiers: texts(p.tiers) as Tier[], years: p.years_exp ?? 0,
     area: shown(p.area), bio: shown(p.bio), experience: shown(p.experience), skillTags: texts(p.skills).filter((x) => shown(x)),
-    photos: (p.pro_photos ?? []).filter((x: Row) => x.kind === 'portfolio' || x.public).sort(byUpload).map((x: Row) => ({ id: x.id, url: x.url, caption: x.caption, kind: x.kind, title: x.title ?? null, price: x.price ?? null, city: x.city ?? null,
+    photos: (p.pro_photos ?? []).filter((x: Row) => x.kind === 'portfolio' || x.public).sort(byUpload).map((x: Row) => ({ id: x.id, url: x.url, caption: x.caption, kind: x.kind, title: x.title ?? null, price: Number(x.price) > 0 ? Number(x.price) : null, city: x.city ?? null,
       doneMonth: x.done_month ?? null, duration: x.duration ?? null, warranty: x.warranty ?? null, permit: x.permit ?? null, materials: x.materials ?? null, serviceId: x.service_id ?? null })),
     // Languages list only languages: an item with a license word or letters that only look Latin is never shown.
     languages: texts(p.languages).filter((x) => x.trim() && !claimsLicense(x) && !lookAlikeLetters(x)), license,

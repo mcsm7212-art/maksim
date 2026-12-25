@@ -31,10 +31,13 @@ language plpgsql security definer set search_path = public as $$
 declare t text := left(btrim(coalesce(words, '')), 500); x public.refusals; num text := regexp_replace(coalesce(number, ''), '\D', '', 'g');
 begin
   if auth.uid() is null then raise exception 'not signed in'; end if;
+  -- the page is held first, then its refusal: the order of the administrator's decisions
   if p_kind = 'pro' then
-    select r.* into x from public.refusals r join public.pros p on p.id = r.pro_id where r.pro_id = who and who = auth.uid() and p.status = 'suspended' for update of r;
+    perform 1 from public.pros p where p.id = who and who = auth.uid() and p.status = 'suspended' for no key update;
+    if found then select r.* into x from public.refusals r where r.pro_id = who for update; end if;
   else
-    select r.* into x from public.refusals r join public.companies c on c.id = r.company_id where r.company_id = who and c.owner_id = auth.uid() and c.status = 'suspended' for update of r;
+    perform 1 from public.companies c where c.id = who and c.owner_id = auth.uid() and c.status = 'suspended' for no key update;
+    if found then select r.* into x from public.refusals r where r.company_id = who for update; end if;
   end if;
   if x.id is null then raise exception 'check: nothing to ask'; end if;
   if x.asked_at > now() - interval '1 day' then raise exception 'check: asked already'; end if;
@@ -80,35 +83,47 @@ end;
 $$;
 revoke all on function public.license_off(uuid) from public, anon, authenticated;
 
--- "Licenses to check": the administrator looked at this number on the CSLB site. False: it does not wait any more (decided in another
--- window, the page was stopped), or the pro has sent another number. Then nothing is changed.
-create or replace function public.license_answer(who uuid, num text, ok boolean) returns boolean
+-- The checked company whose license covers this pro's work, when the own one does not (any more): their jobs stay open.
+create or replace function public.license_from(who uuid) returns text
+language sql stable security definer set search_path = public as $$
+  select c.name from public.pros p join public.companies c on c.id = p.company_id
+   where p.id = who and p.license_status is distinct from 'verified' and public.pro_license_no(p.id) is not null;
+$$;
+revoke all on function public.license_from(uuid) from public, anon, authenticated;
+
+-- "Licenses to check": the administrator looked at this number on the CSLB site. Null: it does not wait any more (decided in another
+-- window, the page was stopped), or the pro has sent another number; then nothing is changed. 'covered': the number is taken off, and
+-- the license of their company covers the jobs.
+drop function if exists public.license_answer(uuid, text, boolean);
+create or replace function public.license_answer(who uuid, num text, ok boolean) returns text
 language plpgsql security definer set search_path = public as $$
-declare p public.pros;
+declare p public.pros; co text;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
   select * into p from public.pros where id = who for no key update;
-  if p.id is null or p.license_no is distinct from num or p.license_status is distinct from 'pending' or p.status <> 'verified' then return false; end if;
+  if p.id is null or p.license_no is distinct from num or p.license_status is distinct from 'pending' or p.status <> 'verified' then return null; end if;
   if ok then
     if num !~ '^[0-9]{5,8}$' then raise exception 'license format: 5 to 8 digits'; end if;
     update public.pros set license_status = 'verified', license_checked_at = now() where id = who;
     perform public.license_jobs(who);
     perform public.notify(who, 'Your CSLB license is confirmed. Jobs that need a license are open to you now.', '/account/profile#license');
   else
-    perform public.license_off(who);
-    perform public.notify(who, 'We could not confirm your CSLB license number, so it was removed. For now you take jobs under $1,000 without a permit. Check the number and send it again in your account.', '/account/profile#license');
+    perform public.license_off(who); co := public.license_from(who);
+    perform public.notify(who, case when co is not null then format('We could not confirm your CSLB license number, so it was removed. The license of %s still covers your jobs.', co)
+      else 'We could not confirm your CSLB license number, so it was removed. For now you take jobs under $1,000 without a permit. Check the number and send it again in your account.' end, '/account/profile#license');
   end if;
   insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), case when ok then 'License confirmed' else 'License not confirmed, number removed' end, left(p.display_name, 200), num);
-  return true;
+  return case when co is null then 'done' else 'covered' end;
 end;
 $$;
 revoke all on function public.license_answer(uuid, text, boolean) from public, anon;
 grant execute on function public.license_answer(uuid, text, boolean) to authenticated;
 
 -- "Licenses that ended": the card must still stand in that list. "Still active" pressed in another window took it out.
+-- {"company": name}: the license of that company still covers the pro, so no job was closed.
 create or replace function public.license_decide(p_kind text, who uuid, num text, gone boolean) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare nm text; r jsonb := '{}';
+declare nm text; co text;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
   if p_kind = 'pro' then
@@ -120,7 +135,7 @@ begin
   if not gone then
     if p_kind = 'pro' then update public.pros set license_checked_at = now() where id = who; else update public.companies set license_checked_at = now() where id = who; end if;
     insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), 'License still active', left(nm, 200), num);
-    return r;
+    return '{}';
   end if;
   if p_kind = 'company' then return public.refuse_check('company', who, format('the CSLB license #%s is not active in the official list', num)); end if;
   update public.pros set license_status = 'expired', license_checked_at = now() where id = who;
@@ -130,20 +145,23 @@ begin
      where ps.pro_id = who and s.id = ps.service_id and ps.active and (s.needs_permit or coalesce(nullif(ps.price, 0), (s.price_low + s.price_high) / 2) >= 1000);
     update public.pro_custom_services set needs_approval = true where pro_id = who and (price >= 1000 or public.permit_name(name));
   end if;
-  perform public.notify(who, format('Your CSLB license #%s is not active in the official list. Jobs of $1,000 or more and jobs with a permit are closed until you send an active number.', num), '/account/profile#license');
+  co := public.license_from(who);
+  perform public.notify(who, case when co is not null then format('Your CSLB license #%s is not active in the official list. The license of %s still covers your jobs.', num, co)
+    else format('Your CSLB license #%s is not active in the official list. Jobs of $1,000 or more and jobs with a permit are closed until you send an active number.', num) end, '/account/profile#license');
   insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), 'License ended', left(nm, 200), num);
-  return r;
+  return case when co is null then '{}' else jsonb_build_object('company', co) end; -- whose license covers the jobs: they stay open
 end;
 $$;
 
 -- 3. The check of a new page, or of one that was refused, in one step ----------------------------------------------------------
 -- `num`: the license number on the card ('' = none); `seen`: the status it showed; `refused`: when the refusal on it was written.
 -- 'before': decided in another window meanwhile. 'changed': another number stands there now. Then nothing is changed.
--- 'approved-no': the pro works, but the number was not confirmed and is taken off.
+-- 'approved-no': the pro works, but the number was not confirmed and is taken off; 'approved-covered': the same, and the license of
+-- their company covers the jobs.
 create or replace function public.approve_check(p_kind text, who uuid, num text, seen text default null, refused timestamptz default null,
   lic_ok boolean default false, id_ok boolean default false, ins text default null) returns text
 language plpgsql security definer set search_path = public as $$
-declare n text := btrim(coalesce(num, '')); p public.pros; c public.companies; shut timestamptz; ok boolean := coalesce(lic_ok, false) and btrim(coalesce(num, '')) <> ''; bad boolean;
+declare n text := btrim(coalesce(num, '')); p public.pros; c public.companies; shut timestamptz; ok boolean := coalesce(lic_ok, false) and btrim(coalesce(num, '')) <> ''; bad boolean; co text;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
   if ins is not null and ins not in ('liability', 'workers_comp', 'both') then raise exception 'insurance: pick the kind'; end if;
@@ -154,16 +172,17 @@ begin
     if p.status = 'verified' or (seen is not null and seen <> p.status) or (refused is not null and refused is distinct from shut) then return 'before'; end if;
     if coalesce(p.license_no, '') <> n then return 'changed'; end if;
     if ok and n !~ '^[0-9]{5,8}$' then raise exception 'license format: 5 to 8 digits'; end if;
-    bad := n <> '' and not ok and p.company_id is null;
+    bad := n <> '' and not ok;
     update public.pros set status = 'verified', license_status = case when ok then 'verified' else 'none' end, license_checked_at = now(),
       id_verified = coalesce(id_ok, false), insured = ins is not null, insurance_kind = ins where id = who;
-    if bad then perform public.license_off(who); elsif public.pro_license_no(who) is not null then perform public.license_jobs(who); end if;
+    if bad then perform public.license_off(who); co := public.license_from(who); elsif public.pro_license_no(who) is not null then perform public.license_jobs(who); end if;
     perform public.notify(who, case
+        when co is not null then format('We checked your profile. We could not confirm your CSLB license number, so it was removed. The license of %s still covers your jobs.', co)
         when bad then 'We checked your profile. We could not confirm your CSLB license number, so it was removed. For now you take jobs under $1,000 without a permit. Check the number and send it again in your account.'
         when p.status = 'suspended' then 'We checked your page again: it is open, and clients can ask you for visits.'
         else 'We checked your profile: the “not checked yet” label is gone from your page.' end, case when bad then '/account/profile#license' else '/pro' end);
     insert into public.admin_log (admin_id, action, target) values (auth.uid(), case when bad then 'Pro approved, license not confirmed' else 'Pro approved' end, left(p.display_name, 200));
-    return case when bad then 'approved-no' else 'approved' end;
+    return case when co is not null then 'approved-covered' when bad then 'approved-no' else 'approved' end;
   elsif p_kind = 'company' then
     select * into c from public.companies where id = who for no key update;
     if c.id is null then raise exception 'check: not found'; end if;
@@ -303,6 +322,7 @@ language plpgsql security definer set search_path = public as $$
 declare n bigint;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('nf_cslb', 0)); -- the end of one upload and the start of the next do not cross
   insert into public.cslb_imports (rows, done_at) values (0, null) returning id into n;
   return n;
 end;
@@ -311,26 +331,31 @@ revoke all on function public.cslb_start() from public, anon;
 grant execute on function public.cslb_start() to authenticated;
 
 -- `sent`: how many lines the page sent. Refused, with nothing taken out, when lines got lost on the way or when the file has much less
--- than the last whole one (a list of one county, half a file).
-create or replace function public.cslb_finish(imp bigint, sent int, dated date) returns jsonb
+-- than the last whole one (a list of one county, half a file). From month to month the list changes by about one line in a hundred: more
+-- than three in a hundred less may be a download that broke off, so the administrator says first that the file is whole (`sure`).
+-- `kept`: the licenses of lines the page could not read (a wrong date): their old rows stay.
+drop function if exists public.cslb_finish(bigint, int, date);
+create or replace function public.cslb_finish(imp bigint, sent int, dated date, kept text[] default null, sure boolean default false) returns jsonb
 language plpgsql security definer set search_path = public set statement_timeout = '55s' as $$
 declare n int; before int; gone int;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('nf_cslb', 0));
   perform 1 from public.cslb_imports where id = imp and done_at is null for update;
   if not found or imp <> (select max(id) from public.cslb_imports) then raise exception 'list: another upload was started'; end if;
   select count(*) into n from public.cslb_licenses where import_id = imp;
   select i.rows into before from public.cslb_imports i where i.done_at is not null order by i.id desc limit 1;
   if n = 0 or n < sent * 0.98 then raise exception 'list: lines were lost'; end if; -- (a number that stands twice in the file is one row)
   if before > 10000 and n < before * 0.8 then raise exception 'list: % of %', n, before; end if;
-  delete from public.cslb_licenses where import_id is distinct from imp;
+  if before > 10000 and n < before * 0.97 and not coalesce(sure, false) then raise exception 'list shorter: % of %', n, before; end if;
+  delete from public.cslb_licenses where import_id is distinct from imp and license_no <> all (coalesce(kept, '{}'));
   get diagnostics gone = row_count;
   update public.cslb_imports set rows = n, data_date = dated, done_at = now() where id = imp;
   return jsonb_build_object('rows', n, 'gone', gone, 'pros', public.cslb_recheck_all());
 end;
 $$;
-revoke all on function public.cslb_finish(bigint, int, date) from public, anon;
-grant execute on function public.cslb_finish(bigint, int, date) to authenticated;
+revoke all on function public.cslb_finish(bigint, int, date, text[], boolean) from public, anon;
+grant execute on function public.cslb_finish(bigint, int, date, text[], boolean) to authenticated;
 
 -- "Not in the list" says something only when a whole list was uploaded.
 create or replace function public.lapsed_licenses()

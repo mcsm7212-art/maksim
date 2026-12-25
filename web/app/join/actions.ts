@@ -205,7 +205,7 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
     services.length && (await sb.from('pro_services').insert(services.map((s) => { const wait = !worksUnder && needsLicense(s); return { ...s, pro_id: me.id, active: !wait, needs_approval: wait }; }))).error && 'jobs',
     custom.length && (await saveCustom(sb, custom, trade)) && 'own',
     work.length && (await sb.from('pro_photos').insert(work.map((url) => ({ pro_id: me.id, url })))).error && 'photos',
-    !(await saveWeek(sb, me.id, week)) && 'hours',
+    (await saveWeek(sb, me.id, week)) && 'hours',
   ].filter(Boolean).join(',');
   if (me.role === 'client') await sb.rpc('become', { new_role: 'pro' });
   // Came by a colleague's link: friends on the day the profile is checked (a link that stopped working changes nothing).
@@ -295,7 +295,7 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
   }
   const ce = customEdited ? await saveCustom(sb, custom, trade) : null;
   if (ce) return { error: ce };
-  if (JSON.stringify(week.week) !== JSON.stringify(saved.week) && !(await saveWeek(sb, me.id, week.week))) return { error: AGAIN };
+  if (JSON.stringify(week.week) !== JSON.stringify(saved.week)) { const bad = await saveWeek(sb, me.id, week.week, week.mine); if (bad) return { error: bad }; }
   const later = (part: string, keys: string[]) => (keys.some((k) => !touched(k) && (saved.text[k] ?? '') !== (was.text[k] ?? '')) ? [part] : []);
   const newer = [...later('About you', ['name', 'business_name', 'years', 'languages', 'bio', 'experience', 'skills']), ...later('Service area on the map', ['area', 'service_polygon']),
     ...later('Photo and page color', ['uniform', 'figure_url', 'photo']), ...(jobs.newer ? ['Services and your prices'] : []), ...(week.newer ? ['Working hours'] : [])];

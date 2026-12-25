@@ -10,7 +10,7 @@ import { getT } from '@/lib/i18n';
 import { parseMoney } from '@/lib/money';
 import { wasOf } from '@/lib/profile-known';
 import { DEAL_WHY, dealError, reviewDeal } from '@/lib/text-rules';
-import { HOURS_WRONG, mergeWeek, NO_DAY, saveWeek, weekFromRows, weekOf } from '@/lib/week-hours';
+import { HOURS_WRONG, mergeWeek, NO_DAY, sameDay, saveWeek, weekFromRows, weekOf } from '@/lib/week-hours';
 
 type S = { error?: string; ok?: string } | undefined;
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
@@ -44,11 +44,14 @@ export async function saveSchedule(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const { me, sb } = await pro();
   const now = weekOf(f); if (!now) return { error: HOURS_WRONG };
-  const { data: rows, error } = await sb.from('availability_rules').select('weekday, start_time, end_time').eq('pro_id', me.id);
+  const read = () => sb.from('availability_rules').select('weekday, start_time, end_time').eq('pro_id', me.id);
+  const { data: rows, error } = await read();
   if (error) return { error: AGAIN };
-  const saved = weekFromRows(rows); const { week, newer } = mergeWeek(now, wasOf(f)?.week ?? saved, saved);
+  const saved = weekFromRows(rows), was = wasOf(f)?.week ?? saved, { week, mine, newer: before } = mergeWeek(now, was, saved);
   if (!Object.keys(now).length || !Object.keys(week).length) return { error: NO_DAY };
-  if (!(await saveWeek(sb, me.id, week))) return { error: AGAIN };
+  const bad = await saveWeek(sb, me.id, week, mine); if (bad) return { error: bad };
+  // Read again: a day saved elsewhere in this very second is in the list too, and this page still shows its older hours.
+  const after = await read(), now2 = weekFromRows(after.data), newer = after.error ? before : [0, 1, 2, 3, 4, 5, 6].some((d) => !mine.includes(d) && !sameDay(now2[d], was[d]));
   refreshPro(me.pro!.slug);
   return { ok: newer ? 'Schedule saved. Days you changed meanwhile in another tab or on another device keep those newer hours: they are in the list now.' : 'Schedule saved.' };
 }

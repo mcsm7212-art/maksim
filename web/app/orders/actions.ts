@@ -203,6 +203,7 @@ export async function pickTime(_p: S, f: FormData): Promise<S> {
   return { ok: 'Time sent to the pro.' };
 }
 
+const MOVED_ON = 'This visit has changed since you opened the page. Look at it as it is now, then decide again.';
 export async function orderStatus(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const id = str(f, 'id');
@@ -215,6 +216,7 @@ export async function orderStatus(_p: S, f: FormData): Promise<S> {
   const reply = status === 'cancelled' ? str(f, 'reply', 1000) : '';
   // The state of the visit the page showed: a "no" from an old page never cancels what has gone on meanwhile (0109).
   const was = str(f, 'seen_status', 20) || null;
+  if (status === 'cancelled' && !was) return { error: MOVED_ON }; // a page of an older version of the site does not say what it showed
   const { data: chat, error } = reply
     ? await sb.rpc('decline_with_note', { b_id: id, seen: seen || null, note: reply, seen_status: was })
     : await sb.rpc('set_booking_status', { b_id: id, new_status: status, seen_start: seen || null, seen_status: was,
@@ -223,7 +225,7 @@ export async function orderStatus(_p: S, f: FormData): Promise<S> {
   revalidatePath(`/orders/${id}`); revalidatePath('/orders'); revalidatePath('/account');
   if (reply && typeof chat === 'string') revalidatePath(`/messages/${chat}`);
   if (error && /not accepting messages/i.test(error.message)) return { error: 'The client does not take messages from you now, so your words cannot be sent. Clear the box to decline without words.' };
-  if (error && status === 'cancelled' && /(step|time|technician) changed/i.test(error.message)) return { error: 'This visit has changed since you opened the page. Look at it as it is now, then decide again.' };
+  if (error && status === 'cancelled' && /(step|time|technician) changed/i.test(error.message)) return { error: MOVED_ON };
   // The pro sees why the job did not move (no valid license for it now, or the job is already closed).
   return error ? { error: jobStepError(error.message) } : { ok: 'ok' };
 }
@@ -371,9 +373,10 @@ export async function askJobPhotos(_p: S, f: FormData): Promise<S> {
 export async function answerJobPhotos(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const id = str(f, 'booking', 40); const { sb } = await who(`/orders/${id}`);
-  // a yes is a yes to the photos that stood on the client's page, not to one the pro added meanwhile (0109)
+  // a yes is a yes to the photos that stood on the client's page, not to one the pro added, or put in the place of another, meanwhile (0109)
   const seen = f.getAll('seen').map(String).filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 100);
-  const { error } = await sb.rpc('answer_job_photos', { b_id: id, ok: str(f, 'ok') === '1' ? true : str(f, 'ok') === '0' ? false : null, seen });
+  const files = f.getAll('file').map(String).slice(0, 100);
+  const { error } = await sb.rpc('answer_job_photos', { b_id: id, ok: str(f, 'ok') === '1' ? true : str(f, 'ok') === '0' ? false : null, seen, files });
   await freshPhotoPages(sb, id);
   return error ? { error: photoError(error.message) } : { ok: 'ok' };
 }

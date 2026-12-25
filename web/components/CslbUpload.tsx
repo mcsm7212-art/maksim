@@ -37,27 +37,35 @@ const day = (v: string): string | null => {
   if (/^\d{4,5}(\.\d+)?$/.test(s)) return new Date(Date.UTC(1899, 11, 30) + Math.floor(Number(s)) * 86400000).toISOString().slice(0, 10);
   return null;
 };
-/** So many lines with a date that cannot be read are left out (such a license is "not in the list", and the owner looks at the CSLB
- *  site); with more of them the file itself is wrong. */
+/** So many lines with a date that cannot be read are left out (what the site knew about these licenses stays); with more of them the
+ *  file itself is wrong. */
 const BAD_DATES = 50;
+const many = (n: unknown) => Number(n ?? 0).toLocaleString('en-US');
 const classes = (v: string) => [...new Set(v.toUpperCase().split(/[|,;/\s]+/).map((x) => x.replace(/[^A-Z0-9]/g, '')).filter(Boolean))];
 
 /**
  * Admin: upload the CSLB master list (CSV from the CSLB Data Portal). The file is read in the browser piece by piece,
  * only the needed columns are kept and sent to the database in batches. Every line carries the number of its upload (cslb_start, 0112):
  * the end of a whole upload (cslb_finish) takes out what the file does not have and checks every pro's number again. One that broke off
- * takes nothing out: the same file is simply uploaded once more.
+ * takes nothing out: the same file is simply uploaded once more. A file that is a little too short is asked about first: a download that
+ * broke off would take real licenses out of the list.
  */
 export default function CslbUpload() {
   const t = useT(); const lang = useLang(); const router = useRouter();
   const [msg, setMsg] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
+  /** The file has fewer licenses than the last whole list: the two numbers, and what "Yes" does. */
+  const [ask, setAsk] = useState<{ n: string; m: string; yes: () => Promise<void> } | null>(null);
+  const failed = (e: unknown) => { setErr(e instanceof Say ? e.message : t('This file could not be read. Download the list again on the CSLB Data Portal and upload it here.')); setMsg(null); };
 
   async function run(file?: File) {
-    if (!file) return; setErr(null); setBusy(true); setMsg(t('Reading the file…'));
+    if (!file) return; setErr(null); setAsk(null); setBusy(true); setMsg(t('Reading the file…'));
     const sb = supabaseBrowser();
-    let head: string[] | null = null; let idx: Record<string, number> = {}; let sent = 0; let dataDate: string | null = null; let left = 0; let dated = false;
+    let head: string[] | null = null; let idx: Record<string, number> = {}; let sent = 0; let dataDate: string | null = null; let dated = false; const kept: string[] = [];
     const soon = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10); // (a list from the future: a wrong date too)
-    let batch: Row[] = []; const jobs: Promise<void>[] = [];
+    let batch: Row[] = []; const jobs: Promise<void>[] = []; let over = false;
+    // The newest line waits until the next one has come: in a download that broke off the last line is a half one. (`even`: every line before
+    // it has all its columns; a file that leaves out the empty ones at the end says nothing by a short line.)
+    const csv = !/\.xlsx?$/i.test(file.name); let cols = 0; const tail: { line: string[] | null; even: boolean } = { line: null, even: true };
     // (a line is refused by the rules of the table when a newer upload was started, or when the sign-in has ended)
     const stopped = async (e?: { code?: string; message?: string } | null) => new Say(t(e?.code !== '42501' && !/another upload|not allowed/.test(e?.message ?? '') ? 'The upload stopped. Check your connection and upload the same file again: nothing is counted twice.'
       : (await sb.auth.getUser()).data.user ? 'Another upload of the list was started after this one, maybe in another window, so this one was stopped. Wait until it ends. If nobody is uploading, upload the file once more.' : SIGNED_OUT));
@@ -68,17 +76,25 @@ export default function CslbUpload() {
       if (!batch.length) return; const b = batch; batch = []; const imp = await start();
       const { error } = await sb.from('cslb_licenses').upsert(b.map((x) => ({ ...x, import_id: imp })), { onConflict: 'license_no' });
       if (error) throw await stopped(error);
-      sent += b.length; setMsg(t('Uploaded {n} licenses…', { n: sent.toLocaleString('en-US') }));
+      sent += b.length; if (!over) setMsg(t('Uploaded {n} licenses…', { n: sent.toLocaleString('en-US') })); // (not beside an error that is said already)
     };
     /** Sends the lines read so far. A file whose expiration dates are all empty is stopped before the first line leaves the browser. */
     const send = () => {
       if (batch.length && !dated) throw new Say(t('This file has no expiration dates, so it does not show which licenses are active. Download the list again on the CSLB Data Portal and upload it here.'));
       const j = flush(); j.catch(() => {}); jobs.push(j); // (an error is said below, where the jobs are awaited)
     };
+    const add = (r: string[]) => {
+      const no = (r[idx.no] ?? '').replace(/\.0+$/, '').replace(/\D/g, '').replace(/^0+(?=\d)/, ''); if (!no) return;
+      const g = (k: string, n = 120) => (idx[k] >= 0 ? (r[idx[k]] ?? '').trim().slice(0, n) : '');
+      const upd = day(g('upd', 24)), exp = day(g('exp', 24)), odd = upd === null || upd > soon ? g('upd', 24) : exp === null ? g('exp', 24) : '';
+      if (odd) { kept.push(no); if (kept.length > BAD_DATES) throw new Say(t('More than {n} lines of this file have a date that cannot be read, for example “{x}”, so the upload was stopped. Download the list again on the CSLB Data Portal and upload it here.', { n: BAD_DATES, x: odd })); return; }
+      if (upd && (!dataDate || upd > dataDate)) dataDate = upd; if (exp) dated = true;
+      batch.push({ license_no: no, name: g('name'), name2: g('name2'), city: g('city', 60), status: g('st', 40), status2: g('st2', 120), classes: classes(g('cls', 200)), expires: exp || null, updated: upd || null });
+    };
     const take = async (rows: string[][]) => {
       for (const r of rows) {
         if (!head) {
-          head = r.map((x) => x.trim());
+          head = r.map((x) => x.trim()); cols = head.length;
           const need = { no: 'LicenseNo', upd: 'LastUpdate', name: 'BusinessName', name2: 'BUS-NAME-2', city: 'City', st: 'PrimaryStatus', st2: 'SecondaryStatus', cls: 'Classifications(s)', exp: 'ExpirationDate' };
           for (const [k, v] of Object.entries(need)) idx[k] = head.findIndex((h) => h.toLowerCase() === v.toLowerCase());
           // (without the two dates a license that ended would count as active)
@@ -86,14 +102,27 @@ export default function CslbUpload() {
           if (lost.length) throw new Say(t('This is not the CSLB master list. Missing columns: {list}. Download the CSV “License Master” file.', { list: lost.join(', ') }));
           continue;
         }
-        const no = (r[idx.no] ?? '').replace(/\.0+$/, '').replace(/\D/g, ''); if (!no) continue;
-        const g = (k: string, n = 120) => (idx[k] >= 0 ? (r[idx[k]] ?? '').trim().slice(0, n) : '');
-        const upd = day(g('upd', 24)), exp = day(g('exp', 24)), odd = upd === null || upd > soon ? g('upd', 24) : exp === null ? g('exp', 24) : '';
-        if (odd) { left += 1; if (left > BAD_DATES) throw new Say(t('More than {n} lines of this file have a date that cannot be read, for example “{x}”, so the upload was stopped. Download the list again on the CSLB Data Portal and upload it here.', { n: BAD_DATES, x: odd })); continue; }
-        if (upd && (!dataDate || upd > dataDate)) dataDate = upd; if (exp) dated = true;
-        batch.push({ license_no: no.replace(/^0+(?=\d)/, ''), name: g('name'), name2: g('name2'), city: g('city', 60), status: g('st', 40), status2: g('st2', 120), classes: classes(g('cls', 200)), expires: exp || null, updated: upd || null });
+        if (r.length < 2 && !r[0]?.trim()) continue; // (an empty line)
+        if (tail.line) { if (tail.line.length < cols) tail.even = false; add(tail.line); }
+        tail.line = r;
         if (batch.length >= 1000) { send(); if (jobs.length >= 3) await jobs.shift(); }
       }
+    };
+    /** The end of the whole file: the licenses that are not in it leave the list, and every pro's number is compared again. `sure`: the
+     *  person has said that a file shorter than the last list is whole (its lines are all there by then: only this step comes again). */
+    const finish = async (sure: boolean) => {
+      setMsg(t('Checking every pro again…'));
+      const { data: end, error } = await sb.rpc('cslb_finish', { imp: await start(), sent, dated: dataDate, kept: kept.length ? kept : null, sure });
+      const less = error?.message.match(/^list( shorter)?: (\d+) of (\d+)$/), n = many(less?.[2]), m = many(less?.[3]);
+      if (less?.[1]) { setMsg(null); setAsk({ n, m, yes: () => finish(true) }); return; }
+      if (less) throw new Say(t('Licenses in this file: {n}; in the last whole list: {m}. So it was not taken as the new list. Download the whole list on the CSLB Data Portal and upload it here.', { n, m }));
+      if (error?.message.includes('lines were lost')) throw new Say(t('Some lines of the file did not arrive, so the new list is not complete. Upload the same file once more.'));
+      if (error?.code === '42501' || /another upload|not allowed/.test(error?.message ?? '')) throw await stopped(error);
+      if (error) throw new Say(t('The list is uploaded, but the numbers of the pros were not compared with it. Upload the same file once more.'));
+      setMsg([t('Done: {n} licenses uploaded (list of {d}). {k} pros checked again.', { n: many(end?.rows), d: dataDate ? dateLabel(`${dataDate}T12:00:00Z`, lang) : '—', k: many(end?.pros) }),
+        end?.gone > 0 && t('Licenses that are not in the list any more: {n}.', { n: many(end.gone) }),
+        kept.length > 0 && t('Lines left out because their date cannot be read: {n}. For these licenses the old record stays.', { n: kept.length })].filter(Boolean).join(' '));
+      router.refresh(); // the lists above: a license that is not active in the new list stands there now
     };
     try {
       if (/\.xls$/i.test(file.name)) throw new Say(t('Please upload the .xlsx or .csv version of the list.'));
@@ -107,23 +136,17 @@ export default function CslbUpload() {
         await take(rows); if (done) break;
       }
       }
+      const short = csv && tail.even && Boolean(tail.line) && tail.line!.length < cols, foot = short && /[^\d.\s]/.test(tail.line![idx.no] ?? ''); // (words under the list, "240000 rows", are no license and no half line)
+      if (short && !foot) throw new Say(t('This file is not whole: its last line is cut off. Nothing was taken out of the list. Download the list again on the CSLB Data Portal and upload it here.'));
+      if (tail.line && !foot) add(tail.line);
       send(); await Promise.all(jobs);
       if (!sent) throw new Say(t('No licenses were found in the file.'));
-      setMsg(t('Checking every pro again…'));
-      const { data: end, error } = await sb.rpc('cslb_finish', { imp: await start(), sent, dated: dataDate });
-      const less = error?.message.match(/^list: (\d+) of (\d+)$/), many = (n: unknown) => Number(n ?? 0).toLocaleString('en-US');
-      if (less) throw new Say(t('Licenses in this file: {n}; in the last whole list: {m}. So it was not taken as the new list. Download the whole list on the CSLB Data Portal and upload it here.', { n: many(less[1]), m: many(less[2]) }));
-      if (error?.message.includes('lines were lost')) throw new Say(t('Some lines of the file did not arrive, so the new list is not complete. Upload the same file once more.'));
-      if (error?.message.includes('another upload')) throw await stopped(error);
-      if (error) throw new Say(t('The list is uploaded, but the numbers of the pros were not compared with it. Upload the same file once more.'));
-      setMsg([t('Done: {n} licenses uploaded (list of {d}). {k} pros checked again.', { n: many(end?.rows), d: dataDate ? dateLabel(`${dataDate}T12:00:00Z`, lang) : '—', k: many(end?.pros) }),
-        end?.gone > 0 && t('Licenses that are not in the list any more: {n}.', { n: many(end.gone) }),
-        left > 0 && t('Lines left out because their date cannot be read: {n}.', { n: left })].filter(Boolean).join(' '));
-      router.refresh(); // the lists above: a license that is not active in the new list stands there now
-    } catch (e) { setErr(e instanceof Say ? e.message : t('This file could not be read. Download the list again on the CSLB Data Portal and upload it here.')); setMsg(null); }
+      await finish(false);
+    } catch (e) { over = true; failed(e); }
     await Promise.allSettled(jobs); // (a batch still under way does not run into the next file)
     setBusy(false);
   }
+  const whole = async () => { const yes = ask!.yes; setAsk(null); setBusy(true); try { await yes(); } catch (e) { failed(e); } setBusy(false); };
 
   return (
     <div className="card formcard" style={{ gap: 8 }}>
@@ -135,6 +158,11 @@ export default function CslbUpload() {
       <a className="xs" href="https://www.cslb.ca.gov/onlineservices/dataportal/ContractorList" target="_blank" rel="noreferrer">{t('Open the CSLB Data Portal')} ↗</a>
       {msg && <span className="okmsg xs" role="status">{msg}</span>}
       {err && <span className="err xs" role="alert">{err}</span>}
+      {ask && <div className="confirmstep card" role="group" aria-label={t('Is this file whole?')}>
+        <span role="alert"><b>{t('Is this file whole?')}</b><br /><span className="mu sm">{t('Licenses in this file: {n}; in the last whole list: {m}. In a month only about one line in a hundred changes, so the download may have broken off. If you are not sure, press “No” and download the list again.', { n: ask.n, m: ask.m })}</span></span>
+        <div className="chips"><button type="button" className="btn sm" onClick={whole}>{t('Yes, it is whole')}</button>
+          <button type="button" className="btn ghost sm" onClick={() => { setAsk(null); setMsg(t('Nothing was taken out of the list. Download the whole list on the CSLB Data Portal and upload it here.')); }}>{t('No')}</button></div>
+      </div>}
     </div>
   );
 }

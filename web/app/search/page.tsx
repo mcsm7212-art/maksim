@@ -96,6 +96,8 @@ function NoTrade({ q, loc, jobs, lang }: { q: string; loc: string; jobs: Service
 
 export default async function Search({ searchParams }: { searchParams: SP }) {
   const sp = norm(await searchParams); const lang = await getLang(); const tr = makeT(lang);
+  // What stood in the field of the place before this search, sent by a box whose script was not there yet (components/SearchBox).
+  const stood = sp.was; delete sp.was;
   const sc = scopeOf(sp); const { svc, trade, exact, matches, guess } = sc;
   const fixed = matches.length && !exact ? typoFix(sp.q!, trade) : null; // "leek" was read as "leak": the page says so
   // A danger read with a typo fixed ("gas leek") keeps its warning, also when the words are searched as typed.
@@ -112,7 +114,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const called = (asked || at) && sp.names !== '0' ? await findByName(sp.q!) : [];
   // "Clogged toilet in San Mateo": the place goes where places stand and the words go on without it, unless it is a part of
   // somebody's name. A place typed into its own field is stronger; one that only stood there from the last visit is not.
-  const said = at && placeSaid(sp.q!, called), typed = (at || asked?.loc) && sp.loc && sp.loc !== (await getLoc()).text ? sp.loc : null;
+  const said = at && placeSaid(sp.q!, called), typed = (at || asked?.loc) && sp.loc && sp.loc.trim() !== (stood ?? (await getLoc()).text).trim() ? sp.loc : null;
   if (asked && (said || !called.some((h) => h.fit >= 3))) redirect(askedHref({ ...asked, loc: typed ?? asked.loc }, { loc: sp.loc, today: sp.today, online: sp.online }));
   if (said?.rest) redirect(`/search?${new URLSearchParams({ ...(Object.fromEntries(Object.entries(sp).filter(([, v]) => v)) as Record<string, string>), q: said.rest, loc: typed ?? said.loc })}`);
   // Work with no pro on the site ("fridge not cooling"): the page says so, with no list of plumbers under it.
@@ -195,10 +197,11 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // stand once, in their own part of the page.
   const ownIn = new Map(ownHits.map((x) => [x.p.id, x]));
   // List cards carry no booked times: the free times shown, sorted and filtered on are checked against the pros'
-  // bookings first (one call for the whole list).
+  // bookings first (one call for the whole list). Somebody found for the chosen job by their trade only has named no price for
+  // it: the price of another job of theirs says nothing here.
   const people = [...pros.filter((p) => !ownIn.has(p.id)), ...ownHits.map((x) => x.p)];
   const [busy, scores] = await Promise.all([withBusy(people), scoresOf(people)]);
-  const before: Cand[] = busy.map((p) => { const own = ownIn.get(p.id), v = own?.job?.price ?? null; return own?.job ? { ...asCand(p), own: v, ownJob: own.job.name, price: atLeast(p, v, null) } : asCand(p, own ? undefined : svc?.id); });
+  const before: Cand[] = busy.map((p) => { const own = ownIn.get(p.id), v = own?.job?.price ?? null; return own?.job ? { ...asCand(p), own: v, ownJob: own.job.name, price: atLeast(p, v, null) } : own && svc ? { ...asCand(p), own: null, ownJob: null, price: null } : asCand(p, svc?.id); });
   const isOwn = (c: Cand) => ownIn.has(c.p.id), listed = before.some((c) => !isOwn(c));
   // The stars the client sees: a company line shows its whole team's rating, so the filter goes by that one too.
   const stars = (c: Cand) => { const k = lineKey(c.p); const s = isCompany(k) ? scores.get(c.p.company!.id) : c.p; return s ? shownStars(s) : null; };
@@ -354,7 +357,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
       { k: 'where', h: tr('No area listed: ask if they come to you'), l: away.filter((l) => l.d == null) }, { k: 'off', h: tr('Not taking new jobs right now'), l: ls.filter((l) => !l.open) }].filter((x) => x.l.length)
       .map((part) => [part.h && <h3 key={`${part.k}-h`} className="res-part">{part.h}</h3>, ...part.l.map((l) => { const own = ownOf(l)[0]; return (
         <div key={l.key} className="pc-wrap" data-kind={l.kind}>
-          {own ? card(l, undefined, undefined, ownWhy(l)) : card(l, svc?.id, !l.co && !l.demo && comparable && <CompareToggle slug={l.team[0].p.slug} name={l.team[0].p.name} />)}
+          {own?.job ? card(l, undefined, undefined, ownWhy(l)) : card(l, svc?.id, !own && !l.co && !l.demo && comparable && <CompareToggle slug={l.team[0].p.slug} name={l.team[0].p.name} />)}
           {!l.co && own?.job && <Link className="btn ghost sm wrapbtn ask-one" href={`/book?${new URLSearchParams({ pro: l.team[0].p.slug, own: own.job.name, ...(sp.loc ? { loc: sp.loc } : {}) })}`}>{tr('Ask about this job')} →</Link>}
         </div>); })]);
   };
@@ -364,7 +367,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const order = pickJob ? tr('To compare prices, pick a job first.') : by === 'best' ? tr(rated ? (place ? 'Good reviews first, then the nearest.' : 'Good reviews first. Add your city to see the nearest.')
     : place ? (checked ? 'No star ratings here yet: the nearest checked pros first.' : 'No star ratings here yet: the nearest first.') : 'No star ratings here yet. Add your city to see the nearest.')
     : by === 'near' ? tr(place ? 'The nearest come first.' : 'Add your city or ZIP to see who is nearest.') : tr(ORDER_SAY[by]);
-  const rule = lines.length > 1 || ownLines.length > 1 ? `${order} ${tr('Places in the list are never sold.')}` : undefined;
+  const rule = lines.length > 1 || ownLines.length > 1 || (svc && total > 1) ? `${order} ${tr('Places in the list are never sold.')}` : undefined;
   // The list of a whole trade offers its common jobs, only those somebody here does: with a job the list shows the prices
   // for it, and only those who may take it. Fewer than six of the usual ones: others that somebody offers.
   const offered = new Map<string, number>(); if (scope && !svc && !sp.q && !sp.ask) for (const c of before) for (const x of c.p.services) if (canTakeJob(c.p, serviceById(x.id)!, jobPrice(c.p, x.id))) offered.set(x.id, (offered.get(x.id) ?? 0) + 1);
@@ -406,7 +409,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
       {onlyOwn && <p className="mu sm">{tr('Not what you need?')} <Link href="/search?trade=all&new=1">{tr('See all pros')} →</Link></p>}
     </section>);
   // The way to ask the one who is free first: at that very time, or the office of a company (it answers for a day, not an hour).
-  const askAt = (l: Line) => `/book?${new URLSearchParams({ ...(l.co ? { company: l.co.slug } : { pro: l.team[0].p.slug }), ...(ownOf(l)[0] ? !l.co && ownOf(l)[0].job ? { own: ownOf(l)[0].job!.name } : {} : svc ? { svc: svc.id } : {}), ...(l.co ? { day: askDay(l.shown!) ?? '' } : { t: l.shown! }), ...(sp.loc ? { loc: sp.loc } : {}) })}`;
+  const askAt = (l: Line) => `/book?${new URLSearchParams({ ...(l.co ? { company: l.co.slug } : { pro: l.team[0].p.slug }), ...(ownOf(l)[0]?.job ? (l.co ? {} : { own: ownOf(l)[0].job!.name }) : svc ? { svc: svc.id } : {}), ...(l.co ? { day: askDay(l.shown!) ?? '' } : { t: l.shown! }), ...(sp.loc ? { loc: sp.loc } : {}) })}`;
   const inText = (s: string) => (lang === 'en' ? s : s.charAt(0).toLocaleLowerCase(lang) + s.slice(1));
   const dayNone: Record<string, [string, string]> = what
     ? { today: ['{what}: no openings today.', '{what}: no openings today with these filters.'], tomorrow: ['{what}: no openings tomorrow.', '{what}: no openings tomorrow with these filters.'], weekend: ['{what}: no openings this weekend.', '{what}: no openings this weekend with these filters.'] }
@@ -475,7 +478,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
         {sp.q && !matches.length && !svc && lines.length > 0 && <h2 className="allpros">{trade ? tr('All pros: {trade}', { trade: tr(TRADES[trade].name) }) : tr('All pros on NovaFides')}</h2>}
       </>}
       {!onlyNames && <>
-        <SearchControls sort={sort} filters={filters} langs={langs} lang={pick.lang ?? ''} max={max ? String(max) : ''} hasPrice={Boolean(svc) && (Boolean(max) || before.some((c) => c.price != null))} few={lines.length < 2 && ownLines.length < 2} restored={restored} counts={counts} langCounts={langCounts} priceCounts={priceCounts}
+        <SearchControls sort={sort} filters={filters} langs={langs} lang={pick.lang ?? ''} max={max ? String(max) : ''} hasPrice={Boolean(svc) && (Boolean(max) || before.some((c) => c.price != null))} few={svc ? total < 2 : lines.length < 2 && ownLines.length < 2} restored={restored} counts={counts} langCounts={langCounts} priceCounts={priceCounts}
           kinds={kinds} says={says} place={place} loc={loc.text} noPrice={!both.some((l) => l.price != null)} rule={rule} online={Boolean(svc) && !sp.online} />
         {filters.includes('today') && total > 0 && <p className="mu xs">{tr('Showing pros with open hours today by their schedule. The pro confirms the exact time.')}</p>}
         {areaWaits && <p className="mu xs">📍 {tr('Add your city or ZIP above to use “Works in my area”.')}</p>}

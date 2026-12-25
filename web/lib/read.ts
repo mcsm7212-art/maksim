@@ -17,5 +17,11 @@ export function read<T>({ data, error }: Answer<T>): T {
  *  looks like a new one, and "nothing to pay" is never said because of one bad minute. */
 export function counted({ count, error }: { count: number | null; error?: { code?: string; message?: string } | null }): number { read({ data: null, error }); return count ?? 0; }
 
+/** An addition the page can do without ("others chose too"): when it does not come, the page stands without it and the log says so. */
+export function extra<T>({ data, error }: Answer<T>): T | null {
+  if (error) console.error(`database, left out: ${error.code ?? ''} ${error.message ?? ''}`.trim());
+  return error ? null : data;
+}
+
 /** The one record a page is about: when nobody has it, the page is "not found". */
 export function found<T>(r: Answer<T | null>): T { return read(r) ?? notFound(); }

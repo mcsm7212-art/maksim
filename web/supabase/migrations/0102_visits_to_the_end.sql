@@ -17,6 +17,13 @@
 --     single marks stay with the pro who gave them and the NovaFides team.
 --  9. What a person waits for goes out by email too: the office's asks, the answer of a check, a home reminder, a new pro.
 
+-- 0102–0112 go out together, once: a second run by mistake would bring back older forms of functions that the later files changed. It stops here.
+do $$ begin
+  if to_regprocedure('public.cslb_finish(bigint, int, date, text[], boolean)') is not null then
+    raise exception 'the changes 0102–0112 are in this database already';
+  end if;
+end $$;
+
 -- 1. A visit nobody closed ----------------------------------------------------------------------------------------------------
 
 -- Is the day of the visit over in the Bay Area (and `days` more days after it)?

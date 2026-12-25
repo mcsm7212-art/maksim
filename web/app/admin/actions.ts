@@ -60,7 +60,7 @@ async function answerLicense(f: FormData, ok: boolean): Promise<S> {
   if (ok && !cslbNo(lic)) return NOT_CSLB;
   const { data, error } = await sb.rpc('license_answer', { who: id, num: lic, ok });
   if (error) return NOT_SAVED; if (!data) return licenseMoved(sb, id, lic);
-  return done(ok ? 'confirmed' : 'not-found', 'licenses', { who: id });
+  return done(ok ? 'confirmed' : data === 'covered' ? 'covered' : 'not-found', 'licenses', { who: id }); // ('covered': the license of their company counts, no job is closed)
 }
 export async function licenseFound(_p: S, f: FormData): Promise<S> { return answerLicense(f, true); }
 export async function licenseNotFound(_p: S, f: FormData): Promise<S> { return answerLicense(f, false); }
@@ -75,7 +75,7 @@ export async function licenseEnded(_p: S, f: FormData): Promise<S> {
     const { data: now } = await sb.from(kind === 'company' ? 'companies' : 'pros').select('license_no').eq('id', id).maybeSingle(); // (the same number: decided in another window)
     return done(!now?.license_no || now.license_no === lic ? 'before' : 'changed', 'lapsed', { kind, who: id });
   }
-  return done(!gone ? 'active' : kind === 'company' ? 'ended-co' : 'ended', 'lapsed', { kind, who: id, n: data?.closed, on: data?.under_way });
+  return done(!gone ? 'active' : kind === 'company' ? 'ended-co' : data?.company ? 'ended-covered' : 'ended', 'lapsed', { kind, who: id, n: data?.closed, on: data?.under_way });
 }
 
 /** Nothing was changed by the press: decided (or the page was stopped) in another window, or the pro changed the links meanwhile. */
@@ -101,9 +101,10 @@ export async function extRemove(_p: S, f: FormData): Promise<S> {
   return done('links-off', 'links', { who: id });
 }
 
-/** Decided in another window meanwhile: the card showed (`was`) another state than the one of now, or (`refused`) an older refusal: one
- *  refused again stays closed, so its state says nothing. An old page never undoes a decision, in either direction. */
-const movedOn = (f: FormData, now: string, refusedAt?: string | null) => (Boolean(s(f, 'was')) && s(f, 'was') !== now) || (Boolean(s(f, 'refused')) && s(f, 'refused') !== refusedAt);
+/** Decided in another window meanwhile: the card showed (`was`) another state than the one of now, or (`refused`, empty: none) another
+ *  refusal: a pro refused again stays closed, and a company that asks again waits like a new one, so the state alone says nothing. An old
+ *  page never undoes a decision, in either direction. */
+const movedOn = (f: FormData, now: string, refusedAt?: string | null) => (Boolean(s(f, 'was')) && s(f, 'was') !== now) || (f.has('refused') && s(f, 'refused') !== (refusedAt ?? ''));
 /** The refusal that stands now: when it was written, and when the person asked to look again. */
 const refusal = async (sb: Sb, kind: 'pro' | 'company', id: string) => {
   const { data, error } = await sb.from('refusals').select('at, again_at').eq(kind === 'company' ? 'company_id' : 'pro_id', id).maybeSingle();
@@ -113,9 +114,10 @@ const refusal = async (sb: Sb, kind: 'pro' | 'company', id: string) => {
  *  0112). It approves what stood on the card: when the number, the state or the refusal is another one now, nothing is changed. */
 async function approve(sb: Sb, f: FormData, kind: 'pro' | 'company', saw: { lic_ok?: boolean; id_ok?: boolean; ins?: string | null } = {}): Promise<S> {
   const id = s(f, 'id'), at = queueOf(f, kind === 'company' ? 'companies' : 'pros');
+  if (!s(f, 'refused')) { const shut = await refusal(sb, kind, id); if (shut.silent) return NOT_SAVED; if (shut.at) return done('before', at); } // (no refusal on the card: it is older than the one that stands now)
   const { data, error } = await sb.rpc('approve_check', { p_kind: kind, who: id, num: s(f, 'lic'), seen: s(f, 'was') || null, refused: s(f, 'refused') || null, ...saw });
   if (error) return error.message.includes('not found') ? GONE : NOT_SAVED;
-  return done(data === 'before' || data === 'changed' || data === 'approved-no' ? data : kind === 'company' ? 'approved-co' : 'approved', at, { kind, who: id });
+  return done(data === 'before' || data === 'changed' || data === 'approved-no' || data === 'approved-covered' ? data : kind === 'company' ? 'approved-co' : 'approved', at, { kind, who: id });
 }
 /** A new pro, or one whose page was refused or stopped, is checked: the page is open, without the "not checked yet" label. */
 export async function approvePro(_p: S, f: FormData): Promise<S> {

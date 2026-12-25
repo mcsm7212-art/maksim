@@ -10,17 +10,19 @@ import GasAlert from '@/components/GasAlert';
 import LicenseNote, { type NotePro } from '@/components/LicenseNote';
 import { gasDanger } from '@/lib/danger';
 import { careful } from '@/lib/careful';
+import { picsKey } from '@/lib/drafts';
 import { ASK_LETTERS } from './limits';
 
 /** Someone who can get the request. `note`: the public facts of a pro without a contractor license, else null. */
 type Person = { slug: string; name: string; sub: string; note: NotePro | null };
 
 // The request that is not sent yet stays in this tab, all of it together: the words, the place, the name, who was picked (for
-// each trade) and the photos that went up. Back, a reload, the sign-in page or another language bring it back as it was.
+// each trade), and beside it the photos (components/PhotoPicker keeps them, `tabKey`). Back, a reload, the sign-in page or
+// another language bring it back as it was.
 // "_…" is what the page's link had filled in: a new link's words and place win over an older draft (as in app/book/BookForm).
-const KEY = 'nf_book_ask', FIELDS = ['text', 'city', 'zip', 'my_name'] as const;
+const KEY = 'nf_book_ask', PICS = picsKey(KEY), FIELDS = ['text', 'city', 'zip', 'my_name'] as const;
 type Field = (typeof FIELDS)[number];
-type Draft = { [k in Field | '_text' | '_city' | '_zip']?: string } & { pros?: Record<string, string[]>; photos?: string[]; /** photos that had not gone up yet: a file cannot be kept here */ wait?: boolean };
+type Draft = { [k in Field | '_text' | '_city' | '_zip']?: string } & { pros?: Record<string, string[]> };
 const readDraft = (): Draft => { try { const d = JSON.parse(sessionStorage.getItem(KEY) ?? 'null'); return d && typeof d === 'object' ? d : {}; } catch { return {}; } };
 const field = (f: Element | null, k: Field) => f?.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(`[name="${k}"]`) ?? null;
 const boxes = (f: Element) => [...f.querySelectorAll<HTMLInputElement>('input[name="pro"]')];
@@ -30,7 +32,7 @@ const boxes = (f: Element) => [...f.querySelectorAll<HTMLInputElement>('input[na
  *  `place`: what is odd about the place the page filled in (placeSay). */
 export default function AskForm({ trade, lines, cities, initial = '', guest, askName = false, next, photoFirst = false, city = '', zip = '', place = null, why }: { trade: string; askName?: boolean; lines: { key: string; co: { name: string; sub: string } | null; team: Person[] }[]; cities: string[]; initial?: string; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; place?: string | null; why?: string[] }) {
   const t = useT(); const ref = useRef<HTMLFormElement>(null);
-  const [state, action, pending] = useActionState(careful(askEstimate, () => { try { sessionStorage.removeItem(KEY); } catch { /* storage off */ } }), undefined);
+  const [state, action, pending] = useActionState(careful(askEstimate, () => { try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(PICS); } catch { /* storage off */ } }), undefined);
   const base: Record<Field, string> = { text: initial, city: cities.includes(city) ? city : '', zip, my_name: '' };
   const [picked, setPicked] = useState<string[]>([]);
   const people = lines.flatMap((l) => l.team.map((p) => ({ slug: p.slug, name: l.co ? `${p.name} (${l.co.name})` : p.name })));
@@ -44,7 +46,7 @@ export default function AskForm({ trade, lines, cities, initial = '', guest, ask
   const [was] = useState<Partial<Record<Field, string>>>(() => (typeof document === 'undefined' ? {} : Object.fromEntries(FIELDS.flatMap((k) => { const el = field(document.querySelector('form[data-ask]'), k); return el ? [[k, el.value]] : []; }))));
   const [ready, setReady] = useState(false); const live = useRef({ picked, ready }); live.current = { picked, ready }; // as they are now, for an upload that ends later
   const kept = useRef<Record<string, string[]>>({});
-  const pics = useRef<{ urls: string[]; wait: boolean }>({ urls: [], wait: false }); const [oldPics, setOldPics] = useState<string[]>(); const [lostPics, setLostPics] = useState(false);
+  const [other, setOther] = useState(0); const told = useRef(false); const [lostPics, setLostPics] = useState(false);
   const [say, setSay] = useState(place); const looked = useRef(0);
 
   // The place: said while the form is filled in, also when it came back with the draft.
@@ -64,7 +66,7 @@ export default function AskForm({ trade, lines, cities, initial = '', guest, ask
   const save = () => {
     const f = ref.current; if (!f || !live.current.ready) return;
     kept.current = { ...kept.current, [trade]: live.current.picked };
-    const d: Draft = { ...Object.fromEntries(FIELDS.flatMap((k) => { const el = field(f, k); return el ? [[k, el.value]] : []; })), _text: base.text, _city: base.city, _zip: base.zip, pros: kept.current, photos: pics.current.urls, wait: pics.current.wait };
+    const d: Draft = { ...Object.fromEntries(FIELDS.flatMap((k) => { const el = field(f, k); return el ? [[k, el.value]] : []; })), _text: base.text, _city: base.city, _zip: base.zip, pros: kept.current };
     try { sessionStorage.setItem(KEY, JSON.stringify(d)); } catch { /* storage off */ }
   };
   useEffect(() => {
@@ -86,8 +88,7 @@ export default function AskForm({ trade, lines, cities, initial = '', guest, ask
     const now = (Array.isArray(old) ? old : all.filter((x) => x.checked).map((x) => x.value)).filter((s) => all.some((x) => x.value === s)).slice(0, 3);
     for (const x of all) x.checked = now.includes(x.value);
     setPicked(now); setWords(text); setGas(gasDanger(text));
-    if (mine && Array.isArray(d.photos) && d.photos.length) setOldPics(d.photos.filter((u) => typeof u === 'string'));
-    if (mine && d.wait) setLostPics(true);
+    if (!mine) { try { sessionStorage.removeItem(PICS); } catch { /* storage off */ } setOther(1); } // photos of another request: the picker begins anew
     if (field(f, 'city')!.value !== base.city || field(f, 'zip')!.value !== base.zip) look();
     setReady(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -109,7 +110,9 @@ export default function AskForm({ trade, lines, cities, initial = '', guest, ask
     // Photos still uploading, or waiting in the browser (a guest who just signed in), go up first; if they cannot,
     // nothing is sent without them unless the person removes them (they were silently left out before).
     const form = e.currentTarget as HTMLFormElement & { nfFlush?: () => Promise<void> };
-    lock.current = true;
+    // photos that did not come back with the page: said once, also after a guest's code, before the request goes without them
+    if (!told.current && form.querySelector('[data-lost]')) { told.current = true; setLostPics(true); return; }
+    setLostPics(false); lock.current = true;
     (async () => {
       setFlushing(true);
       try { await form.nfFlush?.(); } catch { lock.current = false; setPhotoErr(true); return; } finally { setFlushing(false); }
@@ -133,10 +136,7 @@ export default function AskForm({ trade, lines, cities, initial = '', guest, ask
       </label>
       {p.note && picked.includes(p.slug) && <LicenseNote words={words} pro={p.note} />}
     </div>);
-  const photos = (label: string) => <>
-    <PhotoPicker name="photo_url" prefix="request" max={6} label={label} lazy={guest} restore={oldPics} onChange={(all, urls) => { pics.current = { urls, wait: urls.length < all.length }; if (all.length > urls.length) setLostPics(false); save(); }} />
-    {lostPics && <p className="note sm" role="status" style={{ margin: 0 }}>{t('Your photos did not come back with the page. Please add them again.')}</p>}
-  </>;
+  const photos = (label: string) => <PhotoPicker key={other} name="photo_url" prefix="request" max={6} label={label} lazy={guest} tabKey={PICS} />;
   return (
     <form ref={ref} action={action} className="list" onSubmit={onSubmit} onInput={() => { mark(); save(); }} onChange={() => { mark(); save(); }} data-flush data-ask>
       {photoFirst && photos(t('Add a photo to your request'))}
@@ -160,6 +160,7 @@ export default function AskForm({ trade, lines, cities, initial = '', guest, ask
           <div style={{ marginTop: 8 }}>{l.team.map((p) => person(p, true))}</div>
         </div>)}
       </div>
+      {lostPics && <div className="err" role="alert">{t('Not sent yet: there were photos here that did not come back with the page. Add them again, or press the button once more to send without them.')}</div>}
       {photoErr && <div className="err" role="alert">{t('The photos did not upload. Check the connection and press Send again, or remove the photos and send without them.')}</div>}
       <Disclaimer style={{ margin: 0 }} />
       {askName && !guest && <label className="f">{t('Your name for the pros')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} /></label>}

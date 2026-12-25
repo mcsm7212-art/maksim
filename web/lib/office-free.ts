@@ -22,6 +22,9 @@ export function dayOfVisit(start: string | number, h: number | null | undefined,
   return n >= 1 && n <= visitDays(h) ? n : 0;
 }
 
+/** A visit under way takes their time from now on, also when it was booked for later that day (they went sooner). */
+export const underWay = (status: string) => status === 'on_the_way' || status === 'in_progress';
+
 /** Can they take a visit of `len` hours at `t`? 'free', or why not: another visit, their own calendar, a day off (that day, or one
  *  of the next days of a job of several days) or outside their hours. 'free' also when they set no hours at all: then only the
  *  visits and the calendar count. 'later': nothing stands in the way as far as their time was read, and the visit ends after that,
@@ -29,7 +32,7 @@ export function dayOfVisit(start: string | number, h: number | null | undefined,
 export type FreeState = 'free' | 'later' | 'visit' | 'calendar' | 'off' | 'offin' | 'hours';
 export function freeAt(tech: Taken, t: number, len: number | null | undefined, except?: string): FreeState {
   const end = visitEndMs(t, len), ok = end <= tech.until ? 'free' : 'later';
-  if (tech.visits.some((v) => v.id !== except && !['done', 'cancelled'].includes(v.status) && v.at < end && t < visitEndMs(v.at, v.hours))) return 'visit';
+  if (tech.visits.some((v) => v.id !== except && !['done', 'cancelled'].includes(v.status) && (v.at < end || underWay(v.status)) && t < visitEndMs(v.at, v.hours))) return 'visit';
   if (tech.busy.some(([a, b]) => a < end && t < b)) return 'calendar';
   if (!tech.hours.length) return ok;
   const p = pacificParts(new Date(t)), m = p.h * 60 + p.min, need = (end - t) / 6e4, days = visitDays(len);
