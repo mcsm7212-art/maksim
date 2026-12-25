@@ -1,6 +1,7 @@
 import { visitUnclosed } from './orders';
 import 'server-only';
 import { atPacific, pacificParts } from './time';
+import { acceptingNow } from './data';
 import { miles, placeOf } from './geo';
 import type { supabaseServer } from './supabase/server';
 import { phoneOfNotes } from '@/lib/today-offline';
@@ -29,6 +30,13 @@ export type PlanTech = {
 };
 
 const toMin = (hm: string) => { const [h, m] = String(hm).split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+
+/** Whether clients can ask this company for a visit now: a checked technician of its team takes new jobs. The company page, the
+ *  booking form and the chats with the office follow the same rule; with nobody bookable a client can still write to the office. */
+export async function officeBookable(sb: SB, companyId: string): Promise<boolean> {
+  const { data } = await sb.from('pros').select('id').eq('company_id', companyId).eq('status', 'verified').eq('is_demo', false).or(acceptingNow()).limit(1);
+  return Boolean(data?.length);
+}
 
 /** All rows of a read, page by page: the API gives at most 1000 rows a call, so a long read would be cut without a word
  *  (a busy team's visits over a few weeks). At most 10 pages. A first page that fails gives nothing, as a single read

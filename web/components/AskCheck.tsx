@@ -1,0 +1,34 @@
+import Link from 'next/link';
+import ActionForm from './ActionForm';
+import { askCheck } from '@/app/join/check-actions';
+import type { Lang, T } from '@/lib/i18n-base';
+import { refusalOf } from '@/lib/refusal';
+import { agoWords, dateLabel } from '@/lib/time';
+
+/**
+ * The card of a page that was not approved or was stopped: the reason in the administrator's words, what to do about it and the
+ * way back ("Ask for another check", once a day). Draws nothing when the page has no open refusal.
+ * `mayAsk`: false for a manager (only the owner of the company asks).
+ */
+export default async function AskCheck({ kind, id, tr, lang, mayAsk = true, number }: { kind: 'pro' | 'company'; id: string; tr: T; lang: Lang; mayAsk?: boolean; /** the license number on file: shown in the field for a new one */ number?: string | null }) {
+  const r = await refusalOf(kind, id);
+  if (!r) return null;
+  const co = kind === 'company';
+  const wait = r.again_at ? new Date(r.again_at).getTime() > Date.now() - 864e5 : false; // the database takes one request a day
+  return (
+    <section className="card formcard refusal" id="check" aria-labelledby="check-h">
+      <h2 id="check-h" className="h4">{tr(co ? 'Clients do not see the company page now' : 'Clients do not see your page now')}</h2>
+      <div><b>{tr('Why:')}</b> {r.reason} <span className="mu xs">· {dateLabel(r.at, lang)}</span></div>
+      <p className="mu sm" style={{ margin: 0 }}>{tr(co ? 'New visits are closed until the company is approved. Correct what is written above, then ask for another check.' : 'New visits are closed until your page is approved. Correct what is written above, then ask for another check.')}{' '}
+        {mayAsk && <Link href={co ? '/business/profile' : '/account/profile'}>{tr(co ? 'Edit company page' : 'Edit profile')}&nbsp;→</Link>}</p>
+      {r.again_at && <p className="note sm" role="status" style={{ margin: 0 }}>{tr('Another check was asked for {t}: “{words}”. The answer comes to Notifications and by email.', { t: agoWords(r.again_at, lang), words: r.again_words ?? '' })}</p>}
+      {!mayAsk ? <p className="mu sm" style={{ margin: 0 }}>{tr('Only the owner of the company can ask for another check.')}</p>
+        : !wait && <ActionForm action={askCheck} className="refusal-ask" okText>
+          <input type="hidden" name="kind" value={kind} /><input type="hidden" name="id" value={id} />
+          <label className="f">{tr('What did you correct?')}<textarea className="inp" name="words" rows={2} maxLength={500} required /></label>
+          <label className="f">{tr('License number, only if it changed')}<input className="inp" name="number" inputMode="numeric" maxLength={12} placeholder={number ? `#${number}` : undefined} style={{ maxWidth: 220 }} /></label>
+          <button className="btn">{tr('Ask for another check')}</button>
+        </ActionForm>}
+    </section>
+  );
+}

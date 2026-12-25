@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
 import Header from '@/components/Header';
@@ -7,6 +8,7 @@ import { getTheme } from '@/lib/theme';
 import BottomNav from '@/components/BottomNav';
 import DraftOwner from '@/components/DraftOwner';
 import OfflinePage from '@/components/OfflinePage';
+import PressAgain from '@/components/PressAgain';
 import TodayOwner from '@/components/TodayOwner';
 import { navKind } from '@/lib/mode';
 import { getMe } from '@/lib/auth';
@@ -69,6 +71,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <OfflinePage />
         <Header />
         <main className="wrap" id="main" tabIndex={-1}>{children}</main>
+        <Suspense><PressAgain /></Suspense>
         <footer className="ft pad"><div className="in" style={{ display: 'flex', gap: 18, flexWrap: 'wrap', justifyContent: 'space-between' }}>
           <span>© {new Date().getFullYear()} NovaFides Marketplace · Bay Area</span>
           {/* A real contact on every page: where to write if a pro did not come or something went wrong. */}

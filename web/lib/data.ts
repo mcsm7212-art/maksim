@@ -148,7 +148,7 @@ export async function briefPros(ids: (string | null | undefined)[]): Promise<Map
 }
 
 /** The query form of `accepting` in mapPro: not paused, or paused until a day that has come (Pacific). */
-const acceptingNow = () => `accepting.is.null,accepting.eq.true,paused_until.lte.${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })}`;
+export const acceptingNow = () => `accepting.is.null,accepting.eq.true,paused_until.lte.${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })}`;
 
 /** `online`: only pros online right now, picked in the query itself (the list stops at 200, and the pros online may be past that).
  *  `urgent`: only pros online now who take urgent calls, picked the same way. */

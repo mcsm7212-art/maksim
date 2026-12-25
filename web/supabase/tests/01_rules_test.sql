@@ -8602,10 +8602,12 @@ select pg_temp.ok(pg_temp.notesD(10, 'New verified pro on NovaFides: Wes Works.'
 select pg_temp.ok(public.pro_done_jobs(pg_temp.pD(9)) = 1 and (select jobs from public.pro_stats where pro_id = pg_temp.pD(9)) = 1 and (select jobs from public.pro_stats where pro_id = pg_temp.pD(2)) = 1, 'finished jobs are counted from the visits, everywhere (0103)');
 
 -- 11. who may call what
+select pg_temp.ok(public.short_person('Former client') = 'Former client' and public.short_person('  Ken  Testov ') = 'Ken T.' and public.short_person('Ken') = 'Ken' and public.short_person(' ') is null
+  and public.public_name(pg_temp.pD(8)) = 'Former client', 'the name of a closed account stays whole for others, a person is a first name with a letter (0103)');
 select pg_temp.ok((select string_agg(p.proname, ',' order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f' and has_function_privilege('anon', p.oid, 'execute')
     and p.proname in ('note_admins', 'refusal_over', 'stop_visits', 'refuse_check', 'ask_check', 'admin_warn', 'pro_name', 'company_name', 'lapsed_licenses', 'licenses_lapsed', 'license_decide', 'license_upkeep', 'pro_checks_note', 'review_report_note', 'admin_notify',
       'admin_report_chat', 'close_chat_report', 'my_chat_report', 'review_place', 'admin_review_hide', 'admin_review_keep', 'join_own_team', 'company_limits', 'office_name', 'booking_photos_own', 'ask_job_photos', 'answer_job_photos', 'account_closed', 'client_gone', 'has_words',
-      'neighbor_name', 'street_plain', 'my_neighbors', 'pro_name_for_client', 'invites_silent', 'city_spots', 'pro_comes_to', 'flat_miles', 'pro_done_jobs')) = 'office_name,pro_done_jobs', 'a visitor may call only the two that public pages read (0103)');
+      'neighbor_name', 'short_person', 'street_plain', 'my_neighbors', 'pro_name_for_client', 'invites_silent', 'city_spots', 'pro_comes_to', 'flat_miles', 'pro_done_jobs')) = 'office_name,pro_done_jobs', 'a visitor may call only the two that public pages read (0103)');
 select pg_temp.ok((select string_agg(p.proname, ',' order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f' and has_function_privilege('authenticated', p.oid, 'execute')
     and p.proname in ('note_admins', 'refusal_over', 'stop_visits', 'lapsed_licenses', 'license_upkeep', 'pro_checks_note', 'review_report_note', 'review_place', 'company_limits', 'booking_photos_own', 'account_closed', 'pro_name_for_client', 'invites_silent', 'city_spots', 'pro_comes_to', 'flat_miles')) is null,
   'the steps inside are nobody''s to call (0103)');

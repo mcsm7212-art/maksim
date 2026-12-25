@@ -1480,12 +1480,24 @@ begin
 end;
 $$;
 
+-- "Ken Testov" is read as "Ken T."; the name of a closed account ("Former client") stays whole.
+create or replace function public.short_person(n text) returns text
+language sql immutable set search_path = public as $$
+  select case when x = 'Former client' or position(' ' in x) = 0 then nullif(x, '') else split_part(x, ' ', 1) || ' ' || left(split_part(x, ' ', 2), 1) || '.' end
+    from (select regexp_replace(btrim(coalesce(n, '')), '\s+', ' ', 'g') as x) q;
+$$;
+revoke all on function public.short_person(text) from public, anon, authenticated;
+
+-- (last text: 0014)
+create or replace function public.public_name(uid uuid) returns text
+language sql stable security definer set search_path = public as $$
+  select coalesce((select display_name from public.pros where id = uid), (select public.short_person(full_name) from public.profiles where id = uid), 'NovaFides member');
+$$;
+
 -- A neighbor is a first name with one letter, a pro among them too (the page promises that no full name is shown).
 create or replace function public.neighbor_name(uid uuid) returns text
 language sql stable security definer set search_path = public as $$
-  select coalesce((select case when position(' ' in n) > 0 then split_part(n, ' ', 1) || ' ' || left(split_part(n, ' ', 2), 1) || '.' else nullif(n, '') end
-      from (select regexp_replace(btrim(coalesce(nullif(btrim(f.full_name), ''), p.display_name, '')), '\s+', ' ', 'g') as n
-              from public.profiles f left join public.pros p on p.id = f.id where f.id = uid) x), 'NovaFides member');
+  select coalesce((select public.short_person(coalesce(nullif(btrim(f.full_name), ''), p.display_name)) from public.profiles f left join public.pros p on p.id = f.id where f.id = uid), 'NovaFides member');
 $$;
 revoke all on function public.neighbor_name(uuid) from public, anon;
 grant execute on function public.neighbor_name(uuid) to authenticated;
