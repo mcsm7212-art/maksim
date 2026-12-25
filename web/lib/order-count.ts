@@ -3,7 +3,7 @@ import { cache } from 'react';
 import type { Me } from './auth';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
-import { atPacific, pacificParts } from './time';
+import { atPacific, pacificParts, pacificToday } from './time';
 
 /** The companies this person runs (owner or manager): their jobs are this person's work too. */
 const offices = (me: Me) => me.companies.filter((c) => c.role !== 'technician').map((c) => c.id);
@@ -18,6 +18,18 @@ export const dayStart = (back = 0): string => { const n = pacificParts(new Date(
 /** The client's own orders that wait for them, as orderPhrase says "act": a time to pick, a finished job to confirm, and a
  *  visit nobody closed, from the second day after it on. */
 export const clientActs = (): string => `status.eq.needs_time,and(status.eq.done,client_confirmed_at.is.null),and(status.in.(confirmed,on_the_way),starts_at.lt.${dayStart(1)})`;
+/** How many of the client's own orders wait for them: the ones above, and the ones with a quote they have not answered yet. */
+export const clientActCount = cache(async (uid: string): Promise<number> => {
+  if (!isLive()) return 0;
+  const sb = await supabaseServer();
+  const [{ count: steps }, { count: quotes }] = await Promise.all([
+    sb.from('bookings').select('id', { count: 'exact', head: true }).eq('client_id', uid).or(clientActs()),
+    sb.from('bookings').select('id, quotes!quotes_booking_id_fkey!inner(id)', { count: 'exact', head: true }).eq('client_id', uid)
+      .eq('quotes.status', 'sent').or(`valid_until.is.null,valid_until.gte.${pacificToday()}`, { referencedTable: 'quotes' })
+      .in('status', ['assigning', 'requested', 'confirmed', 'on_the_way', 'in_progress']).or(`status.in.(assigning,requested,in_progress),starts_at.is.null,starts_at.gte.${dayStart(1)}`),
+  ]);
+  return (steps ?? 0) + (quotes ?? 0);
+});
 
 /** Number of orders waiting for this person's action (shown on the Orders tab). */
 export const actionCount = cache(async (me: Me): Promise<number> => {
@@ -26,13 +38,13 @@ export const actionCount = cache(async (me: Me): Promise<number> => {
   // and the office the requests that can still be confirmed, the visits of past days nobody closed, and the company's jobs
   // with no technician. No row limit: a long history of finished jobs never hides a new request (Codex Part 9 review).
   const sb = await supabaseServer(); const cos = offices(me);
-  const [{ count: mine }, { count: theirs }] = await Promise.all([
-    sb.from('bookings').select('id', { count: 'exact', head: true }).eq('client_id', me.id).or(clientActs()),
+  const [mine, { count: theirs }] = await Promise.all([
+    clientActCount(me.id),
     sb.from('bookings').select('id', { count: 'exact', head: true }).neq('client_id', me.id).or(ownOrders(me))
       .or([`and(status.eq.requested,or(starts_at.is.null,starts_at.gt.${new Date(Date.now() + 36e5).toISOString()}))`, `and(status.in.(confirmed,on_the_way),starts_at.lt.${dayStart()})`,
         ...(cos.length ? [`and(status.eq.assigning,company_id.in.(${cos.join(',')}))`] : [])].join(',')),
   ]);
-  return (mine ?? 0) + (theirs ?? 0);
+  return mine + (theirs ?? 0);
 });
 
 /** The company's open jobs that wait for its office: no technician yet, a visit nobody confirmed, or one of a past day that

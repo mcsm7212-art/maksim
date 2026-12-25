@@ -1,26 +1,50 @@
 // What the words in the search ask for when they name no job: a person ("electrician", "лучший сантехник рядом", "plomero
 // barato en San Mateo", "cleaning company"), or work that nobody on the site does ("fridge not cooling", "ремонт кондиционера").
 // Works in the browser and on the server, no network. The jobs themselves are found by lib/search.ts.
-import { cityIn } from './areas';
+import { cityIn, fold } from './areas';
 import { typoFix, type Trade } from './catalog';
-import { norm } from './search';
+import { dist, knows, norm } from './search';
 
 /** A list of pros asked for in words: the trade (null: any), and the choices those words make in the list. */
 export type Asked = { trade: Trade | null; f: string[]; sort: 'near' | 'soon' | 'price' | null; lang: string | null; loc: string | null };
 
+// Towns beside the cities of lib/areas.ts, written as the results page looks them up, with their Russian names after "=": the
+// rest of the Bay Area, then places where nobody works yet (the page says so). "*": also a name of people, so a town only
+// after "in". The longer names come first.
+const TOWNS = [...`East Palo Alto|Los Altos Hills=лос альтос хиллс|Berkeley=беркли|Alameda=аламида,аламеда|San Leandro=сан леандро|San Lorenzo=сан лоренцо|San Pablo=сан пабло|San Ramon=сан рамон|San Rafael=сан рафаэл|San Anselmo|Union City=юнион сити|Newark=ньюарк|Castro Valley=кастро вэлли,кастро валли|Pleasanton=плезантон|Livermore=ливермор|Dublin=дублин|Danville=данвил|Walnut Creek=уолнат крик,волнат крик|Pleasant Hill|Concord=конкорд|Richmond=ричмонд|El Cerrito=эль серрито|El Sobrante|Emeryville=эмеривил|Piedmont|Orinda|Moraga|Lafayette=лафайет|Pittsburg|Antioch=антиок|Oakley|Brentwood=брентвуд|Benicia*|Vallejo*=вальехо|Napa=напа|Sonoma=сонома|Petaluma|Santa Rosa=санта роза|Novato|Mill Valley|Sausalito=сосалито|Tiburon|Larkspur|Corte Madera*|Fairfield|Vacaville|Los Gatos*=лос гатос|Campbell*=кэмпбелл,кемпбелл|Saratoga=саратога|Morgan Hill|Gilroy=гилрой|Atherton=атертон|Hillsborough=хилсборо|Woodside=вудсайд|Portola Valley|Pacifica=пасифика|Brisbane|Colma|El Granada|Santa Cruz=санта круз|Monterey|Salinas|Sacramento=сакраменто|Stockton=стоктон|Modesto|Fresno=фресно|Los Angeles=лос анджелес|San Diego=сан диего|Las Vegas=лас вегас|New York=нью иорк|Chicago=чикаго|Miami=маиами|Seattle=сиэтл|Houston=хьюстон|Phoenix`
+  .split('|')].flatMap((x): { name: string; words: string; only: boolean }[] => { const [n, ru] = x.split('='), name = n.replace('*', ''); return [name, ...(ru ? ru.split(',') : [])].map((w) => ({ name, words: norm(w), only: n.endsWith('*') })); }).sort((a, b) => b.words.length - a.words.length);
+// What stands before a place and goes with it, and a number that is a ZIP: not a price, a power or a size.
+const TO_PLACE = '(?:(?:in|near|around|at|from|of|to|for|en|cerca de|de|в|во|около|возле|из|г|город|городе|zip|zip code|zipcode|индекс|codigo postal)[^a-zа-я0-9]+)*';
+const ZIP = new RegExp(`(^|[^a-zа-я0-9$#№-])${TO_PLACE}(\\d{3}(?!00)\\d\\d)(?:-\\d{4})?(?![\\d-]|[^a-zа-я0-9]*(?:btu|бту|watt|ватт|sq|кв|gal|галлон|dollar|доллар|usd|\\$))`);
+/** The place named among the words (a city, a town, a ZIP) and the words without it: "toilet san mateo" is a toilet, in San Mateo. */
+export function placeIn(text: string | null | undefined): { loc: string; rest: string } | null {
+  let rest = (text ?? '').normalize('NFC'), low = fold(rest), loc: string | null = null; if (low.length !== rest.length) rest = low;
+  const cut = (at: number, n: number) => { rest = `${rest.slice(0, at)} ${rest.slice(at + n)}`; low = `${low.slice(0, at)} ${low.slice(at + n)}`; };
+  const zip = low.match(ZIP); if (zip) { loc = zip[2]; cut(zip.index! + zip[1].length, zip[0].length - zip[1].length); }
+  const plain = ` ${norm(low)}`, town = TOWNS.find((t) => plain.includes(` ${t.words}`) && (!t.only || new RegExp(` (in|near|around|en|в|во|около|возле) ${t.words}`).test(plain))), city = town ?? cityIn(low);
+  if (city) {
+    const m = low.match(new RegExp(`(^|[^a-zа-я0-9])${TO_PLACE}${city.words.split(' ').join('[^a-zа-я0-9]*')}[а-я]{0,3}(?![a-zа-я0-9])(?:[^a-zа-я0-9]+(?:ca|calif|california|калифорни[а-я]+)(?![a-zа-я0-9]))?`));
+    if (m) { loc ??= city.name; cut(m.index! + m[1].length, m[0].length - m[1].length); }
+  }
+  return loc ? { loc, rest: rest.replace(/\s+/g, ' ').replace(/^[\s,.;:–—-]+|[\s,;:–—-]+$/g, '') } : null;
+}
+
 // Sayings of several words that mean one of the words below.
 const SAYINGS: [RegExp, string][] = [
-  [/handy (man|men|person)|jack of all trades|мастер(а|ов)? (на все руки|на час|по дому)|муж(а|ья)? на час|mil usos/g, 'handyman'], [/near me|close to me|в моем раионе|cerca de mi|mas cercan\w*/g, 'nearest'],
+  [/handy (man|men|person)|jack of all trades|мастер(а|ов)? (на все руки|на час|по дому)|муж(а|ья)? на час|mil usos/g, 'handyman'], [/near me|near ?by|close (to me|by)|в моем раионе|рядом( со мнои| с домом)?|поблизости|недалеко|неподалеку|cerca(n[oa]s?)? de (mi casa|mi|aqui)|mas cercan\w*|cercan[oa]s?/g, 'nearest'],
   [/as soon as possible|right (now|away)|24 7|24 hours?|круглосуточно|прямо сеичас|lo antes posible|ahora mismo|de emergencia/g, 'asap'], [/low(est)? (cost|price)s?|не ?дорог[а-я]*|bajo costo|bajo precio/g, 'cheap'],
-  [/how much|сколько стоит|cuanto (cuesta|cobra)n?/g, 'cheap'], [/this weekend|на выходн[а-я]*|в выходн[а-я]*|este fin de semana|fin de semana/g, 'weekend'], [/self employed|por su cuenta/g, 'independent'], [/bay area|бэи эриа|беи эриа/g, ' '],
+  [/how much|сколько стоит|cuanto (cuesta|cobra)n?/g, 'cheap'], [/this weekend|на выходн[а-я]*|в выходн[а-я]*|este fin de semana|fin de semana/g, 'weekend'], [/self employed|por su cuenta/g, 'independent'], [/(east |south |north )?bay area|(east|south|north) bay|silicon valley|бэи эриа|беи эриа|кремниев\S* долин\S*/g, ' '],
 ];
 const TRADE: [Trade, RegExp][] = [
-  ['plumbing', /^(plumber|plumbing|plomer|fontaner|сантехни|пламб|плам[мб]ер)/], ['electrical', /^(electrician|electri[ts]ian|electrican|electrecian|eletric|electrical$|electricist|electric(o|a|os|as)?$|electricidad$|electricity$|электрик|електрик|электромонт|электричеств)/],
+  ['plumbing', /^(plumber|plumbing|plomer|fontaner|сантехни|слесар|пламб|плам[мб]ер)/], ['electrical', /^(electrician|electri[ts]ian|electrican|electrecian|eletric|electrical$|electricist|electric(o|a|os|as)?$|electricidad$|electricity$|электрик|електрик|электромонт|электричеств)/],
   ['handyman', /^(handym[ae]n|handyperson|х[еэа]ндимен|manitas$|milusos$|todologo|разнорабоч|ремонтник)/],
   // "Plumbing contractor" is a plumber: these words count only with no other trade beside them.
   ['construction', /^(contractor|builder|construction$|remodeler|contratista|constructor|albanil|строит|контрактор|(ген)?подрядчик)/],
 ];
 const LANGS: [string, RegExp][] = [['Russian', /^(russian|русск|rus[oa]s?$)/], ['Spanish', /^(spanish|hispan|espanol|испан)/], ['Ukrainian', /^(ukrainian|украин|ucranian)/], ['English', /^(english|англииск|англоязыч|ingles$)/], ['Chinese', /^(chinese|mandarin|cantonese|китаиск|chino$)/]];
+// A slip in them: "electrcian", "contracter", "plomaro". Only for words the search does not know.
+const SPELL = 'plumber electrician handyman contractor builder plomero fontanero electricista contratista constructor сантехник электрик строитель подрядчик контрактор'.split(' ');
+const meant = (w: string) => { const n = w.length > 9 ? 2 : 1; return w.length < 6 || knows(w) ? w : SPELL.find((x) => dist(w, x, n) <= n) ?? w; };
 /** Any pro, whatever the trade. */
 const ANYONE = /^(pros?|professionals?|technicians?|мастер(а|ов|у|ом|ам|ами)?|специалист[а-я]*|профессионал[а-я]*|техник(а|и|ов)?|profesional(es)?|tecnicos?|maestros?|expertos?|experts?)$/;
 const COMPANY = /^(compan(y|ies)|firms?|business(es)?|компани[а-я]*|фирм[а-я]*|контор[а-я]*|empresas?|companias?)$/;
@@ -37,14 +61,13 @@ const PLAIN = new RegExp(`^(${[
  * a person ("plumber Max") or something the search does not know, and nothing is guessed here.
  */
 export function whoAsked(query: string | null | undefined): Asked | null {
+  const at = placeIn(query);
   const read = (text: string): Asked | null => {
-    let q = ` ${norm(text)} `; const out: Asked = { trade: null, f: [], sort: null, lang: null, loc: null }; let who = false;
-    const city = cityIn(text), zip = q.match(/ (9[45]\d{3}) /)?.[1];
-    if (zip) { out.loc = zip; q = q.replace(zip, ' '); }
-    if (city) { out.loc ??= city.name; q = q.replace(new RegExp(` ${norm(city.words)}[а-я]*(?= )`), ' '); }
+    let q = ` ${norm(text)} `; const out: Asked = { trade: null, f: [], sort: null, lang: null, loc: at?.loc ?? null }; let who = false;
     for (const [re, w] of SAYINGS) q = q.replace(re, ` ${w} `);
     const f = (k: string) => { if (!out.f.includes(k)) out.f.push(k); }; let builder = false;
-    for (const w of q.split(' ').filter(Boolean)) {
+    const words = q.split(' ').filter(Boolean);
+    for (const [i, w] of words.entries()) {
       const t = TRADE.find(([, re]) => re.test(w))?.[0], l = LANGS.find(([, re]) => re.test(w))?.[0];
       if (t === 'construction') builder = who = true;
       else if (t) { if (out.trade && out.trade !== t) return null; out.trade = t; who = true; }
@@ -55,15 +78,19 @@ export function whoAsked(query: string | null | undefined): Asked | null {
       else if (/^(today|сегодня|hoy)$/.test(w)) f('today'); else if (/^(tomorrow|завтра|manana)$/.test(w)) f('tomorrow'); else if (w === 'weekend') f('weekend');
       else if (/^(cheap|cheaper|cheapest|affordable|inexpensive|budget|costs?|prices?|rates?|дешев[а-я]*|недорог[а-я]*|бюджетн[а-я]*|цен[а-я]?|barat[oa]s?|economic[oa]s?|precios?|costos?)$/.test(w)) out.sort ??= 'price';
       else if (/^(nearest|closest|ближаиш[а-я]*|proxim[oa]s?)$/.test(w)) out.sort ??= 'near';
-      else if (!PLAIN.test(w)) return null;
+      else if (!PLAIN.test(w)) {
+        // "Plumber in Walnut Grove": the page looks the town up, or says that it found no such place.
+        const town = words.slice(i); if (!who || out.loc || !/^(in|near|en)$/.test(words[i - 1]) || town.length > 3 || town.every(knows) || !town.every((x) => /^[a-z]+$/.test(x))) return null;
+        out.loc = town.map((x) => x[0].toUpperCase() + x.slice(1)).join(' '); break;
+      }
     }
     if (builder) out.trade ??= 'construction';
-    return who ? out : null;
+    return who || out.loc ? out : null; // "San Mateo", "94010": everybody there
   };
-  const q = query?.trim(); if (!q || q.length > 80) return null;
+  const q = (at?.rest ?? query)?.trim() ?? ''; if ((!q && !at) || q.length > 80) return null;
   const typed = read(q); if (typed) return typed;
   // "Electritian": only when the words as typed say nothing, so a real word is never bent into a trade.
-  const fixed = typoFix(q); return fixed ? read(fixed) : null;
+  const w = norm(q), near = w.split(' ').map(meant).join(' '), fixed = near === w ? typoFix(q) : near; return fixed ? read(fixed) : null;
 }
 
 /** The address of that list. `new=1`: it opens clean, with nothing brought back from the last visit. */
@@ -76,24 +103,43 @@ export function askedHref(a: Asked, keep: { loc?: string | null; today?: string;
 }
 
 // Work with no pro on the site: machines themselves (only their water, power and gas lines are done here), heating and
-// air, garage doors, cleaning, pests, gardens, moving. `t`: the words, `with`: one of these beside them, `not`: a job after all.
+// air, garage doors, cleaning, pests, gardens, moving, mold, cars, telephones, and all that is no work on a house.
+// `t`: the words, `with`: one of these beside them, `not`: a job after all.
 const NOBODY: { t: RegExp; with?: RegExp; not?: RegExp }[] = [
   { t: /\b(fridge|refrigerator|freezer|washer|washing machine|dryer|dishwasher|oven|stove|cooktop|microwave)|холодильник|морозил|стирал|сушилк|сушильн|посудомо|дишво?ш|духовк|плит[аыу] |микроволнов|\b(refrigerador|refri|nevera|heladera|congelador|lavadora|secadora|lavavajilla|lavaplatos|lavatrastos|estufa|horno|microonda)/,
     with: /\b(broke|not |doesn t|don t|won t|wont |stopped|error|repair|fix|nois|loud|shak|smok|dead)|слома|не (работает|мороз|холод|охлажд|гре|крут|отжим|суш|включ|запуска|моет|стира)|перестал|шумит|гремит|стучит|прыга|ошибк|почин|ремонт|чинит|\b(rot[oa]s? |descompuest|averiad|no (funciona|enfria|congela|calienta|centrifuga|gira|seca|prende|lava|enciende)|ruido|repara|arregl)/,
-    not: /leak|drip|hook|connect|install|replac|clog|drain|circuit|outlet|breaker|hose|water line|supply|tak(e|ing) (a |forever)|теч|капа|подте|подключ|постав|устан|замен|слив|засор|розетк|шланг|автомат|\bfuga|gote|conect|instal|cambi|desag|tapad|enchuf|manguera/ },
+    not: /leak|drip|hook|connect|install|replac|clog|drain|circuit|outlet|breaker|hose|water line|supply|tak(e|ing) (a |forever)|теч|капа|подте|подключ|постав|устан|замен|слив|засор|розетк|шланг|автомат|\bfuga|gote|conect|instal|cambi|desag|tapad|enchuf|manguera|conexion/ },
   // a part of such a machine: its door, handle, seal, belt
   { t: /\b(fridge|refrigerator|freezer|washer|washing machine|dryer|dishwasher|oven|stove|cooktop|microwave)|холодильник|морозил|стирал|сушилк|посудомо|духовк|микроволнов|\b(refrigerador|refri|nevera|congelador|lavadora|secadora|lavavajilla|lavaplatos|horno|microonda)/,
     with: /\b(door|handle|hinge|seal|gasket|knob|rack|belt|motor|heating element|control board)|дверц|дверк|дверь|ручк|петл|петел|уплотнител|резинк|ремень|ремня|мотор|\b(puerta|manija|bisagra|empaque|perilla|banda|motor)/,
     not: /next to|near|behind|beside|рядом|возле|около|junto|cerca|detras|connect|hook|drain|leak|water line|hose|vent|cabinet|outlet|circuit|garage|подключ|слив|теч|шланг|розетк|шкаф|conect|desag|fuga|manguera|enchuf|gabinete/ },
-  { t: /\b(a c|ac|aircon|air condition\w*|hvac|furnace|heat pump|mini ?split|central (heat|air)\w*|heating system)\b|кондиц|конд[еи]и |печк|отоплени|\b(aire acondicionado|calefac\w*|calefon de aire|clima artificial)/, not: /thermostat|термостат|termostato|filter|фильтр|filtro|circuit|breaker|outlet|wire|drain|розетк|circuito/ },
+  // the machines by one word
+  { t: /\bappliances?\b|бытов\S* (техник|прибор)|\b(electrodomestico|linea blanca)/, with: /repair|fix|broke|service|technician|ремонт|почин|чинит|слома|мастер|\b(repara|arregl|tecnico|servicio)/, not: /hook|connect|install|line for|circuit|outlet|breaker|\bgas\b|подключ|установ|розетк|линия|\bгаз|conect|instal|circuito|enchuf/ },
+  { t: /\b(a c|ac|aircon|air condition\w*|hvac|furnace|heat pump|mini ?split|central (heat|air)\w*|heating system)\b|кондиц|конд[еи]и |печк|отоплени|\b(aire acondicionado|calefac\w*|calefon de aire|clima artificial)/, not: /thermostat|термостат|termostato|filter|фильтр|filtro|circuit|breaker|outlet|wire|drain|\bline\b|lights?\b|розетк|автомат|линия|линию|провод|кабел|circuito|linea electrica|cable/ },
   // air ducts, the vent of a dryer (their filter is a job: hvac-filter-replacement)
   { t: /\bdryer (vent|duct)|\b(vent|duct|ductwork)s? clean|\bclean\w* (out )?((my|the|a|our|air|hvac|dryer|bathroom|kitchen) )*(vent|duct)|\bair ducts?\b|(чист|очист)\S* (\S+ )?(вентиляц|воздуховод|вытяж)|(вентиляц|воздуховод|вытяж)\S* (\S+ )?(\S*чист)|воздуховод|\blimpi(ar|eza) (de |del |la |el |los |las |mi )*(ducto|conducto|ventilacion|extractor)|\bductos? de (la |mi )?secadora/, not: /filter|фильтр|filtro|drain|sewer|слив|канализ|desag|drenaj/ },
-  { t: /garage (door|opener)|гараж\S* (ворот|двер|дор)|ворот\S* (в |для |от )?гараж|(puerta|porton)\S* (de |del |de la |para )*(garaje|garage|cochera)|porton electrico/ },
-  { t: /(house|home|deep|office|apartment|carpet|window|move out) clean|clean(ing)? (service|lady|my|the) ?(house|home|apartment)?|\b(maid|housekeep|cleaning lady)|клининг|убор(к|щ)|убрать(ся)? (в )?(дом|кварт)|мойк\S* окон|мыть окн|помыть окн|limpi(ar|eza) (de |del |la |el |mi |para )*(casa|hogar|oficina|departamento|apartamento|alfombra|ventana)|empleada domestica/, not: /drain|gutter|sewer|pipe|pressure|желоб|водосток|слив|труб|канализ|давлени|canal|desag|drenaj|tuberi/ },
-  { t: /\b(pest|rats?|mice|mouse|(cock)?roach\w*|ants|termite\w*|bed ?bugs?|exterminat\w*)\b|крыс|мыш(и|ь|еи)|таракан|мурав|термит|клоп|дезинсек|\b(plagas?|cucaracha|raton|ratas?|termita|hormiga|chinche|fumiga)/ },
-  { t: /\b(lawn|garden(er|ing)?|landscap\w*|tree (removal|trimming|service|cutting)|(cut|trim|remove) (a |the |my )?trees?)\b|газон|садовник|озеленен|(спил|обрез|подрез)\S* дерев|\b(jardiner|cesped|podar?|poda de)/, not: /light|lamp|hose|faucet|spigot|outlet|свет|фонар|кран|шланг|розетк|luz|luces|llave|grifo|manguera|enchuf/ },
-  { t: /\b(movers|moving (company|help|service)|help (me )?mov(e|ing))\b|переезд|грузчик|\bmudanza/ },
-  { t: /\b(solar panel\w*|locked out|security cameras?|surveillance|alarm system|(swimming )?pool (clean|repair|service|pump)\w*)\b|солнечн|захлопну|видеонаблюд|камер\S* наблюд|\b(paneles solares|camaras de seguridad|limpieza de (alberca|piscina))/ },
+  { t: /garage (door|opener)|гараж\S* (ворот|двер|дор)|ворот\S* (в |для |от )?гараж|(puerta|porton)\S* (de |del |de la |para )*(garaje|garage|cochera)|porton electrico/, not: /outlet|wire|wiring|circuit|weather|seal|paint|розетк|провод|уплотн|покрас|enchuf|contacto|burlete|pint/ },
+  { t: /(house|home|deep|office|apartment|carpet|rug|window|move out) (clean|wash)|clean(ing)? (service|lady|my|the) ?(house|home|apartment)?|(wash|clean)\w* (my |the |our )*(windows|carpets?|rugs?)|\b(maid|housekeep|cleaning lady|upholstery|dry clean)|клининг|убор(к|щ)|убрать(ся)? (в )?(дом|кварт)|мо[ий]к\S* (окон|окна|стекол)|мыть[ея]? окон|мыть окн|помыть окн|(чист|стир)\S* (ковр|ковер|диван|мебел)|химчистк|limpi(ar|eza) (de |del |la |el |mi |para )*(casa|hogar|oficina|departamento|apartamento|alfombra|ventana|vidrio)|lava(r|do) (de )?(la |las |los |mis )?(ventana|vidrio|alfombra)|empleada domestica/, not: /drain|gutter|sewer|pipe|pressure|желоб|водосток|слив|труб|канализ|давлени|canal|desag|drenaj|tuberi/ },
+  { t: /\b(pest|rats?|mice|mouse|(cock)?roach\w*|ants|termite\w*|bed ?bugs?|exterminat\w*|wasps?|hornets?|bees|raccoons?|squirrels?|skunks?|fleas|gophers?)\b| крыс| мыш(и|ь|еи|ами)|таракан| мурав|термит| клоп|дезинсек| осы | осин| пчел| блох| енот|\b(plagas?|cucaracha|raton|ratas?|termita|hormiga|chinche|fumiga|avispa|abeja|mapache|pulgas)/, not: /damag|eaten|\bate\b|chew|gnaw|\bholes?\b|beam|wir(e|ing)|screen|балк|съел|перегрыз|погрыз|дыр|провод|сетк|\b(comi|madera|viga|cable|hoyo|agujero|malla)/ },
+  { t: /\b(lawn|garden(er|ing)?|landscap\w*|tree (removal|trimming|service|cutting)|(cut|trim|remov\w*|prun\w*)( down)? (a |the |my |some |old )*(trees?|hedges?|bush(es)?|branch(es)?|stump)|stump (grind|remov)\w*|mow(ing)?|sprinklers?|irrigation)\b|газон|садовник|озеленен|(спил|обрез|подрез|подстри|корчев)\S* (\S+ )?(дерев|куст|ветк|пень|пня|траву)|(кос|стри)\S* травы|косить траву|полив|спринклер|\b(jardiner|cesped|podar?|poda de|zacate|pasto\b|(cortar|tumbar|quitar) (el |un |mi )?arbol|aspersor|riego)/, not: /light|lamp|hose|faucet|spigot|outlet|leak|pipe|sewer|sewage|soggy|puddle|backflow|artificial|свет|фонар|кран|шланг|розетк|канализ|труб|теч|луж|искусствен|luz|luces|llave|grifo|manguera|enchuf|fuga|tuberia|alcantar|charco|sintetic/ },
+  { t: /\b(movers|moving (company|help|service)|help (me )?mov(e|ing)|mov(e|ing) (a |my |the |some )*(couch|sofa|piano|furniture|boxes))\b|переезд|грузчик|грузоперевоз|пере(воз|вез|нес|нос)\S* (\S+ )?(мебел|вещ|диван|пианино)|\b(mudanza|flete|(mover|cargar) (los |mis |unos )?(muebles|cajas))/ },
+  { t: /\b(junk|trash|debris|rubbish|garbage) (remov|haul|pick ?up)|\bhaul(ing)? (away )?(my |the |some |old )*(junk|trash|debris|furniture)|\bdumpster|(вывоз|вывез|выброс)\S* (\S+ )?(мусор|хлам|мебел|вещ|диван)|\b(tirar|recoger|sacar|retirar|botar|llevarse) (la |el |los |las |mi )*(basura|escombro|cascajo|muebles viejos)|^ escombros? $/, not: /disposal|wall|deck|cabinet|стен|pared/ },
+  { t: /\bchimney|\bfireplace\b.*\b(clean|sweep|repair|fix)|\b(clean|sweep|repair|fix)\w* (my |the |a |our )*fireplace|дымоход|трубочист|(чист|ремонт)\S* (\S+ )?камин|\b(chimenea|deshollin)/, not: /leak|flash|mantel|tile|stone|\btv\b|roof|\bgas\b|теч|протек|крыш|полк|плитк|телевиз|\bгаз|gote|techo|repisa|azulejo|\btele|\bmont/ },
+  { t: /\b(mold|mould|moldy|mouldy|mildew|asbestos|radon|lead (paint|test\w*)|moho|hongos?|asbesto)\b|плесен|грибок|грибк|асбест/, not: /caulk|grout|seal|silicon|shower|\btub\b|crown|trim|strip|frame|baseboard|fan\b|герметик|затирк|силикон| ванн| душ| шв[аоы]|вытяж|вентилятор|lechada|sella|silicon|ducha|tina |banera|regadera|extractor/ },
+  { t: /\binsulat|утепл\S* (\S+ )?(чердак|стен|пол |пола|крыш|дом|гараж|мансард|подвал)|теплоизол|\b(aislamiento|aislar)/, not: /door|window|pipe|weather|heater|двер|окн|окон|труб|puerta|ventana|\btub[oe]/ },
+  { t: /\b(solar panels?|locked out|security cameras?|surveillance|alarm system|septic|well (pump|water|drilling)|swimming pool|pool (clean|repair|service|pump|heater|leak|filter|install|build|construct)\w*|(clean|repair|fix|fill|build|install) (a |my |the |our )?pool)\b|солнечн\S* (панел|батаре|станц)|захлопну|видеонаблюд|камер\S* наблюд|бассеин|септик|выгребн|скважин|\b(paneles solares|camaras de (seguridad|vigilancia)|(alberca|piscina)s?\b|fosa septica|bomba de pozo|pozo de agua)/, not: /fence|gate|light|outlet|circuit|wir(e|ing)|breaker|new lock|(change|replac|install|rekey)\w* (the |my |a )?(door )?locks?|забор|ограда|свет|розетк|провод|автомат|помен|замен|cerca|luz|luces|enchuf|electric|drain|smell|запах|воня|olor|huele/ },
+  // cars, bikes; not a charger, a garage or a driveway for them
+  { t: /\b(oil change|flat tire|tire (repair|change|shop)|tow truck|towing|car ?wash|windshield|mechanic|smog check|auto (repair|body|shop|glass)|rent a (car|truck)|truck rental)\b|\b(car|truck)\b.*\b(repair|fix|wash|detail\w*|keys?|locksmith|locked|unlock|battery|brakes?|engine|won t start|wont start|starter)\b|\b(keys?|locksmith|repair|fix|wash|unlock) (for )?(a |my |the )*(car|truck)\b|шиномонтаж|эвакуатор|автосервис|автомеханик|автомо[ий]к|автомобил|автоэлектрик|замена масла|мо[ий]к\S* машин|(помыть|починить|вскрыть|открыть|завести) (\S+ )?(машину|авто) |\b(llantas?|grua|mecanico|cambio de aceite|autolavado)\b|\b(lavar|lavado|arreglar|reparar|pintar|abrir|llaves?|cerrajero)( \w+){0,3} (carro|coche|auto|camioneta)\b/,
+    not: /charg|\bev\b|tesla|garage|driveway|carport|\bport\b|gate|fence|wall|\bhit\b|зарядк|гараж|ворот|забор|парковк|cargador|garaje|cochera|porton|cerca|pared|choco|entrada|presion/ },
+  { t: /\b(e ?bike|bike|bicycle)s?\b|велосипед|\b(bicicleta|bici)\b/, with: /repair|fix|flat|tune|brake|broke|ремонт|почин|слома|\b(repara|arregl|ponch)/, not: /exercise|stationary|peloton|rack|hook|hang|shelf|тренаж|крепл|повес|крюк|estatica|ejercicio|colgar|gancho/ },
+  // what stands on a table: telephones, computers, a television (hanging it is a job)
+  { t: /\b(phones?|iphone|ipad|cellphone|smartphone|laptop|macbook|computer|printer|playstation|xbox|tv|television|piano|sewing machine|watch)\b|телефон|аифон|ноутбук|компьютер|планшет|принтер|телевизор|пианино|швеин\S* машин|\b(celular|telefono|computadora|laptop|impresora|televisor|television|maquina de coser)/,
+    with: /\b(repair|fix\w*|broken?|crack\w*|virus|tun(e|ing)|won ?t (turn on|start|charge)|not working|no picture)\b|ремонт|почин|чинит|слома|разбил|настро|не (включ|работа|показыв)|\b(repara|arregl|afina|rot[oa]\b|no (prende|enciende|funciona))/,
+    not: /mount|wall|hang|hung|outlet|jack|cable|cord|wir(e|ing)|bracket|hole|charger|drywall|doorbell|desk|stand|light|стен|повес|кронштеин|розетк|провод|кабел|крепл|домофон|стол|тумб|дыр|свет|pared|mont|colg|enchuf|contacto|soporte|mesa|escritorio|hoyo|luz/ },
+  // no work on a house at all
+  { t: /\b(babysit\w*|nann(y|ies)|daycare|child care|caregiver|senior care|dog (walk|groom|train|sit)\w*|pet sit\w*|veterinarian|vet|photographers?|photography|photo ?shoot|videograph\w*|cater(ing|er)|(wedding|birthday|party) (planner|cake|dj|photo\w*|rental|music)|dj|mariachi|massage|haircut|hair ?dresser|barber|manicure|nail salon|makeup artist|tattoo|tutor(ing)?|(piano|guitar|english|spanish|swimming|driving|music|math) (lessons?|teacher|classes)|taxi|uber|airport ride|account(ant|ing)|bookkeep\w*|tax (return|prep\w*|help)|lawyer|attorney|notary|immigration|realtor|real estate|mortgage|translator|dentist|nurse|personal (trainer|chef)|tailor|seamstress|sew(ing)? my|shoe repair|jewelry|web ?(site|design)\w*|architect|interior design\w*|welder|welding)\b/, not: /railing|gate|fence|pipe|kitchen|bath|remodel|nurs(e|ing) (room|call)|paint|wall|lights?\b|outlet|door|sink|floor|install/ },
+  { t: / нян[яюие] |бебиситтер|сиделк|выгул|груминг|кинолог|ветеринар| фотограф(а|у|ы|ом)? |видеограф|диджеи|свадьб| торт |массаж|парикмахер|постричь|стрижка (?!газон|трав)|маникюр|педикюр|татуировк|репетитор|уроки |преподавател|учител|такси|бухгалтер|налогов|юрист|адвокат|нотариус|риелтор|риэлтор|ипотек|переводчик|стоматолог|зубн\S* врач|медсестр|тренер|шве[ия] |ателье|портно|ремонт (обуви|одежды)|(создать|сделать) саит|программист|архитектор|дизаинер|сварщик|сварочн/, not: /перил|ворот|калитк|забор|труб|кухн|ванн/ },
+  { t: /\b(ninera|guarderia|cuidador(a|es)?|cuidar (a )?(mi |un |una )?(mama|papa|abuel\w*|nin\w*|persona\w*)|pase(ar|ador)\w* (de )?(mi |a mi )?perros?|veterinari\w*|fotograf[oa]s?|fotografia (de|para)|banquete\w*|comida para (la )?(fiesta|boda|evento)\w*|pastel (de|para)|mariachi|dj para|masaj\w*|corte de (pelo|cabello)|peluquer\w*|barber\w*|manicur\w*|unas acrilicas|tatuaj\w*|clases de|tutor(a|es)?|profesor(a|es)?|taxi|contador (para|de) impuestos|contador publico|declaracion de impuestos|impuestos|abogad\w*|notari\w*|traductor\w*|dentista|enfermer\w*|entrenador\w*|costurera|sastre|modista|arquitecto|disenador\w*|soldador|soldadura|pagina web)\b/, not: /reja|porton|cerca|baranda|barandal|tuberi|cocina|bano/ },
 ];
 /** True for work that has no pros on the site yet: the page says so and does not offer a wrong job for it. */
 export function nobodyFor(query: string | null | undefined): boolean {

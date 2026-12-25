@@ -2701,6 +2701,22 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 /* "What NovaFides checked" shows that it opens, like "Your rights when hiring" (a flex row has no mark of its own). */
 .trustinfo>summary::after{content:'▾';color:var(--mu)}.trustinfo[open]>summary::after{content:'▴'}
 /* <<< PROPAGE */
+/* >>> MONEY */
+/* The folded cancelled bills show that they open, as the other folded groups do (a flex row has no mark of its own). */
+.inv-void>summary::before{content:'▸';color:var(--mu);margin-right:8px}.inv-void[open]>summary::before{content:'▾'}
+/* Who sent the bill: at the right edge beside its number, at the left edge when it stands under it on a phone. */
+.inv-from{text-align:right}@media (max-width:480px){.inv-from{text-align:left}}
+/* On paper a bill and the passport are dark on white from the dark theme too: the light theme's colours. */
+@media print{
+:root:not([data-theme="light"]) :is(.inv,.passport){--card:#fff;--card2:#F2ECE4;--line:#ccc;--ink:#1A1714;--mu:#5F564D;--mu2:#70665C;--cu-l:#9A5A2E;--ok:#136B35;color:#1A1714;color-scheme:light}
+:root:not([data-theme="light"]) :is(.inv,.passport) .note{background:#FFF3E3;color:#3B2A1C}
+:root:not([data-theme="light"]) :is(.inv,.passport) .qwarn{color:#8A5300}
+:root:not([data-theme="light"]) :is(.inv,.passport) .err{color:#A4231A}
+:root:not([data-theme="light"]) :is(.inv,.passport) .badge.ok{color:#106633}
+:root:not([data-theme="light"]) :is(.inv,.passport) .badge.e{color:#A3301F}
+:root:not([data-theme="light"]) :is(.inv,.passport) .badge.p{color:#8A5000}
+}
+/* <<< MONEY */
 /* >>> company */
 /* the company form: the logo as it is now, with the button that takes it away */
 .logo-now{display:flex;align-items:center;gap:12px}.logo-now img{border-radius:12px;object-fit:cover;flex:none}
@@ -2718,32 +2734,9 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 .refusal+.chips,.refusal+.co-form,.refusal+.card{margin-top:14px}
 /* the assign form: who is not in the list, and the line of an empty list */
 .assign-form>.assign-out{margin:0;flex:1 1 100%}
+/* a long mark over a column of the day board ("Left the team: …") stays inside the column on a computer too */
+.bcol>.badge{white-space:normal;text-align:left;line-height:1.3;margin-bottom:8px}
 /* <<< company */
-/* >>> SEARCH */
-/* The message of an empty list: what is so, the one step that helps, the other ways, one under the other. */
-.srch .card.empty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:22px 16px}
-.srch .card.empty b{color:var(--ink);font-size:17px;text-wrap:balance}
-.srch .card.empty p{margin:0;text-wrap:balance}
-.srch .card.empty a.btn{display:inline-flex;padding:10px 18px;margin:0}.srch .card.empty a.btn.sm{padding:8px 14px}
-.alert-box{display:flex;flex-direction:column;gap:8px;margin-top:10px}
-.alert-box p,.alert-box .savesearch{margin:0}
-.card.empty .alert-box{align-items:center;margin:0}.card.empty .savesearch{justify-content:center}.card.empty .savesearch .btn{text-align:center}
-/* "Who do you need?" on a phone: the letters follow the width, so that the longest word (Construcción) stays whole in a quarter of the screen. */
-.tstart-t b{hyphens:none}
-@media (min-width:357px) and (max-width:430px){.tstart-t{padding-inline:0}.tstart-t b{font-size:min(12.5px,3.73vw - 2.4px)}:lang(ru) .tstart-t b{font-size:min(12.5px,3.35vw)}}
-@media (min-width:761px) and (max-width:820px){.tstart-t b{font-size:15px}}
-/* The map of cities: a name opens its city like the dot; the soft circle round a dot takes no taps from its neighbors. */
-.map .map-n text{pointer-events:auto}.map .pulse{pointer-events:none}
-/* On a wide screen the map leaves room for the list of pros under it. */
-@media (min-width:761px){.map{max-width:600px}}
-/* The price of a card on a phone stands on a line of its own: a long job name goes on from the left. */
-@media (max-width:620px){.pc .side{text-align:left}}
-/* The comparison: the license line is a little smaller, so that the number and its arrow stand on one line of a phone; a link of two lines begins at the left; "Does not do this job" can be read on a light page too. */
-.cmp-lic{font-size:14px}
-.cmp-table td .linkbtn{text-align:left}
-[data-theme="light"] .cmp-no{color:#8A5000}
-@media (max-width:760px){.cmp-lic{font-size:13.5px}}
-/* <<< SEARCH */
 /* >>> LEAD */
 .nobr{white-space:nowrap}
 /* The booking form, a screen shorter: who gets it in one line, one quick question open at a time, two weeks in two rows,
@@ -2778,10 +2771,16 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 .office-steps[open]>:not(summary){margin-top:8px}
 .office-steps .stepbtn,.office-steps .latebtn{width:100%;align-items:flex-start}
 .job-tools .num{white-space:nowrap}
+.agreed-sum{display:flex;flex-direction:column;gap:8px}.agreed-sum .btn{flex:1 1 auto;white-space:normal}
+.sum-in{position:relative;flex:0 0 120px}.sum-in i{position:absolute;left:13px;top:50%;transform:translateY(-50%);font-style:normal;color:var(--mu)}
+.sum-in .inp{padding-left:26px;min-height:48px;font-size:16px}
 /* <<< LEAD */
 /* >>> join */
 /* working hours on a phone: the pill of a day keeps its three letters inside */
 @media (max-width:520px){.wh-row .wh-day{padding:7px 8px;gap:6px}}
+/* the own call hours stand in a narrower box: the whole time is seen there too ("08:00 AM"); on the smallest phones the hours stand under their day */
+@media (max-width:389px){.opt-set .wh-row:not(.off){grid-template-columns:68px minmax(0,1fr) auto minmax(0,1fr);gap:4px}.opt-set .wh-row .inp{padding:8px 4px}}
+@media (max-width:350px){.wh-row:not(.off),.opt-set .wh-row:not(.off){grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:4px 8px}.wh-row:not(.off) .wh-day{grid-column:1/-1;justify-self:start}}
 /* Today, "Waiting for you": the line opens its page, the button beside it does the one next thing; why it did not work stands under both */
 .desk-top{margin-bottom:12px}
 .wait-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
@@ -2806,19 +2805,31 @@ form:has(>.fsteps) :is(input,textarea,select,button,summary){scroll-margin-top:9
 .chk-steps li a{display:inline;padding-block:5px}
 .chk-steps li>div{margin:1px 0 8px}
 /* <<< join */
-/* >>> MONEY */
-/* The folded cancelled bills show that they open, as the other folded groups do (a flex row has no mark of its own). */
-.inv-void>summary::before{content:'▸';color:var(--mu);margin-right:8px}.inv-void[open]>summary::before{content:'▾'}
-/* Who sent the bill: at the right edge beside its number, at the left edge when it stands under it on a phone. */
-.inv-from{text-align:right}@media (max-width:480px){.inv-from{text-align:left}}
-/* On paper a bill and the passport are dark on white from the dark theme too: the light theme's colours. */
-@media print{
-:root:not([data-theme="light"]) :is(.inv,.passport){--card:#fff;--card2:#F2ECE4;--line:#ccc;--ink:#1A1714;--mu:#5F564D;--mu2:#70665C;--cu-l:#9A5A2E;--ok:#136B35;color:#1A1714;color-scheme:light}
-:root:not([data-theme="light"]) :is(.inv,.passport) .note{background:#FFF3E3;color:#3B2A1C}
-:root:not([data-theme="light"]) :is(.inv,.passport) .qwarn{color:#8A5300}
-:root:not([data-theme="light"]) :is(.inv,.passport) .err{color:#A4231A}
-:root:not([data-theme="light"]) :is(.inv,.passport) .badge.ok{color:#106633}
-:root:not([data-theme="light"]) :is(.inv,.passport) .badge.e{color:#A3301F}
-:root:not([data-theme="light"]) :is(.inv,.passport) .badge.p{color:#8A5000}
-}
-/* <<< MONEY */
+/* >>> SEARCH */
+/* The message of an empty list: what is so, the one step that helps, the other ways, one under the other. */
+.srch .card.empty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:22px 16px}
+.srch .card.empty b{color:var(--ink);font-size:17px;text-wrap:balance}
+.srch .card.empty p{margin:0;text-wrap:balance}
+.srch .card.empty a.btn{display:inline-flex;padding:10px 18px;margin:0}.srch .card.empty a.btn.sm{padding:8px 14px}
+.alert-box{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.alert-box p,.alert-box .savesearch{margin:0}
+.card.empty .alert-box{align-items:center;margin:0}.card.empty .savesearch{justify-content:center}.card.empty .savesearch .btn{text-align:center}
+/* "Who do you need?" on a phone: the letters follow the width, so that the longest word (Construcción) stays whole in a quarter of the screen. */
+.tstart-t b{hyphens:none}
+@media (min-width:357px) and (max-width:430px){.tstart-t{padding-inline:0}.tstart-t b{font-size:min(12.5px,3.73vw - 2.4px)}:lang(ru) .tstart-t b{font-size:min(12.5px,3.35vw)}}
+@media (min-width:761px) and (max-width:820px){.tstart-t b{font-size:15px}}
+/* The map of cities: a name opens its city like the dot; the soft circle round a dot takes no taps from its neighbors. */
+.map .map-n text{pointer-events:auto}.map .pulse{pointer-events:none}
+/* On a wide screen the map leaves room for the list of pros under it. */
+@media (min-width:761px){.map{max-width:600px}}
+/* The price of a card on a phone stands on a line of its own: a long job name goes on from the left. */
+@media (max-width:620px){.pc .side{text-align:left}}
+/* The comparison: the license line is a little smaller, so that the number and its arrow stand on one line of a phone; a link of two lines begins at the left; "Does not do this job" can be read on a light page too. */
+.cmp-lic{font-size:14px}
+.cmp-table td .linkbtn{text-align:left}
+[data-theme="light"] .cmp-no{color:#8A5000}
+@media (max-width:760px){.cmp-lic{font-size:13.5px}}
+/* "Where do you need the pro?" on a narrow phone: the words in the box stay whole, the button goes under it when both do not fit. */
+.where1>span{flex-wrap:wrap}.where1 .inp{flex:99 1 128px;padding-right:6px}.where1 .btn{flex:1 0 auto}
+.where1 .inp::-webkit-calendar-picker-indicator{display:none!important}
+/* <<< SEARCH */

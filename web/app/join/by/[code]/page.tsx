@@ -26,7 +26,7 @@ async function accept(form: FormData) {
   if (!me) redirect(`/login?next=${encodeURIComponent(`/join/by/${code}`)}`);
   const { data, error } = await (await supabaseServer()).rpc('accept_pro_link', { c: code }); const m = error?.message ?? '';
   if (data === 'friends') redirect('/friends?tab=friends&say=friends#fr-say');
-  if (data === 'waits') await keepYes(code);
+  if (data === 'waits') await keepYes(code, me.id);
   redirect(`/join/by/${encodeURIComponent(code)}?say=${data === 'waits' ? 'waits' : data === 'asked' ? 'sent' : m.includes('you blocked') ? 'blocked' : m.includes('not taking') ? 'closed'
     : m.includes('only checked pros') ? 'checked' : m.includes('friend limit') ? 'limit' : 'error'}`);
 }
@@ -42,7 +42,7 @@ export default async function JoinBy({ params, searchParams }: P) {
   const first = f.name.split(' ')[0], said = say && say !== 'waits' ? FRIEND_SAY[say] : undefined;
   const card = <div className="card fr-box" style={{ margin: '4px 0 14px' }}><Person f={f} tr={tr} /></div>;
   if (me?.pro) {
-    const checked = me.pro.status === 'verified', waits = me.pro.status === 'pending' && (say === 'waits' || await saidYes(code));
+    const checked = me.pro.status === 'verified', waits = me.pro.status === 'pending' && await saidYes(code, me.id);
     if (me.pro.slug === f.slug) return wrap(tr('This is your own link'), <><p className="mu">{tr('Send it to a colleague who is not on NovaFides yet. You do not need to open it yourself.')}</p><p><Link className="btn" href="/friends?tab=friends#bring">{tr('Back to my friends')}</Link></p></>);
     const sent = say === 'sent' && (await friendKinds()).get(f.id) === 'outgoing';
     if (f.kind === 'friend') return wrap(tr('You and {name} are friends already', { name: first }), <>{card}<p><Link className="btn" href="/friends?tab=friends">{tr('My pro friends')}</Link></p></>);

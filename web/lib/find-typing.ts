@@ -4,8 +4,8 @@
 import { searchRanked, typoFix, type Trade } from './catalog';
 import { callName } from './display-name';
 import { nameFit, plainName, soundKey } from './find-name';
-import { confident } from './search';
-import { nobodyFor, whoAsked } from './who-asked';
+import { confident, knows } from './search';
+import { nobodyFor, placeIn, whoAsked } from './who-asked';
 
 /** One suggestion: only what the profile shows to everybody. `firm`: the company a technician works in, or the pro's own business name. */
 export type Found = { kind: 'pro' | 'co'; slug: string; name: string; trade: Trade; custom: string | null; firm: string | null; area: string; fresh: boolean; paused: boolean; /** 4 the whole name … 1 a start or a slip */ fit: number };
@@ -50,20 +50,22 @@ export function namesFor<T extends Named>(typed: string, list: T[], limit = 4): 
 const VISITS = new Set(['plumbing-diagnostic-visit', 'electrical-diagnostic-visit', 'small-repairs-hourly']);
 /** Whether the words hold a name, so Enter must not read them as a job only. The job search is sure of a roof for "Tom
  *  Tech" and of a plumber's visit for "Alpha Plumbing": a word that means nothing to it is part of a name found, or
- *  stands beside a trade or business word (then it may be a name also before the names have come). */
+ *  stands beside a trade or business word (then it may be a name also before the names have come). Beside a job ("repair
+ *  the faucet") small words and actions are no name; beside a trade alone ("Quality Plumbing") any word may be one. */
 export function holdsName(q: string, names: Named[]): boolean {
   const w = split(q); if (w.length > NAME_WORDS) return false;
-  const business = w.length > 1 && (callName(q) === q.trim() || VISITS.has(searchRanked(q, null, 1)[0]?.s.id));
-  return w.some((x) => (business || names.some((n) => nameFit(x, namesOf(n)) > 0)) && !searchRanked(x, null, 1, true).length);
+  const trade = VISITS.has(searchRanked(q, null, 1)[0]?.s.id), business = w.length > 1 && (trade || callName(q) === q.trim());
+  return w.some((x) => /\p{L}/u.test(x) && (names.some((n) => nameFit(x, namesOf(n)) > 0) || (business && (trade || !knows(x)))) && !searchRanked(x, null, 1, true).length);
 }
 /**
  * Where Enter leads when no row is picked: the job the words surely name (its id), the one person or company whose whole
  * name they are, or null: the results page reads the words. It opens the list of a trade ("plumber near me"), shows the
- * people found by a part of a name, says that nobody does this work here yet, or asks which job it is.
+ * people found by a part of a name, says that nobody does this work here yet, or asks which job it is. A place among the
+ * words ("toilet san mateo") is not to be lost, so they stay together.
  */
 export function onEnter<T extends Named & { fit: number }>(q: string, trade: Trade | null | undefined, names: T[]): string | T | null {
   const r = searchRanked(q, trade, 7), whole = names.filter((n) => n.fit === 4);
-  if (confident(r) && typoFix(q, trade) === null && !whoAsked(q) && !nobodyFor(q) && !holdsName(q, names)) return r[0].s.id;
+  if (confident(r) && typoFix(q, trade) === null && !placeIn(q) && !whoAsked(q) && !nobodyFor(q) && !holdsName(q, names)) return r[0].s.id;
   return whole.length === 1 ? whole[0] : null;
 }
 /** The words for the results page, which reads whole words: a last word typed by half ("max so") is left out when it only

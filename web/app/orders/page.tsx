@@ -74,10 +74,13 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const billsOf = (id: string) => (invs ?? []).filter((v: any) => v.booking_id === id);
   const rated = new Set((revs ?? []).map((r: any) => r.booking_id as string));
   const roleOf = (b: any): OrderRole => (b.client_id === me.id ? 'client' : b.pro_id === me.id ? 'pro' : 'office');
+  // a quote without an answer waits for the client too (clientActCount counts the same)
+  const quoted = (b: any) => roleOf(b) === 'client' && !['done', 'cancelled'].includes(b.status) && quoteWaits(b.quotes, today);
+  const acts = (b: any) => orderPhrase(b, roleOf(b)).tone === 'act' || quoted(b);
   const groups = [
     // what waits for me, the longest wait first
-    { key: 'act', title: 'Needs your action', list: rows.filter((b) => orderPhrase(b, roleOf(b)).tone === 'act').sort((a, b) => a.created_at.localeCompare(b.created_at)) },
-    { key: 'now', title: 'In progress', list: rows.filter((b) => ['wait', 'ok'].includes(orderPhrase(b, roleOf(b)).tone) && !(b.status === 'done' && b.client_confirmed_at)) },
+    { key: 'act', title: 'Needs your action', list: rows.filter(acts).sort((a, b) => a.created_at.localeCompare(b.created_at)) },
+    { key: 'now', title: 'In progress', list: rows.filter((b) => !acts(b) && ['wait', 'ok'].includes(orderPhrase(b, roleOf(b)).tone) && !(b.status === 'done' && b.client_confirmed_at)) },
     { key: 'done', title: 'Finished', list: rows.filter((b) => b.status === 'done' && b.client_confirmed_at), all: doneAll },
   ] as { key: string; title: string; list: any[]; all?: number | null }[];
   const cancelled = rows.filter((b) => b.status === 'cancelled');
@@ -85,6 +88,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const nextStep = (b: any): { href: string; label: string } | null => {
     if (b.status === 'needs_time') return { href: `/orders/${b.id}`, label: 'Pick a time' };
     if (visitUnclosed(b)) return orderPhrase(b, 'client').tone === 'act' ? { href: `/orders/${b.id}#how`, label: 'Say how it went' } : null;
+    if (quoted(b)) return { href: `/orders/${b.id}#quote`, label: 'See the quote' };
     if (b.status === 'done' && !b.client_confirmed_at) return { href: `/orders/${b.id}#rate`, label: '✓ Confirm the job' };
     const unpaid = billsOf(b.id).find((v: any) => v.status === 'sent' && !v.client_paid_at);
     if (unpaid) return { href: `/invoice/${unpaid.id}`, label: 'Pay the bill' };

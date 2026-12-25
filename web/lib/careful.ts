@@ -14,8 +14,13 @@ export function careful<S>(action: (p: S, f: FormData) => Promise<S>, gone?: () 
   if (typeof window === 'undefined') return action;
   return async (p, f) => {
     try { return await action(p, f); } catch (e) {
-      // A move to another page also comes as an error: that one goes on its way.
-      try { unstable_rethrow(e); } catch (go) { gone?.(); throw go; }
+      // A move to another page also comes as an error: that one goes on its way. The new page opens from its top, as after a
+      // link: Next.js would leave it scrolled down as far as the form was.
+      try { unstable_rethrow(e); } catch (go) {
+        const to = String((go as { digest?: string } | null)?.digest ?? '').split(';')[2];
+        if (to && new URL(to, location.href).pathname !== location.pathname) scrollTo(0, 0);
+        gone?.(); throw go;
+      }
       return { error: unstable_isUnrecognizedActionError(e) ? NEWER : LOST } as S;
     }
   };

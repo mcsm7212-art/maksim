@@ -7,7 +7,7 @@ import { serviceById } from '@/lib/catalog';
 import { getLang, getT } from '@/lib/i18n';
 import { makeT, type Lang, type T } from '@/lib/i18n-core';
 import { FORMS, nForm } from '@/lib/i18n-base';
-import { billJob, clientBill, overdueDays } from '@/lib/invoices';
+import { billJob, clientBill, nothingToPay, overdueDays } from '@/lib/invoices';
 import { usd } from '@/lib/money';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -48,9 +48,11 @@ export default async function MyBills() {
       job: billJob(kept.job || v.booking?.own_job, serviceById(v.booking?.service_id ?? ''), lang) };
   });
   const at = (iso: string | null) => (iso ? new Date(iso).getTime() : 0);
-  const toPay = all.filter((v) => v.status === 'sent' && !v.client_paid_at).sort((a, b) => b.late - a.late || at(a.issued_at) - at(b.issued_at));
-  const told = all.filter((v) => v.status === 'sent' && v.client_paid_at);
-  const paid = all.filter((v) => v.status === 'paid').sort((a, b) => at(b.paid_at) - at(a.paid_at));
+  // (a bill of $0 sent before 0103, when the database began to mark them paid, asks for nothing: it stands with the paid ones)
+  const free = all.filter((v) => v.status === 'sent' && nothingToPay(v));
+  const toPay = all.filter((v) => v.status === 'sent' && !v.client_paid_at && !nothingToPay(v)).sort((a, b) => b.late - a.late || at(a.issued_at) - at(b.issued_at));
+  const told = all.filter((v) => v.status === 'sent' && v.client_paid_at && !nothingToPay(v));
+  const paid = [...all.filter((v) => v.status === 'paid').sort((a, b) => at(b.paid_at) - at(a.paid_at)), ...free];
   const voided = all.filter((v) => v.status === 'void');
   const due = toPay.reduce((n, v) => n + v.total, 0);
   return (
@@ -62,15 +64,15 @@ export default async function MyBills() {
         <div className="money-sum">
           <div className="money-fig"><span className="money-k">{tr('To pay')}</span><b className="num">{usd(due)}</b>
             <span className="mu sm">{toPay.some((v) => v.late > 0) ? `⚠ ${tr('{n} overdue', { n: toPay.filter((v) => v.late > 0).length })}` : toPay.length ? nForm(toPay.length, lang, FORMS.bills) : tr('nothing to pay')}{cut ? ` · ${tr('first 1,000 only')}` : ''}</span></div>
-          <div className="money-fig"><span className="money-k">{tr('Paid')}</span><b className="num">{usd(paid.reduce((n, v) => n + v.total, 0))}</b><span className="mu sm">{nForm(paid.length, lang, FORMS.bills)}{partial ? ` · ${tr('newest only')}` : ''}</span></div>
+          <div className="money-fig"><span className="money-k">{tr('Paid so far')}</span><b className="num">{usd(paid.reduce((n, v) => n + v.total, 0))}</b><span className="mu sm">{nForm(paid.length, lang, FORMS.bills)}{partial ? ` · ${tr('newest only')}` : ''}</span></div>
         </div>
         <h2 className="inv-h">{tr('To pay')} <span className="mu sm">({toPay.length})</span></h2>
         {toPay.length ? <Bills xs={toPay} tr={tr} lang={lang} today={today} /> : <p className="mu sm">{tr('Nothing to pay right now.')}</p>}
         {told.length > 0 && <><h2 className="inv-h">{tr('You said you paid: the pro confirms')} <span className="mu sm">({told.length})</span></h2>
           <Bills xs={told} tr={tr} lang={lang} today={today} /></>}
-        {paid.length > 0 && <><h2 className="inv-h">{tr('Paid')} <span className="mu sm">({paid.length})</span></h2>
+        {paid.length > 0 && <><h2 className="inv-h">{tr('Paid bills')} <span className="mu sm">({paid.length})</span></h2>
           <Bills xs={paid} tr={tr} lang={lang} today={today} /></>}
-        {voided.length > 0 && <details className="inv-void"><summary>{tr('Cancelled')} ({voided.length})</summary>
+        {voided.length > 0 && <details className="inv-void"><summary>{tr('Cancelled bills')} ({voided.length})</summary>
           <Bills xs={voided} tr={tr} lang={lang} today={today} /></details>}
       </>}
     </div></section>
@@ -84,7 +86,7 @@ function Bills({ xs, tr, lang, today }: { xs: any[]; tr: T; lang: Lang; today: s
       const day = v.status === 'paid' ? v.paid_at : v.status === 'void' ? v.voided_at : v.issued_at;
       return <li key={v.id}><Link href={`/invoice/${v.id}`}>
         <span className="inv-l"><b>{v.number}</b> · {v.from}
-          <span className="mu xs"> · <span lang={v.job.en ? 'en' : undefined}>{v.job.text}</span>{day ? ` · ${momentDayWords(day, lang)}` : ''}</span></span>
+          <span className="mu xs"> · <span lang={v.job.text && v.job.en ? 'en' : undefined}>{v.job.text || tr('Service visit')}</span>{day ? ` · ${momentDayWords(day, lang)}` : ''}</span></span>
         <b className="num">{usd(v.total)}</b>
         <span className={`badge ${st.tone}`}>{st.tone === 'e' && v.status === 'sent' ? '⚠ ' : ''}{st.text}</span>
       </Link></li>;

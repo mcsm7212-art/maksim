@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import MoneyToggle from './MoneyToggle';
 import { FORMS, nForm, type Lang, type T } from '@/lib/i18n-core';
+import { lateWords } from '@/lib/invoices';
 import { HIDDEN_AMOUNT, usdShort } from '@/lib/money';
 import type { Today } from '@/lib/pro-today';
 
@@ -28,8 +29,8 @@ export default function MoneyCard({ d, tr, lang, hide }: { d: Today; tr: T; lang
           whenever the database counts one, also when none of them is among the invoices read for the page */}
       {lateN > 0 && <Link className="money-late" href={lateN === 1 && oldest ? `/invoice/${oldest.id}` : '/account/invoices'}>
         ⚠ {lateN === 1 && oldest
-          ? <><b>{nForm(oldest.late, lang, FORMS.late)}</b>: {tr('Invoice')} {oldest.number} · {amt(lateSum)}</>
-          : <><b>{tr('Overdue')}</b>: {nForm(lateN, lang, FORMS.invoices)} · {amt(lateSum)}{oldest ? <> · {nForm(oldest.late, lang, FORMS.lateOld)}</> : null}</>}
+          ? <><b>{lateWords(oldest, oldest.late, lang)}</b>: {tr('Invoice')} {oldest.number} · {amt(lateSum)}</>
+          : <><b>{tr('Past due')}</b>: {nForm(lateN, lang, FORMS.invoices)} · {amt(lateSum)}{oldest ? <> · {lateWords(oldest, oldest.late, lang, true)}</> : null}</>}
       </Link>}
       <Link className="money-fig" href="/account/invoices#paid">
         <span className="money-k">{tr('Paid in the last 7 days')}</span>

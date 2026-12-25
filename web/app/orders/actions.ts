@@ -12,6 +12,7 @@ import { pacificToday } from '@/lib/time';
 import { dealError } from '@/lib/text-rules';
 import { addressArea, NO_TOWN, withState } from '@/lib/address-area';
 import { lengthOk } from '@/lib/visit-length';
+import { JOB_NAME_COLS, jobName } from '@/lib/job-name';
 import { stampText } from '@/lib/notes';
 import { getLang, getT } from '@/lib/i18n';
 
@@ -48,6 +49,22 @@ function chatError(m: string): string {
 }
 
 /** The pro opens the chat with the client of their own open job: a quote goes out in a chat, and a request from the booking form has none. */
+/** "Start work" without an accepted quote: the sum the two agreed on in person goes to the client as a quote for this job, in the
+ *  job's chat. Both have it in writing, and the client's one tap makes it the agreed price. `key`: the same send twice is one quote. */
+export async function sendAgreedSum(id: string, sum: string, key: string): Promise<{ error?: string; sum?: number }> {
+  if (!isLive()) return { error: DEMO };
+  if (![id, key].every((x) => /^[0-9a-f-]{36}$/i.test(String(x)))) return { error: 'Could not send. Please try again.' };
+  const total = parseMoney(String(sum ?? '').trim().slice(0, 14)); if (!(total > 0) || total > 500000) return { error: 'Check the amounts: type them like 12.50.' };
+  const { sb } = await who(`/orders/${id}`);
+  const { data: b } = await sb.from('bookings').select(JOB_NAME_COLS).eq('id', id).maybeSingle(); if (!b) return { error: 'Could not send. Please try again.' };
+  const { data: chat, error: noChat } = await sb.rpc('open_job_chat', { b_id: id }); if (noChat || !chat) return { error: chatError(noChat?.message ?? '') };
+  const title = jobName(b as any, 'en', 'Job by agreement').slice(0, 80); // the pro's words or the catalog's, in English as every quote
+  const { error } = await sb.rpc('send_quote', { conv: chat, title, lines: [{ kind: 'labor', label: title, amount: total }], includes: null, notes: null, valid_until: null, service: null, booking: id,
+    dur: null, hrs: null, replace_id: null, separate: false, permit: null, submit_key: key });
+  if (error) return { error: quoteError(error.message) };
+  revalidatePath(`/orders/${id}`); revalidatePath(`/messages/${chat}`);
+  return { sum: total };
+}
 export async function openJobChat(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`);

@@ -7,7 +7,7 @@ import StepButton, { LateButton } from './StepButton';
 import { serviceById } from '@/lib/catalog';
 import { FORMS, nForm, svcName, type Lang, type T } from '@/lib/i18n-core';
 import { HIDDEN_AMOUNT, usd, usdShort } from '@/lib/money';
-import { namedPrice, ownUnit, priceKind, startAsk } from '@/lib/order-price';
+import { namedPrice, ownUnit, priceKind, stepAsk } from '@/lib/order-price';
 import { inviteEnd, invitePlace, myInvites, type InviteWith } from '@/lib/job-invites';
 import { ownTitle, proReady, proToday, type KeptJob, type TodayJob } from '@/lib/pro-today';
 import { frameText } from '@/lib/request-frame';
@@ -225,9 +225,9 @@ function NowJob({ j, tr, job, me }: { j: TodayJob; tr: T; job: string; me: strin
     in_progress: ['done', 'Job done', 'Work in progress'],
   };
   const [to, label, head] = step[j.status] ?? ['', '', ''];
-  // before "Start work" on a job without an accepted quote the pro is asked once, as on the job's page
+  // before "Start work" on a job without an accepted quote, and "Job done" while a quote has no answer, the pro is asked once, as on the job's page
   const own = priceKind(j) === 'own' ? namedPrice(j) : null, unit = ownUnit(j);
-  const ask = startAsk(j, j.waits, own != null ? `${usdShort(own)}${unit ? ` ${tr(unit)}` : ''}` : null);
+  const ask = stepAsk(to, j, j.waits, own != null ? `${usdShort(own)}${unit ? ` ${tr(unit)}` : ''}` : null, tr);
   const started = j.status === 'in_progress' && j.starts_at && new Date(j.starts_at).getTime() < Date.now() - 864e5;
   return (
     <section className={`card now-job s-${j.status}`} aria-labelledby="now-h">
@@ -238,7 +238,7 @@ function NowJob({ j, tr, job, me }: { j: TodayJob; tr: T; job: string; me: strin
       {/* the client was told that the price comes in a quote before the work: said here while there is still time to send it */}
       {j.unpriced && j.status !== 'in_progress' && <p className="mu sm" style={{ margin: 0 }}>{tr('No price agreed yet: send a quote.')}</p>}
       <div className="now-acts">
-        {to && <div className="now-step"><StepButton key={`${j.id}-${j.status}`} id={j.id} to={to as 'on_the_way' | 'in_progress' | 'done'} label={tr(label)} me={me} priceAsk={ask ? { text: tr(ask.text, ask.vars), go: tr(ask.go) } : null} /></div>}
+        {to && <div className="now-step"><StepButton key={`${j.id}-${j.status}`} id={j.id} to={to as 'on_the_way' | 'in_progress' | 'done'} label={tr(label)} me={me} priceAsk={ask} /></div>}
         <Link className="btn ghost" href={`/orders/${j.id}`}>{tr('Open job')} →</Link>
       </div>
       {/* on the way there: the free maps link and "Running late" (not once the work has started) */}

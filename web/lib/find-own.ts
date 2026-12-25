@@ -15,7 +15,9 @@ const SAID: [RegExp, string][] = [
   [/^(hvac|heating|cooling|furnace\w*|condition\w*|кондиц\p{L}*|климат\p{L}*|climatiz\w*|calefac\w*)$/u, 'hvac'], [/^(chimneys?|fireplaces?|дымоход\p{L}*|трубочист\p{L}*|chimeneas?|deshollin\w*)$/u, 'chimney'],
   [/^(landscap\w*|garden\w*|lawns?|yard|садов\p{L}*|газон\p{L}*|ландшафт\p{L}*|jardin\w*|cesped)$/u, 'garden'], [/^(floors?|flooring|паркет\p{L}*|ламинат\p{L}*|pisos?)$/u, 'floor'], [/^(windows?|окн\p{L}*|окон\p{L}*|ventanas?)$/u, 'window'],
 ];
-const words = (s: string) => fold(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3).map((w) => SAID.find(([re]) => re.test(w))?.[1] ?? w);
+/** «Techo» is the roof and the ceiling: beside a lamp, a fan, paint or a hole it is the ceiling, no work for a roofer. */
+const CEILING = /(^|[^a-z])(lampar|luz|luces|foco|ventilad|abanico|pint|hoyo|hueco|agujer|griet|manch|moho|drywall|tablaroca|yeso|textur|plafon)/;
+const words = (s: string) => (CEILING.test(fold(s)) ? fold(s).replace(/(^|[^a-z])techos?(?![a-z])/g, '$1ceiling') : fold(s)).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3).map((w) => SAID.find(([re]) => re.test(w))?.[1] ?? w);
 /** One word in two forms: "shingle" and "shingles", "weld" and "welding". The same first letters (four at least), and a short rest. */
 const same = (a: string, b: string) => {
   if (a === b) return true;

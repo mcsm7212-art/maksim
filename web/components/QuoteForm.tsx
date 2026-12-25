@@ -3,8 +3,9 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { UndoBar, useUndo } from './Undo';
 import { sendQuote } from '@/app/orders/actions';
 import { LINE_KINDS, type QuoteLine } from '@/lib/orders';
-import { parseMoney, usd } from '@/lib/money';
+import { parseMoney, usd, usdShort } from '@/lib/money';
 import { dayWords, pacificToday } from '@/lib/time';
+import { lengthChoices, lengthWords } from '@/lib/visit-length';
 import ActionForm from './ActionForm';
 import Disclaimer from './Disclaimer';
 import { useLang, useT } from './I18n';
@@ -12,12 +13,15 @@ import { CA_PRO_NOTE } from '@/lib/legal-short';
 import { DEAL_WHY, TEXT_NEG, reviewDeal } from '@/lib/text-rules';
 
 type Opt = { id: string; label: string; name?: string; price?: number | null; licensed?: boolean };
-/** An open job with this client. `agreed`: a quote for it was accepted; until then the client's order says the price comes in the quote. */
-type Job = Opt & { agreed?: boolean; svc?: string | null };
+/** An open job with this client. `agreed`: a quote for it was accepted; until then the client's order says the price comes in the quote.
+ *  `now`: the quote the next one takes the place of (the newest one accepted or still waiting): the form starts from its lines.
+ *  `hours`: how long the visit stands in the calendar (null: nobody said). */
+type Job = Opt & { agreed?: boolean; svc?: string | null; now?: OpenQuote | null; hours?: number | null };
 /** An open quote for a new job in this chat: a new one either replaces it ("new version") or is another job. */
-export type OpenQuote = { id: string; title: string; total: number; version: number; lines: QuoteLine[]; includes: string | null; notes: string | null; service?: string | null; permit?: boolean | null; duration?: string | null; validUntil?: string | null };
-type Extra = { service: string; booking: string; replace: string; includes: string; notes: string; duration: string; valid_until: string; permit: string };
-const NONE: Extra = { service: '', booking: '', replace: '', includes: '', notes: '', duration: '', valid_until: '', permit: '' };
+export type OpenQuote = { id: string; title: string; total: number; version: number; lines: QuoteLine[]; includes: string | null; notes: string | null; service?: string | null; permit?: boolean | null; hours?: number | null; duration?: string | null; validUntil?: string | null };
+/** `hrs`: the length chosen (0104); `duration`: the words of a quote or a draft from before it, only shown beside the choice. */
+type Extra = { service: string; booking: string; replace: string; includes: string; notes: string; duration: string; hrs: string; valid_until: string; permit: string };
+const NONE: Extra = { service: '', booking: '', replace: '', includes: '', notes: '', duration: '', hrs: '', valid_until: '', permit: '' };
 /** A line as typed: the amount stays text until it is sent ("12." on the way to "12.50" keeps its point). */
 type Line = { kind: QuoteLine['kind']; label: string; amt: string };
 const FRESH: Line[] = [{ kind: 'labor', label: '', amt: '' }, { kind: 'material', label: '', amt: '' }];
@@ -36,7 +40,7 @@ const print = (s: string) => {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 };
 // What choosing a quote wrote into the form (pickReplace compares the form with it)
-type Fill = { title: string; lines: Line[]; includes: string; notes: string; service: string; permit: string; duration: string; valid_until: string };
+type Fill = { title: string; lines: Line[]; includes: string; notes: string; service: string; permit: string; duration: string; hrs: string; valid_until: string };
 // A quote in the chat (key: the key of the send that made it, for the pro's own quotes)
 type Recent = { id: string; title: string; at: string; key?: string | null };
 type QDraft = { title?: string; lines?: (Partial<Line> & { amount?: number })[]; ex?: Partial<Extra>; swap?: string; base?: Fill; sending?: Sending };
@@ -590,46 +594,63 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
   const fromPrice = (id: string) => { const sv = services.find((x) => x.id === id); if (!sv) return;
     if (!title.trim()) setTitle(sv.name ?? sv.label);
     if (sv.price != null && !lines[0]?.label && !lines[0]?.amt) setLines(lines.map((l, k) => (k === 0 ? { ...l, kind: 'labor', label: sv.name ?? sv.label, amt: String(sv.price) } : l))); };
-  // A quote for an open job begins empty but for the job's name and the number the client already read in the order (the
-  // pro's own price, raised to their smallest job or taken from their photo), not the price of the list.
-  const begin = (j: Job) => { const name = services.find((x) => x.id === j.svc)?.name ?? ''; setTitle(name); setSwap(''); setBase(null); setEx({ ...NONE, booking: j.id });
-    setLines(FRESH.map((l, k) => (k === 0 && j.price != null && name ? { ...l, label: name, amt: String(j.price) } : l))); };
+  // A quote for an open job begins with the quote it takes the place of (a pro who typed only the extra work cut the agreed
+  // price: M4). Without one: the job's name and the number the client already read in the order (the pro's own price, raised to
+  // their smallest job or taken from their photo), not the price of the list. The service, the permit answer and the day stay
+  // empty: the database keeps the job's own.
+  const fillJob = (j: Job): Fill => {
+    const name = j.name || services.find((x) => x.id === j.svc)?.name || '';
+    const from = j.now ? fillOf(j.now) : { title: name, includes: '', notes: '', lines: FRESH.map((l, k) => (k === 0 && j.price != null && name ? { ...l, label: name, amt: String(j.price) } : l)) };
+    return { ...from, service: '', permit: '', duration: '', hrs: j.hours ? String(j.hours) : '', valid_until: '' };
+  };
+  const begin = (j: Job) => { const n = fillJob(j); setTitle(n.title); setLines(n.lines); setSwap(''); setBase(n);
+    setEx({ ...NONE, booking: j.id, includes: n.includes, notes: n.notes, hrs: n.hrs }); };
   // "New version of" a quote: an empty form starts from that quote's lines, so the pro only changes what changed. It keeps
   // the service and the permit answer too (the database keeps them as well: a new version is the same job), and how long
   // the job takes and the "valid until" day, unless that day has passed (Codex Part 6 review 28).
-  const fillOf = (o: OpenQuote) => ({ title: o.title, lines: o.lines.slice(0, 20).map((l) => ({ kind: l.kind, label: l.label, amt: String(l.amount) })),
+  const fillOf = (o: OpenQuote): Fill => ({ title: o.title, lines: o.lines.slice(0, 20).map((l) => ({ kind: l.kind, label: l.label, amt: String(l.amount) })),
     includes: o.includes || '', notes: o.notes || '', service: o.service && services.some((s) => s.id === o.service) ? o.service : '',
-    permit: o.permit === true ? 'yes' : o.permit === false ? 'no' : '', duration: o.duration || '',
+    permit: o.permit === true ? 'yes' : o.permit === false ? 'no' : '', duration: o.duration || '', hrs: o.hours ? String(o.hours) : '',
     valid_until: o.validUntil && o.validUntil >= today ? o.validUntil : '' });
   // The form holds these lines exactly as choosing their quote wrote them in.
-  const linesAre = (ls: ReturnType<typeof fillOf>['lines']) => lines.length === ls.length
+  const linesAre = (ls: Line[]) => lines.length === ls.length
     && lines.every((l, i) => l.kind === ls[i].kind && l.label === ls[i].label && l.amt === ls[i].amt);
   // Switching from one quote to another: what the first one wrote into the form and the pro has not changed gives way to
   // the second one's, or the first quote's lines, terms, service and permit answer would go out as a new version of the
   // second (Codex Part 6 reviews 25 and 29). Each part on its own: lines the pro typed or changed stay, with an offer to
   // start from the chosen quote instead, while the title and the boxes the pro left as the first quote wrote them follow.
-  const pickReplace = (v: string) => {
-    const q = openQuotes.find((o) => o.id === v);
-    if (!q) { setSwap(''); setEx({ ...ex, replace: v }); return; }
-    const was = openQuotes.find((o) => o.id === ex.replace); const f = base ?? (was ? fillOf(was) : null); const n = fillOf(q);
+  // `was`: what the choice before wrote in; `to`: the choice itself; `offer`: the pro's own lines get the offer.
+  const take = (n: Fill, was: Fill | null, to: Partial<Extra>, offer: string) => {
+    const f = base ?? was;
     const takeLines = lines.every((l) => !l.label.trim() && !l.amt.trim()) || (f != null && linesAre(f.lines));
     // a box (and the title) is the pro's unless it still says what the quote before wrote in: one the pro emptied stays
     // empty (Codex Part 6 review 26); on the first choice an empty one takes the quote's
-    const mine = <K extends 'title' | 'includes' | 'notes' | 'duration' | 'valid_until'>(k: K, now: string) => (f ? (now === f[k] ? n[k] : now) : now.trim() ? now : n[k]);
-    // the service and the permit answer: an empty one means "none chosen" and takes the quote's (the database fills it
-    // from the quote being replaced as well)
-    const job = (k: 'service' | 'permit') => (ex[k] && !(f && ex[k] === f[k]) ? ex[k] : n[k]);
-    setSwap(!takeLines && !linesAre(n.lines) ? v : '');
+    const mine = <K extends 'title' | 'includes' | 'notes' | 'valid_until'>(k: K, now: string) => (f ? (now === f[k] ? n[k] : now) : now.trim() ? now : n[k]);
+    // the service, the permit answer and the length: an empty one means "none chosen" and takes the quote's (the database
+    // fills the first two from the quote being replaced as well)
+    const job = (k: 'service' | 'permit' | 'hrs') => (ex[k] && !(f && ex[k] === f[k]) ? ex[k] : n[k]);
+    setSwap(!takeLines && !linesAre(n.lines) ? offer : '');
     setTitle(mine('title', title)); if (takeLines) setLines(n.lines);
-    setEx({ ...ex, replace: v, service: job('service'), permit: job('permit'), includes: mine('includes', ex.includes), notes: mine('notes', ex.notes),
-      duration: mine('duration', ex.duration), valid_until: mine('valid_until', ex.valid_until) });
+    setEx({ ...ex, ...to, service: job('service'), permit: job('permit'), hrs: job('hrs'), includes: mine('includes', ex.includes), notes: mine('notes', ex.notes),
+      duration: n.duration, valid_until: mine('valid_until', ex.valid_until) });
     setBase(n);
+  };
+  const pickReplace = (v: string) => {
+    const q = openQuotes.find((o) => o.id === v); const was = openQuotes.find((o) => o.id === ex.replace);
+    if (q) take(fillOf(q), was ? fillOf(was) : null, { replace: v }, v); else { setSwap(''); setEx({ ...ex, replace: v }); }
+  };
+  // The same for "Change for" a job: lines the pro typed stay, with the offer to start from what was agreed.
+  const pickJob = (v: string) => {
+    const j = jobs.find((o) => o.id === v);
+    if (j) take(fillJob(j), null, { booking: v }, j.now ? v : ''); else { setSwap(''); setEx({ ...ex, booking: v }); }
   };
   // "Start from B": all of B, its empty boxes too (another job's terms would go out with B's lines: Codex Part 6 reviews
   // 27 and 28)
-  const startFrom = (q: OpenQuote) => { const n = fillOf(q); setTitle(n.title); setLines(n.lines); setSwap(''); setBase(n);
-    setEx({ ...ex, includes: n.includes, notes: n.notes, service: n.service, permit: n.permit, duration: n.duration, valid_until: n.valid_until }); };
-  const swapQ = swap && swap === ex.replace ? openQuotes.find((o) => o.id === swap) : undefined;
+  const startFrom = (n: Fill) => { setTitle(n.title); setLines(n.lines); setSwap(''); setBase(n);
+    setEx({ ...ex, includes: n.includes, notes: n.notes, service: n.service, permit: n.permit, duration: n.duration, hrs: n.hrs, valid_until: n.valid_until }); };
+  const forJob = jobs.find((j) => j.id === ex.booking);
+  const swapTo = !swap ? undefined : ex.booking ? (swap === ex.booking && forJob?.now ? fillJob(forJob) : undefined)
+    : ((q) => q && fillOf(q))(swap === ex.replace ? openQuotes.find((o) => o.id === swap) : undefined);
   const set = (i: number, patch: Partial<Line>) => setLines(lines.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   // a removed line can be put back for 8 seconds (an empty one is simply gone)
   const undo = useUndo<Line>();
@@ -662,8 +683,23 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
   // (California B&P 7048: no permit work without a license). "Yes" cannot be sent; "Not sure" gets a hint.
   const askPermit = !lic && !ex.service && !ex.booking;
   const permitWhy = askPermit && !ex.permit ? 'Answer the question: does this job need a city building permit?' : '';
+  // A quote of $0 is a forgotten price, never a free job (M1). What is still to be written is said quietly, and at the button
+  // only once something is typed: right after "Quote sent." the empty form asks for nothing (M22).
+  const sumWhy = badAmt.some(Boolean) || total > 0 ? '' : total < 0 ? 'The discount is bigger than the total.'
+    : vals.some((v) => v > 0) ? 'This quote comes to $0. Write what the job costs.' : 'Add at least one line with a price.';
+  const started = Boolean(title.trim() || ex.includes.trim() || ex.notes.trim()) || lines.some((l) => l.label.trim() || l.amt.trim());
+  const todo = started ? permitWhy || sumWhy : '';
+  // The price agreed for the job this quote changes: the new total takes the place of all of it.
+  const agreed = forJob?.agreed ? forJob.price ?? forJob.now?.total ?? null : null;
   // Same check as the database (0078): nothing offered for a review, no limits on reviews.
-  const deal = reviewDeal([title, ex.includes, ex.notes, ex.duration, ...lines.map((l) => l.label)].join('\n'));
+  const deal = reviewDeal([title, ex.includes, ex.notes, ...lines.map((l) => l.label)].join('\n'));
+  // Without a license: the bill with the sales tax has to stay under $1,000 as well (materials at the highest rates of the
+  // state, about 11%), and one bigger job may not be split into small quotes (a hint: only the pro knows that it is one job).
+  const materials = lines.reduce((n, l, i) => n + (l.kind === 'material' && vals[i] > 0 ? vals[i] : 0), 0);
+  const taxOver = !lic && total < 1000 && materials > 0 && total + materials * 0.115 >= 1000;
+  const others = lic || (choose && !ex.replace) ? 0 : openQuotes.reduce((n, o) => n + ((ex.booking || o.id !== ex.replace) && !(o.validUntil && o.validUntil < today) ? o.total : 0), 0)
+    + jobs.reduce((n, j) => n + (j.agreed && j.id !== ex.booking ? j.price ?? 0 : 0), 0);
+  const split = others > 0 && total > 0 && total < 1000 && Math.round((others + total) * 100) >= 100000;
   // At most $1,000 or 10% of the price, whichever is less, in whole cents rounded down ($99.99 for a $999.99 job).
   const cap = Math.min(100000, Math.floor(Math.round(total * 100) / 10)) / 100;
   const charges = lines.filter((l, i) => vals[i] > 0 && (l.kind === 'trip' || TRIPISH.test(l.label))).length;
@@ -677,7 +713,7 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
   }, null) : null;
   const lineAsk = lineCents == null ? null : lineCents / 100;
   const adv = said || lineAsk != null ? { amount: said && said.amount == null && lineAsk == null ? null : Math.max(said?.amount ?? 0, lineAsk ?? 0) } : null;
-  const blocked = Boolean(why) || Boolean(permitWhy) || Boolean(deal) || (askPermit && ex.permit === 'yes') || (!lic && total >= 1000) || lostJob || lostQuote;
+  const blocked = Boolean(why) || Boolean(sumWhy) || Boolean(permitWhy) || Boolean(deal) || (askPermit && ex.permit === 'yes') || (!lic && total >= 1000) || lostJob || lostQuote;
   // Opened from an order, the quote is for that job from the start, with its name and the pro's own price in it: as a new
   // job it would leave the client's order saying that the price comes in the quote.
   const start = () => { const from = jobs.find((j) => j.id === job); if (from) begin(from); setOpen(true); };
@@ -692,12 +728,12 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
       <b>🧾 {t('Quote')}</b>
       <input className="inp" name="title" required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('What job? e.g. “Replace shower cartridge”')} aria-label={t('Job')} />
       <div className="chips">
-        <select className="inp" name="service" value={ex.service} style={{ width: 'auto', maxWidth: '100%' }} aria-label={t('Service')} onChange={(e) => { setEx({ ...ex, service: e.target.value }); fromPrice(e.target.value); }}><option value="">{t('Service (optional)')}</option>{services.map((s) => <option key={s.id} value={s.id}>{s.label}{s.price != null ? ` · $${s.price}` : ''}</option>)}</select>
-        {(jobs.length > 0 || lostJob) && <select className="inp" name="booking" {...x('booking')} style={{ width: 'auto', maxWidth: '100%' }} aria-label={t('For an existing job')} aria-invalid={lostJob || undefined}><option value="">{t('New job')}</option>{jobs.map((j) => <option key={j.id} value={j.id}>{t(j.agreed ? 'Change for' : 'Price for')}: {j.label}</option>)}{lostJob && <option value={ex.booking} disabled>{t('A job no longer open for you')}</option>}</select>}
+        <select className="inp" name="service" value={ex.service} style={{ width: 'auto', maxWidth: '100%' }} aria-label={t('Service')} onChange={(e) => { setEx({ ...ex, service: e.target.value }); fromPrice(e.target.value); }}><option value="">{t('Service (optional)')}</option>{services.map((s) => <option key={s.id} value={s.id}>{s.label}{s.price != null ? ` · ${usdShort(s.price)}` : ''}</option>)}</select>
+        {(jobs.length > 0 || lostJob) && <select className="inp" name="booking" value={ex.booking} onChange={(e) => pickJob(e.target.value)} style={{ width: 'auto', maxWidth: '100%' }} aria-label={t('For an existing job')} aria-invalid={lostJob || undefined}><option value="">{t('New job')}</option>{jobs.map((j) => <option key={j.id} value={j.id}>{t(j.agreed ? 'Change for' : 'Price for')}: {j.label}</option>)}{lostJob && <option value={ex.booking} disabled>{t('A job no longer open for you')}</option>}</select>}
       </div>
       {lostJob && <div className="err" role="alert">{t('The job you chose this change for is no longer open for you: it was finished, cancelled or given to another technician. Choose again: a change for another job, or a new job.')}</div>}
       {came && <div className="note sm" role="status" style={{ margin: 0 }}>{t('You came from the order “{job}”, but this quote is not for it.', { job: came.label })} <button type="button" className="linkbtn" onClick={() => begin(came)}>{t('Start a new one for that order')}</button> <span className="mu xs">{t('What is written here will be cleared.')}</span></div>}
-      {due && <span className="xs swapq">{t('No agreed price yet: {job}.', { job: due.label })} <button type="button" className="linkbtn xs" onClick={() => setEx({ ...ex, booking: due.id })}>{t('This quote is for that job')}</button></span>}
+      {due && <span className="xs swapq">{t('No agreed price yet: {job}.', { job: due.label })} <button type="button" className="linkbtn xs" onClick={() => pickJob(due.id)}>{t('This quote is for that job')}</button></span>}
       {choose && <label className="f sm">{t(lostQuote ? 'The quote you chose to replace is no longer open: the client may have just answered it. Choose again: is this one…' : openQuotes.length === 1 ? 'You have an open quote in this chat. Is this one…' : 'You have open quotes in this chat. Is this one…')}
         <select className="inp" name="replace" required value={ex.replace} onChange={(e) => pickReplace(e.target.value)}>
           <option value="" disabled>{t('Choose')}</option>
@@ -706,7 +742,7 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
           <option value="separate">{t(openQuotes.length === 0 ? 'A quote for another job' : openQuotes.length === 1 ? 'Another job: the open quote stays open' : 'Another job: the open quotes stay open')}</option>
         </select>
         <span className="mu xs">{t('A new version replaces the old one: the client can accept only the new one.')}</span></label>}
-      {choose && swapQ && <span className="xs swapq">{t('Your lines stay as you wrote them.')} <button type="button" className="linkbtn xs" onClick={() => startFrom(swapQ)}>{t('Start from “{title}” instead', { title: swapQ.title })}</button></span>}
+      {swapTo && <span className="xs swapq">{t('Your lines stay as you wrote them.')} <button type="button" className="linkbtn xs" onClick={() => startFrom(swapTo)}>{t('Start from “{title}” instead', { title: swapTo.title })}</button></span>}
       {lines.map((l, i) => (
         <Fragment key={i}>
         {/* "Line removed ↶ Undo" stands where the line was */}
@@ -727,9 +763,19 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
         <button type="button" className="btn ghost sm" onClick={() => setLines([...lines, { kind: 'other', label: '', amt: '' }])} disabled={lines.length >= 20}>+ {t('Add line')}</button>
         <b className="num" style={{ fontSize: 26 }}>{t('Total')}: {usd(total)}</b>
       </div>
+      {sumWhy && <span className={total < 0 ? 'err xs' : 'mu xs'}>{t(sumWhy)}</span>}
+      {agreed != null && <div className="note sm" role="status" style={{ margin: 0 }}>{t('Agreed now: {sum}. The new total takes the place of the whole price, so write all of the work here, not only what was added.', { sum: usd(agreed) })}
+        {total > 0 && total < agreed && <b> {t('Your total is lower than the agreed price.')}</b>}</div>}
+      {materials > 0 && <span className="mu xs">{t('The client reads this as the price before sales tax. Tax on materials, if you charge it, has its own field on the bill.')}</span>}
+      {taxOver && <div className="note law xs">⚖ {t('With sales tax on the materials the bill can reach $1,000. Without a CSLB license the bill has to stay under $1,000 with the tax too.')}</div>}
       <textarea className="inp" name="includes" {...x('includes')} maxLength={1000} placeholder={t('What is included (e.g. parts, cleanup, 1-year warranty on labor)')} />
       <textarea className="inp" name="notes" {...x('notes')} maxLength={1000} placeholder={t('What may need a separate agreement (e.g. if the valve body is damaged)')} />
-      <label className="f sm">{t('About how long the job takes')}<input className="inp" name="duration" {...x('duration')} maxLength={60} placeholder={t('e.g. 2-3 hours, 1 day')} /></label>
+      <label className="f sm">{t('About how long the job takes')}
+        <select className="inp" name="hrs" {...x('hrs')}>
+          <option value="">{t(ex.booking ? 'Not said: the visit keeps its length' : 'Not said: the calendar keeps 2 hours')}</option>
+          {lengthChoices(Number(ex.hrs) || null).map((h) => <option key={h} value={h}>{lengthWords(h, lang)}</option>)}
+        </select>
+        <span className="mu xs">{t('The calendar keeps this time. Count the road too.')}{ex.duration && !ex.hrs && <> {t('Written before: “{words}”.', { words: ex.duration })}</>}</span></label>
       <label className="sm mu">{t('Valid until (optional)')} <input className="inp" type="date" name="valid_until" min={today} {...x('valid_until')} style={{ width: 'auto', padding: '6px 8px' }} aria-invalid={pastDay || undefined} />
         {ex.valid_until && !pastDay && <span className="xs"> {t('The client can accept it until {d}.', { d: dayWords(ex.valid_until, lang) })}</span>}</label>
       {askPermit && <fieldset className="f sm permitq" style={{ border: 0, padding: 0, margin: 0 }}>
@@ -743,10 +789,11 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
       {oneCharge && <div className="note law xs">⚖ {t('On a job of $750 or less you may charge only one service charge, including any trip charge or inspection fee (California B&P 7159.14). Put them in one line.')}</div>}
       {adv && total <= 750 && <div className="note law xs">⚖ {t('On a job of $750 or less, payment should not be due before the work is completed (California B&P 7159.10). Asking for money earlier needs a full written home improvement contract, and the down payment may be at most {cap} (B&P 7159.5).', { cap: usd(cap) })}</div>}
       {adv && total > 750 && (adv.amount == null || adv.amount > cap + 0.004) && <div className="note law xs">⚖ {t('The down payment may not exceed $1,000 or 10% of the price, whichever is less: {cap} for this quote (California B&P 7159.5). Later payments may not run ahead of the work done.', { cap: usd(cap) })}</div>}
+      {split && <div className="note law xs">⚖ {t('With your other quotes to this client this makes {sum}. If all of it is one job, it needs a CSLB license: a bigger job cannot be split into small ones.', { sum: usd(others + total) })}</div>}
       {!lic && total >= 1000 && <div className="err" role="alert">🔒 {t('Without a CSLB license you can only quote jobs under $1,000 in total (labor and materials). Lower the total or add your license in “Edit profile”.')}</div>}
       {total > 500 && <div className="canote">⚖ {CA_PRO_NOTE[lang] ?? CA_PRO_NOTE.en}</div>}
       <Disclaimer style={{ margin: 0 }} />
-      {(why || permitWhy) && <span className="err xs" role="status">{t(why || permitWhy)}</span>}
+      {(why || todo) && <span className={why ? 'err xs' : 'mu xs'} role="status">{t(why || todo)}</span>}
       <div className="chips"><button className="btn sm" disabled={blocked}>{t('Send quote')}</button><button type="button" className="btn ghost sm" onClick={() => { sent(); setOpen(false); }}>{t('Cancel')}</button></div>
     </ActionForm>
   );

@@ -198,7 +198,7 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   if (me.role === 'client') await sb.rpc('become', { new_role: 'pro' });
   // Came by a colleague's link: friends on the day the profile is checked (a link that stopped working changes nothing).
   const by = str(f, 'by', 20), yes = by ? await sb.rpc('accept_pro_link', { c: by }) : null, mate = yes && !yes.error ? '&mate=1' : '';
-  if (yes?.data === 'waits') await keepYes(by);
+  if (yes?.data === 'waits') await keepYes(by, me.id);
   if (joinErr) redirect(`/account?joined=pro&team=${encodeURIComponent(joinErr.message.replace(/^invite /, ''))}${own}${mate}`);
   redirect((joined ? '/account?joined=team' : '/account?joined=pro') + own + mate);
 }

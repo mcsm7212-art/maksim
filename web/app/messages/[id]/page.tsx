@@ -218,7 +218,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
       <h1 className="pt" style={{ marginBottom: 4 }}>{other}</h1>
       {target && <p className="sm chat-peer" style={{ marginTop: 0 }}><Link href={target.page}>{tr('Profile')}</Link>{target.book && <> · <Link href={`/book?${target.book}`}>{tr('Book')}</Link></>}</p>}
       {colleagueChat && <p className="mu xs" style={{ marginTop: 0 }}>{tr('Chat between pros.')} <Link href="/friends?tab=friends">{tr('My pro friends')}</Link>{mate && mayAsk === 'yes' && !blocked && <> · <Link href={`/friends/invite?to=${mate.slug}`}>🗓 {tr('Invite to a job')}</Link></>}</p>}
-      {visit && <p className="note sm chat-visit" style={{ margin: '4px 0 8px' }}>🗓 <Link href={`/orders/${visit.id}`}><b>{jobName(visit, lang, tr('Job'))}</b></Link> · {[...(visit.starts_at ? slotLabel(visit.starts_at, tr) : []), tr(orderPhrase(visit, iAmClient ? 'client' : iAmPro ? 'pro' : 'office').text)].join(' · ')}
+      {visit && <p className="note sm chat-visit" style={{ margin: '10px 0 8px' }}>🗓 <Link href={`/orders/${visit.id}`}><b>{jobName(visit, lang, tr('Job'))}</b></Link> · {[...(visit.starts_at ? slotLabel(visit.starts_at, tr) : []), tr(orderPhrase(visit, iAmClient ? 'client' : iAmPro ? 'pro' : 'office').text)].join(' · ')}
         {noPrice && <span className="mu xs" style={{ display: 'block' }}>{tr(noPrice)}</span>}</p>}
       {jobs.length > 0 && <div className="list chat-jobs" style={{ gap: 6 }}>{jobs.map((v) => <InviteLine key={v.id} v={v} tr={tr} />)}</div>}
       {cc.peer_id && <p className="mu xs" style={{ marginTop: 0 }}>{tr('Neighbor chat.')} <Link href="/neighbors">{tr('Neighbors')}</Link></p>}

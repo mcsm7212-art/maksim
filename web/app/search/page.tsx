@@ -282,7 +282,8 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // message (after "Urgent" in the evening the page is never empty). `soonest`: the one the message itself offers.
   const anyDay = (c: Cand): Cand => ({ ...c, shown: c.slots[0] ?? null });
   const later = emptyDay ? toLines(before.filter((r) => pass(r, dayOn)).map(anyDay), scores, { place, sort: 'soon' }).sort(inOrder('soon', day)) : [];
-  const soonest = later.find((l) => l.shown && l.open && !l.demo) ?? null;
+  // Those with a free time first, also one farther away (the message then says so); after them the ones to ask for a time.
+  const timed = later.filter((l) => l.shown && l.open && !l.demo).slice(0, 5), untimed = later.filter((l) => !timed.includes(l)).slice(0, 5 - timed.length), soonest = timed[0] ?? null;
   const noDay = filters.filter((f) => !DAY_FILTERS.includes(f)).join(',') || null;
   // What the search is for, named in the empty messages ("Plumbers: no pros are online right now").
   const what = svc ? svcName(svc, lang) : scope ? tr(TRADE_PROS[scope]) : null;
@@ -474,6 +475,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
           {emptyDay && <div className="card empty">
             <b>{dayUnknown ? tr('We could not check the pros’ open times just now. Try again in a few minutes.') : tr(dayNone[dayOn!][active.length > 1 ? 1 : 0], what ? { what } : undefined)}</b>
             {soonest ? <><p>{tr('The nearest time: {when}, {name}.', { when: inText(slotLabel(soonest.shown!, tr).join(' ')), name: soonest.co?.name ?? soonest.team[0].p.name })}</p>
+              {!soonest.comes && <p>{tr(soonest.d == null ? 'No area listed: ask if they come to you' : 'Farther away: ask if they come to you')}.</p>}
               <Link className="btn wrapbtn" href={askAt(soonest)}>{tr(soonest.co ? 'Request a visit' : 'Ask for this time')}</Link></>
               : !dayUnknown && <p>{tr('No open time this week: ask for a time')}.</p>}
             {/* Other filters on too: the same one-tap ways out as the plain empty list. */}
@@ -481,9 +483,9 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
               <span><Link href={link({ sort: cur.sort, f: null, lang: null, max: null, today: null, sf: '1' })}>{tr('Clear filters')}</Link></span></>}
             {urgentNow > 0 && <span>⚡ <Link href={link({ ...cur, f: [...filters.filter((f) => !DAY_FILTERS.includes(f)), 'urgent'].join(','), today: null, sf: '1' })}>{tr('Urgent calls')}: {nForm(urgentNow, lang, FORMS.found)} →</Link></span>}
             {scope === 'plumbing' && <span className="xs">{tr('Water spreading? Close the main water valve now; it stops the damage while you wait for a pro.')}</span>}</div>}
-          {later.length > 0 && <><h2 className="res-part">{tr(soonest ? 'The next free times' : 'You can ask these pros for a time')}</h2>
-            {rowsOf(later.slice(0, 5), 'soon')}
-            {later.length > 5 && <Link className="btn ghost wrapbtn more-lines" href={link({ ...cur, f: noDay, today: null, sort: 'soon', sf: '1' })}>{tr('Show {n} more', { n: later.length - 5 })}</Link>}</>}
+          {timed.length > 0 && <><h2 className="res-part">{tr('The next free times')}</h2>{rowsOf(timed, 'soon')}</>}
+          {untimed.length > 0 && <><h2 className="res-part">{tr('You can ask these pros for a time')}</h2>{rowsOf(untimed, 'soon')}</>}
+          {later.length > 5 && <Link className="btn ghost wrapbtn more-lines" href={link({ ...cur, f: noDay, today: null, sort: 'soon', sf: '1' })}>{tr('Show {n} more', { n: later.length - 5 })}</Link>}
           {emptyArea && <div className="card empty">
             <b>{tr(active.length > 1 ? 'With these filters, no pro lists your area in their service area yet.' : 'No pro lists your area in their service area yet.')}</b>
             {alertBox()}

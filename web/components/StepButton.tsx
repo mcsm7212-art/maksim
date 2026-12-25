@@ -3,8 +3,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import ActionForm from './ActionForm';
 import { useLang, useT } from './I18n';
-import { openJobChat } from '@/app/orders/actions';
+import { openJobChat, sendAgreedSum } from '@/app/orders/actions';
 import { ETA_MINUTES, LATE_MINUTES } from '@/lib/orders';
+import type { PriceAsk } from '@/lib/order-price';
+import { usd } from '@/lib/money';
 
 /** Seconds a step waits for "Undo" before anything is sent (the client hears nothing about an undone step). */
 const UNDO_S = 6;
@@ -27,12 +29,13 @@ async function post(body: Record<string, unknown>, keepalive = false): Promise<{
  * gets; then every step waits a few seconds with "Undo" before it is sent, announced in a live region. If the pro leaves
  * the page during the wait, the step goes out at once as the page closes (keepalive), so a tap is never lost.
  */
-/** `priceAsk`: no quote is accepted yet, so "Start work" first says so once (lib/order-price startAsk, already in the
- *  reader's language): send a quote, or start on a price agreed in person. */
+/** `priceAsk`: something about the price is open, so the step first says so once (lib/order-price stepAsk, already in the
+ *  reader's language): before "Start work" the pro sends a quote, or the sum agreed in person (it goes to the client as a
+ *  quote, so both have it in writing), or starts without one; before "Job done" the pro hears that a quote has no answer. */
 /** `seenPro`: the technician the page showed (the office's page): a step from a page that is out of date (the office gave
  *  the visit to someone else meanwhile) changes nothing. */
 export default function StepButton({ id, to, label, me, seenPro, small, priceAsk, office }: { id: string; to: Step; label: string; me: string; seenPro?: string | null;
-  priceAsk?: { text: string; go: string } | null;
+  priceAsk?: PriceAsk | null;
   /** a second choice beside the big one ("I am already there: start work") */
   small?: boolean;
   /** the office marks the step for its technician: the words are about them */ office?: boolean }) {
@@ -40,6 +43,8 @@ export default function StepButton({ id, to, label, me, seenPro, small, priceAsk
   const [phase, setPhase] = useState<'idle' | 'pick' | 'price' | 'wait' | 'send' | 'sent'>('idle');
   const [mins, setMins] = useState<number>(30); const [left, setLeft] = useState(UNDO_S); const [err, setErr] = useState('');
   const timer = useRef<ReturnType<typeof setInterval> | null>(null); const gone = useRef(false);
+  // the sum agreed in person: sent once (its own key), then the step starts
+  const [sum, setSum] = useState(priceAsk?.sum ?? ''); const [sumBusy, setSumBusy] = useState(false); const [sumSent, setSumSent] = useState(0); const sumKey = useRef({ of: '', key: '' });
   const body = useCallback(() => ({ id, to, eta: to === 'on_the_way' ? mins : null, ...(seenPro ? { seen_pro: seenPro } : {}) }), [id, to, mins, seenPro]);
 
   const send = useCallback(async (keepalive = false) => {
@@ -71,6 +76,15 @@ export default function StepButton({ id, to, label, me, seenPro, small, priceAsk
     window.addEventListener('pagehide', flush); document.addEventListener('visibilitychange', hidden);
     return () => { window.removeEventListener('pagehide', flush); document.removeEventListener('visibilitychange', hidden); };
   }, [phase, send]);
+  const sendSum = async (e: React.FormEvent) => {
+    e.preventDefault(); if (sumBusy) return; setSumBusy(true); setErr('');
+    if (sumKey.current.of !== sum) sumKey.current = { of: sum, key: crypto.randomUUID() };
+    try {
+      const r = await sendAgreedSum(id, sum, sumKey.current.key);
+      if (r.error || !r.sum) setErr(r.error ?? 'Could not send. Please try again.'); else { setSumSent(r.sum); start(); }
+    } catch { setErr('No connection: nothing was sent. Try again when you have signal.'); }
+    setSumBusy(false);
+  };
   const phaseRef = useRef(phase); const bodyRef = useRef(body);
   useEffect(() => { phaseRef.current = phase; bodyRef.current = body; });
   useEffect(() => () => {
@@ -84,13 +98,17 @@ export default function StepButton({ id, to, label, me, seenPro, small, priceAsk
     : t('Marking the job done in {n} s…', { n: Math.max(0, left) });
   return (
     <div className="stepbtn">
-      {phase === 'idle' && <button type="button" className={small ? 'btn ghost sm' : 'btn big-step'} onClick={() => (to === 'on_the_way' ? setPhase('pick') : to === 'in_progress' && priceAsk ? setPhase('price') : start())}>{label}</button>}
-      {phase === 'price' && priceAsk && <div className="card eta-pick" role="group" aria-label={t('No price is agreed yet')}>
-        <b>{t('No price is agreed yet')}</b>
+      {phase === 'idle' && <button type="button" className={small ? 'btn ghost sm' : 'btn big-step'} onClick={() => (to === 'on_the_way' ? setPhase('pick') : priceAsk && !sumSent ? setPhase('price') : start())}>{label}</button>}
+      {phase === 'price' && priceAsk && <div className="card eta-pick" role="group" aria-label={priceAsk.head}>
+        <b>{priceAsk.head}</b>
         <span className="sm">{priceAsk.text}</span>
+        {priceAsk.sum !== undefined && <form className="agreed-sum" onSubmit={sendSum}>
+          <label className="sm" htmlFor={`sum-${id}`}>{t('Agreed in person? Write the sum: it goes to the client as a quote, and one tap confirms it.')}</label>
+          <span className="chips"><span className="sum-in"><i aria-hidden>$</i><input className="inp" id={`sum-${id}`} inputMode="decimal" autoComplete="off" maxLength={12} required value={sum} onChange={(e) => setSum(e.target.value)} /></span>
+            <button className="btn" disabled={sumBusy}>{t(sumBusy ? 'Sending…' : 'Send the sum and start work')}</button></span></form>}
         <div className="chips">
-          <ActionForm action={openJobChat}><input type="hidden" name="id" value={id} /><button className="btn">{priceAsk.go}</button></ActionForm>
-          <button type="button" className="btn ghost" onClick={start}>{t('The price is agreed: start work')}</button>
+          <ActionForm action={openJobChat}><input type="hidden" name="id" value={id} /><button className={priceAsk.sum === undefined ? 'btn' : 'btn ghost sm'}>{priceAsk.go}</button></ActionForm>
+          <button type="button" className="btn ghost sm" onClick={start}>{priceAsk.on}</button>
           <button type="button" className="btn ghost sm" onClick={() => setPhase('idle')}>{t('Go back')}</button></div>
       </div>}
       {phase === 'pick' && <div className="card eta-pick" role="group" aria-label={t(office ? 'When does the technician arrive?' : 'When do you arrive?')}>
@@ -102,6 +120,7 @@ export default function StepButton({ id, to, label, me, seenPro, small, priceAsk
           <button type="button" className="btn ghost sm" onClick={() => setPhase('idle')}>{t('Go back')}</button></div>
       </div>}
       <div role="status" aria-live="polite" className={phase === 'wait' || phase === 'send' || phase === 'sent' ? 'step-live' : 'sr-only'}>
+        {sumSent > 0 && phase !== 'idle' && phase !== 'pick' && phase !== 'price' && <span>✓ {t('{sum} went to the client to confirm.', { sum: usd(sumSent) })} </span>}
         {phase === 'wait' && <><span>{waitText}</span> <button type="button" className="btn sm" onClick={undo}>{t('Undo')}</button></>}
         {phase === 'send' && t('Sending…')}
         {phase === 'sent' && `✓ ${t(to === 'on_the_way' ? (office ? 'Sent: the client got the note.' : 'Sent: the client knows you are on the way.') : to === 'in_progress' ? 'Work started.' : 'Job marked done.')}`}

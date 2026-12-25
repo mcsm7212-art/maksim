@@ -27,8 +27,10 @@ export type PriceReader = 'client' | 'pro' | 'office';
 /** What stands in place of the number; `waits`: a quote is already with the client. '' = nothing: there is a price, or the
  *  job is over (then its bill says the sum). */
 export function noPriceWords(b: PricedJob, reader: PriceReader, waits = false): string {
-  if (priceKind(b) || (!beforeWork(b.status) && b.status !== 'in_progress')) return '';
+  if (!beforeWork(b.status) && b.status !== 'in_progress') return '';
+  // said beside a price too: the pro's own price, or the agreed one a new quote would change
   if (waits) return reader === 'client' ? 'The pro sent a quote: it waits for your answer.' : 'Quote sent: waiting for the client’s answer.';
+  if (priceKind(b)) return '';
   if (reader === 'pro') return 'No price agreed yet: send a quote.';
   if (reader === 'office') return 'No price agreed yet: the technician sends the quote.';
   return beforeWork(b.status) ? 'No price agreed yet. Agree on it in a quote before work starts.' : 'No price agreed yet: ask the pro for a quote.';
@@ -41,8 +43,20 @@ export function noPriceWords(b: PricedJob, reader: PriceReader, waits = false): 
 export function startAsk(b: Omit<PricedJob, 'status'>, waits: boolean, sum: string | null): { text: string; vars?: { sum: string }; go: string } | null {
   if (priceKind(b) === 'agreed') return null;
   if (waits) return { text: 'Your quote waits for the client’s answer. Ask them to accept it, so the price is agreed before you start.', go: 'Open the chat' };
-  if (sum) return { text: 'The client saw your price, {sum}, and no quote yet. If this job costs exactly that, agree on it with the client and start. If not, send a quote first.', vars: { sum }, go: 'Send a quote first' };
-  return { text: 'The client has seen no price for this job yet. Send a quote first, so both of you know what it costs.', go: 'Send a quote first' };
+  if (sum) return { text: 'The client saw your price, {sum}, but has not accepted a quote yet.', vars: { sum }, go: 'Send a quote first' };
+  return { text: 'The client has seen no price for this job yet.', go: 'Send a quote first' };
+}
+/** The question before a step of the visit, in the reader's language (components/StepButton). `sum`: a price agreed in person
+ *  can go to the client at once (filled in with the pro's own price of the whole job); absent while a quote is with the client. */
+export type PriceAsk = { head: string; text: string; go: string; on: string; sum?: string };
+/** What the pro is asked once before a step: "Start work" with no accepted quote, "Job done" with a quote the client has not
+ *  answered (it closes then). `own`: the pro's own price as the page shows it, with its unit. null: nothing to ask. */
+export function stepAsk(to: string, b: Omit<PricedJob, 'status'>, waits: boolean, own: string | null, tr: (s: string, v?: Record<string, string | number>) => string): PriceAsk | null {
+  if (to === 'done') return !waits ? null : { head: tr('Your quote has no answer yet'), go: tr('Open the chat'), on: tr('Mark the job done anyway'),
+    text: tr('When you mark the job done, the quote closes without a yes. If you worked at that price, ask the client to accept it first.') };
+  const a = to === 'in_progress' ? startAsk(b, waits, own) : null; if (!a) return null;
+  return { head: tr('No price is agreed yet'), text: tr(a.text, a.vars), go: tr(a.go), on: tr(waits ? 'Start work anyway' : 'Start without a price'),
+    ...(waits ? {} : { sum: own && !ownUnit(b) ? String(namedPrice(b) ?? '') : '' }) };
 }
 /** Small words beside a pro's own price, as on the cards of the search list. */
 export const ownPriceWords = (reader: PriceReader, company: boolean) => (reader === 'pro' ? 'your price' : company ? 'technician’s own price' : 'pro’s own price');
