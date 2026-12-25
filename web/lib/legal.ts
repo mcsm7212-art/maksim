@@ -4,7 +4,7 @@ import type { Lang } from './i18n-core';
 
 import { CONTACT_EMAIL, LEGAL_VERSION } from './legal-short';
 /** The Privacy Policy's own date: it changes without a new version of the Terms people accepted at sign-in. */
-const PRIVACY_UPDATED = '2026-12-25';
+const PRIVACY_UPDATED = '2026-12-24';
 
 export type LegalDoc = { title: string; updated: string; intro: string; sections: { h: string; p: string[] }[] };
 export { CA_PRO_NOTE, CONTACT_EMAIL, DISCLAIMER, LEGAL_VERSION } from './legal-short';
