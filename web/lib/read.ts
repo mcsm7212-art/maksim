@@ -4,9 +4,12 @@ type Answer<T> = { data: T; error: { code?: string; message?: string } | null };
 
 /** What the database answered. When it did not answer, the page says so ("This page did not load", app/error.tsx) instead of
  *  "nothing here yet" or "not found": somebody's orders, chats or profile never look gone because of one bad minute, and a
- *  search engine reads an error, not a page that does not exist. A broken id in the address (22P02) simply finds nothing. */
+ *  search engine reads an error, not a page that does not exist. A broken id in the address (22P02) simply finds nothing, and
+ *  so does a question the asker has no right to (42501: a guest, a sign-in that has just ended): the log says it, so that a
+ *  forgotten grant is seen, and the page stays. */
 export function read<T>({ data, error }: Answer<T>): T {
-  if (error && error.code !== '22P02') throw new Error(`database: ${error.code ?? ''} ${error.message ?? ''}`.trim());
+  if (error?.code === '42501') console.error(`database refused: ${error.message ?? ''}`);
+  else if (error && error.code !== '22P02') throw new Error(`database: ${error.code ?? ''} ${error.message ?? ''}`.trim());
   return data;
 }
 

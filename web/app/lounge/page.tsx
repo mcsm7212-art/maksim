@@ -1,13 +1,11 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import ActionForm from '@/components/ActionForm';
 import Fold from '@/components/Fold';
 import LoungeCard, { LOUNGE_KINDS } from '@/components/LoungeCard';
 import MoreLink from '@/components/MoreLink';
 import OpenText from '@/components/OpenText';
 import PhotoPicker from '@/components/PhotoPicker';
 import RulesLine from '@/components/RulesLine';
-import { loungePost } from '@/app/community/actions';
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
 import { TRADES, TRADE_KEYS } from '@/lib/catalog';
@@ -18,6 +16,7 @@ import { cut, howMany, moreHref } from '@/lib/more';
 import { closedToMe } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { pacificDayPlus, pacificToday } from '@/lib/time';
+import NewPost from './NewPost';
 
 export const generateMetadata = titled('Pro Lounge');
 export const dynamic = 'force-dynamic';
@@ -45,7 +44,7 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
       {!ok && <div className="card empty">{me?.pro ? <>{tr('The Lounge opens once your profile is verified.')} <Link href="/account#first-steps">{tr('First steps')}</Link></> : <>{tr('The Lounge is for verified pros.')} <Link href="/join">{tr('Join as a pro')}</Link></>}</div>}
       {ok && <>
         {pro && <Fold label={tr('New post')} id="new" open={sp.new === '1' || (!list.length && !kind)}>
-          <ActionForm action={loungePost} className="card formcard lounge-form" okText at={`/lounge?${kind ? `kind=${kind}&` : ''}new=1`}>
+          <NewPost topic={kind} topics={Object.fromEntries(KINDS.map((k) => [k, tr(LOUNGE_KINDS[k])]))} at={`/lounge?${kind ? `kind=${kind}&` : ''}new=1`}>
             <div className="chips" role="group" aria-label={tr('What is it?')}>{KINDS.map((k, i) => (
               <label key={k} className="chip" style={{ cursor: 'pointer' }}><input type="radio" name="kind" value={k} defaultChecked={kind ? k === kind : i === 0} style={{ marginRight: 6 }} />{tr(LOUNGE_KINDS[k])}</label>))}</div>
             {/* what California law says about these two, right at the choice (shown with it: .only-help, .only-handoff) */}
@@ -62,8 +61,9 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
                 {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}</select>
             </div>
             <PhotoPicker name="l_photo" prefix="lounge" max={4} label={tr('Add photos')} closed />
+            <p className="mu xs" style={{ margin: 0 }}>👁 {tr('All checked pros can read this post. Clients cannot.')}</p>
             <button className="btn" style={{ alignSelf: 'flex-start' }}>{tr('Post')}</button>
-          </ActionForm>
+          </NewPost>
         </Fold>}
         <nav className="chips" style={{ margin: '14px 0' }} aria-label={tr('Which posts')}>
           <Link className="chip" aria-current={!kind ? 'true' : undefined} href="/lounge">{tr('All')}</Link>
@@ -71,7 +71,7 @@ export default async function Lounge({ searchParams }: { searchParams: Promise<{
         </nav>
         <div className="list" id="records">
           {list.map((p) => <LoungeCard key={p.id} p={p} me={me} tr={tr} lang={lang} closed={closed.has(p.proId)} />)}
-          {isLive() && !list.length && <div className="card empty">{tr('Nothing here yet. Start the conversation.')} {pro && kind && <Link href={`/lounge?kind=${kind}&new=1`}>{tr('New post')}</Link>}{!pro && kind && <Link href="/lounge">{tr('All')}</Link>}</div>}
+          {isLive() && !list.length && <div className="card empty">{pro ? tr('Nothing here yet. Start the conversation.') : tr('Nothing here yet. Only checked pros write here; you answer their ideas.')} {pro && kind && <Link href={`/lounge?kind=${kind}&new=1`}>{tr('New post')}</Link>}{!pro && kind && <Link href="/lounge">{tr('All')}</Link>}</div>}
         </div>
         <MoreLink href={moreHref('/lounge', { kind }, n)} more={more} n={list.length} />
         <RulesLine tr={tr} />

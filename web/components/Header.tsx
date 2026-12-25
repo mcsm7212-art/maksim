@@ -59,6 +59,8 @@ export default async function Header() {
               { href: '/my-pros', text: '♥ ' + t('My pros') },
               { href: '/my-home', text: '🏠 ' + t('My home') },
               { href: '/orders', text: t('Orders') },
+              // the bills to pay as a client: for a pro or an office while they hire
+              ...(!work || hiring ? [{ href: '/account/bills', text: t('My bills') }] : []),
               { href: '/messages', text: t('Messages') },
               ...(me.pro ? [{ href: '/friends', text: '🤝 ' + t('My pro friends') }] : []),
               ...(me.pro ? [{ href: '/lounge', text: t('Pro Lounge') }, { href: '/account/projects', text: '📸 ' + t('Client projects') }, { href: '/account/work', text: t('Work & chat settings') }] : [{ href: `/client/${me.id}`, text: '📸 ' + t('My projects') }]),

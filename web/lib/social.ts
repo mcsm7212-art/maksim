@@ -71,12 +71,13 @@ export async function feed(kind: 'following' | 'discover', limit = 11, tag?: str
   return mapPosts(read<any[] | null>(await q) ?? [], me?.id ?? null);
 }
 
-export async function postById(id: string): Promise<PostView | null> {
+/** One post with its comments (asked once per page: its title needs it too). */
+export const postById = cache(async (id: string): Promise<PostView | null> => {
   if (!isLive() || !/^[0-9a-f-]{36}$/.test(id)) return null;
   const me = await getMe();
   const data = read<any>(await (await supabaseServer()).from('posts').select(POST_ONE).eq('id', id).maybeSingle());
   return data ? mapPosts([data], me?.id ?? null)[0] ?? null : null;
-}
+});
 
 /** How many people asked for the same after seeing these posts, which are mine: one question for the whole list. */
 export async function askedAfter(ids: string[]): Promise<Map<string, number>> {
@@ -114,7 +115,7 @@ export type Friend = { id: string; slug: string; name: string; trade: string; cu
   /** NovaFides checked the profile: only such a pro can be added to friends and invited to a job */ checked: boolean } & LicenseInfo;
 /** Who is who for me, and since when (database: my_friends, 0098). Read once per page. */
 const friendRows = cache(async (): Promise<{ id: string; kind: FriendKind; since: string }[]> => {
-  if (!isLive()) return [];
+  if (!isLive() || !(await getMe())) return []; // a guest has no friends, and the database lets nobody else ask
   const data = read(await (await supabaseServer()).rpc('my_friends'));
   return ((data ?? []) as any[]).map((r) => ({ id: r.pro_id, kind: r.kind, since: r.since }));
 });

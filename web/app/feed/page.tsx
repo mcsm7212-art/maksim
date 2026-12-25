@@ -33,7 +33,7 @@ export default async function Feed({ searchParams }: { searchParams: Promise<{ t
       <h1 className="pt">{tr('Work & tips')}</h1>
       <p className="mu soc-why">{tr(me?.pro ? 'Show what you finished and what you learned: clients find you by it.' : 'Finished jobs and advice from checked pros. See a job like yours? Write to the same pro.')}</p>
       {!isLive() && <p className="note">{tr('Demo mode: the feed turns on when the database is connected.')}</p>}
-      {me?.pro && <Fold label={tr('Share your work')} id="new" open={sp.new === '1'}><PostForm /></Fold>}
+      {me?.pro && <Fold label={tr('Share your work')} id="new" open={sp.new === '1'}><PostForm waits={me.pro.status !== 'verified'} /></Fold>}
       {me && !me.pro && <p className="soc-in"><Link className="btn" href="/projects/new">📸 {tr('Share a project')}</Link> <span className="mu xs">{tr('Show finished work in your home and tag the pro.')}</span></p>}
       <nav className="chips" style={{ margin: '14px 0' }} aria-label={tr('Which posts')}>
         <Link className="chip" aria-current={!following && !tag ? 'true' : undefined} href="/feed">{tr('All')}</Link>
@@ -43,7 +43,8 @@ export default async function Feed({ searchParams }: { searchParams: Promise<{ t
       <div className="list" id="records">
         {list.map((it) => it.post ? <PostCard key={it.post.id} p={it.post} tr={tr} lang={lang} mine={it.post.pro.id === me?.id} meId={me?.id ?? null} admin={me?.role === 'admin'} /> : it.project ? <ProjectCard key={it.project.id} p={it.project} tr={tr} lang={lang} meId={me?.id ?? null} admin={me?.role === 'admin'} /> : null)}
         {isLive() && !list.length && <div className="card empty">{following
-          ? <>{tr('Save pros with ♥ on their page and their new work will show up here.')} <Link href="/search">{tr('Find a pro')}</Link></>
+          ? savedIds!.length ? <>{tr('Your saved pros have not posted yet. Their new work will show up here.')} <Link href="/my-pros">{tr('My pros')}</Link> · <Link href="/feed">{tr('All')}</Link></>
+            : <>{tr('Save pros with ♥ on their page and their new work will show up here.')} <Link href="/search">{tr('Find a pro')}</Link></>
           : tag ? <>{tr('No posts of this kind yet.')} <Link href="/feed">{tr('All')}</Link></>
           : <>{tr('No posts yet. Pros will share their work here.')} {me?.pro ? <Link href="/feed?new=1">{tr('Share your work')}</Link> : <Link href="/search">{tr('Find a pro')}</Link>}</>}</div>}
       </div>

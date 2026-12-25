@@ -84,7 +84,8 @@ export async function markBest(_p: S, f: FormData): Promise<S> {
   return { ok: 'ok' };
 }
 
-export async function loungePost(_p: S, f: FormData): Promise<S> {
+/** `id`, `kind`: which post it is and in what topic it stands (NewPost says it). */
+export async function loungePost(_p: S, f: FormData): Promise<S & { id?: string; kind?: string } | undefined> {
   const me = await writer(); if (!me) return gone();
   if (!me.pro || me.pro.status !== 'verified') return { error: 'The Lounge is for verified pros.' };
   const body = str(f, 'body', 1500);
@@ -98,11 +99,11 @@ export async function loungePost(_p: S, f: FormData): Promise<S> {
   const sb = await supabaseServer();
   const place = await placePhotos(sb, me.id, picked, 'lounge', true);
   if (!place) return { error: 'The photo did not upload. Check the connection and try again.' };
-  const { error } = await sb.from('lounge_posts').insert({ pro_id: me.id, kind, body, photos: place.photos, trade, city: str(f, 'city', 60) || null, need_on: day || null });
+  const { data, error } = await sb.from('lounge_posts').insert({ pro_id: me.id, kind, body, photos: place.photos, trade, city: str(f, 'city', 60) || null, need_on: day || null }).select('id').single();
   await (error ? place.undo() : place.saved());
   if (error) return { error: refused(error.message) };
   revalidatePath('/lounge', 'layout');
-  return { ok: 'Posted.' };
+  return { ok: 'Posted.', id: data!.id, kind };
 }
 
 /** "Already found" under one's own request for a hand or a job to pass, and back. */
@@ -137,17 +138,21 @@ export async function loungeDelete(_p: S, f: FormData): Promise<S> {
   return { ok: 'ok' };
 }
 
-export async function ideaVote(f: FormData) {
-  const me = await who('/lounge'); if (!me?.pro) return;
+export async function ideaVote(_p: S, f: FormData): Promise<S> {
+  const me = await who('/lounge'); if (!me) return { error: DEMO };
   const sb = await supabaseServer(); const post = str(f, 'id');
-  if (f.get('off')) await sb.from('lounge_votes').delete().eq('post_id', post).eq('pro_id', me.id);
-  else await sb.from('lounge_votes').insert({ post_id: post, pro_id: me.id });
+  const { error } = f.get('off') ? await sb.from('lounge_votes').delete().eq('post_id', post).eq('pro_id', me.id)
+    : await sb.from('lounge_votes').insert({ post_id: post, pro_id: me.id });
+  if (error && error.code !== '23505') return { error: NOT_SAVED };
   revalidatePath('/lounge', 'layout');
+  return { ok: 'ok' };
 }
 
-export async function ideaStatus(f: FormData) {
-  const me = await who('/lounge'); if (!me || me.role !== 'admin') return;
+export async function ideaStatus(_p: S, f: FormData): Promise<S> {
+  const me = await who('/lounge'); if (!me || me.role !== 'admin') return { error: NOT_SAVED };
   const s = str(f, 'status');
-  await (await supabaseServer()).rpc('set_idea_status', { p: str(f, 'id'), s: ['planned', 'done', 'later'].includes(s) ? s : null });
+  const { error } = await (await supabaseServer()).rpc('set_idea_status', { p: str(f, 'id'), s: ['planned', 'done', 'later'].includes(s) ? s : null });
+  if (error) return { error: NOT_SAVED };
   revalidatePath('/lounge', 'layout'); revalidatePath('/admin');
+  return { ok: 'ok' };
 }

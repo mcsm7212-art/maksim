@@ -16,6 +16,7 @@ import { listQuestions, waitingCount } from '@/lib/community';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm, nWord } from '@/lib/i18n-base';
 import { cut, howMany, moreHref } from '@/lib/more';
+import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
@@ -84,7 +85,7 @@ export default async function Questions({ searchParams }: { searchParams: Promis
             <span className="qcount" aria-label={nForm(q.answers, lang, FORMS.answers)}><b className="num">{q.answers}</b><small>{nWord(q.answers, lang, FORMS.answers)}</small></span>
             <span style={{ minWidth: 0 }}>
               <b>{q.title}</b>{q.bestId && <span className="badge ok" style={{ marginLeft: 8 }}>✓ {tr('Solved')}</span>}
-              <br /><span className="mu xs">{q.name} · {q.trade ? tr(TRADES[q.trade as Trade].name) + ' · ' : ''}{q.city ? q.city + ' · ' : ''}<Ago at={q.createdAt} lang={lang} /></span>
+              <br /><span className="mu xs">{shownName(q.name, tr)} · {q.trade ? tr(TRADES[q.trade as Trade].name) + ' · ' : ''}{q.city ? q.city + ' · ' : ''}<Ago at={q.createdAt} lang={lang} /></span>
             </span>
           </Link>
         ))}

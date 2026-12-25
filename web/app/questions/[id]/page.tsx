@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
@@ -19,17 +20,26 @@ import { getQuestion } from '@/lib/community';
 import { worstDanger } from '@/lib/danger';
 import { getLang, getT } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-base';
+import { shownName } from '@/lib/shown-name';
 import { closedToMe } from '@/lib/social';
 import { supabaseServer } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
+type Props = { params: Promise<{ id: string }> };
 
-export default async function Question({ params }: { params: Promise<{ id: string }> }) {
+/** The tab and a shared link say what was asked. */
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const data = await getQuestion((await params).id); if (!data) notFound();
+  const title = data.q.title, description = (data.q.body || data.answers[0]?.body || title).replace(/\s+/g, ' ').slice(0, 300);
+  return { title, description, openGraph: { type: 'article', title, description, images: ['/og.png'] } };
+}
+
+export default async function Question({ params }: Props) {
   const { id } = await params;
   const [data, me, tr, lang] = await Promise.all([getQuestion(id), getMe(), getT(), getLang()]);
+  if (me) await (await supabaseServer()).rpc('mark_notes_read', { p_link: `/questions/${id}` }); // the notes that lead here are read, also when it is gone
   if (!data) notFound();
   const { q, answers } = data;
-  if (me) await (await supabaseServer()).rpc('mark_notes_read', { p_link: `/questions/${q.id}` }); // the notes that lead here are read
   const mineQ = me?.id === q.userId; const admin = me?.role === 'admin';
   const risk = worstDanger(q.title, q.body); // a gas smell, fire or a burst pipe: what to do first stands above everything
   const canAnswer = me?.pro?.status === 'verified' && !answers.some((a) => a.proId === me.id) && !mineQ;
@@ -39,7 +49,7 @@ export default async function Question({ params }: { params: Promise<{ id: strin
       <div className="eyebrow"><Link className="tap" href="/questions">← {tr('Questions')}</Link></div>
       {risk === 'gas' ? <GasAlert t={tr} compact /> : risk ? <DangerNote t={tr} kind={risk} compact /> : null}
       <h1 className="pt rec-h">{q.title}</h1>
-      <div className="mu xs">{q.name} · {q.trade ? tr(TRADES[q.trade as Trade].name) + ' · ' : ''}{q.city ? q.city + ' · ' : ''}<Ago at={q.createdAt} lang={lang} />{!mineQ && <> · <ReportLink what="question" id={q.id} tr={tr} admin={admin} /></>}</div>
+      <div className="mu xs">{shownName(q.name, tr)} · {q.trade ? tr(TRADES[q.trade as Trade].name) + ' · ' : ''}{q.city ? q.city + ' · ' : ''}<Ago at={q.createdAt} lang={lang} />{!mineQ && <> · <ReportLink what="question" id={q.id} tr={tr} admin={admin} /></>}</div>
       {q.body && <p style={{ whiteSpace: 'pre-wrap' }}>{q.body}</p>}
       {q.photos.length > 0 && <div className="q-photos"><PhotoGrid photos={q.photos} tr={tr} /></div>}
       {mineQ && <ConfirmStep act={deleteQuestion} fields={{ id: q.id }} label={tr('Delete question')} ask={tr('Delete this question?')} note={tr('The answers go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
@@ -52,7 +62,7 @@ export default async function Question({ params }: { params: Promise<{ id: strin
             <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
               {/* Who answers: what they do and where, the license they work under and the reviews. No green "verified" mark: every
                   answer here comes from a checked pro, and beside a pro without a license it read as a license. */}
-              <span className="ans-who"><span>{a.pro ? <Link className="tap" href={`/${a.pro.slug}`}><b>{a.name}</b></Link> : <b>{a.name}</b>}
+              <span className="ans-who"><span>{a.pro ? <Link className="tap" href={`/${a.pro.slug}`}><b>{a.name}</b></Link> : <b>{shownName(a.name, tr)}</b>}
                 {a.id === q.bestId && <span className="badge ok" style={{ marginLeft: 6 }}>★ {tr('Best answer')}</span>}</span>
                 {((when) => (a.pro ? <ProFacts p={a.pro} tr={tr} lang={lang} after={when} /> : <span className="mu xs">{when}</span>))(<><Ago at={a.createdAt} lang={lang} />{me?.id !== a.proId && <> · <ReportLink what="answer" id={a.id} tr={tr} admin={admin} /></>}</>)}</span>
               <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{a.body}</p>

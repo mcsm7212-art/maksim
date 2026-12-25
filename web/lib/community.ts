@@ -1,4 +1,5 @@
 import 'server-only';
+import { cache } from 'react';
 import { getMe } from './auth';
 import { briefPros, type BriefPro } from './data';
 import { MOST } from './more';
@@ -35,22 +36,24 @@ export async function listQuestions(opts: { trade?: string | null; mine?: boolea
 /** How many questions of my trade wait for an answer (a checked pro only). */
 export async function waitingCount(): Promise<number> {
   if (!isLive()) return 0;
-  return (await (await supabaseServer()).rpc('my_waiting', {}, { count: 'exact', head: true })).count ?? 0;
+  const r = await (await supabaseServer()).rpc('my_waiting', {}, { count: 'exact', head: true }); read(r);
+  return r.count ?? 0;
 }
 
-export async function getQuestion(id: string): Promise<{ q: QuestionRow; answers: AnswerView[] } | null> {
+/** A question with its answers (asked once per page: its title needs it too). */
+export const getQuestion = cache(async (id: string): Promise<{ q: QuestionRow; answers: AnswerView[] } | null> => {
   if (!isLive() || !/^[0-9a-f-]{36}$/.test(id)) return null;
   const sb = await supabaseServer(); const me = await getMe();
   const data = read<any>(await sb.from('questions').select('*').eq('id', id).maybeSingle());
   if (!data) return null;
-  const { data: ans } = await sb.from('answers').select('*, helpful_count, answer_votes(user_id)').eq('question_id', id);
+  const ans = read<any[] | null>(await sb.from('answers').select('*, helpful_count, answer_votes(user_id)').eq('question_id', id));
   const pros = await briefPros((ans ?? []).map((a: any) => a.pro_id));
   const q = mapQ({ ...data, answers: ans ?? [] });
   const answers: AnswerView[] = (ans ?? []).map((a: any) => ({ id: a.id, proId: a.pro_id, name: a.author_name, body: a.body, createdAt: a.created_at,
     votes: Number(a.helpful_count ?? 0), voted: Boolean(me && (a.answer_votes ?? []).some((v: any) => v.user_id === me.id)), pro: pros.get(a.pro_id) ?? null }))
     .sort((x: AnswerView, y: AnswerView) => Number(y.id === q.bestId) - Number(x.id === q.bestId) || y.votes - x.votes || x.createdAt.localeCompare(y.createdAt));
   return { q, answers };
-}
+});
 
 /** Somebody is still needed: nobody was found yet, and the day (if one was named) is not over. */
 export const loungeOpen = (p: Pick<LoungePost, 'needOn' | 'foundAt'>) => !p.foundAt && (!p.needOn || p.needOn >= pacificToday());
@@ -61,7 +64,7 @@ const loungeRow = (meId?: string | null) => (r: any): LoungePost => ({ id: r.id,
 /** One post of the Lounge with its replies: its own page. */
 export async function loungeOne(id: string, meId?: string | null): Promise<LoungePost | null> {
   if (!isLive() || !/^[0-9a-f-]{36}$/.test(id)) return null;
-  const { data } = await (await supabaseServer()).from('lounge_posts').select(LOUNGE_ONE).eq('id', id).maybeSingle();
+  const data = read<any>(await (await supabaseServer()).from('lounge_posts').select(LOUNGE_ONE).eq('id', id).maybeSingle());
   return data ? loungeRow(meId)(data) : null;
 }
 export async function loungeFeed(kind?: string | null, meId?: string | null, limit = 11): Promise<LoungePost[]> {
@@ -74,11 +77,11 @@ export async function loungeFeed(kind?: string | null, meId?: string | null, lim
     const today = pacificToday();
     const [open, old] = await Promise.all([base().eq('kind', kind).is('found_at', null).or(`need_on.is.null,need_on.gte.${today}`),
       base().eq('kind', kind).or(`found_at.not.is.null,need_on.lt.${today}`)]);
-    return [...(open.data ?? []), ...(old.data ?? [])].slice(0, limit).map(loungeRow(meId));
+    return [open, old].flatMap((r) => read<any[] | null>(r) ?? []).slice(0, limit).map(loungeRow(meId));
   }
   // ideas: the most wanted first, among the newest two hundred (the votes are counted when a post is read); one more tells
   // the page that there are older ones
-  if (kind === 'idea') return ((await sb.from('lounge_posts').select(LOUNGE).eq('kind', kind).order('created_at', { ascending: false }).limit(MOST + 1)).data ?? []).map(loungeRow(meId))
+  if (kind === 'idea') return (read<any[] | null>(await sb.from('lounge_posts').select(LOUNGE).eq('kind', kind).order('created_at', { ascending: false }).limit(MOST + 1)) ?? []).map(loungeRow(meId))
     .sort((a, b) => b.votes - a.votes || b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
-  return ((await (kind === 'talk' ? base().eq('kind', kind) : base())).data ?? []).map(loungeRow(meId));
+  return (read<any[] | null>(await (kind === 'talk' ? base().eq('kind', kind) : base())) ?? []).map(loungeRow(meId));
 }

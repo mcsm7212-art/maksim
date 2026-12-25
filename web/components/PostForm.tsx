@@ -10,7 +10,7 @@ import { sendKeeping } from '@/lib/keep-form';
 import { careful } from '@/lib/careful';
 
 /** Finished work or advice for everyone, or (from the friends page) for friends only. Stands inside a fold with its name on it. */
-export default function PostForm({ friends }: { friends?: boolean }) {
+export default function PostForm({ friends, waits }: { friends?: boolean; /** the pro's profile is not checked yet: nobody else sees the post until then */ waits?: boolean }) {
   const t = useT();
   const [state, action, pending] = useActionState(careful(createPost), undefined, friends ? '/friends?new=1' : '/feed?new=1'); // (sent before the script has loaded, it answers there)
   // An empty form (no text, no photos) only after each new successful post: the key changes once per success, so a
@@ -31,6 +31,7 @@ export default function PostForm({ friends }: { friends?: boolean }) {
       <textarea className="inp" name="body" maxLength={1000} readOnly={pending} placeholder={t('What did you do today? E.g. “Replaced a 50-gal water heater in San Carlos, new expansion tank and shut-off.”')} style={{ minHeight: 70 }} aria-label={t('What did you do today?')} />
       <OpenText say="No client names, faces, house numbers or addresses. Up to 3 posts a day." />
       <PhotoPicker name="work_url" prefix="post" max={6} label={t('Add photos')} disabled={pending} closed={friends} />
+      {(waits || !friends) && <p className="mu xs" style={{ margin: 0 }}>👁 {t(waits ? 'Others will see your posts once your profile is checked.' : 'Everyone can see this post: here and on your page.')}</p>}
       <FormError error={state?.error} className="err" />
       {state?.ok && <span className="okmsg">{t(state.ok)}</span>}
       <button className="btn" disabled={pending} style={{ alignSelf: 'flex-start' }}>{t('Post')}</button>

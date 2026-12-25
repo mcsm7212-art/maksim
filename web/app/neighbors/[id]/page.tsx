@@ -29,7 +29,8 @@ export default async function Ask({ params }: { params: Promise<{ id: string }> 
   const { id } = await params; if (!isLive()) notFound();
   const [tr, lang, me] = await Promise.all([getT(), getLang(), getMe()]);
   if (!me) redirect(`/login?next=${encodeURIComponent(`/neighbors/${id}`)}`);
-  const k = await askOne(id); const admin = me.role === 'admin'; const page = `/neighbors/${id}`;
+  const admin = me.role === 'admin', page = `/neighbors/${id}`;
+  const [k] = await Promise.all([askOne(id), (await supabaseServer()).rpc('mark_notes_read', { p_link: page })]); // the notes that lead here are read, also when it is gone
   const top = <div className="eyebrow"><Link className="tap" href="/neighbors">← {tr('Neighbors')}</Link></div>;
   // Not told apart: removed, asked in another city, or the asker is not my neighbor any more.
   if (!k) return (
@@ -38,8 +39,7 @@ export default async function Ask({ params }: { params: Promise<{ id: string }> 
       <p className="mu">{tr('It was removed, or only the neighbors of the person who asked can read it.')}</p>
       <p><Link className="btn" href="/neighbors">{tr('Neighbors')}</Link></p>
     </div></section>);
-  const [list, hood] = await Promise.all([recsOn(k.id), myNeighborhood(me.id, Boolean(me.pro || me.companies.length)),
-    (await supabaseServer()).rpc('mark_notes_read', { p_link: page })]); // the notes that lead here are read
+  const [list, hood] = await Promise.all([recsOn(k.id), myNeighborhood(me.id, Boolean(me.pro || me.companies.length))]);
   const all = list.flatMap((x) => x.recs), mine = all.filter((r) => r.mine).length;
   const may = hood.on && !k.mine && !k.found, left = 3 - mine;
   const known = may && left > 0 ? (await knownPros(me.id)).filter((p) => !list.some((x) => x.pro.id === p.id && x.recs.some((r) => r.mine))).sort((a, b) => Number(b.trade === k.trade) - Number(a.trade === k.trade)) : [];

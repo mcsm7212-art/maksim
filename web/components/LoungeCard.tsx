@@ -29,11 +29,11 @@ export default function LoungeCard({ p, me, tr, lang, closed, full, children }: 
       <PhotoGrid photos={p.photos} tr={tr} {...(full ? {} : { href: page })} />
       <div className="chips">
         {!full && <Link className="btn ghost sm" href={`${page}#replies`} aria-label={p.replyCount ? nForm(p.replyCount, lang, FORMS.replies) : tr('Reply…')}>💬 {p.replyCount || tr('Reply…').replace('…', '')/* the verb: «Reply» alone is the noun */}</Link>}
-        {p.kind === 'idea' && (me?.pro
-          ? <form action={ideaVote}><input type="hidden" name="id" value={p.id} />{p.voted && <input type="hidden" name="off" value="1" />}<button className="btn ghost sm vote" aria-pressed={p.voted}>▲ {tr('I want this too')} · <b>{p.votes}</b></button></form>
+        {p.kind === 'idea' && (me?.pro?.status === 'verified'
+          ? <ActionForm action={ideaVote} className="vote-form"><input type="hidden" name="id" value={p.id} />{p.voted && <input type="hidden" name="off" value="1" />}<button className="btn ghost sm vote" aria-pressed={p.voted}>▲ {tr('I want this too')} · <b>{p.votes}</b></button></ActionForm>
           : <span className="chip">▲ <b>{p.votes}</b></span>)}
         {full && p.kind === 'idea' && admin && (['planned', 'done', 'later'] as const).map((s) => (
-          <form key={s} action={ideaStatus}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="status" value={p.ideaStatus === s ? '' : s} /><button className="btn ghost sm" aria-pressed={p.ideaStatus === s}>{tr(STATUS[s])}</button></form>))}
+          <ActionForm key={s} action={ideaStatus} className="vote-form"><input type="hidden" name="id" value={p.id} /><input type="hidden" name="status" value={p.ideaStatus === s ? '' : s} /><button className="btn ghost sm" aria-pressed={p.ideaStatus === s}>{tr(STATUS[s])}</button></ActionForm>))}
         {p.slug && !mine && (closed ? <NoMessages tr={tr} /> : <form action={startChat} data-nav><input type="hidden" name="pro" value={p.slug} /><button className="btn ghost sm" aria-label={`${tr('Message')}: ${p.name}`}>{full ? tr('Message {name}', { name: p.name.split(' ')[0] }) : tr('Message')}</button></form>)}
         {mine && (p.kind === 'help' || p.kind === 'handoff') && <ActionForm action={loungeFound}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="found" value={p.foundAt ? '0' : '1'} />
           <button className="btn ghost sm">{p.foundAt ? tr('Still looking') : `✓ ${tr(p.kind === 'handoff' ? 'Already passed' : 'Already found')}`}</button></ActionForm>}

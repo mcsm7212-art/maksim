@@ -326,6 +326,14 @@ const ASK = [
 const NOBODY = ['lawn mowing', 'house cleaning weekly', 'window cleaning', 'tree trimming', 'rats in attic', 'junk removal', 'pest control', 'ac repair', 'furnace not working', 'dog walker',
   'стрижка газона', 'мытье окон', 'чистка бассейна', 'солнечные панели', 'вывоз мусора', 'спилить дерево', 'ремонт кондиционера', 'няня для ребенка',
   'cortar el pasto', 'limpieza de casa', 'limpiar ventanas', 'control de plagas', 'flete para mudanza', 'podar arbol', 'reparar aire acondicionado', 'paseador de perros'];
+// English words of the trades as Russian speakers here say them, and things told in plain words instead of their name.
+const SPOKEN = {
+  'recessed-lighting': ['поставить кэн лайты в гостиной', 'встроенные лампочки в потолок'], 'grout-repair-and-regrouting': ['переделать граут в душе'], 'pressure-washing': ['прешер вошинг патио'],
+  'adu-construction': ['эй ди ю с нуля', 'аду построить на заднем дворе', 'construir unidad separada en mi terreno'], 'handrail-installation': ['хендрейл на крыльцо'], 'caulking-kitchen-bath-windows': ['кокинг вокруг раковины и окон'],
+  'whole-home-surge-protector': ['сердж протектор в щиток'], 'knob-and-tube-wiring-replacement': ['ноб энд тьюб заменить'], 'slab-leak-repair': ['слаб лик под домом'], 'room-addition': ['сделать экстеншн к дому', 'hacer la casa mas grande'],
+  'light-fixture-replacement': ['lámpara de techo', 'luz de techo', 'cambiar la luz del techo'], 'video-doorbell-installation': ['quiero ver quien toca desde el celular'], 'kids-playset-assembly': ['set up play structure'],
+  'tub-and-shower-re-caulking': ['шов между ванной и плиткой отошёл'], 'burst-pipe-emergency': ['busted water pipe need plumber right now'], 'chandelier-installation': ['heavy crystal light over the stairs'],
+};
 let bad = 0;
 for (const [q, want] of CASES) {
   if (want === 'GAS') { const ok = gasDanger(q); if (!ok) bad++; console.log(`${ok ? 'ok ' : 'BAD'} ${q} → ${ok ? 'gas warning' : 'no gas warning'}`); continue; }
@@ -340,6 +348,7 @@ for (const q of CALM) { const d = dangerOf(q); if (d) bad++; console.log(`${d ? 
 const say = (ok, q, hits) => { if (!ok) bad++; console.log(`${ok ? 'ok ' : 'BAD'} ${q} → ${hits.slice(0, 3).map((h) => `${h.s.id}(${h.score.toFixed(1)})`).join(', ') || 'nothing'}`); };
 let wishes = 0;
 for (const [id, list] of Object.entries(WISHES)) for (const q of list) { const h = rank(SERVICES, q); wishes++; say(h[0]?.s.id === id, q, h); }
+for (const [id, list] of Object.entries(SPOKEN)) for (const q of list) { const h = rank(SERVICES, q); wishes++; say(h[0]?.s.id === id, q, h); }
 for (const s of SERVICES) if (!WISHES[s.id]) { bad++; console.log(`BAD no wish here for ${s.id}`); }
 for (const [q, want] of ASK) { const h = rank(SERVICES, q); say(want.includes(h[0]?.s.id) && !confident(h), q, h); }
 for (const q of NOBODY) { const h = rank(SERVICES, q); say(!confident(h), q, h); }

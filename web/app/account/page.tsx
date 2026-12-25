@@ -30,6 +30,7 @@ import { navKind, workKind } from '@/lib/mode';
 import { addPhotos, answerSwap, deletePhotoNow, saveMyName, setEmailNotify, setUrgent } from './actions';
 import DeleteLater, { DeleteLaterButton } from '@/components/DeleteLater';
 import { moneyHidden } from '@/lib/money-view';
+import { visionEnabled } from '@/lib/vision';
 import { emailSays } from './contact/words';
 
 export const generateMetadata = titled('My account');
@@ -112,25 +113,55 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         <SubmitButton className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</SubmitButton>
       </ActionForm>
     </details>);
+  // The client's side of the page. A pro in "Hiring" finds it first, as the bottom bar does (Orders, My bills, My home…), with
+  // Today below it; a pro at work finds it below, once they ordered something themselves.
+  const asClient = !me.pro || hiring;
+  const clientSide = (asClient || (clientJobs ?? 0) > 0) && (
+    <>
+      {/* a company asks to change the technician of an open job: answered right here (and on the order's page) */}
+      {(mine ?? []).filter((b: any) => b.proposed && !requestClosing(b)).map((b: any) => (
+        <div key={b.id} className="note" style={{ marginBottom: 12 }}>
+          {tr('{company} asks to change your technician to', { company: b.company?.name ?? '' })} <Link href={`/pro/${b.proposed.slug}`}><b>{b.proposed.display_name}</b></Link>. <Link className="xs" href={`/orders/${b.id}`}>{tr('Open order')} →</Link>
+          <div className="chips" style={{ marginTop: 8 }}>
+            {/* the technician shown here goes along: if the office proposed someone else meanwhile, the answer is not theirs */}
+            <form action={answerSwap}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="shown" value={b.proposed.id} /><input type="hidden" name="accept" value="1" />{sp.swap && <input type="hidden" name="clear" value="1" />}<button className="btn sm">{tr('Accept')}</button></form>
+            <form action={answerSwap}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="shown" value={b.proposed.id} /><input type="hidden" name="accept" value="0" />{sp.swap && <input type="hidden" name="clear" value="1" />}<button className="btn ghost sm">{tr('Keep my pro')}</button></form>
+          </div></div>))}
+      {/* the profile is a short hub: each place in one tap, with what waits there */}
+      <h2 className="h3">{tr('My account')}</h2>
+      <nav className="hub" aria-label={tr('My account')}>
+        <HubLink href="/orders" icon="📋" title={tr('Orders')} hot={(act ?? 0) > 0}
+          note={(act ?? 0) > 0 ? nForm(act ?? 0, lang, FORMS.waitYou) : tr('Your visits: time, price, steps')} />
+        <HubLink href="/account/bills" icon="🧾" title={tr('My bills')} hot={(toPay ?? 0) > 0}
+          note={(toPay ?? 0) > 0 ? tr('{n} to pay', { n: toPay ?? 0 }) : tr('What is due and what is paid')} />
+        <HubLink href="/my-home" icon="🏠" title={tr('My home')} note={tr('Finished jobs, parts and warranties')} />
+        <HubLink href="/my-pros" icon="♥" title={tr('My pros')} note={tr('Saved pros, Book again')} />
+        <HubLink href="/messages" icon="💬" title={tr('Messages')} note={tr('Chats and quotes')} />
+      </nav>
+      {!clientJobs && asClient && <StartHere tr={tr} what="Your orders, bills and finished jobs will appear here. Start by finding a pro for your job." />}
+    </>);
+  const notesBox = <NotesBox notes={(notes ?? []) as Note[]} unread={unread} open={asClient && unread > 0} tr={tr} lang={lang} />;
   // the company a technician works for (Today names it, with a way to reach its office)
   const tm = me.companies.find((c) => c.role === 'technician');
   const teamOf = me.pro && tm ? { id: tm.id, slug: tm.slug, name: tm.name } : null;
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: me.pro ? 980 : 820 }}>
       {oldPhotos.length > 0 && <PhotoCopies photos={oldPhotos} />}
-      {me.pro ? <div className="today-head"><h1>{tr('Today')}</h1><span className="mu">{todayWords(lang)}</span></div> : <>{whoAmI('h1')}{myName}{modeSwitch}</>}
+      {asClient ? <>{whoAmI('h1')}{myName}{modeSwitch}</> : <div className="today-head"><h1>{tr('Today')}</h1><span className="mu">{todayWords(lang)}</span></div>}
       {sp.booked && <div className="note" style={{ marginBottom: 14 }}>{tr('Request sent. You will get a notification when it is confirmed.')}</div>}
       {sp.swap && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr(swapNote(sp.swap))}</div>}
-      {sp.joined === 'pro' && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>{tr('Profile created. Clients can already find you: your page is marked “New · not checked yet” until we check your ID and license.')}</div>}
+      {sp.joined === 'pro' && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>{tr(proRow?.license_no ? 'Profile created. Clients can already find you: your page is marked “New · not checked yet” until we check your ID and license.' : 'Profile created. Clients can already find you: your page is marked “New · not checked yet” until we check your ID.')}</div>}
       {sp.mate && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>🤝 {tr('When your profile is checked, you and the colleague who invited you are friends.')}</div>}
       {sp.joined === 'pro' && sp.team && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr('Your profile is saved, but you did not join the team: the invite link stopped working ({why}). Ask the office for a new link and open it while signed in.', { why: tr(({ used: 'someone else already used it', expired: 'it expired', missing: 'it does not exist', member: 'you are already on this team', other_office: 'you are in another company office', unchecked: 'the company’s license is still being checked' } as Record<string, string>)[sp.team] ?? 'it could not be used') })}</div>}
       {sp.own === 'failed' && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr('Your profile is saved, but your own services were not. Open Edit profile and add them again.')}</div>}
-      {sp.joined === 'team' && (() => { const team = me.companies.find((c) => c.role === 'technician'); return team && <div className="note" style={{ marginBottom: 14 }}>✅ {tr(team.status === 'verified' ? 'You joined {company} as a technician. Its office can now see your schedule and assign you jobs; you work under the company’s license.' : 'You joined {company} as a technician. Its office can now see your schedule. Jobs come through the office and you work under the company’s license once NovaFides has checked the company.', { company: team.name })}{me.pro?.status !== 'verified' ? ` ${tr('Clients already see your page, marked “New · not checked yet” until we check your ID.')}` : ''}</div>; })()}
+      {sp.joined === 'team' && (() => { const team = me.companies.find((c) => c.role === 'technician'); return team && <div className="note" style={{ marginBottom: 14 }}>✅ {tr(team.status !== 'verified' ? 'You joined {company} as a technician. Its office can now see your schedule. Jobs come through the office and you work under the company’s license once NovaFides has checked the company.'
+        : me.pro?.status === 'verified' ? 'You joined {company} as a technician. Its office can now see your schedule and assign you jobs; you work under the company’s license.' : 'You joined {company} as a technician. Its office can now see your schedule, and you work under the company’s license.', { company: team.name })}{me.pro?.status !== 'verified' ? ` ${tr('The office can give you visits after NovaFides has checked your ID.')} ${tr('Clients already see your page, marked “New · not checked yet” until we check your ID.')}` : ''}</div>; })()}
       {sp.left === 'office' && <div className="okmsg" role="status" style={{ marginBottom: 14 }}>{tr('You left the company office. Your account stays; the office is closed to you.')}</div>}
       {sp.joined === 'wait' && <div className="note" style={{ marginBottom: 14 }}>⏳ {tr('Invite accepted. The owner approves it, then the office opens to you. You get a notification.')}</div>}
 
 
-      {!me.pro && <NotesBox notes={(notes ?? []) as Note[]} unread={unread} open={unread > 0} tr={tr} lang={lang} />}
+      {asClient && notesBox}
+      {me.pro && hiring && <>{clientSide}<div className="today-head"><h2>{tr('Today')}</h2><span className="mu">{todayWords(lang)}</span></div></>}
 
       {me.pro && <>
         <DeskTop row={proRow} tr={tr} lang={lang} rep={{ rating: repRow?.rating != null ? Number(repRow.rating) : null, reviews: Number(repRow?.reviews ?? 0), counted: repRow?.counted != null ? Number(repRow.counted) : undefined, reply: proRow?.response_minutes ?? null }} />
@@ -138,7 +169,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         {/* a new pro: the first steps right under Today; later they sit lower (each card shows only while it is needed) */}
         {newPro && <div id="first-steps"><ProChecks team={teamOf?.name} row={proRow} slug={me.pro.slug} photos={(portfolio ?? []).length} doneJobs={doneCount ?? 0} tr={tr} lang={lang} /></div>}
         <ProDesk me={{ id: me.id, pro: { slug: me.pro.slug } }} row={proRow} tr={tr} after={<>
-        <NotesBox notes={(notes ?? []) as Note[]} unread={unread} open={false} tr={tr} lang={lang} />
+        {!asClient && notesBox}
         {!newPro && <div id="first-steps"><ProChecks team={teamOf?.name} row={proRow} slug={me.pro.slug} photos={(portfolio ?? []).length} doneJobs={doneCount ?? 0} tr={tr} lang={lang} fold /></div>}
         <details className="card desk-photos" id="work-photos"><summary className="di-h"><img className="di" src="/icons/desk/photos.webp" alt="" width={44} height={30} /><b>{tr('My work photos')}</b> <span className="mu sm">({(portfolio ?? []).length})</span></summary>
         <div className="formcard" style={{ marginTop: 10 }}>
@@ -164,7 +195,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
             })}</div></>}
           {/* saved photos leave the picker, so they are not sent again with the next ones */}
           <ActionForm action={addPhotos} className="list"><PhotoPicker saved={(portfolio ?? []).map((x: any) => x.url)} name="work_url" prefix="work" max={24} label={tr('Add work photos')} />
-            <select className="inp" name="service" defaultValue="" style={{ width: 'auto' }} aria-label={tr('What job is this?')}><option value="">{tr('What job is this? (helps photo search)')}</option>
+            <select className="inp" name="service" defaultValue="" style={{ width: 'auto' }} aria-label={tr('What job is this?')}><option value="">{tr(visionEnabled() ? 'What job is this? (helps photo search)' : 'What job is this?')}</option>
               {SERVICES.filter((s) => s.trade === proRow?.trade).map((s) => <option key={s.id} value={s.id}>{svcName(s, lang)}</option>)}</select>
             <SubmitButton className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save photos')}</SubmitButton></ActionForm>
         </div>
@@ -180,7 +211,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
             </div>
           : !teamOf && <details className="card urgent-set urgent-fold" style={{ marginBottom: 12 }}>
               <summary className="di-row"><img className="di" src="/icons/desk/urgent.webp" alt="" width={44} height={30} /><span><b>{tr('Urgent calls')}: {tr('off')}</b> <span className="mu sm">· {tr('Turn on')}</span></span></summary>
-              <p className="mu sm" style={{ margin: '8px 0' }}>{tr('Turn on if you can come fast: you will show up first in “Urgent help” while you are online.')}</p>
+              <p className="mu sm" style={{ margin: '8px 0' }}>{tr('Turn on if you can come fast: while you are online, clients find you in “Urgent help”.')}</p>
               <ActionForm action={setUrgent} className="chips"><input type="hidden" name="take" value="1" />
                 <input className="inp" name="fee" inputMode="numeric" placeholder={tr('Extra fee, $ (optional)')} aria-label={tr('Extra fee for urgent call-out, $')} style={{ width: 190, padding: '7px 10px' }} />
                 <button className="btn sm">⚡ {tr('I take urgent calls')}</button></ActionForm>
@@ -190,29 +221,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
 
       {me.companies.some((c) => c.role !== 'technician') && <div className="note" style={{ marginBottom: 18 }}>{tr('Manage your company jobs and team on the')} <Link href="/business">{tr('Business page')}</Link>.</div>}
 
-      {(!me.pro || (clientJobs ?? 0) > 0) && <>
-        {/* a company asks to change the technician of an open job: answered right here (and on the order's page) */}
-        {(mine ?? []).filter((b: any) => b.proposed && !requestClosing(b)).map((b: any) => (
-          <div key={b.id} className="note" style={{ marginBottom: 12 }}>
-            {tr('{company} asks to change your technician to', { company: b.company?.name ?? '' })} <Link href={`/pro/${b.proposed.slug}`}><b>{b.proposed.display_name}</b></Link>. <Link className="xs" href={`/orders/${b.id}`}>{tr('Open order')} →</Link>
-            <div className="chips" style={{ marginTop: 8 }}>
-              {/* the technician shown here goes along: if the office proposed someone else meanwhile, the answer is not theirs */}
-              <form action={answerSwap}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="shown" value={b.proposed.id} /><input type="hidden" name="accept" value="1" />{sp.swap && <input type="hidden" name="clear" value="1" />}<button className="btn sm">{tr('Accept')}</button></form>
-              <form action={answerSwap}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="shown" value={b.proposed.id} /><input type="hidden" name="accept" value="0" />{sp.swap && <input type="hidden" name="clear" value="1" />}<button className="btn ghost sm">{tr('Keep my pro')}</button></form>
-            </div></div>))}
-        {/* the profile is a short hub: each place in one tap, with what waits there */}
-        <h2 className="h3">{tr('My account')}</h2>
-        <nav className="hub" aria-label={tr('My account')}>
-          <HubLink href="/orders" icon="📋" title={tr('Orders')} hot={(act ?? 0) > 0}
-            note={(act ?? 0) > 0 ? nForm(act ?? 0, lang, FORMS.waitYou) : tr('Your visits: time, price, steps')} />
-          <HubLink href="/account/bills" icon="🧾" title={tr('My bills')} hot={(toPay ?? 0) > 0}
-            note={(toPay ?? 0) > 0 ? tr('{n} to pay', { n: toPay ?? 0 }) : tr('What is due and what is paid')} />
-          <HubLink href="/my-home" icon="🏠" title={tr('My home')} note={tr('Finished jobs, parts and warranties')} />
-          <HubLink href="/my-pros" icon="♥" title={tr('My pros')} note={tr('Saved pros, Book again')} />
-          <HubLink href="/messages" icon="💬" title={tr('Messages')} note={tr('Chats and quotes')} />
-        </nav>
-        {!clientJobs && !me.pro && <StartHere tr={tr} what="Your orders, bills and finished jobs will appear here. Start by finding a pro for your job." />}
-      </>}
+      {(!me.pro || !hiring) && clientSide}
       <ActionForm action={setEmailNotify} className="card bk" style={{ marginTop: 18 }}>
         <span><b>✉ {tr('Email notifications')}: {emailOn ? tr('on') : tr('off')}</b><br /><span className="mu sm">{tr(emailSays(emailOn))}</span></span>
         <input type="hidden" name="on" value={emailOn ? '0' : '1'} /><button className={`btn sm${emailOn ? ' ghost' : ''}`}>{tr(emailOn ? 'Turn off' : 'Turn on')}</button>
@@ -226,7 +235,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         {sp.out === 'failed' && <p className="err" role="alert" style={{ margin: '0 0 10px' }}>{tr('We could not sign you out on the other devices. Check the connection and try again.')}</p>}
         <SignOut all label={tr('Yes, sign out everywhere')} className="btn ghost sm" />
       </details>
-      {me.pro && <div className="card acct-end">{whoAmI('h2')}{myName}{modeSwitch}</div>}
+      {!asClient && <div className="card acct-end">{whoAmI('h2')}{myName}{modeSwitch}</div>}
     </div></section>
   );
 }

@@ -116,7 +116,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
       {tab === 'feed' && <div className="fr-grid">
         {/* the feed comes first in the page (on a phone it stands above the short list of friends); a wide screen shows it on the right */}
         <div className="fr-main">
-          <Fold label={tr('Share with your friends')} id="new" open={sp.new === '1' || (!shown.length && view !== 'photos')}><PostForm friends /></Fold>
+          <Fold label={tr('Share with your friends')} id="new" open={sp.new === '1' || (!shown.length && view !== 'photos')}><PostForm friends waits={!verified} /></Fold>
           <nav className="chips" aria-label={tr('Which posts')}>
             <Link className="chip" aria-current={(view === 'feed') ? 'true' : undefined} href="/friends">{tr('All posts')}</Link>
             <Link className="chip" aria-current={(view === 'mine') ? 'true' : undefined} href="/friends?v=mine">{tr('My posts')} ({counts.posts})</Link>
@@ -129,7 +129,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
             : <>
                 <div className="list" id="records">
                   {shown.map((p) => <PostCard key={p.id} p={p} tr={tr} lang={lang} mine={p.pro.id === me.id} meId={me.id} admin={me.role === 'admin'} path="/friends" tools={view === 'mine'} asked={asked.get(p.id)} />)}
-                  {!shown.length && <div className="card empty">{tr('Nothing here yet. Write the first post: your friends will see it.')} {!friends.length && <Link href="/friends?tab=friends">{tr('Find and add friends')}</Link>}</div>}
+                  {!shown.length && <div className="card empty">{verified ? <>{tr('Nothing here yet. Write the first post: your friends will see it.')} {!friends.length && <Link href="/friends?tab=friends">{tr('Find and add friends')}</Link>}</> : tr('Nothing here yet. Friends open once your profile is checked.')}</div>}
                 </div>
                 <MoreLink href={moreHref('/friends', { v: view === 'mine' ? 'mine' : null }, n)} more={more} n={shown.length} />
               </>}

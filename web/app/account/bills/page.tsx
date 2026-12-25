@@ -10,6 +10,7 @@ import { FORMS, nForm, svcName } from '@/lib/i18n-base';
 import { jobWords } from '@/lib/job-name';
 import { clientBill, nothingToPay, overdueDays } from '@/lib/invoices';
 import { usd } from '@/lib/money';
+import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { momentDayWords, pacificToday } from '@/lib/time';
@@ -33,15 +34,14 @@ export default async function MyBills() {
   // paid and cancelled ones as the newest 300: a long history never pushes an unpaid bill off the page.
   const COLS = 'id, booking_id, number, total, status, issued_at, due_days, client_paid_at, paid_at, voided_at, created_at, sent_as, pro:pros(display_name), company:companies(name), booking:bookings(service_id, own_job)';
   const HIST = 300;
+  // (a database that does not answer never looks like “nothing to pay”: read() shows “This page did not load”)
   const [u, s, d] = await Promise.all([
-    sb.from('invoices').select(COLS).eq('client_id', me.id).eq('status', 'sent').is('client_paid_at', null).not('issued_at', 'is', null).order('issued_at').order('id').limit(1000),
-    sb.from('invoices').select(COLS).eq('client_id', me.id).eq('status', 'sent').not('client_paid_at', 'is', null).not('issued_at', 'is', null).order('issued_at', { ascending: false }).limit(HIST),
-    sb.from('invoices').select(COLS).eq('client_id', me.id).in('status', ['paid', 'void']).not('issued_at', 'is', null).order('issued_at', { ascending: false }).limit(HIST),
+    sb.from('invoices').select(COLS).eq('client_id', me.id).eq('status', 'sent').is('client_paid_at', null).not('issued_at', 'is', null).order('issued_at').order('id').limit(1000).then(read),
+    sb.from('invoices').select(COLS).eq('client_id', me.id).eq('status', 'sent').not('client_paid_at', 'is', null).not('issued_at', 'is', null).order('issued_at', { ascending: false }).limit(HIST).then(read),
+    sb.from('invoices').select(COLS).eq('client_id', me.id).in('status', ['paid', 'void']).not('issued_at', 'is', null).order('issued_at', { ascending: false }).limit(HIST).then(read),
   ]);
-  // a list that did not load is said so, never shown as "nothing to pay"
-  if (u.error || s.error || d.error) return <section className="sec pad"><div className="in"><h1 className="pt">🧾 {tr('My bills')}</h1><p className="err" role="alert">{tr('Your bills could not be loaded. Reload the page.')}</p></div></section>;
-  const open = [...(u.data ?? []), ...(s.data ?? [])]; const done = d.data ?? [];
-  const partial = done.length >= HIST; const cut = (u.data ?? []).length >= 1000;
+  const open = [...(u ?? []), ...(s ?? [])]; const done = d ?? [];
+  const partial = done.length >= HIST; const cut = (u ?? []).length >= 1000;
   const today = pacificToday();
   const all = ([...open, ...done] as any[]).map((v) => {
     // the job keeps the name the bill went out with: the pro's words, or the name of a catalog job in the reader's language

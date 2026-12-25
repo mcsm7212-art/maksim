@@ -17,6 +17,17 @@ export function mailKey(ids: unknown): string | null {
   return `nf-${createHash('sha256').update(JSON.stringify(['notes', set])).digest('hex').slice(0, 48)}`;
 }
 
+/** The subject of an email: the whole note when it is short, else the whole sentences of it that fit, else its words up to
+ *  the limit and "…". Never half a word, never two lines. */
+export function mailSubject(text: string, max = 140): string {
+  const s = text.replace(/\s+/g, ' ').trim(); if (s.length <= max) return s;
+  // a sentence ends before a capital letter, a number or an opening quote; one of a few letters is a name ("Ken T."), not a sentence
+  const end = [...s.matchAll(/[.!?…]["”»)]*(?=\s[\p{Lu}\d"“«¿¡(])/gu)].map((m) => m.index + m[0].length).filter((n) => n >= 25 && n <= max).pop();
+  if (end) return s.slice(0, end);
+  const cut = s.slice(0, max - 1), at = cut.lastIndexOf(' ');
+  return `${(at > 0 ? cut.slice(0, at) : cut).replace(/[\s,;:–—-]+$/, '')}…`;
+}
+
 /** What the site answers the database: 200 the email went out (now or before, under this key); 502 the mail service
  *  refused it or was down (the database sends it again); 504 no answer from the mail service (it may have gone out,
  *  so it is not sent again). */
