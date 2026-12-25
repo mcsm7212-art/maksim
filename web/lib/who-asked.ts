@@ -2,7 +2,8 @@
 // barato en San Mateo", "cleaning company"), or work that nobody on the site does ("fridge not cooling", "ремонт кондиционера").
 // Works in the browser and on the server, no network. The jobs themselves are found by lib/search.ts.
 import { cityIn, fold } from './areas';
-import { typoFix, type Trade } from './catalog';
+import type { Trade } from './catalog';
+import { typoFix } from './find-jobs';
 import { dist, knows, norm } from './search';
 
 /** A list of pros asked for in words: the trade (null: any), and the choices those words make in the list. */

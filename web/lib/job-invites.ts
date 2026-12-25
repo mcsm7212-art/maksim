@@ -14,14 +14,14 @@ import { blockedSay } from './things';
  *  so many hours and a pay in their own words; the colleague answers "Yes" or "Can't make it". */
 export type InviteStatus = 'asked' | 'yes' | 'no' | 'withdrawn' | 'cancelled';
 export type JobInvite = { id: string; fromId: string; toId: string; startsAt: string; hours: number; city: string; task: string; pay: string; bookingId: string | null;
-  status: InviteStatus; moved: boolean; answerNote: string; answeredAt: string | null; closedAt: string | null; closedBy: string | null; closeNote: string; createdAt: string };
+  status: InviteStatus; moved: boolean; /** they had said yes, and the visit moved since: a promised job is always told about (0103) */ wasYes: boolean; answerNote: string; answeredAt: string | null; closedAt: string | null; closedBy: string | null; closeNote: string; createdAt: string };
 /** The other one of the two, as a list line shows them. */
 export type InviteWith = JobInvite & { mine: boolean; name: string; slug: string | null };
 
-const COLS = 'id, from_id, to_id, starts_at, hours, city, task, pay, booking_id, status, moved, answer_note, answered_at, closed_at, closed_by, close_note, created_at';
+const COLS = 'id, from_id, to_id, starts_at, hours, city, task, pay, booking_id, status, moved, was_yes, answer_note, answered_at, closed_at, closed_by, close_note, created_at';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const map = (r: any): JobInvite => ({ id: r.id, fromId: r.from_id, toId: r.to_id, startsAt: r.starts_at, hours: Number(r.hours), city: r.city, task: r.task, pay: r.pay, bookingId: r.booking_id ?? null,
-  status: r.status, moved: Boolean(r.moved), answerNote: r.answer_note ?? '', answeredAt: r.answered_at ?? null, closedAt: r.closed_at ?? null, closedBy: r.closed_by ?? null, closeNote: r.close_note ?? '', createdAt: r.created_at });
+  status: r.status, moved: Boolean(r.moved), wasYes: Boolean(r.was_yes), answerNote: r.answer_note ?? '', answeredAt: r.answered_at ?? null, closedAt: r.closed_at ?? null, closedBy: r.closed_by ?? null, closeNote: r.close_note ?? '', createdAt: r.created_at });
 const WITH = `${COLS}, from:pros!job_invites_from_id_fkey(display_name, slug), to:pros!job_invites_to_id_fkey(display_name, slug)`;
 const withName = (me: string) => (r: any): InviteWith => { const mine = r.from_id === me; const p = mine ? r.to : r.from; return { ...map(r), mine, name: p?.display_name ?? '', slug: p?.slug ?? null }; };
 
@@ -82,10 +82,11 @@ export async function mayInvite(uid: string): Promise<MayInvite> {
 export function inviteState(v: JobInvite, mine: boolean, name: string, tr: T, now = Date.now()): { text: string; tone: 'ok' | 'p' | 'n' | 'e' } {
   const first = name.split(' ')[0];
   const past = v.status === 'asked' ? new Date(v.startsAt).getTime() <= now : inviteEnd(v).getTime() <= now;
-  if (v.status === 'asked') return past ? { text: tr('No answer in time'), tone: 'n' } : mine ? { text: tr('No answer yet'), tone: 'p' } : { text: tr('Needs your answer'), tone: 'p' };
+  if (v.status === 'asked') return past ? { text: tr(mine ? 'No answer in time' : 'You did not answer in time'), tone: 'n' } : mine ? { text: tr('No answer yet'), tone: 'p' } : { text: tr('Needs your answer'), tone: 'p' };
   if (v.status === 'yes') return past ? { text: tr('The day has passed'), tone: 'n' } : { text: mine ? tr('{name} is coming', { name: first }) : tr('You said yes'), tone: 'ok' };
   if (v.status === 'no') return { text: mine ? tr('{name} can’t make it', { name: first }) : tr('You said you can’t make it'), tone: mine ? 'e' : 'n' };
   // closed by nobody of the two: the visit was cancelled, moved to another pro or is over
+  if (v.status === 'withdrawn' && v.wasYes && !mine) return { text: tr('Called off'), tone: 'e' };
   if (v.status === 'withdrawn') return { text: tr(v.closedBy ? 'Taken back' : 'Closed: nobody needs to come'), tone: 'n' };
   if (v.closedBy === v.toId) return { text: mine ? tr('{name} can’t come after all', { name: first }) : tr('You said you can’t come after all'), tone: mine ? 'e' : 'n' };
   return { text: tr(mine && v.closedBy ? 'You called it off' : 'Called off'), tone: mine && v.closedBy ? 'n' : 'e' };

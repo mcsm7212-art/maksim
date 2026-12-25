@@ -42,7 +42,7 @@ export default async function Work() {
       <h2 className="h3" id="calls" style={{ scrollMarginTop: 90 }}>{tr('Phone and calls')}</h2>
       <ActionForm action={saveContact} className="card formcard" style={{ marginBottom: 18 }} okText keep>
         <p className="mu sm" style={{ margin: 0 }}>{tr('Optional. If you add a number, clients see a “Call” button on your page. Without it, clients write to you or ask for a call back.')}</p>
-        <CallSettings phone={p.public_phone ?? priv?.phone ?? ''} from={p.call_from === 'clients' ? 'clients' : 'all'} days={p.call_days ?? null} pause={p.call_pause !== false} hide={Boolean(p.hide_paused)} workText={callHoursText(workDays, tr)} />
+        <CallSettings phone={p.public_phone ?? priv?.phone ?? ''} from={p.call_from === 'clients' ? 'clients' : 'all'} days={p.call_days ?? null} pause={p.call_pause !== false} hide={Boolean(p.hide_paused)} workText={callHoursText(workDays, tr).replace(/ (?=[AP]M)/g, '\u00a0')} />
         <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
       </ActionForm>
 
@@ -64,7 +64,7 @@ export default async function Work() {
         <span className="mu xs">{tr('Clients see “Takes jobs from …” on your page, so nobody writes about a job that is too small for you.')}</span>
         {/* empty and 0 are two different answers: "ask before the visit" and "no visit fee" (0089) */}
         <label className="f">{tr('Visit fee, $ (optional)')}<input className="inp" name="trip_fee" inputMode="decimal" autoComplete="off" maxLength={10} defaultValue={p.trip_fee != null ? String(Number(p.trip_fee)) : ''} placeholder="95" style={{ maxWidth: 160 }} aria-describedby="fee-why" /></label>
-        <span className="mu xs" id="fee-why">{tr('Clients see it on your card and page, and read that it counts toward the job if they hire you. 0 means no visit fee. If you leave it empty, your page says: “{words}”', { words: tr('The pro has not set a visit fee: ask before the visit.') })}</span>
+        <span className="mu xs" id="fee-why">{tr('Clients see it on your card and page, and read that it counts toward the job if they hire you. 0 means no visit fee. If you leave it empty, your page says: “{words}”', { words: tr('Visit fee: not set. Ask before the visit.') })}</span>
         <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
       </ActionForm>
 

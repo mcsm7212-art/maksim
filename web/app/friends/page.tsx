@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element, @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import ActionForm from '@/components/ActionForm';
 import ConfirmStep from '@/components/ConfirmStep';
 import Figure from '@/components/Figure';
 import Fold from '@/components/Fold';
@@ -11,11 +12,13 @@ import { addHelper, addTip, deleteTip, removeHelper, saveHelperNote, voteTip } f
 import FindPro from './FindPro';
 import FriendsTab, { ChatButton, MateButtons } from './FriendsTab';
 import Person from './Person';
+import Said from './Said';
 import { getMe } from '@/lib/auth';
 import { tradeLabel, type Trade } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nWord } from '@/lib/i18n-base';
 import { findHref, findPros } from '@/lib/find-pros';
+import { FRIEND_SAY } from '@/lib/friend-say';
 import { cut, howMany, moreHref } from '@/lib/more';
 import { asFriend, askedAfter, closedToMe, FRIEND_COLS, friendsFeed, myFriends, myPostCounts, proHints } from '@/lib/social';
 import { mayInvite, myInvites } from '@/lib/job-invites';
@@ -27,7 +30,7 @@ export const dynamic = 'force-dynamic';
 
 /** The pro's own corner: friends (who is online), friend requests, pros of other trades to keep, a feed and photos that only
  *  friends see. Ten posts at a time; comments stand on each post's own page. */
-export default async function Friends({ searchParams }: { searchParams: Promise<{ find?: string; trade?: string; city?: string; tab?: string; v?: string; err?: string; ok?: string; say?: string; n?: string; new?: string }> }) {
+export default async function Friends({ searchParams }: { searchParams: Promise<{ find?: string; trade?: string; city?: string; tab?: string; v?: string; ok?: string; say?: string; who?: string; n?: string; new?: string }> }) {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('My pro friends')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/friends');
@@ -82,10 +85,9 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   const tips = (tipRows ?? []).map((x: any) => ({ ...x, votes: (x.pro_tip_votes ?? []).length as number, voted: (x.pro_tip_votes ?? []).some((v: any) => v.user_id === me.id), by: Array.isArray(x.pros) ? x.pros[0] : x.pros }))
     .sort((a, b) => b.votes - a.votes || (a.created_at < b.created_at ? 1 : -1));
   const myTrade = label({ trade: row?.trade ?? 'plumbing', customTrade: row?.custom_trade });
-  const ERR: Record<string, string> = {
-    name: 'Write the name.', words: 'Please remove rude or offensive words. Clients see this text.', english: 'Write in English (Latin letters), please.',
-    url: 'The link looks wrong. Copy it from the address bar.', limit: 'You have reached the limit of 40 tips.', verified: 'Tips open once your profile is verified.', save: 'Could not save. Try again.',
-  };
+  // "Pros I need": what the last button answered, in the row of that pro (in the search, else in my list)
+  const added = tab === 'helpers' && sp.say && Object.hasOwn(FRIEND_SAY, sp.say) ? FRIEND_SAY[sp.say] : undefined; const inFind = (search?.found ?? search?.near ?? []).some((x) => x.f.id === sp.who);
+  const line = (id: string, find: boolean) => (added && sp.who === id && find === inFind ? <Said ok={added.ok} text={tr(added.text)} /> : null);
 
   return (
     <section className="sec pad soc"><div className="in fr" style={{ ['--acc' as string]: acc }}>
@@ -143,14 +145,14 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
         </section>
       </div>}
 
-      {tab === 'friends' && <FriendsTab all={all} invites={invites} may={may} shut={shut} q={q} search={search!} hints={hints} checked={me.pro.status === 'verified'} chatMode={row?.colleague_chat ?? 'all'} say={sp.say} saved={sp.ok} tr={tr} lang={lang} />}
+      {tab === 'friends' && <FriendsTab all={all} invites={invites} may={may} shut={shut} q={q} search={search!} hints={hints} checked={me.pro.status === 'verified'} chatMode={row?.colleague_chat ?? 'all'} say={sp.say} who={sp.who} saved={sp.ok} tr={tr} lang={lang} />}
 
       {tab === 'helpers' && <div className="fr-main">
         <div className="card fr-box">
           <b>🧰 {tr('Pros I need')}</b>
           <span className="mu sm">{tr('Your private list of pros from other trades: an electrician, a tile setter, a roofer you trust. Keep them here so you never lose them. Only you see this list, and the pro does not have to add you back.')}</span>
-          <FindPro tab="helpers" q={q} s={search!} bring={me.pro.status === 'verified'} tr={tr} lang={lang} act={(f) => (helperSet.has(f.id) ? <span className="mu xs">✓ {tr('In your list')}</span>
-            : <form action={addHelper}><input type="hidden" name="id" value={f.id} /><input type="hidden" name="back" value={findHref('helpers', q)} /><button className="btn ghost sm" aria-label={`${tr('Add to my list')}: ${f.name}`}>+ {tr('Add to my list')}</button></form>)} />
+          <FindPro tab="helpers" q={q} s={search!} bring={me.pro.status === 'verified'} tr={tr} lang={lang} act={(f) => <>{helperSet.has(f.id) ? <span className="mu xs">✓ {tr('In your list')}</span>
+            : <form action={addHelper}><input type="hidden" name="id" value={f.id} /><input type="hidden" name="back" value={findHref('helpers', q)} /><button className="btn ghost sm" aria-label={`${tr('Add to my list')}: ${f.name}`}>+ {tr('Add to my list')}</button></form>}{line(f.id, true)}</>} />
         </div>
         {[...byTrade.entries()].map(([k, list]) => (
           <div key={k} className="card fr-box">
@@ -159,9 +161,10 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
               <div key={f.id} className="fr-helper">
                 <Person f={f} tr={tr}>
                   <MateButtons f={f} shut={shut} may={may} tr={tr} />
-                  <ConfirmStep action={removeHelper} fields={{ id: f.id }} label={tr('Remove')} who={f.name} ask={tr('Remove {name} from this list?', { name: f.name })} note={tr('Your note about them goes too.')} yes={tr('Yes, remove')} className="linkbtn xs mu" />
+                  <ConfirmStep act={removeHelper} fields={{ id: f.id }} label={tr('Remove')} who={f.name} ask={tr('Remove {name} from this list?', { name: f.name })} note={tr('Your note about them goes too.')} yes={tr('Yes, remove')} className="linkbtn xs mu" />
+                  {line(f.id, false)}
                 </Person>
-                <form action={saveHelperNote} className="fr-note"><input type="hidden" name="id" value={f.id} /><input className="inp" name="note" defaultValue={note} maxLength={200} placeholder={tr('My note: e.g. good with panels, call after 5pm')} aria-label={tr('My note')} /><button className="btn ghost sm">{tr('Save')}</button>{sp.ok === f.id && <span className="okmsg xs" role="status">✓ {tr('Saved.')}</span>}</form>
+                <ActionForm action={saveHelperNote} className="fr-note" okText keep><input type="hidden" name="id" value={f.id} /><input className="inp" name="note" defaultValue={note} maxLength={200} placeholder={tr('My note: e.g. good with panels, call after 5pm')} aria-label={`${tr('My note')}: ${f.name}`} /><button className="btn ghost sm">{tr('Save')}</button></ActionForm>
               </div>))}
           </div>))}
         {!helpers.length && <div className="card empty">{tr('Your list is empty. Find a pro above and add them.')}</div>}
@@ -173,18 +176,17 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
           <span className="mu sm">{tr(tab === 'stores'
             ? 'Stores that pros of your trade recommend, with their advice. Only pros of your trade see this list and vote, so the rating is from people who do the same work.'
             : 'Tools that pros of your trade recommend, with their advice. Only pros of your trade see this list and vote, so the rating is from people who do the same work.')}</span>
-          {sp.err && ERR[sp.err] && <span className="err sm">⚠ {tr(ERR[sp.err])}</span>}
           {verified
-            ? <details className="fr-add" open={Boolean(sp.err) || !tips.length}>
+            ? <details className="fr-add" open={!tips.length}>
                 <summary className="add-own"><i aria-hidden>+</i><b>{tr(tab === 'stores' ? 'Add a store' : 'Add a tool')}</b></summary>
-                <form action={addTip} className="fr-tipform">
+                <ActionForm action={addTip} className="fr-tipform" okText>
                   <input type="hidden" name="kind" value={kind} />
                   <input className="inp" name="name" required minLength={2} maxLength={80} placeholder={tr(tab === 'stores' ? 'Store name, e.g. Ferguson Plumbing Supply' : 'Tool, e.g. Milwaukee M18 press tool')} aria-label={tr('Name')} />
                   <input className="inp" name="place" maxLength={60} placeholder={tr(tab === 'stores' ? 'City or area' : 'Where to buy')} aria-label={tr(tab === 'stores' ? 'City or area' : 'Where to buy')} />
                   <textarea className="inp" name="note" maxLength={300} rows={2} placeholder={tr('Your advice in English: why it is good, what to know')} aria-label={tr('Your advice')} />
                   <input className="inp" name="url" maxLength={300} placeholder={tr('Link (optional)')} aria-label={tr('Link (optional)')} />
                   <button className="btn sm">{tr('Share with my trade')}</button>
-                </form>
+                </ActionForm>
               </details>
             : <span className="mu sm">🔒 {tr('Tips open once your profile is verified.')}</span>}
         </div>
@@ -198,8 +200,8 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
             </div>
             <span className="chips">
               {x.pro_id === me.id
-                ? <><span className="fr-votes" title={tr('Votes from pros of your trade')}>👍 {x.votes}</span><form action={deleteTip}><input type="hidden" name="id" value={x.id} /><button className="btn ghost sm" title={tr('Remove')} aria-label={tr('Remove')}>✕</button></form></>
-                : <form action={voteTip}><input type="hidden" name="id" value={x.id} /><input type="hidden" name="on" value={x.voted ? '0' : '1'} /><button className={`btn sm${x.voted ? '' : ' ghost'}`} aria-pressed={x.voted} title={tr(x.voted ? 'Take my vote back' : 'I recommend it too')}>👍 {x.votes}</button></form>}
+                ? <><span className="fr-votes" title={tr('Votes from pros of your trade')}>👍 {x.votes}</span><ConfirmStep act={deleteTip} fields={{ id: String(x.id) }} label={tr('Delete')} who={x.name} ask={tr('Delete this advice?')} note={tr('The votes for it go too.')} yes={tr('Yes, delete')} className="btn ghost sm" /></>
+                : <ActionForm action={voteTip}><input type="hidden" name="id" value={x.id} /><input type="hidden" name="on" value={x.voted ? '0' : '1'} /><button className={`btn sm${x.voted ? '' : ' ghost'}`} aria-pressed={x.voted} title={tr(x.voted ? 'Take my vote back' : 'I recommend it too')}>👍 {x.votes}</button></ActionForm>}
             </span>
           </div>))}
         {verified && !tips.length && <div className="card empty">{tr(tab === 'stores' ? 'No stores yet. Be the first: share a store you trust with pros of your trade.' : 'No tools yet. Be the first: share a tool you trust with pros of your trade.')}</div>}

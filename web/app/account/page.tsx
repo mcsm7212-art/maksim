@@ -27,7 +27,7 @@ import { getLang, titled } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
 import { FORMS, nForm } from '@/lib/i18n-base';
 import { navKind, workKind } from '@/lib/mode';
-import { addPhotos, answerSwap, deletePhotoNow, setEmailNotify, setUrgent } from './actions';
+import { addPhotos, answerSwap, deletePhotoNow, saveMyName, setEmailNotify, setUrgent } from './actions';
 import DeleteLater, { DeleteLaterButton } from '@/components/DeleteLater';
 import { moneyHidden } from '@/lib/money-view';
 
@@ -76,11 +76,12 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   // My older work photos (saved before the small and screen-size copies existed): the page makes the copies once.
   const oldPhotos = (olderRows ?? []).filter((p: any) => ownPhotoUrl(p.url, me.id) && !dimsOf(p.url) && /\/[a-z]+(?:-hd)?-\d{12,14}-[a-z0-9]+\.jpg$/.test(p.url)).map((p: any) => ({ id: p.id as string, url: p.url as string }));
 
-  const emailOn = ((await sb.from('profiles').select('email_notify').eq('id', me.id).maybeSingle()).data?.email_notify ?? true) as boolean;
+  const prof = (await sb.from('profiles').select('email_notify, phone').eq('id', me.id).maybeSingle()).data as { email_notify: boolean | null; phone: string | null } | null;
+  const emailOn = prof?.email_notify ?? true;
   // One account, two sides (audit p9): which one the bottom bar and menu lead with. A pro finds it at the end of Today.
-  const modeSwitch = await (async () => {
-    const work = workKind(me); if (!work) return null;
-    const hiring = (await navKind(me)) === 'client';
+  const work = workKind(me), hiring = (await navKind(me)) === 'client';
+  const modeSwitch = (() => {
+    if (!work) return null;
     return (
       <form action="/mode" method="post" className="mode-switch" aria-label={tr('Mode')}>
         <button name="to" value="work" aria-pressed={!hiring}>{tr(work === 'company' ? 'Company office' : 'Working as a pro')}</button>
@@ -95,13 +96,28 @@ export default async function Account({ searchParams }: { searchParams: Promise<
       <SignOut label={tr('Sign out')} className="btn ghost sm" />
     </div>
   );
+  // The name was asked once, with the first request: a mistyped one is corrected here, and it says who sees what of it. A pro
+  // gives only the name (what they are called when they hire): the phone for calls is on "My work and prices".
+  const [firstWord, nextWord] = me.name.trim().split(/\s+/);
+  const myName = (!me.pro || hiring || (clientJobs ?? 0) > 0) && (
+    <details className="rights sm my-name" id="my-name">
+      <summary>{tr(me.pro ? 'Your name when you hire' : 'Your name and phone')}</summary>
+      <ActionForm action={saveMyName} className="list" keep okText>
+        <label className="f">{tr('Your name')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" defaultValue={me.name} placeholder={tr('First and last name')} /></label>
+        {!me.pro && <label className="f">{tr('Your phone (optional)')}<input className="inp" name="phone" type="tel" inputMode="tel" maxLength={30} autoComplete="tel" placeholder="(650) 555-0123" defaultValue={prof?.phone ?? ''} /></label>}
+        <span className="mu xs">{me.pro ? tr('The pro you hire sees the name of your page until the visit is confirmed, and this name after that.')
+          : firstWord ? tr('A pro sees only “{name}” until a visit is confirmed. After that, your full name and phone.', { name: nextWord ? `${firstWord} ${nextWord[0]}.` : firstWord })
+          : tr('A pro sees only your first name with one letter of the last name until a visit is confirmed. After that, your full name and phone.')}</span>
+        <SubmitButton className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</SubmitButton>
+      </ActionForm>
+    </details>);
   // the company a technician works for (Today names it, with a way to reach its office)
   const tm = me.companies.find((c) => c.role === 'technician');
   const teamOf = me.pro && tm ? { id: tm.id, slug: tm.slug, name: tm.name } : null;
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: me.pro ? 980 : 820 }}>
       {oldPhotos.length > 0 && <PhotoCopies photos={oldPhotos} />}
-      {me.pro ? <div className="today-head"><h1>{tr('Today')}</h1><span className="mu">{todayWords(lang)}</span></div> : <>{whoAmI('h1')}{modeSwitch}</>}
+      {me.pro ? <div className="today-head"><h1>{tr('Today')}</h1><span className="mu">{todayWords(lang)}</span></div> : <>{whoAmI('h1')}{myName}{modeSwitch}</>}
       {sp.booked && <div className="note" style={{ marginBottom: 14 }}>{tr('Request sent. You will get a notification when it is confirmed.')}</div>}
       {sp.swap && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr(swapNote(sp.swap))}</div>}
       {sp.joined === 'pro' && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>{tr('Profile created. Clients can already find you: your page is marked “New · not checked yet” until we check your ID and license.')}</div>}
@@ -209,7 +225,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         {sp.out === 'failed' && <p className="err" role="alert" style={{ margin: '0 0 10px' }}>{tr('We could not sign you out on the other devices. Check the connection and try again.')}</p>}
         <SignOut all label={tr('Yes, sign out everywhere')} className="btn ghost sm" />
       </details>
-      {me.pro && <div className="card acct-end">{whoAmI('h2')}{modeSwitch}</div>}
+      {me.pro && <div className="card acct-end">{whoAmI('h2')}{myName}{modeSwitch}</div>}
     </div></section>
   );
 }

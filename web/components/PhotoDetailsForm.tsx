@@ -1,9 +1,8 @@
 'use client';
-import { useActionState, useMemo, useState } from 'react';
+import { useActionState, useMemo, useRef, useState } from 'react';
 import { savePhotoDetails } from '@/app/account/actions';
 import { photoNeedsLicense, SERVICES } from '@/lib/catalog';
 import { DURATIONS, WARRANTIES } from '@/lib/photo-info';
-import { rank } from '@/lib/search';
 import { useT } from './I18n';
 import { sendKeeping } from '@/lib/keep-form';
 import { careful } from '@/lib/careful';
@@ -30,10 +29,15 @@ export default function PhotoDetailsForm({ p, services, cities, licensed = true 
   // California: without a CSLB license a pro may not take a job of $1,000+ or one that needs a permit.
   const sv = svc ? SERVICES.find((s) => s.id === svc) : undefined;
   const licWarn = !licensed && photoNeedsLicense({ permit: permitV, price: priceV.trim() ? Number(priceV.replace(/[^\d]/g, '')) : null }, sv);
+  const turn = useRef(0); // only the last words typed, and none after the pro picked a job themselves
   const fromTitle = (title: string) => {
     if (!auto) return;
-    const h = rank(pool, title); const best = h[0] && (h.length === 1 || h[0].score > h[1].score) ? h[0].s.id : '';
-    setSvc(best); setGuessed(Boolean(best));
+    const n = ++turn.current;
+    import('@/lib/search').then(({ rank }) => {
+      if (n !== turn.current) return;
+      const h = rank(pool, title); const best = h[0] && (h.length === 1 || h[0].score > h[1].score) ? h[0].s.id : '';
+      setSvc(best); setGuessed(Boolean(best));
+    }).catch(() => { /* no connection: the pro picks the job from the list */ });
   };
   return (
     <form action={act} onSubmit={(e) => sendKeeping(e, act)} className="pd-form">
@@ -44,7 +48,7 @@ export default function PhotoDetailsForm({ p, services, cities, licensed = true 
           onChange={(e) => fromTitle(e.target.value)} /></label>
       <div className="pd-two">
         <label className="f" htmlFor={id('service')}>{t('Job type')}
-          <select id={id('service')} className="inp" name="service" value={svc} onChange={(e) => { setSvc(e.target.value); setAuto(false); setGuessed(false); }}>
+          <select id={id('service')} className="inp" name="service" value={svc} onChange={(e) => { turn.current++; setSvc(e.target.value); setAuto(false); setGuessed(false); }}>
             <option value="">{t('Not chosen')}</option>
             {services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>

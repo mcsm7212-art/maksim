@@ -1,5 +1,6 @@
 // Everyday queries in three languages must find the right job in the top 3. Run: npx tsx tests/unit/search.test.ts
-import { SERVICES, searchRanked } from '../../lib/catalog';
+import { SERVICES } from '../../lib/catalog';
+import { searchRanked } from '../../lib/find-jobs';
 import { confident } from '../../lib/search';
 import { nobodyFor, whoAsked } from '../../lib/who-asked';
 const CASES: [string, string][] = [

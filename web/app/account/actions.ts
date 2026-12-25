@@ -11,6 +11,9 @@ import { isHex } from '@/lib/colors';
 import { CITIES } from '@/lib/areas';
 import { miles, nameAt } from '@/lib/geo';
 import { jobStepError } from '@/lib/orders';
+import { badText } from '@/lib/clean-words';
+import { cleanName, NO_NAME } from '@/lib/first-name';
+import { SIGNED_OUT } from '@/lib/signed-out';
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? '');
 type S = { error?: string; ok?: string } | undefined;
@@ -230,6 +233,20 @@ export async function sendLicense(_p: LicenseState, f: FormData): Promise<Licens
   if (error) return { error: 'Could not send. Try again.' };
   revalidatePath('/account'); revalidatePath('/account/profile');
   return { ok: true };
+}
+
+/** "Your name and phone": a mistyped name is corrected here (the first one came with the first request, lib/first-name).
+ *  The phone is a client's; a pro sets the one for calls in "My work and prices" and does not send it from here. */
+export async function saveMyName(_p: S, f: FormData): Promise<S> {
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT };
+  const name = cleanName(f.get('my_name')); if (!name) return { error: NO_NAME };
+  if (badText(name)) return { error: 'Please write your name without rude words.' };
+  const phone = f.has('phone') ? s(f, 'phone').replace(/[^\d+() .-]/g, '').trim().slice(0, 30) : undefined;
+  if (phone !== undefined && s(f, 'phone').trim() && !(/^(\D*\d){10,15}\D*$/.test(phone))) return { error: 'Write the phone with its area code, or leave it empty.' };
+  const { error } = await (await supabaseServer()).from('profiles').update({ full_name: name, ...(phone !== undefined ? { phone: phone || null } : {}) }).eq('id', me.id);
+  if (error) return { error: AGAIN };
+  revalidatePath('/account');
+  return { ok: 'Saved.' };
 }
 
 /** Email notifications on or off (the person's own choice). */

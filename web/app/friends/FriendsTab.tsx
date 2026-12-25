@@ -14,6 +14,7 @@ import BringPro from './BringPro';
 import FindPro, { InCommon } from './FindPro';
 import JobInvites from './JobInvites';
 import Person from './Person';
+import Said from './Said';
 
 /** Write to a pro; a pro who takes no messages from other pros has a plain line instead of a button that leads nowhere. */
 export function ChatButton({ f, closed, tr }: { f: Friend; closed: boolean; tr: T }) {
@@ -33,43 +34,53 @@ export function MateButtons({ f, shut, may, tr }: { f: Friend; shut: Shut; may: 
 
 /** Friends: on the left the people I have (requests to me, job invites, friends), on the right the ones to add (a search, my link,
  *  requests I sent) and who may write to me. A phone shows the two one after the other. */
-export default function FriendsTab({ all, invites, may, shut, q, search, hints, checked, chatMode, say, saved, tr, lang }: {
-  all: Friend[]; invites: { open: InviteWith[]; past: InviteWith[] }; may: MayInvite | 'check'; shut: Shut; q: ProQuery; search: ProSearch; hints: Map<string, Hint>; checked: boolean; chatMode: string; say?: string; saved?: string; tr: T; lang: Lang;
+export default function FriendsTab({ all, invites, may, shut, q, search, hints, checked, chatMode, say, who, saved, tr, lang }: {
+  all: Friend[]; invites: { open: InviteWith[]; past: InviteWith[] }; may: MayInvite | 'check'; shut: Shut; q: ProQuery; search: ProSearch; hints: Map<string, Hint>; checked: boolean; chatMode: string; say?: string; /** the pro the last button was about */ who?: string; saved?: string; tr: T; lang: Lang;
 }) {
   const of = (k: Friend['kind']) => all.filter((f) => f.kind === k);
   const friends = of('friend'), incoming = of('incoming'), outgoing = of('outgoing'), declined = of('declined');
   const known = new Map(all.map((f) => [f.id, f.kind]));
-  const said = say ? FRIEND_SAY[say] : undefined;
   const first = (f: Friend) => f.name.split(' ')[0];
   const back = findHref('friends', q);
+  // What the last button answered stands in the row of that pro. The row is gone from its list (asked now, taken back,
+  // removed, declined): then in the box where it was, with the name when it is known.
+  const said = say && Object.hasOwn(FRIEND_SAY, say) ? FRIEND_SAY[say] : undefined;
+  const found = (search.found ?? search.near).some((x) => x.f.id === who), kind = who ? known.get(who) : undefined;
+  const spot = !said ? null : found ? 'find-row' : kind === 'friend' || kind === 'incoming' ? 'row' : say === 'sent' || say === 'taken' ? 'find' : say === 'removed' || say === 'declined' ? 'friends' : 'top';
+  const line = (at: typeof spot, id?: string) => (said && spot === at && (!id || id === who) ? <Said ok={said.ok} text={at === 'find' && kind ? `${all.find((f) => f.id === who)!.name}: ${tr(said.text)}` : tr(said.text)} /> : null);
   return (
     <div className="fr-cols">
-      {said && <p id="fr-say" className={`fr-say ${said.ok ? 'okmsg sm' : 'err sm'}`} role="status">{said.ok ? '✓ ' : ''}{tr(said.text)}</p>}
+      {spot === 'top' && <div className="fr-say">{line('top')}</div>}
 
       <div className="fr-side">
       {incoming.length > 0 && <div className="card fr-box pulse-green">
         <h2 className="fr-h">{tr('Friend requests')} <span className="badge ok">{incoming.length}</span></h2>
-        {incoming.map((f) => <Person key={f.id} f={f} tr={tr} id={`r-${f.id}`} note={<InCommon h={hints.get(f.id)} tr={tr} lang={lang} />}><FriendButtons id={f.id} name={f.name} checked={f.checked} kind="incoming" back={back} tr={tr} /></Person>)}
+        {incoming.map((f) => <Person key={f.id} f={f} tr={tr} id={`r-${f.id}`} note={<InCommon h={hints.get(f.id)} tr={tr} lang={lang} />}><FriendButtons id={f.id} name={f.name} checked={f.checked} mine={checked} kind="incoming" back={back} tr={tr} />{line('row', f.id)}</Person>)}
+        {!checked && <span className="mu sm">{tr('Friend requests open once your profile is checked.')}</span>}
       </div>}
 
       <JobInvites {...invites} may={may} tr={tr} />
 
       <div className="card fr-box">
         <h2 className="fr-h">{tr('Friends')} <span className="mu sm">({friends.length})</span></h2>
+        {line('friends')}
         {friends.map((f) => (
           <Person key={f.id} f={f} tr={tr}>
             <MateButtons f={f} shut={shut} may={may} tr={tr} />
             <ConfirmStep action={removeFriend} fields={{ id: f.id, back, was: 'friend' }} label={tr('Remove')} who={f.name} ask={tr('Remove {name} from your friends?', { name: f.name })}
               note={tr('You stop seeing each other’s posts for friends. {name} is not told.', { name: first(f) })} yes={tr('Yes, remove')} className="linkbtn xs mu" />
+            {line('row', f.id)}
           </Person>))}
-        {!friends.length && <span className="mu sm">{tr('No friends yet. Find a pro and add them: when they accept, you are friends.')}</span>}
+        {!friends.length && <span className="mu sm">{tr(checked ? 'No friends yet. Find a pro and add them: when they accept, you are friends.' : 'No friends yet.')}</span>}
       </div>
 
       </div>
       <div className="fr-side">
       <div className="card fr-box" id="find">
         <h2 className="fr-h">{tr('Find a pro')}</h2>
-        <FindPro tab="friends" q={q} s={search} bring={checked} tr={tr} lang={lang} act={(f) => { const k = known.get(f.id); return k === 'friend' ? <span className="mu xs">✓ {tr('Friend')}</span> : <FriendButtons id={f.id} name={f.name} checked={f.checked} kind={k} back={back} tr={tr} />; }} />
+        {!checked && !incoming.length && <span className="mu sm">{tr('Friend requests open once your profile is checked.')}</span>}
+        {line('find')}
+        <FindPro tab="friends" q={q} s={search} bring={checked} tr={tr} lang={lang} act={(f) => { const k = known.get(f.id); return <>{k === 'friend' ? <span className="mu xs">✓ {tr('Friend')}</span> : <FriendButtons id={f.id} name={f.name} checked={f.checked} mine={checked} kind={k} back={back} tr={tr} />}{line('find-row', f.id)}</>; }} />
       </div>
 
       {checked && <BringPro said={saved === 'link' || saved === 'nolink' ? saved : undefined} tr={tr} lang={lang} />}
@@ -81,7 +92,7 @@ export default function FriendsTab({ all, invites, may, shut, q, search, hints, 
       {declined.length > 0 && <details className="card fr-box fr-old">
         <summary className="sm">{tr('Declined requests')} ({declined.length})</summary>
         <span className="mu xs">{tr('Only you see this. If you change your mind, add the pro: you are friends at once.')}</span>
-        {declined.map((f) => <Person key={f.id} f={f} tr={tr}><FriendButtons id={f.id} name={f.name} checked={f.checked} kind="declined" back={back} tr={tr} /></Person>)}
+        {declined.map((f) => <Person key={f.id} f={f} tr={tr}><FriendButtons id={f.id} name={f.name} checked={f.checked} mine={checked} kind="declined" back={back} tr={tr} /></Person>)}
       </details>}
 
       <form action={setColleagueChat} className="card fr-box">
@@ -90,7 +101,7 @@ export default function FriendsTab({ all, invites, may, shut, q, search, hints, 
           <label key={v} className="sm" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="radio" name="mode" value={v} defaultChecked={chatMode === v} /> {tr(l)}</label>))}
         <span className="mu xs">{tr('Clients can always message you. Turning this off also stops replies in old chats with other pros.')}</span>
         <input type="hidden" name="back" value="/friends?tab=friends&ok=chat" />
-        <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><button className="btn sm">{tr('Save')}</button>{saved === 'chat' && <span className="okmsg xs" role="status">✓ {tr('Saved.')}</span>}</span>
+        <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><button className="btn sm">{tr('Save')}</button>{saved === 'chat' && <Said ok text={tr('Saved.')} drop="ok" />}</span>
       </form>
       </div>
     </div>

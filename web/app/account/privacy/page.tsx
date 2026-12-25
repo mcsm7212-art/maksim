@@ -6,6 +6,7 @@ import { getLang, getT } from '@/lib/i18n';
 import { makeT } from '@/lib/i18n-core';
 import { isLive } from '@/lib/supabase/config';
 import DeleteAccount from './DeleteAccount';
+import { inFile, notInFile } from './words';
 
 export async function generateMetadata() { return { title: makeT(await getLang())('My data') }; }
 export const dynamic = 'force-dynamic';
@@ -23,7 +24,8 @@ export default async function MyData() {
 
       <div className="card formcard">
         <h2 className="h3" style={{ margin: 0 }}>⬇ {tr('Download a copy')}</h2>
-        <p className="sm" style={{ margin: 0 }}>{tr('One file with what NovaFides keeps about you: profile, orders and their addresses, quotes, bills, chats, reviews, saved pros, your questions to neighbors and your recommendations, reminders and notifications. It opens in any text editor.')}</p>
+        {inFile(me).map((x) => <p key={x} className="sm" style={{ margin: 0 }}>{tr(x)}</p>)}
+        <p className="mu sm" style={{ margin: 0 }}>{notInFile(me).map((x) => tr(x)).join(' ')}</p>
         <a className="btn sm" style={{ alignSelf: 'flex-start' }} href="/account/privacy/export" download>{tr('Download my data (JSON file)')}</a>
       </div>
 

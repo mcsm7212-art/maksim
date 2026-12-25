@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { svcName } from '@/lib/i18n-core';
+import { svcName } from '@/lib/i18n-base';
 import type { Asked } from '@/lib/license-note';
 import { useLang, useT } from './I18n';
 

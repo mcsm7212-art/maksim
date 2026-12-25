@@ -5,6 +5,7 @@ import { nameFit, plainName } from './find-name';
 import { ownFit } from './find-own';
 import { covers, miles, placeOf, proPoint, type Place } from './geo';
 import type { T } from './i18n-base';
+import { licenseOf, ownTrade as tradeSaid } from './license-of';
 import { asFriend, FRIEND_COLS, proHints, type Friend, type Hint } from './social';
 import { supabaseServer } from './supabase/server';
 import { whoAsked } from './who-asked';
@@ -22,7 +23,7 @@ export type ProSearch = {
 export const OWN = 'own:';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const COLS = 'id, display_name, business_name, trade, custom_trade, area, base_lat, base_lng, service_radius_mi, service_polygon, online_area, online_lat, online_lng, online_radius_mi, online_until, company:companies(name, status), own:pro_custom_services(name, needs_approval)';
+const COLS = 'id, display_name, business_name, trade, custom_trade, area, base_lat, base_lng, service_radius_mi, service_polygon, online_area, online_lat, online_lng, online_radius_mi, online_until, license_no, license_status, company:companies(name, license_no, status), own:pro_custom_services(name, needs_approval)';
 const placeOfRow = (p: any) => {
   const on = Boolean(p.online_until && new Date(p.online_until) > new Date());
   return { area: p.area ?? '', onlineArea: on ? p.online_area : null,
@@ -57,7 +58,8 @@ export async function findPros({ uid, q, skip, others, tr }: { uid: string; q: P
     everyone(sb, uid),
     sb.from('pros').select(COLS).eq('id', uid).maybeSingle(),
   ]);
-  const all = rows.map((p) => ({ p, at: placeOfRow(p) }));
+  // (a trade in one's own words counts here as their page shows it: not when it claims a license there is none of)
+  const all = rows.map((p) => ({ p: { ...p, custom_trade: tradeSaid(p.custom_trade, licenseOf(p).license) }, at: placeOfRow(p) }));
   const own = [...new Set(all.filter((r) => r.p.trade === 'other' && r.p.custom_trade).map((r) => r.p.custom_trade as string))].sort((a, b) => a.localeCompare(b)).slice(0, 40);
   const me = mine ? proPoint(placeOfRow(mine)) : null;
 

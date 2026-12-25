@@ -75,7 +75,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
   const officeTel = office ? String(office).replace(/[^\d+]/g, '') : '';
   const amt = (n: number) => (hide ? HIDDEN_AMOUNT : usd(n));
   const job = (j: { service_id: string | null; title?: string | null }) => jobWords(j.title ?? '', lang) || svcName(serviceById(j.service_id ?? ''), lang) || tr('Estimate visit');
-  const when = (iso: string | null) => (iso ? slotLabel(iso, tr).join(' · ') : tr('Time to be agreed'));
+  const when = (iso: string | null) => (iso ? slotLabel(iso, tr).map((x) => x.replace(/ /g, '\u00a0')).join(' · ') : tr('Time to be agreed')); // "10:00 AM" is never torn in two
 
   // Jobs with a colleague (0097): the ones both said yes to stand with today's visits, and with their address among the visits
   // kept on the phone. One that belongs to a visit of mine is that visit already.

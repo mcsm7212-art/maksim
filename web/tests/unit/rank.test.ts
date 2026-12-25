@@ -35,5 +35,5 @@ ok('soonest: time, then reputation; no time last', by('soon', [r('none', { stars
 ok('cheapest: own price; no price last', by('price', [r('none', { stars: good }), r('b', { price: 150 }), r('a', { price: 90, stars: poor })]) === 'a b none');
 ok('equal pros take turns: another day, another first', new Set(Array.from({ length: 12 }, (_, i) => by('best', [r('a'), r('b'), r('c')], `2026-12-${10 + i}`))).size > 1);
 ok('the turn stays the same during a day', by('best', [r('a'), r('b'), r('c')]) === by('best', [r('c'), r('a'), r('b')]));
-ok('comes: area covers it, or not drawn within 25 miles, or no place given', comesTo(true, 40, true) && comesTo(null, 20, true) && comesTo(null, null, true) && !comesTo(null, 30, true) && !comesTo(false, 1, true) && comesTo(false, 1, false));
+ok('comes: area covers it, or not drawn within 25 miles, or no place given; an unknown distance does not come', comesTo(true, 40, true) && comesTo(null, 20, true) && !comesTo(null, null, true) && !comesTo(null, 30, true) && !comesTo(false, 1, true) && comesTo(false, 1, false));
 console.log(bad ? `${bad} FAILED` : 'all passed'); process.exit(bad ? 1 : 0);

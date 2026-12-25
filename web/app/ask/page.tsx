@@ -17,7 +17,7 @@ import { inOrder, shownStars, step, type Standing } from '@/lib/rank';
 import { candidate, lineKey, toLines } from '@/lib/results';
 import { listSaves } from '@/lib/list-saves';
 import { pacificToday } from '@/lib/time';
-import { searchRanked } from '@/lib/catalog';
+import { searchRanked } from '@/lib/find-jobs';
 import type { Pro } from '@/lib/types';
 
 /** The public facts the note about a license reads (components/LicenseNote), for a pro without one; else null. */

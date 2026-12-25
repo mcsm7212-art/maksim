@@ -2,7 +2,7 @@ import 'server-only';
 import { cache } from 'react';
 import { getMe } from './auth';
 import { clientArea } from './data';
-import { LICENSE_COLS, licenseOf, type LicenseInfo } from './license-of';
+import { LICENSE_COLS, licenseOf, ownTrade, type LicenseInfo } from './license-of';
 import { ourPhotos } from './photos';
 import { read } from './read';
 import { isLive } from './supabase/config';
@@ -13,10 +13,10 @@ export type CommentView = { id: number; userId: string; name: string; slug: stri
 export type PostTag = 'work' | 'tip' | 'question' | 'partner';
 export const POST_TAGS: Record<PostTag, string> = { work: 'Finished work', tip: 'Tip', question: 'Question', partner: 'Looking for a partner' };
 export type PostView = { id: string; body: string; photos: string[]; createdAt: string; likes: number; liked: boolean; /** the comments themselves come only with the post's own page */ commentCount: number; comments: CommentView[]; tag: PostTag; pinned: boolean; audience: 'public' | 'friends';
-  pro: { id: string; slug: string; name: string; photoUrl: string | null; accent: string; trade: string; area: string; license: string | null; licenseState: LicenseInfo['state']; licenseCo?: boolean } };
+  pro: { id: string; slug: string; name: string; photoUrl: string | null; accent: string; trade: string; customTrade?: string | null; area: string; license: string | null; licenseState: LicenseInfo['state']; licenseCo?: boolean } };
 /** `license`: the license the colleague works under (their own checked one, or a checked company's), as on their page;
  *  `licenseState` says why there is none (being checked, expired, or no license). */
-export type Colleague = { id: string; slug: string; name: string; trade: string; photoUrl: string | null; accent: string; note: string | null;
+export type Colleague = { id: string; slug: string; name: string; trade: string; customTrade: string | null; photoUrl: string | null; accent: string; note: string | null;
   license: string | null; licenseState: LicenseInfo['state']; company: boolean };
 
 /** The signed-in user's saved / hidden pros: pro_id → status. */
@@ -35,7 +35,7 @@ export async function saveCount(proId: string): Promise<number> {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // How many likes comes as a number (database: like_count, 0094); of the likes themselves everyone reads only their own.
-const POST_SELECT = 'id, body, photos, created_at, tag, pinned, audience, like_count, pro:pros(id, slug, display_name, photo_url, accent, trade, area, ' + LICENSE_COLS + '), post_likes(user_id), post_comments(count)';
+const POST_SELECT = 'id, body, photos, created_at, tag, pinned, audience, like_count, pro:pros(id, slug, display_name, photo_url, accent, trade, custom_trade, area, ' + LICENSE_COLS + '), post_likes(user_id), post_comments(count)';
 const POST_ONE = POST_SELECT.replace('(count)', '(id, user_id, author_name, author_slug, body, created_at)');
 function mapPosts(rows: any[], meId: string | null): PostView[] {
   return rows.filter((r) => r.pro).map((r) => ({
@@ -45,7 +45,7 @@ function mapPosts(rows: any[], meId: string | null): PostView[] {
       : { commentCount: l.length, comments: l.sort((a, b) => a.created_at.localeCompare(b.created_at)).map((c) => ({ id: c.id, userId: c.user_id, name: c.author_name, slug: c.author_slug, body: c.body, createdAt: c.created_at })) }))(r.post_comments ?? []),
     pro: { id: r.pro.id, slug: r.pro.slug, name: r.pro.display_name, photoUrl: r.pro.photo_url, accent: r.pro.accent ?? '#B57A50', trade: r.pro.trade, area: clientArea(r.pro),
       // As on the profile: a technician of a checked company works under the company's license, and the post says so.
-      ...((l) => ({ license: l.license, licenseState: l.state, licenseCo: l.company }))(licenseOf(r.pro)) },
+      ...((l) => ({ customTrade: ownTrade(r.pro.custom_trade, l.license), license: l.license, licenseState: l.state, licenseCo: l.company }))(licenseOf(r.pro)) },
   }));
 }
 
@@ -88,12 +88,12 @@ export async function askedAfter(ids: string[]): Promise<Map<string, number>> {
 export async function colleaguesOf(proId: string): Promise<Colleague[]> {
   if (!isLive()) return [];
   const { data } = await (await supabaseServer()).from('pro_recommendations')
-    .select('note, colleague:pros!pro_recommendations_colleague_id_fkey(id, slug, display_name, trade, photo_url, accent, status, ' + LICENSE_COLS + ')')
+    .select('note, colleague:pros!pro_recommendations_colleague_id_fkey(id, slug, display_name, trade, custom_trade, photo_url, accent, status, ' + LICENSE_COLS + ')')
     .eq('pro_id', proId).order('created_at');
   return (data ?? []).filter((r: any) => r.colleague && r.colleague.status === 'verified').map((r: any) => {
     const l = licenseOf(r.colleague); // the same rule as the colleague's own page (mapPro)
     return {
-      id: r.colleague.id, slug: r.colleague.slug, name: r.colleague.display_name, trade: r.colleague.trade,
+      id: r.colleague.id, slug: r.colleague.slug, name: r.colleague.display_name, trade: r.colleague.trade, customTrade: ownTrade(r.colleague.custom_trade, l.license),
       photoUrl: r.colleague.photo_url, accent: r.colleague.accent ?? '#B57A50', note: r.note,
       license: l.license, licenseState: l.state, company: l.company,
     };
@@ -115,7 +115,7 @@ export type Friend = { id: string; slug: string; name: string; trade: string; cu
 /** Who is who for me, and since when (database: my_friends, 0098). Read once per page. */
 const friendRows = cache(async (): Promise<{ id: string; kind: FriendKind; since: string }[]> => {
   if (!isLive()) return [];
-  const { data } = await (await supabaseServer()).rpc('my_friends');
+  const data = read(await (await supabaseServer()).rpc('my_friends'));
   return ((data ?? []) as any[]).map((r) => ({ id: r.pro_id, kind: r.kind, since: r.since }));
 });
 export async function friendKinds(): Promise<Map<string, FriendKind>> { return new Map((await friendRows()).map((r) => [r.id, r.kind])); }
@@ -149,12 +149,12 @@ export async function proOfLink(code: string): Promise<Friend | null> {
 export const FRIEND_COLS = 'id, slug, status, display_name, trade, custom_trade, photo_url, accent, area, online_until, public_phone, accepting, paused_until, call_pause, ' + LICENSE_COLS;
 /** Calls are off while the pro is paused, unless they chose to take them then (the same rule as on their page). */
 const takesCalls = (p: any) => p.call_pause === false || p.accepting !== false || Boolean(p.paused_until && p.paused_until <= pacificToday());
-export const asFriend = (p: any, kind: FriendKind): Friend => ({ id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: p.custom_trade ?? null, photoUrl: p.photo_url, accent: p.accent ?? '#B57A50', area: p.area ?? null,
+export const asFriend = (p: any, kind: FriendKind): Friend => ({ id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: ownTrade(p.custom_trade, licenseOf(p).license), photoUrl: p.photo_url, accent: p.accent ?? '#B57A50', area: p.area ?? null,
   online: Boolean(p.online_until && new Date(p.online_until) > new Date()), phone: p.public_phone && takesCalls(p) ? p.public_phone : null, kind, checked: p.status === 'verified', ...licenseOf(p) });
 /** My pro friends (mutual), requests to me, my requests that are not answered yet, and the ones I declined. */
 export async function myFriends(): Promise<Friend[]> {
   const kinds = await friendKinds(); if (!kinds.size) return [];
-  const { data } = await (await supabaseServer()).from('pros').select(FRIEND_COLS).in('id', [...kinds.keys()]);
+  const data = read(await (await supabaseServer()).from('pros').select(FRIEND_COLS).in('id', [...kinds.keys()]));
   return ((data ?? []) as any[]).map((p) => asFriend(p, kinds.get(p.id)!))
     .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
 }
@@ -163,7 +163,7 @@ export async function myFriends(): Promise<Friend[]> {
 export async function friendsFeed(ids: string[], limit = 11): Promise<PostView[]> {
   if (!isLive() || !ids.length) return [];
   const me = await getMe();
-  return mapPosts((await (await supabaseServer()).from('posts').select(POST_SELECT).in('pro_id', ids).order('created_at', { ascending: false }).order('id').limit(limit)).data ?? [], me?.id ?? null);
+  return mapPosts(read<any[] | null>(await (await supabaseServer()).from('posts').select(POST_SELECT).in('pro_id', ids).order('created_at', { ascending: false }).order('id').limit(limit)) ?? [], me?.id ?? null);
 }
 /** My own numbers, counted in the database (not on the newest page of the feed): posts, and the photos only friends see. */
 export async function myPostCounts(uid: string): Promise<{ posts: number; friendPhotos: string[] }> {
@@ -206,14 +206,14 @@ export async function closedToMe(ids: string[]): Promise<Shut> {
 export type KnownPro = { id: string; slug: string; name: string; trade: string; customTrade: string | null; hadJob: boolean };
 export async function knownPros(uid: string): Promise<KnownPro[]> {
   if (!isLive()) return [];
-  const sb = await supabaseServer(); const COLS = 'id, slug, display_name, trade, custom_trade, is_demo, status';
+  const sb = await supabaseServer(); const COLS = 'id, slug, display_name, trade, custom_trade, is_demo, status, ' + LICENSE_COLS;
   const [{ data: b }, { data: s }] = await Promise.all([
     sb.from('bookings').select(`pro:pros!bookings_pro_id_fkey(${COLS})`).eq('client_id', uid).eq('status', 'done'),
     sb.from('pro_saves').select(`pro:pros(${COLS})`).eq('user_id', uid).eq('status', 'saved'),
   ]);
   const seen = new Map<string, KnownPro>();
   for (const [list, hadJob] of [[b, true], [s, false]] as const) for (const { pro: p } of (list ?? []) as any[])
-    if (p && !p.is_demo && p.status === 'verified' && !seen.has(p.id)) seen.set(p.id, { id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: p.custom_trade ?? null, hadJob });
+    if (p && !p.is_demo && p.status === 'verified' && !seen.has(p.id)) seen.set(p.id, { id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: ownTrade(p.custom_trade, licenseOf(p).license), hadJob });
   return [...seen.values()];
 }
 

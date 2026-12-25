@@ -1,17 +1,22 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { searchRanked, serviceById, tradeLabel, TRADES, typoFix, type Trade } from '@/lib/catalog';
-import { askWords, namesFor, onEnter, pageWords, type Found } from '@/lib/find-typing';
+import type { Trade } from '@/lib/catalog';
+import type { Found } from '@/lib/find-typing';
 import Icon from './Icon';
 import { useLang, useT } from './I18n';
 import { svcName } from '@/lib/i18n-base';
 import { CITIES } from '@/lib/areas';
 import { COMMON_JOBS, FILTER_LABEL, SORT_LABEL, TRADE_PROS } from '@/lib/search-ui';
-import { askedHref, whoAsked } from '@/lib/who-asked';
 import { worstDanger } from '@/lib/danger';
 import GasAlert from './GasAlert';
 import DangerNote from './DangerNote';
+
+// What reads the words (lib/find-box.ts) is large, so it comes after the page: when the page has settled or the box is
+// touched, whichever is first. Until then the box is a plain form, and the results page reads the words the same way.
+type Reader = typeof import('@/lib/find-box');
+let reader: Reader | null = null, coming: Promise<Reader> | null = null;
+const bring = () => (coming ??= import('@/lib/find-box').then((m) => (reader = m), (e) => { coming = null; throw e; }));
 
 /**
  * The one search: what is wrong, or who (a pro or a company by name), + where. It is a plain form to /search too, so a tap
@@ -28,27 +33,35 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
   useEffect(() => { setQ(initial); }, [initial]);
   useEffect(() => { setLoc(loc0); }, [loc0]);
   const [open, setOpen] = useState(false);
+  const [R, setR] = useState<Reader | null>(null);
+  const load = () => { if (!R) bring().then(setR, () => { /* no connection: asked for again at the next touch */ }); };
+  useEffect(() => {
+    if (reader) return setR(reader);
+    const idle = window.requestIdleCallback as typeof window.requestIdleCallback | undefined; // Safari has none
+    const id = idle ? idle(load, { timeout: 4000 }) : window.setTimeout(load, 1500);
+    return () => (idle ? window.cancelIdleCallback(id) : clearTimeout(id));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Typed before the page's script was ready (a slow phone): the words and the place stay, and the words get their suggestions.
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
     const field = (n: string) => form.current?.elements.namedItem(n) as HTMLInputElement | null; const w = field('q'), l = field('loc');
-    if (w && w.value !== initial) { setQ(w.value); setOpen(document.activeElement === w); }
+    if (w && w.value !== initial) { setQ(w.value); setOpen(document.activeElement === w); load(); }
     if (l && l.value !== loc0) setLoc(l.value);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [pick, setPick] = useState<string | null>(null); // the suggestion picked with the arrow keys
   const router = useRouter();
-  const ranked = useMemo(() => searchRanked(q, trade, 7), [q, trade]);
+  const ranked = useMemo(() => R?.searchRanked(q, trade, 7) ?? [], [R, q, trade]);
   // Words read with a typo fixed ("plumer" as "plumber"): Enter opens the results with the words as typed, where the page
   // says how it read them and offers "Search instead for" the typed words. A picked suggestion still opens its job.
-  const fixedQ = useMemo(() => (q.trim() ? typoFix(q, trade) : null), [q, trade]);
+  const fixedQ = useMemo(() => (R && q.trim() ? R.typoFix(q, trade) : null), [R, q, trade]);
   const typoed = fixedQ !== null;
   // A danger read with a typo fixed ("gas leek") shows its warning too.
   const danger = worstDanger(q, fixedQ);
   // Pros and companies by name: asked after a short pause, and only for words that can be a name (askWords). Everybody
   // found so far stays known while the box is on the page, so a name does not blink out between two letters.
-  const words = danger === 'gas' ? null : askWords(q);
+  const words = !R || danger === 'gas' ? null : R.askWords(q);
   const [got, setGot] = useState<{ asked: Record<string, number>; names: Found[] }>({ asked: {}, names: [] });
-  const names = useMemo(() => (danger === 'gas' ? [] : namesFor(q, got.names)), [q, got.names, danger]);
+  const names = useMemo(() => (!R || danger === 'gas' ? [] : R.namesFor(q, got.names)), [R, q, got.names, danger]);
   const waiting = words !== null && got.asked[words] === undefined;
   useEffect(() => {
     // Words that found somebody are not asked again. Nobody may also be a failed answer: asked again when they come back.
@@ -64,10 +77,10 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
   }, [open, words]); // eslint-disable-line react-hooks/exhaustive-deps
   // "Plumber", "лучший электрик рядом": the words ask for a trade, so its list is the first row, with the choices they make,
   // and its most common jobs follow.
-  const asked = useMemo(() => (danger === 'gas' ? null : whoAsked(q)), [q, danger]);
+  const asked = useMemo(() => (!R || danger === 'gas' ? null : R.whoAsked(q)), [R, q, danger]);
   // Seven jobs; five while names may still come under them, so nothing moves under a finger when they do. Jobs for words
   // read with a typo fixed are a guess: two then, so "Walter" is not lost under a screen of water heaters.
-  const jobs = asked ? (asked.trade ? (COMMON_JOBS[asked.trade] ?? []).slice(0, 4).map((id) => serviceById(id)!) : [])
+  const jobs = asked ? (asked.trade ? (COMMON_JOBS[asked.trade] ?? []).slice(0, 4).map((id) => R!.serviceById(id)!) : [])
     : ranked.slice(0, waiting || names.length ? (typoed ? 2 : 5) : 7).map((h) => h.s);
   const rows = [...(asked ? ['list'] : []), ...jobs.map((s) => s.id), ...names.map((n) => `${n.kind}/${n.slug}`)]; // one list for the arrow keys
   const j0 = asked ? 1 : 0, n0 = j0 + jobs.length; // where the jobs and the names begin in it
@@ -95,7 +108,7 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
   const go = (svc?: string) => {
     const p = new URLSearchParams(); if (svc) p.set('svc', svc);
     // Sparks, water or gas in the words: they go along with the chosen job, so the results page keeps the warning.
-    if (q.trim() && (!svc || danger)) p.set('q', (svc ? q.trim() : pageWords(q, names)).slice(0, 300));
+    if (q.trim() && (!svc || danger)) p.set('q', (svc || !R ? q.trim() : R.pageWords(q, names)).slice(0, 300));
     if (trade) p.set('trade', trade);
     const l = loc.trim().slice(0, 40);
     remember(l);
@@ -104,7 +117,7 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
     openPage(`/search?${p}`);
   };
   /** The list of the trade the words ask for. */
-  const goAsked = () => { const l = loc.trim().slice(0, 40); remember(l); openPage(askedHref(asked!, { loc: l })); };
+  const goAsked = () => { const l = loc.trim().slice(0, 40); remember(l); openPage(R!.askedHref(asked!, { loc: l })); };
   // A name leads straight to its page, with no list between.
   const visit = (n: Found) => openPage(`/${n.kind === 'co' ? 'company' : 'pro'}/${n.slug}`);
   // Enter or "Find a pro": the row picked with the arrows, or what the words mean.
@@ -112,7 +125,7 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
     if (list && at >= 0) { if (at < j0) goAsked(); else if (at < n0) go(jobs[at - j0].id); else visit(names[at - n0]); return; }
     // Nobody here is called "Best Plumber": the trade's list, with no page between. Not known yet: the results page asks.
     if (asked && words && !waiting && !names.some((n) => n.fit >= 3)) return goAsked();
-    const to = onEnter(q, trade, names); if (to && typeof to === 'object') visit(to); else go(to ?? undefined);
+    const to = R?.onEnter(q, trade, names); if (to && typeof to === 'object') visit(to); else go(to ?? undefined);
   };
   const keys = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown' && !list && rows.length) { e.preventDefault(); setOpen(true); setPick(rows[0]); return; }
@@ -136,7 +149,7 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
     <form ref={form} className="sbox" role="search" action="/search" method="get" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <Icon name="search" />
       <span className="sbox-q">
-        <input className="inp" name="q" value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={(e) => { clearTimeout(closing.current); setOpen(true); lift(e.currentTarget); }} onBlur={() => { closing.current = window.setTimeout(() => setOpen(false), 150); }} onKeyDown={keys}
+        <input className="inp" name="q" value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={(e) => { load(); clearTimeout(closing.current); setOpen(true); lift(e.currentTarget); }} onBlur={() => { closing.current = window.setTimeout(() => setOpen(false), 150); }} onKeyDown={keys}
           placeholder={t('Problem, pro or company')} aria-label={t('Problem, or the name of a pro or company')} autoComplete="off" enterKeyHint="search" maxLength={300}
           role="combobox" aria-expanded={list} aria-controls={list ? `${id}-list` : undefined} aria-autocomplete="list" aria-activedescendant={list && at >= 0 ? `${id}-o${at}` : undefined} />
         {list && (
@@ -151,7 +164,7 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
               </button></span>}
             {jobs.length > 0 && <span className="sugg-g" role="group" aria-label={t('Suggested jobs')}>{jobs.map((s, i) => (
               <button key={s.id} {...row(j0 + i)} onClick={() => go(s.id)}>
-                <span>{svcName(s, lang)}</span><span className="mu xs">{t(TRADES[s.trade].name)}</span>
+                <span>{svcName(s, lang)}</span><span className="mu xs">{t(R!.TRADES[s.trade].name)}</span>
               </button>
             ))}</span>}
             {names.length > 0 && <span className="sugg-g" role="group" aria-labelledby={`${id}-who`}>
@@ -159,7 +172,7 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
               {names.map((n, i) => (
                 <button key={rows[n0 + i]} {...row(n0 + i)} className="sugg-n" onClick={() => visit(n)}>
                   <b>{n.name}</b>
-                  <span className="sugg-who"><span className="mu xs">{[t(tradeLabel({ trade: n.trade, customTrade: n.custom })), n.kind === 'co' ? t('Company') : n.firm || n.area].filter(Boolean).join(' · ')}</span>
+                  <span className="sugg-who"><span className="mu xs">{[t(R!.tradeLabel({ trade: n.trade, customTrade: n.custom })), n.kind === 'co' ? t('Company') : n.firm || n.area].filter(Boolean).join(' · ')}</span>
                     {n.fresh && <span className="badge p">{t('New · not checked yet')}</span>}{n.paused && <span className="badge n">{t('Not taking jobs now')}</span>}</span>
                 </button>
               ))}</span>}

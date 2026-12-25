@@ -1,7 +1,7 @@
 import LicenseTag from './LicenseTag';
 import Link from 'next/link';
 import { deletePost, togglePin } from '@/app/social/actions';
-import { TRADES, type Trade } from '@/lib/catalog';
+import { tradeLabel, type Trade } from '@/lib/catalog';
 import { FORMS, nForm, type Lang, type T } from '@/lib/i18n-base';
 import { POST_TAGS, type PostView } from '@/lib/social';
 import ActionForm from './ActionForm';
@@ -24,7 +24,7 @@ export default function PostCard({ p, tr, lang, mine, meId = null, admin, path =
         <Link href={`/${p.pro.slug}`} className="post-ava"><Figure name={p.pro.name} accent={p.pro.accent} photo={p.pro.photoUrl} /></Link>
         {/* who and when, then what they are: the same first line as in the Lounge */}
         <span><Link href={`/${p.pro.slug}`}><b>{p.pro.name}</b></Link> <span className="mu xs">· {full ? <Ago at={p.createdAt} lang={lang} /> : <Link className="tap ago" href={`/feed/${p.id}`}><Ago at={p.createdAt} lang={lang} /></Link>}{!mine && <> · <ReportLink what="post" id={p.id} tr={tr} admin={admin} /></>}</span>
-          <br /><span className="mu xs">{tr(TRADES[p.pro.trade as Trade]?.name ?? '')}{p.pro.area && ` · ${p.pro.area}`} · </span><LicenseTag license={p.pro.license} state={p.pro.licenseState} company={p.pro.licenseCo} tr={tr} className="lic-tag xs" /></span>
+          <br /><span className="mu xs">{tr(tradeLabel({ trade: p.pro.trade as Trade, customTrade: p.pro.customTrade }))}{p.pro.area && ` · ${p.pro.area}`} · </span><LicenseTag license={p.pro.license} state={p.pro.licenseState} company={p.pro.licenseCo} tr={tr} className="lic-tag xs" /></span>
         {/* only what is not a usual finished work is marked: a tip, a friends-only post, a pinned one */}
         {marked && <span className="chips post-marks">{p.audience === 'friends' && <span className="badge n" title={tr('Only your pro friends see this')}>🔒 {tr('Friends only')}</span>}{p.pinned && <span className="badge cu">📌 {tr('Pinned')}</span>}{p.tag !== 'work' && <span className={`badge ${p.tag === 'partner' ? 'p' : 'n'}`}>{tr(POST_TAGS[p.tag])}</span>}</span>}
       </header>

@@ -1,8 +1,9 @@
 // Names of pros and companies in the suggestions while a client types ("max so…"): which words to ask the server about,
 // whom to show for them, and when Enter means a name. Shared by the search box (components/SearchBox.tsx) and /api/find.
 // How a whole word fits a name: lib/find-name.ts. The names themselves: lib/names-index.ts.
-import { searchRanked, typoFix, type Trade } from './catalog';
+import type { Trade } from './catalog';
 import { callName } from './display-name';
+import { searchRanked, typoFix } from './find-jobs';
 import { nameFit, plainName, soundKey } from './find-name';
 import { confident, knows } from './search';
 import { nobodyFor, placeIn, whoAsked } from './who-asked';

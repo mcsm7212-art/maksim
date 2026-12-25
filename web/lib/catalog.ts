@@ -1,7 +1,7 @@
 // Service catalog, shared by the server and the browser. Source: data/services.json (copied by scripts/sync-catalog.mjs).
+// Finding a job by words: lib/find-jobs.ts (not here: a page that needs only a name or a price stays light).
 import raw from './services.json';
 import esRaw from './services-es.json';
-import { fixTypos, rank, rankExact } from './search';
 
 // 'other' = a pro's own trade (its name is in pros.custom_trade); it has no catalog and is never offered as a filter.
 export type Trade = 'plumbing' | 'electrical' | 'handyman' | 'construction' | 'other';
@@ -80,16 +80,3 @@ export const LICENSE_WHY: Record<LicenseWhy, string> = {
 /** A work photo shows a job that needs a CSLB license: a permit was pulled, or the job (its own price, else the typical one) is $1,000 or more. */
 export const photoNeedsLicense = (ph: { permit?: boolean | null; price?: number | null }, s?: Service | null) =>
   Boolean(ph.permit) || (s ? licenseNeeded(s, ph.price) : (ph.price ?? 0) >= 1000);
-
-
-export function searchServices(query: string, trade?: Trade | null, limit = 8): Service[] {
-  return rank(SERVICES.filter((s) => !trade || s.trade === trade), query).slice(0, limit).map((h) => h.s);
-}
-/** `exact`: the words as typed, no typo fixing (the results page's "Search instead for"). */
-export function searchRanked(query: string, trade?: Trade | null, limit = 8, exact = false) {
-  return (exact ? rankExact : rank)(SERVICES.filter((s) => !trade || s.trade === trade), query).slice(0, limit);
-}
-/** The words the search used instead of a typo ("leek" → "leak"), or null: the results page says "Showing results for". */
-export function typoFix(query: string, trade?: Trade | null): string | null {
-  return fixTypos(SERVICES.filter((s) => !trade || s.trade === trade), query);
-}

@@ -2,6 +2,7 @@
 import { SERVICES } from './catalog';
 import { FORMS, nForm, svcName, type Forms, type Lang, type T } from './i18n-base';
 import { dayWords } from './time';
+import { nameForms, nameInText } from './shown-name';
 
 // A visit time as the database writes it (public.pacific_stamp: Pacific wall clock "YYYY-MM-DD HH:MM"), shown in the
 // reader's language: "Sun, Dec 20, 2:00 PM", "dom, 20 dic, 2:00 p. m.", "вс, 20 дек., 14:00".
@@ -264,13 +265,13 @@ export function noteText(body: string, tr: T, lang: Lang = 'en'): string {
   if (direct !== body) return direct;
   for (const [re, f] of COUNTS) { const m = body.match(re); if (m) return nForm(Number(m[1]), lang, f); }
   const long = (x: string) => { const m = x.match(LEN); return m ? nForm(Number(m[1]), lang, m[2] === 'day' ? FORMS.days : FORMS.hours) : x; };
-  const v = (x: string | undefined) => (x && STAMP.test(x) ? stampText(x, lang) : x && DAY.test(x) ? dayWords(x, lang) : long(x ?? ''));
+  const v = (x: string | undefined) => (x && STAMP.test(x) ? stampText(x, lang) : x && DAY.test(x) ? dayWords(x, lang) : nameInText(long(x ?? ''), tr, lang));
   for (const [re, key] of PATTERNS) {
     const m = body.match(re);
     // a time that ends in a period ("2:00 p.m.") does not get a second one from the sentence
     // (a job named as in the catalog is named as the catalog calls it in the reader's language: "— {d}", “{b}”)
     const job = key.match(/(?:— |“)\{([a-e])\}/)?.[1];
-    if (m) return tr(key, Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((l, i) => [l, l === job ? svcName(SERVICES.find((s) => s.name === m[i + 1]), lang) || (m[i + 1] ?? '') : v(m[i + 1])]))).replace(/\.\.(\s|$)/g, '.$1');
+    if (m) return (/Former client|NovaFides member/.test(body) ? (x: string) => nameForms(x, lang) : String)(tr(key, Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((l, i) => [l, l === job ? svcName(SERVICES.find((s) => s.name === m[i + 1]), lang) || (m[i + 1] ?? '') : v(m[i + 1])]))).replace(/\.\.(\s|$)/g, '.$1'));
   }
   return body;
 }
