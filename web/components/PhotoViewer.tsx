@@ -739,7 +739,7 @@ export default function PhotoViewer({ photos, start, onClose, askSlug, licensed 
             {facts.length > 0 && <div className="phv-facts">{facts.map((f) => <span key={f}>{f}</span>)}</div>}
             {p.materials && <p className="phv-mat"><span>{t('Materials')}:</span> {p.materials}</p>}
             {p.caption && <p ref={descRef} className={`phv-desc${more ? ' open' : ''}`}>{p.caption}</p>}
-            {p.caption && (cut || more) && <button type="button" className="phv-more" onClick={() => setMore((x) => !x)}>{t(more ? 'Show less' : 'Show more')}</button>}
+            {p.caption && (cut || more) && <button type="button" className="phv-more" onClick={() => setMore((x) => !x)}>{t(more ? 'Show less' : 'Read more')}</button>}
             {svc && <div className="phv-links">
               {/* The usual price is nobody's offer: it stays on the job's own page, not beside a pro's work as a number. */}
               <Link href={`/services/${svc.id}`} onNavigate={leave}>{t('What this job usually costs')} →</Link>

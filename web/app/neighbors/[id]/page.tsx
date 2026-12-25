@@ -47,7 +47,7 @@ export default async function Ask({ params }: { params: Promise<{ id: string }> 
       <p className="mu sm ask-over">{tr('Whom do you recommend?')}</p>
       <h1 className="pt rec-h">{k.body}</h1>
       <p className="mu xs">{k.mine ? tr('Your question') : k.name} · {k.trade ? `${tr(TRADES[k.trade as Trade].name)} · ` : ''}{k.city} · <Ago at={k.createdAt} lang={lang} />{!k.mine && <> · <ReportLink what="ask" id={k.id} tr={tr} admin={admin} /></>}</p>
-      {k.found && <p className="okmsg">✓ {k.mine ? tr('You found someone. Neighbors are not asked about it any more.') : tr('{name} has found someone already.', { name: k.name })}</p>}
+      {k.found && <p className="okmsg">✓ {k.mine ? tr('You found someone. We do not remind your neighbors of this question any more.') : tr('{name} has found someone already.', { name: k.name })}</p>}
       {k.mine && <div className="chips">
         <form action={askFound}><input type="hidden" name="id" value={k.id} /><input type="hidden" name="found" value={k.found ? '0' : '1'} /><button className={k.found ? 'btn ghost sm' : 'btn sm'}>{k.found ? tr('I am still looking') : `✓ ${tr('I found someone')}`}</button></form>
         <ConfirmStep action={deleteAsk} fields={{ id: k.id }} label={tr('Delete')} ask={tr('Delete this question?')} note={tr('The answers go with it. The pros your neighbors named stay recommended, without the words.')} yes={tr('Yes, delete')} className="btn ghost sm" />

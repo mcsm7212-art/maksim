@@ -31,7 +31,7 @@ export default async function Feed({ searchParams }: { searchParams: Promise<{ t
     <section className="sec pad soc"><div className="in" style={{ maxWidth: 680 }}>
       <div className="eyebrow">{tr('Real work from real pros')}</div>
       <h1 className="pt">{tr('Work & tips')}</h1>
-      <p className="mu soc-why">{tr(me?.pro ? 'Show what you finished and what you learned: clients find you by it.' : 'Finished jobs and advice from checked pros. See work like yours? Ask the same pro.')}</p>
+      <p className="mu soc-why">{tr(me?.pro ? 'Show what you finished and what you learned: clients find you by it.' : 'Finished jobs and advice from checked pros. See a job like yours? Write to the same pro.')}</p>
       {!isLive() && <p className="note">{tr('Demo mode: the feed turns on when the database is connected.')}</p>}
       {me?.pro && <Fold label={tr('Share your work')} id="new" open={sp.new === '1'}><PostForm /></Fold>}
       {me && !me.pro && <p className="soc-in"><Link className="btn" href="/projects/new">📸 {tr('Share a project')}</Link> <span className="mu xs">{tr('Show finished work in your home and tag the pro.')}</span></p>}

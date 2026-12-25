@@ -89,7 +89,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   return (
     <section className="sec pad soc"><div className="in fr" style={{ ['--acc' as string]: acc }}>
       <h1 className="pt">{tr('My pro friends')}</h1>
-      <p className="mu soc-why">{tr('Colleagues you know: who can lend a hand, to whom you can pass a job, and posts and photos that only they see.')}</p>
+      <p className="mu soc-why">{tr('Colleagues you know: ask them for a hand, pass them a job, and share posts and photos that only they see.')}</p>
       {/* my card */}
       <header className="card fr-me">
         <span className="fr-me-ava"><Figure name={row?.display_name ?? me.name} accent={acc} photo={row?.photo_url} />{online && <i className="fr-on" title={tr('Online')} />}</span>

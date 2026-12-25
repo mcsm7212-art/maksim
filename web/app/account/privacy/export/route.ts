@@ -29,7 +29,7 @@ export async function GET(req: Request) {
     }
     return out;
   };
-  const { data: profile, error: pe } = await sb.from('profiles').select('full_name, phone, role, lang, email_notify, quiet_from, quiet_to, created_at').eq('id', me.id).maybeSingle();
+  const { data: profile, error: pe } = await sb.from('profiles').select('full_name, phone, role, lang, email_notify, quiet_from, quiet_to, notes_off, created_at').eq('id', me.id).maybeSingle();
   if (pe) incomplete.push('account');
   const [bookings, addresses, quotes, invoices, convs, reviews, outside, saves, lists, reminders, notes, problems, questions, comments, searches] = await Promise.all([
     all('orders', (a, b) => sb.from('bookings').select('id, status, service_id, tier, starts_at, day_pref, address, notes, price_estimate, price_usual, quote_id, created_at, done_at, client_confirmed_at, warranty_days, photos, pro:pros!bookings_pro_id_fkey(display_name, slug), company:companies(name, slug)').eq('client_id', me.id).order('created_at').order('id').range(a, b)),
@@ -47,6 +47,12 @@ export async function GET(req: Request) {
     all('questions', (a, b) => sb.from('questions').select('id, title, body, city, trade, photos, created_at').eq('user_id', me.id).order('created_at').order('id').range(a, b)),
     all('comments', (a, b) => sb.from('post_comments').select('id, post_id, body, created_at').eq('user_id', me.id).order('created_at').order('id').range(a, b)),
     all('saved_searches', (a, b) => sb.from('saved_searches').select('id, trade, city, created_at').eq('user_id', me.id).order('created_at').order('id').range(a, b)),
+  ]);
+  // the neighbors' side: what I set there, what I asked them, and whom I recommended (to one person or on the pro's page)
+  const [neighbor, asks, recs] = await Promise.all([
+    all('neighbor_settings', (a, b) => sb.from('neighbor_settings').select('open, city, street, scope, interests, about, updated_at').eq('user_id', me.id).order('user_id').range(a, b)),
+    all('questions_to_neighbors', (a, b) => sb.from('neighbor_asks').select('id, city, trade, body, found_at, created_at').eq('user_id', me.id).order('created_at').order('id').range(a, b)),
+    all('recommendations_to_neighbors', (a, b) => sb.from('neighbor_recs').select('id, ask_id, note, created_at, pro:pros(display_name, slug)').eq('user_id', me.id).order('created_at').order('id').range(a, b)),
   ]);
   // who I blocked, and what of mine was removed from the site, with the reason
   const [blocks, removed] = await Promise.all([
@@ -106,7 +112,7 @@ export async function GET(req: Request) {
     orders, job_addresses: addresses.map((a: any) => ({ booking_id: a.booking_id, address: a.address, updated_at: a.updated_at })), quotes, bills: invoices,
     chats: convs.map((c: any) => ({ ...c, messages: byChat.get(c.id) ?? [] })),
     reviews, jobs_before_novafides: outside, saved_pros: saves, shared_lists: lists, reminders, notifications: notes,
-    problem_reports: problems, questions, comments, saved_searches: searches, blocked_people: blocked, removed_records: removed,
+    problem_reports: problems, questions, comments, neighbor_settings: neighbor[0] ?? null, questions_to_neighbors: asks, recommendations_to_neighbors: recs, saved_searches: searches, blocked_people: blocked, removed_records: removed,
     ...(me.pro ? { posts, answers, lounge_posts: lounge, lounge_replies: replies, friends, useful_pros: useful, job_invites: invites,
       personal_link: link?.data?.[0] ? `${SITE}/join/by/${link.data[0].code}` : null } : {}),
   };

@@ -5,22 +5,35 @@ import { getLang, getT, titled } from '@/lib/i18n';
 import { clockText, pacificToday, shortDay } from '@/lib/time';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { setEmail, setQuiet, unblock } from './actions';
+import { setEmail, setNotes, setQuiet, unblock } from './actions';
 
 export const generateMetadata = titled('Who can contact me', { robots: { index: false } });
 export const dynamic = 'force-dynamic';
 
+/** The kinds a person can switch off (database: note_kind, 0100), in the order of the page. What is about a job, a chat, money
+ *  or the account itself always comes. */
+const KINDS: { k: string; who?: 'pro' | 'client'; t: string; s: string; /** what it means for a pro, when that differs */ pro?: string }[] = [
+  { k: 'answers', t: 'Answers to my questions', s: 'A pro answered the question you asked.', pro: 'A colleague answered your question, or your answer was picked as the best.' },
+  { k: 'neighbors', t: 'Neighbors', s: 'A neighbor recommends a pro to you.', pro: 'A neighbor recommends you on your page.' },
+  { k: 'comments', who: 'pro', t: 'Comments and replies', s: 'Under your posts, here and in the Pro Lounge. Several in a row come as one.' },
+  { k: 'waiting', who: 'pro', t: 'Questions in my trade', s: 'At most once a day: how many questions wait for an answer. Nothing comes when there is nothing new.' },
+  { k: 'friends', who: 'pro', t: 'Friend requests', s: 'A colleague asks to be friends, says yes or recommends you.' },
+  { k: 'posts', t: 'New posts of my pros', s: 'A pro you saved shared their work.', pro: 'A pro you saved or a pro friend shared their work.' },
+  { k: 'newpros', t: 'New pros I am waiting for', s: 'A pro of the trade and city you asked for joined the site.' },
+  { k: 'home', t: 'Home reminders', s: 'What you asked to be reminded of in My home.' },
+];
 
 /** One place for "who can reach me and how": emails and quiet hours, blocked people, and for pros the links to calls, terms and colleague chat. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export default async function Contact() {
+export default async function Contact({ searchParams }: { searchParams: Promise<{ notes?: string }> }) {
   const tr = await getT(); const lang = await getLang();
   const H = (h: number) => clockText(h, 0, lang); // 24-hour in Russian
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Who can contact me')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
   const me = await getMe(); if (!me) redirect('/login?next=/account/contact');
+  const said = (await searchParams).notes;
   const sb = await supabaseServer();
   const [{ data: p }, { data: blocks }, { data: pro }] = await Promise.all([
-    sb.from('profiles').select('email_notify, quiet_from, quiet_to').eq('id', me.id).maybeSingle(),
+    sb.from('profiles').select('email_notify, quiet_from, quiet_to, notes_off').eq('id', me.id).maybeSingle(),
     sb.from('user_blocks').select('blocked_id, created_at').order('created_at', { ascending: false }),
     me.pro ? sb.from('pros').select('accepting, paused_until, public_phone, call_from, colleague_chat, auto_reply, min_job').eq('id', me.id).maybeSingle() : Promise.resolve({ data: null as any }),
   ]);
@@ -60,6 +73,17 @@ export default async function Contact() {
           <button className="btn sm">{tr('Save')}</button>
           {quiet && <button className="btn ghost sm" name="off" value="1">{tr('Turn off')}</button>}
         </div>
+      </form>
+
+      <h2 className="h3" id="notes">{tr('Notifications on the site')}</h2>
+      {said === 'saved' && <p className="okmsg sm" role="status">✓ {tr('Saved.')}</p>}
+      {said === 'failed' && <p className="err sm" role="alert">{tr('Could not save. Please try again.')}</p>}
+      <form action={setNotes} className="card formcard" style={{ marginBottom: 18 }}>
+        <span className="mu sm">{tr('Leave a tick at what you want to hear about. News about your jobs, chats, bills and your account always comes.')}</span>
+        {KINDS.filter((x) => !x.who || (x.who === 'pro') === Boolean(me.pro)).map((x) => <label key={x.k} className="check">
+          <input type="hidden" name="kind" value={x.k} /><input type="checkbox" name="on" value={x.k} defaultChecked={!((p?.notes_off as string[] | null) ?? []).includes(x.k)} />
+          <span><b>{tr(x.t)}</b><br /><span className="mu sm">{tr(me.pro && x.pro ? x.pro : x.s)}</span></span></label>)}
+        <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
       </form>
 
       <h2 className="h3" id="blocked">{tr('Blocked people')} <span className="mu sm">({(blocks ?? []).length})</span></h2>

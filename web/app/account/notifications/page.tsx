@@ -11,31 +11,35 @@ import { markRead } from '../actions';
 
 export const generateMetadata = titled('Notifications');
 const PAGE = 50;
+// Where the page before ended: the time of its last line as the database gave it, and its number for lines of the same time.
+const AT = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(\+00:00|Z)$/;
 
-/** Every notification of the person, newest first, 50 at a time; each opens its page. */
-export default async function Notifications({ searchParams }: { searchParams: Promise<{ before?: string }> }) {
+/** Every notification of the person, newest first, 50 at a time; each opens its page. The order is by time: a note that
+ *  says how many there are now ("3 new comments") comes up again with every new one. */
+export default async function Notifications({ searchParams }: { searchParams: Promise<{ before?: string; bid?: string }> }) {
   const lang = await getLang(); const tr = makeT(lang);
   if (!isLive()) return <section className="sec pad"><div className="in"><h1>{tr('Notifications')}</h1><p className="mu">{tr('Demo mode: accounts turn on when the database is connected.')}</p></div></section>;
   const me = await getMe();
   if (!me) redirect('/login?next=/account/notifications');
   const sp = await searchParams;
-  const before = /^\d{1,18}$/.test(sp.before ?? '') ? sp.before! : null;
+  const before = AT.test(sp.before ?? '') && /^\d{1,18}$/.test(sp.bid ?? '') ? { at: sp.before!, id: sp.bid! } : null;
   const sb = await supabaseServer();
-  let q = sb.from('notifications').select('id, body, link, read_at, created_at').eq('user_id', me.id).order('id', { ascending: false }).limit(PAGE + 1);
-  if (before) q = q.lt('id', before);
+  let q = sb.from('notifications').select('id, body, link, read_at, created_at').eq('user_id', me.id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE + 1);
+  if (before) q = q.or(`created_at.lt.${before.at},and(created_at.eq.${before.at},id.lt.${before.id})`);
   const [{ data }, { count }] = await Promise.all([q, sb.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', me.id).is('read_at', null)]);
   const rows = (data ?? []) as Note[]; const list = rows.slice(0, PAGE); const unread = count ?? 0;
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/account">{tr('My account')}</Link></div>
       <h1>{tr('Notifications')}</h1>
+      <p className="mu sm"><Link className="tap" href="/account/contact#notes">{tr('Choose what we notify you about')}</Link></p>
       {unread > 0 && <div className="chips" style={{ alignItems: 'center', marginBottom: 10 }}><span className="badge cu">{tr('{n} new', { n: unread })}</span>
         <ActionForm action={markRead}><button className="btn ghost sm">{tr('Mark all as read')}</button></ActionForm></div>}
       {list.length
         ? <ul className="note-list card formcard">{list.map((n) => <NoteLine key={n.id} n={n} tr={tr} lang={lang} />)}</ul>
         : <p className="mu">{tr(before ? 'No older notifications.' : 'No notifications yet.')}</p>}
       <div className="chips" style={{ marginTop: 12 }}>
-        {rows.length > PAGE && <Link className="btn ghost sm" href={`/account/notifications?before=${list[list.length - 1].id}`}>{tr('Older notifications')} →</Link>}
+        {rows.length > PAGE && <Link className="btn ghost sm" href={`/account/notifications?${new URLSearchParams({ before: list[list.length - 1].created_at, bid: String(list[list.length - 1].id) })}`}>{tr('Older notifications')} →</Link>}
         {before && <Link className="btn ghost sm" href="/account/notifications">{tr('Newest notifications')}</Link>}
       </div>
     </div></section>
