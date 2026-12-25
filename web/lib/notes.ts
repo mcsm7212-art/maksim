@@ -1,5 +1,5 @@
 // Notifications are stored in English by the database; this shows them in the reader's language.
-import type { Lang, T } from './i18n-core';
+import { nForm, type Forms, type Lang, type T } from './i18n-base';
 import { dayWords } from './time';
 
 // A visit time as the database writes it (public.pacific_stamp: Pacific wall clock "YYYY-MM-DD HH:MM"), shown in the
@@ -90,6 +90,9 @@ const PATTERNS: [RegExp, string][] = [
   [/^(.+) picked your answer as the best\.$/, '{a} picked your answer as the best.'],
   [/^(.+) replied in the Lounge\.$/, '{a} replied in the Lounge.'],
   [/^(.+) recommends you on their page\.$/, '{a} recommends you on their page.'],
+  // Neighbors (0101): whom they recommend, to the one who asked and to the pro (without a name).
+  [/^(.+) recommends a pro to you\.$/, '{a} recommends a pro to you.'],
+  [/^A neighbor from (.+) recommends you\.$/, 'A neighbor from {a} recommends you.'],
   [/^(.+) shared a project with your work\. Confirm it was your job\.$/, '{a} shared a project with your work. Confirm it was your job.'],
   [/^(.+) confirmed your project\. It is now public\.$/, '{a} confirmed your project. It is now public.'],
   [/^(.+) did not confirm your project\.$/, '{a} did not confirm your project.'],
@@ -137,11 +140,28 @@ const PATTERNS: [RegExp, string][] = [
   [/^New public review of (.+): (\d) of 5 stars\.$/, 'New public review of {a}: {b} of 5 stars.'],
   [/^Your job with (.+) now counts as complete: it was marked done 5 days ago and no problem was reported\. You can rate the work\.$/, 'Your job with {a} now counts as complete: it was marked done 5 days ago and no problem was reported. You can rate the work.'],
 ];
+// Several of the same in one note (0100) and the daily "waiting for you" notes (0101): the number with its words in the
+// right form (Russian has three).
+const COUNTS: [RegExp, Forms][] = [
+  [/^(\d+) new comments? on your post\.$/, { en: ['{n} new comment on your post.', '{n} new comments on your post.'], es: ['{n} comentario nuevo en su publicación.', '{n} comentarios nuevos en su publicación.'],
+    ru: ['{n} новый комментарий к вашей записи.', '{n} новых комментария к вашей записи.', '{n} новых комментариев к вашей записи.'] }],
+  [/^(\d+) new answers? to your question\.$/, { en: ['{n} new answer to your question.', '{n} new answers to your question.'], es: ['{n} respuesta nueva a su pregunta.', '{n} respuestas nuevas a su pregunta.'],
+    ru: ['{n} новый ответ на ваш вопрос.', '{n} новых ответа на ваш вопрос.', '{n} новых ответов на ваш вопрос.'] }],
+  [/^(\d+) new repl(?:y|ies) in the Lounge\.$/, { en: ['{n} new reply in the Lounge.', '{n} new replies in the Lounge.'], es: ['{n} respuesta nueva en la Sala.', '{n} respuestas nuevas en la Sala.'],
+    ru: ['{n} новый ответ в Мастерской.', '{n} новых ответа в Мастерской.', '{n} новых ответов в Мастерской.'] }],
+  [/^(\d+) new recommendations? from neighbors\.$/, { en: ['{n} new recommendation from neighbors.', '{n} new recommendations from neighbors.'], es: ['{n} recomendación nueva de sus vecinos.', '{n} recomendaciones nuevas de sus vecinos.'],
+    ru: ['{n} новый совет от соседей.', '{n} новых совета от соседей.', '{n} новых советов от соседей.'] }],
+  [/^(\d+) questions? waits? for an answer in your trade\.$/, { en: ['{n} question waits for an answer in your trade.', '{n} questions wait for an answer in your trade.'], es: ['{n} pregunta de su oficio espera respuesta.', '{n} preguntas de su oficio esperan respuesta.'],
+    ru: ['{n} вопрос по вашей профессии ждёт ответа.', '{n} вопроса по вашей профессии ждут ответа.', '{n} вопросов по вашей профессии ждут ответа.'] }],
+  [/^(\d+) neighbors? asks? whom you recommend\.$/, { en: ['{n} neighbor asks whom you recommend.', '{n} neighbors ask whom you recommend.'], es: ['{n} vecino pregunta a quién recomienda usted.', '{n} vecinos preguntan a quién recomienda usted.'],
+    ru: ['{n} сосед спрашивает, кого вы посоветуете.', '{n} соседа спрашивают, кого вы посоветуете.', '{n} соседей спрашивают, кого вы посоветуете.'] }],
+];
 // A day the database writes as "YYYY-MM-DD" (the day a review goes public), in words in the reader's language.
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export function noteText(body: string, tr: T, lang: Lang = 'en'): string {
   const direct = tr(body);
   if (direct !== body) return direct;
+  for (const [re, f] of COUNTS) { const m = body.match(re); if (m) return nForm(Number(m[1]), lang, f); }
   const v = (x: string | undefined) => (x && STAMP.test(x) ? stampText(x, lang) : x && DAY.test(x) ? dayWords(x, lang) : x ?? '');
   for (const [re, key] of PATTERNS) {
     const m = body.match(re);

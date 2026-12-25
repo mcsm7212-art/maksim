@@ -1,6 +1,6 @@
-// The seven kinds of records people write where others read them, named as in the database (public.thing, 0094), and what
+// The nine kinds of records people write where others read them, named as in the database (public.thing, 0101), and what
 // the pages say about each: report it, remove it, "it was removed". Texts are keys of the dictionary.
-export const THINGS = ['post', 'comment', 'question', 'answer', 'lounge', 'reply', 'project'] as const;
+export const THINGS = ['post', 'comment', 'question', 'answer', 'lounge', 'reply', 'project', 'ask', 'rec'] as const;
 export type Thing = (typeof THINGS)[number];
 export const isThing = (x: string): x is Thing => (THINGS as readonly string[]).includes(x);
 
@@ -8,11 +8,14 @@ type Say = { /** the link beside the record */ link: string; /** the heading for
 export const THING_SAY: Record<Thing, Say> = {
   post: { link: 'Report this post', remove: 'Remove this post', own: 'This is your own post. You can delete it yourself.', name: 'A post in Work & tips', home: '/feed', homeName: 'Work & tips' },
   comment: { link: 'Report this comment', remove: 'Remove this comment', own: 'This is your own comment. You can delete it yourself.', name: 'A comment', home: '/feed', homeName: 'Work & tips' },
-  question: { link: 'Report this question', remove: 'Remove this question', own: 'This is your own question. You can delete it yourself.', name: 'A question', home: '/questions', homeName: 'Ask the pros' },
-  answer: { link: 'Report this answer', remove: 'Remove this answer', own: 'This is your own answer. You can delete it yourself.', name: 'An answer', home: '/questions', homeName: 'Ask the pros' },
+  question: { link: 'Report this question', remove: 'Remove this question', own: 'This is your own question. You can delete it yourself.', name: 'A question', home: '/questions', homeName: 'Questions' },
+  answer: { link: 'Report this answer', remove: 'Remove this answer', own: 'This is your own answer. You can delete it yourself.', name: 'An answer', home: '/questions', homeName: 'Questions' },
   lounge: { link: 'Report this Lounge post', remove: 'Remove this Lounge post', own: 'This is your own post. You can delete it yourself.', name: 'A Lounge post', home: '/lounge', homeName: 'Pro Lounge' },
   reply: { link: 'Report this reply', remove: 'Remove this reply', own: 'This is your own reply. You can delete it yourself.', name: 'A Lounge reply', home: '/lounge', homeName: 'Pro Lounge' },
   project: { link: 'Report this project', remove: 'Remove this project', own: 'This is your own project. You can delete it yourself.', name: 'A client’s project', home: '/feed', homeName: 'Work & tips' },
+  // what neighbors of one city write to each other: "Who would you recommend?" and the answers to it
+  ask: { link: 'Report this question', remove: 'Remove this question', own: 'This is your own question. You can delete it yourself.', name: 'A question to neighbors', home: '/neighbors', homeName: 'Neighbors' },
+  rec: { link: 'Report this recommendation', remove: 'Remove this recommendation', own: 'This is your own recommendation. You can take it back yourself.', name: 'A neighbor’s recommendation', home: '/neighbors', homeName: 'Neighbors' },
 };
 
 /** Why a record is reported and why it is removed: the same six reasons on both sides (user_reports.kind, removed_things.reason). */
@@ -37,7 +40,7 @@ export const blockedSay = (msg: string | null | undefined): string | null => {
  *  starts with the reason's short name. In the reader's words; null: another kind of entry. */
 export function journalSay(action: string, note: string, tr: (s: string, v?: Record<string, string | number>) => string): { action: string; note: string } | null {
   const m = action.match(/^(Removed|Put back|Looked again, stays removed): (.+)$/); if (!m) return null;
-  const k = m[2] === 'Lounge post' ? 'lounge' : m[2] === 'Lounge reply' ? 'reply' : m[2]; if (!isThing(k)) return null;
+  const k = ({ 'Lounge post': 'lounge', 'Lounge reply': 'reply', 'question to neighbors': 'ask', recommendation: 'rec' } as Record<string, string>)[m[2]] ?? m[2]; if (!isThing(k)) return null;
   const name = tr(THING_SAY[k].name); const why = note.match(/^([a-z]+)(?:: ([\s\S]*))?$/);
   return { action: tr(`${m[1]}: {a}`, { a: name[0].toLowerCase() + name.slice(1) }), note: why && isReason(why[1]) ? [tr(REASON_SAY[why[1]]), why[2]].filter(Boolean).join(': ') : note };
 }

@@ -1376,3 +1376,30 @@ grep -q 'ERROR' "$T/w" "$T/x" && fail "the yes or the move failed: $(cat "$T/w" 
 [ "$(q "select status || '|' || moved || '|' || (starts_at = $(at 9 12)) from public.job_invites where id = '$I'")" = 'asked|true|true' ] || fail "the helper is not asked about the new time after their yes"
 [ "$(q "select count(*) from public.pro_busy where invite_id = '$I'")" = 0 ] || fail "the old hours are still taken"
 echo "ok  a helper's yes at the moment the client moves the visit: one waits for the other, and the helper is asked about the new time (0097)"
+
+# 45) two people comment on one post at the same moment: the second waits for the first and counts itself in, so the
+# pro has one notification "2 new comments"; and a comment at the moment the pro opens the post (the earlier
+# notification is being marked read) does not disappear in it: it gets one of its own (0100)
+rm -f "${T:?}"/*.pid
+P45=45000000-0000-0000-0000-000000000001
+q "set session_replication_role = replica; insert into public.posts (id, pro_id, body, tag) values ('$P45', '$MIKE', 'A post for case 45', 'work');" >/dev/null
+say45() { echo "insert into public.post_comments (post_id, user_id, body) values ('$P45', auth.uid(), '$1');"; }
+{ me a; as $UC; echo "begin; $(say45 First) select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $UD; say45 Second; } | $P >/dev/null 2>"$T/x" &
+waited a b "the second comment did not wait for the first:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "one of the comments failed: $(cat "$T/w" "$T/x")"
+n45() { q "select coalesce(string_agg(body || ' x' || times || case when read_at is null then '' else ' read' end, ' | ' order by id), '-') from public.notifications where user_id = '$MIKE' and link = '/feed/$P45'"; }
+[ "$(n45)" = '2 new comments on your post. x2' ] || fail "two comments at one moment gave: $(n45)"
+rm -f "${T:?}"/*.pid
+{ me a; as $MIKE; echo "begin; select public.mark_notes_read('/feed/$P45'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $UC; say45 Third; } | $P >/dev/null 2>"$T/x" &
+waited a b "the comment did not wait for the opened post:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the comment or the opened post failed: $(cat "$T/w" "$T/x")"
+case "$(n45)" in '2 new comments on your post. x2 read | '*' commented on your post. x1') ;; *) fail "a comment at the moment the post was opened gave: $(n45)" ;; esac
+echo "ok  two comments at one moment are one notification, and one written while the post is being opened is not lost (0100)"

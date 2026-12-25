@@ -10,7 +10,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** One record of any kind, as this visitor may read it (their own rights decide); null when it is not there for them. */
 export async function thingOf(what: Thing, id: string): Promise<ThingView | null> {
-  const numbered = what === 'comment' || what === 'answer' || what === 'reply';
+  const numbered = what === 'comment' || what === 'answer' || what === 'reply' || what === 'rec';
   if (!isLive() || !(numbered ? /^[1-9]\d{0,17}$/ : UUID).test(id)) return null; // "012" is not a second address of the record 12
   const sb = await supabaseServer();
   const one = async (table: string, cols: string): Promise<any> => (await sb.from(table).select(cols).eq('id', id).maybeSingle()).data;
@@ -20,7 +20,10 @@ export async function thingOf(what: Thing, id: string): Promise<ThingView | null
   if (what === 'comment') { const r = await one('post_comments', 'body, created_at, user_id, post_id, author_name, author_slug'); return r && row(r, { authorId: r.user_id, author: r.author_name, slug: r.author_slug, link: `/feed/${r.post_id}#c-${id}` }); }
   if (what === 'question') { const r = await one('questions', 'title, body, photos, created_at, user_id, author_name'); return r && row(r, { authorId: r.user_id, author: r.author_name, title: r.title, link: `/questions/${id}` }); }
   if (what === 'answer') { const r = await one('answers', 'body, created_at, pro_id, question_id, author_name, pro:pros(slug)'); return r && row(r, { authorId: r.pro_id, author: r.author_name, slug: r.pro?.slug ?? null, link: `/questions/${r.question_id}#a-${id}` }); }
-  if (what === 'lounge') { const r = await one('lounge_posts', 'body, photos, created_at, pro_id, author_name, author_slug'); return r && row(r, { authorId: r.pro_id, author: r.author_name, slug: r.author_slug, link: `/lounge?id=${id}#${id}` }); }
-  if (what === 'reply') { const r = await one('lounge_replies', 'body, created_at, pro_id, post_id, author_name, author_slug'); return r && row(r, { authorId: r.pro_id, author: r.author_name, slug: r.author_slug, link: `/lounge?id=${r.post_id}#${r.post_id}` }); }
+  if (what === 'lounge') { const r = await one('lounge_posts', 'body, photos, created_at, pro_id, author_name, author_slug'); return r && row(r, { authorId: r.pro_id, author: r.author_name, slug: r.author_slug, link: `/lounge/${id}` }); }
+  if (what === 'reply') { const r = await one('lounge_replies', 'body, created_at, pro_id, post_id, author_name, author_slug'); return r && row(r, { authorId: r.pro_id, author: r.author_name, slug: r.author_slug, link: `/lounge/${r.post_id}#r-${id}` }); }
+  // what neighbors wrote: read by the database's own functions, which say who may (0101); a name can stay unsaid there
+  if (what === 'ask') { const r = ((await sb.rpc('neighbor_asks_here', { p_id: id })).data as any[] | null)?.[0]; return r ? row(r, { authorId: r.user_id, author: r.name, link: `/neighbors/${id}` }) : null; }
+  if (what === 'rec') { const r = ((await sb.rpc('ask_recs', { p_ask: null, p_rec: Number(id) })).data as any[] | null)?.[0]; return r ? row({ ...r, body: r.note }, { authorId: r.user_id ?? '', author: r.name ?? '', link: `/neighbors/${r.ask_id}#r-${id}` }) : null; }
   const r = await one('client_projects', 'body, photos, created_at, client_id, author_name'); return r && row(r, { authorId: r.client_id, author: r.author_name, link: `/client/${r.client_id}` });
 }

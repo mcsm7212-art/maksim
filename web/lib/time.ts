@@ -115,6 +115,20 @@ export function chatWhen(iso: string, lang: string = 'en', now: Date = new Date(
   if (days > 1 && days < 7) return new Intl.DateTimeFormat(LOC(lang), { weekday: 'long', timeZone: TZ }).format(d);
   return dateLabel(iso, lang);
 }
+/** How long ago something was written, in full words: "just now", "5 minutes ago", "3 hours ago", "yesterday", "4 days ago";
+ *  after a week the date says more. The exact time stands in the title of the label (components/Ago). */
+export function agoWords(iso: string, lang: string = 'en', now: Date = new Date()): string {
+  const d = new Date(iso); if (Number.isNaN(d.getTime())) return '';
+  const mins = Math.floor((now.getTime() - d.getTime()) / 60000);
+  if (mins < 1) return lang === 'ru' ? 'только что' : lang === 'es' ? 'ahora mismo' : 'just now';
+  const rtf = new Intl.RelativeTimeFormat(LOC(lang), { numeric: 'auto', style: 'long' });
+  if (mins < 60) return rtf.format(-mins, 'minute');
+  const days = Math.round((Date.parse(`${pacificToday(now)}T00:00:00Z`) - Date.parse(`${pacificToday(d)}T00:00:00Z`)) / 864e5);
+  if (days < 1) return rtf.format(-Math.floor(mins / 60), 'hour');
+  return days < 7 ? rtf.format(-days, 'day') : dateLabel(iso, lang);
+}
+/** The exact moment, for the title of such a label: "Dec 24, 2026, 3:15 PM". */
+export const momentText = (iso: string, lang: string = 'en') => new Date(iso).toLocaleString(LOC(lang), { timeZone: TZ, dateStyle: 'medium', timeStyle: 'short' });
 /** Today in the Bay Area with its weekday, for the pro's Today heading: "Monday, December 21", "lunes, 21 de diciembre",
  *  "понедельник, 21 декабря". */
 export function todayWords(lang: string = 'en', now: Date = new Date()): string {

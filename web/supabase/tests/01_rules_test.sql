@@ -6817,7 +6817,7 @@ insert into public.answers (question_id, pro_id, body) values ('94000000-0000-00
 insert into public.lounge_replies (post_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000a1', auth.uid(), 'The supply house in San Carlos has them');
 select pg_temp.ok(pg_temp.refused($q$insert into public.lounge_posts (pro_id, kind, body, city) values (auth.uid(), 'talk', 'Hello all', 'Call 650-555-0199')$q$, 'open text: phone%'), 'nor in the town of a Lounge post (0094)');
 reset role;
-select pg_temp.ok((select link from public.notifications where user_id = pg_temp.p94(1) and body like '% replied in the Lounge.' order by id desc limit 1) = '/lounge?id=94000000-0000-0000-0000-0000000000a1#94000000-0000-0000-0000-0000000000a1', 'the note about a reply opens that very post, however old it is (0094)');
+select pg_temp.ok((select link from public.notifications where user_id = pg_temp.p94(1) and body like '% replied in the Lounge.' order by id desc limit 1) = '/lounge/94000000-0000-0000-0000-0000000000a1', 'the note about a reply opens that very post, however old it is (0094)');
 select pg_temp.act(pg_temp.p94(7)::text);
 select pg_temp.ok(pg_temp.refused($q$insert into public.questions (user_id, title, body, city) values (auth.uid(), 'My sink leaks again', 'It drips', 'kim@example.com')$q$, 'open text: email%'), 'nor in the town of a question (0094)');
 select pg_temp.act(pg_temp.p94(2)::text);
@@ -7603,5 +7603,274 @@ update public.pros set status = 'suspended' where id = pg_temp.p98(11);
 select pg_temp.act(null);
 select pg_temp.ok(public.pro_link_from((select v from t98 where k = 'eleven')) is null, 'the link of a stopped pro opens nothing (0098)');
 reset role;
+
+-- 0100: a kind may be switched off, several of the same are one notification, a Lounge post has a page of its own
+reset role;
+create function pg_temp.pA(n int) returns uuid language sql immutable as $$ select ('0a000000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.notesA(a int, words text default '%') returns int language sql stable as $$ select count(*)::int from public.notifications where user_id = pg_temp.pA(a) and body like words $$;
+create function pg_temp.newA(a int) returns text language sql stable as $$ select string_agg(body || ' ' || link || ' x' || times, ' | ' order by created_at desc, id desc) from public.notifications where user_id = pg_temp.pA(a) and read_at is null $$;
+grant execute on function pg_temp.pA(int) to authenticated, anon;
+insert into auth.users (id, email, raw_user_meta_data) select pg_temp.pA(i), 'a100-' || i || '@x', jsonb_build_object('role', 'client', 'full_name', 'Note' || chr(64 + i) || ' Hundred') from generate_series(1, 6) i;
+insert into auth.users (id, email, raw_user_meta_data) values (pg_temp.pA(99), 'ad100@x', '{"role":"client","full_name":"Owner Of The Site"}');
+set session_replication_role = replica;
+update public.profiles set role = 'pro' where id in (pg_temp.pA(1), pg_temp.pA(2), pg_temp.pA(3));
+update public.profiles set role = 'admin' where id = pg_temp.pA(99);
+insert into public.pros (id, slug, display_name, trade, status) select pg_temp.pA(i), 'note-pro-' || i, 'Note Pro' || i, 'plumbing', 'verified' from generate_series(1, 3) i;
+insert into public.posts (id, pro_id, body, tag) values ('0a000000-0000-0000-0000-000000000a01', pg_temp.pA(1), 'First post', 'work'), ('0a000000-0000-0000-0000-000000000a02', pg_temp.pA(1), 'Second post', 'work');
+insert into public.questions (id, user_id, title, trade) values ('0a000000-0000-0000-0000-000000000b01', pg_temp.pA(4), 'Why does my faucet drip?', 'plumbing');
+insert into public.lounge_posts (id, pro_id, kind, body) values ('0a000000-0000-0000-0000-000000000c01', pg_temp.pA(1), 'talk', 'Who sells a good threader?');
+set session_replication_role = origin;
+
+select pg_temp.ok((select bool_and(public.note_kind(l, b) is not distinct from k) from (values
+  ('/feed/1', 'Ann B. commented on your post.', 'comments'), ('/feed/1', '3 new comments on your post.', 'comments'), ('/lounge/1', 'Ann replied in the Lounge.', 'comments'), ('/lounge?id=1#1', '2 new replies in the Lounge.', 'comments'),
+  ('/questions/1', 'Ann answered your question.', 'answers'), ('/questions/1', '4 new answers to your question.', 'answers'), ('/questions/1', 'Ann B. picked your answer as the best.', 'answers'),
+  ('/feed/1', 'New post from Ann.', 'posts'), ('/feed/1', 'Ann shared a post with friends.', 'posts'), ('/friends?tab=friends#r-1', 'Ann wants to add you as a friend.', 'friends'), ('/friends?tab=friends', 'You and Ann are friends now.', 'friends'),
+  ('/account', 'Ann recommends you on their page.', 'friends'), ('/questions?show=trade', '1 question waits for an answer in your trade.', 'waiting'), ('/questions?show=trade', '7 questions wait for an answer in your trade.', 'waiting'),
+  ('/neighbors/1', 'Ann B. recommends a pro to you.', 'neighbors'), ('/neighbors/1', '2 new recommendations from neighbors.', 'neighbors'), ('/neighbors', '1 neighbor asks whom you recommend.', 'neighbors'), ('/neighbors', '3 neighbors ask whom you recommend.', 'neighbors'),
+  ('/pro/ann#neighbors', 'A neighbor from San Mateo recommends you.', 'neighbors'), ('/pro/ann', 'New verified pro on NovaFides: Ann.', 'newpros'), ('/my-home#reminders', 'Home reminder: water heater', 'home'),
+  ('/feed/1', 'Your post is back on the site.', null), ('/questions/1', 'Your answer is back on the site.', null), ('/neighbors/1', 'Your question to neighbors is back on the site.', null), ('/feed/1', 'We looked at your report. It does not break the rules, so it stays on the site. You can block this person.', null),
+  ('/account/removed#r-1', 'Your comment was removed. See why.', null), ('/friends/job/1', 'Ann invites you to a job on 2026-12-24 10:00.', null), ('/messages/1', 'New message from Ann.', null), ('/orders/1', 'Ann confirmed your visit.', null),
+  ('/lounge?kind=idea', 'Your idea is done.', null), ('/account/projects', 'Ann shared a project with your work. Confirm it was your job.', null), (null, 'Ann commented on your post.', null)) v(l, b, k)), 'which kind a notification is; visits, messages, jobs, money, removals and reports have none and always come (0100)');
+
+-- several comments are one notification until it is read
+select pg_temp.act(pg_temp.pA(4)::text);
+insert into public.post_comments (post_id, user_id, body) values ('0a000000-0000-0000-0000-000000000a01', auth.uid(), 'Nice work'), ('0a000000-0000-0000-0000-000000000a01', auth.uid(), 'How long did it take?');
+select pg_temp.act(pg_temp.pA(5)::text);
+insert into public.post_comments (post_id, user_id, body) values ('0a000000-0000-0000-0000-000000000a01', auth.uid(), 'And the price?');
+reset role;
+select pg_temp.ok(pg_temp.newA(1) = '3 new comments on your post. /feed/0a000000-0000-0000-0000-000000000a01 x3' and pg_temp.notesA(1) = 1, 'three comments: one notification with their number (0100)');
+select pg_temp.act(pg_temp.pA(5)::text);
+insert into public.post_comments (post_id, user_id, body) values ('0a000000-0000-0000-0000-000000000a02', auth.uid(), 'This one too');
+select pg_temp.act(pg_temp.pA(1)::text);
+insert into public.post_comments (post_id, user_id, body) values ('0a000000-0000-0000-0000-000000000a01', auth.uid(), 'Two hours, thanks');
+reset role;
+select pg_temp.ok(pg_temp.notesA(1) = 2 and pg_temp.notesA(1, 'NoteE H. commented on your post.') = 1, 'another post has its own; my own comment tells me nothing (0100)');
+select pg_temp.act(pg_temp.pA(1)::text);
+select pg_temp.ok(public.mark_notes_read('/feed/0a000000-0000-0000-0000-000000000a01') = 1, '(the post was opened)');
+select pg_temp.act(pg_temp.pA(4)::text);
+insert into public.post_comments (post_id, user_id, body) values ('0a000000-0000-0000-0000-000000000a01', auth.uid(), 'Thank you');
+reset role;
+select pg_temp.ok(pg_temp.notesA(1, 'NoteD H. commented on your post.') = 1 and pg_temp.notesA(1, '3 new comments on your post.') = 1, 'after it was read a new one starts again (0100)');
+select public.notify(pg_temp.pA(1), 'Your post is back on the site.', '/feed/0a000000-0000-0000-0000-000000000a02');
+update public.notifications set read_at = now() where user_id = pg_temp.pA(1) and body like '%commented%';
+select pg_temp.act(pg_temp.pA(4)::text);
+insert into public.post_comments (post_id, user_id, body) values ('0a000000-0000-0000-0000-000000000a02', auth.uid(), 'Good');
+reset role;
+select pg_temp.ok(pg_temp.newA(1) = 'NoteD H. commented on your post. /feed/0a000000-0000-0000-0000-000000000a02 x1 | Your post is back on the site. /feed/0a000000-0000-0000-0000-000000000a02 x1', 'a notification of another sort about the same page is left alone (0100)');
+
+-- answers and Lounge replies too, and the Lounge note opens the post's own page
+select pg_temp.act(pg_temp.pA(1)::text); insert into public.answers (question_id, pro_id, body) values ('0a000000-0000-0000-0000-000000000b01', auth.uid(), 'A worn washer.');
+select pg_temp.act(pg_temp.pA(2)::text); insert into public.answers (question_id, pro_id, body) values ('0a000000-0000-0000-0000-000000000b01', auth.uid(), 'Or the seat.');
+insert into public.lounge_replies (post_id, pro_id, body) values ('0a000000-0000-0000-0000-000000000c01', auth.uid(), 'The supply house has it');
+select pg_temp.act(pg_temp.pA(3)::text); insert into public.lounge_replies (post_id, pro_id, body) values ('0a000000-0000-0000-0000-000000000c01', auth.uid(), 'Online is cheaper');
+reset role;
+select pg_temp.ok(pg_temp.newA(4) = '2 new answers to your question. /questions/0a000000-0000-0000-0000-000000000b01 x2', 'two answers: one notification (0100)');
+select pg_temp.ok(pg_temp.newA(1) like '2 new replies in the Lounge. /lounge/0a000000-0000-0000-0000-000000000c01 x2 |%', 'two Lounge replies: one, and it opens the post''s own page (0100)');
+
+-- what I do not want does not come; the rest always does
+select pg_temp.act(pg_temp.pA(1)::text);
+select public.set_notes_off(array['comments', 'comments', 'answers', 'orders', null]);
+select pg_temp.ok((select notes_off from public.profiles where id = auth.uid()) = '{answers,comments}', 'a word that is no kind is left out (0100)');
+select pg_temp.ok(pg_temp.refused($q$update public.profiles set notes_off = '{orders}' where id = auth.uid()$q$, '%profiles_notes_off_check%'), 'nor can it be written past the page (0100)');
+select pg_temp.ok(pg_temp.refused($q$update public.notifications set body = 'x' where user_id = auth.uid()$q$, 'permission denied%') and pg_temp.refused($q$update public.notifications set times = 9 where user_id = auth.uid()$q$, 'permission denied%'), 'nobody rewrites a notification (0100)');
+select pg_temp.act(pg_temp.pA(4)::text);
+insert into public.post_comments (post_id, user_id, body) values ('0a000000-0000-0000-0000-000000000a01', auth.uid(), 'One more'), ('0a000000-0000-0000-0000-000000000a02', auth.uid(), 'One more');
+select pg_temp.act(pg_temp.pA(3)::text); insert into public.lounge_replies (post_id, pro_id, body) values ('0a000000-0000-0000-0000-000000000c01', auth.uid(), 'Still here');
+reset role;
+select pg_temp.ok(pg_temp.notesA(1, '%One more%') = 0 and pg_temp.newA(1) like '2 new replies in the Lounge. %' and (select max(times) from public.notifications where user_id = pg_temp.pA(1) and read_at is null) = 2, 'switched off: no new one, and the one not read yet does not grow (0100)');
+select public.notify(pg_temp.pA(1), 'New message from Ann.', '/orders/1');
+select public.notify(pg_temp.pA(1), 'Your comment was removed. See why.', '/account/removed#r-1');
+select pg_temp.ok(pg_temp.notesA(1, 'New message from Ann.') = 1 and pg_temp.notesA(1, 'Your comment was removed. See why.') = 1, 'messages, visits and removals still come (0100)');
+select pg_temp.act(pg_temp.pA(1)::text); select public.set_notes_off(null);
+select pg_temp.ok((select notes_off from public.profiles where id = auth.uid()) = '{}', 'everything on again (0100)');
+select pg_temp.act(null);
+select pg_temp.ok(pg_temp.refused($q$select public.set_notes_off(array['comments'])$q$, 'permission denied%'), 'a guest has nothing to switch off (0100)');
+reset role;
+
+-- 0101: neighbors of one city are asked whom they recommend, the pro's page counts them, questions that wait are told once a day
+reset role;
+create function pg_temp.pB(n int) returns uuid language sql immutable as $$ select ('0b000000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.kB(n int) returns uuid language sql immutable as $$ select ('0b000000-0000-0000-0000-000000000a' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.notesB(a int, words text default '%') returns int language sql stable as $$ select count(*)::int from public.notifications where user_id = pg_temp.pB(a) and body like words $$;
+create function pg_temp.newB(a int) returns text language sql stable as $$ select string_agg(body || ' ' || link, ' | ' order by created_at desc, id desc) from public.notifications where user_id = pg_temp.pB(a) and read_at is null $$;
+create function pg_temp.seesB(a int) returns text language plpgsql as $$ declare s text; begin perform pg_temp.act(pg_temp.pB(a)::text); select string_agg(right(id::text, 2), ' ' order by id) into s from public.neighbor_asks_here(); return coalesce(s, '-'); end $$;
+create function pg_temp.countB(a int) returns text language sql stable as $$ select coalesce(string_agg(city || ' ' || people || '/' || jobs, ', '), '-') from public.neighbor_recs_of(pg_temp.pB(a)) $$;
+grant execute on function pg_temp.pB(int), pg_temp.kB(int), pg_temp.seesB(int), pg_temp.countB(int) to authenticated, anon;
+-- clients 1-7 and 9 (7 has a company), pros 11-16, the owner of the site 99
+insert into auth.users (id, email, raw_user_meta_data) select pg_temp.pB(i), 'b101-' || i || '@x', jsonb_build_object('role', 'client', 'full_name', 'Near' || chr(64 + i) || ' Street') from unnest(array[1,2,3,4,5,6,7,8,9,11,12,13,14,15,16]) i;
+insert into auth.users (id, email, raw_user_meta_data) values (pg_temp.pB(99), 'ad101@x', '{"role":"client","full_name":"Owner Of The Site"}');
+set session_replication_role = replica;
+update public.profiles set role = 'pro' where id in (select pg_temp.pB(i) from generate_series(11, 16) i);
+update public.profiles set role = 'company' where id = pg_temp.pB(7);
+update public.profiles set role = 'admin' where id = pg_temp.pB(99);
+insert into public.companies (id, slug, name, trade, owner_id, status, license_no) values ('0b000000-0000-0000-0000-0000000000c1', 'b101-co', 'Hundred One Co', 'plumbing', pg_temp.pB(7), 'verified', '1101001');
+insert into public.pros (id, slug, display_name, trade, status, is_demo) values (pg_temp.pB(11), 'near-pro-11', 'Near Plumber', 'plumbing', 'verified', false), (pg_temp.pB(12), 'near-pro-12', 'Near Electrician', 'electrical', 'verified', false),
+  (pg_temp.pB(13), 'near-pro-13', 'Near Pending', 'plumbing', 'pending', false), (pg_temp.pB(14), 'near-pro-14', 'Near Demo', 'plumbing', 'verified', true), (pg_temp.pB(15), 'near-pro-15', 'Near Resident', 'plumbing', 'verified', false),
+  (pg_temp.pB(16), 'near-pro-16', 'Near Handyman', 'handyman', 'verified', false);
+delete from public.neighbor_settings; -- neighbors of the tests before would be counted too
+insert into public.neighbor_settings (user_id, open, city, street, scope) values (pg_temp.pB(1), true, 'San Mateo', 'Elm Street', 'city'), (pg_temp.pB(2), true, 'San Mateo', 'Elm Street', 'street'), (pg_temp.pB(3), true, 'San Mateo', null, 'bayarea'),
+  (pg_temp.pB(4), true, 'Burlingame', null, 'bayarea'), (pg_temp.pB(5), false, 'San Mateo', null, 'city'), (pg_temp.pB(6), true, 'san mateo', 'Oak Avenue', 'city'), (pg_temp.pB(7), true, 'San Mateo', null, 'city'), (pg_temp.pB(15), true, 'San Mateo', null, 'city');
+insert into public.bookings (id, client_id, pro_id, service_id, address, status) values ('0b000000-0000-0000-0000-0000000000b1', pg_temp.pB(3), pg_temp.pB(11), 'water-heater-repair', '1 Oak Ave, San Mateo, CA 94401', 'done'),
+  ('0b000000-0000-0000-0000-0000000000b2', pg_temp.pB(6), pg_temp.pB(11), 'water-heater-repair', '2 Oak Ave, San Mateo, CA 94401', 'cancelled');
+delete from public.questions; -- the questions of the tests before would wait too
+set session_replication_role = origin;
+
+-- who asks
+select pg_temp.act(pg_temp.pB(1)::text);
+select pg_temp.ok(public.neighbors_near_me() = 3, 'before asking I see how many neighbors would read it: open clients of my city (0101)');
+insert into public.neighbor_asks (id, user_id, trade, body, author_name, city, created_at, found_at) values (pg_temp.kB(1), auth.uid(), 'plumbing', 'Whom do you call for a water heater?', 'Forged Name', 'Oakland', now() - interval '3 days', now());
+select pg_temp.ok((select author_name = 'NearA S.' and city = 'San Mateo' and found_at is null and created_at > now() - interval '1 minute' from public.neighbor_asks where id = pg_temp.kB(1)), 'the name, the city and the date are the database''s own (0101)');
+select pg_temp.ok(pg_temp.refused($q$insert into public.neighbor_asks (user_id, body) values (pg_temp.pB(3), 'Ask in the name of another')$q$, '%row-level security%') and pg_temp.refused($q$insert into public.neighbor_asks (user_id, body, hidden_at) values (auth.uid(), 'Hidden at once', now())$q$, '%row-level security%')
+  and pg_temp.refused($q$insert into public.neighbor_asks (user_id, body) values (auth.uid(), 'Call me 650-555-0199')$q$, 'open text: phone%') and pg_temp.refused($q$insert into public.neighbor_asks (user_id, body) values (auth.uid(), '  hi  ')$q$, '%neighbor_asks_body_check%')
+  and pg_temp.refused($q$update public.neighbor_asks set city = 'Oakland' where user_id = auth.uid()$q$, 'permission denied%'), 'nobody asks in another name, with a phone, without words, and changes nothing later (0101)');
+insert into public.neighbor_asks (id, user_id, trade, body) values (pg_temp.kB(2), auth.uid(), null, 'A good tree person?'), (pg_temp.kB(3), auth.uid(), 'electrical', 'Who puts in car chargers?');
+select pg_temp.ok(pg_temp.refused($q$insert into public.neighbor_asks (user_id, body) values (auth.uid(), 'And a fourth one today')$q$, 'neighbors limit: 3 questions per day'), 'three questions a day (0101)');
+delete from public.neighbor_asks where id in (pg_temp.kB(2), pg_temp.kB(3));
+select pg_temp.act(pg_temp.pB(5)::text); select pg_temp.ok(pg_temp.refused($q$insert into public.neighbor_asks (user_id, body) values (auth.uid(), 'I did not open myself')$q$, 'neighbors: turn it on first') and public.neighbors_near_me() = 0, 'who did not turn neighbors on does not ask (0101)');
+select pg_temp.act(pg_temp.pB(8)::text); select pg_temp.ok(pg_temp.refused($q$insert into public.neighbor_asks (user_id, body) values (auth.uid(), 'I never opened that page')$q$, 'neighbors: turn it on first'), 'nor who never opened the page (0101)');
+select pg_temp.act(pg_temp.pB(7)::text); select pg_temp.ok(pg_temp.refused($q$insert into public.neighbor_asks (user_id, body) values (auth.uid(), 'I own a company here')$q$, 'neighbors: turn it on first'), 'nor a company (0101)');
+select pg_temp.act(pg_temp.pB(15)::text); select pg_temp.ok(pg_temp.refused($q$insert into public.neighbor_asks (user_id, body) values (auth.uid(), 'I am a pro who lives here')$q$, 'neighbors: turn it on first'), 'nor a pro: pros answer in Questions (0101)');
+select pg_temp.act(null); select pg_temp.ok(pg_temp.refused($q$select * from public.neighbor_asks_here()$q$, 'permission denied%') and pg_temp.refused($q$select * from public.neighbor_asks$q$, 'permission denied%') and pg_temp.refused($q$select * from public.neighbor_recs$q$, 'permission denied%') and pg_temp.refused($q$select * from public.ask_recs(pg_temp.kB(1))$q$, 'permission denied%'), 'a guest reads none of it (0101)');
+
+-- who reads it: open clients of the same city, both within the reach the other chose
+select pg_temp.act(pg_temp.pB(2)::text); insert into public.neighbor_asks (id, user_id, body) values (pg_temp.kB(4), auth.uid(), 'Only my street reads this one');
+select pg_temp.act(pg_temp.pB(4)::text); insert into public.neighbor_asks (id, user_id, body) values (pg_temp.kB(5), auth.uid(), 'A question from Burlingame');
+select pg_temp.ok(pg_temp.seesB(1) = '01 04' and pg_temp.seesB(2) = '01 04' and pg_temp.seesB(3) = '01' and pg_temp.seesB(6) = '01' and pg_temp.seesB(4) = '05', 'my city reads it, only my street when I chose so, another city does not (0101)');
+select pg_temp.ok(pg_temp.seesB(5) = '-' and pg_temp.seesB(7) = '-' and pg_temp.seesB(15) = '-' and pg_temp.seesB(8) = '-' and pg_temp.seesB(99) = '-', 'nor who is closed, a company, a pro, a stranger (0101)');
+select pg_temp.act(pg_temp.pB(3)::text); select pg_temp.ok((select count(*) from public.neighbor_asks) = 0 and (select count(*) from public.neighbor_asks_here(pg_temp.kB(5))) = 0 and (select count(*) = 1 and bool_and(name = 'NearA S.' and not mine and not did and recs = 0) from public.neighbor_asks_here(pg_temp.kB(1))), 'others are read only through the function, by the same rule for one question (0101)');
+select pg_temp.act(pg_temp.pB(99)::text); select pg_temp.ok((select count(*) from public.neighbor_asks_here(pg_temp.kB(5))) = 1, 'the owner of the site opens the one that was reported (0101)');
+select pg_temp.act(pg_temp.pB(6)::text); insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.pB(1));
+select pg_temp.ok(pg_temp.seesB(6) = '-' and pg_temp.seesB(1) = '01 04' and public.neighbors_near_me() = 2, 'a block hides both from each other (0101)');
+select pg_temp.act(pg_temp.pB(6)::text); delete from public.user_blocks where user_id = auth.uid();
+
+-- a recommendation: a checked pro of this site, by a neighbor who may read the question
+select pg_temp.act(pg_temp.pB(3)::text);
+insert into public.neighbor_recs (ask_id, user_id, pro_id, note, author_name, city) values (pg_temp.kB(1), auth.uid(), pg_temp.pB(11), '  Fixed our heater in a day  ', 'Forged', 'Oakland');
+select pg_temp.ok((select author_name = 'NearC S.' and city = 'San Mateo' and note = 'Fixed our heater in a day' from public.neighbor_recs where user_id = auth.uid()), 'name and city are the database''s own here too (0101)');
+select pg_temp.ok(pg_temp.refused($q$insert into public.neighbor_recs (ask_id, user_id, pro_id) values (pg_temp.kB(1), auth.uid(), pg_temp.pB(11))$q$, '%neighbor_recs_once%') and pg_temp.refused($q$insert into public.neighbor_recs (ask_id, user_id, pro_id) values (pg_temp.kB(1), auth.uid(), pg_temp.pB(13))$q$, 'neighbors: only a checked pro')
+  and pg_temp.refused($q$insert into public.neighbor_recs (ask_id, user_id, pro_id) values (pg_temp.kB(1), auth.uid(), pg_temp.pB(14))$q$, 'neighbors: only a checked pro') and pg_temp.refused($q$insert into public.neighbor_recs (ask_id, user_id, pro_id) values (pg_temp.kB(5), auth.uid(), pg_temp.pB(11))$q$, 'neighbors: no such question')
+  and pg_temp.refused($q$insert into public.neighbor_recs (ask_id, user_id, pro_id, note) values (pg_temp.kB(1), auth.uid(), pg_temp.pB(12), 'Text 650-555-0199')$q$, 'open text: phone%') and pg_temp.refused($q$insert into public.neighbor_recs (ask_id, user_id, pro_id) values (pg_temp.kB(1), pg_temp.pB(6), pg_temp.pB(12))$q$, '%row-level security%')
+  and pg_temp.refused($q$update public.neighbor_recs set note = 'x' where user_id = auth.uid()$q$, 'permission denied%'), 'one pro once, a checked one, under a question I may read, in my own name, without a phone (0101)');
+insert into public.neighbor_recs (ask_id, user_id, pro_id) values (pg_temp.kB(1), auth.uid(), pg_temp.pB(12)), (pg_temp.kB(1), auth.uid(), pg_temp.pB(15));
+select pg_temp.ok(pg_temp.refused($q$insert into public.neighbor_recs (ask_id, user_id, pro_id) values (pg_temp.kB(1), auth.uid(), pg_temp.pB(16))$q$, 'neighbors limit: 3 pros for one question'), 'three pros for one question (0101)');
+delete from public.neighbor_recs where user_id = auth.uid() and pro_id in (pg_temp.pB(12), pg_temp.pB(15));
+select pg_temp.act(pg_temp.pB(1)::text); select pg_temp.ok(pg_temp.refused($q$insert into public.neighbor_recs (ask_id, user_id, pro_id) values (pg_temp.kB(1), auth.uid(), pg_temp.pB(11))$q$, 'neighbors: your own question'), 'nobody answers themselves (0101)');
+select pg_temp.act(pg_temp.pB(15)::text); select pg_temp.ok(pg_temp.refused($q$insert into public.neighbor_recs (ask_id, user_id, pro_id) values (pg_temp.kB(1), auth.uid(), pg_temp.pB(15))$q$, 'neighbors: turn it on first') and pg_temp.refused($q$insert into public.neighbor_recs (user_id, pro_id) values (auth.uid(), pg_temp.pB(11))$q$, 'neighbors: turn it on first'), 'a pro advertises neither themselves nor a colleague there (0101)');
+select pg_temp.act(pg_temp.pB(5)::text); select pg_temp.ok(pg_temp.refused($q$insert into public.neighbor_recs (user_id, pro_id) values (auth.uid(), pg_temp.pB(11))$q$, 'neighbors: turn it on first'), 'only who turned neighbors on recommends (0101)');
+
+-- the notes: the asker hears who answered, the pro hears only the city
+select pg_temp.act(pg_temp.pB(2)::text); insert into public.neighbor_recs (ask_id, user_id, pro_id, note) values (pg_temp.kB(1), auth.uid(), pg_temp.pB(11), 'Same here');
+reset role;
+select pg_temp.ok(pg_temp.newB(1) = '4 new recommendations from neighbors. /neighbors/' || pg_temp.kB(1) and pg_temp.notesB(1) = 1, 'the asker gets one notification, however many answer (0101)');
+select pg_temp.ok(pg_temp.newB(11) = 'A neighbor from San Mateo recommends you. /pro/near-pro-11#neighbors' and pg_temp.notesB(11) = 1, 'the pro hears it without a name, once a day (0101)');
+
+-- the names under a question
+select pg_temp.act(pg_temp.pB(1)::text);
+select pg_temp.ok((select string_agg(coalesce(name, '?') || case when had_job then '+' else '' end || case when mine then '*' else '' end, ' ' order by id) from public.ask_recs(pg_temp.kB(1))) = 'NearC S.+ NearB S.', 'the asker sees who recommends, and who had a finished job there (0101)');
+select pg_temp.act(pg_temp.pB(6)::text);
+select pg_temp.ok((select string_agg(coalesce(name, '?') || coalesce(left(user_id::text, 2), '?'), ' ' order by id) from public.ask_recs(pg_temp.kB(1))) = 'NearC S.0b ??', 'who opened themselves to one street only is "a neighbor" for the rest (0101)');
+select pg_temp.act(pg_temp.pB(4)::text); select pg_temp.ok((select count(*) from public.ask_recs(pg_temp.kB(1))) = 0 and (select count(*) from public.ask_recs(null, (select min(id) from public.neighbor_recs))) = 0 and (select count(*) from public.ask_recs(null, null)) = 0, 'another city reads no answers either (0101)');
+
+-- the pro's page: how many neighbors and from where, never who
+select pg_temp.act(pg_temp.pB(4)::text);
+insert into public.neighbor_recs (user_id, pro_id, note) values (auth.uid(), pg_temp.pB(11), 'Nobody reads this');
+select pg_temp.ok((select note = '' and city = 'Burlingame' from public.neighbor_recs where user_id = auth.uid()) and pg_temp.refused($q$insert into public.neighbor_recs (user_id, pro_id) values (auth.uid(), pg_temp.pB(11))$q$, '%neighbor_recs_once%'), 'the button on the pro''s page: one per person, no words (0101)');
+select pg_temp.act(null);
+select pg_temp.ok(pg_temp.countB(11) = 'San Mateo 2/1, Burlingame 1/0' and pg_temp.countB(12) = '-', 'a guest reads the numbers by city, and how many had a finished job here (0101)');
+select pg_temp.act(pg_temp.pB(3)::text); insert into public.neighbor_recs (user_id, pro_id) values (auth.uid(), pg_temp.pB(11));
+select pg_temp.ok(pg_temp.countB(11) = 'San Mateo 2/1, Burlingame 1/0', 'one person counts once, however often they said it (0101)');
+select pg_temp.act(pg_temp.pB(4)::text); update public.neighbor_settings set open = false where user_id = auth.uid();
+select pg_temp.ok(pg_temp.countB(11) = 'San Mateo 2/1', 'who turned neighbors off is not counted (0101)');
+update public.neighbor_settings set open = true where user_id = auth.uid();
+delete from public.neighbor_recs where user_id = auth.uid() and pro_id = pg_temp.pB(11);
+select pg_temp.ok(pg_temp.countB(11) = 'San Mateo 2/1', 'a recommendation is taken back at any time (0101)');
+select pg_temp.act(pg_temp.pB(3)::text); delete from public.neighbor_recs where pro_id = pg_temp.pB(11) and user_id = pg_temp.pB(2); delete from public.neighbor_asks where id = pg_temp.kB(1);
+select pg_temp.ok(pg_temp.countB(11) = 'San Mateo 2/1' and (select count(*) from public.neighbor_asks_here(pg_temp.kB(1))) = 1, 'nobody deletes what others wrote (0101)');
+select pg_temp.act(pg_temp.pB(11)::text); insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.pB(2));
+select pg_temp.ok(pg_temp.countB(11) = 'San Mateo 1/1', 'a block between the two takes it off the page (0101)'); delete from public.user_blocks where user_id = auth.uid();
+select pg_temp.act(pg_temp.pB(99)::text); update public.pros set status = 'suspended' where id = pg_temp.pB(11);
+select pg_temp.act(pg_temp.pB(1)::text); select pg_temp.ok(pg_temp.countB(11) = '-' and (select count(*) from public.ask_recs(pg_temp.kB(1))) = 0 and (select recs from public.neighbor_asks_here(pg_temp.kB(1))) = 0, 'a stopped pro is recommended nowhere (0101)');
+select pg_temp.act(pg_temp.pB(99)::text); update public.pros set status = 'verified' where id = pg_temp.pB(11);
+
+-- reports, removal, the way back
+select pg_temp.act(pg_temp.pB(3)::text); insert into public.user_reports (what, thing_id, kind) values ('ask', pg_temp.kB(1)::text, 'spam');
+insert into public.user_reports (what, thing_id, kind) select 'rec', r.id::text, 'spam' from public.ask_recs(pg_temp.kB(1)) r where not r.mine;
+select pg_temp.act(pg_temp.pB(4)::text);
+select pg_temp.ok(pg_temp.refused($q$insert into public.user_reports (what, thing_id, kind) values ('ask', pg_temp.kB(1)::text, 'spam')$q$, '%row-level security%'), 'only what I may read can be reported (0101)');
+reset role;
+select pg_temp.ok((select string_agg(what || ' ' || copy || ' ' || link, ' | ' order by what) from public.user_reports where reporter_id = pg_temp.pB(3)) = 'ask Whom do you call for a water heater? /neighbors/' || pg_temp.kB(1) || ' | rec Same here /neighbors/' || pg_temp.kB(1) || '#r-' || (select id from public.neighbor_recs where user_id = pg_temp.pB(2))
+  and pg_temp.notesB(99, 'New report: a question to neighbors.') = 1 and pg_temp.notesB(99, 'New report: a neighbor''s recommendation.') = 1, 'both kinds reach the owner of the site with their words (0101)');
+create temp table t101 (k text primary key, v text); grant select, insert on t101 to authenticated;
+insert into t101 select 'rec2', id::text from public.neighbor_recs where user_id = pg_temp.pB(2);
+select pg_temp.act(pg_temp.pB(99)::text);
+insert into t101 select 'gone', public.remove_thing('rec', (select v from t101 where k = 'rec2'), 'spam')::text;
+select pg_temp.ok(pg_temp.countB(11) = 'San Mateo 1/1', 'a removed recommendation is not counted (0101)');
+select pg_temp.act(pg_temp.pB(1)::text); select pg_temp.ok((select count(*) from public.ask_recs(pg_temp.kB(1))) = 1, 'nor shown (0101)');
+select pg_temp.act(pg_temp.pB(2)::text); insert into public.neighbor_recs (ask_id, user_id, pro_id) values (pg_temp.kB(1), auth.uid(), pg_temp.pB(11));
+select pg_temp.act(pg_temp.pB(99)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.decide_removed((select v from t101 where k = 'gone')::uuid, true)$q$, 'thing: another answer'), 'it does not come back beside a new one of the same person (0101)');
+select pg_temp.act(pg_temp.pB(2)::text); delete from public.neighbor_recs where user_id = auth.uid() and hidden_at is null;
+select pg_temp.act(pg_temp.pB(99)::text); select public.decide_removed((select v from t101 where k = 'gone')::uuid, true);
+insert into t101 select 'ask', public.remove_thing('ask', pg_temp.kB(1)::text, 'other', 'Asked twice')::text;
+select pg_temp.ok(pg_temp.seesB(1) = '04' and pg_temp.seesB(3) = '-', 'a removed question is gone for everybody, its writer too (0101)');
+select pg_temp.act(pg_temp.pB(99)::text); select public.decide_removed((select v from t101 where k = 'ask')::uuid, true);
+reset role;
+select pg_temp.ok(pg_temp.notesB(2, 'Your recommendation was removed. See why.') = 1 and pg_temp.notesB(2, 'Your recommendation is back on the site.') = 1 and pg_temp.notesB(1, 'Your question to neighbors was removed. See why.') = 1 and pg_temp.notesB(1, 'Your question to neighbors is back on the site.') = 1
+  and (select count(*) from public.admin_log where admin_id = pg_temp.pB(99) and action in ('Removed: recommendation', 'Put back: recommendation', 'Removed: question to neighbors', 'Put back: question to neighbors')) = 4, 'the writer hears why, and that it is back (0101)');
+select pg_temp.ok(pg_temp.countB(11) = 'San Mateo 2/1' and pg_temp.seesB(3) = '01', 'and it is back as it was (0101)');
+
+-- "I found someone"
+select pg_temp.act(pg_temp.pB(3)::text); select public.ask_found(pg_temp.kB(1), true);
+select pg_temp.ok((select not found from public.neighbor_asks_here(pg_temp.kB(1))), 'only the asker says it is settled (0101)');
+select pg_temp.act(pg_temp.pB(1)::text); select public.ask_found(pg_temp.kB(1), true); select pg_temp.ok((select found from public.neighbor_asks_here(pg_temp.kB(1))), 'found (0101)');
+select public.ask_found(pg_temp.kB(1), false);
+
+-- once a day: questions that wait. 9 and 8 ask the pros
+reset role; delete from public.notifications where user_id in (select pg_temp.pB(i) from generate_series(1, 16) i);
+insert into public.questions (id, user_id, title, trade, created_at) values (pg_temp.kB(21), pg_temp.pB(9), 'Why does my faucet drip?', 'plumbing', now() - interval '3 hours'), (pg_temp.kB(22), pg_temp.pB(9), 'Who fixes a warm outlet?', 'electrical', now() - interval '2 hours');
+select public.send_waiting_notes();
+select pg_temp.ok(pg_temp.newB(11) = '1 question waits for an answer in your trade. /questions?show=trade' and pg_temp.newB(15) = pg_temp.newB(11) and pg_temp.newB(12) = pg_temp.newB(11) and pg_temp.notesB(16) = 0 and pg_temp.notesB(13) = 0 and pg_temp.notesB(14) = 0, 'a pro hears about questions of their trade; not the unchecked, not a demo (0101)');
+select pg_temp.act(pg_temp.pB(11)::text); select pg_temp.ok((select string_agg(right(id::text, 2), ' ') from public.my_waiting()) = '21', 'the page lists the same ones (0101)');
+select pg_temp.act(pg_temp.pB(13)::text); select pg_temp.ok((select count(*) from public.my_waiting()) = 0, 'and nothing for a pro who waits for the check (0101)');
+select pg_temp.act(null); select pg_temp.ok(pg_temp.refused($q$select * from public.my_waiting()$q$, 'permission denied%') and pg_temp.refused($q$select * from public.waiting_for(pg_temp.pB(11))$q$, 'permission denied%') and pg_temp.refused($q$select public.send_waiting_notes()$q$, 'permission denied%')
+  and pg_temp.refused($q$select public.city_neighbors(pg_temp.pB(1), pg_temp.pB(2))$q$, 'permission denied%') and pg_temp.refused($q$select public.open_neighbor(pg_temp.pB(1))$q$, 'permission denied%') and pg_temp.refused($q$select public.neighbors_near_me()$q$, 'permission denied%'), 'the inner parts are closed to visitors (0101)');
+select pg_temp.act(pg_temp.pB(8)::text); select pg_temp.ok(pg_temp.refused($q$select * from public.waiting_for(pg_temp.pB(11))$q$, 'permission denied%') and pg_temp.refused($q$select public.send_waiting_notes()$q$, 'permission denied%') and pg_temp.refused($q$select public.city_neighbors(pg_temp.pB(1), pg_temp.pB(2))$q$, 'permission denied%')
+  and pg_temp.refused($q$select public.note_off(pg_temp.pB(1), '/feed/1', 'x')$q$, 'permission denied%') and pg_temp.refused($q$select public.notify_again(pg_temp.pB(1), '/feed/1', 'x', 'y')$q$, 'permission denied%') and pg_temp.refused($q$select public.note_waiting(pg_temp.pB(1), '/feed/1', 'x', now())$q$, 'permission denied%'), 'and to people who signed in (0101)');
+reset role; select public.send_waiting_notes();
+select pg_temp.ok(pg_temp.notesB(11) = 1, 'nothing new: no second one (0101)');
+insert into t101 select 'n11', id::text from public.notifications where user_id = pg_temp.pB(11);
+insert into public.questions (id, user_id, title) values (pg_temp.kB(23), pg_temp.pB(8), 'What is this pipe for?');
+select public.send_waiting_notes();
+select pg_temp.ok((select string_agg(id::text || body, '|') from public.notifications where user_id = pg_temp.pB(11)) = (select v from t101 where k = 'n11') || '2 questions wait for an answer in your trade.' and pg_temp.newB(16) = '1 question waits for an answer in your trade. /questions?show=trade', 'the one not read yet gets the new number; a question without a trade waits for every pro (0101)');
+select pg_temp.act(pg_temp.pB(11)::text); select pg_temp.ok(public.mark_notes_read('/questions?show=trade') = 1, '(opened)');
+insert into public.answers (question_id, pro_id, body) values (pg_temp.kB(21), auth.uid(), 'A worn washer.');
+reset role; select public.send_waiting_notes();
+select pg_temp.ok(pg_temp.notesB(11) = 1 and pg_temp.notesB(15, '1 question waits%') = 0, 'read, and nothing newer: silence (0101)');
+insert into public.questions (id, user_id, title, trade) values (pg_temp.kB(24), pg_temp.pB(9), 'My toilet runs all night', 'plumbing');
+insert into public.user_blocks (user_id, blocked_id) values (pg_temp.pB(9), pg_temp.pB(15));
+set session_replication_role = replica; update public.pros set accepting = false where id = pg_temp.pB(16); update public.profiles set notes_off = '{waiting}' where id = pg_temp.pB(12); set session_replication_role = origin;
+insert into public.questions (id, user_id, title) values (pg_temp.kB(25), pg_temp.pB(9), 'And what is that box?');
+select public.send_waiting_notes();
+select pg_temp.ok(pg_temp.newB(11) = '3 questions wait for an answer in your trade. /questions?show=trade' and pg_temp.notesB(11) = 2, 'a new day, new questions: a new one, answered ones left out (0101)');
+select pg_temp.ok(pg_temp.notesB(15) = 1 and pg_temp.newB(16) = '1 question waits for an answer in your trade. /questions?show=trade' and pg_temp.notesB(12, '%questions wait%') = 1 and pg_temp.notesB(12) = 1, 'nothing about people who blocked the pro, nothing on a pause, nothing when switched off (0101)');
+
+-- and neighbors, about questions of their city they have not answered
+delete from public.notifications where user_id in (select pg_temp.pB(i) from generate_series(1, 9) i);
+select public.send_waiting_notes();
+select pg_temp.ok(pg_temp.newB(6) = '1 neighbor asks whom you recommend. /neighbors' and pg_temp.newB(1) = '1 neighbor asks whom you recommend. /neighbors' and pg_temp.notesB(3) = 0 and pg_temp.notesB(2) = 0 and pg_temp.notesB(4) = 0 and pg_temp.notesB(5) = 0 and pg_temp.notesB(7) = 0, 'who has not answered hears that a neighbor asks; who answered, asked or is closed does not (0101)');
+select public.send_waiting_notes(); select pg_temp.ok(pg_temp.notesB(6) = 1, 'once (0101)');
+delete from public.notifications where user_id = pg_temp.pB(6); update public.neighbor_asks set found_at = now() where id = pg_temp.kB(1);
+select public.send_waiting_notes(); select pg_temp.ok(pg_temp.notesB(6) = 0, 'nothing about a question that is settled (0101)');
+
+-- a question is deleted: its answers stay recommendations, without their words
+select pg_temp.act(pg_temp.pB(1)::text); delete from public.neighbor_asks where id = pg_temp.kB(1);
+reset role;
+select pg_temp.ok(pg_temp.countB(11) = 'San Mateo 2/1' and (select string_agg(coalesce(ask_id::text, '-') || note, ' ') from public.neighbor_recs where pro_id = pg_temp.pB(11)) = '- -', 'the question goes, whom people recommend stays (0101)');
+-- an account is closed: both go with it
+insert into public.neighbor_asks (id, user_id, body) values (pg_temp.kB(31), pg_temp.pB(3), 'Anyone for my roof gutters?');
+select pg_temp.act(pg_temp.pB(6)::text); insert into public.neighbor_recs (ask_id, user_id, pro_id) values (pg_temp.kB(31), auth.uid(), pg_temp.pB(16));
+select pg_temp.act(pg_temp.pB(3)::text); select public.set_notes_off(array['neighbors']); select public.delete_my_account();
+reset role;
+select pg_temp.ok(not exists (select 1 from public.neighbor_asks where user_id = pg_temp.pB(3)) and not exists (select 1 from public.neighbor_recs where user_id = pg_temp.pB(3)) and (select notes_off from public.profiles where id = pg_temp.pB(3)) = '{}' and pg_temp.countB(16) = 'San Mateo 1/0' and pg_temp.countB(11) = 'San Mateo 1/0', 'a closed account takes its questions and recommendations along (0101)');
 
 \echo rule tests in one session passed (run.sh runs the two-session ones next)
