@@ -23,11 +23,17 @@ const RU: [string, string][] = [
   ['маунтин вью', 'Mountain View'], ['маунтен вью', 'Mountain View'], ['маунтинвью', 'Mountain View'], ['саннивейл', 'Sunnyvale'], ['санивейл', 'Sunnyvale'], ['саннивэйл', 'Sunnyvale'], ['санта клара', 'Santa Clara'], ['купертино', 'Cupertino'],
   ['сан хосе', 'San Jose'], ['санхосе', 'San Jose'], ['милпитас', 'Milpitas'], ['фримонт', 'Fremont'], ['фремонт', 'Fremont'], ['хейворд', 'Hayward'], ['хэйворд', 'Hayward'], ['окленд', 'Oakland'], ['оклэнд', 'Oakland'], ['хаф мун бей', 'Half Moon Bay'], ['хаф мун бэй', 'Half Moon Bay'],
 ];
+// The short names people type, only as whole words.
+const SHORT: Record<string, string> = { sf: 'San Francisco', сф: 'San Francisco', ssf: 'South San Francisco', sj: 'San Jose', rwc: 'Redwood City', hmb: 'Half Moon Bay' };
+/** Every way the cities are written here, for the reader of whole sentences (lib/who-asked.ts). */
+export const CITY_WORDS: { name: string; words: string; short: boolean }[] = [...CITIES.map((c) => ({ name: c.name, words: c.name, short: false })), ...RU.map(([words, name]) => ({ name, words, short: false })), ...Object.entries(SHORT).map(([words, name]) => ({ name, words, short: true }))];
+/** "Paint 800 sf" is a size and "Apt 12 SF", "24/7 SF" are the city: the sizes become spaces, every other letter stays in its place. */
+export const noSizes = (t: string) => t.replace(/(^|[^\d.,/#])(?!9\d{4}\b)(\d[\d.,]*\d\s*-?\s*sf)\b/g, (m, a: string, b: string, at: number, all: string) => (/(?:^|[^a-z])(?:apt|apartment|unit|suite|ste|no|number)[^a-z0-9]*$/.test(all.slice(0, at + a.length)) ? m : a + ' '.repeat(b.length)));
 /** The Bay Area city named in free text, and the words that name it ("в Сан-Матео" → San Mateo, "сан матео"). */
 export function cityIn(text: string | null | undefined): { name: string; words: string } | null {
   const t = fold(text ?? '').replace(/[-‐-―]/g, ' ').replace(/\s+/g, ' '); if (!t.trim()) return null;
   const hit = [...CITIES].sort((a, b) => b.name.length - a.name.length).find((c) => t.includes(c.name.toLowerCase())); if (hit) return { name: hit.name, words: hit.name.toLowerCase() };
-  const short = t.replace(/(^|[^\d.,])(?!9\d{4}\b)\d[\d.,]*\s*sf\b/g, '$1 ').match(/\b(sf|sj)\b/)?.[1]; /* "paint 800 sf" is a size */ if (short) return { name: short === 'sf' ? 'San Francisco' : 'San Jose', words: short };
+  const short = noSizes(t).match(/(?:^|[^a-zа-я0-9])(sf|ssf|sj|rwc|hmb|сф)(?![a-zа-я0-9])/)?.[1]; if (short) return { name: SHORT[short], words: short };
   if (!/[а-я]/.test(t)) return null;
   const ru = RU.find(([w]) => ` ${t}`.includes(` ${fold(w)}`)); return ru ? { name: ru[1], words: fold(ru[0]) } : null;
 }

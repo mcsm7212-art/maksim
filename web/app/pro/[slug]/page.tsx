@@ -198,7 +198,7 @@ export default async function ProPage({ params, searchParams }: Props) {
   const page = `/pro/${pro.slug}`, notes = isLive() && (await getMe())?.id === pro.id ? await notesTo(await supabaseServer(), pro.id, page) : [];
   // `saves`: this client's own mark on this pro (Save, Hide). `lists`: who stays out of the lists of other pros here: those this
   // client hid and those they blocked.
-  const [me, saves, lists, saved, posts, colleagues, projects, nb] = await Promise.all([getMe(), mySaves(), listSaves(), saveCount(pro.id), postsOf(pro.id), colleaguesOf(pro.id), listProjects({ proId: pro.id, limit: 6 }), neighborsOf(pro.id)]);
+  const [me, saves, lists, saved, posts, vouched, projects, nb] = await Promise.all([getMe(), mySaves(), listSaves(), saveCount(pro.id), postsOf(pro.id), colleaguesOf(pro.id), listProjects({ proId: pro.id, limit: 6 }), neighborsOf(pro.id)]);
   // Not taking jobs: a new client is asked before writing (clients the pro already knows are not asked).
   const knownClient = me && isLive() && !pro.isDemo ? Boolean(read(await (await supabaseServer()).from('conversations').select('id').eq('client_id', me.id).eq('pro_id', pro.id).limit(1))?.length) : false;
   const pausedAsk = !pro.accepting && !pro.isDemo && !knownClient && me?.id !== pro.id
@@ -284,6 +284,9 @@ export default async function ProPage({ params, searchParams }: Props) {
   const restRv = fullRv.filter((r) => !firstRv.includes(r) && r !== pinRv);
   const newest = pro.reviews.reduce<string | null>((m, r) => (!m || r.date > m ? r.date : m), null);
   const isOwner = me?.id === pro.id;
+  // "… recommends": without a colleague this reader hid or blocked, and without one who takes no jobs and asked not to be shown
+  // to new clients. The pro reads the own list whole.
+  const colleagues = isOwner ? vouched : vouched.filter((c) => !c.away && lists.get(c.id) !== 'hidden');
   const say = sp.friend ? FRIEND_SAY[sp.friend] : undefined;
   const friendKind = me?.pro && !isOwner ? (await friendKinds()).get(pro.id) : undefined;
   // a pro who takes no messages from other pros takes no job invites either (their own setting); as their client I still write

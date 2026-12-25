@@ -10,7 +10,7 @@ import GasAlert from '@/components/GasAlert';
 import LicenseNote, { type NotePro } from '@/components/LicenseNote';
 import { gasDanger } from '@/lib/danger';
 import { careful } from '@/lib/careful';
-import { picsKey } from '@/lib/drafts';
+import { draftOwner, dropForeign, picsKey } from '@/lib/drafts';
 import { ASK_LETTERS } from './limits';
 
 /** Someone who can get the request. `note`: the public facts of a pro without a contractor license, else null. */
@@ -22,15 +22,15 @@ type Person = { slug: string; name: string; sub: string; note: NotePro | null };
 // "_…" is what the page's link had filled in: a new link's words and place win over an older draft (as in app/book/BookForm).
 const KEY = 'nf_book_ask', PICS = picsKey(KEY), FIELDS = ['text', 'city', 'zip', 'my_name'] as const;
 type Field = (typeof FIELDS)[number];
-type Draft = { [k in Field | '_text' | '_city' | '_zip']?: string } & { pros?: Record<string, string[]> };
+type Draft = { [k in Field | '_text' | '_city' | '_zip' | '_uid']?: string } & { pros?: Record<string, string[]> };
 const readDraft = (): Draft => { try { const d = JSON.parse(sessionStorage.getItem(KEY) ?? 'null'); return d && typeof d === 'object' ? d : {}; } catch { return {}; } };
 const field = (f: Element | null, k: Field) => f?.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(`[name="${k}"]`) ?? null;
 const boxes = (f: Element) => [...f.querySelectorAll<HTMLInputElement>('input[name="pro"]')];
 
 /** "Compare offers": the client describes the job once and picks up to 3 pros by name. Nobody else gets it. `lines`: as in
  *  the search list, an independent pro or a company with its technicians; `why`: why only some of the pros are here;
- *  `place`: what is odd about the place the page filled in (placeSay). */
-export default function AskForm({ trade, lines, cities, initial = '', guest, askName = false, next, photoFirst = false, city = '', zip = '', place = null, why }: { trade: string; askName?: boolean; lines: { key: string; co: { name: string; sub: string } | null; team: Person[] }[]; cities: string[]; initial?: string; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; place?: string | null; why?: string[] }) {
+ *  `place`: what is odd about the place the page filled in (placeSay); `uid`: the account the page was made for. */
+export default function AskForm({ uid, trade, lines, cities, initial = '', guest, askName = false, next, photoFirst = false, city = '', zip = '', place = null, why }: { uid?: string; trade: string; askName?: boolean; lines: { key: string; co: { name: string; sub: string } | null; team: Person[] }[]; cities: string[]; initial?: string; guest?: boolean; next?: string; photoFirst?: boolean; city?: string; zip?: string; place?: string | null; why?: string[] }) {
   const t = useT(); const ref = useRef<HTMLFormElement>(null);
   const [state, action, pending] = useActionState(careful(askEstimate, () => { try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(PICS); } catch { /* storage off */ } }), undefined);
   const base: Record<Field, string> = { text: initial, city: cities.includes(city) ? city : '', zip, my_name: '' };
@@ -45,7 +45,7 @@ export default function AskForm({ trade, lines, cities, initial = '', guest, ask
   // writes the page's own words over it, so it is read here, in the very first pass.
   const [was] = useState<Partial<Record<Field, string>>>(() => (typeof document === 'undefined' ? {} : Object.fromEntries(FIELDS.flatMap((k) => { const el = field(document.querySelector('form[data-ask]'), k); return el ? [[k, el.value]] : []; }))));
   const [ready, setReady] = useState(false); const live = useRef({ picked, ready }); live.current = { picked, ready }; // as they are now, for an upload that ends later
-  const kept = useRef<Record<string, string[]>>({});
+  const kept = useRef<Record<string, string[]>>({}); const owner = useRef(''); // (whose page this is: lib/drafts)
   const [other, setOther] = useState(0); const told = useRef(false); const [lostPics, setLostPics] = useState(false);
   const [say, setSay] = useState(place); const looked = useRef(0);
 
@@ -66,11 +66,11 @@ export default function AskForm({ trade, lines, cities, initial = '', guest, ask
   const save = () => {
     const f = ref.current; if (!f || !live.current.ready) return;
     kept.current = { ...kept.current, [trade]: live.current.picked };
-    const d: Draft = { ...Object.fromEntries(FIELDS.flatMap((k) => { const el = field(f, k); return el ? [[k, el.value]] : []; })), _text: base.text, _city: base.city, _zip: base.zip, pros: kept.current };
+    const d: Draft = { ...Object.fromEntries(FIELDS.flatMap((k) => { const el = field(f, k); return el ? [[k, el.value]] : []; })), _uid: owner.current, _text: base.text, _city: base.city, _zip: base.zip, pros: kept.current };
     try { sessionStorage.setItem(KEY, JSON.stringify(d)); } catch { /* storage off */ }
   };
   useEffect(() => {
-    const f = ref.current; if (!f) return; const d = readDraft();
+    const f = ref.current; if (!f) return; owner.current = draftOwner(); dropForeign(KEY); const d = readDraft();
     // Under the same link the draft wins, also an emptied field; a new link's words, or its place, win; else the draft fills
     // what the link left empty.
     const same = d._text === base.text, fits = { text: same || !base.text, place: (d._city === base.city && d._zip === base.zip) || !(base.city || base.zip) };
@@ -151,6 +151,7 @@ export default function AskForm({ trade, lines, cities, initial = '', guest, ask
       {miss && <div className="err" role="alert">{t('Choose your city or enter a ZIP code.')}</div>}
       {say && <p className="note sm" role="status" style={{ margin: 0 }}>{say}</p>}
       <input type="hidden" name="place_said" value={say ?? ''} />
+      {uid && <input type="hidden" name="as" value={uid} />}
       <b ref={who}>{t('Choose who gets it (up to 3)')} ({picked.length}/3)</b>
       {none && !picked.length && <div className="err" role="alert">{t('Choose 1 to 3 pros.')}</div>}
       {why?.map((x) => <span key={x} className="mu sm">{x}</span>)}

@@ -1,7 +1,7 @@
 import 'server-only';
 import { cache } from 'react';
 import { getMe } from './auth';
-import { clientArea } from './data';
+import { clientArea, takesJobs } from './data';
 import { getT } from './i18n';
 import { LICENSE_COLS, licenseOf, ownTrade, type LicenseInfo } from './license-of';
 import { ourPhotos } from './photos';
@@ -18,7 +18,7 @@ export type PostView = { id: string; body: string; photos: string[]; createdAt: 
   pro: { id: string; slug: string; name: string; photoUrl: string | null; accent: string; trade: string; customTrade?: string | null; area: string; license: string | null; licenseState: LicenseInfo['state']; licenseCo?: boolean } };
 /** `license`: the license the colleague works under (their own checked one, or a checked company's), as on their page;
  *  `licenseState` says why there is none (being checked, expired, or no license). */
-export type Colleague = { id: string; slug: string; name: string; trade: string; customTrade: string | null; photoUrl: string | null; accent: string; note: string | null;
+export type Colleague = { id: string; /** paused with "Do not show me to new clients" */ away: boolean; slug: string; name: string; trade: string; customTrade: string | null; photoUrl: string | null; accent: string; note: string | null;
   license: string | null; licenseState: LicenseInfo['state']; company: boolean };
 
 /** The signed-in user's saved / hidden pros: pro_id → status. */
@@ -90,12 +90,12 @@ export async function askedAfter(ids: string[]): Promise<Map<string, number>> {
 export async function colleaguesOf(proId: string): Promise<Colleague[]> {
   if (!isLive()) return [];
   const data = read<any[] | null>(await (await supabaseServer()).from('pro_recommendations')
-    .select('note, colleague:pros!pro_recommendations_colleague_id_fkey(id, slug, display_name, trade, custom_trade, photo_url, accent, status, ' + LICENSE_COLS + ')')
+    .select('note, colleague:pros!pro_recommendations_colleague_id_fkey(id, slug, display_name, trade, custom_trade, photo_url, accent, status, accepting, paused_until, hide_paused, ' + LICENSE_COLS + ')')
     .eq('pro_id', proId).order('created_at'));
   return (data ?? []).filter((r: any) => r.colleague && r.colleague.status === 'verified').map((r: any) => {
     const l = licenseOf(r.colleague); // the same rule as the colleague's own page (mapPro)
     return {
-      id: r.colleague.id, slug: r.colleague.slug, name: r.colleague.display_name, trade: r.colleague.trade, customTrade: ownTrade(r.colleague.custom_trade, l.license),
+      id: r.colleague.id, away: Boolean(r.colleague.hide_paused) && !takesJobs(r.colleague), slug: r.colleague.slug, name: r.colleague.display_name, trade: r.colleague.trade, customTrade: ownTrade(r.colleague.custom_trade, l.license),
       photoUrl: r.colleague.photo_url, accent: r.colleague.accent ?? '#B57A50', note: r.note,
       license: l.license, licenseState: l.state, company: l.company,
     };

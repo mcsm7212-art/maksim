@@ -187,8 +187,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const whereStep = mode === 'estimate' ? cityStep(2) : (
     <div key="where" className="card step">
       <h2><i>3</i>{tr('Address')}</h2>
-      <AddressInput required placeholder={tr('Street, city')} initial={againAddr || undefined} />
-      {againAddr && <span className="mu xs">{tr('The address of your last visit is filled in. Change it if the job is somewhere else.')}</span>}
+      <AddressInput required placeholder={tr('Street, city')} initial={againAddr || undefined} filled={againAddr ? tr('The address of your last visit is filled in. Change it if the job is somewhere else.') : undefined} />
       <span className="mu xs">{tr(pro ? 'Pick it from the list as you type. Until the pro confirms the visit, they see only the city and ZIP.' : 'Pick it from the list as you type. Until the office confirms the visit, it sees only the city and ZIP.')}</span>
     </div>);
 
@@ -236,7 +235,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       {demo && <div className="note" style={{ marginBottom: 16 }}>🧪 {tr('This is an example profile: the form shows how it works, but sending is turned off. With a real pro, your request goes to them.')}</div>}
 
       {!noForm && <BookForm off={Boolean(demo)} bookOff={minLic} cta={estimate ? tr('Send to {name}', { name: first }) : pro ? tr('Send booking request') : tr('Request a visit')}
-        hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(sp.ref && !blocked && (refPost || refPhoto) ? { ref: sp.ref } : {}), key: randomUUID() }}
+        hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(sp.ref && !blocked && (refPost || refPhoto) ? { ref: sp.ref } : {}), ...(meNow ? { as: meNow.id } : {}), key: randomUUID() }}
         summary={{ mode, to: name, office: pro?.company?.name, own: tr(ownPriceWords('client', Boolean(pro?.company))), svc: chosen, t: sp.t, trip: !pro ? tr('Set by the company') : pro.tripFee == null ? tr('Not set: ask before the visit') : pro.tripFee > 0 ? tr('{fee}, credited if you hire', { fee: usd(pro.tripFee) }) : tr('No visit fee.'),
           urgent: pro?.urgent && pro.urgentFee ? { fee: `+${usd(pro.urgentFee)}`, slots: days[0]?.slots.map((x) => x.iso) ?? [] } : undefined,
           services: Object.fromEntries(options.map((o) => [o.id, { name: o.name, price: o.price, per: o.per }])),

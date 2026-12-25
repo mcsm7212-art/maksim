@@ -8,6 +8,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { recognizePhoto, visionEnabled } from '@/lib/vision';
 import { affiliateOn, identifyPart, shopLinks, type Candidate } from '@/lib/parts';
 import { listPros } from '@/lib/data';
+import { listSaves } from '@/lib/list-saves';
 
 export type PhotoSearchState = { error?: string; services?: string[]; summary?: string; urgent?: boolean; safety?: string } | undefined;
 
@@ -49,7 +50,7 @@ export async function findPart(jpegBase64: string): Promise<PartSearchState> {
   if (!r) return { error: 'Photo search is busy right now. Describe the problem in words instead.' };
   if (!r.is_part) return { error: 'We could not tell what this is. Try a closer, brighter photo, or describe it in words.' };
   const queries = [...new Set([...r.candidates.map((c) => `${r.brand} ${c.partNo} ${c.name}`.trim()), ...r.queries])].slice(0, 3);
-  const pros = await listPros();
+  const saves = await listSaves(), pros = (await listPros()).filter((p) => saves.get(p.id) !== 'hidden');
   const lite = (p: (typeof pros)[number]): ProLite => ({ slug: p.slug, name: p.name, photoUrl: p.photoUrl, accent: p.accent, trade: p.trade });
   let installers: NonNullable<PartSearchState>['installers'] = [];
   if (isLive()) {

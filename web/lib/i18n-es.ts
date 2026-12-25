@@ -5611,5 +5611,7 @@ const ES: Record<string, string> = {
 "This file is not whole: its last line is cut off. Nothing was taken out of the list. Download the list again on the CSLB Data Portal and upload it here.": "El archivo no está completo: la última línea está cortada. No se quitó nada de la lista. Descargue la lista otra vez en el portal de datos de CSLB y cárguela aquí.",
 "Lines left out because their date cannot be read: {n}. For these licenses the old record stays.": "Líneas omitidas porque su fecha no se puede leer: {n}. De estas licencias queda el registro anterior.",
 "Something to change? Send a new version of the quote in the chat: it takes the place of this one.": "¿Hay algo que cambiar? Envíe una nueva versión del presupuesto en el chat: sustituirá a esta.",
+"Another account is signed in on this browser now. Load the page again before you send.": "En este navegador ahora hay otra cuenta abierta. Vuelva a cargar la página antes de enviar.",
+"This request had already arrived the first time you pressed Send. What you changed in the form after that was not sent: check the time, the address and your words here. If something has to be different, write in the chat, or cancel this request and send a new one.": "Esta solicitud ya había llegado la primera vez que pulsó Enviar. Lo que cambió después en el formulario no se envió: revise aquí la hora, la dirección y su descripción. Si algo debe ser distinto, escriba en el chat, o cancele esta solicitud y envíe una nueva.",
 };
 export default ES;

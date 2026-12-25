@@ -2,8 +2,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useT } from './I18n';
 
-/** Address field with suggestions while typing (Bay Area first). The person can always type the address by hand. */
-export default function AddressInput({ name = 'address', placeholder, required, initial }: { name?: string; placeholder: string; required?: boolean; initial?: string }) {
+/** Address field with suggestions while typing (Bay Area first). The person can always type the address by hand. `filled`: where
+ *  the address `initial` comes from, said as long as it stands in the field. */
+export default function AddressInput({ name = 'address', placeholder, required, initial, filled }: { name?: string; placeholder: string; required?: boolean; initial?: string; filled?: string }) {
   const t = useT();
   // `initial`: an address filled in for the client ("Book again"); no suggestions open for it on load.
   const [v, setV] = useState(initial ?? ''); const [list, setList] = useState<string[]>([]); const [open, setOpen] = useState(false); const [at, setAt] = useState(-1);
@@ -44,6 +45,7 @@ export default function AddressInput({ name = 'address', placeholder, required, 
       {shown && <ul id="addr-list" className="addr-list" role="listbox" aria-label={t('Address suggestions')}>
         {list.map((s, i) => <li key={s} id={`addr-opt-${i}`} role="option" aria-selected={i === at} onMouseDown={(e) => { e.preventDefault(); pick(s); }}>📍 {s}</li>)}
       </ul>}
+      {filled && v === initial && <span className="mu xs">{filled}</span>}
     </div>
   );
 }

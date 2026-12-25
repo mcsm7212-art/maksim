@@ -2920,6 +2920,8 @@ form:has(>.fsteps) :is(input,textarea,select,button,summary){scroll-margin-top:9
 .adm .admin-log>div{overflow-wrap:anywhere}
 /* <<< admin */
 /* >>> lead */
+/* a part of a form that is only a group: it takes no room of its own (app/book/BookForm Part) */
+fieldset.bare{border:0;margin:0;padding:0;min-width:0;display:contents}
 /* a photo of the client's home they agreed to show: a small mark in its corner (order page) */
 .jobstrip a{position:relative}
 .pic-ok{position:absolute;right:5px;bottom:5px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#1F7A4D;color:#fff;font-size:13px;font-weight:700;line-height:1;box-shadow:0 0 0 2px rgba(255,255,255,.85)}

@@ -89,7 +89,7 @@ export default async function Ask({ searchParams }: { searchParams: Promise<{ tr
           </form>
         </div>}
         <p className="mu sm" style={{ margin: 0 }}>{tr('You can also ask in Questions: checked pros answer there in public, for free.')} <Link href={`/questions?${new URLSearchParams({ ask: '1', trade: aim, ...(q ? { q: q.slice(0, 140) } : {}) })}`}>{tr('Ask in Questions')} →</Link></p>
-      </div> : <AskForm key={trade} trade={trade} photoFirst={sp.photo === '1'} initial={q} guest={isLive() && !meNow} askName={Boolean(meNow && !meNow.pro && !meNow.name.trim())} next={keep(trade)}
+      </div> : <AskForm key={trade} uid={meNow?.id} trade={trade} photoFirst={sp.photo === '1'} initial={q} guest={isLive() && !meNow} askName={Boolean(meNow && !meNow.pro && !meNow.name.trim())} next={keep(trade)}
         cities={[...(loc.city && !CITIES.some((c) => c.name === loc.city) ? [loc.city] : []), ...CITIES.map((c) => c.name)]} city={loc.city ?? ''} zip={loc.zip ?? ''} place={await placeSay(loc.city ?? '', loc.zip ?? '')} lines={lines}
         why={[job && tr('In California “{job}” needs a contractor license: only pros who may take it are listed.', { job: svcName(job, lang) }),
           loc.city && loc.pt && !list.some((l) => l.comes) && tr('None of these pros usually works in {city}. You can still ask: they answer if they can come.', { city: loc.city })].filter((x) => typeof x === 'string')} />}

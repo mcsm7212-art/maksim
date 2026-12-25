@@ -1,6 +1,7 @@
 import { unstable_isUnrecognizedActionError, unstable_rethrow } from 'next/navigation';
 
-const LOST = 'The site did not answer, so this may not have been sent. Check your connection and press the button again: what you typed is still here.';
+/** No answer came: the action may have done its work, or not. */
+export const LOST = 'The site did not answer, so this may not have been sent. Check your connection and press the button again: what you typed is still here.';
 const NEWER = 'The site was updated while this page was open. Copy what you typed, reload the page and send it again.';
 
 /**

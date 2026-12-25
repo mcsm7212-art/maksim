@@ -9,7 +9,7 @@ import { getLoc } from '@/lib/loc';
 import { ownPhotoUrl } from '@/lib/photos';
 import { estimateBody } from '@/lib/request-frame';
 import { sendRequest, WHY_SAY, type WhyNot } from '@/lib/requests';
-import { SIGNED_OUT } from '@/lib/signed-out';
+import { OTHER_NOW, otherNow, SIGNED_OUT } from '@/lib/signed-out';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { saveFirstName } from '@/lib/first-name';
@@ -46,6 +46,7 @@ export async function askEstimate(_p: AskState, f: FormData): Promise<AskState> 
   const odd = await placeSay(city, zip); if (odd && String(f.get('place_said') ?? '') !== odd) return { place: odd };
   if (!isLive()) return { demo: true };
   const me = await getMe(); if (!me) return { error: SIGNED_OUT }; // no jump to the sign-in: what was typed stays
+  if (otherNow(f, me.id)) return { error: OTHER_NOW };
   const sb = await supabaseServer();
   const nameErr = await saveFirstName(sb, me, f); if (nameErr) return { error: nameErr };
   const photos = f.getAll('photo_url').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 6);

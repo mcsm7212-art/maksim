@@ -74,7 +74,7 @@ export default async function ServicePage({ params }: Props) {
       <div className="list">
         {lines.map((l) => <LineCard key={l.key} line={l} serviceId={s.id} />)}
         {ownLines.map((l) => { const mine = own.filter((x) => l.team.some((c) => c.p.id === x.p.id)), job = l.co ? null : mine[0]?.job; // found by the trade only: the card is about this job, with no price
-          return <LineCard key={l.key} line={l} own={job} serviceId={l.co ? undefined : s.id} say={l.co ? mine.flatMap(ownSay).slice(0, 1) : job && job.price == null ? [job.name] : []} />; })}
+          return <LineCard key={l.key} line={l} own={job} serviceId={l.co ? undefined : s.id} say={l.co ? mine.filter((x) => x.job?.name !== l.ownJob).flatMap(ownSay).slice(0, 1) : job && job.price == null ? [job.name] : []} />; })}
         {!lines.length && !ownLines.length && <div className="card empty">{able.length ? <>{tr('No pros to show: you hid or blocked the ones who fit this search.')} <Link href="/my-pros">{tr('My pros')} →</Link></>
           : <>{tr('No pros on the site take this job yet.')} 
             <span className="chips" style={{ justifyContent: 'center', marginTop: 10 }}><Link className="chip" href={`/search?svc=${s.id}#alert`}>🔔 {tr('Tell me when a new pro joins here')}</Link>{reaches && <Link className="chip" href={`/ask?trade=${s.trade}&q=${encodeURIComponent(svcName(s, lang))}`}>{tr('Describe your job')}</Link>}</span></>}</div>}

@@ -52,7 +52,7 @@ export default async function Callback({ searchParams }: { searchParams: Promise
       {mine && <div className="note" role="note" style={{ marginBottom: 14 }}>{tr('This is your own page. Clients write to you from here, and you answer in Messages.')} <Link href="/messages">{tr('Messages')} →</Link></div>}
       {iBlocked && <BlockPerson id={pro.id} name={first} blocked back={here} tr={tr} />}
       {!mine && !iBlocked && <CallForm key={here} id={`${msg ? 'msg' : 'call'}_${pro.slug}`} action={msg ? sendFirstMessage : requestCallback}>
-        <input type="hidden" name="pro" value={pro.slug} />
+        <input type="hidden" name="pro" value={pro.slug} />{meNow && <input type="hidden" name="as" value={meNow.id} />}
         {askName && <label className="f">{tr('Your name for the pro')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" placeholder={tr('First and last name')} /></label>}
         {!msg && <>
           <label className="f">{tr('Your phone')}<input className="inp" name="phone" type="tel" inputMode="tel" autoComplete="tel" required maxLength={30} pattern="(\D*\d){10,}\D*" title={tr('Enter a phone number with area code.')} placeholder="(650) 555-0123" /></label>

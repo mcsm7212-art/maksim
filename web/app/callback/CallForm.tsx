@@ -3,6 +3,7 @@ import { useActionState, useEffect, useRef } from 'react';
 import FormError from '@/components/FormError';
 import { useT } from '@/components/I18n';
 import { careful } from '@/lib/careful';
+import { draftOwner, dropForeign } from '@/lib/drafts';
 import { sendKeeping } from '@/lib/keep-form';
 import { ASK_LETTERS } from '../ask/limits';
 
@@ -15,7 +16,7 @@ const isTick = (el: El): el is HTMLInputElement => el.type === 'checkbox' || el.
  *  page or another language brings it back; it is forgotten once the request is in the chat. What is missing is said by the
  *  field itself, in the page's language, before a guest gets a code. */
 export default function CallForm({ id, action, children }: { id: string; action: (p: St, f: FormData) => Promise<St>; children: React.ReactNode }) {
-  const t = useT(); const ref = useRef<HTMLFormElement>(null); const key = `nf_book_${id}`;
+  const t = useT(); const ref = useRef<HTMLFormElement>(null); const key = `nf_book_${id}`, owner = useRef(''); // (whose page this is: lib/drafts)
   const [state, run, pending] = useActionState(careful(action, () => { try { sessionStorage.removeItem(key); } catch { /* storage off */ } }), undefined);
   const changed = () => {
     const f = ref.current; if (!f) return; const kept: Record<string, string | string[]> = {};
@@ -24,10 +25,10 @@ export default function CallForm({ id, action, children }: { id: string; action:
       if (el.name === 'phone') el.setCustomValidity(el.value.replace(/\D/g, '').length < 10 ? t('Enter a phone number with area code.') : '');
       if (el.name === 'problem') el.setCustomValidity(el.required && el.value.trim().length < 3 ? t('Write a few words.') : el.value.trim().length > ASK_LETTERS ? t('Please make the text shorter: up to 3,500 letters.') : '');
     }
-    try { sessionStorage.setItem(key, JSON.stringify(kept)); } catch { /* storage off */ }
+    try { sessionStorage.setItem(key, JSON.stringify({ ...kept, _uid: owner.current })); } catch { /* storage off */ }
   };
   useEffect(() => {
-    const f = ref.current; if (!f) return; let kept: Record<string, unknown> = {};
+    const f = ref.current; if (!f) return; let kept: Record<string, unknown> = {}; owner.current = draftOwner(); dropForeign(key);
     try { kept = JSON.parse(sessionStorage.getItem(key) ?? '{}') ?? {}; } catch { /* a broken draft is replaced */ }
     // typed, ticked or put back by the browser before this script ran: that stays
     const all = fields(f); const moved = new Set(all.filter((el) => isTick(el) && el.checked !== el.defaultChecked).map((el) => el.name));

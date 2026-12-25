@@ -6,6 +6,18 @@ export const BOOK_KEY = /^nf_book_/;
 /** The draft of one booking form (`who`: the slug of the pro or the company), and beside it its photos (components/PhotoPicker). */
 export const bookKey = (who: string, estimate: boolean) => `nf_book_${who}${estimate ? '_e' : ''}`;
 export const picsKey = (draft: string) => `${draft}_pics`;
+/** Whose account this browser is in: '' for a guest, and still the account after a sign-in that only ran out (components/DraftOwner,
+ *  components/SignOut). */
+export const draftOwner = (): string => { try { return localStorage.getItem('nf_owner') ?? ''; } catch { return ''; } };
+/** What a form keeps in this tab carries the account whose page it was (`_uid`: draftOwner() when the page was opened; a guest's
+ *  belongs to whoever signs in next). Somebody else is here now, signed in in another tab maybe: the draft and its photos are
+ *  forgotten, and the answer is true. */
+export function dropForeign(key: string): boolean {
+  try {
+    const d = JSON.parse(sessionStorage.getItem(key) ?? 'null') as { _uid?: string } | null; if (!d?._uid || d._uid === draftOwner()) return false;
+    sessionStorage.removeItem(key); sessionStorage.removeItem(picsKey(key)); return true;
+  } catch { return false; }
+}
 /** A key for one send, a random UUID (also where crypto.randomUUID is missing: older iPhones, a page opened over plain http). */
 export const newKey = (): string => {
   try { return crypto.randomUUID(); } catch {

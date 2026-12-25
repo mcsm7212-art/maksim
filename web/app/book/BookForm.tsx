@@ -13,14 +13,22 @@ import { sendForm } from '@/lib/keep-form';
 import { sendError, verifyError } from '@/lib/code-msg';
 import { dropSent, keepSent, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
 import { keepFirstLang } from '@/lib/first-lang';
-import { careful } from '@/lib/careful';
-import { bookKey, newKey, picsKey } from '@/lib/drafts';
+import { careful, LOST } from '@/lib/careful';
+import { bookKey, draftOwner, dropForeign, newKey, picsKey } from '@/lib/drafts';
 import Phrase from '@/components/Phrase';
 
 // `price` of a job: only one the pro set themselves (page.tsx), else null.
 type Summary = { mode: 'book' | 'estimate' | 'company'; to: string; /** the company of the technician: its office reads a visit too (an estimate request is a chat with the technician only) */ office?: string; /** "pro’s own price", as the orders name it */ own: string; svc?: string; t?: string; services: Record<string, { name: string; price: number | null; /** " per hour": the price is not the whole job's */ per?: string }>; slots: Record<string, string>; /** a company is asked for a day: each choice in the words of the order page ("This week" is the next seven days) */ days?: Record<string, string>; trip: string;
   /** the extra for an urgent visit: only for a visit of today (`slots`: today's times), as the database counts it */ urgent?: { fee: string; slots: string[] } };
 export const OTHER = '__other';
+/** A part of the form that is not asked now ("My job is not in the list" asks no time and no address yet): it keeps what was typed
+ *  and picked for the way back, and sends nothing. */
+const Part = ({ on, children }: { on: boolean; children: React.ReactNode }) => <fieldset className="bare" disabled={!on} hidden={!on}>{children}</fieldset>;
+/** What a field holds, also in a part that is not asked now. */
+const held = (f: HTMLFormElement, fd: FormData, k: string): string => {
+  if (fd.has(k)) return String(fd.get(k) ?? '');
+  const els = [...f.querySelectorAll<HTMLInputElement>(`fieldset:disabled [name="${k}"]`)]; return (els.find((x) => x.type !== 'radio' || x.checked)?.value) ?? '';
+};
 
 /**
  * Booking / estimate form with a live summary: who gets it, what, the pro's own price (or that it comes in the quote),
@@ -75,6 +83,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const [codeTo, setCodeTo] = useState(''); // the email the code went to
   const [many, setMany] = useState(false); // too many codes were asked for: the last one can still be typed
   const lock = useRef(false); // one send or check at a time, also between fast taps
+  useEffect(() => { if (!pending) lock.current = false; }, [pending]);
   const [look, setLook] = useState(false); // looking whether the last send has made its order (below)
   // The step of the code, as it is after a send. Kept in this tab beside the draft: the person goes to the mail program for the
   // code, and the phone may load the page again (the same on the other forms: components/GuestGate.tsx).
@@ -101,24 +110,60 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const linkTime = () => ref.current?.querySelector<HTMLElement>('.daypick[data-base]')?.dataset.base;
   // An empty job choice is kept too (a client who cleared the link's job on purpose does not get it back on reload),
   // and so are the emptied fields the page had filled in.
-  const saveDraft = () => { const f = ref.current; if (!f || done.current) return; const fd = new FormData(f);
-    try { sessionStorage.setItem(draftKey, JSON.stringify({ ...Object.fromEntries(KEEP.map((k) => [k, String(fd.get(k) ?? '')]).filter(([k, x]) => x || ((k === 'svc' || PREFILL.includes(k)) && fd.has(k)))),
-      _link: linkSvc(), _key: key.current, ...(tried.current ? { _sent: '1' } : {}), ...Object.fromEntries(PREFILL.filter((k) => fd.has(k)).map((k) => [`_base_${k}`, prefilled(k)])),
+  // `_sent`: this very request went out under its key, and no answer came. `_uid`: whose page this is (lib/drafts).
+  const owner = useRef(''), late = useRef('');
+  const saveDraft = () => { const f = ref.current; if (!f || done.current) return; const fd = new FormData(f), there = (k: string) => Boolean(f.querySelector(`[name="${k}"]`));
+    const kept = Object.fromEntries(KEEP.map((k) => [k, held(f, fd, k) || (k === 't' ? late.current : '')]).filter(([k, x]) => x || ((k === 'svc' || PREFILL.includes(k)) && there(k))));
+    try { sessionStorage.setItem(draftKey, JSON.stringify({ ...kept, _uid: owner.current,
+      _link: linkSvc(), _key: key.current, ...(tried.current ? { _sent: '1' } : {}), ...Object.fromEntries(PREFILL.filter(there).map((k) => [`_base_${k}`, prefilled(k)])),
       ...(linkTime() !== undefined ? { _base_t: linkTime() } : {}) })); } catch { /* storage off */ } };
+  // The time: its day is opened first, then the time is ticked if the calendar still offers it. While the calendar is not asked
+  // for ("My job is not in the list"), the time waits (`late`) until it is.
+  const pickTime = (f: HTMLFormElement, x: string) => {
+    if (f.querySelector('fieldset:disabled .daypick')) { late.current = x; return; }
+    const dayOf = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+    const radio = (iso: string) => [...f.querySelectorAll<HTMLInputElement>('input[name="t"][type="radio"]')].find((r) => r.value === iso);
+    const btn = f.querySelector<HTMLButtonElement>(`.daypick .day[data-day="${dayOf(x)}"]:not([disabled])`);
+    const link = f.querySelector<HTMLInputElement>('input[name="t"]:checked')?.value;
+    if (btn) { btn.click(); setTimeout(() => {
+      const r = radio(x); if (r) { r.click(); return; }
+      // that time was taken meanwhile: the link's time stays chosen (its day opens again)
+      if (link) { f.querySelector<HTMLButtonElement>(`.daypick .day[data-day="${dayOf(link)}"]`)?.click(); setTimeout(() => radio(link)?.click(), 0); }
+    }, 0); }
+  };
+  useEffect(() => { const x = late.current; if (other || !x || !ref.current) return; late.current = ''; pickTime(ref.current, x);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [other]);
   // Restoring the draft takes two steps: the job first (it can switch the form: the choice of a job not in the list shows
   // city and ZIP instead of the address), then, once the form shows the right fields, everything else.
   const draft = useRef<Record<string, string> | null>(null); const [restore, setRestore] = useState(0);
   useEffect(() => {
     const f = ref.current; if (!f) return;
+    owner.current = draftOwner(); dropForeign(draftKey); // (what another account wrote here is forgotten)
     let d: Record<string, string> = {}; try { d = JSON.parse(sessionStorage.getItem(draftKey) ?? '{}'); } catch { /* none */ }
     if (!d || typeof d !== 'object') d = {};
     // The same request goes on under its key; the job of another link is another request. Its send was tried, and maybe only the
     // answer was lost: then the order it made opens (its time is taken now, so the client would pick another one and wonder).
-    // Nothing is sent meanwhile. No connection: the next press finds the order by the key.
-    const old = (d._link ?? '') === linkSvc() ? d._key : undefined; key.current = old || newKey(); tried.current = Boolean(old && d._sent);
-    if (old && tried.current) {
-      const free = () => { lock.current = false; setLook(false); }; lock.current = true; setLook(true);
-      orderOf(old).then((id) => { if (!id) { free(); return; } forget(); router.replace(`/orders/${id}?sent=1`); }, free);
+    // Nothing is sent meanwhile, for some seconds at most. No connection: the next press finds the order by the key.
+    const here = (d._link ?? '') === linkSvc(), old = here ? d._key : undefined; key.current = old || newKey(); tried.current = Boolean(old && d._sent);
+    if (d._key && d._sent) {
+      let on = true; const free = () => { if (!on) return; on = false; if (here) { lock.current = false; setLook(false); } };
+      if (here) { lock.current = true; setLook(true); }
+      setTimeout(free, 8000);
+      orderOf(d._key, Object.fromEntries(KEEP.map((k) => [k, d[k] ?? '']))).then((o) => {
+        if (!on) return;
+        if (o && here && o.state === 'waits') { on = false; forget(); router.replace(`/orders/${o.id}?sent=${o.same ? '1' : 'was'}`); return; }
+        // The order was called off, has gone on since, or was for another job: what is written here now is a new request. The
+        // words, the answers and the photos have gone with that order; only after it was called off they stay for the next one.
+        if (o && here) { key.current = newKey(); tried.current = false; }
+        if (o && (!here || o.state !== 'off')) {
+          const box = f.querySelector<HTMLTextAreaElement>('textarea[name="notes"]');
+          if (box && d.notes && box.value === d.notes) { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(box, ''); box.dispatchEvent(new Event('input', { bubbles: true })); }
+          f.dispatchEvent(new CustomEvent('nf-answers', { detail: null })); f.dispatchEvent(new CustomEvent('reset', { detail: 'came' }));
+        }
+        if (o) { read(); saveDraft(); }
+        free();
+      }, free);
     }
     const el = f.querySelector<HTMLSelectElement>('select[name="svc"]');
     // a new link's job wins over an older draft
@@ -134,23 +179,13 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     if (typeof d.qa === 'string' && d.qa) f.dispatchEvent(new CustomEvent('nf-answers', { detail: d.qa }));
     for (const [k, x] of Object.entries(d)) {
       if (!KEEP.includes(k) || k === 'svc' || k === 'qa' || typeof x !== 'string') continue;
-      // The time: its day is opened first, then the time is ticked if the calendar still offers it. A time a new page
-      // link chose wins, also when it was taken meanwhile (then nothing is ticked and the client picks again: an older
-      // draft's time is not slipped in); under the same link, the time the client ticked comes back.
+      // A time a new page link chose wins, also when it was taken meanwhile (then nothing is ticked and the client picks
+      // again: an older draft's time is not slipped in); under the same link, the time the client ticked comes back.
       if (k === 't') {
         const base = linkTime() ?? '';
         const mine = typeof d._base_t === 'string' && d._base_t === base;
         if ((base || f.querySelector('input[name="t"]:checked')) && !mine) continue;
-        if (Number.isNaN(Date.parse(x))) continue;
-        const dayOf = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
-        const radio = (iso: string) => [...f.querySelectorAll<HTMLInputElement>('input[name="t"][type="radio"]')].find((r) => r.value === iso);
-        const btn = f.querySelector<HTMLButtonElement>(`.daypick .day[data-day="${dayOf(x)}"]:not([disabled])`);
-        const link = f.querySelector<HTMLInputElement>('input[name="t"]:checked')?.value;
-        if (btn) { btn.click(); setTimeout(() => {
-          const r = radio(x); if (r) { r.click(); return; }
-          // that time was taken meanwhile: the link's time stays chosen (its day opens again)
-          if (link) { f.querySelector<HTMLButtonElement>(`.daypick .day[data-day="${dayOf(link)}"]`)?.click(); setTimeout(() => radio(link)?.click(), 0); }
-        }, 0); }
+        if (!Number.isNaN(Date.parse(x))) pickTime(f, x);
         continue;
       }
       // filled in by the page with the same words as then: the draft wins, also when it is empty (a draft from before this
@@ -180,8 +215,10 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     if (Object.keys(d).length) setTimeout(() => { read(); saveDraft(); }, 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restore]);
-  // A refusal from the server (the time was just taken, …) or a lost connection keeps the draft.
-  useEffect(() => { if (state?.error) saveDraft();
+  // A refusal from the server (the time was just taken, …) or a lost connection keeps the draft. After a refusal nothing has gone
+  // out with that press; when no answer came, nobody knows.
+  const before = useRef(false);
+  useEffect(() => { if (state && state.error !== LOST) tried.current = before.current; if (state?.error) saveDraft();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
   const told = useRef(false);
@@ -191,10 +228,10 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     // never by itself (the guest's code step ends in this send).
     if (!told.current && form.querySelector('[data-lost]')) { told.current = true; setMsg(t('Not sent yet: there were photos here that did not come back with the page. Add them again, or press the button once more to send without them.')); return; }
     lock.current = true; setMsg(null);
-    const ok = await flushOk();
-    lock.current = false;
-    if (!ok) return;
-    const fd = new FormData(form); fd.set('key', key.current); tried.current = true; saveDraft();
+    if (!(await flushOk())) { lock.current = false; return; }
+    // The first press takes a key of its own: a tab somebody copied holds the same draft, and its request is another one.
+    if (!tried.current) key.current = newKey();
+    const fd = new FormData(form); fd.set('key', key.current); before.current = tried.current; tried.current = true; saveDraft();
     startTransition(() => action(fd));
   };
 
@@ -268,7 +305,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
 
   // The phone goes with a visit: the pro (or the company) reads it once the visit is confirmed. An estimate request is a
   // chat, where a number cannot be hidden later: there the client gives it when they want to.
-  const phoneField = mode !== 'estimate' && <label className="f">{t('Phone (optional, hidden until the visit is confirmed)')}
+  const phoneField = summary.mode !== 'estimate' && <label className="f">{t('Phone (optional, hidden until the visit is confirmed)')}
     <input className="inp" name="phone" type="tel" inputMode="tel" maxLength={30} autoComplete="tel" placeholder="(650) 555-0123" defaultValue={lastPhone} data-prefill={lastPhone ? '1' : undefined} /></label>;
   // The extra for an urgent visit: for a time of today, and before a time is chosen while today has open ones.
   const at = (readOnce ? v.t : summary.t) ?? '';
@@ -286,16 +323,18 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
         ? <div className="card step other-note"><b>🔎 {t('The pro looks at your job first')}</b>
             <span className="sm">{t('Describe the job above and add photos. The pro answers with a price and about how long it takes. Only then you see the calendar and pick a time.')}</span>
             <input type="hidden" name="estimate" value="1" /></div>
-        : when}
-      {other ? whereOther : where}
+        : null}
+      {when && <Part on={!other}>{when}</Part>}
+      <Part on={!other}>{where}</Part>
+      {whereOther && summary.mode === 'book' && <Part on={other}>{whereOther}</Part>}
       {odd && <p className="note sm" role="status" style={{ margin: 0 }}>{odd}</p>}
 
-      {!guest && (askName || phoneField) && <div className="card step">
+      {!guest && (askName || phoneField) && <Part on={askName || mode !== 'estimate'}><div className="card step">
         <h2><i>✉</i>{t(askName ? 'How to reach you' : 'Your phone')}</h2>
         {askName && <label className="f">{t('Your name for the pro')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} /></label>}
-        {phoneField}
-        {phoneField && lastPhone && <span className="mu xs">{t(keepsPhone ? 'Your phone is filled in. You can give another one for this visit.' : 'The phone from your last visit is filled in. Clear it to send none.')}</span>}
-      </div>}
+        <Part on={mode !== 'estimate'}>{phoneField}
+          {phoneField && lastPhone && (!readOnce || v.phone === lastPhone) && <span className="mu xs">{t(keepsPhone ? 'Your phone is filled in. You can give another one for this visit.' : 'The phone from your last visit is filled in. Clear it to send none.')}</span>}</Part>
+      </div></Part>}
       {guest && <div className="card step guest-step" hidden={signed}>
         <h2><i>✉</i>{t('How to reach you')}</h2>
         <span className="mu sm">{t('No password: we email you a 6-digit code, and you type it here.')} {signIn}</span>
@@ -303,7 +342,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
           <label className="f">{t('Your name')}<input className="inp" name="g_name" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} /></label>
           <label className="f">{t('Email')}<input className="inp" name="g_email" type="email" required autoComplete="email" placeholder="you@example.com" readOnly={step === 'code'} /></label>
         </div>
-        {phoneField}
+        <Part on={mode !== 'estimate'}>{phoneField}</Part>
         <label className="agree"><input type="checkbox" name="g_agree" value="1" />
           <span><Phrase text={t('I am 18 or older and agree to the {terms} and the {privacy}.')} parts={{ terms: <a href="/terms" target="_blank">{t('Terms of Use')}</a>, privacy: <a href="/privacy" target="_blank">{t('Privacy Policy')}</a> }} /></span></label>
       </div>}

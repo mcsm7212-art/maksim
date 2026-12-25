@@ -4,7 +4,7 @@ import { getMe } from '@/lib/auth';
 import { getPro } from '@/lib/data';
 import { callBody } from '@/lib/request-frame';
 import { sendRequest, WHY_SAY } from '@/lib/requests';
-import { SIGNED_OUT } from '@/lib/signed-out';
+import { OTHER_NOW, otherNow, SIGNED_OUT } from '@/lib/signed-out';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { saveFirstName } from '@/lib/first-name';
@@ -19,7 +19,7 @@ const LONG = 'Please make the text shorter: up to 3,500 letters.';
 /** The checked request goes to the pro's chat. An error stays on the page with everything typed, also for somebody signed out by now. */
 async function send(f: FormData, body: string, note: string): Promise<St> {
   if (!isLive()) return { error: 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.' };
-  const me = await getMe(); if (!me) return { error: SIGNED_OUT };
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT }; if (otherNow(f, me.id)) return { error: OTHER_NOW };
   const pro = await getPro(String(f.get('pro') ?? ''));
   if (!pro) return { error: 'Pro not found.' };
   if (pro.isDemo) return { error: 'This is an example profile. It shows how NovaFides works; requests cannot be sent to it.' };

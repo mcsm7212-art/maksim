@@ -21,8 +21,9 @@ export default function SvcQuestions({ initial, priced }: { initial?: string; pr
     const f = box.current?.closest('form'); if (!f) return;
     const now = () => (f.elements.namedItem('svc') as HTMLSelectElement | null)?.value ?? '';
     const on = () => { const v = now(); setSvc((old) => { if (old !== v) { setAns({}); setOpen(0); } return v; }); };
-    // The draft's answers: only those of this very job's questions.
+    // The draft's answers: only those of this very job's questions. Without any (null): they went with a request, all are asked again.
     const back = (e: Event) => {
+      if ((e as CustomEvent).detail === null) { setAns({}); setOpen(0); return; }
       const list = SVC_QUESTIONS[now()] ?? []; const got: Answers = {};
       for (const l of String((e as CustomEvent).detail ?? '').split('\n')) for (const [q, opts] of list) { const o = l.startsWith(`${q} `) ? l.slice(q.length + 1) : ''; if (opts.includes(o)) got[q] = o; }
       if (!Object.keys(got).length) return;
