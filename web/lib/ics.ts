@@ -337,10 +337,18 @@ export function busyBlocks(rs: { start: Date; end: Date }[], max = 14 * 864e5): 
   return out;
 }
 
-const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r\n?|\n/g, '\\n');
 const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-/** Folds long lines at 75 octets as RFC 5545 requires. */
-const fold = (line: string) => line.length <= 74 ? line : line.match(/.{1,73}/g)!.join('\r\n ');
+/** Folds long lines at 75 octets as RFC 5545 requires: counted in bytes (a Russian letter takes two) and never inside a sign. */
+const fold = (line: string) => {
+  const rows: string[] = []; let row = '', size = 0;
+  for (const c of line) {
+    const n = new TextEncoder().encode(c).length;
+    if (size + n > 74) { rows.push(row); row = ''; size = 0; }
+    row += c; size += n;
+  }
+  return [...rows, row].join('\r\n ');
+};
 
 export function buildFeed(name: string, events: { uid: string; start: Date; end: Date; summary: string; location?: string; description?: string; status?: 'CONFIRMED' | 'TENTATIVE' }[]): string {
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//NovaFides//Marketplace//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${esc(name)}`, 'X-PUBLISHED-TTL:PT15M', 'REFRESH-INTERVAL;VALUE=DURATION:PT15M'];

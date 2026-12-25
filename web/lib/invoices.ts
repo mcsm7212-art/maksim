@@ -161,6 +161,7 @@ export function reminderPlan(inv: RemState, tr: T, words: (iso: string) => strin
   const after = new Date(last ?? inv.issued_at).getTime() + 864e5;
   const can = n < 5 && after <= now;
   const why = can ? null : n >= 5 ? tr('Five reminders went out. Write to the client in the job’s chat instead.')
-    : tr('One reminder a day: the next one can go out after {d}.', { d: clock(new Date(after).toISOString()) });
+    : last ? tr('One reminder a day: the next one can go out after {d}.', { d: clock(new Date(after).toISOString()) })
+    : tr('The bill has just been sent: you can remind the client after {d}.', { d: clock(new Date(after).toISOString()) });
   return { text, can, why, more: nextMs != null };
 }

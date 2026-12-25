@@ -1,11 +1,10 @@
 import TechOnly from '@/app/business/TechOnly';
 import { getLang, getT, titled } from '@/lib/i18n';
-import { svcName } from '@/lib/i18n-core';
 import Link from 'next/link';
 import ActionForm from '@/components/ActionForm';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
-import { serviceById } from '@/lib/catalog';
+import { notesText } from '@/lib/request-frame';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { atPacific, dateLabel, inlineSlot, pacificParts, pacificToday, slotLabel } from '@/lib/time';
@@ -90,7 +89,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
   // Public reviews of company jobs: the office hears about each one and can answer it here (one reply per review,
   // from the technician or the office, whoever answers first). Low marks with no answer come first.
   const { data: teamReviews } = await sb.from('reviews')
-    .select('id, author_name, overall, punctuality, workmanship, cleanliness, communication, pricing, body, service_id, created_at, pro:pros(display_name, slug), review_replies(body, created_at)')
+    .select(`id, author_name, overall, punctuality, workmanship, cleanliness, communication, pricing, body, service_id, created_at, booking:bookings(${JOB_NAME_COLS}), pro:pros(display_name, slug), review_replies(body, created_at)`)
     .eq('company_id', co.id).eq('hidden', false).lte('publish_at', new Date().toISOString())
     .order('publish_at', { ascending: false }).limit(30);
   const nameOf = new Map<string, string>(((staff ?? []) as any[]).map((m) => [m.profile_id, m.name]));
@@ -140,7 +139,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
       <div key={r.id} className={`card formcard${!reply && n < 3 ? ' rev-low' : ''}`}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><b>{r.author_name}</b><Stars n={n} label={tr('{n} of 5 stars', { n: starText(n) })} /></div>
         {!reply && n < 3 && <span className="badge p">{tr('Low rating, no answer yet: answer it first')}</span>}
-        <div className="mu xs rev-meta">{pro?.slug ? <Link href={`/pro/${pro.slug}#reviews`}>{pro.display_name}</Link> : pro?.display_name} · {svcName(serviceById(r.service_id ?? ''), lang) || tr('Service')} · {dateLabel(r.created_at, lang)}</div>
+        <div className="mu xs rev-meta">{pro?.slug ? <Link href={`/pro/${pro.slug}#reviews`}>{pro.display_name}</Link> : pro?.display_name} · {jobName(r.booking ?? r, lang, tr('Service'))} · {dateLabel(r.created_at, lang)}</div>
         {r.body && <div>{r.body}</div>}
         {reply ? <div className="rv"><div className="reply"><b className="xs acc-t" style={{ display: 'block' }}>{tr('Reply')} · {dateLabel(reply.created_at, lang)}</b>{reply.body}</div></div>
           : <ReplyForm review={r.id} waitUntil={n < 3 ? new Date(new Date(r.created_at).getTime() + 36e5).toISOString() : null} />}
@@ -244,7 +243,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
               <span><span className="status">{tr(ended ? 'The day has passed: say how it went' : b.status === 'needs_time' && !b.quote_id ? 'Waiting for the client to pick a time' : STATUS[b.status] ?? b.status)}</span>
                 <h3 style={{ margin: '4px 0' }}><Link href={`/orders/${b.id}`}>{jobName(b, lang, tr('Estimate visit'))}</Link></h3>
                 <span className="mu sm">{b.starts_at ? slotLabel(b.starts_at, tr).join(' · ') : `${tr('Preferred')}: ${wishedDay(b, tr, lang)}`}{b.hours ? ` · ${lengthWords(b.hours, lang)}` : ''}{b.address ? ` · ${b.address}` : ''}{b.address && ['assigning', 'needs_time', 'requested'].includes(b.status) ? ` (${tr('area: the exact address once the visit is confirmed')})` : ''} · {shownName(b.client?.full_name || b.client_name, tr, 'Client')}{b.client?.phone && b.client.phone.replace(/\D/g, '') !== ph.tel.replace(/\D/g, '') ? ` · ${b.client.phone}` : ''}</span>
-                {ph.notes && <span className="mu xs" style={{ display: 'block' }}>“{ph.notes}”</span>}
+                {ph.notes && <span className="mu xs" style={{ display: 'block' }}>“{notesText(ph.notes, tr, lang)}”</span>}
                 {ph.tel && <span className="xs" style={{ display: 'block' }}>{tr('Client phone:')} <a href={`tel:${ph.tel}`}>{ph.text}</a></span>}
                 {b.status === 'requested' && <span className="mu xs" style={{ display: 'block' }}>⏳ {tr('waiting {t}', { t: waitFor(since, tr) })}{b.starts_at && !tm.closed ? ` · ${tr('closes at {time}', { time: inlineSlot(new Date(new Date(b.starts_at).getTime() - 36e5).toISOString(), tr, lang) })}` : ''}</span>}</span>
               <span className="sm">{b.pro ? <>{tr('Tech:')} <b>{b.pro.display_name}</b><br /><span className="mu xs">{tr(b.chosen_by === 'client' ? 'Chosen by client: changes need their OK' : 'Assigned by office')}</span>

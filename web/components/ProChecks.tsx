@@ -107,7 +107,7 @@ export default async function ProChecks({ row, slug, photos, doneJobs, tr, lang,
     {!team && doneJobs < 3 && <div className="card todo-card first-jobs" style={{ marginBottom: 12 }}>
       <b>{tr('Your first jobs')}</b>
       <ul>
-        <li>{tr('Send your page to past clients, friends and neighbors.')} <span style={{ display: 'inline-block' }}><CopyLink url={`/pro/${slug}`} label="Copy my page link" /></span></li>
+        <li>{tr('Send your page to past clients, friends and neighbors.')} <span className="chips"><CopyLink url={`/pro/${slug}`} label="Copy my page link" /></span></li>
         <li>{tr('Ask past clients to confirm a job you did for them: their reviews appear on your page as “Work outside NovaFides”.')} <Link href="/account/reviews">{tr('Get the link')}</Link></li>
         <li>{tr('Answer new requests quickly, the same day if you can, and keep email notices on so you do not miss one.')}</li>
         <li>{tr('After each job, add 1 or 2 photos of it with the price.')}</li>

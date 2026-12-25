@@ -51,12 +51,13 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
   const others = (jobInvs ?? []).filter((x: any) => x.id !== inv?.id);
   const svc = serviceById(b.service_id ?? '');
   const title: string = (acc as any)?.title || jobName(b, lang, tr('Service visit'));
+  const proWords = (acc as any)?.title || b.quote?.title || b.photo?.title || b.own_job; // written by the pro, in English
   const client = b.client?.full_name || b.client_name || tr('Client');
   const head = (
     <>
       <div className="eyebrow"><Link href={`/orders/${b.id}`}>{tr('Order')}</Link> · {tr('Invoice')}</div>
       <h1>{inv ? tr('Edit invoice {n}', { n: inv.number }) : tr('New invoice')}</h1>
-      <p className="mu sm"><span lang="en">{title}</span> · {client}{b.starts_at ? ` · ${tr('Visit')}: ${dateLabel(b.starts_at, lang)}` : ''}{b.address ? ` · ${b.address}` : ''}</p>
+      <p className="mu sm"><span lang={proWords ? 'en' : undefined}>{title}</span> · {client}{b.starts_at ? ` · ${tr('Visit')}: ${dateLabel(b.starts_at, lang)}` : ''}{b.address ? ` · ${b.address}` : ''}</p>
     </>
   );
   // One invoice per job: a job that has one shows it; a second one only when the pro means it.

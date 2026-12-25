@@ -1,5 +1,6 @@
 import { SERVICES } from './catalog';
 import { svcName, type Lang, type T } from './i18n-base';
+import { SVC_QUESTIONS } from './svc-questions';
 
 /**
  * A request (an estimate, a call-back) is a chat message with a small frame around the client's words. The frame is stored
@@ -25,6 +26,13 @@ export function callBody(r: { phone: string; when: string[]; part: string; probl
 /** Is this message a request with a frame? */
 export const isFrame = (body: string) => body.startsWith(`📋 ${HEAD.estimate}`) || body.startsWith(`📞 ${HEAD.call}`);
 
+// The answers to the quick questions of /book are buttons, stored in English under the client's words: "Where is the faucet? Kitchen".
+const ANSWERS = new Map<string, readonly [string, string]>(Object.values(SVC_QUESTIONS).flatMap((qs) => qs.flatMap(([q, opts]) => opts.map((o) => [`${q} ${o}`, [q, o]] as const))));
+const answer = (l: string, tr: T) => { const a = ANSWERS.get(l); return a ? `${tr(a[0])} ${tr(a[1])}` : l; };
+
+/** What the client wrote with a visit (bookings.notes): their words as written, the quick answers in the reader's language. */
+export const notesText = (notes: string, tr: T, lang: Lang): string => (isFrame(notes) ? frameText(notes, tr, lang) : notes.split('\n').map((l) => answer(l, tr)).join('\n'));
+
 /** A message as it is read: the frame of a request in the reader's language, everything else as written. */
 export function frameText(body: string, tr: T, lang: Lang): string {
   if (!isFrame(body)) return body;
@@ -37,7 +45,7 @@ export function frameText(body: string, tr: T, lang: Lang): string {
     const many = i === rest.length - 1 ? l.match(CHOSEN) : null;
     if (many) return `👥 ${tr('The client chose {n} pros to compare offers', { n: many[1] })}`;
     const label = open ? LABELS.find((x) => l.startsWith(`${x}: `)) : undefined;
-    if (!label) { open = false; return l; }
+    if (!label) { open = false; return answer(l, tr); }
     const v = l.slice(label.length + 2);
     if (label === 'Problem') open = false;
     return `${tr(label)}: ${label === 'When' ? v.split(', ').map((w) => (WHEN.includes(w) ? tr(w) : w)).join(', ') : v}`;

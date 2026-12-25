@@ -307,7 +307,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
             <div className="list">{reviews.map((r) => (
               <div key={r.id} className="card rv">
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><b>{r.who}</b><Stars n={r.stars} label={tr('{n} of 5 stars', { n: r.stars.toFixed(1) })} /></div>
-                <span className="mu xs">{svcName(SERVICES.find((x) => x.name === r.service), lang) || r.service} · {dateLabel(r.date, lang)} · <Link href={`/pro/${r.pro.slug}#reviews`}>{tr('Technician: {name}', { name: r.pro.name })}</Link></span>
+                <span className="mu xs">{svcName(SERVICES.find((x) => x.name === r.service), lang) || tr(r.service)} · {dateLabel(r.date, lang)} · <Link href={`/pro/${r.pro.slug}#reviews`}>{tr('Technician: {name}', { name: r.pro.name })}</Link></span>
                 {r.text && <p lang="en" style={{ margin: 0 }}>{r.text}</p>}
                 {r.reply && <div className="reply" lang="en"><b className="xs acc-t" style={{ display: 'block' }} lang={lang}>{fromOffice.get(r.id) ? tr('Reply from the office of {company}', { company: fromOffice.get(r.id)! }) : tr('Reply from {name}', { name: callName(r.pro.name) })}{r.replyDate ? ` · ${dateLabel(r.replyDate, lang)}` : ''}</b>{r.reply}</div>}
               </div>

@@ -21,7 +21,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ token: 
     // a job with a colleague (0097): I help them, or they help me
     summary: b.kind === 'help' ? `NovaFides: helping ${b.client_name ?? 'a colleague'}` : b.kind === 'host' ? `NovaFides: job with ${b.client_name ?? 'a colleague'}` : `NovaFides: ${b.job || (serviceById(b.service_id ?? '')?.name ?? 'Estimate visit')}${b.client_name ? ` · ${b.client_name}` : ''}${b.status === 'requested' ? ' (not confirmed yet)' : ''}`,
     location: b.address ?? undefined,
-    description: [b.notes, site && `${site}${b.kind === 'help' || b.kind === 'host' ? `/friends/job/${b.id}` : '/account'}`].filter(Boolean).join('\n'),
+    description: [b.notes, site && `${site}${b.kind === 'help' || b.kind === 'host' ? `/friends/job/${b.id}` : `/orders/${b.id}`}`].filter(Boolean).join('\n'),
     status: b.status === 'requested' ? 'TENTATIVE' as const : 'CONFIRMED' as const,
   })));
   return new Response(ics, { headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'private, max-age=300', 'content-disposition': 'inline; filename="novafides.ics"' } });

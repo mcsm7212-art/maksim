@@ -48,7 +48,7 @@ import { phoneOfNotes } from '@/lib/today-offline';
 import { usd, usdShort } from '@/lib/money';
 import { beforeWork, namedPrice, noPriceWords, ownUnit, priceFrom, priceKind, quoteWaits, stepAsk } from '@/lib/order-price';
 import { clientBill, invoiceStatus, invoiceWords } from '@/lib/invoices';
-import { frameText } from '@/lib/request-frame';
+import { notesText } from '@/lib/request-frame';
 import { shownName } from '@/lib/shown-name';
 import { visionEnabled } from '@/lib/vision';
 import { USUAL_LENGTH, lengthWords, visitEndMs } from '@/lib/visit-length';
@@ -516,7 +516,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
             {refPhoto.title && <><br /><b>{refPhoto.title}</b></>}
             {refPhoto.price != null && <><br /><b className="num refprice">${Number(refPhoto.price).toLocaleString('en-US')}</b> <span className="mu xs">{tr('job price')}</span></>}</span>
         </div>}
-        {o.notes && <p className="sm" style={{ whiteSpace: 'pre-wrap', marginTop: 0 }}>{frameText(o.notes, tr, lang)}</p>}
+        {o.notes && <p className="sm" style={{ whiteSpace: 'pre-wrap', marginTop: 0 }}>{notesText(o.notes, tr, lang)}</p>}
         {myPhone && !phoneShown && <p className="sm" style={{ marginTop: 0 }}>📞 <span className="num">{myPhone}</span> <span className="mu xs">· {tr('your phone: the pro sees it once the visit is confirmed')}</span></p>}
         {(o.photos ?? []).length > 0 && <div className="jobstrip">{o.photos.map((u: string) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" /></a>)}</div>}</>}
       <div id="photos" style={{ scrollMarginTop: 90 }}>{myWork ? <div style={{ marginTop: 22 }}><JobWork booking={id} status={o.status} photos={pics} parts={(parts ?? []) as any[]} tr={tr} lang={lang} consent={consent} vision={visionEnabled()} /></div>

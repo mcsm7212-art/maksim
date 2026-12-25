@@ -3,6 +3,9 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { getLang, getT, titled } from '@/lib/i18n';
+import { FORMS, nForm } from '@/lib/i18n-base';
+import { usdShort } from '@/lib/money';
+import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
@@ -30,13 +33,13 @@ export default async function Clients() {
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
       <div className="eyebrow"><Link href="/account">{tr('My account')}</Link></div>
       <h1 className="pt">{tr('My clients')} <span className="mu" style={{ fontSize: '.6em' }}>{rows.length}</span></h1>
-      <p className="mu">{tr('Everyone whose job you confirmed. Notes are private: only you see them. You can write to a client here when you have a chat or an open job with them.')}{repeat > 0 ? ` ${tr('{n} came back more than once.', { n: repeat })}` : ''}</p>
+      <p className="mu">{tr('Everyone whose job you confirmed. Notes are private: only you see them. You can write to a client here when you have a chat or an open job with them.')}{repeat > 0 ? ` ${nForm(repeat, lang, FORMS.cameAgain)}` : ''}</p>
       <div className="list">
         {rows.map((r) => (
           <div key={`${me.id}_${r.client_id}`} className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div className="chips" style={{ alignItems: 'center', justifyContent: 'space-between' }}>
-              <span><b>{r.name}</b>{r.jobs > 1 && <span className="badge ok" style={{ marginLeft: 8 }}>↻ {tr('repeat client')}</span>}<br />
-                <span className="mu xs">{tr(r.jobs === 1 ? '{n} job' : '{n} jobs', { n: r.jobs })}{r.done > 0 ? ` · ${tr('{n} done', { n: r.done })}` : ''}{r.total > 0 ? ` · $${Number(r.total).toLocaleString('en-US')}` : ''}{r.last_day ? ` · ${tr('last')}: ${dateLabel(r.last_day + 'T12:00:00', lang)}` : ''}</span></span>
+              <span><b>{shownName(r.name, tr, 'Client')}</b>{r.jobs > 1 && <span className="badge ok" style={{ marginLeft: 8 }}>↻ {tr('repeat client')}</span>}<br />
+                <span className="mu xs">{nForm(r.jobs, lang, FORMS.jobsN)}{r.done > 0 ? ` · ${tr('{n} done', { n: r.done })}` : ''}{r.total > 0 ? ` · ${usdShort(Number(r.total))}` : ''}{r.last_day ? ` · ${tr('last')}: ${dateLabel(r.last_day + 'T12:00:00', lang)}` : ''}</span></span>
               {r.conv ? <Link className="btn ghost sm" href={`/messages/${r.conv}`}>💬 {tr('Message')}</Link>
                 : jobOf.has(r.client_id) && <ActionForm action={openJobChat}><input type="hidden" name="id" value={jobOf.get(r.client_id)} /><button className="btn ghost sm">💬 {tr('Message')}</button></ActionForm>}
             </div>

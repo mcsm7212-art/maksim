@@ -2737,44 +2737,6 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 /* a long mark over a column of the day board ("Left the team: …") stays inside the column on a computer too */
 .bcol>.badge{white-space:normal;text-align:left;line-height:1.3;margin-bottom:8px}
 /* <<< company */
-/* >>> LEAD */
-.nobr{white-space:nowrap}
-/* The booking form, a screen shorter: who gets it in one line, one quick question open at a time, two weeks in two rows,
-   and the calendar folded into a line once a time is chosen. */
-.book-who{display:flex;align-items:center;gap:12px;padding:8px 12px;margin-bottom:14px}
-.book-who .bw-fig{flex:none;width:40px;height:44px;border-radius:12px;overflow:hidden}
-.book-who>span.sm{flex:1;min-width:0}
-.sq-open{display:flex;flex-direction:column;gap:7px;padding:6px 0 8px}
-.sq-line{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:38px;padding:7px 0;background:none;border:0;border-top:1px solid var(--line);color:var(--ink);font:inherit;font-size:14px;line-height:1.35;text-align:left;cursor:pointer}
-.sq-line b{flex:none;max-width:55%;text-align:right;color:var(--cu-l)}
-.sq-line+.sq-open{border-top:1px solid var(--line)}
-.day-line{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:10px 14px;border-radius:12px;border:1px solid #3FB27F;background:color-mix(in srgb,#3FB27F 12%,var(--card));color:var(--ink);font:inherit;text-align:left;cursor:pointer}
-.day-line b{flex:1;min-width:0}.day-line .dl-go{flex:none;font-size:13.5px;text-decoration:underline}
-.daypick-in{display:flex;flex-direction:column;gap:10px}
-.tf-day{font-weight:600;font-size:14.5px;padding:0;margin:4px 0 8px}
-.day .day-wd{display:none}
-@media (max-width:560px){
-  .days{grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
-  .day{padding:6px 0 12px;border-radius:10px}
-  .day .day-top{display:none}.day .day-wd{display:block;font-size:11.5px;color:var(--mu)}
-  .day:first-child .day-wd{color:var(--ink);font-weight:700}
-  .day b{font-size:12.5px;letter-spacing:-.02em}
-}
-@media (max-width:350px){.days{grid-template-columns:repeat(5,minmax(0,1fr))}}
-/* the question about the photos of a client's home: the ask, what it means, the two answers under it */
-.photo-ask{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
-.photo-ask .chips{margin-top:2px}
-.card.job-work>h2:first-child{margin-top:0;padding-top:0}
-/* the office marks a step for its technician: folded, the steps are the technician's own */
-.office-steps{display:block}
-.office-steps>summary{cursor:pointer;min-height:36px;display:list-item;padding:6px 0}
-.office-steps[open]>:not(summary){margin-top:8px}
-.office-steps .stepbtn,.office-steps .latebtn{width:100%;align-items:flex-start}
-.job-tools .num{white-space:nowrap}
-.agreed-sum{display:flex;flex-direction:column;gap:8px}.agreed-sum .btn{flex:1 1 auto;white-space:normal}
-.sum-in{position:relative;flex:0 0 120px}.sum-in i{position:absolute;left:13px;top:50%;transform:translateY(-50%);font-style:normal;color:var(--mu)}
-.sum-in .inp{padding-left:26px;min-height:48px;font-size:16px}
-/* <<< LEAD */
 /* >>> SEARCH */
 /* The message of an empty list: what is so, the one step that helps, the other ways, one under the other. */
 .srch .card.empty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:22px 16px}
@@ -2827,6 +2789,13 @@ ol.steps li .step-at{display:block;font-size:11px;font-weight:400;color:var(--mu
 @media (max-width:700px){.fsteps-top:has(.btn) .fsteps-now{flex:none}.fsteps-top:has(.btn) .fsteps-t{display:none}.fsteps-top .btn.wrapbtn{flex:1 1 0;min-width:0;max-width:none}}
 /* a field the browser jumps to (a wrong value, the Tab key) stops under the bar of the steps, not behind it */
 form:has(>.fsteps) :is(input,textarea,select,button,summary){scroll-margin-top:90px}
+/* the lines between the services take the colour of the theme (a fixed dark one was black on the light page) */
+.sv-row{border-bottom-color:var(--line)}
+/* service groups on a phone: where the words "Select all" are long (Spanish, Russian) the tick stands alone, so the heading is read whole; a screen reader still hears them */
+@media (max-width:430px){.grp-all:not(:lang(en)){padding-inline:11px}.grp-all:not(:lang(en))>span{display:none}}
+@media (max-width:340px){.grp-all{padding-inline:11px}.grp-all>span{display:none}}
+/* the map before it is loaded: a quiet field on the light page, not a black one */
+[data-theme="light"] .sa-map{background:var(--card2)}
 /* "Строительство" fits in its button on a phone */
 @media (max-width:420px){.trade-pick label{padding:10px 7px;font-size:13.5px}}
 /* the preview of the page on a phone: the photo is as high as the words beside it, as on the page itself */
@@ -2834,4 +2803,49 @@ form:has(>.fsteps) :is(input,textarea,select,button,summary){scroll-margin-top:9
 /* the first steps: a link keeps its room for a finger without pushing the lines apart, so the mark stands beside its words */
 .chk-steps li a{display:inline;padding-block:5px}
 .chk-steps li>div{margin:1px 0 8px}
+/* Today: the folded rows with a picture ("My work photos", "Urgent calls") keep the margin of the cards around them, open too; the number stands apart from the name */
+.desk-photos>summary{padding:8px 16px}
+.urgent-fold{padding:0 16px}.urgent-fold[open]{padding-bottom:16px}
+.di-h>b+*,.di-h>.badge{margin-left:6px}
 /* <<< join */
+/* >>> LEAD */
+.nobr{white-space:nowrap}
+/* The booking form, a screen shorter: who gets it in one line, one quick question open at a time, two weeks in two rows,
+   and the calendar folded into a line once a time is chosen. */
+.book-who{display:flex;align-items:center;gap:12px;padding:8px 12px;margin-bottom:14px}
+.book-who .bw-fig{flex:none;width:40px;height:44px;border-radius:12px;overflow:hidden}
+.book-who>span.sm{flex:1;min-width:0}
+.sq-open{display:flex;flex-direction:column;gap:7px;padding:6px 0 8px}
+.sq-line{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:38px;padding:7px 0;background:none;border:0;border-top:1px solid var(--line);color:var(--ink);font:inherit;font-size:14px;line-height:1.35;text-align:left;cursor:pointer}
+.sq-line b{flex:none;max-width:55%;text-align:right;color:var(--cu-l)}
+.sq-line+.sq-open{border-top:1px solid var(--line)}
+.day-line{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:10px 14px;border-radius:12px;border:1px solid #3FB27F;background:color-mix(in srgb,#3FB27F 12%,var(--card));color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.day-line b{flex:1;min-width:0}.day-line .dl-go{flex:none;font-size:13.5px;text-decoration:underline}
+.daypick-in{display:flex;flex-direction:column;gap:10px}
+.tf-day{font-weight:600;font-size:14.5px;padding:0;margin:4px 0 8px}
+.day .day-wd{display:none}
+@media (max-width:560px){
+  .days{grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+  .day{padding:6px 0 12px;border-radius:10px}
+  .day .day-top{display:none}.day .day-wd{display:block;font-size:11.5px;color:var(--mu)}
+  .day:first-child .day-wd{color:var(--ink);font-weight:700}
+  .day b{font-size:12.5px;letter-spacing:-.02em}
+}
+@media (max-width:350px){.days{grid-template-columns:repeat(5,minmax(0,1fr))}}
+/* the question about the photos of a client's home: the ask, what it means, the two answers under it */
+.photo-ask{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.photo-ask .chips{margin-top:2px}
+.card.job-work>h2:first-child{margin-top:0;padding-top:0}
+/* the office marks a step for its technician: folded, the steps are the technician's own */
+.office-steps{display:block}
+.office-steps>summary{cursor:pointer;min-height:36px;display:list-item;padding:6px 0}
+.office-steps[open]>:not(summary){margin-top:8px}
+.office-steps .stepbtn,.office-steps .latebtn{width:100%;align-items:flex-start}
+.job-tools .num{white-space:nowrap}
+.agreed-sum{display:flex;flex-direction:column;gap:8px}.agreed-sum .btn{flex:1 1 auto;white-space:normal}
+.sum-in{position:relative;flex:0 0 120px}.sum-in i{position:absolute;left:13px;top:50%;transform:translateY(-50%);font-style:normal;color:var(--mu)}
+.sum-in .inp{padding-left:26px;min-height:48px;font-size:16px}
+/* an order card: the sum stays one piece; where both buttons do not fit beside it, they go under it */
+.ocard-sum .num{white-space:nowrap}
+@media (max-width:620px){.ocard-end{flex-wrap:wrap}.ocard-end>.ocard-btns{margin-left:auto}}
+/* <<< LEAD */

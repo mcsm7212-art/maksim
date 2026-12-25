@@ -302,9 +302,10 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
     const all = toLines(free.map((p) => anyDay(asCand(p))), sc2, { place }).sort(inOrder('best', day));
     others = all.filter((l) => l.comes).slice(0, 5);
     if (!before.length && !others.length) far = all.sort(inOrder('near', day));
-    // "Describe your job" (/ask) is offered only when somebody there would get it, by the rule of that page.
-    const wish = askJob(svcName(svc, lang), svc.trade);
-    reaches = near.flat().some((p) => p.trade === svc.trade && canAsk(p, wish) && saves.get(p.id) !== 'hidden');
+    // "Describe your job" (/ask) is offered only when somebody there would get it, by the rule of that page: nobody this client
+    // hid or blocked, and not the reader.
+    const wish = askJob(svcName(svc, lang), svc.trade), shut = !before.length && me && isLive() ? (await (await supabaseServer()).from('user_blocks').select('blocked_id').eq('user_id', me.id)).data ?? [] : [];
+    reaches = near.flat().some((p) => p.trade === svc.trade && canAsk(p, wish) && saves.get(p.id) !== 'hidden' && p.id !== me?.id && !shut.some((x) => x.blocked_id === p.id));
     // Nobody of the trade may take it by the law, also none who is paused or hidden by this client.
     barred = licenseNeeded(svc) && !near.flat().some((p) => !p.isDemo && canTakeJob(p, svc, jobPrice(p, svc.id)));
   }

@@ -2606,7 +2606,7 @@ const RU: Record<string, string> = {
 "Clients can read what people wrote about you elsewhere.": "Клиенты смогут прочитать, что о вас пишут на других сайтах.",
 "Your first jobs": "Ваши первые заказы",
 "Send your page to past clients, friends and neighbors.": "Отправьте ссылку на свою страницу прежним клиентам, друзьям и соседям.",
-"Copy my page link": "Скопировать ссылку на мою страницу",
+"Copy my page link": "Скопировать мою ссылку",
 "Ask past clients to confirm a job you did for them: their reviews appear on your page as “Work outside NovaFides”.": "Попросите прежних клиентов подтвердить работу, которую вы для них делали: их отзывы появятся на вашей странице в разделе «Работа вне NovaFides».",
 "Get the link": "Получить ссылку",
 "Answer new requests quickly, the same day if you can, and keep email notices on so you do not miss one.": "Отвечайте на новые заявки быстро, по возможности в тот же день, и не выключайте уведомления на почту, чтобы ничего не пропустить.",
@@ -5264,5 +5264,14 @@ const RU: Record<string, string> = {
 "The client saw your price, {sum}, but has not accepted a quote yet.": "Клиент видел вашу цену, {sum}, но смету ещё не принимал.",
 "The client has seen no price for this job yet.": "Клиент ещё не видел цены этой работы.",
 "See the quote": "Посмотреть смету",
+"{name}: pro passport": "{name}: паспорт мастера",
+"{name}: job history": "{name}: история работ",
+"The numbers come from jobs finished through NovaFides, the reviews of those clients and the friends lists of other pros. The pro cannot buy or change them. The passport belongs to the pro, not to a company: it stays with the person.": "Числа берутся из работ, выполненных через NovaFides, из отзывов этих клиентов и из списков друзей других мастеров. Купить или изменить их мастер не может. Паспорт принадлежит мастеру, а не компании: он остаётся с человеком.",
+"Clients have not rated single skills yet.": "Клиенты пока не оценивали качества по отдельности.",
+"Marks for single skills show from 3 reviews that count.": "Оценки по отдельным качествам видны с 3 засчитанных отзывов.",
+"Jobs finished through NovaFides, newest first. Photos are shown only when the client agreed. No review is removed for being negative.": "Работы, выполненные через NovaFides, сначала новые. Фото показаны, только если клиент согласился. Отзывы не удаляются за то, что они отрицательные.",
+"Summary made on {date}: {jobs}, {reviews}.": "Сводка сформирована {date}: {jobs}, {reviews}.",
+"No connection. New messages come when the signal is back.": "Нет связи. Новые сообщения придут, когда связь появится.",
+"The bill has just been sent: you can remind the client after {d}.": "Счёт только что отправлен: напомнить клиенту можно после {d}.",
 };
 export default RU;

@@ -5264,5 +5264,14 @@ const ES: Record<string, string> = {
 "The client saw your price, {sum}, but has not accepted a quote yet.": "El cliente vio su precio, {sum}, pero aún no ha aceptado un presupuesto.",
 "The client has seen no price for this job yet.": "El cliente aún no ha visto ningún precio para este trabajo.",
 "See the quote": "Ver el presupuesto",
+"{name}: pro passport": "{name}: pasaporte del profesional",
+"{name}: job history": "{name}: historial de trabajos",
+"The numbers come from jobs finished through NovaFides, the reviews of those clients and the friends lists of other pros. The pro cannot buy or change them. The passport belongs to the pro, not to a company: it stays with the person.": "Los números salen de los trabajos terminados por NovaFides, de las reseñas de esos clientes y de las listas de amigos de otros profesionales. El profesional no puede comprarlos ni cambiarlos. El pasaporte es del profesional, no de una empresa: se queda con la persona.",
+"Clients have not rated single skills yet.": "Los clientes aún no han calificado cada habilidad por separado.",
+"Marks for single skills show from 3 reviews that count.": "Las notas de cada habilidad se muestran desde 3 reseñas que cuentan.",
+"Jobs finished through NovaFides, newest first. Photos are shown only when the client agreed. No review is removed for being negative.": "Trabajos terminados por NovaFides, del más reciente al más antiguo. Las fotos se muestran solo si el cliente aceptó. Ninguna reseña se elimina por ser negativa.",
+"Summary made on {date}: {jobs}, {reviews}.": "Resumen hecho el {date}: {jobs}, {reviews}.",
+"No connection. New messages come when the signal is back.": "Sin conexión. Los mensajes nuevos llegarán cuando vuelva la señal.",
+"The bill has just been sent: you can remind the client after {d}.": "La factura se acaba de enviar: puede enviar un recordatorio al cliente después de las {d}.",
 };
 export default ES;

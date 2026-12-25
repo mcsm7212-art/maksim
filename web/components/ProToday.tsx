@@ -9,8 +9,9 @@ import { FORMS, nForm, svcName, type Lang, type T } from '@/lib/i18n-core';
 import { HIDDEN_AMOUNT, usd, usdShort } from '@/lib/money';
 import { namedPrice, ownUnit, priceKind, stepAsk } from '@/lib/order-price';
 import { inviteEnd, invitePlace, myInvites, type InviteWith } from '@/lib/job-invites';
+import { jobWords } from '@/lib/job-name';
 import { ownTitle, proReady, proToday, type KeptJob, type TodayJob } from '@/lib/pro-today';
-import { frameText } from '@/lib/request-frame';
+import { frameText, notesText } from '@/lib/request-frame';
 import { friendAsks } from '@/lib/social';
 import { pacificDayPlus, pacificToday, shortDay, slotLabel } from '@/lib/time';
 import { phoneOfNotes, type OfflineDay, type OfflineJob, type OfflineToday } from '@/lib/today-offline';
@@ -43,7 +44,7 @@ function keptDays(kept: KeptJob[], uid: string, tr: T, lang: Lang, job: (j: Kept
     const on = j.starts_at ? pacificToday(new Date(j.starts_at)) : '';
     const under = j.status !== 'confirmed';
     if (!under && !days[on]) continue;
-    const { text, tel, telText } = phoneOfNotes(j.notes);
+    const { text: said, tel, telText } = phoneOfNotes(j.notes), text = notesText(said, tr, lang);
     const row: OfflineJob = {
       id: j.id, t: !j.starts_at ? tr('Time to be agreed') : under ? `${shortDay(on, lang)} · ${slotLabel(j.starts_at, tr)[1]}` : slotLabel(j.starts_at, tr)[1],
       job: job(j), who: shortName(j.client), addr: j.address ?? '',
@@ -72,7 +73,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
     team ? supabaseServer().then((sb) => sb.from('company_private').select('office_phone').eq('company_id', team.id).maybeSingle()).then((r) => (r.data as any)?.office_phone ?? null) : Promise.resolve(null)]);
   const officeTel = office ? String(office).replace(/[^\d+]/g, '') : '';
   const amt = (n: number) => (hide ? HIDDEN_AMOUNT : usd(n));
-  const job = (j: { service_id: string | null; title?: string | null }) => j.title || svcName(serviceById(j.service_id ?? ''), lang) || tr('Estimate visit');
+  const job = (j: { service_id: string | null; title?: string | null }) => jobWords(j.title ?? '', lang) || svcName(serviceById(j.service_id ?? ''), lang) || tr('Estimate visit');
   const when = (iso: string | null) => (iso ? slotLabel(iso, tr).join(' · ') : tr('Time to be agreed'));
 
   // Jobs with a colleague (0097): the ones both said yes to stand with today's visits, and with their address among the visits
@@ -95,7 +96,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
       const left = r.starts_at ? new Date(r.starts_at).getTime() - 36e5 - Date.now() : Infinity; // it closes an hour before the visit (requestClosing)
       return { key: r.id, href: `/orders/${r.id}`, kind: tr('Visit request'), since: r.asked_at ?? r.created_at, closes: left < CLOSES_SOON ? left : undefined,
         text: <><b>{job(r)}</b>{` · ${[when(r.starts_at), first(r.client), r.address].filter(Boolean).join(' · ')}`.replace(/ · /g, '\u00a0· ')}</>, notes: [left < CLOSES_SOON && tr('closes in {t}', { t: waitFor(new Date().toISOString(), tr, Date.now() + left) })],
-        act: <WaitConfirm id={r.id} at={r.starts_at} pro={uid} what={`${job(r)}, ${when(r.starts_at)}`} /> };
+        act: <WaitConfirm id={r.id} at={r.starts_at} pro={uid} what={`${job(r)} · ${when(r.starts_at)}`} /> };
     }),
     ...d.waiting.map((w): Wait => {
       const who = first(w.client_name) || tr('A client'), a = w.ask, quiet = w.quiet && `🔕 ${tr('while paused')}`, href = `/messages/${w.conversation_id}`;

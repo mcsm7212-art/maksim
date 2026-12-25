@@ -156,10 +156,20 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
   }
   const end = useRef<HTMLDivElement>(null);
   // New messages every 5 seconds; the first look comes sooner, so the header and bottom-bar counters drop the messages this
-  // visit just marked as read (the page marks them while the shared header was already drawn).
+  // visit just marked as read (the page marks them while the shared header was already drawn). Not in a hidden tab: a chat
+  // left open on another computer would mark as read what nobody read. And not without a signal: a refresh that fails makes
+  // Next.js give up the whole page for "No connection", and the address in the chat could not be read any more. A tiny
+  // static file is asked for first.
+  const [noSignal, setNoSignal] = useState(false);
   useEffect(() => {
-    const soon = setTimeout(() => router.refresh(), 1200); const every = setInterval(() => router.refresh(), 5000);
-    return () => { clearTimeout(soon); clearInterval(every); };
+    let here = true, asking = false;
+    const look = async () => {
+      if (asking || document.visibilityState !== 'visible') return;
+      asking = true; const ok = await fetch('/favicon.svg', { method: 'HEAD', cache: 'no-store' }).then(() => true, () => false); asking = false;
+      if (here) { setNoSignal(!ok); if (ok) router.refresh(); }
+    };
+    const soon = setTimeout(look, 1200); const every = setInterval(look, 5000); document.addEventListener('visibilitychange', look);
+    return () => { here = false; clearTimeout(soon); clearInterval(every); document.removeEventListener('visibilitychange', look); };
   }, [router]);
   // Jump to the newest message only when the person is already at the bottom or just wrote it; otherwise
   // (reading older messages, filling in a quote) keep the page still and offer a button instead.
@@ -237,6 +247,7 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
         {askName && <label className="f sm">{t('Your name for the pro')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" /></label>}
         {/* Over the box, not under it: when the note comes or goes, the box and Send stay where they are, right above the keyboard. */}
         {askPro && <LicenseNote words={text} pro={askPro} />}
+        {noSignal && <div className="note xs" role="status">{t('No connection. New messages come when the signal is back.')}</div>}
         <textarea ref={box} className="inp" name="body" value={text} onChange={(e) => setText(e.target.value)} aria-invalid={long || undefined} aria-label={photos.length ? t('Add a note (optional)') : t('Write a message')} placeholder={photos.length ? t('Add a note (optional)') : t('Write a message')} style={{ minHeight: 60 }} required={!photos.length} />
         <FormError error={err ?? undefined} className="err" />
         {long && <div className="err" role="alert" style={{ fontSize: 13 }}>{t('One message holds up to 4,000 letters, and yours has {n}. Make it shorter, or send it in parts.', { n: letters.toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-US') })}</div>}

@@ -15,11 +15,14 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!isLive() || !/^[0-9a-f-]{36}$/.test(id)) return new Response('Not found', { status: 404 });
-  const me = await getMe(); if (!me) return new Response('Sign in first', { status: 401 });
+  // Pressed on a page that is out of date (signed out meanwhile, the visit cancelled or over): the person comes to the sign-in
+  // or to the order itself, which says what happened, and not to a white page with two English words.
+  const back = (path: string) => Response.redirect(new URL(path, req.url), 303);
+  const me = await getMe(); if (!me) return back(`/login?next=/orders/${id}`);
   const sb = await supabaseServer();
   const { data: b } = await sb.from('bookings').select('id, client_id, client_name, status, starts_at, hours, address, ' + JOB_NAME_COLS + ', pro:pros!bookings_pro_id_fkey(display_name), company:companies(name)').eq('id', id).maybeSingle();
   const o = b as any;
-  if (!o || !o.starts_at || !['confirmed', 'on_the_way', 'in_progress'].includes(o.status)) return new Response('Not found', { status: 404 });
+  if (!o || !o.starts_at || !['confirmed', 'on_the_way', 'in_progress'].includes(o.status)) return back(`/orders/${id}`);
   const client = o.client_id === me.id; const lang = await getLang(); const tr = makeT(lang);
   const site = new URL(req.url).origin;
   const who = client ? (o.pro?.display_name ?? o.company?.name ?? '') : (o.client_name ?? '');
