@@ -13,6 +13,7 @@ import Icon from '@/components/Icon';
 import BackToResults from '@/components/BackToResults';
 import { inTurn, linesFor } from '@/components/LineCard';
 import { atLeast, lowestOffer, mayTake, ownOffered, proPrice } from '@/components/ProCard';
+import { MIN_OWN, MIN_WHY, minBars, takesVisits } from '@/lib/pro-price';
 import SkillPassport, { type SkillRow } from '@/components/SkillPassport';
 import Stars from '@/components/Stars';
 import { starText } from '@/lib/reviews';
@@ -146,7 +147,8 @@ export default async function ProPage({ params, searchParams }: Props) {
   // company) is not offered, as in search and on the booking page.
   const offered = pro.services.filter((s) => mayTake(pro, s.id));
   const svcId = sp.svc && offered.some((s) => s.id === sp.svc) ? sp.svc : undefined;
-  const takes = pro.accepting || Boolean(pro.isDemo);
+  // A visit can be asked for: not paused, and there is a job this pro may take (a smallest job of $1,000 or more needs a license).
+  const barred = !pro.isDemo && minBars(pro), takes = Boolean(pro.isDemo) || takesVisits(pro);
   // A job named in the link that is not offered here (found for a toilet, the client now wants a water heater): the page
   // says so near the top instead of dropping the job without a word.
   const asked = !svcId && sp.svc ? serviceById(sp.svc) : undefined;
@@ -379,7 +381,7 @@ export default async function ProPage({ params, searchParams }: Props) {
           ? <>{licenseNeeded(asked) ? tr('In California “{job}” needs a contractor license, so {name} can’t take it.', { job: svcName(asked, lang), name: first }) : tr(LICENSE_WHY.price)}
               <span className="nh-go"><Link href={`/search?svc=${asked.id}`}>{tr('Who can take it')} →</Link></span></>
           : <>{tr('{name} does not list “{job}”.', { name: first, job: svcName(asked, lang) })}
-              <span className="nh-go">{pro.accepting && !pro.servicesOff?.includes(asked.id) && (asked.trade === pro.trade || (pro.trade === 'handyman' && asked.handymanOk)) && <Link href={`/book?pro=${pro.slug}&svc=${asked.id}&estimate=1`}>{tr('Ask if they take it')} →</Link>}
+              <span className="nh-go">{takesVisits(pro) && !pro.servicesOff?.includes(asked.id) && (asked.trade === pro.trade || (pro.trade === 'handyman' && asked.handymanOk)) && <Link href={`/book?pro=${pro.slug}&svc=${asked.id}&estimate=1`}>{tr('Ask if they take it')} →</Link>}
                 <Link href={`/search?svc=${asked.id}`}>{tr('See who does it')} →</Link></span></>}</p>}
         <div className="ph3 phero2 pf-hero">
           <div style={{ minWidth: 0 }}>
@@ -405,7 +407,7 @@ export default async function ProPage({ params, searchParams }: Props) {
             {iBlocked && <p className="note sm blocked-top">🚫 {tr('You blocked this person.')} <a href="#block">{tr('Unblock')}</a></p>}
             {/* Laptop and tablet: the two main buttons on the first screen (a phone has them in the bar at the bottom). */}
             <div className="hero-cta">
-              {(pro.accepting || pro.isDemo) && <Link className="btn" href={bookHref()}>{tr('Request a time')} <Icon name="arrow" /></Link>}
+              {takes && <Link className="btn" href={bookHref()}>{tr('Request a time')} <Icon name="arrow" /></Link>}
               {noMates ? <NoMessages tr={tr} name={first} /> : pro.isDemo ? <Link className="btn ghost" href={`/callback?pro=${pro.slug}&msg=1`}><Icon name="chat" /> {tr('Message {name}', { name: first })}</Link>
                 : <form action={startChat} data-nav><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton data-again="message" ask={pausedAsk} className={pro.accepting ? 'btn ghost' : 'btn'}><Icon name="chat" /> {tr('Message {name}', { name: first })}</ConfirmButton></form>}
             </div>
@@ -425,7 +427,7 @@ export default async function ProPage({ params, searchParams }: Props) {
                   {/* The price is the pro's smallest job, or there is no price: the least this pro comes for, as on the card. */}
                   {minLine && (selMin || selPrice == null) && <span className="mu xs">{minLine}</span>}
                   <span className="xs">{selPrice != null ? feeText('Visit fee {fee}: if you hire the pro, it goes toward this total.') : feeLine}</span>
-                  {slots[0] && (pro.accepting || pro.isDemo) && <span className="xs">🕑 {slotLabel(slots[0], tr).join(', ')} · {tr('the pro confirms the time')}</span>}
+                  {slots[0] && takes && <span className="xs">🕑 {slotLabel(slots[0], tr).join(', ')} · {tr('the pro confirms the time')}</span>}
                   {/* No price of the pro's own: what the job usually costs is one tap away on its own page, never here as a number. */}
                   {selPrice != null ? <a className="xs" href="#task">{tr('What is included')} →</a> : <Link className="xs" href={`/services/${selSvc.id}`}>{tr('What this job usually costs')} →</Link>}
                   {nextLine && <span className="yt-switch" role="group" aria-label={tr('Other pros for this job')}>
@@ -484,7 +486,8 @@ export default async function ProPage({ params, searchParams }: Props) {
           </ul>
           <span className="mu xs">{tr('A check confirms the item at that date. It is not a guarantee of future work; if something goes wrong, use “Report a problem” in the order.')}</span>
         </details>
-        {!pro.accepting && !pro.isDemo && <div className="note" style={{ marginTop: 16 }}>{pro.pausedUntil ? tr('{name} is not taking new jobs right now: back on {date}. You can still send a message.', { name: first, date: shortDay(pro.pausedUntil, lang) }) : tr('{name} is not taking new jobs right now. You can still send a message.', { name: first })}</div>}
+        {barred && !isOwner && <div className="note" style={{ marginTop: 16 }}>{tr(MIN_WHY, { name: first, sum: usd(pro.minJob!) })} <Link href={`/search?${selSvc ? `svc=${selSvc.id}` : `trade=${pro.trade}`}`}>{tr('Find another pro')} →</Link></div>}
+        {!barred && !pro.accepting && !pro.isDemo && <div className="note" style={{ marginTop: 16 }}>{pro.pausedUntil ? tr('{name} is not taking new jobs right now: back on {date}. You can still send a message.', { name: first, date: shortDay(pro.pausedUntil, lang) }) : tr('{name} is not taking new jobs right now. You can still send a message.', { name: first })}</div>}
         {selSvc && <details className="card taskinfo">
           <summary>{tr(selPrice != null ? 'What the price for “{job}” means' : 'How you get the price for “{job}”', { job: svcName(selSvc, lang) })}</summary>
           <ul id="task">
@@ -513,9 +516,9 @@ export default async function ProPage({ params, searchParams }: Props) {
             <h2 className="contact-h">{tr('Contact {name}', { name: first })}</h2>
             {minLine && <span className="mu sm">💵 {minLine}</span>}
             <div className="cta2">
-              {(pro.accepting || pro.isDemo) && <Link className="btn" href={bookHref()}>{tr('Request a time')} <Icon name="arrow" /></Link>}
-              {(pro.accepting || pro.isDemo) && <span className="mu xs cta-hint">{tr('The pro confirms the visit. Nothing is booked until then.')}</span>}
-              {(pro.accepting || pro.isDemo) && <Link className="btn ghost" href={estHref}>{tr('Ask for estimate')}</Link>}
+              {takes && <Link className="btn" href={bookHref()}>{tr('Request a time')} <Icon name="arrow" /></Link>}
+              {takes && <span className="mu xs cta-hint">{tr('The pro confirms the visit. Nothing is booked until then.')}</span>}
+              {takes && <Link className="btn ghost" href={estHref}>{tr('Ask for estimate')}</Link>}
               {noMates ? <NoMessages tr={tr} name={first} /> : pro.isDemo ? <Link className="btn ghost" href={`/callback?pro=${pro.slug}&msg=1`}><Icon name="chat" /> {tr('Message {name}', { name: first })}</Link>
                 : <form action={startChat} data-nav><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton data-again="message" ask={pausedAsk} className="btn ghost" style={{ width: '100%' }}><Icon name="chat" /> {tr('Message {name}', { name: first })}</ConfirmButton></form>}
               <Link className="btn ghost" href={`/callback?pro=${pro.slug}`}>📞 {tr('Request a call back')}</Link>
@@ -526,7 +529,7 @@ export default async function ProPage({ params, searchParams }: Props) {
               </div>}
               {callsPaused && (phone || pro.callFrom === 'clients') && <div className="callrow"><span className="mu sm">📵 {tr('{name} is not taking calls right now. Write a message: the answer comes when {name} is back.', { name: first })}</span></div>}
             </div>
-            <p className="mu xs" style={{ margin: '8px 0 0' }}>{tr(pro.accepting || pro.isDemo ? 'Estimate: describe the problem and add photos, the pro answers in the chat. Call back: leave your number and when it is convenient.' : 'Call back: leave your number and when it is convenient.')}</p>
+            <p className="mu xs" style={{ margin: '8px 0 0' }}>{tr(takes ? 'Estimate: describe the problem and add photos, the pro answers in the chat. Call back: leave your number and when it is convenient.' : 'Call back: leave your number and when it is convenient.')}</p>
             {/* California's rules for hiring a contractor, from CSLB's guide for clients (B&P 7159); older clients need them most. */}
             {/* Folded, so the contact block stays short on a phone (Part 8, DT-4); one tap opens it. */}
             <details className="rights xs"><summary><b>{tr('Your rights when hiring')}</b></summary><p className="rights-t">{tr('get a written contract; the down payment is at most 10% of the price or $1,000, whichever is less; most home improvement contracts can be canceled within 3 business days (5 if you are 65 or older).')} <a href={lang === 'es' ? CSLB_GUIDE.es : CSLB_GUIDE.en} target="_blank" rel="noreferrer">{tr('CSLB guide for clients')} ↗</a></p></details>
@@ -599,7 +602,7 @@ export default async function ProPage({ params, searchParams }: Props) {
 
         <div className="blk pf-photos" id="photos">
           <h2>{tr('Work photos')}{pro.photos.length > 0 && <> <small>{tr(pro.photos.length === 1 ? '{n} photo' : '{n} photos', { n: pro.photos.length })}</small></>}</h2>
-          {pro.photos.length ? <WorkPhotos photos={pro.photos} proName={pro.name} askSlug={!pro.isDemo && pro.accepting && me?.id !== pro.id ? pro.slug : null} licensed={pro.trade !== 'handyman' && Boolean(pro.license)}
+          {pro.photos.length ? <WorkPhotos photos={pro.photos} proName={pro.name} askSlug={!pro.isDemo && takes && me?.id !== pro.id ? pro.slug : null} licensed={pro.trade !== 'handyman' && Boolean(pro.license)}
             ownPrices={Object.fromEntries(pro.services.flatMap((s) => (s.price != null ? [[s.id, s.price]] : [])))} paused={!pro.isDemo && !pro.accepting && me?.id !== pro.id} /> : <p className="mu">{tr('No work photos yet.')}{isOwner && <> <Link href="/account#work-photos">{tr('Add photos')} →</Link></>}</p>}
         </div>
 
@@ -660,11 +663,12 @@ export default async function ProPage({ params, searchParams }: Props) {
 
         <div className="blk">
           {/* None this week: the next one is shown. Two a day at most, the others are in the booking form. */}
-          <h2>{tr('Available times')} {(slots.length > 0 || (pro.accepting && !pro.busyUnknown)) && <small>{tr(week.length ? 'next 7 days' : 'next 14 days')}</small>}</h2>
+          <h2>{tr('Available times')} {(slots.length > 0 || (takesVisits(pro) && !pro.busyUnknown)) && <small>{tr(week.length ? 'next 7 days' : 'next 14 days')}</small>}</h2>
           {slots.length > 0 ? <><div className="slots">
               {slots.map((t) => { const [d, h] = slotLabel(t, tr); return <Link key={t} className="slot" href={bookHref(t)} style={{ textDecoration: 'none' }}><b>{h}</b>{d}</Link>; })}
             </div>{free.length > slots.length && <Link className="sm tap" href={bookHref()}>{tr('More times')} →</Link>}</>
             : <p className="mu" style={{ marginTop: 0 }}>{pro.isDemo ? tr('This is an example profile: it has no open times.')
+              : barred ? tr(isOwner ? MIN_OWN : 'No open times: {name} cannot be booked right now.', { name: first, sum: usd(pro.minJob!) })
               : !pro.accepting ? <>{tr('{name} is not taking new jobs right now, so there are no free times to book.', { name: first })}{!isOwner && <> <Link href={`/search?${selSvc ? `svc=${selSvc.id}` : `trade=${pro.trade}`}`}>{tr('Find another pro')} →</Link></>}</>
               : pro.busyUnknown ? tr('Open times could not be checked: ask the pro')
               : <>{tr('No open times in the next 14 days. Ask for an estimate: {name} can offer a time in the chat.', { name: first })} <Link href={estHref}>{tr('Ask for estimate')} →</Link></>}</p>}
@@ -740,7 +744,7 @@ export default async function ProPage({ params, searchParams }: Props) {
               {ins && <li>{tr(ins.chip)}{pro.checkedAt.insured ? ` · ${dateLabel(pro.checkedAt.insured, lang)}` : ''}</li>}
             </ul>
             {(outside ?? []).length > 0 && <a className="sm" href="#outside">{tr('Reviews of jobs outside NovaFides')} ↓</a>}
-            {(pro.accepting || pro.isDemo) && <div className="chips"><Link className="btn sm" href={bookHref()}>{tr('Request a time')}</Link><Link className="btn ghost sm" href={estHref}>{tr('Ask for estimate')}</Link></div>}
+            {takes && <div className="chips"><Link className="btn sm" href={bookHref()}>{tr('Request a time')}</Link><Link className="btn ghost sm" href={estHref}>{tr('Ask for estimate')}</Link></div>}
           </div>}
           {/* Progress to detailed scores is the owner's business (audit p9): clients see the reviews and jobs that exist now. */}
           {!stats && isOwner && <p className="mu xs" style={{ marginTop: 14 }}>{tr('Only you see this: level and detailed skill scores appear after {jobs} jobs and {reviews} reviews on NovaFides.', { jobs: STATS_MIN_JOBS, reviews: STATS_MIN_REVIEWS })}</p>}
@@ -781,7 +785,7 @@ export default async function ProPage({ params, searchParams }: Props) {
         <span className="mu xs s3-line"><span className="s3-who">{pro.name}{selSvc ? ` · ${svcName(selSvc, lang)}` : ''}{selSvc && selPrice == null ? ` · ${tr('Price on request')}` : ''}</span>{selSvc ? selPrice != null && <span className="s3-keep">{'\u00a0· '}<b className="num">{usd(selPrice)}</b>{selPer}</span> : <span className="s3-more">{'\u00a0· '}{showStars(pro) ? `★ ${pro.rating!.toFixed(1)}` : pro.reviewCount > 0 ? tr(pro.reviewCount > 1 ? '{n} reviews' : '{n} review', { n: pro.reviewCount }) : tr('New to NovaFides')}</span>}{!pro.isDemo && pro.license && <span className="s3-lic s3-desk">{'\u00a0· '}CSLB #{pro.license}{pro.licenseFrom === 'company' ? ` · ${tr('company license')}` : ''}</span>}{!pro.isDemo && !pro.license && <span className={`s3-lic ${pro.licenseState === 'pending' ? 'wait' : 'none'}`}>{'\u00a0· '}{tr(pro.licenseState === 'pending' ? 'License not checked yet' : pro.licenseState === 'expired' ? 'License expired' : 'No contractor license')}</span>}</span>
         <div className="s3-btns">
           {!pro.isDemo && !noMates && <form action={startChat} data-nav><input type="hidden" name="pro" value={pro.slug} /><ConfirmButton data-again="message" ask={pausedAsk} className={pro.accepting ? 'btn ghost' : 'btn'}>{tr('Message')}</ConfirmButton></form>}
-          {(pro.isDemo || pro.accepting) && <Link className="btn" href={bookHref()}>{tr('Request a time')}</Link>}
+          {takes && <Link className="btn" href={bookHref()}>{tr('Request a time')}</Link>}
         </div>
       </StickyBar>
     </div>

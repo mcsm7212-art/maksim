@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import LineCard, { linesFor } from '@/components/LineCard';
 import { mayTake } from '@/components/ProCard';
 import { serviceById, SERVICES, TRADES, usd } from '@/lib/catalog';
@@ -18,7 +18,7 @@ import { listSaves } from '@/lib/list-saves';
 type Props = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: Props) {
-  const s = serviceById((await params).id), lang = await getLang(), tr = makeT(lang);
+  const s = serviceById((await params).id.toLowerCase()), lang = await getLang(), tr = makeT(lang);
   if (!s) return { title: tr('Service not found'), robots: { index: false } };
   return {
     title: tr('{job} in the Bay Area: typical price {from}–{to}', { job: svcName(s, lang), from: usd(s.lo), to: usd(s.hi) }),
@@ -29,7 +29,8 @@ export async function generateMetadata({ params }: Props) {
 
 /** One service: typical Bay Area price, what changes it, license rules, and the pros who do it. */
 export default async function ServicePage({ params }: Props) {
-  const s = serviceById((await params).id); if (!s) notFound();
+  const { id } = await params, s = serviceById(id.toLowerCase()); if (!s) notFound();
+  if (s.id !== id) redirect(`/services/${s.id}`); // capital letters in the address
   const lang = await getLang(); const tr = makeT(lang);
   const [people, loc, saves] = await Promise.all([listPros({ serviceId: s.id }), getLoc(), listSaves()]);
   // Only those who may take it (a job of $1,000+ or with a permit needs a CSLB license); the order and the lines (one per

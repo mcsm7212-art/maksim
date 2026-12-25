@@ -59,17 +59,19 @@ export function holdsName(q: string, names: Named[]): boolean {
   return w.some((x) => /\p{L}/u.test(x) && (names.some((n) => nameFit(x, namesOf(n)) > 0) || (business && (trade || !knows(x)))) && !searchRanked(x, null, 1, true).length);
 }
 /** The place named among the words, and the words without it. */
-type Said = { loc: string; rest: string };
+type Said = { loc: string; rest: string; maybe?: string };
 /**
  * "Clogged toilet in San Mateo" is a clogged toilet, in San Mateo. Null when no place is named, or when it belongs to the
  * name of somebody found by these words (`names`): "San Mateo Plumbing" typed whole, or a part of it with no word beside
  * it that the name does not say ("roof repair San Mateo" is a job). `names` null: not known yet, so a place that stands
- * first, as in the name of a business, waits for them.
+ * first, as in the name of a business, waits for them. So does a surname that is a town too: "plumber Martinez" is the
+ * plumber called Martinez when there is one here, and a plumber in Martinez when there is none.
  */
 export function placeSaid(q: string, names: (Named & { fit: number })[] | null = []): Said | null {
   const at = placeIn(q); if (!at) return null; const more = plainName(at.rest).split(' ').filter(Boolean);
   const theirs = (n: Named) => namesOf(n).some((x) => { const own = plainName(x ?? '').split(' '); return more.every((w) => own.some((y) => wordFit(w, y) > 0)); });
-  return (names ? names.some((n) => n.fit === 4 || (n.fit === 3 && theirs(n))) : q.trim().endsWith(at.rest)) ? null : at;
+  const surname = (n: Named) => n.kind === 'pro' && nameFit(at.maybe!, [n.name]) >= 3;
+  return (names ? names.some((n) => n.fit === 4 || (n.fit === 3 && theirs(n)) || (at.maybe && surname(n))) : at.maybe || q.trim().endsWith(at.rest)) ? null : at;
 }
 /**
  * Where Enter leads when no row is picked: the job the words surely name (its id), the one person or company whose whole

@@ -9,6 +9,7 @@ const CASES: [string, string][] = [
   ['toilet keeps running', 'running-toilet-repair'], ['no hot water', 'water-heater-repair'], ['water heater leaking', 'water-heater-repair'], ['burst pipe', 'burst-pipe-emergency'],
   ['slow drain in shower', 'sink-tub-or-shower-drain-clearing'], ['replace outlet', 'outlet-replacement'], ['outlet sparks', 'sparking-outlet-or-burning-smell'], ['breaker keeps tripping', 'troubleshooting-tripping-breaker-partial-outage'],
   ['install ceiling fan', 'ceiling-fan-installation'], ['tesla charger', 'level-2-ev-charger-installation'], ['mount tv', 'tv-wall-mounting'], ['ikea assembly', 'furniture-assembly'],
+  ['house painting', 'paint-touch-up-one-wall-or-room'], ['interior painting', 'paint-touch-up-one-wall-or-room'], ['wall painting', 'paint-touch-up-one-wall-or-room'], ['painting', 'paint-touch-up-one-wall-or-room'], ['hang a painting', 'pictures-mirrors-and-art-hanging'], ['put up a painting', 'pictures-mirrors-and-art-hanging'], ['paintings on the wall', 'pictures-mirrors-and-art-hanging'],
   ['hole in wall', 'drywall-patch-and-repair'], ['door does not close', 'door-repair-and-adjustment'], ['gas smell', 'gas-leak-detection-and-repair'], ['kitchen remodel', 'kitchen-remodel'],
   ['replace main water line', 'water-service-line-replacement-meter-to-house'], ['water line from meter to house', 'water-service-line-replacement-meter-to-house'],
   // Russian

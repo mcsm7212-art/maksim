@@ -1,7 +1,7 @@
 import 'server-only';
 import { cache } from 'react';
 import { briefPros, type BriefPro } from './data';
-import { read } from './read';
+import { extra, read } from './read';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
 
@@ -42,14 +42,14 @@ export async function recsOn(askId: string): Promise<{ pro: BriefPro; recs: Neig
 /** The line on a pro's page: how many neighbors, from which cities, and how many of them had a finished job with this pro. */
 export type ProNeighbors = { people: number; jobs: number; cities: { city: string; people: number }[] };
 export async function neighborsOf(proId: string): Promise<ProNeighbors> {
-  const rows = isLive() ? (((await (await supabaseServer()).rpc('neighbor_recs_of', { p_pro: proId })).data ?? []) as any[]) : [];
+  const rows = isLive() ? extra<any[] | null>(await (await supabaseServer()).rpc('neighbor_recs_of', { p_pro: proId })) ?? [] : []; // (a line of the page, which stands without it)
   return { people: rows.reduce((n, r) => n + r.people, 0), jobs: rows.reduce((n, r) => n + r.jobs, 0), cities: rows.map((r) => ({ city: r.city, people: r.people })) };
 }
 
 /** Each recommendation behind that number, for the owner of the site (nobody else can read them): a false one is removed from there. */
 export type Vote = { id: number; name: string; city: string; note: string; asked: string | null; createdAt: string; /** whoever gave it is in that number now */ counted: boolean };
 export async function votesOf(proId: string, limit = 11): Promise<Vote[]> {
-  const rows = isLive() ? (((await (await supabaseServer()).rpc('votes_of', { p_pro: proId, p_lim: limit })).data ?? []) as any[]) : [];
+  const rows = isLive() ? read<any[] | null>(await (await supabaseServer()).rpc('votes_of', { p_pro: proId, p_lim: limit })) ?? [] : [];
   return rows.map((r) => ({ id: r.id, name: r.name ?? '', city: r.city ?? '', note: r.note ?? '', asked: r.ask_id, createdAt: r.created_at, counted: r.counted }));
 }
 
@@ -71,6 +71,6 @@ export async function myRecommended(uid: string): Promise<{ pro: BriefPro; at: s
 }
 /** Do I recommend this pro: null when not, else how many neighbors' questions I answered with them. */
 export async function iRecommend(uid: string, proId: string): Promise<number | null> {
-  const rows = isLive() ? (await (await supabaseServer()).from('neighbor_recs').select('ask_id').eq('user_id', uid).eq('pro_id', proId).is('hidden_at', null)).data ?? [] : [];
+  const rows = isLive() ? read<{ ask_id: string | null }[] | null>(await (await supabaseServer()).from('neighbor_recs').select('ask_id').eq('user_id', uid).eq('pro_id', proId).is('hidden_at', null)) ?? [] : [];
   return rows.length ? rows.filter((r) => r.ask_id).length : null;
 }

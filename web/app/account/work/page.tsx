@@ -8,6 +8,8 @@ import { callHoursText } from '@/lib/calls';
 import { getMe } from '@/lib/auth';
 import { EXT_SITES } from '@/lib/ext-sites';
 import { getLang, getT, titled } from '@/lib/i18n';
+import { licenseOf } from '@/lib/license-of';
+import { minBars } from '@/lib/pro-price';
 import { read } from '@/lib/read';
 import { supabaseServer } from '@/lib/supabase/server';
 import { pacificDayPlus, pacificToday, shortDay } from '@/lib/time';
@@ -22,7 +24,7 @@ export default async function Work() {
   if (!me.pro) redirect('/join/pro');
   const tr = await getT(); const lang = await getLang(); const sb = await supabaseServer();
   const got = await Promise.all([
-    sb.from('pros').select('status, accepting, paused_until, online_until, slug, public_phone, call_from, call_days, call_pause, hide_paused, auto_reply, min_job, trip_fee, ext_links, ext_checked_at').eq('id', me.id).single(),
+    sb.from('pros').select('status, accepting, paused_until, online_until, slug, public_phone, call_from, call_days, call_pause, hide_paused, auto_reply, min_job, trip_fee, ext_links, ext_checked_at, trade, license_no, license_status, company:companies(license_no, status)').eq('id', me.id).single(),
     sb.from('availability_rules').select('weekday, start_time, end_time').eq('pro_id', me.id),
     sb.from('pro_client_phone').select('phone').eq('pro_id', me.id).maybeSingle(),
     sb.from('pro_snippets').select('id, body').order('id'),
@@ -34,6 +36,8 @@ export default async function Work() {
   const today = pacificToday();
   const accepting = p.accepting || (p.paused_until && p.paused_until <= today);
   const online = p.online_until && new Date(p.online_until) > new Date();
+  // a smallest job of $1,000 or more, saved while there was a license
+  const barred = minBars({ trade: p.trade ?? '', minJob: p.min_job, license: licenseOf(p).license });
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/account">{tr('My account')}</Link></div>
@@ -60,7 +64,8 @@ export default async function Work() {
         <label className="f">{tr('Auto-reply when a client writes (in English, optional)')}
           <textarea className="inp" name="auto_reply" maxLength={300} defaultValue={p.auto_reply ?? ''} placeholder={tr('e.g. Thanks for your message! I am on a job and will answer after 6pm.')} style={{ minHeight: 64 }} /></label>
         <span className="mu xs">{tr('Sent once when a client writes and you have not written in that chat for 12 hours. It is marked as an auto-reply and does not count as your reply time.')}</span>
-        <label className="f">{tr('Smallest job I take, $ (optional)')}<input className="inp" name="min_job" type="number" min={1} max={100000} defaultValue={p.min_job ?? ''} placeholder="150" style={{ maxWidth: 160 }} /></label>
+        <label className="f">{tr('Smallest job I take, $ (optional)')}<input className="inp" name="min_job" type="number" min={1} max={100000} defaultValue={p.min_job ?? ''} placeholder="150" style={{ maxWidth: 160 }} aria-describedby={barred ? 'min-why' : undefined} /></label>
+        {barred && <span className="note sm" id="min-why">⚠ {tr('Clients cannot book you now.')} {tr('Without a checked CSLB license, every job must stay under $1,000, so your smallest job must be under $1,000 too.')}</span>}
         <span className="mu xs">{tr('Clients see “Takes jobs from …” on your page, so nobody writes about a job that is too small for you.')}</span>
         {/* empty and 0 are two different answers: "ask before the visit" and "no visit fee" (0089) */}
         <label className="f">{tr('Visit fee, $ (optional)')}<input className="inp" name="trip_fee" inputMode="decimal" autoComplete="off" maxLength={10} defaultValue={p.trip_fee != null ? String(Number(p.trip_fee)) : ''} placeholder="95" style={{ maxWidth: 160 }} aria-describedby="fee-why" /></label>

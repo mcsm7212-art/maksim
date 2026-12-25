@@ -1,17 +1,18 @@
 import { getTheme } from '@/lib/theme';
 /* eslint-disable @next/next/no-img-element */
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import AskCheck from '@/components/AskCheck';
 import BackToResults from '@/components/BackToResults';
 import Icon from '@/components/Icon';
 import LicenseTag from '@/components/LicenseTag';
 import { inTurn } from '@/components/LineCard';
 import ProCard, { atLeast, mayTake, proPrice } from '@/components/ProCard';
+import { takesVisits } from '@/lib/pro-price';
 import Stars from '@/components/Stars';
 import { canTakeJob, priceUnit, serviceById, SERVICES, TRADES, usd } from '@/lib/catalog';
 import { getMe } from '@/lib/auth';
-import { getCompany, listPros, openSlots, withBusy } from '@/lib/data';
+import { getCompany, listPros, movedTo, openSlots, withBusy } from '@/lib/data';
 import { startChat } from '@/app/messages/actions';
 import { getLang } from '@/lib/i18n';
 import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
@@ -66,6 +67,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   const [{ slug }, sp] = await Promise.all([params, searchParams]);
   const c = await getCompany(slug);
   if (!c) notFound();
+  if (c.slug !== slug) redirect(movedTo(`/company/${c.slug}`, sp)); // capital letters in the address
   const [people, lang, theme, loc, me] = await Promise.all([listPros({ companySlug: slug }), getLang(), getTheme(), getLoc(), getMe()]);
   const tr = makeT(lang);
   // What a price is for when it is not the whole job: " per hour".
@@ -95,7 +97,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   const photos = seen.flatMap((p) => p.photos.filter((x) => !x.url.startsWith('demo:')).map((x) => ({ ...x, pro: p }))).slice(0, 12);
   const areas = [...new Set([c.city, ...seen.map((p) => p.area)].map((a) => (a ?? '').trim()).filter(Boolean))];
   // New requests go only to technicians taking new jobs (the team list and the rating keep everyone checked).
-  const bookable = takes && !closed ? team.filter((p) => p.accepting && !p.isDemo) : [];
+  const bookable = takes && !closed ? team.filter((p) => takesVisits(p) && !p.isDemo) : [];
   // Its own office reads why nobody can be booked, with the way to the team.
   const nobody = staff && !closed && !bookable.length && sb ? whyNobody((read(await sb.from('pros').select('status').eq('company_id', c.id)) ?? []).map((p) => ({ onTeam: true, status: p.status as string }))) : null;
   /** The technician has the job in their list and may take it (a job that needs a license only with one). */
@@ -107,7 +109,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   const svc = beyond ? undefined : asked;
   // Who does it, and the lowest price they set. As in the results, those taking jobs now speak for the company, not a
   // paused colleague.
-  const able = svc ? seen.filter((p) => does(p, svc.id)) : []; const ready = able.filter((p) => p.accepting && !p.isDemo);
+  const able = svc ? seen.filter((p) => does(p, svc.id)) : []; const ready = able.filter((p) => takesVisits(p) && !p.isDemo);
   const rest = seen.filter((p) => !able.includes(p));
   // Somebody does it, but asked not to be shown while they take no new jobs: "nobody lists this job" would not be true.
   const away = Boolean(svc && !able.length && team.some((p) => does(p, svc.id)));

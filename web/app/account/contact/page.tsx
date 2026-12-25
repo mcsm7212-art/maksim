@@ -3,6 +3,9 @@ import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import { getMe } from '@/lib/auth';
 import { getLang, getT, titled } from '@/lib/i18n';
+import { usd } from '@/lib/catalog';
+import { licenseOf } from '@/lib/license-of';
+import { minBars } from '@/lib/pro-price';
 import { read } from '@/lib/read';
 import { shownName } from '@/lib/shown-name';
 import { clockText, pacificToday, shortDay } from '@/lib/time';
@@ -40,13 +43,15 @@ export default async function Contact() {
     sb.from('profiles').select('email_notify, quiet_from, quiet_to, notes_off').eq('id', me.id).maybeSingle().then((r) => read<any>(r)),
     // named as I know them: a pro I met only as a neighbor stays "Ken T." (0111)
     sb.rpc('blocked_people').then((r) => read<{ id: string; name: string | null; since: string }[] | null>(r)),
-    me.pro ? sb.from('pros').select('accepting, paused_until, public_phone, call_from, colleague_chat, auto_reply, min_job').eq('id', me.id).maybeSingle().then((r) => read<any>(r)) : null,
+    me.pro ? sb.from('pros').select('accepting, paused_until, public_phone, call_from, colleague_chat, auto_reply, min_job, trade, license_no, license_status, company:companies(license_no, status)').eq('id', me.id).maybeSingle().then((r) => read<any>(r)) : null,
     // the number that only the pro's own clients see
     me.pro ? sb.from('pro_client_phone').select('phone').eq('pro_id', me.id).maybeSingle().then((r) => read<any>(r)) : null,
     sb.from('neighbor_settings').select('open').eq('user_id', me.id).maybeSingle().then((r) => read<any>(r)),
   ]);
   const emailOn = p?.email_notify ?? true; const quiet = p?.quiet_from != null && p?.quiet_to != null;
   const office = me.companies.filter((c) => c.role !== 'technician');
+  // open for new jobs, and still nobody can ask for a visit (as on Today)
+  const barred = Boolean(pro) && minBars({ trade: pro!.trade ?? '', minJob: pro!.min_job, license: licenseOf(pro).license });
   const Row = ({ title, value, href, go = tr('Change') }: { title: string; value: string; href: string; go?: string }) => (
     <Link className="card bk" href={href} style={{ textDecoration: 'none', color: 'var(--ink)' }}><span><b>{title}</b><br /><span className="mu sm">{value}</span></span><span className="btn ghost sm">{go}</span></Link>);
   return (
@@ -65,7 +70,7 @@ export default async function Contact() {
         {me.pro.status === 'suspended' ? <Row title={tr('New jobs')} value={tr('Clients do not see your page now')} href="/account#check" go={tr('Why, and what to do')} />
         : <Row title={tr('New jobs')} value={pro?.accepting === false && !(pro?.paused_until && pro.paused_until <= pacificToday())
           ? `${tr('Paused: clients can write, but cannot book')}${pro?.paused_until ? ` · ${tr('back on {date}', { date: shortDay(pro.paused_until, lang) })}` : ''}`
-          : tr('Open: clients can book and write')} href="/account/work" />}
+          : barred ? tr('Clients cannot book you now: your smallest job is {sum} and needs a license', { sum: usd(Number(pro.min_job)) }) : tr('Open: clients can book and write')} href={barred ? '/account/work#terms' : '/account/work'} />}
         <Row title={tr('Phone and calls')} value={tr(pro?.public_phone ? 'Everyone sees the Call button' : given?.phone && pro?.call_from === 'clients' ? 'Only my clients see my number' : 'No phone: clients write or ask for a call back')} href="/account/work#calls" go={pro?.public_phone || given?.phone ? undefined : tr('Add a number')} />
         <Row title={tr('My terms for clients')} value={[pro?.auto_reply ? tr('Auto-reply is on') : tr('No auto-reply'), pro?.min_job ? tr('Takes jobs from {sum}', { sum: `$${pro.min_job}` }) : tr('No smallest job')].join(' · ')} href="/account/work#terms" />
         <Row title={tr('Messages from other pros')} value={tr(pro?.colleague_chat === 'off' ? 'Nobody: messages from other pros are off' : pro?.colleague_chat === 'contacts' ? 'Only my friends and pros I asked to be friends' : 'Any verified pro can message me')} href="/friends?tab=friends#messages" />

@@ -12,6 +12,9 @@ import { inlineSlot, pacificDayPlus, pacificToday, shortDay } from '@/lib/time';
 import { getLang } from '@/lib/i18n';
 import { FORMS, nForm, nWord, type T } from '@/lib/i18n-core';
 import { showStars, STARS_MIN } from '@/lib/levels';
+import { usd } from '@/lib/catalog';
+import { licenseOf } from '@/lib/license-of';
+import { MIN_OWN, minBars } from '@/lib/pro-price';
 
 /* eslint-disable @next/next/no-img-element */
 const Di = ({ n, size = 44 }: { n: string; size?: number }) => <img className="di" src={`/icons/desk/${n}.webp`} alt="" width={size} height={Math.round(size * 0.69)} loading="lazy" />;
@@ -28,16 +31,19 @@ export async function DeskTop({ row, tr, lang, rep }: { row: any; tr: T; lang: '
   const today = pacificToday();
   const accepting = row?.accepting !== false || (row?.paused_until && row.paused_until <= today);
   const online = row?.online_until && new Date(row.online_until) > new Date();
+  // Open, and still nobody can ask for a visit: a smallest job of $1,000 or more and no license that counts (it ran out).
+  const barred = accepting && minBars({ trade: row?.trade ?? '', minJob: row?.min_job != null ? Number(row.min_job) : null, license: licenseOf(row).license });
   // What a pause does, said plainly: no new requests (a quote already sent can still be accepted), booked visits and the
   // pro's clients go on, new clients' first messages come without a notification.
   const PAUSE = 'New clients see “not taking new jobs” and can only write (no notification to you). Booked visits, your clients’ chats and quotes you sent go on.';
   return (
-      <div className={`card desk-top ${accepting ? 'on' : 'off'}`}>
+      <div className={`card desk-top ${accepting && !barred ? 'on' : 'off'}`}>
         <div className="desk-acc"><Di n="accepting" size={48} />
-          <span className="desk-acc-t"><b className="desk-state">{accepting ? `● ${tr('I take new jobs')}` : `⏸ ${tr('I do not take new jobs')}`}</b>
+          <span className="desk-acc-t"><b className="desk-state">{barred ? `⚠ ${tr('Clients cannot book you now')}` : accepting ? `● ${tr('I take new jobs')}` : `⏸ ${tr('I do not take new jobs')}`}</b>
           <span className="mu xs">{
             // A new profile is shown right away with a "New · not checked yet" label until the NovaFides check.
-            accepting ? tr(row?.status === 'pending' ? 'Clients can book you and write to you. Your page shows “New · not checked yet” until our check.' : 'Clients can book you and write to you.')
+            barred ? <>{tr(MIN_OWN, { sum: usd(Number(row.min_job)) })} <Link href="/account/work#terms">{tr('Change the smallest job')} →</Link></>
+            : accepting ? tr(row?.status === 'pending' ? 'Clients can book you and write to you. Your page shows “New · not checked yet” until our check.' : 'Clients can book you and write to you.')
             : `${row?.paused_until ? tr('Back on {date}.', { date: shortDay(row.paused_until, lang).replace(/\.$/, '') }) : tr('Until you turn it back on.')} ${tr(PAUSE)}`}</span>
           {/* what clients see about the pro, in one line, with how it is counted one tap away */}
           {rep && (rep.reviews > 0 || rep.reply != null) && <span className="desk-rep xs">

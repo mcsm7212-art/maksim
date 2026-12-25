@@ -1,13 +1,13 @@
 'use client';
 import Link from 'next/link';
-import { useActionState, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { assign } from '@/app/business/actions';
-import { careful } from '@/lib/careful';
 import { sendKeeping } from '@/lib/keep-form';
 import { freeAt, visitsOn, type FreeState, type Taken } from '@/lib/office-free';
 import { atPacific } from '@/lib/time';
 import { USUAL_LENGTH } from '@/lib/visit-length';
 import FormError from './FormError';
+import { useAnswer } from './useAnswer';
 
 /** One technician in the list: what stands in their line before and after "free then", what is taken of their time, and whether
  *  they stopped taking new jobs. */
@@ -43,7 +43,7 @@ export default function AssignForm({ id, seen, shown, label, choose, techs, note
   /** the page that says at its top what was saved (the day board sends its own address); the office page by default */
   back?: string;
 }) {
-  const [state, run, pending] = useActionState(careful(assign), undefined, `/business?open=${id}#job-${id}`);
+  const [state, run, pending] = useAnswer(assign, `/business?open=${id}#job-${id}`);
   const [pro, setPro] = useState('');
   const [when, setWhen] = useState('');
   const [len, setLen] = useState(hours ?? USUAL_LENGTH);

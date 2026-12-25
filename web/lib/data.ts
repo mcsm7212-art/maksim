@@ -4,7 +4,7 @@ import { claimsLicense, cslbNo, lookAlikeLetters, textClaimsLicense } from './cl
 import { nonLatin } from './clean-words';
 import { cache } from 'react';
 import { showDemo } from './demo-view';
-import { serviceById, type Tier, type Trade } from './catalog';
+import { catalogNo, serviceById, type Tier, type Trade } from './catalog';
 import { atPacific, pacificParts, visitStarts, clockText, dayMonth } from './time';
 import { accentFromUniform, baseFor } from './colors';
 import { DEMO_COMPANIES, DEMO_PROS } from './demo';
@@ -15,6 +15,7 @@ import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
 import { LICENSE_COLS, licenseOf, ownTrade, type LicenseInfo } from './license-of';
 import type { Base, Company, InsuranceKind, Pro, Review } from './types';
+import { takesVisits } from './pro-price';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -125,7 +126,7 @@ function mapPro(p: Row, stats?: Row): Pro {
       punctuality: sk20(s.punctuality), workmanship: sk20(s.workmanship), cleanliness: sk20(s.cleanliness), communication: sk20(s.communication), pricing: sk20(s.pricing),
     } : null,
     services: (p.pro_services ?? []).filter((x: Row) => x.active !== false).map((x: Row) => ({ id: x.service_id, jobs: x.jobs_count, price: x.price != null ? Number(x.price) : null }))
-      .sort((a: { jobs: number }, b: { jobs: number }) => b.jobs - a.jobs),
+      .sort((a: { id: string; jobs: number }, b: { id: string; jobs: number }) => b.jobs - a.jobs || catalogNo(a.id) - catalogNo(b.id)),
     servicesOff: (p.pro_services ?? []).filter((x: Row) => x.active === false).map((x: Row) => String(x.service_id)),
     // A job that waits for a license check is shown to nobody (the database gives it to its pro and to the administrator only).
     ownJobs: (p.pro_custom_services ?? []).filter((x: Row) => !x.needs_approval).sort((a: Row, b: Row) => a.id - b.id).map((x: Row) => ({ id: x.id, name: x.name, price: x.price != null ? Number(x.price) : null, category: x.category ?? null })),
@@ -271,7 +272,9 @@ export async function companyScores(ids: string[]): Promise<Map<string, Score>> 
   return out;
 }
 
-export const getCompany = cache(async (slug: string): Promise<Company | null> => {
+/** An address with capital letters finds the company too, as for a pro: `slug` of the answer is the address its page moves to. */
+export const getCompany = cache(async (typed: string): Promise<Company | null> => {
+  const slug = typed.toLowerCase();
   if (!isLive()) return DEMO_COMPANIES.find((c) => c.slug === slug) ?? null;
   const sb = await supabaseServer();
   const data = read(await sb.from('companies').select('*').eq('slug', slug).maybeSingle());
@@ -321,7 +324,7 @@ export type SlotOpts = { existing?: boolean; hours?: number | null; own?: string
 /** Open 2-hour slots for the next 7 days (Pacific time), minus booked times. */
 export function openSlots(pro: Pro, days = 7, opts: SlotOpts = {}): string[] {
   const out: string[] = [];
-  if (!pro.accepting && !opts.existing) return out; // paused: no open times for new requests
+  if (!takesVisits(pro) && !opts.existing) return out; // paused, or no job they may take: no open times for new requests
   if (pro.busyUnknown) return out; // booked times unknown: no time is promised
   const now = Date.now();
   const len = (opts.hours ?? 2) * 36e5; const own = opts.own ? new Date(opts.own).getTime() : 0;
@@ -352,7 +355,7 @@ export type DayCell = { key: string; iso: string; state: 'free' | 'part' | 'full
 /** The next days for the booking calendar: free, partly booked, fully booked or a day off, with the open times of each day;
  *  "unknown" when the pro's booked times could not be read (no day is called full that may be free). */
 export function dayGrid(pro: Pro, days = 14, opts: SlotOpts = {}): DayCell[] {
-  const open = new Set(openSlots(pro, days, opts)); const closed = !pro.accepting && !opts.existing; const now = Date.now(); const today = pacificParts(new Date()); const out: DayCell[] = [];
+  const open = new Set(openSlots(pro, days, opts)); const closed = !takesVisits(pro) && !opts.existing; const now = Date.now(); const today = pacificParts(new Date()); const out: DayCell[] = [];
   for (let d = 0; d < days; d++) {
     const noon = atPacific(today.y, today.m, today.d + d, 12); const p = pacificParts(noon);
     const day = dayStarts(pro, today.y, today.m, today.d + d, p.weekday, opts.hours); const all = day.filter((x) => x.ms >= now + LEAD_MS).map((x) => new Date(x.ms).toISOString());

@@ -31,7 +31,7 @@ export default async function MyHome() {
   const me = await getMe(); if (!me) redirect('/login?next=/my-home');
   const sb = await supabaseServer();
   const jobs = read(await sb.from('bookings')
-    .select('id, address, ref_photo_id, ' + JOB_NAME_COLS + ', company_id, starts_at, created_at, price_estimate, price_usual, quote_id, client_confirmed_at, warranty_days, done_at, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url, accent, trade), company:companies(name, slug)')
+    .select('id, address, ref_photo_id, ' + JOB_NAME_COLS + ', company_id, starts_at, created_at, price_estimate, price_usual, price_whole, quote_id, client_confirmed_at, warranty_days, done_at, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url, accent, trade), company:companies(name, slug)')
     .eq('client_id', me.id).eq('status', 'done').order('done_at', { ascending: false, nullsFirst: false }).limit(100));
   const ids = (jobs ?? []).map((j: any) => j.id as string);
   const empty = { data: [] as any[], error: null };

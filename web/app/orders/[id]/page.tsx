@@ -19,7 +19,7 @@ import Figure from '@/components/Figure';
 import LicenseTag from '@/components/LicenseTag';
 import PrintButton from '@/components/PrintButton';
 import SaveButton from '@/components/SaveButton';
-import { ratedSkills, reviewIsPublic, reviewStars, SKILL_NAMES, starText } from '@/lib/reviews';
+import { HIDDEN_WHY, ratedSkills, reviewIsPublic, reviewStars, SKILL_NAMES, starText } from '@/lib/reviews';
 import { answerJobPhotos, askOtherTech, cantMakeIt, closeOfficeRequest, confirmDone, openJobChat, orderStatus, pickTime, reportProblem, reschedule, setWarranty, updateReview } from '../actions';
 import VisitHistory from '@/components/VisitHistory';
 import VisitLength from '@/components/VisitLength';
@@ -60,10 +60,6 @@ export const dynamic = 'force-dynamic';
 export async function generateMetadata() { return { title: makeT(await getLang())('Order details') }; }
 /** Before the visit is confirmed the pro sees only the area of the job: the database keeps the street from them. */
 const PRE = ['assigning', 'needs_time', 'requested'];
-/** Why a moderator hid a review, as its author reads it (the reasons of review reports, 0103). */
-const HIDDEN_WHY: Record<string, string> = { not_a_customer: 'it is not about a real job', extortion: 'it has a threat or a demand', abuse: 'it has insults or hate',
-  personal_data: 'it has personal data', competitor: 'it comes from a competitor', other: 'it breaks the rules for reviews' };
-
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export default async function Order({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ sent?: string; swap?: string; q?: string }> }) {
   const { id } = await params; const { sent, swap, q } = await searchParams; const qErr = knownSay(q);
@@ -251,6 +247,8 @@ export default async function Order({ params, searchParams }: { params: Promise<
   // None given: the one of their account, which the pro reads in its place.
   const myPhone = asClient && !['done', 'cancelled'].includes(o.status) ? String(addr?.phone || o.client?.phone || '').trim() : ''; const phoneShown = Boolean(phoneOfNotes(o.notes).tel);
   const clientLine = [o.pro ? '' : o.pro_name ? `${tr('Your pro')}: ${o.pro_name}` : office && !['assigning', 'requested'].includes(o.status) ? `${tr('Company')}: ${office}` : '', o.starts_at ? slotLabel(o.starts_at, tr).join(' · ') : '', long && o.status !== 'cancelled' ? tr('about {time}', { time: long }) : '', fullAddr].filter(Boolean).join(' · ');
+  // beside a price for an hour or a piece: the pro's smallest job, as it was at the request (0109; an older order did not keep it)
+  const least = Number((o.price_whole == null ? o.pro?.min_job : o.least_job) ?? 0);
   // what this page shows about the visit, sent along with a "no": an old page never cancels what has gone on meanwhile (0109)
   const seen = { status: o.status as string, start: o.starts_at as string | null, pro: o.pro_id as string | null };
   const next: Record<string, [string, string]> = { requested: ['confirmed', 'Confirm visit'], confirmed: ['on_the_way', 'On my way'], on_the_way: ['in_progress', 'Start work'], in_progress: ['done', 'Job done'] };
@@ -263,8 +261,9 @@ export default async function Order({ params, searchParams }: { params: Promise<
       {sent && o.status === 'assigning' && <NextSteps tr={tr} now={1} steps={['Request sent', 'The office picks a technician', 'The technician comes; you agree on the price in a quote before work']} />}
       {sent && o.status === 'requested' && <NextSteps tr={tr} now={1} steps={['Request sent', 'The pro confirms the time', 'The pro comes; you agree on the price in a quote before work']} />}
       {/* The first send had arrived, only its answer had not; what the client changed before the next one is not in this order. */}
-      {sent === 'was' && asClient && <div className="note" role="status" style={{ marginBottom: 12 }}>⚠ {tr('This request had already arrived the first time you pressed Send. What you changed in the form after that was not sent: check the time, the address and your words here. If something has to be different, write in the chat, or cancel this request and send a new one.')}</div>}
+      {sent === 'was' && asClient && <div className="note" role="status" style={{ marginBottom: 12 }}>⚠ {tr('This request had already arrived the first time you pressed Send. What you changed in the form after that was not sent: check the time, the address, your words and the photos here. If something has to be different, write in the chat, or cancel this request and send a new one.')}</div>}
       {sent && sent !== 'was' && ['requested', 'assigning'].includes(o.status) && <div className="note" style={{ marginBottom: 12 }}>✓ {tr(o.status === 'assigning' ? 'Request sent. The office picks a technician; you will see who is coming here.' : 'Request sent. This is not a confirmed visit yet: the pro confirms the time and you get a notification.')}</div>}
+      {sent && sent !== 'was' && asClient && o.status === 'confirmed' && <div className="note" role="status" style={{ marginBottom: 12 }}>✓ {tr('Your request has arrived, and the visit is confirmed already.')}</div>}
       <h1 className="pt" style={{ marginBottom: 4 }}>{svc}</h1>
       {risk && asClient && (risk === 'gas' ? <GasAlert t={tr} compact more="book" /> : <DangerNote t={tr} kind={risk} compact />)}
       {risk && (onJob || staff) && <div className="note danger-pro" role="note" style={{ marginBottom: 12 }}>⚠ {tr(risk === 'gas' ? 'The client’s words sound like a possible gas leak. Tell them first: leave the house, call 911, then PG&E at 1-800-743-5000. The repair comes after that.'
@@ -330,7 +329,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
           : officeView ? tr('The client was told that {name} arrives around {time}.', { name: who, time: inlineSlot(eta, tr, lang) })
           : tr('The client was told you arrive around {time}.', { time: inlineSlot(eta, tr, lang) })}</div>}
         {onJob && !o.company_id && o.status === 'requested' && !o.quote_id && <div className="mu sm">✓ {tr('This request was sent only to you, not to other pros. It is free: there is no fee for it.')}</div>}
-        {est != null && !expired && <div className="sm">{tr(priceLabel)}: <b className="num" style={{ fontSize: 22 }}>{kind === 'own' && priceFrom(o) && !unit && <small className="mu sm">{tr('from')} </small>}{kind === 'own' ? usdShort(est) : usd(est)}{kind === 'own' && unit && <small className="mu sm"> {tr(unit)}</small>}</b>{kind === 'own' && unit && Number(o.pro?.min_job ?? 0) > est && <span className="mu xs"> · {tr('smallest job {sum}', { sum: usdShort(Number(o.pro.min_job)) })}</span>}{kind === 'own' && beforeWork(o.status) && <span className="mu xs"> · {tr('agree on the final price in a quote before work starts')}</span>}</div>}
+        {est != null && !expired && <div className="sm">{tr(priceLabel)}: <b className="num" style={{ fontSize: 22 }}>{kind === 'own' && priceFrom(o) && !unit && <small className="mu sm">{tr('from')} </small>}{kind === 'own' ? usdShort(est) : usd(est)}{kind === 'own' && unit && <small className="mu sm"> {tr(unit)}</small>}</b>{kind === 'own' && unit && least > est && <span className="mu xs"> · {tr('smallest job {sum}', { sum: usdShort(least) })}</span>}{kind === 'own' && beforeWork(o.status) && <span className="mu xs"> · {tr('agree on the final price in a quote before work starts')}</span>}</div>}
         {/* what the booking page named beside the price, kept with the job (0102); a quote has its own total */}
         {!accepted && !['done', 'cancelled'].includes(o.status) && (o.trip_fee != null || o.urgent_fee != null) && <div className="sm fees">
           {o.trip_fee != null && <span>{Number(o.trip_fee) > 0 ? <>{tr('Visit fee')}: <b className="num">{usdShort(Number(o.trip_fee))}</b> <span className="mu xs">· {tr(role === 'client' ? 'credited if you hire' : 'credited if the client hires')}</span></> : tr('No visit fee.')}</span>}

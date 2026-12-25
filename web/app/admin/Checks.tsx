@@ -9,7 +9,8 @@ import { yearsWord, type Lang, type T } from '@/lib/i18n-base';
 import { namesMatch } from '@/lib/names';
 import { dateLabel } from '@/lib/time';
 import { approveCompany, approvePro, extOk, extRemove, licenseEnded, licenseFound, licenseNotFound, refusePage, warnPerson } from './actions';
-import { whySay, type Person, type Queue, type Visits } from './data';
+import { whySay } from '@/lib/refusal';
+import type { Person, Queue, Visits } from './data';
 
 /* eslint-disable @typescript-eslint/no-explicit-any, @next/next/no-img-element */
 type Say = { tr: T; lang: Lang };

@@ -3,8 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import ActionForm from './ActionForm';
 import { useLang, useT } from './I18n';
-import { openJobChat, sendAgreedSum } from '@/app/orders/actions';
+import { openJobChat } from '@/app/orders/actions';
 import { newKey } from '@/lib/drafts';
+import { LOST_PRESS } from '@/lib/careful';
 import { ETA_MINUTES, LATE_MINUTES } from '@/lib/orders';
 import type { PriceAsk } from '@/lib/order-price';
 import { usd } from '@/lib/money';
@@ -17,11 +18,18 @@ type Step = 'on_the_way' | 'in_progress' | 'done';
 /** A moment as the client's note shows it ("Mon, Dec 21, 7:45 PM"): the same words as a time in a notification. */
 const stamp = (ms: number, lang: string) => stampWords(new Date(ms), lang);
 
-async function post(body: Record<string, unknown>, keepalive = false): Promise<{ ok?: boolean; error?: string; eta?: string | null }> {
-  const r = await fetch('/api/job-step', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive });
-  const j = await r.json().catch(() => ({}));
-  return r.ok && !j.error ? { ok: true, eta: typeof j.eta === 'string' ? j.eta : null } : { error: j.error || 'Could not save. Check the connection and try again.' };
+async function post(body: Record<string, unknown>, keepalive = false): Promise<{ ok?: boolean; error?: string; eta?: string | null; sum?: number }> {
+  // On a weak line the answer may never come: after 20 seconds the button is given back.
+  const stop = new AbortController(), late = keepalive ? undefined : setTimeout(() => stop.abort(), 20000);
+  try {
+    const r = await fetch('/api/job-step', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive, signal: stop.signal });
+    const j = await r.json().catch(() => ({}));
+    return r.ok && !j.error ? { ok: true, eta: typeof j.eta === 'string' ? j.eta : null, sum: typeof j.sum === 'number' ? j.sum : undefined } : { error: j.error || 'Could not save. Check the connection and try again.' };
+  } finally { clearTimeout(late); }
 }
+/** Why a press got no answer: without a connection nothing has left the phone; else it may have gone. A second press is safe: the
+ *  same step changes nothing, a second late note within 10 minutes is refused, and the sum has its own key. */
+const noAnswer = (on: boolean) => (on ? LOST_PRESS : 'No connection: nothing was sent. Try again when you have signal.');
 
 /**
  * The job's next step as one big button. "On my way" first asks when the pro arrives and shows the exact note the client
@@ -43,21 +51,23 @@ export default function StepButton({ id, to, label, me, seenPro, small, priceAsk
   const [mins, setMins] = useState<number>(30); const [left, setLeft] = useState(UNDO_S); const [err, setErr] = useState('');
   const timer = useRef<ReturnType<typeof setInterval> | null>(null); const gone = useRef(false);
   // the sum agreed in person: sent once (its own key), then the step starts
+  const [told, setTold] = useState(''); // the arrival time of the first press, when this one came after a lost answer
   const [sum, setSum] = useState(priceAsk?.sum ?? ''); const [sumBusy, setSumBusy] = useState(false); const [sumSent, setSumSent] = useState(0); const sumKey = useRef({ of: '', key: '' });
   const body = useCallback(() => ({ id, to, eta: to === 'on_the_way' ? mins : null, ...(seenPro ? { seen_pro: seenPro } : {}) }), [id, to, mins, seenPro]);
 
   const send = useCallback(async (keepalive = false) => {
     if (gone.current) return; gone.current = true;
     if (timer.current) clearInterval(timer.current);
-    setPhase('send');
+    setPhase('send'); const on = navigator.onLine;
     try {
       const r = await post(body(), keepalive);
       if (r.error) { gone.current = false; setErr(r.error); setPhase('idle'); return; }
+      const at = to === 'on_the_way' && r.eta ? new Date(r.eta).getTime() : 0; if (at && Math.abs(at - Date.now() - mins * 60e3) > 3 * 60e3) setTold(stamp(at, lang));
       setPhase('sent'); router.refresh();
     } catch {
-      gone.current = false; setErr('No connection: nothing was sent. Try again when you have signal.'); setPhase('idle');
+      gone.current = false; setErr(noAnswer(on)); setPhase('idle');
     }
-  }, [body, router]);
+  }, [body, router, to, mins, lang]);
 
   const start = () => {
     setErr(''); setLeft(UNDO_S); setPhase('wait'); gone.current = false;
@@ -78,10 +88,11 @@ export default function StepButton({ id, to, label, me, seenPro, small, priceAsk
   const sendSum = async (e: React.FormEvent) => {
     e.preventDefault(); if (sumBusy) return; setSumBusy(true); setErr('');
     if (sumKey.current.of !== sum) sumKey.current = { of: sum, key: newKey() };
+    const on = navigator.onLine;
     try {
-      const r = await sendAgreedSum(id, sum, sumKey.current.key);
+      const r = await post({ kind: 'sum', id, sum, key: sumKey.current.key });
       if (r.error || !r.sum) setErr(r.error ?? 'Could not send. Please try again.'); else { setSumSent(r.sum); start(); }
-    } catch { setErr('No connection: nothing was sent. Try again when you have signal.'); }
+    } catch { setErr(noAnswer(on)); }
     setSumBusy(false);
   };
   const phaseRef = useRef(phase); const bodyRef = useRef(body);
@@ -122,7 +133,8 @@ export default function StepButton({ id, to, label, me, seenPro, small, priceAsk
         {sumSent > 0 && phase !== 'idle' && phase !== 'pick' && phase !== 'price' && <span>✓ {t('{sum} went to the client to confirm.', { sum: usd(sumSent) })} </span>}
         {phase === 'wait' && <><span>{waitText}</span> <button type="button" className="btn sm" onClick={undo}>{t('Undo')}</button></>}
         {phase === 'send' && t('Sending…')}
-        {phase === 'sent' && `✓ ${t(to === 'on_the_way' ? (office ? 'Sent: the client got the note.' : 'Sent: the client knows you are on the way.') : to === 'in_progress' ? 'Work started.' : 'Job marked done.')}`}
+        {phase === 'sent' && told && `✓ ${t('The client has your first note already. The arrival time in it: {c}.', { c: told })}`}
+        {phase === 'sent' && !told && `✓ ${t(to === 'on_the_way' ? (office ? 'Sent: the client got the note.' : 'Sent: the client knows you are on the way.') : to === 'in_progress' ? 'Work started.' : 'Job marked done.')}`}
       </div>
       {err && <span className="err xs" role="alert">{t(err)}</span>}
     </div>
@@ -141,13 +153,13 @@ export function LateButton({ id, base, me, label }: { id: string; base: string |
   const eta = stamp(from + mins * 60e3, lang);
   const send = async () => {
     setState('send'); setErr('');
-    const shown = eta;
+    const shown = eta, on = navigator.onLine;
     try {
       const r = await post({ id, kind: 'late', minutes: mins });
       if (r.error) { setErr(r.error); setState('idle'); return; }
       setSentEta(r.eta ? stamp(new Date(r.eta).getTime(), lang) : shown);
       setState('sent'); setOpen(false); router.refresh();
-    } catch { setErr('No connection: nothing was sent. Try again when you have signal.'); setState('idle'); }
+    } catch { setErr(noAnswer(on)); setState('idle'); }
   };
   return (
     <div className="latebtn">

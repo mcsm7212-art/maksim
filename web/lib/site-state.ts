@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { unstable_cache } from 'next/cache';
+import { kept } from './kept';
 import { isLive, SUPABASE_ANON_KEY, SUPABASE_URL } from './supabase/config';
 
 /**
@@ -16,7 +16,7 @@ export const THRESHOLDS = {
 
 export type SiteState = { pros: number; posts: number; online: number; companies: number; show: { questions: boolean; feed: boolean; online: boolean; companies: boolean } };
 
-const load = unstable_cache(async (): Promise<Omit<SiteState, 'show'>> => {
+const load = kept(async (): Promise<Omit<SiteState, 'show'>> => {
   const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } });
   const head = { count: 'exact' as const, head: true };
   const [a, b, c, d] = await Promise.all([
@@ -26,7 +26,7 @@ const load = unstable_cache(async (): Promise<Omit<SiteState, 'show'>> => {
     sb.from('companies').select('id', head).eq('status', 'verified'),
   ]);
   return { pros: a.count ?? 0, posts: b.count ?? 0, online: c.count ?? 0, companies: d.count ?? 0 };
-}, ['site-state-2'], { revalidate: 60 });
+}, 'site-state-3', 60);
 
 /** Public counts for the menu (refreshed about once a minute). In demo mode everything is shown. */
 export async function siteState(): Promise<SiteState> {

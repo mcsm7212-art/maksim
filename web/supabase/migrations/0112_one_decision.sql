@@ -110,7 +110,8 @@ begin
   else
     perform public.license_off(who); co := public.license_from(who);
     perform public.notify(who, case when co is not null then format('We could not confirm your CSLB license number, so it was removed. The license of %s still covers your jobs.', co)
-      else 'We could not confirm your CSLB license number, so it was removed. For now you take jobs under $1,000 without a permit. Check the number and send it again in your account.' end, '/account/profile#license');
+      else 'We could not confirm your CSLB license number, so it was removed. For now you take jobs under $1,000 without a permit.'
+        || case when p.company_id is null and p.trade <> 'handyman' then ' Check the number and send it again in your account.' else '' end /* (a technician and a handyman have no field for a number) */ end, '/account/profile#license');
   end if;
   insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), case when ok then 'License confirmed' else 'License not confirmed, number removed' end, left(p.display_name, 200), num);
   return case when co is null then 'done' else 'covered' end;
@@ -178,7 +179,8 @@ begin
     if bad then perform public.license_off(who); co := public.license_from(who); elsif public.pro_license_no(who) is not null then perform public.license_jobs(who); end if;
     perform public.notify(who, case
         when co is not null then format('We checked your profile. We could not confirm your CSLB license number, so it was removed. The license of %s still covers your jobs.', co)
-        when bad then 'We checked your profile. We could not confirm your CSLB license number, so it was removed. For now you take jobs under $1,000 without a permit. Check the number and send it again in your account.'
+        when bad then 'We checked your profile. We could not confirm your CSLB license number, so it was removed. For now you take jobs under $1,000 without a permit.'
+          || case when p.company_id is null and p.trade <> 'handyman' then ' Check the number and send it again in your account.' else '' end
         when p.status = 'suspended' then 'We checked your page again: it is open, and clients can ask you for visits.'
         else 'We checked your profile: the “not checked yet” label is gone from your page.' end, case when bad then '/account/profile#license' else '/pro' end);
     insert into public.admin_log (admin_id, action, target) values (auth.uid(), case when bad then 'Pro approved, license not confirmed' else 'Pro approved' end, left(p.display_name, 200));
@@ -218,7 +220,7 @@ begin
   if report is not null then
     select * into q from public.review_reports r where r.id = report and r.review_id = rid for update;
     if q.id is null or q.status <> 'open' then return false; end if; -- answered in another window
-  elsif rv.hidden then return false;
+  elsif rv.hidden or not rv.needs_review then return false; -- the list of odd patterns: decided in another window
   end if;
   if edited is not null and edited is distinct from coalesce(rv.updated_once, false) then raise exception 'review: changed since'; end if;
   update public.reviews set hidden = true, hidden_reason = reason, weight_by_admin = weight_by_admin or needs_review, needs_review = false where id = rid;

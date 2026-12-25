@@ -1123,6 +1123,8 @@ q "set session_replication_role = replica; insert into public.bookings (id, clie
 q "insert into public.reviews (id, booking_id, client_id, pro_id, overall, publish_at) values
  ('$R36A', '70000000-0000-0000-0000-000000000e76', '$CL36', '$PA', 2, now() - interval '1 minute'),
  ('$R36B', '70000000-0000-0000-0000-000000000e77', '$CL36', '$PA', 2, now() - interval '1 minute');" >/dev/null
+# (both stand in the admin's list of odd patterns: a review nobody has asked about is not hidden from there, 0112)
+q "set session_replication_role = replica; update public.reviews set needs_review = true where id in ('$R36A', '$R36B');" >/dev/null
 rm -f "${T:?}"/*.pid
 # the admin hides the first review and holds the step open; the pro reports it meanwhile
 { me a; as "$ADM"; echo "begin; select public.admin_review_hide('$R36A', why => 'abuse'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &

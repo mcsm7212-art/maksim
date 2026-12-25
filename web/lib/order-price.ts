@@ -2,7 +2,7 @@
 // the area, because the license rule ($1,000 and more) needs it; it is marked price_usual (0090). Nobody named that number,
 // so no page shows it: these words stand in its place until there is a quote. No server code here.
 import { perPiece, priceUnit, serviceById } from './catalog';
-export type PricedJob = { status: string; service_id?: string | null; /** a job of the pro's own list (0105) */ own_job?: string | null; price_estimate?: number | string | null; quote_id?: string | null; price_usual?: boolean | null; ref_photo_id?: string | null;
+export type PricedJob = { status: string; service_id?: string | null; /** a job of the pro's own list (0105) */ own_job?: string | null; price_estimate?: number | string | null; quote_id?: string | null; price_usual?: boolean | null; /** the pro's price is for the whole job, or for an hour or one piece (false); null: nobody's price, or an order from before the mark (0109) */ price_whole?: boolean | null; ref_photo_id?: string | null;
   /** the work photo the request started from (`ref_photo_id`), as it is now: "photo:pro_photos!bookings_ref_photo_id_fkey(title, price)" */ photo?: { price?: number | string | null } | null };
 
 /** Whose number it is: 'agreed' = the quote the client accepted, 'own' = a price the pro set (in the list or on a work
@@ -12,10 +12,11 @@ export const priceKind = (b: Omit<PricedJob, 'status'>): 'agreed' | 'own' | null
   (b.price_estimate == null ? null : b.quote_id ? 'agreed' : b.price_usual || (b.service_id === null && !b.own_job) ? null : 'own');
 /** Is the pro's own number for an hour or for one piece ("$80 per hour"), and not for the whole job? The database takes the
  *  price on the work photo the request started from first (that one is for the whole job) and the list's only when the photo
- *  names none (booking_before_insert). null: a request from a photo, and what the photo costs was not read here, or it was
- *  changed since: then nobody can tell. */
+ *  names none, and it writes on the order which one it was (booking_before_insert, price_whole). An order from before that
+ *  mark is judged by its photo; null: what the photo costs was not read here, or it was changed since: nobody can tell. */
 const perOne = (b: Omit<PricedJob, 'status'>): boolean | null => {
   if (priceKind(b) !== 'own' || !perPiece(serviceById(b.service_id ?? ''))) return false;
+  if (b.price_whole != null) return !b.price_whole;
   if (!b.ref_photo_id) return true;
   if (b.photo?.price === undefined) return null;
   return b.photo.price === null ? true : Number(b.photo.price) === Number(b.price_estimate) ? false : null;

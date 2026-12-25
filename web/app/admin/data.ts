@@ -4,6 +4,7 @@ import type { T } from '@/lib/i18n-base';
 import { cut, howMany } from '@/lib/more';
 import { dayStart } from '@/lib/order-count';
 import { read } from '@/lib/read';
+import { whySay } from '@/lib/refusal';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { journalSay } from '@/lib/things';
@@ -95,12 +96,6 @@ export async function coveredBy(ids: string[]): Promise<Map<string, string>> {
   return new Map(((read(await (await supabaseServer()).from('pros').select('id, company:companies(name, status)').in('id', ids)) ?? []) as any[]).filter((p) => p.company?.status === 'verified').map((p) => [p.id as string, p.company.name as string]));
 }
 
-/** Why a page was closed: the owner's own words, or one of the two reasons the database writes itself (a license that ended, and a page
- *  closed without a reason: 0112), said in the reader's language. */
-export function whySay(why: string, tr: T): string {
-  const lic = /^the CSLB license #(\d+) is not active in the official list$/.exec(why);
-  return lic ? tr('the CSLB license #{a} is not active in the official list', { a: lic[1] }) : why === 'please contact support' ? tr('no reason was written down') : why;
-}
 /** The journal, newest first, in the reader's words. Older lines name a review or a chat report by its number: here it is said
  *  between whom it was. */
 export type JournalLine = { id: number; at: string; action: string; target: string; note: string };

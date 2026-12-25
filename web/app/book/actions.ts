@@ -56,7 +56,7 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   const key = FORM_KEY.test(get('key')) ? get('key') : null;
   const save = async (row: Record<string, unknown>) => {
     const put = (k: string | null) => sb.from('bookings').insert({ client_id: me.id, service_id: svc?.id ?? null, address, notes: notes || null, photos, ...row, ...(k ? { submit_key: k } : {}) }).select('id').single();
-    const r = await put(key); const first = r.error && key ? await madeBy(sb, me.id, key, say) : null;
+    const r = await put(key); const first = r.error && key ? await madeBy(sb, me.id, key, say, photos.length) : null;
     if (first && first.state !== 'off') redirect(`/orders/${first.id}?sent=${first.same ? '1' : 'was'}`);
     return first ? put(randomUUID()) : r;
   };

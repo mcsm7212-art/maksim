@@ -108,7 +108,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     sb.from('bookings').select('id').eq('client_id', cc.client_id).in('status', ['confirmed', 'on_the_way', 'in_progress', 'done'])
       .or(between).limit(1),
     sb.from('quotes').select('*').eq('conversation_id', id).order('created_at'),
-    cc.peer_id || cc.between_pros ? Promise.resolve({ data: null }) : sb.from('bookings').select(`id, status, starts_at, hours, quote_id, price_estimate, price_usual, ref_photo_id, ${JOB_NAME_COLS}`)
+    cc.peer_id || cc.between_pros ? Promise.resolve({ data: null }) : sb.from('bookings').select(`id, status, starts_at, hours, quote_id, price_estimate, price_usual, price_whole, ref_photo_id, ${JOB_NAME_COLS}`)
       .eq('client_id', cc.client_id).or(between).not('status', 'in', '(done,cancelled)').order('starts_at', { nullsFirst: false }).limit(50),
   ]);
   const msgs = read(said), qs = read(offers), bk = read(agreed), visits = read<any[] | null>(open); // a database that does not answer never looks like an empty chat
@@ -137,7 +137,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   let quoteForm = null; let snippets: string[] = []; let prices: Record<string, number> = {}; let licensed = false;
   if (iAmPro && !shut) {
     const pr = read(await sb.from('pros').select('trade').eq('id', me.id).maybeSingle());
-    const open = read<any[] | null>(await sb.from('bookings').select(`id, starts_at, status, hours, quote_id, price_estimate, price_usual, ref_photo_id, ${JOB_NAME_COLS}`).eq('pro_id', me.id).eq('client_id', cc.client_id).not('status', 'in', '(done,cancelled)').order('starts_at'));
+    const open = read<any[] | null>(await sb.from('bookings').select(`id, starts_at, status, hours, quote_id, price_estimate, price_usual, price_whole, ref_photo_id, ${JOB_NAME_COLS}`).eq('pro_id', me.id).eq('client_id', cc.client_id).not('status', 'in', '(done,cancelled)').order('starts_at'));
     // The license the database checks for a quote (0078): a new job, the pro's own or current company's license for this
     // trade; a change quote, the license that covers that job (a job of a team the pro left keeps that team's license).
     const [works, jobLic] = await Promise.all([

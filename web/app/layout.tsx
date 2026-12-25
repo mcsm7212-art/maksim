@@ -10,6 +10,7 @@ import DraftOwner from '@/components/DraftOwner';
 import OfflinePage from '@/components/OfflinePage';
 import PressAgain from '@/components/PressAgain';
 import TodayOwner from '@/components/TodayOwner';
+import Unseen from '@/components/Unseen';
 import { navKind } from '@/lib/mode';
 import { getMe } from '@/lib/auth';
 import { actionCount, officeCount } from '@/lib/order-count';
@@ -72,6 +73,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <Header />
         <main className="wrap" id="main" tabIndex={-1}>{children}</main>
         <Suspense><PressAgain /></Suspense>
+        <Unseen />
         <footer className="ft pad"><div className="in" style={{ display: 'flex', gap: 18, flexWrap: 'wrap', justifyContent: 'space-between' }}>
           <span>© {new Date().getFullYear()} NovaFides Marketplace · Bay Area</span>
           {/* A real contact on every page: where to write if a pro did not come or something went wrong. */}

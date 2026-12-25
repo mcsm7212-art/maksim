@@ -21,13 +21,21 @@ const PLACES = [...TOWNS, ...CITY_WORDS.map((c) => ({ ...c, words: norm(c.words)
 const SAYS_PLACE = 'in|near|around|at|en|cerca de|в|во|около|возле|город|городе|zip|zip code|zipcode|индекс|codigo postal';
 const TO_PLACE = `(?:(?:${SAYS_PLACE}|from|of|to|for|de|por|из|г)[^a-zа-я0-9]+)*`, AFTER_IN = new RegExp(`(?:^|[^a-zа-я0-9])(?:${SAYS_PLACE}|из)[^a-zа-я0-9]+$`);
 // "2300 Sacramento St", "Alameda de las Pulgas", "calle Fremont": a street that has the name of a town says nothing about the
-// place. Some of its words only do after a house number ("12 Sonoma Place", and "at my San Mateo place").
-const STREET = /^[^a-zа-я0-9]+(?:(?:st|street|ave?|avenue|blvd|boulevard|rd|road|dr|drive(?![^a-z]*way)|ct|court|ln|lane|cir|circle|pl|way|wy|ter|hwy|highway|pkwy|parkway|expy|expressway|стрит|авеню|бульвар|роуд|драив)(?![a-zа-я])|de[^a-z]+las[^a-z]+pulgas)/, STREET2 = /^[^a-z0-9]+(?:place|terrace|square|sq|plaza|loop|row)(?![a-z])/;
-const HOUSE = /(?:^|[^a-zа-я0-9])\d{1,5}[a-z]?[^a-z0-9]+(?:(?:[nsew]|north|south|east|west|old|new)[^a-z0-9]+)?$/, ON_STREET = /(?:^|[^a-zа-я0-9])(?:calle|avenida|avda|улиц[а-я]*|ул|авеню|проспект[а-я]*)[^a-zа-я0-9]+$/;
+// place. Some of its words only do after a house number ("12 Sonoma Place", and "at my San Mateo place"), and so does a street
+// whose name goes on after the town's ("4000 San Pablo Dam Rd") or stands after "the" ("1000 The Alameda").
+const STREET = /^\s+(?:(?:st|street|ave?|avenue|blvd|boulevard|rd|road|dr|drive(?![^a-z]*way)|ct|court|ln|lane|cir|circle|pl|ter|pkwy|parkway|expy|expressway|стрит|авеню|бульвар|роуд|драив)(?![a-zа-я])|de[^a-z]+las[^a-z]+pulgas)/;
+const STREET2 = /^\s+(?:(?:place|terrace|square|sq|plaza|loop|row|way|wy|hwy|highway)(?![a-z])|[a-z]+\s+(?:st|street|ave?|avenue|blvd|boulevard|rd|road|dr|drive|ct|court|ln|lane|pkwy|parkway)(?![a-z]))/;
+const HOUSE = /(?:^|[^a-zа-я0-9])\d{1,5}[a-z]?[^a-z0-9]+(?:(?:[nsew]|north|south|east|west|old|new)[^a-z0-9]+)?$/, ON_STREET = /(?:^|[^a-zа-я0-9])(?:calle|avenida|avda|улиц[а-я]*|ул|авеню|проспект[а-я]*|\d{2,5}[^a-zа-я0-9]+the)[^a-zа-я0-9]+$/;
 // "San Mateo County", "San Francisco Bay Area": all the towns around, a place only when no town is named.
 const REGION = '[^a-z0-9]+(?:bay[^a-z0-9]+area|county)(?![a-z])';
-// The name of a town that is a make or a thing here: "Chicago faucet", "Berkeley pump", "Chrysler Pacifica", "SJ cord".
-const MAKE: Record<string, { after?: RegExp; before?: RegExp }> = { 'chicago': { after: /^[^a-z0-9]+faucet/ }, 'phoenix': { after: /^[^a-z0-9]+faucet/ }, 'berkeley': { after: /^[^a-z0-9]+(?:jet[^a-z]+)?pump/ }, 'pacifica': { before: /chrysler[^a-z0-9]+$/ }, 'mountain view': { before: /(?:^|[^a-z])(?:an?|the|with|nice|great)[^a-z0-9]+$/ }, 'sj': { after: /^[^a-z0-9]+(?:cord|cable)/ } };
+// The name of a town that is a make or a thing here: "Chicago faucet", "Berkeley pump", "Kohler Santa Rosa toilet", "SJ cord",
+// "SF-200 alarm", "a deck with a mountain view" (and "for a Mountain View condo" is the town).
+const MAKE: Record<string, { after?: RegExp; before?: RegExp }> = { 'chicago': { after: /^[^a-z0-9]+faucet/ }, 'phoenix': { after: /^[^a-z0-9]+faucet/ }, 'berkeley': { after: /^[^a-z0-9]+(?:jet[^a-z]+)?pump/ }, 'hayward': { after: /^[^a-z0-9]+(?:super[^a-z]+)?(?:pool|pump|filter)/ }, 'pittsburgh': { after: /^[^a-z0-9]+paints?(?![a-z])/ },
+  'pacifica': { before: /chrysler[^a-z0-9]+$/ }, 'santa rosa': { before: /kohler[^a-z0-9]+$/ }, 'san raphael': { before: /kohler[^a-z0-9]+$/ },
+  'mountain view': { before: /(?:^|[^a-z])(?:with|facing|overlooking|enjoy(?:ing)?|nice|great|beautiful|amazing|gorgeous|stunning)[^a-z0-9]+(?:(?:an?|the|our|my)[^a-z0-9]+)?$/ },
+  'sj': { after: /^[^a-z0-9]+(?:[a-z0-9]+[^a-z0-9]+)?(?:cord|cable)/ }, 'sf': { after: /^-\d/ }, 's f': { after: /^-\d/ } };
+// "San Mateo, not San Francisco": a town the words leave out.
+const NOT = /(?:^|[^a-zа-я0-9])(?:not|except|не|кроме|excepto|menos|no(?=[^a-z]+en[^a-z]))[^a-zа-я0-9]+(?:(?:in|near|en|в)[^a-zа-я0-9]+)?$/;
 // "Clayton Valley", "Rodeo Beach": another place than the town with that name.
 const LONGER = /^[^a-z0-9]+(?:valley|heights|park|beach|hills?|view|springs?|island|creek|lake|gardens?|village)(?![a-z])/;
 // A number that is a ZIP: not a price, a power, a size or a house number.
@@ -37,8 +45,9 @@ const ZIP = new RegExp(`(^|[^a-zа-я0-9$#№-])(${TO_PLACE}(?:ca[^a-zа-я0-9]*
 const NO_ZIP = /(?:^|[^a-zа-я0-9])(?:model|part|item|sku|serial|order|no|number|модел[а-я]*|артикул|номер|заказ|modelo|pieza|pedido|numero|moen|delta|kohler|toto|grohe|hansgrohe|pfister|danze|symmons|leviton|lutron|siemens|eaton|rheem|bradford|navien|rinnai|insinkerator|milwaukee|dewalt)[^a-zа-я0-9]*$/;
 // Parts of San Francisco that people name as a place. One of them is called like the town across the bay: "Richmond District".
 const SF_PART = new RegExp(`(^|[^a-zа-я0-9])(${TO_PLACE}(?:(?:the|el|la)[^a-z]+)?(?:(?:inner|outer|central)[^a-z]+(?:richmond|sunset)(?:[^a-z]+district)?|(?:richmond|sunset|mission|marina|castro|excelsior)[^a-z]+district|richmond(?=[^a-z]+(?:in[^a-z]+)?(?:san[^a-z]+francisco|sf)(?![a-z]|[^a-z]+bay))|noe[^a-z]+valley|(?:pacific|bernal)[^a-z]+heights|(?:potrero|nob|russian)[^a-z]+hill|haight[^a-z]+ashbury|dogpatch|visitacion[^a-z]+valley|glen[^a-z]+park|twin[^a-z]+peaks|(?:hayes|cole)[^a-z]+valley|cow[^a-z]+hollow|outer[^a-z]+mission|mission[^a-z]+(?:bay|terrace)|north[^a-z]+beach|west[^a-z]+portal|diamond[^a-z]+heights|hunters[^a-z]+point|soma|(?:mission|castro|sunset|richmond|excelsior|haight)[^a-z]+neighborhood|distrito[^a-z]+(?:de[^a-z]+)?(?:la[^a-z]+)?(?:richmond|sunset|mission|mision|marina|castro)|ричмонд[^а-я]+дистрикт|ричмонд(?=[^а-я]+сан[^а-я]+франциско)))(?![a-zа-я0-9])(?:[^a-zа-я0-9]+(?:ca|calif|california)(?![a-z]))?`);
-/** `name`: '' for a part of San Francisco. */
-type Spot = { name: string; at: number; end: number; region: boolean };
+/** `name`: '' for a part of San Francisco. `last`: read as a place only because it stands last, after a job or a trade: it may be
+ *  a surname just as well ("plumber Martinez"). `not`: a place the words leave out. */
+type Spot = { name: string; at: number; end: number; region: boolean; last?: string; not?: boolean };
 /** Every town named in the words, by its place in them. */
 function townsIn(low: string): Spot[] {
   const seen = noSizes(low), plain = norm(seen).replace(/ /g, ''), out: Spot[] = [], part = seen.match(SF_PART);
@@ -50,27 +59,32 @@ function townsIn(low: string): Spot[] {
     const re = new RegExp(`(^|[^a-zа-я0-9])(${TO_PLACE})(${t.words.split(' ').join('[^a-zа-я0-9]*')}${t.short ? '' : '[а-я]{0,3}'})(?![a-zа-я0-9])((?:${REGION}|[^a-zа-я0-9]+(?:ca|calif|california|калифорни[а-я]+|ny|nv|il|fl|wa|tx|az)(?![a-zа-я0-9]))?)`, 'g');
     for (const m of seen.matchAll(re)) {
       const at = m.index + m[1].length, name = at + m[2].length, end = name + m[3].length + m[4].length, before = seen.slice(0, name), after = seen.slice(end), make = MAKE[t.words];
-      if (street(name, end) || /['’]$/.test(before) || make?.after?.test(after) || make?.before?.test(before)) continue;
+      if (street(name, end) || /['’]$/.test(before) || make?.after?.test(after) || make?.before?.test(before) || (t.short && /[&+/]/.test(m[3]))) continue;
+      // "My sink is clogged so SF plumber please": "so" is South only by itself ("So. SF", "plumber in so sf", "toilet so sf")
+      if (/^so[^a-z.]/.test(m[3]) && /[a-z0-9]/.test(before) && !AFTER_IN.test(before) && /[a-z]/.test(after)) continue;
       const job = t.last && !/[a-zа-я0-9]/.test(after) && !/(?:^|[^a-z])(?:para|con|de|a|for|to|my)[^a-z]+$/.test(before) && norm(before).split(' ').every((w) => w && (knows(w) || TRADE.some(([, r]) => r.test(w))));
       if (t.only && !/ca|кал/.test(m[4]) && (LONGER.test(after) || !(AFTER_IN.test(before) || job))) continue;
-      if (free(name, end)) out.push({ name: t.name, at, end, region: /bay|county/.test(m[4]) });
+      if (!free(name, end)) continue;
+      const no = seen.slice(0, name).match(NOT); if (no) { out.push({ name: t.name, at: no.index! + (/^[^a-zа-я0-9]/.test(no[0]) ? 1 : 0), end, region: false, not: true }); continue; }
+      out.push({ name: t.name, at, end, region: /bay|county/.test(m[4]), ...(t.only && job && !AFTER_IN.test(before) && !/ca|кал/.test(m[4]) ? { last: t.words } : {}) });
     }
   }
   return out.sort((a, b) => a.at - b.at);
 }
-/** The place named among the words (a city, a town, a ZIP) and the words without it: "toilet san mateo" is a toilet, in San Mateo. */
-export function placeIn(text: string | null | undefined): { loc: string; rest: string } | null {
-  let rest = (text ?? '').normalize('NFC'), low = fold(rest), loc: string | null = null; if (low.length !== rest.length) rest = low;
+/** The place named among the words (a city, a town, a ZIP) and the words without it: "toilet san mateo" is a toilet, in San Mateo.
+ *  `maybe`: the word for the town when it may be somebody's surname just as well ("plumber Martinez"): a person found by it wins. */
+export function placeIn(text: string | null | undefined): { loc: string; rest: string; maybe?: string } | null {
+  let rest = (text ?? '').normalize('NFC').replace(/([a-zа-я]{4})(9[0-6]\d{3})(?![\d-])/gi, '$1 $2'), low = fold(rest), loc: string | null = null; if (low.length !== rest.length) rest = low;
   const cut = (at: number, end: number) => { rest = `${rest.slice(0, at)} ${rest.slice(end)}`; low = `${low.slice(0, at)} ${low.slice(end)}`; };
   const zip = low.match(ZIP), at = zip ? zip.index! + zip[1].length : 0, from = zip ? at + zip[2].length : 0;
   if (zip && (AFTER_IN.test(low.slice(0, from)) || (+zip[3] > 90000 && +zip[3] < 96163 && !NO_ZIP.test(low.slice(0, from))))) { loc = zip[3]; cut(at, zip.index! + zip[0].length); }
   // The last town named is the place ("near Fremont High School, Sunnyvale"); a part of San Francisco is one when no town is named.
-  const spots = townsIn(low), towns = spots.filter((s) => s.name), town = towns.filter((s) => !s.region).at(-1) ?? spots.find((s) => !s.name) ?? towns.at(-1);
+  const all = townsIn(low), spots = all.filter((s) => !s.not), towns = spots.filter((s) => s.name), town = towns.filter((s) => !s.region).at(-1) ?? spots.find((s) => !s.name) ?? towns.at(-1);
   if (town) {
     const name = town.name || 'San Francisco'; loc ??= name;
-    for (const s of spots.filter((s) => s === town || s.region || (s.name || 'San Francisco') === name).reverse()) cut(s.at, s.end);
+    for (const s of all.filter((s) => s === town || s.region || s.not || (s.name || 'San Francisco') === name).reverse()) cut(s.at, s.end);
   }
-  return loc ? { loc, rest: rest.replace(/\(\s*\)/g, ' ').replace(/\s+/g, ' ').replace(/(?:^| )[.!]+$/, '').replace(/(?: (?:or|and|или|и|o|y))+[\s,.]*$/i, '').replace(/ (?=[,.;:!?])/g, '').replace(/^[\s,.;:!–—-]+|[\s,;:–—-]+$/g, '') } : null;
+  return loc ? { loc, ...(town?.last && loc === town.name ? { maybe: town.last } : {}), rest: rest.replace(/\(\s*\)/g, ' ').replace(/\s+/g, ' ').replace(/(?:^| )[.!]+$/, '').replace(/(?: (?:or|and|или|и|o|y))+[\s,.]*$/i, '').replace(/ (?=[,.;:!?])/g, '').replace(/^[\s,.;:!–—-]+|[\s,;:–—-]+$/g, '') } : null;
 }
 
 // Sayings of several words that mean one of the words below.

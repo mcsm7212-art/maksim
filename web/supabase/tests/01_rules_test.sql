@@ -6911,7 +6911,7 @@ end loop; end $$;
 select pg_temp.ok(pg_temp.refused($q$insert into public.user_reports (what, thing_id, kind) values ('question', '94000000-0000-0000-0000-0000000000b1', 'spam')$q$, 'report limit: 10 per day%'), 'ten reports a day (0094)');
 reset role;
 select pg_temp.ok((select target_id = pg_temp.p94(1) and copy like 'Replaced a 50 gallon%' and link = '/feed/94000000-0000-0000-0000-000000000001' and status = 'open' and resolution is null from public.user_reports where reporter_id = pg_temp.p94(8)), 'who is reported and what it said is filled in by the database, not by the sender (0094)');
-select pg_temp.ok((select count(*) from public.notifications where user_id = pg_temp.p94(99) and body = 'New report: a post.' and link = '/admin') = 1, 'two people report one post: the owner of the site gets one note (0094)');
+select pg_temp.ok((select count(*) from public.notifications where user_id = pg_temp.p94(99) and body = 'New report: a post.' and link = '/admin#reports') = 1, 'two people report one post: the owner of the site gets one note (0094)');
 
 -- removed with a reason
 select pg_temp.ok(not public.is_admin() is true, 'nobody acts here');
@@ -6940,7 +6940,7 @@ select pg_temp.ok(pg_temp.refused(format($q$select public.ask_again(%L, 'Again')
 select pg_temp.act(pg_temp.p94(8)::text);
 select pg_temp.ok(pg_temp.refused(format($q$select public.ask_again(%L, 'Not mine')$q$, (select id from r94)), 'thing: asked already%'), 'nobody asks for somebody else (0094)');
 select pg_temp.act(pg_temp.p94(99)::text);
-select pg_temp.ok(exists (select 1 from public.notifications where user_id = auth.uid() and body = 'An author asks you to look again at a removed record.' and link = '/admin'), 'the owner of the site is told (0094)');
+select pg_temp.ok(exists (select 1 from public.notifications where user_id = auth.uid() and body = 'An author asks you to look again at a removed record.' and link = '/admin#again'), 'the owner of the site is told (0094)');
 select public.decide_removed((select id from r94), false, 'It was the second time.');
 select pg_temp.ok((select decision = 'stays' and answer = 'It was the second time.' from public.removed_things where id = (select id from r94)) and (select count(*) from public.post_comments where id::text = (select id from c94)) = 0, 'a second look may leave it removed, with an answer (0094)');
 select public.decide_removed((select id from r94), true);
@@ -9134,6 +9134,39 @@ reset role; set session_replication_role = replica; insert into public.pro_custo
 select pg_temp.act(pg_temp.pJ(6)::text); select pg_temp.ok(pg_temp.refused($q$insert into public.bookings (client_id, pro_id, own_job, status, chosen_by, starts_at, address) values (auth.uid(), pg_temp.pJ(7), 'Seismic gas shut-off valve', 'requested', 'client', pg_temp.slot(4, 12), 'San Mateo, CA 94401')$q$, 'license needed%'), 'an own job saved before the rule with the name of a permit job is not booked without a license (0109)');
 select pg_temp.act(pg_temp.pJ(7)::text); select pg_temp.ok(pg_temp.refused($q$select public.set_booking_status(pg_temp.bJ(80), 'confirmed', pg_temp.slot(4, 16))$q$, 'license needed%') and pg_temp.stJ(80) = 'requested|-', 'nor confirmed when it was asked before (0109)');
 reset role; delete from public.bookings where id = pg_temp.bJ(80); delete from public.pro_custom_services where pro_id = pg_temp.pJ(7) and price = 300;
+-- what the price on an order is for: it is kept with the order, whatever happens to the photo or the list later
+reset role; set session_replication_role = replica;
+update public.pros set min_job = 300 where id = pg_temp.pJ(2);
+insert into public.pro_services (pro_id, service_id, price, active) values (pg_temp.pJ(2), 'small-repairs-hourly', 80, true), (pg_temp.pJ(2), 'faucet-replacement', 350, true), (pg_temp.pJ(2), 'clogged-toilet', 0, true)
+  on conflict (pro_id, service_id) do update set price = excluded.price, active = true;
+insert into public.pro_photos (id, pro_id, url, kind, service_id, price) values (pg_temp.bJ(30), pg_temp.pJ(2), 'https://x.supabase.co/w1.jpg', 'portfolio', 'small-repairs-hourly', 450), (pg_temp.bJ(31), pg_temp.pJ(2), 'https://x.supabase.co/w2.jpg', 'portfolio', 'small-repairs-hourly', 100),
+ (pg_temp.bJ(32), pg_temp.pJ(2), 'https://x.supabase.co/w3.jpg', 'portfolio', 'small-repairs-hourly', null), (pg_temp.bJ(33), pg_temp.pJ(2), 'https://x.supabase.co/w4.jpg', 'portfolio', 'small-repairs-hourly', 0);
+set session_replication_role = origin;
+create function pg_temp.priceJ(b int) returns text language sql volatile security definer as $$ select coalesce(to_char(price_estimate, 'FM999990'), '-') || case when price_usual then ' usual' else '' end || case price_whole when true then ' whole' when false then ' each' else '' end from public.bookings where id = pg_temp.bJ(b) $$;
+grant execute on function pg_temp.priceJ(int) to authenticated;
+insert into public.bookings (id, client_id, pro_id, service_id, own_job, ref_photo_id, status, chosen_by, starts_at, address, price_estimate, price_whole) values
+ (pg_temp.bJ(81), pg_temp.pJ(6), pg_temp.pJ(2), 'small-repairs-hourly', null, null, 'requested', 'office', pg_temp.slot(9, 8), 'San Mateo, CA 94401', 5, true), (pg_temp.bJ(82), pg_temp.pJ(6), pg_temp.pJ(2), 'small-repairs-hourly', null, pg_temp.bJ(30), 'requested', 'office', pg_temp.slot(9, 10), 'San Mateo, CA 94401', 5, false),
+ (pg_temp.bJ(83), pg_temp.pJ(6), pg_temp.pJ(2), 'small-repairs-hourly', null, pg_temp.bJ(31), 'requested', 'office', pg_temp.slot(9, 12), 'San Mateo, CA 94401', null, null), (pg_temp.bJ(84), pg_temp.pJ(6), pg_temp.pJ(2), 'small-repairs-hourly', null, pg_temp.bJ(32), 'requested', 'office', pg_temp.slot(9, 14), 'San Mateo, CA 94401', null, null),
+ (pg_temp.bJ(85), pg_temp.pJ(6), pg_temp.pJ(2), 'small-repairs-hourly', null, pg_temp.bJ(33), 'requested', 'office', pg_temp.slot(9, 16), 'San Mateo, CA 94401', null, null), (pg_temp.bJ(86), pg_temp.pJ(6), pg_temp.pJ(2), 'faucet-replacement', null, null, 'requested', 'office', pg_temp.slot(10, 8), 'San Mateo, CA 94401', null, null),
+ (pg_temp.bJ(87), pg_temp.pJ(6), pg_temp.pJ(2), null, 'koi pond pump', null, 'requested', 'office', pg_temp.slot(10, 10), 'San Mateo, CA 94401', null, null), (pg_temp.bJ(88), pg_temp.pJ(6), pg_temp.pJ(2), 'clogged-toilet', null, null, 'requested', 'office', pg_temp.slot(10, 12), 'San Mateo, CA 94401', null, true);
+select pg_temp.ok(pg_temp.priceJ(81) || ', ' || pg_temp.priceJ(82) || ', ' || pg_temp.priceJ(83) || ', ' || pg_temp.priceJ(84) || ', ' || pg_temp.priceJ(85) = '80 each, 450 whole, 300 whole, 80 each, 80 each', 'an hour of the list, the whole job of a photo (at least the smallest job), and a photo without a price, whatever the request says (0109): '
+  || pg_temp.priceJ(81) || ', ' || pg_temp.priceJ(82) || ', ' || pg_temp.priceJ(83) || ', ' || pg_temp.priceJ(84) || ', ' || pg_temp.priceJ(85));
+select pg_temp.ok(pg_temp.priceJ(86) || ', ' || pg_temp.priceJ(87) = '350 whole, 300 whole' and pg_temp.priceJ(88) like '% usual', 'a job with one price, a job of the pro''s own list; $0 in the list is no price (0109): ' || pg_temp.priceJ(86) || ', ' || pg_temp.priceJ(87) || ', ' || pg_temp.priceJ(88));
+select pg_temp.ok((select string_agg(coalesce(to_char(least_job, 'FM999990'), '-'), ', ' order by id) from public.bookings where id in (pg_temp.bJ(81), pg_temp.bJ(82), pg_temp.bJ(86))) = '300, -, -', 'the smallest job of that day stands beside the price of an hour, and only there (0109)');
+update public.pros set min_job = 450 where id = pg_temp.pJ(2); select pg_temp.ok((select least_job = 300 from public.bookings where id = pg_temp.bJ(81)), 'the pro raises the smallest job later: the order says what it said (0109)'); update public.pros set min_job = 300 where id = pg_temp.pJ(2);
+update public.pro_photos set price = null where id = pg_temp.bJ(30); delete from public.pro_photos where id = pg_temp.bJ(31);
+select pg_temp.ok(pg_temp.priceJ(82) = '450 whole' and pg_temp.priceJ(83) = '300 whole', 'the photo loses its price, or goes: the order says what it said (0109)');
+-- My clients: $80 for an hour is not what the client paid
+set session_replication_role = replica; update public.bookings set status = 'done', done_at = now() where id in (pg_temp.bJ(81), pg_temp.bJ(82)); set session_replication_role = origin;
+select pg_temp.act(pg_temp.pJ(2)::text); select pg_temp.ok((select total = 450 and done = 2 from public.pro_clients() where client_id = pg_temp.pJ(6)), 'an hour''s price is not added up as the money of the job (0109)');
+reset role; delete from public.bookings where id in (select pg_temp.bJ(i) from generate_series(81, 88) i); delete from public.pro_photos where id in (select pg_temp.bJ(i) from generate_series(30, 33) i); update public.pros set min_job = null where id = pg_temp.pJ(2); delete from public.pro_services where pro_id = pg_temp.pJ(2);
+-- a smallest job of $1,000 or more and no license (it ran out): no request goes to this pro, also one that names no job; a quote of their own under $1,000 does
+update public.pros set min_job = 1500 where id = pg_temp.pJ(7); set session_replication_role = replica;
+insert into public.conversations (id, client_id, pro_id) values (pg_temp.bJ(65), pg_temp.pJ(6), pg_temp.pJ(7)); insert into public.quotes (id, conversation_id, client_id, pro_id, title, lines, total, status) values (pg_temp.bJ(51), pg_temp.bJ(65), pg_temp.pJ(6), pg_temp.pJ(7), 'Cabinet door', '[]', 300, 'sent'); set session_replication_role = origin;
+select pg_temp.act(pg_temp.pJ(6)::text); select pg_temp.ok(pg_temp.refused($q$insert into public.bookings (client_id, pro_id, notes, status, chosen_by, starts_at, address) values (auth.uid(), pg_temp.pJ(7), 'A small thing in the kitchen', 'requested', 'client', pg_temp.slot(4, 12), 'San Mateo, CA 94401')$q$, 'license needed%'), 'a smallest job of $1,500 without a license: no request goes to this pro, also one that names no job (0109)');
+select coalesce(public.accept_quote(pg_temp.bJ(51))::text, 'nothing') as j51 \gset
+select pg_temp.ok((select price_estimate = 300 and pro_id = pg_temp.pJ(7) from public.bookings where quote_id = pg_temp.bJ(51)), 'their own quote of $300 is accepted all the same (0109)');
+reset role; delete from public.bookings where pro_id = pg_temp.pJ(7) and quote_id = pg_temp.bJ(51); delete from public.quotes where id = pg_temp.bJ(51); delete from public.conversations where id = pg_temp.bJ(65); update public.pros set min_job = null where id = pg_temp.pJ(7);
 -- the working week in one step
 select pg_temp.act(pg_temp.pJ(7)::text); select public.replace_week('[{"weekday": 1, "start_time": "09:00", "end_time": "17:00"}, {"weekday": 2, "start_time": "10:00", "end_time": "14:00"}]');
 select pg_temp.ok((select string_agg(weekday || ' ' || start_time || '-' || end_time, ', ' order by weekday) from public.availability_rules where pro_id = auth.uid()) = '1 09:00:00-17:00:00, 2 10:00:00-14:00:00' and (select count(*) from public.availability_rules where pro_id = pg_temp.pJ(10)) = 7, 'the week is saved whole, and only one''s own (0109)');
@@ -9319,6 +9352,12 @@ select pg_temp.ok(:'l2' = 'nothing' and pg_temp.licL(7) = 'verified|1120007|veri
 select public.license_answer(pg_temp.pL(8), '1120008', false) as l3 \gset
 select pg_temp.ok(:'l3' = 'done' and pg_temp.licL(8) = 'verified|-|none|false|false|-' and pg_temp.jobsL(8) = 'small:on,permit:off|90:on,1500:waits' and pg_temp.lastL(8) like 'We could not confirm your CSLB license number, so it was removed.% /account/profile#license', 'not confirmed: the number and the big jobs go together (0112): ' || pg_temp.jobsL(8));
 select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok(public.license_answer(pg_temp.pL(8), '1120008', true) is null, 'and "Confirm" on the old page finds nothing to confirm');
+select pg_temp.ok(pg_temp.lastL(8) like '% without a permit. Check the number and send it again in your account. %', 'a pro with a field for the number is told to send it again (0112)');
+-- a handyman has no field for a number, and a technician works under the license of the company
+reset role; set session_replication_role = replica; update public.pros set trade = 'handyman', license_no = '1120008', license_status = 'pending' where id = pg_temp.pL(8); set session_replication_role = origin; select pg_temp.act(pg_temp.pL(1)::text);
+select public.license_answer(pg_temp.pL(8), '1120008', false) as l31 \gset
+select pg_temp.ok(:'l31' = 'done' and pg_temp.lastL(8) = 'We could not confirm your CSLB license number, so it was removed. For now you take jobs under $1,000 without a permit. /account/profile#license', 'a handyman is not sent to a field that is not there (0112): ' || pg_temp.lastL(8));
+reset role; set session_replication_role = replica; update public.pros set trade = 'plumbing' where id = pg_temp.pL(8); set session_replication_role = origin; select pg_temp.act(pg_temp.pL(1)::text);
 
 -- 3. the check of a new page and of a company
 select pg_temp.ok(public.approve_check('pro', pg_temp.pL(10), '1120010', 'suspended') = 'before' and public.approve_check('pro', pg_temp.pL(10), '', 'pending') = 'changed' and pg_temp.licL(10) = 'pending|1120010|pending|false|false|-' and pg_temp.notesL(10) = 0, 'an approval is about the page and the number that were looked at (0112)');
@@ -9373,6 +9412,9 @@ select pg_temp.act(pg_temp.pL(2)::text); select pg_temp.ok(pg_temp.refused($q$se
 select public.admin_review_decide(pg_temp.bL(13), 'count', false) as h3 \gset
 select public.admin_review_decide(pg_temp.bL(13), 'keep', false) as h4 \gset
 select pg_temp.ok(:'h3' = 't' and :'h4' = 'f' and (select weight_reason from public.reviews where id = pg_temp.bL(13)) = 'admin', 'a review with an odd pattern is decided once (0112)');
+select public.admin_review_hide(pg_temp.bL(13), null, 'competitor') as h7 \gset
+select pg_temp.ok(:'h7' = 'f' and not (select hidden from public.reviews where id = pg_temp.bL(13)), 'it counts by the decision of another window: an old window does not hide it (0112)');
+reset role; set session_replication_role = replica; update public.reviews set needs_review = true, weight_by_admin = false where id = pg_temp.bL(13); set session_replication_role = origin; select pg_temp.act(pg_temp.pL(2)::text);
 select public.admin_review_hide(pg_temp.bL(13), null, 'competitor') as h5 \gset
 select public.admin_review_hide(pg_temp.bL(13), null, 'abuse') as h6 \gset
 select pg_temp.ok(:'h5' = 't' and :'h6' = 'f' and (select hidden_reason from public.reviews where id = pg_temp.bL(13)) = 'competitor', 'hidden once, with the first reason');

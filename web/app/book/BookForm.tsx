@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import Disclaimer from '@/components/Disclaimer';
 import GuestCode from '@/components/GuestCode';
 import { startTransition, useActionState, useEffect, useRef, useState } from 'react';
@@ -86,6 +87,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const lock = useRef(false); // one send or check at a time, also between fast taps
   useEffect(() => { if (!pending) lock.current = false; }, [pending]);
   const [look, setLook] = useState(false); // looking whether the last send has made its order (below)
+  const [came, setCame] = useState<{ id: string; off: boolean } | null>(null); // that order, when it is done or days old: the form starts anew and says so
   // The step of the code, as it is after a send. Kept in this tab beside the draft: the person goes to the mail program for the
   // code, and the phone may load the page again (the same on the other forms: components/GuestGate.tsx).
   const toCode = (x: Omit<SentCode, 'place'>) => { keepSent({ ...x, place: draftKey }); setCodeTo(x.email); setSends(x.n); setSentAt(x.at); setMany(false); setStep('code'); };
@@ -152,9 +154,11 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     const here = (d._link ?? '') === linkSvc(), old = here ? d._key : undefined; key.current = old || newKey(); tried.current = Boolean(old && d._sent);
     if (d._key && d._sent) {
       if (here) { lock.current = true; setLook(true); }
-      void askSite<{ made: Made | null }>('/api/order-of', { key: d._key, form: Object.fromEntries(KEEP.map((k) => [k, d[k] ?? ''])) }).then((r) => {
-        const o = r?.made; if (o && here && o.state === 'waits') { forget(); router.replace(`/orders/${o.id}?sent=${o.same ? '1' : 'was'}`); return; }
-        // The order was called off, has gone on since, or was for another job: what is written here now is a new request. The
+      let shots: number | undefined = 0; // how many photos the form holds (not known when some of them did not come back)
+      try { const x = JSON.parse(sessionStorage.getItem(picsKey(draftKey)) ?? 'null') as { urls?: string[]; pics?: string[]; lost?: boolean } | null; if (x) shots = x.lost ? undefined : (x.urls?.length ?? 0) + (x.pics?.length ?? 0); } catch { shots = undefined; }
+      void askSite<{ made: Made | null }>('/api/order-of', { key: d._key, photos: shots, form: Object.fromEntries(KEEP.map((k) => [k, d[k] ?? ''])) }).then((r) => {
+        const o = r?.made; if (o && here && o.state === 'here') { forget(); router.replace(`/orders/${o.id}?sent=${o.same ? '1' : 'was'}`); return; }
+        // The order was called off, is done or days old, or was for another job: what is written here now is a new request. The
         // words, the answers and the photos have gone with that order; only after it was called off they stay for the next one.
         if (o && here) { key.current = newKey(); tried.current = false; }
         if (o && (!here || o.state !== 'off')) {
@@ -162,7 +166,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
           if (box && d.notes && box.value === d.notes) { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(box, ''); box.dispatchEvent(new Event('input', { bubbles: true })); }
           f.dispatchEvent(new CustomEvent('nf-answers', { detail: null })); f.dispatchEvent(new CustomEvent('reset', { detail: 'came' }));
         }
-        if (o) { read(); saveDraft(); }
+        if (o) { read(); saveDraft(); setCame({ id: o.id, off: o.state === 'off' }); }
         if (here) { lock.current = false; setLook(false); }
       });
     }
@@ -318,6 +322,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
 
   return (
     <form ref={ref} action={action} className="list" onChange={() => { read(); saveDraft(); }} onInput={() => { read(); saveDraft(); }} onSubmit={onSubmit} noValidate data-flush>
+      {came && <div className="note" role="status">{came.off ? t('The request you sent from this page before was declined or cancelled. What you send now is a new request.') : `✓ ${t('The request you sent from this page before has arrived. What you write here now is a new request.')}`} <Link href={`/orders/${came.id}`}>{t('Open that request')} →</Link></div>}
       {Object.entries(hidden).map(([k, x]) => <input key={k} type="hidden" name={k} value={x} />)}
       {children}
       {other

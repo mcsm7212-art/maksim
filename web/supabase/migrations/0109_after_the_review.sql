@@ -1107,6 +1107,12 @@ $$;
 
 -- (last text: 0105) The company is held too while the visit is written: stopped at this very moment, it either gets no visit any more,
 -- or its visits are closed with this one among them (refuse_check).
+-- What the price of the pro is for stays on the job as well: true, the whole job (a work photo's price, a job of their own list, a job
+-- the list prices as one); false, an hour or one piece; null, nobody's price, or a job from before this column. The pages had to ask the
+-- photo, and it may say something else by then. And beside a price for an hour or a piece, the smallest job of the pro as it was then:
+-- the client asked for the job under those terms (null: none was set, or the price is for the whole job).
+alter table public.bookings add column if not exists price_whole boolean;
+alter table public.bookings add column if not exists least_job numeric(10,2);
 
 create or replace function public.booking_before_insert()
  RETURNS trigger
@@ -1119,7 +1125,7 @@ begin
   -- Only an office proposes another technician (office_assign); a new request never carries one.
   new.swap_proposed_pro := null;
   -- The visit fee and the extra for an urgent visit are the pro's own, read below, whatever the request carries (0102).
-  new.trip_fee := null; new.urgent_fee := null;
+  new.trip_fee := null; new.urgent_fee := null; new.price_whole := null; new.least_job := null;
   -- Only accept_quote links a new booking to a quote (the client accepts it there, with its checks): a request
   -- cannot borrow an old, expired or still open quote to set its own price.
   if new.quote_id is not null and new.quote_id::text is distinct from current_setting('nf.accepting_quote', true) then
@@ -1158,20 +1164,21 @@ begin
     -- of this same job, else in their list), not less than their smallest job. It is read here, once, whatever number the
     -- request carries: the pro may have set or changed the price since the page was opened. Without one the usual price of
     -- the area, never less, only serves the license rule: price_usual then keeps the pages from showing it (0090).
-    own := (select ph.price from public.pro_photos ph where ph.id = new.ref_photo_id and ph.pro_id = new.pro_id and ph.service_id = new.service_id);
+    own := (select nullif(ph.price, 0) from public.pro_photos ph where ph.id = new.ref_photo_id and ph.pro_id = new.pro_id and ph.service_id = new.service_id);
     if own is null then
-      select ps.price, sv.unit not in ('job', 'visit') into own, piece
+      select nullif(ps.price, 0), sv.unit not in ('job', 'visit') into own, piece
         from public.pro_services ps join public.services sv on sv.id = ps.service_id
        where ps.pro_id = new.pro_id and ps.service_id = new.service_id and ps.active;
     end if;
     own := coalesce(own, own_set);
     if new.quote_id is not null and exists (select 1 from public.quotes q where q.id = new.quote_id
          and q.client_id = new.client_id and q.pro_id = new.pro_id and q.total = new.price_estimate) then
-      est := new.price_estimate; new.price_usual := false;
+      est := new.price_estimate; new.price_usual := false; new.price_whole := true;
     elsif own is not null then
       -- A price for an hour or for one piece stays what the pro set ("$80 per hour"): the smallest job is the least the whole
       -- job costs, it does not turn one hour into $300 (0102). The license rule below goes on counting the greater of the two.
-      est := greatest(own, coalesce(least_job, 0)); new.price_estimate := case when piece then own else est end; new.price_usual := false;
+      est := greatest(own, coalesce(least_job, 0)); new.price_estimate := case when piece then own else est end; new.price_usual := false; new.price_whole := not coalesce(piece, false);
+      new.least_job := case when piece and least_job > 0 then least_job end;
     elsif new.own_job is not null then
       -- the pro set no price for this job of their own: there is no number to show, and the catalog has no usual one
       est := coalesce(least_job, 0); new.price_estimate := null; new.price_usual := false;
@@ -1181,7 +1188,7 @@ begin
       new.price_usual := new.quote_id is null and new.service_id is not null;
     end if;
     if not public.pro_works_licensed(new.pro_id)
-       and (public.job_needs_license(new.pro_id, new.service_id, est, new.ref_photo_id)
+       and (public.job_needs_license(new.pro_id, new.service_id, case when new.quote_id is null then greatest(est, coalesce(least_job, 0)) else est end, new.ref_photo_id)
             or public.photo_needs_license(new.ref_photo_id)
             or public.permit_name(new.own_job)) then
       raise exception 'license needed: this job needs a CSLB license ($1,000 or more, or a permit)';
@@ -1198,6 +1205,120 @@ begin
   return new;
 end;
 $function$;
+
+-- (last text: 0086) A price of $0 is none here too.
+
+create or replace function public.booking_price_floor(p_pro uuid, p_service text, p_photo uuid) returns numeric
+language sql stable security definer set search_path = public as $$
+  select greatest(
+    coalesce(
+      (select nullif(ph.price, 0) from public.pro_photos ph where ph.id = p_photo and ph.pro_id = p_pro
+         and ph.service_id = p_service and ph.price is not null),
+      (select nullif(ps.price, 0) from public.pro_services ps where ps.pro_id = p_pro and ps.service_id = p_service and ps.active
+         and ps.price is not null),
+      public.round_price(coalesce((select (s.price_low + s.price_high) / 2 from public.services s where s.id = p_service), 0))),
+    case when p_service is not null then coalesce((select pr.min_job from public.pros pr where pr.id = p_pro), 0) else 0 end);
+$$;
+
+-- (last text: 0091) My clients: the price of one hour is not what the client paid for the job.
+
+create or replace function public.pro_clients()
+returns table (client_id uuid, name text, jobs int, done int, last_day date, total numeric, note text, conv uuid)
+language sql stable security definer set search_path = public as $$
+  select b.client_id, coalesce(nullif(p.full_name, ''), 'Client'), count(*)::int, count(*) filter (where b.status = 'done')::int,
+    max((coalesce(b.starts_at, b.created_at) at time zone 'America/Los_Angeles')::date),
+    coalesce(sum(b.price_estimate) filter (where b.status = 'done' and (b.quote_id is not null or (not b.price_usual and b.price_whole is not false))), 0),
+    coalesce((select n.note from public.pro_client_notes n where n.pro_id = auth.uid() and n.client_id = b.client_id), ''),
+    (select c.id from public.conversations c where c.pro_id = auth.uid() and c.client_id = b.client_id and c.peer_id is null limit 1)
+  from public.bookings b join public.profiles p on p.id = b.client_id
+  where b.pro_id = auth.uid() and b.status in ('confirmed', 'on_the_way', 'in_progress', 'done')
+  group by b.client_id, p.full_name order by 5 desc nulls last;
+$$;
+
+-- (last texts: 0101, 0102, 0094) A note to the administrator opens the list it is about, not only the page.
+
+create or replace function public.admin_queue_note() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare msg text := case tg_table_name when 'user_reports' then 'New report from a chat.' when 'pros' then 'A new pro is waiting for a check.' else 'A new company is waiting for a check.' end;
+begin
+  if tg_table_name = 'user_reports' then
+    if new.what <> 'chat' then
+      -- ten people report one record: one note is enough
+      if exists (select 1 from public.user_reports r where r.what = new.what and r.thing_id = new.thing_id and r.status = 'open' and r.id <> new.id) then return null; end if;
+      msg := case new.what when 'post' then 'New report: a post.' when 'comment' then 'New report: a comment.' when 'question' then 'New report: a question.' when 'answer' then 'New report: an answer.'
+        when 'lounge' then 'New report: a Lounge post.' when 'reply' then 'New report: a Lounge reply.' when 'ask' then 'New report: a question to neighbors.' when 'rec' then 'New report: a neighbor''s recommendation.'
+        else 'New report: a client''s project.' end;
+    end if;
+  end if;
+  insert into public.notifications (user_id, body, link) select id, msg, '/admin' || case tg_table_name when 'pros' then '#pros' when 'companies' then '#companies' else '#reports' end from public.profiles where role = 'admin';
+  return null;
+end;
+$$;
+
+create or replace function public.problem_after() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare b public.bookings; by_client boolean; who text; other text;
+begin
+  if tg_op = 'INSERT' then
+    -- before the insert: five already sent in a day means this sixth one is refused
+    if (select count(*) from public.problems where reporter_id = new.reporter_id and created_at > now() - interval '1 day') >= 5 then
+      raise exception 'problem limit: 5 per day';
+    end if;
+    -- the answers are not the reporter's to write
+    new.resolution := null; new.resolved_at := null; new.answer := null; new.answered_by := null; new.answered_at := null;
+    select * into b from public.bookings where id = new.booking_id;
+    by_client := new.reporter_id = b.client_id;
+    -- the one who reports, as the other side knows them: the client by name, an office by the company's name, a pro by theirs
+    who := case when by_client or new.reporter_id = b.pro_id then public.public_name(new.reporter_id)
+                else coalesce((select name from public.companies where id = b.company_id), public.public_name(new.reporter_id)) end;
+    perform public.notify(p.id, 'New problem report on a job.', '/admin#problems') from public.profiles p where p.role = 'admin';
+    -- the other side hears about a report on the job, but not about one on their behavior (only the team sees that)
+    if new.kind <> 'behavior' then
+      if by_client then
+        if b.pro_id is not null then perform public.notify(b.pro_id, format('%s reported a problem on your job. You have 48 hours to answer on the order.', who), '/orders/' || new.booking_id); end if;
+      else
+        perform public.notify(b.client_id, format('%s reported a problem on your job. You have 48 hours to answer on the order.', who), '/orders/' || new.booking_id);
+        -- the office reported: its technician knows about it
+        if b.pro_id is distinct from new.reporter_id and b.pro_id is not null then
+          perform public.notify(b.pro_id, format('%s reported a problem on your job with %s. The NovaFides team will help.', who, public.public_name(b.client_id)), '/orders/' || new.booking_id);
+        end if;
+      end if;
+      -- the company answers for its job: the office hears about a report of the client, and of its own technician
+      if b.company_id is not null then
+        perform public.notify(m.profile_id, case when by_client then format('%s reported a problem on a job of your company. You have 48 hours to answer on the order.', who)
+            else format('%s reported a problem on your company''s job with %s. The NovaFides team will help.', who, public.public_name(b.client_id)) end, '/orders/' || new.booking_id)
+          from public.company_members m where m.company_id = b.company_id and m.role in ('owner', 'manager') and m.profile_id <> new.reporter_id and m.profile_id is distinct from b.pro_id;
+      end if;
+    end if;
+  elsif new.status = 'resolved' and old.status = 'open' then
+    new.resolved_at := now();
+    select * into b from public.bookings where id = new.booking_id;
+    -- each side reads the job by the other's name: the client by the pro's (or the company's), the others by the client's
+    who := public.public_name(b.client_id);
+    other := coalesce((select name from public.companies where id = b.company_id), public.public_name(b.pro_id));
+    perform public.notify(new.reporter_id, format('The NovaFides team answered your problem report about the job with %s.', case when new.reporter_id = b.client_id then other else who end), '/orders/' || new.booking_id);
+    -- the other side was told about the report, so it is told how it ended
+    if new.kind <> 'behavior' then
+      perform public.notify(x, format('The NovaFides team answered the problem report on your job with %s.', case when x = b.client_id then other else who end), '/orders/' || new.booking_id)
+        from (select unnest(array[b.client_id, b.pro_id]) as x
+              union select m.profile_id from public.company_members m where m.company_id = b.company_id and m.role in ('owner', 'manager')) o
+        where x is not null and x is distinct from new.reporter_id;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.ask_again(r uuid, words text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if char_length(btrim(coalesce(words, ''))) < 2 then raise exception 'thing: say why'; end if;
+  update public.removed_things set objection = left(btrim(ask_again.words), 500), objected_at = now()
+   where id = r and author_id = auth.uid() and objection is null and decision is null;
+  if not found then raise exception 'thing: asked already'; end if;
+  insert into public.notifications (user_id, body, link) select id, 'An author asks you to look again at a removed record.', '/admin#again' from public.profiles where role = 'admin';
+end;
+$$;
 
 create or replace function public.office_waiting_chats(cid uuid) returns table (conversation_id uuid, client_id uuid, client_name text, since timestamptz)
 language sql stable security definer set search_path = public as $$
@@ -1235,7 +1356,7 @@ begin
   if seen is not null and p.answered_at is distinct from nullif(seen, '')::timestamptz then raise exception 'answer changed: another answer stands there now'; end if;
   update public.problems set answer = left(t, 2000), answered_by = auth.uid(), answered_at = now() where id = p_id;
   if p.answered_at is null then
-    perform public.notify(x.id, 'The other side answered a problem report.', '/admin') from public.profiles x where x.role = 'admin';
+    perform public.notify(x.id, 'The other side answered a problem report.', '/admin#problems') from public.profiles x where x.role = 'admin';
     perform public.notify(p.reporter_id, 'The other side answered your problem report.', '/orders/' || p.booking_id);
   end if;
 end;

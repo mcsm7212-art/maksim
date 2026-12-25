@@ -65,9 +65,11 @@ export async function findPros({ uid, q, skip, others, tr }: { uid: string; q: P
   const me = mine ? proPoint(placeOfRow(mine)) : null;
 
   // what was asked, in words and in the lists; a choice in a list is stronger than the words
-  const text = q.text.trim().slice(0, 60), who = text ? whoAsked(text) : null;
+  // ("plumber Martinez" is the colleague called Martinez when there is one, and a plumber in Martinez when there is none)
+  const text = q.text.trim().slice(0, 60), town = text ? placeIn(text)?.maybe : null, person = Boolean(town) && all.some(({ p }) => nameFit(town!, [p.display_name]) >= 3);
+  const who = text && !person ? whoAsked(text) : null;
   let rest = who ? '' : text, trade: Trade | null = who?.trade ?? null, city = q.city || (who?.loc ? locCity(who.loc) ?? who.loc : ''), ownTrade = q.trade.startsWith(OWN) ? q.trade.slice(OWN.length) : '';
-  const at = rest ? placeIn(rest) : null; if (at) { city ||= locCity(at.loc) ?? at.loc; rest = at.rest; }
+  const at = rest && !person ? placeIn(rest) : null; if (at) { city ||= locCity(at.loc) ?? at.loc; rest = at.rest; }
   if (TRADE_KEYS.includes(q.trade as Trade)) trade = q.trade as Trade;
   const byName = (words: string) => new Map(all.flatMap(({ p }) => {
     const fit = Math.max(nameFit(words, [p.display_name, firm(p)]), plainName(words).length >= 2 && plainName(p.display_name).includes(plainName(words)) ? 1 : 0);

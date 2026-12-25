@@ -18,6 +18,7 @@ import PhotoPicker from '@/components/PhotoPicker';
 import FigureField from '@/components/FigureField';
 import ProPreview, { type PreviewData } from '@/components/ProPreview';
 import { checkLicense, registerPro, updatePro } from '../actions';
+import { leastCost } from '@/lib/pro-price';
 import { ownNeedsLicense } from '../own-jobs';
 import CslbMark, { type CslbAuto } from '@/components/CslbMark';
 import { namesMatch } from '@/lib/names';
@@ -52,7 +53,8 @@ export interface ProInitial {
   nameClaims?: boolean; businessNameClaims?: boolean;
   /** what the site has saved, compared with the form on saving (lib/profile-known) */ known: Known;
   /** the marks at the top of the public page */ marks: LicenseInfo & { unchecked: boolean };
-  /** how many public reviews the page has */ reviews: number; /** the pro's smallest job ("My terms for clients") */ minJob?: number | null;
+  /** how many public reviews the page has */ reviews: number; /** the pro's smallest job and visit fee ("My terms for clients") */ minJob?: number | null; tripFee?: number | null;
+  /** jobs finished here: all of them, and by the job of the list */ jobsDone?: number; done?: Record<string, number>;
   /** the pro's own word; `insuranceSeen`: NovaFides saw the paper (said in words, with the date), then there is no box */ insured: boolean; insuranceSeen?: string | null; licensed?: boolean; licensePending?: boolean; custom?: { name: string; price: number | null; category?: string | null }[]; figure?: string | null; figureAccent?: string | null; baseLat?: number | null; baseLng?: number | null; radius?: number | null; polygon?: [number, number][] | null; uniform: string | null; photo: string | null; tiers: string[]; services: Record<string, number | null>; days: number[]; start: string; end: string; hours?: Record<number, { start: string; end: string }>;
 }
 
@@ -140,19 +142,21 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
   const langItems = (v: string) => (edit && I?.languageList && v.trim() === (I.languages ?? '').trim() ? I.languageList : v.trim().slice(0, 120).split(',').map((x) => x.trim()).filter(Boolean));
   function openPreview() {
     const f = new FormData(formRef.current ?? undefined); const v = (k: string) => String(f.get(k) ?? '');
-    const own = f.getAll('custom_name').map(String).map((n, i) => ({ id: `own-${i}`, name: n.trim(), price: Number(f.getAll('custom_price')[i]) || null, per: '', own: true })).filter((x) => x.name.length >= 3 && (licensed || !ownNeedsLicense(x)));
-    // The three jobs at the top of the page: those with the pro's own price first, others with no number (the usual price of
-    // the area is never shown to clients as the pro's). A job that waits for the license is not there yet.
-    const jobs = SERVICES.filter((x) => x.trade === trade && f.get(`svc_${x.id}`) && (licensed || !needsLic(x)))
-      .map((x) => { const price = Number(v(`price_${x.id}`)) || null, per = price && priceUnit(x); return { id: x.id, name: svcName(x, lang), price, per: per ? ` ${tt(per)}` : '', own: false }; })
-      .concat(own).sort((a, b) => Number(b.price != null) - Number(a.price != null)).slice(0, 3);
+    // The three jobs at the top of the page, chosen as in app/pro/[slug]: those with the pro's own price first, others with no
+    // number (the usual price of the area is never shown to clients as the pro's); among them the ones done here most. A job that
+    // waits for the license, or costs $1,000 or more by the pro's smallest job without one, is not on the page.
+    const terms = { minJob: I?.minJob }, big = (I?.minJob ?? 0) >= 1000;
+    const own = f.getAll('custom_name').map(String).map((n, i) => ({ id: `own-${i}`, name: n.trim(), price: Number(f.getAll('custom_price')[i]) || null, per: '', own: true, done: 0 })).filter((x) => x.name.length >= 3 && (licensed || (!big && !ownNeedsLicense(x))));
+    const jobs = SERVICES.filter((x) => x.trade === trade && f.get(`svc_${x.id}`) && (licensed || !licenseNeeded(x, leastCost(terms, x, Number(v(`price_${x.id}`)) || null))))
+      .map((x) => { const price = Number(v(`price_${x.id}`)) || null, per = price && priceUnit(x); return { id: x.id, name: svcName(x, lang), price, per: per ? ` ${tt(per)}` : '', own: false, done: I?.done?.[x.id] ?? 0 }; })
+      .concat(own).sort((a, b) => Number(b.price != null) - Number(a.price != null) || b.done - a.done).slice(0, 3);
     // As clients see it: text that claims a license there is no check for is left out (like on the pro's page).
     // Unchanged skills are shown as saved, one tag each (a skill saved another way may hold a comma).
     const seen = (x: string) => (canClaim || !textClaimsLicense(x) ? x : '');
     // The marks at the top of the page: those of the saved profile, or those a new one gets (a technician's page shows the
     // company's license, which this form does not know).
     const marks = I?.marks ?? { unchecked: true, license: null, state: licWait ? 'pending' as const : 'none' as const, company: false };
-    setPreview({ marks: { ...marks, hideLicense: Boolean(invite) }, reviews: I?.reviews, minJob: I?.minJob, name: v('name'), company: invite ? companyName ?? '' : initial?.inCompany ? initial.companyName ?? '' : undefined, businessName: !invite && !initial?.inCompany && (canClaim || !claimsLicense(v('business_name'))) ? v('business_name').trim() : '', trade, customTrade: ownTrade && (canClaim || !claimsLicense(ownTrade)) ? ownTrade : undefined, area: seen(edit && v('area').trim() === (I?.area ?? '').trim() ? v('area') : v('area').trim().slice(0, 60)), years: Number(v('years')) || 0, languages: langItems(v('languages')).filter((x) => x.trim() && !claimsLicense(x) && !lookAlikeLetters(x)).join(', '), bio: seen(v('bio')), experience: seen(v('experience')), skills: skillItems(v('skills')).filter((x) => x && seen(x)), photo, figure, accent, jobs });
+    setPreview({ marks: { ...marks, hideLicense: Boolean(invite) }, reviews: I?.reviews, minJob: I?.minJob, tripFee: I?.tripFee ?? null, jobsDone: I?.jobsDone, name: v('name'), company: invite ? companyName ?? '' : initial?.inCompany ? initial.companyName ?? '' : undefined, businessName: !invite && !initial?.inCompany && (canClaim || !claimsLicense(v('business_name'))) ? v('business_name').trim() : '', trade, customTrade: ownTrade && (canClaim || !claimsLicense(ownTrade)) ? ownTrade : undefined, area: seen(edit && v('area').trim() === (I?.area ?? '').trim() ? v('area') : v('area').trim().slice(0, 60)), years: Number(v('years')) || 0, languages: langItems(v('languages')).filter((x) => x.trim() && !claimsLicense(x) && !lookAlikeLetters(x)).join(', '), bio: seen(v('bio')), experience: seen(v('experience')), skills: skillItems(v('skills')).filter((x) => x && seen(x)), photo, figure, accent, jobs });
   }
   // What still stops "Create my profile": shown when the pointer is over the disabled button.
   const [missing, setMissing] = useState<string[]>([]); const [tap, setTap] = useState(false);

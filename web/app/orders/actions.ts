@@ -14,6 +14,7 @@ import { addressArea, NO_TOWN, withState } from '@/lib/address-area';
 import { lengthOk } from '@/lib/visit-length';
 import { JOB_NAME_COLS, jobName } from '@/lib/job-name';
 import { stampText } from '@/lib/notes';
+import { chatError, quoteError } from '@/lib/quote-say';
 import { getLang, getT } from '@/lib/i18n';
 
 type S = { error?: string; ok?: string } | undefined;
@@ -22,50 +23,9 @@ const str = (f: FormData, k: string, max = 1000) => String(f.get(k) ?? '').trim(
 async function who(next: string) { const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(next)}`); return { me, sb: await supabaseServer() }; }
 const nice = orderSay;
 
-/** Why the database refused a quote, in words for the pro. */
-function quoteError(m: string): string {
-  const no = dealError(m) ?? blockedSay(m); if (no) return no;
-  if (m.includes('not your client chat')) return 'This is a chat between two pros. A quote goes to a client, in the chat with that client.';
-  if (m.includes('total below zero')) return 'The discount is bigger than the total.';
-  if (m.includes('total is zero')) return 'This quote comes to $0. Write what the job costs.';
-  if (/account closed/i.test(m)) return 'This client closed the account, so nobody can accept a quote.';
-  if (m.includes('needs a permit')) return 'This job needs a permit, so it needs a CSLB license. Without one you can only quote jobs under $1,000 with no permit. Add your license in “Edit profile”.';
-  if (m.includes('license needed')) return 'Without a CSLB license you can only quote jobs under $1,000 in total (labor and materials). Lower the total or add your license in “Edit profile”.';
-  if (m.includes('valid until is in the past')) return 'The “valid until” date has passed. Pick today or a later day.';
-  if (m.includes('english only: duration')) return 'Write how long the job takes in English, please.';
-  if (/pick how long/i.test(m)) return 'Choose how long the visit takes.';
-  if (m.includes('quote to replace is no longer open')) return 'The quote you chose to replace is no longer open: the client may have just answered it. Reload the chat and choose again.';
-  if (m.includes('bad quote line')) return 'Check the lines: each needs a description and an amount like 12.50.';
-  if (m.includes('not your job')) return 'This job is no longer open for you: it was finished, cancelled or given to another technician. Reload the chat to see it as it is now.';
-  return nice(m);
-}
 /** The page a quote button came from (the order or the chat), on this site only. */
 const backTo = (f: FormData, conv: string) => safePath(str(f, 'back', 300), `/messages/${conv}`);
-/** Why the chat with the client of a job did not open (open_job_chat, 0091), in words for the pro. */
-function chatError(m: string): string {
-  if (m.includes('not accepting messages')) return 'This person is not accepting messages right now.';
-  if (m.includes('you blocked this client')) return 'You blocked this client, so the chat cannot open. Unblock them in “Who can contact me” first.';
-  if (m.includes('page not approved')) return 'Your page is hidden from clients: it was not approved. Our message about it is in Notifications.';
-  return jobStepError(m);
-}
-
 /** The pro opens the chat with the client of their own open job: a quote goes out in a chat, and a request from the booking form has none. */
-/** "Start work" without an accepted quote: the sum the two agreed on in person goes to the client as a quote for this job, in the
- *  job's chat. Both have it in writing, and the client's one tap makes it the agreed price. `key`: the same send twice is one quote. */
-export async function sendAgreedSum(id: string, sum: string, key: string): Promise<{ error?: string; sum?: number }> {
-  if (!isLive()) return { error: DEMO };
-  if (![id, key].every((x) => /^[0-9a-f-]{36}$/i.test(String(x)))) return { error: 'Could not send. Please try again.' };
-  const total = parseMoney(String(sum ?? '').trim().slice(0, 14)); if (!(total > 0) || total > 500000) return { error: 'Check the amounts: type them like 12.50.' };
-  const { sb } = await who(`/orders/${id}`);
-  const { data: b } = await sb.from('bookings').select(JOB_NAME_COLS).eq('id', id).maybeSingle(); if (!b) return { error: 'Could not send. Please try again.' };
-  const { data: chat, error: noChat } = await sb.rpc('open_job_chat', { b_id: id }); if (noChat || !chat) return { error: chatError(noChat?.message ?? '') };
-  const title = jobName(b as any, 'en', 'Job by agreement').slice(0, 80); // the pro's words or the catalog's, in English as every quote
-  const { error } = await sb.rpc('send_quote', { conv: chat, title, lines: [{ kind: 'labor', label: title, amount: total }], includes: null, notes: null, valid_until: null, service: null, booking: id,
-    dur: null, hrs: null, replace_id: null, separate: false, permit: null, submit_key: key });
-  if (error) return { error: quoteError(error.message) };
-  revalidatePath(`/orders/${id}`); revalidatePath(`/messages/${chat}`);
-  return { sum: total };
-}
 export async function openJobChat(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`);
@@ -283,7 +243,8 @@ export async function setVisitHours(_p: S, f: FormData): Promise<S> {
   // saved, and a time taken in the pro's own calendar stands inside it: it may be this very visit, so it is only said (0109)
   const busy = String(got ?? '').match(/^busy (\d{4}-\d{2}-\d{2} \d{2}:\d{2})$/)?.[1];
   if (busy) return { ok: await at(office ? 'Saved. The technician’s own calendar is taken from {time}: check that both fit.' : 'Saved. Your own calendar is taken from {time}: check that both fit.', busy) };
-  return { ok: 'Saved. The calendar keeps this time.' };
+  // (pressed twice: the second changes nothing, and what the first said stays true)
+  return got === 'same' && _p?.ok ? _p : { ok: 'Saved. The calendar keeps this time.' };
 }
 /** The pro states the warranty on the work. */
 export async function setWarranty(_p: unknown, f: FormData): Promise<{ error?: string; ok?: string }> {
@@ -329,7 +290,7 @@ export async function answerProblem(_p: S, f: FormData): Promise<S> {
   // over the other's words unread (0109).
   const { error } = await sb.rpc('answer_problem', { p_id: str(f, 'problem', 40), words, seen: f.has('seen') ? str(f, 'seen', 40) : null });
   revalidatePath(`/orders/${id}`);
-  return error ? { error: /report closed/i.test(error.message) ? 'The NovaFides team has already answered this report. Reload the page to see it.'
+  return error ? { error: /report closed/i.test(error.message) ? 'The NovaFides team has already answered this report. Its answer stands here now.'
       : /answer changed/i.test(error.message) ? 'Another answer was sent meanwhile: it stands above. Read it, then send yours if it is still needed.' : 'Could not save. Check the connection and try again.' }
     : { ok: 'Sent. The other side and the NovaFides team see your answer.' };
 }

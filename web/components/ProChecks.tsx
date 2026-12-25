@@ -2,6 +2,8 @@ import Link from 'next/link';
 import type { Lang, T } from '@/lib/i18n-core';
 import { getMe } from '@/lib/auth';
 import { INSURANCE } from '@/lib/insurance';
+import { licenseOf } from '@/lib/license-of';
+import { minBars } from '@/lib/pro-price';
 import { BY_HAND } from '@/lib/pro-start';
 import { proReady } from '@/lib/pro-today';
 import { dateLabel } from '@/lib/time';
@@ -84,7 +86,7 @@ export default async function ProChecks({ row, slug, photos, doneJobs, tr, lang,
           : claims ? <li className="w">{tr('Insurance: you say you have it, clients do not see it yet. NovaFides writes to you by email and says how to show the paper.')}</li>
             : !team && <li className="n">{tr('Insurance: not stated. If you carry liability insurance, tick it in your profile.')} <Link href="/account/profile">{tr('Edit profile')}</Link></li>}
       </ul>
-      {pending && <p className="sm" style={{ margin: '0 0 4px' }}>{tr(row.accepting === false
+      {pending && <p className="sm" style={{ margin: '0 0 4px' }}>{tr(minBars({ trade: row.trade, minJob: row.min_job, license: licenseOf(row).license }) ? 'Already open to you: your page is in search with the label “New · not checked yet”.' : row.accepting === false
         ? 'Already open to you: your page is in search with the label “New · not checked yet”. New jobs are paused: turn them on at the top when you are ready.'
         : 'Already open to you: your page is in search with the label “New · not checked yet”, and clients can book jobs under $1,000 and write to you.')}</p>}
       {/* the one thing the pro can do while NovaFides checks: see the page clients see */}
@@ -108,7 +110,7 @@ export default async function ProChecks({ row, slug, photos, doneJobs, tr, lang,
       <b>{tr('Your first jobs')}</b>
       <ul>
         <li>{tr('Send your page to past clients, friends and neighbors.')} <span className="chips"><CopyLink url={`/pro/${slug}`} label="Copy my page link" /></span></li>
-        <li>{tr('Ask past clients to confirm a job you did for them: their reviews appear on your page as “Work outside NovaFides”.')} <Link href="/account/reviews">{tr('Get the link')}</Link></li>
+        <li>{tr('Ask past clients to confirm a job you did for them: their reviews appear on your page as “Work outside NovaFides”.')} <Link href="/account/reviews#past">{tr('Get the link')}</Link></li>
         <li>{tr('Answer new requests quickly, the same day if you can, and keep email notices on so you do not miss one.')}</li>
         <li>{tr('After each job, add 1 or 2 photos of it with the price.')}</li>
       </ul>

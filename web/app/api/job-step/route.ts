@@ -2,6 +2,8 @@ import { revalidatePath } from 'next/cache';
 import { NextResponse, type NextRequest } from 'next/server';
 import { getMe } from '@/lib/auth';
 import { jobStepError, lateError } from '@/lib/orders';
+import { agreedSum } from '@/lib/quote-say';
+import { extra } from '@/lib/read';
 import { sameSite } from '@/lib/same-site';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -9,7 +11,8 @@ import { supabaseServer } from '@/lib/supabase/server';
 const no = (error: string, status: number) => NextResponse.json({ error }, { status });
 
 /**
- * A step of the pro's job from the step button (On my way with its minutes, Start work, Job done), and "Running late".
+ * A step of the pro's job from the step button (On my way with its minutes, Start work, Job done), "Running late", and the
+ * sum agreed in person, which goes to the client as a quote before the work starts.
  * The button waits a few seconds for "Undo" first and, if the pro leaves the page meanwhile, sends it as the page
  * closes (fetch keepalive), so it is a plain POST and not a form action. Only from the site's own pages.
  */
@@ -17,11 +20,16 @@ export async function POST(req: NextRequest) {
   if (!sameSite(req.headers)) return no('not allowed', 403);
   if (!isLive()) return no('Demo mode: nothing was saved. Connect the database to accept real sign-ups.', 400);
   const me = await getMe(); if (!me) return no('Your sign-in has ended. Sign in again, then try once more.', 401);
-  let b: { id?: unknown; to?: unknown; eta?: unknown; kind?: unknown; minutes?: unknown; seen_pro?: unknown } = {};
+  let b: { id?: unknown; to?: unknown; eta?: unknown; kind?: unknown; minutes?: unknown; seen_pro?: unknown; sum?: unknown; key?: unknown } = {};
   try { b = await req.json(); } catch { return no('bad request', 400); }
   const id = String(b.id ?? '');
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return no('bad request', 400);
   const sb = await supabaseServer();
+  if (b.kind === 'sum') {
+    const r = await agreedSum(sb, id, String(b.sum ?? ''), String(b.key ?? '')); if (r.error || !r.chat) return no(r.error ?? 'Could not send. Please try again.', 409);
+    revalidatePath(`/orders/${id}`); revalidatePath(`/messages/${r.chat}`);
+    return NextResponse.json({ ok: true, sum: r.sum });
+  }
   let res: { data?: unknown; error: { message: string } | null };
   if (b.kind === 'late') {
     res = await sb.rpc('job_running_late', { b_id: id, minutes: Math.round(Number(b.minutes)) });
@@ -36,5 +44,7 @@ export async function POST(req: NextRequest) {
   }
   revalidatePath(`/orders/${id}`); revalidatePath('/orders'); revalidatePath('/account');
   if (res.error) return no(b.kind === 'late' ? lateError(res.error.message) : jobStepError(res.error.message), 409);
+  // "On my way" pressed again after a lost answer changes nothing: the button then says which arrival time the client has.
+  if (b.to === 'on_the_way' && b.kind !== 'late') res.data = extra(await sb.from('bookings').select('eta_at').eq('id', id).maybeSingle())?.eta_at;
   return NextResponse.json({ ok: true, eta: res.data ?? null });
 }

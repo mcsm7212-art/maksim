@@ -2,7 +2,7 @@ import Link from 'next/link';
 import ActionForm from './ActionForm';
 import { askCheck } from '@/app/join/check-actions';
 import type { Lang, T } from '@/lib/i18n-base';
-import { refusalOf } from '@/lib/refusal';
+import { refusalOf, whySay } from '@/lib/refusal';
 import { agoWords, dateLabel, sentAt } from '@/lib/time';
 
 /**
@@ -21,7 +21,7 @@ export default async function AskCheck({ kind, id, tr, lang, mayAsk = true, numb
   return (
     <section className="card formcard refusal" id="check" aria-labelledby="check-h">
       <h2 id="check-h" className="h4">{tr(co ? 'Clients do not see the company page now' : 'Clients do not see your page now')}</h2>
-      <div><b>{tr('Why:')}</b> {r.reason} <span className="mu xs">· {dateLabel(r.at, lang)}</span></div>
+      <div><b>{tr('Why:')}</b> {whySay(r.reason, tr)} <span className="mu xs">· {dateLabel(r.at, lang)}</span></div>
       <p className="mu sm" style={{ margin: 0 }}>{tr(r.again_at ? (co ? 'New visits are closed until the company is approved.' : 'New visits are closed until your page is approved.')
         : co ? 'New visits are closed until the company is approved. Correct what is written above, then ask for another check.' : 'New visits are closed until your page is approved. Correct what is written above, then ask for another check.')}{' '}
         {mayAsk && !here && <Link href={co ? '/business/profile' : '/account/profile'}>{tr(co ? 'Edit company page' : 'Edit profile')}&nbsp;→</Link>}</p>

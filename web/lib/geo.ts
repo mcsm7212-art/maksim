@@ -38,6 +38,8 @@ export function miles(a: { lat: number; lng: number }, b: { lat: number; lng: nu
 }
 
 /** A California place from what a person typed: a ZIP code, a Bay Area city, or any California city name. */
+/** (what people type is a key here: "constructor" and the like are no towns) */
+const own = <V,>(o: Record<string, V>, k: string): V | undefined => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
 export function placeOf(text: string | null | undefined): Place | null {
   const t = (text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(); // "San José" is San Jose
   if (!t) return null;
@@ -48,10 +50,10 @@ export function placeOf(text: string | null | undefined): Place | null {
   const m = t.match(/^(.*?)[,\s]+([A-Za-z]{2})\.?$/);
   const f = m ? null : t.match(FULL);
   const st = m && m[1].trim().length >= 3 && STATES.has(m[2].toUpperCase()) ? m[2].toUpperCase()
-    : f && f[1].trim().length >= 3 ? (US.full[f[2].toUpperCase().replace(/\s+/g, ' ')] ?? 'CA') : 'CA';
+    : f && f[1].trim().length >= 3 ? (own(US.full, f[2].toUpperCase().replace(/\s+/g, ' ')) ?? 'CA') : 'CA';
   const typed = (m ? m[1] : f && st !== 'CA' ? f[1] : t).replace(/,?\s*(california|калифорния)\.?$/i, '').trim();
-  const name = st !== 'CA' ? typed : (RU_TOWNS[typed.toLowerCase().replace(/ё/g, 'е').replace(/[\s-‐-―]+/g, ' ')] ?? rightName(typed) ?? typed).replace(/^st\.?\s+/i, 'Saint ');
-  const small = st === 'CA' ? SMALL[name.toLowerCase()] : undefined; // before the bigger ones: "East Palo Alto" is not Palo Alto
+  const name = st !== 'CA' ? typed : (own(RU_TOWNS, typed.toLowerCase().replace(/ё/g, 'е').replace(/[\s-‐-―]+/g, ' ')) ?? rightName(typed) ?? typed).replace(/^st\.?\s+/i, 'Saint ');
+  const small = st === 'CA' ? own(SMALL, name.toLowerCase()) : undefined; // before the bigger ones: "East Palo Alto" is not Palo Alto
   if (small) return { lat: small[1], lng: small[2], name: small[0] };
   const city = st !== 'CA' ? null : cityIn(t), known = city && CITIES.find((c) => c.name === city.name);
   if (known) return { lat: known.lat, lng: known.lon, name: known.name };

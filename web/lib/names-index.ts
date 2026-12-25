@@ -1,11 +1,11 @@
 import 'server-only';
 import { createClient } from '@supabase/supabase-js';
-import { unstable_cache } from 'next/cache';
 import { claimsLicense, cslbNo, textClaimsLicense } from './claims';
 import { DEMO_COMPANIES, DEMO_PROS } from './demo';
 import { showDemo } from './demo-view';
 import { nameFit } from './find-name';
 import { ownDoes, ownFit, type OwnWords } from './find-own';
+import { kept } from './kept';
 import { isLive, SUPABASE_ANON_KEY, SUPABASE_URL } from './supabase/config';
 import type { Trade } from './catalog';
 
@@ -20,7 +20,7 @@ type Entry = Omit<NameHit, 'fit' | 'paused'> & { demo: boolean; off: boolean; un
  * Public names of pros and companies: what any visitor may read (an anonymous client, so nobody's own rights widen the
  * list kept for everybody), read again about once a minute. Unapproved profiles and unchecked companies are not here.
  */
-const load = unstable_cache(async (): Promise<Entry[]> => {
+const load = kept(async (): Promise<Entry[]> => {
   const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } }); const out: Entry[] = [];
   /* eslint-disable @typescript-eslint/no-explicit-any */
   const cos = await sb.from('companies').select('id, slug, name, trade, city').eq('status', 'verified').order('id').limit(1000);
@@ -41,10 +41,10 @@ const load = unstable_cache(async (): Promise<Entry[]> => {
     if ((data ?? []).length < 1000) break;
   }
   return out;
-}, ['public-names-1'], { revalidate: 60 });
+}, 'public-names-2', 60);
 
 /** Trades and jobs in pros' own words, as any visitor may read them; read again about once a minute. */
-const loadOwn = unstable_cache(async (): Promise<(OwnWords & { id: string })[]> => {
+const loadOwn = kept(async (): Promise<(OwnWords & { id: string })[]> => {
   const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } }); const by = new Map<string, OwnWords & { id: string }>();
   const of = (id: string) => { const o = by.get(id) ?? { id, trade: null, jobs: [] }; by.set(id, o); return o; };
   for (let from = 0; from < 20000; from += 1000) {
@@ -56,7 +56,7 @@ const loadOwn = unstable_cache(async (): Promise<(OwnWords & { id: string })[]> 
     if (error) throw error; for (const x of data ?? []) of(x.pro_id).jobs.push(x.name); if ((data ?? []).length < 1000) break;
   }
   return [...by.values()];
-}, ['own-words-1'], { revalidate: 60 });
+}, 'own-words-2', 60);
 /** Pros whose own trade or own job the typed words name, or one of these jobs of the site's list (`jobs`: English names). Who
  *  they are now, and whether they may take it, is for the caller to check: this list is a minute old. A list that was not read
  *  is an error, never "nobody". */

@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 import { siteState } from '@/lib/site-state';
 import Link from 'next/link';
+import { adminWaitingCount } from '@/app/admin/data';
 import { getMe } from '@/lib/auth';
 import { navKind, workKind } from '@/lib/mode';
 import { isLive } from '@/lib/supabase/config';
@@ -28,7 +29,8 @@ export default async function Header() {
   const mode = work ? (hiring ? { now: t('Hiring'), to: 'work' as const, text: t(work === 'company' ? 'Switch to company office' : 'Switch to pro work') } : { now: t(work === 'company' ? 'Company office' : 'Working as a pro'), to: 'hire' as const, text: t('Switch to hiring a pro') }) : undefined;
   // Unread things: messages get their own signal (the chat icon here, the Messages tab on a phone); "My account" pulses
   // only for the other news, so one new message is one signal (navigation check 33).
-  const u = me ? await unread(me.id) : { any: 0, msgs: 0 }; const newMsgs = u.msgs; const newOther = u.any - u.msgs;
+  // `waits`: how many things wait for the owner of the site on /admin; when that number does not come, the word stands without one.
+  const [u, waits] = await Promise.all([me ? unread(me.id) : { any: 0, msgs: 0 }, me?.role === 'admin' ? adminWaitingCount().catch(() => 0) : 0]); const newMsgs = u.msgs; const newOther = u.any - u.msgs;
   const site = await siteState();
   return (
     <>
@@ -68,7 +70,7 @@ export default async function Header() {
               { href: '/account/contact', text: t('Who can contact me') },
               { href: '/neighbors', text: t('Neighbors') },
               ...(me.companies.some((c) => c.role !== 'technician') ? [{ href: '/business', text: t('Business') }] : []),
-              ...(me.role === 'admin' ? [{ href: '/admin', text: 'Admin' }] : []),
+              ...(me.role === 'admin' ? [{ href: '/admin', text: waits ? `Admin · ${waits}` : 'Admin' }] : []),
               ...(!me.pro && !me.companies.length ? [{ href: '/join', text: t('For pros & companies') }] : []),
             ]} /> : <SignInLink className="btn sm">{t('Sign in')}</SignInLink>}
             <UiFeel />

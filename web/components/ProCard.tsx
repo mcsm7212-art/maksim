@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { extList } from '@/lib/ext-sites';
 import { canTakeJob, marketMid, priceUnit, roundPrice, serviceById, TRADES, usd, tradeLabel } from '@/lib/catalog';
-import { atLeast } from '@/lib/pro-price';
+import { atLeast, leastCost, takesVisits } from '@/lib/pro-price';
 import type { OwnJob, Pro } from '@/lib/types';
 import Figure from './Figure';
 import { getLang } from '@/lib/i18n';
@@ -20,8 +20,7 @@ export function priceFor(pro: Pro, serviceId: string, _tier?: unknown): number |
 /** The least this job costs with the pro: the price above, or the pro's smallest job when that is higher. The license
  *  rule ($1,000 or more needs a CSLB license) and price comparisons use it, so a high minimum cannot slip past them. */
 export function jobPrice(pro: Pro, serviceId: string): number | null {
-  const v = priceFor(pro, serviceId);
-  return v == null ? null : Math.max(v, pro.minJob ?? 0);
+  const s = serviceById(serviceId); return s ? leastCost(pro, s, pro.services.find((x) => x.id === serviceId)?.price) : null;
 }
 
 /** Whether the pro may take this job at their price (a CSLB license for $1,000 or more, or a permit). */
@@ -79,7 +78,7 @@ export default async function ProCard({ pro, serviceId, own: ownJob, saved, reas
   // one the form is opened to ask for a time. A paused pro and a demo have their own label instead.
   const when = next ? tr('Free {when}', { when: dayClock(next, tr) }) : tr('Ask for a time');
   const go = new URLSearchParams({ pro: pro.slug, ...(serviceId ? { svc: serviceId } : ownJob ? { own: ownJob.name } : {}), ...(next ? { t: next } : {}), ...(loc ? { loc } : {}) });
-  const step = showNext && !pro.isDemo && pro.accepting
+  const step = showNext && !pro.isDemo && takesVisits(pro)
     ? <Link className="pc-go" href={`/book?${go}`} prefetch={false} aria-label={`${when} · ${pro.name}`} title={next ? undefined : tr(pro.busyUnknown ? 'Open times could not be checked: ask the pro' : 'No open time this week: ask for a time')}>📅 {when} <span aria-hidden>›</span></Link> : null;
   return (
     // The card opens the profile from anywhere on it, but only the name is the link: a screen reader hears
@@ -88,7 +87,7 @@ export default async function ProCard({ pro, serviceId, own: ownJob, saved, reas
       <span className="fig"><Figure name={pro.name} accent={pro.accent} photo={pro.photoUrl} alt="" /></span>
       <span style={{ minWidth: 0 }}>
         <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <h3><Link className="pc-link" href={`/pro/${pro.slug}${q.size ? `?${q}` : ''}`}>{pro.name}</Link></h3>{pro.online && <span className="badge ok"><span className="dot" style={{ width: 6, height: 6 }} />{tr('Online')}</span>}{pro.urgent && <span className="badge urg">⚡ {tr('Urgent calls')} · {pro.urgentFee ? `+${usd(pro.urgentFee)}` : tr('No extra fee')}</span>}{pro.isDemo ? <span className="badge p">{tr('Demo profile')}</span> : !pro.accepting && <span className="badge n">{tr('Not taking jobs now')}</span>}
+          <h3><Link className="pc-link" href={`/pro/${pro.slug}${q.size ? `?${q}` : ''}`}>{pro.name}</Link></h3>{pro.online && <span className="badge ok"><span className="dot" style={{ width: 6, height: 6 }} />{tr('Online')}</span>}{pro.urgent && <span className="badge urg">⚡ {tr('Urgent calls')} · {pro.urgentFee ? `+${usd(pro.urgentFee)}` : tr('No extra fee')}</span>}{pro.isDemo ? <span className="badge p">{tr('Demo profile')}</span> : !takesVisits(pro) && <span className="badge n">{tr('Not taking jobs now')}</span>}
         </span>
         {/* A technician of a company being checked is no "Independent": the card says they work in a company. */}
         <span className="mu sm" style={{ display: 'block' }}>{tr(tradeLabel(pro))} · {pro.company ? pro.company.name : pro.inCompany ? tr('Technician at a company') : pro.businessName ?? tr('Independent')}{pro.area ? ` · ${pro.area}` : proPoint(pro) ? '' : ` · ${tr('Area not listed')}`}{pro.years ? ` · ${nForm(pro.years, lang, FORMS.yrs)}` : ''}</span>

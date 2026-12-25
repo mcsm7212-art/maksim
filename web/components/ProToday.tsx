@@ -100,7 +100,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
     ...d.requests.map((r): Wait => {
       const left = r.starts_at ? new Date(r.starts_at).getTime() - 36e5 - Date.now() : Infinity; // it closes an hour before the visit (requestClosing)
       return { key: r.id, href: `/orders/${r.id}`, kind: tr('Visit request'), since: r.asked_at ?? r.created_at, closes: left < CLOSES_SOON ? left : undefined,
-        text: <><b>{job(r)}</b>{` · ${[when(r.starts_at), first(r.client), r.address].filter(Boolean).join(' · ')}`.replace(/ · /g, '\u00a0· ')}</>, notes: [left < CLOSES_SOON && tr('closes in {t}', { t: waitFor(new Date().toISOString(), tr, Date.now() + left) })],
+        text: <><b>{job(r)}</b>{` · ${[when(r.starts_at), first(r.client), r.address].filter(Boolean).join(' · ')}`.replace(/ · /g, '\u00a0· ')}</>, notes: [left < CLOSES_SOON && tr(r.quote_id ? 'confirm within {t}' : 'closes in {t}', { t: waitFor(new Date().toISOString(), tr, Date.now() + left) })],
         act: <WaitConfirm id={r.id} at={r.starts_at} pro={uid} what={`${job(r)} · ${when(r.starts_at)}`} /> };
     }),
     ...d.waiting.map((w): Wait => {

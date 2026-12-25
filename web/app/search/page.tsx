@@ -7,6 +7,7 @@ import CompareToggle, { CompareBar } from '@/components/CompareToggle';
 import DangerNote from '@/components/DangerNote';
 import GasAlert from '@/components/GasAlert';
 import ProCard, { atLeast, jobPrice } from '@/components/ProCard';
+import { takesVisits } from '@/lib/pro-price';
 import SearchBox from '@/components/SearchBox';
 import SearchControls from '@/components/SearchControls';
 import SearchFold from '@/components/SearchFold';
@@ -268,7 +269,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // A day chip replaces the day that is on (one day at a time), so its number leaves that day out.
   const dayOn = filters.find((f) => DAY_FILTERS.includes(f));
   // A pro whose booked times could not be read may be free on any day: no day is promised or ruled out for them.
-  const calUnknown = (r: Cand) => Boolean(r.p.busyUnknown) && r.p.accepting && !r.p.isDemo;
+  const calUnknown = (r: Cand) => Boolean(r.p.busyUnknown) && takesVisits(r.p) && !r.p.isDemo;
   // With such a pro among the candidates, a day chip's number, and every number while a day is on, could be a false 0
   // that greys a chip out: those numbers are not shown (the chips stay usable).
   const dayDoubt = before.some(calUnknown);

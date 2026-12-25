@@ -33,6 +33,8 @@ export const SERVICES: Service[] = [];
   }
 }
 export const serviceById = (id: string) => SERVICES.find((s) => s.id === id);
+/** Where a job stands in the list of the site: jobs that are equal otherwise follow this order everywhere (the page, the form, its preview). */
+export const catalogNo = (id: string) => SERVICES.findIndex((s) => s.id === id);
 export const GROUPS = CAT.trades.map((t) => ({ trade: t.id, groups: t.groups.map((g) => g.name) }));
 
 export const TIERS: Record<Tier, { name: string; multiplier: number; blurb: string }> = {

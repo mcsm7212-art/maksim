@@ -3,6 +3,7 @@ import AreaMap from '@/components/AreaMap';
 import GasLine from '@/components/GasLine';
 import { inTurn } from '@/components/LineCard';
 import ProCard from '@/components/ProCard';
+import { takesVisits } from '@/lib/pro-price';
 import { CITIES, cityOf } from '@/lib/areas';
 import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
 import { listPros, openSlots, withBusy } from '@/lib/data';
@@ -27,7 +28,7 @@ export default async function Online({ searchParams }: Props) {
   // The page says these pros "can come soon": a pro who is online but paused (not taking jobs) is not listed, and one this
   // client hid stands in no list and in no number.
   const seen = (p: Pro) => saves.get(p.id) !== 'hidden';
-  const allOnline = onNow.filter((p) => p.online && p.accepting && seen(p)), urgentList = onCall.filter((p) => p.urgent && seen(p));
+  const allOnline = onNow.filter((p) => p.online && takesVisits(p) && seen(p)), urgentList = onCall.filter((p) => p.urgent && takesVisits(p) && seen(p));
   // People, not companies: the page is about who can come right now. A good reputation first, then the nearest to the
   // client by the place each said they are at.
   const online = inTurn(urgent ? urgentList : allOnline, loc.pt);
@@ -36,7 +37,7 @@ export default async function Online({ searchParams }: Props) {
   online.forEach((p) => { const c = at(p); if (c) counts[c] = (counts[c] ?? 0) + 1; });
   // Every number is of the list it opens: with the trade and the city that are chosen.
   const shown = await withBusy(online.filter(here)), allN = allOnline.filter(here).length, urgentN = urgentList.filter(here).length;
-  const hid = !shown.length && (urgent ? onCall.filter((p) => p.urgent) : onNow.filter((p) => p.online && p.accepting)).some((p) => here(p) && !seen(p));
+  const hid = !shown.length && (urgent ? onCall.filter((p) => p.urgent && takesVisits(p)) : onNow.filter((p) => p.online && takesVisits(p))).some((p) => here(p) && !seen(p));
   const href = (patch: { trade?: string | null; city?: string | null; urgent?: boolean }) => {
     const q = new URLSearchParams();
     const t = patch.trade !== undefined ? patch.trade : trade; const c = patch.city !== undefined ? patch.city : city; const u = patch.urgent !== undefined ? patch.urgent : urgent;

@@ -19,6 +19,12 @@ is('photo, the page did not read its price', all({ ref_photo_id: 'x' }), [true, 
 is('photo, only its title was read', all({ ref_photo_id: 'x', photo: { title: 'A' } }), [true, null, 80, null, '']);
 is('photo that cannot be read any more', all({ ref_photo_id: 'x', photo: null }), [true, null, 80, null, '']);
 is('photo whose price was set after the request ($450; the order kept $80 per hour)', all({ ref_photo_id: 'x', photo: { price: 450 } }), [true, null, 80, null, '']);
+// the order says itself what its price is for (0109, price_whole), whatever the photo says now
+is('photo with a price of the whole job, the price was taken off the photo since', all({ ref_photo_id: 'x', price_estimate: 450, price_whole: true, photo: { price: null } }), [false, null, 450, 450, '450']);
+is('the same, the photo is gone', [all({ price_estimate: 450, price_whole: true }), all({ ref_photo_id: 'x', price_estimate: 450, price_whole: true, photo: null })], [[false, null, 450, 450, '450'], [false, null, 450, 450, '450']]);
+is('a photo of $100 with a smallest job of $300', all({ ref_photo_id: 'x', price_estimate: 300, price_whole: true, photo: { price: 100 } }), [false, null, 300, 300, '300']);
+is('a price per hour, the photo got a price of the same number since', all({ ref_photo_id: 'x', price_whole: false, photo: { price: 80 } }), [true, 'per hour', 80, null, '']);
+is('an order from before the mark is judged by its photo', all({ ref_photo_id: 'x', price_estimate: 450, price_whole: null, photo: { price: 450 } }), [false, null, 450, 450, '450']);
 is('a job with one price (from a photo or the list)', [all({ service_id: job, price_estimate: 180 }), all({ service_id: job, price_estimate: 180, ref_photo_id: 'x' })], [[false, null, 180, 180, '180'], [false, null, 180, 180, '180']]);
 is('a diagnostic visit', all({ service_id: visit, price_estimate: 95 }), [false, null, 95, 95, '95']);
 is('a job of the pro’s own list', all({ service_id: null, own_job: 'Hang a TV', price_estimate: 120 }), [false, null, 120, 120, '120']);

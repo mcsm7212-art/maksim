@@ -229,19 +229,19 @@ export async function sendTargets(skipProId?: string): Promise<SendTarget[]> {
   const out: SendTarget[] = [];
   if (me.pro) {
     const friends = (await myFriends()).filter((f) => f.kind === 'friend' && f.id !== skipProId);
-    const { data: h } = await sb.from('pro_helpers').select('helper:pros!pro_helpers_helper_id_fkey(id, slug, display_name)').eq('pro_id', me.id).limit(80);
-    const helpers = ((h ?? []) as any[]).map((r) => (Array.isArray(r.helper) ? r.helper[0] : r.helper)).filter((p) => p && p.id !== skipProId);
+    const h = read<any[] | null>(await sb.from('pro_helpers').select('helper:pros!pro_helpers_helper_id_fkey(id, slug, display_name)').eq('pro_id', me.id).limit(80));
+    const helpers = (h ?? []).map((r) => (Array.isArray(r.helper) ? r.helper[0] : r.helper)).filter((p) => p && p.id !== skipProId);
     // Leave out pros who would refuse the message, so the list never offers a dead end.
     const { chat: closed } = await closedToMe([...friends.map((f) => f.id), ...helpers.map((p) => p.id)]);
     out.push(...friends.filter((f) => !closed.has(f.id)).map((f) => ({ key: `pro:${f.slug}`, name: f.name, group: 'friends' as const })));
     const seen = new Set(friends.map((f) => f.id));
     for (const p of helpers) if (!seen.has(p.id) && !closed.has(p.id)) out.push({ key: `pro:${p.slug}`, name: p.display_name, group: 'helpers' });
   }
-  const { data: nb } = await sb.from('conversations').select('id, client_id, peer_id').not('peer_id', 'is', null).order('last_message_at', { ascending: false }).limit(30);
+  const nb = read<any[] | null>(await sb.from('conversations').select('id, client_id, peer_id').not('peer_id', 'is', null).order('last_message_at', { ascending: false }).limit(30));
   const tr = await getT();
   await Promise.all((nb ?? []).map(async (c: any) => {
     const other = c.client_id === me.id ? c.peer_id : c.client_id;
-    const name = ((await sb.rpc('neighbor_name', { uid: other })).data as string) || ''; // the name of the chat itself
+    const name = read<string | null>(await sb.rpc('neighbor_name', { uid: other })) || ''; // the name of the chat itself
     if (name) out.push({ key: `conv:${c.id}`, name: shownName(name, tr), group: 'neighbors' });
   }));
   return out;

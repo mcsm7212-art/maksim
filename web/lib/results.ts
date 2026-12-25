@@ -2,6 +2,7 @@ import 'server-only';
 import { atLeast, lowestOffer, proPrice } from '@/components/ProCard';
 import { openSlots, type Score } from './data';
 import { covers, miles, proPoint } from './geo';
+import { takesVisits } from './pro-price';
 import { comesTo, type Ranked } from './rank';
 import type { Sort } from './search-ui';
 import type { Company, Pro } from './types';
@@ -51,7 +52,7 @@ export function toLines(cands: Cand[], scores: Map<string, Score>, o: { place: b
   const lead = o.sort === 'soon' || o.sort === 'price' ? o.sort : 'near';
   return [...by].map(([key, all]) => {
     // A company with somebody free to take jobs is judged by those people, not by a paused colleague.
-    const active = all.filter((c) => c.p.accepting); const team = active.length ? active : all; const co = isCompany(key) ? team[0].p.company : null;
+    const active = all.filter((c) => takesVisits(c.p)); const team = active.length ? active : all; const co = isCompany(key) ? team[0].p.company : null;
     const sc = co ? scores.get(co.id) : undefined;
     // One of those who come to the client; if nobody does, one of the rest.
     const goes = team.filter((c) => comesTo(c.cov, c.dr, o.place)), from = goes.length ? goes : team; const one = leader(from, lead), low = leader(from, 'price');

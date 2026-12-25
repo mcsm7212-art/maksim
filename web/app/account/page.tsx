@@ -55,7 +55,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
     me.pro ? sb.from('bookings').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).not('status', 'in', '(cancelled,done)').then(counted) : 0,
     me.pro ? sb.from('bookings').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).eq('status', 'done').then(counted) : 0,
     sb.from('bookings').select('id', { count: 'exact', head: true }).eq('client_id', me.id).then(counted),
-    me.pro ? sb.from('pros').select('ext_links, accepting, paused_until, public_phone, call_from, online_until, online_area, online_radius_mi, online_live, service_radius_mi, area, status, license_status, urgent_ok, urgent_fee, trade, display_name, photo_url, bio, service_polygon, base_lat, license_no, license_auto, company_id, id_verified, id_checked_at, license_checked_at, response_minutes, pro_services(count)').eq('id', me.id).maybeSingle().then(read) as Promise<any> : null as any,
+    me.pro ? sb.from('pros').select('ext_links, accepting, paused_until, public_phone, call_from, online_until, online_area, online_radius_mi, online_live, service_radius_mi, area, status, license_status, urgent_ok, urgent_fee, trade, display_name, photo_url, bio, service_polygon, base_lat, license_no, license_auto, company_id, min_job, company:companies(license_no, status), id_verified, id_checked_at, license_checked_at, response_minutes, pro_services(count)').eq('id', me.id).maybeSingle().then(read) as Promise<any> : null as any,
     // the pro's rating as clients see it (weighted overall stars of published reviews)
     me.pro ? sb.from('pro_stats').select('rating, reviews, counted').eq('pro_id', me.id).maybeSingle().then((r) => read<any>(r)) : null,
   ]);

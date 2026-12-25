@@ -58,5 +58,8 @@ for (const [q, job, loc] of [['clogged toilet in San Mateo', 'clogged-toilet', '
   ok(`"${q}": ${job} in ${loc}`, enter(q, []) === `job ${job}` && placeSaid(q, [])?.loc === loc, `${enter(q, [])} ${JSON.stringify(placeSaid(q, []))}`);
 const town = { ...who('co', 'San Mateo Plumbing'), fit: 4 };
 ok('a company named after a town is a name, not a place', placeSaid('San Mateo Plumbing', [town]) === null && placeSaid('San Mateo Plumbing', null) === null);
+const sam = { kind: 'pro' as const, name: 'Sam Martinez', firm: null, fit: 3 };
+ok('a surname that is a town: the plumber called Martinez, when there is one', placeSaid('plumber Martinez', [sam as any]) === null && placeSaid('plumber Martinez', null) === null);
+ok('and a plumber in Martinez, when there is none', placeSaid('plumber Martinez', [])?.loc === 'Martinez' && placeSaid('plumber in Martinez', [sam as any])?.loc === 'Martinez');
 ok('and a job in that town keeps the place', placeSaid('roof repair san mateo', [{ ...town, fit: 3 }])?.loc === 'San Mateo');
 console.log(bad ? `${bad} FAILED` : 'all passed'); process.exit(bad ? 1 : 0);

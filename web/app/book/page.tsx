@@ -6,6 +6,7 @@ import { randomUUID } from 'crypto';
 import Figure from '@/components/Figure';
 import PhotoPicker from '@/components/PhotoPicker';
 import { atLeast, mayTake, ownOffered, priceFor, proPrice } from '@/components/ProCard';
+import { MIN_WHY, minBars } from '@/lib/pro-price';
 import { CITIES } from '@/lib/areas';
 import { canTakeJob, licenseNeeded, marketMid, photoNeedsLicense, priceUnit, SERVICES, serviceById, usd, type Service } from '@/lib/catalog';
 import { GAS_SERVICES } from '@/lib/danger';
@@ -82,7 +83,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const wantedLic = Boolean(wanted && pro && !licensed && licenseNeeded(wanted, Math.max(wantedPrice ?? marketMid(wanted), pro.minJob ?? 0)));
   // A smallest job of $1,000 or more: every job with this pro needs a license (such a minimum cannot be saved without
   // one, but a license can lapse later).
-  const minLic = Boolean(pro && !licensed && (pro.minJob ?? 0) >= 1000);
+  const minLic = Boolean(pro && minBars(pro));
   const blocked = photoLic || wantedLic || minLic;
   const svc = blocked ? undefined : wanted;
   const lookFor = wanted ?? refSvc;
@@ -211,7 +212,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         <span><span className="mu xs">{tr('Like this job of {name}', { name: first })}</span><br />{refPost?.body ? <span className="sm">{refPost.body.slice(0, 160)}</span> : refPhoto?.title ? <b>{refPhoto.title}</b> : svc && <b>{svcName(svc, lang)}</b>}
           {refPhoto?.price != null && <><br /><b className="num refprice">{usd(refPhoto.price)}</b> <span className="mu xs">{tr('job price')}</span></>}</span>
       </div>}
-      {blocked && <div className="note lic-block" role="note" style={{ marginBottom: 16 }}>⚠ {tr(blockWhy === 'min' ? '{name}’s smallest job is {sum}, and in California a job of $1,000 or more needs a CSLB contractor license. {name} has no license, so they cannot be booked right now.' : blockWhy === 'permit' ? 'This job needs a city permit, and with a permit California requires a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.' : blockWhy === 'usual' ? 'This kind of job usually costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.' : 'This job costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.', { name: first, sum: usd(pro?.minJob ?? 0) })}
+      {blocked && <div className="note lic-block" role="note" style={{ marginBottom: 16 }}>⚠ {tr(blockWhy === 'min' ? MIN_WHY : blockWhy === 'permit' ? 'This job needs a city permit, and with a permit California requires a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.' : blockWhy === 'usual' ? 'This kind of job usually costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.' : 'This job costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.', { name: first, sum: usd(pro?.minJob ?? 0) })}
         {lookFor ? <> <Link href={`/search?svc=${lookFor.id}`}>{tr(blockWhy === 'permit' ? 'Find a licensed pro for this job' : 'Find another pro for this job')} →</Link></> : pro && <> <Link href={`/search?trade=${pro.trade}`}>{tr('Find another pro for this job')} →</Link></>}</div>}
       {/* Paused pro (bots: "no free day to pick"): say why the calendar is empty and offer the ways that still work. */}
       {paused && <div className="card formcard paused-book" role="status" style={{ marginBottom: 16 }}>

@@ -2,6 +2,7 @@ import 'server-only';
 import { mayTake } from '@/components/ProCard';
 import type { Service, Trade } from './catalog';
 import { askedBeyond } from './license-note';
+import { takesVisits } from './pro-price';
 import type { Pro } from './types';
 
 /**
@@ -10,6 +11,6 @@ import type { Pro } from './types';
  * license ("change the water heater") only those who may take it. With nobody left there is nothing to send, so no page
  * may offer it.
  */
-export const canAsk = (p: Pro, job: Service | null): boolean => !p.isDemo && p.accepting && (!job || mayTake(p, job.id));
+export const canAsk = (p: Pro, job: Service | null): boolean => !p.isDemo && takesVisits(p) && (!job || mayTake(p, job.id));
 /** The licensed job these words name, for the rule above; null when they name none. */
 export const askJob = (words: string | null | undefined, trade: Trade): Service | null => (words ? askedBeyond(words, { trade }) : null);

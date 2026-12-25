@@ -1,9 +1,9 @@
 'use client';
-import { useActionState, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useFormStatus } from 'react-dom';
 import FormError from '@/components/FormError';
 import { useT } from '@/components/I18n';
-import { careful } from '@/lib/careful';
+import { useAnswer } from '@/components/useAnswer';
 import { sendKeeping } from '@/lib/keep-form';
 
 function Yes({ label, busy }: { label: string; busy: boolean }) {
@@ -12,6 +12,7 @@ function Yes({ label, busy }: { label: string; busy: boolean }) {
 }
 
 type State = { error?: string; ok?: string } | undefined;
+const nothing = async (): Promise<State> => undefined;
 /** A button that asks once before it acts, in the page (no browser dialog): the question, what happens, "Yes" and "Go back".
  *  Texts come translated (the question names the invoice); `fields` are the form's hidden inputs. */
 export default function ConfirmStep({ action, act, fields, label, who, ask, note, words, must, yes, className = 'btn ghost' }: {
@@ -27,7 +28,7 @@ export default function ConfirmStep({ action, act, fields, label, who, ask, note
   who?: string;
 }) {
   const t = useT(); const [open, setOpen] = useState(false); const q = useRef<HTMLElement>(null); const opener = useRef<HTMLButtonElement>(null); const was = useRef(false);
-  const [state, run, pending] = useActionState<State, FormData>(careful(act ?? (async () => undefined)), undefined);
+  const [state, run, pending] = useAnswer<State>(act ?? nothing);
   useEffect(() => { if (open) q.current?.focus(); else if (was.current) opener.current?.focus(); was.current = open; }, [open]);
   useEffect(() => { if (state?.ok) setOpen(false); }, [state]);
   if (!open) return (<>

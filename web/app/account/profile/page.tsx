@@ -29,10 +29,10 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
   const got = await Promise.all([
     sb.from('pros').select('*, company:companies(license_no, status)').eq('id', me.id).single(),
     sb.from('pro_custom_services').select('name, price, category').eq('pro_id', me.id).order('id'),
-    sb.from('pro_services').select('service_id, price, active, needs_approval').eq('pro_id', me.id),
+    sb.from('pro_services').select('service_id, price, active, needs_approval, jobs_count').eq('pro_id', me.id),
     sb.from('availability_rules').select('weekday, start_time, end_time').eq('pro_id', me.id),
     sb.rpc('pro_license_no', { p: me.id }), // own checked license, or the company's once the company is verified
-    sb.from('pro_stats').select('reviews').eq('pro_id', me.id).maybeSingle(),
+    sb.from('pro_stats').select('reviews, jobs').eq('pro_id', me.id).maybeSingle(),
   ]);
   got.slice(0, 4).forEach((r) => { read<unknown>(r); }); // a database that does not answer never looks like a profile without services or hours
   const [{ data: p }, { data: own }, { data: svcs }, { data: hours }, { data: worksUnder }, { data: stats }] = got;
@@ -41,7 +41,8 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
   // Lists saved another way may hold a list inside a list or other values: the form shows only the text items.
   const words = (a: unknown): string[] => (Array.isArray(a) ? a.flat(9) : []).filter((x): x is string => typeof x === 'string');
   const initial: ProInitial = {
-    known: knownFromRows(p, svcs, hours), marks: { ...lic, unchecked: p.status === 'pending' }, reviews: Number(stats?.reviews ?? 0), minJob: p.min_job != null ? Number(p.min_job) : null,
+    known: knownFromRows(p, svcs, hours), marks: { ...lic, unchecked: p.status === 'pending' }, reviews: Number(stats?.reviews ?? 0), minJob: p.min_job != null ? Number(p.min_job) : null, tripFee: p.trip_fee != null ? Number(p.trip_fee) : null,
+    jobsDone: Number(stats?.jobs ?? 0), done: Object.fromEntries((svcs ?? []).map((x) => [x.service_id, Number(x.jobs_count ?? 0)])),
     name: p.display_name, businessName: p.business_name ?? null, nameClaims: claimsLicense(p.display_name), businessNameClaims: claimsLicense(p.business_name), inCompany: Boolean(p.company_id), companyName: me.companies.find((c) => c.id === p.company_id && c.status === 'verified')?.name, trade: p.trade, customTrade: p.custom_trade ?? null, years: p.years_exp ?? 0, area: p.area ?? '', licensed: Boolean(worksUnder), licensePending: !worksUnder && (Boolean(p.license_no) || Boolean(p.company_id)), figure: p.figure_url ?? null, figureAccent: p.accent ?? null, baseLat: p.base_lat != null ? Number(p.base_lat) : null, baseLng: p.base_lng != null ? Number(p.base_lng) : null, radius: p.service_radius_mi ?? null, polygon: Array.isArray(p.service_polygon) ? p.service_polygon : null, languages: words(p.languages).join(', '), languageList: words(p.languages),
     bio: p.bio ?? '', experience: p.experience ?? '', skills: words(p.skills).join(', '), skillList: words(p.skills), insured: Boolean(p.insurance_claimed),
     insuranceSeen: insuranceSeen(p) ? `${tr('Insurance')}: ${tr(INSURANCE[p.insurance_kind as InsuranceKind].seen)}${p.insurance_checked_at ? ` · ${dateLabel(p.insurance_checked_at, lang)}` : ''}` : null, uniform: p.uniform_color,

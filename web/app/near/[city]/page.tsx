@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import LineCard, { linesFor } from '@/components/LineCard';
 import { CITIES, milesBetween } from '@/lib/areas';
 import { covers, miles, placeOf } from '@/lib/geo';
@@ -15,7 +15,7 @@ import type { Pro } from '@/lib/types';
 type Props = { params: Promise<{ city: string }> };
 
 export async function generateMetadata({ params }: Props) {
-  const c = cityBySlug((await params).city), tr = makeT(await getLang());
+  const c = cityBySlug((await params).city.toLowerCase()), tr = makeT(await getLang());
   if (!c) return { title: tr('City not found'), robots: { index: false } };
   return {
     title: tr('Plumbers, electricians, handymen and builders in {city}', { city: c.name }),
@@ -31,7 +31,8 @@ const ALL: Record<Trade, string> = {
 
 /** Companies and pros who work in or near one Bay Area city, by trade. */
 export default async function CityPage({ params }: Props) {
-  const c = cityBySlug((await params).city); if (!c) notFound();
+  const { city } = await params, c = cityBySlug(city.toLowerCase()); if (!c) notFound();
+  if (citySlug(c.name) !== city) redirect(`/near/${citySlug(c.name)}`); // capital letters in the address
   const lang = await getLang(); const tr = makeT(lang);
   // Trade by trade, so no trade is cut off by the others. Pros this client hid are in no list.
   const kinds: Trade[] = [...TRADE_KEYS, 'other'];

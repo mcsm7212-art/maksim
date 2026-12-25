@@ -6,6 +6,7 @@ import { CompareGone } from '@/components/CompareToggle';
 import LicenseTag from '@/components/LicenseTag';
 import { startChat } from '@/app/messages/actions';
 import { atLeast, jobPrice, lowestOffer, proPrice } from '@/components/ProCard';
+import { minBars } from '@/lib/pro-price';
 import { canTakeJob, priceUnit, serviceById, usd, tradeLabel } from '@/lib/catalog';
 import { getPro, openSlots, resolveHandle } from '@/lib/data';
 import { showDemo } from '@/lib/demo-view';
@@ -37,8 +38,8 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
   // The job is one the pro offers and may take (a permit job or one of $1,000 or more needs a CSLB license, as in search).
   const does = (p: Pro) => !svc || p.services.some((x) => x.id === svc.id);
   // A smallest job of $1,000 or more without a license: every job needs one, so the pro takes none (as on the booking page).
-  const big = (p: Pro) => p.trade !== 'handyman' && Boolean(p.license); const minBlocked = (p: Pro) => (p.minJob ?? 0) >= 1000 && !big(p);
-  const offers = (p: Pro) => (svc ? does(p) && canTakeJob(p, svc, jobPrice(p, svc.id)) : !minBlocked(p));
+  const big = (p: Pro) => p.trade !== 'handyman' && Boolean(p.license);
+  const offers = (p: Pro) => (svc ? does(p) && canTakeJob(p, svc, jobPrice(p, svc.id)) : !minBars(p));
   // Only prices the pros set themselves, by the rule of their card and page: the price of the job, else the lowest one of
   // all their jobs, own ones too, with its name; never under their smallest job (`set`: as they set it), and a price per
   // hour or per piece stays one. A pro without a price: "Price on request".
