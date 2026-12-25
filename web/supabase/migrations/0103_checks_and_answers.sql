@@ -882,6 +882,7 @@ begin
   return new;
 end;
 $$;
+revoke all on function public.company_limits() from public, anon, authenticated;
 drop trigger if exists companies_limits on public.companies;
 create trigger companies_limits before insert or update on public.companies for each row execute function public.company_limits();
 
@@ -1895,7 +1896,7 @@ begin
   if btrim(coalesce(city, '')) = '' then return true; end if;
   select * into c from public.city_spots() s where lower(s.name) = lower(btrim(city));
   if c.name is null then return position(lower(btrim(city)) in t) > 0; end if;
-  if p.base_lat is not null and p.base_lng is not null and p.service_radius_mi > 0 then
+  if p.base_lat is not null and p.base_lng is not null then
     if jsonb_typeof(poly) = 'array' and jsonb_array_length(poly) >= 3 then
       n := jsonb_array_length(poly); j := n - 1;
       for i in 0 .. n - 1 loop
@@ -1905,7 +1906,7 @@ begin
       end loop;
       return inside;
     end if;
-    return public.flat_miles(p.base_lat, p.base_lng, c.lat, c.lng) <= p.service_radius_mi + 0.5;
+    return public.flat_miles(p.base_lat, p.base_lng, c.lat, c.lng) <= coalesce(p.service_radius_mi, 15) + 0.5;
   end if;
   return t like '%bay area%' or exists (select 1 from public.city_spots() s where position(lower(s.name) in t) > 0 and public.flat_miles(s.lat, s.lng, c.lat, c.lng) <= 25);
 end;

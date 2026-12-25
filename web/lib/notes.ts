@@ -1,5 +1,6 @@
 // Notifications are stored in English by the database; this shows them in the reader's language.
-import { nForm, type Forms, type Lang, type T } from './i18n-base';
+import { SERVICES } from './catalog';
+import { nForm, svcName, type Forms, type Lang, type T } from './i18n-base';
 import { dayWords } from './time';
 
 // A visit time as the database writes it (public.pacific_stamp: Pacific wall clock "YYYY-MM-DD HH:MM"), shown in the
@@ -14,6 +15,70 @@ export function stampText(s: string, lang: Lang = 'en'): string {
 }
 
 const PATTERNS: [RegExp, string][] = [
+  // The big check (0102, 0103): who and when in every note; a stopped page and its visits, reports with their answer, photos of a
+  // client's home, bills above the agreed price. They stand first: some of the older patterns below are broader.
+  [/^New invoice (\S+) from (.+): \$([\d.,]+) — (.+)\. It is \$([\d.,]+) more than the agreed price\.$/, 'New invoice {a} from {b}: ${c} — {d}. It is ${e} more than the agreed price.'],
+  [/^New invoice (\S+) from (.+): \$([\d.,]+) — (.+)\. With the other bills of this job it is \$([\d.,]+) more than the agreed price\.$/, 'New invoice {a} from {b}: ${c} — {d}. With the other bills of this job it is ${e} more than the agreed price.'],
+  [/^New invoice (\S+) from (.+): \$([\d.,]+)\. It is \$([\d.,]+) more than the agreed price\.$/, 'New invoice {a} from {b}: ${c}. It is ${d} more than the agreed price.'],
+  [/^New invoice (\S+) from (.+): \$([\d.,]+)\. With the other bills of this job it is \$([\d.,]+) more than the agreed price\.$/, 'New invoice {a} from {b}: ${c}. With the other bills of this job it is ${d} more than the agreed price.'],
+  [new RegExp(`^(.+) confirmed your visit with (.+) for ${S}\\.$`), '{a} confirmed your visit with {b} for {c}.'],
+  [/^(.+) confirmed your visit with (.+)\.$/, '{a} confirmed your visit with {b}.'],
+  [new RegExp(`^(.+) confirmed the job is done: the visit for ${S}\\.$`), '{a} confirmed the job is done: the visit for {b}.'],
+  [/^(.+) confirmed the job is done\.$/, '{a} confirmed the job is done.'],
+  [/^(.+) reported a problem on your job\. You have 48 hours to answer on the order\.$/, '{a} reported a problem on your job. You have 48 hours to answer on the order.'],
+  [/^(.+) reported a problem on your job with (.+)\. The NovaFides team will help\.$/, '{a} reported a problem on your job with {b}. The NovaFides team will help.'],
+  [/^(.+) reported a problem on a job of your company\. You have 48 hours to answer on the order\.$/, '{a} reported a problem on a job of your company. You have 48 hours to answer on the order.'],
+  [/^(.+) reported a problem on your company's job with (.+)\. The NovaFides team will help\.$/, "{a} reported a problem on your company's job with {b}. The NovaFides team will help."],
+  [/^The NovaFides team answered your problem report about the job with (.+)\.$/, 'The NovaFides team answered your problem report about the job with {a}.'],
+  [/^The NovaFides team answered the problem report on your job with (.+)\.$/, 'The NovaFides team answered the problem report on your job with {a}.'],
+  [new RegExp(`^(.+) moved the visit from ${S} to ${S}\\. Please confirm the new time\\.$`), '{a} moved the visit from {b} to {c}. Please confirm the new time.'],
+  [/^Your technician cannot come\. (.+) will choose another one and confirm the time with you\. You can also cancel the visit\.$/, 'Your technician cannot come. {a} will choose another one and confirm the time with you. You can also cancel the visit.'],
+  [/^(.+) cannot take visits now: NovaFides stopped their page\. Choose another technician for (.+)\.$/, '{a} cannot take visits now: NovaFides stopped their page. Choose another technician for {b}.'],
+  [/^(.+) cannot take your job: NovaFides stopped their page\. The request is closed\. You can pick another pro\.$/, '{a} cannot take your job: NovaFides stopped their page. The request is closed. You can pick another pro.'],
+  [new RegExp(`^(.+) cannot come on ${S}: NovaFides stopped their page\\. The visit is closed\\. You can pick another pro\\.$`), '{a} cannot come on {b}: NovaFides stopped their page. The visit is closed. You can pick another pro.'],
+  [/^One of your jobs is closed: NovaFides stopped the page of (.+)\.$/, 'One of your jobs is closed: NovaFides stopped the page of {a}.'],
+  [new RegExp(`^The visit for ${S} is closed: NovaFides stopped the page of (.+)\\.$`), 'The visit for {a} is closed: NovaFides stopped the page of {b}.'],
+  [/^NovaFides stopped the page of your company: the CSLB license #(.+) is not active in the official list\. Your open visits are closed and their clients know\.$/, 'NovaFides stopped the page of your company: the CSLB license #{a} is not active in the official list. Your open visits are closed and their clients know.'],
+  [/^NovaFides stopped your page: (.+)\. Your open visits are closed and their clients know\.$/, 'NovaFides stopped your page: {a}. Your open visits are closed and their clients know.'],
+  [/^NovaFides stopped the page of your company: (.+)\. Your open visits are closed and their clients know\.$/, 'NovaFides stopped the page of your company: {a}. Your open visits are closed and their clients know.'],
+  [/^Your profile was not approved: (.+)\. Your open visits are closed and their clients know\.$/, 'Your profile was not approved: {a}. Your open visits are closed and their clients know.'],
+  [/^Your company was not approved: (.+)\. Your open visits are closed and their clients know\.$/, 'Your company was not approved: {a}. Your open visits are closed and their clients know.'],
+  [/^NovaFides stopped the page of your company: the CSLB license #(.+) is not active in the official list\.$/, 'NovaFides stopped the page of your company: the CSLB license #{a} is not active in the official list.'],
+  [/^NovaFides stopped your page: (.+)\.$/, 'NovaFides stopped your page: {a}.'],
+  [/^NovaFides stopped the page of your company: (.+)\.$/, 'NovaFides stopped the page of your company: {a}.'],
+  [/^A warning from NovaFides: (.+)\.$/, 'A warning from NovaFides: {a}.'],
+  [/^Your CSLB license #(\S+) is not active in the official list\. Jobs of \$1,000 or more and jobs with a permit are closed until you send an active number\.$/, 'Your CSLB license #{a} is not active in the official list. Jobs of $1,000 or more and jobs with a permit are closed until you send an active number.'],
+  [/^The NovaFides team answered your report about the chat with (.+)\.$/, 'The NovaFides team answered your report about the chat with {a}.'],
+  [/^The review from (.+) that you reported is hidden now\.$/, 'The review from {a} that you reported is hidden now.'],
+  [/^We looked at the review from (.+) that you reported: it stays\.$/, 'We looked at the review from {a} that you reported: it stays.'],
+  [/^Your review of (.+) is hidden: it does not come from a customer of this pro\.$/, 'Your review of {a} is hidden: it does not come from a customer of this pro.'],
+  [/^Your review of (.+) is hidden: it was used to ask for money or a discount\.$/, 'Your review of {a} is hidden: it was used to ask for money or a discount.'],
+  [/^Your review of (.+) is hidden: it has insults or threats\.$/, 'Your review of {a} is hidden: it has insults or threats.'],
+  [/^Your review of (.+) is hidden: it shows private data\.$/, 'Your review of {a} is hidden: it shows private data.'],
+  [/^Your review of (.+) is hidden: it comes from a competitor of this pro\.$/, 'Your review of {a} is hidden: it comes from a competitor of this pro.'],
+  [/^Your review of (.+) is hidden: it breaks the rules of the site\.$/, 'Your review of {a} is hidden: it breaks the rules of the site.'],
+  [new RegExp(`^(.+) assigned you a visit with (.+) for ${S}\\.$`), '{a} assigned you a visit with {b} for {c}.'],
+  [/^(.+) assigned you a job with (.+)\.$/, '{a} assigned you a job with {b}.'],
+  [new RegExp(`^(.+) accepted you for the visit on ${S}\\. Please confirm it\\.$`), '{a} accepted you for the visit on {b}. Please confirm it.'],
+  [new RegExp(`^(.+) accepted you for the visit on ${S}\\.$`), '{a} accepted you for the visit on {b}.'],
+  [/^(.+) accepted you for a job\.$/, '{a} accepted you for a job.'],
+  [new RegExp(`^(.+) agreed: (.+) comes to the visit on ${S}\\.$`), '{a} agreed: {b} comes to the visit on {c}.'],
+  [/^(.+) agreed: (.+) takes the job\.$/, '{a} agreed: {b} takes the job.'],
+  [new RegExp(`^(.+) kept (.+) for the visit on ${S}\\.$`), '{a} kept {b} for the visit on {c}.'],
+  [/^(.+) kept (.+) for the job\.$/, '{a} kept {b} for the job.'],
+  [/^New visit request from (.+): choose a technician\.$/, 'New visit request from {a}: choose a technician.'],
+  [new RegExp(`^New booking from (.+) for (.+) on ${S}\\.$`), 'New booking from {a} for {b} on {c}.'],
+  [/^New job from (.+) for (.+)\.$/, 'New job from {a} for {b}.'],
+  [new RegExp(`^(.+) picked a time: ${S}\\. Please confirm the visit\\.$`), '{a} picked a time: {b}. Please confirm the visit.'],
+  [/^(.+) accepted the quote of (.+) \(\$([\d.,]+)\)\.$/, '{a} accepted the quote of {b} (${c}).'],
+  [/^(.+) asks to show the photos of your job on their page\. You decide on the order\.$/, '{a} asks to show the photos of your job on their page. You decide on the order.'],
+  [/^(.+) lets you show the photos of the job on your page\.$/, '{a} lets you show the photos of the job on your page.'],
+  [/^(.+) asks to keep the photos of the job private\.$/, '{a} asks to keep the photos of the job private.'],
+  [/^Invoice (.+) from (.+): nothing to pay\.$/, 'Invoice {a} from {b}: nothing to pay.'],
+  [/^Invoice (.+) \(\$([\d.,]+)\) was cancelled\. You said you had paid it: agree with (.+) on the money\.$/, 'Invoice {a} (${b}) was cancelled. You said you had paid it: agree with {c} on the money.'],
+  [/^(.+) changed the review of a past job\.$/, '{a} changed the review of a past job.'],
+  [/^(.+) answered the comments on their post\.$/, '{a} answered the comments on their post.'],
+  [new RegExp(`^(.+) has not answered about the job on ${S} yet\\. Call them or invite somebody else\\.$`), '{a} has not answered about the job on {b} yet. Call them or invite somebody else.'],
   [/^New message from (.+)\.$/, 'New message from {a}.'],
   // The office's assignments (0074): with the arrival time when the visit has one; the order is the link.
   [new RegExp(`^(.+) assigned (.+) to your visit for ${S}\\.$`), '{a} assigned {b} to your visit for {c}.'],
@@ -166,6 +231,8 @@ const PATTERNS: [RegExp, string][] = [
 // Several of the same in one note (0100) and the daily "waiting for you" notes (0101): the number with its words in the
 // right form (Russian has three).
 const COUNTS: [RegExp, Forms][] = [
+  [/^(\d+) new comments? on a post you commented on\.$/, { en: ['{n} new comment on a post you commented on.', '{n} new comments on a post you commented on.'], es: ['{n} comentario nuevo en una publicación que usted comentó.', '{n} comentarios nuevos en una publicación que usted comentó.'],
+    ru: ['{n} новый комментарий к записи, которую вы комментировали.', '{n} новых комментария к записи, которую вы комментировали.', '{n} новых комментариев к записи, которую вы комментировали.'] }],
   [/^(\d+) new comments? on your post\.$/, { en: ['{n} new comment on your post.', '{n} new comments on your post.'], es: ['{n} comentario nuevo en su publicación.', '{n} comentarios nuevos en su publicación.'],
     ru: ['{n} новый комментарий к вашей записи.', '{n} новых комментария к вашей записи.', '{n} новых комментариев к вашей записи.'] }],
   [/^(\d+) new answers? to your question\.$/, { en: ['{n} new answer to your question.', '{n} new answers to your question.'], es: ['{n} respuesta nueva a su pregunta.', '{n} respuestas nuevas a su pregunta.'],
@@ -189,7 +256,9 @@ export function noteText(body: string, tr: T, lang: Lang = 'en'): string {
   for (const [re, key] of PATTERNS) {
     const m = body.match(re);
     // a time that ends in a period ("2:00 p.m.") does not get a second one from the sentence
-    if (m) return tr(key, { a: v(m[1]), b: v(m[2]), c: v(m[3]), d: v(m[4]) }).replace(/\.\.(\s|$)/g, '.$1');
+    // (a job named as in the catalog is named as the catalog calls it in the reader's language: "— {d}", “{b}”)
+    const job = key.match(/(?:— |“)\{([a-e])\}/)?.[1];
+    if (m) return tr(key, Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((l, i) => [l, l === job ? svcName(SERVICES.find((s) => s.name === m[i + 1]), lang) || (m[i + 1] ?? '') : v(m[i + 1])]))).replace(/\.\.(\s|$)/g, '.$1');
   }
   return body;
 }

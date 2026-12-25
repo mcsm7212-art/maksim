@@ -1117,7 +1117,7 @@ q "insert into public.reviews (id, booking_id, client_id, pro_id, overall, publi
  ('$R36B', '70000000-0000-0000-0000-000000000e77', '$CL36', '$PA', 2, now() - interval '1 minute');" >/dev/null
 rm -f "${T:?}"/*.pid
 # the admin hides the first review and holds the step open; the pro reports it meanwhile
-{ me a; as "$ADM"; echo "begin; select public.admin_review_hide('$R36A'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+{ me a; as "$ADM"; echo "begin; select public.admin_review_hide('$R36A', why => 'abuse'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
 held a
 { me b; mid a; as "$PA"; echo "insert into public.review_reports (review_id, reporter_id, reason) values ('$R36A', '$PA', 'abuse');"; } | $P >/dev/null 2>"$T/x" &
 waited a b "the report did not wait for the hide:" "$T/x"
@@ -1130,7 +1130,7 @@ rm -f "${T:?}"/*.pid
 # the pro reports the second review and holds the step open; the admin hides it meanwhile
 { me c; as "$PA"; echo "begin; insert into public.review_reports (review_id, reporter_id, reason) values ('$R36B', '$PA', 'abuse'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/v" &
 held c
-{ me d; mid c; as "$ADM"; echo "select public.admin_review_hide('$R36B');"; } | $P >/dev/null 2>"$T/y" &
+{ me d; mid c; as "$ADM"; echo "select public.admin_review_hide('$R36B', why => 'abuse');"; } | $P >/dev/null 2>"$T/y" &
 waited c d "the hide did not wait for the report:" "$T/y"
 wait || true
 grep -q 'ERROR' "$T/v" "$T/y" && fail "the report or the hide failed: $(cat "$T/v" "$T/y")"
