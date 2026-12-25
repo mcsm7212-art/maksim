@@ -91,7 +91,6 @@ const PATTERNS: [RegExp, string][] = [
   [/^(.+) replied in the Lounge\.$/, '{a} replied in the Lounge.'],
   [/^(.+) recommends you on their page\.$/, '{a} recommends you on their page.'],
   // Neighbors (0101): whom they recommend, to the one who asked and to the pro (without a name).
-  [/^(.+) recommends a pro to you\.$/, '{a} recommends a pro to you.'],
   [/^A neighbor from (.+) recommends you\.$/, 'A neighbor from {a} recommends you.'],
   [/^(.+) shared a project with your work\. Confirm it was your job\.$/, '{a} shared a project with your work. Confirm it was your job.'],
   [/^(.+) confirmed your project\. It is now public\.$/, '{a} confirmed your project. It is now public.'],

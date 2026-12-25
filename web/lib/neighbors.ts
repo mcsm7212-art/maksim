@@ -46,13 +46,10 @@ export async function neighborsOf(proId: string): Promise<ProNeighbors> {
 }
 
 /** Each recommendation behind that number, for the owner of the site (nobody else can read them): a false one is removed from there. */
-export type Vote = { id: number; name: string; city: string; note: string; asked: string | null; createdAt: string };
-export async function votesOf(proId: string): Promise<Vote[]> {
-  if (!isLive()) return [];
-  const sb = await supabaseServer();
-  const { data } = await sb.from('neighbor_recs').select('id, user_id, ask_id, city, note, created_at').eq('pro_id', proId).is('hidden_at', null).order('created_at', { ascending: false }).limit(100);
-  const rows = (data ?? []) as any[], names = new Map(await Promise.all([...new Set(rows.map((r) => r.user_id as string))].map(async (u) => [u, ((await sb.rpc('public_name', { uid: u })).data as string) || ''] as const)));
-  return rows.map((r) => ({ id: r.id, name: names.get(r.user_id) ?? '', city: r.city ?? '', note: r.note ?? '', asked: r.ask_id, createdAt: r.created_at }));
+export type Vote = { id: number; name: string; city: string; note: string; asked: string | null; createdAt: string; /** whoever gave it is in that number now */ counted: boolean };
+export async function votesOf(proId: string, limit = 11): Promise<Vote[]> {
+  const rows = isLive() ? (((await (await supabaseServer()).rpc('votes_of', { p_pro: proId, p_lim: limit })).data ?? []) as any[]) : [];
+  return rows.map((r) => ({ id: r.id, name: r.name ?? '', city: r.city ?? '', note: r.note ?? '', asked: r.ask_id, createdAt: r.created_at, counted: r.counted }));
 }
 
 /** Whether I am in: a client who turned neighbors on and named a city. The same rule as in the database (open_neighbor). */

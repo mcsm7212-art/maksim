@@ -27,9 +27,10 @@ export async function saveNeighbor(_p: S, f: FormData): Promise<S> {
   if (open && scope === 'street' && !street) return { error: 'Enter your street name (no house number) to talk with neighbors on your street.' };
   const about = String(f.get('about') ?? '').trim().slice(0, 200) || null; const bad = openTextError(about, street); if (bad && open) return { error: bad };
   const interests = f.getAll('interest').map(String).filter((x) => TRADES.includes(x));
-  // Turning it off always works: words the rules do not take (written before the rules, perhaps) stay as they were, unseen.
-  const { error } = bad ? await sb.from('neighbor_settings').update({ open: false, updated_at: new Date().toISOString() }).eq('user_id', me.id)
-    : await sb.from('neighbor_settings').upsert({ user_id: me.id, open, city: city || null, street, scope, interests, about, updated_at: new Date().toISOString() });
+  // Turning it off always works: what cannot be saved (words the rules do not take, a fourth city this week) stays as it was, unseen.
+  const off = () => sb.from('neighbor_settings').update({ open: false, updated_at: new Date().toISOString() }).eq('user_id', me.id);
+  let { error } = bad ? await off() : await sb.from('neighbor_settings').upsert({ user_id: me.id, open, city: city || null, street, scope, interests, about, updated_at: new Date().toISOString() });
+  if (error && !open && !bad) ({ error } = await off());
   if (error) return { error: openRefusal(error.message) ?? (/no such city/.test(error.message) ? 'Choose your city.'
     : /3 cities per week/.test(error.message) ? 'You changed your city several times this week already. Try again in a few days.' : 'Could not save. Try again.') };
   revalidatePath('/neighbors', 'layout');

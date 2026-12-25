@@ -367,7 +367,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await c.goto(B+'/search');if((await c.inputValue('.sbox-loc input'))!=='94063')throw new Error('location not remembered');
  const tr=await c.goto(B+'/search?today=1');if(tr.status()!==200)throw new Error('today filter');
  // one quiet card leads to the questions (the answers of others are not quoted on the home page any more)
- await c.goto(B+'/');if(await c.locator('.qa2-card').count())throw new Error('old answers are still on the home page');await c.click('a.hask[href="/questions"]:has-text("Not sure what broke?")');await c.waitForURL(/\/questions/);await c.waitForSelector('a[href^="/questions/"] .qcount, a[href^="/questions/"]');
+ await c.goto(B+'/');if(await c.locator('.qa2-card').count())throw new Error('old answers are still on the home page');await c.click('a.hask[href="/questions?ask=1"]:has-text("Not sure what broke?")');await c.waitForURL(/\/questions/);await c.waitForSelector('a[href^="/questions/"] .qcount, a[href^="/questions/"]');
  step('search with a ZIP: the Redwood City area shows, the place is remembered; open-hours-today filter');
  // the order + filters are remembered; saved search; client project confirmed by the pro (two pros are compared further down,
  // once there is a second independent one)

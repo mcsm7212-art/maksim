@@ -55,6 +55,7 @@ import { isLive } from '@/lib/supabase/config';
 import { FRIEND_SAY } from '@/lib/friend-say';
 import { askedAfter, closedToMe, colleaguesOf, friendKinds, mySaves, postsOf, saveCount, sendTargets } from '@/lib/social';
 import { mayInvite } from '@/lib/job-invites';
+import { cut, howMany, moreHref } from '@/lib/more';
 import { iRecommend, myNeighborhood, neighborsOf, votesOf } from '@/lib/neighbors';
 import { addHelper } from '@/app/friends/actions';
 import { sendProTo } from '@/app/messages/actions';
@@ -62,6 +63,7 @@ import { recommendHere, takeBack } from '@/app/neighbors/actions';
 import { recommendPro, unrecommendPro } from '@/app/social/actions';
 import { callHoursText, callsOpenNow } from '@/lib/calls';
 import LicenseTag from '@/components/LicenseTag';
+import MoreLink from '@/components/MoreLink';
 import CheckChip from '@/components/CheckChip';
 import ViewPing from '@/components/ViewPing';
 import { callName, tradeLine } from '@/lib/display-name';
@@ -273,7 +275,7 @@ export default async function ProPage({ params, searchParams }: Props) {
   // A client who turned neighbors on may recommend a checked pro to them: on this page only the number grows.
   const mayRec = Boolean(me && !isOwner && !pro.isDemo && !pro.unchecked && !iBlocked && (await myNeighborhood(me.id, Boolean(me.pro || me.companies.length))).on);
   const iRec = mayRec ? await iRecommend(me!.id, pro.id) : null; // how many of my answers to neighbors name this pro
-  const votes = me?.role === 'admin' ? await votesOf(pro.id) : []; // the owner of the site: who recommends, to remove a false one
+  const nv = howMany(sp.nb), { list: votes, more: moreVotes } = cut(me?.role === 'admin' ? await votesOf(pro.id, nv + 1) : [], nv); // the owner of the site: who recommends, to remove a false one
   const postAsks = isOwner ? await askedAfter(posts.map((p) => p.id)) : new Map<string, number>();
   if (isOwner) await (await supabaseServer()).rpc('mark_notes_read', { p_link: `/pro/${pro.slug}` }); // "A neighbor from … recommends you."
   const bookHref = (t?: string) => `/book?pro=${pro.slug}${svcId ? `&svc=${svcId}` : ''}${t ? `&t=${encodeURIComponent(t)}` : ''}`;
@@ -644,8 +646,8 @@ export default async function ProPage({ params, searchParams }: Props) {
                 : <ActionForm action={takeBack}><input type="hidden" name="pro" value={pro.id} /><input type="hidden" name="back" value={`/pro/${pro.slug}`} /><button className="btn ghost sm">{tr('Take back')}</button></ActionForm>}</div>
             : <ActionForm action={recommendHere}><input type="hidden" name="pro" value={pro.id} /><input type="hidden" name="back" value={`/pro/${pro.slug}`} /><button className="btn ghost sm">👍 {tr('Recommend to neighbors')}</button>
               <span className="mu xs">{tr('Your name is not shown here: only the number of neighbors, your city and how many of them had a finished job here. A pro with few jobs may guess who it was.')}</span></ActionForm>)}
-          {votes.length > 0 && <Fold label={`${tr('Who recommends (only you see this)')} (${votes.length})`} className="ghost"><ul className="nb-votes">{votes.map((v) => (
-            <li key={v.id}><b>{v.name || '—'}</b> <span className="mu xs">{v.city && `${v.city} · `}{dateLabel(v.createdAt, lang)}{v.asked && <> · <Link className="tap" href={`/neighbors/${v.asked}`}>{tr('Question')}</Link></>} · <Link className="tap" href={`/report/rec/${v.id}`}>{tr('Remove')}</Link></span>{v.note && <span className="user-text sm">{v.note}</span>}</li>))}</ul></Fold>}
+          {votes.length > 0 && <Fold label={tr('Who recommends (only you see this)')} className="ghost" open={Boolean(sp.nb)}><ul className="nb-votes" id="votes">{votes.map((v) => (
+            <li key={v.id}><b>{v.name || '—'}</b> <span className="mu xs">{v.city && `${v.city} · `}{dateLabel(v.createdAt, lang)}{!v.counted && ` · ${tr('not counted now')}`}{v.asked && <> · <Link className="tap" href={`/neighbors/${v.asked}`}>{tr('Question')}</Link></>} · <Link className="tap" href={`/report/rec/${v.id}`}>{tr('Remove')}</Link></span>{v.note && <span className="user-text sm">{v.note}</span>}</li>))}</ul><MoreLink href={moreHref(`/pro/${pro.slug}`, {}, nv, 'nb')} more={moreVotes} n={votes.length} list="votes" /></Fold>}
         </div>}
 
         <div className="blk" id="reviews" style={{ scrollMarginTop: 90 }}>

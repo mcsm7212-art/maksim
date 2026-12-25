@@ -8,21 +8,22 @@ export type PickRow = { slug: string; name: string; /** the trade, in the page's
 const MOST = 8;
 /** Which pro (the field "pro" holds the page name): the ones I know come first, any other one is found by name below them. */
 export default function PickPro({ mine, trades }: { mine: PickRow[]; /** trade → its name in the page's language */ trades: Record<string, string> }) {
-  const t = useT(); const [found, setFound] = useState<PickRow[] | null>(null); const [picked, setPicked] = useState<PickRow | null>(null);
+  const t = useT(); const [found, setFound] = useState<PickRow[] | null>(null); const [broken, setBroken] = useState(false); const [picked, setPicked] = useState<PickRow | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined), last = useRef(''), box = useRef<HTMLFieldSetElement>(null);
   // Sent, the form starts empty: the names found for it go too.
   useEffect(() => {
-    const form = box.current?.form, clear = () => { clearTimeout(timer.current); last.current = ''; setFound(null); setPicked(null); };
+    const form = box.current?.form, clear = () => { clearTimeout(timer.current); last.current = ''; setFound(null); setBroken(false); setPicked(null); };
     form?.addEventListener('reset', clear); return () => { clearTimeout(timer.current); form?.removeEventListener('reset', clear); };
   }, []);
   const look = (v: string) => {
-    clearTimeout(timer.current); const q = v.trim(); last.current = q; if (q.length < 3) { setFound(null); return; }
+    clearTimeout(timer.current); const q = v.trim(); last.current = q; setBroken(false); if (q.length < 3) { setFound(null); return; }
     timer.current = setTimeout(async () => {
       try {
         // checked pros only: a new one cannot be recommended yet, and neither can a company
-        const { names } = await (await fetch(`/api/find?pros=1&q=${encodeURIComponent(q)}`)).json() as { names: Found[] };
+        const r = await fetch(`/api/find?pros=1&q=${encodeURIComponent(q)}`); if (!r.ok) throw new Error(String(r.status));
+        const { names } = await r.json() as { names: Found[] };
         if (last.current === q) setFound(names.map((n) => ({ slug: n.slug, name: n.name, sub: [n.custom || trades[n.trade], n.firm, n.area].filter(Boolean).join(' · ') })));
-      } catch { if (last.current === q) setFound(null); }
+      } catch { if (last.current === q) { setFound(null); setBroken(true); } }
     }, 300);
   };
   const row = (r: PickRow) => <label key={r.slug} className="rep-opt"><input type="radio" name="pro" value={r.slug} required onChange={() => setPicked(r)} /> <span><b>{r.name}</b> <span className="mu xs">{r.sub}</span></span></label>;
@@ -33,7 +34,7 @@ export default function PickPro({ mine, trades }: { mine: PickRow[]; /** trade �
       {mine.map(row)}
       <input className="inp" type="search" maxLength={60} autoComplete="off" onChange={(e) => look(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
         placeholder={t(mine.length ? 'Another pro: type a name' : 'Type the pro’s name')} aria-label={t(mine.length ? 'Another pro: type a name' : 'Type the pro’s name')} />
-      <span role="status" className="mu xs">{found && (!found.length ? t('No checked pro with this name on NovaFides.')
+      <span role="status" className={`xs${broken ? ' err' : ' mu'}`}>{broken ? t('Could not check right now. Try again in a moment.') : found && (!found.length ? t('No checked pro with this name on NovaFides.')
         : `${t('Found: {n}', { n: found.length > MOST ? `${MOST}+` : found.length })}${found.length > MOST ? `. ${t('Type more of the name to see fewer.')}` : ''}`)}</span>
       {others.map(row)}
     </fieldset>

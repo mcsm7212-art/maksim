@@ -7626,7 +7626,7 @@ select pg_temp.ok((select bool_and(public.note_kind(l, b) is not distinct from k
   ('/questions/1', 'Ann answered your question.', 'answers'), ('/questions/1', '4 new answers to your question.', 'answers'), ('/questions/1', 'Ann B. picked your answer as the best.', 'answers'),
   ('/feed/1', 'New post from Ann.', 'posts'), ('/feed/1', 'Ann shared a post with friends.', 'posts'), ('/friends?tab=friends#r-1', 'Ann wants to add you as a friend.', 'friends'), ('/friends?tab=friends', 'You and Ann are friends now.', 'friends'),
   ('/account', 'Ann recommends you on their page.', 'friends'), ('/questions?show=trade', '1 question waits for an answer in your trade.', 'waiting'), ('/questions?show=trade', '7 questions wait for an answer in your trade.', 'waiting'),
-  ('/neighbors/1', 'Ann B. recommends a pro to you.', 'neighbors'), ('/neighbors/1', '2 new recommendations from neighbors.', 'neighbors'), ('/neighbors', '1 neighbor asks whom you recommend.', 'neighbors'), ('/neighbors', '3 neighbors ask whom you recommend.', 'neighbors'),
+  ('/neighbors/1', 'A neighbor recommends a pro to you.', 'neighbors'), ('/neighbors/1', '2 new recommendations from neighbors.', 'neighbors'), ('/neighbors', '1 neighbor asks whom you recommend.', 'neighbors'), ('/neighbors', '3 neighbors ask whom you recommend.', 'neighbors'),
   ('/pro/ann#neighbors', 'A neighbor from San Mateo recommends you.', 'neighbors'), ('/pro/ann', 'New verified pro on NovaFides: Ann.', 'newpros'), ('/my-home#reminders', 'Home reminder: water heater', 'home'),
   ('/feed/1', 'Your post is back on the site.', null), ('/questions/1', 'Your answer is back on the site.', null), ('/neighbors/1', 'Your question to neighbors is back on the site.', null), ('/feed/1', 'We looked at your report. It does not break the rules, so it stays on the site. You can block this person.', null),
   ('/account/removed#r-1', 'Your comment was removed. See why.', null), ('/friends/job/1', 'Ann invites you to a job on 2026-12-24 10:00.', null), ('/messages/1', 'New message from Ann.', null), ('/orders/1', 'Ann confirmed your visit.', null),
@@ -7783,6 +7783,10 @@ select pg_temp.act(pg_temp.pB(6)::text); insert into public.user_blocks (user_id
 select pg_temp.ok((select string_agg(coalesce(name, '?'), ' ' order by id) from public.ask_recs(pg_temp.kB(1))) = 'NearC S. ?' and (select recs from public.neighbor_asks_here(pg_temp.kB(1))) = 2, 'blocking people one by one does not tell who "a neighbor" is (0101)');
 insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.pB(3));
 select pg_temp.ok((select string_agg(coalesce(name, '?'), ' ' order by id) from public.ask_recs(pg_temp.kB(1))) = '?' and (select recs from public.neighbor_asks_here(pg_temp.kB(1))) = 1, 'whom I see by name is gone once I blocked them (0101)');
+select pg_temp.act(pg_temp.pB(3)::text); update public.neighbor_settings set scope = 'street', street = 'Pine Street' where user_id = auth.uid();
+select pg_temp.act(pg_temp.pB(6)::text); select pg_temp.ok((select string_agg(coalesce(name, '?'), ' ' order by id) from public.ask_recs(pg_temp.kB(1))) = '?' and (select recs from public.neighbor_asks_here(pg_temp.kB(1))) = 1, 'and does not come back as "a neighbor" when they hide behind their street afterwards (0101)');
+delete from public.user_blocks where user_id = auth.uid(); select pg_temp.ok((select string_agg(coalesce(name, '?'), ' ' order by id) from public.ask_recs(pg_temp.kB(1))) = '? ?', '(not blocked, they are "a neighbor" there)');
+select pg_temp.act(pg_temp.pB(3)::text); update public.neighbor_settings set scope = 'bayarea', street = null where user_id = auth.uid(); select pg_temp.act(pg_temp.pB(6)::text);
 delete from public.user_blocks where user_id = auth.uid();
 select pg_temp.act(pg_temp.pB(4)::text); select pg_temp.ok((select count(*) from public.ask_recs(pg_temp.kB(1))) = 0 and (select count(*) from public.ask_recs(null, (select min(id) from public.neighbor_recs))) = 0 and (select count(*) from public.ask_recs(null, null)) = 0, 'another city reads no answers either (0101)');
 
@@ -7796,6 +7800,9 @@ select pg_temp.act(pg_temp.pB(3)::text); insert into public.neighbor_recs (user_
 select pg_temp.ok(pg_temp.countB(11) = 'San Mateo 2/1, Burlingame 1/0', 'one person counts once, however often they said it (0101)');
 select pg_temp.act(pg_temp.pB(4)::text); update public.neighbor_settings set open = false where user_id = auth.uid();
 select pg_temp.ok(pg_temp.countB(11) = 'San Mateo 2/1', 'who turned neighbors off is not counted (0101)');
+select pg_temp.act(pg_temp.pB(99)::text); select pg_temp.ok((select string_agg(name || case when counted then '' else ' (not counted)' end, ', ' order by id) from public.votes_of(pg_temp.pB(11))) = 'NearC S., NearB S., NearD S. (not counted), NearC S.' and (select count(*) from public.votes_of(pg_temp.pB(11), 2)) = 2, 'the owner of the site reads who recommends, and who of them is not in the number now (0101)');
+select pg_temp.act(pg_temp.pB(11)::text); select pg_temp.ok((select count(*) from public.votes_of(pg_temp.pB(11))) = 0, 'the pro does not (0101)');
+select pg_temp.act(null); select pg_temp.ok(pg_temp.refused($q$select * from public.votes_of(pg_temp.pB(11))$q$, 'permission denied%'), 'and no visitor (0101)'); select pg_temp.act(pg_temp.pB(4)::text);
 update public.neighbor_settings set open = true where user_id = auth.uid();
 delete from public.neighbor_recs where user_id = auth.uid() and pro_id = pg_temp.pB(11);
 select pg_temp.ok(pg_temp.countB(11) = 'San Mateo 2/1', 'a recommendation is taken back at any time (0101)');
@@ -7879,6 +7886,12 @@ insert into public.neighbor_settings (user_id, open, city) values (auth.uid(), f
 update public.neighbor_settings set city = 'Oakland' where user_id = auth.uid(); update public.neighbor_settings set about = 'New here', city = 'Oakland' where user_id = auth.uid();
 select pg_temp.ok(pg_temp.refused($q$update public.neighbor_settings set city = 'Fremont' where user_id = auth.uid()$q$, 'neighbors limit: 3 cities per week') and pg_temp.refused($q$insert into public.neighbor_settings (user_id, open, city) values (auth.uid(), true, 'Fremont') on conflict (user_id) do update set city = excluded.city$q$, 'neighbors limit: 3 cities per week'), 'three new cities a week, the same one saved again is none (0101)');
 delete from public.neighbor_settings where user_id = auth.uid(); select pg_temp.ok(pg_temp.refused($q$insert into public.neighbor_settings (user_id, open, city) values (auth.uid(), true, 'Fremont')$q$, 'neighbors limit: 3 cities per week'), 'starting over does not help (0101)');
+reset role; select pg_temp.ok((select c.n from public.day_counts c where c.user_id = pg_temp.pB(5) and c.what = 'neighbor_city') = 3, 'what was refused is not counted (0101)');
+update public.day_counts set n = 0 where user_id = pg_temp.pB(5) and what = 'neighbor_city'; select pg_temp.act(pg_temp.pB(5)::text);
+insert into public.neighbor_settings (user_id, open, city) values (auth.uid(), true, 'Fremont'); insert into public.neighbor_settings (user_id, open, city) values (auth.uid(), true, 'Belmont') on conflict (user_id) do update set city = excluded.city;
+delete from public.neighbor_settings where user_id = auth.uid(); insert into public.neighbor_settings (user_id, open, city) values (auth.uid(), true, 'Oakland');
+select pg_temp.ok(pg_temp.refused($q$insert into public.neighbor_settings (user_id, open, city) values (auth.uid(), true, 'Millbrae') on conflict (user_id) do update set city = excluded.city$q$, 'neighbors limit: 3 cities per week'), 'each new city is counted once, by an insert, a change, or both in one (0101)');
+delete from public.neighbor_settings where user_id = auth.uid();
 reset role; set session_replication_role = replica; insert into public.neighbor_settings (user_id, open, city) values (pg_temp.pB(5), true, 'Anything typed before'); set session_replication_role = origin;
 select pg_temp.act(pg_temp.pB(5)::text); select pg_temp.ok(pg_temp.refused($q$insert into public.neighbor_recs (user_id, pro_id) values (auth.uid(), pg_temp.pB(11))$q$, 'neighbors: turn it on first'), 'a city typed before the list counts as none (0101)');
 reset role; delete from public.neighbor_settings where user_id = pg_temp.pB(5); insert into public.neighbor_settings (user_id, open) values (pg_temp.pB(5), false);
@@ -7907,7 +7920,7 @@ select pg_temp.act(pg_temp.pB(13)::text); select pg_temp.ok((select count(*) fro
 select pg_temp.act(null); select pg_temp.ok(pg_temp.refused($q$select * from public.my_waiting()$q$, 'permission denied%') and pg_temp.refused($q$select * from public.waiting_for(pg_temp.pB(11))$q$, 'permission denied%') and pg_temp.refused($q$select public.send_waiting_notes()$q$, 'permission denied%')
   and pg_temp.refused($q$select public.city_neighbors(pg_temp.pB(1), pg_temp.pB(2))$q$, 'permission denied%') and pg_temp.refused($q$select public.neighbors_match(pg_temp.pB(1), pg_temp.pB(2))$q$, 'permission denied%') and pg_temp.refused($q$select public.open_neighbor(pg_temp.pB(1))$q$, 'permission denied%') and pg_temp.refused($q$select public.neighbors_near_me()$q$, 'permission denied%'), 'the inner parts are closed to visitors (0101)');
 select pg_temp.act(pg_temp.pB(8)::text); select pg_temp.ok(pg_temp.refused($q$select * from public.waiting_for(pg_temp.pB(11))$q$, 'permission denied%') and pg_temp.refused($q$select public.send_waiting_notes()$q$, 'permission denied%') and pg_temp.refused($q$select public.city_neighbors(pg_temp.pB(1), pg_temp.pB(2))$q$, 'permission denied%')
-  and pg_temp.refused($q$select public.neighbors_match(pg_temp.pB(1), pg_temp.pB(2))$q$, 'permission denied%') and pg_temp.refused($q$select public.rec_for_me(pg_temp.pB(1))$q$, 'permission denied%') and pg_temp.refused($q$select public.near_by(pg_temp.pB(1), pg_temp.pB(2))$q$, 'permission denied%') and pg_temp.refused($q$select public.count_day(pg_temp.pB(1), 'x', now())$q$, 'permission denied%')
+  and pg_temp.refused($q$select public.neighbors_match(pg_temp.pB(1), pg_temp.pB(2))$q$, 'permission denied%') and pg_temp.refused($q$select public.rec_for_me(pg_temp.pB(1), false)$q$, 'permission denied%') and pg_temp.refused($q$select public.near_by(pg_temp.pB(1), pg_temp.pB(2))$q$, 'permission denied%') and pg_temp.refused($q$select public.count_day(pg_temp.pB(1), 'x', now())$q$, 'permission denied%')
   and pg_temp.refused($q$select public.note_off(pg_temp.pB(1), '/feed/1', 'x')$q$, 'permission denied%') and pg_temp.refused($q$select public.notify_again(pg_temp.pB(1), '/feed/1', 'x', 'y')$q$, 'permission denied%') and pg_temp.refused($q$select public.note_waiting(pg_temp.pB(1), '/feed/1', 'x', now())$q$, 'permission denied%'), 'and to people who signed in (0101)');
 reset role; select public.send_waiting_notes();
 select pg_temp.ok(pg_temp.notesB(11) = 1, 'nothing new: no second one (0101)');
@@ -7961,12 +7974,12 @@ reset role; select pg_temp.ok(pg_temp.newB(3) like '%Your recommendation is back
 delete from public.neighbor_recs where user_id = pg_temp.pB(3) and pro_id = pg_temp.pB(16); delete from public.notifications where user_id = pg_temp.pB(6);
 insert into public.neighbor_asks (id, user_id, body) values (pg_temp.kB(33), pg_temp.pB(6), 'Who cleans dryer vents?');
 select pg_temp.act(pg_temp.pB(3)::text); insert into public.neighbor_recs (ask_id, user_id, pro_id) values (pg_temp.kB(33), auth.uid(), pg_temp.pB(12));
-reset role; select pg_temp.ok(pg_temp.newB(6) = 'NearC S. recommends a pro to you. /neighbors/' || pg_temp.kB(33), '(a note with a name)');
+reset role; select pg_temp.ok(pg_temp.newB(6) = 'A neighbor recommends a pro to you. /neighbors/' || pg_temp.kB(33), 'the one who asked hears of an answer without a name: the page has it (0101)');
 select pg_temp.act(pg_temp.pB(6)::text); insert into public.neighbor_recs (ask_id, user_id, pro_id) values (pg_temp.kB(31), auth.uid(), pg_temp.pB(16));
 select pg_temp.act(pg_temp.pB(3)::text); select public.set_notes_off(array['neighbors']); select public.delete_my_account();
 reset role;
 select pg_temp.ok(not exists (select 1 from public.neighbor_asks where user_id = pg_temp.pB(3)) and not exists (select 1 from public.neighbor_recs where user_id = pg_temp.pB(3)) and (select notes_off from public.profiles where id = pg_temp.pB(3)) = '{}' and pg_temp.countB(16) = 'San Mateo 1/0' and pg_temp.countB(11) = 'San Mateo 1/0', 'a closed account takes its questions and recommendations along (0101)');
-select pg_temp.ok(pg_temp.notesB(6, 'NearC%') = 0 and not exists (select 1 from public.day_counts where user_id = pg_temp.pB(3)), 'and its name in the note to the one who asked (0101)');
+select pg_temp.ok(pg_temp.notesB(6, 'NearC%') = 0 and not exists (select 1 from public.day_counts where user_id = pg_temp.pB(3)), 'and no name of it is left in the notes of others, no counter either (0101)');
 
 -- one question for a whole list: which of these pros take no messages from me as a colleague
 set session_replication_role = replica; update public.pros set colleague_chat = 'off' where id = pg_temp.pB(12); update public.pros set colleague_chat = 'contacts' where id = pg_temp.pB(16); set session_replication_role = origin;

@@ -50,22 +50,26 @@ revoke all on function public.count_day(uuid, text, timestamptz, int) from publi
 -- The city of my settings: one of the site's, and named anew three times a week at most, for its neighbors' questions open with it.
 create or replace function public.neighbor_city_guard() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare was text;
 begin
   if btrim(coalesce(new.city, '')) = '' then new.city := null; return new; end if;
   new.city := public.site_city(new.city);
   if new.city is null then raise exception 'neighbors: no such city'; end if;
-  if tg_op = 'UPDATE' then was := old.city;
-  -- "insert, or change the row that is there": the change is looked at when it comes to it
-  elsif exists (select 1 from public.neighbor_settings s where s.user_id = new.user_id) then return new; end if;
-  if auth.uid() is not null and new.city is distinct from was and public.count_day(new.user_id, 'neighbor_city', now(), 7) > 3 then
-    raise exception 'neighbors limit: 3 cities per week';
-  end if;
   return new;
 end;
 $$;
 revoke all on function public.neighbor_city_guard() from public, anon, authenticated;
 create or replace trigger neighbor_settings_city before insert or update of city on public.neighbor_settings for each row execute function public.neighbor_city_guard();
+-- (counted when the row is written: starting over, or two requests at one moment, do not get around it)
+create or replace function public.neighbor_city_count() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null or new.city is null or (tg_op = 'UPDATE' and new.city is not distinct from old.city) then return null; end if;
+  if public.count_day(new.user_id, 'neighbor_city', now(), 7) > 3 then raise exception 'neighbors limit: 3 cities per week'; end if;
+  return null;
+end;
+$$;
+revoke all on function public.neighbor_city_count() from public, anon, authenticated;
+create or replace trigger neighbor_settings_city_count after insert or update of city on public.neighbor_settings for each row execute function public.neighbor_city_count();
 
 -- A client who turned neighbors on and named a city.
 create or replace function public.open_neighbor(uid uuid) returns boolean
@@ -129,12 +133,14 @@ create table if not exists public.neighbor_recs (
   author_name text not null default '',
   pro_id uuid not null references public.pros(id) on delete cascade,
   city text not null default '',
+  narrow boolean not null default false, -- its author was open to one street only: nobody else has read the name with it
   note text not null default '' constraint neighbor_recs_note_check check (char_length(note) <= 300),
   hidden_at timestamptz,
   created_at timestamptz not null default now());
 create unique index if not exists neighbor_recs_once on public.neighbor_recs (user_id, pro_id, coalesce(ask_id, '00000000-0000-0000-0000-000000000000'::uuid)) where hidden_at is null;
 create index if not exists neighbor_recs_ask on public.neighbor_recs (ask_id);
 create index if not exists neighbor_recs_pro on public.neighbor_recs (pro_id) where hidden_at is null;
+create index if not exists neighbor_recs_removed on public.neighbor_recs (user_id) where hidden_at is not null;
 
 create or replace function public.neighbor_ask_before() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -164,7 +170,7 @@ begin
               where r.user_id = new.user_id and r.pro_id = new.pro_id and r.hidden_at is not null) then raise exception 'neighbors: removed by NovaFides'; end if;
   perform pg_advisory_xact_lock(hashtextextended('nf_neighbor:' || new.user_id::text, 0)); -- two at one moment are counted one after the other
   if public.count_day(new.user_id, 'neighbor_rec', new.created_at) > 10 then raise exception 'neighbors limit: 10 recommendations per day'; end if;
-  new.city := (select public.site_city(s.city) from public.neighbor_settings s where s.user_id = new.user_id);
+  select public.site_city(s.city), s.scope = 'street' into new.city, new.narrow from public.neighbor_settings s where s.user_id = new.user_id;
   if new.ask_id is null then
     new.note := ''; -- nobody would read the words
   else
@@ -184,12 +190,13 @@ create trigger a_created_at before insert or update on public.neighbor_recs for 
 create trigger b_open_text before insert or update of note on public.neighbor_recs for each row execute function public.open_text_guard('note');
 create trigger neighbor_rec_before before insert on public.neighbor_recs for each row execute function public.neighbor_rec_before();
 
--- The asker hears each answer (several are one notification, 0100). The pro hears it once a day at most, without a name.
+-- The asker hears each answer (several are one notification, 0100), the pro once a day at most; both without a name: the page
+-- the asker's note leads to has it, and a closed account leaves none behind.
 create or replace function public.neighbor_rec_notify() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare url text := '/pro/' || (select slug from public.pros where id = new.pro_id) || '#neighbors';
 begin
-  perform public.notify_again(k.user_id, '/neighbors/' || k.id, format('%s recommends a pro to you.', new.author_name), '%s new recommendations from neighbors.')
+  perform public.notify_again(k.user_id, '/neighbors/' || k.id, 'A neighbor recommends a pro to you.', '%s new recommendations from neighbors.')
     from public.neighbor_asks k where k.id = new.ask_id;
   perform pg_advisory_xact_lock(hashtextextended('nf_note:' || new.pro_id::text || ':' || url, 0)); -- two neighbors at one moment: one note
   if not exists (select 1 from public.neighbor_recs r where r.user_id = new.user_id and r.pro_id = new.pro_id and r.id <> new.id)
@@ -239,23 +246,24 @@ revoke all on function public.neighbors_near_me() from public, anon;
 grant execute on function public.neighbors_near_me() to authenticated;
 
 -- How a neighbor's recommendation stands before me: 2 with the name; 1 as "a neighbor" (somebody who opened themselves to one
--- street only, and I live elsewhere); 0 not at all: they turned neighbors off, they blocked me, or I blocked them. Whom I would
--- not see by name stays "a neighbor" even when I blocked them: blocking people one by one would tell who it is.
-create or replace function public.rec_for_me(who uuid) returns int
+-- street only, and I live elsewhere); 0 not at all: they turned neighbors off, they blocked me, or I blocked them. One given
+-- when its author was open to one street only (`narrow`) stays "a neighbor" even when I blocked them: blocking people one by one
+-- would tell who it is. One that stood there with the name goes with the block, also when its author hides behind a street later.
+create or replace function public.rec_for_me(who uuid, narrow boolean) returns int
 language sql stable security definer set search_path = public as $$
   select case when who = auth.uid() or public.is_admin() then 2
               when not public.open_neighbor(who) or exists (select 1 from public.user_blocks b where b.user_id = who and b.blocked_id = auth.uid()) then 0
-              when not public.near_by(auth.uid(), who) then 1
-              when public.i_blocked(who) then 0 else 2 end;
+              when public.near_by(auth.uid(), who) then case when public.i_blocked(who) then 0 else 2 end
+              when narrow or not public.i_blocked(who) then 1 else 0 end;
 $$;
-revoke all on function public.rec_for_me(uuid) from public, anon, authenticated;
+revoke all on function public.rec_for_me(uuid, boolean) from public, anon, authenticated;
 
 -- The questions I may read, newest first: my own, and those of the neighbors above. One by its id: the owner of the site too.
 create or replace function public.neighbor_asks_here(p_id uuid default null, p_lim int default 11)
 returns table (id uuid, user_id uuid, name text, city text, trade text, body text, created_at timestamptz, found boolean, mine boolean, recs int, did boolean)
 language sql stable security definer set search_path = public as $$
   select k.id, k.user_id, k.author_name, k.city, k.trade, k.body, k.created_at, k.found_at is not null, k.user_id = auth.uid(),
-         (select count(*)::int from public.neighbor_recs r join public.pros p on p.id = r.pro_id and p.status = 'verified' where r.ask_id = k.id and r.hidden_at is null and public.rec_for_me(r.user_id) > 0),
+         (select count(*)::int from public.neighbor_recs r join public.pros p on p.id = r.pro_id and p.status = 'verified' where r.ask_id = k.id and r.hidden_at is null and public.rec_for_me(r.user_id, r.narrow) > 0),
          exists (select 1 from public.neighbor_recs r where r.ask_id = k.id and r.user_id = auth.uid() and r.hidden_at is null)
     from public.neighbor_asks k
    where auth.uid() is not null and k.hidden_at is null and (p_id is null or k.id = p_id)
@@ -277,7 +285,7 @@ language sql stable security definer set search_path = public as $$
     from public.neighbor_asks_here(coalesce(p_ask, (select x.ask_id from public.neighbor_recs x where x.id = p_rec)), 1) k
     join public.neighbor_recs r on r.ask_id = k.id and r.hidden_at is null and (p_rec is null or r.id = p_rec) and (p_ask is not null or p_rec is not null)
     join public.pros p on p.id = r.pro_id and p.status = 'verified'
-    cross join lateral (select public.rec_for_me(r.user_id) as how) v
+    cross join lateral (select public.rec_for_me(r.user_id, r.narrow) as how) v
    where v.how > 0
    order by r.created_at, r.id;
 $$;
@@ -307,6 +315,18 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.neighbor_recs_of(uuid) from public;
 grant execute on function public.neighbor_recs_of(uuid) to anon, authenticated;
+-- Each recommendation behind that number, for the owner of the site only: a false one is removed from there. `counted`: whoever
+-- gave it is in the number now.
+create or replace function public.votes_of(p_pro uuid, p_lim int default 11)
+returns table (id bigint, name text, city text, note text, ask_id uuid, created_at timestamptz, counted boolean)
+language sql stable security definer set search_path = public as $$
+  select r.id, public.public_name(r.user_id), r.city, r.note, r.ask_id, r.created_at,
+         public.open_neighbor(r.user_id) and not exists (select 1 from public.user_blocks b where b.user_id = r.user_id and b.blocked_id = p_pro)
+    from public.neighbor_recs r where public.is_admin() and r.pro_id = p_pro and r.hidden_at is null
+   order by r.created_at desc, r.id desc limit least(greatest(coalesce(p_lim, 11), 1), 201);
+$$;
+revoke all on function public.votes_of(uuid, int) from public, anon;
+grant execute on function public.votes_of(uuid, int) to authenticated;
 
 -- 3. Questions that wait, once a day -----------------------------------------------------------------------------------------
 
@@ -548,8 +568,6 @@ begin
   delete from public.home_reminders where user_id = uid;
   delete from public.notifications where user_id = uid;
   delete from public.saved_searches where user_id = uid;
-  -- (with the name in the notes to those whose questions they answered)
-  delete from public.notifications n using public.neighbor_recs r where r.user_id = uid and n.link = '/neighbors/' || r.ask_id and n.body = r.author_name || ' recommends a pro to you.';
   delete from public.neighbor_recs where user_id = uid;
   delete from public.neighbor_asks where user_id = uid;
   delete from public.neighbor_settings where user_id = uid;

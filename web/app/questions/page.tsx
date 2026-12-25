@@ -44,7 +44,7 @@ export default async function Questions({ searchParams }: { searchParams: Promis
       {!isLive() && <p className="note">{tr('Demo mode: questions turn on when the database is connected.')}</p>}
 
       {me ? <Fold label={tr('Ask a question')} className="askbox" id="ask" open={(none && bare) || Boolean(sp.q) || sp.ask === '1'}>
-        <ActionForm action={askQuestion} className="card formcard" at="/questions?ask=1">
+        <ActionForm action={askQuestion} className="card formcard" at={`/questions?${new URLSearchParams({ ask: '1', ...(trade && { trade }), ...(sp.q && { q: sp.q.slice(0, 140) }) })}`}>
           <AskTitle start={sp.q?.slice(0, 140)} />
           <textarea className="inp" name="body" maxLength={2000} style={{ minHeight: 80 }} placeholder={tr('Details: what happens, since when, how old is the house or the appliance.')} aria-label={tr('Details')} />
           <DangerWatch names="title body" />

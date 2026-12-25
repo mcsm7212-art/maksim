@@ -4427,7 +4427,6 @@ const RU: Record<string, string> = {
 "A question for the pros?": "Вопрос к мастерам?",
 "Need a hand on a job?": "Нужна помощь на работе?",
 "A neighbor": "Сосед",
-"{a} recommends a pro to you.": "{a} советует вам мастера.",
 "A neighbor from {a} recommends you.": "Вас советует сосед из {a}.",
 "A question to neighbors": "Вопрос соседям",
 "Report this recommendation": "Пожаловаться на рекомендацию",
@@ -4463,5 +4462,6 @@ const RU: Record<string, string> = {
 "One file with what NovaFides keeps about you: profile, orders and their addresses, quotes, bills, chats, reviews, saved pros, your questions to neighbors and your recommendations, reminders and notifications. It opens in any text editor.": "Один файл со всем, что NovaFides хранит о вас: профиль, заказы и их адреса, сметы, счета, чаты, отзывы, сохранённые мастера, ваши вопросы соседям и рекомендации, напоминания и уведомления. Открывается в любом текстовом редакторе.",
 "your name, email and phone in your profile, sign-in, saved pros and shared lists, neighbor settings, your questions to neighbors and your recommendations, reminders, notifications, saved searches and blocks, the photos you attached to visit requests and questions, the full address of requests that never became a visit, and the notes and ratings pros kept about you.": "ваше имя, почта и телефон в профиле, вход, сохранённые мастера и общие списки, настройки «Соседей», ваши вопросы соседям и рекомендации, напоминания, уведомления, сохранённые поиски и блокировки, фото, приложенные к заявкам на визит и вопросам, полный адрес заявок, которые так и не стали визитом, а также заметки и оценки мастеров о вас.",
 "what the pros already have stays with them as their business and tax records: the jobs and the bills as they were issued, with the name and the visit address on them, your chat messages with their photos (also photos sent with an estimate request), and the notifications they got. Your reviews and your questions to pros stay public under “Former client”. Reports to the NovaFides team stay with the team.": "то, что уже есть у мастеров, остаётся у них как деловые и налоговые записи: заказы и выставленные счета с именем и адресом визита, ваши сообщения в чатах вместе с фото (и фото, отправленные с запросом сметы), и уведомления, которые они получили. Ваши отзывы и вопросы мастерам остаются на сайте с подписью «Former client» (бывший клиент). Жалобы команде NovaFides остаются у команды.",
+"not counted now": "сейчас не считается",
 };
 export default RU;

@@ -11,12 +11,12 @@ export const runtime = 'nodejs';
  * &pros=1: checked pros only, up to nine (components/PickPro.tsx shows eight and says when there are more).
  */
 export async function GET(req: NextRequest) {
-  const q = (req.nextUrl.searchParams.get('q') ?? '').trim(); let names: Found[] = [], cache = 'public, max-age=60, s-maxage=60';
+  const q = (req.nextUrl.searchParams.get('q') ?? '').trim(); let names: Found[] = [], cache = 'public, max-age=60, s-maxage=60', status = 200;
   const pros = req.nextUrl.searchParams.get('pros') === '1';
   if (q.length >= 2 && q.length <= 80) try {
     const before = wordsBefore(q); let hits = before ? await findByName(before, 1e4, true, pros) : [];
     if (!hits.length) hits = await findByName(q, 1e4, true, pros); // whole words, and "plumber Ed", where only the last one is a name
     names = namesFor(q, hits, pros ? 9 : 4).map((n) => ({ kind: n.kind, slug: n.slug, name: n.name, trade: n.trade, custom: n.custom, firm: n.firm, area: n.area, fresh: n.fresh, paused: n.paused, fit: n.fit }));
-  } catch { cache = 'no-store'; /* the box shows its jobs without names */ }
-  return NextResponse.json({ names }, { headers: { 'Cache-Control': cache } });
+  } catch { cache = 'no-store'; if (pros) status = 503; /* the search box shows its jobs without names; the picker says that the search did not work */ }
+  return NextResponse.json({ names }, { status, headers: { 'Cache-Control': cache } });
 }
