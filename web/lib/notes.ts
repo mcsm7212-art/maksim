@@ -138,6 +138,30 @@ const PATTERNS: [RegExp, string][] = [
   [new RegExp(`^(.+) has not set off for the visit at ${S}\\.$`), '{a} has not set off for the visit at {b}.'],
   [/^New public review of (.+): (\d) of 5 stars\.$/, 'New public review of {a}: {b} of 5 stars.'],
   [/^Your job with (.+) now counts as complete: it was marked done 5 days ago and no problem was reported\. You can rate the work\.$/, 'Your job with {a} now counts as complete: it was marked done 5 days ago and no problem was reported. You can rate the work.'],
+  // A visit followed to its end (0102): turned down, did not take place, not confirmed in time with an agreed price, without a
+  // technician or a time, and not closed by anybody.
+  [new RegExp(`^(.+) closed the visit for ${S}: it did not take place\\.$`), '{a} closed the visit for {b}: it did not take place.'],
+  [new RegExp(`^(.+) closed your visit for ${S}: it did not take place\\.$`), '{a} closed your visit for {b}: it did not take place.'],
+  [new RegExp(`^(.+) closed your visit for ${S}: it did not take place\\. You can pick another time or another pro\\.$`), '{a} closed your visit for {b}: it did not take place. You can pick another time or another pro.'],
+  [new RegExp(`^(.+) closed your visit for ${S}: it did not take place\\. You can write to the office for another time or technician\\.$`), '{a} closed your visit for {b}: it did not take place. You can write to the office for another time or technician.'],
+  [new RegExp(`^(.+) says the visit for ${S} did not take place\\. Set a new time or close it\\.$`), '{a} says the visit for {b} did not take place. Set a new time or close it.'],
+  [new RegExp(`^(.+) declined your request for ${S}\\. You can pick another time or another pro\\.$`), '{a} declined your request for {b}. You can pick another time or another pro.'],
+  [new RegExp(`^(.+) declined your request for ${S}\\. You can write to the office for another time or technician\\.$`), '{a} declined your request for {b}. You can write to the office for another time or technician.'],
+  [/^(.+) declined your request\. You can write to the office for another time or technician\.$/, '{a} declined your request. You can write to the office for another time or technician.'],
+  [new RegExp(`^(.+) did not confirm the visit for ${S} in time\\. The price you agreed on stays: pick another time\\.$`), '{a} did not confirm the visit for {b} in time. The price you agreed on stays: pick another time.'],
+  [new RegExp(`^The visit with (.+) for ${S} was not confirmed in time\\. The agreed price stays, and the client picks another time\\.$`), 'The visit with {a} for {b} was not confirmed in time. The agreed price stays, and the client picks another time.'],
+  [new RegExp(`^(.+) did not confirm the visit of (.+) for ${S} in time\\.$`), '{a} did not confirm the visit of {b} for {c} in time.'],
+  [new RegExp(`^(.+) did not find a technician for your visit on ${S} in time\\. The office will offer another time\\. You can also cancel the visit\\.$`), '{a} did not find a technician for your visit on {b} in time. The office will offer another time. You can also cancel the visit.'],
+  [new RegExp(`^No technician was assigned to the visit of (.+) for ${S}\\. Offer another time or close the request\\.$`), 'No technician was assigned to the visit of {a} for {b}. Offer another time or close the request.'],
+  [new RegExp(`^Reminder: (.+) is waiting for a technician\\. The request was sent ${S}\\.$`), 'Reminder: {a} is waiting for a technician. The request was sent {b}.'],
+  [/^Reminder: pick a time for your visit with (.+)\. The price is agreed\.$/, 'Reminder: pick a time for your visit with {a}. The price is agreed.'],
+  [new RegExp(`^The visit with (.+) for ${S} is still open\\. Say if the work is done or the visit did not take place\\.$`), 'The visit with {a} for {b} is still open. Say if the work is done or the visit did not take place.'],
+  [new RegExp(`^The job with (.+) from ${S} is still marked as in progress\\. When the work is finished, press “Job done”\\.$`), 'The job with {a} from {b} is still marked as in progress. When the work is finished, press “Job done”.'],
+  [new RegExp(`^The visit of (.+) for ${S} is still open: nobody has said how it went\\.$`), 'The visit of {a} for {b} is still open: nobody has said how it went.'],
+  [new RegExp(`^Is the work with (.+) finished\\? The visit was on ${S}\\. You can say so on the order\\.$`), 'Is the work with {a} finished? The visit was on {b}. You can say so on the order.'],
+  [new RegExp(`^(.+) says the work is done: the visit for ${S} is closed as finished\\.$`), '{a} says the work is done: the visit for {b} is closed as finished.'],
+  [/^Your job with (.+) now counts as complete: it was marked done 5 days ago\. You can rate the work\.$/, 'Your job with {a} now counts as complete: it was marked done 5 days ago. You can rate the work.'],
+  [/^The job with (.+) now counts as complete: the client did not answer for 5 days\.$/, 'The job with {a} now counts as complete: the client did not answer for 5 days.'],
 ];
 // Several of the same in one note (0100) and the daily "waiting for you" notes (0101): the number with its words in the
 // right form (Russian has three).
