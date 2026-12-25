@@ -6,33 +6,42 @@ import { getMe } from '@/lib/auth';
 import { normalizeIcsUrl, syncBusy } from '@/lib/calendar-sync';
 import { supabaseServer } from '@/lib/supabase/server';
 
+type S = { error?: string; ok?: string } | undefined;
+const AGAIN = 'Could not save. Check the connection and try again.';
 async function pro() { const me = await getMe(); if (!me?.pro) redirect('/account'); return me; }
 
-export async function makeFeedLink() {
+/** A new secret link; the old one stops working at once. A save that failed is said: the old link would go on working. */
+export async function makeFeedLink(): Promise<S> {
   const me = await pro(); const sb = await supabaseServer();
-  await sb.from('pro_private').upsert({ pro_id: me.id, calendar_token: randomBytes(24).toString('hex') }, { onConflict: 'pro_id' });
+  const { error } = await sb.from('pro_private').upsert({ pro_id: me.id, calendar_token: randomBytes(24).toString('hex') }, { onConflict: 'pro_id' });
+  if (error) return { error: AGAIN };
   revalidatePath('/account/calendar');
+  return { ok: 'This is your new link. Add it to your calendar again.' };
 }
-export async function saveBusyLink(f: FormData) {
+export async function saveBusyLink(_p: S, f: FormData): Promise<S> {
   const me = await pro(); const sb = await supabaseServer();
-  const raw = String(f.get('url') ?? '');
-  if (!raw.trim()) {
-    await sb.from('pro_private').upsert({ pro_id: me.id, busy_ics_url: null, busy_sync_error: null, busy_synced_at: null, busy_tried_at: null }, { onConflict: 'pro_id' });
-    await sb.from('pro_busy').delete().eq('pro_id', me.id);
-    revalidatePath('/account/calendar'); return;
+  const raw = String(f.get('url') ?? ''), url = normalizeIcsUrl(raw);
+  const row = () => sb.from('pro_private').select('busy_ics_url, busy_sync_error').eq('pro_id', me.id).maybeSingle();
+  if (!raw.trim() && (await row()).data?.busy_ics_url) {
+    // The busy times go first: with the link gone and the times left, the hours would stay closed and nothing would say why.
+    const { error } = await sb.from('pro_busy').delete().eq('pro_id', me.id).eq('from_invite', false);
+    const off = error ? null : await sb.from('pro_private').upsert({ pro_id: me.id, busy_ics_url: null, busy_sync_error: null, busy_synced_at: null, busy_tried_at: null }, { onConflict: 'pro_id' });
+    if (!off || off.error) return { error: AGAIN };
+    revalidatePath('/account/calendar');
+    return { ok: 'We no longer read your calendar. The times that were busy there are free again.' };
   }
-  const url = normalizeIcsUrl(raw);
-  if (!url) {
-    await sb.from('pro_private').upsert({ pro_id: me.id, busy_tried_at: new Date().toISOString(), busy_sync_error: 'Use the secret iCal address from Google, Apple iCloud or Outlook calendar.' }, { onConflict: 'pro_id' });
-    revalidatePath('/account/calendar'); return;
-  }
-  await sb.from('pro_private').upsert({ pro_id: me.id, busy_ics_url: url }, { onConflict: 'pro_id' });
-  await syncBusy(me.id, url);
+  if (!url) return { error: 'Use the secret iCal address from Google, Apple iCloud or Outlook calendar.' }; // the link saved before stays
+  const { error } = await sb.from('pro_private').upsert({ pro_id: me.id, busy_ics_url: url }, { onConflict: 'pro_id' });
+  if (error) return { error: AGAIN };
+  const read = await syncBusy(me.id, url);
   revalidatePath('/account/calendar');
+  return read < 0 ? { error: (await row()).data?.busy_sync_error ?? AGAIN } : { ok: 'Saved.' };
 }
-export async function syncNow() {
+export async function syncNow(): Promise<S> {
   const me = await pro(); const sb = await supabaseServer();
-  const { data } = await sb.from('pro_private').select('busy_ics_url').eq('pro_id', me.id).maybeSingle();
-  if (data?.busy_ics_url) await syncBusy(me.id, data.busy_ics_url);
+  const { data, error } = await sb.from('pro_private').select('busy_ics_url').eq('pro_id', me.id).maybeSingle();
+  if (error) return { error: 'Could not read your calendar. Check the connection and try again.' };
+  if (data?.busy_ics_url) await syncBusy(me.id, data.busy_ics_url); // how it went stands in the card with the button
   revalidatePath('/account/calendar');
+  return { ok: 'ok' };
 }

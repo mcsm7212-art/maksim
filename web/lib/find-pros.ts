@@ -6,6 +6,7 @@ import { ownFit } from './find-own';
 import { covers, miles, placeOf, proPoint, type Place } from './geo';
 import type { T } from './i18n-base';
 import { licenseOf, ownTrade as tradeSaid } from './license-of';
+import { read } from './read';
 import { asFriend, FRIEND_COLS, proHints, type Friend, type Hint } from './social';
 import { supabaseServer } from './supabase/server';
 import { whoAsked } from './who-asked';
@@ -40,8 +41,8 @@ const sameTrade = (typed: string, names: string[]) => {
 const everyone = async (sb: Awaited<ReturnType<typeof supabaseServer>>, uid: string) => {
   const out: any[] = [];
   for (let i = 0; i < 20; i++) {
-    const { data } = await sb.from('pros').select(COLS).eq('status', 'verified').eq('is_demo', false).neq('id', uid).order('display_name').order('id').range(i * 1000, i * 1000 + 999);
-    out.push(...(data ?? [])); if ((data?.length ?? 0) < 1000) break;
+    const data = read(await sb.from('pros').select(COLS).eq('status', 'verified').eq('is_demo', false).neq('id', uid).order('display_name').order('id').range(i * 1000, i * 1000 + 999)) ?? [];
+    out.push(...data); if (data.length < 1000) break;
   }
   return out;
 };
@@ -105,7 +106,7 @@ export async function findPros({ uid, q, skip, others, tr }: { uid: string; q: P
 
   const list = async (rows: { p: any; mi: number | null }[], n: number, order?: (a: FoundPro, b: FoundPro) => number) => {
     const hints = await proHints(rows.map((r) => r.p.id)); const some = rows.filter((r) => hints.has(r.p.id)); if (!some.length) return [];
-    const { data: full } = await sb.from('pros').select(FRIEND_COLS).in('id', some.map((r) => r.p.id));
+    const full = read(await sb.from('pros').select(FRIEND_COLS).in('id', some.map((r) => r.p.id)));
     const out = some.flatMap((r) => { const p = ((full ?? []) as any[]).find((x) => x.id === r.p.id); return p ? [{ f: asFriend(p, 'outgoing'), mi: r.mi == null ? null : Math.round(r.mi), ...hints.get(r.p.id)! }] : []; });
     return (order ? out.sort(order) : out).slice(0, n);
   };

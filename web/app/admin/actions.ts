@@ -83,18 +83,17 @@ async function ifLicense(make: () => any, lic: string): Promise<Hit> {
   return none === 'changed' ? hit(make().eq('license_no', '')) : none;
 }
 
+/** Nothing was changed by the press: the number does not wait any more (decided in another tab: nobody is told twice), or the pro sent
+ *  another one meanwhile. */
+const licenseMoved = async (sb: Sb, id: string) => done((await sb.from('pros').select('license_status').eq('id', id).maybeSingle()).data?.license_status === 'pending' ? 'changed' : 'before', 'licenses', { who: id });
+
 // "Licenses to check": the admin opened the number on the CSLB site and decides.
 export async function licenseFound(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), lic = s(f, 'lic');
   // Only a number of 5 to 8 digits is a CSLB license (the database counts no other): such a number is not confirmed.
   if (!cslbNo(lic)) return { error: 'This is not a CSLB license number (it has 5 to 8 digits), so the license was not confirmed. Ask the pro for the license number.' };
   const { data: hit, error } = await sb.from('pros').update({ license_status: 'verified', license_checked_at: new Date().toISOString() }).eq('id', id).eq('license_no', lic).eq('license_status', 'pending').select('id');
-  if (error) return NOT_SAVED;
-  if (!hit?.length) {
-    // the same decision a second time (another tab) changes nothing, and nobody is told twice
-    const { data: now } = await sb.from('pros').select('license_no, license_status').eq('id', id).maybeSingle();
-    return done(now?.license_no === lic && now?.license_status === 'verified' ? 'confirmed' : 'changed', 'licenses', { who: id });
-  }
+  if (error) return NOT_SAVED; if (!hit?.length) return licenseMoved(sb, id);
   await openLicenseJobs(sb, id);
   await notePro(sb, id, 'Your CSLB license is confirmed. Jobs that need a license are open to you now.', LICENSE);
   await log(sb, 'License confirmed', await proName(sb, id), lic);
@@ -104,7 +103,7 @@ export async function licenseNotFound(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), lic = s(f, 'lic');
   const hit = await dropLicense(sb, id, lic);
   if (hit === 'failed') return NOT_SAVED;
-  if (hit === 'changed') return done('changed', 'licenses', { who: id });
+  if (hit === 'changed') return licenseMoved(sb, id);
   await notePro(sb, id, NOT_FOUND, LICENSE);
   await log(sb, 'License not confirmed, number removed', await proName(sb, id), lic);
   return done('not-found', 'licenses', { who: id });
@@ -114,23 +113,32 @@ export async function licenseNotFound(_p: S, f: FormData): Promise<S> {
 export async function licenseEnded(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), kind = s(f, 'kind') === 'company' ? 'company' : 'pro', gone = s(f, 'gone') === '1';
   const { data, error } = await sb.rpc('license_decide', { p_kind: kind, who: id, num: s(f, 'lic'), gone });
-  if (error) return error.message.includes('license changed') ? done('changed', 'lapsed', { kind, who: id }) : NOT_SAVED;
+  if (error) {
+    if (!error.message.includes('license changed')) return NOT_SAVED;
+    const { data: now } = await sb.from(kind === 'company' ? 'companies' : 'pros').select('license_no').eq('id', id).maybeSingle(); // (the same number: decided in another tab)
+    return done(now?.license_no === s(f, 'lic') ? 'before' : 'changed', 'lapsed', { kind, who: id });
+  }
   return done(!gone ? 'active' : kind === 'company' ? 'ended-co' : 'ended', 'lapsed', { kind, who: id, n: data?.closed, on: data?.under_way });
 }
 
+/** Nothing was changed by the press: decided in another tab, or the pro changed the links meanwhile. */
+const linksMoved = async (sb: Sb, id: string) => {
+  const { data: now } = await sb.from('pros').select('ext_links, ext_checked_at').eq('id', id).maybeSingle();
+  return done(now && !now.ext_checked_at && Object.keys(now.ext_links ?? {}).length ? 'links-changed' : 'before', 'links', { who: id });
+};
 // "Profiles on other sites": the admin opened the links and decides about the ones shown on the page (the hidden "links" field).
 export async function extOk(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id');
   const { data, error } = await sb.from('pros').update({ ext_checked_at: new Date().toISOString() }).eq('id', id).eq('ext_links', s(f, 'links')).is('ext_checked_at', null).select('id');
-  if (error) return NOT_SAVED; if (!data?.length) return done('links-changed', 'links', { who: id });
+  if (error) return NOT_SAVED; if (!data?.length) return linksMoved(sb, id);
   await notePro(sb, id, 'We checked your profiles on other sites: your page says now that they belong to you.', LINKS);
   await log(sb, 'Review-site links confirmed', await proName(sb, id));
   return done('links-ok', 'links', { who: id });
 }
 export async function extRemove(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id');
-  const { data, error } = await sb.from('pros').update({ ext_links: {}, ext_checked_at: null }).eq('id', id).eq('ext_links', s(f, 'links')).select('id');
-  if (error) return NOT_SAVED; if (!data?.length) return done('links-changed', 'links', { who: id });
+  const { data, error } = await sb.from('pros').update({ ext_links: {}, ext_checked_at: null }).eq('id', id).eq('ext_links', s(f, 'links')).is('ext_checked_at', null).select('id');
+  if (error) return NOT_SAVED; if (!data?.length) return linksMoved(sb, id);
   await notePro(sb, id, 'We could not confirm that the review-site links are your profiles, so they were removed. Add the right ones in “Work & chat settings”.', LINKS);
   await log(sb, 'Review-site links removed', await proName(sb, id));
   return done('links-off', 'links', { who: id });
@@ -182,10 +190,13 @@ export async function approveCompany(_p: S, f: FormData): Promise<S> {
 /** "Do not approve", "Refuse again" and "Stop this page", for a pro and for a company: one step of the database (refuse_check, 0103)
  *  closes the page and its open visits, tells the person the reason and the clients that the visit is closed, and writes the journal. */
 export async function refusePage(_p: S, f: FormData): Promise<S> {
-  const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), kind = s(f, 'kind') === 'company' ? 'company' : 'pro';
+  const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), kind = s(f, 'kind') === 'company' ? 'company' : 'pro', at = queueOf(f, kind === 'company' ? 'companies' : 'pros');
+  // refused in another tab, and nobody has asked to look again since: the person is not told twice
+  const { data: was } = await sb.from('refusals').select('again_at').eq(kind === 'company' ? 'company_id' : 'pro_id', id).maybeSingle();
+  if (was && !was.again_at) return done('before', at);
   const { data, error } = await sb.rpc('refuse_check', { p_kind: kind, who: id, why: words(f) });
   if (error) return error.message.includes('say why') ? { error: 'Write in a few words why.' } : error.message.includes('not found') ? GONE : NOT_SAVED;
-  return done('stopped', queueOf(f, kind === 'company' ? 'companies' : 'pros'), { kind, who: id, n: data?.closed, on: data?.under_way });
+  return done('stopped', at, { kind, who: id, n: data?.closed, on: data?.under_way });
 }
 /** A warning with its reason (database: admin_warn, 0103): the person reads it in Notifications, the journal keeps it. */
 export async function warnPerson(_p: S, f: FormData): Promise<S> {
@@ -214,12 +225,13 @@ async function hide(sb: Sb, f: FormData, report: number | null): Promise<S> {
 /** A report about a review: it breaks a rule and is hidden, or it stays. The one who reported it reads the answer (0103). */
 export async function decideReport(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const report = Number(s(f, 'id')) || null, what = s(f, 'do');
+  const { data: q, error: silent } = await sb.from('review_reports').select('status').eq('id', report ?? 0).maybeSingle();
+  // decided already (another admin, another tab): the page shows where it stands, and nothing is told or logged again
+  if (silent) return NOT_SAVED; if (q?.status !== 'open') return done('before', 'review-reports');
   if (what === 'hide') { const no = await hide(sb, f, report); if (no) return no; }
   else if (what === 'keep') {
     const { data, error } = await sb.rpc('admin_review_keep', { report, words: words(f) || null });
-    if (error) return NOT_SAVED;
-    // decided already (another admin, another tab): the page shows where it stands, and nothing is logged
-    if (data === false) return done('before', 'review-reports');
+    if (error) return NOT_SAVED; if (data === false) return done('before', 'review-reports');
   } else return { error: 'Press one of the two buttons.' };
   await log(sb, what === 'hide' ? 'Review hidden after a report' : 'Review kept after a report', await reviewName(sb, s(f, 'review')), words(f));
   return done(what === 'hide' ? 'hidden' : 'kept', 'review-reports');
@@ -228,6 +240,8 @@ export async function decideReport(_p: S, f: FormData): Promise<S> {
  *  A decision that was not saved says so and is not logged (Codex Part 6 review 14). */
 export async function decideFlagged(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const what = s(f, 'do');
+  const { data: r, error } = await sb.from('reviews').select('needs_review, hidden').eq('id', s(f, 'review')).maybeSingle();
+  if (error) return NOT_SAVED; if (!r?.needs_review || r.hidden) return done('before', 'patterns');
   if (what === 'hide') { const no = await hide(sb, f, null); if (no) return no; }
   else if (what === 'count' || what === 'keep') { if ((await sb.rpc('admin_review_decide', { rid: s(f, 'review'), decision: what })).error) return NOT_SAVED; }
   else return { error: 'Press one of the buttons.' };
@@ -244,6 +258,8 @@ export async function closeChatReport(_p: S, f: FormData): Promise<S> {
 }
 /** The answer to a problem on an order: sent by the action of the orders, then said on this page. */
 export async function answerProblem(p: S, f: FormData): Promise<S> {
+  const sb = await admin(); if (!sb) return OUT;
+  if ((await sb.from('problems').select('status').eq('id', s(f, 'id')).maybeSingle()).data?.status === 'resolved') return done('before', 'problems');
   const r = await resolveProblem(p, f);
   return r?.ok ? done('answered', 'problems') : r;
 }
@@ -273,6 +289,8 @@ export async function keepThing(_p: S, f: FormData): Promise<S> {
 /** The second look at a removed record: back on the site, or it stays removed; the writer reads the answer. */
 async function decideRemoved(f: FormData, back: boolean): Promise<S> {
   const sb = await admin(); if (!sb) return OUT;
+  const { data: was } = await sb.from('removed_things').select('decision').eq('id', s(f, 'id')).maybeSingle();
+  if (was?.decision === 'back' || (was?.decision && !back)) return done('before', 'again'); // decided in another tab
   const { error } = await sb.rpc('decide_removed', { r: s(f, 'id'), back, words: words(f) });
   if (error) return { error: thingError(error.message) };
   refreshOpen();

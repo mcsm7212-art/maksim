@@ -8,14 +8,14 @@ import { cut, howMany } from '@/lib/more';
 import { ourPhotos } from '@/lib/photos';
 import { read } from '@/lib/read';
 import { supabaseServer } from '@/lib/supabase/server';
-import { isThing, reasonSay, THING_SAY, type Thing } from '@/lib/things';
+import { isThing, reasonSay, THING_SAY, thingSay, type Thing } from '@/lib/things';
 import { dateLabel } from '@/lib/time';
 import ActionForm from './ActionForm';
 import ModerateThing, { type ThingReport } from './ModerateThing';
 import PhotoGrid from './PhotoGrid';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-type Group = { key: string; what: Thing; id: string; author: string; authorId: string; body: string; photos: string[]; link: string | null; reports: ThingReport[]; /** the writer deleted it meanwhile */ gone?: boolean };
+type Group = { key: string; what: Thing; id: string; author: string; authorId: string; body: string; photos: string[]; link: string | null; reports: ThingReport[]; /** the writer deleted it meanwhile */ gone?: boolean; /** a post for friends, or a comment under one */ friends?: boolean };
 const TABLE: Record<Thing, string> = { post: 'posts', comment: 'post_comments', question: 'questions', answer: 'answers', lounge: 'lounge_posts', reply: 'lounge_replies', project: 'client_projects', ask: 'neighbor_asks', rec: 'neighbor_recs' };
 /** `n`: how many cards the address asks for; the number of all of them stands in the heading (adminWaiting). */
 type Cards<R> = { list: R[]; more: boolean; n: number };
@@ -40,8 +40,8 @@ export async function openReports(ask?: string): Promise<OpenReports> {
     // Which of them are still there: one question per kind of record; when one fails, nothing is said about that kind.
     ...[...new Set(list.map((g) => g.what))].map(async (what) => {
       const of = list.filter((g) => g.what === what);
-      const { data, error } = await sb.from(TABLE[what]).select('id').in('id', of.map((g) => g.id));
-      if (!error) { const there = new Set(((data ?? []) as any[]).map((x) => String(x.id))); for (const g of of) g.gone = !there.has(g.id); }
+      const { data, error } = await sb.from(TABLE[what]).select(what === 'post' ? 'id, audience' : what === 'comment' ? 'id, post:posts(audience)' : 'id').in('id', of.map((g) => g.id));
+      if (!error) { const there = new Map(((data ?? []) as any[]).map((x) => [String(x.id), (x.audience ?? x.post?.audience) === 'friends'])); for (const g of of) { g.gone = !there.has(g.id); g.friends = there.get(g.id); } }
     }),
     // The chat of every reported chat, ten at a time; one that could not be read says so on its card.
     (async () => { for (let i = 0; i < talk.list.length; i += 10) await Promise.all(talk.list.slice(i, i + 10).map(async (r) => { const { data, error } = await sb.rpc('admin_report_chat', { r_id: r.id }); r.log = error ? null : ((data ?? []) as any[]).reverse(); })); })(),
@@ -78,7 +78,7 @@ export function Reports({ d, tr, lang }: { d: OpenReports } & Say) {
     })}
     {d.groups.list.map((g) => (
       <article key={g.key} className="card formcard rep-card">
-        <span><b>{tr(THING_SAY[g.what].name)}</b> · {g.author} {g.reports.length > 1 && <span className="badge e">{tr('Reported by {n} people', { n: g.reports.length })}</span>}{g.link && !g.gone && <> · <Link className="tap" href={g.link} target="_blank">{tr('Open it')} ↗</Link></>}</span>
+        <span><b>{tr(thingSay(g.what, g.friends).name)}</b> · {g.author} {g.reports.length > 1 && <span className="badge e">{tr('Reported by {n} people', { n: g.reports.length })}</span>}{g.link && !g.gone && <> · <Link className="tap" href={g.link} target="_blank">{tr('Open it')} ↗</Link></>}</span>
         {g.body && <blockquote className="rep-text rep-was">{g.body}</blockquote>}
         <PhotoGrid photos={g.photos} tr={tr} />
         <ModerateThing what={g.what} id={g.id} reports={g.reports} gone={g.gone} tr={tr} lang={lang} />

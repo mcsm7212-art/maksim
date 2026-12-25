@@ -2903,10 +2903,17 @@ form:has(>.fsteps) :is(input,textarea,select,button,summary){scroll-margin-top:9
 /* (the note field: a line of its own where fewer than 200 px are left beside "Save") */
 .fr-note{flex-wrap:wrap}.fr-note .inp{flex:1 1 200px}.fr-note>.err,.fr-note>.okmsg{flex:1 1 100%}
 .fr-tipform>.err,.fr-tipform>.okmsg{grid-column:1/-1}
-.fr-tip{flex-wrap:wrap}.fr-tip:has(.confirmstep)>.chips{flex:1 1 100%}
+/* the search for a pro in Spanish: "Cualquier ciudad" is as long as "Cualquier oficio", so both lists get the same width */
+@media (min-width:361px){.fr-find:lang(es){grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* (and a little less room at the sides on 375 px, where the chosen words were cut by 4 px) */
+@media (max-width:389px){.fr-find select{padding-inline:7px}}
+/* a store or a tool: fewer than 130 px left for the words (my own one on a narrow phone): the buttons go under them */
+.fr-tip{flex-wrap:wrap}.fr-tip-t{flex:1 1 130px}.fr-tip>.chips{margin-left:auto;align-items:center}.fr-tip:has(.confirmstep)>.chips{flex:1 1 100%}
 /* the example in a box is read whole: on the narrowest phones 4 lines, as in the quote form; a one-line hint that is too long ends with "…", not with half a letter */
 @media (max-width:374px){textarea.inp.eg{min-height:118px}}
 .soc input.inp:placeholder-shown{text-overflow:ellipsis}
+/* "Past invites", opened: the invites stand under the line, not beside it */
+.fr-old[open]{flex-direction:column}
 /* the folded lines of the friends page: on a phone they are flex lines, which have no mark of their own: the arrow of .fold */
 @media (max-width:760px),(pointer:coarse){.fr-qr>summary::after,.fr-old>summary::after{content:"";flex:none;width:7px;height:7px;border-right:2px solid;border-bottom:2px solid;transform:translateY(-2px) rotate(45deg);opacity:.7}
 .fr-qr[open]>summary::after,.fr-old[open]>summary::after{transform:translateY(2px) rotate(225deg)}}

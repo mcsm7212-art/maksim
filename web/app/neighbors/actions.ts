@@ -18,7 +18,7 @@ async function who(next = '/neighbors') { const me = await getMe(); if (!me) red
 
 export async function saveNeighbor(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
-  const { me, sb } = await who();
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT }; const sb = await supabaseServer();
   const open = f.get('open') === '1';
   const city = String(f.get('city') ?? '');
   const scope = ['street', 'city', 'bayarea'].includes(String(f.get('scope'))) ? String(f.get('scope')) : 'city';

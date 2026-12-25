@@ -68,7 +68,7 @@ export default async function Questions({ searchParams }: { searchParams: Promis
       </Fold>
         : <p className="soc-in"><Link className="btn" href={`/login?next=${encodeURIComponent(`/questions?${new URLSearchParams({ ask: '1', ...(trade ? { trade } : {}), ...(sp.q ? { q: sp.q.slice(0, 140) } : {}) })}`)}`}>{tr('Ask a question')}</Link> <span className="mu xs">{tr('Sign in to ask a question. It is free.')}</span></p>}
 
-      <nav className="chips" style={{ margin: '14px 0 8px' }} aria-label={tr('Which questions')}>
+      <nav className="chips" style={{ margin: show === 'trade' ? '14px 0' : '14px 0 8px' }} aria-label={tr('Which questions')}>
         <Link className="chip" aria-current={show === 'all' ? 'true' : undefined} href={href({ show: 'all' })}>{tr('All')}</Link>
         {answers && <Link className="chip" aria-current={show === 'trade' ? 'true' : undefined} href="/questions?show=trade">{tr('Waiting in my trade')} ({waiting})</Link>}
         <Link className="chip" aria-current={show === 'open' ? 'true' : undefined} href={href({ show: 'open' })}>{tr('Waiting for an answer')}</Link>
@@ -89,7 +89,7 @@ export default async function Questions({ searchParams }: { searchParams: Promis
             </span>
           </Link>
         ))}
-        {isLive() && none && <div className="card empty">{show === 'trade' ? <>{tr('Every question in your trade has an answer. Well done.')} <Link href="/questions">{tr('All questions')}</Link></>
+        {isLive() && none && <div className="card empty">{show === 'trade' ? <>{tr('No question in your trade waits for an answer.')} <Link href="/questions">{tr('All questions')}</Link></>
           : show === 'open' ? <>{tr('No question waits for an answer here.')} <Link href={href({ show: 'all', trade: null })}>{tr('All questions')}</Link></>
           : show === 'mine' ? <>{tr('You have not asked anything yet.')} <Link href="/questions?ask=1">{tr('Ask a question')}</Link></>
           : trade ? <>{tr('No questions here yet. Be the first to ask.')} <Link href={href({ trade: null })}>{tr('All trades')}</Link></>

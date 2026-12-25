@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { inviteRefusal } from '@/lib/job-invites';
 import { openTextError } from '@/lib/open-text';
+import { SIGNED_OUT } from '@/lib/signed-out';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { atPacific } from '@/lib/time';
@@ -32,7 +33,7 @@ function beforeState(address: string): string | null {
 /** Ask a colleague to help on a job: the form at /friends/invite. */
 export async function sendInvite(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
-  const me = await getMe(); if (!me?.pro) redirect('/login?next=/friends/invite');
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT }; if (!me.pro) redirect('/join/pro'); // (signed out meanwhile: what was typed stays in the form)
   const who = uuid(str(f, 'who')); if (!who) return { error: 'Pick who you invite.' };
   const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str(f, 'day')), at = /^(\d{1,2}):(\d{2})$/.exec(str(f, 'at')); const hours = Number(f.get('hours'));
   if (!day || !at || !Number.isInteger(hours)) return { error: 'Pick the day, the time and how long it takes.' };
@@ -53,6 +54,7 @@ export async function sendInvite(_p: S, f: FormData): Promise<S> {
 /** The colleague's answer; `seen` is the time that stood on the page (a visit moved meanwhile is asked about again). */
 export async function answerInvite(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
+  if (!(await getMe())) return { error: SIGNED_OUT };
   const id = uuid(str(f, 'id')); if (!id) return { error: 'This invite is closed already.' };
   const said = str(f, 'yes') || str(f, 'pressed'); if (said !== '1' && said !== '0') return { error: 'Press “Yes, I’ll come” or “Can’t make it”.' };
   const { error } = await (await supabaseServer()).rpc('answer_job_invite', { i: id, yes: said === '1', words: str(f, 'words', 300), seen: str(f, 'seen', 40) || null });

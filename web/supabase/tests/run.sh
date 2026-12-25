@@ -4,8 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 P="psql -h ${PGHOST:-/tmp} -p ${PGPORT:-5499} -U ${PGUSER:-postgres} -v ON_ERROR_STOP=1 -q"
 $P -d postgres -c 'drop database if exists nf_test' -c 'create database nf_test'
-# Every migration in order, except 0002, 0079 and 0096 (photo storage needs the real Supabase).
-M=""; for f in migrations/0*.sql; do case "$f" in *0002_storage.sql|*0079_chat_storage.sql|*0096_closed_storage.sql) ;; *) M="$M -f $f" ;; esac; done
+# Every migration in order, except 0002, 0079, 0096 and 0110 (photo storage needs the real Supabase).
+M=""; for f in migrations/0*.sql; do case "$f" in *0002_storage.sql|*0079_chat_storage.sql|*0096_closed_storage.sql|*0110_closed_list.sql) ;; *) M="$M -f $f" ;; esac; done
 $P -d nf_test -f tests/00_supabase_stub.sql $M -f seed.sql -f tests/zz_grants_for_test.sql
 # The cities neighbors may name are those of the site (lib/areas.ts), one list in two places.
 [ "$($P -d nf_test -At -c "select array_to_string(public.site_cities(), '|')")" = "$(grep -o "{ name: '[^']*'" ../lib/areas.ts | cut -d"'" -f2 | paste -sd'|')" ] || { echo "FAIL: site_cities() and lib/areas.ts name different cities"; exit 1; }

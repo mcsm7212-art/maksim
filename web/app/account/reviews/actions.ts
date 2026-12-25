@@ -1,18 +1,18 @@
 'use server';
 import { revalidatePath } from 'next/cache';
-import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import { toneCheck } from '@/lib/tone';
 import { aiToneCheck } from '@/lib/ai-tone';
 import { getLang } from '@/lib/i18n';
+import { SIGNED_OUT } from '@/lib/signed-out';
 import { DEAL_WHY, dealError, reviewDeal } from '@/lib/text-rules';
 
 export type ReplyState = { error?: string; ok?: string } | undefined;
 const s = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 
 export async function replyToReview(_p: ReplyState, f: FormData): Promise<ReplyState> {
-  const me = await getMe(); if (!me) redirect('/login?next=/account/reviews');
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT };
   const body = s(f, 'body');
   const deal = reviewDeal(body); if (deal) return { error: DEAL_WHY[deal] };
   const tone = toneCheck(body); if (tone) return { error: tone };
@@ -28,19 +28,21 @@ export async function replyToReview(_p: ReplyState, f: FormData): Promise<ReplyS
 }
 
 export async function reportReview(_p: ReplyState, f: FormData): Promise<ReplyState> {
-  const me = await getMe(); if (!me) redirect('/login?next=/account/reviews');
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT };
   const reason = s(f, 'reason');
   if (!['not_a_customer', 'extortion', 'abuse', 'personal_data', 'competitor', 'other'].includes(reason)) return { error: 'Choose a reason.' };
+  if (reason === 'other' && s(f, 'details').length < 5) return { error: 'Write in a few words why.' };
   const sb = await supabaseServer();
   const { error } = await sb.from('review_reports').insert({ review_id: s(f, 'review'), reporter_id: me.id, reason, details: s(f, 'details').slice(0, 1000) || null });
   // One open report per person and review: a second one (another tab, a second tap) is answered in words, not refused raw.
   // A review a moderator already hid takes no report (one sent from a page opened before that) (Codex Part 6 review 15).
   if (error) return { error: error.code === '23505' ? 'You already reported this review. A moderator is checking it.' : error.message.startsWith('review hidden') ? 'A moderator already hid this review.' : 'Could not send the report. Try again.' };
+  revalidatePath('/account/reviews');
   return { ok: 'Sent to a moderator. The review stays up while it is checked.' };
 }
 
 export async function rateClient(_p: unknown, f: FormData): Promise<{ error?: string; ok?: string }> {
-  const me = await getMe(); if (!me) redirect('/login?next=/account');
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT };
   // Each mark is chosen by the pro (no mark is filled in for them): 1 to 5.
   const n = (k: string) => { const x = Number(s(f, k)); return Number.isInteger(x) && x >= 1 && x <= 5 ? x : null; };
   const agreements = n('agreements'), access = n('access'), payment = n('payment');

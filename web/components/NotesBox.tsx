@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { markRead } from '@/app/account/actions';
 import ActionForm from './ActionForm';
 import Ago from './Ago';
+import { FORMS, nForm } from '@/lib/i18n-base';
 import type { Lang, T } from '@/lib/i18n-core';
 import { noteText } from '@/lib/notes';
 
@@ -24,7 +25,7 @@ export default function NotesBox({ notes, unread, open, tr, lang }: { notes: Not
   return (
     <details className={`card formcard notes-box${unread > 0 ? ' lit' : ''}`} open={open}>
       <summary>
-        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}><b className="di-h"><img className="di" src="/icons/desk/bell.webp" alt="" width={44} height={30} />{tr('Notifications')} {unread > 0 && <span className="badge cu">{tr('{n} new', { n: unread })}</span>}</b>
+        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}><b className="di-h"><img className="di" src="/icons/desk/bell.webp" alt="" width={44} height={30} />{tr('Notifications')} {unread > 0 && <span className="badge cu">{nForm(unread, lang, FORMS.fresh)}</span>}</b>
           </div>
       </summary>
       {/* the button sits below the summary, not inside it: a button inside the summary is a control inside a control */}

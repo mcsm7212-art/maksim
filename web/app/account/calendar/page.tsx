@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import ActionForm from '@/components/ActionForm';
+import ConfirmButton from '@/components/ConfirmButton';
 import { getMe } from '@/lib/auth';
 import { busyIsOld, syncBusy } from '@/lib/calendar-sync';
 import { getLang, getT, titled } from '@/lib/i18n';
@@ -8,6 +10,7 @@ import { inviteEnd, myInvites } from '@/lib/job-invites';
 import { requestClosing } from '@/lib/orders';
 import { FORMS, nForm } from '@/lib/i18n-core';
 import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
+import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { atPacific, dateLabel, inlineDay, pacificParts, slotLabel } from '@/lib/time';
@@ -23,12 +26,13 @@ export default async function CalendarPage() {
   if (!me) redirect('/login?next=/account/calendar');
   if (!me.pro) redirect('/account');
   const sb = await supabaseServer();
-  let { data: priv } = await sb.from('pro_private').select('*').eq('pro_id', me.id).maybeSingle();
+  // (a database that does not answer never looks like a free week, nor like a calendar link that was never made)
+  let priv = read(await sb.from('pro_private').select('*').eq('pro_id', me.id).maybeSingle());
   // Re-read busy times when the last try is older than 30 minutes (Today does it too, behind the page).
   if (priv?.busy_ics_url && busyIsOld(priv)) {
     await syncBusy(me.id, priv.busy_ics_url);
     // a different query on purpose: the same request twice in one page render returns the first (memoized) answer
-    priv = (await sb.from('pro_private').select('pro_id, calendar_token, busy_ics_url, busy_synced_at, busy_tried_at, busy_sync_error').eq('pro_id', me.id).maybeSingle()).data;
+    priv = read(await sb.from('pro_private').select('pro_id, calendar_token, busy_ics_url, busy_synced_at, busy_tried_at, busy_sync_error').eq('pro_id', me.id).maybeSingle());
   }
   // The pro's week: visits from the start of today to the end of the 7th day (Bay Area days), and busy times from
   // their own calendar in the same days.
@@ -36,12 +40,12 @@ export default async function CalendarPage() {
   const from = atPacific(n.y, n.m, n.d, 0).toISOString(); const until = atPacific(n.y, n.m, n.d + 7, 0).toISOString();
   // (a job agreed with a colleague takes its hours too, 0097; it has its own row below, so it is not "busy in your calendar")
   const JOB = 'id, status, starts_at, hours, address, client_name, ' + JOB_NAME_COLS;
-  const [{ data: jobs }, { data: past }, { data: busy }, { count }, invites] = await Promise.all([
+  const [jobs, past, busy, { count }, invites] = await Promise.all([
     sb.from('bookings').select(JOB)
-      .eq('pro_id', me.id).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).gte('starts_at', from).lt('starts_at', until).order('starts_at').limit(100),
+      .eq('pro_id', me.id).in('status', ['requested', 'confirmed', 'on_the_way', 'in_progress']).gte('starts_at', from).lt('starts_at', until).order('starts_at').limit(100).then(read),
     // visits of past days nobody closed: they stay here until the pro says how each one went (0102)
-    sb.from('bookings').select(JOB).eq('pro_id', me.id).in('status', ['confirmed', 'on_the_way']).lt('starts_at', from).order('starts_at').limit(50),
-    sb.from('pro_busy').select('starts_at, ends_at').eq('pro_id', me.id).eq('from_invite', false).lt('starts_at', until).gt('ends_at', from).order('starts_at').limit(1000),
+    sb.from('bookings').select(JOB).eq('pro_id', me.id).in('status', ['confirmed', 'on_the_way']).lt('starts_at', from).order('starts_at').limit(50).then(read),
+    sb.from('pro_busy').select('starts_at, ends_at').eq('pro_id', me.id).eq('from_invite', false).lt('starts_at', until).gt('ends_at', from).order('starts_at').limit(1000).then(read),
     sb.from('pro_busy').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).eq('from_invite', false).gt('ends_at', new Date().toISOString()),
     myInvites().then((x) => x.open.filter((v) => new Date(v.startsAt) < new Date(until))),
   ]);
@@ -115,7 +119,7 @@ export default async function CalendarPage() {
               <span className="mu sm">{good ? tr('Busy times from the last good read ({t} ago) are kept, so your free times stay as they were.', { t: waitFor(good, tr) }) : tr('No busy times were read yet.')}</span></>
           : <><b>✓ {tr('Busy times from your calendar: {n}', { n: nForm(count ?? 0, lang, FORMS.busyBlocks) })}</b>
               <span className="mu sm">{good ? tr('Last updated {t} ago. It updates when you open Today or this page (every 30 minutes at most) or press Sync now.', { t: waitFor(good, tr) }) : ''}</span></>}
-        <form action={syncNow}><button className="btn ghost sm">↻ {tr('Sync now')}</button></form>
+        <ActionForm action={syncNow}><button className="btn ghost sm">↻ {tr('Sync now')}</button></ActionForm>
       </div>}
 
       <div className="card formcard" style={{ marginBottom: 16 }}>
@@ -126,8 +130,8 @@ export default async function CalendarPage() {
           <div className="chips"><a className="btn sm" href={feed.replace(/^https?:/, 'webcal:')}>{tr('Open in Apple Calendar')}</a>
             <a className="btn ghost sm" href={`https://calendar.google.com/calendar/r?cid=${encodeURIComponent(feed.replace(/^https?:/, 'webcal:'))}`} target="_blank" rel="noreferrer">{tr('Add to Google Calendar')}</a></div>
           <span className="mu xs">{tr('Keep this link private: anyone who has it sees your visits without signing in: the time, the address, the client’s name and request, and the phone if they gave one.')}</span>
-          <form action={makeFeedLink}><button className="btn ghost sm wrapbtn">{tr('Make a new link (the old one stops working)')}</button></form>
-        </> : <form action={makeFeedLink}><button className="btn wrapbtn">{tr('Create my calendar link')}</button></form>}
+          <ActionForm action={makeFeedLink} okText className="list"><ConfirmButton ask={tr('Make a new link? The old one stops working at once: add the new one to your calendar again.')} className="btn ghost sm wrapbtn">{tr('Make a new link (the old one stops working)')}</ConfirmButton></ActionForm>
+        </> : <ActionForm action={makeFeedLink}><button className="btn wrapbtn">{tr('Create my calendar link')}</button></ActionForm>}
       </div>
 
       <details className="card formcard cal-import" open={!priv?.busy_ics_url}>
@@ -138,11 +142,10 @@ export default async function CalendarPage() {
           <p className="sm">{tr('Apple iCloud: Calendar app → calendar info → Public Calendar → copy link.')}</p>
           <p className="sm">{tr('Outlook: Settings → Calendar → Shared calendars → Publish a calendar → ICS link.')}</p>
         </details>
-        <form action={saveBusyLink} className="list">
+        <ActionForm action={saveBusyLink} className="list" keep okText>
           <input className="inp" name="url" defaultValue={priv?.busy_ics_url ?? ''} placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" aria-label={tr('Secret iCal address of your calendar')} />
           <div className="chips"><button className="btn sm">{tr('Save and sync')}</button></div>
-        </form>
-        {!priv?.busy_ics_url && priv?.busy_sync_error && <span className="err">{tr(priv.busy_sync_error)}</span>}
+        </ActionForm>
         {good && <span className="mu xs">{tr('Last good read')}: {dateLabel(good, lang)} {slotLabel(good, tr)[1]}</span>}
       </details>
     </div></section>

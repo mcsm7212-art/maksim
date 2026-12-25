@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { NoteLine, type Note } from '@/components/NotesBox';
 import { getMe } from '@/lib/auth';
 import { getLang, titled } from '@/lib/i18n';
+import { FORMS, nForm } from '@/lib/i18n-base';
 import { makeT } from '@/lib/i18n-core';
 import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
@@ -35,7 +36,7 @@ export default async function Notifications({ searchParams }: { searchParams: Pr
       <h1 className="pt">{tr('Notifications')}</h1>
       {sp.gone === '1' && <p className="note sm" role="status">{tr('There is nothing to open for this notification any more. The newest ones are below.')}</p>}
       <p className="mu sm"><Link className="tap" href="/account/contact#notes">{tr('Choose what we notify you about')}</Link></p>
-      {unread > 0 && <div className="chips" style={{ alignItems: 'center', marginBottom: 10 }}><span className="badge cu">{tr('{n} new', { n: unread })}</span>
+      {unread > 0 && <div className="chips" style={{ alignItems: 'center', marginBottom: 10 }}><span className="badge cu">{nForm(unread, lang, FORMS.fresh)}</span>
         <ActionForm action={markRead}><button className="btn ghost sm">{tr('Mark all as read')}</button></ActionForm></div>}
       {list.length
         ? <ul className="note-list card formcard">{list.map((n) => <NoteLine key={n.id} n={n} tr={tr} lang={lang} />)}</ul>

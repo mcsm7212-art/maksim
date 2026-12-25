@@ -6,6 +6,7 @@ import { safePath } from '@/lib/safe-path';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { thingOf } from '@/lib/thing-of';
+import { SIGNED_OUT } from '@/lib/signed-out';
 import { isReason, isThing } from '@/lib/things';
 
 type S = { error?: string; ok?: string } | undefined;
@@ -19,7 +20,7 @@ export async function reportThing(_p: S, f: FormData): Promise<S> {
   const what = String(f.get('what') ?? ''), id = String(f.get('id') ?? '');
   if (!isThing(what)) return { error: 'Could not send. Please try again.' };
   const page = `/report/${what}/${id}`;
-  const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(page)}`);
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT };
   const kind = String(f.get('kind') ?? ''), words = String(f.get('words') ?? '').trim().slice(0, 1000);
   if (!isReason(kind)) return { error: 'Choose what is wrong.' };
   if (kind === 'other' && words.length < 5) return { error: 'Write in a few words what is wrong.' };

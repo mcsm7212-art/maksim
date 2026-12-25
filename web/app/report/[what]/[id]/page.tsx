@@ -4,13 +4,16 @@ import ActionForm from '@/components/ActionForm';
 import BlockPerson, { blockSay } from '@/components/BlockPerson';
 import ModerateThing, { type ThingReport } from '@/components/ModerateThing';
 import PhotoGrid from '@/components/PhotoGrid';
+import { PersonTools } from '@/app/admin/Checks';
+import { people } from '@/app/admin/data';
 import { getMe } from '@/lib/auth';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { CONTACT_EMAIL } from '@/lib/legal-short';
+import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { thingOf } from '@/lib/thing-of';
-import { isThing, REASONS, REASON_SAY, THING_SAY } from '@/lib/things';
+import { isThing, REASONS, REASON_SAY, thingSay } from '@/lib/things';
 import { dateLabel } from '@/lib/time';
 import { reportThing } from '../../actions';
 
@@ -27,7 +30,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(`/report/${what}/${id}`)}`);
   const sb = await supabaseServer();
   const [tr, lang, t, { data: mine }] = await Promise.all([getT(), getLang(), thingOf(what, id), sb.rpc('my_report', { w: what, i: id })]);
-  const say = THING_SAY[what]; const back = t?.link ?? say.home;
+  const say = thingSay(what, t?.friends); const back = t?.link ?? say.home;
   const Page = ({ h, children }: { h: string; children: React.ReactNode }) => (
     <section className="sec pad"><div className="in" style={{ maxWidth: 640 }}>
       <div className="eyebrow"><Link href={say.home}>{tr(say.homeName)}</Link></div>
@@ -71,9 +74,10 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
     </blockquote>);
   if (t.authorId === me.id) return <Page h={tr(say.link)}><Record /><p>{tr(say.own)}</p><Back /></Page>;
   if (admin) {
-    const { data } = await sb.from('user_reports').select('id, kind, body, created_at, reporter:profiles!user_reports_reporter_id_fkey(full_name)').eq('what', what).eq('thing_id', id).eq('status', 'open').order('created_at');
-    const reports: ThingReport[] = ((data ?? []) as any[]).map((r) => ({ id: r.id, kind: r.kind, words: r.body ?? '', name: r.reporter?.full_name ?? '—', at: r.created_at }));
-    return <Page h={tr(say.remove)}><Record /><ModerateThing what={what} id={id} reports={reports} back={`/report/${what}/${id}`} tr={tr} lang={lang} /></Page>;
+    const [open, who] = await Promise.all([sb.from('user_reports').select('id, kind, body, created_at, reporter:profiles!user_reports_reporter_id_fkey(full_name)').eq('what', what).eq('thing_id', id).eq('status', 'open').order('created_at'), people([t.authorId])]);
+    const reports: ThingReport[] = ((read(open) ?? []) as any[]).map((r) => ({ id: r.id, kind: r.kind, words: r.body ?? '', name: r.reporter?.full_name ?? '—', at: r.created_at }));
+    return <Page h={tr(say.remove)}><Record /><ModerateThing what={what} id={id} reports={reports} back={`/report/${what}/${id}`} tr={tr} lang={lang} />
+      <PersonTools p={who.get(t.authorId)} at="reports" tr={tr} /></Page>;
   }
   const first = t.author;
   return (
@@ -84,7 +88,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         <fieldset className="rep-why"><legend><b>{tr('What is wrong with it?')}</b></legend>
           {REASONS.map((r) => <label key={r} className="rep-opt"><input type="radio" name="kind" value={r} required /> <span>{tr(REASON_SAY[r])}</span></label>)}
         </fieldset>
-        <label className="f">{tr('A few words (optional)')}<textarea className="inp" name="words" maxLength={1000} style={{ minHeight: 70 }} /></label>
+        <label className="f">{tr('What is wrong, in a few words (needed for “Something else”)')}<textarea className="inp" name="words" maxLength={1000} style={{ minHeight: 70 }} /></label>
         {t.authorId && <label className="rep-opt rep-block"><input type="checkbox" name="block" value="1" /> <span><b>{tr('Also block {name}', { name: first })}</b><br /><span className="mu xs">{blockSay(tr, Boolean(me.pro && t.slug))}</span></span></label>}
         <div className="chips"><button className="btn">{tr('Send the report')}</button><Link className="btn ghost" href={back}>{tr('Go back')}</Link></div>
         <span className="mu xs">{tr('A person, not a program, looks at it within 3 business days. The writer does not learn who reported it.')} <Link href="/rules#community" target="_blank">{tr('Rules for posts and comments')} ↗</Link></span>

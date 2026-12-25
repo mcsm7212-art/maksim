@@ -34,9 +34,10 @@ export const dynamic = 'force-dynamic';
 export default async function Friends({ searchParams }: { searchParams: Promise<{ find?: string; trade?: string; city?: string; tab?: string; v?: string; ok?: string; say?: string; who?: string; n?: string; new?: string }> }) {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('My pro friends')}</h1><p className="mu">{tr('Demo mode.')}</p></div></section>;
-  const me = await getMe(); if (!me) redirect('/login?next=/friends');
+  const sp = await searchParams; // (the letter about a friend request leads to its tab: also through the sign-in)
+  const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(sp.tab ? `/friends?tab=${encodeURIComponent(sp.tab)}` : '/friends')}`);
   if (!me.pro) redirect('/join/pro');
-  const sp = await searchParams; const sb = await supabaseServer();
+  const sb = await supabaseServer();
   const [row, all] = await Promise.all([
     sb.from('pros').select('display_name, trade, custom_trade, photo_url, accent, area, online_until, colleague_chat').eq('id', me.id).single().then((r) => read<any>(r)),
     myFriends(),

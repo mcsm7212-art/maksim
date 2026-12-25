@@ -4,6 +4,7 @@ import ActionForm from '@/components/ActionForm';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { SERVICES, serviceById, usd } from '@/lib/catalog';
+import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { todayWords } from '@/lib/time';
@@ -44,16 +45,17 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   if (!me) redirect('/login?next=/account');
   const sp = await searchParams;
   const sb = await supabaseServer();
-  const [{ data: notes }, { data: mine }, { count: openCount }, { count: doneCount }, { count: clientJobs }, { data: proRow }, { data: repRow }] = await Promise.all([
-    sb.from('notifications').select('*').eq('user_id', me.id).order('created_at', { ascending: false }).limit(8),
+  // (a database that does not answer never looks like an empty account or a pro without a trade, a license and photos: read())
+  const [notes, mine, { count: openCount }, { count: doneCount }, { count: clientJobs }, proRow, { data: repRow }] = await Promise.all([
+    sb.from('notifications').select('*').eq('user_id', me.id).order('created_at', { ascending: false }).limit(8).then(read),
     // The profile is a short hub: the orders themselves are on Orders. Here only a company's request to change the
     // technician of an open job, which waits for the client's answer.
-    sb.from('bookings').select(`id, status, starts_at, pro_id, company_id, swap_proposed_pro, proposed:pros!bookings_swap_proposed_pro_fkey(${PRO_FIELDS}), company:companies(slug, name)`).eq('client_id', me.id).not('swap_proposed_pro', 'is', null).not('status', 'in', '(done,cancelled,on_the_way,in_progress)').order('created_at', { ascending: false }).limit(10),
+    sb.from('bookings').select(`id, status, starts_at, pro_id, company_id, swap_proposed_pro, proposed:pros!bookings_swap_proposed_pro_fkey(${PRO_FIELDS}), company:companies(slug, name)`).eq('client_id', me.id).not('swap_proposed_pro', 'is', null).not('status', 'in', '(done,cancelled,on_the_way,in_progress)').order('created_at', { ascending: false }).limit(10).then(read),
     // The pro's jobs are on Today (now), in Requests (all) and on each job's page: here only how many, for a new pro's start.
     me.pro ? sb.from('bookings').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).not('status', 'in', '(cancelled,done)') : Promise.resolve({ count: 0 }),
     me.pro ? sb.from('bookings').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).eq('status', 'done') : Promise.resolve({ count: 0 }),
     sb.from('bookings').select('id', { count: 'exact', head: true }).eq('client_id', me.id),
-    me.pro ? sb.from('pros').select('ext_links, accepting, paused_until, public_phone, call_from, online_until, online_area, online_radius_mi, online_live, service_radius_mi, area, status, license_status, urgent_ok, urgent_fee, trade, display_name, photo_url, bio, service_polygon, base_lat, license_no, license_auto, company_id, id_verified, id_checked_at, license_checked_at, response_minutes, pro_services(count)').eq('id', me.id).maybeSingle() : Promise.resolve({ data: null as any }),
+    me.pro ? sb.from('pros').select('ext_links, accepting, paused_until, public_phone, call_from, online_until, online_area, online_radius_mi, online_live, service_radius_mi, area, status, license_status, urgent_ok, urgent_fee, trade, display_name, photo_url, bio, service_polygon, base_lat, license_no, license_auto, company_id, id_verified, id_checked_at, license_checked_at, response_minutes, pro_services(count)').eq('id', me.id).maybeSingle().then(read) as Promise<any> : null as any,
     // the pro's rating as clients see it (weighted overall stars of published reviews)
     me.pro ? sb.from('pro_stats').select('rating, reviews, counted').eq('pro_id', me.id).maybeSingle() : Promise.resolve({ data: null as any }),
   ]);
@@ -62,8 +64,8 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   // A pro with no jobs yet sees the first steps right under Today, instead of empty lists.
   const newPro = Boolean(me.pro) && !openCount && !doneCount;
   // Photos: my portfolio (if pro); a client's job photos are on each order's page.
-  const [{ data: portfolio }, { data: olderRows }, act, { count: toPay }, { count: taken }] = await Promise.all([
-    me.pro ? sb.from('pro_photos').select('id, url, caption, title, price, city, done_month, duration, warranty, permit, materials, service_id, created_at').eq('pro_id', me.id).eq('kind', 'portfolio').order('created_at', { ascending: false }) : Promise.resolve({ data: [] as any[] }),
+  const [portfolio, { data: olderRows }, act, { count: toPay }, { count: taken }] = await Promise.all([
+    me.pro ? sb.from('pro_photos').select('id, url, caption, title, price, city, done_month, duration, warranty, permit, materials, service_id, created_at').eq('pro_id', me.id).eq('kind', 'portfolio').order('created_at', { ascending: false }).then(read) : [] as any[],
     // my photos saved before the small and screen-size copies existed
     me.pro ? sb.from('pro_photos').select('id, url').eq('pro_id', me.id).not('url', 'like', '%-hdm-%').limit(300) : Promise.resolve({ data: [] as any[] }),
     // the hub's numbers: my orders that wait for me (a time to pick, a quote to answer, a job to confirm) and my bills to pay
@@ -140,7 +142,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         <HubLink href="/my-pros" icon="♥" title={tr('My pros')} note={tr('Saved pros, Book again')} />
         <HubLink href="/messages" icon="💬" title={tr('Messages')} note={tr('Chats and quotes')} />
       </nav>
-      {!clientJobs && asClient && <StartHere tr={tr} what="Your orders, bills and finished jobs will appear here. Start by finding a pro for your job." />}
+      {clientJobs === 0 && asClient && <StartHere tr={tr} what="Your orders, bills and finished jobs will appear here. Start by finding a pro for your job." />}
     </>);
   const notesBox = <NotesBox notes={(notes ?? []) as Note[]} unread={unread} open={asClient && unread > 0} tr={tr} lang={lang} />;
   // the company a technician works for (Today names it, with a way to reach its office)
@@ -212,7 +214,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
               <ActionForm action={setUrgent}><input type="hidden" name="take" value="0" /><button className="btn ghost sm">{tr('Turn off')}</button></ActionForm>
             </div>
           : !teamOf && me.pro.status !== 'suspended' && <details className="card urgent-set urgent-fold">
-              <summary className="di-row"><img className="di" src="/icons/desk/urgent.webp" alt="" width={44} height={30} /><span><b>{tr('Urgent calls')}: {tr('off')}</b> <span className="mu sm">· {tr('Turn on')}</span></span></summary>
+              <summary className="di-row"><img className="di" src="/icons/desk/urgent.webp" alt="" width={44} height={30} /><span><b>{tr('Urgent calls')}: {tr('off')}</b> <span className="mu sm" style={{ whiteSpace: 'nowrap' }}>· {tr('Turn on')}</span></span></summary>
               <p className="mu sm" style={{ margin: '8px 0' }}>{tr('Turn on if you can come fast: while you are online, clients find you in “Urgent help”.')}</p>
               <ActionForm action={setUrgent} className="chips"><input type="hidden" name="take" value="1" />
                 <input className="inp" name="fee" inputMode="numeric" placeholder={tr('Extra fee, $ (optional)')} aria-label={tr('Extra fee for urgent call-out, $')} style={{ width: 190, padding: '7px 10px' }} />
