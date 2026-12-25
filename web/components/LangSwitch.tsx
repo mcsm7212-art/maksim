@@ -24,7 +24,7 @@ export default function LangSwitch() {
         <span>{lang.toUpperCase()}</span>
       </summary>
       <span className="acct-menu langs-menu">
-        {LANGS.map((l) => <a key={l.code} href={`/lang?to=${l.code}&back=${back}`} aria-current={l.code === lang ? 'true' : undefined} hrefLang={l.code} lang={l.code}>{NAME[l.code]}</a>)}
+        {LANGS.map((l) => <a key={l.code} rel="nofollow" href={`/lang?to=${l.code}&back=${back}`} aria-current={l.code === lang ? 'true' : undefined} hrefLang={l.code} lang={l.code}>{NAME[l.code]}</a>)}
       </span>
     </details>
   );
