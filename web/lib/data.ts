@@ -9,6 +9,7 @@ import { atPacific, pacificParts, visitStarts, clockText, dayMonth } from './tim
 import { accentFromUniform, baseFor } from './colors';
 import { DEMO_COMPANIES, DEMO_PROS } from './demo';
 import { byUpload } from './photo-info';
+import { read } from './read';
 import { reviewIsPublic, reviewStars } from './reviews';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
@@ -215,9 +216,9 @@ export const resolveHandle = cache(async (handle: string): Promise<string | null
   if (!/^[a-z0-9-]{2,80}$/.test(h)) return null; // the database keeps addresses of up to 80 (a long name makes a long one)
   if (!isLive()) return DEMO_PROS.some((p) => p.slug === h) ? h : null;
   const sb = await supabaseServer();
-  const { data: cur } = await sb.from('pros').select('slug').eq('slug', h).maybeSingle();
+  const cur = read(await sb.from('pros').select('slug').eq('slug', h).maybeSingle());
   if (cur) return cur.slug;
-  const { data: old } = await sb.from('pro_handles').select('pro:pros(slug)').eq('handle', h).maybeSingle();
+  const old = read(await sb.from('pro_handles').select('pro:pros(slug)').eq('handle', h).maybeSingle());
   return (old as { pro?: { slug?: string } } | null)?.pro?.slug ?? null;
 });
 /** The same page at the pro's current address, with what the link asked for (?photo=…, ?svc=…), for a page opened by an old
@@ -233,7 +234,7 @@ export function movedTo(path: string, sp: Record<string, string | string[] | und
 export const getPro = cache(async (slug: string): Promise<Pro | null> => {
   if (!isLive()) return DEMO_PROS.find((p) => p.slug === slug) ?? null;
   const sb = await supabaseServer();
-  const { data } = await sb.from('pros').select(ONE_PRO).eq('slug', slug).maybeSingle();
+  const data = read(await sb.from('pros').select(ONE_PRO).eq('slug', slug).maybeSingle());
   if (!data) { const now = await resolveHandle(slug); return now && now !== slug ? getPro(now) : null; }
   const stats = await statsFor([data.id]);
   const pro = mapPro(data, stats.get(data.id));
@@ -271,7 +272,7 @@ export async function companyScores(ids: string[]): Promise<Map<string, Score>> 
 export const getCompany = cache(async (slug: string): Promise<Company | null> => {
   if (!isLive()) return DEMO_COMPANIES.find((c) => c.slug === slug) ?? null;
   const sb = await supabaseServer();
-  const { data } = await sb.from('companies').select('*').eq('slug', slug).maybeSingle();
+  const data = read(await sb.from('companies').select('*').eq('slug', slug).maybeSingle());
   if (!data) return null;
   const c = mapCompany(data);
   // Only the company's own people (and admins) can open it before NovaFides checks it: even to them its number is not

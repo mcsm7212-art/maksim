@@ -87,10 +87,10 @@ export async function reportUser(_p: { error?: string; ok?: string } | undefined
 
 /** A pro who cannot take the job suggests a colleague; nothing moves until the client agrees. */
 export async function offerHandoff(_p: { error?: string; ok?: string } | undefined, f: FormData): Promise<{ error?: string; ok?: string }> {
-  const me = await getMe(); if (!me) return { error: 'Sign in first.' };
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT };
   const conv = String(f.get('conv') ?? ''); const colleague = String(f.get('colleague') ?? '');
   if (!colleague) return { error: 'Pick a colleague.' };
-  const { error } = await (await supabaseServer()).rpc('offer_handoff', { conv, colleague, words: String(f.get('note') ?? '').slice(0, 600) });
+  const { error } = await (await supabaseServer()).rpc('offer_handoff', { conv, colleague, words: String(f.get('note') ?? '').replace(/\r\n?/g, '\n').slice(0, 600) });
   if (error) return { error: /polite/.test(error.message) ? 'Please keep it polite.' : /limit/.test(error.message) ? 'You can pass up to 10 jobs a day.' : /already/.test(error.message) ? 'The client has not answered your last suggestion yet.' : blockedSay(error.message) ?? 'Could not send. Pick a verified colleague from your list.' };
   revalidatePath(`/messages/${conv}`);
   return { ok: 'Sent. The client decides.' };

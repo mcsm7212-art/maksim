@@ -1574,7 +1574,7 @@ const ES: Record<string, string> = {
 "Messages from clients": "Mensajes de clientes",
 "All messages": "Todos los mensajes",
 "Wrote while you were not taking jobs": "Escribió mientras no aceptaba trabajos",
-"while paused": "en pausa",
+"while paused": "durante su pausa",
 "Call-back request": "Solicitud de llamada",
 "No messages yet. Clients write to you from your page.": "Aún no hay mensajes. Los clientes le escriben desde su página.",
 "Call-back requests": "Solicitudes de llamada",

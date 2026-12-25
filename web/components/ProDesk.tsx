@@ -38,7 +38,7 @@ export async function DeskTop({ row, tr, lang, rep }: { row: any; tr: T; lang: '
           <span className="mu xs">{
             // A new profile is shown right away with a "New · not checked yet" label until the NovaFides check.
             accepting ? tr(row?.status === 'pending' ? 'Clients can book you and write to you. Your page shows “New · not checked yet” until our check.' : 'Clients can book you and write to you.')
-            : `${row?.paused_until ? tr('Back on {date}.', { date: shortDay(row.paused_until, lang) }) : tr('Until you turn it back on.')} ${tr(PAUSE)}`}</span>
+            : `${row?.paused_until ? tr('Back on {date}.', { date: shortDay(row.paused_until, lang).replace(/\.$/, '') }) : tr('Until you turn it back on.')} ${tr(PAUSE)}`}</span>
           {/* what clients see about the pro, in one line, with how it is counted one tap away */}
           {rep && (rep.reviews > 0 || rep.reply != null) && <span className="desk-rep xs">
             {/* the stars exactly as clients see them: only once enough reviews count */}
@@ -66,7 +66,7 @@ export async function DeskTop({ row, tr, lang, rep }: { row: any; tr: T; lang: '
           {/* "Online now": where and until when, then a plain button to go offline */}
           {online
             ? <div className="online-now"><span className="online-st"><i className="dot-live" aria-hidden /> <b>{row?.online_area ? tr('Online in {city}', { city: row.online_area }) : tr('Online')}</b>
-                <span className="mu xs"> · {tr('until {time}', { time: inlineSlot(row.online_until, tr, lang) })}{row?.online_radius_mi ? ` · ${row.online_radius_mi} mi` : ''}{row?.online_live ? ' · 🚐' : ''}</span></span>
+                <span className="mu xs">{tr('until {time}', { time: inlineSlot(row.online_until, tr, lang) })}{row?.online_radius_mi ? ` · ${row.online_radius_mi} mi` : ''}{row?.online_live ? ' · 🚐' : ''}</span></span>
                 {/* who sees the place: clients an approximate area (GoOnline rounds it), the office the miles to its visits */}
                 <span className="mu xs" style={{ display: 'block', flexBasis: '100%' }}>{tr(row?.company_id ? 'Clients see only your area, never your exact position. Your office sees about how far you are from your visits.' : 'Clients see only your area, never your exact position.')}</span>
                 <ActionForm action={setOnline}><input type="hidden" name="hours" value={0} /><button className="btn ghost sm">{tr('Go offline')}</button></ActionForm></div>

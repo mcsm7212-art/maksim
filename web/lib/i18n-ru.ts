@@ -1574,7 +1574,7 @@ const RU: Record<string, string> = {
 "Messages from clients": "Сообщения от клиентов",
 "All messages": "Все сообщения",
 "Wrote while you were not taking jobs": "Написал, пока вы не принимали заказы",
-"while paused": "в паузе",
+"while paused": "в вашу паузу",
 "Call-back request": "Просьба перезвонить",
 "No messages yet. Clients write to you from your page.": "Сообщений пока нет. Клиенты пишут вам со страницы.",
 "Call-back requests": "Заказы звонка",

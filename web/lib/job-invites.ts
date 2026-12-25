@@ -4,6 +4,7 @@ import { asFriend, FRIEND_COLS, type Friend } from './social';
 import { openRefusal } from './open-text';
 import type { T } from './i18n-base';
 import { LICENSE_COLS, licenseOf } from './license-of';
+import { read } from './read';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
 import { slotLabel } from './time';
@@ -43,7 +44,7 @@ export async function myInvites(o: { past?: number } = {}): Promise<{ open: Invi
 }
 export async function inviteById(id: string): Promise<JobInvite | null> {
   if (!isLive() || !/^[0-9a-f-]{36}$/.test(id)) return null;
-  const { data } = await (await supabaseServer()).from('job_invites').select(COLS).eq('id', id).maybeSingle();
+  const data = read(await (await supabaseServer()).from('job_invites').select(COLS).eq('id', id).maybeSingle());
   return data ? map(data) : null;
 }
 /** The open invites between me and this pro (their shared chat). */

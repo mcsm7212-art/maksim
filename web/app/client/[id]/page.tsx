@@ -8,6 +8,7 @@ import { getMe } from '@/lib/auth';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-base';
 import { listProjects } from '@/lib/projects';
+import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
@@ -21,7 +22,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
   const { id } = await params; const sp = await searchParams; const tr = await getT(); const lang = await getLang();
   if (!isLive() || !/^[0-9a-f-]{36}$/.test(id)) notFound();
   const sb = await supabaseServer(); const me = await getMe();
-  const { data: card } = await sb.rpc('client_card', { uid: id });
+  const card = read<any[] | null>(await sb.rpc('client_card', { uid: id }));
   const c = (card ?? [])[0] as { name: string; since: string; jobs: number; projects: number; is_pro: boolean } | undefined;
   if (!c) notFound();
   if (c.is_pro) { const { data: p } = await sb.from('pros').select('slug').eq('id', id).maybeSingle(); if (p?.slug) redirect(`/${p.slug}`); }

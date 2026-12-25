@@ -14,7 +14,7 @@ export default function WaitConfirm({ id, at, pro, what }: { id: string; at: str
   const t = useT();
   const confirm: typeof orderStatus = async (p, f) => {
     const r = await orderStatus(p, f);
-    if (r?.ok) window.dispatchEvent(new CustomEvent<Said>(SAID, { detail: { id, text: t('Confirmed: {job}. The client gets a notification.', { job: what }) } }));
+    if (r?.ok) window.dispatchEvent(new CustomEvent<Said>(SAID, { detail: { id, text: t('Confirmed: {job}. The client gets a notification.', { job: what.replace(/\.$/, '') }) } }));
     return r;
   };
   return <ActionForm action={confirm}>

@@ -77,7 +77,7 @@ export default async function Work() {
       : <div className="card bk" style={{ marginBottom: 18 }}>
         <span><b>{accepting ? `● ${tr('Taking new jobs')}` : `⏸ ${tr('Not taking new jobs')}`}</b><br />
           <span className="mu sm">{accepting ? tr('Clients can book you and see your open times.')
-            : `${p.paused_until ? tr('Back on {date}.', { date: shortDay(p.paused_until, lang) }) : tr('Until you turn it back on.')} ${tr('New clients see “not taking new jobs” and can only write (no notification to you). Booked visits, your clients’ chats and quotes you sent go on.')}`}</span></span>
+            : `${p.paused_until ? tr('Back on {date}.', { date: shortDay(p.paused_until, lang).replace(/\.$/, '') }) : tr('Until you turn it back on.')} ${tr('New clients see “not taking new jobs” and can only write (no notification to you). Booked visits, your clients’ chats and quotes you sent go on.')}`}</span></span>
         {accepting
           ? <ActionForm action={setAccepting} className="chips"><input type="hidden" name="take" value="0" />
               {/* the day the pro takes jobs again: tomorrow at the earliest */}

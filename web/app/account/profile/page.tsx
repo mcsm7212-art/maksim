@@ -33,7 +33,7 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
     sb.rpc('pro_license_no', { p: me.id }), // own checked license, or the company's once the company is verified
     sb.from('pro_stats').select('reviews').eq('pro_id', me.id).maybeSingle(),
   ]);
-  const lic = licenseOf(p); const company = me.companies.find((c) => c.id === p.company_id)?.name ?? tr('Company');
+  const lic = licenseOf(p); const company = (me.companies.find((c) => c.id === p.company_id)?.name ?? tr('Company')).replace(/\.$/, ''); // a sentence ends with it: “Bay Plumbing Inc.”
   const noNumber = Boolean(p.company_id) || p.trade === 'handyman'; // a technician works under the company's license, a handyman without one
   // Lists saved another way may hold a list inside a list or other values: the form shows only the text items.
   const words = (a: unknown): string[] => (Array.isArray(a) ? a.flat(9) : []).filter((x): x is string => typeof x === 'string');
@@ -56,7 +56,7 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
         const team = me.companies.find((c) => c.id === p.company_id && c.role !== 'owner');
         return team && (
           <div className="note" style={{ marginBottom: 18 }}>
-            {tr('You work with {company}.', { company: team.name })}{' '}
+            {tr('You work with {company}.', { company: team.name.replace(/\.$/, '') })}{' '}
             <details className="rm-member">
               <summary className="linkbtn xs">{tr('Leave the team…')}</summary>
               <form action={leaveTeam}>

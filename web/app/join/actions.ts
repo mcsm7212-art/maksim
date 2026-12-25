@@ -156,7 +156,7 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
     const { data: chk } = await (await supabaseServer()).rpc('cslb_check', { num: license, trd: trade });
     const c = chk as { result?: string; name?: string; name2?: string } | null;
     if (c?.result && !['not_found', 'no_list'].includes(c.result) && !namesMatch(name, c.name, c.name2))
-      return { error: 'This license is in the name of {lic}, not {name}. An independent pro can only add their own license. If the license belongs to your company, register the company instead; otherwise remove the number.', errorVars: { lic: [c.name, c.name2].filter(Boolean).join(' / '), name } };
+      return { error: 'This license is in the name of {lic}, not {name}. An independent pro can only add their own license. If the license belongs to your company, register the company instead; otherwise remove the number.', errorVars: { lic: [c.name, c.name2].filter(Boolean).join(' / '), name: name.replace(/\.$/, '') } };
   }
   // No license is fine: such pros take only jobs under $1,000 without a permit (checked below with the chosen services).
   const custom = customOf(f);

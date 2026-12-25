@@ -4,6 +4,7 @@ import { getMe } from './auth';
 import { clientArea } from './data';
 import { LICENSE_COLS, licenseOf, type LicenseInfo } from './license-of';
 import { ourPhotos } from './photos';
+import { read } from './read';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
 import { pacificToday } from './time';
@@ -67,14 +68,13 @@ export async function feed(kind: 'following' | 'discover', limit = 11, tag?: str
     if (!ids.length) return [];
     q = q.in('pro_id', ids);
   }
-  const { data } = await q;
-  return mapPosts(data ?? [], me?.id ?? null);
+  return mapPosts(read<any[] | null>(await q) ?? [], me?.id ?? null);
 }
 
 export async function postById(id: string): Promise<PostView | null> {
   if (!isLive() || !/^[0-9a-f-]{36}$/.test(id)) return null;
   const me = await getMe();
-  const { data } = await (await supabaseServer()).from('posts').select(POST_ONE).eq('id', id).maybeSingle();
+  const data = read<any>(await (await supabaseServer()).from('posts').select(POST_ONE).eq('id', id).maybeSingle());
   return data ? mapPosts([data], me?.id ?? null)[0] ?? null : null;
 }
 

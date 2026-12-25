@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 import Link from 'next/link';
 import Disclaimer from '@/components/Disclaimer';
-import { notFound, redirect } from 'next/navigation';
+import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import CancelOrder from '@/components/CancelOrder';
 import DangerNote from '@/components/DangerNote';
@@ -41,6 +41,7 @@ import { ANSWER_HOURS, bookAgainHref, cancelStep, dayPassed, knownSay, orderEnd,
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, dayWords, inlineSlot, momentDayWords, pacificDayPlus, pacificToday, prefLabel, slotLabel } from '@/lib/time';
+import { found } from '@/lib/read';
 import { quoteViews } from '@/lib/quote-views';
 import { wishedDay } from '@/lib/office';
 import { phoneOfNotes } from '@/lib/today-offline';
@@ -69,8 +70,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
   if (isLive()) await sb.rpc('auto_confirm_done'); // jobs the client left unanswered for 5 days
   // Opening the order reads its notifications ("#rate" and other parts of this page too), as opening a chat does.
   await sb.rpc('mark_notes_read', { p_link: `/orders/${id}` });
-  const { data: b } = await sb.from('bookings').select('*, client_name, pro_name, company_name, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url, accent, license_no, license_status, min_job), proposed:pros!bookings_swap_proposed_pro_fkey(id, slug, display_name), company:companies(name, slug, license_no, status), client:profiles!bookings_client_id_fkey(full_name, phone)').eq('id', id).maybeSingle();
-  if (!b) notFound();
+  const b = found<any>(await sb.from('bookings').select('*, client_name, pro_name, company_name, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url, accent, license_no, license_status, min_job), proposed:pros!bookings_swap_proposed_pro_fkey(id, slug, display_name), company:companies(name, slug, license_no, status), client:profiles!bookings_client_id_fkey(full_name, phone)').eq('id', id).maybeSingle());
   const o = b as any;
   const asClient = o.client_id === me.id; const onJob = !asClient && o.pro_id === me.id;
   // A company's owner or manager on the visit's page (the office): it decides about the technician's and the client's

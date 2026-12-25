@@ -1,0 +1,14 @@
+import { notFound } from 'next/navigation';
+
+type Answer<T> = { data: T; error: { code?: string; message?: string } | null };
+
+/** What the database answered. When it did not answer, the page says so ("This page did not load", app/error.tsx) instead of
+ *  "nothing here yet" or "not found": somebody's orders, chats or profile never look gone because of one bad minute, and a
+ *  search engine reads an error, not a page that does not exist. A broken id in the address (22P02) simply finds nothing. */
+export function read<T>({ data, error }: Answer<T>): T {
+  if (error && error.code !== '22P02') throw new Error(`database: ${error.code ?? ''} ${error.message ?? ''}`.trim());
+  return data;
+}
+
+/** The one record a page is about: when nobody has it, the page is "not found". */
+export function found<T>(r: Answer<T | null>): T { return read(r) ?? notFound(); }

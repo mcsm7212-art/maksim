@@ -3,6 +3,7 @@ import { getMe } from './auth';
 import { briefPros, type BriefPro } from './data';
 import { MOST } from './more';
 import { ourPhotos } from './photos';
+import { read } from './read';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
 import { pacificToday } from './time';
@@ -29,7 +30,7 @@ export async function listQuestions(opts: { trade?: string | null; mine?: boolea
   if (opts.unanswered) q = q.eq('answer_count', 0);
   if (opts.trade) q = q.eq('trade', opts.trade);
   if (opts.mine) { const me = await getMe(); if (!me) return []; q = q.eq('user_id', me.id); }
-  return ((await q).data ?? []).map(mapQ);
+  return (read<any[] | null>(await q) ?? []).map(mapQ);
 }
 /** How many questions of my trade wait for an answer (a checked pro only). */
 export async function waitingCount(): Promise<number> {
@@ -40,7 +41,7 @@ export async function waitingCount(): Promise<number> {
 export async function getQuestion(id: string): Promise<{ q: QuestionRow; answers: AnswerView[] } | null> {
   if (!isLive() || !/^[0-9a-f-]{36}$/.test(id)) return null;
   const sb = await supabaseServer(); const me = await getMe();
-  const { data } = await sb.from('questions').select('*').eq('id', id).maybeSingle();
+  const data = read<any>(await sb.from('questions').select('*').eq('id', id).maybeSingle());
   if (!data) return null;
   const { data: ans } = await sb.from('answers').select('*, helpful_count, answer_votes(user_id)').eq('question_id', id);
   const pros = await briefPros((ans ?? []).map((a: any) => a.pro_id));

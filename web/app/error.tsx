@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { useT } from '@/components/I18n';
 
 // Shown instead of a blank "Application error" screen when a page fails to load.
-export default function PageError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+export default function PageError({ error }: { error: Error & { digest?: string } }) {
   const t = useT();
   useEffect(() => { console.error(error); }, [error]);
   return (
@@ -13,7 +13,8 @@ export default function PageError({ error, reset }: { error: Error & { digest?: 
       <h1 className="pt">{t('This page did not load.')}</h1>
       <p className="mu">{t('Check your connection and try again. Your data is safe.')}</p>
       <p style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap', marginTop: 18 }}>
-        <button type="button" className="btn" onClick={() => reset()}>{t('Try again')}</button>
+        {/* the page is asked for again: Next.js' own reset() draws the same failed answer once more */}
+        <button type="button" className="btn" onClick={() => location.reload()}>{t('Try again')}</button>
         <Link href="/" className="btn ghost">{t('Home')}</Link>
       </p>
     </div></section>
