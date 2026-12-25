@@ -1,7 +1,8 @@
 'use client';
 import Disclaimer from '@/components/Disclaimer';
 import { startTransition, useActionState, useEffect, useRef, useState } from 'react';
-import { askEstimate, placeSay } from './actions';
+import { askEstimate } from './actions';
+import { askPlace } from '@/lib/ask-site';
 import { useT } from '@/components/I18n';
 import FormError from '@/components/FormError';
 import PhotoPicker from '@/components/PhotoPicker';
@@ -53,7 +54,7 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', guest
   const look = () => {
     const f = ref.current, n = ++looked.current; const c = field(f, 'city')?.value ?? '', z = field(f, 'zip')?.value.trim() ?? '';
     if ((!c && !z) || (z && z.length < 5)) { setSay(null); return; }
-    placeSay(c, z).then((s) => { if (n === looked.current) setSay(s); }, () => { /* no connection: the send says it */ });
+    void askPlace(c, z).then((s) => { if (n === looked.current && s !== undefined) setSay(s); }); // (no answer: the send says it)
   };
   // What is missing is said by the field itself, in the page's language: before a guest gets a code, and before the send.
   const mark = () => {

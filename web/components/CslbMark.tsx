@@ -16,7 +16,7 @@ export default function CslbMark({ a, admin, proName, company }: { a: CslbAuto; 
     inactive: 'Found in the CSLB list, but the license has expired or is not active',
     not_found: 'Not found in the CSLB list',
   };
-  // An independent pro's license must be in their own name (a company license belongs to a company sign-up).
+  // The number of a pro must be in their own name (a company license belongs to a company sign-up; its technicians work under it).
   const mismatch = a.result !== 'not_found' && proName != null && proName.trim().length >= 2 && !namesMatch(proName, a.name, a.name2);
   return (<>
     <span className={`cslb-mark ${a.result === 'ok' ? 'ok' : 'bad'}`}>
@@ -27,6 +27,6 @@ export default function CslbMark({ a, admin, proName, company }: { a: CslbAuto; 
       </small>}
       {admin && a.result === 'ok' && <small className="mu"> · {t(company ? 'Check that this is the name of the company.' : 'Check that this name matches the pro’s ID.')}</small>}
     </span>
-    {mismatch && <span className="cslb-mark bad name-bad">⛔ {t(admin ? 'The license is in the name of {lic}, not {name}. An independent pro may only use their own license: do not confirm it.' : 'This license is in the name of {lic}, not {name}. An independent pro can only add their own license. If the license belongs to your company, register the company instead; otherwise remove the number.', { lic: [a.name, a.name2].filter(Boolean).join(' / '), name: proName!.trim() })}</span>}
+    {mismatch && <span className="cslb-mark bad name-bad">⛔ {t(admin ? 'The license is in the name of {lic}, not {name}. A pro can only add a license in their own name: do not confirm it.' : 'This license is in the name of {lic}, not {name}. An independent pro can only add their own license. If the license belongs to your company, register the company instead; otherwise remove the number.', { lic: [a.name, a.name2].filter(Boolean).join(' / '), name: proName!.trim() })}</span>}
   </>);
 }

@@ -19,23 +19,37 @@ export const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g
 const RU: [string, string][] = [
   ['южный сан франциско', 'South San Francisco'], ['саут сан франциско', 'South San Francisco'], ['сан франциско', 'San Francisco'], ['дейли сити', 'Daly City'], ['дэйли сити', 'Daly City'], ['дали сити', 'Daly City'],
   ['сан бруно', 'San Bruno'], ['милбрей', 'Millbrae'], ['милбрэй', 'Millbrae'], ['миллбрей', 'Millbrae'], ['бурлингейм', 'Burlingame'], ['берлингейм', 'Burlingame'], ['сан матео', 'San Mateo'], ['санматео', 'San Mateo'], ['фостер сити', 'Foster City'],
-  ['белмонт', 'Belmont'], ['бельмонт', 'Belmont'], ['сан карлос', 'San Carlos'], ['редвуд сити', 'Redwood City'], ['редвуд', 'Redwood City'], ['менло парк', 'Menlo Park'], ['пало альто', 'Palo Alto'], ['лос альтос', 'Los Altos'],
+  ['белмонт', 'Belmont'], ['бельмонт', 'Belmont'], ['сан карлос', 'San Carlos'], ['редвуд сити', 'Redwood City'], ['рэдвуд сити', 'Redwood City'], ['редвуд', 'Redwood City'], ['рэдвуд', 'Redwood City'], ['менло парк', 'Menlo Park'], ['пало альто', 'Palo Alto'], ['лос альтос', 'Los Altos'],
   ['маунтин вью', 'Mountain View'], ['маунтен вью', 'Mountain View'], ['маунтинвью', 'Mountain View'], ['саннивейл', 'Sunnyvale'], ['санивейл', 'Sunnyvale'], ['саннивэйл', 'Sunnyvale'], ['санта клара', 'Santa Clara'], ['купертино', 'Cupertino'],
   ['сан хосе', 'San Jose'], ['санхосе', 'San Jose'], ['милпитас', 'Milpitas'], ['фримонт', 'Fremont'], ['фремонт', 'Fremont'], ['хейворд', 'Hayward'], ['хэйворд', 'Hayward'], ['окленд', 'Oakland'], ['оклэнд', 'Oakland'], ['хаф мун бей', 'Half Moon Bay'], ['хаф мун бэй', 'Half Moon Bay'],
 ];
 // The short names people type, only as whole words.
 const SHORT: Record<string, string> = { sf: 'San Francisco', сф: 'San Francisco', ssf: 'South San Francisco', sj: 'San Jose', rwc: 'Redwood City', hmb: 'Half Moon Bay' };
-/** Every way the cities are written here, for the reader of whole sentences (lib/who-asked.ts). */
-export const CITY_WORDS: { name: string; words: string; short: boolean }[] = [...CITIES.map((c) => ({ name: c.name, words: c.name, short: false })), ...RU.map(([words, name]) => ({ name, words, short: false })), ...Object.entries(SHORT).map(([words, name]) => ({ name, words, short: true }))];
-/** "Paint 800 sf" is a size and "Apt 12 SF", "24/7 SF" are the city: the sizes become spaces, every other letter stays in its place. */
-export const noSizes = (t: string) => t.replace(/(^|[^\d.,/#])(?!9\d{4}\b)(\d[\d.,]*\d\s*-?\s*sf)\b/g, (m, a: string, b: string, at: number, all: string) => (/(?:^|[^a-z])(?:apt|apartment|unit|suite|ste|no|number)[^a-z0-9]*$/.test(all.slice(0, at + a.length)) ? m : a + ' '.repeat(b.length)));
+// The same towns in other words: how people shorten them, a part of a city with a name of its own, and the slips made most.
+// Longer words first, so "S. San Francisco" is not San Francisco. ("sanmateo" needs no line here: a missing space is no slip.)
+const ALSO: [string, string][] = `South San Francisco=south sf,so sf,s sf,south s f,so s f,s s f,s san francisco,so san francisco,south city|San Francisco=s f,san fran,san fransisco,san francsico,san fransico,san franciso,san francico,san fansisco|San Mateo=san matteo,san meteo|Millbrae=milbrae,millbre,millbrea,milbrea
+Burlingame=burligame,burlinggame,berlingame,burlingham|Redwood City=redwood shores,redwod city,red wood city|Mountain View=mt view,mtn view,mountan view,mountian view,mountain veiw|Menlo Park=menlow park,melno park,menlo|Palo Alto=palo alta|East Palo Alto=e palo alto|Los Altos=los altas|Sunnyvale=sunyvale,sunny vale,sunnyval
+Cupertino=cuppertino,coupertino,cupertion|San Jose=san hose,willow glen|Milpitas=millpitas,milpitis|Fremont=freemont|Hayward=heyward,hayword|Oakland=okland,rockridge|Daly City=daley city,daily city|Foster City=forster city|Belmont=belmond|San Bruno=san brunno|Santa Clara=santa clare
+Berkeley=berkley,berkely|Alameda=alemeda|Pleasanton=pleasenton,pleasonton,plesanton|Livermore=livermoore|Walnut Creek=walnut creak|San Rafael=san raphael,san rafeal|Sausalito=sausolito,sausilito|Petaluma=petulama|Hillsborough=hillsboro|Emeryville=emoryville|Lafayette=layfayette|Pittsburg=pittsburgh`
+  .split(/[|\n]/).flatMap((x) => { const [name, words] = x.split('='); return words.split(',').map((w): [string, string] => [w, name]); }).sort((a, b) => b[0].length - a[0].length);
+/** The right name of a town written in another way ("Mtn View", "S.F."), or null. */
+export const rightName = (typed: string): string | null => { const t = fold(typed).replace(/[^a-z]+/g, ' ').trim(); return ALSO.find(([w]) => w === t)?.[1] ?? null; };
+/** Every way the towns are written here, for the reader of whole sentences (lib/who-asked.ts). */
+export const CITY_WORDS: { name: string; words: string; short: boolean }[] = [...CITIES.map((c) => ({ name: c.name, words: c.name, short: false })), ...RU.map(([words, name]) => ({ name, words, short: false })), ...[...Object.entries(SHORT), ...ALSO].map(([words, name]) => ({ name, words, short: true }))];
+// "$5/sf", "cost per sf", "3 dollars a sf": a square foot, by the words before it.
+const PER_FOOT = /(?:(?:^|[^a-zа-я])(?:per|by the|cada|за)|(?:preci|cost|cuest|cobr|\d)[^,.;]*[^a-z]por|(?:\d|price|cost|rate|precio|costo|цена)\s*\/|\d\s*(?:\$|dollars?|bucks|usd|dolares)?\s*(?:a|an|each|the|el))\s*$/;
+/** "Paint 800 sf", "$5 per sf" are a size and "Apt 12 SF", "24/7 SF" the city: the sizes become spaces, every other letter stays in its place. */
+export const noSizes = (t: string) => t.replace(/(^|[^\d.,/#])(?!9\d{4}\b)(\d[\d.,]*\d\s*-?\s*s\.?\s?f)\b/g, (m, a: string, b: string, at: number, all: string) => (/(?:^|[^a-z])(?:apt|apartment|unit|suite|ste|no|number)[^a-z0-9]*$/.test(all.slice(0, at + a.length)) ? m : a + ' '.repeat(b.length)))
+  .replace(/s\.?\s?f(?![a-zа-я0-9])/g, (m, at: number, all: string) => (PER_FOOT.test(all.slice(0, at)) ? ' '.repeat(m.length) : m));
+// The cities and their other spellings, the longer first.
+const WRITTEN: [string, string][] = [...CITIES.map((c): [string, string] => [c.name.toLowerCase(), c.name]), ...ALSO.filter(([w, name]) => w !== 's f' && CITIES.some((c) => c.name === name))].sort((a, b) => b[0].length - a[0].length);
 /** The Bay Area city named in free text, and the words that name it ("в Сан-Матео" → San Mateo, "сан матео"). */
 export function cityIn(text: string | null | undefined): { name: string; words: string } | null {
   const t = fold(text ?? '').replace(/[-‐-―]/g, ' ').replace(/\s+/g, ' '); if (!t.trim()) return null;
-  const hit = [...CITIES].sort((a, b) => b.name.length - a.name.length).find((c) => t.includes(c.name.toLowerCase())); if (hit) return { name: hit.name, words: hit.name.toLowerCase() };
+  const plain = ` ${t.replace(/[^a-z0-9]+/g, ' ').trim()} `, hit = WRITTEN.find(([w]) => plain.includes(` ${w} `)); if (hit) return { name: hit[1], words: hit[0] };
   const short = noSizes(t).match(/(?:^|[^a-zа-я0-9])(sf|ssf|sj|rwc|hmb|сф)(?![a-zа-я0-9])/)?.[1]; if (short) return { name: SHORT[short], words: short };
-  if (!/[а-я]/.test(t)) return null;
-  const ru = RU.find(([w]) => ` ${t}`.includes(` ${fold(w)}`)); return ru ? { name: ru[1], words: fold(ru[0]) } : null;
+  const ru = /[а-я]/.test(t) ? RU.find(([w]) => ` ${t}`.includes(` ${fold(w)}`)) : null; if (ru) return { name: ru[1], words: fold(ru[0]) };
+  const one = t.replace(/[^a-zа-я]/g, ''), joined = [...WRITTEN, ...RU, ...Object.entries(SHORT)].find(([w]) => fold(w).replace(/ /g, '') === one); return joined ? { name: joined[1], words: t.trim() } : null; // "sanmateo", "S.F."
 }
 /** Finds the city named in free text like "Redwood City", "near San Mateo" or "Сан-Хосе". */
 export const cityOf = (text: string | null | undefined): string | null => cityIn(text)?.name ?? null;

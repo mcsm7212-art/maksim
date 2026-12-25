@@ -3,8 +3,9 @@ import Disclaimer from '@/components/Disclaimer';
 import GuestCode from '@/components/GuestCode';
 import { startTransition, useActionState, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { createBooking, orderOf } from './actions';
-import { placeSay } from '@/app/ask/actions';
+import { createBooking } from './actions';
+import { askPlace, askSite } from '@/lib/ask-site';
+import type { Made } from '@/lib/book-made';
 import { useLang, useT } from '@/components/I18n';
 import FormError from '@/components/FormError';
 import { LEGAL_VERSION } from '@/lib/legal-short';
@@ -69,7 +70,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const city = mode === 'estimate' ? v.city ?? '' : '', zip = mode === 'estimate' ? (v.zip ?? '').trim() : '';
   useEffect(() => { const n = ++looked.current;
     if ((!city && !zip) || (zip && zip.length < 5)) { setOdd(null); return; }
-    placeSay(city, zip).then((s) => { if (n === looked.current) setOdd(s); }, () => { /* no connection: the send says it */ });
+    void askPlace(city, zip).then((s) => { if (n === looked.current && s !== undefined) setOdd(s); });
   }, [city, zip]);
   const next = other ? 'The pro looks at your description and photos, then answers with a price and about how long the job takes. After that you pick a time.'
     : mode === 'book' ? 'This is a visit request. The pro confirms the time and you get a notification. Agree on the final price in a quote before work starts.'
@@ -131,7 +132,10 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
       if (link) { f.querySelector<HTMLButtonElement>(`.daypick .day[data-day="${dayOf(link)}"]`)?.click(); setTimeout(() => radio(link)?.click(), 0); }
     }, 0); }
   };
-  useEffect(() => { const x = late.current; if (other || !x || !ref.current) return; late.current = ''; pickTime(ref.current, x);
+  // Another kind of request asks other fields: they are read again, for the summary (they were switched off when the job was chosen).
+  const asks = useRef(other);
+  useEffect(() => { if (asks.current === other) return; asks.current = other; read();
+    const x = late.current; if (other || !x || !ref.current) return; late.current = ''; pickTime(ref.current, x);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [other]);
   // Restoring the draft takes two steps: the job first (it can switch the form: the choice of a job not in the list shows
@@ -147,12 +151,9 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     // Nothing is sent meanwhile, for some seconds at most. No connection: the next press finds the order by the key.
     const here = (d._link ?? '') === linkSvc(), old = here ? d._key : undefined; key.current = old || newKey(); tried.current = Boolean(old && d._sent);
     if (d._key && d._sent) {
-      let on = true; const free = () => { if (!on) return; on = false; if (here) { lock.current = false; setLook(false); } };
       if (here) { lock.current = true; setLook(true); }
-      setTimeout(free, 8000);
-      orderOf(d._key, Object.fromEntries(KEEP.map((k) => [k, d[k] ?? '']))).then((o) => {
-        if (!on) return;
-        if (o && here && o.state === 'waits') { on = false; forget(); router.replace(`/orders/${o.id}?sent=${o.same ? '1' : 'was'}`); return; }
+      void askSite<{ made: Made | null }>('/api/order-of', { key: d._key, form: Object.fromEntries(KEEP.map((k) => [k, d[k] ?? ''])) }).then((r) => {
+        const o = r?.made; if (o && here && o.state === 'waits') { forget(); router.replace(`/orders/${o.id}?sent=${o.same ? '1' : 'was'}`); return; }
         // The order was called off, has gone on since, or was for another job: what is written here now is a new request. The
         // words, the answers and the photos have gone with that order; only after it was called off they stay for the next one.
         if (o && here) { key.current = newKey(); tried.current = false; }
@@ -162,8 +163,8 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
           f.dispatchEvent(new CustomEvent('nf-answers', { detail: null })); f.dispatchEvent(new CustomEvent('reset', { detail: 'came' }));
         }
         if (o) { read(); saveDraft(); }
-        free();
-      }, free);
+        if (here) { lock.current = false; setLook(false); }
+      });
     }
     const el = f.querySelector<HTMLSelectElement>('select[name="svc"]');
     // a new link's job wins over an older draft

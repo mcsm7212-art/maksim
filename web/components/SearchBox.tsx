@@ -120,7 +120,9 @@ export default function SearchBox({ initial = '', trade, loc: loc0 = '', vision 
     const l = (to && !byHand ? to.loc : loc).trim().slice(0, 40);
     remember(l);
     if (l) p.set('loc', l);
-    if (!R) p.set('was', loc0.trim()); // the results page reads the words then: it must know a place typed by hand from the one that stood here
+    // The place in the words is not settled here (no script yet, or it may belong to a name): the results page reads them then,
+    // and it must know a place typed by hand from the one that stood here.
+    if (!R || (!svc && !to && R.placeIn(q))) p.set('was', loc0.trim());
     if (fresh) p.set('new', '1');
     openPage(`/search?${p}`);
   };

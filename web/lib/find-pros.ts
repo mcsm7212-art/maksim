@@ -1,5 +1,5 @@
 import 'server-only';
-import { CITIES, cityIn, fold, locCity } from './areas';
+import { CITIES, fold, locCity } from './areas';
 import { TRADE_KEYS, type Trade } from './catalog';
 import { nameFit, plainName } from './find-name';
 import { ownFit } from './find-own';
@@ -9,7 +9,7 @@ import { licenseOf, ownTrade as tradeSaid } from './license-of';
 import { read } from './read';
 import { asFriend, FRIEND_COLS, proHints, type Friend, type Hint } from './social';
 import { supabaseServer } from './supabase/server';
-import { whoAsked } from './who-asked';
+import { placeIn, whoAsked } from './who-asked';
 
 /** What was asked: one box (a name, a trade or a town, in any of the three languages) and two lists to pick from.
  *  `trade`: one of the four, or an own trade as "own:Roofing". */
@@ -67,11 +67,7 @@ export async function findPros({ uid, q, skip, others, tr }: { uid: string; q: P
   // what was asked, in words and in the lists; a choice in a list is stronger than the words
   const text = q.text.trim().slice(0, 60), who = text ? whoAsked(text) : null;
   let rest = who ? '' : text, trade: Trade | null = who?.trade ?? null, city = q.city || (who?.loc ? locCity(who.loc) ?? who.loc : ''), ownTrade = q.trade.startsWith(OWN) ? q.trade.slice(OWN.length) : '';
-  if (rest) {
-    const c = cityIn(rest), zip = rest.match(/\b\d{5}\b/)?.[0];
-    if (zip) { city ||= locCity(zip) ?? zip; rest = rest.replace(zip, ' ').trim(); }
-    if (c) { city ||= c.name; rest = fold(rest).replace(/[-‐-―]/g, ' ').replace(/\s+/g, ' ').replace(c.words, ' ').replace(/(^|\s)(in|near|en|cerca de|в|во|рядом с|около)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim(); }
-  }
+  const at = rest ? placeIn(rest) : null; if (at) { city ||= locCity(at.loc) ?? at.loc; rest = at.rest; }
   if (TRADE_KEYS.includes(q.trade as Trade)) trade = q.trade as Trade;
   const byName = (words: string) => new Map(all.flatMap(({ p }) => {
     const fit = Math.max(nameFit(words, [p.display_name, firm(p)]), plainName(words).length >= 2 && plainName(p.display_name).includes(plainName(words)) ? 1 : 0);

@@ -1,0 +1,29 @@
+import 'server-only';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { withState } from './address-area';
+
+// One send of the booking form makes one request, under the key of the form (bookings.submit_key). When its answer was lost, the
+// request is found by that key: by the next press (app/book/actions.ts) and by the page loaded again (app/api/order-of).
+export const FORM_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** What the fields of the form say, as the request keeps it. */
+export function filled(get: (k: string) => string) {
+  // The job: one of the site's list, one of the pro's own ("own:" and its name), or one the client describes.
+  const other = get('svc') === '__other', ownName = get('svc').startsWith('own:') ? get('svc').slice(4) : '', svcId = other || ownName ? '' : get('svc');
+  // answers to the quick questions: only the ready-made English lines, never free text
+  const qa = get('qa').split('\n').map((l) => l.trim()).filter((l) => /^[\w ?,.'"–:&()\/-]{3,160}$/.test(l)).slice(0, 4).join('\n');
+  // the client's own notes cannot carry the phone mark: only the phone field adds the last line "📞 …", which the
+  // "No connection" page turns into a Call button (lib/today-offline.ts)
+  return { other, ownName, svcId, address: withState(get('address').slice(0, 200)), words: [get('notes').replace(/\r\n?/g, '\n').replace(/📞/gu, '').slice(0, 2000), qa].filter(Boolean).join('\n'),
+    phone: get('phone').slice(0, 30).replace(/[^\d+() .-]/g, '').trim(), t: get('t'), day: get('day') };
+}
+export type Made = { id: string; /** `waits`: for its first answer; `off`: called off; `past`: it has gone on, or it is older than a day */ state: 'waits' | 'off' | 'past'; /** it holds what the form says now */ same: boolean };
+/** The visit a form has already asked for, by the form's key: the answer to its send was lost. */
+export async function madeBy(sb: SupabaseClient, uid: string, key: string, f: ReturnType<typeof filled>): Promise<Made | null> {
+  const { data: b } = await sb.from('bookings').select('id, status, created_at, starts_at, day_pref, service_id, own_job, notes').eq('client_id', uid).eq('submit_key', key).maybeSingle(); if (!b) return null;
+  const { data: at } = await sb.from('booking_address').select('address, phone').eq('booking_id', b.id).maybeSingle(); // the full address and the phone are kept apart until the visit is confirmed (0102)
+  const flat = (x: unknown) => String(x ?? '').replace(/\s+/g, ' ').trim(), digits = (x: unknown) => String(x ?? '').replace(/\D/g, '');
+  const same = (f.t ? Date.parse(b.starts_at ?? '') === Date.parse(f.t) : (b.day_pref ?? '') === f.day) && (b.service_id ?? '') === f.svcId && (b.own_job ?? '') === f.ownName
+    && flat(b.notes) === flat(f.words) && flat(at?.address) === flat(f.address) && digits(at?.phone) === (digits(f.phone).length >= 10 ? digits(f.phone) : '');
+  return { id: b.id, same, state: b.status === 'cancelled' ? 'off' : ['requested', 'assigning'].includes(b.status) && Date.now() - Date.parse(b.created_at) < 864e5 ? 'waits' : 'past' };
+}

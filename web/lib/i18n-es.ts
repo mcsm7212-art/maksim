@@ -5613,5 +5613,6 @@ const ES: Record<string, string> = {
 "Something to change? Send a new version of the quote in the chat: it takes the place of this one.": "¿Hay algo que cambiar? Envíe una nueva versión del presupuesto en el chat: sustituirá a esta.",
 "Another account is signed in on this browser now. Load the page again before you send.": "En este navegador ahora hay otra cuenta abierta. Vuelva a cargar la página antes de enviar.",
 "This request had already arrived the first time you pressed Send. What you changed in the form after that was not sent: check the time, the address and your words here. If something has to be different, write in the chat, or cancel this request and send a new one.": "Esta solicitud ya había llegado la primera vez que pulsó Enviar. Lo que cambió después en el formulario no se envió: revise aquí la hora, la dirección y su descripción. Si algo debe ser distinto, escriba en el chat, o cancele esta solicitud y envíe una nueva.",
+"The license is in the name of {lic}, not {name}. A pro can only add a license in their own name: do not confirm it.": "La licencia está a nombre de {lic}, no de {name}. Un profesional solo puede agregar una licencia a su propio nombre: no la confirme.",
 };
 export default ES;

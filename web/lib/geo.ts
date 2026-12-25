@@ -1,6 +1,6 @@
 import 'server-only';
 import zipcodes from 'zipcodes';
-import { CITIES, cityIn } from './areas';
+import { CITIES, cityIn, rightName } from './areas';
 
 export type Place = { lat: number; lng: number; name: string };
 const US = (zipcodes as unknown as { states: { abbr: Record<string, string>; full: Record<string, string> } }).states;
@@ -50,7 +50,7 @@ export function placeOf(text: string | null | undefined): Place | null {
   const st = m && m[1].trim().length >= 3 && STATES.has(m[2].toUpperCase()) ? m[2].toUpperCase()
     : f && f[1].trim().length >= 3 ? (US.full[f[2].toUpperCase().replace(/\s+/g, ' ')] ?? 'CA') : 'CA';
   const typed = (m ? m[1] : f && st !== 'CA' ? f[1] : t).replace(/,?\s*(california|калифорния)\.?$/i, '').trim();
-  const name = st !== 'CA' ? typed : (RU_TOWNS[typed.toLowerCase().replace(/ё/g, 'е').replace(/[\s-‐-―]+/g, ' ')] ?? typed).replace(/^st\.?\s+/i, 'Saint ');
+  const name = st !== 'CA' ? typed : (RU_TOWNS[typed.toLowerCase().replace(/ё/g, 'е').replace(/[\s-‐-―]+/g, ' ')] ?? rightName(typed) ?? typed).replace(/^st\.?\s+/i, 'Saint ');
   const small = st === 'CA' ? SMALL[name.toLowerCase()] : undefined; // before the bigger ones: "East Palo Alto" is not Palo Alto
   if (small) return { lat: small[1], lng: small[2], name: small[0] };
   const city = st !== 'CA' ? null : cityIn(t), known = city && CITIES.find((c) => c.name === city.name);

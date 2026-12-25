@@ -2,11 +2,9 @@
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
-import { miles, placeOf } from '@/lib/geo';
-import { getLang } from '@/lib/i18n';
-import { makeT } from '@/lib/i18n-core';
-import { getLoc } from '@/lib/loc';
+import { placeOf } from '@/lib/geo';
 import { ownPhotoUrl } from '@/lib/photos';
+import { placeSay } from '@/lib/place-say';
 import { estimateBody } from '@/lib/request-frame';
 import { sendRequest, WHY_SAY, type WhyNot } from '@/lib/requests';
 import { OTHER_NOW, otherNow, SIGNED_OUT } from '@/lib/signed-out';
@@ -16,17 +14,6 @@ import { saveFirstName } from '@/lib/first-name';
 import { ASK_LETTERS } from './limits';
 
 export type AskState = { error?: string; demo?: boolean; /** something odd about the place, said once before the request goes */ place?: string } | undefined;
-
-/** What is odd about the place typed in the form, in the client's language: it is outside the area the site works in, the ZIP
- *  is one we do not know, or the ZIP and the city are far apart. Said while the form is filled in; nothing is refused for it. */
-export async function placeSay(city: string, zip: string): Promise<string | null> {
-  const c = String(city ?? '').trim().slice(0, 60), z = String(zip ?? '').trim().slice(0, 5); const tr = makeT(await getLang());
-  const at = z.length === 5 ? placeOf(z) : null, town = c ? placeOf(c) : null;
-  for (const x of [z.length === 5 ? z : '', c]) { const l = x ? await getLoc(x) : null; if (l?.far) return tr('NovaFides works only in the Bay Area for now, from San Francisco to San Jose. {city} is outside it, so these pros may not travel there.', { city: l.city! }); }
-  if (z.length === 5 && !at) return c ? tr('We do not know the ZIP {zip}. Check it, or leave only the city.', { zip: z }) : tr('ZIP {zip} is not in our city list yet, so the area needs confirming: pick the city by hand.', { zip: z });
-  if (at && town && miles(at, town) > 12) return tr('ZIP {zip} is in {town}, not in {city}. Check the place before you send.', { zip: z, town: at.name, city: c });
-  return null;
-}
 
 // "Compare offers": the same request to each pro the client chose by name (max 3), each in its own chat. Never broadcast.
 export async function askEstimate(_p: AskState, f: FormData): Promise<AskState> {

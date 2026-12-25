@@ -2,6 +2,7 @@ import { revalidatePath } from 'next/cache';
 import { NextResponse, type NextRequest } from 'next/server';
 import { getMe } from '@/lib/auth';
 import { jobStepError, lateError } from '@/lib/orders';
+import { sameSite } from '@/lib/same-site';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
@@ -13,9 +14,7 @@ const no = (error: string, status: number) => NextResponse.json({ error }, { sta
  * closes (fetch keepalive), so it is a plain POST and not a form action. Only from the site's own pages.
  */
 export async function POST(req: NextRequest) {
-  const origin = req.headers.get('origin'); const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host');
-  let same = false; try { same = Boolean(origin && host && new URL(origin).host === host); } catch { same = false; }
-  if (!same) return no('not allowed', 403);
+  if (!sameSite(req.headers)) return no('not allowed', 403);
   if (!isLive()) return no('Demo mode: nothing was saved. Connect the database to accept real sign-ups.', 400);
   const me = await getMe(); if (!me) return no('Your sign-in has ended. Sign in again, then try once more.', 401);
   let b: { id?: unknown; to?: unknown; eta?: unknown; kind?: unknown; minutes?: unknown; seen_pro?: unknown } = {};

@@ -3,7 +3,7 @@ import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
 import { companyScores, listPros, withBusy } from '@/lib/data';
 import { callName } from '@/lib/display-name';
 import AskForm from './AskForm';
-import { placeSay } from './actions';
+import { placeSay } from '@/lib/place-say';
 import { saveSearch, unsaveSearch } from '../social/actions';
 import { getLang, titled } from '@/lib/i18n';
 import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';

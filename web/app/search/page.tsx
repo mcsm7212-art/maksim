@@ -96,8 +96,10 @@ function NoTrade({ q, loc, jobs, lang }: { q: string; loc: string; jobs: Service
 
 export default async function Search({ searchParams }: { searchParams: SP }) {
   const sp = norm(await searchParams); const lang = await getLang(); const tr = makeT(lang);
-  // What stood in the field of the place before this search, sent by a box whose script was not there yet (components/SearchBox).
-  const stood = sp.was; delete sp.was;
+  // What stood in the field of the place before this search, sent when the box could not tell the place in the words by itself
+  // (components/SearchBox). Without it a place in the address is settled: the words left over are not read for another one
+  // ("2300 Sacramento St" of "… Sacramento St, San Francisco").
+  const stood = sp.was, settled = stood === undefined && Boolean(sp.loc); delete sp.was;
   const sc = scopeOf(sp); const { svc, trade, exact, matches, guess } = sc;
   const fixed = matches.length && !exact ? typoFix(sp.q!, trade) : null; // "leek" was read as "leak": the page says so
   // A danger read with a typo fixed ("gas leek") keeps its warning, also when the words are searched as typed.
@@ -110,11 +112,11 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const scope = trade ?? guess ?? null;
   // "Electrician", "лучший сантехник рядом": the words ask for a trade, not for a job. The answer is the list of that
   // trade, unless somebody here is called that ("names=0": they were not the one meant).
-  const asked = !svc && !sp.ask ? whoAsked(sp.q) : null, at = !svc && !sp.ask ? placeIn(sp.q) : null;
+  const asked = !svc && !sp.ask ? whoAsked(sp.q) : null, at = !svc && !sp.ask && !settled ? placeIn(sp.q) : null;
   const called = (asked || at) && sp.names !== '0' ? await findByName(sp.q!) : [];
   // "Clogged toilet in San Mateo": the place goes where places stand and the words go on without it, unless it is a part of
   // somebody's name. A place typed into its own field is stronger; one that only stood there from the last visit is not.
-  const said = at && placeSaid(sp.q!, called), typed = (at || asked?.loc) && sp.loc && sp.loc.trim() !== (stood ?? (await getLoc()).text).trim() ? sp.loc : null;
+  const said = at && placeSaid(sp.q!, called), typed = sp.loc && (settled || sp.loc.trim() !== (stood ?? '').trim()) ? sp.loc : null;
   if (asked && (said || !called.some((h) => h.fit >= 3))) redirect(askedHref({ ...asked, loc: typed ?? asked.loc }, { loc: sp.loc, today: sp.today, online: sp.online }));
   if (said?.rest) redirect(`/search?${new URLSearchParams({ ...(Object.fromEntries(Object.entries(sp).filter(([, v]) => v)) as Record<string, string>), q: said.rest, loc: typed ?? said.loc })}`);
   // Work with no pro on the site ("fridge not cooling"): the page says so, with no list of plumbers under it.
@@ -442,7 +444,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
         <div className="list">{nameCards.map((x) => <div key={x.key} className="pc-wrap">{'pro' in x && x.pro
           ? <><ProCard pro={x.pro.p} saved={x.pro.fav} next={x.pro.shown} showNext loc={sp.loc} />{x.hid && <p className="mu xs hid-line">{tr(x.hid === 'blocked' ? 'You blocked this pro: they do not show in your lists.' : 'You hid this pro: they do not show in your lists.')} <Link href={x.hid === 'blocked' ? '/account/contact#blocked' : '/my-pros'}>{tr(x.hid === 'blocked' ? 'Blocked people' : 'My pros')} →</Link></p>}</>
           : 'co' in x && x.co ? <CompanyCard co={x.co} techs={x.line?.team.length ?? 0} rating={x.co.rating} reviewCount={x.co.reviewCount} counted={x.co.counted} price={x.line?.own ?? null} priceJob={x.line?.ownJob} minJob={x.line?.minJob} lead={x.line?.lead} d={x.line?.d} next={x.line?.shown} busyUnknown={x.line?.busyUnknown} open={x.line ? x.line.open : true} online={x.line?.online} urgent={x.line?.urgent} /> : null}</div>)}</div>
-        {onlyNames && <p className="mu sm">{tr('Not who you meant?')} <Link href={link({ names: '0' })}>{matches.length ? tr('Search jobs for “{q}”', { q: sp.q! }) : tr('See all pros')} →</Link></p>}
+        {onlyNames && <p className="mu sm">{tr('Not who you meant?')} <Link href={link({ names: '0', was: loc.text })}>{matches.length ? tr('Search jobs for “{q}”', { q: sp.q! }) : tr('See all pros')} →</Link></p>}
       </section>}
       {alike.length > 0 && <p className="mu sm alike">{tr('Did you mean')} {alike.map((h, i) => <span key={h.id}>{i > 0 && ', '}<Link href={h.kind === 'co' ? `/company/${h.slug}` : `/pro/${h.slug}`}>{h.name}</Link></span>)}?</p>}
 

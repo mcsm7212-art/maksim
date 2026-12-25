@@ -5613,5 +5613,6 @@ const RU: Record<string, string> = {
 "Something to change? Send a new version of the quote in the chat: it takes the place of this one.": "Нужно что-то изменить? Отправьте новую версию сметы в чате: она заменит эту.",
 "Another account is signed in on this browser now. Load the page again before you send.": "В этом браузере сейчас открыт другой аккаунт. Прежде чем отправлять, загрузите страницу ещё раз.",
 "This request had already arrived the first time you pressed Send. What you changed in the form after that was not sent: check the time, the address and your words here. If something has to be different, write in the chat, or cancel this request and send a new one.": "Эта заявка дошла ещё при первом нажатии «Отправить». То, что вы потом изменили в форме, не отправлено: проверьте здесь время, адрес и описание. Если что-то должно быть иначе, напишите в чат или отмените эту заявку и отправьте новую.",
+"The license is in the name of {lic}, not {name}. A pro can only add a license in their own name: do not confirm it.": "Лицензия оформлена на {lic}, а не на {name}. Мастер может указать только лицензию на своё имя — не подтверждайте её.",
 };
 export default RU;

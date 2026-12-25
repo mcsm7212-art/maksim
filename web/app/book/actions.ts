@@ -1,12 +1,12 @@
 'use server';
 import { randomUUID } from 'node:crypto';
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { OTHER_NOW, otherNow, SIGNED_OUT } from '@/lib/signed-out';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { addressArea, NO_TOWN, withState } from '@/lib/address-area';
+import { addressArea, NO_TOWN } from '@/lib/address-area';
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
+import { filled, FORM_KEY, madeBy } from '@/lib/book-made';
 import { placeOf } from '@/lib/geo';
 import { licenseNeeded, marketMid, roundPrice, serviceById } from '@/lib/catalog';
 import { saveFirstName } from '@/lib/first-name';
@@ -19,35 +19,6 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { blockedSay } from '@/lib/things';
 
 export type BookState = { error?: string; demo?: boolean } | undefined;
-const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-/** What the fields of the form say, as the request keeps it. */
-function filled(get: (k: string) => string) {
-  // The job: one of the site's list, one of the pro's own ("own:" and its name), or one the client describes.
-  const other = get('svc') === '__other', ownName = get('svc').startsWith('own:') ? get('svc').slice(4) : '', svcId = other || ownName ? '' : get('svc');
-  // answers to the quick questions: only the ready-made English lines, never free text
-  const qa = get('qa').split('\n').map((l) => l.trim()).filter((l) => /^[\w ?,.'"–:&()\/-]{3,160}$/.test(l)).slice(0, 4).join('\n');
-  // the client's own notes cannot carry the phone mark: only the phone field adds the last line "📞 …", which the
-  // "No connection" page turns into a Call button (lib/today-offline.ts)
-  return { other, ownName, svcId, address: withState(get('address').slice(0, 200)), words: [get('notes').replace(/\r\n?/g, '\n').replace(/📞/gu, '').slice(0, 2000), qa].filter(Boolean).join('\n'),
-    phone: get('phone').slice(0, 30).replace(/[^\d+() .-]/g, '').trim(), t: get('t'), day: get('day') };
-}
-type Made = { id: string; /** `waits`: for its first answer; `off`: called off; `past`: it has gone on, or it is older than a day */ state: 'waits' | 'off' | 'past'; /** it holds what the form says now */ same: boolean };
-/** The visit a form has already asked for, by the form's key: the answer to its send was lost. */
-async function madeBy(sb: SupabaseClient, uid: string, key: string, f: ReturnType<typeof filled>): Promise<Made | null> {
-  const { data: b } = await sb.from('bookings').select('id, status, created_at, starts_at, day_pref, service_id, own_job, notes').eq('client_id', uid).eq('submit_key', key).maybeSingle(); if (!b) return null;
-  const { data: at } = await sb.from('booking_address').select('address, phone').eq('booking_id', b.id).maybeSingle(); // the full address and the phone are kept apart until the visit is confirmed (0102)
-  const flat = (x: unknown) => String(x ?? '').replace(/\s+/g, ' ').trim(), digits = (x: unknown) => String(x ?? '').replace(/\D/g, '');
-  const same = (f.t ? Date.parse(b.starts_at ?? '') === Date.parse(f.t) : (b.day_pref ?? '') === f.day) && (b.service_id ?? '') === f.svcId && (b.own_job ?? '') === f.ownName
-    && flat(b.notes) === flat(f.words) && flat(at?.address) === flat(f.address) && digits(at?.phone) === (digits(f.phone).length >= 10 ? digits(f.phone) : '');
-  return { id: b.id, same, state: b.status === 'cancelled' ? 'off' : ['requested', 'assigning'].includes(b.status) && Date.now() - Date.parse(b.created_at) < 864e5 ? 'waits' : 'past' };
-}
-
-/** The same for a page that was loaded again: `f`, what its draft says. */
-export async function orderOf(key: string, f: Record<string, string>): Promise<Made | null> {
-  const me = KEY.test(key) ? await getMe() : null; if (!me) return null;
-  return madeBy(await supabaseServer(), me.id, String(key), filled((k) => String(f?.[k] ?? '').trim()));
-}
 
 export async function createBooking(_prev: BookState, form: FormData): Promise<BookState> {
   const get = (k: string) => String(form.get(k) ?? '').trim();
@@ -82,7 +53,7 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   // One send per form: a second tap, or a retry after a lost answer, finds the booking the first one made (whatever the
   // retry ran into: by then the time is the first booking's own, or too close).
   // The page then says whether that one holds what the form says now; one that was called off does not stand in the way.
-  const key = KEY.test(get('key')) ? get('key') : null;
+  const key = FORM_KEY.test(get('key')) ? get('key') : null;
   const save = async (row: Record<string, unknown>) => {
     const put = (k: string | null) => sb.from('bookings').insert({ client_id: me.id, service_id: svc?.id ?? null, address, notes: notes || null, photos, ...row, ...(k ? { submit_key: k } : {}) }).select('id').single();
     const r = await put(key); const first = r.error && key ? await madeBy(sb, me.id, key, say) : null;

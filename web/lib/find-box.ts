@@ -3,4 +3,4 @@
 export { serviceById, tradeLabel, TRADES } from './catalog';
 export { searchRanked, typoFix } from './find-jobs';
 export { askWords, namesFor, onEnter, pageWords, placeSaid } from './find-typing';
-export { askedHref, whoAsked } from './who-asked';
+export { askedHref, placeIn, whoAsked } from './who-asked';
