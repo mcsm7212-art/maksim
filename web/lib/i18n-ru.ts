@@ -5610,5 +5610,6 @@ const RU: Record<string, string> = {
 "Nothing was taken out of the list. Download the whole list on the CSLB Data Portal and upload it here.": "Из списка ничего не убрано. Скачайте весь список на портале данных CSLB и загрузите его сюда.",
 "This file is not whole: its last line is cut off. Nothing was taken out of the list. Download the list again on the CSLB Data Portal and upload it here.": "Файл неполный: последняя строка обрывается. Из списка ничего не убрано. Скачайте список ещё раз на портале данных CSLB и загрузите его сюда.",
 "Lines left out because their date cannot be read: {n}. For these licenses the old record stays.": "Пропущено строк, где дата не читается: {n}. Для этих лицензий остаётся прежняя запись.",
+"Something to change? Send a new version of the quote in the chat: it takes the place of this one.": "Нужно что-то изменить? Отправьте новую версию сметы в чате: она заменит эту.",
 };
 export default RU;

@@ -1,7 +1,7 @@
 // Finding a pro or a company by name (lib/find-name.ts), and the names suggested while a client types (lib/find-typing.ts).
 // Run: npx tsx tests/unit/find-name.test.ts
 import { nameFit } from '../../lib/find-name';
-import { askWords, namesFor, onEnter, pageWords, typingFit, wordsBefore, type Found } from '../../lib/find-typing';
+import { askWords, namesFor, onEnter, pageWords, placeSaid, typingFit, wordsBefore, type Found } from '../../lib/find-typing';
 
 let bad = 0; const ok = (what: string, x: boolean, more: unknown = '') => { if (!x) { bad++; console.log('FAIL', what, more); } };
 // 1) A typed name and a name on the site: other letters, another spelling, a short form, a slip.
@@ -53,4 +53,10 @@ for (const [q, r] of keys) ok(`Enter on "${q}": ${r}`, enter(q) === r, enter(q))
 ok('a company name keeps its words also before the names have come', enter('alpha plumbing', []) === 'words alpha plumbing' && enter('сантехник максим', []) === 'words сантехник максим' && enter('garcia construction', []) === 'words garcia construction');
 ok('a long sentence with a trade word is a problem, not a name', enter('need a plumber, gas leak detector found a leak', []) === 'job gas-leak-detection-and-repair');
 ok('two people with one name: the list, not one of them', enter('Jose Li', [who('pro', 'Jose Li'), who('pro', 'Jose Li')].map((n) => ({ ...n, fit: 4 }))) === 'words Jose Li');
+// 6) A place among the words of a job: Enter still opens the job, and the place goes to the place field.
+for (const [q, job, loc] of [['clogged toilet in San Mateo', 'clogged-toilet', 'San Mateo'], ['faucet replacement 94010', 'faucet-replacement', '94010'], ['засор унитаза Сан Матео', 'clogged-toilet', 'San Mateo'], ['destapar inodoro en San José', 'clogged-toilet', 'San Jose'], ['clogged toilet in Montara', 'clogged-toilet', 'Montara'], ['clogged toilet Richmond District San Francisco', 'clogged-toilet', 'San Francisco']])
+  ok(`"${q}": ${job} in ${loc}`, enter(q, []) === `job ${job}` && placeSaid(q, [])?.loc === loc, `${enter(q, [])} ${JSON.stringify(placeSaid(q, []))}`);
+const town = { ...who('co', 'San Mateo Plumbing'), fit: 4 };
+ok('a company named after a town is a name, not a place', placeSaid('San Mateo Plumbing', [town]) === null && placeSaid('San Mateo Plumbing', null) === null);
+ok('and a job in that town keeps the place', placeSaid('roof repair san mateo', [{ ...town, fit: 3 }])?.loc === 'San Mateo');
 console.log(bad ? `${bad} FAILED` : 'all passed'); process.exit(bad ? 1 : 0);

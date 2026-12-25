@@ -1,0 +1,29 @@
+// What a price on an order is for (lib/order-price.ts): an hour, one piece or the whole job, for a request from the list and from a work photo.
+// Run: npx tsx --conditions=react-server tests/unit/order-price.test.ts
+import { namedPrice, ownUnit, priceFrom, priceKind, stepAsk, wholePrice } from '../../lib/order-price';
+import { serviceById, perPiece, SERVICES } from '../../lib/catalog';
+let bad = 0, n = 0; const is = (what: string, got: unknown, want: unknown) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`FAIL ${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); } };
+const tr = (s: string, v?: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k) => String(v?.[k] ?? `{${k}}`));
+const hourly = SERVICES.find((s) => s.unit === 'per hour')!.id, light = SERVICES.find((s) => s.unit === 'per light')!.id, visit = SERVICES.find((s) => s.unit === 'visit')!.id, job = 'faucet-replacement';
+is('the catalog has the kinds', [perPiece(serviceById(hourly)), perPiece(serviceById(light)), perPiece(serviceById(visit)), perPiece(serviceById(job))], [true, true, false, false]);
+const b = (x: object) => ({ status: 'confirmed', service_id: hourly, own_job: null, price_estimate: 80, quote_id: null, price_usual: false, ref_photo_id: null, ...x });
+const sum = (x: object) => { const j = b(x) as any; const k = priceKind(j), e = namedPrice(j), u = ownUnit(j); return stepAsk('in_progress', j, false, k === 'own' && e != null ? `$${e}${u ? ` ${u}` : ''}` : null, tr); };
+const all = (x: object) => { const j = b(x) as any; return [priceFrom(j), ownUnit(j), namedPrice(j), wholePrice(j), sum(x)?.sum ?? null]; };
+// [the pages say "from", the unit, the number, the number of the whole job, what "Agreed in person?" is filled in with]
+is('list price per hour', all({}), [true, 'per hour', 80, null, '']);
+is('list price per light', all({ service_id: light }), [true, 'per light', 80, null, '']);
+is('photo without a price, the page read it', all({ ref_photo_id: 'x', photo: { title: 'A', price: null } }), [true, 'per hour', 80, null, '']);
+is('photo with its own price, the page read it', all({ ref_photo_id: 'x', price_estimate: 450, photo: { title: 'A', price: 450 } }), [false, null, 450, 450, '450']);
+is('the same, numbers as text (the database sends numeric as text at times)', all({ ref_photo_id: 'x', price_estimate: '450.00', photo: { price: '450' } }), [false, null, 450, 450, '450']);
+is('photo, the page did not read its price', all({ ref_photo_id: 'x' }), [true, null, 80, null, '']);
+is('photo, only its title was read', all({ ref_photo_id: 'x', photo: { title: 'A' } }), [true, null, 80, null, '']);
+is('photo that cannot be read any more', all({ ref_photo_id: 'x', photo: null }), [true, null, 80, null, '']);
+is('photo whose price was set after the request ($450; the order kept $80 per hour)', all({ ref_photo_id: 'x', photo: { price: 450 } }), [true, null, 80, null, '']);
+is('a job with one price (from a photo or the list)', [all({ service_id: job, price_estimate: 180 }), all({ service_id: job, price_estimate: 180, ref_photo_id: 'x' })], [[false, null, 180, 180, '180'], [false, null, 180, 180, '180']]);
+is('a diagnostic visit', all({ service_id: visit, price_estimate: 95 }), [false, null, 95, 95, '95']);
+is('a job of the pro’s own list', all({ service_id: null, own_job: 'Hang a TV', price_estimate: 120 }), [false, null, 120, 120, '120']);
+is('nobody’s price', all({ price_usual: true }), [false, null, null, null, '']);
+is('the accepted quote of an hourly job', [priceFrom(b({ quote_id: 'q', price_estimate: 240 })), ownUnit(b({ quote_id: 'q', price_estimate: 240 })), wholePrice(b({ quote_id: 'q', price_estimate: 240 })), sum({ quote_id: 'q', price_estimate: 240 })], [false, null, 240, null]);
+is('the sentence names the unit', sum({ ref_photo_id: 'x', photo: { price: null } })?.text, 'The client saw your price, $80 per hour, but has not accepted a quote yet.');
+is('a quote waits: no field for a sum', stepAsk('in_progress', b({}) as any, true, '$80 per hour', tr)?.sum, undefined);
+console.log(bad ? `${bad} of ${n} wrong` : `all ${n} right`); process.exit(bad ? 1 : 0);

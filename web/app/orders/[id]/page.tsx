@@ -513,7 +513,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
 
       {(qs ?? []).length > 0 && <><h2 className="h3" id="quote" style={{ marginTop: 22, scrollMarginTop: 90 }}>{tr('Quote')}</h2>
         <div className="list">{quoteViews(qs ?? [], undefined, earlier, said).slice().reverse().map((q) => <QuoteCard key={q.id} role={asClient ? 'client' : 'pro'} mine={(qs ?? []).find((r: any) => r.id === q.id)?.pro_id === me.id} inOrder q={q} today={pacificToday()} back={`/orders/${id}`} />)}</div>
-        {role === 'pro' && conv?.id && !['done', 'cancelled'].includes(o.status) && <p className="mu xs">{tr('Scope changed? Send a new version of the quote in the chat: the client accepts it and the agreed price updates.')}</p>}</>}
+        {role === 'pro' && conv?.id && !['done', 'cancelled'].includes(o.status) && <p className="mu xs">{tr((qs ?? []).some((q: any) => q.status === 'accepted') ? 'Scope changed? Send a new version of the quote in the chat: the client accepts it and the agreed price updates.' : 'Something to change? Send a new version of the quote in the chat: it takes the place of this one.')}</p>}</>}
 
       {((invs ?? []).length > 0 || (role === 'pro' && ['in_progress', 'done'].includes(o.status))) && <><h2 className="h3" id="invoice" style={{ marginTop: 22, scrollMarginTop: 90 }}>{tr('Invoice')}</h2>
         <div className="list">

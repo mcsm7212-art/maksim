@@ -5610,5 +5610,6 @@ const ES: Record<string, string> = {
 "Nothing was taken out of the list. Download the whole list on the CSLB Data Portal and upload it here.": "No se quitó nada de la lista. Descargue la lista completa en el portal de datos de CSLB y cárguela aquí.",
 "This file is not whole: its last line is cut off. Nothing was taken out of the list. Download the list again on the CSLB Data Portal and upload it here.": "El archivo no está completo: la última línea está cortada. No se quitó nada de la lista. Descargue la lista otra vez en el portal de datos de CSLB y cárguela aquí.",
 "Lines left out because their date cannot be read: {n}. For these licenses the old record stays.": "Líneas omitidas porque su fecha no se puede leer: {n}. De estas licencias queda el registro anterior.",
+"Something to change? Send a new version of the quote in the chat: it takes the place of this one.": "¿Hay algo que cambiar? Envíe una nueva versión del presupuesto en el chat: sustituirá a esta.",
 };
 export default ES;
