@@ -1,5 +1,5 @@
 'use server';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { openRefusal, openTextError } from '@/lib/open-text';
@@ -47,7 +47,7 @@ export async function answerQuestion(_p: S, f: FormData): Promise<S> {
   const bad = openTextError(body); if (bad) return { error: bad };
   const { error } = await (await supabaseServer()).from('answers').insert({ question_id: q, pro_id: me.id, body });
   if (error) return { error: error.code === '23505' ? 'You already answered this question.' : refused(error.message) };
-  revalidatePath(`/questions/${q}`); revalidatePath('/questions');
+  revalidatePath(`/questions/${q}`); revalidatePath('/questions'); revalidateTag('answered-questions'); // shown from now on to people who type the same (/api/similar)
   return { ok: 'ok' };
 }
 

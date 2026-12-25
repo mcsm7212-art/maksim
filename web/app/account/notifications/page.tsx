@@ -18,7 +18,7 @@ const AT = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(\+00:00|Z)$/;
  *  says how many there are now ("3 new comments") comes up again with every new one. */
 export default async function Notifications({ searchParams }: { searchParams: Promise<{ before?: string; bid?: string }> }) {
   const lang = await getLang(); const tr = makeT(lang);
-  if (!isLive()) return <section className="sec pad"><div className="in"><h1>{tr('Notifications')}</h1><p className="mu">{tr('Demo mode: accounts turn on when the database is connected.')}</p></div></section>;
+  if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Notifications')}</h1><p className="mu">{tr('Demo mode: accounts turn on when the database is connected.')}</p></div></section>;
   const me = await getMe();
   if (!me) redirect('/login?next=/account/notifications');
   const sp = await searchParams;
@@ -31,7 +31,7 @@ export default async function Notifications({ searchParams }: { searchParams: Pr
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/account">{tr('My account')}</Link></div>
-      <h1>{tr('Notifications')}</h1>
+      <h1 className="pt">{tr('Notifications')}</h1>
       <p className="mu sm"><Link className="tap" href="/account/contact#notes">{tr('Choose what we notify you about')}</Link></p>
       {unread > 0 && <div className="chips" style={{ alignItems: 'center', marginBottom: 10 }}><span className="badge cu">{tr('{n} new', { n: unread })}</span>
         <ActionForm action={markRead}><button className="btn ghost sm">{tr('Mark all as read')}</button></ActionForm></div>}

@@ -97,8 +97,8 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
               <span className="qcount" aria-label={nForm(k.recs, lang, FORMS.answers)}><b className="num">{k.recs}</b><small>{nWord(k.recs, lang, FORMS.answers)}</small></span>
               <span style={{ minWidth: 0 }}>
                 <b className="ask-t">{k.body}</b>
-                {k.found && <span className="badge ok" style={{ marginLeft: 8 }}>✓ {tr('Found')}</span>}{k.did && <span className="badge n" style={{ marginLeft: 8 }}>{tr('You answered')}</span>}
-                <br /><span className="mu xs">{k.mine ? tr('Your question') : k.name} · {k.trade ? `${tr(TRADES[k.trade as Trade].name)} · ` : ''}<Ago at={k.createdAt} lang={lang} /></span>
+                {k.found && <span className="badge ok">✓ {tr('Found')}</span>}{k.did && <span className="badge n">{tr('You answered')}</span>}
+                <span className="mu xs">{k.mine ? tr('Your question') : k.name} · {k.trade ? `${tr(TRADES[k.trade as Trade].name)} · ` : ''}<Ago at={k.createdAt} lang={lang} /></span>
               </span>
             </Link>))}
           {!here.list.length && <div className="card empty">{tr('Nobody from {city} has asked yet.', { city })} <Link href="/neighbors?ask=1#ask">{tr('Ask the first question')}</Link></div>}

@@ -244,7 +244,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  step('client saved Max (♥ My pro in search) and hid Tom: the line of his company, where he is the only technician, left the list; a pro without prices says "Price on request" on his page');
  await c.goto(B+'/my-pros');const mp=await c.textContent('main');if(!mp.includes('Max Solo')||!mp.includes('Book again')||!mp.includes('Tom Tech'))throw new Error('my pros page wrong');await c.screenshot({path:D+'e_mypros.png',fullPage:true});
  step('My pros: saved Max with "Book again", Tom under Hidden');
- await s.goto(B+'/feed');await s.fill('textarea[name=body]','Swapped an old faucet for a new pull-down in Redwood City.');await s.setInputFiles('.drop input >> nth=0',IMG('w1'));await s.waitForSelector('input[name=work_url]',{state:'attached'});
+ await s.goto(B+'/feed');await s.click('#new>summary');await s.fill('textarea[name=body]','Swapped an old faucet for a new pull-down in Redwood City.');await s.setInputFiles('.drop input >> nth=0',IMG('w1'));await s.waitForSelector('input[name=work_url]',{state:'attached'});
  await s.click('button:has-text("Post")');await s.waitForSelector('text=Posted.');if(sql("select count(*) from posts")!=='1')throw new Error('post not stored');
  step('pro posted new work with a photo');
  await c.goto(B+'/feed?tab=following');await c.waitForSelector('text=pull-down in Redwood City');await c.click('.post button[aria-label=Like]');await c.waitForSelector('.post button[aria-pressed=true]');
@@ -255,19 +255,21 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  if(sql("select count(*) from notifications where body like '%recommends you%'")!=='1')throw new Error('colleague not notified');
  step('Max recommended Tom → shown on Max page, Tom notified');
  // community: comments, questions & answers, the pros Lounge, colleague chat
- await c.goto(B+'/feed');await c.fill('.post .cmt-form input[name=body]','Nice clean job!');await c.click('.post .cmt-form button');await c.waitForSelector('.post .cmt >> text=Nice clean job!');
+ await c.goto(B+'/feed');if(await c.locator('.cmt-form').count())throw new Error('a comment box stands in the list');await c.click('.post a[href$="#comments"]');await c.waitForURL(/feed\/[0-9a-f-]{36}/);await c.fill('.post .cmt-form input[name=body]','Nice clean job!');await c.click('.post .cmt-form button');await c.waitForSelector('.post .cmt >> text=Nice clean job!');
  if(sql("select count(*) from notifications where body like '%commented on your post.'")!=='1')throw new Error('pro not notified about comment');
  step('client commented on a post → pro notified');
- await c.goto(B+'/questions');await c.fill('input[name=title]','Why does my faucet drip at night?');await c.fill('textarea[name=body]','Kitchen faucet, 10 years old.');await c.selectOption('select[name=trade]','plumbing');
- await c.click('.askbox button:has-text("Ask the pros")');await c.waitForURL(/questions\/[0-9a-f-]{36}/);const qurl=c.url();
+ await c.goto(B+'/questions');await c.click('.askbox>summary');await c.fill('input[name=title]','Why does my faucet drip at night?');await c.fill('textarea[name=body]','Kitchen faucet, 10 years old.');await c.selectOption('select[name=trade]','plumbing');
+ await c.click('.askbox button:has-text("Post the question")');await c.waitForURL(/questions\/[0-9a-f-]{36}/);const qurl=c.url();
  await t.goto(qurl);await t.fill('textarea[name=body]','Worn cartridge most likely. A new one is $20-40; replacing it takes about an hour.');await t.click('button:has-text("Post answer")');await t.waitForSelector('.ans >> text=Worn cartridge');
  await c.goto(qurl);await c.click('.ans button:has-text("Best answer")');await c.waitForSelector('.ans.best');
  await s.goto(qurl);await s.click('.ans button:has-text("Helpful")');await s.waitForSelector('.ans button[aria-pressed=true]');
  if(sql("select count(*) from notifications where body like '%picked your answer as the best.'")!=='1'||sql("select count(*) from answer_votes")!=='1')throw new Error('best/vote not stored');
  await c.screenshot({path:D+'e_question.png',fullPage:true});
- step('client asked a question → Tom answered, client picked best, Max upvoted');
- await s.goto(B+'/lounge');await s.check('input[name=kind][value=handoff]');await s.fill('textarea[name=body]','Water heater swap in Belmont Friday, I am booked. Who can take it?');await s.click('button:has-text("Post")');await s.waitForSelector('.lpost >> text=Water heater swap');
- await t.goto(B+'/lounge');await t.fill('.lpost .cmt-form input[name=body]','I can take it.');await t.click('.lpost .cmt-form button');await t.waitForSelector('.lreplies >> text=I can take it.');
+ if(!/Tom Tech[\s\S]*(CSLB #|company license|No contractor license)/.test(await c.textContent('.ans')))throw new Error('the answer card has no license line');
+ await o.goto(B+'/questions?ask=1');await o.fill('input[name=title]','Faucet dripping at night');await o.waitForSelector('.similar a:has-text("Why does my faucet drip at night?")');
+ step('client asked a question → Tom answered, client picked best, Max upvoted; the next person who types the same sees it with its answer');
+ await s.goto(B+'/lounge');await s.click('#new>summary');await s.check('input[name=kind][value=handoff]');await s.fill('textarea[name=body]','Water heater swap in Belmont Friday, I am booked. Who can take it?');await s.click('button:has-text("Post")');await s.waitForSelector('.lpost >> text=Water heater swap');
+ await t.goto(B+'/lounge');await t.click('.lpost a[href$="#replies"]');await t.waitForURL(/lounge\/[0-9a-f-]{36}/);await t.fill('.lpost .cmt-form input[name=body]','I can take it.');await t.click('.lpost .cmt-form button');await t.waitForSelector('.lreplies >> text=I can take it.');
  await c.goto(B+'/lounge');if(!(await c.textContent('main')).includes('only for verified pros')&&!(await c.textContent('main')).includes('for verified pros'))throw new Error('client saw the lounge');
  await t.goto(B+'/lounge');await t.click('.lpost button:has-text("Message")');await t.waitForURL(/messages\/[0-9a-f-]{36}/);await t.fill('textarea[name=body]','Call me 650-555-0199');await t.click('form button:has-text("Send")');await t.waitForSelector('text=Call me 650-555-0199');
  for(let i=0;i<20&&!sql("select flagged from messages where body like 'Call me%'");i++)await t.waitForTimeout(300);
@@ -791,7 +793,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   step('a pro signs up with just a name and trade: the button is dimmed and explains what is missing; map and work photos survive a reload, and so does Saturday turned on with its own hours; account lists what to fill in later; added an own trade (Roofing) with a category and a job, shown on the page; a category renamed through another one\u2019s name keeps only its own jobs (while the names are the same both jobs are shown and sent under the first), the form sends each job under its category and both renamed categories are saved, each job under its own heading on the page, a removed category takes its job with it; a rude trade name and a rude job name are refused; a Spanish bio blocks the button (English only)');}
  {sql("delete from pro_contacts");await s.goto(B+'/friends?tab=friends&find=Tom');await s.click('.fr-row:has-text("Tom Tech") button:has-text("Add")');await s.waitForSelector('.fr-row:has-text("Tom Tech") button:has-text("Take back")');
   await t.goto(B+'/friends?tab=friends');await t.click('.fr-box:has-text("Friend requests") .fr-row:has-text("Max Solo") button:has-text("Accept request")');await t.waitForSelector('.fr-box:not(.pulse-green) .fr-row:has-text("Max Solo") button:has-text("Message")');
-  await t.goto(B+'/friends');await t.fill('textarea[name=body]','Private note for my pro friends');await t.click('form:has(textarea[name=body]) button:has-text("Post")');await t.waitForSelector('.post:has-text("Private note for my pro friends") .badge:has-text("Friends only")');
+  await t.goto(B+'/friends?new=1');await t.fill('textarea[name=body]','Private note for my pro friends');await t.click('form:has(textarea[name=body]) button:has-text("Post")');await t.waitForSelector('.post:has-text("Private note for my pro friends") .badge:has-text("Friends only")');
   await s.goto(B+'/friends');await s.waitForSelector('.post:has-text("Private note for my pro friends")');
   const ts=sql("select slug from pros where display_name='Tom Tech'");await c.goto(B+'/'+ts);if(/Private note for my pro friends/.test(await c.textContent('body')))throw new Error('a client sees a friends-only post');
   await c.goto(B+'/feed');if(/Private note for my pro friends/.test(await c.textContent('body')))throw new Error('friends-only post in the public feed');
@@ -803,7 +805,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   if(sql("select note from pro_helpers")!=='Good with panels')throw new Error('helper note not saved');
   await t.goto(B+'/friends?tab=helpers');if(/Max Solo/.test(await t.textContent('.fr-main')))throw new Error('helper list is not private');
   sql("update pros set status='verified' where display_name in ('Max Solo','Tom Tech')");sql("update pros set trade='"+mt+"' where display_name='Tom Tech'");
-  await s.goto(B+'/friends?tab=stores');await s.click('.fr-add summary');await s.fill('.fr-tipform input[name=name]','Ferguson Plumbing Supply');await s.fill('.fr-tipform input[name=place]','San Carlos');await s.fill('.fr-tipform textarea[name=note]','Opens at 6am, the pro counter is fast');await s.click('.fr-tipform button');
+  await s.goto(B+'/friends?tab=stores');/* an empty list opens its form by itself */await s.fill('.fr-tipform input[name=name]','Ferguson Plumbing Supply');await s.fill('.fr-tipform input[name=place]','San Carlos');await s.fill('.fr-tipform textarea[name=note]','Opens at 6am, the pro counter is fast');await s.click('.fr-tipform button');
   await s.waitForSelector('.fr-tip:has-text("Ferguson Plumbing Supply")');
   await s.click('.fr-add summary');await s.fill('.fr-tipform input[name=name]','Хороший магазин');await s.click('.fr-tipform button');await s.waitForSelector('.err:has-text("English")');
   await t.goto(B+'/friends?tab=stores');await t.click('.fr-tip:has-text("Ferguson Plumbing Supply") button[title="I recommend it too"]');await t.waitForSelector('.fr-tip:has-text("Ferguson Plumbing Supply") button[aria-pressed=true]');
@@ -856,6 +858,13 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await g.waitForSelector('input[autocomplete=one-time-code]');await g.fill('input[autocomplete=one-time-code]',await code('gina@test.dev'));await g.waitForURL(/account/);
   await g.goto(B+'/orders/'+gid);await g.click('button:has-text("Confirm the job is complete")');await g.waitForSelector('.quick-review');await g.click('.star-pick label >> nth=3');await g.click('.quick-review button:has-text("Post review")');await g.waitForSelector('text=your review is saved');
   if(sql("select overall||'-'||coalesce(punctuality::text,'none') from reviews where booking_id='"+gid+"'")!=='4-none')throw new Error('one-tap review not saved: '+sql("select overall||'-'||coalesce(punctuality::text,'none') from reviews where booking_id='"+gid+"'"));
+  {await g.goto(B+'/neighbors');await g.check('input[name=open]');await g.selectOption('select[name=city]','San Carlos');await g.check('input[name=scope][value=city]');await g.click('button:has-text("Save")');await g.waitForSelector('text=Saved. Neighbors are on.');
+   await g.goto(B+'/neighbors?ask=1');await g.fill('#ask textarea[name=body]','Somebody to replace an old water heater');await g.click('#ask button:has-text("Ask your neighbors")');await g.waitForURL(/neighbors\/[0-9a-f-]{36}/);const ask=g.url().match(/neighbors\/([0-9a-f-]{36})/)[1];
+   await c.goto(B+'/neighbors');await c.click('a[href="/neighbors/'+ask+'"]');await c.waitForSelector('#say');await c.click('.pickpro label:has-text("Max Solo")');await c.fill('#say textarea[name=note]','Came on time, clean work.');await c.click('#say button:has-text("Recommend")');await c.waitForSelector('text=Thank you.');
+   if(sql("select count(*) from neighbor_recs where ask_id='"+ask+"'")!=='1'||sql("select count(*) from notifications where link='/neighbors/"+ask+"' and user_id=(select id from auth.users where email='gina@test.dev')")!=='1')throw new Error('recommendation or its note is missing');
+   await g.goto(B+'/neighbors/'+ask);const rec=await g.textContent('main');if(!/Max Solo/.test(rec)||!/Anna C\./.test(rec)||/Anna Client/.test(rec))throw new Error('the answer of a neighbor is wrong: '+rec.slice(0,300));
+   await an.goto(B+'/pro/max');const nb=await an.textContent('#neighbors');if(!/1 neighbor recommends Max/.test(nb)||!/San Carlos/.test(nb)||/Anna|Gina/.test(nb))throw new Error('the pro page: '+nb);
+   await an.goto(B+'/neighbors/'+ask);if(/water heater/.test(await an.textContent('main')))throw new Error('a guest read a question to neighbors');}
   const np=await b.newContext({viewport:{width:1200,height:900}});const n2=await np.newPage();await n2.goto(B+'/login');await n2.fill('input[type=email]','steps@test.dev');await n2.click('button:has-text("Send code")');
   await n2.waitForSelector('input[autocomplete=one-time-code]');await n2.fill('input[autocomplete=one-time-code]',await code('steps@test.dev'));await n2.waitForURL(/account/);
   await n2.goto(B+'/join/pro');await n2.waitForSelector('.fsteps:has-text("Step 1 of")');await n2.click('.fsteps button:has-text("Next")');await n2.waitForSelector('.fsteps:has-text("Step 2 of")');
@@ -1051,7 +1060,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await c.goto(B+'/feed');await c.click('.post a:has-text("I have the same") >> nth=0');await c.waitForURL(/ref=post/);await c.waitForSelector('.refwork');
  await c.selectOption('select[name=city]','San Carlos');await c.fill('textarea[name=notes]','Same problem in my kitchen.');await c.click('button:has-text("Send to Max")');await c.waitForURL(/sent=estimate/);
  if(sql("select count(*) from work_requests where post_id is not null")!=='1')throw new Error('work request not stored');
- await s.goto(B+'/feed');await s.waitForSelector('text=1 request from this work');
+ await s.goto(B+'/friends?v=mine');await s.waitForSelector('text=1 request from this work');
  step('"I have the same" under Max\'s post → request with the example attached; Max sees 1 request from this work');
  const tomSlug=sql("select slug from pros where display_name='Tom Tech'");sql("update pros set is_demo=true where display_name='Tom Tech'");
  await c.goto(B+'/pro/'+tomSlug);await c.waitForSelector('text=Demo profile');await c.click('.stick3 a:has-text("Request a time")');await c.waitForURL(/\/book\?pro=/);if(!(await c.locator('button.btn:has-text("Send booking request")').isDisabled()))throw new Error('demo profile bookable');sql("update pros set is_demo=false where display_name='Tom Tech'");
@@ -1152,11 +1161,11 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.click('.shelves a[href*="shelf='+shK[0]+'"]');await s.waitForURL(/shelf=/);const shN=Number(await s.textContent('.shelves a[aria-current="true"] b'));if((await s.$$('.list > a.card')).length!==shN)throw new Error('shelf list does not match its counter');
  step('pro inbox by shelves ('+shK.join(', ')+'): every chat sits on exactly one shelf, '+shAll+' in total, the list matches the counter');
  // ideas for the site in the Lounge
- await s.goto(B+'/lounge?kind=idea');await s.waitForSelector('text=Tell us what to add or fix');if(!(await s.isChecked('input[name=kind][value=idea]')))throw new Error('idea kind is not preselected');
+ await s.goto(B+'/lounge?kind=idea&new=1');await s.waitForSelector('text=Tell us what to add or fix');if(!(await s.isChecked('input[name=kind][value=idea]')))throw new Error('idea kind is not preselected');
  await s.fill('textarea[name=body]','Let me copy last week in the calendar with one tap.');await s.click('button:has-text("Post")');await s.waitForSelector('.lpost >> text=copy last week');
  await t.goto(B+'/lounge?kind=idea');await t.click('.lpost:has-text("copy last week") button.vote');await t.waitForSelector('.lpost:has-text("copy last week") button.vote[aria-pressed="true"]');
  if(sql("select count(*) from lounge_votes")!=='1')throw new Error('vote not saved');
- await a.goto(B+'/admin');await a.waitForSelector('text=Ideas for the site from pros');await a.goto(B+'/lounge?kind=idea');await a.click('.lpost:has-text("copy last week") button:has-text("Planned")');await a.waitForSelector('.idea-st.planned');
+ await a.goto(B+'/admin');await a.waitForSelector('text=Ideas for the site from pros');await a.goto(B+'/lounge?kind=idea');await a.click('.lpost:has-text("copy last week") a.ago');await a.waitForURL(/lounge\/[0-9a-f-]{36}/);await a.click('.lpost:has-text("copy last week") button:has-text("Planned")');await a.waitForSelector('.idea-st.planned');
  if(sql("select idea_status from lounge_posts where kind='idea'")!=='planned')throw new Error('idea status not saved');
  if(sql("select count(*) from notifications where body='Your idea for the site is planned.'")!=='1'||sql("select count(*) from notifications where body like 'New idea for the site from %'")!=='1')throw new Error('idea notifications missing');
  await c.goto(B+'/lounge?kind=idea');if((await c.textContent('main')).includes('copy last week'))throw new Error('client saw an idea');

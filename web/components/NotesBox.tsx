@@ -1,9 +1,9 @@
 import Link from 'next/link';
 import { markRead } from '@/app/account/actions';
 import ActionForm from './ActionForm';
+import Ago from './Ago';
 import type { Lang, T } from '@/lib/i18n-core';
 import { noteText } from '@/lib/notes';
-import { dateLabel } from '@/lib/time';
 
 export type Note = { id: number; body: string; link: string | null; read_at: string | null; created_at: string };
 
@@ -13,7 +13,7 @@ export function NoteLine({ n, tr, lang }: { n: Note; tr: T; lang: Lang }) {
   return (
     <li className={n.read_at ? 'mu sm' : 'sm'}>
       {n.link?.startsWith('/') ? <a href={`/account/notifications/${n.id}`}>{text}</a> : text}
-      {!n.read_at && <span className="sr-only"> ({tr('new')})</span>} <span className="mu2 xs">· {dateLabel(n.created_at, lang)}</span>
+      {!n.read_at && <span className="sr-only"> ({tr('new')})</span>} <span className="mu2 xs">· <Ago at={n.created_at} lang={lang} /></span>
     </li>
   );
 }

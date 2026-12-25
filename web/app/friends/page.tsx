@@ -96,9 +96,9 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
         <div className="fr-me-t">
           <b className="fr-me-n">{row?.display_name ?? me.name}</b>
           <span className="mu sm">{label({ trade: row?.trade ?? 'plumbing', customTrade: row?.custom_trade })}{row?.area ? ` · ${row.area}` : ''}</span>
-          <div className="fr-stats">{([[friends.length, FORMS.friends], [counts.posts, FORMS.posts], [counts.friendPhotos.length, FORMS.friendPhotos]] as const).map(([k, f], i) => <span key={i}><b>{k}</b> {nWord(k, lang, f)}</span>)}</div>
+          <Link className="tap sm" href={`/pro/${me.pro.slug}`}>👁 {tr('My page as clients see it')}</Link>
         </div>
-        <span className="chips fr-me-btn"><Link className="btn ghost sm" href={`/pro/${me.pro.slug}`}>👁 {tr('My page as clients see it')}</Link><Link className="btn ghost sm" href="/account">{tr('My account')}</Link></span>
+        <div className="fr-stats">{([[friends.length, FORMS.friends], [counts.posts, FORMS.posts], [counts.friendPhotos.length, FORMS.friendPhotos]] as const).map(([k, f], i) => <span key={i}><b>{k}</b> {nWord(k, lang, f)}</span>)}</div>
       </header>
 
       <nav className="fr-tabs" aria-label={tr('Pro network sections')}>
@@ -116,7 +116,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
           <Fold label={tr('Share with your friends')} id="new" open={sp.new === '1' || (!shown.length && view !== 'photos')}><PostForm friends /></Fold>
           <nav className="chips" aria-label={tr('Which posts')}>
             <Link className="chip" aria-current={(view === 'feed') ? 'true' : undefined} href="/friends">{tr('All posts')}</Link>
-            <Link className="chip" aria-current={(view === 'mine') ? 'true' : undefined} href="/friends?v=mine">{tr('My posts')}</Link>
+            <Link className="chip" aria-current={(view === 'mine') ? 'true' : undefined} href="/friends?v=mine">{tr('My posts')} ({counts.posts})</Link>
             <Link className="chip" aria-current={(view === 'photos') ? 'true' : undefined} href="/friends?v=photos">🔒 {tr('My photos for friends')} ({counts.friendPhotos.length})</Link>
           </nav>
           {view === 'photos'
@@ -131,7 +131,8 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
                 <MoreLink href={moreHref('/friends', { v: view === 'mine' ? 'mine' : null }, n)} more={more} n={shown.length} />
               </>}
         </div>
-        <section className="fr-side" aria-label={tr('Friends')}>
+        {/* a phone has the tab "Friends" for it, right above */}
+        <section className="fr-side fr-few" aria-label={tr('Friends')}>
           <div className="card fr-box">
             <b><Link href="/friends?tab=friends">{tr('Friends')}</Link> <span className="mu sm">({friends.length})</span></b>
             {friends.slice(0, 8).map((f) => <Person key={f.id} f={f} tr={tr}><ChatButton f={f} closed={shut.chat.has(f.id)} tr={tr} /></Person>)}

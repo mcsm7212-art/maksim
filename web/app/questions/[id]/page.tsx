@@ -41,7 +41,7 @@ export default async function Question({ params }: { params: Promise<{ id: strin
       <h1 className="pt rec-h">{q.title}</h1>
       <div className="mu xs">{q.name} · {q.trade ? tr(TRADES[q.trade as Trade].name) + ' · ' : ''}{q.city ? q.city + ' · ' : ''}<Ago at={q.createdAt} lang={lang} />{!mineQ && <> · <ReportLink what="question" id={q.id} tr={tr} admin={admin} /></>}</div>
       {q.body && <p style={{ whiteSpace: 'pre-wrap' }}>{q.body}</p>}
-      {q.photos.length > 0 && <div style={{ marginBottom: 12 }}><PhotoGrid photos={q.photos} tr={tr} /></div>}
+      {q.photos.length > 0 && <div className="q-photos"><PhotoGrid photos={q.photos} tr={tr} /></div>}
       {mineQ && <ConfirmStep action={deleteQuestion} fields={{ id: q.id }} label={tr('Delete question')} ask={tr('Delete this question?')} note={tr('The answers go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}
 
       <h2 className="h3" style={{ marginTop: 26 }}>{nForm(answers.length, lang, FORMS.answers)}</h2>
