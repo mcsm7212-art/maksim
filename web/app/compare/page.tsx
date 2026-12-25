@@ -150,7 +150,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
         {common.map((id) => <Link key={id} className="chip" aria-current={svc?.id === id ? 'true' : undefined} href={`/compare?p=${pros.map((p) => p.slug).join(',')}&svc=${id}`}>{svcName(serviceById(id), lang)}</Link>)}
       </div>}
       {(win.price || win.soon || win.rating) && <div className="card cmp-sum">
-        {win.price && <span>💵 {tr(svc ? 'Lowest price for this job' : 'Lowest starting price')}: <b>{nameOf(win.price)?.name}</b></span>}
+        {win.price && <span>💵 {tr('Lowest price for this job')}: <b>{nameOf(win.price)?.name}</b></span>}
         {win.soon && <span>🕑 {tr('Free soonest')}: <b>{nameOf(win.soon)?.name}</b></span>}
         {win.rating && <span>★ {tr('Best rated')}: <b>{nameOf(win.rating)?.name}</b></span>}
         <span className="mu xs">{tr('No single winner: pick what matters to you. Ask up to three; your request goes only to the ones you choose.')}</span>

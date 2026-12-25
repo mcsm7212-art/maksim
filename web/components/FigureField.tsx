@@ -125,7 +125,7 @@ export default function FigureField({ name, initialFigure, initialPhoto, accent,
       </div>
       <div className="list" style={{ gap: 8 }}>
         <b>{t('Your photo')}</b>
-        <span className="mu xs">{t('One photo is enough: standing, head to shoes, in work clothes. We remove the background on your device, light you up in the colour of your clothes, and make the small picture for cards and search from the same photo.')}</span>
+        <span className="mu xs">{t('One photo is enough: standing, head to shoes, in work clothes. We remove the background on your device, light you up in the color of your clothes, and make the small picture for cards and search from the same photo.')}</span>
         <label className="drop">
           <input type="file" accept="image/*" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} disabled={!!busy} required={required && !has} />
           <span><b>{busy ?? (has ? t('Choose another photo') : t('Choose a photo'))}</b><br /><span className="mu xs">{t('JPG or PNG from your phone')}</span></span>

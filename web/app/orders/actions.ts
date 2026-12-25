@@ -53,7 +53,8 @@ export async function openJobChat(_p: S, f: FormData): Promise<S> {
   const id = str(f, 'id'); const { sb } = await who(`/orders/${id}`);
   const { data: chat, error } = await sb.rpc('open_job_chat', { b_id: id });
   if (error || !chat) return { error: chatError(error?.message ?? '') };
-  revalidatePath(`/orders/${id}`); redirect(`/messages/${chat}?job=${id}`); // the quote form there is for this job
+  // the quote form there is for this job; the office's own chat (0106) has none
+  revalidatePath(`/orders/${id}`); redirect(str(f, 'office') ? `/messages/${chat}` : `/messages/${chat}?job=${id}`);
 }
 
 /** Pro sends a quote in a chat (or a new version for an existing job). */

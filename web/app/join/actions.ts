@@ -9,6 +9,7 @@ import { CLAIM_ERROR, LANG_CLAIM_ERROR, LETTERS_ERROR, NAME_CLAIM_ERROR, TEXT_CL
 import { accentFromUniform, isHex } from '@/lib/colors';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import { keepYes } from '@/lib/link-yes';
 import { ownPhotoUrl } from '@/lib/photos';
 import { readExtLinks } from '@/lib/ext-sites';
 import { knownFromForm, knownFromRows, MAX_SKILLS, mergeServices, wasOf } from '@/lib/profile-known';
@@ -71,7 +72,7 @@ function figureOf(f: FormData, uid: string, cur: string | null) {
   return { url: u && ownPhotoUrl(u, uid) ? u : null, accent: isHex(f.get('figure_accent')) ? String(f.get('figure_accent')) : null };
 }
 
-// California: a CSLB license is needed for jobs over $1,000 (labor + materials) or that need a permit.
+// California: a CSLB license is needed for jobs of $1,000 or more (labor + materials) or that need a permit.
 const needsLicense = (x: { service_id: string; price?: number | null }) => { const s = serviceById(x.service_id); return Boolean(s && licenseNeeded(s, x.price)); };
 function customOf(f: FormData) {
   const names = f.getAll('custom_name').map(String), prices = f.getAll('custom_price').map(String);
@@ -196,7 +197,8 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   await saveWeek(sb, me.id, week);
   if (me.role === 'client') await sb.rpc('become', { new_role: 'pro' });
   // Came by a colleague's link: friends on the day the profile is checked (a link that stopped working changes nothing).
-  const by = str(f, 'by', 20), mate = by && !(await sb.rpc('accept_pro_link', { c: by })).error ? '&mate=1' : '';
+  const by = str(f, 'by', 20), yes = by ? await sb.rpc('accept_pro_link', { c: by }) : null, mate = yes && !yes.error ? '&mate=1' : '';
+  if (yes?.data === 'waits') await keepYes(by);
   if (joinErr) redirect(`/account?joined=pro&team=${encodeURIComponent(joinErr.message.replace(/^invite /, ''))}${own}${mate}`);
   redirect((joined ? '/account?joined=team' : '/account?joined=pro') + own + mate);
 }

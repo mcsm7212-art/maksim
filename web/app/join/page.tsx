@@ -12,7 +12,7 @@ export default async function Join() {
       <h1 className="pt">{tr("No lead fees. Free during the launch.")}</h1>
       <div className="grid3 joinroles" style={{ marginTop: 14 }}>
         <Link href="/join/pro" className="card trade"><span className="ic"><Icon name="tool" size={24} /></span><h2>{tr("Independent pro")}</h2>
-          <span className="mu sm">{tr("You work for yourself. Set your own prices, schedule and service levels. No CSLB license yet? You can take a job if its full price is under $1,000 (labor, materials and everything else), it needs no permit, it is not part of a bigger job, and you hire no workers.")}</span>
+          <span className="mu sm">{tr("You work for yourself. Set your own prices, schedule and area. No CSLB license yet? You can take a job if its full price is under $1,000 (labor, materials and everything else), it needs no permit, it is not part of a bigger job, and you hire no workers.")}</span>
           <span className="btn sm" style={{ marginTop: 'auto', alignSelf: 'flex-start' }}>{tr("Create pro profile")}</span></Link>
         <Link href="/join/company" className="card trade"><span className="ic"><Icon name="shield" size={24} /></span><h2>{tr("Company")}</h2>
           <span className="mu sm">{tr("Your brand colors, your team. Clients chat with your office, book a technician or let you assign one.")}</span>
@@ -30,7 +30,7 @@ export default async function Join() {
       <h2 className="h3" style={{ marginTop: 26 }}>{tr('What you get from the first job')}</h2>
       <ul className="firstjob">
         <li>{tr('A review from a real NovaFides job, tied to that job: it can only come from the client you worked for.')}</li>
-        <li>{tr('A job counter and a work passport on your page, built from finished jobs.')}</li>
+        <li>{tr('A job history and a pro passport on your page: both start with the first finished job.')}</li>
         <li>{tr('The client can save you and book you again in one tap.')}</li>
         <li>{tr('Your calendar, quotes and invoices in one place, free during the launch.')}</li>
       </ul>
@@ -40,11 +40,11 @@ export default async function Join() {
           <li>{tr('Tap “Sign in”, enter your email.')}</li><li>{tr('Enter the 6-digit code from the email. Done: no password, no form.')}</li>
           <li>{tr('Pick a pro and book, ask for an estimate or a call back.')}</li></ol></div>
         <div className="card"><b>🔧 {tr('Independent pro')}</b><ol>
-          <li>{tr('“Create pro profile” → email and code.')}</li><li>{tr('Fill in the profile: real photo, trade, CSLB license, services and prices, days and hours.')}</li>
-          <li>{tr('The profile is public right away, marked “New · not checked yet”. NovaFides checks the ID and the license; jobs of $1,000 or more and permit jobs open after the license check.')}</li></ol></div>
+          <li>{tr('“Create pro profile” → email and code.')}</li><li>{tr('Fill in the profile: real photo, trade, CSLB license if you have one, services and prices, days and hours.')}</li>
+          <li>{tr('Clients see your page right away, marked “New · not checked yet”. We write to you by email and say how to show your ID. Jobs of $1,000 or more and permit jobs open after we check your license.')}</li></ol></div>
         <div className="card"><b>🏢 {tr('Company')}</b><ol>
           <li>{tr('“Register company” → email and code → company name, license, colors.')}</li>
-          <li>{tr('Add technicians on the Business page: fill in a technician’s name and trade yourself, or just create an invite link.')}</li>
+          <li>{tr('When NovaFides has checked the company and its CSLB license, add technicians on the Team page: fill in a technician’s name and trade yourself, or just create an invite link.')}</li>
           <li>{tr('Send the link by text or email. The technician opens it, checks the prepared profile, adds a photo and joins your team.')}</li></ol></div>
       </div>
           </div></section>

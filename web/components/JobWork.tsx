@@ -73,7 +73,7 @@ export default function JobWork({ booking, status, photos, parts, tr, lang, cons
           <span>{[x.brand, x.part_no, x.name].filter(Boolean).join(' · ')}</span><button className="linkbtn xs">{tr('Delete')}</button></ActionForm>)}
         <ActionForm action={addJobPart} className="partform"><input type="hidden" name="booking" value={booking} />
           <input className="inp" name="brand" maxLength={40} placeholder={tr('Brand (e.g. Grohe)')} aria-label={tr('Brand')} />
-          <input className="inp" name="part_no" maxLength={40} placeholder={tr('Part number (e.g. 47678000)')} aria-label={tr('Part number')} />
+          <input className="inp" name="part_no" maxLength={40} placeholder={tr('Part number')} aria-label={tr('Part number')} />
           <input className="inp" name="name" minLength={2} maxLength={120} required placeholder={tr('What part (e.g. shower cartridge)')} aria-label={tr('Part')} />
           <PhotoPicker saved={parts.map((x) => x.photo_url).filter(Boolean) as string[]} name="part_photo" prefix="part" max={1} label={tr('Photo of the old part (optional)')} />
           <SubmitButton className="btn ghost sm" style={{ alignSelf: 'flex-start' }}>{tr('Add part')}</SubmitButton>

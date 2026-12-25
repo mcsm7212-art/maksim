@@ -65,7 +65,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ e
     <details className="rm-member">
       <summary className="linkbtn xs">{tr('Remove from team…')}</summary>
       <ActionForm action={removeMember}>
-        <input type="hidden" name="company" value={co.id} /><input type="hidden" name="member" value={id} />
+        <input type="hidden" name="company" value={co.id} /><input type="hidden" name="member" value={id} /><input type="hidden" name="role" value={roleOf.get(id) ?? ''} />
         <p className="xs mu">{tr(visits ? 'They lose access to company jobs and office chats right away. Their visits that are not under way come back to Open jobs to reassign, and the clients are told. A visit already on the way or in progress stays with them until it is done, and the day board keeps showing it. Their reviews and job count stay with them.'
           : 'The office closes to them right away: jobs, day board, office chats. Their own account stays.')}</p>
         <button className="btn ghost sm">{tr('Remove from team')}</button>
@@ -86,7 +86,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ e
       <div className="list">
         {/* the team's own buttons come back to this page: their error shows here */}
         {sp.error && <div className="err" role="alert">{tr(sp.error)}</div>}
-        {sp.removed && <div className="okmsg" role="status">{tr('Removed from the team. Their office access is closed.')}</div>}
+        {sp.removed && <div className="okmsg" role="status">{tr(sp.removed === 'tech' ? 'Removed from the team. Any visit of theirs that is not under way is back in Open jobs.' : 'Removed from the team. Their office access is closed.')}</div>}
         {sp.manager && <div className="okmsg" role="status">{tr(sp.manager === 'yes' ? 'Approved: the new manager has office access now.' : 'Declined: the person gets no office access.')}</div>}
         {sp.own && onTeam === (sp.own === 'in') && <div className="okmsg" role="status">{tr(onTeam ? 'You are on the team now: the office can give you visits.' : 'You take no visits of the company now. Your office access stays.')}</div>}
         {teamOk && !techCount && <div className="note">{tr('Nobody can book the company yet: no technician is on the team. Make an invite link below and send it, or press “I also take visits” if you do the work yourself.')}</div>}
@@ -161,7 +161,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ e
         {/* A technician link works only once the license is checked (the database refuses it before): until then it is not offered. */}
         {(invites ?? []).filter((i: any) => teamOk || i.role !== 'technician').map((i: any) => ({ ...i, pf: prefillOf(i.prefill), gone: new Date(i.expires_at).getTime() <= now })).map((i: any) => (
           <div key={i.code} className={`card formcard${i.gone ? ' inv-gone' : ''}`}>
-            <span className="sm"><b>{i.pf.name || tr(i.role === 'manager' ? 'Invite link (manager):' : 'Invite link (technician):')}</b>{i.email && <span className="mu"> {tr('only for {email}', { email: i.email })}</span>}
+            <span className="sm"><b>{i.pf.name || tr(i.role === 'manager' ? 'Manager invite' : 'Technician invite')}</b>{i.email && <span className="mu"> {tr('only for {email}', { email: i.email })}</span>}
               {i.pf.trade && <span className="mu"> · {tr(TRADES[i.pf.trade as Trade].name)}{i.pf.area ? ` · ${i.pf.area}` : ''}</span>}
               {i.created_by && nameOf.get(i.created_by) && <span className="mu xs"> · {tr('made by {name}', { name: nameOf.get(i.created_by)! })}</span>}
               <br />{i.gone ? <span className="badge p">{tr('Expired on {date}: make a new link', { date: dateLabel(i.expires_at, lang) })}</span>
@@ -169,7 +169,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ e
                 <span className="on">✓ {tr('Link created')}</span>
                 <span className={i.opened_at ? 'on' : ''}>{i.opened_at ? '✓' : '○'} {tr('Signed in with the link')}</span>
                 <span>○ {tr(i.role === 'manager' ? 'Accepted the invite' : 'Joined the team')}</span>
-                <span>○ {tr(i.role === 'manager' ? 'Approved by the owner' : 'Verified')}</span>
+                <span>○ {tr(i.role === 'manager' ? 'Approved by the owner' : 'ID checked by NovaFides')}</span>
                 <span className="mu">{tr('Link works until {date}', { date: dateLabel(i.expires_at, lang) })}</span>
               </span>}
               {!i.gone && <code style={{ wordBreak: 'break-all' }} className="xs">{origin}/invite/{i.code}</code>}</span>
@@ -189,7 +189,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ e
               <label className="f">{tr('Trade')}<select className="inp" name="trade" defaultValue="plumbing">{TRADE_KEYS.map((t) => <option key={t} value={t}>{tr(TRADES[t].name)}</option>)}</select></label>
             </div>
             <div className="row2">
-              <label className="f">{tr('Area you serve')}<input className="inp" name="area" maxLength={60} placeholder="Redwood City" /></label>
+              <label className="f">{tr('City or area')}<input className="inp" name="area" maxLength={60} placeholder="Redwood City" /></label>
               <label className="f">{tr('Years of experience')}<input className="inp" name="years" type="number" min={0} max={60} /></label>
             </div>
             <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Create the invite link')}</button>

@@ -151,7 +151,7 @@ export async function removeMember(_p: OfficeState, f: FormData): Promise<Office
   const { error } = await sb.rpc('company_remove_member', { cid: s(f, 'company'), member: s(f, 'member') });
   if (error) return { error: removeError(error.message) };
   revalidatePath('/business'); revalidatePath('/business/team'); revalidatePath('/business/board');
-  redirect('/business/team?removed=1');
+  redirect(`/business/team?removed=${s(f, 'role') === 'technician' ? 'tech' : '1'}`);
 }
 
 // A manager leaves the company office (a manager may have no pro profile, so this lives in the office).

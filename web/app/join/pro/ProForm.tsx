@@ -3,7 +3,7 @@ import { useActionState, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 
 const ServiceAreaMap = dynamic(() => import('@/components/ServiceAreaMap'), { ssr: false, loading: () => <div className="sa-map" /> });
-import { licenseNeeded, marketMid, roundPrice, SERVICES, TRADES, usd, type Trade, TRADE_KEYS } from '@/lib/catalog';
+import { licenseNeeded, marketMid, priceUnit, roundPrice, SERVICES, TRADES, usd, type Trade, TRADE_KEYS } from '@/lib/catalog';
 import { accentFromUniform } from '@/lib/colors';
 import Figure from '@/components/Figure';
 import Icon from '@/components/Icon';
@@ -89,7 +89,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
   }, [trade]);
   const [figAccent, setFigAccent] = useState<string | null>(I?.figure ? I?.figureAccent ?? null : null);
   const accent = figAccent ?? accentFromUniform(uniform);
-  // California: a CSLB license is needed for jobs over $1,000 (labor + materials) or that need a permit.
+  // California: a CSLB license is needed for jobs of $1,000 or more (labor + materials) or that need a permit.
   const [licText, setLicText] = useState('');
   // Compare the typed number with the CSLB list while the pro types (a hint; the admin still checks).
   const [licAuto, setLicAuto] = useState<CslbAuto>(null); const [checkedFor, setCheckedFor] = useState('');
@@ -135,17 +135,19 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
   const langItems = (v: string) => (edit && I?.languageList && v.trim() === (I.languages ?? '').trim() ? I.languageList : v.trim().slice(0, 120).split(',').map((x) => x.trim()).filter(Boolean));
   function openPreview() {
     const f = new FormData(formRef.current ?? undefined); const v = (k: string) => String(f.get(k) ?? '');
-    const own = f.getAll('custom_name').map(String).map((n, i) => ({ id: `own-${i}`, name: n.trim(), price: Number(f.getAll('custom_price')[i]) || 0 })).filter((x) => x.name.length >= 3 && x.price > 0);
-    // Only prices the pro typed: the usual price of the area is never shown to clients as the pro's.
-    const jobs = SERVICES.filter((x) => x.trade === trade && f.get(`svc_${x.id}`))
-      .map((x) => ({ id: x.id, name: svcName(x, lang), price: Number(v(`price_${x.id}`)) || 0 })).filter((x) => x.price > 0).concat(own).slice(0, 3);
+    const own = f.getAll('custom_name').map(String).map((n, i) => ({ id: `own-${i}`, name: n.trim(), price: Number(f.getAll('custom_price')[i]) || null, per: '', own: true })).filter((x) => x.name.length >= 3 && (licensed || (x.price ?? 0) < 1000));
+    // The three jobs at the top of the page: those with the pro's own price first, others with no number (the usual price of
+    // the area is never shown to clients as the pro's). A job that waits for the license is not there yet.
+    const jobs = SERVICES.filter((x) => x.trade === trade && f.get(`svc_${x.id}`) && (licensed || !needsLic(x)))
+      .map((x) => { const price = Number(v(`price_${x.id}`)) || null, per = price && priceUnit(x); return { id: x.id, name: svcName(x, lang), price, per: per ? ` ${tt(per)}` : '', own: false }; })
+      .concat(own).sort((a, b) => Number(b.price != null) - Number(a.price != null)).slice(0, 3);
     // As clients see it: text that claims a license there is no check for is left out (like on the pro's page).
     // Unchanged skills are shown as saved, one tag each (a skill saved another way may hold a comma).
     const seen = (x: string) => (canClaim || !textClaimsLicense(x) ? x : '');
     // The marks at the top of the page: those of the saved profile, or those a new one gets (a technician's page shows the
     // company's license, which this form does not know).
     const marks = I?.marks ?? { unchecked: true, license: null, state: licWait ? 'pending' as const : 'none' as const, company: false };
-    setPreview({ marks: { ...marks, hideLicense: Boolean(invite) }, reviews: I?.reviews, name: v('name'), businessName: invite ? companyName ?? '' : initial?.inCompany ? initial.companyName ?? '' : canClaim || !claimsLicense(v('business_name')) ? v('business_name').trim() : '', trade, customTrade: ownTrade && (canClaim || !claimsLicense(ownTrade)) ? ownTrade : undefined, area: seen(edit && v('area').trim() === (I?.area ?? '').trim() ? v('area') : v('area').trim().slice(0, 60)), years: Number(v('years')) || 0, languages: langItems(v('languages')).filter((x) => x.trim() && !claimsLicense(x) && !lookAlikeLetters(x)).join(', '), bio: seen(v('bio')), experience: seen(v('experience')), skills: skillItems(v('skills')).filter((x) => x && seen(x)), photo, figure, accent, jobs });
+    setPreview({ marks: { ...marks, hideLicense: Boolean(invite) }, reviews: I?.reviews, name: v('name'), company: invite ? companyName ?? '' : initial?.inCompany ? initial.companyName ?? '' : undefined, businessName: !invite && !initial?.inCompany && (canClaim || !claimsLicense(v('business_name'))) ? v('business_name').trim() : '', trade, customTrade: ownTrade && (canClaim || !claimsLicense(ownTrade)) ? ownTrade : undefined, area: seen(edit && v('area').trim() === (I?.area ?? '').trim() ? v('area') : v('area').trim().slice(0, 60)), years: Number(v('years')) || 0, languages: langItems(v('languages')).filter((x) => x.trim() && !claimsLicense(x) && !lookAlikeLetters(x)).join(', '), bio: seen(v('bio')), experience: seen(v('experience')), skills: skillItems(v('skills')).filter((x) => x && seen(x)), photo, figure, accent, jobs });
   }
   // What still stops "Create my profile": shown when the pointer is over the disabled button.
   const [missing, setMissing] = useState<string[]>([]); const [tap, setTap] = useState(false);
@@ -265,7 +267,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
           saved={state?.saved ? state : undefined} onAccent={(c) => setFigAccent(c)} onChange={({ figure: f, photo: p }) => { setFigure(f); setPhoto(p); if (!f) setFigAccent(null); }} bindMirror={(fn) => { mirrorFig.current = fn; }} onPreview={() => openPreview()} />
         <label className="f">{tt("Work-clothes color")}<span style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
           <input type="color" name="uniform" value={uniform} onChange={(e) => { setUniform(e.target.value); setFigAccent(null); }} style={{ width: 52, height: 40, border: 0, background: 'none' }} />
-          <span className="mu xs">{tt(figAccent ? 'Taken from your clothes in the photo. Pick another colour if you like.' : accent === '#B57A50' ? 'Dark clothes: your page uses NovaFides copper.' : 'Your page will use this color.')}</span></span></label>
+          <span className="mu xs">{tt(figAccent ? 'Taken from your clothes in the photo. Pick another color if you like.' : accent === '#B57A50' ? 'Dark clothes: your page uses NovaFides copper.' : 'Your page will use this color.')}</span></span></label>
         <span className="mu xs">{tt("Only a real photo of you. We may clean up the background and light, never your face or clothes.")}</span>
       </div>
 

@@ -51,7 +51,7 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
       <div className="eyebrow"><Link href="/account">{tr("My account")}</Link> {tr("· Profile")}</div><h1 className="pt">{tr("Edit your profile")}</h1>
       <p className="mu sm">{tr("Work photos are on the")} <Link href="/account">{tr("account page")}</Link>. <Link href={`/pro/${p.slug}`}>{tr("View my public page")}</Link></p>
       {sp.left && <div className="okmsg" role="status">{tr('You left the team. You now work on your own: add your own license and hours if needed.')}</div>}
-      {sp.error && <div className="err" role="alert">{sp.error}</div>}
+      {sp.error && <div className="err" role="alert" style={{ marginBottom: 12 }}>{tr(sp.error)}</div>}
       {(() => {
         const team = me.companies.find((c) => c.id === p.company_id && c.role !== 'owner');
         return team && (
@@ -61,7 +61,7 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
               <summary className="linkbtn xs">{tr('Leave the team…')}</summary>
               <form action={leaveTeam}>
                 <input type="hidden" name="company" value={team.id} />
-                <p className="xs mu">{tr('Company jobs and office chats close for you right away. Your open company visits go back to the office, and the clients are told. Your profile, reviews and job count stay yours.')}</p>
+                <p className="xs mu">{tr('Company jobs and office chats close for you right away. Your company visits that are not under way go back to the office, and the clients are told. A visit you are on the way to or have begun stays yours until it is done. Your profile, reviews and job count stay yours.')}</p>
                 <button className="btn ghost sm">{tr('Leave the team')}</button>
               </form>
             </details>

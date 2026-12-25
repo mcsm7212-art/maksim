@@ -8787,4 +8787,60 @@ select pg_temp.act(pg_temp.pF(1)::text); select pg_temp.ok(pg_temp.refused($q$se
 select pg_temp.act(pg_temp.pF(2)::text); select public.replace_custom_services('[{"name":"Gutter cleaning","price":"260"},{"name":"Roof wash","price":"90"}]'); reset role;
 select pg_temp.ok(pg_temp.jobF(1) = 'Gutter cleaning|200.00|false|-' and (select price from public.pro_custom_services where pro_id = pg_temp.pF(2) and name = 'Gutter cleaning') = 260, 'the pro changes the list: the request keeps what the client saw');
 
+-- 0106: the office writes to the client of its visit first
+reset role;
+create function pg_temp.pG(n int) returns uuid language sql immutable as $$ select ('0a600000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.bG(n int) returns uuid language sql immutable as $$ select ('0a610000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.chatG(c int) returns text language sql stable as $$ select coalesce(string_agg(coalesce(p.slug, k.slug), ',' order by coalesce(p.slug, k.slug)), '-') from public.conversations v left join public.pros p on p.id = v.pro_id left join public.companies k on k.id = v.company_id where v.client_id = pg_temp.pG(c) $$;
+grant execute on function pg_temp.pG(int), pg_temp.bG(int) to authenticated, anon;
+insert into auth.users (id, email, raw_user_meta_data) select pg_temp.pG(i), 'f106-' || i || '@x', jsonb_build_object('role', 'client', 'full_name', n)
+  from (values (1, 'Ken Testov'), (2, 'Olga Office'), (3, 'Mila Manager'), (4, 'Tim Tech'), (5, 'Otto Other'), (6, 'Nora New'), (7, 'Bea Blocker'), (8, 'Rita Rude')) x(i, n);
+set session_replication_role = replica;
+update public.profiles set role = 'pro' where id in (pg_temp.pG(2), pg_temp.pG(4));
+insert into public.companies (id, slug, name, trade, owner_id, status, license_no) values (pg_temp.pG(90), 'f106-co', 'First Word Plumbing', 'plumbing', pg_temp.pG(2), 'verified', '1099390'),
+ (pg_temp.pG(91), 'f106-other', 'Other Office', 'plumbing', pg_temp.pG(5), 'verified', '1099391');
+insert into public.pros (id, slug, display_name, trade, status, license_no, license_status, accepting, area, company_id) values
+ (pg_temp.pG(2), 'f106-olga', 'Olga Office', 'plumbing', 'verified', null, 'none', true, 'San Mateo', pg_temp.pG(90)),
+ (pg_temp.pG(4), 'f106-tim', 'Tim Tech', 'plumbing', 'verified', null, 'none', true, 'San Mateo', pg_temp.pG(90));
+insert into public.company_members (company_id, profile_id, role) values (pg_temp.pG(90), pg_temp.pG(2), 'owner'), (pg_temp.pG(90), pg_temp.pG(2), 'technician'),
+ (pg_temp.pG(90), pg_temp.pG(3), 'manager'), (pg_temp.pG(90), pg_temp.pG(4), 'technician'), (pg_temp.pG(91), pg_temp.pG(5), 'owner') on conflict do nothing;
+insert into public.bookings (id, client_id, company_id, pro_id, chosen_by, status, starts_at, day_pref, address, service_id) values
+ (pg_temp.bG(1), pg_temp.pG(1), pg_temp.pG(90), null, 'office', 'assigning', null, 'week', '9 Test St, San Mateo, CA 94401', 'faucet-replacement'),
+ (pg_temp.bG(2), pg_temp.pG(6), pg_temp.pG(90), pg_temp.pG(4), 'client', 'requested', now() + interval '3 days', null, '9 Test St, San Mateo, CA 94401', 'faucet-replacement'),
+ (pg_temp.bG(3), pg_temp.pG(7), pg_temp.pG(90), pg_temp.pG(4), 'office', 'confirmed', now() + interval '4 days', null, '9 Test St, San Mateo, CA 94401', 'faucet-replacement'),
+ (pg_temp.bG(4), pg_temp.pG(8), pg_temp.pG(90), null, 'office', 'assigning', null, 'week', '9 Test St, San Mateo, CA 94401', 'faucet-replacement'),
+ (pg_temp.bG(5), pg_temp.pG(1), pg_temp.pG(90), pg_temp.pG(4), 'office', 'done', now() - interval '4 days', null, '9 Test St, San Mateo, CA 94401', 'faucet-replacement'),
+ (pg_temp.bG(6), pg_temp.pG(8), pg_temp.pG(90), pg_temp.pG(2), 'client', 'requested', now() + interval '5 days', null, '9 Test St, San Mateo, CA 94401', 'faucet-replacement');
+insert into public.user_blocks (user_id, blocked_id) values (pg_temp.pG(7), pg_temp.pG(2));
+-- the new client wrote to ten pros today: her own limit is used up
+update public.profiles set created_at = now() - interval '1 hour' where id = pg_temp.pG(6);
+insert into public.conversations (client_id, pro_id) select pg_temp.pG(6), gen_random_uuid() from generate_series(1, 10);
+set session_replication_role = origin;
+select pg_temp.act(pg_temp.pG(1)::text); select pg_temp.refused($q$select public.open_job_chat(pg_temp.bG(1))$q$, 'not your job%');
+select pg_temp.act(pg_temp.pG(5)::text); select pg_temp.refused($q$select public.open_job_chat(pg_temp.bG(1))$q$, 'not your job%');
+select pg_temp.act(null); select pg_temp.refused($q$select public.open_job_chat(pg_temp.bG(1))$q$, '%');
+select pg_temp.act(pg_temp.pG(4)::text); select pg_temp.refused($q$select public.open_job_chat(pg_temp.bG(1))$q$, 'not your job%');
+select pg_temp.refused($q$select public.open_job_chat(pg_temp.bG(2))$q$, 'company job%');
+select pg_temp.act(pg_temp.pG(2)::text); select public.open_job_chat(pg_temp.bG(1)) as chat \gset ga_
+select pg_temp.act(pg_temp.pG(3)::text); select public.open_job_chat(pg_temp.bG(1)) as chat \gset gb_
+select pg_temp.ok(:'ga_chat' = :'gb_chat', 'the owner opens the chat with the client of a request without a technician, the manager gets the same one (0106)');
+insert into public.messages (conversation_id, sender_id, body) values (:'gb_chat', pg_temp.pG(3), 'Hello! Is it a kitchen or a bathroom faucet?');
+select public.open_job_chat(pg_temp.bG(2)); -- a request to a technician the client chose: the office still has its own chat, past the new client's limit
+select pg_temp.refused($q$select public.open_job_chat(pg_temp.bG(3))$q$, 'not accepting messages%');
+select pg_temp.refused($q$select public.open_job_chat(pg_temp.bG(5))$q$, 'this job is closed%');
+insert into public.user_blocks (user_id, blocked_id) values (pg_temp.pG(3), pg_temp.pG(8));
+select pg_temp.act(pg_temp.pG(2)::text); select pg_temp.refused($q$select public.open_job_chat(pg_temp.bG(4))$q$, 'you blocked this client%');
+reset role; delete from public.user_blocks where user_id = pg_temp.pG(3);
+select pg_temp.act(pg_temp.pG(2)::text); select public.open_job_chat(pg_temp.bG(6));
+reset role;
+select pg_temp.ok(pg_temp.chatG(8) = 'f106-co', 'the owner who does the visit writes as the office until it is confirmed: ' || pg_temp.chatG(8));
+update public.bookings set status = 'confirmed' where id = pg_temp.bG(6);
+select pg_temp.act(pg_temp.pG(2)::text); select public.open_job_chat(pg_temp.bG(6));
+reset role;
+select pg_temp.ok(pg_temp.chatG(8) = 'f106-co,f106-olga', 'and as its technician once it is confirmed, where the quote goes out: ' || pg_temp.chatG(8));
+select pg_temp.ok(pg_temp.chatG(1) = 'f106-co' and pg_temp.chatG(6) like '%f106-co%' and pg_temp.chatG(7) = '-', 'one chat for each client, none for the one who blocked the office');
+select pg_temp.ok(exists (select 1 from public.notifications where user_id = pg_temp.pG(1) and body = 'New message from First Word Plumbing.'), 'the client hears that the company wrote');
+select pg_temp.act(pg_temp.pG(6)::text); select pg_temp.refused($q$insert into public.conversations (client_id, company_id) values (pg_temp.pG(6), pg_temp.pG(91))$q$, 'too many new chats today%');
+reset role; delete from public.conversations c where c.client_id = pg_temp.pG(6) and c.pro_id is not null;
+
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

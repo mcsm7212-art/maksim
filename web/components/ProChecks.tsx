@@ -60,9 +60,9 @@ export default async function ProChecks({ row, slug, photos, doneJobs, tr, lang,
   const list = <ul className="chk-steps">
     {steps.map((s) => <li key={s.what} className={s.done ? 'y' : 'w'}>
       {s.done ? <s className="mu"><span className="sr-only">{tr('Done')}: </span>{tr(s.what)}</s>
-        : <>{s.open ? <CheckChip target={s.open} className="lnk">{tr(s.what)}</CheckChip> : <Link href={s.href}>{tr(s.what)}</Link>} <span className="mu xs">· {tr(s.gives)}</span></>}
+        : <>{s.open ? <CheckChip target={s.open} className="lnk">{tr(s.what)}</CheckChip> : <Link href={s.href}>{tr(s.what)}</Link>} <div className="mu xs">{tr(s.gives)}</div></>}
     </li>)}
-    {!linked && <li className="n">{tr('If you have reviews on Yelp, Google or Thumbtack')}: <Link href="/account/work#links">{tr('add the links')}</Link> <span className="mu xs">· {tr('Clients can read what people wrote about you elsewhere.')}</span></li>}
+    {!linked && <li className="n">{tr('If you have reviews on Yelp, Google or Thumbtack')}: <Link href="/account/work#links">{tr('add the links')}</Link> <div className="mu xs">{tr('Clients can read what people wrote about you elsewhere.')}</div></li>}
   </ul>;
 
   return <>

@@ -150,7 +150,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
    *  on that day yet (the office still sees them free, and may still give them a visit). */
   const dayWords = (t: PlanTech, n: number) => {
     const w = dayWindows(t, r.y, r.m, r.d);
-    const off = t.onTeam && pausedOn(t, r.key) ? ` · ${pauseWords(t, tr)}` : '';
+    const off = pausedOn(t, r.key) ? ` · ${pauseWords(t, tr)}` : '';
     if (w.state === 'off') return `${n ? tr('Works outside their usual days') : tr('Day off')}${off}`;
     if (w.state === 'unknown') return `${tr('No working hours set')}${off}`;
     const free = w.free.map(span).join(', ');
@@ -212,7 +212,8 @@ export default async function Board({ searchParams }: { searchParams: Promise<{ 
             </div>
             {!t.onTeam && <span className="badge p">{tr('Left the team: keeps the visit that was under way')}</span>}
             {t.onTeam && t.status === 'pending' && <p className="xs" style={{ margin: '0 0 6px' }}><span className="badge p">{tr('Not checked yet')}</span> {tr('The office can give them visits after NovaFides has checked their ID.')}</p>}
-            <p className="mu xs" style={{ margin: '0 0 8px' }}>{dayWords(t, mine.length)}</p>
+            {/* the hours only of somebody the office can give a visit to */}
+            {t.onTeam && t.status === 'verified' && <p className="mu xs" style={{ margin: '0 0 8px' }}>{dayWords(t, mine.length)}</p>}
             <div className="list" style={{ gap: 8 }}>{mine.map((b) => <Job key={b.id} b={b} />)}{!mine.length && <div className="mu xs bcol-empty">{tr('No visits this day')}</div>}</div>
           </div>); })}
         {!people.length && <div className="card empty">{tr('No technicians on the team yet.')} <Link href="/business/team">{tr('Open Team')}&nbsp;→</Link></div>}

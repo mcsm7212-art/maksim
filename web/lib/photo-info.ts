@@ -1,3 +1,5 @@
+import { noG } from './time';
+
 /** A work photo with the job details a pro can add to it (all optional). Safe for client code. */
 export type WorkPhoto = {
   id: string;
@@ -52,7 +54,7 @@ export const hasDetails = (p: WorkPhoto) => Boolean(p.title || p.price != null |
 export function monthLabel(ym: string | null | undefined, lang: string): string {
   const m = ym?.match(/^(\d{4})-(\d{2})$/); if (!m) return '';
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 15));
-  return new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(d);
+  return noG(new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(d));
 }
 
 /** Upload time in ms from the file name (work-1795396089127-xghql.jpg, work-hdm-1795396089127-xghql-1600x1200.jpg); 0 when the name has none. */

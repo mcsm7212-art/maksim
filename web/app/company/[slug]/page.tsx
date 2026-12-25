@@ -105,6 +105,8 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   // paused colleague.
   const able = svc ? team.filter((p) => does(p, svc.id)) : []; const ready = able.filter((p) => p.accepting && !p.isDemo);
   const rest = team.filter((p) => !able.includes(p));
+  // A job of another trade that nobody here lists: the office's request form has only the company's own trade, so nothing is promised.
+  const elsewhere = Boolean(svc && svc.trade !== c.trade && !able.length);
   const price = svc ? cheapest(ready.length ? ready : able, svc.id) : null;
   // One row per job a bookable technician does: the lowest price a technician set (their smallest job counted), and the
   // row books that technician at that price. Only prices the technicians set are shown (the owner's rule, 24 Dec 2026).
@@ -145,14 +147,14 @@ export default async function CompanyPage({ params, searchParams }: Props) {
           {!price && <Link className="xs" href={`/services/${svc.id}`}>{tr('What this job usually costs')}&nbsp;→</Link>}
         </div>
         <span className="mu sm co-who">{solo ? <b>{tr('Who comes: {name}', { name: solo.name })}</b> : nForm(able.length, lang, FORMS.techsDo)}{!ready.length && bookable.length > 0 && ` · ${tr('Not taking new jobs right now')}`}</span>
-      </> : team.length > 0 && <p>{tr('No technician here lists this job. The office may still take it: ask.')}</p>}
+      </> : team.length > 0 && <p>{elsewhere ? tr('No technician here lists this job. The trade of the company: {trade}.', { trade: tr(TRADES[c.trade].name) }) : tr('No technician here lists this job. The office may still take it: ask.')}</p>}
       <div className="co-ways">
-        {bookable.length > 0 && <Link className="btn" href={office(svc.id)}>{solo ? tr('Request a visit') : tr('Let the office choose')} <Icon name="arrow" /></Link>}
+        {bookable.length > 0 && !elsewhere && <Link className="btn" href={office(svc.id)}>{solo ? tr('Request a visit') : tr('Let the office choose')} <Icon name="arrow" /></Link>}
         {/* Nobody here for this job now: the others who do it. */}
         {!ready.length ? <Link className="btn ghost" href={`/search?svc=${svc.id}`}>{tr('Other pros for this job')}&nbsp;→</Link>
           : !solo && <a className="btn ghost" href="#team">{tr('Choose a technician yourself')}&nbsp;↓</a>}
       </div>
-      <span className="mu xs">{bookable.length > 0 ? officeSays : paused} {bookable.length > 0 && estimate}</span>
+      {!(elsewhere && bookable.length > 0) && <span className="mu xs">{bookable.length > 0 ? officeSays : paused} {bookable.length > 0 && estimate}</span>}
     </section>);
   /** The company's own words (English, like every profile text: marked so a reader or translator knows), its scores, its warranty. */
   const about = <>
@@ -260,7 +262,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
           {svc && able.length > 0 && !solo && <p className="mu sm" style={{ marginTop: -6 }}>{svcName(svc, lang)}: {nForm(able.length, lang, FORMS.techsDo)}</p>}
           <div className="list">
             {able.map((p) => <ProCard key={p.id} pro={p} serviceId={svc!.id} next={openSlots(p, 7)[0] ?? null} showNext={!staff && !closed} />)}
-            {svc && !solo && rest.length > 0 && <h3 className="res-part">{able.length ? tr('Others on the team: this job is not in their list') : tr('They do not list this job, but they may take it: ask.')}</h3>}
+            {svc && !solo && !elsewhere && rest.length > 0 && <h3 className="res-part">{able.length ? tr('Others on the team: this job is not in their list') : tr('They do not list this job, but they may take it: ask.')}</h3>}
             {rest.map((p) => <ProCard key={p.id} pro={p} next={openSlots(p, 7)[0] ?? null} showNext={!staff && !closed} />)}
           </div>
         </div>}

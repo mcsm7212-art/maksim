@@ -31,10 +31,11 @@ async function post(body: Record<string, unknown>, keepalive = false): Promise<{
  *  reader's language): send a quote, or start on a price agreed in person. */
 /** `seenPro`: the technician the page showed (the office's page): a step from a page that is out of date (the office gave
  *  the visit to someone else meanwhile) changes nothing. */
-export default function StepButton({ id, to, label, me, seenPro, small, priceAsk }: { id: string; to: Step; label: string; me: string; seenPro?: string | null;
+export default function StepButton({ id, to, label, me, seenPro, small, priceAsk, office }: { id: string; to: Step; label: string; me: string; seenPro?: string | null;
   priceAsk?: { text: string; go: string } | null;
   /** a second choice beside the big one ("I am already there: start work") */
-  small?: boolean }) {
+  small?: boolean;
+  /** the office marks the step for its technician: the words are about them */ office?: boolean }) {
   const t = useT(); const lang = useLang(); const router = useRouter();
   const [phase, setPhase] = useState<'idle' | 'pick' | 'price' | 'wait' | 'send' | 'sent'>('idle');
   const [mins, setMins] = useState<number>(30); const [left, setLeft] = useState(UNDO_S); const [err, setErr] = useState('');
@@ -78,7 +79,7 @@ export default function StepButton({ id, to, label, me, seenPro, small, priceAsk
   }, []);
 
   const note = t('{a} is on the way: arriving in about {b} min, around {c}.', { a: me, b: mins, c: stamp(Date.now() + mins * 60e3, lang) });
-  const waitText = to === 'on_the_way' ? t('Telling the client you are on the way in {n} s…', { n: Math.max(0, left) })
+  const waitText = to === 'on_the_way' ? t(office ? 'Sending the note to the client in {n} s…' : 'Telling the client you are on the way in {n} s…', { n: Math.max(0, left) })
     : to === 'in_progress' ? t('Marking the work started in {n} s…', { n: Math.max(0, left) })
     : t('Marking the job done in {n} s…', { n: Math.max(0, left) });
   return (
@@ -92,18 +93,18 @@ export default function StepButton({ id, to, label, me, seenPro, small, priceAsk
           <button type="button" className="btn ghost" onClick={start}>{t('The price is agreed: start work')}</button>
           <button type="button" className="btn ghost sm" onClick={() => setPhase('idle')}>{t('Go back')}</button></div>
       </div>}
-      {phase === 'pick' && <div className="card eta-pick" role="group" aria-label={t('When do you arrive?')}>
-        <b>{t('When do you arrive?')}</b>
+      {phase === 'pick' && <div className="card eta-pick" role="group" aria-label={t(office ? 'When does the technician arrive?' : 'When do you arrive?')}>
+        <b>{t(office ? 'When does the technician arrive?' : 'When do you arrive?')}</b>
         <div className="chips">{ETA_MINUTES.map((m) => <button key={m} type="button" className={`chip${m === mins ? ' on' : ''}`} aria-pressed={m === mins} onClick={() => setMins(m)}>{t('{n} min', { n: m })}</button>)}</div>
         <span className="mu sm">{t('The client gets this note at once, on the site and by email if their emails are on:')}</span>
         <q className="eta-note">{note}</q>
-        <div className="chips"><button type="button" className="btn" onClick={start}>{t('Send: on my way')}</button>
+        <div className="chips"><button type="button" className="btn" onClick={start}>{t(office ? 'Send the note' : 'Send: on my way')}</button>
           <button type="button" className="btn ghost sm" onClick={() => setPhase('idle')}>{t('Go back')}</button></div>
       </div>}
       <div role="status" aria-live="polite" className={phase === 'wait' || phase === 'send' || phase === 'sent' ? 'step-live' : 'sr-only'}>
         {phase === 'wait' && <><span>{waitText}</span> <button type="button" className="btn sm" onClick={undo}>{t('Undo')}</button></>}
         {phase === 'send' && t('Sending…')}
-        {phase === 'sent' && `✓ ${t(to === 'on_the_way' ? 'Sent: the client knows you are on the way.' : to === 'in_progress' ? 'Work started.' : 'Job marked done.')}`}
+        {phase === 'sent' && `✓ ${t(to === 'on_the_way' ? (office ? 'Sent: the client got the note.' : 'Sent: the client knows you are on the way.') : to === 'in_progress' ? 'Work started.' : 'Job marked done.')}`}
       </div>
       {err && <span className="err xs" role="alert">{t(err)}</span>}
     </div>
@@ -111,7 +112,8 @@ export default function StepButton({ id, to, label, me, seenPro, small, priceAsk
 }
 
 /** "Running late": the pro picks how late, sees the new arrival time and the exact note, then sends it to the client. */
-export function LateButton({ id, base, me }: { id: string; base: string | null; me: string }) {
+export function LateButton({ id, base, me, label }: { id: string; base: string | null; me: string;
+  /** the office says whose visit runs late */ label?: string }) {
   const t = useT(); const lang = useLang(); const router = useRouter();
   const [open, setOpen] = useState(false); const [mins, setMins] = useState<number>(15);
   const [state, setState] = useState<'idle' | 'send' | 'sent'>('idle'); const [err, setErr] = useState('');
@@ -131,7 +133,7 @@ export function LateButton({ id, base, me }: { id: string; base: string | null; 
   };
   return (
     <div className="latebtn">
-      {!open && <button type="button" className="btn ghost sm" onClick={() => { setOpen(true); setState('idle'); }}>⏱ {t('Running late')}</button>}
+      {!open && <button type="button" className="btn ghost sm" onClick={() => { setOpen(true); setState('idle'); }}>⏱ {label ?? t('Running late')}</button>}
       {open && <div className="card eta-pick" role="group" aria-label={t('How late?')}>
         <b>{t('How late?')}</b>
         <div className="chips">{LATE_MINUTES.map((m) => <button key={m} type="button" className={`chip${m === mins ? ' on' : ''}`} aria-pressed={m === mins} onClick={() => setMins(m)}>{t('{n} min', { n: m })}</button>)}</div>

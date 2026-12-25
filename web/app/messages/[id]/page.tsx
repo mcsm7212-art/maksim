@@ -87,8 +87,8 @@ function lastAsked(conv: string, msgs: any[], client: string, pro: NotePro): Ask
 }
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const tr = await getT(); const { id } = await params;
-  const x = isLive() ? await loadChat(id) : null;
-  return { title: x ? tr('Chat with {name}', { name: otherOf(x.cc, x.me.id, x.peerName, tr) }) : tr('Chat') };
+  const x = isLive() ? await loadChat(id) : null; const who = x ? otherOf(x.cc, x.me.id, x.peerName, tr) : '';
+  return { title: !x ? tr('Chat') : x.cc.company_id && x.cc.client_id === x.me.id ? who : tr('Chat with {name}', { name: who }) }; // "Harbor Plumbing office" is a title by itself
 }
 export default async function Chat({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string; sent?: string; same?: string; inv?: string; report?: string; job?: string | string[] }> }) {
   if (!isLive()) redirect('/messages');
@@ -205,10 +205,13 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     {reportSay && (report!.status === 'open' || Date.now() - Date.parse(report!.created_at) < 30 * 864e5) && <p className="mu sm chat-report" role="note" style={{ margin: 0 }}>{reportSay}</p>}
     {qErr && <p className="err" role="alert" style={{ margin: 0 }}>{tr(qErr)}</p>}
   </>;
+  // The pro and the office also open the chat themselves, from a visit (open_job_chat, 0091, 0106): with a visit between the two the words invite to write.
+  const silent = (iAmPro || iAmOffice) && !(msgs ?? []).length && !quotes.length; const { data: job } = silent ? await sb.from('bookings').select('id').eq('client_id', cc.client_id).or(between).limit(1) : { data: null };
   const empty = tr(cc.peer_id ? 'Say hello, or ask whom they recommend. You can send photos.' : colleagueChat ? 'Ask for advice, send a photo or agree on a job you do together.'
     : ownOffice ? 'Write to your office: about a visit, a day off, or what you need for a job.' : iAmClient ? 'Describe the job, ask about price or time. You can send photos.'
-    : iAmPro ? (visit || bk?.length ? 'Write to the client or send a quote: the client gets a notification.' : 'The client opened this chat and has not written yet. Their first message will stand here.')
-    : 'The client has not written yet. You can write first: they get a notification.');
+    : job?.length ? (iAmPro ? 'Write to the client or send a quote: the client gets a notification.' : 'Write to the client: they get a notification.')
+    : iAmOffice && (await sb.from('company_members').select('profile_id').eq('company_id', cc.company_id).eq('profile_id', cc.client_id).maybeSingle()).data ? 'Your colleague has not written yet. You can write first: they get a notification.'
+    : 'The client opened this chat and has not written yet. Their first message will stand here.');
   return (
     <section className="sec pad chat-page"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/messages">{tr('Messages')}</Link></div>
@@ -222,7 +225,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
       {otherId && <details className="notes-box chat-safety" id="report" open={spx.report === 'scam'}>
         <summary className="xs mu">⋯ {tr('Block or report')}</summary>
         <div className="list" style={{ gap: 10, marginTop: 8, justifyItems: 'start' }}>
-          {!blocked && <BlockPerson id={otherId} name={other} blocked={false} back={`/messages/${id}`} pros={colleagueChat} tr={tr} className="btn ghost sm" />}
+          <BlockPerson id={otherId} name={other} blocked={blocked} back={`/messages/${id}`} pros={colleagueChat} tr={tr} className="btn ghost sm" />
           {reportSay && <p className="sm" style={{ margin: 0 }}>{reportSay}</p>}
           {report?.status !== 'open' && <ActionForm action={reportUser} className="list" style={{ gap: 8 }} okText>
             <input type="hidden" name="conv" value={id} />

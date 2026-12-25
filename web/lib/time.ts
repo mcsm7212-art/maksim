@@ -66,9 +66,11 @@ export function inlineSlot(iso: string, tr: ((s: string) => string) & { lang?: s
   const low = day === tr('Today') || day === tr('Tomorrow') || lang !== 'en';
   return `${clock} ${low ? day.charAt(0).toLocaleLowerCase(lang) + day.slice(1) : day}`;
 }
-export const dateLabel = (iso: string, lang: string = 'en') => new Date(iso).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric', year: 'numeric' });
-/** The month of a check, for a short label: "Dec 2026" (Spanish "dic 2026", Russian "декабрь 2026 г."). */
-export const monthLabel = (iso: string, lang: string = 'en') => new Date(iso).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: lang === 'ru' ? 'long' : 'short', year: 'numeric' });
+// (Russian writes "25 дек. 2026 г.": without the "г.", or a sentence that ends with a date ends with two dots)
+export const noG = (s: string) => s.replace(/\s*г\.$/, '');
+export const dateLabel = (iso: string, lang: string = 'en') => noG(new Date(iso).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric', year: 'numeric' }));
+/** The month of a check, for a short label: "Dec 2026" (Spanish "dic 2026", Russian "декабрь 2026"). */
+export const monthLabel = (iso: string, lang: string = 'en') => noG(new Date(iso).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: lang === 'ru' ? 'long' : 'short', year: 'numeric' }));
 /** The preferred day as the client meant it when sending: "tomorrow" counts from the day of the request, not from today
  *  (a request sent yesterday for "today" shows yesterday's date, so the office sees the wish has passed). */
 export function prefLabel(pref: string | null | undefined, created: string | null | undefined, tr: (s: string, v?: Record<string, string | number>) => string): string {
@@ -86,15 +88,15 @@ export function pacificToday(now: Date = new Date()): string {
   const p = pacificParts(now);
   return `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
 }
-/** A calendar day (YYYY-MM-DD) in words: "December 27, 2026", "27 de diciembre de 2026", "27 декабря 2026 г.". */
+/** A calendar day (YYYY-MM-DD) in words: "December 27, 2026", "27 de diciembre de 2026", "27 декабря 2026". */
 export function dayWords(ymd: string, lang: string = 'en'): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd); if (!m) return ymd;
-  return new Intl.DateTimeFormat(LOC(lang), { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])));
+  return noG(new Intl.DateTimeFormat(LOC(lang), { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))));
 }
 /** The Bay Area day of a moment, in words (when a quote was withdrawn or declined). */
 export function momentDayWords(iso: string, lang: string = 'en'): string {
   const d = new Date(iso); if (Number.isNaN(d.getTime())) return '';
-  return new Intl.DateTimeFormat(LOC(lang), { year: 'numeric', month: 'long', day: 'numeric', timeZone: TZ }).format(d);
+  return noG(new Intl.DateTimeFormat(LOC(lang), { year: 'numeric', month: 'long', day: 'numeric', timeZone: TZ }).format(d));
 }
 /** A day N months after a YYYY-MM-DD day, kept inside the month: January 31 + 1 month is February 28 (or 29), not March 3. */
 export function addMonths(ymd: string, n: number): string {
