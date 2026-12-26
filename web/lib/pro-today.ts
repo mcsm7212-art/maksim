@@ -84,8 +84,8 @@ export const proReady = cache(async (uid: string) => {
     sb.from('availability_rules').select('id', head).eq('pro_id', uid),
     sb.from('pros').select('insured, insurance_kind, insurance_claimed, insurance_checked_at').eq('id', uid).maybeSingle(),
   ]);
-  // a count that could not be read is "ready": Today never asks for something that may be there already ("Insurance: not stated" is a word about the pro: read())
-  return { jobs: (listed ?? 1) + (own ?? 0), photos: photos ?? 1, days: days ?? 1, insurance: (read(paper) ?? null) as { insured: boolean; insurance_kind: string | null; insurance_claimed: boolean; insurance_checked_at: string | null } | null };
+  // a count that could not be read is null: nothing is said about it, neither "done" nor "not yet" ("Insurance: not stated" is a word about the pro: read())
+  return { jobs: (listed ?? 0) + (own ?? 0) || (listed == null || own == null ? null : 0), photos, days, insurance: (read(paper) ?? null) as { insured: boolean; insurance_kind: string | null; insurance_claimed: boolean; insurance_checked_at: string | null } | null };
 });
 
 /** What the pro's Today needs, in one round of small queries: open jobs, waiting clients, money and reviews to answer. */

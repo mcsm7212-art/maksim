@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { signInAgain } from '@/lib/again';
 import { getMe } from '@/lib/auth';
+import { formText } from '@/lib/form-words';
 import { openRefusal, openTextError } from '@/lib/open-text';
 import { dropPhotos, placePhotos } from '@/lib/photo-place';
 import { ownClosedPhoto, ownPhotoUrl } from '@/lib/photos';
@@ -50,7 +51,7 @@ export async function toggleHelpful(reviewId: string, on: boolean, back: string)
 export async function createPost(_p: SocialState, f: FormData): Promise<SocialState> {
   const me = isLive() ? await getMe() : null; if (!me) return { error: isLive() ? SIGNED_OUT : DEMO };
   if (!me.pro) return { error: 'Only pros can post.' };
-  const body = String(f.get('body') ?? '').trim().slice(0, 1000);
+  const body = formText(f.get('body'), 1000);
   const picked = f.getAll('work_url').map(String).filter((u) => ownPhotoUrl(u, me.id) || ownClosedPhoto(u, me.id)).slice(0, 6);
   if (!body && !picked.length) return { error: 'Add a photo or a few words about the job.' };
   const bad = openTextError(body); if (bad) return { error: bad };
@@ -83,7 +84,7 @@ export async function deletePost(_p: SocialState, f: FormData): Promise<SocialSt
 export async function recommendPro(_p: SocialState, f: FormData): Promise<SocialState> {
   // Only a checked pro vouches, and only for a checked colleague (the database checks the colleague too).
   const me = await signedIn('/'); if (!me?.pro || me.pro.status !== 'verified') return { error: 'Could not send. Please try again.' };
-  const note = String(f.get('note') ?? '').trim().slice(0, 140) || null; const bad = openTextError(note); if (bad) return { error: bad };
+  const note = formText(f.get('note'), 140) || null; const bad = openTextError(note); if (bad) return { error: bad };
   const { error } = await (await supabaseServer()).from('pro_recommendations').insert({ pro_id: me.id, colleague_id: String(f.get('colleague')), note });
   if (error && error.code !== '23505') return { error: openRefusal(error.message) ?? blockedSay(error.message) ?? (error.message.includes('recommendation limit') ? 'You recommend 12 colleagues already, the most there can be. Take one back first.' : 'Could not send. Please try again.') };
   refresh(String(f.get('path') ?? '/'), `/pro/${me.pro.slug}`, `/${me.pro.slug}`);
@@ -100,7 +101,7 @@ export async function addComment(_p: SocialState, f: FormData): Promise<SocialSt
   const me = isLive() ? await getMe() : null;
   if (!me && isLive() && f.get('guest') === '1') redirect(signInAgain(path, 'comment')); // the words wait in the browser (CommentForm)
   if (!me) return { error: isLive() ? SIGNED_OUT : DEMO };
-  const body = String(f.get('body') ?? '').trim().slice(0, 500);
+  const body = formText(f.get('body'), 500);
   if (!body) return { error: 'Write a comment first.' };
   const bad = openTextError(body); if (bad) return { error: bad };
   const { error } = await (await supabaseServer()).from('post_comments').insert({ post_id: String(f.get('post')), user_id: me.id, body });

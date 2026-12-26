@@ -2,6 +2,7 @@
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
+import { formText } from '@/lib/form-words';
 import { openRefusal, openTextError } from '@/lib/open-text';
 import { dropPhotos, placePhotos } from '@/lib/photo-place';
 import { ownClosedPhoto, ownPhotoUrl } from '@/lib/photos';
@@ -12,7 +13,7 @@ import { blockedSay } from '@/lib/things';
 
 type S = { error?: string; ok?: string } | undefined;
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.', NOT_SAVED = 'Could not save. Please try again.';
-const str = (f: FormData, k: string, max = 2000) => String(f.get(k) ?? '').trim().slice(0, max);
+const str = (f: FormData, k: string, max = 2000) => formText(f.get(k), max);
 const TRADES = ['plumbing', 'electrical', 'handyman', 'construction'];
 /** For a form with words in it: whoever is signed out by now is told so, and the words stay (null: the demo without a database). */
 const writer = async () => (isLive() ? await getMe() : null), gone = (): S => ({ error: isLive() ? SIGNED_OUT : DEMO });

@@ -94,8 +94,8 @@ export async function DeskStats({ tr }: { tr: T }) {
     sb.from('bookings').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).in('status', ['confirmed', 'on_the_way', 'in_progress', 'done']).gt('created_at', new Date(Date.now() - 30 * 864e5).toISOString())]);
   const x = (st ?? null) as { views: number; chats: number; done: number } | null;
   if (!x) return null;
-  return <p className="card desk-stats sm"><span className="mu">{tr('Last 30 days')}:</span> {([[x.views, FORMS.pageViews], [x.chats, FORMS.newChats], [booked ?? 0, FORMS.jobsBooked], [x.done, FORMS.jobsDone]] as const)
-    .map(([n, form], i) => <span key={i}><b>{n}</b> {nWord(n, lang, form)}</span>)}</p>;
+  return <p className="card desk-stats sm"><span className="mu">{tr('Last 30 days')}:</span> {([[x.views, FORMS.pageViews], [x.chats, FORMS.newChats], [booked, FORMS.jobsBooked], [x.done, FORMS.jobsDone]] as const)
+    .map(([n, form], i) => n != null && <span key={i}><b>{n}</b> {nWord(n, lang, form)}</span>)}</p>; // (a number that did not come is not a 0)
 }
 
 /**

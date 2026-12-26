@@ -19,7 +19,7 @@ void (async () => {
   const bill = (x: Partial<Made> = {}): Made => ({ key: 'K', id: 'bill', status: 'draft', rev: 0, words: other, ...x });
   /** What stands in this browser for the job: forms `a`, `b`… each in a place of its own. */
   const clear = () => { for (const x of Object.keys(local)) if (x.startsWith('nf_draft')) local.removeItem(x); };
-  const left = () => Object.keys(local).filter((x) => x.startsWith('nf_draft')).map((x) => x.split('_').at(-1)).sort().join();
+  const left = () => Object.keys(local).filter((x) => x.startsWith('nf_draft') && x !== 'nf_draft_bill_over').map((x) => x.split('_').at(-1)).sort().join();
   const put = (form: string, kept: Partial<Kept>, job = 'job') => local.setItem(k.placeOf(job, form), JSON.stringify({ ...typed, ...kept }));
   type Held = ReturnType<typeof k.waiting>;
   const say = (all: Held) => all.map((x) => `${x.place.split('_').at(-1)}${x.old ? ' beside' : ''}`).join(', ');
@@ -37,9 +37,10 @@ void (async () => {
   is('the words of another account are not read, nor broken ones', ask({ a: { key: 'K', uid: 'somebody' }, b: { key: 'K', rows: [] }, c: { key: 'K', was: [{} as never] }, d: { key: 'K', note: 5 as never } }, bill()), ['', 'a,b,c,d']);
   clear(); local.setItem(k.placeOf('job', 'x'), '{"uid":'); is('nor a torn one', [say(k.waiting(A, 'job', bill(), [bill()])), left()], ['', 'x']);
   // two tabs: neither takes the place of the other, and what goes on from the site stands first
-  is('words of two tabs for one draft', ask({ a: { bill: 'bill', rev: 2, time: 9 }, b: { bill: 'bill', rev: 3, time: 5 }, c: { bill: 'bill', rev: 3, time: 7 } }, bill({ rev: 3 })), ['c, b, a beside', 'a,b,c']);
-  is('what was typed in this very tab stands first', ask({ a: { bill: 'bill', rev: 3, time: 5, tab: 'this' }, b: { bill: 'bill', rev: 3, time: 9 } }, bill({ rev: 3 })), ['a, b', 'a,b']);
-  tab.removeItem('nf_tab'); { const s = globalThis.sessionStorage; Object.assign(globalThis, { sessionStorage: null }); is('a browser that names no tabs: the newest first', ask({ a: { bill: 'bill', rev: 3, tab: '' }, b: { bill: 'bill', rev: 3, tab: '', time: 9 } }, bill({ rev: 3 })), ['b, a', 'a,b']); Object.assign(globalThis, { sessionStorage: s }); } tab.setItem('nf_tab', 'this');
+  is('words of two tabs for one draft', ask({ a: { bill: 'bill', rev: 2, time: 9, note: 'one' }, b: { bill: 'bill', rev: 3, time: 5, note: 'two' }, c: { bill: 'bill', rev: 3, time: 7 } }, bill({ rev: 3 })), ['c, b, a beside', 'a,b,c']);
+  is('the same words in all three: once, as they go on from the site', ask({ a: { bill: 'bill', rev: 2, time: 9 }, b: { bill: 'bill', rev: 3, time: 5 }, c: { bill: 'bill', rev: 3, time: 7 } }, bill({ rev: 3 })), ['c', 'a,b,c']);
+  is('what was typed in this very tab stands first', ask({ a: { bill: 'bill', rev: 3, time: 5, tab: 'this' }, b: { bill: 'bill', rev: 3, time: 9, note: 'two' } }, bill({ rev: 3 })), ['a, b', 'a,b']);
+  tab.removeItem('nf_tab'); { const s = globalThis.sessionStorage; Object.assign(globalThis, { sessionStorage: null }); is('a browser that names no tabs: the newest first', ask({ a: { bill: 'bill', rev: 3, tab: '', note: 'one' }, b: { bill: 'bill', rev: 3, tab: '', time: 9 } }, bill({ rev: 3 })), ['b, a', 'a,b']); Object.assign(globalThis, { sessionStorage: s }); } tab.setItem('nf_tab', 'this');
   is('saved in one tab, waiting in the other', ask({ a: { bill: 'bill', rev: 3 }, b: { bill: 'bill', rev: 3, note: 'typed in the other tab' } }, bill({ rev: 4, words: site })), ['b beside', 'b']);
   /** What the form of a new bill of the job finds. */
   const fresh = (forms: Record<string, Partial<Kept>>, made: Made[], id?: string) => { clear(); for (const [f, x] of Object.entries(forms)) put(f, x); return [say(k.forForm(A, 'job', made, id)), left()]; };
@@ -63,19 +64,43 @@ void (async () => {
     is('and nothing written is said to be written', k.write(own, as), null); local.setItem = put0; }
   is('nothing was written: nothing is taken away', k.forget({ place: k.placeOf('job', 'a'), raw: null }), false);
   is('only what the site says in another way', [k.apart(w, site), k.apart(w, other), k.apart(w, { ...site, notes: 'One', due_days: 0 })], [[], ['items'], ['due_days', 'notes']]);
+  // what words are known by
+  const mark = (x: Partial<Kept>) => { clear(); put('a', { key: 'K', ...x }); return k.marksAt({ place: 'x', raw: local.getItem(k.placeOf('job', 'a')) }, A)[0]; }, m1 = mark({}), key = '3f2b8c1e-0000-4000-8000-0123456789ff';
+  is('the same words are the same at another time, in another tab, after a press without an answer', [mark({ time: 9 }), mark({ tab: 'x' }), mark({ was: [other], seen: 5, took: ['x'] })], [m1, m1, m1]);
+  is('other words, another line, another form, another bill are not', new Set([m1, mark({ note: 'x' }), mark({ rows: typed.rows.slice(0, 1) }), mark({ rate: '0' }), mark({ pay: 'Zelle' }), mark({ due: '0' }), mark({ key: 'L' }), mark({ bill: 'bill' }), mark({ bill: 'bill2' })]).size, 9);
+  is('one form keeps its save key and the next ones of it', [mark({ key }) === mark({ key: nextKey(key) }), mark({ key: undefined }) === mark({ key: '' })], [true, true]);
   // two forms open at the same time: the second one goes on from the words of the first
-  const a = (x: Partial<Kept> = {}) => { put('a', { key: 'K', time: 1, ...x }); return { place: k.placeOf('job', 'a'), raw: local.getItem(k.placeOf('job', 'a')) }; }, marked = `${k.placeOf('job', 'a')} 1`, now = (f: string) => local.getItem(k.placeOf('job', f));
-  clear(); let one = a(); is('which words they are', k.mark(k.forForm(A, 'job', [])[0]), marked); k.move(k.forForm(A, 'job', [])[0], own, { ...as, took: [marked] }); is('taken over', left(), 'mine');
+  const a = (x: Partial<Kept> = {}) => { put('a', { key: 'K', time: 1, ...x }); return { place: k.placeOf('job', 'a'), raw: local.getItem(k.placeOf('job', 'a')) }; }, now = (f: string) => local.getItem(k.placeOf('job', f));
+  const words = { ...typed, key: 'K' }, on = { ...words, note: 'typed on in the second tab' }, m2 = mark({ note: on.note }), find = () => k.forForm(A, 'job', []), at = (f: string) => ({ place: k.placeOf('job', f), raw: null as string | null });
+  const inTab = <T,>(name: string, f: () => T): T => { tab.setItem('nf_tab', name); try { return f(); } finally { tab.setItem('nf_tab', 'this'); } };
+  clear(); let one = a(); is('which words they are', find()[0].m, m1); let two2 = k.move(find()[0], own, { ...words, took: [m1] });
+  is('taken over: they stand in the second form, and go on from nothing but themselves', [left(), JSON.parse(two2.raw!).took], ['mine', undefined]);
   is('the first form is still there: the same text stands in its place again', [k.stay(one, A), left(), now('a') === one.raw], [one, 'a,mine', true]);
   is('and once is enough', [k.stay(one, A), left()], [one, 'a,mine']);
-  is('elsewhere they are shown once: in the words that went on from them', say(k.forForm(A, 'job', [])), 'mine');
-  tab.setItem('nf_tab', 'other'); is('in the tab they were typed in they come first', say(k.forForm(A, 'job', [])), 'a, mine'); tab.setItem('nf_tab', 'this');
-  a({ time: 2, note: 'typed on in the first tab' }); is('typed on there: two texts', say(k.forForm(A, 'job', [])), 'mine, a');
-  is('the second one is saved: the words typed on stay', (() => { k.settle(A, [marked]); return left(); })(), 'a,mine');
-  const said: string[] = [], put1 = local.setItem; local.setItem = function (this: Store, x: string, v: string) { said.push(`${x.split('_').at(-1)}: ${v.slice(0, 5)}`); put1.call(this, x, v); };
-  a(); said.length = 0; k.settle(A, [marked, `${k.placeOf('job', 'nowhere')} 1`]); is('saved, and nothing was typed on: the first form hears that its words are over', [left(), said, k.isOver('over')], ['mine', ['a: over'], true]);
-  a(); said.length = 0; is('dropped under the bill: with the ones they went on from', [k.drop(k.forForm(A, 'job', [])[0]), left(), said], [true, '', ['mine: over', 'a: over']]);
-  a(); { const [x] = k.forForm(A, 'job', []); a({ time: 3 }); is('typed on since they were read: not dropped', [k.drop(x), left()], [false, 'a']); } local.setItem = put1;
+  is('elsewhere they are shown once', [say(find()), say(inTab('third', find))], ['mine', 'mine']);
+  two2 = k.write(two2, { ...on, took: [m1] })!; is('typed on in the second: once, in the words that went on from them', [say(find()), say(inTab('third', find)), JSON.parse(two2.raw!).took], ['mine', 'mine', [m1]]);
+  is('in the tab they were typed in they come first', say(inTab('other', find)), 'a, mine');
+  // the first tab is loaded anew, and then the second one is saved
+  const again = () => inTab('other', () => { const { place: _p, raw: _r, old: _o, tab: _t, time: _i, m, ...x } = find()[0]; return k.move(find()[0], at('again'), { ...x, took: [...(x.took ?? []), m] }); });
+  let three = again(); is('loaded anew: its own words, in the place of the new form', [left(), JSON.parse(three.raw!).note], ['again,mine', typed.note]);
+  k.settle(A, [m1, m2]); is('the second one is saved: they are over in the first tab too', left(), '');
+  is('its form, still open, hears it', [k.stay(three, A), left()], [{ ...three, raw: null }, '']);
+  is('and so does one that comes back out of the history of the browser', [k.stay(one, A), left()], [{ ...one, raw: null }, '']);
+  three = k.write({ ...three, raw: null }, words)!; is('the same words typed anew are kept again', [left(), (k.forget(three), k.stay(three, A).raw === three.raw), left()], ['again', true, 'again']);
+  clear(); one = a(); two2 = k.move(find()[0], own, { ...on, took: [m1] }); three = again(); // (the form was open: its words came back before the reload)
+  is('taken by the second one before the reload: nothing of the first is left to load', [left(), JSON.parse(three.raw!).note], ['again', on.note]);
+  clear(); one = a(); two2 = k.move(find()[0], own, { ...on, took: [m1] }); k.stay(one, A); three = again(); three = k.write(three, { ...words, note: 'typed on after the reload', took: [m1] })!;
+  k.settle(A, [m1, m2]); is('typed on after the reload: those words stay', [left(), say(find())], ['again', 'again']);
+  // dropped by the pro
+  clear(); one = a(); two2 = k.move(find()[0], own, { ...on, took: [m1] }); k.stay(one, A); is('dropped under the bill: with the ones they went on from', [k.drop(find()[0]), left(), k.stay(one, A).raw, k.stay(two2, A).raw], [true, '', null, null]);
+  clear(); a(); { const [x] = find(); a({ note: 'typed on' }); is('typed on since they were read: not dropped', [k.drop(x), left()], [false, 'a']); }
+  clear(); a(); put('b', { key: 'K', note: 'other words' }); is('other words stay', [k.drop(find().find((x) => x.m === m1)!), left()], [true, 'b']);
+  // "Start over": every copy goes, and a form that is still open puts its own back
+  clear(); one = a(); put('closed', { key: 'K' }); put('b', { key: 'K', note: 'other words' }); k.clear(A, [m1]); is('begun anew in one form: the copies of closed forms go too', left(), 'b');
+  is('the form that is open keeps its own', [k.stay(one, A), left()], [one, 'a,b']);
+  k.clear(A, []); k.settle(A, []); is('nothing to forget', left(), 'a,b'); k.clear('somebody', [m1]); is('the words of another account are not touched', left(), 'a,b');
+  clear(); for (let i = 0; i < 70; i++) k.settle(A, [`m${i}`]); is('the list of what is over stays short, the newest first', ((x: string[]) => [x.length, x[0], x[59]])(JSON.parse(local.getItem('nf_draft_bill_over')!)), [60, 'm69', 'm10']);
+  local.setItem('nf_draft_bill_over', '{"no":1}'); one = a(); local.removeItem(one.place); is('a torn list says nothing', [k.stay(one, A), left()], [one, 'a']);
   clear(); one = a(); a({ note: 'another form went on in this place' }); { const p = k.stay(one, A); is('the words of another form stand there: a new place', [p.place !== one.place, local.getItem(p.place) === one.raw, now('a') !== one.raw], [true, true, true]); }
   clear(); one = a(); a({ note: 'another form went on in this place' }); { const p = k.write(one, as)!; is('nor does a form write over them', [p.place !== one.place, JSON.parse(local.getItem(p.place)!).key, JSON.parse(now('a')!).note], [true, 'K2', 'another form went on in this place']); }
   clear(); one = a(); clear(); is('nothing was kept: nothing comes back', [k.stay({ ...one, raw: null }, A).raw, left()], [null, '']);

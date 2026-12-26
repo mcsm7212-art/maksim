@@ -19,8 +19,9 @@ export const dayStart = (back = 0): string => { const n = pacificParts(new Date(
 /** The client's own orders that wait for them, as orderPhrase says "act": a time to pick, a finished job to confirm, and a
  *  visit nobody closed, from the second day after it on. */
 export const clientActs = (): string => `status.eq.needs_time,and(status.eq.done,client_confirmed_at.is.null),and(status.in.(confirmed,on_the_way),last_day.lt.${dayStart(1)})`;
-/** How many of the client's own orders wait for them: the ones above, and the ones with a quote they have not answered yet. */
-export const clientActCount = cache(async (uid: string): Promise<number> => {
+/** How many of the client's own orders wait for them: the ones above, and the ones with a quote they have not answered yet. Null: not known
+ *  just now (half of a number would say that the rest is done). */
+export const clientActCount = cache(async (uid: string): Promise<number | null> => {
   if (!isLive()) return 0;
   const sb = await supabaseServer();
   const [{ count: steps }, { count: quotes }] = await Promise.all([
@@ -29,7 +30,7 @@ export const clientActCount = cache(async (uid: string): Promise<number> => {
       .eq('quotes.status', 'sent').or(`valid_until.is.null,valid_until.gte.${pacificToday()}`, { referencedTable: 'quotes' })
       .in('status', ['assigning', 'requested', 'confirmed', 'on_the_way', 'in_progress']).or(`status.in.(assigning,requested,in_progress),starts_at.is.null,last_day.gte.${dayStart(1)}`),
   ]);
-  return (steps ?? 0) + (quotes ?? 0);
+  return steps == null || quotes == null ? null : steps + quotes;
 });
 
 /** Number of orders waiting for this person's action (shown on the Orders tab). */
@@ -45,7 +46,7 @@ export const actionCount = cache(async (me: Me): Promise<number> => {
       .or([`and(status.eq.requested,or(starts_at.is.null,starts_at.gt.${new Date(Date.now() + 36e5).toISOString()}))`, `and(status.in.(confirmed,on_the_way),last_day.lt.${dayStart()})`,
         ...(cos.length ? [`and(status.eq.assigning,company_id.in.(${cos.join(',')}))`] : [])].join(',')),
   ]);
-  return mine + (theirs ?? 0);
+  return mine == null || theirs == null ? 0 : mine + theirs; // (no number beside the tab, rather than a smaller one)
 });
 
 /** The company's open jobs that wait for its office: no technician yet, a visit nobody confirmed, or one of a past day that

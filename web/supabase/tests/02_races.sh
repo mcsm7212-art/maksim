@@ -640,7 +640,7 @@ q "insert into auth.users (id, email) values ('$P20', 'ab8@x') on conflict do no
 q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$P20', 'ab-eight', 'Ann Eight', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$P20', 'technician') on conflict do nothing; insert into public.conversations (id, client_id, pro_id) values ('$C20', '$CL18', '$P20') on conflict do nothing; insert into public.quotes (id, conversation_id, pro_id, client_id, service_id, title, lines, total, status, version, pro_license) values ('$Q20', '$C20', '$P20', '$CL18', 'faucet-replacement', 'Race twenty', '[{\"kind\":\"labor\",\"label\":\"Work\",\"amount\":1500}]', 1500, 'sent', 1, '1049990'); insert into public.company_invites (code, company_id, role) values ('race-twenty', '$CO20', 'technician');" >/dev/null
 [ "$(q "select count(*) from public.quotes where id = '$Q20' and status = 'sent'")" = 1 ] || fail "could not write the quote for case 20"
 rm -f "${T:?}"/*.pid
-{ me a; as $P20; echo "begin; select public.accept_invite('race-twenty'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+{ me a; as $P20; echo "begin; select public.accept_invite('race-twenty', '$CO18'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
 held a
 { me b; mid a; as $CL18; echo "select public.accept_quote('$Q20');"; } | $P >/dev/null 2>"$T/x" &
 waited a b "the accept did not wait for the pro's move" "$T/x"
@@ -663,7 +663,7 @@ rm -f "${T:?}"/*.pid
 # job; the send then writes the quote, whose key check reads the pro's row.
 { me a; echo "begin; select 1 from public.bookings where id = '$JOB21' for update;"; as $P21; echo "select pg_sleep(3); select public.send_quote('$C21', 'Race twenty-one', '[{\"kind\":\"labor\",\"label\":\"Work\",\"amount\":180}]', null, null, null, null, '$JOB21'); commit;"; } | $P >/dev/null 2>"$T/w" &
 held a
-{ me b; mid a; as $P21; echo "select public.accept_invite('race-twentyone');"; } | $P >/dev/null 2>"$T/x" &
+{ me b; mid a; as $P21; echo "select public.accept_invite('race-twentyone', '$CO18');"; } | $P >/dev/null 2>"$T/x" &
 waited a b "the move did not wait for the job the send holds" "$T/x"
 wait || true
 grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
@@ -703,7 +703,7 @@ q "insert into auth.users (id, email) values ('$P23', 'ad4@x') on conflict do no
 q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$P23', 'ad-four', 'Ada Four', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$P23', 'technician') on conflict do nothing; insert into public.availability_rules (pro_id, weekday, start_time, end_time) select '$P23', d, '08:00', '20:00' from generate_series(0, 6) d; insert into public.company_invites (code, company_id, role) values ('race-twentythree', '$CO20', 'technician');" >/dev/null
 [ "$(q "select company_id from public.pros where id = '$P23'")" = "$CO18" ] || fail "could not write the pro for case 23"
 rm -f "${T:?}"/*.pid
-{ me a; as $P23; echo "begin; select public.accept_invite('race-twentythree'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+{ me a; as $P23; echo "begin; select public.accept_invite('race-twentythree', '$CO18'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
 held a
 { me b; mid a; as $CL18; echo "insert into public.bookings (client_id, pro_id, service_id, chosen_by, starts_at, address) values ('$CL18', '$P23', 'faucet-replacement', 'client', $(at 9 16), '23 Race St, San Mateo, CA 94401');"; } | $P >/dev/null 2>"$T/x" &
 waited a b "the booking did not wait for the pro's move" "$T/x"
@@ -726,7 +726,7 @@ rm -f "${T:?}"/*.pid
 # removal starts and queues behind the move.
 { me c; echo "begin; select 1 from public.pros where id = '$P24' for share; select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/v" &
 held c
-{ me b; mid c; as $P24; echo "select public.accept_invite('race-twentyfour');"; } | $P >/dev/null 2>"$T/x" &
+{ me b; mid c; as $P24; echo "select public.accept_invite('race-twentyfour', '$CO18');"; } | $P >/dev/null 2>"$T/x" &
 waited c b "the move did not wait for the held row" "$T/x"
 { me a; mid c; as $OWN18; echo "select public.company_remove_member('$CO18', '$P24');"; } | $P >/dev/null 2>"$T/w" &
 A=$(pid a); for _ in $(seq 1 80); do [ "$(q "select (cardinality(pg_blocking_pids($A)) > 0)::int" 2>/dev/null || true)" = 1 ] && break; grep -q 'NO OVERLAP' "$T/w" && fail "the sessions did not overlap (machine too slow?), so this case tested nothing"; sleep 0.05; done
@@ -835,7 +835,7 @@ q "set session_replication_role = replica; insert into public.pros (id, slug, di
 rm -f "${T:?}"/*.pid
 { me a; as $OWN18; echo "begin; select public.answer_manager('race-twentyeight-m', true); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
 held a
-{ me b; mid a; as $T28; echo "select public.accept_invite('race-twentyeight');"; } | $P >/dev/null 2>"$T/x" &
+{ me b; mid a; as $T28; echo "select public.accept_invite('race-twentyeight', '$CO18');"; } | $P >/dev/null 2>"$T/x" &
 waited a b "the move did not wait for the owner's answer" "$T/x"
 wait || true
 grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
@@ -1603,3 +1603,32 @@ grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine t
 grep -q 'ERROR' "$T/w" "$T/x" && fail "the report or the removal failed: $(cat "$T/w" "$T/x")"
 [ "$(q "select status || ',' || resolution || ',' || (select count(*) from public.notifications where user_id = '$UD' and body = 'Thank you for your report. What you reported was removed.') from public.user_reports where thing_id = '$W2'")" = 'closed,Removed,1' ] || fail "the report that came first stayed open: $(q "select status || ',' || coalesce(resolution, '-') from public.user_reports where thing_id = '$W2'")"
 echo "ok  a report that comes while the record is being removed hears that it is gone, and a removal that comes while somebody reports closes that report too (0109, 0112)"
+
+# 53) a person closes the account at the moment the administrator decides a report about them. The words of an open report are kept until the
+# decision, and those of a decided one are erased with the account: each of the two found the other one not done yet, and the words of somebody
+# who had left stayed for good. Now one waits for the other, whichever comes first (0109, 0112)
+UF=00000000-0000-0000-0000-0000000003f1; UG=00000000-0000-0000-0000-0000000003f2
+q "insert into auth.users (id, email, raw_user_meta_data) values ('$UE', 'ue52@t.co', '{}'), ('$UF', 'uf53@t.co', '{\"full_name\": \"Ray One\"}'), ('$UG', 'ug53@t.co', '{\"full_name\": \"Ray Two\"}') on conflict do nothing; update public.profiles set role = 'admin' where id = '$UE'; delete from public.user_reports where reporter_id = '$UD';" >/dev/null
+W1=$(q "set session_replication_role = replica; insert into public.questions (user_id, trade, title, body) values ('$UF', 'plumbing', 'Case 53 a', 'Buy my lamps') returning id;")
+W2=$(q "set session_replication_role = replica; insert into public.questions (user_id, trade, title, body) values ('$UG', 'plumbing', 'Case 53 b', 'Buy my pipes') returning id;")
+[ -n "$W1" ] && [ -n "$W2" ] || fail "could not make the questions for case 53"
+for x in "$UF $W1" "$UG $W2"; do set -- $x; { as "$UD"; echo "insert into public.user_reports (reporter_id, target_id, what, thing_id, kind, body) values ('$UD', '$1', 'question', '$2', 'spam', 'An ad');"; } | $P >/dev/null; done
+[ "$(q "select string_agg(status || ' ' || (copy is not null), ',') from public.user_reports where thing_id in ('$W1', '$W2')")" = 'open true,open true' ] || fail "the reports of case 53 did not keep the words"
+rm -f "${T:?}"/*.pid
+{ me a; as "$UF"; echo "begin; select public.delete_my_account(); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$UE"; echo "select public.remove_thing('question', '$W1', 'spam') is not null;"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the decision did not wait for the closing of the account:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the closing or the decision failed: $(cat "$T/w" "$T/x")"
+rm -f "${T:?}"/*.pid
+{ me a; as "$UE"; echo "begin; select public.remove_thing('question', '$W2', 'spam'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as "$UG"; echo "select public.delete_my_account();"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the closing of the account did not wait for the decision:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the decision or the closing failed: $(cat "$T/w" "$T/x")"
+for x in "$UF" "$UG"; do [ "$(q "select string_agg(status || ' ' || coalesce(copy, '-') || ' ' || cardinality(photos), ',') || ' ' || (select count(*) from public.removed_things where author_id = '$x' and body <> '') from public.user_reports where target_id = '$x'")" = 'closed - 0 0' ] || fail "the words of a closed account stayed after the decision: $(q "select status || ' ' || coalesce(copy, '-') from public.user_reports where target_id = '$x'")"; done
+echo "ok  an account is closed at the moment a report about it is decided: one waits for the other, and nothing of the words stays, whichever comes first (0109, 0112)"

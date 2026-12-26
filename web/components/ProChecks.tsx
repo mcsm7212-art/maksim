@@ -17,7 +17,7 @@ export type FirstStep = { done: boolean; what: string; gives: string; href: stri
 
 /** The profile steps a new pro finishes, in order (Today names the first one not done yet). `jobs`: how many jobs clients can
  *  book (proReady). Links to other sites are not a step: a pro who has none is done too. */
-export function firstSteps(row: Row, photos: number, jobs = Number(row.pro_services?.[0]?.count ?? 0)): FirstStep[] {
+export function firstSteps(row: Row, photos: number, jobs: number): FirstStep[] {
   return [
     { done: Boolean(row.photo_url), what: 'Your photo (full height, in work clothes)', gives: 'Clients see who will come.', href: '/account/profile' },
     { done: jobs > 0, what: 'Services and your prices', gives: 'Clients see your prices and can book a job.', href: '/account/profile' },
@@ -53,7 +53,7 @@ export default async function ProChecks({ row, slug, photos, doneJobs, tr, lang,
   const ruleInChecks = showChecks && showLicense && lic !== 'verified';
   const date = (d?: string | null) => (d ? ` · ${dateLabel(d, lang)}` : '');
 
-  const steps = firstSteps(row, photos, jobs);
+  const steps = jobs == null ? [] : firstSteps(row, photos, jobs); // (not known just now: the card waits for the next look)
   const linked = Object.keys(row.ext_links ?? {}).length > 0;
   const done = steps.filter((s) => s.done).length;
 

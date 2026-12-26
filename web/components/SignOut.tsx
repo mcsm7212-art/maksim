@@ -7,5 +7,5 @@ import { forgetToday } from '@/lib/today-offline';
  *  a guest writes here after that is the guest's own, and is still there after the sign-in. Only this device is signed out;
  *  `all`: every device. (LEFT: the page that answers this press does the same once more, components/DraftOwner.) */
 export default function SignOut({ label, className, all }: { label: string; className?: string; all?: boolean }) {
-  return <form action="/auth/signout" method="post" onSubmit={() => { forgetDrafts(); forgetToday(); try { localStorage.removeItem('nf_owner'); sessionStorage.setItem(LEFT, '1'); } catch { /* storage off */ } }}>{all && <input type="hidden" name="all" value="1" />}<button className={className}>{label}</button></form>;
+  return <form action="/auth/signout" method="post" onSubmit={() => { try { localStorage.removeItem('nf_owner'); sessionStorage.setItem(LEFT, '1'); } catch { /* storage off */ } forgetDrafts(); forgetToday(); }}>{all && <input type="hidden" name="all" value="1" />}<button className={className}>{label}</button></form>;
 }

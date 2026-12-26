@@ -1,6 +1,7 @@
 'use server';
 import { revalidatePath } from 'next/cache';
 import { getMe } from '@/lib/auth';
+import { formText } from '@/lib/form-words';
 import { supabaseServer } from '@/lib/supabase/server';
 
 /** "Ask for another check" of a page that was not approved: what was corrected goes to the team (once a day). */
@@ -8,7 +9,7 @@ export async function askCheck(_: { error?: string; ok?: string } | undefined, f
   const me = await getMe();
   if (!me) return { error: 'Sign in first.' };
   const kind = f.get('kind') === 'company' ? 'company' : 'pro';
-  const { error } = await (await supabaseServer()).rpc('ask_check', { p_kind: kind, who: kind === 'pro' ? me.id : String(f.get('id') ?? ''), words: String(f.get('words') ?? '').trim().slice(0, 500), number: String(f.get('number') ?? '').trim() || null });
+  const { error } = await (await supabaseServer()).rpc('ask_check', { p_kind: kind, who: kind === 'pro' ? me.id : String(f.get('id') ?? ''), words: formText(f.get('words'), 500), number: String(f.get('number') ?? '').trim() || null });
   const m = error?.message ?? '';
   if (m.includes('check: say what you corrected')) return { error: 'Write in a few words what you corrected.' };
   if (m.includes('check: asked already')) return { error: 'You asked today already. You can ask once a day.' };

@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { cslbNo } from '@/lib/claims';
+import { formText } from '@/lib/form-words';
 import { INSURANCE } from '@/lib/insurance';
 import { dropLeftOver } from '@/lib/photo-place';
 import { safePath } from '@/lib/safe-path';
@@ -14,7 +15,7 @@ import { isQueue, type Did, type Queue } from './data';
 type S = { error?: string; ok?: string } | undefined;
 const s = (f: FormData, k: string) => String(f.get(k) ?? '');
 /** What the owner typed for the other person: a reason, an answer. */
-const words = (f: FormData) => s(f, 'words').trim().slice(0, 500);
+const words = (f: FormData) => formText(f.get('words'), 500);
 /** Null: signed out by now (the form says so and keeps what was typed). */
 async function admin() {
   const me = await getMe(); if (!me) return null;
@@ -257,31 +258,23 @@ const reportsMoved = (f: FormData, why: string): S => {
   if (why.includes('reported again')) { revalidatePath(back || '/admin'); return { error: words(f) ? REPORTED_KEPT : REPORTED }; }
 };
 
-/** The photos that open reports keep of a record: they are erased with the decision when their writer has closed the account (0112), so
- *  the files are read before it and taken out of the storage after it (dropLeftOver). Null: the database did not answer. */
-const keptPhotos = async (sb: Sb, f: FormData): Promise<string[] | null> => {
-  const { data, error } = await sb.from('user_reports').select('photos').eq('what', s(f, 'what')).eq('thing_id', s(f, 'id')).eq('status', 'open');
-  return error ? null : (data ?? []).flatMap((r) => (r.photos ?? []) as string[]);
-};
 /** Remove a record with a reason (database: remove_thing, 0112): hidden from everybody, its open reports are closed, the
  *  writer gets a note with the reason, and the journal its line. Nothing is erased. */
 export async function removeThing(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT;
-  const kept = await keptPhotos(sb, f); if (!kept) return NOT_SAVED;
   const { error } = await sb.rpc('remove_thing', { w: s(f, 'what'), i: s(f, 'id'), why: s(f, 'why') || null, words: words(f), seen: reportsOf(f) });
   if (error) return reportsMoved(f, error.message) ?? { error: thingError(error.message) };
-  await dropLeftOver(sb, kept); refreshOpen();
-  if (s(f, 'back')) redirect(`${safePath(s(f, 'back'), '/admin')}?done=removed`);
+  refreshOpen();
+  // (what a closed account had left waits for this decision; the page of the administrator does the same)
+  if (s(f, 'back')) { await dropLeftOver(); redirect(`${safePath(s(f, 'back'), '/admin')}?done=removed`); }
   return done('removed', 'reports');
 }
 /** It breaks no rule: the reports on it are closed, the people who sent them get a note, the record stays. */
 export async function keepThing(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const back = s(f, 'back') && safePath(s(f, 'back'), '/admin');
-  const kept = await keptPhotos(sb, f); if (!kept) return NOT_SAVED;
   const { error } = await sb.rpc('keep_thing', { w: s(f, 'what'), i: s(f, 'id'), note: words(f), seen: reportsOf(f) });
   if (error) return reportsMoved(f, error.message) ?? NOT_SAVED;
-  await dropLeftOver(sb, kept);
-  if (back) { revalidatePath('/admin'); redirect(`${back}?done=kept`); }
+  if (back) { await dropLeftOver(); revalidatePath('/admin'); redirect(`${back}?done=kept`); }
   return done(s(f, 'gone') ? 'gone' : 'stays', 'reports');
 }
 /** The second look at a removed record: back on the site, or it stays removed; the writer reads the answer. */

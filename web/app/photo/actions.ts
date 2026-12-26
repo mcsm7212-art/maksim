@@ -9,7 +9,6 @@ import { recognizePhoto, visionEnabled } from '@/lib/vision';
 import { affiliateOn, identifyPart, shopLinks, type Candidate } from '@/lib/parts';
 import { listPros } from '@/lib/data';
 import { listSaves } from '@/lib/list-saves';
-import { ourFile } from '@/lib/photos';
 import { extra } from '@/lib/read';
 
 export type PhotoSearchState = { error?: string; services?: string[]; summary?: string; urgent?: boolean; safety?: string } | undefined;
@@ -40,7 +39,7 @@ type ProLite = { slug: string; name: string; photoUrl: string | null; accent: st
 export type PartSearchState = {
   error?: string; summary?: string; partType?: string; brand?: string; markings?: string[]; tip?: string; candidates?: Candidate[];
   links?: { query: string; shops: { name: string; url: string; sponsored: boolean }[] }[]; affiliate?: boolean;
-  installers?: (ProLite & { times: number; partNo: string | null; partName: string; photo: string | null; exact: boolean })[];
+  installers?: (ProLite & { times: number; partNo: string | null; partName: string; exact: boolean })[];
   servicePros?: (ProLite & { jobs: number })[];
 } | undefined;
 
@@ -58,8 +57,8 @@ export async function findPart(jpegBase64: string): Promise<PartSearchState> {
   let installers: NonNullable<PartSearchState>['installers'] = [];
   if (isLive()) {
     const data = extra(await (await supabaseServer()).rpc('parts_lookup', { part_nos: [...r.candidates.map((c) => c.partNo), ...r.markings], brand: r.brand || null, words: r.part_type }));
-    installers = (data ?? []).flatMap((x: { pro_id: string; times: number; part_no: string | null; name: string; photo_url: string | null; exact: boolean }) => {
-      const p = pros.find((q) => q.id === x.pro_id); return p ? [{ ...lite(p), times: p.jobs >= JOBS_COUNTER_MIN ? Number(x.times) : 0, partNo: x.part_no, partName: x.name, photo: ourFile(x.photo_url), exact: x.exact }] : [];
+    installers = (data ?? []).flatMap((x: { pro_id: string; times: number; part_no: string | null; name: string; exact: boolean }) => {
+      const p = pros.find((q) => q.id === x.pro_id); return p ? [{ ...lite(p), times: p.jobs >= JOBS_COUNTER_MIN ? Number(x.times) : 0, partNo: x.part_no, partName: x.name, exact: x.exact }] : [];
     });
   }
   const servicePros = pros.filter((p) => p.accepting && !installers!.some((i) => i.slug === p.slug) && p.services.some((s) => r.services.includes(s.id)))

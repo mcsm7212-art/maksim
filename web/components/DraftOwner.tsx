@@ -15,7 +15,7 @@ export default function DraftOwner({ uid }: { uid: string }) {
   useEffect(() => {
     try {
       const left = sessionStorage.getItem(LEFT); if (left) sessionStorage.removeItem(LEFT);
-      if (left && !uid && !hasSignIn()) { forgetDrafts(); forgetToday(); localStorage.removeItem('nf_owner'); }
+      if (left && !uid && !hasSignIn()) { localStorage.removeItem('nf_owner'); forgetDrafts(); forgetToday(); }
     } catch { /* storage off */ }
     const now = signedInUid(); if (!uid || (now ? now !== uid : !hasSignIn())) { pageFor(uid); return; }
     dropSent(); cameIn(uid);

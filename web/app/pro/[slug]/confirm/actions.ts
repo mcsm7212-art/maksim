@@ -1,6 +1,7 @@
 'use server';
 import { revalidatePath } from 'next/cache';
 import { getMe } from '@/lib/auth';
+import { formText } from '@/lib/form-words';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { saveFirstName } from '@/lib/first-name';
@@ -12,7 +13,7 @@ export async function addOutsideReview(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.' };
   const me = await getMe(); if (!me) return { error: 'Please sign in first.' };
   const stars = Number(f.get('stars')); const job = String(f.get('job') ?? '').trim().slice(0, 200);
-  const body = String(f.get('body') ?? '').trim().slice(0, 1000); const yr = Number(f.get('year')) || null;
+  const body = formText(f.get('body'), 1000); const yr = Number(f.get('year')) || null;
   if (!(stars >= 1 && stars <= 5)) return { error: 'Please choose a rating.' };
   if (job.length < 3) return { error: 'Write what the pro did for you.' };
   if (!f.get('truth')) return { error: 'Please confirm that this pro really did this job for you.' };

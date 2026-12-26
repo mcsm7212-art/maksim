@@ -7,6 +7,7 @@ import { redirect } from 'next/navigation';
 import Said from '@/app/friends/Said';
 import { getMe } from '@/lib/auth';
 import { cut, howMany, moreHref } from '@/lib/more';
+import { dropLeftOver } from '@/lib/photo-place';
 import { counted, read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -39,6 +40,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
   const me = await getMe();
   if (!me) redirect('/login?next=/admin');
   if (me.role !== 'admin') redirect('/');
+  await dropLeftOver(); // behind the page
   const sb = await supabaseServer();
   const [w, did, problems, said, again, reports, flagged, pros, cos, licenses, ended, links, removed, journal, live, imports, ideas, trades, refusedAll] = await Promise.all([
     adminWaiting(), didSay(sp, tr),

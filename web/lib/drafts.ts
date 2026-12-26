@@ -59,8 +59,8 @@ export function cameIn(uid: string) {
   const was = page; page = uid;
   try {
     const prev = localStorage.getItem('nf_owner');
-    if (prev && prev !== uid) { forgetDrafts(); document.cookie = 'nf_mode=; path=/; max-age=0'; }
     if (prev !== uid) localStorage.setItem('nf_owner', uid);
+    if (prev && prev !== uid) { forgetDrafts(); document.cookie = 'nf_mode=; path=/; max-age=0'; }
   } catch { /* storage off */ }
   if (!was || was === uid) window.dispatchEvent(new CustomEvent('nf-owner', { detail: uid }));
 }
@@ -78,7 +78,8 @@ export const newKey = (): string => {
 };
 
 /** Forgets every unsent text kept in this browser (on sign-out, or when another account signs in here): the next person on
- *  a shared phone never finds the last one's address, phone or notes already filled in. */
+ *  a shared phone never finds the last one's address, phone or notes already filled in. The mark of the account (nf_owner) goes before
+ *  them: the form of a bill in another tab keeps what it says (app/invoice/new/kept.ts stay), but not for an account that has left. */
 export function forgetDrafts() {
   try { for (const k of Object.keys(localStorage)) if (DRAFT_KEY.test(k)) localStorage.removeItem(k); } catch { /* storage off */ }
   try { for (const k of Object.keys(sessionStorage)) if (BOOK_KEY.test(k)) sessionStorage.removeItem(k); } catch { /* storage off */ }

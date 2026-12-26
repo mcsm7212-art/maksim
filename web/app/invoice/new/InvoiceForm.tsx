@@ -13,7 +13,7 @@ import { LOST } from '@/lib/lost';
 import { parseMoney, parseQty, usd } from '@/lib/money';
 import { DEAL_WHY, reviewDeal } from '@/lib/text-rules';
 import { careful } from '@/lib/careful';
-import { apart, drop as dropWords, emptyRow, forForm, forget, isOver, mark, move, placeOf, rateOf, settle, stay, typedWords, write, type Held, type Kept, type Made, type Place, type Row } from './kept';
+import { apart, clear, drop as dropWords, emptyRow, forForm, forget, marksAt, move, placeOf, rateOf, settle, stay, typedWords, write, type Held, type Kept, type Made, type Place, type Row } from './kept';
 import TypedBefore from './TypedBefore';
 import { CHANGED, THERE } from './words';
 
@@ -30,10 +30,11 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
 }) {
   const t = useT();
   // What is typed here and not on the site yet is kept in this browser, in a place of this form's own (kept.ts). A save takes away only that.
-  // `took`: the words of other tabs that stand in this form (they are over with its own once it is saved).
+  // `took`: the words of other forms that this one went on from (they are over with its own once it is saved).
   const [form] = useState(newKey); const own = useRef<Place>({ place: placeOf(booking, form), raw: null }); const took = useRef<string[]>([]);
   const done = () => { forget(own.current); own.current = { ...own.current, raw: null }; };
-  const saved = () => { settle(uid, took.current); done(); };
+  const mine = () => [...took.current, ...marksAt(own.current, uid)];
+  const saved = () => { settle(uid, mine()); done(); };
   /** Other words of this browser for the same bill: typed before somebody changed the draft, or in another tab. They stand beside the form
    *  until the pro says what becomes of them. `just`: the ones that were typed on in that tab a moment ago. */
   const [beside, setBeside] = useState<Held[]>([]); const [just, setJust] = useState('');
@@ -73,11 +74,11 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
    *  have made the bill. */
   const take = (k: Held) => {
     const key = id ? undefined : k.key ?? key0, lost = (id ? [...was, ...(k.was ?? [])] : k.was ?? []).slice(-6);
-    took.current = [...took.current, ...(k.took ?? []), mark(k)].slice(-8);
+    took.current = [...new Set([...took.current, ...(k.took ?? []), k.m])].slice(-12);
     own.current = move(k, own.current, as(k, key, lost));
     setRows(k.rows); setRate(k.rate); setNote(k.note); setPay(k.pay); setDueIn(k.due); setSeen(k.seen); setFromDraft(false); if (key) setKey0(key); setWas(lost); setBack(true);
   };
-  const others = () => { try { return forForm(uid, booking, made, id).filter((k) => k.place !== own.current.place && !took.current.includes(mark(k))); } catch { return []; /* storage off */ } };
+  const others = () => { try { return forForm(uid, booking, made, id).filter((k) => k.place !== own.current.place && !took.current.includes(k.m)); } catch { return []; /* storage off */ } };
   useEffect(() => {
     // The words that go on from what the site says now come back by themselves; the others stand beside the form.
     const all = others(), first = all[0]; if (first && !first.old) { take(first); all.shift(); }
@@ -94,14 +95,13 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typed, seen, loaded, was, key0, state]);
   // Another tab with the same bill takes these words over as if this form were gone. It is still open, so they stand here as well: a reload
-  // of this tab finds them, whatever becomes of them there. Not the ones that were saved or dropped there (isOver). A moment later: at a
-  // sign-out the drafts go first, then the mark of the account.
+  // of this tab finds them, whatever becomes of them there. Not the ones that were saved or dropped there.
   useEffect(() => {
-    let wait: ReturnType<typeof setTimeout> | undefined; const here = () => { clearTimeout(wait); wait = setTimeout(() => { own.current = stay(own.current, uid); }, 300); };
-    const on = (e: StorageEvent) => { if (e.key === own.current.place && e.newValue !== own.current.raw) { if (isOver(e.newValue)) own.current = { ...own.current, raw: null }; else here(); } };
+    const here = () => { own.current = stay(own.current, uid); };
+    const on = (e: StorageEvent) => { if (e.key === own.current.place && e.newValue !== own.current.raw) here(); };
     const back = () => { if (document.visibilityState === 'visible') here(); }; // (a page from the browser's history has heard nothing)
     window.addEventListener('storage', on); window.addEventListener('pageshow', back); document.addEventListener('visibilitychange', back);
-    return () => { clearTimeout(wait); window.removeEventListener('storage', on); window.removeEventListener('pageshow', back); document.removeEventListener('visibilitychange', back); };
+    return () => { window.removeEventListener('storage', on); window.removeEventListener('pageshow', back); document.removeEventListener('visibilitychange', back); };
   }, [uid]);
   // What the pro decides about words beside the form is about the ones they read: typed on in another tab since, they are shown again first.
   const top = useRef<HTMLHeadingElement>(null); const toLines = () => setTimeout(() => top.current?.focus());
@@ -112,7 +112,7 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
   };
   const startOver = () => {
     const [r, x, n, p, d] = JSON.parse(opened.current) as [Row[], string, string, string, string];
-    anew.current = true; took.current = []; done();
+    anew.current = true; clear(uid, mine()); took.current = []; done(); // (copies of closed forms too: they would come back with the next one)
     setRows(r); setRate(x); setNote(n); setPay(p); setDueIn(d); setSeen(seen0); setFromDraft(fromDraft0); setBack(false); undo.clear(); toLines();
   };
   const set = (i: number, patch: Partial<Row>) => setRows(rows.map((l, k) => (k === i ? { ...l, ...patch } : l)));

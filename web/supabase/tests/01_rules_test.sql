@@ -9318,7 +9318,36 @@ select pg_temp.ok(pg_temp.refused($q$insert into public.posts (pro_id, body, pho
   and pg_temp.refused($q$update public.pros set photo_url = pg_temp.pic('home-hdm-1-a-20x20.jpg') where id = auth.uid()$q$, 'photos: a photo of a client%'), 'nor is it a post, a talk with colleagues or a face (0109)');
 insert into public.job_parts (booking_id, pro_id, name, photo_url) values (pg_temp.bJ(52), auth.uid(), 'Valve', pg_temp.pic('gone-hdm-1-a-20x20.jpg')); insert into public.messages (conversation_id, sender_id, body, photo_url) values (pg_temp.bJ(60), auth.uid(), '', pg_temp.pic('gone-hdm-2-b-20x20.jpg'));
 select pg_temp.ok((select count(*) from public.job_parts where booking_id = pg_temp.bJ(52)) = 1 and pg_temp.refused($q$select * from public.job_photo_files$q$, 'permission denied%') and pg_temp.refused($q$delete from public.job_photo_files$q$, 'permission denied%'), 'on the job itself and in the own chat it may stand; and nobody reads or empties that list (0109)');
-reset role; set session_replication_role = replica; delete from public.job_parts where booking_id = pg_temp.bJ(52); delete from public.messages where conversation_id = pg_temp.bJ(60) and photo_url is not null; delete from public.pro_photos where id = pg_temp.bJ(56); set session_replication_role = origin;
+-- before the site copies photos for a post to friends or for the Lounge under new names, it asks which of them are of a client's job
+select pg_temp.ok(public.has_job_photo(array[pg_temp.pic('mine-1-hdm-2-b-20x20.jpg'), pg_temp.pic('gone-hdm-1-a-20x20.t.jpg')]) and public.has_job_photo(array['/closed-photo/' || auth.uid() || '/home-hdm-1-a-20x20.jpg']) and not public.has_job_photo(array[pg_temp.pic('mine-1-hdm-2-b-20x20.jpg')]) and not public.has_job_photo('{}') and not public.has_job_photo(null),
+  'a photo of a job is known by any of its sizes, also when its record is gone; a work photo of the own page is none (0109)');
+select pg_temp.act(pg_temp.pJ(6)::text); select pg_temp.ok(not public.has_job_photo(array[pg_temp.pic('gone-hdm-1-a-20x20.jpg', pg_temp.pJ(2))]), 'nobody hears that about the files of somebody else (0109)');
+select pg_temp.act(null); select pg_temp.ok(pg_temp.refused($q$select public.has_job_photo('{}')$q$, 'permission denied%'), 'nor does a visitor');
+-- the parts installed on a visit: only those who may read the visit read them
+reset role; set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, starts_at, address) values (pg_temp.bJ(66), pg_temp.pJ(6), pg_temp.pJ(5), pg_temp.pJ(90), 'faucet-replacement', 'done', 'office', now() - interval '4 days', '2 Test St, San Mateo, CA 94401'),
+ (pg_temp.bJ(67), pg_temp.pJ(6), pg_temp.pJ(2), null, 'faucet-replacement', 'done', 'client', now() - interval '5 days', '2 Test St, San Mateo, CA 94401');
+set session_replication_role = origin; select pg_temp.act(pg_temp.pJ(5)::text); insert into public.job_parts (booking_id, pro_id, brand, part_no, name) values (pg_temp.bJ(66), auth.uid(), 'Moen', 'G109-1222', 'Posi-Temp cartridge');
+select pg_temp.act(pg_temp.pJ(2)::text);
+select pg_temp.ok(pg_temp.refused($q$insert into public.job_parts (booking_id, pro_id, name, photo_url) values (pg_temp.bJ(67), auth.uid(), 'Valve', pg_temp.pic('gone-hdm-1-a-20x20.m.jpg'))$q$, 'photos: a photo stays with the visit%'), 'the photo of a part taken at one client''s home does not go to the visit of another (0109)');
+insert into public.job_parts (booking_id, pro_id, brand, part_no, name, photo_url) values (pg_temp.bJ(67), auth.uid(), 'Moen', 'G109 1222', 'Posi-Temp cartridge', pg_temp.pic('valve-hdm-1-a-20x20.jpg'));
+reset role; create function pg_temp.partsJ(n int) returns text language plpgsql volatile as $$ declare out text; begin
+  perform pg_temp.act(case when n > 0 then pg_temp.pJ(n)::text end);
+  select coalesce(string_agg(right(booking_id::text, 2), ' ' order by booking_id), '-') into out from public.job_parts where booking_id in (pg_temp.bJ(52), pg_temp.bJ(66), pg_temp.bJ(67)); return out; end $$;
+select pg_temp.partsJ(0) as p0 \gset
+reset role; select pg_temp.partsJ(10) as p10 \gset
+reset role; select pg_temp.partsJ(4) as p4 \gset
+select pg_temp.ok(:'p0' = '-' and :'p10' = '-' and :'p4' = '-', 'a visitor, a stranger and a colleague who was not there read none of them (0109): ' || concat_ws(', ', :'p0', :'p10', :'p4')); reset role; select pg_temp.partsJ(1) as p1 \gset
+reset role; select pg_temp.partsJ(6) as p6 \gset
+reset role; select pg_temp.partsJ(2) as p2 \gset
+reset role; select pg_temp.partsJ(5) as p5 \gset
+reset role; select pg_temp.partsJ(3) as p3 \gset
+reset role; select pg_temp.partsJ(11) as p11 \gset
+reset role; select pg_temp.partsJ(8) as p8 \gset
+select pg_temp.ok(:'p1' = '52' and :'p6' = '66 67' and :'p2' = '52 67' and :'p5' = '66' and :'p3' = '66' and :'p11' = '66' and :'p8' = '52 66 67', 'the client of the visit, the one who did it, the office of the company and the administrator do (0109): ' || concat_ws(', ', :'p1', :'p6', :'p2', :'p5', :'p3', :'p11', :'p8'));
+select pg_temp.act(null); select pg_temp.ok((select string_agg(times || ' ' || coalesce(photo_url, '-') || ' ' || exact, ', ') from public.parts_lookup(array['G1091222'], null, null) where pro_id = pg_temp.pJ(2)) = '1 - true', 'whoever looks for a part still hears who has installed it, without the photo from somebody''s home (0109)');
+select pg_temp.act(pg_temp.pJ(2)::text);
+reset role; set session_replication_role = replica; delete from public.job_parts where booking_id in (pg_temp.bJ(52), pg_temp.bJ(66), pg_temp.bJ(67)); delete from public.bookings where id in (pg_temp.bJ(66), pg_temp.bJ(67)); delete from public.messages where conversation_id = pg_temp.bJ(60) and photo_url is not null; delete from public.pro_photos where id = pg_temp.bJ(56); set session_replication_role = origin;
 -- a photo that went to somebody stays in the chat, also one of a request, which lies in the public bucket; one under a report waits for the administrator
 create function pg_temp.goesJ(n int, names text[]) returns text language sql stable as $$ select string_agg(case when public.photo_may_go(pg_temp.pJ(n) || '/' || x) then 'goes' else 'stays' end, ' ' order by i) from unnest(names) with ordinality u(x, i) $$;
 reset role; set session_replication_role = replica;
@@ -9327,6 +9356,8 @@ insert into public.user_reports (reporter_id, target_id, kind, body, what, thing
 set session_replication_role = origin; select pg_temp.act(pg_temp.pJ(1)::text);
 select pg_temp.ok(pg_temp.goesJ(1, array['request-1-hdm-1-a-20x20.jpg', 'request-1-hdm-1-a-20x20.t.jpg', 'request-1-hdm-1-a-20x20.m.jpg', 'question-1-abcde.jpg', 'question-2-abcde.jpg', 'request-2-hdm-1-a-20x20.jpg']) = 'stays stays stays stays goes goes', 'a sent photo and one under a report stay, the others go (0109): ' || pg_temp.goesJ(1, array['request-1-hdm-1-a-20x20.jpg', 'question-1-abcde.jpg', 'question-2-abcde.jpg', 'request-2-hdm-1-a-20x20.jpg']));
 select pg_temp.act(pg_temp.pJ(6)::text); select pg_temp.ok(pg_temp.goesJ(1, array['request-2-hdm-1-a-20x20.jpg']) = 'stays', 'and nobody takes away a file of somebody else (0109)');
+select pg_temp.act(pg_temp.pJ(2)::text); select pg_temp.ok(pg_temp.goesJ(2, array['home-hdm-1-a-20x20.jpg', 'home-hdm-1-a-20x20.t.jpg', 'home-hdm-1-a-20x20.m.jpg', 'gone-hdm-1-a-20x20.jpg', 'mine-1-hdm-2-b-20x20.jpg']) = 'stays stays stays goes goes', 'a photo of a job stays as long as its record, for the client and the office who look at it (0109): ' || pg_temp.goesJ(2, array['home-hdm-1-a-20x20.jpg', 'home-hdm-1-a-20x20.t.jpg', 'home-hdm-1-a-20x20.m.jpg', 'gone-hdm-1-a-20x20.jpg', 'mine-1-hdm-2-b-20x20.jpg']));
+delete from public.pro_photos where id = pg_temp.bJ(53); select pg_temp.ok(pg_temp.goesJ(2, array['home-hdm-1-a-20x20.jpg']) = 'goes', 'its record deleted, the file may go too (0109)');
 reset role; set session_replication_role = replica; delete from public.messages where conversation_id = pg_temp.bJ(55); delete from public.user_reports where thing_id in ('x52', 'x53'); delete from public.pro_photos where id in (pg_temp.bJ(53), pg_temp.bJ(54)); delete from public.bookings where id = pg_temp.bJ(52); set session_replication_role = origin;
 -- a client closes the account while a report about them is open: what it is about waits for the administrator, the rest goes at once
 reset role; insert into auth.users (id, email, raw_user_meta_data) values (pg_temp.pJ(13), 'j13@x', '{"role": "client", "full_name": "Rude Ray"}'); set session_replication_role = replica;
@@ -9347,8 +9378,24 @@ select public.keep_thing('question', 'x59', 'Not rude'); reset role;
 select pg_temp.ok(pg_temp.repJ(13) = 'closed - 0 An ad, closed - 0 Looked at, closed Rude words 0 -, closed Rude words 0 -' and (select body || cardinality(photos) || reason || words from public.removed_things where id = :'r13') = '0spamNo ads' and (select count(*) from public.notifications where user_id = pg_temp.pJ(13)) = :n13
   and (select count(*) from public.notifications where user_id = pg_temp.pJ(6) and body like 'Thank you for your report. What you reported was removed.%') = 1, 'with the decision they are erased, no copy is made of them, and nobody writes to a closed account (0109, 0112): ' || pg_temp.repJ(13));
 select pg_temp.act(pg_temp.pJ(8)::text); select pg_temp.ok(pg_temp.leftJ(array['question-3-abcde.jpg']) = 'left', 'and the file may go (0109)');
+reset role; select public.notify(pg_temp.pJ(13), 'Your question has an answer.', '/questions/1'); insert into public.notifications (user_id, body, link) values (pg_temp.pJ(13), 'Kim answered you.', '/feed/1'); select public.notify(pg_temp.pJ(6), 'Your question has an answer.', '/questions/1');
+select pg_temp.ok((select count(*) from public.notifications where user_id = pg_temp.pJ(13)) = :n13 and pg_temp.lastJ(6) = 'Your question has an answer. /questions/1', 'a closed account gets no notes, whoever sends them; an open one does (0109)');
+-- what a visitor and somebody who has just joined can read at all: a table that opens by mistake is found here
+insert into auth.users (id, email, raw_user_meta_data) values (pg_temp.pJ(14), 'j14@x', '{"role": "client", "full_name": "Nina New"}');
+create function pg_temp.openJ(who text) returns text language plpgsql volatile as $$ declare t text; n int; out text := ''; begin
+  perform pg_temp.act(who);
+  for t in select c.relname from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname = 'public' and c.relkind in ('r', 'v', 'm', 'p') and has_table_privilege(c.oid, 'select') order by 1 loop
+    begin execute format('select count(*) from public.%I', t) into n; if n > 0 then out := out || ' ' || t; end if; exception when insufficient_privilege then null; end;
+  end loop; return ltrim(out); end $$;
+create function pg_temp.moreJ(have text, may text) returns text language sql immutable as $$ select coalesce(string_agg(x, ' ' order by x), '-') from unnest(string_to_array(have, ' ')) x where x <> '' and x <> all (string_to_array(may, ' ')) $$;
+select 'answers availability_rules client_projects companies company_members outside_reviews post_comments posts pro_custom_services pro_handles pro_photos pro_recommendations pro_services pro_stats pros questions review_replies reviews services' as j_may \gset
+select pg_temp.openJ(null) as j_guest \gset
+reset role; select pg_temp.openJ(pg_temp.pJ(14)::text) as j_new \gset
+reset role; select pg_temp.ok(pg_temp.moreJ(:'j_guest', :'j_may') = '-' and position('pros' in :'j_guest') > 0, 'a visitor reads only what the pages show to everybody (0109): ' || pg_temp.moreJ(:'j_guest', :'j_may'));
+select pg_temp.ok(pg_temp.moreJ(:'j_new', :'j_may' || ' profiles') = '-' and position('profiles' in :'j_new') > 0, 'somebody who has just joined reads that and their own account (0109): ' || pg_temp.moreJ(:'j_new', :'j_may' || ' profiles'));
 -- who may call what
-select pg_temp.ok(not has_function_privilege('anon', 'public.photo_left_over(text)', 'execute') and not has_function_privilege('authenticated', 'public.photo_file(text)', 'execute') and not has_table_privilege('authenticated', 'public.job_photo_files', 'select, insert, update, delete') and not has_table_privilege('anon', 'public.job_photo_files', 'select, insert, update, delete'), 'the list of files is for the rules only (0109)');
+select pg_temp.ok(not has_function_privilege('anon', 'public.photo_left_over(text)', 'execute') and not has_function_privilege('authenticated', 'public.photo_file(text)', 'execute') and not has_function_privilege('anon', 'public.has_job_photo(text[])', 'execute') and has_function_privilege('authenticated', 'public.has_job_photo(text[])', 'execute')
+  and not has_function_privilege('anon', 'public.hold_accounts(uuid[])', 'execute') and not has_function_privilege('authenticated', 'public.hold_accounts(uuid[])', 'execute') and not has_table_privilege('authenticated', 'public.job_photo_files', 'select, insert, update, delete') and not has_table_privilege('anon', 'public.job_photo_files', 'select, insert, update, delete'), 'the list of files is for the rules only (0109)');
 select pg_temp.ok(not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('send_request', 'send_agreed_sum', 'job_running_late', 'hold_chat', 'photo_name_free', 'photo_may_go') and has_function_privilege('anon', p.oid, 'execute'))
   and (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('send_request', 'send_agreed_sum', 'job_running_late', 'hold_chat', 'photo_name_free', 'photo_may_go') and has_function_privilege('authenticated', p.oid, 'execute')) = 6, 'one of each, for signed-in people only (0109)');
 select pg_temp.ok(not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and (p.proname in ('visit_meets_busy', 'invites_follow_hours', 'chat_note', 'permit_name', 'pro_photo_before', 'own_photo', 'photos_own')
@@ -9482,6 +9529,7 @@ select pg_temp.ok(public.invite_status('g111-team-1')->>'state' = 'valid' and pu
 select public.accept_invite('g111-team-1', ''); select pg_temp.ok(pg_temp.teamK() = 'Team 1|Team 1|used free free' and public.invite_status('g111-team-2')->>'other_id' = pg_temp.pK(91)::text and public.invite_status('g111-team-2')->>'other_company' = 'Team 1', 'she joins the first; the second page would name it now (0111): ' || pg_temp.teamK());
 select pg_temp.ok(pg_temp.refused($q$select public.accept_invite('g111-team-2', '')$q$, 'invite another_team%') and pg_temp.teamK() = 'Team 1|Team 1|used free free' and pg_temp.notesK(11, 'Tess Tech left%') = 0, 'the page that spoke of no team takes her off none (0111)');
 select pg_temp.ok(pg_temp.refused($q$select public.accept_invite('g111-team-2', pg_temp.pK(93)::text)$q$, 'invite another_team%'), 'nor one that named another team');
+select pg_temp.ok(pg_temp.refused($q$select public.accept_invite('g111-team-2')$q$, 'invite another_team%') and pg_temp.teamK() = 'Team 1|Team 1|used free free', 'nor one from before the release, which says nothing of a team (0111)');
 select public.accept_invite('g111-team-2', pg_temp.pK(91)::text); select pg_temp.ok(pg_temp.teamK() = 'Team 2|Team 2|used used free' and pg_temp.notesK(11, 'Tess Tech left the Team 1 team.%') = 1, 'the page that says which team she leaves does it (0111): ' || pg_temp.teamK());
 select public.company_remove_member(pg_temp.pK(92), pg_temp.pK(10)); select pg_temp.ok(pg_temp.teamK() = '-|-|used used free', 'she leaves it herself');
 select public.accept_invite('g111-team-3', pg_temp.pK(92)::text); select pg_temp.ok(pg_temp.teamK() = 'Team 3|Team 3|used used used', 'a page that named a team she has left already: nothing is left behind, so she joins (0111)');
@@ -9659,13 +9707,25 @@ begin; reset role; insert into public.pro_photos (pro_id, url, kind) values (pg_
 select pg_temp.cardsL(array['trip_fee = 60', 'min_job = 90', 'urgent_ok = true', 'urgent_fee = 45', 'public_phone = ''415-555-0100''', 'tiers = array[''standard'', ''premium'']', 'photo:warranty = ''1y''', 'photo:duration = ''hours''', 'photo:done_month = ''2026-11''', 'photo:permit = true', 'photo:materials = ''copper''', 'job:active = false']) as x1 \gset
 select pg_temp.ok(:'x1' = '!!!!!!!!!!!!', 'a fee, a smallest job, a phone, a warranty: each of them is a new card (0112): ' || :'x1');
 select pg_temp.cardsL(array['trip_fee = 60', 'online_until = now()', 'accent = ''#123456''', 'response_minutes = 5', 'accepting = not accepting', 'job:jobs_count = 7']) as x2 \gset
-select pg_temp.ok(:'x2' = '======', 'what changes by itself, a color and "taking jobs now" are not on it: ' || :'x2'); rollback;
+select pg_temp.ok(:'x2' = '======', 'what changes by itself, a color and "taking jobs now" are not on it: ' || :'x2');
+select pg_temp.cardsL(array['license_auto = ''{"result": "ok", "status": "CLEAR", "list_date": "2026-11-20", "checked_at": "2026-12-01"}''', 'license_auto = ''{"result": "ok", "status": "CLEAR", "list_date": "2026-12-20", "checked_at": "2026-12-21"}''', 'license_auto = ''{"result": "inactive", "status": "Contr Bond Susp", "list_date": "2026-12-20", "checked_at": "2026-12-21"}''', 'license_auto = null']) as x3 \gset
+select pg_temp.ok(:'x3' = '!=!!', 'what the license list says of the number is on it, not the day of the list (0112): ' || :'x3'); rollback;
 reset role;
 select pg_temp.act(pg_temp.pL(1)::text); select public.company_card(c) as c3 from public.companies c where c.id = pg_temp.pL(90) \gset
 select pg_temp.act(pg_temp.pL(4)::text); update public.companies set name = 'Bay Test Plumbing & Heating' where id = pg_temp.pL(90);
 select pg_temp.ok(pg_temp.lastL(1) = 'Bay Test Plumbing has another name now: Bay Test Plumbing & Heating. The license was checked for the old name. Compare the new one with the CSLB list. /company/g112-co#nf-team' and pg_temp.notesL(2, '%has another name now%') = 1, 'the license was checked for a name: the administrator hears of another one (0112): ' || pg_temp.lastL(1));
 select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok(pg_temp.refused(format($q$select public.refuse_check('company', pg_temp.pL(90), 'The number belongs to somebody else', 'verified', null, '', %L)$q$, :'c3'), 'refusal: card changed%') and (select status from public.companies where id = pg_temp.pL(90)) = 'verified', 'the same for a company (0112)');
 update public.companies set name = 'Bay Test Plumbing' where id = pg_temp.pL(90);
+-- a new list says "suspended" while the card of the company still reads "active"
+begin; reset role; create function pg_temp.listL(st text, day int) returns text language plpgsql volatile security definer as $$ declare num text; begin
+  select ltrim(license_no, '0') into num from public.companies where id = pg_temp.pL(90); delete from public.cslb_licenses where license_no = num;
+  if st is not null then insert into public.cslb_licenses (license_no, name, status, classes, expires, updated) values (num, 'BAY TEST PLUMBING', st, '{C36}', '2030-01-31', current_date - day); end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', pg_temp.pL(1), 'role', 'authenticated')::text, true); return (select public.company_card(c) from public.companies c where c.id = pg_temp.pL(90)); end $$;
+select pg_temp.listL('CLEAR', 30) as y1 \gset
+select pg_temp.listL('CLEAR', 1) as y2 \gset
+select pg_temp.listL('Contr Bond Susp', 1) as y3 \gset
+select pg_temp.listL(null, 0) as y4 \gset
+select pg_temp.ok(:'y1' = :'y2' and :'y2' <> :'y3' and :'y3' <> :'y4' and :'y1' <> :'y4', 'the card of a company knows what the list says, and is the same when only the day of the list is another (0112)'); rollback; reset role;
 select pg_temp.ok(pg_temp.notesL(1, '%has another name now%') = 1, 'what the administrator corrects is no news to them');
 select pg_temp.act(pg_temp.pL(2)::text); select public.company_card(c) as c4 from public.companies c where c.id = pg_temp.pL(90) \gset
 select pg_temp.ok(:'c4' = :'c3', 'the same card has the same mark');

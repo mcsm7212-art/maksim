@@ -79,6 +79,7 @@ declare t text := left(btrim(coalesce(words, '')), 500); r public.user_reports; 
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
   if char_length(t) < 5 then raise exception 'report: say what you decided'; end if;
+  perform public.hold_accounts(array(select x.reporter_id from public.user_reports x where x.id = r_id)); -- (closing the account at this very moment, 0109)
   update public.user_reports set status = 'closed', resolution = t where id = r_id and what = 'chat' and status = 'open' returning * into r;
   if r.id is null then raise exception 'report: closed already'; end if;
   select * into c from public.conversations x where x.id = r.conversation_id;
@@ -99,7 +100,7 @@ grant execute on function public.close_chat_report(bigint, text) to authenticate
 
 -- The page of an invitation says which team the technician leaves for it. They opened two invitations, joined the first team and got visits
 -- there, and then pressed the button of the second page, which spoke of no team: the visits went back to the office, and clients were told.
--- `leaving`: the team that page named, its id ('' = none; null: it did not say). (last texts: 0078, 0107)
+-- `leaving`: the team that page named, its id ('' = none; null: a page that says nothing of a team named none either). (last texts: 0078, 0107)
 drop function if exists public.accept_invite(text);
 create or replace function public.accept_invite(invite_code text, leaving text default null) returns uuid
 language plpgsql security definer set search_path = public as $$
@@ -132,7 +133,7 @@ begin
   -- The team they are on now is not the one the page spoke of: they joined it in another window, after this page was opened. Nothing is changed,
   -- the page says it anew. (On no team any more: nothing is left behind, so the yes counts.)
   select nullif(p.company_id, inv.company_id) into team from public.pros p where p.id = uid;
-  if leaving is not null and team is not null and team::text <> leaving then raise exception 'invite another_team'; end if;
+  if team is not null and team::text <> coalesce(leaving, '') then raise exception 'invite another_team'; end if;
   -- One team at a time for a technician: leave the old one the usual way (open jobs back to its office, office told).
   for old in select company_id from public.company_members where profile_id = uid and role = 'technician' and company_id <> inv.company_id loop
     perform public.company_remove_member(old, uid);

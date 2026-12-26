@@ -1,9 +1,10 @@
 import 'server-only';
+import { after } from 'next/server';
 import { CLOSED, ownClosedPhoto, ownPhotoUrl } from './photos';
 import { SUPABASE_URL } from './supabase/config';
-import type { supabaseServer } from './supabase/server';
+import { supabaseLater, type supabaseServer } from './supabase/server';
 
-type Sb = Awaited<ReturnType<typeof supabaseServer>>;
+type Sb = Pick<Awaited<ReturnType<typeof supabaseServer>>, 'rpc' | 'storage'>;
 type Bucket = 'photos' | 'closed';
 const PUBLIC = `${SUPABASE_URL}/storage/v1/object/public/photos/`;
 const name5 = () => Math.random().toString(36).slice(2, 7).padEnd(5, '0');
@@ -17,11 +18,13 @@ async function drop(sb: Sb, bucket: Bucket, paths: string[]) {
 /** The photos picked in a form, put where the record needs them: a post for friends and the Lounge keep theirs in the closed
  *  storage, a post for everybody in the public one. The form uploads before the pro has said who the post is for, so a photo
  *  may wait in the other storage: it is copied. Then `saved()` (the record is in: the first copies go) or `undo()` (it was
- *  refused: the new copies go, the form still holds the first ones). Null: a copy did not go through, nothing changed. */
+ *  refused: the new copies go, the form still holds the first ones). Null: a copy did not go through, nothing changed.
+ *  A photo of a client's job stays with the job (has_job_photo, 0109): under the new name of a copy nobody would know it any more. */
 export async function placePhotos(sb: Sb, uid: string, picked: string[], kind: 'post' | 'lounge', closed: boolean) {
   const to: Bucket = closed ? 'closed' : 'photos', from: Bucket = closed ? 'photos' : 'closed';
   const olds: string[] = [], news: string[] = [];
   const undo = () => drop(sb, to, news);
+  if (picked.length && (await sb.rpc('has_job_photo', { urls: picked })).data !== false) return null; // (also when the database does not answer)
   const photos: string[] = [];
   for (const u of picked) {
     if (closed ? ownClosedPhoto(u, uid) : ownPhotoUrl(u, uid)) { photos.push(u); continue; }
@@ -37,18 +40,19 @@ export async function placePhotos(sb: Sb, uid: string, picked: string[], kind: '
   return { photos, undo, saved: () => drop(sb, from, olds) };
 }
 
-/** The photos kept with a report whose writer closed the account while it was open: they waited in the storage for the administrator's
- *  decision, and after it nobody holds them. The database says of each file whether that is so (photo_left_over, 0109): a photo of
- *  somebody who is still here, or one that another open report shows, stays. */
-export async function dropLeftOver(sb: Sb, urls: string[]) {
-  for (const [bucket, at] of [['closed', CLOSED], ['photos', PUBLIC]] as [Bucket, string][]) {
-    const free: string[] = [];
-    for (const file of new Set(urls.filter((u) => u.startsWith(at)).map((u) => decodeURIComponent(u.slice(at.length))))) {
-      const { data, error } = await sb.rpc('photo_left_over', { file });
-      if (error) console.error('photo of a closed account not asked about', bucket, error.message); else if (data === true) free.push(file);
+/** The files of closed accounts that nobody holds any more: photos that waited in the storage for the administrator's decision about a report,
+ *  and those the storage did not take away when the account was closed. The database names them (left_over_files, 0110), every time anew: what
+ *  does not go now goes with the next visit of the administrator. Behind the page, which waits for nothing. */
+export async function dropLeftOver() {
+  const sb = await supabaseLater(); if (!sb) return;
+  after(async () => {
+    const { data, error } = await sb.rpc('left_over_files');
+    if (error) { console.error('files of closed accounts not asked about', error.message); return; }
+    for (const bucket of ['closed', 'photos'] as const) {
+      const files = ((data ?? []) as { bucket: string; file: string }[]).filter((x) => x.bucket === bucket).map((x) => x.file);
+      for (let i = 0; i < files.length; i += 100) await drop(sb, bucket, files.slice(i, i + 100));
     }
-    await drop(sb, bucket, free);
-  }
+  });
 }
 
 /** "Its photos go too": after a person deleted their record, its files go as well. The database says which nobody holds any

@@ -12,7 +12,7 @@ export default function Forget() {
   useEffect(() => {
     const bye = document.cookie.split('; ').find((c) => c.startsWith('nf_bye='))?.slice(7);
     if (!bye) return;
-    forgetDrafts(); try { localStorage.removeItem('nf_owner'); } catch { /* storage off */ }
+    try { localStorage.removeItem('nf_owner'); } catch { /* storage off */ } forgetDrafts();
     if (bye === 'left') setLeft(true);
     // the mark is used once
     document.cookie = 'nf_bye=; Max-Age=0; path=/; SameSite=Lax';

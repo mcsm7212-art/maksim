@@ -152,7 +152,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
   ];
   const total = groups.reduce((n, g) => n + g.lines.length, 0);
   const cur = d.current; const stopped = d.mine.status === 'suspended'; // a stopped page gets nothing new: its card says what to do
-  const steps = newPro && !stopped ? firstSteps(d.mine, ready.photos, ready.jobs) : null; const next = steps?.find((x) => !x.done);
+  const steps = newPro && !stopped && ready.photos != null && ready.jobs != null ? firstSteps(d.mine, ready.photos, ready.jobs) : null; const next = steps?.find((x) => !x.done);
   // with a job under way the list stays short, so its next step is in sight too
   const many = cur && cur.status !== 'confirmed' ? SHOW : SHOW_WAIT, shown = waits.slice(0, many), rest = waits.slice(many);
 
@@ -165,7 +165,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
         <form action={startChat}><input type="hidden" name="company" value={team.slug} /><button className="btn ghost sm">💬 {tr('Write to the office')}</button></form>
       </span>
     </div>}
-    {!stopped && !ready.days && <p className="note sm" style={{ margin: '0 0 12px' }}>{tr('You have no working days, so clients see no open times and cannot book you.')} <Link href="/account/work#hours">{tr('Set your days and hours')} →</Link></p>}
+    {!stopped && ready.days === 0 && <p className="note sm" style={{ margin: '0 0 12px' }}>{tr('You have no working days, so clients see no open times and cannot book you.')} <Link href="/account/work#hours">{tr('Set your days and hours')} →</Link></p>}
     <WaitSaid />
     {waits.length > 0 && <section className="card do-now wait-now" aria-labelledby="wait-h">
       <h2 id="wait-h" className="do-h">{tr('Waiting for you')} <span className="do-n">{waits.length}</span></h2>

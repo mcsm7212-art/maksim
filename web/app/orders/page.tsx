@@ -64,7 +64,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     sb.from('invoices').select('id, booking_id, number, status, total, issued_at, due_days, client_paid_at, created_at').eq('client_id', me.id).in('status', ['sent', 'paid']).in('booking_id', ids).order('created_at'),
     sb.from('reviews').select('booking_id').eq('client_id', me.id).in('booking_id', ids),
   ])));
-  const invs = got.flatMap(([v]) => v.data ?? []); const revs = got.flatMap(([, r]) => r.data ?? []);
+  const invs = got.flatMap(([v]) => v.data ?? []); const revs = got.flatMap(([, r]) => r.data ?? []), revsKnown = got.every(([, r]) => !r.error);
   // How each cancelled order ended (declined, not confirmed in time, did not take place), and since when a request waits:
   // from the orders' records, so the list says what the order's own page says.
   const steps = await stepsOf(sb, rows.filter((b) => ['cancelled', 'requested'].includes(b.status)).map((b) => b.id as string), ['status', 'expired', 'created', 'rescheduled', 'time_set']);
@@ -94,7 +94,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     const unpaid = billsOf(b.id).find((v: any) => v.status === 'sent' && !v.client_paid_at && Number(v.total) > 0); // (a bill of $0 asks for nothing)
     if (unpaid) return { href: `/invoice/${unpaid.id}`, label: 'Pay the bill' };
     if (b.status !== 'done') return null;
-    if (b.pro && !rated.has(b.id)) return { href: `/orders/${b.id}#rate`, label: '★ Rate the work' };
+    if (b.pro && revsKnown && !rated.has(b.id)) return { href: `/orders/${b.id}#rate`, label: '★ Rate the work' };
     const again = bookAgainHref(b);
     return again ? { href: again, label: 'Book again' } : null;
   };

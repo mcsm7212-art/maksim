@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
+import { formText } from '@/lib/form-words';
 import { DUE_DAYS, INV_KINDS, invoiceSums, licenseWords, lineCents, MAX_LINES, nextKey, sameBill, twoDecimals, type BillWords, type InvLine } from '@/lib/invoices';
 import { LOST, refused } from '@/lib/lost';
 import { usd } from '@/lib/money';
@@ -72,8 +73,8 @@ export async function saveInvoice(_p: InvoiceState, f: FormData): Promise<Invoic
   const due = Number(f.get('due') ?? 0);
   const words: BillWords = {
     items, tax_rate: rate, due_days: (DUE_DAYS as readonly number[]).includes(due) ? due : 0,
-    notes: String(f.get('notes') ?? '').trim().slice(0, 1000) || null,
-    payment_instructions: String(f.get('payment') ?? '').trim().slice(0, 500) || null,
+    notes: formText(f.get('notes'), 1000) || null,
+    payment_instructions: formText(f.get('payment'), 500) || null,
   };
   const row = { ...words, status: f.get('send') ? 'sent' : 'draft', ...shownAgreed(f) };
   const sb = await supabaseServer();

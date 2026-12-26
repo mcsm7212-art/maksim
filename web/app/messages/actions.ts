@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
+import { formText } from '@/lib/form-words';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { signInAgain } from '@/lib/again';
@@ -76,13 +77,13 @@ export async function sendMessage(f: FormData): Promise<{ error?: string }> {
  *  what became of it (my_chat_report, 0103). */
 export async function reportUser(_p: { error?: string; ok?: string } | undefined, f: FormData): Promise<{ error?: string; ok?: string }> {
   const me = await getMe(); if (!me) return { error: SIGNED_OUT };
-  const conv = String(f.get('conv') ?? ''); const kind = String(f.get('kind') ?? ''), words = String(f.get('details') ?? '').trim();
+  const conv = String(f.get('conv') ?? ''); const kind = String(f.get('kind') ?? ''), words = formText(f.get('details'), 1000);
   if (!['rude', 'spam', 'scam', 'unsafe', 'other'].includes(kind)) return { error: 'Choose what happened.' };
   if (words.length < 5) return { error: 'Write in a few words what is wrong.' };
   const sb = await supabaseServer();
   const { data: other } = await sb.rpc('chat_other', { cid: conv, me: me.id });
   if (!other) return { error: 'Could not send. Please try again.' };
-  const { error } = await sb.from('user_reports').insert({ target_id: other, conversation_id: conv, kind, body: words.slice(0, 1000) });
+  const { error } = await sb.from('user_reports').insert({ target_id: other, conversation_id: conv, kind, body: words });
   if (error) return { error: error.message.includes('report limit') ? 'You have 5 open reports already. Wait until NovaFides answers one of them.' : 'Could not send. Please try again.' };
   revalidatePath(`/messages/${conv}`);
   return { ok: 'Report sent. A NovaFides moderator will look at the chat and answer within 3 business days.' };
@@ -144,7 +145,7 @@ export async function sendProTo(f: FormData) {
   const conv = await chatWith(sb, me.id, String(f.get('to') ?? ''));
   if (typeof conv === 'object') redirect(`${back}?sent=${conv.no}#send`);
   const { SITE } = await import('@/lib/seo');
-  const note = String(f.get('note') ?? '').trim().slice(0, 300);
+  const note = formText(f.get('note'), 300);
   const { error } = await sb.from('messages').insert({ conversation_id: conv, sender_id: me.id, body: `👍 ${note || `Take a look at this pro: ${p.display_name}`}\n${SITE}/${p.slug}` }); // read in the reader's language (./words)
   if (error) redirect(`${back}?sent=${closed(error.message) ? 'closed' : 'error'}#send`);
   redirect(`/messages/${conv}`);

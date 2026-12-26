@@ -35,6 +35,17 @@ insert into public.job_photo_files (file, booking_id, at)
   select distinct on (public.photo_file(f.url)) public.photo_file(f.url), f.booking_id, f.created_at from public.pro_photos f
    where f.booking_id is not null and public.photo_file(f.url) is not null order by public.photo_file(f.url), f.created_at
   on conflict (file) do nothing;
+-- (One that a pro had put on their own page as well stays with the job: there the client says yes to it, and only then others see it.)
+delete from public.pro_photos f where f.booking_id is null and exists (select 1 from public.job_photo_files x where x.file = public.photo_file(f.url));
+
+-- Is one of these files of mine a photo of a client's job? The site asks before it copies photos for a post to friends or for the Lounge into
+-- the closed storage (lib/photo-place.ts): the copy gets a name of its own, and nobody would know any more what it shows.
+create or replace function public.has_job_photo(urls text[]) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from unnest(coalesce(urls, '{}')) u join public.job_photo_files x on x.file = public.photo_file(u) where split_part(x.file, '/', 1) = auth.uid()::text);
+$$;
+revoke all on function public.has_job_photo(text[]) from public, anon, authenticated;
+grant execute on function public.has_job_photo(text[]) to authenticated;
 
 -- (last text: 0103) The mark "agreed" is written by the client's answer only (answer_job_photos), whatever a page sends. And a photo of a
 -- visit stays with that visit: taken off it past the forms, brought to the visit of somebody else who says yes to it, or shown a second time
@@ -103,20 +114,22 @@ revoke all on function public.photo_name_free(text) from public, anon;
 grant execute on function public.photo_name_free(text) to authenticated, service_role;
 -- May its owner take a photo away (asked by the rule of the storage, 0110)? One that went to somebody in a chat stays there as the other side
 -- got it, also a photo of a request, which lies among the photos of the pages; and one in a report that is still open waits for the
--- administrator, as when its record is deleted (loose_photos, 0095). Everything else in the own folder goes.
+-- administrator, as when its record is deleted (loose_photos, 0095). A photo of a client's job stays as long as its record: the client and the
+-- office look at it, and it stays what the client said yes to. Everything else in the own folder goes.
 create or replace function public.photo_may_go(file text) returns boolean
 language plpgsql stable security definer set search_path = public as $$
 declare me uuid := auth.uid(); part text := '/' || regexp_replace(coalesce(file, ''), '(\.[tm])?\.[a-z]+$', '') || '.';
 begin
   if me is null or split_part(file, '/', 1) <> me::text then return false; end if;
   return not exists (select 1 from public.messages r where r.photo_url is not null and r.sender_id = me and strpos(r.photo_url, part) > 0)
+    and not exists (select 1 from public.pro_photos r where r.pro_id = me and r.booking_id is not null and strpos(r.url, part) > 0)
     and not exists (select 1 from public.user_reports r where r.target_id = me and r.status = 'open' and strpos(array_to_string(r.photos, ' '), part) > 0);
 end;
 $$;
 revoke all on function public.photo_may_go(text) from public, anon;
 grant execute on function public.photo_may_go(text) to authenticated, service_role;
 -- And one that waited so for the administrator while its owner closed the account: after the decision nobody holds it any more, and nobody
--- comes back to delete it. The administrator takes it away with the decision (0110; app/admin/actions.ts), and nothing else.
+-- comes back to delete it. The administrator takes it away with the decision (0110; lib/photo-place.ts), and nothing else.
 create or replace function public.photo_left_over(file text) returns boolean
 language plpgsql stable security definer set search_path = public as $$
 declare own text := split_part(coalesce(file, ''), '/', 1); part text := '/' || regexp_replace(coalesce(file, ''), '(\.[tm])?\.[a-z]+$', '') || '.';
@@ -175,6 +188,7 @@ revoke all on function public.own_photo(text, uuid) from public, anon, authentic
 -- The arguments: the column with the writer ('' = whoever is signed in), then the columns with the photos. A photo that stood in the record
 -- already may stay, so that an old record can be corrected in other ways. And a photo of a client's job (job_photo_files) goes to nobody but
 -- the people of that job and, by the writer's own hand, into a chat: not into a post, the Lounge or a question, and it is no face and no logo.
+-- Beside a part it is the photo of that same visit: the client of another one would see the home of this one.
 create or replace function public.photos_own() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare n jsonb := to_jsonb(new); o jsonb; who uuid; c text; u text;
@@ -190,6 +204,9 @@ begin
       if not public.own_photo(u, who) then raise exception 'photo: not your own file'; end if;
       if tg_table_name not in ('pro_photos', 'job_parts', 'bookings', 'messages') and exists (select 1 from public.job_photo_files x where x.file = public.photo_file(u)) then
         raise exception 'photos: a photo of a client''s job is not a photo of your own page';
+      end if;
+      if tg_table_name = 'job_parts' and exists (select 1 from public.job_photo_files x where x.file = public.photo_file(u) and x.booking_id::text is distinct from n ->> 'booking_id') then
+        raise exception 'photos: a photo stays with the visit it was taken at';
       end if;
     end loop;
   end loop;
@@ -217,6 +234,32 @@ drop trigger if exists b_own_files on public.questions;
 create trigger b_own_files before insert or update of photos on public.questions for each row when (cardinality(new.photos) > 0) execute function public.photos_own('user_id', 'photos');
 drop trigger if exists b_own_files on public.client_projects;
 create trigger b_own_files before insert or update of photos on public.client_projects for each row when (cardinality(new.photos) > 0) execute function public.photos_own('client_id', 'photos');
+
+-- The parts installed on a visit (0017, 0087): the rule let everybody read them, also without signing in, with the visit, the number of the
+-- part and its photo, for every pro who is checked. They belong to the job: the pro who did it, the client, the office of the company and
+-- the administrator read them (whoever may read the visit itself).
+drop policy if exists job_parts_read on public.job_parts;
+create policy job_parts_read on public.job_parts for select to authenticated using (
+  pro_id = auth.uid() or public.is_admin() or exists (select 1 from public.bookings b where b.id = job_parts.booking_id));
+
+-- (last text: 0017) Who installed this part before: the pro and how often, for whoever looks for the part. Not the photo of it any more: it was
+-- taken in the home of a client, and nobody asked them. (The column stays, empty.)
+
+create or replace function public.parts_lookup(part_nos text[] default '{}', brand text default null, words text default null)
+returns table (pro_id uuid, times bigint, part_no text, name text, photo_url text, exact boolean)
+language sql stable security definer set search_path = public as $$
+  with keys as (select lower(regexp_replace(k, '[^A-Za-z0-9]', '', 'g')) k from unnest(coalesce(part_nos, '{}')) k),
+  m as (
+    select j.*, (j.part_key <> '' and exists (select 1 from keys where k <> '' and (k = j.part_key or (length(k) >= 6 and length(j.part_key) >= 6 and (k like '%' || j.part_key or j.part_key like '%' || k))))) as exact
+    from public.job_parts j join public.pros p on p.id = j.pro_id and p.status = 'verified'
+    where (j.part_key <> '' and exists (select 1 from keys where k <> '' and (k = j.part_key or (length(k) >= 6 and length(j.part_key) >= 6 and (k like '%' || j.part_key or j.part_key like '%' || k)))))
+       or (parts_lookup.brand is not null and parts_lookup.brand <> '' and lower(j.brand) = lower(parts_lookup.brand)
+           and (parts_lookup.words is null or exists (select 1 from regexp_split_to_table(lower(parts_lookup.words), '\s+') w where length(w) > 3 and lower(j.name) like '%' || w || '%')))
+  )
+  select pro_id, count(*), (array_agg(part_no order by created_at desc))[1], (array_agg(name order by created_at desc))[1],
+         null::text, bool_or(exact)
+  from m group by pro_id order by bool_or(exact) desc, count(*) desc limit 20;
+$$;
 
 create or replace function public.ask_job_photos(b_id uuid) returns void
 language plpgsql security definer set search_path = public as $$
@@ -1226,13 +1269,26 @@ $$;
 
 -- Nothing to pay is not a debt: an old bill of $0 does not hold an account open. And a report that is still open keeps what it is about, the
 -- words and the photos, until the team has decided: whoever was reported could close the account, and nobody would know any more for what.
--- With the decision they go (close_reports, 0112; close_chat_report, 0111).
+-- With the decision they go (close_reports, 0112; close_chat_report, 0111). A decision made in the very moment of the closing waits for it, or
+-- the closing for the decision (hold_accounts): each of them found the other one not done yet, and the words stayed for good.
+create or replace function public.hold_accounts(who uuid[]) returns void
+language plpgsql security definer set search_path = public as $$
+declare x uuid;
+begin
+  -- (always in the same order: two decisions about the same two people do not wait for each other)
+  for x in select distinct u from unnest(who) u where u is not null order by u loop
+    perform pg_advisory_xact_lock(hashtextextended('nf_account:' || x, 0));
+  end loop;
+end;
+$$;
+revoke all on function public.hold_accounts(uuid[]) from public, anon, authenticated;
 
 create or replace function public.delete_my_account() returns void
 language plpgsql security definer set search_path = public, auth as $$
 declare uid uuid := auth.uid();
 begin
   if uid is null then raise exception 'not signed in'; end if;
+  perform public.hold_accounts(array[uid]);
   if exists (select 1 from public.pros where id = uid) or exists (select 1 from public.company_members where profile_id = uid)
      or exists (select 1 from public.companies where owner_id = uid) or exists (select 1 from public.profiles where id = uid and role in ('admin', 'pro', 'company')) then
     raise exception 'account: pro or company';
@@ -1682,7 +1738,7 @@ end;
 $$;
 
 -- (last texts: 0102) "… left the team" opens the Team page (0107): it goes by email like the other notes of the office, and only to
--- somebody who still runs the company.
+-- somebody who still runs the company. And a closed account gets no notes: nobody is there to read them, and they named other people.
 
 create or replace function public.note_emailable(link text, body text) returns boolean
 language sql immutable set search_path = public as $$
@@ -1724,6 +1780,7 @@ $$;
 create or replace function public.notifications_office() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
+  if public.account_closed(new.user_id) then return null; end if;
   if new.company_id is null and (new.link in ('/business', '/business/board', '/business/team') or new.link like '/business#%') then
     new.company_id := (select m.company_id from public.company_members m
                         where m.profile_id = new.user_id and m.role in ('owner', 'manager'));

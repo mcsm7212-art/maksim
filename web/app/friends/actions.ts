@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { signInAgain } from '@/lib/again';
 import { getMe } from '@/lib/auth';
+import { formText } from '@/lib/form-words';
 import { badText, nonLatin, notEnglish } from '@/lib/clean-words';
 import { SIGNED_OUT } from '@/lib/signed-out';
 import { friendKinds } from '@/lib/social';
@@ -83,7 +84,7 @@ export async function removeHelper(_p: S, f: FormData): Promise<S> {
 /** My note about one pro is saved in its row: what was typed in the other rows stays. */
 export async function saveHelperNote(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return; const me = await getMe(); if (!me) return { error: SIGNED_OUT };
-  const { error } = await (await supabaseServer()).from('pro_helpers').update({ note: String(f.get('note') ?? '').trim().slice(0, 200) }).eq('pro_id', me.id).eq('helper_id', String(f.get('id')));
+  const { error } = await (await supabaseServer()).from('pro_helpers').update({ note: formText(f.get('note'), 200) }).eq('pro_id', me.id).eq('helper_id', String(f.get('id')));
   revalidatePath('/friends'); return error ? { error: NOT_SAVED } : { ok: 'Saved.' };
 }
 
@@ -100,7 +101,7 @@ const TIP_SAY: [RegExp, string][] = [[/limit/, 'You have reached the limit of 40
 export async function addTip(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return; const me = await getMe(); if (!me) return { error: SIGNED_OUT };
   const kind = f.get('kind') === 'tool' ? 'tool' : 'store', typed = String(f.get('url') ?? '').trim();
-  const name = String(f.get('name') ?? '').trim().slice(0, 80), place = String(f.get('place') ?? '').trim().slice(0, 60), note = String(f.get('note') ?? '').trim().slice(0, 300);
+  const name = String(f.get('name') ?? '').trim().slice(0, 80), place = String(f.get('place') ?? '').trim().slice(0, 60), note = formText(f.get('note'), 300);
   if (name.length < 2) return { error: 'Write the name.' };
   if (badText(`${name} ${place} ${note}`)) return { error: 'Please remove rude or offensive words: other pros read this.' };
   if (nonLatin(`${name} ${place}`) || notEnglish(note)) return { error: 'Write in English (Latin letters), please.' }; // (a store may have a Spanish name)

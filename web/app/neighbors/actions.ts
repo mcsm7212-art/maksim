@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
+import { formText } from '@/lib/form-words';
 import { openRefusal, openTextError } from '@/lib/open-text';
 import { safePath } from '@/lib/safe-path';
 import { SIGNED_OUT } from '@/lib/signed-out';
@@ -25,7 +26,7 @@ export async function saveNeighbor(_p: S, f: FormData): Promise<S> {
   const street = String(f.get('street') ?? '').replace(/^\s*\d+[a-z]?\s+/i, '').trim().slice(0, 80) || null; // never store a house number
   if (open && !CITIES.some((c) => c.name === city)) return { error: 'Choose your city.' };
   if (open && scope === 'street' && !street) return { error: 'Enter your street name (no house number) to talk with neighbors on your street.' };
-  const about = String(f.get('about') ?? '').trim().slice(0, 200) || null; const bad = openTextError(about, street); if (bad && open) return { error: bad };
+  const about = formText(f.get('about'), 200) || null; const bad = openTextError(about, street); if (bad && open) return { error: bad };
   const interests = f.getAll('interest').map(String).filter((x) => TRADES.includes(x));
   // Turning it off always works: what cannot be saved (words the rules do not take, a fourth city this week) stays as it was, unseen.
   const off = () => sb.from('neighbor_settings').update({ open: false, updated_at: new Date().toISOString() }).eq('user_id', me.id);
@@ -62,7 +63,7 @@ const refused = (e: { message: string; code?: string }): string => openRefusal(e
 export async function askNeighbors(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const me = await getMe(); if (!me) return { error: SIGNED_OUT }; const sb = await supabaseServer();
-  const body = String(f.get('body') ?? '').trim().slice(0, 300), trade = String(f.get('trade') ?? '');
+  const body = formText(f.get('body'), 300), trade = String(f.get('trade') ?? '');
   if (body.length < 5) return { error: 'Write in a few words what the pro is for.' };
   const bad = openTextError(body); if (bad) return { error: bad };
   // The form says who will read the question: the street, the city or the whole Bay Area. Chosen anew in another window since, it is shown
@@ -92,7 +93,7 @@ export async function deleteAsk(_p: S, f: FormData): Promise<S> {
 export async function recommendTo(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const ask = String(f.get('ask') ?? ''); const me = await getMe(); if (!me) return { error: SIGNED_OUT }; const sb = await supabaseServer();
-  const note = String(f.get('note') ?? '').trim().slice(0, 300); const bad = openTextError(note); if (bad) return { error: bad };
+  const note = formText(f.get('note'), 300); const bad = openTextError(note); if (bad) return { error: bad };
   const { data: pro, error: unread } = await sb.from('pros').select('id, slug').eq('slug', String(f.get('pro') ?? '')).maybeSingle();
   if (unread) return { error: 'Could not send. Please try again.' }; if (!pro) return { error: 'Choose a pro.' };
   const { error } = await sb.from('neighbor_recs').insert({ user_id: me.id, ask_id: ask, pro_id: pro.id, note });

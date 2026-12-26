@@ -82,14 +82,14 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   // The newest quote of each chat (a chat with only a quote shows it instead of "No messages yet"), and the unread
   // notifications of each chat: one per new message or quote, cleared when the chat is opened.
   const ids = data.map((c: any) => c.id as string);
-  const [{ data: qs }, { data: unreadNotes }] = await Promise.all([
-    ids.length ? sb.from('quotes').select('conversation_id, title, total, created_at, status, valid_until, client_id').in('conversation_id', ids).order('created_at', { ascending: false }) : Promise.resolve({ data: [] as any[] }),
-    ids.length ? sb.from('notifications').select('link').eq('user_id', me.id).is('read_at', null).in('link', ids.map((x) => `/messages/${x}`)).limit(2000) : Promise.resolve({ data: [] as any[] }),
+  const [qs, unreadNotes] = await Promise.all([
+    ids.length ? sb.from('quotes').select('conversation_id, title, total, created_at, status, valid_until, client_id').in('conversation_id', ids).order('created_at', { ascending: false }).then((r) => extra<any[] | null>(r)) : [] as any[],
+    ids.length ? sb.from('notifications').select('link').eq('user_id', me.id).is('read_at', null).in('link', ids.map((x) => `/messages/${x}`)).limit(2000).then((r) => extra<any[] | null>(r)) : [] as any[],
   ]);
   const lastQuote = new Map<string, any>(); for (const q of qs ?? []) if (!lastQuote.has(q.conversation_id)) lastQuote.set(q.conversation_id, q);
   // The pro or the office of a visit may have opened the chat themselves and not written yet (open_job_chat): an empty chat
   // with them stands here once there is a word. The order page leads to it.
-  const bare = me.pro ? [] : data.filter((c: any) => c.client_id === me.id && !c.peer_id && !c.messages?.length && !lastQuote.has(c.id));
+  const bare = me.pro || !qs ? [] : data.filter((c: any) => c.client_id === me.id && !c.peer_id && !c.messages?.length && !lastQuote.has(c.id));
   const { data: visits } = bare.length ? await sb.from('bookings').select('pro_id, company_id').eq('client_id', me.id).limit(1000) : { data: [] as any[] };
   const rows = data.filter((c: any) => !bare.includes(c) || !(visits ?? []).some((b: any) => (c.company_id ? b.company_id === c.company_id : b.pro_id === c.pro_id)));
   // A quote that waits for this client's answer: sent to them and still open (not answered, replaced, withdrawn or past
@@ -156,7 +156,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
           return (
             <Link key={c.id} href={`/messages/${c.id}`} className={`card bk${face ? ' chat-row' : ''}`} style={{ textDecoration: 'none', ...(face ? {} : { gridTemplateColumns: 'minmax(0, 1fr) auto' }) }}>
               {face && <span className="chat-ava" aria-hidden><Figure name={face.name || '?'} accent={face.accent ?? '#B57A50'} photo={face.photo ?? null} /></span>}
-              <span style={{ minWidth: 0 }}><b style={{ marginRight: 4 }}>{title}</b>{c.between_pros && <> <span className="badge cu">{tr('Colleague')}</span></>}{c.quiet && !iAmClient && <> <span className="badge n" title={tr('Wrote while you were not taking jobs')}>🔕 {tr('while paused')}</span></>}{c.peer_id && <> <span className="badge n">{tr('Neighbor')}</span></>}<br /><span className="mu sm" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{quoteLast ? `🧾 ${tr('Quote: {total}', { total: usd(Number(q.total)) })} · ${q.title}` : last ? `${last.sender_id === me.id ? `${tr('You')}: ` : staffer ? `${staffNames.get(staffer)}: ` : ''}${messageText(last.body, tr, lang) || (last.photo_url ? `📷 ${tr('Photo')}` : '')}` : tr('No messages yet')}</span>
+              <span style={{ minWidth: 0 }}><b style={{ marginRight: 4 }}>{title}</b>{c.between_pros && <> <span className="badge cu">{tr('Colleague')}</span></>}{c.quiet && !iAmClient && <> <span className="badge n" title={tr('Wrote while you were not taking jobs')}>🔕 {tr('while paused')}</span></>}{c.peer_id && <> <span className="badge n">{tr('Neighbor')}</span></>}<br /><span className="mu sm" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{quoteLast ? `🧾 ${tr('Quote: {total}', { total: usd(Number(q.total)) })} · ${q.title}` : last ? `${last.sender_id === me.id ? `${tr('You')}: ` : staffer ? `${staffNames.get(staffer)}: ` : ''}${messageText(last.body, tr, lang) || (last.photo_url ? `📷 ${tr('Photo')}` : '')}` : qs ? tr('No messages yet') : ''}</span>
                 {wq && <span className="qwait xs">🧾 {tr('Quote {total} waits for your answer', { total: usd(Number(wq.total)) })}</span>}</span>
               <span className="mu xs" style={{ textAlign: 'right', flex: 'none' }}>{news > 0 && <><span className="badge cu">{nForm(news, lang, FORMS.fresh)}</span><br /></>}<time dateTime={c.last_message_at}>{chatWhen(c.last_message_at, lang)}</time></span>
             </Link>

@@ -1,9 +1,8 @@
 import 'server-only';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { after } from 'next/server';
 import { busyBlocks, busyRanges } from './ics';
-import { SUPABASE_ANON_KEY, SUPABASE_URL } from './supabase/config';
-import { supabaseServer } from './supabase/server';
+import { supabaseLater, supabaseServer } from './supabase/server';
 import { atPacific, pacificParts } from './time';
 
 // Calendar hosts we accept for importing busy times (the secret iCal addresses of Google, Apple and Outlook calendars).
@@ -91,15 +90,14 @@ export const busyIsOld = (p: { busy_ics_url?: string | null; busy_tried_at?: str
   return Boolean(p?.busy_ics_url) && (!tried || Date.now() - new Date(tried).getTime() > FRESH_MS);
 };
 /** The same read behind a page the pro opens every day (Today), after the page has gone out, so it waits for nothing. A pro
- *  who never opened the Calendar page kept offering hours that were busy long ago. Cookies cannot be read after the page is
- *  done, so the read goes with the pro's own sign-in token, taken before. */
+ *  who never opened the Calendar page kept offering hours that were busy long ago. */
 export async function syncBusyLater(proId: string): Promise<void> {
   const sb = await supabaseServer();
   const { data } = await sb.from('pro_private').select('busy_ics_url, busy_tried_at, busy_synced_at').eq('pro_id', proId).maybeSingle();
   if (!data?.busy_ics_url || !busyIsOld(data)) return;
-  const token = (await sb.auth.getSession()).data.session?.access_token; if (!token) return;
+  const own = await supabaseLater(); if (!own) return;
   const url = data.busy_ics_url as string;
   after(async () => {
-    try { await syncBusy(proId, url, createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { Authorization: `Bearer ${token}` } } })); } catch { /* the next page tries again */ }
+    try { await syncBusy(proId, url, own); } catch { /* the next page tries again */ }
   });
 }

@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
+import { formText } from '@/lib/form-words';
 import { openRefusal, openTextError } from '@/lib/open-text';
 import { dropPhotos } from '@/lib/photo-place';
 import { ownPhotoUrl } from '@/lib/photos';
@@ -22,7 +23,7 @@ export async function createProject(_p: St, f: FormData): Promise<St> {
   const me = await getMe(); if (!me) return { error: SIGNED_OUT }; // the photos and the words stay in the form
   if (me.pro) return { error: 'Projects are for clients. Pros share work in their posts.' };
   const pro = String(f.get('pro') ?? '');
-  const body = String(f.get('body') ?? '').trim().slice(0, 1000);
+  const body = formText(f.get('body'), 1000);
   const photos = f.getAll('photo_url').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 6);
   if (!UUID.test(pro)) return { error: 'Choose the pro who did the work.' };
   if (!photos.length) return { error: 'Add at least one photo of the finished work.' };

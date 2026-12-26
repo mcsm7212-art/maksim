@@ -39,3 +39,20 @@ create policy left_over_photos_read on storage.objects for select to authenticat
 drop policy if exists left_over_photos_delete on storage.objects;
 create policy left_over_photos_delete on storage.objects for delete to authenticated
   using (bucket_id in ('photos', 'closed') and (select public.is_admin()) and public.photo_left_over(name));
+
+-- Which files these are. The storage may not answer in the very moment of the decision, or when somebody closes their account: the records are
+-- changed by then, and nobody knows any more what they showed. So the list is made anew each time, from the folders of the closed accounts.
+-- The administrator's section asks for it behind every visit and takes these files away (lib/photo-place.ts dropLeftOver); the rest comes
+-- with the next visit. (The range of names is a folder: '0' is the sign after '/'. So the index over the names answers.)
+create or replace function public.left_over_files(most int default 300) returns table (bucket text, file text)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_admin() then return; end if;
+  return query
+    select o.bucket_id::text, o.name::text from auth.users u join storage.objects o on o.name ~>=~ (u.id || '/') and o.name ~<~ (u.id || '0')
+     where u.email like 'deleted-%@deleted.novafides.invalid' and o.bucket_id in ('photos', 'closed') and public.photo_left_over(o.name)
+     order by o.bucket_id, o.name limit greatest(1, least(coalesce(most, 300), 1000));
+end;
+$$;
+revoke all on function public.left_over_files(int) from public, anon, authenticated;
+grant execute on function public.left_over_files(int) to authenticated;

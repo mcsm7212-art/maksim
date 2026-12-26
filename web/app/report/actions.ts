@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
+import { formText } from '@/lib/form-words';
 import { safePath } from '@/lib/safe-path';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -21,7 +22,7 @@ export async function reportThing(_p: S, f: FormData): Promise<S> {
   if (!isThing(what)) return { error: 'Could not send. Please try again.' };
   const page = `/report/${what}/${id}`;
   const me = await getMe(); if (!me) return { error: SIGNED_OUT };
-  const kind = String(f.get('kind') ?? ''), words = String(f.get('words') ?? '').trim().slice(0, 1000);
+  const kind = String(f.get('kind') ?? ''), words = formText(f.get('words'), 1000);
   if (!isReason(kind)) return { error: 'Choose what is wrong.' };
   if (kind === 'other' && words.length < 5) return { error: 'Write in a few words what is wrong.' };
   const t = await thingOf(what, id); if (!t) return { error: 'It is not on the site any more.' };

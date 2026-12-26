@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
+import { formText } from '@/lib/form-words';
 import { inviteRefusal } from '@/lib/job-invites';
 import { openTextError } from '@/lib/open-text';
 import { SIGNED_OUT } from '@/lib/signed-out';
@@ -10,7 +11,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { atPacific } from '@/lib/time';
 
 type S = { error?: string; ok?: string } | undefined;
-const str = (f: FormData, k: string, max = 600) => String(f.get(k) ?? '').trim().slice(0, max);
+const str = (f: FormData, k: string, max = 600) => formText(f.get(k), max);
 const uuid = (s: string) => (/^[0-9a-f-]{36}$/.test(s) ? s : null);
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
 

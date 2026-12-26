@@ -3,6 +3,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { UndoBar, useUndo } from './Undo';
 import { sendQuote } from '@/app/orders/actions';
 import { newKey, unsent } from '@/lib/drafts';
+import { fingerprint as print } from '@/lib/fingerprint';
 import { LINE_KINDS, type QuoteLine } from '@/lib/orders';
 import { parseMoney, usd, usdShort } from '@/lib/money';
 import { dayWords, pacificToday } from '@/lib/time';
@@ -34,14 +35,6 @@ type Sending = { title: string; at: number; before?: string[]; id?: string; last
 // a send of the last 2 minutes in the shared list (QuoteForm): its key, a fingerprint of the form it sent (not its text:
 // the list stays in the browser), when it was first and last sent
 type Sent = { id: string; form: string; at: number; last: number };
-// a short fingerprint of a text (53 bits): the same text gives the same one
-const print = (s: string) => {
-  let a = 0xdeadbeef, b = 0x41c6ce57;
-  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
-  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
-  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
-  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
-};
 // What choosing a quote wrote into the form (pickReplace compares the form with it)
 type Fill = { title: string; lines: Line[]; includes: string; notes: string; service: string; permit: string; duration: string; hrs: string; valid_until: string };
 // A quote in the chat (key: the key of the send that made it, for the pro's own quotes)

@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
+import { formText } from '@/lib/form-words';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { blockedSay } from '@/lib/things';
@@ -19,7 +20,7 @@ import { getLang, getT } from '@/lib/i18n';
 
 type S = { error?: string; ok?: string } | undefined;
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
-const str = (f: FormData, k: string, max = 1000) => String(f.get(k) ?? '').trim().slice(0, max);
+const str = (f: FormData, k: string, max = 1000) => formText(f.get(k), max);
 async function who(next: string) { const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(next)}`); return { me, sb: await supabaseServer() }; }
 const nice = orderSay;
 

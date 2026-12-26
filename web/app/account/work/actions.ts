@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
+import { formText } from '@/lib/form-words';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { pacificDayPlus, pacificToday } from '@/lib/time';
@@ -111,7 +112,7 @@ export async function saveExtLinks(_p: S, f: FormData): Promise<S> {
 export async function saveTerms(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const { me, sb } = await pro();
-  const reply = String(f.get('auto_reply') ?? '').trim().slice(0, 300);
+  const reply = formText(f.get('auto_reply'), 300);
   const { badText, notEnglish, ENGLISH_ONLY } = await import('@/lib/clean-words');
   if (reply && badText(reply)) return { error: 'Please remove rude or offensive words. Clients see this text.' };
   if (reply && notEnglish(reply)) return { error: ENGLISH_ONLY };
@@ -138,7 +139,7 @@ export async function saveTerms(_p: S, f: FormData): Promise<S> {
 export async function addSnippet(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const { me, sb } = await pro();
-  const body = String(f.get('body') ?? '').trim().slice(0, 300);
+  const body = formText(f.get('body'), 300);
   if (body.length < 2) return { error: 'Write a few words.' };
   const deal = reviewDeal(body); if (deal) return { error: DEAL_WHY[deal] };
   // The same words twice are two equal buttons over the message box, and both count toward the ten.

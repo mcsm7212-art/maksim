@@ -1,4 +1,5 @@
 import { draftOwner, newKey, tabName, unsent } from '@/lib/drafts';
+import { fingerprint } from '@/lib/fingerprint';
 import { INV_KINDS, MAX_LINES, sameBill, sameForm, type BillWords, type InvLine, type Made } from '@/lib/invoices';
 export type { Made };
 import { parseMoney, parseQty } from '@/lib/money';
@@ -9,15 +10,15 @@ export type Row = { kind: InvLine['kind']; description: string; qty: string; pri
  *  after a reload or a look at another page. Every open form writes a place of its own, so two tabs with the same bill never write over
  *  each other. With the lines go the account that wrote them, the agreed price they were written for, and the bill they are for: the
  *  save key (a new one), or the draft with its edit number. `was`: the words of the presses that got no answer, a save that had
- *  arrived all the same is known by them. `took`: the words of other forms these go on from (mark). `tab`, `time`: where and when. */
+ *  arrived all the same is known by them. `took`: the words of other forms these go on from (markOf). `tab`, `time`: where and when. */
 export type Kept = { uid: string; rows: Row[]; rate: string; note: string; pay: string; due: string; seen: number | null; key?: string; bill?: string; rev?: number; was?: BillWords[]; took?: string[]; tab: string; time: number };
 /** Where words stand in this browser, and as which text (another tab may have typed since it was read). */
 export type Place = { place: string; raw: string | null };
-/** `old`: the draft was changed since they were typed, in another tab or by a teammate: they are shown beside it, never put over it
- *  unasked. */
-export type Held = Kept & { place: string; raw: string; old: boolean };
+/** `m`: what they are known by (markOf). `old`: the draft was changed since they were typed, in another tab or by a teammate: they are shown
+ *  beside it, never put over it unasked. */
+export type Held = Kept & { place: string; raw: string; m: string; old: boolean };
 
-const PLACE = 'nf_draft_bill_', OVER = 'over';
+const PLACE = 'nf_draft_bill_', OVER = `${PLACE}over`;
 /** The place of one form (`form`: its own random name) for a bill of this job. */
 export const placeOf = (booking: string, form: string) => `${PLACE}${booking}_${form}`;
 /** Another place for the same job, when somebody else's words stand in this one. */
@@ -29,48 +30,60 @@ const whole = (raw: string | null, uid: string): Kept | null => {
     && [d.rate, d.note, d.pay, d.due].every((x) => typeof x === 'string') && (d.seen === null || typeof d.seen === 'number') && (d.was === undefined || (Array.isArray(d.was) && d.was.every((w) => Array.isArray(w?.items))))
     && (d.took === undefined || (Array.isArray(d.took) && d.took.every((x) => typeof x === 'string'))) ? d : null;
 };
+/** What the words of a form are known by: what they say, and the bill they are for. The same words in another tab, or in the same one after a
+ *  reload, are the same; typed on, they are others. */
+const markOf = (k: Pick<Kept, 'rows' | 'rate' | 'note' | 'pay' | 'due' | 'key' | 'bill'>): string =>
+  fingerprint(JSON.stringify([k.bill ?? k.key?.slice(0, 32) ?? '', k.rows.map((r) => [r.kind, r.description, r.qty, r.price]), k.rate, k.note, k.pay, k.due]));
+/** Words that are over (settle), the newest first: a form that still says them in another tab, or that comes back out of the history of the
+ *  browser, does not keep them any more. */
+const overs = (): string[] => { try { const x: unknown = JSON.parse(unsent.getItem(OVER) ?? '[]'); return Array.isArray(x) ? x.filter((m): m is string => typeof m === 'string') : []; } catch { return []; } };
+const setOvers = (x: string[]) => { try { unsent.setItem(OVER, JSON.stringify([...new Set(x)].slice(0, 60))); } catch { /* full */ } };
 /** Writes the words of a form into its place. Says where and how they stand now; null: the browser takes nothing (its storage is off or
  *  full), and what stood there before stays. Another form has written there since (two of them may share a place, see move): it keeps the
  *  place, and these words get a new one. */
 export function write(at: Place, k: Omit<Kept, 'tab' | 'time'>): Place | null {
-  const raw = JSON.stringify({ ...k, tab: tabName(), time: Date.now() });
+  const m = markOf(k), took = k.took?.filter((x) => x !== m); // (nothing goes on from itself)
+  const raw = JSON.stringify({ ...k, took: took?.length ? took : undefined, tab: tabName(), time: Date.now() });
   try {
     const there = unsent.getItem(at.place), place = there === null || there === at.raw ? at.place : another(at.place);
-    unsent.setItem(place, raw); return unsent.getItem(place) === raw ? { place, raw } : null;
+    unsent.setItem(place, raw); if (unsent.getItem(place) !== raw) return null;
+    const x = overs(); if (x.includes(m)) setOvers(x.filter((y) => y !== m)); // typed anew
+    return { place, raw };
   } catch { return null; }
 }
 /** Takes these words out of the place, if they still are the ones that were read or written here. */
 export function forget({ place, raw }: Place): boolean {
   try { if (raw === null || unsent.getItem(place) !== raw) return false; unsent.removeItem(place); return true; } catch { return false; }
 }
+/** Takes these words out of this browser, every copy of them but the one in `not`. A form that is still open with them puts its own back
+ *  (stay). */
+export function clear(uid: string, marks: string[], not?: string) {
+  if (marks.length) for (const place of unsent.keys(PLACE)) try { const k = whole(unsent.getItem(place), uid); if (k && place !== not && marks.includes(markOf(k))) unsent.removeItem(place); } catch { /* storage off */ }
+}
 /** These words go into a form, and from now on they are kept as the form's own. A browser that takes nothing more leaves them where they
  *  are, and the form goes on there. */
 export function move(k: Held, own: Place, as: Omit<Kept, 'tab' | 'time'>): Place {
   const at = write(own, as); if (!at) return { place: k.place, raw: k.raw };
-  if (k.place !== at.place) forget(k);
+  clear(k.uid, [k.m, ...(k.took ?? [])], at.place);
   return at;
 }
 /** The form that wrote these words is still open, and another one took them over (a second tab with the same bill): they stand here as well,
- *  the very same text, so that nobody reads it as a change. Not when the pro has signed out since: then they are forgotten. */
+ *  the very same text. Not when they are over by now (`raw`: null), and not when the pro has signed out since: then they are forgotten. */
 export function stay(own: Place, uid: string): Place {
   try {
     const there = own.raw === null || draftOwner() !== uid ? own.raw : unsent.getItem(own.place); if (there === own.raw) return own;
+    if (marksAt(own, uid).every((m) => overs().includes(m))) return { ...own, raw: null };
     const place = there === null ? own.place : another(own.place);
     unsent.setItem(place, own.raw!); return unsent.getItem(place) === own.raw ? { ...own, place } : own;
   } catch { return own; }
 }
-/** Which words another form has gone on from. */
-export const mark = (k: Held) => `${k.place} ${k.time}`;
-/** These words are over. The form that wrote them may still be open in another tab: this text tells it so, and it does not put them back. */
-const end = (place: string) => { try { unsent.setItem(place, OVER); } catch { /* full */ } unsent.removeItem(place); };
-export const isOver = (raw: string | null) => raw === OVER;
-/** The words a form went on from are over when its own are: they are on the site now, or the pro dropped them. Those typed on since stay. */
-export function settle(uid: string, took: string[] | undefined) {
-  for (const m of took ?? []) try { const place = m.split(' ')[0], raw = unsent.getItem(place), k = whole(raw, uid); if (k && mark({ ...k, place, raw: raw!, old: false }) === m) end(place); } catch { /* storage off */ }
-}
+/** What the words that a form keeps are known by, if it keeps any. */
+export const marksAt = (at: Place, uid: string): string[] => { const k = whole(at.raw, uid); return k ? [markOf(k)] : []; };
+/** These words are over: they are on the site now, or the pro dropped them. Those typed on since stay. */
+export function settle(uid: string, marks: string[]) { if (marks.length) { setOvers([...marks, ...overs()]); clear(uid, marks); } }
 /** Takes these words away for good, if they still are the ones that were read here, and the ones they go on from. */
 export function drop(k: Held): boolean {
-  try { if (unsent.getItem(k.place) !== k.raw) return false; end(k.place); settle(k.uid, k.took); return true; } catch { return false; }
+  try { if (unsent.getItem(k.place) !== k.raw) return false; settle(k.uid, [k.m, ...(k.took ?? [])]); return true; } catch { return false; }
 }
 
 /** A line with neither words nor a price is no line. */
@@ -88,10 +101,12 @@ export const byLost = (was: BillWords[] | undefined, site: BillWords) => Boolean
  *  has gone on from are in there already. */
 function held(uid: string, booking: string): Held[] {
   const tab = tabName(), own = (k: Kept) => Number(Boolean(tab) && k.tab === tab);
-  const all = unsent.keys(`${PLACE}${booking}_`).flatMap((place): Held[] => { const raw = unsent.getItem(place), k = whole(raw, uid); return k ? [{ ...k, place, raw: raw!, old: false }] : []; });
+  const all = unsent.keys(`${PLACE}${booking}_`).flatMap((place): Held[] => { const raw = unsent.getItem(place), k = whole(raw, uid); return k ? [{ ...k, place, raw: raw!, m: markOf(k), old: false }] : []; });
   const took = new Set(all.flatMap((k) => k.took ?? []));
-  return all.filter((k) => own(k) || !took.has(mark(k))).sort((a, b) => own(b) - own(a) || (b.time || 0) - (a.time || 0));
+  return all.filter((k) => own(k) || !took.has(k.m)).sort((a, b) => own(b) - own(a) || (b.time || 0) - (a.time || 0));
 }
+/** Two forms may say the same: it is shown once. */
+const once = (all: Held[]) => all.filter((k, i) => all.findIndex((x) => x.m === k.m) === i);
 /** The bill these words are for: the draft they were typed into, else the last one their form has made. `made`: the job's bills, the newest
  *  first. */
 type Bill = Pick<Made, 'id' | 'key'>;
@@ -102,7 +117,7 @@ const billOf = (k: Kept, made: Bill[]) => made.find((b) => (k.bill ? b.id === k.
 export function waiting(uid: string, booking: string, b: Made, made: Bill[]): Held[] {
   const all = held(uid, booking).filter((k) => billOf(k, made)?.id === b.id).filter((k) => !sameBill(typedWords(k), b.words) || (drop(k), false))
     .map((k) => ({ ...k, old: b.status === 'draft' && !(k.bill === b.id && k.rev === b.rev) && !byLost(k.was, b.words) }));
-  return [...all.filter((k) => !k.old), ...all.filter((k) => k.old)];
+  return once([...all.filter((k) => !k.old), ...all.filter((k) => k.old)]);
 }
 /** What the form of the draft `id`, or of a new bill of this job, finds in this browser, the words that go into it first. For a new one:
  *  what was typed for a bill that is not on the site (a teammate may have made another one meanwhile), then for one that was voided since:
@@ -110,7 +125,7 @@ export function waiting(uid: string, booking: string, b: Made, made: Bill[]): He
 export function forForm(uid: string, booking: string, made: Made[], id?: string): Held[] {
   if (id) { const b = made.find((x) => x.id === id); return b ? waiting(uid, booking, b, made) : []; }
   const gone = made.filter((b) => b.status === 'void').flatMap((b) => waiting(uid, booking, b, made)).map(({ key: _k, bill: _b, rev: _r, was: _w, ...k }) => k);
-  return [...held(uid, booking).filter((k) => !billOf(k, made) && !k.bill), ...gone];
+  return once([...held(uid, booking).filter((k) => !billOf(k, made) && !k.bill), ...gone]);
 }
 /** Which parts of what was typed the site says in another way: only these are shown beside a bill. */
 export function apart(typed: BillWords, site: BillWords): (keyof BillWords)[] {
