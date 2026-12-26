@@ -108,7 +108,8 @@ export async function addPhotos(_p: S, f: FormData): Promise<S> {
   const { ownPhotoUrl } = await import('@/lib/photos');
   const sent = [...new Set(f.getAll('work_url').map(String).filter((u) => ownPhotoUrl(u, me.id)))].slice(0, 24);
   // A photo already saved is not saved again (a second send of the same form: a double tap, a retry after a lost answer).
-  const { data: have } = sent.length ? await sb.from('pro_photos').select('url').eq('pro_id', me.id).in('url', sent) : { data: [] };
+  const { data: have, error: silent } = sent.length ? await sb.from('pro_photos').select('url').eq('pro_id', me.id).in('url', sent) : { data: [], error: null };
+  if (silent) return { error: 'Could not save the photos. Check the connection and try again.' };
   const urls = sent.filter((u) => !(have ?? []).some((h: { url: string }) => h.url === u));
   const booking = s(f, 'booking') || null;
   const kind = ['before', 'after'].includes(s(f, 'kind')) ? s(f, 'kind') : 'portfolio';
@@ -184,7 +185,9 @@ export async function addJobPart(_p: S, f: FormData): Promise<S> {
   if (name.length < 2) return { error: 'Write what part it is, for example: shower cartridge.' };
   const photo = s(f, 'part_photo');
   // the same part photo sent twice (a double tap, a retry) makes one part
-  if (photo && (await sb.from('job_parts').select('id').eq('pro_id', me.id).eq('photo_url', photo).limit(1)).data?.length) { revalidatePath(`/orders/${s(f, 'booking')}`); return { ok: 'ok' }; }
+  const there = photo ? await sb.from('job_parts').select('id').eq('pro_id', me.id).eq('photo_url', photo).limit(1) : null;
+  if (there?.error) return { error: 'Could not save the part. Check the connection and try again.' };
+  if (there?.data?.length) { revalidatePath(`/orders/${s(f, 'booking')}`); return { ok: 'ok' }; }
   const { error } = await sb.from('job_parts').insert({ booking_id: s(f, 'booking'), pro_id: me.id, brand: s(f, 'brand').trim().slice(0, 40) || null,
     part_no: s(f, 'part_no').trim().slice(0, 40) || null, name, photo_url: photo && ownPhotoUrl(photo, me.id) ? photo : null });
   if (error) return { error: 'Could not save the part. Check the connection and try again.' };
@@ -206,9 +209,10 @@ export async function sendLicense(_p: LicenseState, f: FormData): Promise<Licens
   const n = String(f.get('license') ?? '').replace(/\D/g, '');
   if (!/^\d{5,8}$/.test(n)) return { error: 'A CSLB license number has 5 to 8 digits.' };
   // An independent pro may only use a license in their own name.
-  const { data: pro } = await sb.from('pros').select('display_name, trade, company_id').eq('id', me.id).single();
+  const { data: pro, error: silent } = await sb.from('pros').select('display_name, trade, company_id').eq('id', me.id).single();
+  if (silent) return { error: 'Could not send. Try again.' };
   if (pro && !pro.company_id) {
-    const { data: chk } = await sb.rpc('cslb_check', { num: n, trd: pro.trade });
+    const { data: chk, error: none } = await sb.rpc('cslb_check', { num: n, trd: pro.trade }); if (none) return { error: 'Could not send. Try again.' };
     const c = chk as { result?: string; name?: string; name2?: string } | null;
     if (c?.result && !['not_found', 'no_list'].includes(c.result) && !namesMatch(pro.display_name, c.name, c.name2))
       return { error: 'This license is in the name of {lic}, not {name}. An independent pro can only add their own license. If the license belongs to your company, register the company instead; otherwise remove the number.', errorVars: { lic: [c.name, c.name2].filter(Boolean).join(' / '), name: pro.display_name } };

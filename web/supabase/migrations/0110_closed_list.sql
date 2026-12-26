@@ -24,3 +24,9 @@ create policy chat_photos_write_own on storage.objects for insert to authenticat
 drop policy if exists chat_photos_delete_own on storage.objects;
 create policy chat_photos_delete_own on storage.objects for delete to authenticated
   using (bucket_id = 'chat' and (storage.foldername(name))[1] = auth.uid()::text and public.photo_name_free(name));
+
+-- And in the bucket of the pages: the photos of a request lie here, and they stand in the chat of every pro it went to (photo_may_go, 0109).
+-- What the site deletes goes as before: the photos of a deleted record, the files of a closed account (without those in its chats).
+drop policy if exists photos_delete_own on storage.objects;
+create policy photos_delete_own on storage.objects for delete to authenticated
+  using (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text and public.photo_may_go(name));

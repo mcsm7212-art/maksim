@@ -53,7 +53,8 @@ const snap = (f: HTMLFormElement) => {
  * is checked) gets its draft value when it appears, and the draft keeps that value until then; so does a field that is
  * hidden for a while (the box goes away while a new number is checked and comes back).
  * Two tabs of the same form share one draft (the last change wins), but a save in one tab does not delete what another tab
- * typed or changed since (the fields, and the parts: own services, photo, map...).
+ * typed or changed since (the fields, and the parts: own services, photo, map...). A text field says "change" once more when it
+ * is left, for example by the press on "Save": nothing was typed then, and nothing is written over the other tab's words (`last`).
  */
 export default function FormDraft({ form, id, done, again }: { form: RefObject<HTMLFormElement | null>; id: string; done?: unknown; again?: unknown }) {
   const t = useT(); const key = `nf_draft_${id}`;
@@ -64,6 +65,7 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
   const busy = useRef(false); const own = useRef(false); const touched = useRef(new Set<unknown>()); const run = useRef(0);
   // Draft fields not on screen yet when the draft was put back, and what was sent when Save was pressed.
   const late = useRef<Saved>({}); const sent = useRef<{ fields: Saved; parts: Record<string, string | null> } | null>(null);
+  const last = useRef(''); // the form as this tab looked at it last
   // The draft and its parts as another tab of this form last wrote them (that tab may not have saved them yet).
   const other = useRef<Record<string, string | null>>({});
   useEffect(() => {
@@ -114,7 +116,7 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
     // What the draft is compared with: the form as the page opened it (before a draft is put back), and again after a
     // save went through (the form now shows what is saved). Not after a failed save: the form still holds unsaved text.
     if (!opened.current) base.current = snap(f);
-    opened.current = true;
+    opened.current = true; last.current = JSON.stringify(snap(f));
     if (done) {
       setRestored(false); // saved: “Nothing is saved on the site until you press Save” is over
       run.current++; busy.current = false; late.current = {}; // a draft still being put back stops here
@@ -144,6 +146,8 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
         if (!own.current && e.target !== f) { touched.current.add(el); if (el.type === 'radio') touched.current.add(`radio:${el.name}`); }
         return;
       }
+      const now = JSON.stringify(snap(f)); if (e.type === 'change' && e.target !== f && now === last.current) { check(); return; }
+      last.current = now;
       // A field not on screen now (not yet, or hidden for a while) keeps its draft value.
       let prev: Saved = {}; try { prev = JSON.parse(unsent.getItem(key) ?? '{}'); } catch { /* a broken draft is replaced */ }
       const on = onScreen(f); const out: Saved = {};

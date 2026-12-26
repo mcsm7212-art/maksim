@@ -11,7 +11,7 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dealError } from '@/lib/text-rules';
 import { billWait } from './new/not-yet';
-import { CHANGED, OUT } from './new/words';
+import { CHANGED, OUT, THERE } from './new/words';
 
 /** `agreedNow`: the job's agreed price when a send was refused because it changed (the form shows it to check). `vars`: the
  *  sums the words of the error name. `bill`: the bill the error is about, when the form is not on its page. */
@@ -110,7 +110,7 @@ export async function saveInvoice(_p: InvoiceState, f: FormData): Promise<Invoic
     if (had?.length && !cur) return { error: 'This job already has an invoice. Open it from the job, or choose “Add another invoice for this job”.' };
   }
   if (cur) {
-    const same = sameBill(cur, words), mine = same || (!id && cur.rev === 0) || sentBefore(cur), bill = id ? {} : { bill: cur.id };
+    const same = sameBill(cur, words), mine = same || sentBefore(cur), bill = id ? {} : { bill: cur.id };
     // Only a draft is edited; a sent one stays as the client got it (the database refuses it too). It says the same: the press before
     // this one did the work, and its page opens.
     if (cur.status !== 'draft') {
@@ -118,14 +118,14 @@ export async function saveInvoice(_p: InvoiceState, f: FormData): Promise<Invoic
       return { error: cur.status !== 'sent' ? CLOSED : !id || mine ? OUT : SENT, bill: cur.id };
     }
     // And only the version this form was opened with, or saved itself: a change made meanwhile in another tab or by a teammate is not
-    // overwritten unseen.
-    if (!id && !mine) return { error: CHANGED, ...bill };
+    // overwritten unseen, nor is the bill that another tab with the same new form has made (one save key for both).
+    if (!id && !mine) return { error: THERE, ...bill };
     const rev = mine ? String(cur.rev) : String(f.get('rev') ?? '');
     let upd = sb.from('invoices').update(row).eq('id', cur.id).eq('status', 'draft');
     if (/^\d{1,9}$/.test(rev)) upd = upd.eq('rev', Number(rev));
     res = await upd.select('id').maybeSingle();
     if (!res.error && !res.data) {
-      const { data: now } = await sb.from('invoices').select('status').eq('id', cur.id).maybeSingle();
+      const { data: now, error: silent } = await sb.from('invoices').select('status').eq('id', cur.id).maybeSingle(); if (silent) return { error: LOST };
       return { error: now?.status === 'draft' ? CHANGED : now?.status === 'sent' ? SENT : CLOSED, ...bill };
     }
   }

@@ -107,7 +107,8 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
       {wait && <p className="note sm" role="status">{tr(b.status === 'cancelled' ? wait : 'The work has not started yet. You can change this draft now and send the bill once it has.')}{' '}<Link href={`/orders/${b.id}`}>{tr('Back to the job')}</Link></p>}
       {/* (another bill of the job: what is billed already stands above it, and what was typed for one of those and never saved) */}
       {!inv && bills && <div className="card formcard" style={{ marginBottom: 12 }}>{bills}</div>}
-      <InvoiceForm uid={me.id} booking={b.id} id={inv?.id} rev={inv?.rev ?? undefined} formKey={inv ? undefined : randomUUID()} made={(jobInvs ?? []).map(madeOf)} another={!inv && others.length > 0} initial={initial}
+      {/* (named by its bill: from one of these pages to another only the address changes, and the form would keep the lines of the other bill) */}
+      <InvoiceForm key={inv?.id ?? (others.length ? 'more' : 'new')} uid={me.id} booking={b.id} id={inv?.id} rev={inv?.rev ?? undefined} formKey={inv ? undefined : randomUUID()} made={(jobInvs ?? []).map(madeOf)} another={!inv && others.length > 0} initial={initial}
         tax={Number(inv ? inv.tax_rate : last?.tax_rate ?? 0)} due={Number(inv?.due_days ?? 0)}
         notes={inv?.notes ?? ''} payment={inv ? inv.payment_instructions ?? '' : last?.payment_instructions ?? ''}
         agreed={agreed} billedOther={billedOther} written={written} licensed={licensed} rest={{ cents: restCents, tax: others.some((x: any) => Number(x.tax) > 0) }} />

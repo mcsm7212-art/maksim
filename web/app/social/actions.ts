@@ -142,8 +142,8 @@ export async function saveSearch(f: FormData) {
   // pressed twice: one alert (the database cannot tell two "All trades" apart)
   let q = sb.from('saved_searches').select('id').eq('user_id', me.id);
   q = trade ? q.eq('trade', trade) : q.is('trade', null); q = city ? q.eq('city', city) : q.is('city', null);
-  const { data: there } = await q.limit(1);
-  const { error } = there?.length ? { error: null } : await sb.from('saved_searches').insert({ user_id: me.id, trade, city });
+  const { data: there, error: silent } = await q.limit(1);
+  const { error } = silent || there?.length ? { error: silent } : await sb.from('saved_searches').insert({ user_id: me.id, trade, city });
   revalidatePath('/search');
   redirect(`${alertBack(f, !error || error.code === '23505' ? 'on' : error.message.includes('saved search limit') ? 'full' : 'fail')}#alert`);
 }

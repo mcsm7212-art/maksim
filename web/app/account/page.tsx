@@ -13,7 +13,7 @@ import SubmitButton from '@/components/SubmitButton';
 import PhotoDetailsForm from '@/components/PhotoDetailsForm';
 import { byUpload, dimsOf, monthLabel, thumbOf } from '@/lib/photo-info';
 import PhotoCopies from '@/components/PhotoCopies';
-import { ownPhotoUrl } from '@/lib/photos';
+import { ourFile, ownPhotoUrl } from '@/lib/photos';
 import ProDesk, { DeskStats, DeskTop } from '@/components/ProDesk';
 import ProToday from '@/components/ProToday';
 import ProChecks from '@/components/ProChecks';
@@ -187,7 +187,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
               return (
               <DeleteLater key={p.id} run={deletePhotoNow.bind(null, p.id)} leave={`/api/photo-delete?id=${p.id}`} done="Photo deleted."><div className="pd-row">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <a href={`/${me.pro!.slug}?photo=${p.id}`} className="pd-thumb" aria-label={tr('See it as clients do')}><img src={thumbOf(p.url)} alt="" loading="lazy" /></a>
+                <a href={`/${me.pro!.slug}?photo=${p.id}`} className="pd-thumb" aria-label={tr('See it as clients do')}>{ourFile(p.url) && <img src={thumbOf(p.url)} alt="" loading="lazy" />}</a>
                 <div className="pd-sum">
                   <b>{head || <span className="mu">{tr('No details yet')}</span>}</b>
                   {bits.length > 0 && <span className="mu sm">{bits.join(' · ')}</span>}

@@ -27,10 +27,8 @@ export async function startChat(f: FormData) {
   const sb = await supabaseServer();
   // "takes no messages from other pros" is for a colleague only; a client a pro blocked reads that they take none now
   const no = (m?: string): never => redirect(`${back}?chat=${m?.includes('not accepting messages') ? 'blocked' : m ? whyNot(m) : 'gone'}#chat-note`);
-  const target = pro
-    ? (await sb.from('pros').select('id').eq('slug', pro).maybeSingle()).data
-    : (await sb.from('companies').select('id').eq('slug', company).maybeSingle()).data;
-  if (!target) return no();
+  const { data: target, error: silent } = pro ? await sb.from('pros').select('id').eq('slug', pro).maybeSingle() : await sb.from('companies').select('id').eq('slug', company).maybeSingle();
+  if (!target) return no(silent?.message);
   if (target.id === me.id) return no('own chat');
   if (pro) {
     const { data: chat, error } = await sb.rpc('open_pro_chat', { p: target.id });
@@ -57,8 +55,10 @@ export async function sendMessage(f: FormData): Promise<{ error?: string }> {
   if (photos.length > 6) return { error: 'Up to 6 photos in one message.' };
   const sb = await supabaseServer();
   // Whom I blocked I do not write to either: they could not answer.
-  const { data: other } = await sb.rpc('chat_other', { cid: id, me: me.id });
-  if (other && (await sb.from('user_blocks').select('blocked_id').eq('user_id', me.id).eq('blocked_id', other).maybeSingle()).data) return { error: 'You blocked this person. Unblock them first: My account → Who can contact me.' };
+  const { data: other, error: silent } = await sb.rpc('chat_other', { cid: id, me: me.id });
+  const mine = other ? await sb.from('user_blocks').select('blocked_id').eq('user_id', me.id).eq('blocked_id', other).maybeSingle() : null;
+  if (silent || mine?.error) return { error: 'Could not send. Please try again.' };
+  if (mine?.data) return { error: 'You blocked this person. Unblock them first: My account → Who can contact me.' };
   // A client without a name (sign-in asks none) gives it with the first message.
   const nameErr = await saveFirstName(sb, me, f); if (nameErr) return { error: nameErr };
   // Each photo is its own message; the text goes with the first one.
@@ -114,16 +114,16 @@ export async function answerHandoff(f: FormData) {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** The chat with a friend, a pro from my list (pro:slug) or a neighbor (conv:id); a pro chat is opened if there is none yet. */
-async function chatWith(sb: any, meId: string, to: string): Promise<string | null | { closed: true }> {
+async function chatWith(sb: any, meId: string, to: string): Promise<string | { no: 'pick' | 'closed' | 'error' }> {
   if (to.startsWith('conv:')) {
-    const { data } = await sb.from('conversations').select('id').eq('id', to.slice(5)).maybeSingle(); // only my own chats are visible
-    return data?.id ?? null;
+    const { data, error } = await sb.from('conversations').select('id').eq('id', to.slice(5)).maybeSingle(); // only my own chats are visible
+    return data?.id ?? { no: error && error.code !== '22P02' ? 'error' : 'pick' };
   }
-  if (!to.startsWith('pro:')) return null;
-  const { data: p } = await sb.from('pros').select('id').eq('slug', to.slice(4)).maybeSingle();
-  if (!p || p.id === meId) return null;
+  if (!to.startsWith('pro:')) return { no: 'pick' };
+  const { data: p, error: silent } = await sb.from('pros').select('id').eq('slug', to.slice(4)).maybeSingle();
+  if (!p || p.id === meId) return { no: silent ? 'error' : 'pick' };
   const { data, error } = await sb.rpc('open_pro_chat', { p: p.id });
-  return error ? (closed(error.message) ? { closed: true } : null) : (data as string);
+  return error ? { no: closed(error.message) ? 'closed' : 'error' } : (data as string);
 }
 
 /** "Send to a friend": a pro's page goes into a chat with a friend, a pro from my list or a neighbor. */
@@ -132,11 +132,11 @@ export async function sendProTo(f: FormData) {
   const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(back)}`);
   if (!isLive()) redirect(back);
   const sb = await supabaseServer();
-  const { data: p } = await sb.from('pros').select('display_name, slug').eq('slug', slug).maybeSingle();
+  const { data: p, error: silent } = await sb.from('pros').select('display_name, slug').eq('slug', slug).maybeSingle();
+  if (silent) redirect(`${back}?sent=error#send`);
   if (!p) redirect('/search');
   const conv = await chatWith(sb, me.id, String(f.get('to') ?? ''));
-  if (conv && typeof conv === 'object') redirect(`${back}?sent=closed#send`);
-  if (!conv) redirect(`${back}?sent=pick#send`);
+  if (typeof conv === 'object') redirect(`${back}?sent=${conv.no}#send`);
   const { SITE } = await import('@/lib/seo');
   const note = String(f.get('note') ?? '').trim().slice(0, 300);
   const { error } = await sb.from('messages').insert({ conversation_id: conv, sender_id: me.id, body: `👍 ${note || `Take a look at this pro: ${p.display_name}`}\n${SITE}/${p.slug}` }); // read in the reader's language (./words)

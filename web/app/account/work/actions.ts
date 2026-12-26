@@ -142,7 +142,7 @@ export async function addSnippet(_p: S, f: FormData): Promise<S> {
   if (body.length < 2) return { error: 'Write a few words.' };
   const deal = reviewDeal(body); if (deal) return { error: DEAL_WHY[deal] };
   // The same words twice are two equal buttons over the message box, and both count toward the ten.
-  const { data: have } = await sb.from('pro_snippets').select('body').eq('pro_id', me.id);
+  const { data: have, error: silent } = await sb.from('pro_snippets').select('body').eq('pro_id', me.id); if (silent) return { error: 'Could not save. Try again.' };
   if ((have ?? []).some((x) => x.body.trim().toLowerCase() === body.toLowerCase())) return { error: 'You have this reply already.' };
   const { error } = await sb.from('pro_snippets').insert({ body });
   if (error) return { error: dealError(error.message) ?? (error.message.includes('limit') ? 'You can keep up to 10 ready replies.' : error.message.includes('inappropriate') ? 'Please remove rude or offensive words. Clients see this text.' : 'Could not save. Try again.') };

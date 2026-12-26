@@ -4,7 +4,7 @@
 -- whether the question is still the one of the page, and changes the page, the jobs, the note and the journal together or not at all.
 -- (After part H: also about the name and the photo an ID was compared with, a newer request to look again, the reports that came since
 -- and a removed record; and the ID mark goes off by itself when the name or the photo is another one.)
--- (After part M: a license is confirmed for the name on the card, a refusal is about the card as it stood, an answer to one reporter is read
+-- (After part M: a license is confirmed for the name on the card, a decision is about the card as it stood, an answer to one reporter is read
 -- by that one alone, and the administrator says yes to the number of licenses that leave the list.)
 -- The CSLB list is replaced as a whole: a license that left the list leaves the site's copy too.
 
@@ -193,21 +193,23 @@ language sql immutable set search_path = public as $$
 $$;
 revoke all on function public.face_seen(text, text, uuid) from public, anon, authenticated;
 
--- What a refusal is about, as one short mark: everything the card of the administrator says about the pro, or about the company. A refusal
--- written for a wrong photo or number does not close a page that was corrected meanwhile (refuse_check). Only for the administrator, whose
+-- What a decision is about, as one short mark: everything the administrator reads on the card and on the page behind it, the jobs with their
+-- prices and the photos themselves, not only how many there are. A refusal written for a wrong photo or number does not close a page that was
+-- corrected meanwhile (refuse_check), and nothing is approved that nobody has looked at (approve_check). Only for the administrator, whose
 -- pages ask for it together with the card (a column "card" of the row: PostgREST reads such a function like one).
 create or replace function public.pro_card(p public.pros) returns text
 language sql stable security definer set search_path = public as $$
   select case when public.is_admin() then md5(jsonb_build_array(p.display_name, p.business_name, p.trade, p.custom_trade, p.company_id, p.license_no, p.photo_url, p.figure_url, p.area, p.bio, p.years_exp,
-    p.insurance_claimed, p.service_polygon is not null or p.base_lat is not null,
-    (select count(*) from public.pro_services s where s.pro_id = p.id), (select count(*) from public.pro_custom_services s where s.pro_id = p.id),
-    (select count(*) from public.pro_photos f where f.pro_id = p.id and f.kind = 'portfolio'))::text) end;
+    p.experience, p.skills, p.languages, p.insurance_claimed, p.service_polygon, p.base_lat, p.base_lng, p.service_radius_mi,
+    (select jsonb_agg(jsonb_build_array(s.service_id, s.price) order by s.service_id) from public.pro_services s where s.pro_id = p.id),
+    (select jsonb_agg(jsonb_build_array(s.name, s.price, s.category) order by s.name) from public.pro_custom_services s where s.pro_id = p.id),
+    (select jsonb_agg(jsonb_build_array(f.id, f.url, f.title, f.caption, f.price, f.city, f.service_id) order by f.id) from public.pro_photos f where f.pro_id = p.id and f.kind = 'portfolio'))::text) end;
 $$;
 revoke all on function public.pro_card(public.pros) from public, anon;
 grant execute on function public.pro_card(public.pros) to authenticated;
 create or replace function public.company_card(c public.companies) returns text
 language sql stable security definer set search_path = public as $$
-  select case when public.is_admin() then md5(jsonb_build_array(c.name, c.trade, c.city, c.license_no, c.logo_url, c.about, c.owner_id)::text) end;
+  select case when public.is_admin() then md5(jsonb_build_array(c.name, c.trade, c.city, c.license_no, c.logo_url, c.about, c.owner_id, c.since_year, c.warranty_months)::text) end;
 $$;
 revoke all on function public.company_card(public.companies) from public, anon;
 grant execute on function public.company_card(public.companies) to authenticated;
@@ -215,12 +217,14 @@ grant execute on function public.company_card(public.companies) to authenticated
 -- `num`: the license number on the card ('' = none); `seen`, `refused`, `asked`: see card_moved; `nm`, `face`: the name and the pictures on
 -- the card, which the ID was compared with (null: the card does not say).
 -- 'before', 'asked': see there. 'changed': another number stands there now; 'face-changed': another name or photo; 'renamed': the company has
--- another name, and the license was compared with the old one. Then nothing is changed.
+-- another name, and the license was compared with the old one; 'card-changed': something else on the page is another one than when the card was
+-- drawn (`card`: its mark, pro_card, company_card). Then nothing is changed.
 -- 'approved-no': the pro works, but the number was not confirmed and is taken off; 'approved-covered': the same, and the license of
 -- their company covers the jobs.
 drop function if exists public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text);
+drop function if exists public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text, text, text, text);
 create or replace function public.approve_check(p_kind text, who uuid, num text, seen text default null, refused timestamptz default null,
-  lic_ok boolean default false, id_ok boolean default false, ins text default null, asked text default null, nm text default null, face text default null) returns text
+  lic_ok boolean default false, id_ok boolean default false, ins text default null, asked text default null, nm text default null, face text default null, card text default null) returns text
 language plpgsql security definer set search_path = public as $$
 declare n text := btrim(coalesce(num, '')); p public.pros; c public.companies; x public.refusals; moved text; ok boolean := coalesce(lic_ok, false) and btrim(coalesce(num, '')) <> ''; bad boolean; co text;
 begin
@@ -234,6 +238,7 @@ begin
     if moved is not null or p.status = 'verified' then return coalesce(moved, 'before'); end if;
     if coalesce(p.license_no, '') <> n then return 'changed'; end if;
     if (nm is not null and not public.same_name(nm, p.display_name)) or (face is not null and face <> public.pro_face(p.photo_url, p.figure_url)) then return 'face-changed'; end if;
+    if card is not null and card is distinct from public.pro_card(p) then return 'card-changed'; end if;
     if id_ok and not public.face_seen(p.photo_url, p.figure_url, who) then raise exception 'id: no photo'; end if; -- nothing the ID could be compared with
     if ok and n !~ '^[0-9]{5,8}$' then raise exception 'license format: 5 to 8 digits'; end if;
     bad := n <> '' and not ok;
@@ -256,6 +261,7 @@ begin
     if moved is not null or c.status = 'verified' then return coalesce(moved, 'before'); end if;
     if coalesce(c.license_no, '') <> n then return 'changed'; end if;
     if nm is not null and not public.same_name(nm, c.name) then return 'renamed'; end if;
+    if card is not null and card is distinct from public.company_card(c) then return 'card-changed'; end if;
     if n !~ '^[0-9]{5,8}$' then raise exception 'license format: 5 to 8 digits'; end if;
     update public.companies set status = 'verified' where id = who;
     -- its license covers its technicians: the jobs that waited for it are open
@@ -267,8 +273,8 @@ begin
   raise exception 'check: not found';
 end;
 $$;
-revoke all on function public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text, text, text, text) from public, anon;
-grant execute on function public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text, text, text, text) to authenticated;
+revoke all on function public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text, text, text, text, text) from public, anon;
+grant execute on function public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text, text, text, text, text) to authenticated;
 
 -- (last text: 0109) "Do not approve", "Refuse again" and "Stop this page", by what stood on the card like an approval. `card`: the mark of
 -- the card (pro_card, company_card). Another one now: the page was corrected while the reason was written, and its visits are not cancelled for

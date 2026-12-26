@@ -27,6 +27,7 @@ import { makeT, svcName } from '@/lib/i18n-core';
 import { officeBookable } from '@/lib/office';
 import { startChat } from '@/app/messages/actions';
 import Icon from '@/components/Icon';
+import { ourFile } from '@/lib/photos';
 import { postById } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -62,7 +63,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   // Only a photo of this same pro counts, and not one of a job the pro turned off (the database drops it too): the page
   // then says the job is off and the request carries no photo.
   const refMine = refRow && pro && refRow.pro_id === pro.id ? refRow : null;
-  const refPhoto = refMine?.service_id && pro?.servicesOff?.includes(refMine.service_id) ? null : refMine;
+  const refPhoto = refMine?.service_id && pro?.servicesOff?.includes(refMine.service_id) ? null : refMine; const refPic = refPost?.photos[0] ?? ourFile(refPhoto?.url);
   // The job is picked for the client: from the link, or from the job type the pro set on the photo.
   const tradeSvcs = SERVICES.filter((s) => s.trade === trade);
   // One of the pro's own jobs (/book?own=): by its number in the list as the page showed it, or by its name ("Book again").
@@ -209,7 +210,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         ? '{name} sent a CSLB license number that NovaFides has not checked yet. Until then: only jobs under $1,000 total (labor and materials), with no permit, done by {name} alone.'
         : '{name} has no contractor license: only jobs under $1,000 total (labor and materials), with no permit, done by {name} alone.', { name: first })}</div>}
       {(refPost || refPhoto) && <div className="card refwork" style={{ marginBottom: 16 }}>
-        <img src={refPost?.photos[0] ?? refPhoto?.url ?? ''} alt="" />
+        {refPic && <img src={refPic} alt="" />}
         <span><span className="mu xs">{tr('Like this job of {name}', { name: first })}</span><br />{refPost?.body ? <span className="sm">{refPost.body.slice(0, 160)}</span> : refPhoto?.title ? <b>{refPhoto.title}</b> : svc && <b>{svcName(svc, lang)}</b>}
           {refPhoto?.price != null && <><br /><b className="num refprice">{usd(refPhoto.price)}</b> <span className="mu xs">{tr('job price')}</span></>}</span>
       </div>}

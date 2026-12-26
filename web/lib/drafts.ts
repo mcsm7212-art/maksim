@@ -47,7 +47,11 @@ export const unsent = {
   getItem: (k: string): string | null => (mine() ? localStorage.getItem(k) : null),
   setItem: (k: string, v: string) => { if (mine()) localStorage.setItem(k, v); },
   removeItem: (k: string) => { if (mine()) localStorage.removeItem(k); },
+  keys: (start: string): string[] => { try { return mine() ? Object.keys(localStorage).filter((k) => k.startsWith(start)) : []; } catch { return []; } },
 };
+/** A name for this tab, the same after a reload, '' where the browser keeps none. (A copied tab starts with the name of the other one:
+ *  it only says whose words come first, never whose they are.) */
+export const tabName = (): string => { try { const x = sessionStorage.getItem('nf_tab') ?? newKey(); sessionStorage.setItem('nf_tab', x); return x; } catch { return ''; } };
 /** Somebody has signed in: with a new page (components/DraftOwner), or in the middle of this one (a guest's code). What another
  *  account left unsent in this browser is forgotten, and the forms of a guest's page keep their drafts for this one from now on
  *  (not those of a page that was another account's until now: the words in them are still that person's). */

@@ -8,6 +8,7 @@ import { getMe } from '@/lib/auth';
 import { claimsLicense } from '@/lib/claims';
 import { INSURANCE } from '@/lib/insurance';
 import { licenseOf } from '@/lib/license-of';
+import { ourFile } from '@/lib/photos';
 import { insuranceSeen, knownFromRows } from '@/lib/profile-known';
 import { read } from '@/lib/read';
 import { dateLabel } from '@/lib/time';
@@ -44,10 +45,10 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
   const initial: ProInitial = {
     known: knownFromRows(p, svcs, hours), marks: { ...lic, unchecked: p.status === 'pending' }, reviews: Number(stats?.reviews ?? 0), minJob: p.min_job != null ? Number(p.min_job) : null, tripFee: p.trip_fee != null ? Number(p.trip_fee) : null,
     jobsDone: Number(stats?.jobs ?? 0), done: Object.fromEntries((svcs ?? []).map((x) => [x.service_id, Number(x.jobs_count ?? 0)])),
-    name: p.display_name, businessName: p.business_name ?? null, nameClaims: claimsLicense(p.display_name), businessNameClaims: claimsLicense(p.business_name), inCompany: Boolean(p.company_id), companyName: me.companies.find((c) => c.id === p.company_id && c.status === 'verified')?.name, trade: p.trade, customTrade: p.custom_trade ?? null, years: p.years_exp ?? 0, area: p.area ?? '', licensed: Boolean(worksUnder), licenseWait: worksUnder ? undefined : p.company_id ? 'company' : lic.state === 'pending' ? 'check' : lic.state === 'expired' && !noNumber ? 'ended' : undefined, figure: p.figure_url ?? null, figureAccent: p.accent ?? null, baseLat: p.base_lat != null ? Number(p.base_lat) : null, baseLng: p.base_lng != null ? Number(p.base_lng) : null, radius: p.service_radius_mi ?? null, polygon: Array.isArray(p.service_polygon) ? p.service_polygon : null, languages: words(p.languages).join(', '), languageList: words(p.languages),
+    name: p.display_name, businessName: p.business_name ?? null, nameClaims: claimsLicense(p.display_name), businessNameClaims: claimsLicense(p.business_name), inCompany: Boolean(p.company_id), companyName: me.companies.find((c) => c.id === p.company_id && c.status === 'verified')?.name, trade: p.trade, customTrade: p.custom_trade ?? null, years: p.years_exp ?? 0, area: p.area ?? '', licensed: Boolean(worksUnder), licenseWait: worksUnder ? undefined : p.company_id ? 'company' : lic.state === 'pending' ? 'check' : lic.state === 'expired' && !noNumber ? 'ended' : undefined, figure: ourFile(p.figure_url), figureAccent: p.accent ?? null, baseLat: p.base_lat != null ? Number(p.base_lat) : null, baseLng: p.base_lng != null ? Number(p.base_lng) : null, radius: p.service_radius_mi ?? null, polygon: Array.isArray(p.service_polygon) ? p.service_polygon : null, languages: words(p.languages).join(', '), languageList: words(p.languages),
     bio: p.bio ?? '', experience: p.experience ?? '', skills: words(p.skills).join(', '), skillList: words(p.skills), insured: Boolean(p.insurance_claimed), idChecked: Boolean(p.id_verified),
     insuranceSeen: insuranceSeen(p) ? `${tr('Insurance')}: ${tr(INSURANCE[p.insurance_kind as InsuranceKind].seen)}${p.insurance_checked_at ? ` · ${dateLabel(p.insurance_checked_at, lang)}` : ''}` : null, uniform: p.uniform_color,
-    photo: p.photo_url, tiers: p.tiers, custom: (own ?? []).map((c) => ({ name: c.name, price: c.price != null ? Number(c.price) : null, category: c.category ?? null })),
+    photo: ourFile(p.photo_url), tiers: p.tiers, custom: (own ?? []).map((c) => ({ name: c.name, price: c.price != null ? Number(c.price) : null, category: c.category ?? null })),
     services: Object.fromEntries((svcs ?? []).filter((x) => x.active || x.needs_approval).map((x) => [x.service_id, x.price != null ? Number(x.price) : null])),
     days: (hours ?? []).map((h) => h.weekday), hours: weekFromRows(hours), start: hours?.[0]?.start_time?.slice(0, 5) ?? '08:00', end: hours?.[0]?.end_time?.slice(0, 5) ?? '18:00',
   };

@@ -100,10 +100,11 @@ const stood = (f: FormData) => ({ seen: s(f, 'was') || null, refused: s(f, 'refu
 const NO_PHOTO = { error: 'There is no photo on the page, so there is nothing to compare the ID with. Nothing was saved.' };
 /** An approval: the page, the boxes, the jobs a license opens, the note and the journal are one step of the database (approve_check,
  *  0112). It approves what stood on the card: when the number, the state, the refusal, the request, the name a license was compared with,
- *  or the name or the photo the ID was compared with is another one now, nothing is changed, and the line under the heading says what is new. */
+ *  the name or the photo the ID was compared with, or anything else on the page is another one now, nothing is changed, and the line under
+ *  the heading says what is new. */
 async function approve(sb: Sb, f: FormData, kind: 'pro' | 'company', saw: { lic_ok?: boolean; id_ok?: boolean; ins?: string | null; nm?: string; face?: string } = {}): Promise<S> {
   const id = s(f, 'id'), at = queueOf(f, kind === 'company' ? 'companies' : 'pros');
-  const { data, error } = await sb.rpc('approve_check', { p_kind: kind, who: id, num: s(f, 'lic'), ...stood(f), ...saw });
+  const { data, error } = await sb.rpc('approve_check', { p_kind: kind, who: id, num: s(f, 'lic'), ...stood(f), ...saw, card: s(f, 'card') || null });
   if (error) return error.message.includes('not found') ? GONE : error.message.includes('no photo') ? NO_PHOTO : NOT_SAVED;
   // (a company that asks again waits among the new ones)
   return done(data === 'approved' && kind === 'company' ? 'approved-co' : data as Did, data === 'asked' && kind === 'company' ? 'companies' : at, { kind, who: id });
@@ -129,11 +130,12 @@ export async function approveCompany(_p: S, f: FormData): Promise<S> {
 /** "Do not approve", "Refuse again" and "Stop this page", for a pro and for a company: one step of the database (refuse_check, 0112)
  *  closes the page and its open visits, tells the person the reason and the clients that the visit is closed, and writes the journal. It is
  *  about the page as it was read (`card`): one that was corrected while the reason was written keeps its visits, is drawn again, and is
- *  looked at first. The next press goes through without that question: somebody who keeps changing the page does not hold the decision up. */
+ *  looked at first. The next press goes through without that question (`again`: the question was not closed since, ConfirmStep): somebody who
+ *  keeps changing the page does not hold the decision up. */
 const CARD_CHANGED = 'The page was changed after you opened it, so nothing was decided. It stands here as it is now: look at it, then press the button again. Your words are still here.';
 export async function refusePage(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), kind = s(f, 'kind') === 'company' ? 'company' : 'pro', at = queueOf(f, kind === 'company' ? 'companies' : 'pros');
-  const { data, error } = await sb.rpc('refuse_check', { p_kind: kind, who: id, why: words(f), ...stood(f), card: _p?.error === CARD_CHANGED ? null : s(f, 'card') || null });
+  const { data, error } = await sb.rpc('refuse_check', { p_kind: kind, who: id, why: words(f), ...stood(f), card: _p?.error === CARD_CHANGED && s(f, 'again') ? null : s(f, 'card') || null });
   if (error?.message.includes('card changed')) { for (const at of ['/admin', '/pro/[slug]', '/company/[slug]']) revalidatePath(at, 'page'); return { error: CARD_CHANGED }; }
   if (error?.message.includes('decided meanwhile')) return done('before', at);
   // (the card is drawn again with the new request, and what was typed stays)

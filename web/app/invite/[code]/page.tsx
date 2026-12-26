@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import { getMe } from '@/lib/auth';
+import { LOST_PRESS, refused } from '@/lib/lost';
 import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -14,8 +15,10 @@ async function accept(_p: { error?: string } | undefined, form: FormData): Promi
   'use server';
   const code = String(form.get('code'));
   const sb = await supabaseServer();
-  const st = (await sb.rpc('invite_status', { invite_code: code })).data as InviteStatus | null;
-  const { error } = await sb.rpc('accept_invite', { invite_code: code });
+  // What the invite is for is asked first: without that answer nothing is accepted, or the page after it would speak of another role.
+  const asked = await sb.rpc('invite_status', { invite_code: code }); if (asked.error) return { error: LOST_PRESS };
+  const st = asked.data as InviteStatus | null;
+  const { error } = await sb.rpc('accept_invite', { invite_code: code }); if (error && !refused(error.code)) return { error: LOST_PRESS };
   const why = error?.message.replace(/^invite /, '');
   // "On this team already" and "waiting for the owner": the first of two taps did it, so the second ends the same way.
   if (why && why !== 'member' && why !== 'waiting') redirect(`/invite/${code}?error=${encodeURIComponent(why)}`);

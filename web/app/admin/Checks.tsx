@@ -17,9 +17,9 @@ import { stoodOf, type Person, type Queue, type Stood, type Visits } from './dat
 type Say = { tr: T; lang: Lang };
 export const cslbUrl = (n: string) => `https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/LicenseDetail.aspx?LicNum=${encodeURIComponent(n)}`;
 /** What the cards of the pros and the companies ask the database for. `card`: a mark of everything the card says (pro_card, company_card,
- *  0112): a refusal is about the page as it was read. */
+ *  0112), and of the page behind it: a decision is about the page as it was read. */
 export const PRO_COLS = 'id, slug, display_name, business_name, trade, custom_trade, status, license_no, license_auto, license_status, photo_url, figure_url, area, bio, years_exp, insured, insurance_claimed, insurance_kind, id_verified, service_polygon, base_lat, created_at, card:pro_card, company:companies(name, license_no, status), services:pro_services(count), own:pro_custom_services(count), work:pro_photos(count)';
-export const CO_COLS = 'id, slug, name, trade, status, license_no, city, created_at, card:company_card';
+export const CO_COLS = 'id, slug, name, trade, status, license_no, city, about, logo_url, created_at, card:company_card';
 // a technician whose own number goes: nothing is closed
 const STAY = 'The license of {company} covers the jobs, so they stay open. The pro gets a note.';
 const many = (x: any) => Number(x?.[0]?.count ?? 0);
@@ -57,8 +57,10 @@ export type Refused = { reason: string; at: string; again_at: string | null; aga
 const RefusedSay = ({ r, tr, lang }: { r: Refused } & Say) => (<>
   <span className="sm"><b>{tr('Why:')}</b> <span className="rep-text">{whySay(r.reason, tr)}</span> <span className="mu xs">· {dateLabel(r.at, lang)}</span></span>
   {r.again_at && <span className="note sm"><b>{tr('Asks to look again:')}</b> <span className="rep-text">“{r.again_words}”</span> <span className="mu xs">· {dateLabel(r.again_at, lang)}</span></span>}</>);
-/** What stands on a card beside its question, for the database to compare (card_moved, 0112). */
-const Card = ({ status, refused, asked }: { status: string } & Stood) => <><input type="hidden" name="was" value={status} /><input type="hidden" name="refused" value={refused} /><input type="hidden" name="asked" value={asked} /></>;
+/** What stands on a card beside its question, for the database to compare (card_moved, 0112), and the mark of what the card says. */
+const Card = ({ status, refused, asked, card }: { status: string; card?: string | null } & Stood) => <><input type="hidden" name="was" value={status} /><input type="hidden" name="refused" value={refused} /><input type="hidden" name="asked" value={asked} />{card && <input type="hidden" name="card" value={card} />}</>;
+/** The words of the page, as clients read them. */
+const Words = ({ text }: { text?: string | null }) => (text?.trim() ? <span className="sm rep-text" lang="en">“{text.trim()}”</span> : null);
 /** The kinds of insurance a paper can name (the page of the pro names it: lib/insurance.ts). */
 export const KINDS = { liability: 'General liability', workers_comp: 'Workers’ compensation', both: 'General liability and workers’ compensation' } as const;
 /** The pictures clients see of a pro, as the database writes them (pro_face, 0112): an ID is compared with these. */
@@ -86,12 +88,13 @@ export function ProCheck({ p, r, at, visits, tr, lang }: { p: any; r?: Refused |
   const miss = [!ourFile(p.photo_url) && tr('a photo'), !many(p.services) && !many(p.own) && tr('prices'), !p.service_polygon && p.base_lat == null && tr('a work area on the map'), !many(p.work) && tr('photos of their work'), !p.bio && tr('a few words about themselves')].filter(Boolean);
   const form = (
     <ActionForm action={approvePro} className="list" keep>
-      <input type="hidden" name="id" value={p.id} /><input type="hidden" name="lic" value={own} /><input type="hidden" name="at" value={at} /><Card status={p.status} {...stoodOf(r)} />
+      <input type="hidden" name="id" value={p.id} /><input type="hidden" name="lic" value={own} /><input type="hidden" name="at" value={at} /><Card status={p.status} card={p.card} {...stoodOf(r)} />
       <Who p={p}>
           <b>{p.display_name}</b> <span className="mu sm">· {tr(tradeLabel({ trade: p.trade as Trade, customTrade: p.custom_trade }))}{p.area ? ` · ${p.area}` : ''}{p.years_exp != null ? ` · ${p.years_exp} ${yearsWord(p.years_exp, lang)}` : ''} · {tr('on the site since {date}', { date: dateLabel(p.created_at, lang) })}</span><br />
           <span className="sm">{co ? tr(co.status === 'verified' ? 'Technician of {company}' : 'Technician of {company} (this company is not checked yet)', { company: co.name }) : p.business_name ? `${tr('Business name')}: ${p.business_name}` : tr('Independent')}</span><br />
           <Link className="sm tap" href={`/pro/${p.slug}`} target="_blank">{tr('Open profile')} ↗</Link>
       </Who>
+      <Words text={p.bio} />
       {r?.again_at && <RefusedSay r={r} tr={tr} lang={lang} />}
       {miss.length > 0 && <span className="sm"><b>{tr('Still missing:')}</b> {miss.join(', ')}</span>}
       <span className="sm">{own ? <><b>{tr('License')}:</b> <Num n={own} tr={tr} /></> : co?.license_no ? <><b>{tr('License of the company')}:</b> <Num n={co.license_no} tr={tr} /></> : <b>{tr('No license: jobs under $1,000 only.')}</b>}</span>
@@ -117,9 +120,10 @@ export function CompanyCheck({ c, r, at, auto, visits, tr, lang }: { c: any; r?:
   const trade = tr(TRADES[c.trade as Trade]?.name ?? '');
   const form = (
     <ActionForm action={approveCompany} className="list" keep>
-      <input type="hidden" name="id" value={c.id} /><input type="hidden" name="name" value={c.name} /><input type="hidden" name="lic" value={c.license_no ?? ''} /><input type="hidden" name="at" value={at} /><Card status={c.status} {...stoodOf(r)} />
-      <div><b>{c.name}</b> <span className="mu sm">· {trade}{c.city ? ` · ${c.city}` : ''} · {tr('on the site since {date}', { date: dateLabel(c.created_at, lang) })}</span><br />
-        <Link className="sm tap" href={`/company/${c.slug}`} target="_blank">{tr('Open the company page')} ↗</Link></div>
+      <input type="hidden" name="id" value={c.id} /><input type="hidden" name="name" value={c.name} /><input type="hidden" name="lic" value={c.license_no ?? ''} /><input type="hidden" name="at" value={at} /><Card status={c.status} card={c.card} {...stoodOf(r)} />
+      <div className="adm-who">{ourFile(c.logo_url) && <img src={c.logo_url} alt="" />}<div><b>{c.name}</b> <span className="mu sm">· {trade}{c.city ? ` · ${c.city}` : ''} · {tr('on the site since {date}', { date: dateLabel(c.created_at, lang) })}</span><br />
+        <Link className="sm tap" href={`/company/${c.slug}`} target="_blank">{tr('Open the company page')} ↗</Link></div></div>
+      <Words text={c.about} />
       {r?.again_at && <RefusedSay r={r} tr={tr} lang={lang} />}
       {cslbNo(c.license_no) ? <><span className="sm"><b>{tr('License')}:</b> <Num n={c.license_no} tr={tr} /></span><CslbMark a={auto ?? null} admin company /><button className="btn">{tr('Approve')}</button></>
         : <span className="note sm">{tr('No right license number: a company cannot be approved without one. Refuse it and write that the number is needed.')}</span>}

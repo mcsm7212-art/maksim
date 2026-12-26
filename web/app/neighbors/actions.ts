@@ -66,7 +66,8 @@ export async function askNeighbors(_p: S, f: FormData): Promise<S> {
   if (body.length < 5) return { error: 'Write in a few words what the pro is for.' };
   const bad = openTextError(body); if (bad) return { error: bad };
   // The form says who will read the question: the city was changed in another tab since, so it is shown again first.
-  const { data: mine } = await sb.from('neighbor_settings').select('city').eq('user_id', me.id).maybeSingle();
+  const { data: mine, error: silent } = await sb.from('neighbor_settings').select('city').eq('user_id', me.id).maybeSingle();
+  if (silent) return { error: 'Could not send. Please try again.' };
   if (mine?.city && f.get('city') && mine.city !== f.get('city')) { revalidatePath('/neighbors'); return { error: 'Your city has changed since this page was opened. Check above who will read this now, then send it again.' }; }
   const { data, error } = await sb.from('neighbor_asks').insert({ user_id: me.id, trade: TRADES.includes(trade) ? trade : null, body }).select('id').single();
   if (error) return { error: refused(error) };

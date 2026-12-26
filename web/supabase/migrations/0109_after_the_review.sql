@@ -15,10 +15,20 @@
 
 -- 1. Photos of a client's home ----------------------------------------------------------------------------------------------------
 
--- (last text: 0103) The mark "agreed" is written by the client's answer only (answer_job_photos), whatever a page sends.
+-- (last text: 0103) The mark "agreed" is written by the client's answer only (answer_job_photos), whatever a page sends. And a photo of a
+-- visit stays with that visit: taken off it past the forms, or shown a second time as a work photo of the pro's own page, it would be
+-- open to everybody without the client's yes.
 create or replace function public.pro_photo_before() returns trigger
 language plpgsql security definer set search_path = public as $$
+declare one text := '(\.[tm])?\.[a-z]+$'; -- (the big file and its smaller copies are one photo)
 begin
+  if tg_op = 'UPDATE' and auth.uid() is not null and (new.booking_id is distinct from old.booking_id or (new.kind = 'portfolio') is distinct from (old.kind = 'portfolio')) then
+    raise exception 'photos: a photo stays with the visit it was taken at';
+  end if;
+  if new.booking_id is null and auth.uid() is not null and (tg_op = 'INSERT' or new.url is distinct from old.url)
+     and exists (select 1 from public.pro_photos x where x.pro_id = new.pro_id and x.booking_id is not null and regexp_replace(x.url, one, '') = regexp_replace(new.url, one, '')) then
+    raise exception 'photos: a photo of a client''s job is not a photo of your own page';
+  end if;
   if new.booking_id is not null then
     if new.kind = 'portfolio' then raise exception 'photos: a photo of a client''s job is not a photo of your own page'; end if;
     if tg_op = 'INSERT' then new.agreed := false;
@@ -61,6 +71,20 @@ end;
 $$;
 revoke all on function public.photo_name_free(text) from public, anon;
 grant execute on function public.photo_name_free(text) to authenticated, service_role;
+-- May its owner take a photo away (asked by the rule of the storage, 0110)? One that went to somebody in a chat stays there as the other side
+-- got it, also a photo of a request, which lies among the photos of the pages; and one in a report that is still open waits for the
+-- administrator, as when its record is deleted (loose_photos, 0095). Everything else in the own folder goes.
+create or replace function public.photo_may_go(file text) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := auth.uid(); part text := '/' || regexp_replace(coalesce(file, ''), '(\.[tm])?\.[a-z]+$', '') || '.';
+begin
+  if me is null or split_part(file, '/', 1) <> me::text then return false; end if;
+  return not exists (select 1 from public.messages r where r.photo_url is not null and r.sender_id = me and strpos(r.photo_url, part) > 0)
+    and not exists (select 1 from public.user_reports r where r.target_id = me and r.status = 'open' and strpos(array_to_string(r.photos, ' '), part) > 0);
+end;
+$$;
+revoke all on function public.photo_may_go(text) from public, anon;
+grant execute on function public.photo_may_go(text) to authenticated, service_role;
 -- (asked at every upload: by the person, not through the whole table)
 create index if not exists messages_own_photos on public.messages (sender_id) where photo_url is not null;
 create index if not exists questions_user_idx on public.questions (user_id, created_at desc);

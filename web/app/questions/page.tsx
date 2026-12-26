@@ -20,6 +20,7 @@ import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import TradePick from './TradePick';
 
 export const generateMetadata = titled('Questions');
 export const dynamic = 'force-dynamic';
@@ -53,10 +54,10 @@ export default async function Questions({ searchParams }: { searchParams: Promis
           <DangerWatch names="title body" />
           <OpenText names="title body" say="Do not post your address, phone or other private details. Up to 5 questions a day." />
           <div className="chips">
-            <select className="inp" name="trade" defaultValue={trade ?? ''} style={{ width: 'auto' }} aria-label={tr('Trade')}>
+            <TradePick start={trade ?? ''} label={tr('Trade')}>
               <option value="">{tr('Any trade')}</option>
               {TRADE_KEYS.map((t) => <option key={t} value={t}>{tr(TRADES[t].name)}</option>)}
-            </select>
+            </TradePick>
             <select className="inp" name="city" defaultValue="" style={{ width: 'auto' }} aria-label={tr('City')}>
               <option value="">{tr('City (optional)')}</option>
               {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}

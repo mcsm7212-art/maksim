@@ -82,8 +82,9 @@ const LINK_READY = 'The link is ready: it stands above. Send it yourself, the si
 async function newInvite(company: string, v: { role: 'technician' | 'manager'; email?: string; prefill?: { name: string } & Record<string, unknown> }): Promise<OfficeState> {
   const me = await getMe(); if (!me) redirect('/login?next=/business/team');
   const sb = await supabaseServer();
-  const { data: open } = await sb.from('company_invites').select('email, prefill, created_by, created_at').eq('company_id', company).eq('role', v.role).is('used_by', null)
+  const { data: open, error: silent } = await sb.from('company_invites').select('email, prefill, created_by, created_at').eq('company_id', company).eq('role', v.role).is('used_by', null)
     .gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(100);
+  if (silent) return { error: 'Could not create the invite link.' };
   const list = (open ?? []) as { email: string | null; prefill: { name?: string } | null; created_by: string | null; created_at: string }[];
   if (v.email && list.some((i) => i.email?.toLowerCase() === v.email)) return { ok: 'This email has an open invite already: its link stands above. Send it to the person yourself.' };
   if (v.role === 'technician' && list.some((i) => i.created_by === me.id && (i.prefill?.name ?? '') === (v.prefill?.name ?? '') && Date.now() - new Date(i.created_at).getTime() < 8000)) return { ok: LINK_READY };
@@ -183,7 +184,9 @@ export async function cancelInvite(_p: OfficeState, f: FormData): Promise<Office
   const { data, error } = await sb.from('company_invites').delete().eq('code', s(f, 'code')).is('used_by', null).select('code');
   if (error) return { error: 'Could not cancel the link. Reload the page and try again.' };
   // Nothing was deleted: someone joined with the link meanwhile, or it is gone already (a second tap), which is what was asked.
-  if (!data?.length && (await sb.from('company_invites').select('code').eq('code', s(f, 'code'))).data?.length) return { error: 'Somebody joined with this link meanwhile. Reload the page.' };
+  const still = data?.length ? null : await sb.from('company_invites').select('code').eq('code', s(f, 'code'));
+  if (still?.error) return { error: 'Could not cancel the link. Reload the page and try again.' };
+  if (still?.data?.length) return { error: 'Somebody joined with this link meanwhile. Reload the page.' };
   revalidatePath('/business'); revalidatePath('/business/team');
   return { ok: 'ok' };
 }

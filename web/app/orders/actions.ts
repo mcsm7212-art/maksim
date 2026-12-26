@@ -76,8 +76,9 @@ export async function sendQuote(_p: S, f: FormData): Promise<S> {
   // Without a license that covers this trade (own or the current company's, as the database checks a new job) and without
   // a service, the pro says whether the job needs a city building permit (B&P 7048).
   const pa = str(f, 'permit'); const permit = pa === 'yes' ? true : pa === 'no' ? false : null;
-  if (!booking && !service && !['yes', 'no', 'unsure'].includes(pa) && !(await sb.rpc('pro_works_licensed', { p: me.id })).data) {
-    return { error: 'Answer the question: does this job need a city building permit?' };
+  if (!booking && !service && !['yes', 'no', 'unsure'].includes(pa)) {
+    const { data: works, error: silent } = await sb.rpc('pro_works_licensed', { p: me.id }); if (silent) return (await alreadySent()) ?? { error: 'Could not send. Please try again.' };
+    if (!works) return { error: 'Answer the question: does this job need a city building permit?' };
   }
   // A quote for a new job while another new-job quote is open: the pro says whether it replaces that one or is another job.
   // The quote this same send already made (from a page reloaded meanwhile, or a second tab) is not that other quote: the
@@ -128,19 +129,23 @@ export async function withdrawQuote(f: FormData) {
 export async function askNewQuote(f: FormData) {
   const conv = str(f, 'conv');
   const { me, sb } = await who(`/messages/${conv}`);
-  const { data: q } = await sb.from('quotes').select('title, client_id, conversation_id').eq('id', str(f, 'id')).maybeSingle();
+  const not = (to: string): never => redirect(`/messages/${to}?q=${encodeURIComponent('Could not send. Please try again.')}`);
+  const { data: q, error: silent } = await sb.from('quotes').select('title, client_id, conversation_id').eq('id', str(f, 'id')).maybeSingle();
+  if (silent) return not(conv);
   if (!q || q.client_id !== me.id) redirect(`/messages/${conv}`);
   const body = str(f, 'why') === 'declined' ? `Could you send me a new version of the quote for “${q.title}”?`
     : str(f, 'why') === 'expired' ? `Could you send me a new quote for “${q.title}”? The one I have has expired.`
     : `Could you send me a new quote for “${q.title}”?`;
   // The same words do not go out twice while the pro has not answered them: with a message, or with a quote (M20). After three
   // days without a word the client may ask again.
-  const { data: asked } = await sb.from('messages').select('created_at').eq('conversation_id', q.conversation_id).eq('sender_id', me.id).eq('body', body)
+  const { data: asked, error: none } = await sb.from('messages').select('created_at').eq('conversation_id', q.conversation_id).eq('sender_id', me.id).eq('body', body)
     .gt('created_at', new Date(Date.now() - 3 * 864e5).toISOString()).order('id', { ascending: false }).limit(1).maybeSingle();
+  if (none) return not(q.conversation_id);
   if (asked) {
-    const [{ data: words }, { data: quotes }] = await Promise.all([
+    const [{ data: words, error: e1 }, { data: quotes, error: e2 }] = await Promise.all([
       sb.from('messages').select('id').eq('conversation_id', q.conversation_id).neq('sender_id', me.id).eq('auto', false).gt('created_at', asked.created_at).limit(1),
       sb.from('quotes').select('id').eq('conversation_id', q.conversation_id).gt('created_at', asked.created_at).limit(1)]);
+    if (e1 || e2) return not(q.conversation_id);
     if (!words?.length && !quotes?.length) redirect(`/messages/${q.conversation_id}?q=${encodeURIComponent(ASKED_ALREADY)}`);
   }
   const { error } = await sb.from('messages').insert({ conversation_id: q.conversation_id, sender_id: me.id, body });
@@ -271,7 +276,7 @@ export async function reportProblem(_p: S, f: FormData): Promise<S> {
   const { me, sb } = await who(`/orders/${id}`);
   const kind = str(f, 'kind'); const body = str(f, 'body', 2000);
   // each side has its own list: "Pro did not come" is the client's, "Not paid" the pro's (0102)
-  const { data: b } = await sb.from('bookings').select('client_id').eq('id', id).maybeSingle();
+  const { data: b, error: silent } = await sb.from('bookings').select('client_id').eq('id', id).maybeSingle(); if (silent) return { error: 'Could not send. Please try again.' };
   if (!(problemKinds(b?.client_id === me.id ? 'client' : 'pro') as string[]).includes(kind)) return { error: 'Choose what happened.' };
   if (body.length < 5) return { error: 'Describe what happened in a few words.' };
   const { error } = await sb.from('problems').insert({ booking_id: id, reporter_id: me.id, kind, body });
@@ -375,7 +380,7 @@ export async function submitReview(_p: S, f: FormData): Promise<S> {
   const { me, sb } = await who(`/orders/${id}`);
   const stars = rating(f, 'overall');
   if (!stars) return { error: 'Choose a star rating: 1 to 5 stars.' };
-  const { data: b } = await sb.from('bookings').select('id, pro_id').eq('id', id).maybeSingle();
+  const { data: b, error: silent } = await sb.from('bookings').select('id, pro_id').eq('id', id).maybeSingle(); if (silent) return { error: 'Could not send. Please try again.' };
   if (!b?.pro_id) return { error: 'You cannot review this job.' };
   const { data: r, error } = await sb.from('reviews').insert({
     booking_id: b.id, client_id: me.id, pro_id: b.pro_id, overall: stars,

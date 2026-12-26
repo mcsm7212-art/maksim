@@ -31,7 +31,9 @@ export default function ConfirmStep({ action, act, fields, label, who, ask, note
   who?: string;
 }) {
   const t = useT(); const [open, setOpen] = useState(false); const q = useRef<HTMLElement>(null); const opener = useRef<HTMLButtonElement>(null); const was = useRef(false); const sending = useRef(false);
-  const [state, run, pending] = useAnswer<State>(act ?? nothing);
+  const [answer, run, pending] = useAnswer<State>(act ?? nothing);
+  // "Go back" ends this question with what was said under it: asked anew, it is a new decision (`over`: the answer that is behind it).
+  const [over, setOver] = useState<State>(undefined); const state = answer === over ? undefined : answer; const close = () => { setOver(answer); setOpen(false); };
   useEffect(() => { if (open) q.current?.focus(); else if (was.current) opener.current?.focus(); was.current = open; }, [open]);
   // refused: the question stands there with the reason, and the focus is on it again (the locked buttons had let go of it)
   useEffect(() => { if (state?.ok) setOpen(false); else if (state?.error) q.current?.focus(); }, [state]);
@@ -39,14 +41,15 @@ export default function ConfirmStep({ action, act, fields, label, who, ask, note
     <button ref={opener} type="button" className={className} aria-label={who ? `${label}: ${who}` : undefined} onClick={() => setOpen(true)}>{label}</button>
     {state?.ok && state.ok !== 'ok' && <span className="okmsg sm" role="status">{t(state.ok)}</span>}</>);
   return (
-    <form action={act ? run : action} onSubmit={act ? (e) => sendKeeping(e, run) : undefined} className="confirmstep card" role="group" aria-label={label} onKeyDown={(e) => { if (e.key === 'Escape' && !sending.current) setOpen(false); }}>
+    <form action={act ? run : action} onSubmit={act ? (e) => sendKeeping(e, run) : undefined} className="confirmstep card" role="group" aria-label={label} onKeyDown={(e) => { if (e.key === 'Escape' && !sending.current) close(); }}>
       {Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+      {state?.error && <input type="hidden" name="again" value="1" />}
       <b ref={q} tabIndex={-1}>{ask}</b>
       <Asked busy={pending} on={sending}>
       {note && <span className="mu sm">{note}</span>}
       {words && <label className="f">{words}{must ? <textarea className="inp" name="words" rows={3} minLength={5} maxLength={500} required /> : <input className="inp" name="words" maxLength={300} />}</label>}
       <FormError error={state?.error} />
-      <div className="chips"><button className="btn sm">{yes}</button><button type="button" className="btn ghost sm" onClick={() => setOpen(false)}>{t('Go back')}</button></div>
+      <div className="chips"><button className="btn sm">{yes}</button><button type="button" className="btn ghost sm" onClick={close}>{t('Go back')}</button></div>
       </Asked>
     </form>
   );

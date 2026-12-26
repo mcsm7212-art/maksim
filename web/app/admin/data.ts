@@ -139,7 +139,8 @@ const DID = {
   'links-ok': '{name}: the links are confirmed.', 'links-off': '{name}: the links are removed.',
   changed: 'The license number changed while you were checking it, so nothing was confirmed. Check the new number on the CSLB site and decide again.', 'links-changed': '{name}: the links changed while you were looking at them, so nothing was changed. Look at the new ones.',
   renamed: 'The name is another one now: {name}. So nothing was changed. Compare the new name with the license on the CSLB site, then decide.',
-  'face-changed': '{name}: the name or the photo is another one now, so nothing was changed. Compare it with the ID again, then decide.', asked: '{name}: there is a new request to look again, so nothing was changed. Read the new words, then decide.',
+  'face-changed': '{name}: the name or the photo is another one now, so nothing was changed. Compare it with the ID again, then decide.',
+  'card-changed': '{name}: the page was changed after you opened this list, so nothing was decided. It stands here as it is now: look at it, then decide.', asked: '{name}: there is a new request to look again, so nothing was changed. Read the new words, then decide.',
   hidden: 'The review is hidden. The one who wrote it and the one who reported it got a note.', kept: 'The review stays. The one who reported it got a note.', before: DECIDED,
   counted: 'The review counts in full now.', reduced: 'The review stays, and counts less in the rating.', 'hidden-own': 'The review is hidden. The one who wrote it got a note.',
   removed: 'It is removed. The writer got a note with your reason and may ask once to look again.', stays: 'It stays on the site. The reports are closed, and the people who sent them got a note.', gone: 'The reports are closed, and the people who sent them got a note.',
@@ -157,7 +158,7 @@ export async function didSay(sp: Record<string, string | undefined>, tr: T): Pro
     if (!name || (words.includes('{company}') && !company)) return null;
   }
   const num = (x?: string) => (/^\d{1,4}$/.test(x ?? '') ? Number(x) : 0); const n = num(sp.n), on = num(sp.on);
-  return { at, alarm: ['before', 'changed', 'renamed', 'links-changed', 'face-changed', 'asked'].includes(did), text: [tr(words, { name, company }),
+  return { at, alarm: ['before', 'changed', 'renamed', 'links-changed', 'face-changed', 'card-changed', 'asked'].includes(did), text: [tr(words, { name, company }),
     n > 0 ? tr(office ? 'Open visits closed or given back to the office: {n}. The clients got a note.' : 'Open visits closed: {n}. The clients got a note.', { n }) : '',
     on > 0 ? tr('Under way right now: {n}. These visits go on.', { n: on }) : ''].filter(Boolean).join(' ') };
 }
