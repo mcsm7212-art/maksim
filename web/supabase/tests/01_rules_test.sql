@@ -9730,6 +9730,7 @@ select pg_temp.act(pg_temp.pM(7)::text);
 select pg_temp.ok(not public.photo_may_go(pg_temp.pM(7) || '/post-1-aaaaa.jpg') and not public.photo_may_go(pg_temp.pM(7) || '/post-1-aaaaa.t.jpg') and public.photo_may_go(pg_temp.pM(7) || '/post-2-bbbbb.jpg'), 'the photo of a post stays with its small copy, one that no record shows goes (0109)');
 insert into public.lounge_posts (pro_id, kind, body, photos) values (pg_temp.pM(7), 'talk', 'What is this thing?', array['/closed-photo/' || pg_temp.pM(7) || '/post-3-ccccc.jpg']);
 select pg_temp.ok(public.photo_may_go(pg_temp.pM(7) || '/post-3-ccccc.jpg'), 'the open copy of a closed photo goes: nobody is shown it (0109)');
+select pg_temp.ok(not public.closed_may_go(pg_temp.pM(7) || '/post-3-ccccc.jpg') and public.closed_may_go(pg_temp.pM(7) || '/post-5-ddddd.jpg') and not public.closed_may_go(pg_temp.pM(2) || '/post-5-ddddd.jpg'), 'the closed one stays with its talk, one that no record holds goes, and nobody takes one of somebody else (0109)');
 delete from public.posts where body = 'Three valves'; select pg_temp.ok(public.photo_may_go(pg_temp.pM(7) || '/post-1-aaaaa.jpg'), 'the post is deleted: its photo goes (0109)');
 select pg_temp.act(pg_temp.pM(1)::text); insert into public.questions (user_id, title, body, trade, city, photos) values (pg_temp.pM(1), 'What part is this?', '', 'plumbing', 'San Mateo', array[pg_temp.pic('question-1-aaaaa.jpg')]);
 select pg_temp.ok(not public.photo_may_go(pg_temp.pM(1) || '/question-1-aaaaa.jpg'), 'nor does the photo of a question (0109)');

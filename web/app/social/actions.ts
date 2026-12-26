@@ -69,13 +69,13 @@ export async function createPost(_p: SocialState, f: FormData): Promise<SocialSt
   const stands = async (): Promise<SocialState | null> => {
     const all = sb.from('posts').select('body, photos, tag, audience').eq('pro_id', me.id);
     const { data, error: e } = await (key ? all.eq('submit_key', key) : all.eq('body', body).gte('created_at', justNow())); if (e) return { error: failed(e, 'Could not send. Please try again.') };
-    const as = (x: { photos: string[] | null; audience: string }) => placedFrom(x.photos, picked, me.id, x.audience === 'friends');
+    const as = (x: { photos: string[] | null; audience: string }) => placedFrom(x.photos, picked, me.id, x.audience === 'friends', key);
     const first = data.filter((x) => key || as(x)); if (!first.length) return null;
     if (first.some((x) => x.body === body && x.audience === audience && x.tag === tag && as(x))) { await dropPhotos(sb, picked); return posted(); }
     refresh('/feed', '/friends', `/pro/${slug}`, `/${slug}`); return { error: WENT_FIRST };
   };
   const first = pressedAgain(f) ? await stands() : null; if (first) return first;
-  const place = await placePhotos(sb, me.id, picked, 'post', audience === 'friends');
+  const place = await placePhotos(sb, me.id, picked, 'post', audience === 'friends', key);
   if (!place) return { error: 'The photo did not upload. Check the connection and try again.' };
   const { error } = await sb.from('posts').insert({ pro_id: me.id, body, photos: place.photos, tag, audience, ...(key ? { submit_key: key } : {}) });
   if (!error) await place.saved(); else if (refused(error.code)) {

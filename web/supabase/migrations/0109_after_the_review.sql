@@ -156,6 +156,18 @@ end;
 $$;
 revoke all on function public.photo_may_go(text) from public, anon;
 grant execute on function public.photo_may_go(text) to authenticated, service_role;
+-- The same for a photo in the closed storage (0096): not while a post or a talk is just being written with it, and then only when no record and no
+-- open report holds it. In this order, in two questions: a record that stood a moment before the answer is seen by the second one.
+create or replace function public.closed_may_go(file text) returns boolean
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  if auth.uid() is null or split_part(file, '/', 1) <> auth.uid()::text then return false; end if;
+  if not pg_try_advisory_xact_lock(hashtextextended('nf_photo:' || regexp_replace(file, '\.[a-z]+$', ''), 0)) then return false; end if;
+  return exists (select 1 from public.loose_photos(array['/closed-photo/' || file]));
+end;
+$$;
+revoke all on function public.closed_may_go(text) from public, anon;
+grant execute on function public.closed_may_go(text) to authenticated, service_role;
 -- And one that waited so for the administrator while its owner closed the account: after the decision nobody holds it any more, and nobody
 -- comes back to delete it. The administrator takes it away with the decision (0110; lib/photo-place.ts), and nothing else.
 create or replace function public.photo_left_over(file text) returns boolean

@@ -31,6 +31,11 @@ drop policy if exists photos_delete_own on storage.objects;
 create policy photos_delete_own on storage.objects for delete to authenticated
   using (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text and public.photo_may_go(name));
 
+-- And in the closed storage (0096): as before one's own file that no record and no open report holds, and not while one is being written with it.
+drop policy if exists closed_photos_delete_own on storage.objects;
+create policy closed_photos_delete_own on storage.objects for delete to authenticated
+  using (bucket_id = 'closed' and (storage.foldername(name))[1] = auth.uid()::text and public.closed_may_go(name));
+
 -- Does the file of this address lie in the storage (asked by photos_own, 0109, before a post, a talk, a question or a project names it)?
 create or replace function public.photo_lies(u text) returns boolean
 language sql stable security definer set search_path = public as $$

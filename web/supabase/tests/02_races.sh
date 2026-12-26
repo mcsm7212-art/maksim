@@ -1785,15 +1785,15 @@ echo "ok  the same question, Lounge post, question to the neighbors, post and co
 PIC59="https://x.supabase.co/storage/v1/object/public/photos/$MIKE/post-59-aaaaa.jpg" K59=0b310000-0000-0000-0000-000000000059
 q "delete from public.posts where pro_id = '$MIKE';" >/dev/null
 rm -f "${T:?}"/*.pid
-{ me a; as "$MIKE"; echo "begin; insert into public.posts (pro_id, body, photos, submit_key) values ('$MIKE', 'A new sink', array['$PIC59'], '$K59'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+{ me a; as "$MIKE"; echo "begin; insert into public.posts (pro_id, body, photos, submit_key) values ('$MIKE', 'A new sink', array['$PIC59'], '$K59'); insert into public.lounge_posts (pro_id, kind, body, photos) values ('$MIKE', 'talk', 'What is this part, 59?', array['/closed-photo/$MIKE/lounge-59-ccccc.jpg']); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
 held a
-{ as "$MIKE"; echo "select 'may go: ' || public.photo_may_go('$MIKE/post-59-aaaaa.jpg') || ', another: ' || public.photo_may_go('$MIKE/post-59-bbbbb.jpg');"; } | $P >"$T/z" 2>&1
+{ as "$MIKE"; echo "select 'may go: ' || public.photo_may_go('$MIKE/post-59-aaaaa.jpg') || ', another: ' || public.photo_may_go('$MIKE/post-59-bbbbb.jpg') || ', closed: ' || public.closed_may_go('$MIKE/lounge-59-ccccc.jpg') || ', another: ' || public.closed_may_go('$MIKE/lounge-59-ddddd.jpg');"; } | $P >"$T/z" 2>&1
 { me b; mid a; as "$MIKE"; echo "insert into public.posts (pro_id, body, photos, audience, submit_key) values ('$MIKE', 'A new sink', array['/closed-photo/$MIKE/post-59-aaaaa.jpg'], 'friends', '$K59');"; } | $P >/dev/null 2>"$T/x" &
 waited a b "the second press did not wait for the first:" "$T/x"
 wait || true
 grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
 grep -q 'ERROR' "$T/w" && fail "the first press failed: $(cat "$T/w")"
-grep -q 'may go: false, another: true' "$T/z" || fail "the photo of a post on its way may go: $(cat "$T/z")"
+grep -q 'may go: false, another: true, closed: false, another: true' "$T/z" || fail "the photo of a post on its way may go: $(cat "$T/z")"
 grep -q 'posts_submit_key' "$T/x" || fail "the second press was not refused: $(cat "$T/x")"
 [ "$(q "select count(*) || ',' || max(audience) from public.posts where pro_id = '$MIKE'")" = '1,public' ] || fail "the post does not stand once: $(q "select count(*), string_agg(audience, ';') from public.posts where pro_id = '$MIKE'")"
 echo "ok  the form of a post pressed twice at the same moment, once for everybody and once for friends: one post, and its photo stays (0109)"

@@ -242,7 +242,7 @@ const at = (n, hm) => `(((now() at time zone 'America/Los_Angeles')::date + ${n}
     const cur = await kept(o);
     await o.evaluate(([k, v]) => localStorage.setItem(k, v), [KEY, JSON.stringify({ ...cur, at: Date.now() + 60000, mark: 'newer' })]);
     await o.reload({ waitUntil: 'load' }); await o.waitForTimeout(1500);
-    chk((await kept(o))?.mark === 'newer', 'Today does not put an older list over a newer one');
+    const now = await kept(o); chk(now?.mark === 'newer', 'Today does not put an older list over a newer one', JSON.stringify({ was: cur?.uid, now: now && { uid: now.uid, at: now.at, mark: now.mark }, page: new URL(o.url()).pathname, signedIn: (await phone.cookies()).some((c) => /-auth-token/.test(c.name) && c.value) }));
     await o.evaluate((k) => localStorage.removeItem(k), KEY);
     await phone.close();
 

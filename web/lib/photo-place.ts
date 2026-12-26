@@ -1,4 +1,5 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
 import { after } from 'next/server';
 import { CLOSED, ownClosedPhoto, ownPhotoUrl } from './photos';
 import { SUPABASE_URL } from './supabase/config';
@@ -26,6 +27,15 @@ const lies = async (sb: Sb, bucket: Bucket, path: string): Promise<boolean | nul
  *  friends a moment ago, and the storage takes no second file under the name of a record, photo_name_free). */
 const openNames = (path: string) => [path, path.replace(/\.jpg$/, '2.jpg')];
 
+/** The name of a copy that goes into the closed storage: from the closed address nobody can guess where the open copy was. With the key that the form
+ *  gives to one send of it (createPost) the same photo gets the same name every time: pressed again, the form finds its copy, and placedFrom knows it. */
+const closedName = (uid: string, kind: 'post' | 'lounge', old: string, key: string | null) => {
+  if (!key) return `${uid}/${kind}-${Date.now()}-${name5()}.jpg`;
+  const h = createHash('sha256').update(`${key}:${old}`).digest('hex'); return `${uid}/${kind}-${String(parseInt(h.slice(0, 12), 16) % 1e13).padStart(13, '0')}-${h.slice(12, 17)}.jpg`;
+};
+/** The file name inside an own address. */
+const fileOf = (u: string) => u.slice((u.startsWith(CLOSED) ? CLOSED : PUBLIC).length);
+
 /** The photos picked in a form, put where the record needs them: a post for friends and the Lounge keep theirs in the closed
  *  storage, a post for everybody in the public one. The form uploads before the pro has said who the post is for, so a photo
  *  may wait in the other storage: it is copied. Then `saved()` (the record is in: the first copies go) or `undo()` (it was
@@ -35,7 +45,7 @@ const openNames = (path: string) => [path, path.replace(/\.jpg$/, '2.jpg')];
  *  then that one is used there (and left alone when this record is refused), or copied back for a record that is not for everybody. And when
  *  that post never came to be, its open copy goes before the photo is shown to friends only: whoever saw the closed address could guess the open
  *  one. What the storage does not answer is not taken for done: nothing is placed then, and nothing taken away. */
-export async function placePhotos(sb: Sb, uid: string, picked: string[], kind: 'post' | 'lounge', closed: boolean) {
+export async function placePhotos(sb: Sb, uid: string, picked: string[], kind: 'post' | 'lounge', closed: boolean, key: string | null = null) {
   const to: Bucket = closed ? 'closed' : 'photos', from: Bucket = closed ? 'photos' : 'closed';
   const olds: string[] = [], news: string[] = [], before: string[] = [];
   const url = (b: Bucket, path: string) => `${b === 'closed' ? CLOSED : PUBLIC}${path}`;
@@ -46,17 +56,16 @@ export async function placePhotos(sb: Sb, uid: string, picked: string[], kind: '
   if (open.length && !(await dropPhotos(sb, open))) return null;
   const photos: string[] = [];
   for (const u of picked) {
-    const here = closed ? ownClosedPhoto(u, uid) : ownPhotoUrl(u, uid), old = u.slice((u.startsWith(CLOSED) ? CLOSED : PUBLIC).length); // (the very name that was asked about above)
+    const here = closed ? ownClosedPhoto(u, uid) : ownPhotoUrl(u, uid), old = fileOf(u); // (the very name that was asked about above)
     const there = here && closed ? await lies(sb, 'closed', old) : here;
     if (there) { photos.push(u); continue; }
     if (!here && !(closed ? ownPhotoUrl(u, uid) : ownClosedPhoto(u, uid))) continue; // not a photo of this person
-    // into the closed storage under a new name: from the closed address nobody can guess where the open copy was
-    const ways = there === null ? [] : closed ? (here ? openNames(old) : [old]).map((o) => [o, `${uid}/${kind}-${Date.now()}-${name5()}.jpg`]) : openNames(old).map((n) => [old, n]);
+    const hidden = closedName(uid, kind, old, key), ways = there === null ? [] : closed ? (here ? openNames(old) : [old]).map((o) => [o, hidden]) : openNames(old).map((n) => [old, n]);
     let put = '';
     for (const [src, path] of ways) {
       const { error } = await sb.storage.from(from).copy(src, path, { destinationBucket: to });
-      const stands = !error || (closed ? false : await lies(sb, to, path)); // (a copy that stands already is only said to be there by the storage itself)
-      if (stands) { put = path; if (error) before.push(`${PUBLIC}${path}`); else news.push(path); break; }
+      const stands = !error || (closed && !key ? false : await lies(sb, to, path)); // (a copy that stands already is only said to be there by the storage itself)
+      if (stands) { put = path; if (error) before.push(url(to, path)); else news.push(path); break; }
       if (stands === null) break;
     }
     if (!put) { await undo(); return null; }
@@ -67,9 +76,13 @@ export async function placePhotos(sb: Sb, uid: string, picked: string[], kind: '
 }
 
 /** Are the photos of a record the ones picked in the form? One that waited in the other storage keeps its file name on its way into the open one
- *  (or gets the second one, openNames); into the closed one it went under a new name, which the form cannot know: there only their number is left to go by. */
-export const placedFrom = (stand: string[] | null, picked: string[], uid: string, closed: boolean) => (stand ?? []).length === picked.length
-  && picked.every((u, i) => (closed ? ownClosedPhoto(u, uid) || !stand![i].startsWith(CLOSED) ? stand![i] === u : true : ownPhotoUrl(u, uid) ? stand![i] === u : openNames(u.slice(CLOSED.length)).some((n) => stand![i] === `${PUBLIC}${n}`)));
+ *  (or gets the second one, openNames); into the closed one it went under a new name: the one that comes from the form's key (closedName). Without a
+ *  key the form cannot know it, and only the number of the photos is left to go by. */
+export const placedFrom = (stand: string[] | null, picked: string[], uid: string, closed: boolean, key: string | null = null) => (stand ?? []).length === picked.length && picked.every((u, i) => {
+  const s = stand![i]; if (s === u) return true;
+  if (closed) return key ? s === `${CLOSED}${closedName(uid, 'post', fileOf(u), key)}` : !ownClosedPhoto(u, uid) && s.startsWith(CLOSED);
+  return !ownPhotoUrl(u, uid) && openNames(u.slice(CLOSED.length)).some((n) => s === `${PUBLIC}${n}`);
+});
 
 /** The files of closed accounts that nobody holds any more: photos that waited in the storage for the administrator's decision about a report,
  *  and those the storage did not take away when the account was closed. The database names them (left_over_files, 0110), every time anew: what
