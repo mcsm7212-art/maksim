@@ -134,13 +134,21 @@ grant execute on function public.photo_name_free(text) to authenticated, service
 -- May its owner take a photo away (asked by the rule of the storage, 0110)? One that went to somebody in a chat stays there as the other side
 -- got it, also a photo of a request, which lies among the photos of the pages; and one in a report that is still open waits for the
 -- administrator, as when its record is deleted (loose_photos, 0095). A photo of a client's job, or of a part installed there, stays as long as
--- its record: the client and the office look at it, and it stays what the client said yes to. Everything else in the own folder goes.
+-- its record: the client and the office look at it, and it stays what the client said yes to. And a photo that a post, a talk in the Lounge, a
+-- question or a project shows stays as long as they do: a form pressed twice cleans up behind itself, and must not take away what the other
+-- press has put up. (Its closed copy of the same name shows nothing of the open one.) Everything else in the own folder goes.
 create or replace function public.photo_may_go(file text) returns boolean
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql volatile security definer set search_path = public as $$
 declare me uuid := auth.uid(); part text := '/' || regexp_replace(coalesce(file, ''), '(\.[tm])?\.[a-z]+$', '') || '.';
 begin
   if me is null or split_part(file, '/', 1) <> me::text then return false; end if;
+  -- a record with this photo is being written at this very moment (photos_own holds the same lock until it stands there): it stays, and nobody waits
+  if not pg_try_advisory_xact_lock(hashtextextended('nf_photo:' || trim('/.' from part), 0)) then return false; end if;
   return not exists (select 1 from public.messages r where r.photo_url is not null and r.sender_id = me and strpos(r.photo_url, part) > 0)
+    and not exists (select 1 from public.posts r where r.pro_id = me and strpos(array_to_string(r.photos, ' '), '/photos' || part) > 0)
+    and not exists (select 1 from public.lounge_posts r where r.pro_id = me and strpos(array_to_string(r.photos, ' '), '/photos' || part) > 0)
+    and not exists (select 1 from public.questions r where r.user_id = me and strpos(array_to_string(r.photos, ' '), '/photos' || part) > 0)
+    and not exists (select 1 from public.client_projects r where r.client_id = me and strpos(array_to_string(r.photos, ' '), '/photos' || part) > 0)
     and not exists (select 1 from public.pro_photos r where r.pro_id = me and r.booking_id is not null and strpos(r.url, part) > 0)
     and not exists (select 1 from public.job_parts r where r.pro_id = me and strpos(r.photo_url, part) > 0)
     and not exists (select 1 from public.user_reports r where r.target_id = me and r.status = 'open' and strpos(array_to_string(r.photos, ' '), part) > 0);
@@ -210,9 +218,15 @@ revoke all on function public.own_photo(text, uuid) from public, anon, authentic
 -- the people of that job and, by the writer's own hand, into a chat: not into a post, the Lounge or a question, not to another pro with a
 -- request of the writer's own, and it is no face and no logo. The photo beside an installed part is one of that visit in the same way, from
 -- the moment it stands there: the client of another visit would see the home of this one.
+-- And a post, a talk in the Lounge, a question and a project name no file that is not there any more: of two presses of one form the slower one
+-- may find that the quicker one has cleaned up. Then nothing is written, instead of a record with an empty frame. (Whether a file lies there the
+-- storage knows, 0110. The repo's database tests have none, and there every file does.)
+create or replace function public.photo_lies(u text) returns boolean
+language sql stable security definer set search_path = public as $$ select true; $$;
+revoke all on function public.photo_lies(text) from public, anon, authenticated;
 create or replace function public.photos_own() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare n jsonb := to_jsonb(new); o jsonb; who uuid; c text; u text; f text; home text; files text[] := '{}';
+declare n jsonb := to_jsonb(new); o jsonb; who uuid; c text; u text; f text; home text; files text[] := '{}'; urls text[] := '{}';
 begin
   if auth.uid() is null then return new; end if; -- the work of the site itself
   if tg_op = 'UPDATE' then o := to_jsonb(old); end if;
@@ -224,7 +238,7 @@ begin
       continue when coalesce((o -> c) @> to_jsonb(u), false);
       if not public.own_photo(u, who) then raise exception 'photo: not your own file'; end if;
       f := public.photo_file(u); continue when f is null or tg_table_name in ('pro_photos', 'messages'); -- (pro_photos: pro_photo_before)
-      files := files || f;
+      files := files || f; urls := urls || u;
     end loop;
   end loop;
   -- The same file at the same moment in a post and as a photo of a job: one of the two waits for the other and then sees it (as in
@@ -232,6 +246,11 @@ begin
   for f in select distinct x from unnest(files) x order by x loop
     perform pg_advisory_xact_lock(hashtextextended('nf_photo:' || f, 0));
   end loop;
+  if tg_table_name in ('posts', 'lounge_posts', 'questions', 'client_projects') then
+    foreach u in array urls loop
+      if not public.photo_lies(u) then raise exception 'photo gone: add it again'; end if;
+    end loop;
+  end if;
   foreach f in array files loop
     if tg_table_name = 'job_parts' then
       select x.booking_id::text into home from public.job_photo_files x where x.file = f;
@@ -1807,6 +1826,10 @@ drop trigger if exists neighbor_ask_twice on public.neighbor_asks;
 create trigger neighbor_ask_twice before insert on public.neighbor_asks for each row execute function public.said_twice();
 drop trigger if exists posts_twice on public.posts;
 create trigger posts_twice before insert on public.posts for each row execute function public.said_twice();
+-- And one send of the form is one post, however often its button was pressed while no answer came and whatever was changed in between: the form
+-- gives every post a key (as a booking, a quote and a bill have one). The second press waits for the first one and is refused, whoever sees the post.
+alter table public.posts add column if not exists submit_key uuid;
+create unique index if not exists posts_submit_key on public.posts (pro_id, submit_key);
 drop trigger if exists post_comments_twice on public.post_comments;
 create trigger post_comments_twice before insert on public.post_comments for each row execute function public.said_twice();
 

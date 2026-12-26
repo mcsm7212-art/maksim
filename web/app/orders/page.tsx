@@ -169,7 +169,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
         </div>))}
       {/* cancelled orders stay apart from the finished work, folded, without a big price */}
       {cancelled.length > 0 && <details className="ogroup-off" style={{ marginBottom: 20 }}>
-        <summary><h2 className="h3">{tr('Cancelled')}{offN != null && <> <span className="mu sm">({offN})</span></>}</h2></summary>
+        <summary><h2 className="h3">{tr('Cancelled orders')}{offN != null && <> <span className="mu sm">({offN})</span></>}</h2></summary>
         <div className="list">{cancelled.map((b) => card(b, true))}</div>
       </details>}
       {(morePast || page > 0) && <p className="chips">{page > 0 && <Link className="btn ghost sm" href={page === 1 ? '/orders' : `/orders?page=${page - 1}`}>← {tr('Newer orders')}</Link>}

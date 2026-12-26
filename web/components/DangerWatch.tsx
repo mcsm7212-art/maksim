@@ -12,11 +12,12 @@ export default function DangerWatch({ names }: { /** the fields to look at, with
   useEffect(() => {
     const form = box.current?.closest('form'); if (!form) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let on = true;
+    let on = true, round = 0; // only the newest look counts: the rules may come when the words have changed or gone
     const look = () => {
+      const mine = ++round;
       const words = names.split(' ').map((n) => { const el = form.elements.namedItem(n); return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : ''; });
       if (!words.some((w) => w.trim())) return setRisk(null);
-      import('@/lib/danger').then((m) => { if (on) setRisk(m.worstDanger(...words)); }, () => { /* no connection: asked for again at the next letter */ });
+      import('@/lib/danger').then((m) => { if (on && mine === round) setRisk(m.worstDanger(...words)); }, () => { /* no connection: asked for again at the next letter */ });
     };
     const later = () => { clearTimeout(timer); timer = setTimeout(look, 300); };
     form.addEventListener('input', later); form.addEventListener('reset', later); look();

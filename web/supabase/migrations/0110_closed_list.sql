@@ -31,6 +31,14 @@ drop policy if exists photos_delete_own on storage.objects;
 create policy photos_delete_own on storage.objects for delete to authenticated
   using (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text and public.photo_may_go(name));
 
+-- Does the file of this address lie in the storage (asked by photos_own, 0109, before a post, a talk, a question or a project names it)?
+create or replace function public.photo_lies(u text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from storage.objects o where o.name = substring(u from '[^/]+/[^/]+$')
+    and o.bucket_id = case when u like '/closed-photo/%' then 'closed' when u like '/chat-photo/%' then 'chat' else 'photos' end);
+$$;
+revoke all on function public.photo_lies(text) from public, anon, authenticated;
+
 -- The photos of a closed account that waited in an open report (photo_left_over, 0109): the administrator finds and deletes them once that
 -- report is decided. No other file of anybody opens to them by this.
 drop policy if exists left_over_photos_read on storage.objects;

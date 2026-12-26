@@ -1780,3 +1780,20 @@ for w in "$MIKE|insert into public.posts (pro_id, body) values ('$MIKE', 'A new 
 done
 [ "$(q "select (select count(*) from public.questions where user_id = '$UC') || ',' || (select count(*) from public.lounge_posts where pro_id = '$MIKE') || ',' || (select count(*) from public.neighbor_asks where user_id = '$UC') || ',' || (select count(*) from public.posts where pro_id = '$MIKE' and body = 'A new valve today') || ',' || (select count(*) from public.post_comments where post_id = '$P58')")" = '1,1,1,1,1' ] || fail "the same words stand twice"
 echo "ok  the same question, Lounge post, question to the neighbors, post and comment from two tabs at the same moment: the second waits and is refused, the words stand once (0109)"
+# 59) the form of a post pressed twice, the first press still on its way: the second one waits at the key of the form and is refused, also with other
+# readers; and what it cleans up meanwhile does not take the photo of the first one away (its post would have stood there with an empty frame, 0109)
+PIC59="https://x.supabase.co/storage/v1/object/public/photos/$MIKE/post-59-aaaaa.jpg" K59=0b310000-0000-0000-0000-000000000059
+q "delete from public.posts where pro_id = '$MIKE';" >/dev/null
+rm -f "${T:?}"/*.pid
+{ me a; as "$MIKE"; echo "begin; insert into public.posts (pro_id, body, photos, submit_key) values ('$MIKE', 'A new sink', array['$PIC59'], '$K59'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ as "$MIKE"; echo "select 'may go: ' || public.photo_may_go('$MIKE/post-59-aaaaa.jpg') || ', another: ' || public.photo_may_go('$MIKE/post-59-bbbbb.jpg');"; } | $P >"$T/z" 2>&1
+{ me b; mid a; as "$MIKE"; echo "insert into public.posts (pro_id, body, photos, audience, submit_key) values ('$MIKE', 'A new sink', array['/closed-photo/$MIKE/post-59-aaaaa.jpg'], 'friends', '$K59');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the second press did not wait for the first:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the first press failed: $(cat "$T/w")"
+grep -q 'may go: false, another: true' "$T/z" || fail "the photo of a post on its way may go: $(cat "$T/z")"
+grep -q 'posts_submit_key' "$T/x" || fail "the second press was not refused: $(cat "$T/x")"
+[ "$(q "select count(*) || ',' || max(audience) from public.posts where pro_id = '$MIKE'")" = '1,public' ] || fail "the post does not stand once: $(q "select count(*), string_agg(audience, ';') from public.posts where pro_id = '$MIKE'")"
+echo "ok  the form of a post pressed twice at the same moment, once for everybody and once for friends: one post, and its photo stays (0109)"

@@ -5425,5 +5425,7 @@ const RU: Record<string, string> = {
 "Could not save the photo.": "Не удалось сохранить фото.",
 "{a} changed the note to your office. Open the job to read it.": "{a}: новая записка офису. Откройте заказ, чтобы прочитать её.",
 "These very words stand here already: you posted them less than a day ago.": "Эти же слова здесь уже есть: вы опубликовали их меньше суток назад.",
+"Cancelled orders": "Отменённые заказы",
+"A photo is not here any more. Remove it and add it again.": "Одной из фотографий здесь больше нет. Уберите её и добавьте ещё раз.",
 };
 export default RU;

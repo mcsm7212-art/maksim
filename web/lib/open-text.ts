@@ -82,7 +82,9 @@ export const openTextError = (...texts: (string | null | undefined)[]): string |
   for (const t of texts) { const p = openProblems(t)[0]; if (p) return OPEN_SAY[p]; }
   return null;
 };
+/** A photo that was picked is not in the storage any more (photos_own, 0109). */
+export const PHOTO_GONE = 'A photo is not here any more. Remove it and add it again.';
 /** The same line from the database's own refusal ("open text: phone"), or null when it refused for another reason. */
 export const openRefusal = (msg: string | null | undefined): string | null => {
-  const m = /open text: (words|phone|email|address)/.exec(msg ?? ''); return m ? OPEN_SAY[m[1] as OpenProblem] : null;
+  const m = /open text: (words|phone|email|address)|photo gone:/.exec(msg ?? ''); return m ? (m[1] ? OPEN_SAY[m[1] as OpenProblem] : PHOTO_GONE) : null;
 };

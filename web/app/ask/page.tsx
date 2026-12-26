@@ -3,6 +3,8 @@ import { licenseNeeded, priceUnit, serviceById, tradeLabel, TRADES, type Trade, 
 import { companyScores, getPro, listPros, withBusy } from '@/lib/data';
 import { callName } from '@/lib/display-name';
 import AskForm from './AskForm';
+import DangerNote from '@/components/DangerNote';
+import GasAlert from '@/components/GasAlert';
 import { placeSay } from '@/lib/place-say';
 import Press from '@/components/Press';
 import { saveSearch, unsaveSearch } from '../social/actions';
@@ -89,11 +91,13 @@ export default async function Ask({ searchParams }: { searchParams: SP }) {
   const alertSaid = sp.alert === 'on' && watching ? tr('The alert is on: {what}. You get a message when a new checked pro joins.', { what: alertFor })
     : full ? tr('You already have 10 alerts, the most you can have. Open one of them to turn it off:') : null;
   // (Pros of several trades ticked by the link are no "I don't know".)
+  const danger = worstDanger(q); // said on this page whatever it shows: also where there is nobody to ask, or the kind of job is chosen first
   const said = unsure && !picked.length, nameT = (t: Trade | 'all') => tr(t === 'all' ? 'I don’t know' : TRADES[t].name);
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 720 }}>
       <div className="eyebrow">{tr('Compare offers')}</div><h1 className="pt">{tr('Describe your job')}</h1>
       {!nobody && <p className="mu" style={{ maxWidth: '60ch' }}>{tr(said && !choose ? 'Write what you see or hear, or what it smells of, and add a photo. Then choose up to 3 pros: they tell you what it is. Only they get it.' : 'Describe the job once and choose up to 3 pros by name. Only they get it. To write to one pro, use the button on their page.')}</p>}
+      {(choose || nobody) && danger && <div style={{ marginBottom: 16 }}>{danger === 'gas' ? <GasAlert t={tr} /> : <DangerNote t={tr} kind={danger} />}</div>}
       {said && <b id="ask-kind" style={{ display: 'block', marginBottom: 8 }}>{tr('What kind of job is it?')}</b>}
       <div className="chips" style={{ marginBottom: 16 }} role="group" aria-labelledby={said ? 'ask-kind' : undefined}>{[...TRADE_KEYS, 'all' as const].map((t) => <Link key={t} className="chip" aria-current={(!choose && t === trade && (t !== 'all' || said)) ? 'true' : undefined} href={keep(t)}>{nameT(t)}</Link>)}</div>
       {choose ? null : nobody ? <div className="card formcard ask-none">
@@ -115,7 +119,7 @@ export default async function Ask({ searchParams }: { searchParams: SP }) {
           </Press>
         </div>}
         <p className="mu sm" style={{ margin: 0 }}>{tr('You can also ask in Questions: local pros answer there in public, for free.')} <Link href={`/questions?${new URLSearchParams({ ask: '1', ...(aim ? { trade: aim } : {}), ...(q ? { q: q.slice(0, 140) } : {}) })}`}>{tr('Ask in Questions')} →</Link></p>
-      </div> : <AskForm key={trade} uid={meNow?.id} trade={trade} photoFirst={sp.photo === '1'} initial={q} danger={worstDanger(q)} chosen={picked.filter(shown).map((p) => p.slug)} guest={isLive() && !meNow} askName={Boolean(meNow && !meNow.pro && !meNow.name.trim())} next={keep(trade)}
+      </div> : <AskForm key={trade} uid={meNow?.id} trade={trade} photoFirst={sp.photo === '1'} initial={q} danger={danger} chosen={picked.filter(shown).map((p) => p.slug)} guest={isLive() && !meNow} askName={Boolean(meNow && !meNow.pro && !meNow.name.trim())} next={keep(trade)}
         cities={[...(loc.city && !CITIES.some((c) => c.name === loc.city) ? [loc.city] : []), ...CITIES.map((c) => c.name)]} city={loc.city ?? ''} zip={loc.zip ?? ''} place={await placeSay(loc.city ?? '', loc.zip ?? '')} lines={lines}
         why={[unsure && tr(anyone ? 'All pros here: any of them can tell you what it is and who can do it.' : 'Handymen and pros who come to look first: they can tell you what it is and who can do it.'), job && tr('In California “{job}” needs a contractor license: only pros who may take it are listed.', { job: svcName(job, lang) }),
           loc.city && loc.pt && !list.some((l) => l.comes) && tr('None of these pros usually works in {city}. You can still ask: they answer if they can come.', { city: loc.city })].filter((x) => typeof x === 'string')} />}

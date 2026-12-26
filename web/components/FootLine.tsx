@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 const BARS = '.composer,.stick3,.stickybook,.cmp-bar,.bnav';
 
 /** A line at the foot of the screen (".again") that covers nothing one can press there: where one of these bars stands in its place, also with the
- *  keyboard open or after a scroll, the line stands above it. */
+ *  keyboard open, after a scroll, or when the bar comes later (a pro ticked for the comparison), the line stands above it. */
 export default function FootLine({ className = 'again', role, children }: { className?: string; role?: string; children: ReactNode }) {
   const line = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -18,10 +18,15 @@ export default function FootLine({ className = 'again', role, children }: { clas
         if (b.top < r.bottom && b.bottom > r.top && b.left < r.right && b.right > r.left) e.style.bottom = `${Math.round(window.innerHeight - b.top + 8)}px`;
       }
     };
-    place();
-    const sees = new ResizeObserver(place); sees.observe(e); document.querySelectorAll(BARS).forEach((b) => sees.observe(b));
+    const sees = new ResizeObserver(place); let known: Element[] = [];
+    const meet = () => {
+      const now = [...document.querySelectorAll(BARS)]; if (now.length === known.length && now.every((b, i) => b === known[i])) return;
+      known.filter((b) => !now.includes(b)).forEach((b) => sees.unobserve(b)); now.filter((b) => !known.includes(b)).forEach((b) => sees.observe(b)); known = now; place();
+    };
+    place(); sees.observe(e); meet();
+    const comes = new MutationObserver(meet); comes.observe(document.body, { childList: true, subtree: true });
     window.addEventListener('scroll', place, { passive: true }); window.addEventListener('resize', place); window.visualViewport?.addEventListener('resize', place);
-    return () => { sees.disconnect(); window.removeEventListener('scroll', place); window.removeEventListener('resize', place); window.visualViewport?.removeEventListener('resize', place); };
+    return () => { sees.disconnect(); comes.disconnect(); window.removeEventListener('scroll', place); window.removeEventListener('resize', place); window.visualViewport?.removeEventListener('resize', place); };
   });
   return <div ref={line} className={className} role={role}>{children}</div>;
 }

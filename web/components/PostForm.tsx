@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useActionState, useState } from 'react';
+import { useActionState, useEffect, useState } from 'react';
 import { createPost } from '@/app/social/actions';
 import FormError from './FormError';
 import { useT } from './I18n';
@@ -8,6 +8,8 @@ import OpenText from './OpenText';
 import PhotoPicker from './PhotoPicker';
 import { sendKeeping } from '@/lib/keep-form';
 import { careful } from '@/lib/careful';
+import { newKey } from '@/lib/drafts';
+import { WENT_FIRST } from '@/lib/lost';
 
 /** Finished work or advice for everyone, or (from the friends page) for friends only. Stands inside a fold with its name on it. */
 export default function PostForm({ friends, waits }: { friends?: boolean; /** the pro's profile is not checked yet: nobody else sees the post until then */ waits?: boolean }) {
@@ -17,9 +19,12 @@ export default function PostForm({ friends, waits }: { friends?: boolean; /** th
   // later post that fails (the daily limit, a lost connection) keeps what was typed and picked.
   const [posted, setPosted] = useState(0);
   const [last, setLast] = useState(state);
-  if (state !== last) { setLast(state); if (state?.ok) setPosted((n) => n + 1); }
+  // One post, one key, however often it is sent (createPost): a new one when this post stands, also when an earlier press of it does.
+  const [key, setKey] = useState(''); useEffect(() => setKey(newKey()), []);
+  if (state !== last) { setLast(state); if (state?.ok) setPosted((n) => n + 1); if (state?.ok || state?.error === WENT_FIRST) setKey(newKey()); }
   return (
     <form action={action} onSubmit={(e) => sendKeeping(e, action)} data-flush className="card formcard" key={posted}>
+      <input type="hidden" name="submit_key" value={key} />
       {friends && <div className="chips" role="group" aria-label={t('Who sees it')}>
         <label className="chip" style={{ cursor: 'pointer' }}><input type="radio" name="audience" value="friends" defaultChecked disabled={pending} style={{ marginRight: 6 }} />🔒 {t('Friends only')}</label>
         <label className="chip" style={{ cursor: 'pointer' }}><input type="radio" name="audience" value="public" disabled={pending} style={{ marginRight: 6 }} />🌐 {t('Everyone (also on my page)')}</label>

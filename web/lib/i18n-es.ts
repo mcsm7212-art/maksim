@@ -5425,5 +5425,7 @@ const ES: Record<string, string> = {
 "Could not save the photo.": "No se pudo guardar la foto.",
 "{a} changed the note to your office. Open the job to read it.": "{a} cambió la nota para su oficina. Abra el trabajo para leerla.",
 "These very words stand here already: you posted them less than a day ago.": "Estas mismas palabras ya están aquí: usted las publicó hace menos de un día.",
+"Cancelled orders": "Pedidos cancelados",
+"A photo is not here any more. Remove it and add it again.": "Una foto ya no está aquí. Quítela y agréguela de nuevo.",
 };
 export default ES;
