@@ -1,7 +1,8 @@
 'use client';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { acceptQuote, askNewQuote, declineQuote, withdrawQuote } from '@/app/orders/actions';
+import { intoSight } from '@/lib/in-sight';
 import { LINE_KINDS, type QuoteLine } from '@/lib/orders';
 import { usd } from '@/lib/money';
 import { PRO_STOPPED } from '@/lib/stopped';
@@ -16,6 +17,8 @@ export type QuoteView = { id: string; conv: string; title: string; lines: QuoteL
   validUntil: string | null; /** How long the job takes (0104); a quote from before it has only words. */ hours?: number | null; duration?: string | null; license?: string | null; /** That license covers the job of this open quote no more. */ licenseGone?: boolean; permit?: boolean | null; service?: string | null; servicePermit?: boolean; version: number; status: string; bookingId: string | null; at: string;
   /** When it was accepted, declined, withdrawn, replaced or closed. */
   decidedAt?: string | null; declineReason?: string | null;
+  /** Its job goes on with the same pro: a closed quote was not closed with the job (the page of the pro was stopped, or another technician had the job for a while). */
+  jobStays?: boolean;
   /** Its title and lines that are the exact name of a catalog job, with the names in the other languages (quoteViews). */
   names?: Record<string, { ru: string; es: string }>;
   /** The version this one replaces: the card says what changed. */
@@ -60,7 +63,9 @@ export default function QuoteCard({ q, role, inOrder, mine = true, today, back }
   /** The page the buttons come back to (the order page; the chat by default). */
   back?: string }) {
   const t = useT(); const lang = useLang();
-  const [step, setStep] = useState<'' | 'accept' | 'decline'>('');
+  const [step, setStep] = useState<'' | 'accept' | 'decline'>(''), box = useRef<HTMLDivElement>(null);
+  // the reasons push the buttons of this question under the writing box of the chat: they are brought into sight
+  useEffect(() => { if (step === 'decline') intoSight(box.current?.querySelector('.qstep .chips:last-child')); }, [step]);
   const expired = q.status === 'sent' && Boolean(q.validUntil) && (q.validUntil as string) < (today ?? pacificToday());
   const open = q.status === 'sent' && !expired;
   // A quote sent for a job that already exists sets its agreed price (`first`) or changes the one agreed on; a quote for a
@@ -79,7 +84,7 @@ export default function QuoteCard({ q, role, inOrder, mine = true, today, back }
   // the way on from a pro whose page NovaFides stopped: the pros of the same job
   const another = <Link className="tap sm" href={q.service ? `/search?svc=${q.service}` : '/search'}>{t('Find another pro')} →</Link>;
   return (
-    <div className={`card quote ${q.status}${expired ? ' expired' : ''}${dim ? ' dim' : ''}`} style={{ alignSelf: 'stretch' }}>
+    <div ref={box} className={`card quote ${q.status}${expired ? ' expired' : ''}${dim ? ' dim' : ''}`} style={{ alignSelf: 'stretch' }}>
       <div className="quote-head"><span>🧾 <b lang={en(q.title)}>{say(q.title)}</b>{q.version > 1 && <span className="mu xs"> · {t('version {n}', { n: q.version })}</span>}</span>
         <span className={`badge ${q.status === 'accepted' ? 'ok' : open ? 'cu' : 'n'}`}>{t(STATUS[q.status] ?? q.status)}</span></div>
       <div className="qtotal"><span className="mu sm">{t('Total')}</span> <b className="num">{total}</b></div>
@@ -111,7 +116,7 @@ export default function QuoteCard({ q, role, inOrder, mine = true, today, back }
       {q.status === 'withdrawn' && decided && <div className="mu xs">{t('Withdrawn by the pro on {d}.', { d: decided })}</div>}
       {q.status === 'declined' && decided && <div className="mu xs">{t(DECLINED[q.declineReason ?? ''] ?? 'Declined on {d}.', { d: decided })}</div>}
       {/* a quote for a new job is closed by one thing only: NovaFides stopped the page of its pro (stop_visits) */}
-      {q.status === 'closed' && <div className="mu xs">{t(q.bookingId ? 'No longer open: the job was finished, cancelled or given to another technician.'
+      {q.status === 'closed' && <div className="mu xs">{t(q.bookingId ? q.jobStays ? 'No longer open since {d}.' : 'No longer open: the job was finished, cancelled or given to another technician.'
         : role === 'client' || !mine ? 'No longer open: NovaFides stopped this pro’s page on {d}.' : 'No longer open: NovaFides stopped your page on {d}. Once the page is approved again, send a new quote.', { d: decided })}</div>}
       {q.status === 'closed' && !q.bookingId && role === 'client' && another}
       {open && role === 'client' && q.together != null && <div className="note law xs">⚖ {t('With the other quotes of this pro this makes {sum}. A pro without a CSLB license may not take a job of $1,000 or more, also not in parts. If all of it is one job, choose a pro with a license.', { sum: usd(q.together) })}</div>}

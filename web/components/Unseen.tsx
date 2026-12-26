@@ -1,18 +1,22 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import FormError from './FormError';
-import { useT } from './I18n';
+import { useLang, useT } from './I18n';
 import { UNSEEN } from '@/lib/drafts';
+import { OLD_PAGE } from '@/lib/keep-page';
+import { sentAt } from '@/lib/time';
 
-type Said = { error: string; /** the visit it is about */ to?: string };
+type Said = { error: string; /** the visit it is about */ to?: string; /** it is not theirs any more: there is nothing to open */ gone?: boolean };
 
 /** The answer to a press whose form is no longer on the page (components/useAnswer.ts), or that the browser keeps nothing of what is typed
  *  (lib/drafts.ts), in a line at the foot of the screen until it is closed or another page is opened. A step of a visit that did not go
- *  through (components/Pressed.tsx) has a line of its own for that visit, which stays until it is closed or the visit is opened. */
+ *  through (components/Pressed.tsx) has a line of its own for that visit, which stays until it is closed or the visit is opened. And a page
+ *  that has not been renewed for a while (lib/keep-page.ts) says from when it is, until it is renewed. */
 export default function Unseen() {
-  const t = useT(); const path = usePathname(); const [said, setSaid] = useState<Said[]>([]);
+  const t = useT(), lang = useLang(); const path = usePathname(); const [said, setSaid] = useState<Said[]>([]);
+  const [old, setOld] = useState<number | null>(null), shut = useRef(false); // (closed: not once more until the page has been renewed)
   useEffect(() => {
     const on = (e: Event) => {
       const d = (e as CustomEvent).detail, x: Said = d && typeof d === 'object' ? (d as Said) : { error: String(d ?? '') };
@@ -22,10 +26,14 @@ export default function Unseen() {
         return error ? [...rest, { ...x, error }] : rest;
       });
     };
-    window.addEventListener(UNSEEN, on); return () => window.removeEventListener(UNSEEN, on);
+    const stands = (e: Event) => { const since = (e as CustomEvent<number | null>).detail; if (since === null) shut.current = false; setOld(shut.current ? null : since); };
+    window.addEventListener(UNSEEN, on); window.addEventListener(OLD_PAGE, stands);
+    return () => { window.removeEventListener(UNSEEN, on); window.removeEventListener(OLD_PAGE, stands); };
   }, []);
   useEffect(() => setSaid((s) => s.filter((x) => x.to && x.to !== path)), [path]);
-  if (!said.length) return null;
-  return <div className={said.length > 1 ? 'again many' : 'again'}>{said.map((x) => <div key={x.to ?? ''} className="again-one">
-    <FormError error={x.error} className="" /> {x.to && <Link href={x.to}>{t('Open the visit')}</Link>} <button type="button" onClick={() => setSaid((s) => s.filter((y) => y !== x))}>{t('Close')}</button></div>)}</div>;
+  if (!said.length && old === null) return null;
+  return <div className={said.length > (old === null ? 1 : 0) ? 'again many' : 'again'}>{said.map((x) => <div key={x.to ?? ''} className="again-one">
+    <FormError error={x.error} className="" /> {x.to && !x.gone && <Link href={x.to}>{t('Open the visit')}</Link>} <button type="button" onClick={() => setSaid((s) => s.filter((y) => y !== x))}>{t('Close')}</button></div>)}
+    {old !== null && <div className="again-one"><span role="status">{old ? t('The site does not answer now. This page is from {time}, and something may have changed since.', { time: sentAt(new Date(old).toISOString(), lang) }) : t('The site does not answer now. Something on this page may have changed.')}</span>
+      <button type="button" onClick={() => { shut.current = true; setOld(null); }}>{t('Close')}</button></div>}</div>;
 }

@@ -8,6 +8,7 @@ import { sendError, verifyError } from '@/lib/code-msg';
 import { dropSent, keepSent, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
 import { keepFirstLang } from '@/lib/first-lang';
 import { cameIn } from '@/lib/drafts';
+import { nameError } from '@/lib/first-name';
 import GuestCode from './GuestCode';
 import Phrase from './Phrase';
 
@@ -28,7 +29,7 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
   // speaks the language of the browser, not of the page.
   const [tried, setTried] = useState(false);
   const lack = {
-    name: (name.match(/\p{L}/gu) ?? []).length < 2 && 'Please write your name: the pro sees it.',
+    name: nameError(name),
     email: !email.trim() ? 'Please enter your email: the code and the answer of the pro come to it.' : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && 'This does not look like an email address. Check it and try again.',
     agree: !agree && 'Please agree to the Terms of Use and Privacy Policy.',
   };

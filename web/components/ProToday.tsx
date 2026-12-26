@@ -24,8 +24,9 @@ import { inlineDay, pacificDayPlus, pacificToday, shortDay, slotLabel } from '@/
 import { phoneOfNotes, type OfflineDay, type OfflineJob, type OfflineToday } from '@/lib/today-offline';
 import { waitFor } from '@/lib/wait';
 import KeepToday from './KeepToday';
+import Press from './Press';
 import WaitConfirm, { WaitSaid } from './WaitConfirm';
-import { startChat } from '@/app/messages/actions';
+import { openChat } from '@/app/messages/actions';
 import { supabaseServer } from '@/lib/supabase/server';
 
 /** How many lines of one kind Today shows before "and n more" (a busy day stays short); of the people who wait, all kinds
@@ -172,7 +173,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
       <span><span className="mu xs">{tr('Your company')}</span><br /><b>{team.name}</b> <span className="mu xs">· {tr('the office gives you visits and decides about them')}</span></span>
       <span className="chips">
         {officeTel.replace(/\D/g, '').length >= 7 && <a className="btn ghost sm" href={`tel:${officeTel}`}>📞 {tr('Call the office')}</a>}
-        <form action={startChat}><input type="hidden" name="company" value={team.slug} /><button className="btn ghost sm">💬 {tr('Write to the office')}</button></form>
+        <Press action={openChat} nav><input type="hidden" name="company" value={team.slug} /><button className="btn ghost sm">💬 {tr('Write to the office')}</button></Press>
       </span>
     </div>}
     <WaitSaid />
@@ -259,7 +260,7 @@ function NowJob({ j, tr, job, me }: { j: TodayJob; tr: T; job: string; me: strin
       {/* the client was told that the price comes in a quote before the work: said here while there is still time to send it */}
       {j.unpriced && j.status !== 'in_progress' && <p className="mu sm" style={{ margin: 0 }}>{tr('No price agreed yet: send a quote.')}</p>}
       <div className="now-acts">
-        {to && <div className="now-step"><StepButton key={`${j.id}-${j.status}`} id={j.id} to={to as 'on_the_way' | 'in_progress' | 'done'} label={tr(label)} me={me} start={j.starts_at} priceAsk={ask} /></div>}
+        {to && <div className="now-step"><StepButton key={`${j.id}-${j.status}`} id={j.id} to={to as 'on_the_way' | 'in_progress' | 'done'} label={tr(label)} me={me} start={j.starts_at} seenPro={j.pro_id} priceAsk={ask} /></div>}
         <Link className="btn ghost" href={`/orders/${j.id}`}>{tr('Open job')} →</Link>
       </div>
       {/* on the way there: the free maps link and "Running late" (not once the work has started) */}

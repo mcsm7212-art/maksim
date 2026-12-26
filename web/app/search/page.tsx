@@ -12,13 +12,14 @@ import { takesVisits } from '@/lib/pro-price';
 import SearchBox from '@/components/SearchBox';
 import SearchControls from '@/components/SearchControls';
 import SearchFold from '@/components/SearchFold';
+import Press from '@/components/Press';
 import { saveSearch, unsaveSearch } from '@/app/social/actions';
 import { getMe } from '@/lib/auth';
 import { cityOf } from '@/lib/areas';
 import { canTakeJob, licenseNeeded, priceUnit, serviceById, TRADES, usd, type Service, type Trade, TRADE_KEYS } from '@/lib/catalog';
 import { searchRanked, typoFix } from '@/lib/find-jobs';
 import { companyScores, getCompany, listPros, withBusy } from '@/lib/data';
-import { dangerOf, GAS_SERVICES, gasPlanned, worstDanger } from '@/lib/danger';
+import { dangerOf, GAS_SERVICES, gasDenied, gasPlanned, worstDanger } from '@/lib/danger';
 import { ownFit } from '@/lib/find-own';
 import { holdsName, placeSaid } from '@/lib/find-typing';
 import { houseSpot } from '@/lib/house';
@@ -80,18 +81,19 @@ const DIAG: Record<string, string> = { plumbing: 'plumbing-diagnostic-visit', el
 const HOUSE_DANGER: Record<string, 'gas' | 'elec' | 'flood'> = { gas: 'gas', elec: 'elec', water: 'flood' };
 
 /** The answer to "ремонт холодильника" and the like: nobody here does it yet, and what the client can do instead. */
-function NoTrade({ q, loc, jobs, lang }: { q: string; loc: string; jobs: Service[]; lang: Lang }) {
+function NoTrade({ q, loc, jobs, lang, elec }: { q: string; loc: string; jobs: Service[]; lang: Lang; /** the words name a fire or shock risk */ elec: boolean }) {
   const tr = makeT(lang);
   return (
     <section className="sec pad srch"><div className="in">
       <div className="eyebrow">{tr('Find a pro')}</div>
       <h1 className="pt">{tr('“{q}”', { q: q.slice(0, 60) })}</h1>
-      <div className="search-wide" style={{ marginTop: 14 }}><SearchBox initial={q} loc={loc} vision={visionEnabled()} /></div>
+      {elec && <DangerNote t={tr} kind="elec" />}
+      <div className="search-wide" style={{ marginTop: 14 }}><SearchBox initial={q} loc={loc} vision={visionEnabled()} shown={elec ? 'elec' : null} /></div>
       <div className="card no-trade" role="status">
         <h2>{tr('No pros for this here yet.')}</h2>
         <p className="mu sm">{tr('You can find plumbers, electricians, handymen and builders here.')}</p>
         {jobs.length > 0 && <><p className="sm">{tr('Or did you mean one of these jobs?')}</p>
-          <div className="chips">{jobs.map((m) => <Link key={m.id} className="chip" href={`/search?svc=${m.id}`}>{svcName(m, lang)}</Link>)}</div></>}
+          <div className="chips">{jobs.map((m) => <Link key={m.id} className="chip" href={`/search?${new URLSearchParams({ svc: m.id, ...(elec ? { q } : {}) })}`}>{svcName(m, lang)}</Link>)}</div></>}
         <p className="res-foot sm"><Link href={`/questions?${new URLSearchParams({ q: q.slice(0, 140) })}`}>{tr('Ask in Questions')} →</Link><Link href="/search?trade=all&new=1">{tr('All pros')} →</Link></p>
       </div>
     </div></section>
@@ -123,8 +125,9 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   const said = at && placeSaid(sp.q!, called), typed = sp.loc && (settled || sp.loc.trim() !== (stood ?? '').trim()) ? sp.loc : null;
   if (asked && (said || !called.some((h) => h.fit >= 3))) redirect(askedHref({ ...asked, loc: typed ?? asked.loc }, { loc: sp.loc, today: sp.today, online: sp.online }));
   if (said?.rest) redirect(`/search?${new URLSearchParams({ ...(Object.fromEntries(Object.entries(sp).filter(([, v]) => v)) as Record<string, string>), q: said.rest, loc: typed ?? said.loc })}`);
-  // Work with no pro on the site ("fridge not cooling"): the page says so, with no list of plumbers under it.
-  const noTrade = !svc && !sp.ask && !danger && nobodyFor(sp.q);
+  // Work with no pro on the site ("fridge not cooling"): the page says so, with no list of plumbers under it. A machine that smokes
+  // ("my dryer is smoking") has the warning above that; sparks lead to the electricians, a gas smell and water to their own jobs.
+  const noTrade = !svc && !sp.ask && (!danger || (danger === 'elec' && scope !== 'electrical')) && nobodyFor(sp.q);
   const [loc, saves, blocked, me, hits, found] = await Promise.all([getLoc(sp.loc ?? null), listSaves(), myBlocked(), getMe(),
     sp.q && !svc && !sp.ask && sp.names !== '0' ? findByName(sp.q) : Promise.resolve([] as NameHit[]), noTrade ? Promise.resolve([]) : listPros({ trade: scope, serviceId: svc?.id })]);
   const place = Boolean(loc.pt);
@@ -154,9 +157,9 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // no gutter work): those pros are the whole answer.
   const beside = !sureJob && matches.every((m) => ownFit(sp.q!.slice(0, 80), { trade: m.name, jobs: [] }) === undefined);
   const onlyOwn = !svc && !nameCards.length && ownHits.length > 0 && (beside || noTrade), only = onlyNames || onlyOwn;
-  // No way to write a gas leak is missed: a list that begins with that job warns too, unless the words name planned gas work.
-  const warn = danger ?? (!svc && !only && GAS_SERVICES.has(matches[0]?.id ?? '') && !gasPlanned(sp.q) && !nobodyFor(sp.q) ? 'gas' : null);
-  if (noTrade && !nameCards.length && !onlyOwn) return <NoTrade q={sp.q!} loc={loc.text} jobs={matches.slice(0, 3)} lang={lang} />;
+  // No way to write a gas leak is missed: a list that begins with that job warns too, unless the words name planned gas work or say that there is no smell.
+  const warn = danger ?? (!svc && !only && GAS_SERVICES.has(matches[0]?.id ?? '') && !gasPlanned(sp.q) && !gasDenied(sp.q) && !nobodyFor(sp.q) ? 'gas' : null);
+  if (noTrade && !nameCards.length && !onlyOwn) return <NoTrade q={sp.q!} loc={loc.text} jobs={matches.slice(0, 3)} lang={lang} elec={danger === 'elec'} />;
   if (sp.today && !sp.f) sp.f = 'today';
   // Sort and filters: from the address, or the visitor's last choice (remembered in a cookie). A search started from the
   // home page (new=1, or a tap in the house) always opens clean: the best first and nobody hidden.
@@ -406,17 +409,17 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
   // Once on the page: in the message of an empty list, else under the list. A trade in a pro's own words has no alerts.
   const alertFor = [scope ? tr(TRADES[scope].name) : tr('All trades'), loc.city].filter(Boolean).join(' · ');
   const alertSaid = sp.alert === 'on' && watching ? tr('The alert is on: {what}. You get a message when a new checked pro joins.', { what: alertFor }) : sp.alert === 'off' && !watching ? tr('The alert is off: {what}.', { what: alertFor }) : sp.alert === 'other' ? tr('There are no alerts for this trade.')
-    : sp.alert === 'full' && !watching ? tr('You already have 10 alerts, the most you can have. Open one of them to turn it off:') : sp.alert === 'fail' ? tr('Could not save. Try again.') : null;
+    : sp.alert === 'full' && !watching ? tr('You already have 10 alerts, the most you can have. Open one of them to turn it off:') : null;
   const alertBox = (first = false) => isLive() && (scope !== 'other' || alertSaid) && (
     <div id="alert" className="alert-box">
       {alertSaid && <p className={`sm ${sp.alert === 'on' || sp.alert === 'off' ? 'okmsg' : 'err'}`} role="status">{alertSaid}</p>}{sp.alert && <AlertAnswer say={sp.alert} />}
       {sp.alert === 'full' && !watching && <div className="chips">{alerts.map((a, i) => <Link key={i} className="chip" href={`/search?${new URLSearchParams({ trade: a.trade ?? 'all', loc: a.city ?? '', new: '1' })}#alert`}>{[a.trade ? tr(TRADES[a.trade].name) : tr('All trades'), a.city].filter(Boolean).join(' · ')}</Link>)}</div>}
-      {scope !== 'other' && <form action={watching ? unsaveSearch : saveSearch} className="savesearch">
+      {scope !== 'other' && <Press key={watching ? 'off' : 'on'} action={watching ? unsaveSearch : saveSearch} nav className="savesearch">
         <input type="hidden" name="trade" value={scope ?? ''} /><input type="hidden" name="city" value={loc.city ?? ''} /><input type="hidden" name="back" value={link({})} />
         {watching && !alertSaid && <span className="sm">🔔 {tr('The alert is on: {what}.', { what: alertFor })}</span>}
         <button data-again="alert" className={`btn ${first && !watching ? '' : 'ghost '}sm wrapbtn`}>{watching ? `🔕 ${tr('Stop alerts about new pros')}` : `🔔 ${tr('Tell me when a new pro joins here')}`}</button>
         {!watching && <span className="mu xs">{alertFor}</span>}
-      </form>}
+      </Press>}
     </div>);
   const ownPart = ownLines.length > 0 && (
     <section className="named" aria-labelledby="own-h">
@@ -543,7 +546,7 @@ export default async function Search({ searchParams }: { searchParams: SP }) {
             {alertBox(true)}
             {(far.length > 0 || reaches) && <div className="chips">{townsOf(far).map((x) => <a key={x} className="chip" href="#res-ask">{x}</a>)}
               {reaches && <Link className="btn ghost sm" href={`/ask?${new URLSearchParams({ trade: svc!.trade, q: what! })}`}>{tr('Describe your job')}</Link>}</div>}
-            {!others.length && !far.length && !reaches && <p>{tr('You can also ask in Questions: checked pros answer there in public, for free.')} <Link href={`/questions?${new URLSearchParams({ ask: '1', ...(scope ? { trade: scope } : {}), ...(sp.q || svc ? { q: (sp.q || what!).slice(0, 140) } : {}) })}`}>{tr('Ask in Questions')} →</Link></p>}</div>}
+            {!others.length && !far.length && !reaches && <p>{tr('You can also ask in Questions: local pros answer there in public, for free.')} <Link href={`/questions?${new URLSearchParams({ ask: '1', ...(scope ? { trade: scope } : {}), ...(sp.q || svc ? { q: (sp.q || what!).slice(0, 140) } : {}) })}`}>{tr('Ask in Questions')} →</Link></p>}</div>}
           {!total && !emptyDay && !emptyArea && !nobody && <div className="card empty">{hiddenN > 0 && !before.length ? <p>{tr('No pros to show: you hid or blocked the ones who fit this search.')} <Link href="/my-pros">{tr('My pros')} →</Link></p>
             : sp.online && !before.length ? <p>{what ? tr('{what}: no pros are online right now.', { what }) : tr('No pros are online right now.')} <Link href={link({ online: null })}>{tr('All pros')} →</Link></p>
             : <><b>{tr('No pros match these filters.')}</b>

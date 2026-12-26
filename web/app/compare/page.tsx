@@ -4,7 +4,8 @@ import Figure from '@/components/Figure';
 import CompareNav from '@/components/CompareNav';
 import { CompareGone } from '@/components/CompareToggle';
 import LicenseTag from '@/components/LicenseTag';
-import { startChat } from '@/app/messages/actions';
+import Press from '@/components/Press';
+import { openChat } from '@/app/messages/actions';
 import { atLeast, jobPrice, lowestOffer, proPrice } from '@/components/ProCard';
 import { minBars } from '@/lib/pro-price';
 import { canAsk } from '@/lib/ask-who';
@@ -98,7 +99,7 @@ export default async function Compare({ searchParams }: { searchParams: SP }) {
     return [...groups].map(([h, ds]) => `${daysText(ds)} ${h}`);
   };
   // No data → "Ask" (audit p6), not a silent dash.
-  const ask = (p: Pro) => (p.isDemo ? <span className="mu xs">{tr('Demo profile')}</span> : <form action={startChat} data-nav><input type="hidden" name="pro" value={p.slug} /><button className="linkbtn xs">{tr('Ask the pro')} →</button></form>);
+  const ask = (p: Pro) => (p.isDemo ? <span className="mu xs">{tr('Demo profile')}</span> : <Press action={openChat} nav className="xs"><input type="hidden" name="pro" value={p.slug} /><button className="linkbtn xs">{tr('Ask the pro')} →</button></Press>);
   const cant = (p: Pro) => (does(p) ? tr('Needs a CSLB license') : tr('Does not do this job'));
   const latest = pros.reduce((z, p) => (lastHour(p) > z ? lastHour(p) : z), '');
   const anyWeekend = pros.some((p) => days(p).some((d) => d === 0 || d === 6));

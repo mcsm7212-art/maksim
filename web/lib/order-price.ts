@@ -51,15 +51,15 @@ export const quoteWaits = (quotes: { status: string; valid_until?: string | null
 /** Who reads the line: the client, the pro of the job, or the company's office (only the technician sends the quote). */
 export type PriceReader = 'client' | 'pro' | 'office';
 /** What stands in place of the number; `waits`: a quote is already with the client. '' = nothing: there is a price, or the
- *  job is over (then its bill says the sum). */
-export function noPriceWords(b: PricedJob, reader: PriceReader, waits = false): string {
+ *  job is over (then its bill says the sum). `gone`: the day of the visit has passed and nobody has said how it went. */
+export function noPriceWords(b: PricedJob, reader: PriceReader, waits = false, gone = false): string {
   if (!beforeWork(b.status) && b.status !== 'in_progress') return '';
   // said beside a price too: the pro's own price, or the agreed one a new quote would change
   if (waits) return reader === 'client' ? 'The pro sent a quote: it waits for your answer.' : 'Quote sent: waiting for the client’s answer.';
   if (proPrice(b) != null) return ''; // (the price of another technician is none of this one: the quote is still to come)
   if (reader === 'pro') return 'No price agreed yet: send a quote.';
   if (reader === 'office') return 'No price agreed yet: the technician sends the quote.';
-  return beforeWork(b.status) ? 'No price agreed yet. Agree on it in a quote before work starts.' : 'No price agreed yet: ask the pro for a quote.';
+  return beforeWork(b.status) && !gone ? 'No price agreed yet. Agree on it in a quote before work starts.' : 'No price agreed yet: ask the pro for a quote.';
 }
 /**
  * Before "Start work" on a job whose quote the client has not accepted: the site tells every client to agree on the price in

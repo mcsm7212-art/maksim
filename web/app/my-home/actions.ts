@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
+import { failed, LOST_PRESS, pressedAgain, refused } from '@/lib/lost';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { addMonths, pacificToday } from '@/lib/time';
@@ -22,23 +23,25 @@ export async function addReminder(_p: S, f: FormData): Promise<S> {
     due = addMonths(pacificToday(), months);
   }
   const booking = String(f.get('booking') ?? '') || null;
-  const { error } = await sb.from('home_reminders').insert({ title, due, booking_id: booking });
-  if (error) return { error: error.message.includes('limit') ? 'You can keep up to 30 open reminders. Mark one done or remove one first.' : 'Could not save. Try again.' };
+  // pressed once more because no answer came: the reminder of the first press stands there already
+  const q = sb.from('home_reminders').select('id').eq('title', title).eq('due', due).is('done_at', null).limit(1), there = pressedAgain(f) ? await (booking ? q.eq('booking_id', booking) : q.is('booking_id', null)) : null;
+  const { error } = there?.error || there?.data?.length ? { error: there.error } : await sb.from('home_reminders').insert({ title, due, booking_id: booking });
+  if (error) return { error: error.message.includes('limit') ? 'You can keep up to 30 open reminders. Mark one done or remove one first.' : failed(error, 'Could not save. Try again.') };
   revalidatePath('/my-home');
   return { ok: 'Reminder saved.' };
 }
 
-export async function doneReminder(f: FormData) {
-  if (!isLive()) return;
+/** A button without words beside it (components/Press): not saved, or no answer came and nobody knows. */
+const step = (error: { code?: string } | null): S => { if (!error) { revalidatePath('/my-home'); return undefined; } return { error: refused(error.code) ? 'Could not save. Try again.' : LOST_PRESS }; };
+export async function doneReminder(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return undefined;
   const { me, sb } = await need();
-  await sb.from('home_reminders').update({ done_at: new Date().toISOString() }).eq('id', Number(f.get('id'))).eq('user_id', me.id);
-  revalidatePath('/my-home');
+  return step((await sb.from('home_reminders').update({ done_at: new Date().toISOString() }).eq('id', Number(f.get('id'))).eq('user_id', me.id)).error);
 }
 
-export async function deleteReminder(f: FormData) {
-  if (!isLive()) return;
+export async function deleteReminder(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return undefined;
   const { me, sb } = await need();
-  await sb.from('home_reminders').delete().eq('id', Number(f.get('id'))).eq('user_id', me.id);
-  revalidatePath('/my-home');
+  return step((await sb.from('home_reminders').delete().eq('id', Number(f.get('id'))).eq('user_id', me.id)).error);
 }
 

@@ -1,3 +1,4 @@
+import Press from '@/components/Press';
 import NextSteps from '@/components/NextSteps';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -16,7 +17,7 @@ import { extra, read } from '@/lib/read';
 import { shownName } from '@/lib/shown-name';
 import { siteState } from '@/lib/site-state';
 import { usd } from '@/lib/money';
-import { startChat } from './actions';
+import { openChat } from './actions';
 import { messageText } from './words';
 
 export async function generateMetadata() { return { title: makeT(await getLang())('Messages') }; }
@@ -169,7 +170,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
             ? <>{tr('Clients who write to your office appear here. They write from the page of your company.')} <Link href={`/company/${office.slug}`}>{tr('Company page')}</Link></>
             : tr('Clients can write to your office once NovaFides has checked your company. Their chats appear here.')}</div>
           : tech ? <div className="card empty"><p style={{ margin: '0 0 10px' }}>{tr('The office answers the clients of your company. Here you see your office, your colleagues and the clients who write to you yourself.')}</p>
-              <div className="chips"><form action={startChat} data-nav><input type="hidden" name="company" value={tech.slug} /><button className="chip">💬 {tr('Write to the office')}</button></form><Link className="chip" href="/friends?tab=friends">{tr('Find a colleague')}</Link></div></div>
+              <div className="chips"><Press action={openChat} nav><input type="hidden" name="company" value={tech.slug} /><button className="chip">💬 {tr('Write to the office')}</button></Press><Link className="chip" href="/friends?tab=friends">{tr('Find a colleague')}</Link></div></div>
           : me.pro ? <div className="card empty">{tr('No conversations yet. Clients write to you from your page; a colleague you can write to yourself.')} <Link href="/friends?tab=friends">{tr('Find a colleague')}</Link></div>
           : <StartHere tr={tr} what="Your chats with pros will appear here: their questions, quotes and photos. Find a pro and press “Message” on their page." />)}
         {!data.length && older && !shelf && <div className="card empty">{tr('No older chats.')}</div>}

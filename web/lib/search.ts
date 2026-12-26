@@ -17,8 +17,11 @@ export const norm = kept((s) => s.toLowerCase().replace(/ё/g, 'е').normalize('
 const RU_END = /(иями|ями|ами|ого|его|ому|ему|ыми|ими|иеи|ия|ие|ии|ыи|ои|ая|яя|ое|ее|ые|ых|их|ую|юю|ом|ем|ам|ям|ах|ях|ов|ев|еи|ет|ит|ут|ют|ат|ят|ла|ло|ли|ть|ти|а|я|о|е|и|ы|у|ю|ь)$/;
 const STOP = new Set(['the', 'and', 'for', 'with', 'my', 'is', 'in', 'of', 'a', 'to', 'it', 'on', 'not', 'de', 'la', 'el', 'en', 'los', 'las', 'del', 'mi', 'que', 'se', 'no', 'por', 'con', 'una', 'un', 'y', 'у', 'в', 'на', 'и', 'с', 'не', 'по', 'под', 'из', 'для', 'мне', 'меня', 'нужно', 'надо', 'need', 'help', 'please', 'necesito', 'ayuda']);
 export const stem = kept((w: string): string => {
+  if (w.startsWith('запах')) return 'запах'; // a smell: cut to "зап" it would also be «запитать» (to hook up)
   if (w.startsWith('кроват')) return 'кроват'; // "кровать" (a bed) cut to "кров" would also be "кровля" (a roof)
   if (/^mou?lding/.test(w)) return 'moldur'; // a strip of wood; "mold" is what grows on a wall
+  if (/^juntos?$/.test(w)) return 'junto'; // "next to"; "junta" is a joint between tiles
+  if (w.startsWith('перекрыти')) return 'перекрыти'; // the floor between two levels; cut to "перекры" it would also be «перекрыли воду» (shut the water off)
   if (/[а-я]/.test(w)) { let s = w; for (let i = 0; i < 2 && s.length > 4 && RU_END.test(s); i++) s = s.replace(RU_END, ''); return s.length === 4 ? s.replace(/[аеиоуыюяь]$/, '') : s; }
   let s = w;
   if (s.length > 5 && s.endsWith('ing')) s = s.slice(0, -3);
@@ -43,7 +46,7 @@ const C: Concept[] = [
   { k: 'gasket', t: ['rubber washer', 'faucet washer', 'tap washer', 'worn washer', 'washer in the faucet', 'washer in the tap', 'washer in my faucet'], s: { 'faucet-replacement': 6 }, x: ['washer'], part: true },
   { k: 'vanity', t: ['cabinet with sink', 'cabinet with a sink', 'cabinet with basin', 'cabinet with a basin', 'sink with cabinet', 'тумб+умывальник', 'тумб+раковин', 'шкафчик+умывальник', 'vanity', 'vanities', 'тумба ', 'тумбу ', 'тумбы ', 'тумбои ', 'тумбочк+раковин', 'ванити', 'мебель для ваннои', 'tocador', 'mueble+lavab', 'mueble+lavaman', 'mueble+bano', 'gabinete+lavab', 'gabinete+lavaman', 'gabinete de bano', 'gabinete del bano', 'gabinete para bano'], s: { 'bathroom-vanity-and-sink-installation': 10, 'under-sink-leak-repair': 0 }, x: ['cabinet', 'furniture', 'sink'] },
   { k: 'disposal', t: ['trituradora', 'утилизатор отход', 'утилизатор пищ', 'дробилк', 'disposall', 'disposal', 'disposer', 'garburator', 'insinkerator', 'food grinder', 'измельчител', 'диспоузер', 'диспозер', 'диспозал', 'диспоузал', 'триторатор', 'triturador', 'moledor de basura', 'moledor de comida'], s: { 'garbage-disposal-repair': 4, 'garbage-disposal-installation': 3 }, x: ['sink'] },
-  { k: 'shutoff', t: ['cierra el agua', 'перекрывает воду', 'перекрывает вода', 'перекрыть воду к', 'shut the water off', 'shut water off', 'shut off the water', 'turn off the water', 'turn the water off', 'turn off water', 'cut off the water', 'main valve', 'main water valve', 'stopcock', 'stop cock', 'главныи кран', 'главныи вентил', 'вводнои кран', 'вводныи кран', 'кран на вводе', 'перекрыть стояк', 'не перекрывает', 'не перекрывается', 'llave general', 'llave principal', 'llave maestra', 'valvula general', 'valvula principal', 'cerrar el agua', 'cortar el agua', 'llave de cierre', 'llaves de cierre', 'отсечк', 'shut off valve', 'shutoff', 'water shut off', 'main shut off', 'shut offs', 'angle stop', 'angle valve', 'stop valve', 'supply valve', 'water valve', 'isolation valve', 'gate valve', 'ball valve', 'запорн', 'отсечн', 'отсекающ', 'перекрывающ', 'перекрывн', 'перекрыть воду', 'кран перекрыт', 'шаров+кран', 'энгл стоп', 'ангел стоп', 'шатоф', 'llave de paso', 'llave+paso', 'paso de agua', 'paso del agua', 'llaves de paso', 'valvula de paso', 'valvula de cierre', 'valvula de corte', 'valvula+angular', 'llave de corte', 'llave+angular', 'corte de agua'], s: { 'shut-off-valve-replacement': 12, 'seismic-gas-shut-off-valve': 0, 'under-sink-leak-repair': 0 }, x: ['faucet', 'toilet'] },
+  { k: 'shutoff', t: ['cierra el agua', 'перекрывает воду', 'перекрывает вода', 'перекрыть воду к', 'shut the water off', 'shut water off', 'shut off the water', 'turn off the water', 'turn the water off', 'turn off water', 'cut off the water', 'main valve', 'main water valve', 'stopcock', 'stop cock', 'главныи кран', 'главныи вентил', 'вводнои кран', 'вводныи кран', 'кран на вводе', 'перекрыть+стояк', 'перекрыть кран', 'не перекрывает', 'не перекрывается', 'llave general', 'llave principal', 'llave maestra', 'valvula general', 'valvula principal', 'cerrar el agua', 'cortar el agua', 'llave de cierre', 'llaves de cierre', 'отсечк', 'shut off valve', 'shutoff', 'water shut off', 'main shut off', 'shut offs', 'angle stop', 'angle valve', 'stop valve', 'supply valve', 'water valve', 'isolation valve', 'gate valve', 'ball valve', 'запорн', 'отсечн', 'отсекающ', 'перекрывающ', 'перекрывн', 'перекрыть воду', 'кран перекрыт', 'шаров+кран', 'энгл стоп', 'ангел стоп', 'шатоф', 'llave de paso', 'llave+paso', 'paso de agua', 'paso del agua', 'llaves de paso', 'valvula de paso', 'valvula de cierre', 'valvula de corte', 'valvula+angular', 'llave de corte', 'llave+angular', 'corte de agua'], s: { 'shut-off-valve-replacement': 12, 'seismic-gas-shut-off-valve': 0, 'under-sink-leak-repair': 0 }, x: ['faucet', 'toilet'] },
   { k: 'cock', t: ['вентил'], s: { 'shut-off-valve-replacement': 9, 'under-sink-leak-repair': 0 } }, // вентиль: the valve that closes the water
   { k: 'trap', t: ['p trap', 'ptrap', 'sink trap', 'drain trap', 'сифон', 'sifon', 'cespol', 'гидрозатвор'], s: { 'under-sink-leak-repair': 7, 'sink-tub-or-shower-drain-clearing': 0 }, part: true },
   { k: 'supply', t: ['supply line', 'supply hose', 'гибк+подводк', 'подводк+смесител', 'подводк+раковин', 'manguera de suministro'], s: { 'under-sink-leak-repair': 5, 'faucet-replacement': 2, 'shut-off-valve-replacement': 2, 'fridge-water-line-ice-maker': 0 } },
@@ -110,7 +113,7 @@ const C: Concept[] = [
   // ——— gas
   // (with a mistake only beside a smell or a leak: "gaz" alone may be the beginning of a gazebo)
   { k: 'gas', t: ['gas', 'газ', 'газов', 'газовщик', 'propane', 'пропан', 'smell+gaz ', 'smell+gass ', 'odor+gaz ', 'leak+gaz ', 'leak+gass ', 'olor+gaz ', 'huele+gaz ', 'fuga+gaz ', 'пахнет+гасом ', 'воняет+гасом ', 'запах+гаса '], s: { 'gas-leak-detection-and-repair': 5, 'gas-line-installation-extension': 2, 'gas-appliance-hookup-range-dryer': 1, 'seismic-gas-shut-off-valve': 1, 'water-heater-repair': 0, 'tank-water-heater-replacement': 0 } },
-  { k: 'eggs', t: ['rotten egg', 'rotten eggs', 'egg smell', 'eggs ', 'тухл', 'яицами', 'яиц ', 'huevo', 'huevos'], s: { 'gas-leak-detection-and-repair': 9 }, x: ['rot'] },
+  { k: 'eggs', t: ['rotten egg', 'rotten eggs', 'egg smell', 'eggs ', 'sulfur', 'sulphur', 'azufre', 'сероводород', 'запах+серы ', 'пахнет+серои ', 'сернист', 'тухл', 'яицами', 'яиц ', 'huevo', 'huevos'], s: { 'gas-leak-detection-and-repair': 9 }, x: ['rot'] },
   { k: 'gasleak', t: ['gas leak', 'leaking gas from', 'утечка газа', 'утечку газа', 'утечки газа', 'fuga de gas', 'escape de gas'], s: {} }, // said so: it counts also beside a water heater
   { k: 'gasline', of: [['gas', 'more'], ['gas', 'move']], t: ['gas hookup', 'gas hook up', 'gas connection', 'gas stub', 'fire pit', 'firepit', 'подвести газ', 'провести газ', 'отвод+газ', 'conexion de gas', 'salida de gas', 'llevar gas', 'meter gas', 'fogata', 'gas line', 'gas pipe', 'gas piping', 'gas to the', 'газов+труб', 'газов+лини', 'газопровод', 'газ лаин', 'linea de gas', 'tuberia de gas', 'tubo de gas', 'tubos de gas', 'toma de gas'], s: { 'gas-line-installation-extension': 12, 'gas-leak-detection-and-repair': 0 }, x: ['pipe', 'gasappl', 'cooker', 'dryer'] },
   { k: 'seismic', t: ['earth shake', 'earth shakes', 'ground shakes', 'ground shake', 'tiembla', 'трясет землю', 'земля трясется', 'при землетряс', 'seismic', 'earthquake', 'quake', 'сеисм', 'сеисмо', 'землетряс', 'sismic', 'antisismic', 'temblor', 'terremot', 'sismo'], s: { 'seismic-gas-shut-off-valve': 18 }, x: ['shutoff', 'valve', 'breaker', 'onebreaker'] },
@@ -348,7 +351,7 @@ const C: Concept[] = [
   { k: 'beeping', t: ['chirp', 'beep', 'пищит', 'пищат', 'пикает', 'pita ', 'pitar', 'pitido', 'pitando', 'chilla', 'suena'], s: { 'battery-smoke-detector-replacement': 4, 'hardwired-smoke-and-co-detectors': 2 } },
   { k: 'noreset', t: ['won t reset', 'wont reset', 'doesn t reset', 'not reset', 'won t stay on', 'wont stay on', 'won t turn back on', 'не включается обратно', 'не взводится', 'no sube', 'no se queda arriba', 'no resetea', 'no se resetea'], s: {} },
   // «Батарея холодная», "radiator not heating": the heating of the house, no battery and no water heater (nobody here does it: lib/who-asked.ts)
-  { k: 'radiator', t: ['radiator', 'радиатор', 'radiador', 'батаре+холодн', 'батаре+греет', 'батаре+греют', 'батаре+греть', 'батаре+теплая ', 'батаре+теплые ', 'батаре+отоплен', 'батаре+чугун', 'батаре+воздух', 'батаре+течет', 'батаре+текут ', 'батаре+капает'], s: {}, x: ['cell', 'nohot', 'cold', 'hot'] },
+  { k: 'radiator', t: ['radiator', 'радиатор', 'radiador', 'батаре+холодн', 'батаре+греет', 'батаре+греют', 'батаре+греть', 'батаре+теплая ', 'батаре+теплые ', 'батаре+отоплен', 'батаре+чугун', 'батаре+воздух', 'батаре+течет', 'батаре+текут ', 'батаре+капает', 'батаре+подтека', 'батаре+шум', 'батаре+стуч', 'батаре+гуд', 'батаре+бульк', 'батаре+журч', 'батаре+вентил', 'батаре+кран'], s: {}, x: ['cell', 'nohot', 'cold', 'hot'] },
   { k: 'cell', t: ['battery', 'batteries', 'батарейк', 'батарея ', 'батарею ', 'pila ', 'pilas ', 'bateria'], s: { 'battery-smoke-detector-replacement': 2 } },
   // ——— what is to be done (see DOES)
   { k: 'new', t: [], s: {} }, // filled from REPLACE below: "new", "change", "поставить", "cambiar"
@@ -363,7 +366,7 @@ const C: Concept[] = [
   // «непонятный шум», "mystery noise", "buscar quien arregle" say nothing about water: looking for something is a leak search only beside water, a leak, a pipe or a damp place (COMBO)
   { k: 'find', t: ['no idea where', 'no clue where', 'where it s coming', 'where the water', 'where is it coming', 'where water', 'unknown leak', 'не пойму откуда', 'не понимаю откуда', 'неизвестно откуда', 'no se sabe de donde', 'por donde sale', 'por donde entra', 'find a leak', 'find leak', 'find the leak', 'find hidden', 'find where', 'detect ', 'detection', 'locate', 'hidden', 'somewhere', 'mystery', 'can t find', 'don t know where', 'not sure where', 'where the leak', 'where is the leak', 'where it', 'найти теч', 'найти протечк', 'найти где', 'поиск', 'искать теч', 'скрыт', 'где теч', 'где протек', 'откуда', 'где то', 'непонятно', 'не знаю где', 'не видно где', 'encontrar', 'buscar', 'detectar', 'detecc', 'localizar', 'escondid', 'ocult', 'de donde', 'no se donde', 'donde esta'], s: {} },
   // water is heard and nobody uses it: a hidden leak
-  { k: 'hearwater', t: ['hear water', 'hear running water', 'sound of water', 'hear dripping', 'слышно+вод', 'слышу+вод', 'шум воды', 'oye+agua', 'oigo+agua', 'escucho+agua', 'escucha+agua'], s: { 'leak-detection': 14 }, x: ['running', 'noise'] },
+  { k: 'hearwater', t: ['hear water', 'hear running water', 'sound of water', 'hear dripping', 'water noise', 'water sound', 'noise of water', 'ruido de agua', 'sonido de agua', 'слышно+вод', 'слышу+вод', 'шум воды', 'oye+agua', 'oigo+agua', 'escucho+agua', 'escucha+agua'], s: { 'leak-detection': 14 }, x: ['running', 'noise'] },
   { k: 'spins', t: ['spinning', 'spins ', 'moving', 'крутит', 'вертит', 'gira ', 'girando', 'da vueltas', 'moviendo', 'sigue corriendo', 'corriendo'], s: {} },
   { k: 'stain', t: ['stain', 'oil spot', 'grime', 'dirty', 'algae', 'moss', 'пятн', 'грязн', 'мох ', 'mancha', 'sucio', 'sucia', 'musgo'], s: {} },
   { k: 'clean', t: ['clean', 'cleaning', 'wash ', 'washed ', 'washing ', 'scrub', 'чистк', 'чистит', 'почистит', 'очист', 'мыть ', 'мытье', 'помыть ', 'отмыть ', 'вымыть ', 'limpi', 'lavar', 'lavado ', 'laven '], s: {} },
@@ -571,6 +574,7 @@ const COMBO: { need: string[]; s: Record<string, number> }[] = [
   { need: ['nowater', 'fridge'], s: { 'fridge-water-line-ice-maker': 9 } },
   { need: ['toohigh', 'pressure'], s: { 'pressure-regulator-prv-replacement': 12 } },
   { need: ['pipe', 'noise'], s: { 'plumbing-diagnostic-visit': 14 } },
+  { need: ['wall', 'noise', 'water'], s: { 'plumbing-diagnostic-visit': 14 } }, // the pipes knock in the wall when the water runs
   { need: ['look', 'plumber'], s: { 'plumbing-diagnostic-visit': 8 } },
   { need: ['diagnose', 'plumber'], s: { 'plumbing-diagnostic-visit': 12 } },
   // shower and tub
@@ -617,6 +621,10 @@ const COMBO: { need: string[]; s: Record<string, number> }[] = [
   { need: ['gasleak', 'heater'], s: { 'gas-leak-detection-and-repair': 14 } },
   { need: ['gas', 'spark'], s: { 'gas-leak-detection-and-repair': 10 } },
   { need: ['gas', 'smells'], s: { 'gas-leak-detection-and-repair': 14 } },
+  // water that smells of eggs or sulfur: the water, or the heater it stands in ("tap water smells like rotten eggs")
+  { need: ['eggs', 'water', '!heater', '!hot'], s: { 'water-filtration-or-softener-installation': 16, 'water-heater-repair': 13, 'plumbing-diagnostic-visit': 10 } },
+  { need: ['eggs', 'water', 'faucet', '!heater', '!hot'], s: { 'water-filtration-or-softener-installation': 16, 'water-heater-repair': 13 } }, { need: ['eggs', 'water', 'shower', '!heater', '!hot'], s: { 'water-filtration-or-softener-installation': 16, 'water-heater-repair': 13 } },
+  { need: ['eggs', 'water', 'hot', '!heater'], s: { 'water-heater-repair': 18, 'water-filtration-or-softener-installation': 10 } },
   { need: ['gas', 'shutoff'], s: { 'seismic-gas-shut-off-valve': 8, 'gas-line-installation-extension': 4 } },
   { need: ['gas', 'grill'], s: { 'gas-line-installation-extension': 16 } },
   { need: ['gas', 'outside'], s: { 'gas-line-installation-extension': 6 } },
@@ -1013,8 +1021,14 @@ const inName = (c: Cut, w: string, half: boolean) => {
   return n;
 };
 
+// A noise or a smell in a room names no job: "strange noise in the wall" is not the painting of that wall, «запах в ванной» no new
+// bathroom. The page then shows the pros and "Describe the problem". (A floor or a stair that makes noise squeaks, see COMBO.)
+const ONLY_WHERE = new Set('noise smells wall room house kitchen bathroom bano garage basement ceiling techo living nearby whole old worn problem find look diagnose sos when'.split(' '));
+const SOUND = /^(sounds?|звук[а-я]*|sonidos?|шорох[а-я]*|шурш[а-я]*|скреб[а-я]*|scratching)$/;
+const noThing = ({ at, words }: Heard) => (at.has('noise') || at.has('smells') || words.some((w) => SOUND.test(w))) && [...at.keys()].every((k) => ONLY_WHERE.has(k));
+
 export function rankExact<S extends Searchable>(services: S[], query: string): Hit<S>[] {
-  const { q, at, asks, aside, place, use, half, words, far, main, solid, wish } = hear(query); if (!q || NAMES.has(q)) return [];
+  const heard = hear(query), { q, at, asks, aside, place, use, half, words, far, main, solid, wish } = heard; if (!q || NAMES.has(q) || noThing(heard)) return [];
   const bonus = new Map<string, number>(), about = new Map<string, Set<string>>(), firm = new Set<string>();
   const add = (id: string, n: number, keys: string[]) => { bonus.set(id, (bonus.get(id) ?? 0) + n); const a = about.get(id) ?? new Set(); for (const k of keys) a.add(k); about.set(id, a); };
   // A place says little beside a thing: "a tap in the kitchen" is no new kitchen.

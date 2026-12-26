@@ -21,9 +21,9 @@ const pressed = (act: Act): Act => {
 const UNDER = { display: 'grid', gap: 8, justifyItems: 'start' } as const;
 /** The form of such a button. Its answer stands under it (with a class of its own it stands as that lays it out), and the page stays as it is
  *  when there is no signal. `nav`: the step opens another page, so the line at the top runs meanwhile. `help`: what stands beside an answer
- *  that needs a next step (a link), by its words. */
-export default function Press({ action, nav = false, help, className, children }: { action: Act; nav?: boolean; help?: Record<string, React.ReactNode>; className?: string; children: React.ReactNode }) {
-  const [state, run, pending] = useAnswer<S>(pressed(action)); const by = useRef<HTMLElement | null>(null), box = useRef<HTMLFormElement>(null);
+ *  that needs a next step (a link), by its words. `at`: the address where this button is in sight: sent without the page's script, it answers there. */
+export default function Press({ action, nav = false, help, at, className, children }: { action: Act; nav?: boolean; help?: Record<string, React.ReactNode>; at?: string; className?: string; children: React.ReactNode }) {
+  const [state, run, pending] = useAnswer<S>(pressed(action), at); const by = useRef<HTMLElement | null>(null), box = useRef<HTMLFormElement>(null);
   // refused, or no answer: the button (locked meanwhile) has the focus again, and the line at the top has nothing to wait for
   useEffect(() => {
     if (!state?.error) return; by.current?.focus({ preventScroll: true }); if (nav) window.dispatchEvent(new Event('nf-stay'));

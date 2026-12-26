@@ -40,6 +40,7 @@ is('whose it is', [priceKind(b(tia)), priceKind(b({ ...tia, pro_id: 'tim' })), p
 is('for a bill and a quote', [proPrice(b(tia)), proPrice(b({ ...tia, pro_id: 'tim' })), proPrice(b({ ...tia, quote_id: 'q' }))], [null, 190, 190]);
 is('the sentence says whose price it was', sum(tia)?.text, 'The client saw $190 when asking: that was the price of another technician. No quote is accepted yet.');
 is('the quote is still to come', [noPriceWords(b(tia), 'pro'), noPriceWords(b({ ...tia, pro_id: 'tim' }), 'pro')], ['No price agreed yet: send a quote.', '']);
+is('the day of the visit has passed: no advice for before the work', [noPriceWords(b({ price_usual: true }), 'client'), noPriceWords(b({ price_usual: true }), 'client', false, true)], ['No price agreed yet. Agree on it in a quote before work starts.', 'No price agreed yet: ask the pro for a quote.']);
 is('small words', [ownPriceWords('client', true, 'shown'), ownPriceWords('pro', true, 'shown'), ownPriceWords('pro', true)], ['shown when you asked', 'shown to the client when asking', 'your price']);
 is('a quote waits: no field for a sum', stepAsk('in_progress', b({}) as any, true, '$80 per hour', tr)?.sum, undefined);
 console.log(bad ? `${bad} of ${n} wrong` : `all ${n} right`); process.exit(bad ? 1 : 0);

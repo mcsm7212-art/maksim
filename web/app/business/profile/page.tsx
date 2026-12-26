@@ -3,6 +3,7 @@ import { getLang, getT, titled } from '@/lib/i18n';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import CompanyForm from '@/app/join/company/CompanyForm';
+import Wrote from '@/app/account/profile/Wrote';
 import AskCheck from '@/components/AskCheck';
 import { getMe } from '@/lib/auth';
 import { TRADES, type Trade } from '@/lib/catalog';
@@ -27,6 +28,7 @@ export default async function EditCompany() {
   return (
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/business">{tr("Business")}</Link> {tr("· Company")}</div><h1 className="pt">{tr(owner ? 'Edit company page' : 'Company page')}</h1>
+      {owner && <Wrote me={me.id} at="/business/profile" />}
       <AskCheck kind="company" id={c.id} tr={tr} lang={lang} mayAsk={owner} number={c.license_no} here />
       {owner ? <CompanyForm uid={me.id} initial={{ name: c.name, trade: c.trade, license: c.license_no ?? '', city: c.city ?? '', since: c.since_year, warranty: c.warranty_months ?? 0, about: c.about ?? '', accent: c.accent, base: c.base_theme, logo: ourFile(c.logo_url), status: c.status }} />
         : <div className="card formcard">

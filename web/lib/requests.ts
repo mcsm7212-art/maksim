@@ -1,10 +1,12 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { LOST, silent } from './lost';
 
 /** Why a request, a chat or a message did not go through, as one short word (it can stand in an address: ?chat=blocked).
  *  own: the sender's own page or company; blocked: the sender blocked this person; closed: they take no messages from the
- *  sender now; gone: there is no such page any more; busy: too many new chats today for a new account. */
-export type WhyNot = 'own' | 'blocked' | 'closed' | 'gone' | 'busy' | 'error';
+ *  sender now; gone: there is no such page any more; busy: too many new chats today for a new account; lost: no answer came, so nobody
+ *  knows (never in an address: the form stays, and pressed once more it is one request). */
+export type WhyNot = 'own' | 'blocked' | 'closed' | 'gone' | 'busy' | 'error' | 'lost';
 /** The database's refusal as that word. */
 export const whyNot = (m: string | null | undefined): WhyNot => {
   const x = m ?? '';
@@ -15,7 +17,7 @@ export const whyNot = (m: string | null | undefined): WhyNot => {
 /** The same said to the sender (as errors of a form are: the English text is the key). */
 export const WHY_SAY: Record<WhyNot, string> = {
   own: 'This is your own page: choose another pro.', blocked: 'You blocked this person. Unblock them first: My account → Who can contact me.', closed: 'This pro does not take messages right now.',
-  gone: 'This pro is not available.', busy: 'You opened too many new chats today. Tomorrow you can open new ones. The chats you already have stay open.', error: 'Could not send. Please try again.',
+  gone: 'This pro is not available.', busy: 'You opened too many new chats today. Tomorrow you can open new ones. The chats you already have stay open.', error: 'Could not send. Please try again.', lost: LOST,
 };
 
 /** `same`: this very request stood in the chat already, so nothing went out a second time. */
@@ -35,5 +37,5 @@ export async function sendRequest(sb: SupabaseClient, clientId: string, proId: s
   if (clientId === proId) return { why: 'own' };
   const { data, error } = await sb.rpc('send_request', { p_pro: proId, words: msg, shots: photos.slice(0, 6), p_post: ref?.post ?? null, p_photo: ref?.photo ?? null });
   const got = data as { conv?: string; same?: boolean } | null;
-  return error || !got?.conv ? { why: whyNot(error?.message) } : { conv: got.conv, same: Boolean(got.same) };
+  return error || !got?.conv ? { why: silent(error) ? 'lost' : whyNot(error?.message) } : { conv: got.conv, same: Boolean(got.same) };
 }

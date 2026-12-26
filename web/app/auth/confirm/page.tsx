@@ -1,3 +1,4 @@
+import Press from '@/components/Press';
 import { getMe } from '@/lib/auth';
 import { getT, titled } from '@/lib/i18n';
 import { safePath } from '@/lib/safe-path';
@@ -16,13 +17,13 @@ export default async function Confirm({ searchParams }: { searchParams: Promise<
       <h1 className="pt">{tr('Sign in to NovaFides')}</h1>
       {/* A forwarded link signs in the account it was sent to: say so when someone is already signed in here. */}
       {me?.email && <div className="note" style={{ marginBottom: 12 }}>{tr('You are signed in as {email}. This link signs in the account it was sent to: tap the button only if the email with the link is yours.', { email: mask(me.email) })}</div>}
-      <form action={confirmSignIn} className="card formcard">
+      <Press action={confirmSignIn} nav className="card formcard">
         <input type="hidden" name="token_hash" value={sp.token_hash ?? ''} />
         <input type="hidden" name="type" value={sp.type ?? ''} />
         <input type="hidden" name="next" value={safePath(sp.next)} />
         <button className="btn">{tr('Sign in')}</button>
         <span className="mu xs">{tr('Use only a link from your own email.')} {tr('By continuing you confirm you are 18 or older and agree to the Terms of Use and the Privacy Policy.')}</span>
-      </form>
+      </Press>
     </div></section>
   );
 }

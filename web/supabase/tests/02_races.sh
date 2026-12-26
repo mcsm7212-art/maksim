@@ -54,9 +54,9 @@
 #    accept waits for the move and is refused, because the client saw the license of the pro's old company; the job is
 #    never made for the new company under a license the client did not see (0078).
 # 21) A pro sends a change quote for a job of the old team at the moment they accept a link to another company (Codex
-#    Part 6 review 6): the send holds the job and its key check reads the pro's row, which the move holds while it waits
-#    for the job; the move now holds the row in a mode the key check does not wait for, so the send finishes and the
-#    move then gives the job back to the office; nothing is cancelled as a deadlock (0078).
+#    Part 6 review 6): both take the pro's row before the job (the send since 0109), so one waits for the other. The
+#    move behind the send gives the job back to the office and closes the quote; the send behind the move is refused,
+#    the job is the office's again; nothing is cancelled as a deadlock (0078, 0109).
 # 22) A technician sends a draft invoice at the moment the office gives the job to another technician (Codex Part 6
 #    review 6): the send waits for the job and is refused; the draft is never sent as the new technician's bill (0076).
 # 23) A client books a pro directly at the moment the pro joins another company (Codex Part 6 review 7): the booking
@@ -659,12 +659,11 @@ q "insert into auth.users (id, email) values ('$P21', 'ad1@x') on conflict do no
 q "set session_replication_role = replica; insert into public.pros (id, slug, display_name, trade, status, license_status, company_id) values ('$P21', 'ad-one', 'Ada One', 'plumbing', 'verified', 'none', '$CO18') on conflict do nothing; insert into public.company_members (company_id, profile_id, role) values ('$CO18', '$P21', 'technician') on conflict do nothing; insert into public.conversations (id, client_id, pro_id) values ('$C21', '$CL18', '$P21') on conflict do nothing; insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$JOB21', '$CL18', '$P21', '$CO18', 'faucet-replacement', 'confirmed', 'office', 200, '21 Race St, San Mateo, CA 94401', $(at 9 10)); insert into public.company_invites (code, company_id, role) values ('race-twentyone', '$CO20', 'technician');" >/dev/null
 [ "$(q "select count(*) from public.bookings where id = '$JOB21' and pro_id = '$P21'")" = 1 ] || fail "could not write the job for case 21"
 rm -f "${T:?}"/*.pid
-# The send holds the job's row (as send_quote takes it first) while the move takes the pro's row and then waits for the
-# job; the send then writes the quote, whose key check reads the pro's row.
-{ me a; echo "begin; select 1 from public.bookings where id = '$JOB21' for update;"; as $P21; echo "select pg_sleep(3); select public.send_quote('$C21', 'Race twenty-one', '[{\"kind\":\"labor\",\"label\":\"Work\",\"amount\":180}]', null, null, null, null, '$JOB21'); commit;"; } | $P >/dev/null 2>"$T/w" &
+send21() { echo "select public.send_quote('$C21', 'Race twenty-one', '[{\"kind\":\"labor\",\"label\":\"Work\",\"amount\":180}]', null, null, null, null, '$1');"; }
+{ me a; as $P21; echo "begin; $(send21 "$JOB21") select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
 held a
 { me b; mid a; as $P21; echo "select public.accept_invite('race-twentyone', '$CO18');"; } | $P >/dev/null 2>"$T/x" &
-waited a b "the move did not wait for the job the send holds" "$T/x"
+waited a b "the move did not wait for the quote on its way" "$T/x"
 wait || true
 grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
 grep -qi 'deadlock' "$T/w" "$T/x" && fail "the database cancelled a step as a deadlock: $(cat "$T/w" "$T/x")"
@@ -673,6 +672,20 @@ grep -q 'ERROR' "$T/x" && fail "the move to the other company failed: $(cat "$T/
 [ "$(q "select count(*) from public.quotes where booking_id = '$JOB21' and pro_id = '$P21' and status = 'closed'"),$(q "select company_id from public.pros where id = '$P21'"),$(q "select coalesce(pro_id::text, 'office') || ' ' || status from public.bookings where id = '$JOB21'")" = "1,$CO20,office assigning" ] \
   || fail "the quote, the pro or the job is not as expected after case 21"
 echo "ok  a change quote sent at the moment its pro accepts a link to another company: the send finishes, then the move gives the job back to the office and closes the quote (no deadlock) (0078, 0075)"
+# the other way round, on the way back to the first company with a job of the second one
+rm -f "${T:?}"/*.pid; JOB21B=70000000-0000-0000-0000-000000000ada
+q "set session_replication_role = replica; insert into public.bookings (id, client_id, pro_id, company_id, service_id, status, chosen_by, price_estimate, address, starts_at) values ('$JOB21B', '$CL18', '$P21', '$CO20', 'faucet-replacement', 'confirmed', 'office', 200, '21 Race St, San Mateo, CA 94401', $(at 9 14)); insert into public.company_invites (code, company_id, role) values ('race-twentyone-b', '$CO18', 'technician');" >/dev/null
+{ me a; as $P21; echo "begin; select public.accept_invite('race-twentyone-b', '$CO20'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $P21; send21 "$JOB21B"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the quote did not wait for the move" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the move back to the first company failed: $(cat "$T/w")"
+grep -q 'not your job' "$T/x" || fail "a quote went out for a job that had just gone back to the office: $(cat "$T/x")"
+[ "$(q "select count(*) from public.quotes where booking_id = '$JOB21B'"),$(q "select company_id from public.pros where id = '$P21'"),$(q "select coalesce(pro_id::text, 'office') || ' ' || status from public.bookings where id = '$JOB21B'")" = "0,$CO18,office assigning" ] \
+  || fail "the quote, the pro or the job is not as expected after the second half of case 21"
+echo "ok  the other way round the quote waits for the move and is refused: the job is the office's again (0109)"
 
 # 22) a technician sends a draft invoice at the moment the office gives the job to another technician
 T22A=00000000-0000-0000-0000-000000000ad2; T22B=00000000-0000-0000-0000-000000000ad3
@@ -1638,7 +1651,7 @@ echo "ok  an account is closed at the moment a report about it is decided: one w
 # pro nobody vouches for: the client pressed "Accept" and nobody came (0109)
 rm -f "${T:?}"/*.pid
 q "delete from public.quotes where pro_id = '$MIKE' and status = 'sent';" >/dev/null
-MIKE_WAS=$(q "select status from public.pros where id = '$MIKE'"); L54='[{"kind":"labor","label":"Work","amount":180}]'
+MIKE_WAS=$(q "select status from public.pros where id = '$MIKE'"); T54=$(q "select clock_timestamp()"); L54='[{"kind":"labor","label":"Work","amount":180}]'
 B=$(q "set session_replication_role = replica; insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, address, starts_at) values ('$UC', '$MIKE', 'faucet-replacement', 'confirmed', 'client', '54 Race St, San Mateo, CA 94401', $(at 12 8)) returning id;")
 [ -n "$B" ] && [ "$MIKE_WAS" = verified ] || fail "could not make the visit for case 54 (the page is $MIKE_WAS)"
 { me a; as "$UE"; echo "begin; select public.refuse_check('pro', '$MIKE', 'The photo is of somebody else'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
@@ -1660,10 +1673,10 @@ for how in "select public.send_quote('$C51', 'New sink', '$L54');" "select publi
   wait || true
   grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
   grep -q 'ERROR' "$T/w" "$T/x" && fail "the quote or the stop failed: $(cat "$T/w" "$T/x")"
-  [ "$(q "select (select status from public.bookings where id = '$B') || ',' || (select string_agg(distinct status, '+') from public.quotes where pro_id = '$MIKE' and title in ('New sink', 'New faucet') and created_at > now() - interval '1 minute') || ',' || (select status from public.pros where id = '$MIKE')")" = 'cancelled,closed,suspended' ] \
-    || fail "a quote that was on its way stayed open after the stop: $(q "select string_agg(title || ' ' || status, ',') from public.quotes where pro_id = '$MIKE' and title in ('New sink', 'New faucet') and created_at > now() - interval '1 minute'")"
+  [ "$(q "select (select status from public.bookings where id = '$B') || ',' || (select string_agg(distinct status, '+') from public.quotes where pro_id = '$MIKE' and title in ('New sink', 'New faucet') and created_at > '$T54') || ',' || (select status from public.pros where id = '$MIKE')")" = 'cancelled,closed,suspended' ] \
+    || fail "a quote that was on its way stayed open after the stop: $(q "select string_agg(title || ' ' || status, ',') from public.quotes where pro_id = '$MIKE' and title in ('New sink', 'New faucet') and created_at > '$T54'")"
 done
-q "set session_replication_role = replica; update public.pros set status = 'verified' where id = '$MIKE'; delete from public.refusals where pro_id = '$MIKE'; delete from public.quotes where pro_id = '$MIKE' and title in ('New sink', 'New faucet') and created_at > now() - interval '2 minutes';" >/dev/null
+q "set session_replication_role = replica; update public.pros set status = 'verified' where id = '$MIKE'; delete from public.refusals where pro_id = '$MIKE'; delete from public.quotes where pro_id = '$MIKE' and title in ('New sink', 'New faucet') and created_at > '$T54';" >/dev/null
 echo "ok  a page is stopped at the moment its pro sends a quote or a sum: it is refused, or closed with the others (0109)"
 
 # 55) the same picture goes into a post and to the photos of a client's job at the same moment, from two tabs: one waits for the other and is
@@ -1728,3 +1741,40 @@ grep -q 'ERROR' "$T/w" "$T/x" && fail "the words or the closing failed: $(cat "$
 [ "$(q "select (select count(*) from public.admin_log where admin_id = '$UE' and action in ('Message sent', 'Warning sent')) || ',' || (select count(*) from public.notifications where user_id in ('$UH', '$UI', '$UJ') and (body like 'NovaFides writes%' or body like 'A warning%'))")" = '1,0' ] \
   || fail "the journal or the notes of closed accounts are not as they should be: $(q "select (select string_agg(action || ' ' || target, ',') from public.admin_log where admin_id = '$UE') || '; ' || (select count(*) from public.notifications where user_id in ('$UH', '$UI', '$UJ'))")"
 echo "ok  the administrator writes to somebody who is closing the account: the words are refused, or were there before (0112)"
+
+# 57) the very same report, about a visit and about a chat, sent from two tabs at the same moment: the second one waits and is not written.
+# Before, each looked for an earlier one before the other stood there, and the administrator and the other side heard twice (0109)
+B=$(q "set session_replication_role = replica; insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, address, starts_at, done_at) values ('$UC', '$MIKE', 'faucet-replacement', 'done', 'client', '57 Race St, San Mateo, CA 94401', now() - interval '2 days', now() - interval '1 day') returning id;")
+[ -n "$B" ] || fail "could not make the visit for case 57"
+q "delete from public.user_reports where reporter_id = '$UC'; delete from public.notifications where user_id = '$UE';" >/dev/null
+for how in "insert into public.problems (booking_id, reporter_id, kind, body) values ('$B', '$UC', 'quality', 'It leaks again');" "insert into public.user_reports (reporter_id, target_id, conversation_id, kind, body) values ('$UC', '$MIKE', '$C51', 'rude', 'He shouted at me');"; do
+  rm -f "${T:?}"/*.pid
+  { me a; as "$UC"; echo "begin; $how select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+  held a
+  { me b; mid a; as "$UC"; echo "$how"; } | $P >/dev/null 2>"$T/x" &
+  waited a b "the second report did not wait for the first one:" "$T/x"
+  wait || true
+  grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+  grep -q 'ERROR' "$T/w" "$T/x" && fail "a report failed: $(cat "$T/w" "$T/x")"
+done
+[ "$(q "select (select count(*) from public.problems where booking_id = '$B') || ',' || (select count(*) from public.user_reports where reporter_id = '$UC') || ',' || (select count(*) from public.notifications where user_id = '$UE' and body = 'New problem report on a job.')")" = '1,1,1' ] \
+  || fail "the same report stands twice, or was told twice: $(q "select (select count(*) from public.problems where booking_id = '$B') || ',' || (select count(*) from public.user_reports where reporter_id = '$UC') || ',' || (select string_agg(body, ';') from public.notifications where user_id = '$UE')")"
+echo "ok  the same report from two tabs at the same moment, about a visit and about a chat: the second waits and is not written, everybody hears once (0109)"
+# 58) the same question, Lounge post and question to the neighbors, sent from two tabs at the same moment: the second one waits and is refused, so the
+# site leads to the first. Before, each looked for an earlier one before the other stood there, and the same words stood twice (0109)
+q "delete from public.questions where user_id = '$UC'; delete from public.lounge_posts where pro_id = '$MIKE'; delete from public.neighbor_asks where user_id = '$UC';
+   insert into public.neighbor_settings (user_id, open, city, scope) values ('$UC', true, 'San Mateo', 'city') on conflict (user_id) do update set open = true, city = 'San Mateo', scope = 'city';" >/dev/null
+for w in "$UC|insert into public.questions (user_id, title, body) values ('$UC', 'Why does it hum?', '');" "$MIKE|insert into public.lounge_posts (pro_id, kind, body) values ('$MIKE', 'talk', 'Who sells good valves?');" "$UC|select public.ask_neighbors(null, 'Somebody for a sink?');"; do
+  who=${w%%|*} how=${w#*|}
+  rm -f "${T:?}"/*.pid
+  { me a; as "$who"; echo "begin; $how select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+  held a
+  { me b; mid a; as "$who"; echo "$how"; } | $P >/dev/null 2>"$T/x" &
+  waited a b "the same words from the second tab did not wait for the first:" "$T/x"
+  wait || true
+  grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+  grep -q 'ERROR' "$T/w" && fail "the first one failed: $(cat "$T/w")"
+  grep -q 'twice: these words stand here already' "$T/x" || fail "the second one was not refused: $how $(cat "$T/x")"
+done
+[ "$(q "select (select count(*) from public.questions where user_id = '$UC') || ',' || (select count(*) from public.lounge_posts where pro_id = '$MIKE') || ',' || (select count(*) from public.neighbor_asks where user_id = '$UC')")" = '1,1,1' ] || fail "the same words stand twice"
+echo "ok  the same question, Lounge post and question to the neighbors from two tabs at the same moment: the second waits and is refused, the words stand once (0109)"

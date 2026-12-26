@@ -779,7 +779,7 @@ export default function QuoteForm({ conv, me, recent = [], services, jobs, job, 
         {total > 0 && total < agreed && <b> {t('Your total is lower than the agreed price.')}</b>}</div>}
       {materials > 0 && <span className="mu xs">{t('The client reads this as the price before sales tax. Tax on materials, if you charge it, has its own field on the bill.')}</span>}
       {taxOver && <div className="note law xs">⚖ {t('With sales tax on the materials the bill can reach $1,000. Without a CSLB license the bill has to stay under $1,000 with the tax too.')}</div>}
-      {forJob?.fee ? <span className="mu xs">{t('The client saw a visit fee of {fee} when asking. Say in “What is included” whether it is part of this price.', { fee: usdShort(forJob.fee) })}</span> : null}
+      {forJob?.fee ? <span className="mu xs">{t('The client saw a visit fee of {fee} when asking. It is part of this price, not on top of it: count it in.', { fee: usdShort(forJob.fee) })}</span> : null}
       <textarea className="inp" name="includes" {...x('includes')} maxLength={1000} placeholder={t('What is included (e.g. parts, cleanup, 1-year warranty on labor)')} />
       <textarea className="inp" name="notes" {...x('notes')} maxLength={1000} placeholder={t('What may need a separate agreement (e.g. if the valve body is damaged)')} />
       <label className="f sm">{t('About how long the job takes')}

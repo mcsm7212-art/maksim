@@ -2,16 +2,19 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import Person from '@/app/friends/Person';
+import Press from '@/components/Press';
 import { getMe } from '@/lib/auth';
 import { FRIEND_SAY } from '@/lib/friend-say';
 import { getT } from '@/lib/i18n';
 import { keepYes, saidYes } from '@/lib/link-yes';
+import { LOST_PRESS, refused } from '@/lib/lost';
 import { friendKinds, myWaitingLinks, proOfLink } from '@/lib/social';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
 type P = { params: Promise<{ code: string }>; searchParams: Promise<{ say?: string }> };
+type S = { error?: string } | undefined;
 
 export async function generateMetadata({ params }: P): Promise<Metadata> {
   const tr = await getT(); const f = await proOfLink((await params).code);
@@ -20,11 +23,12 @@ export async function generateMetadata({ params }: P): Promise<Metadata> {
 
 /** "Yes, be friends": a checked pro is a friend at once, a new one on the day of the check. After one of the two removed
  *  the other, or declined, the link makes no friends by itself: it sends a request (database: accept_pro_link). */
-async function accept(form: FormData) {
+async function accept(_p: S, form: FormData): Promise<S> {
   'use server';
-  if (!isLive()) return; const code = String(form.get('code')); const me = await getMe();
+  if (!isLive()) return undefined; const code = String(form.get('code')); const me = await getMe();
   if (!me) redirect(`/login?next=${encodeURIComponent(`/join/by/${code}`)}`);
   const { data, error } = await (await supabaseServer()).rpc('accept_pro_link', { c: code }); const m = error?.message ?? '';
+  if (error && !refused(error.code)) return { error: LOST_PRESS };
   if (data === 'friends') redirect('/friends?tab=friends&say=friends#fr-say');
   if (data === 'waits') await keepYes(code, me.id);
   redirect(`/join/by/${encodeURIComponent(code)}?say=${data === 'waits' ? 'waits' : data === 'asked' ? 'sent' : m.includes('you blocked') ? 'blocked' : m.includes('not taking') ? 'closed'
@@ -52,7 +56,7 @@ export default async function JoinBy({ params, searchParams }: P) {
       : waits ? <p className="okmsg" role="status">✓ {tr('Saved. When your profile is checked, you and {name} are friends.', { name: first })} <Link href="/account">{tr('My account')} →</Link></p>
       : sent ? <p className="okmsg" role="status">✓ {tr(FRIEND_SAY.sent.text)} <Link href="/friends?tab=friends">{tr('My pro friends')} →</Link></p> : <>
         <p className="mu">{tr(checked ? 'Friends see each other’s posts for friends. You can remove a friend any time.' : 'Your profile is being checked. You are friends as soon as the check is done.')}</p>
-        <form action={accept}><input type="hidden" name="code" value={code} /><button className="btn">{tr('Be friends with {name}', { name: first })}</button></form>
+        <Press action={accept} nav><input type="hidden" name="code" value={code} /><button className="btn">{tr('Be friends with {name}', { name: first })}</button></Press>
         {said && !said.ok && <p className="err sm" role="alert">{tr(said.text)}</p>}</>}
     </>);
   }

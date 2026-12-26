@@ -50,7 +50,7 @@ h1,h2,h3{font-family:var(--fd);letter-spacing:-.02em;text-wrap:balance}
 .chip[aria-pressed="true"],.chip[aria-current="true"],.chip[aria-current="page"],.chip.is-on{border-color:var(--cu);color:var(--ink);background:#22170F}
 .chips{display:flex;gap:8px;flex-wrap:wrap}
 /* a button longer than the row (a long translation on a small phone) wraps its words instead of widening the page */
-.chips>.btn{white-space:normal;max-width:100%}
+.chips>.btn,.chips form .btn{white-space:normal;max-width:100%}
 .seg{display:inline-flex;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:3px}
 .seg a{text-decoration:none;display:inline-block}
 .seg button,.seg a{border:0;background:none;color:var(--mu);font-size:13.5px;padding:7px 12px;border-radius:9px}
@@ -637,7 +637,7 @@ a.card:active,.card.pc:active{transform:translateY(0) scale(.985);transition-dur
   body:has(.stick3) .bnav,body:has(.stickybook) .bnav{display:none}
   body:has(.stick3) .stick3,body:has(.stickybook) .stickybook{bottom:0}
   /* Small links (back to a section, 'Find a pro' in an empty list, 'Work & tips') get a finger-sized tap area without changing how they look. */
-  .eyebrow a,.card.empty a:not(.chip),h2 small a{display:inline-block;padding:12px 6px;margin:-12px -6px}
+  .eyebrow a,.card.empty a:not(.chip):not(.btn),h2 small a{display:inline-block;padding:12px 6px;margin:-12px -6px}
 }
 [data-theme="light"] .bnav{background:rgba(246,243,238,.96)}
 .trustinfo{padding:12px 16px;margin-top:14px}
@@ -3006,4 +3006,12 @@ form[data-flush]:not([class])>:is(.err,.okmsg){display:block;margin-top:6px}
 [data-theme="light"] .star-pick label.on{color:#B5780F}
 /* what is still missing in a form: the dot stands at the first line of a long entry, not at its last */
 .err.miss a{vertical-align:top}
+/* a chat that did not open: from the bar at the foot the words stand above it; at a recommended colleague they take a line of their own */
+.stick3 .s3-chat .err{position:absolute;left:12px;right:12px;bottom:calc(100% + 8px);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.coll-x{margin-left:auto}.coll:has(.coll-x .err){flex-wrap:wrap}.coll-x:has(.err){flex:1 1 100%}
+/* the words under a small button that stands in a line of text (components/Press) begin on a line of their own */
+form.xs>.err,.coll-x>.err{display:block;margin-top:6px}
+.money-tg:has(.err){display:grid;gap:6px;justify-items:start}
+/* the folds at the head of a chat (block or report, pass the job, need a hand) are lines of text: without the room of a box around each */
+.chat-safety,.handoff-box,.help-box{margin:0}.chat-safety:not([open]),.handoff-box:not([open]),.help-box:not([open]){padding:0}.chat-safety>summary,.handoff-box>summary,.help-box>summary{padding:9px 0}
 /* <<< lead */

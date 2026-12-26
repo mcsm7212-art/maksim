@@ -24,6 +24,7 @@ export default function KeepForm({ id }: { id: string }) {
   useEffect(() => {
     const f = at.current?.closest('form'); if (!f) return; const key = keyOf(id);
     let kept: Record<string, string> = {}; try { const raw = unsent.getItem(key); if (raw) mine.set(key, raw); kept = (JSON.parse(raw ?? '{}') as Record<string, string> | null) ?? {}; } catch { /* none */ }
+    const said = () => Object.fromEntries(fields(f).filter(changed).map((x) => [x.name, x.value])), early = said(); // (typed before the page's script was there)
     for (const x of fields(f)) {
       const v = kept[x.name]; if (typeof v !== 'string' || changed(x)) continue; // (typed before the page's script was there: that stays)
       if (isPick(x)) { if (x.value !== v || x.checked) continue; x.click(); }
@@ -33,11 +34,11 @@ export default function KeepForm({ id }: { id: string }) {
       }
       for (let d = x.closest('details'); d; d = d.parentElement?.closest('details') ?? null) d.open = true; // its fold is open: the words are there to see
     }
-    const save = () => {
-      const now = Object.fromEntries(fields(f).filter(changed).map((x) => [x.name, x.value])), text = JSON.stringify(now);
-      if (!Object.keys(now).length) { drop(key); return; }
-      try { unsent.setItem(key, text); mine.set(key, text); } catch { /* storage off */ }
-    };
+    const write = (now: Record<string, string>) => { const text = JSON.stringify(now); try {
+      if (text === mine.get(key) && unsent.getItem(key) !== null) return; // nothing new here (a press on the button takes the focus from the field, which says "changed"): another tab may have written since
+      unsent.setItem(key, text); mine.set(key, text); } catch { /* storage off */ } };
+    const save = () => { const now = said(); if (Object.keys(now).length) write(now); else drop(key); };
+    if (Object.keys(early).length) write({ ...kept, ...early }); // kept from now on, not from the next letter on (a star that is put back just now is not seen in the form yet)
     f.addEventListener('input', save); f.addEventListener('change', save);
     return () => { f.removeEventListener('input', save); f.removeEventListener('change', save); };
   }, [id]);

@@ -2,12 +2,13 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import Figure from '@/components/Figure';
+import Press from '@/components/Press';
 import LicenseTag from '@/components/LicenseTag';
 import SaveButton from '@/components/SaveButton';
 import { inTurn } from '@/components/LineCard';
 import CopyLink from '@/components/CopyLink';
 import { shareList } from './actions';
-import { blockPerson } from '@/app/report/actions';
+import { blockStep } from '@/app/report/actions';
 import { getMe } from '@/lib/auth';
 import { tradeLabel, type Trade } from '@/lib/catalog';
 import { getLang, getT, titled } from '@/lib/i18n';
@@ -88,7 +89,7 @@ export default async function MyPros() {
             pro who is paused, may take no job now or whom I blocked: the form would only refuse at its end */}
         {r.status !== 'hidden' && !r.blocked && (r.open || r.lastJob?.co) && (r.lastJob ? r.lastJob.again && <Link className="btn sm" href={r.lastJob.again}>{tr('Book again')}</Link>
           : <Link className="btn sm" href={`/book?${new URLSearchParams({ pro: r.slug })}`}>{tr('Book')}</Link>)}
-        {r.blocked && <form action={blockPerson}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="on" value="0" /><input type="hidden" name="back" value="/my-pros" /><button className="btn ghost sm">{tr('Unblock')}</button></form>}
+        {r.blocked && <Press action={blockStep}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="on" value="0" /><input type="hidden" name="back" value="/my-pros" /><button className="btn ghost sm">{tr('Unblock')}</button></Press>}
         <SaveButton proId={r.id} initial={r.status} count={0} compact />
       </span>
     </div>

@@ -11,8 +11,9 @@ import MoreLink from '@/components/MoreLink';
 import OpenText from '@/components/OpenText';
 import ProFacts from '@/components/ProFacts';
 import Said from '@/app/friends/Said';
-import { blockPerson } from '@/app/report/actions';
+import { blockStep } from '@/app/report/actions';
 import { askNeighbors, messageNeighbor, saveNeighbor, takeBack } from './actions';
+import { NO_CHAT } from './words';
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
 import { TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
@@ -82,6 +83,7 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
       {/* (the page is another one after "on" and "off": the form has moved, so the answer stands above and brings itself into view) */}
       {sp.ok === 'on' && s.open && <p id="said"><Said ok text={tr('Saved. Neighbors are on.')} drop="ok" /></p>}
       {sp.ok === 'off' && !s.open && <p id="said"><Said ok text={tr(seller ? 'Saved. Neighbors are off: nobody finds you here.' : 'Saved. Neighbors are off: nobody finds you here, and your questions and recommendations are not shown either.')} drop="ok" /></p>}
+      {sp.ok && Object.hasOwn(NO_CHAT, sp.ok) && <p id="said"><Said ok={false} text={tr(NO_CHAT[sp.ok])} drop="ok" /></p>}
 
       {seller && <p className="note">{tr('Pros and companies answer clients in Questions, so here you can only write to neighbors.')} <Link className="tap" href="/questions">{tr('Questions')} →</Link></p>}
       {!s.open && <>{!seller && <h2 className="h3">{tr('Turn neighbors on')}</h2>}{settings}</>}
@@ -132,7 +134,7 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
                 {x.about && <span className="sm" style={{ display: 'block', marginTop: 6 }}>{x.about}</span>}</span>
               <span className="chips">
                 <ActionForm action={messageNeighbor}><input type="hidden" name="id" value={x.user_id} /><button className="btn sm" aria-label={`${tr('Message')}: ${x.name}`}>{tr('Message')}</button></ActionForm>
-                <ConfirmStep action={blockPerson} fields={{ id: x.user_id, on: '1', back: '/neighbors' }} label={tr('Block')} who={x.name} ask={tr('Block {name}?', { name: x.name })} note={tr(BLOCK_STOPS)} yes={tr('Yes, block')} className="btn ghost sm" />
+                <ConfirmStep act={blockStep} fields={{ id: x.user_id, on: '1', back: '/neighbors' }} label={tr('Block')} who={x.name} ask={tr('Block {name}?', { name: x.name })} note={tr(BLOCK_STOPS)} yes={tr('Yes, block')} className="btn ghost sm" />
               </span>
             </div>))}
           {!people.list.length && <div className="card empty">{tr('No neighbors match yet. Try a wider circle, or fewer interests. New neighbors appear here as they join.')} <Link href="/neighbors?set=1#set">{tr('Change my settings')}</Link></div>}

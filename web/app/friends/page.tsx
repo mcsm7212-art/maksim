@@ -8,7 +8,8 @@ import Fold from '@/components/Fold';
 import MoreLink from '@/components/MoreLink';
 import PostCard from '@/components/PostCard';
 import PostForm from '@/components/PostForm';
-import { addHelper, addTip, deleteTip, removeHelper, saveHelperNote, voteTip } from './actions';
+import Press from '@/components/Press';
+import { addTip, deleteTip, friendStep, removeHelper, saveHelperNote, voteTip } from './actions';
 import FindPro from './FindPro';
 import FriendsTab, { ChatButton, MateButtons } from './FriendsTab';
 import Person from './Person';
@@ -156,7 +157,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
           <b>🧰 {tr('Pros I need')}</b>
           <span className="mu sm">{tr('Your private list of pros from other trades: an electrician, a tile setter, a roofer you trust. Keep them here so you never lose them. Only you see this list, and the pro does not have to add you back.')}</span>
           <FindPro tab="helpers" q={q} s={search!} bring={me.pro.status === 'verified'} tr={tr} lang={lang} act={(f) => <>{helperSet.has(f.id) ? <span className="mu xs">✓ {tr('In your list')}</span>
-            : <form action={addHelper}><input type="hidden" name="id" value={f.id} /><input type="hidden" name="back" value={findHref('helpers', q)} /><button className="btn ghost sm" aria-label={`${tr('Add to my list')}: ${f.name}`}>+ {tr('Add to my list')}</button></form>}{line(f.id, true)}</>} />
+            : <Press action={friendStep}><input type="hidden" name="do" value="need" /><input type="hidden" name="id" value={f.id} /><input type="hidden" name="back" value={findHref('helpers', q)} /><button className="btn ghost sm" aria-label={`${tr('Add to my list')}: ${f.name}`}>+ {tr('Add to my list')}</button></Press>}{line(f.id, true)}</>} />
         </div>
         {[...byTrade.entries()].map(([k, list]) => (
           <div key={k} className="card fr-box">

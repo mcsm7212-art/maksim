@@ -3,16 +3,18 @@ import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
+import { getT } from '@/lib/i18n';
 import { namesMatch } from '@/lib/names';
 import { supabaseServer } from '@/lib/supabase/server';
 import { isLive } from '@/lib/supabase/config';
 import { ownPhotoUrl } from '@/lib/photos';
 import { CITIES } from '@/lib/areas';
 import { miles, nameAt } from '@/lib/geo';
-import { jobStepError } from '@/lib/orders';
 import { SITE_PERSON_ERROR } from '@/lib/claim-errors';
 import { badText, cleanWordsError } from '@/lib/clean-words';
 import { cleanName, NO_NAME } from '@/lib/first-name';
+import { failed, justNow, LOST_PRESS, pressedAgain, refused, silent } from '@/lib/lost';
+import { swapError } from '@/lib/orders';
 import { SIGNED_OUT } from '@/lib/signed-out';
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? '');
@@ -21,40 +23,35 @@ type S = { error?: string; ok?: string } | undefined;
 const AGAIN = 'Could not save. Check the connection and try again.';
 async function need() { const me = await getMe(); if (!me) redirect('/login?next=/account'); return { me, sb: await supabaseServer() }; }
 
-export async function answerSwap(f: FormData) {
-  // The answer comes from the account page or from the order page (the note about the proposal opens the order); a
-  // client whose sign-in ran out comes back to the same page after signing in.
+/** The client's answer to another technician the office proposes, on the account page and on the order page (the note about it opens the
+ *  order). A client whose sign-in ran out comes back to the same page after signing in. */
+export async function answerSwap(_p: S, f: FormData): Promise<S> {
   const back = /^\/orders\/[0-9a-f-]{36}$/i.test(s(f, 'back')) ? s(f, 'back') : '/account';
   if (!(await getMe())) redirect(`/login?next=${encodeURIComponent(back)}`);
   const sb = await supabaseServer();
   // The technician the page showed goes along: the database refuses the answer if the office proposed someone else since.
   const { error } = await sb.rpc('answer_swap', { b_id: s(f, 'id'), accept: s(f, 'accept') === '1', shown_pro: s(f, 'shown') || null });
+  if (error && !refused(error.code)) return { error: LOST_PRESS };
+  // Nobody is proposed any more: pressed once more because no answer came, or answered on another page. What counts is who is on the visit now:
+  // the one this answer asked for, or it says who.
+  const yes = s(f, 'accept') === '1', stays = s(f, 'stays'), gone = error?.message.includes('no proposal') ? await sb.from('bookings').select('pro_id, pro_name').eq('id', s(f, 'id')).maybeSingle() : null;
+  if (gone?.error) return { error: LOST_PRESS };
   revalidatePath('/account'); if (back !== '/account') revalidatePath(back);
+  if (gone?.data) {
+    const now = gone.data as { pro_id: string | null; pro_name: string | null };
+    if (now.pro_id && now.pro_id === (yes ? s(f, 'shown') : stays)) return undefined;
+    if (now.pro_id !== stays) return { error: now.pro_id ? (await getT())('Nothing was changed: your technician on this visit now is {name}.', { name: now.pro_name ?? '' }) : 'Nothing was changed: the office is choosing a technician for this visit.' };
+  }
   // The client sees why the technician did not change (the database checks the license again, and the new
   // technician's other visits: one person cannot be at two visits at once).
-  if (error) redirect(`${back}?swap=${/license needed/i.test(error.message) ? 'license' : /bookings_no_overlap|bookings_no_double|technician busy/.test(error.message) ? 'busy' : /visit is under way/.test(error.message) ? 'late' : /proposal changed/.test(error.message) ? 'changed' : /technician unavailable/.test(error.message) ? 'gone' : 'closed'}`);
-  // The page again without an earlier "not changed" note (it would stand above the answer that went through): the
-  // order page always, the account page when it showed one.
-  if (back !== '/account' || s(f, 'clear')) redirect(back);
-}
-/** The pro or the office moves a job to its next step (the client can only cancel). */
-export async function setStatus(_p: { error?: string; ok?: string } | undefined, f: FormData): Promise<{ error?: string; ok?: string }> {
-  const { sb } = await need();
-  // A confirm carries the visit time the pro saw: the database refuses it if the client moved the visit meanwhile.
-  // The office's buttons also carry the technician they showed: a step pressed on a page that is out of date (another
-  // technician took the visit meanwhile) changes nothing.
-  const { error } = await sb.rpc('set_booking_status', { b_id: s(f, 'id'), new_status: s(f, 'status'), seen_start: s(f, 'seen') || null,
-    ...(f.has('seen_pro') && /^[0-9a-f-]{36}$/i.test(s(f, 'seen_pro')) ? { seen_pro: s(f, 'seen_pro') } : {}) });
-  revalidatePath('/account'); revalidatePath('/business'); revalidatePath('/business/board');
-  // Shown next to the button: no valid license for the job now, or the job is already closed.
-  return error ? { error: jobStepError(error.message) } : { ok: 'ok' };
+  return error ? { error: swapError(error.message) } : undefined;
 }
 export async function setOnline(_p: S, f: FormData): Promise<S> {
   const { sb } = await need();
   const hours = Number(s(f, 'hours')) || 0;
   const { error } = hours > 0 ? await sb.rpc('set_online', { hours, area: s(f, 'area').slice(0, 60) || null })
     : await sb.rpc('set_online_spot', { hours: 0 }); // going offline also clears the place
-  if (error) return { error: AGAIN };
+  if (error) return { error: failed(error, AGAIN) };
   revalidatePath('/account'); revalidatePath('/online');
   return { ok: 'ok' };
 }
@@ -69,7 +66,7 @@ export async function goOnline(o: { hours: number; lat: number; lng: number; rad
   const lat = Number(o.lat), lng = Number(o.lng); if (!Number.isFinite(lat) || !Number.isFinite(lng)) return { error: 'Pick your city from the list.' };
   const area = o.city && CITIES.some((c) => c.name === o.city) ? o.city : cityNear(lat, lng);
   const { error } = await sb.rpc('set_online_spot', { hours: Math.min(12, Math.max(1, Math.round(Number(o.hours) || 4))), lat, lng, radius: Math.round(Number(o.radius) || 10), live: Boolean(o.live), area });
-  if (error) return { error: /out of range/.test(error.message) ? 'This place is outside the area NovaFides covers. Pick your city from the list.' : AGAIN };
+  if (error) return { error: /out of range/.test(error.message) ? 'This place is outside the area NovaFides covers. Pick your city from the list.' : failed(error, AGAIN, false) };
   revalidatePath('/account'); revalidatePath('/online'); revalidatePath('/');
   return {};
 }
@@ -92,7 +89,7 @@ export async function setUrgent(_p: S, f: FormData): Promise<S> {
     if (fee === 0) fee = null;
   }
   const { error } = await sb.rpc('set_urgent', { take, fee });
-  if (error) return { error: AGAIN };
+  if (error) return { error: failed(error, AGAIN) };
   revalidatePath('/account'); revalidatePath('/'); revalidatePath('/online');
   return { ok: 'ok' };
 }
@@ -100,7 +97,7 @@ export async function markRead(): Promise<S> {
   const { sb } = await need();
   // through the database's function, which waits its turn with a manager's removal (0080; Codex Part 6 reviews 21, 22)
   const { error } = await sb.rpc('mark_notes_read');
-  if (error) return { error: AGAIN };
+  if (error) return { error: failed(error, AGAIN, false) };
   revalidatePath('/account'); revalidatePath('/account/notifications');
   return { ok: 'ok' };
 }
@@ -119,7 +116,7 @@ export async function addPhotos(_p: S, f: FormData): Promise<S> {
   if (!sent.length) return { error: 'Choose a photo first.' };
   if (urls.length) {
     const { error } = await sb.from('pro_photos').insert(urls.map((url) => ({ pro_id: me.id, url, kind, booking_id: kind === 'portfolio' ? null : booking, ...(service ? { service_id: service } : {}) })));
-    if (error) return { error: /photo limit/.test(error.message) ? 'A page holds up to 200 work photos. Delete some old ones first.' : 'Could not save the photos. Check the connection and try again.' };
+    if (error) return { error: /photo limit/.test(error.message) ? 'A page holds up to 200 work photos. Delete some old ones first.' : failed(error, 'Could not save the photos. Check the connection and try again.') };
   }
   revalidatePath('/account'); if (booking) revalidatePath(`/orders/${booking}`);
   return { ok: 'ok' };
@@ -149,7 +146,7 @@ export async function savePhotoDetails(_: unknown, f: FormData): Promise<{ ok?: 
     title, price, city, done_month: month || null, duration, warranty, permit: f.get('permit') === '1' ? true : null, materials, caption,
     ...(svc ? { service_id: svc.id } : s(f, 'service') === '' ? { service_id: null } : {}),
   }).eq('id', s(f, 'id')).eq('pro_id', me.id);
-  if (error) return { error: cleanWordsError(error.message) ?? AGAIN };
+  if (error) return { error: cleanWordsError(error.message) ?? failed(error, AGAIN) };
   revalidatePath('/account'); revalidatePath(`/pro/${me.pro.slug}`); revalidatePath(`/${me.pro.slug}`);
   return { ok: 'Saved. Clients see this under the photo.' };
 }
@@ -173,7 +170,7 @@ export async function deletePhotoNow(id: string): Promise<{ error?: string }> {
   const { me, sb } = await need();
   if (!/^[0-9a-f-]{36}$/i.test(id)) return { error: 'Not this photo.' };
   const { data, error } = await sb.from('pro_photos').delete().eq('id', id).eq('pro_id', me.id).select('id');
-  if (error) return { error: 'Could not delete the photo. Try again.' };
+  if (error) return { error: failed(error, 'Could not delete the photo. Try again.', false) };
   if (!data?.length) return { error: 'Not this photo.' };
   revalidatePath('/account'); if (me.pro) { revalidatePath(`/pro/${me.pro.slug}`); revalidatePath(`/${me.pro.slug}`); }
   return {};
@@ -184,21 +181,23 @@ export async function addJobPart(_p: S, f: FormData): Promise<S> {
   const { me, sb } = await need();
   const name = s(f, 'name').trim().slice(0, 120);
   if (name.length < 2) return { error: 'Write what part it is, for example: shower cartridge.' };
-  const photo = s(f, 'part_photo');
-  // the same part photo sent twice (a double tap, a retry) makes one part
-  const there = photo ? await sb.from('job_parts').select('id').eq('pro_id', me.id).eq('photo_url', photo).limit(1) : null;
+  const photo = s(f, 'part_photo'), brand = s(f, 'brand').trim().slice(0, 40) || null, no = s(f, 'part_no').trim().slice(0, 40) || null;
+  // the same part photo sent twice (a double tap, a retry) makes one part; so does the same part without a photo, pressed once more because no
+  // answer came (two equal parts of one job are entered with an answer between them)
+  const mine = () => sb.from('job_parts').select('id').eq('pro_id', me.id).limit(1), same = () => { const q = mine().eq('booking_id', s(f, 'booking')).eq('name', name).gte('created_at', justNow()), b = brand ? q.eq('brand', brand) : q.is('brand', null); return no ? b.eq('part_no', no) : b.is('part_no', null); };
+  const there = photo ? await mine().eq('photo_url', photo) : pressedAgain(f) ? await same() : null;
   if (there?.error) return { error: 'Could not save the part. Check the connection and try again.' };
   if (there?.data?.length) { revalidatePath(`/orders/${s(f, 'booking')}`); return { ok: 'ok' }; }
-  const { error } = await sb.from('job_parts').insert({ booking_id: s(f, 'booking'), pro_id: me.id, brand: s(f, 'brand').trim().slice(0, 40) || null,
-    part_no: s(f, 'part_no').trim().slice(0, 40) || null, name, photo_url: photo && ownPhotoUrl(photo, me.id) ? photo : null });
-  if (error) return { error: 'Could not save the part. Check the connection and try again.' };
+  const { error } = await sb.from('job_parts').insert({ booking_id: s(f, 'booking'), pro_id: me.id, brand,
+    part_no: no, name, photo_url: photo && ownPhotoUrl(photo, me.id) ? photo : null });
+  if (error) return { error: failed(error, 'Could not save the part. Check the connection and try again.') };
   revalidatePath(`/orders/${s(f, 'booking')}`);
   return { ok: 'ok' };
 }
 export async function deleteJobPart(_p: S, f: FormData): Promise<S> {
   const { sb } = await need();
   const { error } = await sb.from('job_parts').delete().eq('id', Number(f.get('id')));
-  if (error) return { error: 'Could not delete the part. Try again.' };
+  if (error) return { error: failed(error, 'Could not delete the part. Try again.', false) };
   if (s(f, 'booking')) revalidatePath(`/orders/${s(f, 'booking')}`);
   return { ok: 'ok' };
 }
@@ -219,7 +218,7 @@ export async function sendLicense(_p: LicenseState, f: FormData): Promise<Licens
       return { error: 'This license is in the name of {lic}, not {name}. An independent pro can only add their own license. If the license belongs to your company, register the company instead; otherwise remove the number.', errorVars: { lic: [c.name, c.name2].filter(Boolean).join(' / '), name: pro.display_name } };
   }
   const { error } = await sb.rpc('submit_license', { n });
-  if (error) return { error: 'Could not send. Try again.' };
+  if (error) return { error: failed(error, 'Could not send. Try again.') };
   revalidatePath('/account'); revalidatePath('/account/profile');
   return { ok: true };
 }
@@ -233,7 +232,7 @@ export async function saveMyName(_p: S, f: FormData): Promise<S> {
   const phone = f.has('phone') ? s(f, 'phone').replace(/[^\d+() .-]/g, '').trim().slice(0, 30) : undefined;
   if (phone !== undefined && s(f, 'phone').trim() && !(/^(\D*\d){10,15}\D*$/.test(phone))) return { error: 'Write the phone with its area code, or leave it empty.' };
   const { error } = await (await supabaseServer()).from('profiles').update({ full_name: name, ...(phone !== undefined ? { phone: phone || null } : {}) }).eq('id', me.id);
-  if (error) return { error: /site name/.test(error.message) ? SITE_PERSON_ERROR : AGAIN };
+  if (error) return { error: /site name/.test(error.message) ? SITE_PERSON_ERROR : failed(error, AGAIN) };
   revalidatePath('/account');
   return { ok: 'Saved.' };
 }
@@ -242,15 +241,15 @@ export async function saveMyName(_p: S, f: FormData): Promise<S> {
 export async function setEmailNotify(_p: S, f: FormData): Promise<S> {
   const { sb } = await need();
   const { error } = await sb.rpc('set_email_prefs', { notify: s(f, 'on') === '1' });
-  if (error) return { error: AGAIN };
+  if (error) return { error: failed(error, AGAIN, false) };
   revalidatePath('/account'); revalidatePath('/account/contact');
   return { ok: 'ok' };
 }
 
 /** "Hide amounts" / "Show amounts" on the pro's money pages: kept on this device for a year (cookie nf_hide_money). */
-export async function setMoneyView(f: FormData) {
+export async function setMoneyView(_p: S, f: FormData): Promise<S> {
   const c = await cookies();
   if (s(f, 'hide') === '1') c.set('nf_hide_money', '1', { path: '/', maxAge: 31536000, sameSite: 'lax' });
   else c.delete('nf_hide_money');
-  revalidatePath('/account'); revalidatePath('/account/invoices');
+  revalidatePath('/account'); revalidatePath('/account/invoices'); return undefined;
 }

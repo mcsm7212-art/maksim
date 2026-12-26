@@ -21,6 +21,7 @@ import Figure from '@/components/Figure';
 import FoldAt from '@/components/FoldAt';
 import LaterWords from '@/components/LaterWords';
 import LicenseTag from '@/components/LicenseTag';
+import Press from '@/components/Press';
 import PrintButton from '@/components/PrintButton';
 import SaveButton from '@/components/SaveButton';
 import { HIDDEN_WHY, ratedSkills, reviewIsPublic, reviewStars, SKILL_NAMES, starText } from '@/lib/reviews';
@@ -28,7 +29,7 @@ import { answerJobPhotos, askOtherTech, cantMakeIt, closeOfficeRequest, confirmD
 import VisitHistory from '@/components/VisitHistory';
 import VisitLength from '@/components/VisitLength';
 import { answerSwap } from '@/app/account/actions';
-import { startChat } from '@/app/messages/actions';
+import { openChat } from '@/app/messages/actions';
 import { cslbNo } from '@/lib/claims';
 import { showStars } from '@/lib/levels';
 import { mySaves } from '@/lib/social';
@@ -42,7 +43,7 @@ import { GAS_SERVICES, worstDanger } from '@/lib/danger';
 import { dayViews, getPro } from '@/lib/data';
 import { getLang, getT } from '@/lib/i18n';
 import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
-import { ANSWER_HOURS, bookAgainHref, cancelStep, knownSay, lately, orderEnd, orderPhrase, orderSteps, PROBLEM_KINDS, problemKinds, requestClosing, swapNote, tooEarly, doneUntil, visitPassed, visitUnclosed } from '@/lib/orders';
+import { ANSWER_HOURS, bookAgainHref, cancelStep, lately, orderEnd, orderPhrase, orderSteps, PROBLEM_KINDS, problemKinds, requestClosing, tooEarly, doneUntil, visitPassed, visitUnclosed } from '@/lib/orders';
 import { jobWords } from '@/lib/job-name';
 import { navKind } from '@/lib/mode';
 import { isLive } from '@/lib/supabase/config';
@@ -68,8 +69,8 @@ export async function generateMetadata() { return { title: makeT(await getLang()
 /** Before the visit is confirmed the pro sees only the area of the job: the database keeps the street from them. */
 const PRE = ['assigning', 'needs_time', 'requested'];
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export default async function Order({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ sent?: string; not?: string; swap?: string; q?: string }> }) {
-  const { id } = await params; const { sent, not, swap, q } = await searchParams; const qErr = knownSay(q);
+export default async function Order({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ sent?: string; not?: string }> }) {
+  const { id } = await params; const { sent, not } = await searchParams;
   if (!isLive()) redirect('/orders');
   const me = await getMe(); if (!me) redirect(`/login?next=/orders/${id}`);
   const tr = await getT(); const lang = await getLang(); const sb = await supabaseServer();
@@ -198,7 +199,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
   const est = namedPrice(o); const kind = accepted ? 'agreed' : priceKind(o); 
   const priceLabel = kind === 'agreed' ? 'Agreed price' : kind === 'shown' ? (role === 'client' ? 'Price shown when you asked' : 'Price the client saw when asking') : mineAsPro ? 'Your price' : o.company_id ? 'Technician’s price' : 'Pro’s price';
   const unit = ownUnit(o);
-  const waits = quoteWaits(qs as any[], pacificToday()); const noPrice = noPriceWords(o, role === 'client' ? 'client' : mineAsPro ? 'pro' : 'office', waits);
+  const waits = quoteWaits(qs as any[], pacificToday()); const noPrice = noPriceWords(o, role === 'client' ? 'client' : mineAsPro ? 'pro' : 'office', waits, unclosed);
   // "Start work" on a job whose price is not agreed yet, and "Job done" while a quote has no answer, ask the pro first (F4).
   const askBefore = (to: string) => (mineAsPro ? stepAsk(to, o, waits, est != null && kind !== 'agreed' ? `${usdShort(est)}${unit ? ` ${tr(unit)}` : ''}` : null, tr) : null);
   // Photos of the client's home (0103): shown on the pro's page only after the client's yes, photo by photo: `agreed` is the yes to
@@ -330,8 +331,6 @@ export default async function Order({ params, searchParams }: { params: Promise<
 
       <div className="card" style={{ padding: 18, marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <span className={`ostatus ${ph.tone}`}>{tr(ph.text)}</span>
-        {qErr && <p className="err" role="alert" style={{ margin: 0 }}>{tr(qErr)}</p>}
-        {role === 'client' && swap && <div className="note" role="alert" style={{ margin: 0 }}>⚠ {tr(swapNote(swap))}</div>}
         {staff && reqs.map((r) => <div key={r.id} className="note office-ask" role="status" style={{ margin: 0 }}>
           <b>{r.kind === 'cant_make' ? tr(visitPassed(o, 0, new Date(r.created_at).getTime()) ? '{name} says this visit did not take place' : '{name} can’t make it to this visit', { name: o.pro?.display_name ?? tr('The technician') }) : tr('{name} asks for another technician', { name: clientName || tr('The client') })}</b>
           <span className="mu xs"> · {inlineSlot(r.created_at, tr, lang)}</span>
@@ -350,8 +349,8 @@ export default async function Order({ params, searchParams }: { params: Promise<
           {est != null && kind !== 'agreed' && <div className="mu sm">{tr('Every technician sets their own prices: you agree on this one’s price in a quote before work starts.')}</div>}
           <div className="chips" style={{ marginTop: 8 }}>
             {/* the technician shown here goes along: if the office proposed someone else meanwhile, the answer is not theirs */}
-            <form action={answerSwap}><input type="hidden" name="id" value={id} /><input type="hidden" name="shown" value={o.proposed.id} /><input type="hidden" name="back" value={`/orders/${id}`} /><input type="hidden" name="accept" value="1" /><button className="btn sm">{tr('Accept')}</button></form>
-            <form action={answerSwap}><input type="hidden" name="id" value={id} /><input type="hidden" name="shown" value={o.proposed.id} /><input type="hidden" name="back" value={`/orders/${id}`} /><input type="hidden" name="accept" value="0" /><button className="btn ghost sm">{tr('Keep my pro')}</button></form>
+            <Press action={answerSwap}><input type="hidden" name="id" value={id} /><input type="hidden" name="shown" value={o.proposed.id} /><input type="hidden" name="back" value={`/orders/${id}`} /><input type="hidden" name="stays" value={o.pro_id ?? ''} /><input type="hidden" name="accept" value="1" /><button className="btn sm">{tr('Accept')}</button></Press>
+            <Press action={answerSwap}><input type="hidden" name="id" value={id} /><input type="hidden" name="shown" value={o.proposed.id} /><input type="hidden" name="back" value={`/orders/${id}`} /><input type="hidden" name="stays" value={o.pro_id ?? ''} /><input type="hidden" name="accept" value="0" /><button className="btn ghost sm">{tr('Keep my pro')}</button></Press>
           </div></div>}
         {/* the steps in words, the current one marked for screen readers too */}
         {o.status !== 'cancelled' && o.status !== 'assigning' && <ol className="steps" aria-label={tr('Job steps')}>{steps.map((s, i) => <li key={s} className={i < step ? 'done' : i === step ? 'now' : ''} aria-current={i === step ? 'step' : undefined}>
@@ -372,8 +371,8 @@ export default async function Order({ params, searchParams }: { params: Promise<
             confirmed (0103); until then the client writes to the office. */}
         {noPrice && <div className="sm">{tr(noPrice)}{waits && <> <a href="#quote">{tr('See the quote')} ↓</a></>}{mineAsPro && !waits && (conv?.id ? <> <Link href={`/messages/${conv.id}?job=${id}`}>{tr('Open the chat')} →</Link></>
           : o.company_id && PRE.includes(o.status) ? <span className="mu xs" style={{ display: 'block' }}>{tr('A quote goes out in the chat with the client. The chat opens here once the visit is confirmed; until then the client writes to {office}.', { office: office ?? tr('the office') })}</span>
-          : <ActionForm action={openJobChat} className="list" style={{ gap: 6, marginTop: 8 }}><input type="hidden" name="id" value={id} />
-              <button className="btn ghost sm" style={{ alignSelf: 'flex-start', minHeight: 44 }}>{tr('Open the chat')}</button></ActionForm>)}</div>}
+          : <div style={{ marginTop: 8 }}><Press action={openJobChat} nav><input type="hidden" name="id" value={id} />
+              <button className="btn ghost sm" style={{ minHeight: 44 }}>{tr('Open the chat')}</button></Press></div>)}</div>}
         {unlic && <div className="note lic-rule" style={{ margin: 0 }}>{tr('No valid CSLB license for this job: it must stay under $1,000 total (labor and materials), with no permit, and you work alone.')}
           {est != null && est >= 800 && <> <b>{tr(est >= 1000 ? 'This price is $1,000 or more: the job needs a license.' : 'This price is close to $1,000: if labor and materials reach $1,000, the job needs a license.')}</b></>}</div>}
         {o.status === 'requested' && o.starts_at && !watch && !requestClosing(o) && <span className="mu xs">{tr(o.quote_id ? (role === 'client' ? 'If {name} does not confirm by {time}, the price you agreed on stays and you pick another time.' : 'Confirm by {time}, or the client picks another time. The agreed price stays.')
@@ -459,7 +458,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
           : <details className="notes-box">
             <summary className="sm">🙋 {tr(unclosed ? 'The visit did not take place: tell the office' : 'I can’t make it: tell the office')}</summary>
             <ActionForm action={cantMakeIt} className="list" style={{ gap: 8, marginTop: 8 }} okText>
-              <input type="hidden" name="id" value={id} />
+              <input type="hidden" name="id" value={id} />{o.starts_at && <input type="hidden" name="seen" value={o.starts_at} />}<input type="hidden" name="seen_status" value={o.status} />
               <label className="f">{tr('Why? (optional: only the office sees it)')}<textarea className="inp" name="note" maxLength={500} style={{ minHeight: 60 }} /></label>
               <span className="mu xs">{tr('The visit is your company’s, so its office decides: it gives the visit to another technician, changes the time or cancels it. The client is not told until then.')}</span>
               <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Tell the office')}</button>
@@ -481,7 +480,8 @@ export default async function Order({ params, searchParams }: { params: Promise<
         {canMove && <details className="notes-box">
           <summary className="sm">🗓 {tr('Move the visit to another time')}</summary>
           <ActionForm action={reschedule} className="list" style={{ gap: 8, marginTop: 8 }} okText>
-            <input type="hidden" name="id" value={id} />
+            {/* the visit as it stands here goes along: one that was confirmed or changed meanwhile is not given up unseen */}
+            <input type="hidden" name="id" value={id} /><input type="hidden" name="seen" value={o.starts_at} /><input type="hidden" name="seen_pro" value={o.pro_id} /><input type="hidden" name="seen_status" value={o.status} />
             {/* a confirmed time is given up: said before, not after */}
             {o.status === 'confirmed' && !unclosed && <b className="sm">⚠ {tr('This visit is confirmed. A new time waits for a new answer from {name}, and the time you have now opens for others.', { name: who })}</b>}
             {long && <span className="mu xs">{tr('The job takes about {time}. The times below fit all of it.', { time: long })}</span>}
@@ -529,10 +529,10 @@ export default async function Order({ params, searchParams }: { params: Promise<
         {rated !== undefined && rated?.payment == null && <div className="card formcard" id="rate-client"><RateClientForm key={rated ? 'later' : 'all'} booking={id} client={o.client_id} later={Boolean(rated)} tr={tr} /></div>}
         <div className="chips">
           {chatId ? <Link className="btn ghost sm" href={`/messages/${chatId}${mineAsPro && !['done', 'cancelled'].includes(o.status) ? `?job=${id}` : ''}`}>💬 {tr('Chat')}</Link>
-            : chatTo ? <form action={startChat}>{Object.entries(chatTo).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}<button className="btn ghost sm">💬 {tr('Write to {name}', { name: chatName })}</button></form>
-            : proChat && <ActionForm action={openJobChat}><input type="hidden" name="id" value={id} /><button className="btn ghost sm">💬 {tr('Write to {name}', { name: clientName || tr('Client') })}</button></ActionForm>}
+            : chatTo ? <Press action={openChat} nav>{Object.entries(chatTo).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}<button className="btn ghost sm">💬 {tr('Write to {name}', { name: chatName })}</button></Press>
+            : proChat && <Press action={openJobChat} nav><input type="hidden" name="id" value={id} /><button className="btn ghost sm">💬 {tr('Write to {name}', { name: clientName || tr('Client') })}</button></Press>}
           {/* the office writes first, also before the visit is confirmed, when it has no phone of the client yet (0106) */}
-          {!chatId && staff && !proChat && mayWrite && <ActionForm action={openJobChat}><input type="hidden" name="id" value={id} /><input type="hidden" name="office" value="1" /><button className="btn ghost sm">💬 {tr('Write to {name}', { name: clientName || tr('Client') })}</button></ActionForm>}
+          {!chatId && staff && !proChat && mayWrite && <Press action={openJobChat} nav><input type="hidden" name="id" value={id} /><input type="hidden" name="office" value="1" /><button className="btn ghost sm">💬 {tr('Write to {name}', { name: clientName || tr('Client') })}</button></Press>}
           {officeView && ['needs_time', 'requested', 'confirmed'].includes(o.status) && !unclosed && !requestClosing(o) && !reqs.length && <Link className="btn ghost sm" href={assignHref}>🔁 {tr('Change technician or time…')}</Link>}
           {bookAgain && <Link className={o.status === 'done' && !reviewed ? 'btn ghost sm' : 'btn sm'} href={bookAgain}>{tr('Book again')}</Link>}
           {asClient && o.status === 'done' && <PrintButton className="btn ghost sm noprint" label={`🖨 ${tr('Print or save as PDF')}`} />}
@@ -556,7 +556,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
             question={tr(staff && !onJob ? 'Close this job: the work was not done? The client and the technician get a notification right away, and the client can say within 30 days that it was done.' : 'Close this job: the work was not done? The client gets a notification right away and can say within 30 days that it was done.')} />)}
         </div>
         {coTech && o.status === 'in_progress' && <div className="chips" style={{ alignItems: 'center' }}><span className="mu xs">{tr('The work was not done? The office closes such a job: write to it.')}</span>
-          {o.company?.slug && <form action={startChat}><input type="hidden" name="company" value={o.company.slug} /><button className="btn ghost sm">💬 {tr('Write to the office')}</button></form>}</div>}
+          {o.company?.slug && <Press action={openChat} nav><input type="hidden" name="company" value={o.company.slug} /><button className="btn ghost sm">💬 {tr('Write to the office')}</button></Press>}</div>}
       </div>
 
       {staff && <div style={{ marginTop: 14 }}><VisitHistory id={id} tr={tr} /></div>}

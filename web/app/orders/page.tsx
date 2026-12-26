@@ -115,7 +115,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     const again = role === 'client' && ['done', 'cancelled'].includes(b.status) && step?.label !== 'Book again' ? bookAgainHref(b) : null;
     // The number only when somebody named it (a quote, or the pro's own price, said so); else one line on where the price
     // comes from, while the job is open.
-    const price = off ? null : namedPrice(b); const noPrice = off ? '' : noPriceWords(b, role, quoteWaits(b.quotes, today)); const unit = off ? null : ownUnit(b), kind = priceKind(b);
+    const price = off ? null : namedPrice(b); const noPrice = off ? '' : noPriceWords(b, role, quoteWaits(b.quotes, today), visitUnclosed(b)); const unit = off ? null : ownUnit(b), kind = priceKind(b);
     return (
       <div key={b.id} className={`card bk ocard${role === 'client' ? ' has-ava' : ''}`}>
         {role === 'client' && <span className="ocard-ava" aria-hidden><Figure name={who || '?'} accent={b.pro?.accent ?? '#B57A50'} photo={b.pro?.photo_url ?? null} /></span>}

@@ -790,7 +790,7 @@ grant execute on function public.links_answer(uuid, jsonb, boolean) to authentic
 drop function if exists public.admin_write(uuid, text);
 create or replace function public.admin_write(who uuid, words text, company boolean default false) returns void
 language plpgsql security definer set search_path = public as $$
-declare t text := left(btrim(regexp_replace(coalesce(words, ''), '[[:space:]]+', ' ', 'g')), 1000); co text; pro boolean;
+declare t text := left(btrim(regexp_replace(coalesce(words, ''), '[[:space:]]+', ' ', 'g')), 1000); co text; pro boolean; at text;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
   if char_length(t) < 5 then raise exception 'message: say what'; end if;
@@ -798,7 +798,10 @@ begin
   if who is null or who = auth.uid() or not exists (select 1 from public.profiles where id = who) or public.account_closed(who) then raise exception 'message: not found'; end if;
   pro := exists (select 1 from public.pros where id = who);
   if company or not pro then co := (select k.name from public.companies k where k.owner_id = who limit 1); end if;
-  perform public.notify(who, 'NovaFides writes to you: ' || t, case when co is not null then '/business/profile' when pro then '/account/profile#checks' else '/account/notifications' end);
+  at := case when co is not null then '/business/profile' when pro then '/account/profile#checks' else '/account/notifications' end;
+  -- (pressed once more because no answer came: the same words within ten minutes are one message)
+  if exists (select 1 from public.notifications n where n.user_id = who and n.body = 'NovaFides writes to you: ' || t and n.link = at and n.created_at > now() - interval '10 minutes') then return; end if;
+  perform public.notify(who, 'NovaFides writes to you: ' || t, at);
   insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), 'Message sent', left(coalesce(co, public.public_name(who)), 200), t);
 end;
 $$;
@@ -814,6 +817,7 @@ begin
   if char_length(t) < 5 then raise exception 'warning: say why'; end if;
   perform public.hold_accounts(array[uid]); -- (as in admin_write)
   if not exists (select 1 from public.profiles where id = uid) or public.account_closed(uid) then raise exception 'warning: not found'; end if;
+  if exists (select 1 from public.notifications n where n.user_id = uid and n.body = format('A warning from NovaFides: %s.', t) and n.created_at > now() - interval '10 minutes') then return; end if; -- (as in admin_write)
   perform public.notify(uid, format('A warning from NovaFides: %s.', t), '/rules#limits');
   insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), 'Warning sent', left(public.public_name(uid), 200), t);
 end;

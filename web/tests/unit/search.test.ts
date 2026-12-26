@@ -49,7 +49,7 @@ const FIRST: [string, string][] = [
 for (const [q, id] of FIRST) { const top = searchRanked(q, null, 3); if (top[0]?.s.id !== id) { fail++; console.log('NOT FIRST', JSON.stringify(q), '→', top.map((h) => h.s.id).join(', ') || '(nothing)', '| want', id); } }
 // "New", "replace", "house" and "water" alone name no job, nor do a noise, a smell, "something happens" or how soon it is needed.
 const NONE = ['We just moved into a new house', 'Мы живём в новом доме', 'Nos mudamos a una casa nueva', 'I have a 2 bedroom house', 'новый', 'replace',
-  'strange noise somewhere', 'mystery noise', "can't find what is broken", 'weird sound', 'weird smell', 'bad smell', 'emergency', 'emergency repair', 'непонятно кого звать', 'непонятный шум', 'странный запах', 'плохо пахнет',
+  'strange noise somewhere', 'mystery noise', 'strange noise in the wall', 'smell in the bathroom', 'шум в стене', 'запах в ванной', 'гул в доме', 'ruido raro en la pared', 'mal olor en el baño', "can't find what is broken", 'weird sound', 'weird smell', 'bad smell', 'emergency', 'emergency repair', 'непонятно кого звать', 'непонятный шум', 'странный запах', 'плохо пахнет',
   'buscar quien arregle', 'ruido extraño en la casa', 'no sé qué pasa', 'que pasó', 'algo raro pasa', 'olor raro', 'emergencia en mi casa'];
 for (const q of NONE) { const top = searchRanked(q, null, 3); if (top.length) { fail++; console.log('NOT NOTHING', JSON.stringify(q), '→', top.map((h) => h.s.id).join(', ')); } }
 console.log(`${FIRST.length} words that name one job, ${NONE.length} that name none`);
@@ -105,7 +105,17 @@ const PARTS: [string, string[]][] = [
   ['burst-pipe-emergency|ask', ['emergency leak', 'water emergency', 'burst pipe emergency']],
   ['gas-leak-detection-and-repair', ['i smell gaz', 'пахнет гасом', 'huele a gaz']],
   ['water-heater-repair', ['gas boiler leaking', 'газовый котёл течёт']],
-  ['none', ['батарея холодная', 'батареи не греют', 'radiator not heating', 'cold radiator', 'el radiador no calienta']],
+  ['none', ['батарея холодная', 'батареи не греют', 'radiator not heating', 'cold radiator', 'el radiador no calienta', 'батарея шумит', 'батарея стучит', 'вентиль на батарее']],
+  // water that smells of eggs or sulfur is a matter of the water, the same smell in the air is gas; «запах» is no «запитать»
+  ['water-filtration-or-softener-installation', ['вода пахнет тухлыми яйцами', 'tap water smells like rotten eggs', 'el agua huele a huevo podrido']],
+  ['gas-leak-detection-and-repair', ['запах серы', 'smells like sulfur', 'huele a azufre', 'smells like rotten eggs']],
+  ['sink-tub-or-shower-drain-clearing', ['запах из раковины', 'запах из слива']],
+  // "junto" (next to) is no "junta" (a joint), «перекрыли» (shut off) no «перекрытие» (a floor between levels)
+  ['new-outlet-new-wire-run', ['poner un enchufe junto a la cama']],
+  ['light-fixture-replacement|ask', ['luz junto a la puerta']],
+  ['grout-repair-and-regrouting', ['juntas negras en la ducha', 'cambiar las juntas del azulejo']],
+  ['shut-off-valve-replacement', ['не могу перекрыть кран', 'перекрыли стояк']],
+  ['structural-framing-repair', ['усилить перекрытие']],
 ];
 let parts = 0;
 for (const [want, list] of PARTS) for (const q of list) {

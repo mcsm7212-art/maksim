@@ -32,5 +32,7 @@ export const ourFile = (u: string | null | undefined): string | null =>
     : (SUPABASE_URL && u.startsWith(`${SUPABASE_URL}/storage/v1/object/public/photos/`)) || u.startsWith('blob:') || /^\/[a-z0-9][a-z0-9/_-]*\.(?:jpe?g|png|webp|svg)$/i.test(u) ? u : null;
 /** The photos of a record other people see: only files of our own (ourFile). */
 export const ourPhotos = (urls: (string | null)[] | null | undefined): string[] => (urls ?? []).flatMap((u) => ourFile(u) ?? []);
+/** The same photos, in whatever order. */
+export const samePhotos = (a: string[] | null | undefined, b: string[]): boolean => (a ?? []).length === b.length && (a ?? []).every((u) => b.includes(u));
 /** Photo records (a work photo, a photo of a job): only those whose file is ours. */
 export const ourShots = <X extends { url: string }>(rows: X[] | null | undefined): X[] => (rows ?? []).filter((r) => ourFile(r.url) !== null);

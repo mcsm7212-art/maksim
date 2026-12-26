@@ -131,6 +131,8 @@ export async function GET(req: Request) {
   }
   const friends = mates?.map(({ pro_id, ...m }: any) => ({ ...m, pro: names.get(pro_id) ?? null }));
   const asPro = me.pro ? await proSide() : null;
+  // "Would you hire this pro again?": only the client who answered it and NovaFides read that (my_hire_answers, 0109)
+  const hires = new Map((await all('reviews', (a, b) => sb.rpc('my_hire_answers').order('booking_id').range(a, b))).map((x: any) => [x.booking_id, x.hire]));
   // the messages of those chats, 50 chats at a time, each batch read page by page
   const ids = convs.map((c: any) => c.id as string);
   const messages: any[] = [];
@@ -164,7 +166,7 @@ export async function GET(req: Request) {
     chats: await each(convs, async ({ client_id, peer_id, between_pros, client_name, pro_name, company_name, ...c }: any) => ({ ...c,
       i_am: between_pros ? 'colleague' : peer_id ? 'neighbor' : client_id === me.id ? 'client' : 'pro',
       with: peer_id ? await nameOf(client_id === me.id ? peer_id : client_id, 'neighbor_name') : client_id === me.id ? pro_name ?? company_name : client_name, messages: byChat.get(c.id) ?? [] })),
-    reports_about_chats: chatReports, reviews, reports_about_reviews: reviewReports, jobs_before_novafides: outside, shared_projects: projects, requests_from_photos_and_posts: wanted, passed_to_another_pro: passed,
+    reports_about_chats: chatReports, reviews: reviews.map((r: any) => (hires.has(r.booking_id) ? { ...r, would_hire_again: hires.get(r.booking_id) } : r)), reports_about_reviews: reviewReports, jobs_before_novafides: outside, shared_projects: projects, requests_from_photos_and_posts: wanted, passed_to_another_pro: passed,
     likes, helpful_votes: [...helpReviews, ...helpAnswers, ...helpTips], trades_i_asked_for: trades, requests_to_an_office: officeAsks, teams: teams.map((x: any) => ({ role: x.role, since: x.created_at, company: x.company?.name ?? null })),
     ...(ownedIds.length ? { my_companies: companyPages.map(({ id, owner_id: _, ...c }: any) => ({ ...c, office_phone: companyPhones.find((x: any) => x.company_id === id)?.office_phone ?? null, refusals: companyRefusals.filter((x: any) => x.company_id === id).map(({ company_id: _c, ...x }: any) => x) })) } : {}),
     saved_pros: saves, shared_lists: lists, reminders, notifications: notes,

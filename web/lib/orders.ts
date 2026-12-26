@@ -86,9 +86,9 @@ const SORRY = 'Something went wrong. Please try again.';
 /** "Ask for a new quote" pressed again while the pro has not answered: the same words are not sent twice (M20). */
 export const ASKED_ALREADY = 'You have already asked for a new quote. The pro has not answered yet.';
 export const orderSay = (m: string): string => SAY.find(([re]) => re.test(m))?.[1] ?? SORRY;
-/** A page shows the text of its address (?q=) only when it is one of these: a link cannot put words of its own there. */
-export const knownSay = (q: string | undefined): string | null => (q && (q === SORRY || q === ASKED_ALREADY || q === 'Could not send. Please try again.' || SAY.some(([, t]) => t === q)) ? q : null);
 
+/** The visit was given to somebody else meanwhile (or was never theirs). */
+export const NOT_YOURS = 'This visit is no longer yours. Reload the page to see it as it is now.';
 /** Why a job did not move to its next step: the database refused it (shown next to the button). */
 export function jobStepError(m: string): string {
   // a started job is closed as not done only while no bill stands on it (0109)
@@ -98,7 +98,7 @@ export function jobStepError(m: string): string {
   if (/job is closed/i.test(m)) return 'This job is already closed.';
   if (/not picked a time/i.test(m)) return 'The client has not picked a time yet.';
   if (/assign a technician/i.test(m)) return 'Assign a technician to this job first.';
-  if (/another time stands there/i.test(m)) return 'This visit has another time now, so nothing was sent to the client. Reload the page to see it.';
+  if (/another time stands there/i.test(m)) return 'This visit has another time now, so this was not sent. Reload the page to see it.';
   if (/time changed: reload/i.test(m)) return 'This page is out of date. Reload it, check the visit time and confirm again.';
   if (/time changed/i.test(m)) return 'The client moved this visit to another time. Check the new time above and confirm again.';
   if (/too late to confirm/i.test(m)) return 'Less than an hour is left before the visit, so it can no longer be confirmed. The client gets a notification and can pick another time.';
@@ -112,7 +112,7 @@ export function jobStepError(m: string): string {
   // the technician's chat with the client of a company visit (0103)
   if (/company job/i.test(m)) return 'The chat with the client opens here once the visit is confirmed. Until then the client writes to the office.';
   if (/account closed/i.test(m)) return 'This client closed the account, so nobody would read it.';
-  if (/not allowed|not your job/i.test(m)) return 'This visit is no longer yours. Reload the page to see it as it is now.';
+  if (/not allowed|not your job/i.test(m)) return NOT_YOURS;
   return 'Something went wrong. Please try again.';
 }
 
@@ -130,7 +130,7 @@ export function lengthError(m: string, office = false): { text: string; at?: str
 /** Why "I can't make it" or "I want another technician" did not reach the office (0088), in words. */
 export function officeAskError(m: string): string {
   if (/no technician yet/i.test(m)) return 'The office has not assigned a technician yet.';
-  if (/step changed/i.test(m)) return 'This visit has changed since the page was opened. Reload the page to see where it stands now.';
+  if (/(step|time) changed/i.test(m)) return 'This visit has changed since the page was opened. Reload the page to see where it stands now.';
   if (/technician changed/i.test(m)) return 'The office has already given this visit to another technician. Reload the page to see who comes now.';
   if (/not allowed/i.test(m)) return 'This visit is no longer yours to ask about. Reload the page to see it as it is now.';
   return 'Something went wrong. Please try again.';
@@ -150,6 +150,7 @@ export function lateError(m: string): string {
   if (/too many late/i.test(m)) return 'Five late notes went out for this visit. Write to the client in the chat instead.';
   if (/too soon/i.test(m)) return 'A late note went out less than 10 minutes ago. Wait a little, or write in the chat.';
   if (/bad arrival/i.test(m)) return 'Pick how many minutes late, then send again.';
+  if (/arrival changed/i.test(m)) return 'This job has changed since the page was opened. Reload the page to see where it stands now.';
   return jobStepError(m);
 }
 
@@ -157,13 +158,14 @@ export function lateError(m: string): string {
 export function requestClosing(b: { status: string; starts_at?: string | null }): boolean {
   return b.status === 'requested' && Boolean(b.starts_at) && new Date(b.starts_at as string).getTime() <= Date.now() + 36e5;
 }
-/** Why the client's answer to another technician did not go through (the code the answer sends back as ?swap=). */
-export function swapNote(code: string): string {
-  return code === 'license' ? 'The technician was not changed: this job needs a CSLB license ($1,000 or more, or a permit), and the proposed technician cannot take licensed work now. Your pro stays the same.'
-    : code === 'busy' ? 'The technician was not changed: the proposed technician is busy at that time. Your pro stays the same, and the office can propose someone else.'
-    : code === 'late' ? 'The technician was not changed: the visit is already under way. Your pro stays the same.'
-    : code === 'changed' ? 'Nothing was changed: the office proposed another technician meanwhile. See the new proposal below.'
-    : code === 'gone' ? 'The technician was not changed: the proposed technician cannot take jobs now. Your pro stays the same, and the office can propose someone else.'
+/** Why the client's answer to another technician did not go through (answer_swap). */
+export function swapError(m: string): string {
+  return /license needed/i.test(m) ? 'The technician was not changed: this job needs a CSLB license ($1,000 or more, or a permit), and the proposed technician cannot take licensed work now. Your pro stays the same.'
+    : /bookings_no_overlap|bookings_no_double|technician busy/.test(m) ? 'The technician was not changed: the proposed technician is busy at that time. Your pro stays the same, and the office can propose someone else.'
+    : /visit is under way/.test(m) ? 'The technician was not changed: the visit is already under way. Your pro stays the same.'
+    : /proposal changed/.test(m) ? 'Nothing was changed: the office proposed another technician meanwhile. Look at the new proposal, then answer again.'
+    : /no proposal/.test(m) ? 'The technician was not changed: the office has taken this proposal back. Your pro stays the same.'
+    : /technician unavailable/.test(m) ? 'The technician was not changed: the proposed technician cannot take jobs now. Your pro stays the same, and the office can propose someone else.'
     : 'The technician was not changed: the request is no longer open. Your pro stays the same.';
 }
 export const STEPS = ['Price agreed', 'Time picked', 'Visit confirmed', 'Work done', 'Client confirmed'] as const;

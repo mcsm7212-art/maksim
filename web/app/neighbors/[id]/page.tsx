@@ -7,9 +7,10 @@ import CopyLink from '@/components/CopyLink';
 import Figure from '@/components/Figure';
 import OpenText from '@/components/OpenText';
 import PickPro from '@/components/PickPro';
+import Press from '@/components/Press';
 import ProFacts from '@/components/ProFacts';
 import ReportLink from '@/components/ReportLink';
-import { startChat } from '@/app/messages/actions';
+import { openChat } from '@/app/messages/actions';
 import { askFound, deleteAsk, recommendTo, takeBack } from '../actions';
 import { getMe } from '@/lib/auth';
 import { tradeLabel, TRADES, type Trade, TRADE_KEYS } from '@/lib/catalog';
@@ -74,7 +75,7 @@ export default async function Ask({ params }: { params: Promise<{ id: string }> 
                 </div>))}
               {!me.pro && <div className="chips" style={{ marginTop: 10 }}>
                 {pro.open && <Link className="btn ghost sm" href={`/book?pro=${pro.slug}`}>{tr('Book {name}', { name: callName(pro.name) })}</Link>}
-                <form action={startChat}><input type="hidden" name="pro" value={pro.slug} /><button className="btn ghost sm" aria-label={`${tr('Message')}: ${pro.name}`}>{tr('Message')}</button></form>
+                <Press action={openChat} nav><input type="hidden" name="pro" value={pro.slug} /><button className="btn ghost sm" aria-label={`${tr('Message')}: ${pro.name}`}>{tr('Message')}</button></Press>
               </div>}
             </div>
           </article>))}

@@ -436,7 +436,7 @@ async function clientInbox(t) {
     const accept = t.btn(t.L('Accept quote'));
     if (await accept.count() && chance(0.7)) {
       await t.act('accept a quote and pick a time', async () => {
-        await t.click(accept, { wait: 500 }); await t.page.waitForURL(/\/orders\//, { timeout: 15000 });
+        await t.click(accept, { wait: 500 }); await t.click(t.btn(t.L('Yes, accept')), { wait: 500 }); await t.page.waitForURL(/\/orders\//, { timeout: 15000 });
         if (await pickTime(t)) await t.click(t.btn(t.L('Send time to the pro', 'Pick a time', 'Send booking request')), { wait: 1200 });
       });
       continue;
@@ -479,7 +479,7 @@ async function clientSocial(t, bots, round) {
         await t.go('/questions'); if (!(await t.has('input[name=title]'))) await t.click(t.page.locator('details.askbox > summary'), { wait: 300 });
         await t.page.fill('input[name=title]', `${title} (${t.b.city})`); await t.page.fill('.askbox textarea[name=body], textarea[name=body]', body);
         const sel = t.page.locator('select[name=trade]:visible'); if (await sel.count()) await sel.selectOption(trade);
-        await t.click(t.btn(t.L('Ask the pros')), { wait: 500 }); await t.page.waitForURL(/questions\/[0-9a-f-]{36}/, { timeout: 15000 });
+        await t.click(t.btn(t.L('Post the question')), { wait: 500 }); await t.page.waitForURL(/questions\/[0-9a-f-]{36}/, { timeout: 15000 });
       });
     } else await readQuestions(t);
   }

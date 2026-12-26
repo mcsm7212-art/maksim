@@ -52,12 +52,14 @@ async function jobStep(p,label,next,price='none'){await p.click(`button.big-step
   if(label==='Start work'&&price==='none'){const live=p.locator('.step-live button:has-text("Undo")'),ask=p.locator('button:has-text("Start without a price")');await live.or(ask).first().waitFor();if(await ask.count())await ask.click();}
   await p.waitForSelector('.step-live button:has-text("Undo")');await p.waitForSelector('.step-live button:has-text("Undo")',{state:'detached',timeout:20000});await p.waitForSelector(next,{timeout:30000})}
 async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG('face'));await p.waitForFunction(()=>(document.querySelector('input[name=photo_override]')?.value||'').length>5,null,{timeout:90000})}
+// Joining starts without a trade: the license field and the list of jobs come after it
+const pickTrade=(p,t='plumbing')=>p.click('.trade-pick label:has(input[value='+t+'])');
 (async()=>{sql('truncate auth.users, public.companies, public.notifications, public.photo_search_log cascade');sql("insert into storage.buckets (id, name, public) values ('photos','photos',true) on conflict do nothing");await fetch(MAIL+'/api/v1/messages',{method:'DELETE'});const b=await chromium.launch();
  // b.newPage() makes its page through b.newContext() too, so this covers every page
  {const nc=b.newContext.bind(b);b.newContext=async(o)=>{const c=await nc(o);c.on('page',watch);return c;};}try{
  // company owner
  const o=await user(b,'owner@test.local','Dana Owner');step('owner signed in by email code');
- await o.goto(B+'/join/company');await o.waitForSelector('.note a[href="/join/pro?biz=1"]:has-text("Join as a one-person business")');await o.fill('input[name=name]','Peninsula Pipe Co');await o.fill('input[name=license]','123456789');await o.fill('input[name=city]','Redwood City');await o.fill('textarea[name=about]','Plumbing company for test.');
+ await o.goto(B+'/join/company');await o.waitForSelector('.note a[href="/join/pro?biz=1"]:has-text("Join as a one-person business")');await o.fill('input[name=name]','Peninsula Pipe Co');await o.selectOption('select[name=trade]','plumbing');await o.fill('input[name=license]','123456789');await o.fill('input[name=city]','Redwood City');await o.fill('textarea[name=about]','Plumbing company for test.');
  await o.check('input[name=agree]');await o.click('button:has-text("Register company")');await o.waitForSelector('text=A CSLB license number has 5 to 8 digits.');
  await o.evaluate(()=>document.querySelector('input[name=license]').removeAttribute('required'));await o.fill('input[name=license]','');await o.selectOption('select[name=trade]','handyman');await o.check('input[name=agree]');await o.click('button:has-text("Register company")');await o.waitForSelector('text=A CSLB license number is required.');await o.selectOption('select[name=trade]','plumbing');
  if(sql("select count(*) from companies")!=='0')throw new Error('a company without a license was saved');step('a handyman company without a license is refused too (a team needs a license); the page offers the one-person business');
@@ -68,9 +70,9 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await o.goto(B+'/business/team');await o.click('button:has-text("New technician invite")');await o.waitForSelector('code');const inv=(await o.textContent('code')).trim();step('invite link '+inv);
  // technician
  const t=await user(b,'tech@test.local','Tom Tech',true);await t.goto(inv);await t.waitForURL(/join\/pro\?invite/);
- await t.fill('input[name=name]','Tom Tech');await avatar(t);await t.check('input[name=svc_faucet-replacement]');await t.check('input[name=agree]');await t.click('button:has-text("Create my profile")');await t.waitForURL(/account/);if(sql("select count(*) from company_invites where opened_at is not null and used_by is not null")!=='1')throw new Error('invite stage "signed in with the link" not recorded');step('technician joined through invite (the office sees: signed in with the link → joined)');
+ await t.fill('input[name=name]','Tom Tech');await avatar(t);await pickTrade(t);await t.check('input[name=svc_faucet-replacement]');await t.check('input[name=agree]');await t.click('button:has-text("Create my profile")');await t.waitForURL(/account/);if(sql("select count(*) from company_invites where opened_at is not null and used_by is not null")!=='1')throw new Error('invite stage "signed in with the link" not recorded');step('technician joined through invite (the office sees: signed in with the link → joined)');
  // solo pro
- const s=await user(b,'solo@test.local','Max Solo');await s.goto(B+'/join/pro');await s.fill('input[name=name]','Max Solo');await s.fill('input[name=license]','1121547');await avatar(s);
+ const s=await user(b,'solo@test.local','Max Solo');await s.goto(B+'/join/pro');await s.fill('input[name=name]','Max Solo');await pickTrade(s);await s.fill('input[name=license]','1121547');await avatar(s);
  await s.fill('textarea[name=experience]','Nine years as a plumber, four on my own.');await s.fill('input[name=skills]','Water heaters, Repipes, Leak detection');
  await s.setInputFiles('.drop input[multiple] >> nth=0',[IMG('w1'),IMG('w2')]);await s.waitForFunction(()=>document.querySelectorAll('input[name=work_url]').length===2);
  await s.check('input[name=svc_faucet-replacement]');await s.fill('input[name=price_faucet-replacement]','400');await s.check('input[name=day_0]',{force:true});await s.check('input[name=day_6]',{force:true});await s.fill('input[name=start_4]','13:00');
@@ -117,13 +119,15 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  const today=pd(Date.now()),day=late?pd(Date.now()+864e5):today;
  await o.goto(B+'/business/board');await o.waitForSelector('h2:has-text("Waiting for a technician")');
  // (found by its id: until a technician confirms, the office sees only the area, not the street)
- {const eb=sql("select b.id from bookings b join booking_address a on a.booking_id=b.id where a.address like '200 Elm St%' order by b.created_at desc limit 1");
-  const qr=o.locator('.formcard .list:has(a[href="/orders/'+eb+'"])');if((await qr.count())!==1)throw new Error('the waiting visit is not on the board');
-  await qr.locator('select[name=pro]').selectOption(tomId);await qr.locator('input[name=time]').fill(day+(late?'T00:30':'T23:00'));await qr.locator('button:has-text("Save")').click();await o.waitForTimeout(900);}
+ const eb=sql("select b.id from bookings b join booking_address a on a.booking_id=b.id where a.address like '200 Elm St%' order by b.created_at desc limit 1");
+ {const qr=o.locator('.formcard .list:has(a[href="/orders/'+eb+'"])');if((await qr.count())!==1)throw new Error('the waiting visit is not on the board');
+  await qr.locator('details.bd-change > summary').click();await qr.locator('select[name=pro]').selectOption(tomId);await qr.locator('input[name=time]').fill(day+(late?'T00:30':'T23:00'));await qr.locator('button:has-text("Save")').click();await o.waitForTimeout(900);}
  if(late)await o.goto(B+'/business/board?day='+day);else await o.reload();const col=o.locator('.bcol:has-text("Tom Tech")');if(!(await col.textContent()).includes('200 Elm St'))throw new Error('job not in Tom column');
- await col.locator('button:has-text("On the way")').click();await o.waitForTimeout(800);await o.reload();
- if(!(await o.locator('.bcol:has-text("Tom Tech")').textContent()).includes('Start'))throw new Error('status not updated on board');
- await o.screenshot({path:D+'e_board.png',fullPage:true});step('day board: office assigned today job to Tom, marked him on the way');
+ await col.locator('a[href="/orders/'+eb+'#step"]').click();await o.waitForFunction(()=>document.querySelector('details#step')?.open,null,{timeout:20000});
+ await o.click('details#step button:has-text("Tom Tech: on the way")');await o.click('details#step button:has-text("Send the note")');
+ await o.waitForFunction(()=>{const s=document.querySelector('details#step .step-live');return !s||/^✓/.test(s.innerText.trim())},null,{timeout:20000});await o.waitForTimeout(800);await o.goto(B+'/business/board'+(late?'?day='+day:''));
+ if(!(await o.locator('.bcol:has-text("Tom Tech")').textContent()).includes('On the way since'))throw new Error('status not updated on board');
+ await o.screenshot({path:D+'e_board.png',fullPage:true});step('day board: office assigned today job to Tom, marked him on the way (on the visit page, opened from the board)');
  // a job from an accepted quote whose technician left before the client picked the time: the board asks the office no time,
  // and after the office gives it to Tom it stays on the board, waiting for the client
  {const co=sql("select id from companies where slug='peninsula-pipe-co'"),cl=sql("select id from auth.users where email='client@test.local'"),tom=sql("select id from pros where display_name='Tom Tech'");
@@ -134,7 +138,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await o.goto(B+'/business/board');const qf=o.locator('.formcard .list:has(a[href="/orders/'+qb+'"])');await qf.waitFor();
   if(!(await qf.textContent()).includes('The client picks the time and address'))throw new Error('the board does not say the client picks the time');
   if(await qf.locator('input[name=time]').count())throw new Error('board asks for a time the client picks');
-  await qf.locator('select[name=pro]').selectOption(tomId);await qf.locator('button:has-text("Save")').click();await o.waitForTimeout(900);await o.reload();
+  await qf.locator('details.bd-change > summary').click();await qf.locator('select[name=pro]').selectOption(tomId);await qf.locator('button:has-text("Save")').click();await o.waitForTimeout(900);await o.reload();
   await o.waitForSelector('text=Waiting for the client to pick a time (1)');if(!(await o.locator('.formcard:has-text("Waiting for the client to pick a time")').textContent()).includes('Tom Tech'))throw new Error('waiting job shows no technician');
   if(sql(`select status||'/'||coalesce(starts_at::text,'none') from bookings where quote_id='${q}'`)!=='needs_time/none')throw new Error('quoted job is not waiting for the client');
   sql(`update bookings set status='cancelled' where quote_id='${q}'`);
@@ -584,7 +588,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   if(u==='/services/faucet-replacement'&&!/Typical total in the Bay Area\s*\$\d+\u2013\$\d+/.test((await c.textContent('.svc-price')).replace(/\s+/g,' ')))throw new Error('the page of a service lost its usual price: '+await c.textContent('.svc-price'));}
  await c.goto(B+'/max');if(!(await c.content()).includes('application/ld+json'))throw new Error('no structured data on pro page');
  step('Google: robots, sitemap, app manifest, service and city pages, structured data on the pro page');
- const nl=await user(b,'nolic@test.local','Nick Solo');await nl.goto(B+'/join/pro?biz=1');await nl.waitForSelector('.note:has-text("One-person business without a CSLB license")');await nl.fill('input[name=name]','Nick Solo');await avatar(nl);
+ const nl=await user(b,'nolic@test.local','Nick Solo');await nl.goto(B+'/join/pro?biz=1');await nl.waitForSelector('.note:has-text("One-person business without a CSLB license")');await nl.fill('input[name=name]','Nick Solo');await avatar(nl);await pickTrade(nl);
  await nl.click('details.grp >> nth=0');await nl.check('input[name=svc_faucet-replacement]');await nl.click('summary:has-text("Water Heaters")');await nl.check('input[name=svc_tank-water-heater-replacement]');
  if(!(await nl.locator('.sv-row.lic').count()))throw new Error('no red rows without license');const ks=nl.locator('.sv-row:has(input[name=svc_kitchen-sink-installation])');if(await ks.evaluate(e=>e.classList.contains('lic')))throw new Error('kitchen sink $775 red without license');await nl.fill('input[name=price_kitchen-sink-installation]','1200');if(!(await ks.evaluate(e=>e.classList.contains('lic'))))throw new Error('$1200 not red');await nl.fill('input[name=price_kitchen-sink-installation]','775');if(await ks.evaluate(e=>e.classList.contains('lic')))throw new Error('$775 still red');await nl.check('input[name=agree]');if(!(await nl.locator('.submit-wrap.blocked').count()))throw new Error('create not blocked with red jobs');await nl.hover('.submit-wrap');await nl.waitForSelector('.submit-tip:visible:has-text("CSLB license")');
  await nl.uncheck('input[name=svc_tank-water-heater-replacement]');
@@ -987,7 +991,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   if(sql("select count(*) from user_blocks where user_id=(select id from pros where slug='max')")!=='1')throw new Error('block not saved');
   await s.evaluate(()=>{document.querySelector('.chat-safety').open=true});await s.selectOption('.chat-safety select[name=kind]','spam');await s.fill('.chat-safety textarea[name=details]','Keeps sending ads');await s.click('.chat-safety button:has-text("Submit report")');await s.waitForSelector('text=Report sent');
   if(sql("select kind||'|'||status from user_reports")!=='spam|open')throw new Error('report not saved');
-  await s.evaluate(()=>{document.querySelector('.chat-safety').open=true});await s.click('.chat-safety button:has-text("Unblock")');await s.waitForFunction(()=>![...document.querySelectorAll('.blocked-note')].some((e)=>e.offsetParent));if(sql("select count(*) from user_blocks where user_id=(select id from pros where slug='max')")!=='0')throw new Error('unblock not saved');
+  await s.evaluate(()=>{document.querySelector('.chat-safety').open=true});await s.click('.blocked-note button:has-text("Unblock")');await s.waitForFunction(()=>![...document.querySelectorAll('.blocked-note')].some((e)=>e.offsetParent));if(sql("select count(*) from user_blocks where user_id=(select id from pros where slug='max')")!=='0')throw new Error('unblock not saved');
   step('chat: a pro blocks and unblocks a client and sends a report to the admin');}
  {const post=(secret,body)=>fetch(B+'/api/notify',{method:'POST',headers:{'Content-Type':'application/json','x-notify-secret':secret},body:JSON.stringify(body)});
   if((await post('wrong',{to:'a@test.dev',body:'New booking request.'})).status!==403)throw new Error('notify accepts a wrong secret');
@@ -1011,7 +1015,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   if(sql("select count(*) from messages where auto")!=='1')throw new Error('auto-reply count');await gc.close();
   sql("update pros set auto_reply=null, min_job=null where slug='max'");
   step('pro terms: auto-reply in English only, sent once and marked in the chat; the smallest job is shown on the pro page');}
- {const fk=await user(b,'fake@test.local','Fred Fake');await fk.goto(B+'/join/pro');await fk.fill('input[name=name]','Fred Fake');await fk.fill('input[name=license]','8246895');
+ {const fk=await user(b,'fake@test.local','Fred Fake');await fk.goto(B+'/join/pro');await fk.fill('input[name=name]','Fred Fake');await pickTrade(fk);await fk.fill('input[name=license]','8246895');
   await fk.click('summary:has-text("Water Heaters")');await fk.waitForSelector('.lic-review input[name=license_review]:checked',{timeout:15000});await fk.check('input[name=svc_tank-water-heater-replacement]');await fk.check('input[name=svc_faucet-replacement]');await fk.check('input[name=agree]');
   if(!(await fk.locator('.sv-row.wait:has(input[name=svc_tank-water-heater-replacement])').count()))throw new Error('permit job not marked waiting');
   await fk.waitForSelector('.submit-wrap:not(.blocked)');await fk.click('button:has-text("Create my profile")');await fk.waitForURL(/account/);
@@ -1030,7 +1034,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   if(sql("select coalesce(license_no,'none') from pros where display_name='Fred Fake'")!=='none')throw new Error('someone else\'s license was accepted');
   // Codex review 17: the box for the admin check appears only after the number is checked; unticked, it stays unticked
   // after a reload (the draft puts it back when it appears)
-  {const rv=await user(b,'rita@test.local','Rita Review');await rv.goto(B+'/join/pro');await rv.fill('input[name=name]','Rita Review');await rv.fill('input[name=license]','8246895');
+  {const rv=await user(b,'rita@test.local','Rita Review');await rv.goto(B+'/join/pro');await rv.fill('input[name=name]','Rita Review');await pickTrade(rv);await rv.fill('input[name=license]','8246895');
    await rv.waitForSelector('.lic-review input[name=license_review]:checked',{timeout:15000});await rv.uncheck('.lic-review input[name=license_review]');await rv.waitForTimeout(400);
    await rv.reload();await rv.waitForSelector('.lic-review input[name=license_review]',{timeout:15000});await rv.waitForTimeout(600);
    if(await rv.isChecked('.lic-review input[name=license_review]'))throw new Error('the box for the admin check came back ticked after a reload');
@@ -1043,7 +1047,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
    if(await rv.isChecked('.lic-review input[name=license_review]'))throw new Error('the unticked box came back ticked: it was hidden while a new number was checked and text was typed meanwhile');
    await rv.evaluate(()=>{for(const k of ['','_custom','_photo','_map','_work','_trade'])localStorage.removeItem('nf_draft_pro-new'+k);});await rv.close();}
   step('the box for the admin check, unticked, stays unticked after a reload, also after it was hidden while a new number was checked');
-  {const nn=await user(b,'nm@test.local','Nina Other');await nn.goto(B+'/join/pro');await nn.fill('input[name=name]','Nina Other');await nn.fill('input[name=license]','1121547');
+  {const nn=await user(b,'nm@test.local','Nina Other');await nn.goto(B+'/join/pro');await nn.fill('input[name=name]','Nina Other');await pickTrade(nn);await nn.fill('input[name=license]','1121547');
    await nn.waitForSelector('.name-bad');if(await nn.locator('.lic-review').count())throw new Error('manual check offered for someone else\'s license');}
   await fk.fill('.lic-box input[name=license]','1076543');await fk.click('.lic-box button');await fk.waitForSelector('.lic-box.pending');
   if(sql("select license_no||'/'||license_status from pros where display_name='Fred Fake'")!=='1076543/pending')throw new Error('corrected license not pending');

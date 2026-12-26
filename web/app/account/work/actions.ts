@@ -9,6 +9,7 @@ import { pacificDayPlus, pacificToday } from '@/lib/time';
 import { EXT_SITES } from '@/lib/ext-sites';
 import { getT } from '@/lib/i18n';
 import { LICENSE_COLS, licenseOf } from '@/lib/license-of';
+import { failed, LOST_PRESS, pressedAgain, refused } from '@/lib/lost';
 import { parseMoney } from '@/lib/money';
 import { minSet } from '@/lib/pro-price';
 import { wasOf } from '@/lib/profile-known';
@@ -36,7 +37,7 @@ export async function setAccepting(_p: S, f: FormData): Promise<S> {
   // the end of a pause is the day the pro takes jobs again: after today (a pause "until today" did nothing), within a year
   if (!take && until && (until <= pacificToday() || until > pacificDayPlus(366))) return { error: 'Pick a day after today and within a year: on that day you take jobs again.' };
   const { error } = await sb.rpc('set_accepting', { take, until: !take && until ? until : null });
-  if (error) return { error: /pause end date/.test(error.message) ? 'Pick a day after today and within a year: on that day you take jobs again.' : AGAIN };
+  if (error) return { error: /pause end date/.test(error.message) ? 'Pick a day after today and within a year: on that day you take jobs again.' : failed(error, AGAIN) };
   if (!take) { await sb.rpc('set_online_spot', { hours: 0 }); revalidatePath('/online'); } // "Online now" is for pros who take jobs
   refreshPro(me.pro!.slug);
   return { ok: 'ok' };
@@ -59,18 +60,6 @@ export async function saveSchedule(_p: S, f: FormData): Promise<S> {
   return { ok: newer ? 'Schedule saved. Days you changed meanwhile in another tab or on another device keep those newer hours: they are in the list now.' : 'Schedule saved.' };
 }
 
-/** Who may message me: all pros, only my colleagues, or nobody. */
-export async function setColleagueChat(f: FormData) {
-  if (!isLive()) return;
-  const { me, sb } = await pro();
-  const v = String(f.get('mode'));
-  const { error } = ['all', 'contacts', 'off'].includes(v) ? await sb.from('pros').update({ colleague_chat: v }).eq('id', me.id) : { error: null };
-  revalidatePath('/account/work'); revalidatePath('/friends');
-  // Back on the friends page the box says "Saved" (bots: the button seemed to do nothing), or that it was not.
-  const back = String(f.get('back') ?? '');
-  if (/^\/friends\?[\w=&]*$/.test(back)) redirect(error ? '/friends?tab=friends&ok=nochat' : back);
-}
-
 // Phone and calls: who sees the number, call hours, and what happens while the pro is not taking jobs.
 export async function saveContact(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
@@ -85,7 +74,7 @@ export async function saveContact(_p: S, f: FormData): Promise<S> {
   if (days && !Object.keys(days).length) return { error: 'Choose at least one day when you take calls, or “Same as my work schedule”. If you do not want calls, choose “Only my clients” or leave the phone empty.' };
   // the settings and the number that only clients see are saved together, or nothing is (0111)
   const { error } = await sb.rpc('save_calls', { tel: phone, only_clients: onlyClients, days, pause: Boolean(f.get('call_pause')), hide: Boolean(f.get('hide_paused')) });
-  if (error) return { error: 'Could not save. Try again.' };
+  if (error) return { error: failed(error, 'Could not save. Try again.') };
   refreshPro(me.pro!.slug); revalidatePath('/account/work'); revalidatePath('/account');
   return { ok: 'Saved.' };
 }
@@ -103,7 +92,7 @@ export async function saveExtLinks(_p: S, f: FormData): Promise<S> {
     links[site.key] = v;
   }
   const { error } = await sb.from('pros').update({ ext_links: links }).eq('id', me.id);
-  if (error) return { error: 'Could not save. Check the links.' };
+  if (error) return { error: failed(error, 'Could not save. Check the links.') };
   refreshPro(me.pro!.slug);
   return { ok: 'Saved. NovaFides will check that these profiles are yours.' };
 }
@@ -130,7 +119,7 @@ export async function saveTerms(_p: S, f: FormData): Promise<S> {
   if (visit != null && !(visit >= 0 && visit <= 1000)) return { error: FEE_RANGE };
   // A form without that box (a page opened before it existed) says nothing about the fee: it stays as it is.
   const { error } = await sb.rpc('set_pro_terms', { reply, smallest: n >= 1 && n <= 100000 ? n : 0, ...(f.has('trip_fee') ? { visit } : {}) });
-  if (error) return { error: dealError(error.message) ?? (error.message.includes('english only') ? ENGLISH_ONLY : error.message.includes('visit fee') ? FEE_RANGE : 'Could not save. Try again.') };
+  if (error) return { error: dealError(error.message) ?? (error.message.includes('english only') ? ENGLISH_ONLY : error.message.includes('visit fee') ? FEE_RANGE : failed(error, 'Could not save. Try again.')) };
   refreshPro(me.pro!.slug);
   return { ok: 'Saved.' };
 }
@@ -144,15 +133,16 @@ export async function addSnippet(_p: S, f: FormData): Promise<S> {
   const deal = reviewDeal(body); if (deal) return { error: DEAL_WHY[deal] };
   // The same words twice are two equal buttons over the message box, and both count toward the ten.
   const { data: have, error: silent } = await sb.from('pro_snippets').select('body').eq('pro_id', me.id); if (silent) return { error: 'Could not save. Try again.' };
-  if ((have ?? []).some((x) => x.body.trim().toLowerCase() === body.toLowerCase())) return { error: 'You have this reply already.' };
+  if ((have ?? []).some((x) => x.body.trim().toLowerCase() === body.toLowerCase())) { if (!pressedAgain(f)) return { error: 'You have this reply already.' }; revalidatePath('/account/work'); return { ok: 'Saved.' }; }
   const { error } = await sb.from('pro_snippets').insert({ body });
-  if (error) return { error: dealError(error.message) ?? (error.message.includes('limit') ? 'You can keep up to 10 ready replies.' : error.message.includes('inappropriate') ? 'Please remove rude or offensive words. Clients see this text.' : 'Could not save. Try again.') };
+  if (error) return { error: dealError(error.message) ?? (error.message.includes('limit') ? 'You can keep up to 10 ready replies.' : error.message.includes('inappropriate') ? 'Please remove rude or offensive words. Clients see this text.' : failed(error, 'Could not save. Try again.')) };
   revalidatePath('/account/work');
   return { ok: 'Saved.' };
 }
-export async function deleteSnippet(f: FormData) {
-  if (!isLive()) return;
+export async function deleteSnippet(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
   const { me, sb } = await pro();
-  await sb.from('pro_snippets').delete().eq('id', Number(f.get('id'))).eq('pro_id', me.id);
-  revalidatePath('/account/work');
+  const { error } = await sb.from('pro_snippets').delete().eq('id', Number(f.get('id'))).eq('pro_id', me.id);
+  if (error) return { error: refused(error.code) ? AGAIN : LOST_PRESS };
+  revalidatePath('/account/work'); return undefined;
 }

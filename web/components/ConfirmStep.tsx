@@ -4,6 +4,7 @@ import { useFormStatus } from 'react-dom';
 import FormError from '@/components/FormError';
 import { useT } from '@/components/I18n';
 import { useAnswer } from '@/components/useAnswer';
+import { LOST, LOST_PRESS } from '@/lib/lost';
 import { sendKeeping } from '@/lib/keep-form';
 
 /** The question as long as its answer is on the way: nothing in it can be changed, and it cannot be closed ("Go back" would look
@@ -48,7 +49,7 @@ export default function ConfirmStep({ action, act, fields, label, who, ask, note
       <Asked busy={pending} on={sending}>
       {note && <span className="mu sm">{note}</span>}
       {words && <label className="f">{words}{must ? <textarea className="inp" name="words" rows={3} minLength={5} maxLength={500} required /> : <input className="inp" name="words" maxLength={300} />}</label>}
-      <FormError error={state?.error} />
+      <FormError error={!words && state?.error === LOST ? LOST_PRESS : state?.error} />
       <div className="chips"><button className="btn sm">{yes}</button><button type="button" className="btn ghost sm" onClick={close}>{t('Go back')}</button></div>
       </Asked>
     </form>

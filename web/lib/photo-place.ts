@@ -9,36 +9,65 @@ type Bucket = 'photos' | 'closed';
 const PUBLIC = `${SUPABASE_URL}/storage/v1/object/public/photos/`;
 const name5 = () => Math.random().toString(36).slice(2, 7).padEnd(5, '0');
 
-async function drop(sb: Sb, bucket: Bucket, paths: string[]) {
-  if (!paths.length) return;
-  for (let k = 0; k < 3; k++) if (!(await sb.storage.from(bucket).remove(paths)).error) return;
-  console.error('photos left in storage', bucket, paths.length);
+/** False: the storage did not take them away. */
+async function drop(sb: Sb, bucket: Bucket, paths: string[]): Promise<boolean> {
+  if (!paths.length) return true;
+  for (let k = 0; k < 3; k++) if (!(await sb.storage.from(bucket).remove(paths)).error) return true;
+  console.error('photos left in storage', bucket, paths.length); return false;
 }
+
+/** Is the file there? Only a plain "not found" says no (a 404, or a 400 that names 404 or NoSuchKey inside: it depends on the version of the
+ *  storage, and storage-js's own exists() knows only some of them). Null: no answer, nobody knows. */
+const lies = async (sb: Sb, bucket: Bucket, path: string): Promise<boolean | null> => {
+  const e = (await sb.storage.from(bucket).info(path)).error as { status?: number; statusCode?: string; code?: string } | null;
+  return !e ? true : e.status === 404 || e.statusCode === '404' || e.code === 'NoSuchKey' ? false : null;
+};
+/** The names a closed photo may have in the open storage: its own, or this one when a record holds its own already (the same photo went to
+ *  friends a moment ago, and the storage takes no second file under the name of a record, photo_name_free). */
+const openNames = (path: string) => [path, path.replace(/\.jpg$/, '2.jpg')];
 
 /** The photos picked in a form, put where the record needs them: a post for friends and the Lounge keep theirs in the closed
  *  storage, a post for everybody in the public one. The form uploads before the pro has said who the post is for, so a photo
  *  may wait in the other storage: it is copied. Then `saved()` (the record is in: the first copies go) or `undo()` (it was
  *  refused: the new copies go, the form still holds the first ones). Null: a copy did not go through, nothing changed.
- *  A photo of a client's job stays with the job (has_job_photo, 0109): under the new name of a copy nobody would know it any more. */
+ *  A photo of a client's job stays with the job (has_job_photo, 0109): under the new name of a copy nobody would know it any more.
+ *  Pressed once more after a lost answer, the post of the first press may have taken a photo along into the open storage, under its own name:
+ *  then that one is used there (and left alone when this record is refused), or copied back for a record that is not for everybody. And when
+ *  that post never came to be, its open copy goes before the photo is shown to friends only: whoever saw the closed address could guess the open
+ *  one. What the storage does not answer is not taken for done: nothing is placed then, and nothing taken away. */
 export async function placePhotos(sb: Sb, uid: string, picked: string[], kind: 'post' | 'lounge', closed: boolean) {
   const to: Bucket = closed ? 'closed' : 'photos', from: Bucket = closed ? 'photos' : 'closed';
-  const olds: string[] = [], news: string[] = [];
-  const undo = () => drop(sb, to, news);
+  const olds: string[] = [], news: string[] = [], before: string[] = [];
+  const undo = async () => { await drop(sb, to, news); await dropPhotos(sb, before); };
   if (picked.length && (await sb.rpc('has_job_photo', { urls: picked })).data !== false) return null; // (also when the database does not answer)
+  const open = closed && kind === 'post' ? picked.filter((u) => ownClosedPhoto(u, uid)).flatMap((u) => openNames(u.slice(CLOSED.length)).map((n) => `${PUBLIC}${n}`)) : [];
+  if (open.length && !(await dropPhotos(sb, open))) return null;
   const photos: string[] = [];
   for (const u of picked) {
-    if (closed ? ownClosedPhoto(u, uid) : ownPhotoUrl(u, uid)) { photos.push(u); continue; }
-    if (!(closed ? ownPhotoUrl(u, uid) : ownClosedPhoto(u, uid))) continue; // not a photo of this person
-    const old = u.slice((closed ? PUBLIC : CLOSED).length); // (the very name that was asked about above)
+    const here = closed ? ownClosedPhoto(u, uid) : ownPhotoUrl(u, uid), old = u.slice((u.startsWith(CLOSED) ? CLOSED : PUBLIC).length); // (the very name that was asked about above)
+    const there = here && closed ? await lies(sb, 'closed', old) : here;
+    if (there) { photos.push(u); continue; }
+    if (!here && !(closed ? ownPhotoUrl(u, uid) : ownClosedPhoto(u, uid))) continue; // not a photo of this person
     // into the closed storage under a new name: from the closed address nobody can guess where the open copy was
-    const path = closed ? `${uid}/${kind}-${Date.now()}-${name5()}.jpg` : old;
-    const { error } = await sb.storage.from(from).copy(old, path, { destinationBucket: to });
-    if (error && !/exist|duplicate/i.test(error.message)) { await undo(); return null; }
-    olds.push(old); news.push(path);
-    photos.push(closed ? `${CLOSED}${path}` : `${PUBLIC}${path}`);
+    const ways = there === null ? [] : closed ? (here ? openNames(old) : [old]).map((o) => [o, `${uid}/${kind}-${Date.now()}-${name5()}.jpg`]) : openNames(old).map((n) => [old, n]);
+    let put = '';
+    for (const [src, path] of ways) {
+      const { error } = await sb.storage.from(from).copy(src, path, { destinationBucket: to });
+      const stands = !error || (closed ? false : await lies(sb, to, path)); // (a copy that stands already is only said to be there by the storage itself)
+      if (stands) { put = path; if (error) before.push(`${PUBLIC}${path}`); else news.push(path); break; }
+      if (stands === null) break;
+    }
+    if (!put) { await undo(); return null; }
+    if (!here) olds.push(old);
+    photos.push(`${closed ? CLOSED : PUBLIC}${put}`);
   }
   return { photos, undo, saved: () => drop(sb, from, olds) };
 }
+
+/** Are the photos of a record the ones picked in the form? One that waited in the other storage keeps its file name on its way into the open one
+ *  (or gets the second one, openNames); into the closed one it went under a new name, which the form cannot know: there only their number is left to go by. */
+export const placedFrom = (stand: string[] | null, picked: string[], uid: string, closed: boolean) => (stand ?? []).length === picked.length
+  && picked.every((u, i) => (closed ? ownClosedPhoto(u, uid) || !stand![i].startsWith(CLOSED) ? stand![i] === u : true : ownPhotoUrl(u, uid) ? stand![i] === u : openNames(u.slice(CLOSED.length)).some((n) => stand![i] === `${PUBLIC}${n}`)));
 
 /** The files of closed accounts that nobody holds any more: photos that waited in the storage for the administrator's decision about a report,
  *  and those the storage did not take away when the account was closed. The database names them (left_over_files, 0110), every time anew: what
@@ -56,11 +85,12 @@ export async function dropLeftOver() {
 }
 
 /** "Its photos go too": after a person deleted their record, its files go as well. The database says which nobody holds any
- *  more (a photo in an open report waits for the moderator). A file that stays is no reason to say the delete failed. */
-export async function dropPhotos(sb: Sb, urls: string[]) {
-  if (!urls.length) return;
-  const { data } = await sb.rpc('loose_photos', { urls: urls.slice(0, 20) });
+ *  more (a photo in an open report waits for the moderator). A file that stays is no reason to say the delete failed (false: one stayed, or
+ *  nobody could say). */
+export async function dropPhotos(sb: Sb, urls: string[]): Promise<boolean> {
+  if (!urls.length) return true;
+  const { data, error } = await sb.rpc('loose_photos', { urls: urls.slice(0, 20) }); if (error) return false;
   const free = ((data ?? []) as string[]).map(String);
-  await drop(sb, 'closed', free.filter((u) => u.startsWith(CLOSED)).map((u) => u.slice(CLOSED.length)));
-  await drop(sb, 'photos', free.filter((u) => u.startsWith(PUBLIC)).map((u) => u.slice(PUBLIC.length)));
+  const gone = await drop(sb, 'closed', free.filter((u) => u.startsWith(CLOSED)).map((u) => u.slice(CLOSED.length)));
+  return (await drop(sb, 'photos', free.filter((u) => u.startsWith(PUBLIC)).map((u) => u.slice(PUBLIC.length)))) && gone;
 }

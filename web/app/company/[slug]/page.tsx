@@ -14,7 +14,8 @@ import { canTakeJob, priceUnit, serviceById, TRADES, usd } from '@/lib/catalog';
 import { getMe } from '@/lib/auth';
 import { getCompany, listPros, movedTo, openSlots, withBusy } from '@/lib/data';
 import { jobWords } from '@/lib/job-name';
-import { startChat } from '@/app/messages/actions';
+import Press from '@/components/Press';
+import { openChat } from '@/app/messages/actions';
 import TeamBox from '@/app/admin/TeamBox';
 import { getLang } from '@/lib/i18n';
 import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
@@ -192,8 +193,8 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   </>;
   // Its own people have no chat with themselves: they read where the clients' chats are.
   const chat = staff ? <p className="mu sm co-own">{tr('Clients write to your office with the button “Chat with the office” here. Their chats are in Messages.')} <Link href="/messages">{tr('Messages')}&nbsp;→</Link></p>
-    : <form action={startChat} data-nav style={{ maxWidth: 620, marginTop: 10 }}><input type="hidden" name="company" value={c.slug} /><button className="btn ghost" data-again="office" style={{ width: '100%' }}><Icon name="chat" /> {tr('Chat with the office')}</button></form>;
-  // Why the button did not open a chat (startChat sends the reason), said near the top, where the reader lands.
+    : <div style={{ maxWidth: 620, marginTop: 10 }}><Press action={openChat} nav><input type="hidden" name="company" value={c.slug} /><button className="btn ghost" data-again="office" style={{ width: '100%' }}><Icon name="chat" /> {tr('Chat with the office')}</button></Press></div>;
+  // Why the button did not open a chat (app/messages/actions sends the reason), said near the top, where the reader lands.
   const chatWhy = [sp.chat].flat()[0];
   const chatNote = !chatWhy || staff ? null : chatWhy === 'signin' ? (me ? null : tr('Sign in to write to {name}.', { name: c.name }))
     : chatWhy === 'busy' ? tr('You opened too many new chats today. Tomorrow you can open new ones. The chats you already have stay open.')

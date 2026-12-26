@@ -2,7 +2,9 @@
 import { useActionState, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 
-const ServiceAreaMap = dynamic(() => import('@/components/ServiceAreaMap'), { ssr: false, loading: () => <div className="sa-map" /> });
+// The map comes with a search line, buttons and a note: 525 px on a computer, 630-700 on a phone. Their place is kept while they load,
+// else the cards below move down under the finger, and "add your photo" does not land on the photo.
+const ServiceAreaMap = dynamic(() => import('@/components/ServiceAreaMap'), { ssr: false, loading: () => <div style={{ minHeight: 'max(525px, 828px - 43vw)' }}><div className="sa-map" /></div> });
 import { licenseNeeded, marketMid, priceUnit, roundPrice, SERVICES, TRADES, usd, type Trade, TRADE_KEYS } from '@/lib/catalog';
 import { accentFromUniform } from '@/lib/colors';
 import Figure from '@/components/Figure';

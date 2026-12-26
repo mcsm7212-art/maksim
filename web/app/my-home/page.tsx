@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import Figure from '@/components/Figure';
+import Press from '@/components/Press';
 import PrintButton from '@/components/PrintButton';
 import ShareLink from '@/components/ShareLink';
 import StartHere from '@/components/StartHere';
@@ -71,8 +72,8 @@ export default async function MyHome() {
                 {/* a reminder that is due: book the job's pro right from here, or find a pro for it */}
                 {again ? <Link className="btn sm" href={again}>{tr('Book the pro')}</Link>
                   : due && <Link className="btn sm" href={`/search?${new URLSearchParams({ q: r.title })}`}>{tr('Find a pro')}</Link>}
-                <form action={doneReminder}><input type="hidden" name="id" value={r.id} /><button className="btn ghost sm">✓ {tr('Done')}</button></form>
-                <form action={deleteReminder}><input type="hidden" name="id" value={r.id} /><button className="btn ghost sm" aria-label={tr('Remove')}>✕</button></form></span>
+                <Press action={doneReminder}><input type="hidden" name="id" value={r.id} /><button className="btn ghost sm" aria-label={`${tr('Done')}: ${r.title}`}>✓ {tr('Done')}</button></Press>
+                <Press action={deleteReminder}><input type="hidden" name="id" value={r.id} /><button className="btn ghost sm" aria-label={`${tr('Remove')}: ${r.title}`}>✕</button></Press></span>
             </div>);
         })}
         {full ? <p className="note sm noprint">{tr('You have {n} open reminders, the most there can be. Mark one done or remove one to add another.', { n: REM_MAX })}</p>

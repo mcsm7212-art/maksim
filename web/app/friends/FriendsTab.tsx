@@ -1,16 +1,17 @@
 import Link from 'next/link';
+import ActionForm from '@/components/ActionForm';
 import ConfirmStep from '@/components/ConfirmStep';
 import FriendButtons from '@/components/FriendButtons';
 import NoMessages from '@/components/NoMessages';
-import { startChat } from '@/app/messages/actions';
-import { setColleagueChat } from '@/app/account/work/actions';
+import Press from '@/components/Press';
+import { openChat } from '@/app/messages/actions';
 import { callName } from '@/lib/display-name';
 import type { Lang, T } from '@/lib/i18n-base';
 import { findHref, type ProQuery, type ProSearch } from '@/lib/find-pros';
 import { FRIEND_SAY } from '@/lib/friend-say';
 import type { Friend, Hint, Shut } from '@/lib/social';
 import type { InviteWith, MayInvite } from '@/lib/job-invites';
-import { removeFriend } from './actions';
+import { friendStep, saveChatMode } from './actions';
 import BringPro from './BringPro';
 import FindPro, { InCommon } from './FindPro';
 import JobInvites from './JobInvites';
@@ -21,7 +22,7 @@ import Said from './Said';
  *  profile has none. */
 export function ChatButton({ f, closed, tr }: { f: Friend; closed: boolean; tr: T }) {
   return f.demo ? null : closed ? <NoMessages tr={tr} />
-    : <form action={startChat} data-nav><input type="hidden" name="pro" value={f.slug} /><button className="btn ghost sm" aria-label={`${tr('Message')}: ${f.name}`}>💬 {tr('Message')}</button></form>;
+    : <Press action={openChat} nav><input type="hidden" name="pro" value={f.slug} /><button className="btn ghost sm" aria-label={`${tr('Message')}: ${f.name}`}>💬 {tr('Message')}</button></Press>;
 }
 
 /** What a pro does with a colleague from a list: write, call (a number shown to everyone, while they take calls), invite to
@@ -68,7 +69,7 @@ export default function FriendsTab({ all, waiting, invites, may, shut, q, search
         {friends.map((f) => (
           <Person key={f.id} f={f} tr={tr}>
             <MateButtons f={f} shut={shut} may={may} tr={tr} />
-            <ConfirmStep action={removeFriend} fields={{ id: f.id, back, was: 'friend' }} label={tr('Remove')} who={f.name} ask={tr('Remove {name} from your friends?', { name: f.name })}
+            <ConfirmStep act={friendStep} fields={{ do: 'remove', id: f.id, back, was: 'friend' }} label={tr('Remove')} who={f.name} ask={tr('Remove {name} from your friends?', { name: f.name })}
               note={tr('You stop seeing each other’s posts for friends. {name} is not told.', { name: callName(f.name) })} yes={tr('Yes, remove')} className="linkbtn xs mu" />
             {line('row', f.id)}
           </Person>))}
@@ -85,7 +86,7 @@ export default function FriendsTab({ all, waiting, invites, may, shut, q, search
         <FindPro tab="friends" q={q} s={search} bring={checked} tr={tr} lang={lang} act={(f) => { const k = known.get(f.id); return <>{k === 'friend' ? <span className="mu xs">✓ {tr('Friend')}</span> : <FriendButtons id={f.id} name={f.name} checked={f.checked} mine={checked} kind={k} back={back} tr={tr} />}{line('find-row', f.id)}</>; }} />
       </div>
 
-      {checked && <BringPro said={saved === 'link' || saved === 'nolink' ? saved : undefined} tr={tr} lang={lang} />}
+      {checked && <BringPro fresh={saved === 'link'} tr={tr} lang={lang} />}
 
       {outgoing.length > 0 && <div className="card fr-box">
         <h2 className="fr-h">{tr('Requests you sent')} <span className="mu sm">({outgoing.length})</span></h2>
@@ -97,14 +98,13 @@ export default function FriendsTab({ all, waiting, invites, may, shut, q, search
         {declined.map((f) => <Person key={f.id} f={f} tr={tr}><FriendButtons id={f.id} name={f.name} checked={f.checked} mine={checked} kind="declined" back={back} tr={tr} /></Person>)}
       </details>}
 
-      <form action={setColleagueChat} className="card fr-box">
+      <ActionForm action={saveChatMode} className="card fr-box" at="/friends?tab=friends#messages" okText keep>
         <h2 className="fr-h" id="messages" style={{ scrollMarginTop: 90 }}>✉ {tr('Messages from other pros')}</h2>
         {([['all', 'Any verified pro can message me'], ['contacts', 'Only my friends and pros I asked to be friends'], ['off', 'Nobody: messages from other pros are off']] as const).map(([v, l]) => (
           <label key={v} className="sm" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="radio" name="mode" value={v} defaultChecked={chatMode === v} /> {tr(l)}</label>))}
         <span className="mu xs">{tr('Clients can always message you. Turning this off also stops replies in old chats with other pros.')}</span>
-        <input type="hidden" name="back" value="/friends?tab=friends&ok=chat" />
-        <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><button className="btn sm">{tr('Save')}</button>{(saved === 'chat' || saved === 'nochat') && <Said ok={saved === 'chat'} text={tr(saved === 'chat' ? 'Saved.' : 'Could not save. Try again.')} drop="ok" />}</span>
-      </form>
+        <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Save')}</button>
+      </ActionForm>
       </div>
     </div>
   );

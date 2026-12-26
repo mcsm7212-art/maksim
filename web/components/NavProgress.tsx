@@ -1,10 +1,14 @@
 'use client';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { keepPage, OLD_PAGE } from '@/lib/keep-page';
 
-/** Thin copper bar at the top while the next page loads, so every click feels answered. */
+/** Thin copper bar at the top while the next page loads, so every click feels answered. (Also: the open page stays when it cannot
+ *  draw itself again, lib/keep-page, and says so at the foot of the screen, components/Unseen.) */
 export default function NavProgress() {
-  const path = usePathname(); const sp = useSearchParams();
+  const path = usePathname(); const sp = useSearchParams(); const router = useRouter();
+  const page = useRef<ReturnType<typeof keepPage>>(undefined);
+  useEffect(() => { const k = keepPage(() => router.refresh(), (since) => window.dispatchEvent(new CustomEvent(OLD_PAGE, { detail: since }))); page.current = k; return k.stop; }, [router]);
   const [state, setState] = useState<'idle' | 'run' | 'done'>('idle');
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
@@ -34,11 +38,14 @@ export default function NavProgress() {
       if (e.defaultPrevented || act.startsWith('javascript:') || (!get && !act)) return;
       start();
     };
-    // A page opened by the page's own code (a search suggestion) announces itself with this event.
-    document.addEventListener('click', onClick, true); window.addEventListener('submit', onSubmit); window.addEventListener('nf-nav', start);
-    return () => { document.removeEventListener('click', onClick, true); window.removeEventListener('submit', onSubmit); window.removeEventListener('nf-nav', start); };
+    // A page opened by the page's own code (a search suggestion) announces itself with this event. A step that opens another page and was
+    // refused says so with the other one (components/Press): the page stays.
+    const stay = () => { clearTimeout(timer.current); setState('idle'); };
+    document.addEventListener('click', onClick, true); window.addEventListener('submit', onSubmit); window.addEventListener('nf-nav', start); window.addEventListener('nf-stay', stay);
+    return () => { document.removeEventListener('click', onClick, true); window.removeEventListener('submit', onSubmit); window.removeEventListener('nf-nav', start); window.removeEventListener('nf-stay', stay); };
   }, []);
   useEffect(() => {
+    page.current?.opened();
     setState((s) => (s === 'run' ? 'done' : s));
     clearTimeout(timer.current); timer.current = setTimeout(() => setState('idle'), 450);
   }, [path, sp]);

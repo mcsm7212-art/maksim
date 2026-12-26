@@ -1,4 +1,5 @@
 import { clientArea } from './data';
+import { fingerprint } from './fingerprint';
 import { LICENSE_COLS, licenseOf, ownTrade, type LicenseInfo } from './license-of';
 import { ourPhotos } from './photos';
 import { read } from './read';
@@ -8,6 +9,9 @@ import { supabaseServer } from './supabase/server';
 export type Project = { id: string; clientId: string; author: string; body: string; photos: string[]; status: string; createdAt: string;
   /** no slug and no name: the page of this pro is closed (only the author still sees the project, asked for with `own`) */
   pro: { id: string; slug: string; name: string; trade: string; customTrade: string | null; accent: string; area: string; license: string | null; licenseState: LicenseInfo['state']; licenseCo: boolean } };
+
+/** Which project this is, by its words and photos, for a second press whose first one got no answer (sendToAnother): two may have no words at all. */
+export const projectPrint = (x: { body: string; photos: string[] | null }) => fingerprint([x.body, ...ourPhotos(x.photos)].join('\n'));
 
 /** How many of the newest records such a list shows first (they are few and stand with their photos); "Show more" adds ten. */
 export const FIRST = 30;

@@ -4,6 +4,7 @@ import { submitReview } from '@/app/orders/actions';
 import { sendKeeping } from '@/lib/keep-form';
 import { useT } from './I18n';
 import KeepForm, { forgetKept } from './KeepForm';
+import FormError from './FormError';
 import { useAnswer } from './useAnswer';
 
 export const SKILLS = [['punctuality', 'Punctuality'], ['workmanship', 'Workmanship'], ['cleanliness', 'Cleanliness'], ['communication', 'Communication'], ['pricing', 'Pricing transparency']] as const;
@@ -72,7 +73,7 @@ export default function QuickReview({ id, name, office }: { id: string; name: st
         <label><input type="radio" name="again" value="0" /> {t('No')}</label>
       </fieldset>
       </fieldset>
-      {state?.error && <p className="err sm" role="alert">{t(state.error)}</p>}
+      <FormError error={state?.error} className="err sm" />
       <button className="btn sm" style={{ alignSelf: 'flex-start' }} disabled={pending}>{t('Post review')}</button>
       <span className="mu xs">{t('Your review becomes public when {name} rates you too, or after 14 days. Honest reviews are never removed for being negative. It shows your first name and last initial.', { name })}</span>
     </form>

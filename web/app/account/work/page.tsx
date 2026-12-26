@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
+import Press from '@/components/Press';
 import { addSnippet, deleteSnippet, saveContact, saveExtLinks, saveSchedule, saveTerms, setAccepting } from './actions';
 import CallSettings from '@/components/CallSettings';
 import WeekHours from '@/components/WeekHours';
@@ -76,7 +77,7 @@ export default async function Work() {
       <h2 className="h3" id="replies" style={{ scrollMarginTop: 90 }}>{tr('Ready replies for the chat')} <span className="mu sm">({(snips ?? []).length}/10)</span></h2>
       <div className="card formcard" style={{ marginBottom: 18 }}>
         <span className="mu sm">{tr('Phrases you write often. In a chat with a client they are one tap away above the message box.')}</span>
-        {(snips ?? []).map((x: any) => <form key={x.id} action={deleteSnippet} className="chips" style={{ alignItems: 'center' }}><input type="hidden" name="id" value={x.id} /><span className="sm" style={{ flex: 1, minWidth: 0 }}>{x.body}</span><button className="btn ghost sm" aria-label={tr('Remove')}>✕</button></form>)}
+        {(snips ?? []).map((x: any) => <Press key={x.id} action={deleteSnippet} className="chips"><input type="hidden" name="id" value={x.id} /><span className="sm" style={{ flex: 1, minWidth: 0, alignSelf: 'center' }}>{x.body}</span><button className="btn ghost sm" aria-label={`${tr('Remove')}: ${x.body}`}>✕</button></Press>)}
         {(snips ?? []).length < 10 && <ActionForm action={addSnippet} className="chips" okText><input className="inp" name="body" required minLength={2} maxLength={300} aria-label={tr('New ready reply')} placeholder={tr('e.g. I can come tomorrow between 8 and 10 am.')} style={{ flex: '1 1 260px' }} /><button className="btn sm">+ {tr('Add')}</button></ActionForm>}
       </div>
 
@@ -84,7 +85,7 @@ export default async function Work() {
       {p.status === 'suspended' ? <div className="card bk" style={{ marginBottom: 18 }}><span><b>{tr('Clients do not see your page now')}</b><br /><Link className="sm" href="/account#check">{tr('Why, and what to do')} →</Link></span></div>
       : <div className="card bk" style={{ marginBottom: 18 }}>
         <span><b>{accepting ? `● ${tr('Taking new jobs')}` : `⏸ ${tr('Not taking new jobs')}`}</b><br />
-          <span className="mu sm">{accepting ? tr((rules ?? []).length ? 'Clients can book you and see your open times.' : 'Clients can write to you, but cannot pick a time until you set your working days.')
+          <span className="mu sm">{accepting ? barred ? `${tr('Clients cannot book you now.')} ${tr(minSet(licenseOf(p)))}` : tr((rules ?? []).length ? 'Clients can book you and see your open times.' : 'Clients can write to you, but cannot pick a time until you set your working days.')
             : `${p.paused_until ? tr('Back on {date}.', { date: shortDay(p.paused_until, lang).replace(/\.$/, '') }) : tr('Until you turn it back on.')} ${tr('New clients see “not taking new jobs” and can only write (no notification to you). Booked visits, your clients’ chats and quotes you sent go on.')}`}</span></span>
         {accepting
           ? <ActionForm action={setAccepting} className="chips"><input type="hidden" name="take" value="0" />

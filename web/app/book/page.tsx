@@ -25,7 +25,8 @@ import BookForm, { OTHER } from './BookForm';
 import { getLang } from '@/lib/i18n';
 import { makeT, svcName } from '@/lib/i18n-core';
 import { officeBookable } from '@/lib/office';
-import { startChat } from '@/app/messages/actions';
+import { openChat } from '@/app/messages/actions';
+import Press from '@/components/Press';
 import Icon from '@/components/Icon';
 import { ourFile, ownPhotoUrl } from '@/lib/photos';
 import { read } from '@/lib/read';
@@ -238,7 +239,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       {nobody && !mine && <div className="card formcard" role="status" style={{ marginBottom: 16 }}>
         <b>⏸ {tr('Nobody of {name} can come right now, so there is no visit to ask for.', { name })}</b>
         <div className="chips">
-          <form action={startChat} data-nav><input type="hidden" name="company" value={company!.slug} /><button className="btn sm" data-again="office"><Icon name="chat" /> {tr('Chat with the office')}</button></form>
+          <Press action={openChat} nav><input type="hidden" name="company" value={company!.slug} /><button className="btn sm" data-again="office"><Icon name="chat" /> {tr('Chat with the office')}</button></Press>
           <Link className="btn ghost sm wrapbtn" href={`/search?${new URLSearchParams(svc ? { svc: svc.id } : { trade })}`}>{tr('Find another pro for this job')} →</Link>
         </div>
       </div>}
@@ -267,7 +268,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
           {(before.words || before.photos.length > 0) && <span className="mu xs">{tr('What you wrote in that request is filled in. Change what is different now.')}</span>}
           {/* "I smell gas" typed here: what to do first comes up at once, before a visit is asked for. */}
           <DangerWatch names="notes" />
-          <PhotoPicker name="photo_url" prefix="request" max={6} label={tr('Add photos of the problem')} lazy={guest} given={before.photos} tabKey={picsKey(bookKey((pro ?? company)!.slug, estimate, follows))} />
+          <PhotoPicker name="photo_url" prefix="request" max={6} label={tr('Add photos of the problem')} lazy={guest} given={before.photos} tabKey={picsKey(bookKey({ pro: pro?.slug, company: company?.slug }, estimate, follows))} />
           <span className="mu xs">{tr('Best: the whole place, the problem up close, and the label with the brand. No faces or house numbers, please.')}</span>
         </div>
 

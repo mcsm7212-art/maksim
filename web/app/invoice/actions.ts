@@ -1,7 +1,7 @@
 'use server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { startChat } from '@/app/messages/actions';
+import { openChat } from '@/app/messages/actions';
 import { getMe } from '@/lib/auth';
 import { formText } from '@/lib/form-words';
 import { getT } from '@/lib/i18n';
@@ -217,9 +217,12 @@ export async function clientPaid(_p: Pressed, f: FormData): Promise<Pressed> {
   redirect(`/invoice/${id}?ok=told`);
 }
 
-/** "Ask the pro" on a bill whose job has no chat yet: the chat opens with the bill named in it (startChat, which goes to another page in any
- *  case). Behind a button of this page, so the bill stays when there is no signal. */
-export async function askPro(_p: Pressed, f: FormData): Promise<Pressed> { await startChat(f); return undefined; }
+/** "Ask the pro" on a bill whose job has no chat yet: the chat opens with the bill named in it (openChat, which goes to another page in any
+ *  case). Behind a button of this page, so the bill stays when there is no signal, and when the sign-in has ended. */
+export async function askPro(_p: Pressed, f: FormData): Promise<Pressed> {
+  if (!(await getMe())) return { error: SIGNED_OUT };
+  return openChat(undefined, f);
+}
 
 /** "Remind now": the client gets a short note about the unpaid invoice now (database remind_invoice, 0083: one a day,
  *  five in all, only while the invoice waits for payment). */

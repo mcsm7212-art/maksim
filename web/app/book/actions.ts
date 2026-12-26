@@ -63,7 +63,7 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
     const first = key ? await madeBy(sb, me.id, key, say, photos) : null;
     if (first?.state === 'off') return { no: { off: first.id } };
     if (first) redirect(madePage(first));
-    return { no: { error: first === undefined || !refused(error.code) ? LOST : nice(error.message) } };
+    return { no: { error: first === undefined || !refused(error.code) ? LOST : nice(error.message, Boolean(row.company_id)) } };
   };
   const [refKind, refId] = get('ref').split(':');
   const ref = /^[0-9a-f-]{36}$/.test(refId ?? '') ? { post: refKind === 'post' ? refId : null, photo: refKind === 'photo' ? refId : null } : undefined;
@@ -120,7 +120,7 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   redirect(`/orders/${id}?sent=1`);
 }
 
-const nice = (m: string) => blockedSay(m) ?? (m.includes('bookings_no_double') || m.includes('bookings_no_overlap') || m.includes('time was just taken') ? 'That time was just taken. Please pick another.'
+const nice = (m: string, company = false) => (company && m.includes('blocked: not available') ? 'This company does not take requests from you right now.' : null) ?? blockedSay(m) ?? (m.includes('bookings_no_double') || m.includes('bookings_no_overlap') || m.includes('time was just taken') ? 'That time was just taken. Please pick another.'
   : m.includes('pick a time in the future') ? 'That time is too soon or has passed. Please pick another time.'
   : m.includes('pick a time from the calendar') ? 'Please pick one of the times shown in the calendar.'
   : m.includes('own booking') ? 'You cannot book yourself or your own company.'

@@ -1,17 +1,19 @@
 'use client';
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import ActionForm from './ActionForm';
 import { useLang, useT } from './I18n';
+import Press from './Press';
 import { seenAll } from './useAnswer';
 import { openJobChat } from '@/app/orders/actions';
 import { newKey, otherHere } from '@/lib/drafts';
 import { LOST_PRESS } from '@/lib/careful';
 import { ETA_MINUTES, LATE_MINUTES } from '@/lib/orders';
-import { sendLeaving } from '@/lib/pressed';
+import { sendStep } from '@/lib/pressed';
 import type { PriceAsk } from '@/lib/order-price';
 import { usd } from '@/lib/money';
 import { OTHER_NOW } from '@/lib/signed-out';
+import { PAGE_STOPPED } from '@/lib/stopped';
 import { stampWords } from '@/lib/time';
 
 /** Seconds a step waits for "Undo" before anything is sent (the client hears nothing about an undone step). */
@@ -21,15 +23,18 @@ type Step = 'on_the_way' | 'in_progress' | 'done';
 /** A moment as the client's note shows it ("Mon, Dec 21, 7:45 PM"): the same words as a time in a notification. */
 const stamp = (ms: number, lang: string) => stampWords(new Date(ms), lang);
 
-async function post(body: Record<string, unknown>, keepalive = false): Promise<{ ok?: boolean; error?: string; /** nobody knows whether it went through */ lost?: boolean; eta?: string | null; sum?: number }> {
+async function post(body: Record<string, unknown>, leaving = false): Promise<{ ok?: boolean; error?: string; /** nobody knows whether it went through */ lost?: boolean; /** the sign-in ran out */ out?: boolean; eta?: string | null; sum?: number }> {
   if (otherHere()) return { error: OTHER_NOW };
-  // On a weak line the answer may never come: after 20 seconds the button is given back.
-  const stop = new AbortController(), late = keepalive ? undefined : setTimeout(() => stop.abort(), 20000);
+  // On a weak line the answer may never come: after 20 seconds the button is given back. (Sent from a page that is out of sight: 20 seconds after
+  // it is in sight again. Until then the request is left alone.)
+  const stop = new AbortController(); let late: ReturnType<typeof setTimeout> | undefined;
+  const count = () => { if (!leaving || document.visibilityState === 'visible') late ??= setTimeout(() => stop.abort(), 20000); };
+  count(); document.addEventListener('visibilitychange', count);
   try {
-    const r = await fetch('/api/job-step', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive, signal: stop.signal });
-    const j = await r.json().catch(() => ({}));
-    return r.ok && !j.error ? { ok: true, eta: typeof j.eta === 'string' ? j.eta : null, sum: typeof j.sum === 'number' ? j.sum : undefined } : { error: j.error || 'Could not save. Check the connection and try again.', lost: r.status >= 500 };
-  } finally { clearTimeout(late); }
+    const r = await fetch('/api/job-step', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive: true, signal: stop.signal });
+    const j = await r.json().catch(() => null); if (!j) return { error: LOST_PRESS, lost: true }; // (it broke off on its way: nobody knows what it said)
+    return r.ok && !j.error ? { ok: true, eta: typeof j.eta === 'string' ? j.eta : null, sum: typeof j.sum === 'number' ? j.sum : undefined } : { error: j.error || 'Could not save. Check the connection and try again.', lost: r.status >= 500, out: r.status === 401, eta: typeof j.eta === 'string' ? j.eta : null };
+  } finally { clearTimeout(late); document.removeEventListener('visibilitychange', count); }
 }
 /** Why a press got no answer: without a connection nothing has left the phone; else it may have gone. A second press is safe: the
  *  same step changes nothing, a second late note within 10 minutes is refused, and the sum has its own key. */
@@ -38,8 +43,8 @@ const noAnswer = (on: boolean) => (on ? LOST_PRESS : 'No connection: nothing was
 /**
  * The job's next step as one big button. "On my way" first asks when the pro arrives and shows the exact note the client
  * gets; then every step waits a few seconds with "Undo" before it is sent, announced in a live region. If the pro leaves
- * the page during the wait, the step goes out at once as the page closes (keepalive); the browser may still lose it, so it
- * is written down first, and the next page sends what got no answer (lib/pressed.ts).
+ * the page during the wait, the step goes out at once as the page closes (keepalive); the browser may still lose it, as one that is on its
+ * way when the page is left, so each is written down first, and the next page sends what got no answer (lib/pressed.ts).
  */
 /** `priceAsk`: something about the price is open, so the step first says so once (lib/order-price stepAsk, already in the
  *  reader's language): before "Start work" the pro sends a quote, or the sum agreed in person (it goes to the client as a
@@ -71,7 +76,7 @@ export default function StepButton({ id, to, label, me, seenPro, start: visit, s
     if (gone.current) return; gone.current = true;
     if (timer.current) clearInterval(timer.current);
     setPhase('send'); const on = navigator.onLine, b = what.current ?? body();
-    const r = await (leaving ? sendLeaving(b, post, () => alive.current) : post(b).catch(() => null));
+    const r = await sendStep(b, post, () => alive.current, leaving);
     if (!alive.current) { if (r?.ok) router.refresh(); return; }
     if (!r || r.error) { gone.current = false; fail(r?.error ?? noAnswer(on)); setPhase('idle'); return; }
     const at = to === 'on_the_way' && r.eta ? new Date(r.eta).getTime() : 0; if (at && Math.abs(at - Date.now() - mins * 60e3) > 3 * 60e3) setTold(stamp(at, lang));
@@ -99,7 +104,7 @@ export default function StepButton({ id, to, label, me, seenPro, start: visit, s
     if (sumKey.current.of !== sum) { sumKey.current = { of: sum, key: newKey() }; sumsSent.current.push(sumKey.current.key); }
     const on = navigator.onLine;
     try {
-      const r = await post({ kind: 'sum', id, sum, key: sumKey.current.key, mine: sumsSent.current });
+      const r = await post({ ...body(), kind: 'sum', sum, key: sumKey.current.key, mine: sumsSent.current }); // (for the visit this page shows)
       // refused: the next press is another send, also with the same sum (the client may have said no to the one of before)
       if (r.error || !r.sum) { if (!r.lost) sumKey.current = { of: '', key: '' }; fail(r.error ?? 'Could not send. Please try again.'); } else { setSumSent(r.sum); start(); }
     } catch { fail(noAnswer(on)); }
@@ -112,7 +117,7 @@ export default function StepButton({ id, to, label, me, seenPro, start: visit, s
   const phaseRef = useRef(phase); useEffect(() => { phaseRef.current = phase; });
   useEffect(() => { alive.current = true; return () => {
     alive.current = false; if (timer.current) clearInterval(timer.current);
-    if (phaseRef.current === 'wait' && !gone.current && what.current) { gone.current = true; void sendLeaving(what.current, post, () => false).then((r) => { if (r?.ok) router.refresh(); }); }
+    if (phaseRef.current === 'wait' && !gone.current && what.current) { gone.current = true; void sendStep(what.current, post, () => false, true).then((r) => { if (r?.ok) router.refresh(); }); }
   }; }, [router]);
 
   const note = t('{a} is on the way: arriving in about {b} min, around {c}.', { a: me, b: mins, c: stamp(Date.now() + mins * 60e3, lang) });
@@ -131,7 +136,7 @@ export default function StepButton({ id, to, label, me, seenPro, start: visit, s
           <span className="chips"><span className="sum-in"><i aria-hidden>$</i><input ref={sumIn} className="inp" id={`sum-${id}`} inputMode="decimal" autoComplete="off" maxLength={12} required value={sum} onChange={(e) => setSum(e.target.value)} /></span>
             <button className="btn" aria-busy={sumBusy || undefined}>{t(sumBusy ? 'Sending…' : 'Send the sum and start work')}</button></span></form>}
         <div className="chips">
-          <ActionForm action={openJobChat}><input type="hidden" name="id" value={id} /><button className={priceAsk.sum === undefined ? 'btn' : 'btn ghost sm'}>{priceAsk.go}</button></ActionForm>
+          <Press action={openJobChat} nav><input type="hidden" name="id" value={id} /><button className={priceAsk.sum === undefined ? 'btn' : 'btn ghost sm'}>{priceAsk.go}</button></Press>
           <button type="button" className="btn ghost sm" onClick={start}>{priceAsk.on}</button>
           <button type="button" className="btn ghost sm" onClick={() => setPhase('idle')}>{t('Go back')}</button></div>
       </fieldset></div>}
@@ -150,7 +155,7 @@ export default function StepButton({ id, to, label, me, seenPro, start: visit, s
         {phase === 'sent' && told && `✓ ${t('The client has your first note already. The arrival time in it: {c}.', { c: told })}`}
         {phase === 'sent' && !told && `✓ ${t(to === 'on_the_way' ? (office ? 'Sent: the client got the note.' : 'Sent: the client knows you are on the way.') : to === 'in_progress' ? 'Work started.' : 'Job marked done.')}`}
       </div>
-      {err && <span className="err xs" role="alert">{t(err)}</span>}
+      {err && <span className="err xs" role="alert">{t(err)}{err === PAGE_STOPPED && <> <Link className="tap" href="/account/profile">{t('My profile')} →</Link></>}</span>}
     </div>
   );
 }
@@ -164,13 +169,16 @@ export function LateButton({ id, base, start, pro, me, label }: { id: string; ba
   const [state, setState] = useState<'idle' | 'send' | 'sent'>('idle'); const [err, setErr] = useState(''); const fail = (e: string) => { seenAll(); setErr(e); setState('idle'); };
   // the arrival time that went out: kept, as the page then reloads with it as the new base (Codex Part 7 review 1)
   const [sentEta, setSentEta] = useState('');
-  const from = Math.max(base ? new Date(base).getTime() : Date.now(), Date.now());
+  // the arrival time the client has: of the page, or, when the site said that there is another one meanwhile, that one until the page follows
+  const [moved, setMoved] = useState<{ of: string | null; to: string } | null>(null); const stands = moved && moved.of === base ? moved.to : base;
+  const from = Math.max(stands ? new Date(stands).getTime() : Date.now(), Date.now());
   const eta = stamp(from + mins * 60e3, lang);
   const send = async () => {
     setState('send'); setErr('');
     const shown = eta, on = navigator.onLine;
     try {
-      const r = await post({ id, kind: 'late', minutes: mins, seen_start: start, seen_pro: pro });
+      const r = await post({ id, kind: 'late', minutes: mins, seen_start: start, seen_pro: pro, seen_eta: stands });
+      if (r.error && r.eta) { setMoved({ of: base, to: r.eta }); fail(t('Not sent: the client has another arrival time now, {c}. The note above counts from it. Send it if it is still right.', { c: stamp(new Date(r.eta).getTime(), lang) })); router.refresh(); return; }
       if (r.error) { fail(r.error); return; }
       setSentEta(r.eta ? stamp(new Date(r.eta).getTime(), lang) : shown);
       setState('sent'); setOpen(false); seenAll(); router.refresh();

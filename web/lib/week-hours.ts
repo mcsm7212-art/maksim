@@ -1,5 +1,6 @@
 // The working week of a pro: as components/WeekHours sends it (day_N, start_N, end_N for a day that is on), as the database
 // keeps it (availability_rules), and how a page that was left open meets hours saved meanwhile. No server code here.
+import { failed } from './lost';
 import type { supabaseServer } from './supabase/server';
 
 /** Working hours by weekday (0 = Sunday); a day that is off is not in it. */
@@ -42,7 +43,7 @@ export function mergeWeek(now: Week, was: Week, saved: Week): { week: Week; newe
 export async function saveWeek(sb: Awaited<ReturnType<typeof supabaseServer>>, _uid: string, week: Week, only?: number[]): Promise<string | null> {
   const days = Object.entries(week).map(([d, h]) => ({ weekday: Number(d), start_time: h.start, end_time: h.end }));
   const { error } = await sb.rpc('replace_week', { days, ...(only ? { only_days: only } : {}) });
-  return !error ? null : error.message.includes('no working day left') ? NO_DAY : 'Could not save. Check the connection and try again.';
+  return !error ? null : error.message.includes('no working day left') ? NO_DAY : failed(error, 'Could not save. Check the connection and try again.');
 }
 /** Refusals of a week, for every form with working hours. */
 export const HOURS_WRONG = 'Check the hours: the end must be after the start.';

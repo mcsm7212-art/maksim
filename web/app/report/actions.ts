@@ -3,7 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { formText } from '@/lib/form-words';
-import { LOST_PRESS, refused } from '@/lib/lost';
+import { LOST, LOST_PRESS, refused, silent } from '@/lib/lost';
 import { safePath } from '@/lib/safe-path';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -31,7 +31,7 @@ export async function reportThing(_p: S, f: FormData): Promise<S> {
   const sb = await supabaseServer();
   const { error } = await sb.from('user_reports').insert({ what, thing_id: id, kind, body: words });
   // reported already: the block may still be what the person came for
-  if (error && error.code !== '23505') return { error: error.message.startsWith('report limit') ? 'You sent 10 reports today. Please try again tomorrow.' : error.message.startsWith('report: your own') ? 'This is yours. You can delete it yourself.' : 'Could not send. Please try again.' };
+  if (error && error.code !== '23505') return { error: !refused(error.code) ? LOST : error.message.startsWith('report limit') ? 'You sent 10 reports today. Please try again tomorrow.' : error.message.startsWith('report: your own') ? 'This is yours. You can delete it yourself.' : 'Could not send. Please try again.' };
   const block = f.get('block') === '1' && t.authorId !== '' && t.authorId !== me.id;
   if (block) {
     const { error: e } = await sb.from('user_blocks').upsert({ user_id: me.id, blocked_id: t.authorId }, { onConflict: 'user_id,blocked_id', ignoreDuplicates: true });
@@ -48,9 +48,10 @@ async function setBlock(meId: string, f: FormData, back: string): Promise<string
   const sb = await supabaseServer();
   const { error } = f.get('on') === '1' ? await sb.from('user_blocks').upsert({ user_id: meId, blocked_id: id }, { onConflict: 'user_id,blocked_id', ignoreDuplicates: true })
     : await sb.from('user_blocks').delete().eq('user_id', meId).eq('blocked_id', id);
+  if (silent(error)) return LOST_PRESS;
   for (const p of [back.split(/[?#]/)[0], '/account/contact', '/friends', '/messages']) revalidatePath(p);
   for (const p of ['/neighbors', '/feed', '/questions', '/lounge']) revalidatePath(p, 'layout'); // the lists and the pages of single records
-  return error ? refused(error.code) ? NOT_SAVED : LOST_PRESS : null;
+  return error ? NOT_SAVED : null;
 }
 /** The same with an answer in place (components/BlockPerson). */
 export async function blockStep(_p: S, f: FormData): Promise<S> {
@@ -60,11 +61,4 @@ export async function blockStep(_p: S, f: FormData): Promise<S> {
   const error = await setBlock(me.id, f, back); if (error) return { error };
   if (f.get('go') === '1') redirect(back);
   return { ok: 'ok' };
-}
-export async function blockPerson(f: FormData) {
-  const back = safePath(String(f.get('back') ?? ''), '/account/contact');
-  if (!isLive()) redirect(back);
-  const me = await getMe(); if (!me) redirect(`/login?next=${encodeURIComponent(back)}`);
-  await setBlock(me.id, f, back);
-  if (f.get('go') === '1') redirect(back);
 }

@@ -12,6 +12,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
 import { saveClientNote } from './actions';
 import { openJobChat } from '@/app/orders/actions';
+import Press from '@/components/Press';
 import KeptInput from '@/components/KeptInput';
 
 export const generateMetadata = titled('My clients', { robots: { index: false } });
@@ -42,7 +43,7 @@ export default async function Clients() {
               <span><b>{shownName(r.name, tr, 'Client')}</b>{r.jobs > 1 && <span className="badge ok" style={{ marginLeft: 8 }}>↻ {tr('repeat client')}</span>}<br />
                 <span className="mu xs">{nForm(r.jobs, lang, FORMS.jobsN)}{r.done > 0 ? ` · ${tr('{n} done', { n: r.done })}` : ''}{r.total > 0 ? ` · ${usdShort(Number(r.total))}` : ''}{r.last_day ? ` · ${tr('last')}: ${dateLabel(r.last_day + 'T12:00:00', lang)}` : ''}</span></span>
               {r.conv ? <Link className="btn ghost sm" href={`/messages/${r.conv}`}>💬 {tr('Message')}</Link>
-                : jobOf.has(r.client_id) && <ActionForm action={openJobChat}><input type="hidden" name="id" value={jobOf.get(r.client_id)} /><button className="btn ghost sm">💬 {tr('Message')}</button></ActionForm>}
+                : jobOf.has(r.client_id) && <Press action={openJobChat} nav><input type="hidden" name="id" value={jobOf.get(r.client_id)} /><button className="btn ghost sm">💬 {tr('Message')}</button></Press>}
             </div>
             <ActionForm action={saveClientNote} className="chips" okText keep><input type="hidden" name="client" value={r.client_id} />
               <KeptInput draft={`client_${me.id}_${r.client_id}`} className="inp" name="note" defaultValue={r.note} maxLength={500} placeholder={tr('My note: gate code, pets…')} aria-label={tr('My note')} style={{ flex: '1 1 260px' }} />

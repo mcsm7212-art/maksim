@@ -2,9 +2,10 @@
 import { revalidatePath } from 'next/cache';
 import { ENGLISH_ONLY, nonLatin } from '@/lib/clean-words';
 import { LETTERS_ERROR, NAME_CLAIM_ERROR, claimsLicense, oddLetters } from '@/lib/claims';
+import { siteName } from '@/lib/first-name';
 import { getLang, getT } from '@/lib/i18n';
 import { TEAM_WAITS } from '@/lib/invites';
-import { LOST, LOST_PRESS, refused } from '@/lib/lost';
+import { LOST, LOST_PRESS, pressedAgain, refused, silent as noAnswer } from '@/lib/lost';
 import { stampText } from '@/lib/notes';
 import { jobStepError, lengthError } from '@/lib/orders';
 import { USUAL_LENGTH, lengthOk } from '@/lib/visit-length';
@@ -51,6 +52,8 @@ export type AssignState = { error?: string; ok?: string; changed?: boolean } | u
  *  what the form says (lib/lost.ts). `typed`: something was typed or picked in it. */
 const no = (e: { code?: string }, say: string, typed = false): { error: string } => ({ error: refused(e.code) ? say : typed ? LOST : LOST_PRESS });
 
+const CHANGED = 'This visit has changed since you opened the page. Look at it as it is now, then decide again.';
+
 /** The page a form of a visit stands on (the office page or a day of the board), with that visit in its address: its card says what was
  *  done, wherever it stands by now (Saved.tsx): in another place of the list, in a technician's column. */
 const atCard = (f: FormData, id: string, did = ''): string => {
@@ -69,6 +72,15 @@ export async function assign(_p: AssignState, f: FormData): Promise<AssignState>
   // How long it takes goes along only when the office changed it: "2 hours" that stood there because nobody had said it stays unsaid.
   const long = Number(s(f, 'hrs')) || 0, hrs = long && long !== (Number(s(f, 'had')) || USUAL_LENGTH) ? long : null;
   if (hrs != null && !lengthOk(hrs)) return { error: 'Choose how long the visit takes.' };
+  // Pressed once more because no answer came: when the visit stands as this form asks by now, the first press did it. (Without this the office
+  // read that "another technician is on it now", and a proposal went to the client twice.)
+  if (pressedAgain(f)) {
+    const { data: b, error: silent } = await sb.from('bookings').select('pro_id, starts_at, hours, swap_proposed_pro').eq('id', s(f, 'id')).maybeSingle();
+    if (silent) return { error: LOST };
+    const at = (x: string | null) => (x ? Date.parse(x) : 0), seen = at(s(f, 'seen')), start = iso ? at(iso) : seen, pro = s(f, 'pro'), onlyLength = pro === s(f, 'shown') && start === seen;
+    const given = b?.pro_id === pro && at(b.starts_at) === start && !(onlyLength && hrs == null), proposed = b?.swap_proposed_pro === pro && !f.has('time');
+    if ((given || proposed) && (hrs == null || Number(b.hours) === hrs)) { revalidatePath('/business'); revalidatePath('/business/board'); redirect(atCard(f, s(f, 'id'), given && onlyLength ? 'hours' : '')); }
+  }
   // The visit time the office saw: keeping it confirms the client's request only if the client has not moved it since.
   // The technician the page showed ('' for none) too: a save from a page that is out of date changes nothing.
   const { data: did, error } = await sb.rpc('office_assign', { b_id: s(f, 'id'), new_pro: s(f, 'pro'), new_start: iso, seen_start: s(f, 'seen') || null,
@@ -90,8 +102,10 @@ export async function assign(_p: AssignState, f: FormData): Promise<AssignState>
 export async function confirmVisit(_p: OfficeState, f: FormData): Promise<OfficeState> {
   const sb = await need(); const id = s(f, 'id'), pro = s(f, 'seen_pro');
   const { error } = await sb.rpc('set_booking_status', { b_id: id, new_status: 'confirmed', seen_start: s(f, 'seen') || null, ...(/^[0-9a-f-]{36}$/i.test(pro) ? { seen_pro: pro } : {}) });
+  if (noAnswer(error)) return { error: LOST_PRESS };
   revalidatePath('/account'); revalidatePath('/business'); revalidatePath('/business/board');
-  if (error) return no(error, jobStepError(error.message));
+  // (both pages are drawn again with this answer: nobody has to reload them to see who is on the visit now)
+  if (error) return no(error, /technician changed|step changed/.test(error.message) ? CHANGED : jobStepError(error.message));
   redirect(atCard(f, id, 'confirmed'));
 }
 /** "Keep the technician": the office answers what the technician or the client asked, without changing the visit. An ask is settled too when
@@ -100,10 +114,10 @@ export async function keepTechnician(_p: OfficeState, f: FormData): Promise<Offi
   const sb = await need(); const id = s(f, 'id');
   const { error } = await sb.rpc('close_office_request', { req: s(f, 'req') });
   const { data: b, error: silent } = await sb.from('bookings').select('pro_id, status').eq('id', id).maybeSingle();
+  if (noAnswer(error) || silent) return { error: LOST_PRESS };
   revalidatePath('/business'); revalidatePath('/business/board');
-  if (error) return no(error, 'Could not save. Reload the page and try again.');
-  if (silent) return { error: LOST_PRESS };
-  if (!b || ['done', 'cancelled'].includes(b.status) || (f.has('shown') && b.pro_id !== s(f, 'shown'))) return { error: 'This visit has changed since you opened the page. Look at it as it is now, then decide again.' };
+  if (error) return { error: 'Could not save. Reload the page and try again.' };
+  if (!b || ['done', 'cancelled'].includes(b.status) || (f.has('shown') && b.pro_id !== s(f, 'shown'))) return { error: CHANGED };
   redirect(atCard(f, id, 'stays'));
 }
 /** The office opens the chat with a technician of its own team: the same one the technician opens with "Write to the office". */
@@ -116,17 +130,18 @@ export async function writeToTech(_p: OfficeState, f: FormData): Promise<OfficeS
 }
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const LINK_READY = 'The link is ready: it stands above. Send it yourself, the site does not send it for you.';
-/** Makes an invite link, unless the same one is open already: a second tap a moment later (the same name or none), or the same
+/** Makes an invite link, unless the same one is open already: a second tap a moment later (the same details or none), or the same
  *  manager's email (one person, one open link). */
-async function newInvite(company: string, v: { role: 'technician' | 'manager'; email?: string; prefill?: { name: string } & Record<string, unknown> }): Promise<OfficeState> {
+async function newInvite(f: FormData, v: { role: 'technician' | 'manager'; email?: string; prefill?: { name: string } & Record<string, unknown> }): Promise<OfficeState> {
   const me = await getMe(); if (!me) redirect('/login?next=/business/team');
-  const sb = await supabaseServer();
+  const sb = await supabaseServer(), company = s(f, 'company');
   const { data: open, error: silent } = await sb.from('company_invites').select('email, prefill, created_by, created_at').eq('company_id', company).eq('role', v.role).is('used_by', null)
     .gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(100);
-  if (silent) return { error: 'Could not create the invite link.' };
-  const list = (open ?? []) as { email: string | null; prefill: { name?: string } | null; created_by: string | null; created_at: string }[];
-  if (v.email && list.some((i) => i.email?.toLowerCase() === v.email)) return { ok: 'This email has an open invite already: its link stands above. Send it to the person yourself.' };
-  if (v.role === 'technician' && list.some((i) => i.created_by === me.id && (i.prefill?.name ?? '') === (v.prefill?.name ?? '') && Date.now() - new Date(i.created_at).getTime() < 8000)) return { ok: LINK_READY };
+  if (silent) return no(silent, 'Could not create the invite link.', Boolean(v.email || v.prefill));
+  const list = (open ?? []) as { email: string | null; prefill: Record<string, unknown> | null; created_by: string | null; created_at: string }[];
+  const same = (x: Record<string, unknown> | null) => ['name', 'trade', 'area', 'years'].every((k) => String(x?.[k] ?? '') === String(v.prefill?.[k] ?? '')); // (changed before the second press: a link of its own)
+  if (v.email && list.some((i) => i.email?.toLowerCase() === v.email)) { revalidatePath('/business/team'); return { ok: pressedAgain(f) ? LINK_READY : 'This email has an open invite already: its link stands above. Send it to the person yourself.' }; }
+  if (v.role === 'technician' && list.some((i) => i.created_by === me.id && same(i.prefill) && Date.now() - new Date(i.created_at).getTime() < (pressedAgain(f) ? 600_000 : 8000))) { revalidatePath('/business/team'); return { ok: LINK_READY }; }
   const { error } = await sb.from('company_invites').insert({ company_id: company, role: v.role, email: v.email ?? null, ...(v.prefill ? { prefill: v.prefill } : {}) });
   if (error) return no(error, v.role === 'manager' ? 'Only the owner can invite a manager.' : await techInviteError(sb, company), Boolean(v.email || v.prefill));
   revalidatePath('/business'); revalidatePath('/business/team');
@@ -137,11 +152,11 @@ async function techInviteError(sb: Awaited<ReturnType<typeof supabaseServer>>, c
   const { data } = await sb.rpc('company_license_ok', { cid: company });
   return data === false ? TEAM_WAITS : 'Could not create the invite link.';
 }
-export async function inviteTechnician(_p: OfficeState, f: FormData): Promise<OfficeState> { return newInvite(s(f, 'company'), { role: 'technician' }); }
+export async function inviteTechnician(_p: OfficeState, f: FormData): Promise<OfficeState> { return newInvite(f, { role: 'technician' }); }
 // A manager invite works only for the one email the owner names (office access is a lot of trust).
 export async function inviteManager(_p: OfficeState, f: FormData): Promise<OfficeState> {
   const email = s(f, 'email').trim().toLowerCase().slice(0, 120);
-  return EMAIL.test(email) ? newInvite(s(f, 'company'), { role: 'manager', email }) : { error: 'Enter the email the new manager signs in with.' };
+  return EMAIL.test(email) ? newInvite(f, { role: 'manager', email }) : { error: 'Enter the email the new manager signs in with.' };
 }
 
 // The owner approves or declines a manager who accepted an invite.
@@ -149,7 +164,9 @@ export async function answerManager(_p: OfficeState, f: FormData): Promise<Offic
   const sb = await need();
   const yes = s(f, 'answer') === 'yes';
   const { error } = await sb.rpc('answer_manager', { invite_code: s(f, 'code'), yes });
-  if (error) return no(error, /another office/.test(error.message) ? 'This person already works in another company office, so they cannot be your manager. Decline the request.' : 'Could not save the answer. Reload the page and try again.');
+  // Nothing waits any more: pressed once more because no answer came, and this very answer stands.
+  const was = error?.message.includes('nothing to answer') ? (await sb.from('company_invites').select('waiting, declined_at').eq('code', s(f, 'code')).maybeSingle()).data : null;
+  if (error && !(was && !was.waiting && Boolean(was.declined_at) !== yes)) return no(error, /another office/.test(error.message) ? 'This person already works in another company office, so they cannot be your manager. Decline the request.' : 'Could not save the answer. Reload the page and try again.');
   revalidatePath('/business'); revalidatePath('/business/team');
   redirect(`/business/team?manager=${yes ? 'yes' : 'no'}`);
 }
@@ -158,12 +175,12 @@ export async function answerManager(_p: OfficeState, f: FormData): Promise<Offic
 export async function addTechnician(_p: OfficeState, f: FormData): Promise<OfficeState> {
   const trade = ['plumbing', 'electrical', 'handyman', 'construction'].includes(s(f, 'trade')) ? s(f, 'trade') : 'plumbing';
   const prefill = { name: s(f, 'name').trim().slice(0, 60), trade, area: s(f, 'area').trim().slice(0, 60), years: Math.max(0, Math.min(60, Number(s(f, 'years')) || 0)) };
-  if (prefill.name.length < 3) return { error: 'Enter the technician’s name.' };
+  if (prefill.name.length < 3 || siteName(prefill.name)) return { error: 'Enter the technician’s name.' }; // ("NovaFides Support" is nobody's name: the database refused it only when the person joined)
   if (nonLatin(prefill.name + ' ' + prefill.area)) return { error: ENGLISH_ONLY };
   // The technician's name is a person's name: it never says "licensed" (the company's checked license shows instead).
   if (oddLetters(prefill.name)) return { error: LETTERS_ERROR };
   if (claimsLicense(prefill.name)) return { error: NAME_CLAIM_ERROR };
-  return newInvite(s(f, 'company'), { role: 'technician', prefill });
+  return newInvite(f, { role: 'technician', prefill });
 }
 
 // The owner or a manager who also does the work: their pro page joins the own team as a technician's, or leaves it. Their
@@ -207,12 +224,12 @@ export async function leaveOffice(_p: OfficeState, f: FormData): Promise<OfficeS
 }
 
 // A technician or manager leaves the company team themself.
-export async function leaveTeam(f: FormData) {
+export async function leaveTeam(_p: OfficeState, f: FormData): Promise<OfficeState> {
   const me = await getMe();
   if (!me) redirect('/login?next=/account/profile');
   const sb = await supabaseServer();
   const { error } = await sb.rpc('company_remove_member', { cid: s(f, 'company'), member: me.id });
-  if (error) redirect(`/account/profile?error=${encodeURIComponent(no(error, removeError(error.message)).error)}`);
+  if (error) return no(error, removeError(error.message));
   revalidatePath('/account'); revalidatePath('/business'); revalidatePath('/business/team');
   redirect('/account/profile?left=1');
 }
@@ -241,5 +258,5 @@ export async function saveOfficePhone(_p: { error?: string; ok?: string } | unde
     : await sb.from('company_private').delete().eq('company_id', company);
   if (error) return no(error, 'Could not save. Please try again.', true);
   revalidatePath('/business'); revalidatePath('/business/team'); revalidatePath('/account');
-  return { ok: phone ? 'Saved: your technicians see “Call the office” now.' : 'Removed: your technicians no longer see an office phone.' };
+  redirect('/business/team?saved=phone#office-phone'); // (the form folds into a line, or unfolds: what was done is said above it, CardSaid)
 }

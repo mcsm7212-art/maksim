@@ -16,6 +16,7 @@ import type { InsuranceKind } from '@/lib/types';
 import { weekFromRows } from '@/lib/week-hours';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
+import Press from '@/components/Press';
 import { leaveTeam } from '@/app/business/actions';
 import Wrote from './Wrote';
 
@@ -58,7 +59,6 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
       <div className="eyebrow"><Link href="/account">{tr("My account")}</Link> {tr("· Profile")}</div><h1 className="pt">{tr("Edit your profile")}</h1>
       <p className="mu sm">{tr("Work photos are on the")} <Link href="/account">{tr("account page")}</Link>. <Link href={`/pro/${p.slug}`}>{tr("View my public page")}</Link></p>
       {sp.left && <div className="okmsg" role="status">{tr('You left the team. You now work on your own: add your own license and hours if needed.')}</div>}
-      {sp.error && <div className="err" role="alert" style={{ marginBottom: 12 }}>{tr(sp.error)}</div>}
       {(() => {
         const team = me.companies.find((c) => c.id === p.company_id && c.role !== 'owner');
         return team && (
@@ -66,18 +66,18 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
             {tr('You work with {company}.', { company: team.name.replace(/\.$/, '') })}{' '}
             <details className="rm-member">
               <summary className="linkbtn xs">{tr('Leave the team…')}</summary>
-              <form action={leaveTeam}>
+              <Press action={leaveTeam} nav>
                 <input type="hidden" name="company" value={team.id} />
                 <p className="xs mu">{tr('Company jobs and office chats close for you right away. Your company visits that are not under way go back to the office, and the clients are told. A visit you are on the way to or have begun stays yours until it is done. Your profile, reviews and job count stay yours.')}</p>
                 <button className="btn ghost sm">{tr('Leave the team')}</button>
-              </form>
+              </Press>
             </details>
           </div>
         );
       })()}
       {p.status === 'suspended' && <div style={{ marginBottom: 12 }}><AskCheck kind="pro" id={me.id} tr={tr} lang={lang} number={p.license_no} here noNumber={noNumber} /></div>}
       {/* a message of the administrator leads here (admin_write) */}
-      <div id="checks" style={{ scrollMarginTop: 90 }}><Wrote me={me.id} /></div>
+      <div id="checks" style={{ scrollMarginTop: 90 }}><Wrote me={me.id} at="/account/profile#checks" /></div>
       {/* notes and links about the license lead here: everybody finds the words that are true for them */}
       <div id="license" style={{ scrollMarginTop: 90 }}>{noNumber
         ? <div className={`card formcard lic-box ${lic.state}`} style={{ marginBottom: 12 }}>

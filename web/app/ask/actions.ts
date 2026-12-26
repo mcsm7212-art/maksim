@@ -46,6 +46,7 @@ export async function askEstimate(_p: AskState, f: FormData): Promise<AskState> 
   for (const slug of pros) {
     const id = ids?.find((p) => p.slug === slug)?.id as string | undefined;
     const r = id ? await sendRequest(sb, me.id, id, body, photos) : { why: 'gone' as const };
+    if (r.why === 'lost') return { error: WHY_SAY.lost }; // nobody knows about this one: pressed once more, it goes only to those who have not got it
     if (r.why) { not.push(slug); why ??= r.why; continue; }
     to.push(slug); if (r.same) same++;
     // paused since the page was opened: the request waits in the chat, and the client hears that the answer may take long

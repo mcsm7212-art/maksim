@@ -5,9 +5,10 @@ import { signedInUid } from './today-offline';
 export const DRAFT_KEY = /^nf_(draft|msg|quote|qsent)_/;
 /** The booking form's unsent request in this tab (sessionStorage nf_book_<pro|company>…: job, notes, address, phone, name, photos). */
 export const BOOK_KEY = /^nf_book_/;
-/** The draft of one booking form (`who`: the slug of the pro or the company), and beside it its photos (components/PhotoPicker). `from`: the
- *  order it follows ("Pick another time", "Book again"): the words, answers and photos of that one never come into the request after another. */
-export const bookKey = (who: string, estimate: boolean, from = '') => `nf_book_${who}${estimate ? '_e' : ''}${from ? `_${from}` : ''}`;
+/** The draft of one booking form (`who`: the slug of the pro or of the company; a pro and a company may have the same one), and beside it its
+ *  photos (components/PhotoPicker). `from`: the order it follows ("Pick another time", "Book again"): the words, answers and photos of that
+ *  one never come into the request after another. */
+export const bookKey = (who: { pro?: string; company?: string }, estimate: boolean, from = '') => `nf_book_${who.pro ?? `co_${who.company ?? ''}`}${estimate ? '_e' : ''}${from ? `_${from}` : ''}`;
 export const picsKey = (draft: string) => `${draft}_pics`;
 /** Marks in this tab that "Sign out" was pressed here, until the next page (components/SignOut, components/DraftOwner). */
 export const LEFT = 'nf_left';

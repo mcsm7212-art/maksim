@@ -11,7 +11,7 @@ import { BY_HAND } from '@/lib/pro-start';
 export default function LicenseBox({ number, status, cslb, auto, proName }: { number: string | null; status: string; cslb: string; auto?: CslbAuto; proName?: string }) {
   const t = useT();
   const [st, action, pending] = useActionState(careful(sendLicense), undefined);
-  const state = st?.ok ? 'pending' : ['verified', 'pending', 'expired'].includes(status) ? status : 'none';
+  const state = st?.ok && status !== 'verified' ? 'pending' : ['verified', 'pending', 'expired'].includes(status) ? status : 'none';
   return (
     <div className={`card formcard lic-box ${state}`} style={{ marginBottom: 12 }}>
       <b>{t('CSLB license')}{number && state !== 'none' ? ` #${number}` : ''}</b>

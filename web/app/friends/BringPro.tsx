@@ -8,7 +8,7 @@ import { newProLink } from './actions';
 import Said from './Said';
 
 /** My own link (and its QR code) for a colleague who is not on the site yet: friends as soon as their profile is checked (0098). */
-export default async function BringPro({ said, tr, lang }: { /** after "Make a new link": it is made, or could not be */ said?: 'link' | 'nolink'; tr: T; lang: Lang }) {
+export default async function BringPro({ fresh, tr, lang }: { /** after "Make a new link" */ fresh: boolean; tr: T; lang: Lang }) {
   const link = await myProLink(); if (!link) return null;
   const url = `${await siteUrl()}/join/by/${link.code}`;
   return (
@@ -21,8 +21,8 @@ export default async function BringPro({ said, tr, lang }: { /** after "Make a n
         <span className="mu xs">{tr('Your colleague points the phone camera at it.')}</span>
         <span className="mu xs fr-url">{url.replace(/^https?:\/\//, '')}</span></div></details>
       {link.came > 0 && <span className="sm">✓ {nForm(link.came, lang, FORMS.cameBy)}</span>}
-      {said && <Said ok={said === 'link'} text={tr(said === 'link' ? 'This is your new link. The old one and its QR code stopped working.' : 'Could not save. Try again.')} drop="ok" />}
-      <span className="mu xs"><ConfirmStep key={link.code} action={newProLink} fields={{}} label={tr('Make a new link')} ask={tr('Make a new link?')} note={tr('The old link and its QR code stop working. A colleague who used it and still waits for the check has to open the new one.')} yes={tr('Yes, make a new one')} className="linkbtn" /></span>
+      {fresh && <Said ok text={tr('This is your new link. The old one and its QR code stopped working.')} drop="ok" />}
+      <span className="mu xs"><ConfirmStep key={link.code} act={newProLink} fields={{}} label={tr('Make a new link')} ask={tr('Make a new link?')} note={tr('The old link and its QR code stop working. A colleague who used it and still waits for the check has to open the new one.')} yes={tr('Yes, make a new one')} className="linkbtn" /></span>
     </div>
   );
 }

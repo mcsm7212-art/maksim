@@ -43,11 +43,12 @@ export const blockedSay = (msg: string | null | undefined): string | null => {
     : m.includes('blocked: not available') ? 'This person does not take comments, answers or requests from you right now.' : null;
 };
 
+const DONE: Record<string, string> = { Removed: 'Removed: {a}', 'Put back': 'Put back: {a}', 'Looked again, stays removed': 'Looked again, stays removed: {a}' };
 /** The journal of the owner's page: "Removed: comment", "Put back: Lounge post" (written by the database), and the note that
  *  starts with the reason's short name. In the reader's words; null: another kind of entry. */
 export function journalSay(action: string, note: string, tr: (s: string, v?: Record<string, string | number>) => string): { action: string; note: string } | null {
   const m = action.match(/^(Removed|Put back|Looked again, stays removed): (.+)$/); if (!m) return null;
   const k = ({ 'Lounge post': 'lounge', 'Lounge reply': 'reply', 'question to neighbors': 'ask', recommendation: 'rec' } as Record<string, string>)[m[2]] ?? m[2]; if (!isThing(k)) return null;
   const name = tr(THING_SAY[k].name); const why = note.match(/^([a-z]+)(?:: ([\s\S]*))?$/);
-  return { action: tr(`${m[1]}: {a}`, { a: name[0].toLowerCase() + name.slice(1) }), note: why && isReason(why[1]) ? [tr(REASON_SAY[why[1]]), why[2]].filter(Boolean).join(': ') : note };
+  return { action: tr(DONE[m[1]], { a: name[0].toLowerCase() + name.slice(1) }), note: why && isReason(why[1]) ? [tr(REASON_SAY[why[1]]), why[2]].filter(Boolean).join(': ') : note };
 }

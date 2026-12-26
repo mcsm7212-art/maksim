@@ -75,7 +75,7 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     // a forged link in the form is refused by the server before anything is saved
     const used = inv(A, 'technician'); sql(`update company_invites set used_by='${uid('olga')}' where code='${used}'`);
     await cara.goto(B + '/join/pro');
-    await cara.fill('input[name=name]', 'Cara Client'); await cara.setInputFiles('.figfield input[type=file]', IMG('face'));
+    await cara.fill('input[name=name]', 'Cara Client'); await cara.click('.trade-pick label:has(input[value=plumbing])'); await cara.setInputFiles('.figfield input[type=file]', IMG('face'));
     await cara.waitForFunction(() => (document.querySelector('input[name=photo_override]')?.value || '').length > 5, null, { timeout: 90000 });
     await cara.check('input[name=agree]');
     await cara.evaluate((c) => { const i = document.createElement('input'); i.type = 'hidden'; i.name = 'invite'; i.value = c; document.querySelector('input[name=agree]').closest('form').appendChild(i); }, used);
@@ -175,7 +175,7 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     const pat = await user(b, em('pat'), 'Pat Office');
     for (const c of [pa, pb]) { await pat.goto(B + '/invite/' + c); await pat.click('button:has-text("Accept and send to the owner")'); await pat.waitForURL(/joined=wait/); }
     await olga.goto(B + '/business/team'); await olga.click('.wait-mgr:has-text("Pat Office") button:has-text("Approve")'); await olga.waitForURL(/manager=yes/);
-    await bob.goto(B + '/business/team'); await bob.click('.wait-mgr:has-text("Pat Office") button:has-text("Approve")'); await bob.waitForURL(/error=/); await bob.waitForSelector('.err');
+    await bob.goto(B + '/business/team'); await bob.click('.wait-mgr:has-text("Pat Office") button:has-text("Approve")'); await bob.waitForSelector('.err');
     chk(/already works in another company office/.test(await main(bob)) && sql(`select string_agg(role, ',') from company_members where profile_id='${uid('pat')}'`) === 'manager', 'second approval refused: Pat manages one office only', await main(bob));
 
     // 6. Technicians join only once NovaFides has checked the company's license: while Alpha is being checked again,
@@ -198,7 +198,7 @@ const main = async (p) => (await p.locator('main').innerText()).replace(/\s+/g, 
     // 7. Once checked again: a person without a pro profile with a technician link goes to the sign-up form and joins at the end.
     await nina.goto(B + '/invite/' + a3); await nina.waitForURL(/join\/pro\?invite/); t = await main(nina);
     chk(/You are joining/.test(t) && /Alpha Plumbing/.test(t) && await nina.locator('input[name=invite]').count() === 1, 'new technician: sign-up form says "You are joining Alpha Plumbing"', t);
-    await nina.fill('input[name=name]', 'Nina Newtech'); await nina.setInputFiles('.figfield input[type=file]', IMG('face'));
+    await nina.fill('input[name=name]', 'Nina Newtech'); await nina.click('.trade-pick label:has(input[value=plumbing])'); await nina.setInputFiles('.figfield input[type=file]', IMG('face'));
     await nina.waitForFunction(() => (document.querySelector('input[name=photo_override]')?.value || '').length > 5, null, { timeout: 90000 });
     await nina.check('input[name=svc_faucet-replacement]'); await nina.check('input[name=agree]'); await nina.click('button:has-text("Create my profile")');
     await nina.waitForURL(/joined=team/, { timeout: 30000 }); t = await main(nina);

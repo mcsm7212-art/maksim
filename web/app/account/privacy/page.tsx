@@ -38,7 +38,7 @@ export default async function MyData() {
           <b>{tr('What stays')}:</b> {tr('what the pros already have stays with them as their business and tax records: the jobs and the bills as they were issued, with the name and the visit address on them, what you wrote in your requests, your chat messages with their photos (also photos sent with an estimate request), and the notifications they got. A phone number you wrote in a chat, in a call-back request or in your own words stays there too. Your reviews, your questions to pros and your comments under posts stay public under “Former client”. Reports to the NovaFides team stay with the team; while a report is still open, the words and photos it is about are kept with it until the team has decided.')}
         </div>
         <div className="mu xs">{tr('You can sign up again later with the same email: it will be a new, empty account.')}</div>
-        {block ? <p className="note sm" role="status" style={{ margin: 0 }}>{tr(block)}</p> : me.email && <DeleteAccount email={me.email} />}
+        {block ? <p className="note sm" role="status" style={{ margin: 0 }}>{tr(block)}</p> : me.email && <DeleteAccount uid={me.id} email={me.email} />}
       </div>
     </div></section>
   );

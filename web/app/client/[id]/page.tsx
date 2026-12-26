@@ -12,7 +12,7 @@ import { getLang, getT, titled } from '@/lib/i18n';
 import { FORMS, nForm } from '@/lib/i18n-base';
 import { cut, howMany, moreHref } from '@/lib/more';
 import { noteHref, notesSeen, notesShown, notesTo } from '@/lib/notes-seen';
-import { askedProject, FIRST, listProjects, projectIds, withAsked } from '@/lib/projects';
+import { askedProject, FIRST, listProjects, projectIds, projectPrint, withAsked } from '@/lib/projects';
 import { read } from '@/lib/read';
 import { shownName } from '@/lib/shown-name';
 import { knownPros } from '@/lib/social';
@@ -65,7 +65,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       {declined.length > 0 && <><h2 className="h3">{tr('Not confirmed by the pro')}</h2><div className="list" id="not-confirmed">{declined.map((p) => { const others = known.filter((x) => x.id !== p.pro.id); return (
         <ProjectCard key={p.id} p={p} tr={tr} lang={lang} meId={id}>
           {!c.is_pro && <p className="mu sm" style={{ margin: 0 }}>{tr(others.length ? 'Only you see this. Was it another pro? Choose them here: the photos and the words go along.' : 'Only you see this. Was it another pro? Save their page with ♥ first, then choose them here.')} {!others.length && <Link className="tap" href="/search">{tr('Find a pro')} →</Link>}</p>}
-          {others.length > 0 && <ActionForm action={sendToAnother} className="chips"><input type="hidden" name="id" value={p.id} />
+          {others.length > 0 && <ActionForm action={sendToAnother} className="chips"><input type="hidden" name="id" value={p.id} /><input type="hidden" name="of" value={projectPrint(p)} />
             <select className="inp" name="pro" defaultValue="" required aria-label={tr('Who did the work')} style={{ width: 'auto', maxWidth: '100%' }}><option value="" disabled>{tr('Choose a pro')}…</option>{others.map((x) => <option key={x.id} value={x.id}>{x.name} · {tr(tradeLabel({ trade: x.trade as Trade, customTrade: x.customTrade }))}</option>)}</select>
             <button className="btn sm">{tr('Send to this pro')}</button></ActionForm>}
           <Gone id={p.id} /></ProjectCard>); })}</div><More k="d" many={d} l={refused} box="not-confirmed" /></>}
@@ -78,7 +78,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       </div><More k="n" many={n} l={shown} box="records" /></>}
       {qs && qs.length > 0 && <><h2 className="h3" style={{ marginTop: 24 }}>{tr('Questions')}</h2><div className="list">{qs.map((q) => <Link key={q.id} href={`/questions/${q.id}`} className="card bk" style={{ textDecoration: 'none' }}><span>❓ {q.title}</span><span className="mu xs"><Ago at={q.created_at} lang={lang} /></span></Link>)}</div></>}
       <p className="mu xs" style={{ marginTop: 18 }}>{tr('Only the first name, last initial and public activity are shown. Addresses and contacts are never public.')}</p>
-      {me && !mine && !block && <div className="pf-block" id="block"><BlockPerson id={id} name={name} blocked={false} back={`/client/${id}`} tr={tr} /></div>}
+      {me && !mine && !block && <div className="pf-block" id="block"><BlockPerson id={id} name={name} blocked={false} back={`/client/${id}`} office={me.companies.some((c) => c.role !== 'technician')} tr={tr} /></div>}
     </div></section>
   );
 }

@@ -17,7 +17,7 @@ export default function NewPost({ topic, topics, at, children }: { /** the topic
     <form ref={ref} action={run} onSubmit={(e) => sendKeeping(e, run)} data-flush className="card formcard lounge-form" aria-busy={pending}>
       <fieldset disabled={pending} style={{ border: 0, padding: 0, margin: 0, display: 'contents' }}>{children}</fieldset>
       <FormError error={state?.error} />
-      {state?.ok && <span className="okmsg sm" role="status">{topic && state.kind && state.kind !== topic ? t('Posted in “{a}”.', { a: topics[state.kind] }) : t(state.ok)} <Link className="tap" href={`/lounge/${state.id}`}>{t('Open the post')} →</Link></span>}
+      {state?.ok && <span className="okmsg sm" role="status">{state.ok === 'Posted.' && topic && state.kind && state.kind !== topic ? t('Posted in “{a}”.', { a: topics[state.kind] }) : t(state.ok)} <Link className="tap" href={`/lounge/${state.id}`}>{t('Open the post')} →</Link></span>}
     </form>
   );
 }

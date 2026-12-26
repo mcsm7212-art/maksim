@@ -2,7 +2,7 @@
 import { createContext, startTransition, useContext, useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useT } from './I18n';
-import { keepPress, sendLeft } from '@/lib/pressed';
+import { keepPress, pressDone, pressOn, pressSaid, sendLeft } from '@/lib/pressed';
 
 const WAIT_S = 6;
 const Ctx = createContext<() => void>(() => {});
@@ -22,7 +22,10 @@ export default function DeleteLater({ run, leave, done, children }: { run: () =>
   const send = async () => {
     if (phaseRef.current !== 'wait') return;
     phaseRef.current = 'send'; setPhase('send');
+    // (written down: a page that is left while the answer is on its way leaves the rest to the next one)
+    const kept = leave ? keepPress({ photo: leave }, true) : '';
     const r = await run().catch(() => ({ error: 'Could not delete the photo. Try again.' }));
+    if (!r?.error) pressDone(kept); else if (box.current) pressSaid(kept, () => Boolean(box.current)); else pressOn(kept);
     if (r && r.error) { setErr(r.error); setPhase('shown'); return; }
     setPhase('gone'); router.refresh();
   };

@@ -383,7 +383,13 @@ begin
   -- "On my way" may say when the pro arrives: 5 minutes to 3 hours from now.
   if eta_min is not null and (new_status <> 'on_the_way' or eta_min < 5 or eta_min > 180) then raise exception 'bad arrival time'; end if;
   -- A second tap on the same step changes nothing (also a second "done" or "cancel" from an old page: no error).
-  if new_status = b.status then return; end if;
+  -- (Not for a page that shows another time or another technician: "on my way" is said about that visit, and somebody else is on the way
+  -- to this one.)
+  if new_status = b.status then
+    if new_status not in ('done', 'cancelled') and seen_start is not null and b.starts_at is distinct from seen_start then raise exception 'time changed: another time stands there now'; end if;
+    if new_status not in ('done', 'cancelled') and seen_pro is not null and b.pro_id is distinct from seen_pro then raise exception 'technician changed: another technician is on this visit now'; end if;
+    return;
+  end if;
   -- A finished or cancelled job stays closed: it cannot be opened again, and "done" counts once in the pro's
   -- job count (marking it done again added another job every time).
   if b.status in ('done', 'cancelled') then raise exception 'this job is closed'; end if;
@@ -532,6 +538,7 @@ revoke all on function public.set_booking_status(uuid, text, timestamptz, int, u
 grant execute on function public.set_booking_status(uuid, text, timestamptz, int, uuid, text) to authenticated, service_role;
 
 drop function if exists public.decline_with_note(uuid, timestamptz, text);
+drop function if exists public.decline_with_note(uuid, timestamptz, text, text);
 
 -- Takes the caller's chat with this client until the end of the step: a chat comes before its job in every step that needs both (send_quote,
 -- send_agreed_sum). A refusal with words took the job first and the chat with its message: at the moment of a sum for the same visit, sent
@@ -545,7 +552,7 @@ $$;
 revoke all on function public.hold_chat(uuid) from public, anon;
 grant execute on function public.hold_chat(uuid) to authenticated, service_role;
 
-create or replace function public.decline_with_note(b_id uuid, seen timestamptz, note text, seen_status text default null) returns uuid
+create or replace function public.decline_with_note(b_id uuid, seen timestamptz, note text, seen_status text default null, seen_pro uuid default null) returns uuid
 language plpgsql security invoker set search_path = public as $$
 declare st text; cl uuid; pr uuid; c uuid; words text := left(btrim(coalesce(note, '')), 1000);
 begin
@@ -553,7 +560,7 @@ begin
   select b.status, b.client_id, b.pro_id into st, cl, pr from public.bookings b where b.id = b_id;
   if st = 'cancelled' then return null; end if;
   if words <> '' and pr = auth.uid() then perform public.hold_chat(cl); end if;
-  perform public.set_booking_status(b_id, 'cancelled', seen, null::int, null::uuid, seen_status);
+  perform public.set_booking_status(b_id, 'cancelled', seen, null::int, seen_pro, seen_status);
   if words = '' or pr is distinct from auth.uid() then return null; end if;
   -- the status read above may be old by now: set_booking_status may have waited for another step on the job (the
   -- client's cancel, or this pro's own plain decline in another tab) and found it closed, changing nothing; the words
@@ -569,8 +576,8 @@ begin
 end;
 $$;
 
-revoke all on function public.decline_with_note(uuid, timestamptz, text, text) from public, anon;
-grant execute on function public.decline_with_note(uuid, timestamptz, text, text) to authenticated, service_role;
+revoke all on function public.decline_with_note(uuid, timestamptz, text, text, uuid) from public, anon;
+grant execute on function public.decline_with_note(uuid, timestamptz, text, text, uuid) to authenticated, service_role;
 
 create or replace function public.confirm_done(b_id uuid) returns void
 language plpgsql security definer set search_path = public as $$
@@ -678,7 +685,11 @@ begin
 end;
 $$;
 
-create or replace function public.cant_make_it(b_id uuid, note text) returns void
+-- (last text: 0102) "I can't make it" is about the time its page showed: the office may have moved the visit since.
+drop function if exists public.cant_make_it(uuid, text);
+drop function if exists public.cant_make_it(uuid, text, timestamptz);
+
+create or replace function public.cant_make_it(b_id uuid, note text, seen_start timestamptz default null, seen_status text default null) returns void
 language plpgsql security definer set search_path = public as $$
 declare b public.bookings; words text := left(btrim(coalesce(note, '')), 500); who text; missed boolean;
 begin
@@ -689,8 +700,10 @@ begin
   if b.status not in ('needs_time', 'requested', 'confirmed', 'on_the_way') then
     raise exception 'step changed: the job is now %', b.status;
   end if;
+  -- (a page that showed no time yet says so with its status)
+  if (seen_start is not null or seen_status = 'needs_time') and b.starts_at is distinct from seen_start then raise exception 'time changed: another time stands there now'; end if;
   if exists (select 1 from public.office_requests r where r.booking_id = b_id and r.kind = 'cant_make' and r.closed_at is null) then
-    return;
+    perform public.office_words(b_id, 'cant_make', words); return;
   end if;
   insert into public.office_requests (booking_id, company_id, kind, author_id, note) values (b_id, b.company_id, 'cant_make', auth.uid(), words);
   who := coalesce(public.public_name(auth.uid()), 'The technician');
@@ -704,6 +717,51 @@ begin
     from public.company_members m where m.company_id = b.company_id and m.role in ('owner', 'manager') and m.profile_id is distinct from auth.uid();
 end;
 $$;
+
+-- The same request to the office once more, with other words: no answer came to the first press, and its writer has put more into it since. It
+-- counted as sent, and the new words were lost. Now they take the place of the first ones, and the office hears that they have changed. (Sent
+-- without words, the first ones stay.)
+create or replace function public.office_words(bid uuid, what text, words text) returns void
+language plpgsql security definer set search_path = public as $$
+declare co uuid;
+begin
+  if coalesce(words, '') = '' then return; end if;
+  update public.office_requests r set note = words where r.booking_id = bid and r.kind = what and r.closed_at is null and r.note is distinct from words returning r.company_id into co;
+  if co is null then return; end if;
+  perform public.notify(m.profile_id, format('%s changed the note to your office. Open the job to read it.', public.public_name(auth.uid())), '/business#jobs')
+    from public.company_members m where m.company_id = co and m.role in ('owner', 'manager') and m.profile_id is distinct from auth.uid();
+end;
+$$;
+revoke all on function public.office_words(uuid, text, text) from public, anon, authenticated;
+-- (last text: 0088)
+
+create or replace function public.ask_other_tech(b_id uuid, note text, seen_pro uuid default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare b public.bookings; words text := left(btrim(coalesce(note, '')), 500); who text;
+begin
+  select * into b from public.bookings where id = b_id for update;
+  if b.id is null or auth.uid() is null or b.client_id is distinct from auth.uid() or b.company_id is null then
+    raise exception 'not allowed';
+  end if;
+  if b.pro_id is null then raise exception 'no technician yet: the office has not assigned one'; end if;
+  if seen_pro is not null and b.pro_id is distinct from seen_pro then
+    raise exception 'technician changed: the office gave the visit to another technician';
+  end if;
+  if b.status not in ('needs_time', 'requested', 'confirmed') then raise exception 'step changed: the job is now %', b.status; end if;
+  if exists (select 1 from public.office_requests r where r.booking_id = b_id and r.kind = 'other_tech' and r.closed_at is null) then
+    perform public.office_words(b_id, 'other_tech', words); return;
+  end if;
+  insert into public.office_requests (booking_id, company_id, kind, author_id, note) values (b_id, b.company_id, 'other_tech', auth.uid(), words);
+  who := coalesce(public.public_name(auth.uid()), 'The client');
+  perform public.notify(m.profile_id, case when b.starts_at is null
+      then format('%s asks for another technician for their job.', who)
+      else format('%s asks for another technician for the visit on %s.', who, public.pacific_stamp(b.starts_at)) end, '/business#jobs')
+    from public.company_members m where m.company_id = b.company_id and m.role in ('owner', 'manager');
+end;
+$$;
+
+revoke all on function public.cant_make_it(uuid, text, timestamptz, text) from public, anon;
+grant execute on function public.cant_make_it(uuid, text, timestamptz, text) to authenticated, service_role;
 
 create or replace function public.booking_upkeep() returns integer
 language plpgsql security definer set search_path = public as $$
@@ -844,7 +902,7 @@ $$;
 
 create or replace function public.stop_visits(p uuid, c uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare b public.bookings; nm text; co text; n int := 0; under int := 0; url text;
+declare b public.bookings; nm text; co text; n int := 0; under int := 0; url text; q record;
 begin
   nm := case when p is not null then (select display_name from public.pros where id = p) else (select name from public.companies where id = c) end;
   perform 1 from public.bookings x where (x.pro_id = p or x.company_id = c or x.swap_proposed_pro = p) and x.status not in ('done', 'cancelled') order by x.id for update;
@@ -872,8 +930,13 @@ begin
     end if;
     n := n + 1;
   end loop;
-  -- a quote nobody has answered yet cannot become a visit any more
-  update public.quotes set status = 'closed', decided_at = now() where pro_id = p and status = 'sent';
+  -- A quote nobody has answered yet cannot become a visit any more, and its client is told: once for a chat, and not beside the note about a visit
+  -- closed above. The one for work under way stays open: that work is brought to its end, with its price (send_quote, accept_quote).
+  for q in with shut as (update public.quotes x set status = 'closed', decided_at = now() where x.pro_id = p and x.status = 'sent'
+      and not exists (select 1 from public.bookings k where k.id = x.booking_id and k.pro_id = p and k.status = 'in_progress') returning x.conversation_id, x.client_id, x.booking_id)
+    select distinct s.conversation_id, s.client_id from shut s where s.booking_id is null or exists (select 1 from public.bookings k where k.id = s.booking_id and k.pro_id = p and k.status <> 'cancelled') loop
+    perform public.notify(q.client_id, format('%s cannot take your job: NovaFides stopped their page. Their quote is closed. You can pick another pro.', nm), '/messages/' || q.conversation_id);
+  end loop;
   return jsonb_build_object('closed', n, 'under_way', under);
 end;
 $$;
@@ -1686,6 +1749,56 @@ begin
 end;
 $$;
 
+-- The very same report about a visit from two tabs at the same moment, or pressed once more while the first press is still on its way: the site
+-- looks for the first one before it writes, both looked before either stood there, and the administrator and the other side heard twice. The
+-- second one waits now, and is not written.
+create or replace function public.problem_twice() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.reporter_id is distinct from auth.uid() then return new; end if;
+  perform pg_advisory_xact_lock(hashtextextended('nf_problem:' || new.booking_id || ':' || new.reporter_id, 0));
+  if exists (select 1 from public.problems p where p.booking_id = new.booking_id and p.reporter_id = new.reporter_id and p.kind = new.kind and p.body = new.body and p.status = 'open') then return null; end if;
+  return new;
+end;
+$$;
+revoke all on function public.problem_twice() from public, anon, authenticated;
+-- (its name puts it before problems_after_insert, which tells everybody and, whatever its name says, runs before the insert)
+drop trigger if exists problems_twice on public.problems;
+drop trigger if exists b_twice on public.problems;
+create trigger b_twice before insert on public.problems for each row execute function public.problem_twice();
+
+-- The same for a question, a Lounge post and a question to the neighbors: the same words of one person within a day are one record. The site
+-- looks for the first one before it writes and leads to it; sent from two tabs at one moment, neither saw the other. The second one waits here
+-- and is refused, and the site then finds the first. (After the triggers that fill in the row: their names put them before.)
+create or replace function public.said_twice() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare there boolean; day_ago timestamptz := now() - interval '1 day';
+begin
+  if tg_table_name = 'questions' then
+    perform pg_advisory_xact_lock(hashtextextended('nf_said:q:' || new.user_id, 0));
+    select exists (select 1 from public.questions r where r.user_id = new.user_id and r.created_at > day_ago and r.hidden_at is null and r.title = new.title and r.body = new.body
+      and r.trade is not distinct from new.trade and r.city is not distinct from new.city and r.photos = new.photos) into there;
+  elsif tg_table_name = 'lounge_posts' then
+    perform pg_advisory_xact_lock(hashtextextended('nf_said:l:' || new.pro_id, 0));
+    select exists (select 1 from public.lounge_posts r where r.pro_id = new.pro_id and r.created_at > day_ago and r.hidden_at is null and r.kind = new.kind and r.body = new.body
+      and r.trade is not distinct from new.trade and r.city is not distinct from new.city and r.need_on is not distinct from new.need_on and r.photos = new.photos) into there;
+  else
+    perform pg_advisory_xact_lock(hashtextextended('nf_said:n:' || new.user_id, 0));
+    select exists (select 1 from public.neighbor_asks r where r.user_id = new.user_id and r.created_at > day_ago and r.hidden_at is null and r.found_at is null
+      and r.trade is not distinct from new.trade and r.body = new.body and r.city = new.city) into there;
+  end if;
+  if there then raise exception 'twice: these words stand here already'; end if;
+  return new;
+end;
+$$;
+revoke all on function public.said_twice() from public, anon, authenticated;
+drop trigger if exists questions_twice on public.questions;
+create trigger questions_twice before insert on public.questions for each row execute function public.said_twice();
+drop trigger if exists lounge_posts_twice on public.lounge_posts;
+create trigger lounge_posts_twice before insert on public.lounge_posts for each row execute function public.said_twice();
+drop trigger if exists neighbor_ask_twice on public.neighbor_asks;
+create trigger neighbor_ask_twice before insert on public.neighbor_asks for each row execute function public.said_twice();
+
 create or replace function public.ask_again(r uuid, words text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
@@ -1707,6 +1820,10 @@ begin
   new.status := 'open'; new.resolution := null;
   if new.what = 'chat' then
     new.copy := null; new.photos := '{}'; new.link := null;
+    -- (the very same report from two tabs at one moment is one, as with a report about a visit; and nobody has more than five open by a race)
+    perform pg_advisory_xact_lock(hashtextextended('nf_chat_report:' || new.reporter_id, 0));
+    if exists (select 1 from public.user_reports r where r.reporter_id = new.reporter_id and r.status = 'open' and r.what = 'chat'
+               and r.conversation_id is not distinct from new.conversation_id and r.kind = new.kind and r.body = new.body) then return null; end if;
     if (select count(*) from public.user_reports r where r.reporter_id = new.reporter_id and r.status = 'open' and r.what = 'chat') >= 5 then raise exception 'report limit: 5 open'; end if;
     return new;
   end if;
@@ -1738,7 +1855,7 @@ language sql stable security definer set search_path = public as $$
    order by t.at;
 $$;
 
--- (last text: 0102) `seen`: when the answer on the page was written ('' for none). The office and its technician may both answer: the
+-- (last text: 0102) `seen`: when the answer on the page was written ('' or null for none). The office and its technician may both answer: the
 -- second one reads the first answer before writing over it.
 drop function if exists public.answer_problem(uuid, text);
 
@@ -1753,9 +1870,11 @@ begin
   mine := case when p.reporter_id = b.client_id then b.pro_id = auth.uid() or (b.company_id is not null and public.is_company_staff(b.company_id))
                else b.client_id = auth.uid() end;
   if not coalesce(mine, false) then raise exception 'not allowed'; end if;
+  -- these very words of this person stand there already (no answer came to the first press)
+  if p.answered_by = auth.uid() and p.answer = left(t, 2000) then return; end if;
   if p.status <> 'open' then raise exception 'report closed: the team has answered it'; end if;
   if char_length(t) < 5 then raise exception 'answer: too short'; end if;
-  if seen is not null and p.answered_at is distinct from nullif(seen, '')::timestamptz then raise exception 'answer changed: another answer stands there now'; end if;
+  if p.answered_at is distinct from nullif(seen, '')::timestamptz then raise exception 'answer changed: another answer stands there now'; end if;
   update public.problems set answer = left(t, 2000), answered_by = auth.uid(), answered_at = now() where id = p_id;
   if p.answered_at is null then
     -- each side reads the other as in the note about the report itself: the client by name, an office by the company's name, a pro by theirs
@@ -2041,8 +2160,9 @@ grant execute on function public.mark_notes_read(text, bigint[]) to authenticate
 -- (last text: 0088) "Running late" says the technician and the time that stood on the page: a press that comes late on a weak line, or
 -- from an old page, never tells the client about the visit of somebody else, or about the time of before.
 drop function if exists public.job_running_late(uuid, int);
+drop function if exists public.job_running_late(uuid, int, uuid, timestamptz);
 
-create or replace function public.job_running_late(b_id uuid, minutes int, seen_pro uuid default null, seen_start timestamptz default null) returns timestamptz
+create or replace function public.job_running_late(b_id uuid, minutes int, seen_pro uuid default null, seen_start timestamptz default null, seen_eta timestamptz default null) returns timestamptz
 language plpgsql security definer set search_path = public as $$
 declare b public.bookings; eta timestamptz; who text;
 begin
@@ -2055,6 +2175,14 @@ begin
   if minutes is null or minutes < 5 or minutes > 180 then raise exception 'bad arrival time'; end if;
   if seen_pro is not null and b.pro_id is distinct from seen_pro then raise exception 'technician changed: another technician is on this visit now'; end if;
   if seen_start is not null and b.starts_at is distinct from seen_start then raise exception 'time changed: another time stands there now'; end if;
+  -- pressed once more because no answer came: this very note went out (its arrival time is the answer)
+  if seen_eta is not null then
+    select (e.payload->>'eta')::timestamptz into eta from public.booking_events e where e.booking_id = b_id and e.type = 'late' and e.actor_id = auth.uid() and e.created_at > now() - interval '10 minutes'
+      and (e.payload->>'minutes')::int = minutes and (e.payload->>'seen')::timestamptz = seen_eta order by e.id desc limit 1;
+    if eta is not null then return eta; end if;
+  end if;
+  -- The new arrival time is counted from the one the page showed: "On my way" may have gone out since, and the client would read a time nobody has seen.
+  if seen_eta is not null and coalesce(b.eta_at, b.starts_at) is distinct from seen_eta then raise exception 'arrival changed: the client has another arrival time now'; end if;
   -- five per visit time: each note keeps the visit time it was sent for, so a visit moved to another time (by the
   -- client, the pro or a company office) starts counting again (Codex Part 7 review 2)
   if (select count(*) from public.booking_events e where e.booking_id = b_id and e.type = 'late'
@@ -2066,7 +2194,7 @@ begin
   end if;
   eta := greatest(coalesce(b.eta_at, b.starts_at, now()), now()) + make_interval(mins => minutes);
   update public.bookings set eta_at = eta where id = b_id;
-  insert into public.booking_events (booking_id, actor_id, type, payload) values (b_id, auth.uid(), 'late', jsonb_build_object('minutes', minutes, 'eta', eta, 'for', b.starts_at));
+  insert into public.booking_events (booking_id, actor_id, type, payload) values (b_id, auth.uid(), 'late', jsonb_build_object('minutes', minutes, 'eta', eta, 'for', b.starts_at, 'seen', seen_eta));
   who := case when b.pro_id is not null and auth.uid() = b.pro_id then public.public_name(b.pro_id)
               else coalesce((select name from public.companies where id = b.company_id), public.public_name(auth.uid())) end;
   perform public.notify(b.client_id, format('%s is running about %s min late: new arrival around %s.', who, minutes, public.pacific_stamp(eta)), '/orders/' || b_id);
@@ -2080,8 +2208,8 @@ begin
 end;
 $$;
 
-revoke all on function public.job_running_late(uuid, int, uuid, timestamptz) from public, anon;
-grant execute on function public.job_running_late(uuid, int, uuid, timestamptz) to authenticated, service_role;
+revoke all on function public.job_running_late(uuid, int, uuid, timestamptz, timestamptz) from public, anon;
+grant execute on function public.job_running_late(uuid, int, uuid, timestamptz, timestamptz) to authenticated, service_role;
 
 -- A client's request to one pro (the estimate form, "Compare offers", "Call me back", the first message): the chat, the note that it is a
 -- client's request, and the words with their photos, in one step. The site did it in four, and two sends of the same words at the same
@@ -2132,17 +2260,24 @@ grant execute on function public.send_request(uuid, text, text[], uuid, uuid) to
 -- has accepted) is not touched, and this one is refused. One past its "valid until" day stands no more: nobody can accept it.
 -- The same send again after a lost answer finds its own quote; when the client has said no to it meanwhile, or the pro has taken it back,
 -- that is the answer: the page must not go on as if the sum had just gone out.
-create or replace function public.send_agreed_sum(b_id uuid, title text, total numeric, submit_key uuid, mine uuid[] default '{}') returns uuid
+-- `seen_start`, `seen_pro`: the visit as the page showed it. When it has moved, or somebody else goes there now, no sum goes out; one that had
+-- gone before (its answer was lost) is told as sent.
+drop function if exists public.send_agreed_sum(uuid, text, numeric, uuid, uuid[]);
+create or replace function public.send_agreed_sum(b_id uuid, title text, total numeric, submit_key uuid, mine uuid[] default '{}', seen_start timestamptz default null, seen_pro uuid default null) returns uuid
 language plpgsql security definer set search_path = public as $$
-declare chat uuid; job text := btrim(coalesce(send_agreed_sum.title, ''));
+declare chat uuid; b public.bookings; job text := btrim(coalesce(send_agreed_sum.title, ''));
 begin
   if submit_key is null then raise exception 'not allowed'; end if;
   chat := public.open_job_chat(b_id); -- whose job it is, and whether its chat may open
   perform 1 from public.conversations c where c.id = chat for update; -- one quote at a time in a chat, as in send_quote
   perform 1 from public.pros p where p.id = auth.uid() for share; -- (a page that is being stopped, as there: before the job)
   -- then the job and its quotes, in the order of every other step: a yes or a no the client gives at this moment comes before or after
-  perform 1 from public.bookings b where b.id = b_id for update;
-  if exists (select 1 from public.bookings b where b.id = b_id and b.status in ('done', 'cancelled')) then raise exception 'this job is closed'; end if;
+  select * into b from public.bookings x where x.id = b_id for update;
+  if b.status in ('done', 'cancelled') then raise exception 'this job is closed'; end if;
+  if not exists (select 1 from public.quotes q where q.booking_id = b_id and q.submit_key = send_agreed_sum.submit_key) then
+    if seen_start is not null and b.starts_at is distinct from seen_start then raise exception 'time changed: another time stands there now'; end if;
+    if seen_pro is not null and b.pro_id is distinct from seen_pro then raise exception 'technician changed: another technician is on this visit now'; end if;
+  end if;
   perform 1 from public.quotes q where q.booking_id = b_id order by q.id for update;
   if exists (select 1 from public.quotes q where q.booking_id = b_id and q.submit_key is distinct from send_agreed_sum.submit_key
              and (q.status = 'accepted' or q.status = 'sent' and coalesce(q.valid_until, 'infinity') >= (now() at time zone 'America/Los_Angeles')::date
@@ -2157,8 +2292,8 @@ begin
   return chat;
 end;
 $$;
-revoke all on function public.send_agreed_sum(uuid, text, numeric, uuid, uuid[]) from public, anon;
-grant execute on function public.send_agreed_sum(uuid, text, numeric, uuid, uuid[]) to authenticated;
+revoke all on function public.send_agreed_sum(uuid, text, numeric, uuid, uuid[], timestamptz, uuid) from public, anon;
+grant execute on function public.send_agreed_sum(uuid, text, numeric, uuid, uuid[], timestamptz, uuid) to authenticated;
 
 -- 9. What the eight checkers found (26 December 2026) -------------------------------------------------------------------------------------
 
@@ -2329,7 +2464,28 @@ end;
 $$;
 
 -- A technician gave the client of their company to a pro outside of it, while the company's visit stood. Its office decides who comes. (A client who
--- also came to the pro on their own may be passed on once no visit of the company is open.)
+-- also came to the pro on their own may be passed on once no visit of the company is theirs.) The office may have given the visit to another
+-- technician since: the first one still has the chat, so the events of the visit are asked as well.
+create or replace function public.was_on_visit(b uuid, who uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.bookings x where x.id = b and x.pro_id = who)
+      or exists (select 1 from public.booking_events e where e.booking_id = b and e.type in ('assigned', 'reassigned', 'tech_left', 'swap_accepted')
+                 and who::text in (e.payload ->> 'from', e.payload ->> 'to'));
+$$;
+revoke all on function public.was_on_visit(uuid, uuid) from public, anon, authenticated;
+-- The company whose office decides who comes to this client, for a reader who came to them as its technician; null: the client is the reader's own.
+-- (The chat asks it before it offers to pass the job to a colleague.)
+create or replace function public.client_office(cl uuid) returns uuid
+language sql stable security definer set search_path = public as $$
+  select b.company_id from public.bookings b where b.client_id = cl and b.company_id is not null and not public.is_company_staff(b.company_id) and public.was_on_visit(b.id, auth.uid())
+    and ((b.pro_id = auth.uid() and b.status not in ('done', 'cancelled'))
+         or ((b.status not in ('done', 'cancelled') or exists (select 1 from public.company_members m where m.company_id = b.company_id and m.profile_id = auth.uid()))
+             and not exists (select 1 from public.bookings o where o.client_id = cl and o.pro_id = auth.uid() and o.company_id is null)
+             and not exists (select 1 from public.work_requests w where w.client_id = cl and w.pro_id = auth.uid())))
+  order by b.status in ('done', 'cancelled'), b.created_at desc limit 1;
+$$;
+revoke all on function public.client_office(uuid) from public, anon;
+grant execute on function public.client_office(uuid) to authenticated;
 -- (last text: 0093)
 
 create or replace function public.offer_handoff(conv uuid, colleague uuid, words text) returns uuid
@@ -2338,13 +2494,7 @@ declare c public.conversations; h uuid; w text := left(btrim(coalesce(words, '')
 begin
   select * into c from public.conversations where id = conv and pro_id = auth.uid() and company_id is null and peer_id is null;
   if c.id is null or public.is_colleague_chat(c) then raise exception 'not your client chat'; end if;
-  if exists (select 1 from public.bookings b where b.client_id = c.client_id and b.pro_id = auth.uid() and b.company_id is not null and not public.is_company_staff(b.company_id)
-             and (b.status not in ('done', 'cancelled')
-                  or (exists (select 1 from public.company_members m where m.company_id = b.company_id and m.profile_id = auth.uid())
-                      and not exists (select 1 from public.bookings o where o.client_id = c.client_id and o.pro_id = auth.uid() and o.company_id is null)
-                      and not exists (select 1 from public.work_requests w where w.client_id = c.client_id and w.pro_id = auth.uid())))) then
-    raise exception 'company job: its office decides who comes';
-  end if;
+  if public.client_office(c.client_id) is not null then raise exception 'company job: its office decides who comes'; end if;
   if colleague = auth.uid() or not public.is_verified_pro(colleague) then raise exception 'pick a verified colleague'; end if;
   if not exists (select 1 from public.pro_contacts where pro_id = auth.uid() and colleague_id = colleague) then raise exception 'add this pro to your colleagues first'; end if;
   if colleague = c.client_id then raise exception 'pick a verified colleague'; end if;
@@ -2400,3 +2550,269 @@ end;
 $$;
 revoke all on function public.rate_payment(uuid, int) from public, anon;
 grant execute on function public.rate_payment(uuid, int) to authenticated;
+
+-- 10. Pressed once more, and pages that are out of date (the second reviewer, 26 December 2026) -------------------------------------------------
+
+-- The client gave the time and the address, no answer came, they put the house number right and pressed again: the first address stayed, and the
+-- site said that all was well. Now the corrected one counts for as long as nobody has confirmed the visit (the pro reads the street only then);
+-- after that the site says which one stands. (last text: 0104)
+
+create or replace function public.set_booking_time(b_id uuid, starts timestamptz, addr text) returns void
+language plpgsql security definer set search_path = public as $$
+declare b public.bookings; why text; stands text;
+begin
+  select * into b from public.bookings where id = b_id for update;
+  if b.id is null or b.client_id is distinct from auth.uid() then raise exception 'not your job'; end if;
+  if b.status in ('requested', 'confirmed', 'on_the_way', 'in_progress') and b.starts_at = starts and char_length(coalesce(trim(addr), '')) >= 5 then
+    stands := case when b.status = 'requested' then (select nullif(a.address, '') from public.booking_address a where a.booking_id = b_id) end;
+    if trim(addr) = coalesce(stands, b.address) then return; end if;
+    if b.status <> 'requested' then raise exception 'address set: the visit is confirmed for the address of before'; end if;
+    update public.bookings set address = trim(addr) where id = b_id; -- (booking_secret_address keeps the street apart)
+    update public.booking_address set address = trim(addr), updated_at = now() where booking_id = b_id;
+    return;
+  end if;
+  if b.status <> 'needs_time' then raise exception 'time already set'; end if;
+  if char_length(coalesce(trim(addr), '')) < 5 then raise exception 'enter the job address'; end if;
+  if b.pro_id is not null then
+    why := public.visit_time_problem(b.pro_id, starts, b.hours);
+    if why is not null then raise exception 'visit time: %', why; end if;
+  elsif starts is null or starts < now() + interval '1 hour' then
+    raise exception 'visit time: pick a time in the future';
+  end if;
+  -- The license may have lapsed since the quote was accepted (or the technician left the company).
+  if b.pro_id is not null and not public.pro_works_licensed(b.pro_id) and public.booking_job_needs_license(b.pro_id, b) then
+    raise exception 'license needed: this pro has no valid CSLB license for this job now';
+  end if;
+  update public.bookings set starts_at = starts, address = trim(addr), status = 'requested' where id = b_id;
+  insert into public.booking_events (booking_id, actor_id, type, payload) values (b_id, auth.uid(), 'time_set', jsonb_build_object('starts_at', starts));
+  perform public.notify(b.pro_id, format('%s picked a time: %s. Please confirm the visit.', public.public_name(b.client_id), public.pacific_stamp(starts)), '/orders/' || b_id);
+  if b.company_id is not null then
+    perform public.notify(m.profile_id, format('%s picked a time for the job: %s. The visit needs a confirmation.',
+        public.public_name(b.client_id), public.pacific_stamp(starts)), '/business#jobs')
+      from public.company_members m where m.company_id = b.company_id and m.role in ('owner', 'manager') and m.profile_id is distinct from b.pro_id;
+  end if;
+end;
+$$;
+
+-- Another time is asked for the visit the page showed: an old page gave up a visit that had been confirmed meanwhile, or moved the one of another
+-- technician. (last text: 0104)
+drop function if exists public.reschedule_booking(uuid, timestamptz);
+
+create or replace function public.reschedule_booking(b_id uuid, starts timestamptz, seen_start timestamptz default null, seen_pro uuid default null, seen_status text default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare b public.bookings; why text;
+begin
+  select * into b from public.bookings where id = b_id for update;
+  if b.id is null or b.client_id is distinct from auth.uid() then raise exception 'not your job'; end if;
+  if b.status not in ('requested', 'confirmed') or b.pro_id is null then raise exception 'this visit cannot be moved now'; end if;
+  if starts = b.starts_at then return; end if;
+  if seen_start is not null and b.starts_at is distinct from seen_start then raise exception 'time changed: another time stands there now'; end if;
+  if seen_pro is not null and b.pro_id is distinct from seen_pro then raise exception 'technician changed: another technician is on this visit now'; end if;
+  if seen_status is not null and b.status <> seen_status then raise exception 'step changed: the job is now %', b.status; end if;
+  why := public.visit_time_problem(b.pro_id, starts, b.hours);
+  if why is not null then raise exception 'visit time: %', why; end if;
+  if not public.pro_works_licensed(b.pro_id) and public.booking_job_needs_license(b.pro_id, b) then
+    raise exception 'license needed: this pro has no valid CSLB license for this job now';
+  end if;
+  update public.bookings set starts_at = starts, status = 'requested',
+    -- the extra for an urgent visit is for a visit of today only (0102)
+    urgent_fee = case when (starts at time zone 'America/Los_Angeles')::date = (now() at time zone 'America/Los_Angeles')::date then urgent_fee end
+   where id = b_id;
+  insert into public.booking_events (booking_id, actor_id, type, payload) values (b_id, auth.uid(), 'rescheduled', jsonb_build_object('from', b.starts_at, 'to', starts));
+  perform public.notify(b.pro_id, format('%s moved the visit from %s to %s. Please confirm the new time.', public.public_name(b.client_id),
+    public.pacific_stamp(b.starts_at), public.pacific_stamp(starts)), '/orders/' || b_id);
+  -- The office of a company visit hears it too (it used to hear only of a cancel).
+  if b.company_id is not null then
+    perform public.notify(m.profile_id, format('%s moved the visit with %s from %s to %s. The new time needs a confirmation.',
+        public.public_name(b.client_id), coalesce(public.public_name(b.pro_id), 'the technician'), public.pacific_stamp(b.starts_at), public.pacific_stamp(starts)), '/business#jobs')
+      from public.company_members m where m.company_id = b.company_id and m.role in ('owner', 'manager') and m.profile_id is distinct from b.pro_id;
+  end if;
+end;
+$$;
+
+revoke all on function public.reschedule_booking(uuid, timestamptz, timestamptz, uuid, text) from public, anon;
+grant execute on function public.reschedule_booking(uuid, timestamptz, timestamptz, uuid, text) to authenticated, service_role;
+
+-- The number that is confirmed already, sent again (no answer came, and the administrator had said yes meanwhile): the license went back to "being
+-- checked", and jobs that need one were closed to the pro again. (last text: 0031)
+
+create or replace function public.submit_license(n text) returns void
+language plpgsql security definer set search_path = public as $$
+declare num text := regexp_replace(coalesce(n, ''), '\D', '', 'g'); p public.pros;
+begin
+  select * into p from public.pros where id = auth.uid() for no key update; -- (license_answer takes it too, 0112)
+  if auth.uid() is null or p.trade is null then raise exception 'not a pro'; end if;
+  if num !~ '^[0-9]{5,8}$' then raise exception 'license format: 5 to 8 digits'; end if;
+  if p.license_no = num and p.license_status = 'verified' then return; end if;
+  perform set_config('nf.license_submit', '1', true);
+  update public.pros set license_no = num, license_status = 'pending', license_checked_at = null, license_auto = public.cslb_check(num, p.trade) where id = auth.uid();
+  perform set_config('nf.license_submit', '', true);
+end;
+$$;
+
+-- The very same words about a past job, sent again: the pro was told that the review had been changed. (last text: 0103)
+
+create or replace function public.add_outside_review(p uuid, stars integer, what text, words text DEFAULT NULL::text, yr integer DEFAULT NULL::integer)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare me uuid := auth.uid(); nm text; rid uuid; parts text[]; again boolean;
+begin
+  if me is null then raise exception 'sign in first'; end if;
+  if me = p then raise exception 'own profile'; end if;
+  if not exists (select 1 from public.pros x where x.id = p and x.status in ('verified', 'pending') and x.is_demo is not true) then raise exception 'pro not found'; end if;
+  if exists (select 1 from public.pros x where x.id = me) then raise exception 'pros cannot review'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('nf_past_job:' || p || ':' || me, 0)); -- (two presses at once: the second one reads the first)
+  -- one review for one pro: a second one changes the first, and the page says so (0103)
+  again := exists (select 1 from public.outside_reviews where pro_id = p and client_id = me);
+  if not again and (select count(*) from public.outside_reviews where pro_id = p) >= 40 then raise exception 'shelf is full'; end if;
+  if not again and (select count(*) from public.outside_reviews where client_id = me and created_at > now() - interval '30 days') >= 5 then raise exception 'too many'; end if;
+  if public.bad_text(concat_ws(' ', what, words)) then raise exception 'inappropriate words'; end if;
+  select full_name into nm from public.profiles where id = me;
+  if btrim(coalesce(nm, '')) = '' then raise exception 'name needed'; end if; -- it stands under the review
+  parts := regexp_split_to_array(btrim(nm), '\s+');
+  nm := case when array_length(parts, 1) > 1 then parts[1] || ' ' || left(parts[array_length(parts, 1)], 1) || '.' else parts[1] end;
+  select x.id into rid from public.outside_reviews x where x.pro_id = p and x.client_id = me and x.rating = stars and x.job = btrim(what)
+    and x.body is not distinct from nullif(btrim(coalesce(words, '')), '') and x.job_year is not distinct from yr;
+  if rid is not null then return rid; end if;
+  insert into public.outside_reviews (pro_id, client_id, author_name, rating, job, body, job_year)
+  values (p, me, nm, stars, btrim(what), nullif(btrim(coalesce(words, '')), ''), yr)
+  on conflict (pro_id, client_id) do update set rating = excluded.rating, job = excluded.job, body = excluded.body, job_year = excluded.job_year
+  returning id into rid;
+  perform public.notify(p, nm || case when again then ' changed the review of a past job.' else ' confirmed a past job and left a review.' end, '/account/reviews');
+  return rid;
+end;
+$function$;
+
+-- "I can't make it" was said about the time that stood there: any other time ends it, also one the client chose. It stayed, and the technician
+-- could say nothing about the new one. (last text: 0088)
+
+create or replace function public.office_requests_settle() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.pro_id is distinct from old.pro_id
+     or (new.status is distinct from old.status and new.status in ('on_the_way', 'in_progress', 'done', 'cancelled')) then
+    update public.office_requests set closed_at = now(), closed_by = auth.uid() where booking_id = new.id and closed_at is null;
+  elsif new.starts_at is distinct from old.starts_at then
+    update public.office_requests set closed_at = now(), closed_by = auth.uid() where booking_id = new.id and kind = 'cant_make' and closed_at is null;
+  end if;
+  return null;
+end;
+$$;
+
+-- The client's answer to another technician is kept with both names. (last text: 0104)
+
+create or replace function public.answer_swap(b_id uuid, accept boolean, shown_pro uuid default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare b public.bookings; co text; me text := public.public_name(auth.uid());
+begin
+  -- A yes holds the row of the technician it names first (for share) and then the visit's, in the order
+  -- company_remove_member takes them (the technician's row, then their visits and the proposals of them): a yes at the
+  -- moment that technician leaves waits for the removal and hears that the proposal ended, and neither waits for what
+  -- the other holds (in the other order the database cancelled one of the two as a deadlock).
+  if accept and shown_pro is not null then perform 1 from public.pros where id = shown_pro for share; end if;
+  select * into b from public.bookings where id = b_id for update;
+  if b.id is null or b.client_id is distinct from auth.uid() then raise exception 'not allowed'; end if;
+  if b.status in ('done', 'cancelled') then raise exception 'this job is closed'; end if;
+  if b.status in ('on_the_way', 'in_progress') then raise exception 'too late to change the technician: the visit is under way'; end if;
+  -- A request nobody confirmed an hour before its time is closing (booking_upkeep cancels it): no yes to a new
+  -- technician then (a no only clears the proposal).
+  if accept and b.status = 'requested' and b.starts_at is not null and b.starts_at <= now() + interval '1 hour' then
+    raise exception 'request closed: nobody confirmed this request an hour before the visit';
+  end if;
+  if b.swap_proposed_pro is null then raise exception 'no proposal: the office withdrew it or chose another way'; end if;
+  if shown_pro is distinct from b.swap_proposed_pro then
+    raise exception 'the proposal changed: the office proposed another technician';
+  end if;
+  -- Only a technician of the company that runs the job can be proposed (office_assign checks the same), and not one
+  -- suspended since the proposal (the row is held since the start: it is the one the answer named).
+  if accept and (b.company_id is null or not exists (select 1 from public.pros p where p.id = b.swap_proposed_pro and p.company_id = b.company_id)) then
+    raise exception 'not allowed';
+  end if;
+  if accept and exists (select 1 from public.pros p where p.id = b.swap_proposed_pro and p.status <> 'verified') then
+    raise exception 'technician unavailable: the proposed technician cannot take jobs now';
+  end if;
+  if accept and public.pro_busy_at(b.swap_proposed_pro, b.starts_at, b.hours) then
+    raise exception 'technician busy: the proposed technician has that time blocked in their calendar';
+  end if;
+  if accept then
+    update public.bookings set pro_id = b.swap_proposed_pro, swap_proposed_pro = null where id = b_id;
+    perform public.notify(b.swap_proposed_pro, case when b.starts_at is null then format('%s accepted you for a job.', me)
+      when b.status = 'requested' then format('%s accepted you for the visit on %s. Please confirm it.', me, public.pacific_stamp(b.starts_at))
+      else format('%s accepted you for the visit on %s.', me, public.pacific_stamp(b.starts_at)) end, '/orders/' || b_id);
+    -- The technician taken off the visit hears it too, as when the office changes the technician itself (the job only
+    -- left their list, and they might still drive there).
+    if b.pro_id is not null then
+      select coalesce(name, 'The office') into co from public.companies where id = b.company_id;
+      perform public.notify(b.pro_id, case when b.starts_at is null then format('%s gave one of your jobs to another technician.', co)
+        else format('%s gave your visit for %s to another technician.', co, public.pacific_stamp(b.starts_at)) end, '/pro');
+    end if;
+  else
+    update public.bookings set swap_proposed_pro = null where id = b_id;
+  end if;
+  insert into public.booking_events (booking_id, actor_id, type, payload)
+    values (b_id, auth.uid(), case when accept then 'swap_accepted' else 'swap_declined' end, jsonb_build_object('from', b.pro_id, 'to', b.swap_proposed_pro));
+  if b.company_id is not null then
+    perform public.notify(m.profile_id, case
+        when accept and b.starts_at is null then format('%s agreed: %s takes the job.', me, public.public_name(b.swap_proposed_pro))
+        when accept then format('%s agreed: %s comes to the visit on %s.', me, public.public_name(b.swap_proposed_pro), public.pacific_stamp(b.starts_at))
+        when b.starts_at is null then format('%s kept %s for the job.', me, public.public_name(b.pro_id))
+        else format('%s kept %s for the visit on %s.', me, public.public_name(b.pro_id), public.pacific_stamp(b.starts_at)) end, '/orders/' || b_id)
+      from public.company_members m where m.company_id = b.company_id and m.role in ('owner', 'manager');
+  end if;
+end;
+$$;
+
+-- The review of a finished job and the answer only NovaFides reads ("Would you hire this pro again?") are one step. They were two, and when the
+-- answer to the first was lost, the second never went. With the rights of the client, as before.
+create or replace function public.post_review(b_id uuid, stars int, words text default null, hire boolean default null,
+  s1 int default null, s2 int default null, s3 int default null, s4 int default null, s5 int default null, office int default null) returns uuid
+language plpgsql security invoker set search_path = public as $$
+declare who uuid; r uuid;
+begin
+  select b.pro_id into who from public.bookings b where b.id = b_id and b.client_id = auth.uid();
+  if who is null then raise exception 'not your job' using errcode = '42501'; end if;
+  insert into public.reviews (booking_id, client_id, pro_id, overall, punctuality, workmanship, cleanliness, communication, pricing, office_score, body)
+    values (b_id, auth.uid(), who, stars, s1, s2, s3, s4, s5, office, nullif(btrim(coalesce(words, '')), '')) returning id into r;
+  if hire is not null then insert into public.review_private (review_id, would_hire_again) values (r, hire); end if;
+  return r;
+end;
+$$;
+revoke all on function public.post_review(uuid, int, text, boolean, int, int, int, int, int, int) from public, anon;
+grant execute on function public.post_review(uuid, int, text, boolean, int, int, int, int, int, int) to authenticated;
+-- That answer read by the one who gave it: a second press with another answer (none came to the first) counted as the same review. And it
+-- belongs to the copy of the client's data. Nobody else but the administrator reads it.
+create or replace function public.my_hire_answers() returns table (booking_id uuid, hire boolean)
+language sql stable security definer set search_path = public as $$
+  select r.booking_id, v.would_hire_again from public.reviews r join public.review_private v on v.review_id = r.id where r.client_id = auth.uid() and r.booking_id is not null;
+$$;
+revoke all on function public.my_hire_answers() from public, anon;
+grant execute on function public.my_hire_answers() to authenticated;
+
+-- A project its pro did not know goes to another pro: the new one and the end of the old one are one step (a second press made a second one).
+create or replace function public.project_to_another(p uuid, new_pro uuid) returns uuid
+language plpgsql security invoker set search_path = public as $$
+declare o public.client_projects; n uuid;
+begin
+  delete from public.client_projects x where x.id = p and x.client_id = auth.uid() and x.status = 'declined' returning * into o; -- (its photos stay: the new one shows them)
+  if o.id is null then raise exception 'project gone: it was sent or removed already'; end if;
+  insert into public.client_projects (client_id, pro_id, body, photos) values (auth.uid(), new_pro, o.body, o.photos) returning id into n;
+  return n;
+end;
+$$;
+revoke all on function public.project_to_another(uuid, uuid) from public, anon;
+grant execute on function public.project_to_another(uuid, uuid) to authenticated;
+
+-- What became of my reports of a chat, now with my own words in them: the site knows by them that the very same report stands there already.
+-- And all of them, the newest first: with other words there may be two (sent from two tabs), and the answer to the earlier one could be read
+-- nowhere, though its note led to the chat. (last text: 0103)
+drop function if exists public.my_chat_report(uuid);
+create function public.my_chat_report(conv uuid) returns table (status text, resolution text, created_at timestamptz, kind text, body text, decided_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select r.status, r.resolution, r.created_at, r.kind, r.body, (select max(l.created_at) from public.admin_log l where l.action = 'Chat report closed' and l.target = 'report ' || r.id)
+    from public.user_reports r where r.conversation_id = conv and r.reporter_id = auth.uid() and r.what = 'chat' order by r.id desc limit 20;
+$$;
+revoke all on function public.my_chat_report(uuid) from public, anon;
+grant execute on function public.my_chat_report(uuid) to authenticated;

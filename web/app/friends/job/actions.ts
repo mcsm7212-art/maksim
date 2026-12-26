@@ -3,7 +3,8 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { formText } from '@/lib/form-words';
-import { inviteRefusal } from '@/lib/job-invites';
+import { inviteById, inviteRefusal } from '@/lib/job-invites';
+import { LOST, refused } from '@/lib/lost';
 import { openTextError } from '@/lib/open-text';
 import { SIGNED_OUT } from '@/lib/signed-out';
 import { isLive } from '@/lib/supabase/config';
@@ -14,6 +15,11 @@ type S = { error?: string; ok?: string } | undefined;
 const str = (f: FormData, k: string, max = 600) => formText(f.get(k), max);
 const uuid = (s: string) => (/^[0-9a-f-]{36}$/.test(s) ? s : null);
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
+const CLOSED = 'This invite is closed already, or its time has passed.';
+/** Refused in words, or no answer at all: then nobody knows whether it was done (lib/lost). */
+const why = (e: { code?: string; message: string }): S => ({ error: refused(e.code) ? inviteRefusal(e.message) : LOST });
+/** The invite is drawn anew once the database has answered; without its answer the page stays, with the words on it. */
+const redraw = (e: { code?: string } | null, id: string) => { if (!e || refused(e.code)) { revalidatePath(`/friends/job/${id}`); revalidatePath('/friends'); } };
 
 /** The town of an address, as the colleague reads it before the answer: "12 Oak St, San Mateo, CA 94401" → "San Mateo" (from the
  *  database's own rule for the area of an address, 0074; null: the address names no town). */
@@ -47,7 +53,7 @@ export async function sendInvite(_p: S, f: FormData): Promise<S> {
   // (a visit's address was written by its client: if it names no town, the colleague still gets the invite)
   const town = townOf(area) ?? beforeState(address) ?? (visit ? 'California' : null); if (!town) return { error: 'Write the address with the city, e.g. 12 Oak St, San Mateo.' };
   const { data, error } = await sb.rpc('invite_to_job', { who, starts: atPacific(+day[1], +day[2], +day[3], +at[1], +at[2]).toISOString(), hrs: hours, town, task, pay, addr: visit ? '' : address, tel, visit });
-  if (error) return { error: inviteRefusal(error.message) };
+  if (error) return why(error);
   revalidatePath('/friends'); if (visit) revalidatePath(`/orders/${visit}`);
   redirect(`/friends/job/${data}?sent=1`);
 }
@@ -58,16 +64,24 @@ export async function answerInvite(_p: S, f: FormData): Promise<S> {
   if (!(await getMe())) return { error: SIGNED_OUT };
   const id = uuid(str(f, 'id')); if (!id) return { error: 'This invite is closed already.' };
   const said = str(f, 'yes') || str(f, 'pressed'); if (said !== '1' && said !== '0') return { error: 'Press “Yes, I’ll come” or “Can’t make it”.' };
-  const { error } = await (await supabaseServer()).rpc('answer_job_invite', { i: id, yes: said === '1', words: str(f, 'words', 300), seen: str(f, 'seen', 40) || null });
-  revalidatePath(`/friends/job/${id}`); revalidatePath('/friends');
-  return error ? { error: inviteRefusal(error.message) } : { ok: 'ok' };
+  const words = str(f, 'words', 300);
+  const { error } = await (await supabaseServer()).rpc('answer_job_invite', { i: id, yes: said === '1', words, seen: str(f, 'seen', 40) || null });
+  redraw(error, id);
+  if (!error) return { ok: 'ok' };
+  // the answer to the first press was lost, and the same is said once more
+  const v = /already answered/.test(error.message) ? await inviteById(id).catch(() => null) : null;
+  return v && v.status === (said === '1' ? 'yes' : 'no') && v.answerNote === words ? { ok: 'ok' } : why(error);
 }
 
 /** Take the invite back, call the job off, or "can't come after all". */
-export async function closeInvite(f: FormData) {
-  if (!isLive()) return;
-  const id = uuid(str(f, 'id')); if (!id) return;
+export async function closeInvite(_p: S, f: FormData): Promise<S> {
+  if (!isLive()) return { error: DEMO };
+  const me = await getMe(); if (!me) return { error: SIGNED_OUT };
+  const id = uuid(str(f, 'id')); if (!id) return { error: CLOSED };
   const { error } = await (await supabaseServer()).rpc('close_job_invite', { i: id, words: str(f, 'words', 300) });
-  revalidatePath(`/friends/job/${id}`); revalidatePath('/friends');
-  redirect(`/friends/job/${id}${error ? `?err=${error.message.startsWith('invite:') ? 'closed' : 'again'}` : ''}`);
+  redraw(error, id);
+  if (!error) return { ok: 'ok' };
+  // the answer to the first press was lost: it is closed, by me
+  const v = /already closed/.test(error.message) ? await inviteById(id).catch(() => null) : null; if (v?.closedBy === me.id) return { ok: 'ok' };
+  return error.message.startsWith('invite:') ? { error: CLOSED } : why(error); // (nothing typed: components/ConfirmStep says it in its own words)
 }

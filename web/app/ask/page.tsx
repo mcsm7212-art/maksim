@@ -4,6 +4,7 @@ import { companyScores, getPro, listPros, withBusy } from '@/lib/data';
 import { callName } from '@/lib/display-name';
 import AskForm from './AskForm';
 import { placeSay } from '@/lib/place-say';
+import Press from '@/components/Press';
 import { saveSearch, unsaveSearch } from '../social/actions';
 import { getLang, titled } from '@/lib/i18n';
 import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
@@ -85,7 +86,7 @@ export default async function Ask({ searchParams }: { searchParams: SP }) {
   const watching = alerts.some((a) => a.trade === aim && a.city === loc.city); const nameOf = (a: { trade: Trade | null; city: string | null }) => line([a.trade ? tr(TRADES[a.trade].name) : tr('All trades'), a.city]);
   const alertFor = nameOf({ trade: aim, city: loc.city }), full = sp.alert === 'full' && !watching;
   const alertSaid = sp.alert === 'on' && watching ? tr('The alert is on: {what}. You get a message when a new checked pro joins.', { what: alertFor })
-    : full ? tr('You already have 10 alerts, the most you can have. Open one of them to turn it off:') : sp.alert === 'fail' ? tr('Could not save. Try again.') : null;
+    : full ? tr('You already have 10 alerts, the most you can have. Open one of them to turn it off:') : null;
   // (Pros of several trades ticked by the link are no "I don't know".)
   const said = unsure && !picked.length, nameT = (t: Trade | 'all') => tr(t === 'all' ? 'I don’t know' : TRADES[t].name);
   return (
@@ -105,14 +106,14 @@ export default async function Ask({ searchParams }: { searchParams: SP }) {
         {isLive() && !able.length && (!others || sp.alert) && <div id="alert" className="alert-box" style={{ marginTop: 0 }}>
           {alertSaid && <p className={`sm ${sp.alert === 'on' ? 'okmsg' : 'err'}`} role="status">{alertSaid}</p>}
           {full && <div className="chips">{alerts.map((a, i) => <Link key={i} className="chip" href={`/search?${new URLSearchParams({ trade: a.trade ?? 'all', loc: a.city ?? '', new: '1' })}#alert`}>{nameOf(a)}</Link>)}</div>}
-          <form action={watching ? unsaveSearch : saveSearch} className="savesearch">
+          <Press key={watching ? 'off' : 'on'} action={watching ? unsaveSearch : saveSearch} nav className="savesearch">
             <input type="hidden" name="trade" value={aim ?? ''} /><input type="hidden" name="city" value={loc.city ?? ''} /><input type="hidden" name="back" value={keep(trade)} />
             {watching && !alertSaid && <span className="sm">🔔 {tr('The alert is on: {what}.', { what: alertFor })}</span>}
             <button data-again="alert" className={`btn ${watching ? 'ghost ' : ''}sm wrapbtn`}>{watching ? `🔕 ${tr('Stop alerts about new pros')}` : `🔔 ${tr('Tell me when a new pro joins here')}`}</button>
             {!watching && <span className="mu xs">{alertFor}</span>}
-          </form>
+          </Press>
         </div>}
-        <p className="mu sm" style={{ margin: 0 }}>{tr('You can also ask in Questions: checked pros answer there in public, for free.')} <Link href={`/questions?${new URLSearchParams({ ask: '1', ...(aim ? { trade: aim } : {}), ...(q ? { q: q.slice(0, 140) } : {}) })}`}>{tr('Ask in Questions')} →</Link></p>
+        <p className="mu sm" style={{ margin: 0 }}>{tr('You can also ask in Questions: local pros answer there in public, for free.')} <Link href={`/questions?${new URLSearchParams({ ask: '1', ...(aim ? { trade: aim } : {}), ...(q ? { q: q.slice(0, 140) } : {}) })}`}>{tr('Ask in Questions')} →</Link></p>
       </div> : <AskForm key={trade} uid={meNow?.id} trade={trade} photoFirst={sp.photo === '1'} initial={q} chosen={picked.filter(shown).map((p) => p.slug)} guest={isLive() && !meNow} askName={Boolean(meNow && !meNow.pro && !meNow.name.trim())} next={keep(trade)}
         cities={[...(loc.city && !CITIES.some((c) => c.name === loc.city) ? [loc.city] : []), ...CITIES.map((c) => c.name)]} city={loc.city ?? ''} zip={loc.zip ?? ''} place={await placeSay(loc.city ?? '', loc.zip ?? '')} lines={lines}
         why={[unsure && tr(anyone ? 'All pros here: any of them can tell you what it is and who can do it.' : 'Handymen and pros who come to look first: they can tell you what it is and who can do it.'), job && tr('In California “{job}” needs a contractor license: only pros who may take it are listed.', { job: svcName(job, lang) }),

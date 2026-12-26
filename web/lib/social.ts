@@ -102,11 +102,6 @@ export async function colleaguesOf(proId: string): Promise<Colleague[]> {
   });
 }
 
-export async function popularIds(lim = 6): Promise<string[]> {
-  if (!isLive()) return [];
-  return (extra(await (await supabaseServer()).rpc('popular_pros', { lim })) ?? []).map((r: any) => r.pro_id);
-}
-
 /** friend: both added each other. outgoing: I asked. incoming: they asked. declined: they asked and I said no (only I see it). */
 export type FriendKind = 'friend' | 'incoming' | 'outgoing' | 'declined';
 /** `phone`: the number the pro shows to everyone, while they take calls (a number for clients only is not here: the site

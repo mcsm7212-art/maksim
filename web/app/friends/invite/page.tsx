@@ -4,7 +4,8 @@ import { redirect } from 'next/navigation';
 import ActionForm from '@/components/ActionForm';
 import AddressInput from '@/components/AddressInput';
 import OpenText from '@/components/OpenText';
-import { startChat } from '@/app/messages/actions';
+import Press from '@/components/Press';
+import { openChat } from '@/app/messages/actions';
 import { getMe } from '@/lib/auth';
 import { tradeLabel, type Trade } from '@/lib/catalog';
 import { callName } from '@/lib/display-name';
@@ -48,7 +49,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
   const to = target && !target.is_demo && target.id !== me.id ? asFriend(target, 'outgoing') : null;
   const head = <><div className="eyebrow"><Link href="/friends?tab=friends">{tr('My pro friends')}</Link></div>
     <h1 className="pt" style={{ marginBottom: 6 }}>{tr('Invite a colleague to a job')}</h1></>;
-  const chat = to && <form action={startChat} data-nav><input type="hidden" name="pro" value={to.slug} /><button className="btn ghost sm">💬 {tr('Message {name}', { name: callName(to.name) })}</button></form>;
+  const chat = to && <Press action={openChat} nav><input type="hidden" name="pro" value={to.slug} /><button className="btn ghost sm">💬 {tr('Message {name}', { name: callName(to.name) })}</button></Press>;
   const page = (body: React.ReactNode) => <section className="sec pad"><div className="in" style={{ maxWidth: 640 }}>{head}{body}</div></section>;
 
   if (!checked) return page(<div className="card empty">{tr('Job invites open once your profile is checked.')}</div>);
@@ -69,7 +70,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
     const co = me.pro.company_id ? read(await sb.from('companies').select('slug, name').eq('id', me.pro.company_id).maybeSingle()) : null;
     return page(<div className="card formcard">
       <p style={{ margin: 0 }}>{tr('You work under your company’s license, so its office decides who comes to its jobs. Write to the office what help you need and when.')}</p>
-      <div className="chips">{co?.slug && <form action={startChat} data-nav><input type="hidden" name="company" value={co.slug} /><button className="btn sm">💬 {tr('Write to the office')}</button></form>}{chat}</div>
+      <div className="chips">{co?.slug && <Press action={openChat} nav><input type="hidden" name="company" value={co.slug} /><button className="btn sm">💬 {tr('Write to the office')}</button></Press>}{chat}</div>
     </div>);
   }
 

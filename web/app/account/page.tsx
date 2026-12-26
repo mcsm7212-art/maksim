@@ -9,6 +9,7 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { todayWords } from '@/lib/time';
 import PhotoPicker from '@/components/PhotoPicker';
+import Press from '@/components/Press';
 import SubmitButton from '@/components/SubmitButton';
 import PhotoDetailsForm from '@/components/PhotoDetailsForm';
 import { byUpload, dimsOf, monthLabel, thumbOf } from '@/lib/photo-info';
@@ -21,7 +22,7 @@ import NotesBox, { type Note } from '@/components/NotesBox';
 import StartHere from '@/components/StartHere';
 import { unread as unreadCounts } from '@/lib/unread';
 import { CITIES } from '@/lib/areas';
-import { requestClosing, swapNote } from '@/lib/orders';
+import { requestClosing } from '@/lib/orders';
 import { clientActCount } from '@/lib/order-count';
 import { syncBusyLater } from '@/lib/calendar-sync';
 import { getLang, titled } from '@/lib/i18n';
@@ -38,7 +39,7 @@ export const generateMetadata = titled('My account');
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const PRO_FIELDS = 'id, slug, display_name, accent, photo_url';
 
-export default async function Account({ searchParams }: { searchParams: Promise<{ booked?: string; joined?: string; find?: string; team?: string; left?: string; swap?: string; mate?: string; out?: string }> }) {
+export default async function Account({ searchParams }: { searchParams: Promise<{ booked?: string; joined?: string; find?: string; team?: string; left?: string; mate?: string; out?: string }> }) {
   const lang = await getLang(); const tr = makeT(lang);
   if (!isLive()) return <section className="sec pad"><div className="in"><h2>{tr('My account')}</h2><p className="mu">{tr('Demo mode: accounts turn on when the database is connected.')}</p></div></section>;
   const me = await getMe();
@@ -128,9 +129,9 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         <div key={b.id} className="note" style={{ marginBottom: 12 }}>
           {tr('{company} asks to change your technician to', { company: b.company?.name ?? '' })} <Link href={`/pro/${b.proposed.slug}`}><b>{b.proposed.display_name}</b></Link>. <Link className="xs" href={`/orders/${b.id}`}>{tr('Open order')} →</Link>
           <div className="chips" style={{ marginTop: 8 }}>
-            {/* the technician shown here goes along: if the office proposed someone else meanwhile, the answer is not theirs */}
-            <form action={answerSwap}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="shown" value={b.proposed.id} /><input type="hidden" name="accept" value="1" />{sp.swap && <input type="hidden" name="clear" value="1" />}<button className="btn sm">{tr('Accept')}</button></form>
-            <form action={answerSwap}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="shown" value={b.proposed.id} /><input type="hidden" name="accept" value="0" />{sp.swap && <input type="hidden" name="clear" value="1" />}<button className="btn ghost sm">{tr('Keep my pro')}</button></form>
+            {/* the technician shown here goes along, and the one who is on the visit: if the office proposed someone else meanwhile, the answer is not theirs */}
+            <Press action={answerSwap}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="shown" value={b.proposed.id} /><input type="hidden" name="stays" value={b.pro_id ?? ''} /><input type="hidden" name="accept" value="1" /><button className="btn sm">{tr('Accept')}</button></Press>
+            <Press action={answerSwap}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="shown" value={b.proposed.id} /><input type="hidden" name="stays" value={b.pro_id ?? ''} /><input type="hidden" name="accept" value="0" /><button className="btn ghost sm">{tr('Keep my pro')}</button></Press>
           </div></div>))}
       {/* the profile is a short hub: each place in one tap, with what waits there */}
       <h2 className="h3">{tr('My account')}</h2>
@@ -154,7 +155,6 @@ export default async function Account({ searchParams }: { searchParams: Promise<
       {oldPhotos.length > 0 && <PhotoCopies photos={oldPhotos} />}
       {asClient ? <>{whoAmI('h1')}{myName}{modeSwitch}</> : <div className="today-head"><h1>{tr('Today')}</h1><span className="mu">{todayWords(lang)}</span></div>}
       {sp.booked && <div className="note" style={{ marginBottom: 14 }}>{tr('Request sent. You will get a notification when it is confirmed.')}</div>}
-      {sp.swap && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr(swapNote(sp.swap))}</div>}
       {sp.joined === 'pro' && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>{tr(proRow?.license_no ? 'Profile created. Clients can already find you: your page is marked “New · not checked yet” until we check your ID and license.' : 'Profile created. Clients can already find you: your page is marked “New · not checked yet” until we check your ID.')}</div>}
       {sp.mate && me.pro?.status !== 'verified' && <div className="note" style={{ marginBottom: 14 }}>🤝 {tr('When your profile is checked, you and the colleague who invited you are friends.')}</div>}
       {sp.joined === 'pro' && sp.team && <div className="note" role="alert" style={{ marginBottom: 14 }}>⚠ {tr('Your profile is saved, but you did not join the team: the invite link stopped working ({why}). Ask the office for a new link and open it while signed in.', { why: tr(({ used: 'someone else already used it', expired: 'it expired', missing: 'it does not exist', member: 'you are already on this team', other_office: 'you are in another company office', unchecked: 'the company’s license is still being checked' } as Record<string, string>)[sp.team] ?? 'it could not be used') })}</div>}

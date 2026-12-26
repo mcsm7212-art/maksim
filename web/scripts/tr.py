@@ -3,6 +3,7 @@
 
     python3 scripts/tr.py add new.json      # [["English", "Español", "Русский"], ...] — new keys added, existing ones replaced
     python3 scripts/tr.py missing FILE...   # English strings in tr('…') / t('…') calls that have no translation yet
+    python3 scripts/tr.py answers FILE...   # …and sentences that stand as plain strings: answers of actions, constants (own words of demo pages, emails and the legal pages show up too)
 
 One "key": "value" line each; new keys go at the end, so diffs stay small.
 """
@@ -62,10 +63,27 @@ def missing(files):
         print(repr(k))
 
 
+STRING = re.compile(r"""'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)\"""")
+
+
+def answers(files):
+    d = load(); es = d['es'][1]; ru = d['ru'][1]
+    for f in files:
+        src = open(f, encoding='utf-8').read()
+        src = re.sub(r'/\*.*?\*/', lambda m: re.sub(r'[^\n]', ' ', m.group(0)), src, flags=re.S)
+        src = '\n'.join(re.sub(r'(^|\s)//(?!/).*$', ' ', ln) for ln in src.split('\n'))
+        for m in STRING.finditer(src):
+            k = (m.group(1) if m.group(1) is not None else m.group(2)).replace("\\'", "'").replace('\\"', '"')
+            if re.match(r'[A-Z“✓]', k) and ' ' in k and re.search(r'[.?!:”]$', k) and (k not in es or k not in ru):
+                print(f"{f}:{src[:m.start()].count(chr(10)) + 1}: {k!r}")
+
+
 if __name__ == '__main__':
     if len(sys.argv) >= 3 and sys.argv[1] == 'add':
         add(sys.argv[2])
     elif len(sys.argv) >= 3 and sys.argv[1] == 'missing':
         missing(sys.argv[2:])
+    elif len(sys.argv) >= 3 and sys.argv[1] == 'answers':
+        answers(sys.argv[2:])
     else:
         print(__doc__)

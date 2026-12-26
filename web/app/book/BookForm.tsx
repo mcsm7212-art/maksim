@@ -19,6 +19,7 @@ import { keepFirstLang } from '@/lib/first-lang';
 import { careful, LOST } from '@/lib/careful';
 import { keepLater, madePage } from '@/lib/book-later';
 import { bookKey, cameIn, dropForeign, keepInTab, newKey, onCameIn, picsKey, writer } from '@/lib/drafts';
+import { nameError } from '@/lib/first-name';
 import PageOf from '@/components/PageOf';
 import Phrase from '@/components/Phrase';
 
@@ -48,7 +49,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   cta: string; ctaOther?: string; summary: Summary; off?: boolean; guest?: boolean; askName?: boolean; /** the phone the signed-in client gave with their last visit, or the one of their account */ lastPhone?: string; /** the address filled in for "Book again" */ lastAddress?: string; /** the client's own words of the request before ("Pick another time") */ lastWords?: string; /** the account has a phone */ keepsPhone?: boolean; live?: boolean;
 }) {
   // What was typed stays in this tab (below) until the request has really gone: only then is the draft forgotten.
-  const draftKey = bookKey(hidden.pro ?? hidden.company ?? '', Boolean(hidden.estimate), hidden.from);
+  const draftKey = bookKey(hidden, Boolean(hidden.estimate), hidden.from);
   // The database keeps one booking per key, so the key stays with the draft: a press after a lost answer and a reload does not
   // send the request twice. A form without a draft takes a new one (not the page's: Back shows the page of a request that has gone).
   const key = useRef(hidden.key); const tried = useRef(false), done = useRef(false); const router = useRouter();
@@ -126,7 +127,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const owner = useRef(''), late = useRef('');
   const typedNow = (f: HTMLFormElement): Record<string, string> => { const fd = new FormData(f); return Object.fromEntries(KEEP.map((k) => [k, held(f, fd, k) || (k === 't' ? late.current : '')])); };
   const saveDraft = () => { const f = ref.current; if (!f || done.current) return; const there = (k: string) => Boolean(f.querySelector(`[name="${k}"]`));
-    const kept = Object.fromEntries(Object.entries(typedNow(f)).filter(([k, x]) => x || ((k === 'svc' || PREFILL.includes(k)) && there(k))));
+    const kept = Object.fromEntries(Object.entries(typedNow(f)).filter(([k, x]) => x || (['svc', 'qa', ...PREFILL].includes(k) && there(k))));
     try { keepInTab(draftKey, JSON.stringify({ ...kept, _uid: owner.current,
       _link: linkSvc(), _key: key.current, ...(tried.current ? { _sent: '1' } : {}), ...Object.fromEntries(PREFILL.filter(there).map((k) => [`_base_${k}`, prefilled(k)])),
       ...(linkTime() !== undefined ? { _base_t: linkTime() } : {}) })); } catch { /* storage off */ } };
@@ -209,7 +210,8 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   useEffect(() => {
     const f = ref.current; const d = draft.current; if (!restore || !f || !d) return;
     draft.current = null;
-    if (typeof d.qa === 'string' && d.qa) f.dispatchEvent(new CustomEvent('nf-answers', { detail: d.qa }));
+    // (emptied on purpose under this link: null, also over the answers of the request before)
+    if (typeof d.qa === 'string' && (d.qa || (d._link ?? '') === linkSvc())) f.dispatchEvent(new CustomEvent('nf-answers', { detail: d.qa || null }));
     for (const [k, x] of Object.entries(d)) {
       if (!KEEP.includes(k) || k === 'svc' || k === 'qa' || typeof x !== 'string') continue;
       // A time a new page link chose wins, also when it was taken meanwhile (then nothing is ticked and the client picks
@@ -276,7 +278,6 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const check = (): Miss[] => {
     const f = ref.current; if (!f) return [];
     const fd = new FormData(f); const s = (k: string) => String(fd.get(k) ?? '').trim(); const has = (q: string) => Boolean(f.querySelector(q));
-    const letters = (x: string) => (x.match(/\p{L}/gu) ?? []).length;
     const out: Miss[] = [];
     // every request says what the job is: one from the list, or a few words (a pro with no list shows only the box for words)
     if (!other && !s('svc') && s('notes').length < 5) out.push(has('select[name="svc"]') ? { msg: 'Describe the job in a few words or choose a service.', sel: 'select[name="svc"]' }
@@ -287,9 +288,9 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     if (mode === 'estimate' && has('select[name="city"]') && !s('city') && !s('zip')) out.push({ msg: 'Choose your city or enter a ZIP code.', sel: 'select[name="city"]' });
     if (mode !== 'estimate' && has('input[name="address"]') && s('address').length < 5) out.push({ msg: 'Please enter the job address.', sel: 'input[name="address"]' });
     if (mode !== 'estimate' && s('phone') && s('phone').replace(/\D/g, '').length < 10) out.push({ msg: 'Write the phone with its area code, or leave it empty.', sel: 'input[name="phone"]' });
-    if (askName && !guest && has('input[name="my_name"]') && letters(s('my_name')) < 2) out.push({ msg: 'Please write your name: the pro sees it.', sel: 'input[name="my_name"]' });
+    const name = askName && !guest && has('input[name="my_name"]') ? 'my_name' : guest && !signed ? 'g_name' : '', wrong = name && nameError(s(name));
+    if (wrong) out.push({ msg: wrong, sel: `input[name="${name}"]` });
     if (guest && !signed) {
-      if (letters(s('g_name')) < 2) out.push({ msg: 'Please write your name: the pro sees it.', sel: 'input[name="g_name"]' });
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s('g_email'))) out.push({ msg: 'Please enter your email: we send the code to it.', sel: 'input[name="g_email"]' });
       if (!s('g_agree')) out.push({ msg: 'Please agree to the Terms of Use and Privacy Policy.', sel: 'input[name="g_agree"]' });
     }

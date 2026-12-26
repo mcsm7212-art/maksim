@@ -13,7 +13,7 @@ export default async function Rules() {
       <p className="mu">{tr("The one exception stands apart: “Work outside NovaFides” on a pro’s page. There past clients of the pro, who came by the pro’s own link, tell about jobs done before or outside NovaFides. We did not check those jobs, and these reviews do not change the rating.")}</p>
       <h2 className="h3" id="client-ratings">{tr("Pros rate clients too, privately")}</h2><p className="mu">{tr("After a finished job the pro rates the client on three points: kept agreements, access to the work area and payment. These ratings are never shown on public pages, and the client does not see them. The pro or the company office that has a visit of this client reads the average and the number of jobs, without names, until the job is done; the NovaFides team can read them too. The client's review of the pro is published once the pro has rated the client, or 14 days after the review was written, whichever comes first, so neither side writes in answer to the other.")}</p>
       <h2 className="h3" id="photos">{tr("Photos of your home")}</h2><p className="mu">{tr("Photos the pro takes during a job stay in the order: only you, the pro, the company’s office and the NovaFides team see them. They go on the pro’s page only if you say yes on the order, and you can change your mind later.")}</p>
-      <h2 className="h3">{tr("How the rating works")}</h2>
+      <h2 className="h3" id="rating">{tr("How the rating works")}</h2>
       <ul className="mu" style={{ lineHeight: 1.6 }}>
         <li>{tr("Every review stays visible, including negative ones.")}</li>
         <li>{tr("An honest one-off negative review counts in full.")}</li>

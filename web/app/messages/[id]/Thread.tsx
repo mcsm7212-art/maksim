@@ -10,6 +10,7 @@ import Icon from '@/components/Icon';
 import LicenseNote, { type NotePro } from '@/components/LicenseNote';
 import FormError from '@/components/FormError';
 import { useLang, useT } from '@/components/I18n';
+import { LOST } from '@/lib/lost';
 import { hasSignal } from '@/lib/signal';
 import { OTHER_NOW, SIGNED_OUT } from '@/lib/signed-out';
 import { sendMessage } from '../actions';
@@ -35,7 +36,7 @@ type Msg = { id: number; body: string; photo: string | null; mine: boolean; /** 
 
 // The unsent message of one chat and one account, kept in this browser. `sending` marks a message on its way: if the page
 // is left or reloaded before the answer, the next visit checks whether it arrived before offering the text again.
-type Sent = { text: string; photos: string[]; at: number };
+type Sent = { text: string; photos: string[]; at: number; /** the newest message of the chat when Send was pressed */ last?: number };
 type Draft = { text?: string; photos?: string[]; sending?: Sent };
 const asDraft = (v: string | null): Draft | null => { try { return JSON.parse(v || 'null') as Draft | null; } catch { return null; } };
 const readDraft = (k: string): Draft | null => { try { return asDraft(unsent.getItem(k)); } catch { return null; } };
@@ -44,6 +45,9 @@ const saveDraft = (k: string, d: Draft) => {
 };
 // What is left of the text once `sent` went out: words typed after pressing Send stay; a text changed in the middle stays whole.
 const restOf = (cur: string, sent: string) => (!sent.trim() ? cur : cur === sent ? '' : cur.startsWith(sent) ? cur.slice(sent.length).trimStart() : cur);
+/** Did it arrive? A message of mine with the same words or photo that was not there when Send was pressed. (A draft of an older version of this
+ *  page does not know `last`: not older than the send minus a few minutes for a clock that is off.) */
+const arrived = (all: Msg[], s: Sent) => all.some((m) => m.mine && (s.last === undefined ? Date.parse(m.at) >= s.at - 300000 : m.id > s.last) && ((s.text.trim() && m.body.trim() === s.text.trim()) || (m.photo && s.photos.includes(m.photo))));
 const afterSend = (d: Draft, s: Sent): Draft => ({ text: restOf(d.text ?? '', s.text), photos: (d.photos ?? []).filter((u) => !s.photos.includes(u)) });
 
 /** Send: off while the message is on its way (one tap, one message), and a tap on it keeps the cursor, and a phone's
@@ -53,7 +57,7 @@ function SendButton({ off, label, busyLabel }: { off: boolean; label: string; bu
   return <button className="btn" disabled={off || pending} onMouseDown={(e) => e.preventDefault()}>{pending ? busyLabel : label}</button>;
 }
 
-export default function Thread({ id, title, me, messages, booked, quotes = [], role = 'client', business = false, empty, notes, shut, quoteForm, snippets = [], askName = false, today, prefill, notePro, asked }: { id: string; title: string; me: string; messages: Msg[]; booked: boolean; quotes?: QuoteView[]; role?: 'client' | 'pro'; business?: boolean; /** what to write here, for a chat without a word */ empty: string; /** beside the message box: what was just sent, what to know before writing */ notes?: React.ReactNode;
+export default function Thread({ id, title, me, messages, booked, quotes = [], role = 'client', mine = true, business = false, empty, notes, shut, quoteForm, snippets = [], askName = false, today, prefill, notePro, asked }: { id: string; title: string; me: string; messages: Msg[]; booked: boolean; quotes?: QuoteView[]; role?: 'client' | 'pro'; /** the reader wrote the quotes (an administrator only reads them) */ mine?: boolean; business?: boolean; /** what to write here, for a chat without a word */ empty: string; /** beside the message box: what was just sent, what to know before writing */ notes?: React.ReactNode;
   /** nothing can be written here now: why, in place of the message box and the quote form */ shut?: React.ReactNode; quoteForm?: React.ReactNode; askName?: boolean; snippets?: string[]; today?: string; prefill?: string;
   /** For a client: the public facts of a pro without a contractor license (else null), for the note over the message box. */ notePro?: NotePro | null;
   /** The client's newest message that asks for a job this pro may not take without a license, and that job. */ asked?: { id: number; svc: string; job: string } | null }) {
@@ -64,15 +68,13 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
   // opening another page or a reload, and is forgotten once sent (navigation review: chat text was lost on leaving the page).
   // It is written on every change, so leaving the page right after typing keeps the last letters too.
   const dkey = `nf_msg_${me}_${id}`; const [loaded, setLoaded] = useState(false); const sending = useRef<Sent | null>(null);
+  const unsure = useRef<Sent | null>(null); // sent, and no answer came: nobody knows yet whether it arrived
   const msgsNow = useRef(messages); msgsNow.current = messages;
   useEffect(() => {
     let d = readDraft(dkey);
     if (d?.sending) {
-      // Sent just before the page was left: if it arrived (my message with the same words or photo, not older than the send
-      // minus a few minutes for a clock that is off), only what was typed after it is still a draft.
-      const s = d.sending;
-      const arrived = msgsNow.current.some((m) => m.mine && Date.parse(m.at) >= s.at - 300000 && ((s.text.trim() && m.body.trim() === s.text.trim()) || (m.photo && s.photos.includes(m.photo))));
-      d = arrived ? afterSend(d, s) : { text: d.text, photos: d.photos };
+      // Sent just before the page was left: if it arrived, only what was typed after it is still a draft.
+      d = arrived(msgsNow.current, d.sending) ? afterSend(d, d.sending) : { text: d.text, photos: d.photos };
       saveDraft(dkey, d);
     }
     if (d?.text) setText(d.text);
@@ -84,7 +86,7 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
   useEffect(() => {
     const d = { text, photos: photos.map((p) => p.url) };
     if (!loaded || JSON.stringify(d) === theirs.current) return;
-    theirs.current = ''; saveDraft(dkey, { ...d, ...(sending.current ? { sending: sending.current } : {}) });
+    theirs.current = ''; saveDraft(dkey, { ...d, sending: sending.current ?? unsure.current ?? undefined });
   }, [loaded, dkey, text, photos]);
   // The same chat in a second tab: while this box holds what the other one held, it goes along with it, so words sent there
   // do not stay here to be sent once more. Words of one's own in this tab stay.
@@ -101,21 +103,23 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
     window.addEventListener('storage', follow); return () => window.removeEventListener('storage', follow);
   }, [dkey]);
   const box = useRef<HTMLTextAreaElement>(null);
+  // It went out: the box and the stored draft lose what was sent (the draft also when the person already left the chat: this keeps running).
+  const went = (s: Sent) => { const d = readDraft(dkey); if (d) saveDraft(dkey, afterSend(d, s)); setText((cur) => restOf(cur, s.text)); setPhotos((cur) => cur.filter((p) => !s.photos.includes(p.url))); };
   async function send(f: FormData) {
     // A second tap while the first message is still on its way sends nothing (a slow line, a double tap).
     if (sending.current) return;
     // The cursor stays in the message box for the next message, when it was there or on Send (not after sending only photos).
     const typing = document.activeElement === box.current || Boolean((document.activeElement as HTMLElement | null)?.closest?.('.composer .send-row'));
-    const s: Sent = { text: String(f.get('body') ?? ''), photos: f.getAll('photo_url').map(String), at: Date.now() };
-    sending.current = s; saveDraft(dkey, { ...(readDraft(dkey) ?? { text: s.text, photos: s.photos }), sending: s });
+    const words = String(f.get('body') ?? ''), pics = f.getAll('photo_url').map(String), was = unsure.current;
+    // The same message once more, because no answer came: the server looks first whether it is in the chat already.
+    const again = was && was.text === words && was.photos.join() === pics.join() ? was.last : undefined; if (again !== undefined) f.set('again', String(again));
+    const s: Sent = { text: words, photos: pics, at: Date.now(), last: again ?? Math.max(0, ...msgsNow.current.map((m) => m.id)) };
+    unsure.current = null; sending.current = s; saveDraft(dkey, { ...(readDraft(dkey) ?? { text: s.text, photos: s.photos }), sending: s });
     let r: { error?: string } | undefined;
-    try { r = await sendMessage(f); } catch { r = { error: 'Could not send. Please try again.' }; }
+    try { r = await sendMessage(f); } catch { r = { error: LOST }; }
     sending.current = null;
-    // Done even when the person already left the chat (this keeps running): the stored draft loses what was sent.
-    const d = readDraft(dkey);
-    if (r?.error) { if (d) saveDraft(dkey, { text: d.text, photos: d.photos }); setErr(r.error); return; }
-    if (d) saveDraft(dkey, afterSend(d, s));
-    setText((cur) => restOf(cur, s.text)); setPhotos((cur) => cur.filter((p) => !s.photos.includes(p.url))); setErr(null);
+    if (r?.error) { const d = readDraft(dkey); unsure.current = r.error === LOST ? s : null; if (d) saveDraft(dkey, { text: d.text, photos: d.photos, sending: unsure.current ?? undefined }); setErr(r.error); return; }
+    went(s); setErr(null);
     if (typing) box.current?.focus({ preventScroll: true });
     router.refresh();
   }
@@ -139,6 +143,11 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
   }, []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // No answer came to a message: the chat tells, once it is drawn again. A message that stands in it leaves the box, so nobody sends it twice.
+  useEffect(() => {
+    const s = unsure.current; if (!s || !arrived(messages, s)) return;
+    unsure.current = null; went(s); setErr((e) => (e === LOST ? null : e));
+  }, [messages, err]); // eslint-disable-line react-hooks/exhaustive-deps
   const fileRef = useRef<HTMLInputElement>(null);
   async function attach(list: FileList | null) {
     if (!list?.length) return;
@@ -167,7 +176,8 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
     const look = async () => {
       if (asking || document.visibilityState !== 'visible') return;
       asking = true; const ok = await hasSignal(); asking = false;
-      if (here) { setNoSignal(!ok); if (ok) router.refresh(); }
+      // (not while something pressed here is on its way: Next.js does one after the other, and a refresh behind a press that fails takes the whole page away)
+      if (here) { setNoSignal(!ok); if (ok && !sending.current && !document.querySelector('[aria-busy="true"]')) router.refresh(); }
     };
     const soon = setTimeout(look, 1200); const every = setInterval(look, 5000); document.addEventListener('visibilitychange', look);
     return () => { here = false; clearTimeout(soon); clearInterval(every); document.removeEventListener('visibilitychange', look); };
@@ -213,7 +223,7 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
   return (
     <div ref={wrapRef} className="chat">
       <div className="list" role="log" aria-label={t('Messages with {name}', { name: title })} style={{ gap: 8, marginBottom: 14 }}>
-        {[...messages.map((m) => ({ at: m.at, m, q: null as QuoteView | null })), ...quotes.map((q) => ({ at: q.at, m: null as Msg | null, q }))].sort((a, b) => a.at.localeCompare(b.at)).map(({ m, q }) => q ? <QuoteCard key={`q${q.id}`} q={q} role={role} today={today} /> : m && (
+        {[...messages.map((m) => ({ at: m.at, m, q: null as QuoteView | null })), ...quotes.map((q) => ({ at: q.at, m: null as Msg | null, q }))].sort((a, b) => a.at.localeCompare(b.at)).map(({ m, q }) => q ? <QuoteCard key={`q${q.id}`} q={q} role={role} mine={mine} today={today} /> : m && (
           <div key={m.id} style={{ alignSelf: m.ours ? 'flex-end' : 'flex-start', maxWidth: '82%' }}>
             <div className={m.ours ? 'card bub-mine' : 'card'} style={{ padding: m.photo ? 6 : '10px 14px', borderRadius: 16, whiteSpace: 'pre-wrap' }}>
               {m.photo && <a href={m.photo} target="_blank" rel="noreferrer"><img src={m.photo} alt={t('Photo')} style={{ display: 'block', maxWidth: '100%', width: 260, borderRadius: 12 }} /></a>}

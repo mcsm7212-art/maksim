@@ -29,14 +29,14 @@ async function signIn(b, email, name, next) {
 }
 async function newPro(b, name, tag, keep) {
   const p = await signIn(b, `same-${tag}-${RUN}@test.local`, name, '/join/pro');
-  await p.waitForSelector('.submit-wrap button'); await p.check('input[name=agree]'); await p.click('.submit-wrap button');
+  await p.waitForSelector('.submit-wrap button'); await p.click('.trade-pick label:has(input[value=plumbing])'); await p.check('input[name=agree]'); await p.click('.submit-wrap button');
   await p.waitForURL(/\/account/, { timeout: 30000 }).catch(async () => { throw new Error('pro ' + tag + ' stayed on the form: ' + (await p.$$eval('[role=alert]', (x) => x.map((e) => e.innerText).join(' | ')))); });
   if (keep) return p;
   await p.context().close();
 }
 async function newCompany(b, name, tag) {
   const p = await signIn(b, `samec-${tag}-${RUN}@test.local`, 'Owner ' + tag, '/join/company');
-  await p.fill('input[name=name]', name); await p.fill('input[name=license]', String(1046000 + tag.charCodeAt(0))); await p.check('input[name=agree]');
+  await p.fill('input[name=name]', name); await p.selectOption('select[name=trade]', 'plumbing'); await p.fill('input[name=license]', String(1046000 + tag.charCodeAt(0))); await p.check('input[name=agree]');
   await p.click('form button.btn:not(.ghost):not([type=button])');
   await p.waitForURL(/\/business/, { timeout: 30000 }).catch(async () => { throw new Error('company ' + tag + ' stayed on the form: ' + (await p.$$eval('[role=alert]', (x) => x.map((e) => e.innerText).join(' | ')))); });
   await p.context().close();

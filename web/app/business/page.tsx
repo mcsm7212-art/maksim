@@ -137,7 +137,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
   // whom of the team the office can write to: not somebody who keeps the office too
   const keepers = new Set(((staff ?? []) as any[]).filter((m) => m.role !== 'technician').map((m) => m.profile_id));
   const ways = (id: string | null, className?: string) => { const t = plan.find((x) => x.id === id); return t ? { el: <TechWays id={t.id} name={t.name} phone={t.phone} chat={t.onTeam && !keepers.has(t.id)} tr={tr} className={className} />, phone: Boolean(t.phone), chat: t.onTeam && !keepers.has(t.id) } : null; };
-  const keep = (r: { id: string; booking_id: string }, /** the technician the card shows */ pro?: string) => <Press action={keepTechnician}><input type="hidden" name="req" value={r.id} /><input type="hidden" name="id" value={r.booking_id} />{pro && <input type="hidden" name="shown" value={pro} />}<button className="btn ghost sm">{tr('Keep the technician')}</button></Press>;
+  const keep = (r: { id: string; booking_id: string }, /** the technician the card shows */ pro?: string) => <Press action={keepTechnician} at={`/business#job-${r.booking_id}`}><input type="hidden" name="req" value={r.id} /><input type="hidden" name="id" value={r.booking_id} />{pro && <input type="hidden" name="shown" value={pro} />}<button className="btn ghost sm">{tr('Keep the technician')}</button></Press>;
   const reviews = ((teamReviews ?? []) as any[]).map((r) => ({ r, n: reviewStars(r), reply: Array.isArray(r.review_replies) ? r.review_replies[0] : r.review_replies }))
     .sort((a, b) => Number(!b.reply && b.n < 3) - Number(!a.reply && a.n < 3));
   const reviewCard = ({ r, n, reply }: { r: any; n: number; reply: any }) => {
@@ -192,7 +192,7 @@ export default async function Business({ searchParams }: { searchParams: Promise
                 <Link className="btn ghost sm" href={`/orders/${r.booking_id}`}>{tr('Open the visit')}</Link>
                 {keep(r)}
               </span>
-              <span className="mu xs">{tr(r.kind === 'cant_make' ? 'The client does not see this. To cancel the visit, open it.' : 'The technician does not see this. To cancel the visit, open it.')}</span>
+              <span className="mu xs">{tr(r.kind === 'cant_make' ? 'The client does not see this. To cancel the visit, open it.' : 'To cancel the visit, open it.')}</span>
             </div>))}
         </div>
       </>}
@@ -244,14 +244,14 @@ export default async function Business({ searchParams }: { searchParams: Promise
               {/* (a visit the technician set off for keeps its technician: the office calls or writes, or cancels it) */}
               <span className="mu xs" style={{ display: 'block' }}>{under(b) ? tr(way?.phone ? 'The technician is already on the way, so the visit cannot go to someone else now. Call them; to cancel the visit, open it.'
                 : way?.chat ? 'The technician is already on the way, so the visit cannot go to someone else now. Write to them; to cancel the visit, open it.' : 'The technician is already on the way, so the visit cannot go to someone else now. To cancel the visit, open it.')
-                : tr(r.kind === 'cant_make' ? 'The client does not see this. To cancel the visit, open it.' : 'The technician does not see this. To cancel the visit, open it.')}</span>
+                : tr(r.kind === 'cant_make' ? 'The client does not see this. To cancel the visit, open it.' : keepers.has(b.pro_id) ? 'To cancel the visit, open it.' : 'The technician does not see this. To cancel the visit, open it.')}</span>
             </div>)}
             {b.proposed && !tm.closed && !['on_the_way', 'in_progress'].includes(b.status) && <div className="note">{tr('Waiting for the client to approve {name}.', { name: b.proposed.display_name })}</div>}
             {tm.late && <p className="note sm">{tr(b.quote_id && b.pro ? 'Too late to confirm: less than an hour is left. The agreed price stays, and the client picks another time.' : 'Less than an hour is left before the visit, so the time the client asked for can no longer be confirmed. The request closes by itself, and the client hears it.')}</p>}
-            {['on_the_way', 'in_progress'].includes(b.status) ? !ask.length && <p className="mu xs">{tr('The visit is under way: the technician cannot be changed now.')}</p> : tm.closed && tm.byClient ? null
+            {['on_the_way', 'in_progress'].includes(b.status) ? !ask.length && !ended && <p className="mu xs">{tr('The visit is under way: the technician cannot be changed now.')}</p> : tm.closed && tm.byClient ? null
               : <AssignBox b={b} plan={plan} asks={ask} tr={tr} lang={lang} open={sp.open === b.id} summary={fold ? 'linkbtn sm' : 'btn sm'} now={now} />}
             {tm.clientPicks && !['on_the_way', 'in_progress'].includes(b.status) && <span className="mu xs">{tr('The client picks the time and address')}</span>}
-            {b.status === 'requested' && b.pro && !tm.closed && <Press action={confirmVisit}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="seen_pro" value={b.pro_id} />{b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}<button className="btn ghost sm">{tr("Confirm for the technician")}</button></Press>}
+            {b.status === 'requested' && b.pro && !tm.closed && <Press action={confirmVisit} at={`/business#job-${b.id}`}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="seen_pro" value={b.pro_id} />{b.starts_at && <input type="hidden" name="seen" value={b.starts_at} />}<button className="btn ghost sm">{tr("Confirm for the technician")}</button></Press>}
           </div>
         ); };
           return <>

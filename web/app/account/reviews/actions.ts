@@ -6,6 +6,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { toneCheck } from '@/lib/tone';
 import { aiToneCheck } from '@/lib/ai-tone';
 import { getLang } from '@/lib/i18n';
+import { failed, standing, WENT_FIRST } from '@/lib/lost';
 import { SIGNED_OUT } from '@/lib/signed-out';
 import { DEAL_WHY, dealError, reviewDeal } from '@/lib/text-rules';
 
@@ -23,9 +24,12 @@ export async function replyToReview(_p: ReplyState, f: FormData): Promise<ReplyS
   if (ai && !ai.ok) return { error: ai.suggestion || 'Please make the reply calmer before posting.' };
   const { error } = await sb.from('review_replies').insert({ review_id: s(f, 'review'), author_id: me.id, body });
   if (error && dealError(error.message)) return { error: dealError(error.message)! };
-  if (error) return { error: error.message.startsWith('cool-off') ? 'Take a breath: you can reply 1 hour after a low rating.' : error.code === '23505' ? 'You already replied to this review.' : 'Could not post the reply. Try again.' };
+  // (23505: one reply to a review. These very words stand there: the first press has done its work)
+  const no = error?.code === '23505' ? await standing(sb.from('review_replies').select('body, at:created_at').eq('review_id', s(f, 'review')).eq('author_id', me.id).maybeSingle(), (r) => r.body === body, f, 'You already replied to this review.')
+    : error ? (error.message.startsWith('cool-off') ? 'Take a breath: you can reply 1 hour after a low rating.' : failed(error, 'Could not post the reply. Try again.')) : undefined;
+  if (no && no !== WENT_FIRST) return { error: no };
   revalidatePath('/account/reviews'); revalidatePath('/business');
-  return { ok: 'Reply posted.' };
+  return no ? { error: no } : { ok: 'Reply posted.' };
 }
 
 export async function reportReview(_p: ReplyState, f: FormData): Promise<ReplyState> {
@@ -37,9 +41,11 @@ export async function reportReview(_p: ReplyState, f: FormData): Promise<ReplySt
   const { error } = await sb.from('review_reports').insert({ review_id: s(f, 'review'), reporter_id: me.id, reason, details: details || null });
   // One open report per person and review: a second one (another tab, a second tap) is answered in words, not refused raw.
   // A review a moderator already hid takes no report (one sent from a page opened before that) (Codex Part 6 review 15).
-  if (error) return { error: error.code === '23505' ? 'You already reported this review. A moderator is checking it.' : error.message.startsWith('review hidden') ? 'A moderator already hid this review.' : 'Could not send the report. Try again.' };
+  const no = error?.code === '23505' ? await standing(sb.from('review_reports').select('reason, details, at:created_at').eq('review_id', s(f, 'review')).eq('reporter_id', me.id).eq('status', 'open').maybeSingle(), (r) => r.reason === reason && (r.details ?? '') === details, f, 'You already reported this review. A moderator is checking it.')
+    : error ? (error.message.startsWith('review hidden') ? 'A moderator already hid this review.' : failed(error, 'Could not send the report. Try again.')) : undefined;
+  if (no && no !== WENT_FIRST) return { error: no };
   revalidatePath('/account/reviews');
-  return { ok: 'Sent to a moderator. The review stays up while it is checked.' };
+  return no ? { error: no } : { ok: 'Sent to a moderator. The review stays up while it is checked.' };
 }
 
 export async function rateClient(_p: unknown, f: FormData): Promise<{ error?: string; ok?: string }> {
@@ -51,17 +57,21 @@ export async function rateClient(_p: unknown, f: FormData): Promise<{ error?: st
   const sb = await supabaseServer();
   const booking = s(f, 'booking');
   const { error } = await sb.from('client_ratings').insert({ booking_id: booking, pro_id: me.id, client_id: s(f, 'client'), agreements, access, payment });
-  if (error) return { error: error.code === '23505' ? 'You already rated this client for this job.' : 'Could not save the rating. Check the connection and try again.' };
+  const no = error?.code === '23505' ? await standing(sb.from('client_ratings').select('agreements, access, payment, at:created_at').eq('booking_id', booking).maybeSingle(), (r) => r.agreements === agreements && r.access === access && r.payment === payment, f, 'You already rated this client for this job.')
+    : error ? failed(error, 'Could not save the rating. Check the connection and try again.') : undefined;
+  if (no && no !== WENT_FIRST) return { error: no };
   revalidatePath('/account'); revalidatePath('/account/reviews');
   if (/^[0-9a-f-]{36}$/i.test(booking)) revalidatePath(`/orders/${booking}`);
-  return { ok: 'ok' };
+  return no ? { error: no } : { ok: 'ok' };
 }
 
 /** The mark for the payment, given later: "Not paid yet" had left it open (0109). */
 export async function ratePayment(_p: unknown, f: FormData): Promise<{ error?: string; ok?: string }> {
   if (!(await getMe())) return { error: SIGNED_OUT };
   const mark = Number(s(f, 'payment')), booking = s(f, 'booking'); if (![1, 2, 3, 4, 5].includes(mark)) return { error: 'Choose a mark from 1 to 5 on each line.' };
-  const { error } = await (await supabaseServer()).rpc('rate_payment', { b_id: booking, mark });
-  if (error) return { error: error.message.startsWith('rating: not open') ? 'You already rated this client for this job.' : 'Could not save the rating. Check the connection and try again.' };
-  revalidatePath(`/orders/${booking}`); return { ok: 'ok' };
+  const sb = await supabaseServer(), { error } = await sb.rpc('rate_payment', { b_id: booking, mark });
+  const no = error?.message.startsWith('rating: not open') ? await standing(sb.from('client_ratings').select('payment').eq('booking_id', booking).maybeSingle(), (r) => r.payment === mark, f, 'You already rated this client for this job.')
+    : error ? failed(error, 'Could not save the rating. Check the connection and try again.') : undefined;
+  if (no && no !== WENT_FIRST) return { error: no };
+  revalidatePath(`/orders/${booking}`); return no ? { error: no } : { ok: 'ok' };
 }

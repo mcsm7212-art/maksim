@@ -6,19 +6,18 @@ import { getMe } from '@/lib/auth';
 import { cslbNo } from '@/lib/claims';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
-import { madeOf, quoteLines, type InvLine } from '@/lib/invoices';
+import { invoiceWords, madeOf, quoteLines, type InvLine } from '@/lib/invoices';
 import { usd } from '@/lib/money';
 import { proPrice, wholePrice } from '@/lib/order-price';
 import { found, read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { dateLabel } from '@/lib/time';
+import { dateLabel, pacificToday } from '@/lib/time';
 import InvoiceForm from './InvoiceForm';
 import KeptBill from './KeptBill';
 import { billWait } from './not-yet';
 
 export const generateMetadata = titled('Invoice');
-const STATUS: Record<string, string> = { draft: 'Draft', sent: 'Awaiting payment', paid: 'Paid', void: 'Void' };
 
 export default async function NewInvoice({ searchParams }: { searchParams: Promise<{ booking?: string; edit?: string; another?: string }> }) {
   const tr = await getT(); const lang = await getLang();
@@ -39,7 +38,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
   // goes to the order, where the bills stand.
   if (b.pro_id !== me.id && !me.companies.some((c) => c.id === b.company_id && c.role !== 'technician')) redirect(`/orders/${b.id}`);
   const [jobInvs, acc, last] = await Promise.all([
-    sb.from('invoices').select('id, number, status, total, subtotal, tax, created_at, submit_key, rev, items, tax_rate, due_days, notes, payment_instructions').eq('booking_id', b.id).order('created_at', { ascending: false }).then(read),
+    sb.from('invoices').select('id, number, status, total, subtotal, tax, created_at, submit_key, rev, items, tax_rate, due_days, issued_at, client_paid_at, notes, payment_instructions').eq('booking_id', b.id).order('created_at', { ascending: false }).then(read),
     // The job's price as agreed: the newest accepted quote (an accepted change replaces the earlier price and lines).
     sb.from('quotes').select('title, lines, total').eq('booking_id', b.id).eq('status', 'accepted').order('decided_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle().then(read),
     // How to pay and the tax rate come from this author's last invoice of the same side: the same company's jobs, or
@@ -65,7 +64,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
   const wait = billWait(b.status);
   const bills = others.length > 0 && <><b>{tr(others.length === 1 ? 'This job already has an invoice:' : 'This job already has invoices:')}</b>
     <ul className="list" style={{ margin: 0, paddingLeft: 18 }}>
-      {others.map((x: any) => <li key={x.id}><Link href={`/invoice/${x.id}`}>{tr('Invoice')} {x.number}</Link> · {usd(Number(x.total))} · {tr(STATUS[x.status] ?? x.status)}<KeptBill uid={me.id} booking={b.id} bill={madeOf(x)} made={keys} /></li>)}
+      {others.map((x: any) => <li key={x.id}><Link href={`/invoice/${x.id}`}>{tr('Invoice')} {x.number}</Link> · {usd(Number(x.total))} · {invoiceWords(x, pacificToday(), lang, tr)}<KeptBill uid={me.id} booking={b.id} bill={madeOf(x)} made={keys} /></li>)}
     </ul></>;
   // One invoice per job: a job that has one shows it; a second one only when the pro means it.
   if (!inv && (wait || (others.length && sp.another !== '1'))) {

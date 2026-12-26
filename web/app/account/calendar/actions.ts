@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { normalizeIcsUrl, syncBusy } from '@/lib/calendar-sync';
+import { failed, pressedAgain } from '@/lib/lost';
 import { supabaseServer } from '@/lib/supabase/server';
 
 type S = { error?: string; ok?: string } | undefined;
@@ -14,7 +15,7 @@ async function pro() { const me = await getMe(); if (!me?.pro) redirect('/accoun
 export async function makeFeedLink(): Promise<S> {
   const me = await pro(); const sb = await supabaseServer();
   const { error } = await sb.from('pro_private').upsert({ pro_id: me.id, calendar_token: randomBytes(24).toString('hex') }, { onConflict: 'pro_id' });
-  if (error) return { error: AGAIN };
+  if (error) return { error: failed(error, AGAIN, false) };
   revalidatePath('/account/calendar');
   return { ok: 'This is your new link. Add it to your calendar again.' };
 }
@@ -25,16 +26,17 @@ export async function saveBusyLink(_p: S, f: FormData): Promise<S> {
   const times = () => sb.from('pro_busy').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).eq('from_invite', false);
   if (!raw.trim()) {
     const [was, busy] = await Promise.all([row(), times()]); if (was.error || busy.error) return { error: AGAIN };
-    if (was.data?.busy_ics_url || busy.count) {
+    const there = was.data?.busy_ics_url || busy.count;
+    if (there || pressedAgain(f)) { // (nothing is there any more when it is pressed once more because no answer came: the first press did it)
       // The address and its busy times go in one step: a read of the calendar that is still on its way puts nothing back (0109).
-      if ((await sb.rpc('busy_off')).error) return { error: AGAIN };
+      const { error: e } = there ? await sb.rpc('busy_off') : { error: null }; if (e) return { error: failed(e, AGAIN) };
       revalidatePath('/account/calendar');
       return { ok: 'We no longer read your calendar. The times that were busy there are free again.' };
     }
   }
   if (!url) return { error: 'Use the secret iCal address from Google, Apple iCloud or Outlook calendar.' }; // the link saved before stays
   const { error } = await sb.from('pro_private').upsert({ pro_id: me.id, busy_ics_url: url }, { onConflict: 'pro_id' });
-  if (error) return { error: AGAIN };
+  if (error) return { error: failed(error, AGAIN) };
   const read = await syncBusy(me.id, url);
   revalidatePath('/account/calendar');
   return read < 0 ? { error: (await row()).data?.busy_sync_error ?? AGAIN } : { ok: 'Saved.' };

@@ -29,7 +29,7 @@ export const dynamic = 'force-dynamic';
 
 /** One invite, for the two of them: what the job is, the colleague's "Yes" or "Can't make it", and after a "Yes" the
  *  address and the phone for the day. */
-export default async function InviteView({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ sent?: string; err?: string }> }) {
+export default async function InviteView({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ sent?: string }> }) {
   const { id } = await params; const sp = await searchParams;
   if (!isLive()) redirect('/friends');
   const me = await getMe(); if (!me) redirect(`/login?next=/friends/job/${id}`);
@@ -71,8 +71,6 @@ export default async function InviteView({ params, searchParams }: { params: Pro
       <h1 className="pt" style={{ marginBottom: 6 }}>{!f ? tr(mine ? 'You invited a colleague' : 'A colleague invites you') : mine ? tr('Your invite to {name}', { name: first }) : tr('{name} invites you to a job', { name: first })}</h1>
       {['no', 'withdrawn', 'cancelled'].includes(v.status) && <DropKept id={v.id} />}
       {sp.sent && asked && mine && <p className="okmsg sm" role="status">✓ {tr('Sent. You get a notification when {name} answers.', { name: first })}</p>}
-      {sp.err === 'closed' && <p className="err sm" role="alert">{tr('This invite is closed already, or its time has passed.')}</p>}
-      {sp.err === 'again' && <p className="err sm" role="alert">{tr('Could not save. Check the connection and try again.')}</p>}
       <div className="card formcard">
         <span><span className={`badge ${st.tone}`}>{st.text}</span></span>
         {v.moved && asked && <p className="note sm" style={{ margin: 0 }}>🗓 {tr(mine ? 'The visit moved, so {name} is asked about the new time.' : 'The visit moved. This is the new time: can you still come?', { name: first })}</p>}
@@ -109,17 +107,17 @@ export default async function InviteView({ params, searchParams }: { params: Pro
         </>}
         {!mine && agreed && ahead && <>
           <span className="mu sm">✓ {tr('The job is in your calendar, and clients cannot book you for that time. The address closes 3 days after the job.')}</span>
-          <ConfirmStep action={closeInvite} fields={{ id: v.id }} label={tr('I can’t come after all')} ask={tr('Tell {name} that you can’t come?', { name: first })} note={told} words={tr('Why (optional)')} yes={tr('Yes, tell them')} className="btn ghost sm" />
+          <ConfirmStep act={closeInvite} fields={{ id: v.id }} label={tr('I can’t come after all')} ask={tr('Tell {name} that you can’t come?', { name: first })} note={told} words={tr('Why (optional)')} yes={tr('Yes, tell them')} className="btn ghost sm" />
         </>}
         {mine && asked && <>
           {soon ? <p className="note sm" role="status" style={{ margin: 0 }}>⏰ {tr(f?.phone ? 'The job starts in less than 2 hours, and {name} has not answered. Call them, or take the invite back and invite somebody else.'
               : 'The job starts in less than 2 hours, and {name} has not answered. Write to them, or take the invite back and invite somebody else.', { name: first })}</p>
             : <span className="mu sm">{tr('Sent {time}. No answer yet.', { time: inlineSlot(v.createdAt, tr, lang) })}</span>}
-          <ConfirmStep action={closeInvite} fields={{ id: v.id }} label={tr('Take the invite back')} ask={tr('Take the invite back?')} note={v.wasYes ? `${tr('{name} had said yes before the visit moved.', { name: first })} ${told}` : tr('{name} can no longer answer it and gets no notification.', { name: first })} yes={tr('Yes, take it back')} className="btn ghost sm" />
+          <ConfirmStep act={closeInvite} fields={{ id: v.id }} label={tr('Take the invite back')} ask={tr('Take the invite back?')} note={v.wasYes ? `${tr('{name} had said yes before the visit moved.', { name: first })} ${told}` : tr('{name} can no longer answer it and gets no notification.', { name: first })} yes={tr('Yes, take it back')} className="btn ghost sm" />
         </>}
         {mine && agreed && ahead && <>
           <span className="mu sm">✓ {tr(v.bookingId ? 'The client of this visit knows who comes with you.' : 'The job is in both calendars. Tell your client that a helper comes with you.')}</span>
-          <ConfirmStep action={closeInvite} fields={{ id: v.id }} label={tr('Call off the job')} ask={tr('Call off the job with {name}?', { name: first })} note={told} words={tr('Why (optional)')} yes={tr('Yes, call it off')} className="btn ghost sm" />
+          <ConfirmStep act={closeInvite} fields={{ id: v.id }} label={tr('Call off the job')} ask={tr('Call off the job with {name}?', { name: first })} note={told} words={tr('Why (optional)')} yes={tr('Yes, call it off')} className="btn ghost sm" />
         </>}
         {mine && !asked && !agreed && ahead && staff && <div className="chips"><Link className="btn sm" href={`/friends/invite?again=${v.id}`}>{tr('Invite somebody else')}</Link></div>}
         {!mine && v.status === 'cancelled' && !byMe && ahead && <span className="mu sm">{tr('This time is free in your calendar again.')}</span>}

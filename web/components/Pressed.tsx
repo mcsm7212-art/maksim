@@ -20,7 +20,7 @@ export default function Pressed() {
       busy = true; clearTimeout(id);
       const r = await sendLeft(); busy = false;
       if (r.went) router.refresh();
-      for (const x of r.told) window.dispatchEvent(new CustomEvent(UNSEEN, { detail: { to: `/orders/${x.id}`, error:
+      for (const x of r.told) window.dispatchEvent(new CustomEvent(UNSEEN, { detail: { to: `/orders/${x.id}`, gone: x.gone, error:
         `${t('“{step}” ({time}) did not go through.', { step: t(STEP[x.to] ?? 'On my way'), time: sentAt(new Date(x.at).toISOString(), lang) })} ${t(x.error)}` } }));
       if (r.wait && here) id = window.setTimeout(go, 30e3);
     };

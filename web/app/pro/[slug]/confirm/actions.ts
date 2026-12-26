@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { getMe } from '@/lib/auth';
 import { formText } from '@/lib/form-words';
+import { failed } from '@/lib/lost';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { saveFirstName } from '@/lib/first-name';
@@ -24,7 +25,7 @@ export async function addOutsideReview(_p: S, f: FormData): Promise<S> {
     const m = error.message;
     return { error: m.includes('pros cannot') ? 'A pro account cannot leave this kind of review.' : m.includes('own profile') ? 'You cannot review yourself.' : m.includes('name needed') ? 'Please write your name: the pro sees it.'
       : m.includes('inappropriate') || m.includes('english only') ? 'Please write in English and without rude words: everyone sees this text.'
-      : m.includes('too many') ? 'You left several such reviews recently. Please try later.' : m.includes('full') ? 'This pro already has the maximum number of such reviews.' : 'Could not save. Try again.' };
+      : m.includes('too many') ? 'You left several such reviews recently. Please try later.' : m.includes('full') ? 'This pro already has the maximum number of such reviews.' : failed(error, 'Could not save. Try again.') };
   }
   const slug = String(f.get('slug') ?? '');
   revalidatePath(`/pro/${slug}`); revalidatePath('/my-home');

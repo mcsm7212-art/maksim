@@ -1,9 +1,11 @@
 import TechOnly from '@/app/business/TechOnly';
+import ToTop from '@/app/report/ToTop';
 import { getLang, getT, titled } from '@/lib/i18n';
 import Link from 'next/link';
 import ActionForm from '@/components/ActionForm';
 import AutoRefresh from '@/components/AutoRefresh';
 import InviteShare from '@/components/InviteShare';
+import Press from '@/components/Press';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
@@ -15,6 +17,7 @@ import { shownName } from '@/lib/shown-name';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { atPacific, dateLabel, pacificParts } from '@/lib/time';
+import CardSaid from '../CardSaid';
 import TechWays from '../TechWays';
 import { addTechnician, answerManager, cancelInvite, inviteManager, inviteTechnician, joinOwnTeam, leaveOffice, removeMember, saveOfficePhone } from '../actions';
 
@@ -31,7 +34,7 @@ const prefillOf = (v: unknown) => {
 // The company's team, the bottom bar's Team tab (the office page keeps the jobs, so it stays short on a phone): who works
 // here (online, visits today, role), managers waiting for the owner, an owner or manager who takes visits too, the office
 // phone for the technicians, invite links with their steps, adding a technician or a manager.
-export default async function Team({ searchParams }: { searchParams: Promise<{ removed?: string; manager?: string; own?: string; me?: string }> }) {
+export default async function Team({ searchParams }: { searchParams: Promise<{ removed?: string; manager?: string; own?: string; me?: string; saved?: string; phone?: string }> }) {
   const tr = await getT(); const lang = await getLang();
   if (!isLive()) return <section className="sec pad"><div className="in"><h1 className="pt">{tr('Team')}</h1><p className="mu">{tr("Demo mode: the business office turns on when the database is connected.")}</p></div></section>;
   const me = await getMe();
@@ -68,18 +71,20 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
   const removeBox = (id: string, visits: boolean) => canRemove(id) && (
     <details className="rm-member">
       <summary className="linkbtn xs">{tr('Remove from team…')}</summary>
-      <ActionForm action={removeMember}>
+      <Press action={removeMember}>
         <input type="hidden" name="company" value={co.id} /><input type="hidden" name="member" value={id} /><input type="hidden" name="role" value={roleOf.get(id) ?? ''} />
         <p className="xs mu">{tr(visits ? 'They lose access to company jobs and office chats right away. Their visits that are not under way come back to Open jobs to reassign, and the clients are told. A visit already on the way or in progress stays with them until it is done, and the day board keeps showing it. Their reviews and job count stay with them.'
           : 'The office closes to them right away: jobs, day board, office chats. Their own account stays.')}</p>
         <button className="btn ghost sm">{tr('Remove from team')}</button>
-      </ActionForm>
+      </Press>
     </details>
   );
   const officeOnly = ((staff ?? []) as any[]).filter((m) => m.role !== 'technician' && !(team ?? []).some((t) => t.id === m.profile_id));
   const online = (t: any) => Boolean(t.online_until && new Date(t.online_until).getTime() > now);
   const techCount = (team ?? []).length;
   const onTeam = (team ?? []).some((t) => t.id === me.id);
+  // (an open link of this kind: "The link is ready: it stands above" goes with the link)
+  const linkFor = (role: string) => ((invites ?? []) as any[]).some((i) => i.role === role && new Date(i.expires_at).getTime() > now);
 
   return (
     <section className="sec pad"><div className="in">
@@ -88,6 +93,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
       <h1 id="team" className="pt" style={{ marginBottom: 4 }}>{tr('Team')}</h1>
       <p className="mu sm" style={{ marginTop: 0 }}>{co.name} · <Link href="/business">{tr('Back to the office')}</Link></p>
       <div className="list">
+        {(sp.removed || sp.manager || sp.own) && <ToTop key={`${sp.removed} ${sp.manager} ${sp.own}`} />}
         {sp.removed && <div className="okmsg" role="status">{tr(sp.removed === 'tech' ? 'Removed from the team. Any visit of theirs that is not under way is back in Open jobs.' : 'Removed from the team. Their office access is closed.')}</div>}
         {sp.manager && <div className="okmsg" role="status">{tr(sp.manager === 'yes' ? 'Approved: the new manager has office access now.' : 'Declined: the person gets no office access.')}</div>}
         {sp.own && onTeam === (sp.own === 'in') && <div className="okmsg" role="status">{tr(onTeam ? 'You are on the team now: the office can give you visits.' : 'You take no visits of the company now. Your office access stays.')}</div>}
@@ -96,11 +102,11 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
           <div key={w.code} className="card formcard wait-mgr">
             <span className="sm"><b>{shownName(w.name, tr, 'New manager')}</b> {w.email && <span className="mu">· {w.email}</span>}<br />
               {tr('Accepted your manager invite and waits for your answer. A manager sees all jobs, the day board and the office chats, and assigns technicians.')}</span>
-            <ActionForm action={answerManager} className="chips">
+            <Press action={answerManager} className="chips">
               <input type="hidden" name="code" value={w.code} />
               <button className="btn sm" name="answer" value="yes">{tr('Approve')}</button>
               <button className="btn ghost sm" name="answer" value="no">{tr('Decline')}</button>
-            </ActionForm>
+            </Press>
           </div>))}
         {officeOnly.map((m: any) => <div key={m.profile_id} className="card bk"><span><b>{nameOf.get(m.profile_id)}</b> <span className="badge">{tr(m.role === 'owner' ? 'Owner' : 'Manager')}</span><br /><span className="mu xs">{tr('Office access: jobs, day board and office chats')}</span>{removeBox(m.profile_id, false)}</span></div>)}
         {(team ?? []).map((t) => { const today = day.filter((b) => b.pro_id === t.id); return (
@@ -121,11 +127,11 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
             {removeBox(t.id, true)}
             {t.id === me.id && <details className="rm-member">
               <summary className="linkbtn xs">{tr('I no longer take visits…')}</summary>
-              <ActionForm action={joinOwnTeam}>
+              <Press action={joinOwnTeam}>
                 <input type="hidden" name="company" value={co.id} /><input type="hidden" name="into" value="no" />
                 <p className="xs mu">{tr('Your pro page leaves the company: the office cannot give you visits any more, and the company page no longer names you. Your place in the office, your reviews and your job count stay.')}</p>
                 <button className="btn ghost sm">{tr('I no longer take visits')}</button>
-              </ActionForm>
+              </Press>
             </details>}</span>
           </div>); })}
         {/* the owner or a manager who does the work too: their own pro page joins the team (a technician's link is not for them) */}
@@ -134,15 +140,16 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
           {!me.pro ? <p className="sm">{tr('First make your own pro page. After NovaFides has checked it, come back here.')} <Link href="/join/pro">{tr('Create your pro profile')}&nbsp;→</Link></p>
             : me.pro.status !== 'verified' ? <p className="sm">{tr(me.pro.status === 'suspended' ? 'NovaFides did not approve your pro page. The reason and what to do stand in your account.' : 'NovaFides has not checked your pro page yet. After the check you can press the button here.')} <Link href="/account">{tr('My account')}&nbsp;→</Link></p>
             : !teamOk ? <p className="sm">{tr(TEAM_WAITS)}</p>
-            : <ActionForm action={joinOwnTeam} className="list" style={{ marginTop: 10 }}>
+            : <div style={{ marginTop: 10 }}><Press action={joinOwnTeam} className="list">
               <input type="hidden" name="company" value={co.id} /><input type="hidden" name="into" value="yes" />
               <p className="sm" style={{ margin: 0 }}>{tr('Your pro page joins the company: the office can give you visits, the company page names you, and new visits that clients book with you belong to the company. Your place in the office, your reviews and your job count stay.')}</p>
               <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('I also take visits')}</button>
-            </ActionForm>}
+            </Press></div>}
         </details>}
         {/* the office's phone for its technicians (Today shows "Call the office"); only the team sees it */}
+        <div className="list" id="office-phone"><CardSaid text={sp.saved === 'phone' ? tr((priv as any)?.office_phone ? 'Saved: your technicians see “Call the office” now.' : 'Removed: your technicians no longer see an office phone.') : null} at={now} />
         {(() => {
-          const phoneForm = (cls: string) => <ActionForm action={saveOfficePhone} className={cls} keep okText>
+          const phoneForm = (cls: string) => <ActionForm action={saveOfficePhone} className={cls} keep at="/business/team?phone=1#office-phone">
             <input type="hidden" name="company" value={co.id} />
             <label className="f">{tr('Office phone for your technicians')}<input className="inp" name="phone" type="tel" inputMode="tel" maxLength={30} autoComplete="tel" defaultValue={(priv as any)?.office_phone ?? ''} placeholder="(650) 555-0123" /></label>
             <span className="mu xs">{tr('Your technicians see “Call the office” on their Today screen. Only your team sees this number, not clients.')}</span>
@@ -150,9 +157,9 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
           </ActionForm>;
           // once set, the number shows in one line and its form opens on a tap
           return (priv as any)?.office_phone
-            ? <details className="card formcard office-phone"><summary style={{ cursor: 'pointer' }}><b>{tr('Office phone for your technicians')}</b> <span className="mu xs">{(priv as any).office_phone} · {tr('change')}</span></summary>{phoneForm('list')}</details>
+            ? <details className="card formcard office-phone" open={sp.phone === '1' || undefined}><summary style={{ cursor: 'pointer' }}><b>{tr('Office phone for your technicians')}</b> <span className="mu xs">{(priv as any).office_phone} · {tr('change')}</span></summary>{phoneForm('list')}</details>
             : phoneForm('card formcard office-phone');
-        })()}
+        })()}</div>
         <details className="card formcard roles-memo">
           <summary style={{ cursor: 'pointer' }}><b>{tr('Who can do what')}</b> <span className="mu xs">{tr('owner, manager, technician')}</span></summary>
           <ul className="sm" style={{ margin: '8px 0 0', paddingLeft: 18 }}>
@@ -181,13 +188,13 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
             <span className="chips">
               {!i.gone && <InviteShare url={`${origin}/invite/${i.code}`} title={`${co.name} · NovaFides`} text={i.role === 'manager' ? tr('join the office of {company} on NovaFides: open the link and sign in with {email}.', { company: co.name, email: i.email ?? '' })
                 : `${i.pf.name ? `${i.pf.name.split(' ')[0]}, ` : ''}${tr('join {company} on NovaFides: open the link, sign in with your email and check your profile.', { company: co.name })}`} />}
-              <ActionForm action={cancelInvite}><input type="hidden" name="code" value={i.code} /><button className="btn ghost sm">{tr(i.gone ? 'Remove' : 'Cancel the link')}</button></ActionForm>
+              <Press action={cancelInvite}><input type="hidden" name="code" value={i.code} /><button className="btn ghost sm">{tr(i.gone ? 'Remove' : 'Cancel the link')}</button></Press>
             </span>
           </div>))}
         {!teamOk && <div className="note team-waits">{tr(TEAM_WAITS)}</div>}
         {teamOk && <details className="card formcard">
           <summary style={{ cursor: 'pointer' }}><b>+ {tr('Add a technician')}</b> <span className="mu xs">{tr('fill in the basics, the technician finishes the profile')}</span></summary>
-          <ActionForm action={addTechnician} className="list" style={{ marginTop: 10 }} okText>
+          <ActionForm action={addTechnician} className="list" style={{ marginTop: 10 }} okText={linkFor('technician')}>
             <input type="hidden" name="company" value={co.id} />
             <div className="row2">
               <label className="f">{tr('Name clients see')}<input className="inp" name="name" required minLength={3} maxLength={60} placeholder="Mike Reyes" /></label>
@@ -201,21 +208,21 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ r
             <span className="mu xs">{tr('Then send the link by SMS or email. The technician signs in with their own email, adds a real photo and their services, and joins your team. Reviews and job counts always belong to the technician.')}</span>
           </ActionForm>
         </details>}
-        {teamOk && <ActionForm action={inviteTechnician} className="chips" okText>
+        {teamOk && <ActionForm action={inviteTechnician} className="chips" okText={linkFor('technician')}>
           <input type="hidden" name="company" value={co.id} />
           <button className="btn ghost sm">{tr("New technician invite")}</button>
         </ActionForm>}
         {co.role === 'manager' && <details className="card formcard leave-office">
           <summary className="linkbtn xs">{tr('Leave {company}…', { company: co.name })}</summary>
-          <ActionForm action={leaveOffice}>
+          <Press action={leaveOffice}>
             <input type="hidden" name="company" value={co.id} />
             <p className="xs mu">{tr('Your office access closes right away and the owner is told. Your own account stays.')}</p>
             <button className="btn ghost sm">{tr('Leave the company')}</button>
-          </ActionForm>
+          </Press>
         </details>}
         {owner && <details className="card formcard">
           <summary style={{ cursor: 'pointer' }}><b>+ {tr('Invite an office manager')}</b> <span className="mu xs">{tr('only the owner can do this')}</span></summary>
-          <ActionForm action={inviteManager} className="list" style={{ marginTop: 10 }} okText>
+          <ActionForm action={inviteManager} className="list" style={{ marginTop: 10 }} okText={linkFor('manager')}>
             <input type="hidden" name="company" value={co.id} />
             <label className="f">{tr('The email the manager signs in with')}<input className="inp" name="email" type="email" required maxLength={120} placeholder="office@example.com" autoComplete="off" /></label>
             <button className="btn sm" style={{ alignSelf: 'flex-start' }}>{tr('Create the manager invite')}</button>
