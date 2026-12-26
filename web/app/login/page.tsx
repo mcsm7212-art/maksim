@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
+import { extra } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import LoginForm from './LoginForm';
@@ -16,7 +17,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
   const tr = await getT();
   // a team invite: what comes after the code depends on the link (a manager's, a profile the office prepared, a bare link)
   const code = /^\/invite\/([A-Za-z0-9_-]{4,64})$/.exec(next)?.[1];
-  const pv = code && isLive() ? ((await (await supabaseServer()).rpc('invite_preview', { invite_code: code })).data as { role?: string; prepared?: boolean } | null) : null;
+  const pv = code && isLive() ? (extra(await (await supabaseServer()).rpc('invite_preview', { invite_code: code })) as { role?: string; prepared?: boolean } | null) : null;
   const flow = next.startsWith('/join/pro') ? <><b>{tr('Pro sign-up · step 1 of 2')}</b><br />{tr('Enter your email and the code we send. Next you fill in your profile: photo, trade, license, services, prices and hours.')}</>
     : next.startsWith('/join/company') ? <><b>{tr('Company sign-up · step 1 of 2')}</b><br />{tr('Enter your email and the code we send. Next you add the company: name, license, colors. Then you invite your technicians.')}</>
     : next.startsWith('/invite/') ? <><b>{tr('Team invite · step 1 of 2')}</b><br />{tr(pv?.role === 'manager' ? 'Enter your email and the code we send. Next you accept the invite, and the owner approves it.'

@@ -1574,3 +1574,32 @@ grep -q 'ERROR' "$T/w" "$T/x" && fail "the sum or the refusal failed: $(cat "$T/
 [ "$(tail -1 "$T/y")" = "$C51" ] || fail "the words did not go to the chat: $(cat "$T/y")"
 [ "$(q "select b.status || ',' || (select string_agg(q.status, ',') from public.quotes q where q.booking_id = b.id) || ',' || (select m.body from public.messages m where m.conversation_id = '$C51' order by m.id desc limit 1) from public.bookings b where b.id = '$B'")" = 'cancelled,closed,Sorry, my van broke down.' ] || fail "the visit, its sum or the words are not as they should be: $(q "select b.status || ',' || (select string_agg(q.status, ',') from public.quotes q where q.booking_id = b.id) from public.bookings b where b.id = '$B'")"
 echo "ok  the pro declines a visit with words at the moment a sum for it goes out from another tab: one waits for the other, nothing is stopped by the database (0109)"
+
+# 52) a person reports a question at the moment the administrator removes it: the report waits for the removal and hears that the question
+# is gone. Before, it was taken in with the words of a record nobody can open any more, and stood in the queue as an open one (0109, 0112).
+# The other way round, the removal waits for the report, closes it too, and the person who sent it hears that it was removed
+rm -f "${T:?}"/*.pid; UE=00000000-0000-0000-0000-0000000003e1
+q "insert into auth.users (id, email, raw_user_meta_data) values ('$UE', 'ue52@t.co', '{}') on conflict do nothing; update public.profiles set role = 'admin' where id = '$UE'; delete from public.user_reports where reporter_id = '$UD'; delete from public.notifications where user_id = '$UD';" >/dev/null
+W1=$(q "set session_replication_role = replica; insert into public.questions (user_id, trade, title, body) values ('$UC', 'plumbing', 'Case 52 a', 'Buy my lamps') returning id;")
+W2=$(q "set session_replication_role = replica; insert into public.questions (user_id, trade, title, body) values ('$UC', 'plumbing', 'Case 52 b', 'Buy my pipes') returning id;")
+[ -n "$W1" ] && [ -n "$W2" ] || fail "could not make the questions for case 52"
+report() { echo "insert into public.user_reports (reporter_id, target_id, what, thing_id, kind, body) values ('$UD', '$UC', 'question', '$1', 'spam', 'An ad');"; }
+{ me a; as $UE; echo "begin; select public.remove_thing('question', '$W1', 'spam'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $UD; report "$W1"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the report did not wait for the removal:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the removal failed: $(cat "$T/w")"
+grep -q 'report: not found' "$T/x" || fail "a report about a record that was just removed was taken in: $(cat "$T/x")"
+[ "$(q "select (select count(*) from public.user_reports where thing_id = '$W1') || ',' || (hidden_at is not null) from public.questions where id = '$W1'")" = '0,true' ] || fail "the question of case 52 or its report is not as it should be"
+rm -f "${T:?}"/*.pid
+{ me a; as $UD; echo "begin; $(report "$W2") select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $UE; echo "select public.remove_thing('question', '$W2', 'spam') is not null;"; } | $P >"$T/y" 2>"$T/x" &
+waited a b "the removal did not wait for the report:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "the report or the removal failed: $(cat "$T/w" "$T/x")"
+[ "$(q "select status || ',' || resolution || ',' || (select count(*) from public.notifications where user_id = '$UD' and body = 'Thank you for your report. What you reported was removed.') from public.user_reports where thing_id = '$W2'")" = 'closed,Removed,1' ] || fail "the report that came first stayed open: $(q "select status || ',' || coalesce(resolution, '-') from public.user_reports where thing_id = '$W2'")"
+echo "ok  a report that comes while the record is being removed hears that it is gone, and a removal that comes while somebody reports closes that report too (0109, 0112)"

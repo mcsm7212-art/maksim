@@ -15,3 +15,12 @@ drop policy if exists photos_update_own on storage.objects;
 drop policy if exists photos_write_own on storage.objects;
 create policy photos_write_own on storage.objects for insert to authenticated
   with check (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text and public.photo_name_free(name));
+
+-- The same in the private bucket of the chats (0079). A photo that was sent stays in the chat as the other side got it, also after a report:
+-- its sender could take the file away past the site and put another one under its name. (The site itself deletes nothing in this bucket.)
+drop policy if exists chat_photos_write_own on storage.objects;
+create policy chat_photos_write_own on storage.objects for insert to authenticated
+  with check (bucket_id = 'chat' and (storage.foldername(name))[1] = auth.uid()::text and public.photo_name_free(name));
+drop policy if exists chat_photos_delete_own on storage.objects;
+create policy chat_photos_delete_own on storage.objects for delete to authenticated
+  using (bucket_id = 'chat' and (storage.foldername(name))[1] = auth.uid()::text and public.photo_name_free(name));

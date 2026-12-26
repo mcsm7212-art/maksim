@@ -56,6 +56,7 @@ import { notesText } from '@/lib/request-frame';
 import { shownName } from '@/lib/shown-name';
 import { visionEnabled } from '@/lib/vision';
 import { USUAL_LENGTH, lengthWords, visitEndMs } from '@/lib/visit-length';
+import { ourFile, ourPhotos, ourShots } from '@/lib/photos';
 
 export const dynamic = 'force-dynamic';
 export async function generateMetadata() { return { title: makeT(await getLang())('Order details') }; }
@@ -197,7 +198,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
   const askBefore = (to: string) => (mineAsPro ? stepAsk(to, o, waits, est != null && kind !== 'agreed' ? `${usdShort(est)}${unit ? ` ${tr(unit)}` : ''}` : null, tr) : null);
   // Photos of the client's home (0103): shown on the pro's page only after the client's yes, photo by photo: `agreed` is the yes to
   // this very one (0109); one added later waits for a new question.
-  const pics = (photos ?? []) as { id: string; url: string; kind: string; public: boolean | null; agreed: boolean; created_at: string }[]; const okPics = pics.filter((p) => p.agreed).length;
+  const pics = ourShots((photos ?? []) as { id: string; url: string; kind: string; public: boolean | null; agreed: boolean; created_at: string }[]), shown = ourPhotos(o.photos); const okPics = pics.filter((p) => p.agreed).length;
   const consent = { asked: (o.photos_asked_at ?? null) as string | null, ok: (o.photos_ok ?? null) as boolean | null, answered: (o.photos_answered_at ?? null) as string | null };
   const photosWait = Boolean(consent.asked && (!consent.answered || new Date(consent.answered) < new Date(consent.asked)));
   // The pro's own work on the job (photos, parts): it lives here, on the job's page, from the confirmed visit on.
@@ -535,16 +536,16 @@ export default async function Order({ params, searchParams }: { params: Promise<
             : <Link className="btn sm" style={{ alignSelf: 'flex-start' }} href={`/invoice/new?booking=${id}`}>{tr('Create invoice')}</Link>)}
         </div></>}
 
-      {(o.notes || (o.photos ?? []).length > 0 || refPhoto || (myPhone && !phoneShown)) && <><h2 className="h3" style={{ marginTop: 22 }}>{tr('Request')}</h2>
+      {(o.notes || shown.length > 0 || refPhoto || (myPhone && !phoneShown)) && <><h2 className="h3" style={{ marginTop: 22 }}>{tr('Request')}</h2>
         {refPhoto && <div className="card refwork" style={{ marginBottom: 12 }}>
-          <a href={refPhoto.url} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={refPhoto.url} alt="" /></a>
+          {ourFile(refPhoto.url) && <a href={refPhoto.url} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={refPhoto.url} alt="" /></a>}
           <span><span className="mu xs">{tr(asClient ? 'You asked for a job like this one' : onJob ? 'The client wants a job like this one from your photos' : 'The client wants a job like this one from the pro’s photos')}</span>
             {refPhoto.title && <><br /><b>{refPhoto.title}</b></>}
             {refPhoto.price != null && <><br /><b className="num refprice">${Number(refPhoto.price).toLocaleString('en-US')}</b> <span className="mu xs">{tr('job price')}</span></>}</span>
         </div>}
         {o.notes && <p className="sm" style={{ whiteSpace: 'pre-wrap', marginTop: 0 }}>{notesText(o.notes, tr, lang)}</p>}
         {myPhone && !phoneShown && <p className="sm" style={{ marginTop: 0 }}>📞 <span className="num">{myPhone}</span> <span className="mu xs">· {tr(['confirmed', 'on_the_way', 'in_progress'].includes(o.status) ? 'your phone: the pro sees it' : 'your phone: the pro sees it once the visit is confirmed')}</span></p>}
-        {(o.photos ?? []).length > 0 && <div className="jobstrip">{o.photos.map((u: string) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" /></a>)}</div>}</>}
+        {shown.length > 0 && <div className="jobstrip">{shown.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer" aria-label={tr('Open the photo full size')}><img src={u} alt="" /></a>)}</div>}</>}
       <div id="photos" style={{ scrollMarginTop: 90 }}>{myWork ? <div style={{ marginTop: 22 }}><JobWork booking={id} status={o.status} photos={pics} parts={(parts ?? []) as any[]} tr={tr} lang={lang} consent={consent} vision={visionEnabled()} /></div>
         : pics.length > 0 && <><h2 className="h3" style={{ marginTop: 22 }}>{tr('Photos')}</h2>
         <div className="jobstrip">{pics.map((p) => <a key={p.id} href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt={tr(p.kind === 'after' ? 'After' : 'Before')} />

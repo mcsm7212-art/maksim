@@ -13,7 +13,9 @@ import { LOST } from '@/lib/lost';
 import { parseMoney, parseQty, usd } from '@/lib/money';
 import { DEAL_WHY, reviewDeal } from '@/lib/text-rules';
 import { careful } from '@/lib/careful';
-import { emptyRow, forget, placeOf, rateOf, readKept, typedWords, waiting, type Kept, type Made, type Row } from './kept';
+import { emptyRow, forNew, keepAt, placeOf, rateOf, typedWords, waiting, wordsOver, type Kept, type Made, type Row } from './kept';
+import TypedBefore from './TypedBefore';
+import { CHANGED } from './words';
 
 export default function InvoiceForm({ uid, booking, id, rev, formKey, made, another, initial, tax, due, notes, payment, agreed, billedOther, written, licensed, rest }: {
   /** whose page this is */ uid: string; booking: string; id?: string; formKey?: string; /** the bills this job has already */ made: Made[]; another?: boolean; initial: InvLine[]; tax: number; due: number; notes: string; payment: string;
@@ -28,7 +30,12 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
 }) {
   const t = useT();
   const keep = `${placeOf(id ?? booking)}${another ? '_more' : ''}`;
-  const [state, action, pending] = useActionState(careful(saveInvoice, () => forget(keep)), undefined); const [sends, setSends] = useState(false);
+  // The words of this form as they stand in the browser. A save takes away only these: another tab may have typed since the press.
+  const mine = useRef<string | null>(null);
+  /** What was typed for this draft before somebody changed it: it stands beside the form until the pro says what becomes of it. */
+  const [older, setOlder] = useState<Kept | null>(null);
+  const done = () => { mine.current = wordsOver(keep, mine.current, older); };
+  const [state, action, pending] = useActionState(careful(saveInvoice, done), undefined); const [sends, setSends] = useState(false);
   // The draft's edit number and the save key as they were when the form was opened: a refresh of the page (the theme
   // switch, a background update) brings newer ones but keeps the lines typed here, so a save still names the version
   // these lines came from and is refused when a teammate or another tab changed the draft meanwhile.
@@ -56,15 +63,18 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
   // teammate changed (saveInvoice). `went`: those of the press that is on its way.
   const [was, setWas] = useState<BillWords[]>([]); const went = useRef<BillWords | null>(null);
   useEffect(() => { const w = went.current; went.current = null; if (w && state?.error === LOST) setWas((x) => [...x, w].slice(-6)); }, [state]);
+  const put = (d: Kept) => { setRows(d.rows); setRate(d.rate); setNote(d.note); setPay(d.pay); setDueIn(d.due); setSeen(d.seen); setFromDraft(false); };
   useEffect(() => {
     try {
       // What was typed for this draft, here or in the form that made it (the answer to that press was lost, and the pro went on typing).
-      // Into a new bill comes what was typed for it, or for one of this job's bills that was voided since. What is on the site by now is over.
-      const all = made.map((b) => ({ b, x: waiting(uid, booking, b) })), from = all.find(({ b, x }) => (id ? b.id === id : b.status === 'void' && x?.at === placeOf(b.id)))?.x;
-      const d = id ? from?.kept : readKept(keep, uid) ?? from?.kept;
-      if (d && from?.kept === d && from.at !== keep) { unsent.setItem(keep, JSON.stringify({ ...d, ...(id ? { key: undefined, rev: rev0 } : { key: key0, rev: undefined }) })); forget(from.at); }
-      if (d) {
-        setRows(d.rows); setRate(d.rate); setNote(d.note); setPay(d.pay); setDueIn(d.due); setSeen(d.seen); setFromDraft(false); if (!id && d.key) setKey0(d.key); setWas(d.was ?? []); setBack(true);
+      // Into a new bill comes what was typed for a new one, or for one of this job's bills that was voided since.
+      const bill = made.find((b) => b.id === id), own = bill && waiting(uid, booking, bill), x = id ? own : forNew(uid, booking, made, Boolean(another));
+      if (own?.old) { mine.current = unsent.getItem(keep); setOlder(own.kept); }
+      else if (x) {
+        const d: Kept = { ...x.kept, ...(id ? { key: undefined, rev: rev0 } : { key: x.kept.key ?? key0 }) };
+        if (x.at !== keep) keepAt(x.at, 'rest' in x ? x.rest as Kept | undefined : null);
+        mine.current = keepAt(keep, d);
+        put(d); if (!id) setKey0(d.key); setWas(d.was ?? []); setOlder(d.older ?? null); setBack(true);
       }
     } catch { /* storage off */ }
     setLoaded(true);
@@ -72,10 +82,11 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
   }, []);
   useEffect(() => {
     if (!loaded) return;
-    if (typed === opened.current) { forget(keep); return; }
-    try { unsent.setItem(keep, JSON.stringify({ uid, rows, rate, note, pay, due: dueIn, seen, ...(id ? { rev: rev0 } : { key: key0 }), ...(was.length ? { was } : {}) } satisfies Kept)); } catch { /* storage off */ }
+    // (what the page opened with is not kept; the words of before stay where they are until the pro has decided)
+    if (typed === opened.current) { done(); return; }
+    mine.current = keepAt(keep, { uid, rows, rate, note, pay, due: dueIn, seen, ...(id ? { rev: rev0 } : { key: key0 }), ...(was.length ? { was } : {}), ...(older ? { older } : {}) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [typed, seen, loaded, was]);
+  }, [typed, seen, loaded, was, older]);
   const set = (i: number, patch: Partial<Row>) => setRows(rows.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   const add = (kind: InvLine['kind'], description = '') => setRows([...rows, { kind, description, qty: '1', price: '' }]);
   // a removed line can be put back for 8 seconds (an empty one is simply gone)
@@ -133,12 +144,13 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
       {was.length > 0 && <input type="hidden" name="was" value={JSON.stringify(was)} />}
       {/* the lines on the page are the ones that went out: nothing is changed, brought back or begun anew until the answer is here */}
       <fieldset className="bare" disabled={pending} aria-busy={pending || undefined}>
-      {back && <div className="note xs draft-note" role="status">↺ {t('We kept what you typed before. It is not on the site yet: press “Save draft” or “Send to client”.')} <button type="button" className="linkbtn xs" onClick={() => { forget(keep); window.location.reload(); }}>{t('Start over')}</button></div>}
+      {older && <TypedBefore typed={typedWords(older)} site={typedWords({ rows, rate, note, pay, due: dueIn })} use={() => { put(older); setOlder(older.older ?? null); setBack(true); }} drop={() => setOlder(older.older ?? null)} />}
+      {back && <div className="note xs draft-note" role="status">↺ {t('We kept what you typed before. It is not on the site yet: press “Save draft” or “Send to client”.')} <button type="button" className="linkbtn xs" onClick={() => { done(); window.location.reload(); }}>{t('Start over')}</button></div>}
       {/* the agreed price the lines were written for: sending is refused when a quote accepted meanwhile changed it */}
       <input type="hidden" name="agreed" value={seen != null ? seen.toFixed(2) : ''} />
       {changedHere && (
         <div className="note" role="alert">
-          ⚠ {t('This draft was changed in another tab or by a teammate after you opened it. Saving here would overwrite their changes, so it is refused: open the draft again to see it as it is now (what you typed here is not kept).')}{' '}
+          ⚠ {t('This draft was changed in another tab or by a teammate after you opened it. Saving here would overwrite their changes, so it is refused: open the draft again to see it as it is now. What you typed here will stand beside it.')}{' '}
           <button type="button" className="btn ghost sm" onClick={() => window.location.reload()}>{t('Open the draft again')}</button>
         </div>
       )}
@@ -209,7 +221,8 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
       </div>
       </fieldset>
       {/* the refusal named a sum: said again below with the sum as it is now */}
-      {state?.error && (state.vars ? !noLic && <div className="err" role="alert">{t(state.error, state.vars)}</div> : <div><FormError error={state.error} className="err" />{state.bill && <> <Link className="sm" href={`/invoice/${state.bill}`}>{t('Open the invoice')} →</Link></>}</div>)}
+      {state?.error && (state.vars ? !noLic && <div className="err" role="alert">{t(state.error, state.vars)}</div> : <div><FormError error={state.error} className="err" />{state.bill && <> <Link className="sm" href={`/invoice/${state.bill}`}>{t('Open the invoice')} →</Link></>}
+        {id && state.error === CHANGED && !changedHere && <div className="chips" style={{ marginTop: 8 }}><button type="button" className="btn ghost sm" onClick={() => window.location.reload()}>{t('Open the draft again')}</button></div>}</div>)}
       {noLic && <div className="err sm" role="status">{t(licenseWords(jobSum, sums.tax > 0 || rest.tax), { sum: usd(jobSum / 100) })}</div>}
       {deal && <div className="err" role="alert">{t(DEAL_WHY[deal])}</div>}
       {why && <span className="err xs" role="status">{t(why)}</span>}

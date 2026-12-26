@@ -18,6 +18,7 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { addMonths, dateLabel, dayWords, pacificDayPlus, pacificToday } from '@/lib/time';
 import { addReminder, deleteReminder, doneReminder } from './actions';
+import { ourShots } from '@/lib/photos';
 
 export const generateMetadata = titled('My home');
 export const dynamic = 'force-dynamic';
@@ -88,7 +89,7 @@ export default async function MyHome() {
       <h2 className="h3">{tr('Finished jobs')} <span className="mu sm">{(jobs ?? []).length}</span></h2>
       <div className="list">
         {(jobs ?? []).map((j: any) => {
-          const p = j.pro; const ps = (parts ?? []).filter((x: any) => x.booking_id === j.id); const ph = (photos ?? []).filter((x: any) => x.booking_id === j.id);
+          const p = j.pro; const ps = (parts ?? []).filter((x: any) => x.booking_id === j.id); const ph = ourShots((photos ?? []) as any[]).filter((x: any) => x.booking_id === j.id);
           const bills = (invs ?? []).filter((x: any) => x.booking_id === j.id);
           const title = titleOf(j); const again = bookAgainHref(j);
           const until = warEnd(j); const warOn = Boolean(until && until >= today); const warSoon = warOn && until! <= inMonth;

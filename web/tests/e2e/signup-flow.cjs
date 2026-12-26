@@ -484,16 +484,19 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  if(sql("select string_agg(name||' '||price::int, ', ') from pro_custom_services")!=='Water softener service 450')throw new Error('own services changed without saving');
  if(await s.getAttribute('input[name=languages]','maxlength')!=='120'||await s.getAttribute('input[name=area]','maxlength')!=='60')throw new Error('languages and area fields do not stop at what the server keeps');
  step('two saves in a row, then the old text typed back: kept after a reload; a removed own service does not come back; languages and area stop at what the server keeps');
- // Codex review 17: text typed while a save is on its way stays in the draft (the save sent the text before it)
+ // while a save is on its way the form is locked (nothing can be typed that this save would lose); what is typed right after its answer stays in the draft
  const bioKeep3=sql("select coalesce(bio,'') from pros where display_name='Max Solo'");
  try{
   await s.goto(B+'/account/profile');await s.waitForTimeout(900);
   await s.route('**/account/profile',async(rt)=>{if(rt.request().method()==='POST')await new Promise((r)=>setTimeout(r,2500));await rt.continue();});
   await s.fill('textarea[name=bio]','Faucet repair only.');await s.click('button:has-text("Save changes")');await s.waitForSelector('button:has-text("Saving")');
-  await s.fill('textarea[name=bio]','Faucet repair only. And leak detection.');
+  const bioLocked=()=>s.evaluate(()=>Boolean(document.querySelector('textarea[name=bio]').closest('[inert]')));
+  if(!(await bioLocked()))throw new Error('the profile form can be changed while its save is on its way');
   await s.waitForSelector('.okmsg',{timeout:15000});await s.unroute('**/account/profile');await s.waitForTimeout(500);
   if(sql("select bio from pros where display_name='Max Solo'")!=='Faucet repair only.')throw new Error('the save did not send the text from the moment Save was pressed');
-  await s.reload();await s.waitForFunction(()=>document.querySelector('textarea[name=bio]')?.value==='Faucet repair only. And leak detection.',null,{timeout:10000}).catch(async()=>{throw new Error('text typed while the save was on its way was lost: '+await s.inputValue('textarea[name=bio]'));});
+  if(await bioLocked())throw new Error('the profile form stays locked after the answer');
+  await s.fill('textarea[name=bio]','Faucet repair only. And leak detection.');await s.waitForTimeout(300);
+  await s.reload();await s.waitForFunction(()=>document.querySelector('textarea[name=bio]')?.value==='Faucet repair only. And leak detection.',null,{timeout:10000}).catch(async()=>{throw new Error('text typed right after a save was lost: '+await s.inputValue('textarea[name=bio]'));});
   await s.waitForSelector('.draft-note');
  }finally{await s.unroute('**/account/profile').catch(()=>{});sql(`update pros set bio='${bioKeep3.replace(/'/g,"''")}' where display_name='Max Solo'`);await s.evaluate(()=>{for(const k of ['','_custom'])localStorage.removeItem('nf_draft_pro-edit'+k);}).catch(()=>{});}
  // an own service in another language, then removed: the warning goes away and Save works again
@@ -503,7 +506,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
  await s.locator('.cs-row .cs-del').last().click();
  await s.waitForFunction(()=>!document.querySelector('.en-warn')&&!document.querySelector('.submit-wrap.blocked'),null,{timeout:5000}).catch(async()=>{throw new Error('a removed own service still blocks Save: '+(await s.locator('.en-warn').count())+' warning(s), blocked='+(await s.locator('.submit-wrap.blocked').count()));});
  await s.evaluate(()=>{for(const k of ['','_custom'])localStorage.removeItem('nf_draft_pro-edit'+k);});
- step('text typed while a save is on its way stays in the draft; a removed own service in another language no longer blocks Save');
+ step('the profile form is locked while a save is on its way, text typed right after it stays in the draft; a removed own service in another language no longer blocks Save');
  // Codex review 18: a save in one tab does not delete own services another tab added and did not save yet
  {const bioKeep4=sql("select coalesce(bio,'') from pros where display_name='Max Solo'");const s2=await s.context().newPage();
   try{
@@ -838,7 +841,7 @@ async function avatar(p){await p.setInputFiles('.figfield input[type=file]',IMG(
   await g.click('button:has-text("Get a code by email")');await g.waitForSelector('[role=alert]:has-text("job")');if(await g.locator('.code-step').count())throw new Error('a request without a job went on to the code');await g.selectOption('select[name=svc]','faucet-replacement');
   await g.click('button:has-text("Get a code by email")');await g.waitForSelector('.code-step input');{const k=await code('gina@test.dev');await g.fill('.code-step input',k.slice(0,5));if(!(await g.isDisabled('.code-step > button.btn')))throw new Error('code button active with 5 digits');await g.locator('.code-step input').pressSequentially(k.slice(5));}
   await g.waitForURL(/orders\/[0-9a-f-]{36}/);{const ph=sql("select a.phone||'|'||(coalesce(b.notes,'') ~ '650') from booking_address a join bookings b on b.id=a.booking_id where b.client_id=(select id from profiles where full_name='Gina Guest')");if(!/650.*555.*0199\|false/.test(ph))throw new Error('the guest\u2019s phone must be kept apart until the visit is confirmed: '+ph);}
-  await g.goto(B+'/book?pro=max');await g.selectOption('select[name=svc]','__other');await g.waitForSelector('.other-note');if(await g.locator('.daypick').count())throw new Error('calendar shown for a job that is not in the list');
+  await g.goto(B+'/book?pro=max');await g.selectOption('select[name=svc]','__other');await g.waitForSelector('.other-note');if(await g.locator('.daypick:visible').count())throw new Error('calendar shown for a job that is not in the list');
   await g.fill('textarea[name=notes]','Need a custom copper rain chain installed on the porch.');await g.selectOption('select[name=city]','San Mateo');await g.click('button:has-text("Send to Max")');await g.waitForURL(/messages\/[0-9a-f-]{36}/);
   const gconv=g.url().match(/messages\/([0-9a-f-]{36})/)[1];await s.goto(B+'/messages/'+gconv);await s.waitForSelector('text=rain chain');await s.click('button:has-text("Send a quote")');await s.fill('.quoteform input[name=title]','Install rain chain');
   await s.fill('.quoteform .qline >> nth=0 >> input[name=label]','Labor');await s.fill('.quoteform .qline >> nth=0 >> input[name=amount]','180');await s.selectOption('.quoteform select[name=hrs]','2');await s.click('.quoteform button:has-text("Send quote")');

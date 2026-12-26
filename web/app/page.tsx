@@ -5,6 +5,7 @@ import Icon from '@/components/Icon';
 import SearchBox from '@/components/SearchBox';
 import TradeStart from '@/components/TradeStart';
 import { getMe } from '@/lib/auth';
+import { extra } from '@/lib/read';
 import { TRADE_KEYS, type Trade } from '@/lib/catalog';
 import { houseGuideNames, houseLabels, houseMore, houseRoom, houseRoomNames, HOUSE_FIRST } from '@/lib/house';
 import { getLang, getT } from '@/lib/i18n';
@@ -26,8 +27,8 @@ const TILE: Partial<Record<Trade, [string, string, string]>> = {
 
 /** The companies and pros of the client's finished jobs, newest first: one tap opens a new request to them (a company job goes to its office). */
 async function hiredBefore(id: string) {
-  const { data } = await (await supabaseServer()).from('bookings').select('id, service_id, company_id, pro:pros!bookings_pro_id_fkey(id, slug, display_name), company:companies(id, slug, name)')
-    .eq('client_id', id).eq('status', 'done').order('created_at', { ascending: false }).limit(40);
+  const data = extra(await (await supabaseServer()).from('bookings').select('id, service_id, company_id, pro:pros!bookings_pro_id_fkey(id, slug, display_name), company:companies(id, slug, name)')
+    .eq('client_id', id).eq('status', 'done').order('created_at', { ascending: false }).limit(40));
   const out = new Map<string, { key: string; name: string; again: string }>();
   /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
   for (const b of (data ?? []) as any[]) {

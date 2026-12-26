@@ -8,6 +8,7 @@ import LineCard, { linesFor } from '@/components/LineCard';
 import { mayTake } from '@/components/ProCard';
 import { serviceById } from '@/lib/catalog';
 import { listPros } from '@/lib/data';
+import { extra } from '@/lib/read';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { svcName } from '@/lib/i18n-core';
 import { getLoc } from '@/lib/loc';
@@ -19,6 +20,7 @@ import { pacificToday } from '@/lib/time';
 import type { Pro } from '@/lib/types';
 import { visionEnabled } from '@/lib/vision';
 import { redirect } from 'next/navigation';
+import { ourShots } from '@/lib/photos';
 
 export const generateMetadata = titled('Search by photo');
 export const dynamic = 'force-dynamic';
@@ -35,8 +37,8 @@ export default async function Photo({ searchParams }: { searchParams: Promise<{ 
   const pros = found.filter((p) => p.accepting && saves?.get(p.id) !== 'hidden' && ids.some((id) => does(p, id)));
   const photos = new Map<string, { id: string; url: string; kind: string }[]>();
   if (ids.length && isLive() && pros.length) {
-    const { data } = await (await supabaseServer()).from('pro_photos').select('id, pro_id, url, kind, created_at').in('service_id', ids).in('pro_id', pros.map((p) => p.id)).order('created_at', { ascending: false }).limit(200);
-    for (const r of data ?? []) { const l = photos.get(r.pro_id) ?? []; if (l.length < 4) l.push({ id: r.id, url: r.url, kind: r.kind }); photos.set(r.pro_id, l); }
+    const data = extra(await (await supabaseServer()).from('pro_photos').select('id, pro_id, url, kind, created_at').in('service_id', ids).in('pro_id', pros.map((p) => p.id)).order('created_at', { ascending: false }).limit(200));
+    for (const r of ourShots(data)) { const l = photos.get(r.pro_id) ?? []; if (l.length < 4) l.push({ id: r.id, url: r.url, kind: r.kind }); photos.set(r.pro_id, l); }
   }
   const jobs = (p: Pro) => p.services.filter((s) => ids.includes(s.id)).reduce((n, s) => n + s.jobs, 0);
   // As in the results: a company is one line, a good reputation comes first, then the nearest. Each line stands once, for

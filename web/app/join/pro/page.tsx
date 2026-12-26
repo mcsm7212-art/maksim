@@ -8,7 +8,7 @@ import ProForm from './ProForm';
 import { TRADE_KEYS } from '@/lib/catalog';
 import Link from 'next/link';
 import { INVITE_PROBLEM, isTeamInvite, type InviteStatus } from '@/lib/invites';
-import { counted, read } from '@/lib/read';
+import { counted, extra, read } from '@/lib/read';
 
 import { joinMeta } from '../meta';
 import { claimsLicense } from '@/lib/claims';
@@ -60,7 +60,7 @@ export default async function JoinPro({ searchParams }: { searchParams: Promise<
       : { text: INVITE_PROBLEM[st.state] ?? INVITE_PROBLEM.missing, company: st.company ?? '' };
     if (invite) {
       companyName = (st as InviteStatus).company;
-      const office = ((await (await supabaseServer()).rpc('invite_prefill', { invite_code: invite })).data ?? {}) as Record<string, unknown>;
+      const office = (extra(await (await supabaseServer()).rpc('invite_prefill', { invite_code: invite })) ?? {}) as Record<string, unknown>;
       // What the office filled in; only plain text and a number of years are taken (anything else is left out).
       const txt = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 60) : undefined);
       // A trade is taken only from the list (an own trade is not set by the office).

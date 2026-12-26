@@ -2,25 +2,30 @@ import Link from 'next/link';
 import ActionForm from '@/components/ActionForm';
 import type { Lang, T } from '@/lib/i18n-base';
 import { INSURANCE } from '@/lib/insurance';
-import { read } from '@/lib/read';
+import CslbMark from '@/components/CslbMark';
+import { extra, read } from '@/lib/read';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
 import type { InsuranceKind } from '@/lib/types';
 import { saveMarks } from './actions';
-import { IdTick, KINDS, RefuseStep, Who } from './Checks';
+import { IdTick, KINDS, Num, RefuseStep, Who } from './Checks';
 import { offices, people } from './data';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** On the page of a pro or a company, for the administrators: what they can do with a page that is open already. The two marks clients read
  *  about (the ID and the insurance; /admin gives them only together with the approval), and "Stop this page". A page that waits for its
- *  check, or was stopped, is decided about on /admin. A demo page has no box. The notes about a changed name or photo lead here. */
+ *  check, or was stopped, is decided about on /admin. A demo page has no box. The notes about a changed name or photo lead here, so the
+ *  license stands here too, with what the official list says about its number and its name. */
 export default async function TeamBox({ kind, id, tr, lang }: { kind: 'pro' | 'company'; id: string; tr: T; lang: Lang }) {
-  const [page, p] = await Promise.all([
-    (kind === 'pro' ? people([id]) : offices([id])).then((m) => m.get(id)?.page),
-    kind === 'pro' ? (await supabaseServer()).from('pros').select('id, display_name, photo_url, figure_url, is_demo, id_verified, id_checked_at, id_changed_at, insured, insurance_kind, insurance_claimed, insurance_checked_at').eq('id', id).maybeSingle().then((r) => read(r) as any) : null]);
+  const sb = await supabaseServer();
+  const [page, p, co] = await Promise.all([
+    (kind === 'pro' ? people([id], true) : offices([id], true)).then((m) => m.get(id)?.page),
+    kind === 'pro' ? sb.from('pros').select('id, display_name, license_no, license_status, license_auto, photo_url, figure_url, is_demo, id_verified, id_checked_at, id_changed_at, insured, insurance_kind, insurance_claimed, insurance_checked_at').eq('id', id).maybeSingle().then((r) => read(r) as any) : null,
+    kind === 'company' ? sb.from('companies').select('name, trade, license_no').eq('id', id).maybeSingle().then(async (r) => { const c = read(r) as any; return c?.license_no ? { ...c, auto: extra<any>(await sb.rpc('cslb_check', { num: c.license_no, trd: c.trade })) } : c; }) : null]);
   if (!page || p?.is_demo) return null;
   const has: InsuranceKind | '' = p?.insured && p.insurance_kind ? p.insurance_kind : '';
   const day = (at: string | null) => (at ? dateLabel(at, lang) : '—');
+  const lic = p?.license_status === 'verified' ? p.license_no : co?.license_no;
   const Now = ({ children }: { children: React.ReactNode }) => <span className="mu xs">{children}</span>;
   return (
     <section className="adm team-box" id="nf-team" aria-labelledby="nf-team-h"><article className="card formcard">
@@ -36,6 +41,8 @@ export default async function TeamBox({ kind, id, tr, lang }: { kind: 'pro' | 'c
             <Now>{has ? tr('On the page now: “{what}”, seen on {date}', { what: tr(INSURANCE[has].chip), date: day(p.insurance_checked_at) }) : p.insurance_claimed ? tr('The pro says they are insured. Clients do not see it until you see the paper and mark it here.') : tr('Not on the page now')}</Now></label>
           <button className="btn">{tr('Save the marks')}</button>
         </ActionForm>}
+        {lic && <div className="list" style={{ gap: 6 }}><span className="sm"><b>{tr('License')}:</b> <Num n={lic} tr={tr} /></span>
+          <CslbMark a={p ? p.license_auto : co.auto} admin open company={!p} proName={p?.display_name} /></div>}
         <RefuseStep page={page} at="refused" tr={tr} /></>}
     </article></section>);
 }

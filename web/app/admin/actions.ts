@@ -56,8 +56,9 @@ const NOT_CSLB = { error: 'This is not a CSLB license number (it has 5 to 8 digi
 async function answerLicense(f: FormData, ok: boolean): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), lic = s(f, 'lic');
   if (ok && !cslbNo(lic)) return NOT_CSLB;
-  const { data, error } = await sb.rpc('license_answer', { who: id, num: lic, ok });
+  const { data, error } = await sb.rpc('license_answer', { who: id, num: lic, ok, nm: s(f, 'name') || null });
   if (error) return NOT_SAVED; if (!data) return licenseMoved(sb, id, lic);
+  if (data === 'renamed') return done('renamed', 'licenses', { who: id }); // the number was compared with the name on the card
   return done(ok ? 'confirmed' : data === 'covered' ? 'covered' : 'not-found', 'licenses', { who: id }); // ('covered': the license of their company counts, no job is closed)
 }
 export async function licenseFound(_p: S, f: FormData): Promise<S> { return answerLicense(f, true); }
@@ -98,8 +99,8 @@ const stood = (f: FormData) => ({ seen: s(f, 'was') || null, refused: s(f, 'refu
 // "ID checked" says that a photo was compared with an ID (the database asks for one too)
 const NO_PHOTO = { error: 'There is no photo on the page, so there is nothing to compare the ID with. Nothing was saved.' };
 /** An approval: the page, the boxes, the jobs a license opens, the note and the journal are one step of the database (approve_check,
- *  0112). It approves what stood on the card: when the number, the state, the refusal, the request, or the name or the photo the ID was
- *  compared with is another one now, nothing is changed, and the line under the heading says what is new. */
+ *  0112). It approves what stood on the card: when the number, the state, the refusal, the request, the name a license was compared with,
+ *  or the name or the photo the ID was compared with is another one now, nothing is changed, and the line under the heading says what is new. */
 async function approve(sb: Sb, f: FormData, kind: 'pro' | 'company', saw: { lic_ok?: boolean; id_ok?: boolean; ins?: string | null; nm?: string; face?: string } = {}): Promise<S> {
   const id = s(f, 'id'), at = queueOf(f, kind === 'company' ? 'companies' : 'pros');
   const { data, error } = await sb.rpc('approve_check', { p_kind: kind, who: id, num: s(f, 'lic'), ...stood(f), ...saw });
@@ -123,13 +124,17 @@ export async function approveCompany(_p: S, f: FormData): Promise<S> {
   // Only a number of 5 to 8 digits is a CSLB license (the database counts no other), so a company without one is not
   // approved (the database refuses a checked company without it too).
   if (!cslbNo(s(f, 'lic'))) return { error: 'This is not a CSLB license number (it has 5 to 8 digits), so the company was not approved. Ask the company for its license number.' };
-  return approve(sb, f, 'company');
+  return approve(sb, f, 'company', { nm: s(f, 'name') });
 }
 /** "Do not approve", "Refuse again" and "Stop this page", for a pro and for a company: one step of the database (refuse_check, 0112)
- *  closes the page and its open visits, tells the person the reason and the clients that the visit is closed, and writes the journal. */
+ *  closes the page and its open visits, tells the person the reason and the clients that the visit is closed, and writes the journal. It is
+ *  about the page as it was read (`card`): one that was corrected while the reason was written keeps its visits, is drawn again, and is
+ *  looked at first. The next press goes through without that question: somebody who keeps changing the page does not hold the decision up. */
+const CARD_CHANGED = 'The page was changed after you opened it, so nothing was decided. It stands here as it is now: look at it, then press the button again. Your words are still here.';
 export async function refusePage(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), kind = s(f, 'kind') === 'company' ? 'company' : 'pro', at = queueOf(f, kind === 'company' ? 'companies' : 'pros');
-  const { data, error } = await sb.rpc('refuse_check', { p_kind: kind, who: id, why: words(f), ...stood(f) });
+  const { data, error } = await sb.rpc('refuse_check', { p_kind: kind, who: id, why: words(f), ...stood(f), card: _p?.error === CARD_CHANGED ? null : s(f, 'card') || null });
+  if (error?.message.includes('card changed')) { for (const at of ['/admin', '/pro/[slug]', '/company/[slug]']) revalidatePath(at, 'page'); return { error: CARD_CHANGED }; }
   if (error?.message.includes('decided meanwhile')) return done('before', at);
   // (the card is drawn again with the new request, and what was typed stays)
   if (error?.message.includes('asked again')) { revalidatePath('/admin'); return { error: 'There is a new request to look again since you opened this page: it stands on the card now. Read it, then press the button again: your words are still here.' }; }

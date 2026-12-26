@@ -7,6 +7,7 @@ import { dateLabel, sentAt } from '@/lib/time';
 import { answerProblem, decideFlagged, decideReport } from './actions';
 import { PersonTools } from './Checks';
 import type { Person } from './data';
+import { ourFile } from '@/lib/photos';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Say = { tr: T; lang: Lang };
@@ -23,7 +24,7 @@ export function ChatLog({ rows, who, office, about, label, tr, lang }: { rows: a
       <ol className="admin-chat-list">{rows.map((m, k) => <li key={k} className={`xs${about.includes(m.who) ? ' who-client' : ''}`}>
         <span className="mu">{sentAt(m.at, lang)} · {by(m)}:</span> <span className="rep-text">{m.body}</span>
         {/* a private chat photo opens through the site's own address, which lets admins in (chat_photo_visible) */}
-        {m.photo_url && (String(m.photo_url).startsWith('/chat-photo/') || /^https?:\/\//.test(String(m.photo_url))) && <> <a className="tap" href={m.photo_url} target="_blank" rel="noopener noreferrer">📷 {tr('Photo')}</a></>}</li>)}</ol></details>);
+        {ourFile(m.photo_url) && <> <a className="tap" href={m.photo_url} target="_blank" rel="noopener noreferrer">📷 {tr('Photo')}</a></>}</li>)}</ol></details>);
 }
 
 /** A problem on an order: who says what, the other side's answer, the chat of the job, and the answer of the team. */

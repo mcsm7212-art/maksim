@@ -8,6 +8,10 @@ export type InvKind = 'labor' | 'material' | 'fee' | 'discount';
 export type InvLine = { kind: InvKind; description: string; qty: number; price: number };
 /** What a bill says to its client, as its form sends it and as the site keeps it. */
 export type BillWords = { items: InvLine[]; tax_rate: number | string | null; due_days: number | null; notes: string | null; payment_instructions: string | null };
+/** A bill as it stands on the site, for the browser that may keep words typed for it (app/invoice/new/kept.ts). */
+export type Made = { key: string | null; id: string; status: string; rev: number; words: BillWords };
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+export const madeOf = (x: any): Made => ({ key: x.submit_key ?? null, id: x.id, status: x.status, rev: x.rev, words: { items: x.items, tax_rate: x.tax_rate, due_days: x.due_days, notes: x.notes, payment_instructions: x.payment_instructions } });
 /** Do two of them say the same? Field by field: the database gives the parts of a line back in an order of its own, and a form sends
  *  its line breaks in another way than it holds them. */
 export const sameBill = (a: BillWords, b: BillWords): boolean => {

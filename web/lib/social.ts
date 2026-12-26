@@ -4,7 +4,7 @@ import { getMe } from './auth';
 import { clientArea, takesJobs } from './data';
 import { getT } from './i18n';
 import { LICENSE_COLS, licenseOf, ownTrade, type LicenseInfo } from './license-of';
-import { ourPhotos } from './photos';
+import { ourFile, ourPhotos } from './photos';
 import { extra, read } from './read';
 import { shownName } from './shown-name';
 import { isLive } from './supabase/config';
@@ -44,7 +44,7 @@ function mapPosts(rows: any[], meId: string | null): PostView[] {
     likes: Number(r.like_count ?? 0), liked: Boolean(meId && (r.post_likes ?? []).some((l: any) => l.user_id === meId)),
     ...((l: any[]) => (l.length && 'count' in l[0] ? { commentCount: l[0].count as number, comments: [] }
       : { commentCount: l.length, comments: l.sort((a, b) => a.created_at.localeCompare(b.created_at)).map((c) => ({ id: c.id, userId: c.user_id, name: c.author_name, slug: c.author_slug, body: c.body, createdAt: c.created_at })) }))(r.post_comments ?? []),
-    pro: { id: r.pro.id, slug: r.pro.slug, name: r.pro.display_name, photoUrl: r.pro.photo_url, accent: r.pro.accent ?? '#B57A50', trade: r.pro.trade, area: clientArea(r.pro),
+    pro: { id: r.pro.id, slug: r.pro.slug, name: r.pro.display_name, photoUrl: ourFile(r.pro.photo_url), accent: r.pro.accent ?? '#B57A50', trade: r.pro.trade, area: clientArea(r.pro),
       // As on the profile: a technician of a checked company works under the company's license, and the post says so.
       ...((l) => ({ customTrade: ownTrade(r.pro.custom_trade, l.license), license: l.license, licenseState: l.state, licenseCo: l.company }))(licenseOf(r.pro)) },
   }));
@@ -96,7 +96,7 @@ export async function colleaguesOf(proId: string): Promise<Colleague[]> {
     const l = licenseOf(r.colleague); // the same rule as the colleague's own page (mapPro)
     return {
       id: r.colleague.id, away: Boolean(r.colleague.hide_paused) && !takesJobs(r.colleague), slug: r.colleague.slug, name: r.colleague.display_name, trade: r.colleague.trade, customTrade: ownTrade(r.colleague.custom_trade, l.license),
-      photoUrl: r.colleague.photo_url, accent: r.colleague.accent ?? '#B57A50', note: r.note,
+      photoUrl: ourFile(r.colleague.photo_url), accent: r.colleague.accent ?? '#B57A50', note: r.note,
       license: l.license, licenseState: l.state, company: l.company,
     };
   });
@@ -151,7 +151,7 @@ export async function proOfLink(code: string): Promise<Friend | null> {
 export const FRIEND_COLS = 'id, slug, status, is_demo, display_name, trade, custom_trade, photo_url, accent, area, online_until, public_phone, accepting, paused_until, call_pause, ' + LICENSE_COLS;
 /** Calls are off while the pro is paused, unless they chose to take them then (the same rule as on their page). */
 const takesCalls = (p: any) => p.call_pause === false || p.accepting !== false || Boolean(p.paused_until && p.paused_until <= pacificToday());
-export const asFriend = (p: any, kind: FriendKind): Friend => ({ id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: ownTrade(p.custom_trade, licenseOf(p).license), photoUrl: p.photo_url, accent: p.accent ?? '#B57A50', area: p.area ?? null,
+export const asFriend = (p: any, kind: FriendKind): Friend => ({ id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: ownTrade(p.custom_trade, licenseOf(p).license), photoUrl: ourFile(p.photo_url), accent: p.accent ?? '#B57A50', area: p.area ?? null,
   online: Boolean(p.online_until && new Date(p.online_until) > new Date()), phone: p.public_phone && takesCalls(p) ? p.public_phone : null, kind, checked: p.status === 'verified', demo: Boolean(p.is_demo), ...licenseOf(p) });
 /** My pro friends (mutual), requests to me, my requests that are not answered yet, and the ones I declined. */
 export async function myFriends(): Promise<Friend[]> {

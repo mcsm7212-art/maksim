@@ -41,8 +41,8 @@ export default async function Invite({ params, searchParams }: { params: Promise
   const me = await getMe();
   // Before signing in, the person sees whose invite it is and whether it still works (not a bare sign-in form).
   if (!me) {
-    const { data } = await (await supabaseServer()).rpc('invite_preview', { invite_code: code });
-    const pv = (data ?? null) as { company: string; inviter: string | null; role: string; state: 'valid' | 'used' | 'expired'; prepared?: boolean } | null;
+    const pv = (read<unknown>(await (await supabaseServer()).rpc('invite_preview', { invite_code: code })) ?? null) as { // (a silent database is not "no such invite")
+      company: string; inviter: string | null; role: string; state: 'valid' | 'used' | 'expired'; prepared?: boolean } | null;
     const company = pv?.company ?? '';
     return (
       <section className="sec pad"><div className="in" style={{ maxWidth: 560 }}>

@@ -11,12 +11,11 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dealError } from '@/lib/text-rules';
 import { billWait } from './new/not-yet';
-import { OUT } from './new/words';
+import { CHANGED, OUT } from './new/words';
 
 /** `agreedNow`: the job's agreed price when a send was refused because it changed (the form shows it to check). `vars`: the
  *  sums the words of the error name. `bill`: the bill the error is about, when the form is not on its page. */
 export type InvoiceState = { error?: string; vars?: Record<string, string>; agreedNow?: number | null; bill?: string } | undefined;
-const CHANGED = 'This draft was changed in another tab or by a teammate after you opened it, so your changes were not saved. Open the draft again to see it as it is now.';
 const AGREED = 'The agreed price of the job changed while this page was open. Check the lines against the new price, then send again.';
 const SENT = 'This invoice was already sent, so it cannot be changed. Void it and send a new one.', CLOSED = 'This invoice is already paid or void, so it cannot be changed.';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

@@ -6,7 +6,7 @@ import { dateLabel } from '@/lib/time';
 export type CslbAuto = { result: 'ok' | 'class' | 'inactive' | 'not_found' | 'no_list'; name?: string; name2?: string; city?: string; status?: string; status2?: string; classes?: string[]; expires?: string | null; list_date?: string | null } | null;
 
 /** What the CSLB master list says about a typed license number (green = found and fits, red = something is wrong). */
-export default function CslbMark({ a, admin, proName, company }: { a: CslbAuto; admin?: boolean; proName?: string; /** the number of a company: its name is compared, not an ID */ company?: boolean }) {
+export default function CslbMark({ a, admin, proName, company, open }: { a: CslbAuto; admin?: boolean; proName?: string; /** the number of a company: its name is compared, not an ID */ company?: boolean; /** (admin) the license counts already, on a page clients see */ open?: boolean }) {
   const t = useT(), lang = useLang();
   if (!a) return null;
   if (a.result === 'no_list') return admin ? <span className="cslb-mark grey">{t('CSLB list not uploaded yet')}</span> : null;
@@ -27,6 +27,6 @@ export default function CslbMark({ a, admin, proName, company }: { a: CslbAuto; 
       </small>}
       {admin && a.result === 'ok' && <small className="mu"> · {t(company ? 'Check that this is the name of the company.' : 'Check that this name matches the pro’s ID.')}</small>}
     </span>
-    {mismatch && <span className="cslb-mark bad name-bad">⛔ {t(admin ? 'The license is in the name of {lic}, not {name}. A pro can only add a license in their own name: do not confirm it.' : 'This license is in the name of {lic}, not {name}. An independent pro can only add their own license. If the license belongs to your company, register the company instead; otherwise remove the number.', { lic: [a.name, a.name2].filter(Boolean).join(' / '), name: proName!.trim() })}</span>}
+    {mismatch && <span className="cslb-mark bad name-bad">⛔ {t(open ? 'The license is in the name of {lic}, not {name}. If it is another person, stop this page and write why: the pro can correct it and ask for another check.' : admin ? 'The license is in the name of {lic}, not {name}. A pro can only add a license in their own name: do not confirm it.' : 'This license is in the name of {lic}, not {name}. An independent pro can only add their own license. If the license belongs to your company, register the company instead; otherwise remove the number.', { lic: [a.name, a.name2].filter(Boolean).join(' / '), name: proName!.trim() })}</span>}
   </>);
 }

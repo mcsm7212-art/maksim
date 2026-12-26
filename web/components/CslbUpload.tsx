@@ -49,15 +49,15 @@ const classes = (v: string) => [...new Set(v.toUpperCase().split(/[|,;/\s]+/).ma
  * Admin: upload the CSLB master list (CSV from the CSLB Data Portal). The file is read in the browser piece by piece,
  * only the needed columns are kept and sent to the database in batches. Every line carries the number of its upload (cslb_start, 0112):
  * the end of a whole upload (cslb_finish) takes out what the file does not have and checks every pro's number again. One that broke off
- * takes nothing out: the same file is simply uploaded once more. A file that is a little too short is asked about first: a download that
- * broke off would take real licenses out of the list. The lines that arrived by then are true lines of the official list, so they stay, and
+ * takes nothing out: the same file is simply uploaded once more. How many licenses would leave the list is always asked about first: a download
+ * that broke off would take real ones out, and nobody sees that by the file itself. The lines that arrived by then are true lines of the official list, so they stay, and
  * the page says so; a line that was cut in the middle never leaves the browser.
  */
 export default function CslbUpload() {
   const t = useT(); const lang = useLang(); const router = useRouter();
   const [msg, setMsg] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
-  /** The file has fewer licenses than the last whole list: the two numbers, and what "Yes" does. */
-  const [ask, setAsk] = useState<{ n: string; m: string; yes: () => Promise<void> } | null>(null);
+  /** Licenses of the site's list are not in the file: how many it has, how many would leave and their part of the list, and what "Yes" does. */
+  const [ask, setAsk] = useState<{ n: string; k: string; p: string; yes: () => Promise<void> } | null>(null);
   const arrived = t('The licenses that arrived are updated, and nothing was taken out of the list.');
   /** `began`: lines of the file have left the browser. */
   const failed = (e: unknown, began = true) => { setErr([e instanceof Say ? e.message : t('This file could not be read. Download the list again on the CSLB Data Portal and upload it here.'), e instanceof Say && e.unsure ? '' : began ? arrived : t('Nothing was changed in the list.')].filter(Boolean).join(' ')); setMsg(null); };
@@ -117,13 +117,13 @@ export default function CslbUpload() {
       }
     };
     /** The end of the whole file: the licenses that are not in it leave the list, and every pro's number is compared again. `sure`: the
-     *  person has said that a file shorter than the last list is whole (its lines are all there by then: only this step comes again). */
-    const finish = async (sure: boolean) => {
+     *  number of licenses the person has agreed to take out (the lines of the file are all there by then: only this step comes again). */
+    const finish = async (sure: number | null) => {
       setMsg(t('Checking every pro again…'));
       const { data: end, error } = await sb.rpc('cslb_finish', { imp: await start(), sent, dated: dataDate, kept: kept.length ? kept : null, sure });
-      const less = error?.message.match(/^list( shorter)?: (\d+) of (\d+)$/), n = many(less?.[2]), m = many(less?.[3]);
-      if (less?.[1]) { setMsg(null); setAsk({ n, m, yes: () => finish(true) }); return; }
-      if (less) throw new Say(t('Licenses in this file: {n}; in the last whole list: {m}. So it was not taken as the new list. Download the whole list on the CSLB Data Portal and upload it here.', { n, m }));
+      const out = error?.message.match(/^list asks: (\d+) leave, (\d+) come$/), less = error?.message.match(/^list: (\d+) of (\d+)$/);
+      if (out) { const k = Number(out[1]), n = Number(out[2]); setMsg(null); setAsk({ n: many(n), k: many(k), p: Math.max(0.1, Math.round((1000 * k) / (n + k)) / 10).toLocaleString('en-US'), yes: () => finish(k) }); return; }
+      if (less) throw new Say(t('Licenses in this file: {n}; in the last whole list: {m}. So it was not taken as the new list. Download the whole list on the CSLB Data Portal and upload it here.', { n: many(less[1]), m: many(less[2]) }));
       if (error?.message.includes('lines were lost')) throw new Say(t('Some lines of the file did not arrive, so the new list is not complete. Upload the same file once more.'));
       if (error?.code === '42501' || /another upload|not allowed/.test(error?.message ?? '')) throw await stopped(error);
       // (no code: the answer was lost on the way, and the step may have been done all the same)
@@ -150,7 +150,7 @@ export default function CslbUpload() {
       if (tail.line) add(tail.line);
       send(); await Promise.all(jobs);
       if (!sent) throw new Say(t('No licenses were found in the file.'));
-      await finish(false);
+      await finish(null);
     } catch (e) { over = true; failed(e, began); }
     await Promise.allSettled(jobs); // (a batch still under way does not run into the next file)
     setBusy(false);
@@ -168,7 +168,7 @@ export default function CslbUpload() {
       {msg && <span className="okmsg xs" role="status">{msg}</span>}
       {err && <span className="err xs" role="alert">{err}</span>}
       {ask && <div className="confirmstep card" role="group" aria-label={t('Is this file whole?')}>
-        <span role="alert"><b>{t('Is this file whole?')}</b><br /><span className="mu sm">{t('Licenses in this file: {n}; in the last whole list: {m}. In a month only about one line in a hundred changes, so the download may have broken off. If you are not sure, press “No” and download the list again.', { n: ask.n, m: ask.m })}</span></span>
+        <span role="alert"><b>{t('Is this file whole?')}</b><br /><span className="mu sm">{t('Licenses in this file: {n}. Licenses of the list on the site that are not in it: {k} ({p}% of the list). If you press “Yes, it is whole”, they leave the list. Some licenses end every month, so a small part is normal. If the number looks too big, the download may have broken off: press “No” and download the list again.', { n: ask.n, k: ask.k, p: ask.p })}</span></span>
         <div className="chips"><button type="button" className="btn sm" onClick={whole}>{t('Yes, it is whole')}</button>
           <button type="button" className="btn ghost sm" onClick={() => { setAsk(null); setMsg(`${arrived} ${t('Download the whole list on the CSLB Data Portal and upload it here.')}`); }}>{t('No')}</button></div>
       </div>}

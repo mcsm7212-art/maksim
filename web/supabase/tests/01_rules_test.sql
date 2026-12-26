@@ -20,6 +20,8 @@ begin
 end $$;
 create or replace function pg_temp.ok(cond boolean, what text) returns void language plpgsql as $$
 begin if cond is not true then raise exception 'FAIL: %', what; end if; raise notice 'ok  %', what; end $$;
+-- The address of a photo in the own folder of a person (0109: a record shows no other).
+create or replace function pg_temp.pic(f text, who uuid default auth.uid()) returns text language sql stable as $$ select 'https://x.supabase.co/storage/v1/object/public/photos/' || who || '/' || f $$;
 -- Booking times as the calendar offers them (0074): the Pacific day today + d at h:00. pg_temp.hours gives a pro the
 -- hours 8 AM to 8 PM every day, so 8, 10, 12, 14, 16 and 18 are their times; d from 1 keeps a time two hours ahead.
 create or replace function pg_temp.slot(d int, h int) returns timestamptz language sql stable as $$
@@ -208,9 +210,9 @@ do $$ begin perform public.become('company'); raise exception 'FAIL: role twice'
 select pg_temp.ok((select role from public.profiles where id = auth.uid()) = 'pro', 'client becomes pro once');
 -- 5) work photos
 select pg_temp.act('00000000-0000-0000-0000-0000000000a1');
-insert into public.pro_photos (pro_id, url, caption) values (auth.uid(), 'https://x/p1.jpg', 'Water heater install');
-insert into public.pro_photos (pro_id, url, kind, booking_id) values (auth.uid(), 'https://x/b1.jpg', 'before', '20000000-0000-0000-0000-000000000002');
-do $$ begin insert into public.pro_photos (pro_id, url, kind, booking_id) values (auth.uid(), 'https://x/b2.jpg', 'before', '20000000-0000-0000-0000-000000000001'); raise exception 'FAIL: photo on other job';
+insert into public.pro_photos (pro_id, url, caption) values (auth.uid(), pg_temp.pic('p1.jpg'), 'Water heater install');
+insert into public.pro_photos (pro_id, url, kind, booking_id) values (auth.uid(), pg_temp.pic('b1.jpg'), 'before', '20000000-0000-0000-0000-000000000002');
+do $$ begin insert into public.pro_photos (pro_id, url, kind, booking_id) values (auth.uid(), pg_temp.pic('b2.jpg'), 'before', '20000000-0000-0000-0000-000000000001'); raise exception 'FAIL: photo on other job';
   exception when insufficient_privilege then null; end $$;
 select pg_temp.ok(true, 'pro cannot attach photos to someone else''s job');
 select pg_temp.act(null);
@@ -269,7 +271,7 @@ do $$ begin insert into public.conversations (client_id, pro_id) values (auth.ui
 select pg_temp.ok(true, 'one conversation per client and pro');
 -- 8) photo messages
 select pg_temp.act('00000000-0000-0000-0000-0000000000c2');
-insert into public.messages (conversation_id, sender_id, body, photo_url) values ('40000000-0000-0000-0000-000000000001', auth.uid(), '', 'https://x/leak.jpg');
+insert into public.messages (conversation_id, sender_id, body, photo_url) values ('40000000-0000-0000-0000-000000000001', auth.uid(), '', pg_temp.pic('leak.jpg'));
 select pg_temp.ok(true, 'photo message without text is allowed');
 do $$ begin insert into public.messages (conversation_id, sender_id, body) values ('40000000-0000-0000-0000-000000000001', auth.uid(), ''); raise exception 'FAIL: empty';
   exception when check_violation then null; end $$;
@@ -495,7 +497,7 @@ select pg_temp.act(null);
 select pg_temp.ok((select count(*) from public.services where trade = 'construction') >= 10, 'construction services are in the catalog');
 -- 18) job photos in the portfolio, photo-search allowance
 select pg_temp.act('00000000-0000-0000-0000-0000000000a1');
-insert into public.pro_photos (id, pro_id, url, kind, booking_id) values ('a0000000-0000-0000-0000-000000000001', auth.uid(), 'https://x/after.jpg', 'after', '20000000-0000-0000-0000-000000000002');
+insert into public.pro_photos (id, pro_id, url, kind, booking_id) values ('a0000000-0000-0000-0000-000000000001', auth.uid(), pg_temp.pic('after.jpg'), 'after', '20000000-0000-0000-0000-000000000002');
 select pg_temp.ok((select service_id from public.pro_photos where id = 'a0000000-0000-0000-0000-000000000001') = 'faucet-replacement', 'job photos are tagged with the job''s service');
 select pg_temp.act(null);
 select pg_temp.ok((select count(*) from public.pro_photos where id = 'a0000000-0000-0000-0000-000000000001') = 0, 'job photos are private by default');
@@ -682,12 +684,12 @@ insert into public.pros (id, slug, display_name, trade, area, status) values ('0
 select pg_temp.ok((select count(*) from public.notifications where user_id = '00000000-0000-0000-0000-0000000000c1' and body like 'New verified pro on NovaFides: New Pro.') = 1,
   'a saved search tells the client about a new verified pro in their city');
 select pg_temp.act('00000000-0000-0000-0000-0000000000c1');
-insert into public.client_projects (id, client_id, pro_id, body, photos, status) values ('92000000-0000-0000-0000-000000000001', auth.uid(), '00000000-0000-0000-0000-0000000000a1', 'New kitchen faucet', array['https://x/p.jpg'], 'confirmed');
+insert into public.client_projects (id, client_id, pro_id, body, photos, status) values ('92000000-0000-0000-0000-000000000001', auth.uid(), '00000000-0000-0000-0000-0000000000a1', 'New kitchen faucet', array[pg_temp.pic('p.jpg')], 'confirmed');
 select pg_temp.ok((select status from public.client_projects where id = '92000000-0000-0000-0000-000000000001') = 'pending', 'a client project starts as pending');
 select pg_temp.act(null);
 select pg_temp.ok((select count(*) from public.client_projects) = 0, 'a pending project is not public');
 select pg_temp.act('00000000-0000-0000-0000-0000000000a1');
-do $$ begin insert into public.client_projects (client_id, pro_id, photos) values (auth.uid(), '00000000-0000-0000-0000-0000000000b1', array['x']); raise exception 'FAIL: pro posted a client project';
+do $$ begin insert into public.client_projects (client_id, pro_id, photos) values (auth.uid(), '00000000-0000-0000-0000-0000000000b1', array[pg_temp.pic('x.jpg')]); raise exception 'FAIL: pro posted a client project';
   exception when others then if sqlerrm not like 'only clients%' then raise; end if; end $$;
 select public.decide_project('92000000-0000-0000-0000-000000000001', true);
 select pg_temp.act(null);
@@ -4042,7 +4044,7 @@ insert into public.messages (conversation_id, sender_id, body, photo_url) values
   '/chat-photo/00000000-0000-0000-0000-0000000008c1/chat-1734700000000-abcde.jpg');
 do $$ begin insert into public.messages (conversation_id, sender_id, body, photo_url) values ('40000000-0000-0000-0000-0000000008f1', auth.uid(), '',
   '/chat-photo/00000000-0000-0000-0000-0000000008c2/chat-1734700000001-fghij.jpg');
-  raise exception 'FAIL: sent someone else''s chat photo'; exception when others then if sqlerrm not like 'not your photo%' then raise; end if; end $$;
+  raise exception 'FAIL: sent someone else''s chat photo'; exception when others then if sqlerrm not like 'photo: not your own file%' then raise; end if; end $$;
 select pg_temp.ok(public.chat_photo_visible('00000000-0000-0000-0000-0000000008c1/chat-1734700000000-abcde.jpg')
   and public.chat_photo_visible('00000000-0000-0000-0000-0000000008c1/chat-1734700000009-zzzzz.jpg'),
   'the sender sees the photos in their own folder (0078)');
@@ -6848,17 +6850,17 @@ select pg_temp.ok(pg_temp.refused($q$insert into public.posts (pro_id, body, tag
   and pg_temp.refused($q$insert into public.lounge_posts (pro_id, kind, body) values (auth.uid(), 'talk', 'What a shit day')$q$, 'open text: words%'), 'a post and a Lounge post with a phone, an address or a rude word are refused (0094)');
 insert into public.posts (id, pro_id, body, tag) values ('94000000-0000-0000-0000-000000000001', auth.uid(), 'Replaced a 50 gallon water heater in San Carlos, 200 amp panel next door', 'work'),
   ('94000000-0000-0000-0000-000000000002', auth.uid(), 'Second job of the day', 'work');
-insert into public.posts (id, pro_id, body, tag, audience, photos) values ('94000000-0000-0000-0000-000000000003', auth.uid(), 'Only friends see the new van', 'work', 'friends', '{https://x.test/van.jpg}');
+insert into public.posts (id, pro_id, body, tag, audience, photos) values ('94000000-0000-0000-0000-000000000003', auth.uid(), 'Only friends see the new van', 'work', 'friends', array[pg_temp.pic('van.jpg')]);
 insert into public.lounge_posts (id, pro_id, kind, body) values ('94000000-0000-0000-0000-0000000000a1', auth.uid(), 'talk', 'Who sells a good threader?');
 select pg_temp.ok((select count(*) from public.posts where pro_id = auth.uid()) = 3, 'numbers of the trade pass: gallons, amps, a city (0094)');
 select pg_temp.act(pg_temp.p94(7)::text);
 select pg_temp.ok(pg_temp.refused($q$insert into public.questions (user_id, title, body) values (auth.uid(), 'Call me at 650 555 0199 please', 'x')$q$, 'open text: phone%')
   and pg_temp.refused($q$insert into public.questions (user_id, title, body) values (auth.uid(), 'My sink leaks again', 'Write to kim@example.com')$q$, 'open text: email%')
   and pg_temp.refused($q$insert into public.post_comments (post_id, user_id, body) values ('94000000-0000-0000-0000-000000000001', auth.uid(), 'I live at 77 Park Blvd')$q$, 'open text: address%')
-  and pg_temp.refused($q$insert into public.client_projects (client_id, pro_id, body, photos) values (auth.uid(), pg_temp.p94(1), 'fucking great', '{https://x.test/a.jpg}')$q$, 'open text: words%')
+  and pg_temp.refused($q$insert into public.client_projects (client_id, pro_id, body, photos) values (auth.uid(), pg_temp.p94(1), 'fucking great', array[pg_temp.pic('a.jpg')])$q$, 'open text: words%')
   and pg_temp.refused($q$insert into public.neighbor_settings (user_id, open, city, about) values (auth.uid(), true, 'San Carlos', 'Text me 650.555.0199')$q$, 'open text: phone%'), 'the same for a question (its title too), a comment, a project and a neighbor''s words about themselves (0094)');
 insert into public.questions (id, user_id, title, body, trade) values ('94000000-0000-0000-0000-0000000000b1', auth.uid(), 'Is a 40 gallon tank enough for four?', 'PG&E at 1-800-743-5000 did not know.', 'plumbing');
-insert into public.client_projects (id, client_id, pro_id, body, photos) values ('94000000-0000-0000-0000-0000000000c1', auth.uid(), pg_temp.p94(1), 'New heater', '{https://x.test/h.jpg}');
+insert into public.client_projects (id, client_id, pro_id, body, photos) values ('94000000-0000-0000-0000-0000000000c1', auth.uid(), pg_temp.p94(1), 'New heater', array[pg_temp.pic('h.jpg')]);
 insert into public.post_comments (post_id, user_id, body) values ('94000000-0000-0000-0000-000000000001', auth.uid(), 'Looks clean, how long did it take?');
 select pg_temp.act(pg_temp.p94(2)::text);
 select pg_temp.ok(pg_temp.refused($q$insert into public.answers (question_id, pro_id, body) values ('94000000-0000-0000-0000-0000000000b1', auth.uid(), 'Call me: (650) 555-0199')$q$, 'open text: phone%')
@@ -7069,7 +7071,7 @@ select pg_temp.act(pg_temp.p94(1)::text);
 insert into public.user_blocks (user_id, blocked_id) values (auth.uid(), pg_temp.p94(8));
 select pg_temp.act(pg_temp.p94(8)::text);
 select pg_temp.ok(pg_temp.refused($q$insert into public.bookings (client_id, pro_id, starts_at, address) values (auth.uid(), pg_temp.p94(1), pg_temp.slot(3, 10), '4 Elm St, San Carlos, CA 94070')$q$, 'blocked: not available%')
-  and pg_temp.refused($q$insert into public.client_projects (client_id, pro_id, body, photos) values (auth.uid(), pg_temp.p94(1), 'New sink', '{https://x.test/s.jpg}')$q$, 'blocked: not available%')
+  and pg_temp.refused($q$insert into public.client_projects (client_id, pro_id, body, photos) values (auth.uid(), pg_temp.p94(1), 'New sink', array[pg_temp.pic('s.jpg')])$q$, 'blocked: not available%')
   and pg_temp.refused($q$insert into public.work_requests (client_id, pro_id) values (auth.uid(), pg_temp.p94(1))$q$, 'blocked: not available%'), 'a blocked client sends no new request and no project (0094)');
 select pg_temp.act(pg_temp.p94(9)::text);
 insert into public.bookings (client_id, pro_id, starts_at, address) values (auth.uid(), pg_temp.p94(1), pg_temp.slot(3, 10), '4 Elm St, San Carlos, CA 94070');
@@ -7085,7 +7087,7 @@ insert into public.quotes (conversation_id, booking_id, pro_id, client_id, title
 select pg_temp.ok((select count(*) from public.quotes where booking_id = '94000000-0000-0000-0000-0000000000e2') = 1, 'a change to a job they agreed on is still sent (0094)');
 -- the project of a client I blocked is not shown to me, and is to everybody else
 select pg_temp.act(pg_temp.p94(8)::text);
-insert into public.client_projects (id, client_id, pro_id, body, photos) values ('94000000-0000-0000-0000-0000000000c9', auth.uid(), pg_temp.p94(3), 'A new sink', '{https://x.test/o.jpg}');
+insert into public.client_projects (id, client_id, pro_id, body, photos) values ('94000000-0000-0000-0000-0000000000c9', auth.uid(), pg_temp.p94(3), 'A new sink', array[pg_temp.pic('o.jpg')]);
 select pg_temp.act(pg_temp.p94(3)::text);
 select public.decide_project('94000000-0000-0000-0000-0000000000c9', true);
 select pg_temp.act(pg_temp.p94(9)::text);
@@ -7166,7 +7168,8 @@ select pg_temp.ok(public.closed_photo_visible(pg_temp.f95(1, 'lounge')), 'a chec
 select pg_temp.ok(not public.closed_photo_visible(pg_temp.p95(1) || '/post-1766600000001-zzzzz.jpg'), 'but not a file no record holds (0095)');
 select pg_temp.act(pg_temp.p95(3)::text);
 select pg_temp.ok(not public.closed_photo_visible(pg_temp.f95(1)) and public.closed_photo_visible(pg_temp.f95(1, 'lounge')), 'a pro who is not a friend: the Lounge yes, the post for friends no (0095)');
-insert into public.posts (pro_id, body, photos) values (auth.uid(), 'Look what I found', array['/closed-photo/' || pg_temp.f95(1)]);
+select pg_temp.ok(pg_temp.refused($q$insert into public.posts (pro_id, body, photos) values (auth.uid(), 'Look what I found', array['/closed-photo/' || pg_temp.f95(1)])$q$, 'photo: not your own file%'), 'the file of somebody else goes into nobody''s post (0109)');
+reset role; set session_replication_role = replica; insert into public.posts (pro_id, body, photos) values (pg_temp.p95(3), 'Look what I found', array['/closed-photo/' || pg_temp.f95(1)]); set session_replication_role = origin; select pg_temp.act(pg_temp.p95(3)::text);
 select pg_temp.ok(not public.closed_photo_visible(pg_temp.f95(1)), 'naming its address in my own post does not open it (0095)');
 select pg_temp.act(pg_temp.p95(5)::text);
 select pg_temp.ok(not public.closed_photo_visible(pg_temp.f95(1)) and not public.closed_photo_visible(pg_temp.f95(1, 'lounge')) and not public.closed_photo_visible('x/y') and not public.closed_photo_visible(''), 'a client opens neither (0095)');
@@ -7195,7 +7198,7 @@ select pg_temp.ok((select count(*) from public.loose_photos(array['/closed-photo
 select pg_temp.ok(pg_temp.refused($q$insert into public.posts (pro_id, body, photos) values (auth.uid(), 'Look', array[null]::text[])$q$, '%posts_photos_whole%')
   and pg_temp.refused($q$insert into public.lounge_posts (pro_id, kind, body, photos) values (auth.uid(), 'talk', 'Look', array[null]::text[])$q$, '%lounge_posts_photos_whole%')
   and pg_temp.refused($q$insert into public.questions (user_id, title, body, photos) values (auth.uid(), 'Why does it drip', 'It drips all night', array[null]::text[])$q$, '%questions_photos_whole%')
-  and pg_temp.refused($q$insert into public.posts (pro_id, body, photos) values (auth.uid(), 'Look', array[array['https://x.test/a.jpg'], array['https://x.test/b.jpg']])$q$, '%posts_photos_whole%'), 'no empty places among the photos and no list inside the list: the page of the record could not be drawn (0095)');
+  and pg_temp.refused($q$insert into public.posts (pro_id, body, photos) values (auth.uid(), 'Look', array[array[pg_temp.pic('a.jpg')], array[pg_temp.pic('b.jpg')]])$q$, 'photo: not your own file%'), 'no empty places among the photos and no list inside the list: the page of the record could not be drawn (0095)');
 select pg_temp.ok(public.photos_whole('{}') and public.photos_whole(array['a', 'b']) and not public.photos_whole(array['a', null]) and not public.photos_whole(array[array['a'], array['b']]), 'what a whole list of photos is (0095)');
 select pg_temp.act(null);
 select pg_temp.ok(pg_temp.refused($q$select public.closed_photo_visible('x')$q$, 'permission denied%') and pg_temp.refused($q$select public.loose_photos('{}')$q$, 'permission denied%'), 'a guest cannot even ask (0095)');
@@ -8524,8 +8527,8 @@ insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_b
 set session_replication_role = origin; select pg_temp.quietD();
 select pg_temp.act(pg_temp.pD(9)::text);
 select pg_temp.ok(pg_temp.refused($q$select public.ask_job_photos(pg_temp.bD(15))$q$, 'photos: after the work%') and pg_temp.refused($q$select public.ask_job_photos(pg_temp.bD(14))$q$, 'photos: none yet%') and pg_temp.refused($q$select public.ask_job_photos(pg_temp.bD(8))$q$, 'not your job%'), 'photos are asked for after the work, when there are some (0103)');
-insert into public.pro_photos (pro_id, url, kind, booking_id, public) values (auth.uid(), 'https://x.supabase.co/d1.jpg', 'before', pg_temp.bD(14), true), (auth.uid(), 'https://x.supabase.co/d2.jpg', 'after', pg_temp.bD(14), true);
-select pg_temp.ok((select not bool_or(public) from public.pro_photos where booking_id = pg_temp.bD(14)) and pg_temp.refused($q$insert into public.pro_photos (pro_id, url, kind, booking_id) values (auth.uid(), 'https://x.supabase.co/d3.jpg', 'portfolio', pg_temp.bD(14))$q$, 'photos: a photo of a client%'), 'no photo of a client''s home is public by itself, nor by another name (0103)');
+insert into public.pro_photos (pro_id, url, kind, booking_id, public) values (auth.uid(), pg_temp.pic('d1.jpg'), 'before', pg_temp.bD(14), true), (auth.uid(), pg_temp.pic('d2.jpg'), 'after', pg_temp.bD(14), true);
+select pg_temp.ok((select not bool_or(public) from public.pro_photos where booking_id = pg_temp.bD(14)) and pg_temp.refused($q$insert into public.pro_photos (pro_id, url, kind, booking_id) values (auth.uid(), pg_temp.pic('d3.jpg'), 'portfolio', pg_temp.bD(14))$q$, 'photos: a photo of a client%'), 'no photo of a client''s home is public by itself, nor by another name (0103)');
 update public.pro_photos set public = true where booking_id = pg_temp.bD(14); select pg_temp.ok((select not bool_or(public) from public.pro_photos where booking_id = pg_temp.bD(14)), 'nor when the pro says so');
 select pg_temp.act(pg_temp.pD(1)::text); select pg_temp.ok(pg_temp.refused($q$select public.answer_job_photos(pg_temp.bD(14), true)$q$, 'photos: nobody asked%'), 'nobody asked yet');
 select pg_temp.act(pg_temp.pD(9)::text); select public.ask_job_photos(pg_temp.bD(14)); select pg_temp.ok(pg_temp.refused($q$select public.ask_job_photos(pg_temp.bD(14))$q$, 'photos: asked already%'), 'asked once');
@@ -8534,7 +8537,7 @@ select pg_temp.act(pg_temp.pD(10)::text); select pg_temp.ok(pg_temp.refused($q$s
 select pg_temp.act(pg_temp.pD(1)::text); select public.answer_job_photos(pg_temp.bD(14), true, (select array_agg(id) from public.pro_photos where booking_id = pg_temp.bD(14))); select public.answer_job_photos(pg_temp.bD(14), true, (select array_agg(id) from public.pro_photos where booking_id = pg_temp.bD(14))); reset role;
 select pg_temp.ok((select bool_and(public) from public.pro_photos where booking_id = pg_temp.bD(14)) and pg_temp.notesD(9, 'Ken T. lets you show the photos of the job on your page.') = 1, 'after the yes they are public; the pro hears it once (0103)');
 select pg_sleep(0.05); select pg_temp.act(pg_temp.pD(9)::text); select pg_temp.ok(pg_temp.refused($q$select public.ask_job_photos(pg_temp.bD(14))$q$, 'photos: nothing new%'), 'nothing new to ask');
-insert into public.pro_photos (pro_id, url, kind, booking_id, public) values (auth.uid(), 'https://x.supabase.co/d4.jpg', 'after', pg_temp.bD(14), true);
+insert into public.pro_photos (pro_id, url, kind, booking_id, public) values (auth.uid(), pg_temp.pic('d4.jpg'), 'after', pg_temp.bD(14), true);
 select pg_temp.ok((select count(*) from public.pro_photos where booking_id = pg_temp.bD(14) and public) = 2, 'a photo added after the yes waits for its own yes (0103)'); select public.ask_job_photos(pg_temp.bD(14));
 select pg_temp.act(pg_temp.pD(1)::text); select public.hide_job_photos(pg_temp.bD(14)); reset role;
 select pg_temp.ok((select not bool_or(public) and bool_and(client_hidden) from public.pro_photos where booking_id = pg_temp.bD(14)) and pg_temp.lastD(9) = 'Ken T. asks to keep the photos of the job private. /orders/' || pg_temp.bD(14) || '#photos', 'the client may change the answer at any time (0103)');
@@ -9024,7 +9027,7 @@ set session_replication_role = origin;
 
 -- 1. photos of a client's home: the yes counts for the photos the client saw
 select pg_temp.act(pg_temp.pJ(2)::text);
-insert into public.pro_photos (id, pro_id, url, kind, booking_id, public, agreed) values (pg_temp.bJ(20), auth.uid(), 'https://x.supabase.co/a1.jpg', 'before', pg_temp.bJ(1), true, true), (pg_temp.bJ(21), auth.uid(), 'https://x.supabase.co/a2.jpg', 'after', pg_temp.bJ(1), true, true);
+insert into public.pro_photos (id, pro_id, url, kind, booking_id, public, agreed) values (pg_temp.bJ(20), auth.uid(), pg_temp.pic('a1.jpg', pg_temp.pJ(2)), 'before', pg_temp.bJ(1), true, true), (pg_temp.bJ(21), auth.uid(), pg_temp.pic('a2.jpg', pg_temp.pJ(2)), 'after', pg_temp.bJ(1), true, true);
 select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg- a2.jpg-', 'nobody but the client writes that they agreed (0109)');
 select public.ask_job_photos(pg_temp.bJ(1));
 select pg_temp.act(pg_temp.pJ(1)::text);
@@ -9036,11 +9039,11 @@ select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg+a a2.jpg-', 'the pro cannot say it
 select public.ask_job_photos(pg_temp.bJ(1)); select pg_temp.act(pg_temp.pJ(1)::text); select public.answer_job_photos(pg_temp.bJ(1), true, array[pg_temp.bJ(20), pg_temp.bJ(21)]);
 select pg_temp.act(pg_temp.pJ(2)::text); select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg+a a2.jpg+a' and pg_temp.refused($q$select public.ask_job_photos(pg_temp.bJ(1))$q$, 'photos: nothing new%'), 'asked again about the new one, both are agreed (0109)');
 update public.pro_photos set public = false where id = pg_temp.bJ(20); select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg-a a2.jpg+a', 'the pro takes one off the page'); update public.pro_photos set public = true where id = pg_temp.bJ(20);
-update public.pro_photos set url = 'https://x.supabase.co/a3.jpg' where id = pg_temp.bJ(21); select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg+a a3.jpg-', 'and puts it back; another file under the same photo is a new photo (0109): ' || pg_temp.shotsJ(1));
+update public.pro_photos set url = pg_temp.pic('a3.jpg', pg_temp.pJ(2)) where id = pg_temp.bJ(21); select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg+a a3.jpg-', 'and puts it back; another file under the same photo is a new photo (0109): ' || pg_temp.shotsJ(1));
 select public.ask_job_photos(pg_temp.bJ(1)); select pg_temp.act(pg_temp.pJ(1)::text);
-select pg_temp.ok(pg_temp.refused($q$select public.answer_job_photos(pg_temp.bJ(1), true, array[pg_temp.bJ(21)], array['https://x.supabase.co/a2.jpg'])$q$, 'photos: the photos changed%') and pg_temp.shotsJ(1) = 'a1.jpg+a a3.jpg-', 'the file was changed while the client looked at the old one: the yes is not for the new one (0109)');
-select public.answer_job_photos(pg_temp.bJ(1), true, array[pg_temp.bJ(20), pg_temp.bJ(21)], array['https://x.supabase.co/a1.jpg', 'https://x.supabase.co/a2.jpg']); select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg+a a3.jpg-', 'and beside another photo it stays private too: ' || pg_temp.shotsJ(1));
-select public.answer_job_photos(pg_temp.bJ(1), true, array[pg_temp.bJ(20), pg_temp.bJ(21)], array['https://x.supabase.co/a1.jpg', 'https://x.supabase.co/a3.jpg']); select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg+a a3.jpg+a', 'a yes to the file that stands there counts');
+select pg_temp.ok(pg_temp.refused($q$select public.answer_job_photos(pg_temp.bJ(1), true, array[pg_temp.bJ(21)], array[pg_temp.pic('a2.jpg', pg_temp.pJ(2))])$q$, 'photos: the photos changed%') and pg_temp.shotsJ(1) = 'a1.jpg+a a3.jpg-', 'the file was changed while the client looked at the old one: the yes is not for the new one (0109)');
+select public.answer_job_photos(pg_temp.bJ(1), true, array[pg_temp.bJ(20), pg_temp.bJ(21)], array[pg_temp.pic('a1.jpg', pg_temp.pJ(2)), pg_temp.pic('a2.jpg', pg_temp.pJ(2))]); select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg+a a3.jpg-', 'and beside another photo it stays private too: ' || pg_temp.shotsJ(1));
+select public.answer_job_photos(pg_temp.bJ(1), true, array[pg_temp.bJ(20), pg_temp.bJ(21)], array[pg_temp.pic('a1.jpg', pg_temp.pJ(2)), pg_temp.pic('a3.jpg', pg_temp.pJ(2))]); select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg+a a3.jpg+a', 'a yes to the file that stands there counts');
 select public.hide_job_photos(pg_temp.bJ(1)); reset role; select pg_temp.ok(pg_temp.shotsJ(1) = 'a1.jpg- a3.jpg-', 'a no takes all of them off (0109)');
 -- a file that a record shows is never another picture under the same address (asked by the rule of the storage, 0110)
 create function pg_temp.freeJ(n int, names text[]) returns text language sql stable as $$ select string_agg(case when public.photo_name_free(pg_temp.pJ(n) || '/' || x) then 'free' else 'taken' end, ' ' order by i) from unnest(names) with ordinality u(x, i) $$;
@@ -9058,6 +9061,30 @@ select pg_temp.act(pg_temp.pJ(1)::text); select pg_temp.ok(pg_temp.freeJ(1, arra
 reset role; set session_replication_role = replica;
 update public.pros set photo_url = (select photo_url from faceJ) where id = pg_temp.pJ(2); update public.pro_photos set url = (select url from wasJ) where id = pg_temp.bJ(20); update public.bookings set photos = '{}' where id = pg_temp.bJ(1);
 set session_replication_role = origin;
+-- a photo of a record is a file its writer put into the own folder (0109)
+select pg_temp.ok(public.own_photo(null, pg_temp.pJ(2)) and public.own_photo('', pg_temp.pJ(2)) and public.own_photo(pg_temp.pic('a-hdm-1-b-20x20.jpg', pg_temp.pJ(2)), pg_temp.pJ(2)) and public.own_photo('/chat-photo/' || pg_temp.pJ(2) || '/chat-1-abcde.jpg', pg_temp.pJ(2)) and public.own_photo('/closed-photo/' || pg_temp.pJ(2) || '/post-1-abcde.jpg', pg_temp.pJ(2)), 'the own folder, public, of a chat or closed (0109)');
+select pg_temp.ok(not public.own_photo(pg_temp.pic('a.jpg', pg_temp.pJ(1)), pg_temp.pJ(2)) and not public.own_photo('https://other.example/a.jpg', pg_temp.pJ(2)) and not public.own_photo('https://other.example/?/storage/v1/object/public/photos/' || pg_temp.pJ(2) || '/a.jpg', pg_temp.pJ(2)) and not public.own_photo('https://x@other.example/storage/v1/object/public/photos/' || pg_temp.pJ(2) || '/a.jpg', pg_temp.pJ(2))
+  and not public.own_photo(pg_temp.pic('../b/a.jpg', pg_temp.pJ(2)), pg_temp.pJ(2)) and not public.own_photo(pg_temp.pic('a.jpg?x=1', pg_temp.pJ(2)), pg_temp.pJ(2)) and not public.own_photo('/chat-photo/' || pg_temp.pJ(1) || '/chat-1-abcde.jpg', pg_temp.pJ(2)) and not public.own_photo('javascript:alert(1)', pg_temp.pJ(2)) and not public.own_photo('/auth/signout', pg_temp.pJ(2)), 'and nothing else (0109)');
+select pg_temp.act(pg_temp.pJ(2)::text);
+select pg_temp.ok(pg_temp.refused($q$update public.pros set photo_url = 'https://other.example/face.jpg' where id = auth.uid()$q$, 'photo: not your own file%') and pg_temp.refused($q$update public.pros set figure_url = pg_temp.pic('a.webp', pg_temp.pJ(1)) where id = auth.uid()$q$, 'photo: not your own file%')
+  and pg_temp.refused($q$insert into public.pro_photos (pro_id, url, kind) values (auth.uid(), 'https://other.example/work.jpg', 'portfolio')$q$, 'photo: not your own file%') and pg_temp.refused($q$update public.pro_photos set url = 'https://other.example/work.jpg' where id = pg_temp.bJ(20)$q$, 'photo: not your own file%')
+  and pg_temp.refused($q$insert into public.job_parts (booking_id, pro_id, name, photo_url) values (pg_temp.bJ(1), auth.uid(), 'Valve', 'https://other.example/part.jpg')$q$, 'photo: not your own file%') and pg_temp.refused($q$insert into public.posts (pro_id, body, photos) values (auth.uid(), 'Look', array[pg_temp.pic('a.jpg'), 'https://other.example/a.jpg'])$q$, 'photo: not your own file%')
+  and pg_temp.refused($q$insert into public.lounge_posts (pro_id, kind, body, photos) values (auth.uid(), 'talk', 'Look', array['https://other.example/a.jpg'])$q$, 'photo: not your own file%') and pg_temp.refused($q$insert into public.messages (conversation_id, sender_id, body, photo_url) values (pg_temp.bJ(60), auth.uid(), '', 'https://other.example/a.jpg')$q$, 'photo: not your own file%'), 'past the forms no pro shows a picture of another site, nor a file of somebody else (0109)');
+update public.pros set photo_url = pg_temp.pic('avatar-1-abcde.webp'), figure_url = pg_temp.pic('figure-1-abcde.webp') where id = auth.uid(); update public.pros set photo_url = null, figure_url = '' where id = auth.uid();
+insert into public.messages (conversation_id, sender_id, body, photo_url) values (pg_temp.bJ(60), auth.uid(), '', '/chat-photo/' || auth.uid() || '/chat-1-abcde.jpg');
+select pg_temp.act(pg_temp.pJ(1)::text);
+select pg_temp.ok(pg_temp.refused($q$insert into public.bookings (client_id, pro_id, service_id, starts_at, address, photos, chosen_by) values (auth.uid(), pg_temp.pJ(2), 'faucet-replacement', pg_temp.slot(9, 10), '1 Test St, San Mateo, CA 94401', array['https://other.example/a.jpg'], 'client')$q$, 'photo: not your own file%') and pg_temp.refused($q$insert into public.questions (user_id, trade, title, body, photos) values (auth.uid(), 'plumbing', 'Why does it drip?', 'All day', array['https://other.example/a.jpg'])$q$, 'photo: not your own file%')
+  and pg_temp.refused($q$insert into public.client_projects (client_id, pro_id, body, photos) values (auth.uid(), pg_temp.pJ(2), 'New sink', array['https://other.example/a.jpg'])$q$, 'photo: not your own file%') and pg_temp.refused($q$select public.send_request(pg_temp.pJ(2), 'Look at this', array['https://other.example/a.jpg'])$q$, 'photo: not your own file%'), 'nor does a client (0109)');
+select pg_temp.act(pg_temp.pJ(3)::text); select pg_temp.ok(pg_temp.refused($q$update public.companies set logo_url = 'https://other.example/logo.png' where id = pg_temp.pJ(90)$q$, 'photo: not your own file%'), 'nor a company (0109)');
+update public.companies set logo_url = pg_temp.pic('logo-1-abcde.jpg') where id = pg_temp.pJ(90); update public.companies set logo_url = null where id = pg_temp.pJ(90);
+-- what stood in a record already may stay, so that the rest of it can be corrected
+reset role; set session_replication_role = replica; update public.pros set photo_url = 'https://old.example/face.jpg' where id = pg_temp.pJ(2);
+insert into public.posts (id, pro_id, body, photos) values (pg_temp.bJ(97), pg_temp.pJ(2), 'An old post', array['https://old.example/a.jpg', 'https://old.example/b.jpg']); set session_replication_role = origin;
+select pg_temp.act(pg_temp.pJ(2)::text); update public.pros set photo_url = 'https://old.example/face.jpg', figure_url = pg_temp.pic('figure-1-abcde.webp'), bio = 'Pipes' where id = auth.uid();
+select pg_temp.ok((select bio from public.pros where id = auth.uid()) = 'Pipes' and pg_temp.refused($q$update public.pros set photo_url = 'https://old.example/face-2.jpg' where id = auth.uid()$q$, 'photo: not your own file%'), 'an old address stays, a new one like it is refused (0109)');
+reset role; update public.posts set photos = array['https://old.example/b.jpg', pg_temp.pic('c.jpg', pg_temp.pJ(2))] where id = pg_temp.bJ(97);
+select pg_temp.ok(auth.uid() = pg_temp.pJ(2) and (select cardinality(photos) from public.posts where id = pg_temp.bJ(97)) = 2 and pg_temp.refused($q$update public.posts set photos = array['https://old.example/b.jpg', 'https://old.example/c.jpg'] where id = pg_temp.bJ(97)$q$, 'photo: not your own file%'), 'one by one in a list of photos (0109)');
+set session_replication_role = replica; delete from public.posts where id = pg_temp.bJ(97); delete from public.messages where conversation_id = pg_temp.bJ(60) and photo_url is not null; update public.pros set photo_url = null, figure_url = null, bio = null where id = pg_temp.pJ(2); set session_replication_role = origin;
 
 -- 2. a job of three days that began yesterday
 select pg_temp.ok(public.visit_last_day(pg_temp.slot(3, 8), null) = pg_temp.slot(3, 8) and public.visit_last_day(pg_temp.slot(3, 8), 12) = pg_temp.slot(3, 8) and public.visit_last_day(pg_temp.slot(3, 8), 34) = pg_temp.slot(4, 8)
@@ -9265,7 +9292,7 @@ select public.withdraw_quote(:'j_q3'); select pg_temp.ok(pg_temp.refused($q$sele
 -- who may call what
 select pg_temp.ok(not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('send_request', 'send_agreed_sum', 'job_running_late', 'hold_chat', 'photo_name_free') and has_function_privilege('anon', p.oid, 'execute'))
   and (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('send_request', 'send_agreed_sum', 'job_running_late', 'hold_chat', 'photo_name_free') and has_function_privilege('authenticated', p.oid, 'execute')) = 5, 'one of each, for signed-in people only (0109)');
-select pg_temp.ok(not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and (p.proname in ('visit_meets_busy', 'invites_follow_hours', 'chat_note', 'permit_name', 'pro_photo_before')
+select pg_temp.ok(not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and (p.proname in ('visit_meets_busy', 'invites_follow_hours', 'chat_note', 'permit_name', 'pro_photo_before', 'own_photo', 'photos_own')
       and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')) or p.proname in ('set_booking_status', 'decline_with_note', 'answer_problem', 'answer_job_photos', 'replace_pro_busy', 'busy_off', 'replace_week', 'refuse_check', 'last_day') and has_function_privilege('anon', p.oid, 'execute')))
   and (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('set_booking_status', 'decline_with_note', 'answer_problem', 'answer_job_photos', 'replace_pro_busy', 'refuse_check')) = 6, 'visitors call none of them, the inner ones nobody does, and no old version stays beside a new one (0109)');
 
@@ -9299,7 +9326,7 @@ set session_replication_role = origin;
 
 -- 1. a project the pro did not confirm
 select pg_temp.act(pg_temp.pK(1)::text);
-insert into public.client_projects (id, client_id, pro_id, body, photos) values (pg_temp.bK(10), auth.uid(), pg_temp.pK(3), 'New sink', '{https://x.supabase.co/a1.jpg}'), (pg_temp.bK(11), auth.uid(), pg_temp.pK(3), 'New tub', '{https://x.supabase.co/a2.jpg}');
+insert into public.client_projects (id, client_id, pro_id, body, photos) values (pg_temp.bK(10), auth.uid(), pg_temp.pK(3), 'New sink', array[pg_temp.pic('a1.jpg')]), (pg_temp.bK(11), auth.uid(), pg_temp.pK(3), 'New tub', array[pg_temp.pic('a2.jpg')]);
 reset role; select pg_temp.ok((select count(*) from public.notifications where user_id = pg_temp.pK(3) and link in ('/account/projects#p-' || pg_temp.bK(10), '/account/projects#p-' || pg_temp.bK(11)) and public.note_emailable(link, body)) = 2, 'the note about a project leads to that project, and goes by email (0111)');
 select pg_temp.act(pg_temp.pK(3)::text);
 select pg_temp.ok((select count(*) from public.client_projects where client_id = pg_temp.pK(1)) = 2, 'the pro reads what waits for their yes');
@@ -9435,7 +9462,8 @@ select pg_temp.ok((select again_words from public.refusals where pro_id = auth.u
 select pg_temp.ok(pg_temp.refused($q$select public.license_answer(pg_temp.pL(7), '1120007', true)$q$, 'not allowed%') and pg_temp.refused($q$select public.approve_check('pro', pg_temp.pL(12), '')$q$, 'not allowed%') and pg_temp.refused($q$select public.license_jobs(pg_temp.pL(7))$q$, 'permission denied%') and pg_temp.refused($q$select public.license_off(pg_temp.pL(7))$q$, 'permission denied%'), 'nobody else decides about licenses (0112)');
 select pg_temp.act(pg_temp.pL(1)::text);
 select pg_temp.ok(public.license_answer(pg_temp.pL(7), '1129999', true) is null and pg_temp.licL(7) = 'verified|1120007|pending|false|false|-' and pg_temp.notesL(7) = 0, 'another number than the one on the page: nothing is changed (0112)');
-select public.license_answer(pg_temp.pL(7), '1120007', true) as l1 \gset
+select pg_temp.ok(public.license_answer(pg_temp.pL(7), '1120007', true, 'Leo License') = 'renamed' and public.license_answer(pg_temp.pL(7), '1120007', false, 'Leo License') = 'renamed' and pg_temp.licL(7) = 'verified|1120007|pending|false|false|-' and pg_temp.notesL(7) = 0, 'the name was compared with the official list: with another name now nothing is decided (0112)');
+select public.license_answer(pg_temp.pL(7), '1120007', true, ' lee  LICENSE') as l1 \gset
 select pg_temp.ok(:'l1' = 'done' and pg_temp.licL(7) = 'verified|1120007|verified|false|false|-' and pg_temp.jobsL(7) = 'small:on,permit:on|90:on,1500:on' and pg_temp.lastL(7) = 'Your CSLB license is confirmed. Jobs that need a license are open to you now. /account/profile#license', 'confirmed: the jobs that waited are open: ' || pg_temp.jobsL(7));
 select pg_temp.act(pg_temp.pL(2)::text); select coalesce(public.license_answer(pg_temp.pL(7), '1120007', false), 'nothing') as l2 \gset
 select pg_temp.ok(:'l2' = 'nothing' and pg_temp.licL(7) = 'verified|1120007|verified|false|false|-' and pg_temp.jobsL(7) = 'small:on,permit:on|90:on,1500:on' and pg_temp.notesL(7) = 1 and pg_temp.logL('License%') = 1, 'the old page of a second administrator takes nothing back (0112)');
@@ -9452,8 +9480,10 @@ reset role; set session_replication_role = replica; update public.pros set trade
 -- 3. the check of a new page and of a company
 select pg_temp.ok(public.approve_check('pro', pg_temp.pL(10), '1120010', 'suspended') = 'before' and public.approve_check('pro', pg_temp.pL(10), '', 'pending') = 'changed' and pg_temp.licL(10) = 'pending|1120010|pending|false|false|-' and pg_temp.notesL(10) = 0, 'an approval is about the page and the number that were looked at (0112)');
 select pg_temp.ok(pg_temp.refused($q$select public.approve_check('pro', pg_temp.pL(10), '1120010', 'pending', null, true, true)$q$, 'id: no photo%') and pg_temp.licL(10) like 'pending|%', 'without a photo there is nothing to compare an ID with (0112)');
-reset role; set session_replication_role = replica; update public.pros set photo_url = 'https://x/nick-1.jpg', figure_url = 'https://x/nick-1.png' where id = pg_temp.pL(10); set session_replication_role = origin; select pg_temp.act(pg_temp.pL(1)::text);
-select pg_temp.ok(public.approve_check('pro', pg_temp.pL(10), '1120010', 'pending', null, true, true, null, '', 'New Nick', 'https://x/nick-0.jpg https://x/nick-1.png') = 'face-changed' and public.approve_check('pro', pg_temp.pL(10), '1120010', 'pending', null, true, true, null, '', 'Nick New', pg_temp.faceL(10)) = 'face-changed'
+reset role; set session_replication_role = replica; update public.pros set photo_url = pg_temp.pic('nick-1.jpg', id), figure_url = 'https://other.example/nick-1.png' where id = pg_temp.pL(10); set session_replication_role = origin; select pg_temp.act(pg_temp.pL(1)::text);
+select pg_temp.ok(pg_temp.refused($q$select public.approve_check('pro', pg_temp.pL(10), '1120010', 'pending', null, true, true, null, '', 'New Nick', pg_temp.faceL(10))$q$, 'id: no photo%') and pg_temp.licL(10) like 'pending|%', 'a picture on another site can change after the check: the ID is not compared with it (0112)');
+reset role; set session_replication_role = replica; update public.pros set figure_url = pg_temp.pic('nick-1.png', id) where id = pg_temp.pL(10); set session_replication_role = origin; select pg_temp.act(pg_temp.pL(1)::text);
+select pg_temp.ok(public.approve_check('pro', pg_temp.pL(10), '1120010', 'pending', null, true, true, null, '', 'New Nick', pg_temp.pic('nick-0.jpg', pg_temp.pL(10)) || ' ' || pg_temp.pic('nick-1.png', pg_temp.pL(10))) = 'face-changed' and public.approve_check('pro', pg_temp.pL(10), '1120010', 'pending', null, true, true, null, '', 'Nick New', pg_temp.faceL(10)) = 'face-changed'
   and pg_temp.licL(10) = 'pending|1120010|pending|false|false|-' and pg_temp.notesL(10) = 0, 'the ID was compared with the name and the photo on the card: with another one now nothing is approved (0112)');
 select public.approve_check('pro', pg_temp.pL(10), '1120010', 'pending', null, true, true, 'liability', '', ' NEW  nick.', pg_temp.faceL(10)) as l4 \gset
 select pg_temp.ok(:'l4' = 'approved' and pg_temp.licL(10) = 'verified|1120010|verified|true|true|liability' and pg_temp.jobsL(10) like 'small:on,permit:on|%' and pg_temp.lastL(10) = 'We checked your profile: the “not checked yet” label is gone from your page. /pro' and pg_temp.logL('Pro approved') = 1, 'approved in one step with what was seen (0112): ' || pg_temp.licL(10));
@@ -9469,7 +9499,8 @@ select pg_temp.ok(public.approve_check('pro', pg_temp.pL(12), '', 'suspended', n
 select public.approve_check('pro', pg_temp.pL(12), '', 'suspended', :'l6', asked => :'l61') as l8 \gset
 select pg_temp.ok(:'l8' = 'approved' and (select count(*) from public.refusals where pro_id = pg_temp.pL(12)) = 0 and pg_temp.lastL(12) = 'We checked your page again: it is open, and clients can ask you for visits. /pro', 'the card of the refusal that stands opens the page');
 select pg_temp.ok(public.approve_check('company', pg_temp.pL(90), '1129090', 'pending') = 'changed', 'a company is approved with the number on the card');
-select public.approve_check('company', pg_temp.pL(90), '1120090', 'pending') as l7 \gset
+select pg_temp.ok(public.approve_check('company', pg_temp.pL(90), '1120090', 'pending', nm => 'Bay Best Plumbing') = 'renamed' and (select status from public.companies where id = pg_temp.pL(90)) = 'pending' and pg_temp.jobsL(6) = 'small:on,permit:waits|-', 'and with the name the license was compared with (0112)');
+select public.approve_check('company', pg_temp.pL(90), '1120090', 'pending', nm => 'BAY TEST Plumbing') as l7 \gset
 select pg_temp.ok(:'l7' = 'approved' and (select status from public.companies where id = pg_temp.pL(90)) = 'verified' and pg_temp.jobsL(6) = 'small:on,permit:on|-' and pg_temp.lastL(4) = 'Your company is verified and now public on NovaFides. /business', 'a checked company opens the jobs of its technicians (0112): ' || pg_temp.jobsL(6));
 select public.license_answer(pg_temp.pL(13), '1120013', false) as l10 \gset
 select pg_temp.ok(:'l10' = 'covered' and pg_temp.licL(13) = 'verified|-|none|false|false|-' and pg_temp.jobsL(13) = 'small:on,permit:on|90:on,1500:on', 'the own number of a technician was wrong: the license of the company still covers the jobs (0112): ' || pg_temp.jobsL(13));
@@ -9481,7 +9512,30 @@ select pg_temp.ok(:'l9' = '{"company": "Bay Test Plumbing"}' and pg_temp.licL(13
 reset role; set session_replication_role = replica; update public.pros set status = 'pending', license_no = '1120213', license_status = 'pending' where id = pg_temp.pL(13); set session_replication_role = origin;
 select pg_temp.act(pg_temp.pL(1)::text); select public.approve_check('pro', pg_temp.pL(13), '1120213', 'pending') as l11 \gset
 select pg_temp.ok(:'l11' = 'approved-covered' and pg_temp.licL(13) = 'verified|-|none|false|false|-' and pg_temp.jobsL(13) = 'small:on,permit:on|90:on,1500:on' and pg_temp.lastL(13) = 'We checked your profile. We could not confirm your CSLB license number, so it was removed. The license of Bay Test Plumbing still covers your jobs. /account/profile#license', 'the check of a new technician says the same about a wrong number (0112): ' || pg_temp.lastL(13));
-select pg_temp.act(pg_temp.pL(2)::text); select public.refuse_check('company', pg_temp.pL(90), 'The number belongs to somebody else', 'verified');
+-- a refusal is about the card as it stood: a page that was corrected meanwhile keeps its visits
+reset role; set session_replication_role = replica;
+insert into public.bookings (id, client_id, pro_id, service_id, status, chosen_by, starts_at, address) values (pg_temp.bL(40), pg_temp.pL(3), pg_temp.pL(10), 'faucet-replacement', 'confirmed', 'client', now() + interval '2 days', '1 Test St, San Mateo, CA 94401');
+set session_replication_role = origin;
+select pg_temp.act(pg_temp.pL(10)::text); select pg_temp.ok((select public.pro_card(p) from public.pros p where p.id = auth.uid()) is null and (select public.company_card(c) from public.companies c where c.id = pg_temp.pL(90)) is null, 'the mark of a card is for the administrator only (0112)');
+select pg_temp.act(pg_temp.pL(1)::text); select public.pro_card(p) as c1 from public.pros p where p.id = pg_temp.pL(10) \gset
+select pg_temp.act(pg_temp.pL(10)::text); update public.pros set bio = 'Pipes, drains and heaters since 2004' where id = auth.uid();
+select pg_temp.act(pg_temp.pL(1)::text); select public.pro_card(p) as c2 from public.pros p where p.id = pg_temp.pL(10) \gset
+select pg_temp.ok(:'c1' <> :'c2' and pg_temp.refused(format($q$select public.refuse_check('pro', pg_temp.pL(10), 'Nothing about yourself', 'verified', null, '', %L)$q$, :'c1'), 'refusal: card changed%') and pg_temp.licL(10) like 'verified|%' and (select status from public.bookings where id = pg_temp.bL(40)) = 'confirmed' and pg_temp.notesL(3) = 0,
+  'corrected while the reason was written: the page stays open, and so do its visits (0112)');
+select pg_temp.act(pg_temp.pL(10)::text); insert into public.pro_photos (pro_id, url, kind) values (auth.uid(), pg_temp.pic('work-1.jpg'), 'portfolio'); delete from public.pro_photos where pro_id = auth.uid() and url = pg_temp.pic('work-1.jpg');
+select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok((select public.pro_card(p) from public.pros p where p.id = pg_temp.pL(10)) = :'c2', 'the mark says what the card says, and nothing else');
+select pg_temp.act(pg_temp.pL(10)::text); insert into public.pro_photos (pro_id, url, kind) values (auth.uid(), pg_temp.pic('work-2.jpg'), 'portfolio');
+select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok((select public.pro_card(p) from public.pros p where p.id = pg_temp.pL(10)) <> :'c2', 'a photo of a job that was missing is a new card too (0112)');
+reset role; delete from public.pro_photos where pro_id = pg_temp.pL(10); set session_replication_role = replica; delete from public.bookings where id = pg_temp.bL(40); set session_replication_role = origin;
+select pg_temp.act(pg_temp.pL(1)::text); select public.company_card(c) as c3 from public.companies c where c.id = pg_temp.pL(90) \gset
+select pg_temp.act(pg_temp.pL(4)::text); update public.companies set name = 'Bay Test Plumbing & Heating' where id = pg_temp.pL(90);
+select pg_temp.ok(pg_temp.lastL(1) = 'Bay Test Plumbing has another name now: Bay Test Plumbing & Heating. The license was checked for the old name. Compare the new one with the CSLB list. /company/g112-co#nf-team' and pg_temp.notesL(2, '%has another name now%') = 1, 'the license was checked for a name: the administrator hears of another one (0112): ' || pg_temp.lastL(1));
+select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok(pg_temp.refused(format($q$select public.refuse_check('company', pg_temp.pL(90), 'The number belongs to somebody else', 'verified', null, '', %L)$q$, :'c3'), 'refusal: card changed%') and (select status from public.companies where id = pg_temp.pL(90)) = 'verified', 'the same for a company (0112)');
+update public.companies set name = 'Bay Test Plumbing' where id = pg_temp.pL(90);
+select pg_temp.ok(pg_temp.notesL(1, '%has another name now%') = 1, 'what the administrator corrects is no news to them');
+select pg_temp.act(pg_temp.pL(2)::text); select public.company_card(c) as c4 from public.companies c where c.id = pg_temp.pL(90) \gset
+select pg_temp.ok(:'c4' = :'c3', 'the same card has the same mark');
+select public.refuse_check('company', pg_temp.pL(90), 'The number belongs to somebody else', 'verified', null, '', :'c4');
 select at as l12 from public.refusals where company_id = pg_temp.pL(90) \gset
 select pg_temp.act(pg_temp.pL(4)::text); select public.ask_check('company', pg_temp.pL(90), 'The number is ours, look at the owner', null);
 select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok(public.approve_check('company', pg_temp.pL(90), '1120090', 'suspended', :'l12', asked => '') = 'asked' and (select status from public.companies where id = pg_temp.pL(90)) = 'pending', 'a company that asks waits again: the card from before its request does not open it (0112)');
@@ -9493,12 +9547,12 @@ select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok(public.approve_check(
 select pg_temp.ok(pg_temp.idL(10) = 'on dated' and pg_temp.notesL(1, 'New Nick changed%') = 0, 'the ID mark is given with its date');
 select pg_temp.act(pg_temp.pL(10)::text); update public.pros set display_name = 'new nick', bio = 'Pipes and drains', figure_url = null, id_changed_at = now(), id_checked_at = now() + interval '9 days' where id = auth.uid();
 select pg_temp.ok(pg_temp.idL(10) = 'on dated' and (select id_checked_at < now() from public.pros where id = auth.uid()) and pg_temp.notesL(1, '%Compare it again.') = 0, 'capital letters, another text, a picture taken away: it is the same person, and the pro writes no date (0112): ' || pg_temp.idL(10));
-update public.pros set figure_url = 'https://x/nick-2.png' where id = auth.uid();
+update public.pros set figure_url = pg_temp.pic('nick-2.png') where id = auth.uid();
 select pg_temp.ok(pg_temp.idL(10) = 'off changed' and pg_temp.notesL(1, '%Compare it again.') = 1 and pg_temp.lastL(1) = 'new nick changed the name or the photo after the ID check. Compare it again. /pro/g112-nick#nf-team' and pg_temp.notesL(2, '%Compare it again.') = 1, 'a new picture: the ID was not compared with it, and the administrator hears that (0112): ' || pg_temp.lastL(1));
-update public.pros set photo_url = 'https://x/nick-2.jpg', id_changed_at = null where id = auth.uid();
+update public.pros set photo_url = pg_temp.pic('nick-2.jpg'), id_changed_at = null where id = auth.uid();
 select pg_temp.ok(pg_temp.idL(10) = 'off changed' and pg_temp.notesL(1, '%Compare it again.') = 1 and pg_temp.refused($q$update public.pros set id_verified = true where id = auth.uid()$q$, '%row-level security%') and pg_temp.refused($q$select public.admin_marks(pg_temp.pL(10), 'new nick', pg_temp.faceL(10), '|liability', true, 'both')$q$, 'not allowed%'), 'one note about it; the pro gives no mark to themselves (0112)');
 select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.faceL(10) as f1 \gset
-select pg_temp.ok(public.admin_marks(pg_temp.pL(10), 'new nick', 'https://x/nick-1.jpg', '|liability', true, 'liability') = 'face-changed' and public.admin_marks(pg_temp.pL(10), 'Old Nick', :'f1', '|liability', true, 'liability') = 'face-changed' and public.admin_marks(pg_temp.pL(10), 'new nick', :'f1', 'id|liability', true, 'liability') = 'before'
+select pg_temp.ok(public.admin_marks(pg_temp.pL(10), 'new nick', pg_temp.pic('nick-1.jpg', pg_temp.pL(10)), '|liability', true, 'liability') = 'face-changed' and public.admin_marks(pg_temp.pL(10), 'Old Nick', :'f1', '|liability', true, 'liability') = 'face-changed' and public.admin_marks(pg_temp.pL(10), 'new nick', :'f1', 'id|liability', true, 'liability') = 'before'
   and public.admin_marks(pg_temp.pL(10), 'new nick', :'f1', '|liability', false, 'liability') = 'same' and pg_temp.idL(10) = 'off changed' and pg_temp.notesL(10) = 1, 'a mark is given to the name, the photo and the marks that stood on the page (0112)');
 select public.admin_marks(pg_temp.pL(10), 'New Nick', :'f1', '|liability', true, 'liability') as m1 \gset
 select pg_temp.ok(:'m1' = 'saved' and pg_temp.idL(10) = 'on dated' and pg_temp.notesL(10) = 2 and pg_temp.lastL(10) = 'We checked your ID: your page says so now. /pro/g112-nick#checked' and pg_temp.logL('ID mark given') = 1 and pg_temp.logL('Insurance mark%') = 0, 'the ID mark of an open page: one note about what changed, one line in the journal (0112): ' || pg_temp.lastL(10));
@@ -9508,6 +9562,8 @@ select public.admin_marks(pg_temp.pL(10), 'New Nick', :'f1', 'id|both', false, n
 select pg_temp.ok(:'m3' = 'saved' and pg_temp.licL(10) like '%|false|false|-' and pg_temp.idL(10) = 'off' and pg_temp.notesL(10) = 5 and pg_temp.notesL(10, 'Your page does not say “ID checked” any more.%') = 1 and pg_temp.notesL(10, 'Your page does not name your insurance any more.%') = 1 and pg_temp.logL('%mark taken off') = 2, 'taken off: the pro hears about both (0112)');
 select pg_temp.act(pg_temp.pL(10)::text); update public.pros set insured = false where id = auth.uid(); update public.pros set insured = true where id = auth.uid(); update public.pros set insured = true, bio = 'Pipes' where id = auth.uid();
 select pg_temp.ok((select insurance_claimed and not insured from public.pros where id = auth.uid()) and pg_temp.notesL(1, 'new nick says now that they are insured.%') = 1 and pg_temp.lastL(1) like '% /pro/g112-nick#nf-team', 'a pro who is insured now: the administrator hears it once and asks for the paper (0112): ' || pg_temp.lastL(1));
+update public.pros set display_name = 'Nick Rooter' where id = auth.uid();
+select pg_temp.ok(pg_temp.lastL(1) = 'new nick has another name now: Nick Rooter. The license was checked for the old name. Compare the new one with the CSLB list. /pro/g112-nick#nf-team' and pg_temp.licL(10) like 'verified|1120010|verified|%', 'a pro with a confirmed license has another name: the license stays, and the administrator compares again (0112): ' || pg_temp.lastL(1));
 select pg_temp.act(pg_temp.pL(1)::text); update public.pros set display_name = 'Nick New', id_verified = true where id = pg_temp.pL(10); update public.pros set display_name = 'New Nick' where id = pg_temp.pL(10);
 select pg_temp.ok(pg_temp.idL(10) = 'on dated' and pg_temp.notesL(1, '%Compare it again.') = 1, 'what the administrator corrects takes no mark off (0112)');
 select pg_temp.ok(pg_temp.refused($q$select public.admin_marks(pg_temp.pL(12), 'Stop Sam', '', '|', true)$q$, 'id: no photo%') and public.admin_marks(pg_temp.pL(12), 'Stop Sam', '', '|', false, 'workers_comp') = 'saved' and pg_temp.idL(12) = 'off', 'without a photo there is no ID mark, and the insurance has nothing to do with it (0112)');
@@ -9529,15 +9585,19 @@ insert into public.reviews (id, booking_id, client_id, pro_id, author_name, over
  (pg_temp.bL(11), pg_temp.bL(1), pg_temp.pL(3), pg_temp.pL(7), 'Cleo C.', 2, 'Late', now() - interval '3 days', false, false, 1, false), (pg_temp.bL(12), pg_temp.bL(2), pg_temp.pL(3), pg_temp.pL(9), 'Cleo C.', 4, 'Good now', now() - interval '3 days', false, false, 1, true),
  (pg_temp.bL(13), pg_temp.bL(3), pg_temp.pL(3), pg_temp.pL(10), 'Cleo C.', 1, 'Odd', now() - interval '3 days', false, true, 0.5, false);
 insert into public.review_reports (review_id, reporter_id, reason) values (pg_temp.bL(11), pg_temp.pL(7), 'abuse'), (pg_temp.bL(12), pg_temp.pL(9), 'personal_data');
+insert into public.review_reports (review_id, reporter_id, reason, details) values (pg_temp.bL(12), pg_temp.pL(4), 'personal_data', 'My wife is named there');
 set session_replication_role = origin;
 select id as r1 from public.review_reports where review_id = pg_temp.bL(11) \gset
-select id as r2 from public.review_reports where review_id = pg_temp.bL(12) \gset
+select id as r2 from public.review_reports where review_id = pg_temp.bL(12) and reporter_id = pg_temp.pL(9) \gset
+select id as r3 from public.review_reports where review_id = pg_temp.bL(12) and reporter_id = pg_temp.pL(4) \gset
 select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok(public.admin_review_keep(:r1, 'An honest opinion.', false), 'one administrator keeps the review');
 select pg_temp.ok(pg_temp.refused(format($q$select public.admin_review_keep(%s, 'It stays.', false)$q$, :r2), 'review: changed since%') and (select status || ':' || (answer is null) from public.review_reports where id = :r2) = 'open:true' and pg_temp.notesL(9, '%you reported%') = 0, 'corrected since: "it stays" is not said about words nobody of the team has read (0112)');
 select pg_temp.act(pg_temp.pL(2)::text); select public.admin_review_hide(pg_temp.bL(11), :r1, null, 'Insults') as h1 \gset
 select pg_temp.ok(:'h1' = 'f' and not (select hidden from public.reviews where id = pg_temp.bL(11)) and (select status || ':' || answer from public.review_reports where id = :r1) = 'rejected:An honest opinion.' and pg_temp.notesL(3) = 0 and pg_temp.notesL(7, '%you reported%') = 1, 'the other one, a minute later, neither hides it nor writes over the answer (0112)');
 select pg_temp.ok(pg_temp.refused(format($q$select public.admin_review_hide(pg_temp.bL(12), %s, null, null, false)$q$, :r2), 'review: changed since%') and (select status from public.review_reports where id = :r2) = 'open', 'the writer has corrected the words since: the page is read again first (0112)');
-select public.admin_review_hide(pg_temp.bL(12), :r2, null, null, true) as h2 \gset
+select public.admin_review_hide(pg_temp.bL(12), :r2, null, 'Thank you: the phone of your son is gone', true) as h2 \gset
+select pg_temp.ok((select status || ':' || answer from public.review_reports where id = :r2) = 'upheld:Thank you: the phone of your son is gone' and (select status || ':' || coalesce(answer, 'no words') from public.review_reports where id = :r3) = 'upheld:no words' and pg_temp.notesL(4, 'The review from Cleo C. that you reported is hidden now.') = 1,
+  'an answer to one person who reported is read by that one alone: the others get the note (0112)');
 select pg_temp.ok(:'h2' = 't' and (select hidden_reason from public.reviews where id = pg_temp.bL(12)) = 'personal_data' and pg_temp.lastL(3) = 'Your review of Una Ended is hidden: it shows private data. /orders/' || pg_temp.bL(2), 'with the words of now it can be hidden');
 reset role; set session_replication_role = replica; update public.reviews set needs_review = true, weight = 0.5, weight_by_admin = false where id = pg_temp.bL(13); set session_replication_role = origin; -- (the other decisions weighed this client again)
 select pg_temp.act(pg_temp.pL(2)::text); select pg_temp.ok(pg_temp.refused($q$select public.admin_review_decide(pg_temp.bL(13), 'count', true)$q$, 'review: changed since%'), 'corrected since: a review with an odd pattern is read again too');
@@ -9577,7 +9637,9 @@ select pg_temp.ok((select count(*) from public.cslb_licenses) = 5 and (select co
 select public.cslb_start() as i2 \gset
 select pg_temp.ok(pg_temp.refused(format($q$insert into public.cslb_licenses (license_no, status, import_id) values ('1120199', 'CLEAR', %s)$q$, :i1), '%row-level security%') and pg_temp.refused(format('select public.cslb_finish(%s, 3, current_date)', :i1), 'list: another upload was started%'), 'a second upload ends the first one (0112)');
 insert into public.cslb_licenses (license_no, name, status, classes, expires, updated, import_id) select (1120100 + i)::text, 'NEW ' || i, 'CLEAR', '{C36}', current_date + 330, current_date - 1, :i2 from generate_series(2, 5) i on conflict (license_no) do update set name = excluded.name, expires = excluded.expires, updated = excluded.updated, import_id = excluded.import_id;
-select public.cslb_finish(:i2, 4, current_date - 1) as f2 \gset
+select pg_temp.ok(pg_temp.refused(format('select public.cslb_finish(%s, 4, current_date - 1)', :i2), 'list asks: 1 leave, 4 come%') and pg_temp.refused(format('select public.cslb_finish(%s, 4, current_date - 1, null, 0)', :i2), 'list asks: 1 leave%') and (select count(*) from public.cslb_licenses) = 5 and (select done_at is null from public.cslb_imports where id = :i2),
+  'no license leaves the list before the administrator has read how many would (0112)');
+select public.cslb_finish(:i2, 4, current_date - 1, null, 1) as f2 \gset
 select pg_temp.ok((:'f2'::jsonb - 'pros') = '{"rows": 4, "gone": 1}' and (select string_agg(license_no, ',' order by license_no) from public.cslb_licenses) = '1120102,1120103,1120104,1120105' and (select rows || '|' || (data_date = current_date - 1) from public.cslb_imports where id = :i2) = '4|true', 'a license that is not in the new list leaves the site''s copy (0112): ' || :'f2');
 reset role; set session_replication_role = replica; update public.pros set license_no = '1120101', license_status = 'verified', license_checked_at = now() - interval '9 days' where id = pg_temp.pL(7); set session_replication_role = origin;
 select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok((select count(*) from public.licenses_lapsed() where id = pg_temp.pL(7)) = 0, 'while no whole list was uploaded, "not in the list" says nothing');
@@ -9591,9 +9653,9 @@ reset role; delete from public.cslb_licenses; delete from public.cslb_imports; i
 insert into public.cslb_licenses (license_no, name, status) select (2000000 + i)::text, 'OLD', 'CLEAR' from generate_series(1, 12000) i;
 select pg_temp.act(pg_temp.pL(1)::text); select public.cslb_start() as i4 \gset
 reset role; update public.cslb_licenses set import_id = :i4, name = 'NEW' where license_no::int <= 2010800;
-select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok(pg_temp.refused(format('select public.cslb_finish(%s, 10800, current_date)', :i4), 'list shorter: 10800 of 12000%') and pg_temp.refused(format('select public.cslb_finish(%s, 10800, current_date, null, null)', :i4), 'list shorter%') and (select count(*) from public.cslb_licenses) = 12000, 'a list that lost every tenth license is asked about first: it may be a download that broke off (0112)');
-select public.cslb_finish(:i4, 10800, current_date, array['2011999', '9'], true) as f4 \gset
-select pg_temp.ok((:'f4'::jsonb - 'pros') = '{"rows": 10800, "gone": 1199}' and (select name from public.cslb_licenses where license_no = '2011999') = 'OLD' and (select count(*) from public.cslb_licenses) = 10801, 'said to be whole, it is taken; the license of a line that could not be read keeps its old row (0112): ' || :'f4');
+select pg_temp.act(pg_temp.pL(1)::text); select pg_temp.ok(pg_temp.refused(format('select public.cslb_finish(%s, 10800, current_date)', :i4), 'list asks: 1200 leave, 10800 come%') and pg_temp.refused(format($q$select public.cslb_finish(%s, 10800, current_date, array['2011999', '9'], 1198)$q$, :i4), 'list asks: 1199 leave%') and (select count(*) from public.cslb_licenses) = 12000, 'a yes to another number is no yes to this one (0112)');
+select public.cslb_finish(:i4, 10800, current_date, array['2011999', '9'], 1199) as f4 \gset
+select pg_temp.ok((:'f4'::jsonb - 'pros') = '{"rows": 10800, "gone": 1199}' and (select name from public.cslb_licenses where license_no = '2011999') = 'OLD' and (select count(*) from public.cslb_licenses) = 10801, 'after the yes it is taken; the license of a line that could not be read keeps its old row (0112): ' || :'f4');
 reset role; delete from public.cslb_licenses; delete from public.cslb_imports;
 
 -- 8. records people reported and removed ones, by what stood on the card
@@ -9630,8 +9692,8 @@ select pg_temp.ok(:'k1' = 't' and :'k2' = 't' and (select ext_checked_at is not 
   and pg_temp.lastL(8) like 'We could not confirm that the review-site links are your profiles,% /account/work#links' and pg_temp.logL('Review-site links confirmed') = 1 and pg_temp.logL('Review-site links removed') = 1, 'the links, the note and the journal go together (0112)');
 select pg_temp.ok(not public.links_answer(pg_temp.pL(7), '{"yelp": "https://www.yelp.com/biz/lee-license"}', false) and not public.links_answer(pg_temp.pL(8), '{}', false) and pg_temp.logL('Review-site links%') = 2, 'and an old page answers nothing again (0112)');
 reset role;
-select pg_temp.ok((select bool_and(not has_function_privilege('anon', p.oid, 'EXECUTE')) and count(*) = 26 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('license_answer', 'approve_check', 'license_decide', 'admin_review_hide', 'admin_review_decide', 'admin_problem_chat', 'admin_report_chat', 'cslb_start', 'cslb_finish', 'license_jobs', 'license_off', 'license_from',
-  'card_moved', 'pro_face', 'same_name', 'refuse_check', 'admin_review_keep', 'pro_id_mark', 'admin_marks', 'note_emailable', 'reports_still', 'close_reports', 'remove_thing', 'keep_thing', 'decide_removed', 'links_answer')), 'none of it is for a visitor, and every function is there once (0112)');
-select pg_temp.ok((select bool_and(not has_function_privilege('authenticated', p.oid, 'EXECUTE')) and count(*) = 7 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('card_moved', 'pro_face', 'same_name', 'pro_id_mark', 'note_emailable', 'reports_still', 'close_reports')), 'the inner ones are for nobody (0112)');
+select pg_temp.ok((select bool_and(not has_function_privilege('anon', p.oid, 'EXECUTE')) and count(*) = 30 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('license_answer', 'approve_check', 'license_decide', 'admin_review_hide', 'admin_review_decide', 'admin_problem_chat', 'admin_report_chat', 'cslb_start', 'cslb_finish', 'license_jobs', 'license_off', 'license_from',
+  'card_moved', 'pro_face', 'face_seen', 'pro_card', 'company_card', 'license_new_name', 'same_name', 'refuse_check', 'admin_review_keep', 'pro_id_mark', 'admin_marks', 'note_emailable', 'reports_still', 'close_reports', 'remove_thing', 'keep_thing', 'decide_removed', 'links_answer')), 'none of it is for a visitor, and every function is there once (0112)');
+select pg_temp.ok((select bool_and(not has_function_privilege('authenticated', p.oid, 'EXECUTE')) and count(*) = 9 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('card_moved', 'pro_face', 'face_seen', 'license_new_name', 'same_name', 'pro_id_mark', 'note_emailable', 'reports_still', 'close_reports')), 'the inner ones are for nobody (0112)');
 
 \echo rule tests in one session passed (run.sh runs the two-session ones next)

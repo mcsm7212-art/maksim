@@ -16,6 +16,7 @@ import { supabaseServer } from './supabase/server';
 import { LICENSE_COLS, licenseOf, ownTrade, type LicenseInfo } from './license-of';
 import type { Base, Company, InsuranceKind, Pro, Review } from './types';
 import { takesVisits } from './pro-price';
+import { ourFile, ourShots } from './photos';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -24,7 +25,7 @@ function mapCompany(c: Row): Company {
   return {
     id: c.id, slug: c.slug, name: c.name, trade: c.trade, accent: c.accent, base: c.base_theme as Base,
     city: c.city ?? '', license: cslbNo(c.license_no), since: c.since_year, warrantyMonths: c.warranty_months ?? 0,
-    about: c.about ?? '', logoUrl: c.logo_url, rating: null, reviewCount: 0, licenseState: cslbNo(c.license_no) ? 'verified' : 'none',
+    about: c.about ?? '', logoUrl: ourFile(c.logo_url), rating: null, reviewCount: 0, licenseState: cslbNo(c.license_no) ? 'verified' : 'none',
   };
 }
 
@@ -94,7 +95,7 @@ function mapPro(p: Row, stats?: Row): Pro {
     businessName: !p.company_id && p.business_name && (license || !claimsLicense(p.business_name)) ? p.business_name : null, trade: p.trade as Trade,
     customTrade: ownTrade(p.custom_trade, license), tiers: texts(p.tiers) as Tier[], years: p.years_exp ?? 0,
     area: shown(p.area), bio: shown(p.bio), experience: shown(p.experience), skillTags: texts(p.skills).filter((x) => shown(x)),
-    photos: (p.pro_photos ?? []).filter((x: Row) => x.kind === 'portfolio' || x.public).sort(byUpload).map((x: Row) => ({ id: x.id, url: x.url, caption: x.caption, kind: x.kind, title: x.title ?? null, price: Number(x.price) > 0 ? Number(x.price) : null, city: x.city ?? null,
+    photos: ourShots((p.pro_photos ?? []) as (Row & { id: string; url: string; created_at: string })[]).filter((x: Row) => x.kind === 'portfolio' || x.public).sort(byUpload).map((x: Row) => ({ id: x.id, url: x.url, caption: x.caption, kind: x.kind, title: x.title ?? null, price: Number(x.price) > 0 ? Number(x.price) : null, city: x.city ?? null,
       doneMonth: x.done_month ?? null, duration: x.duration ?? null, warranty: x.warranty ?? null, permit: x.permit ?? null, materials: x.materials ?? null, serviceId: x.service_id ?? null })),
     // Languages list only languages: an item with a license word or letters that only look Latin is never shown.
     languages: texts(p.languages).filter((x) => x.trim() && !claimsLicense(x) && !lookAlikeLetters(x)), license,
@@ -107,7 +108,7 @@ function mapPro(p: Row, stats?: Row): Pro {
     checkedAt: { license: licenseFrom === 'own' ? p.license_checked_at ?? null : null, id: p.id_checked_at ?? null, insured: p.insurance_checked_at ?? null },
     insuranceKind,
     unchecked: p.status === 'pending' && !p.is_demo, closed: p.status === 'suspended',
-    photoUrl: p.photo_url, figureUrl: p.figure_url ?? null, uniform: p.uniform_color, accent, base: company ? company.base : baseFor(accent),
+    photoUrl: ourFile(p.photo_url), figureUrl: ourFile(p.figure_url), uniform: p.uniform_color, accent, base: company ? company.base : baseFor(accent),
     online: onlineNow,
     // The online area is set when going online (not checked like the area): letters of another alphabet hide it too
     // (the Cyrillic letter U+0441 looks like a Latin "c", so "Licensed" spelled with it escapes the claim check).
@@ -156,7 +157,7 @@ export async function briefPros(ids: (string | null | undefined)[]): Promise<Map
   const list = [...new Set(ids.filter((x): x is string => Boolean(x)))]; if (!isLive() || !list.length) return new Map();
   const [rows, stats] = await Promise.all([(await supabaseServer()).from('pros').select('id, slug, status, display_name, trade, custom_trade, photo_url, accent, area, accepting, paused_until, is_demo, min_job, ' + LICENSE_COLS).in('id', list), statsFor(list)]);
   return new Map(((read<unknown>(rows) ?? []) as Row[]).map((p) => { const s = stats.get(p.id);
-    return [p.id as string, { id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: ownTrade(p.custom_trade, licenseOf(p).license), photoUrl: p.photo_url, accent: p.accent ?? '#B57A50', area: clientArea(p), checked: p.status === 'verified',
+    return [p.id as string, { id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: ownTrade(p.custom_trade, licenseOf(p).license), photoUrl: ourFile(p.photo_url), accent: p.accent ?? '#B57A50', area: clientArea(p), checked: p.status === 'verified',
       open: takesVisits({ accepting: takesJobs(p), trade: p.trade, license: licenseOf(p).license, minJob: p.min_job != null ? Number(p.min_job) : null }),
       rating: s?.rating != null ? Number(s.rating) : null, reviewCount: Number(s?.reviews ?? 0), counted: Number(s?.counted ?? s?.reviews ?? 0), ...licenseOf(p) }]; }));
 }

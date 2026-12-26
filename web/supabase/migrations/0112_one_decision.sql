@@ -4,6 +4,8 @@
 -- whether the question is still the one of the page, and changes the page, the jobs, the note and the journal together or not at all.
 -- (After part H: also about the name and the photo an ID was compared with, a newer request to look again, the reports that came since
 -- and a removed record; and the ID mark goes off by itself when the name or the photo is another one.)
+-- (After part M: a license is confirmed for the name on the card, a refusal is about the card as it stood, an answer to one reporter is read
+-- by that one alone, and the administrator says yes to the number of licenses that leave the list.)
 -- The CSLB list is replaced as a whole: a license that left the list leaves the site's copy too.
 
 -- 1. A page that was closed always has a way back ------------------------------------------------------------------------------
@@ -93,17 +95,27 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.license_from(uuid) from public, anon, authenticated;
 
--- "Licenses to check": the administrator looked at this number on the CSLB site. Null: it does not wait any more (decided in another
--- window, the page was stopped), or the pro has sent another number; then nothing is changed. 'covered': the number is taken off, and
--- the license of their company covers the jobs.
+-- A name with other capital letters, spaces or signs is the same name.
+create or replace function public.same_name(a text, b text) returns boolean
+language sql immutable set search_path = public as $$
+  select translate(lower(coalesce(a, '')), x.signs, '') = translate(lower(coalesce(b, '')), x.signs, '')
+    from (select E' \t\n\r\u00a0.,:;!?()[]{}<>"''`~@#%^&*+=_/|\\-’‘ʼ“”«»‐‑‒–—―−·•…' as signs) x;
+$$;
+revoke all on function public.same_name(text, text) from public, anon, authenticated;
+
+-- "Licenses to check": the administrator looked at this number on the CSLB site and compared the name there with the one on the card (`nm`;
+-- null: the card does not say). Null: the number does not wait any more (decided in another window, the page was stopped), or the pro has sent
+-- another one. 'renamed': the pro has another name now. Then nothing is changed. 'covered': the number is taken off, and the license of
+-- their company covers the jobs.
 drop function if exists public.license_answer(uuid, text, boolean);
-create or replace function public.license_answer(who uuid, num text, ok boolean) returns text
+create or replace function public.license_answer(who uuid, num text, ok boolean, nm text default null) returns text
 language plpgsql security definer set search_path = public as $$
 declare p public.pros; co text;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
   select * into p from public.pros where id = who for no key update;
   if p.id is null or p.license_no is distinct from num or p.license_status is distinct from 'pending' or p.status <> 'verified' then return null; end if;
+  if nm is not null and not public.same_name(nm, p.display_name) then return 'renamed'; end if;
   if ok then
     if num !~ '^[0-9]{5,8}$' then raise exception 'license format: 5 to 8 digits'; end if;
     update public.pros set license_status = 'verified', license_checked_at = now() where id = who;
@@ -119,8 +131,8 @@ begin
   return case when co is null then 'done' else 'covered' end;
 end;
 $$;
-revoke all on function public.license_answer(uuid, text, boolean) from public, anon;
-grant execute on function public.license_answer(uuid, text, boolean) to authenticated;
+revoke all on function public.license_answer(uuid, text, boolean, text) from public, anon;
+grant execute on function public.license_answer(uuid, text, boolean, text) to authenticated;
 
 -- "Licenses that ended": the card must still stand in that list. "Still active" pressed in another window took it out.
 -- {"company": name}: the license of that company still covers the pro, so no job was closed.
@@ -174,17 +186,36 @@ create or replace function public.pro_face(photo text, figure text) returns text
 language sql immutable set search_path = public as $$ select btrim(coalesce(photo, '') || ' ' || coalesce(figure, '')) $$;
 revoke all on function public.pro_face(text, text) from public, anon, authenticated;
 
--- A name with other capital letters, spaces or signs is the same name.
-create or replace function public.same_name(a text, b text) returns boolean
+-- Pictures an ID can be compared with: at least one, and all of them files of the pro's own (own_photo, 0109). The pages show no other.
+create or replace function public.face_seen(photo text, figure text, who uuid) returns boolean
 language sql immutable set search_path = public as $$
-  select translate(lower(coalesce(a, '')), x.signs, '') = translate(lower(coalesce(b, '')), x.signs, '')
-    from (select E' \t\n\r\u00a0.,:;!?()[]{}<>"''`~@#%^&*+=_/|\\-’‘ʼ“”«»‐‑‒–—―−·•…' as signs) x;
+  select public.pro_face(photo, figure) <> '' and public.own_photo(photo, who) and public.own_photo(figure, who);
 $$;
-revoke all on function public.same_name(text, text) from public, anon, authenticated;
+revoke all on function public.face_seen(text, text, uuid) from public, anon, authenticated;
+
+-- What a refusal is about, as one short mark: everything the card of the administrator says about the pro, or about the company. A refusal
+-- written for a wrong photo or number does not close a page that was corrected meanwhile (refuse_check). Only for the administrator, whose
+-- pages ask for it together with the card (a column "card" of the row: PostgREST reads such a function like one).
+create or replace function public.pro_card(p public.pros) returns text
+language sql stable security definer set search_path = public as $$
+  select case when public.is_admin() then md5(jsonb_build_array(p.display_name, p.business_name, p.trade, p.custom_trade, p.company_id, p.license_no, p.photo_url, p.figure_url, p.area, p.bio, p.years_exp,
+    p.insurance_claimed, p.service_polygon is not null or p.base_lat is not null,
+    (select count(*) from public.pro_services s where s.pro_id = p.id), (select count(*) from public.pro_custom_services s where s.pro_id = p.id),
+    (select count(*) from public.pro_photos f where f.pro_id = p.id and f.kind = 'portfolio'))::text) end;
+$$;
+revoke all on function public.pro_card(public.pros) from public, anon;
+grant execute on function public.pro_card(public.pros) to authenticated;
+create or replace function public.company_card(c public.companies) returns text
+language sql stable security definer set search_path = public as $$
+  select case when public.is_admin() then md5(jsonb_build_array(c.name, c.trade, c.city, c.license_no, c.logo_url, c.about, c.owner_id)::text) end;
+$$;
+revoke all on function public.company_card(public.companies) from public, anon;
+grant execute on function public.company_card(public.companies) to authenticated;
 
 -- `num`: the license number on the card ('' = none); `seen`, `refused`, `asked`: see card_moved; `nm`, `face`: the name and the pictures on
 -- the card, which the ID was compared with (null: the card does not say).
--- 'before', 'asked': see there. 'changed': another number stands there now; 'face-changed': another name or photo. Then nothing is changed.
+-- 'before', 'asked': see there. 'changed': another number stands there now; 'face-changed': another name or photo; 'renamed': the company has
+-- another name, and the license was compared with the old one. Then nothing is changed.
 -- 'approved-no': the pro works, but the number was not confirmed and is taken off; 'approved-covered': the same, and the license of
 -- their company covers the jobs.
 drop function if exists public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text);
@@ -203,7 +234,7 @@ begin
     if moved is not null or p.status = 'verified' then return coalesce(moved, 'before'); end if;
     if coalesce(p.license_no, '') <> n then return 'changed'; end if;
     if (nm is not null and not public.same_name(nm, p.display_name)) or (face is not null and face <> public.pro_face(p.photo_url, p.figure_url)) then return 'face-changed'; end if;
-    if id_ok and public.pro_face(p.photo_url, p.figure_url) = '' then raise exception 'id: no photo'; end if; -- nothing the ID could be compared with
+    if id_ok and not public.face_seen(p.photo_url, p.figure_url, who) then raise exception 'id: no photo'; end if; -- nothing the ID could be compared with
     if ok and n !~ '^[0-9]{5,8}$' then raise exception 'license format: 5 to 8 digits'; end if;
     bad := n <> '' and not ok;
     update public.pros set status = 'verified', license_status = case when ok then 'verified' else 'none' end, license_checked_at = now(),
@@ -224,6 +255,7 @@ begin
     moved := public.card_moved(seen, c.status, refused, asked, x);
     if moved is not null or c.status = 'verified' then return coalesce(moved, 'before'); end if;
     if coalesce(c.license_no, '') <> n then return 'changed'; end if;
+    if nm is not null and not public.same_name(nm, c.name) then return 'renamed'; end if;
     if n !~ '^[0-9]{5,8}$' then raise exception 'license format: 5 to 8 digits'; end if;
     update public.companies set status = 'verified' where id = who;
     -- its license covers its technicians: the jobs that waited for it are open
@@ -238,26 +270,30 @@ $$;
 revoke all on function public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text, text, text, text) from public, anon;
 grant execute on function public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text, text, text, text) to authenticated;
 
--- (last text: 0109) "Do not approve", "Refuse again" and "Stop this page", by what stood on the card like an approval.
+-- (last text: 0109) "Do not approve", "Refuse again" and "Stop this page", by what stood on the card like an approval. `card`: the mark of
+-- the card (pro_card, company_card). Another one now: the page was corrected while the reason was written, and its visits are not cancelled for
+-- something that is in order. (Null: the reason is not about the card, or the administrator has read the new one and presses again.)
 drop function if exists public.refuse_check(text, uuid, text);
 drop function if exists public.refuse_check(text, uuid, text, text);
-create or replace function public.refuse_check(p_kind text, who uuid, why text, seen text default null, refused timestamptz default null, asked text default null) returns jsonb
+drop function if exists public.refuse_check(text, uuid, text, text, timestamptz, text);
+create or replace function public.refuse_check(p_kind text, who uuid, why text, seen text default null, refused timestamptz default null, asked text default null, card text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare t text := rtrim(btrim(coalesce(why, '')), '. '); was text; nm text; boss uuid; r jsonb; tail text; x public.refusals; moved text;
+declare t text := rtrim(btrim(coalesce(why, '')), '. '); was text; nm text; boss uuid; r jsonb; tail text; x public.refusals; moved text; now_card text;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
   if char_length(t) < 3 then raise exception 'refusal: say why'; end if;
   t := left(t, 500);
   if p_kind = 'pro' then
-    select status, display_name into was, nm from public.pros where id = who for no key update;
+    select p.status, p.display_name, public.pro_card(p) into was, nm, now_card from public.pros p where p.id = who for no key update;
     select y.* into x from public.refusals y where y.pro_id = who;
   elsif p_kind = 'company' then
-    select status, name, owner_id into was, nm, boss from public.companies where id = who for no key update;
+    select c.status, c.name, c.owner_id, public.company_card(c) into was, nm, boss, now_card from public.companies c where c.id = who for no key update;
     select y.* into x from public.refusals y where y.company_id = who;
   end if;
   if was is null then raise exception 'refusal: not found'; end if;
   moved := public.card_moved(seen, was, refused, asked, x);
   if moved = 'asked' then raise exception 'refusal: asked again'; elsif moved is not null then raise exception 'refusal: decided meanwhile'; end if;
+  if card is not null and card is distinct from now_card then raise exception 'refusal: card changed'; end if;
   if p_kind = 'pro' then
     update public.pros set status = 'suspended', online_until = null where id = who;
     insert into public.refusals (pro_id, reason) values (who, t) on conflict (pro_id) do update set reason = excluded.reason, at = now(), again_at = null, again_words = null;
@@ -280,8 +316,8 @@ begin
   return r;
 end;
 $$;
-revoke all on function public.refuse_check(text, uuid, text, text, timestamptz, text) from public, anon;
-grant execute on function public.refuse_check(text, uuid, text, text, timestamptz, text) to authenticated, service_role;
+revoke all on function public.refuse_check(text, uuid, text, text, timestamptz, text, text) from public, anon;
+grant execute on function public.refuse_check(text, uuid, text, text, timestamptz, text, text) to authenticated, service_role;
 
 -- 4. Reviews -------------------------------------------------------------------------------------------------------------------
 -- `edited`: whether the writer's one correction stood on the page (reviews.updated_once). False: decided already, nothing is changed.
@@ -302,8 +338,9 @@ begin
   end if;
   if edited is not null and edited is distinct from coalesce(rv.updated_once, false) then raise exception 'review: changed since'; end if;
   update public.reviews set hidden = true, hidden_reason = reason, weight_by_admin = weight_by_admin or needs_review, needs_review = false where id = rid;
-  -- (words from the list of odd patterns are for the journal: the one who reported the review reads the note, not them)
-  for x in update public.review_reports set status = 'upheld', answer = case when report is not null then t end, decided_at = now() where review_id = rid and status = 'open' returning reporter_id loop
+  -- "Your answer to {name}" is read by that one alone: it may say what they wrote to the team. The others who reported the review read the
+  -- note. (And the words from the list of odd patterns are for the journal.)
+  for x in update public.review_reports set status = 'upheld', answer = case when id = report then t end, decided_at = now() where review_id = rid and status = 'open' returning reporter_id loop
     perform public.notify(x.reporter_id, format('The review from %s that you reported is hidden now.', rv.author_name), public.review_place(rv, x.reporter_id));
   end loop;
   if rv.hidden then return true; end if; -- hidden before: its writer knows
@@ -432,11 +469,13 @@ revoke all on function public.cslb_start() from public, anon;
 grant execute on function public.cslb_start() to authenticated;
 
 -- `sent`: how many lines the page sent. Refused, with nothing taken out, when lines got lost on the way or when the file has much less
--- than the last whole one (a list of one county, half a file). From month to month the list changes by about one line in a hundred: more
--- than three in a hundred less may be a download that broke off, so the administrator says first that the file is whole (`sure`).
+-- than the last whole one (a list of one county, half a file). Otherwise nobody but the administrator can say that a file is whole: a
+-- download that broke off right behind a line looks like a shorter list. So no license leaves the list before the administrator has read
+-- how many would, and has said yes to that number (`sure`; null: not asked yet).
 -- `kept`: the licenses of lines the page could not read (a wrong date): their old rows stay.
 drop function if exists public.cslb_finish(bigint, int, date);
-create or replace function public.cslb_finish(imp bigint, sent int, dated date, kept text[] default null, sure boolean default false) returns jsonb
+drop function if exists public.cslb_finish(bigint, int, date, text[], boolean);
+create or replace function public.cslb_finish(imp bigint, sent int, dated date, kept text[] default null, sure int default null) returns jsonb
 language plpgsql security definer set search_path = public set statement_timeout = '55s' as $$
 declare n int; before int; gone int;
 begin
@@ -448,15 +487,16 @@ begin
   select i.rows into before from public.cslb_imports i where i.done_at is not null order by i.id desc limit 1;
   if n = 0 or n < sent * 0.98 then raise exception 'list: lines were lost'; end if; -- (a number that stands twice in the file is one row)
   if before > 10000 and n < before * 0.8 then raise exception 'list: % of %', n, before; end if;
-  if before > 10000 and n < before * 0.97 and not coalesce(sure, false) then raise exception 'list shorter: % of %', n, before; end if;
+  select count(*) into gone from public.cslb_licenses where import_id is distinct from imp and license_no <> all (coalesce(kept, '{}'));
+  if gone > coalesce(sure, 0) then raise exception 'list asks: % leave, % come', gone, n; end if;
   delete from public.cslb_licenses where import_id is distinct from imp and license_no <> all (coalesce(kept, '{}'));
   get diagnostics gone = row_count;
   update public.cslb_imports set rows = n, data_date = dated, done_at = now() where id = imp;
   return jsonb_build_object('rows', n, 'gone', gone, 'pros', public.cslb_recheck_all());
 end;
 $$;
-revoke all on function public.cslb_finish(bigint, int, date, text[], boolean) from public, anon;
-grant execute on function public.cslb_finish(bigint, int, date, text[], boolean) to authenticated;
+revoke all on function public.cslb_finish(bigint, int, date, text[], int) from public, anon;
+grant execute on function public.cslb_finish(bigint, int, date, text[], int) to authenticated;
 
 -- "Not in the list" says something only when a whole list was uploaded.
 create or replace function public.lapsed_licenses()
@@ -509,6 +549,29 @@ revoke all on function public.pro_id_mark() from public, anon, authenticated;
 drop trigger if exists pros_trust_id on public.pros;
 create trigger pros_trust_id before insert or update of display_name, photo_url, figure_url, id_verified, id_checked_at, id_changed_at, insured on public.pros for each row execute function public.pro_id_mark();
 
+-- A license is confirmed for a name too: the official list names its holder. The pro may change the name later, and so may a company; the number
+-- stays theirs, so nothing is closed, but the administrator hears of it and compares once more.
+create or replace function public.license_new_name() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare o jsonb := to_jsonb(old); n jsonb := to_jsonb(new); was text; later text;
+begin
+  if auth.uid() is null or public.is_admin() then return null; end if;
+  was := coalesce(o ->> 'display_name', o ->> 'name'); later := coalesce(n ->> 'display_name', n ->> 'name');
+  if not public.same_name(was, later) then
+    perform public.note_admins(format('%s has another name now: %s. The license was checked for the old name. Compare the new one with the CSLB list.', was, later),
+      case when tg_table_name = 'pros' then '/pro/' else '/company/' end || (n ->> 'slug') || '#nf-team');
+  end if;
+  return null;
+end;
+$$;
+revoke all on function public.license_new_name() from public, anon, authenticated;
+drop trigger if exists pros_license_name on public.pros;
+create trigger pros_license_name after update of display_name on public.pros for each row
+  when (new.status = 'verified' and new.license_status = 'verified' and new.display_name is distinct from old.display_name) execute function public.license_new_name();
+drop trigger if exists companies_license_name on public.companies;
+create trigger companies_license_name after update of name on public.companies for each row
+  when (new.status = 'verified' and new.name is distinct from old.name) execute function public.license_new_name();
+
 -- (last text: 0064) The mark can go off in the pro's own change; it never goes on there.
 drop policy if exists pros_update_self on public.pros;
 create policy pros_update_self on public.pros for update using (id = auth.uid() or public.is_admin())
@@ -537,7 +600,7 @@ begin
   if not public.same_name(nm, p.display_name) or face is distinct from public.pro_face(p.photo_url, p.figure_url) then return 'face-changed'; end if; -- (then the ID mark went off too)
   if seen is distinct from (case when p.id_verified then 'id' else '' end || '|' || coalesce(had, '')) then return 'before'; end if;
   if idn = p.id_verified and ins is not distinct from had then return 'same'; end if;
-  if idn and not p.id_verified and face = '' then raise exception 'id: no photo'; end if; -- nothing the ID could be compared with
+  if idn and not p.id_verified and not public.face_seen(p.photo_url, p.figure_url, who) then raise exception 'id: no photo'; end if; -- nothing the ID could be compared with
   update public.pros set id_verified = idn, insured = ins is not null, insurance_kind = ins where id = who;
   if idn <> p.id_verified then
     if idn then perform public.notify(who, 'We checked your ID: your page says so now.', '/pro/' || p.slug || '#checked');
@@ -562,7 +625,7 @@ language sql immutable set search_path = public as $$
   select coalesce(link like '/messages/%' or link like '/orders/%' or link like '/invoice/%' or link like '/friends/job/%' or link like '/client/%'
     or link in ('/admin', '/business', '/business#reviews', '/business#jobs', '/business#team', '/business/board', '/business/team', '/pro', '/account/reviews', '/account/projects', '/my-home#reminders',
                 '/account/profile#license', '/account/work#links', '/rules#limits')
-    or link like '/admin#%' or link like '/account/projects#p-%' or link like '/pro/%#nf-team' or link like '/pro/%#checked'
+    or link like '/admin#%' or link like '/account/projects#p-%' or link like '/pro/%#nf-team' or link like '/company/%#nf-team' or link like '/pro/%#checked'
     or (link = '/account' and public.note_kind(link, body) is null)
     or link like '/friends?tab=friends%' or public.note_kind(link, body) = 'newpros' or body = 'New booking request.', false);
 $$;

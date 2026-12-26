@@ -16,6 +16,7 @@ import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel } from '@/lib/time';
+import { ourPhotos } from '@/lib/photos';
 
 export const dynamic = 'force-dynamic';
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
@@ -31,7 +32,8 @@ export default async function Jobs({ params, searchParams }: { params: Promise<{
   // 60 jobs, then "Show more"; the database gives the newest 100 at most, and the foot of the list says so
   const n = Math.max(60, howMany(sp.n));
   const data = isLive() && !pro.isDemo ? read(await (await supabaseServer()).rpc('pro_jobs', { p: pro.id, lim: 100 })) : [];
-  const all = (data ?? []) as { id: string; day: string; service_id: string | null; rating: number | null; review: string | null; author: string | null; before_urls: string[]; after_urls: string[]; job?: string | null }[];
+  const all = ((data ?? []) as { id: string; day: string; service_id: string | null; rating: number | null; review: string | null; author: string | null; before_urls: string[]; after_urls: string[]; job?: string | null }[])
+    .map((j) => ({ ...j, before_urls: ourPhotos(j.before_urls), after_urls: ourPhotos(j.after_urls) }));
   const jobs = all.slice(0, n);
   return (
     <section className="sec pad" style={{ ['--acc' as string]: pro.accent }}><div className="in" style={{ maxWidth: 860 }}>

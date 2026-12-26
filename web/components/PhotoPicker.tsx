@@ -115,8 +115,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
   // The uploads on their way now, one per pick: a form that sends waits for all of them (a tap on Send during
   // "Uploading…" sent the form without the photo, and a second pick while the first was going was forgotten).
   const jobs = useRef(new Set<Promise<void>>());
-  const fails = useRef(0); // uploads that failed so far (a plain form that waited for them does not send after one)
-  const drops = useRef(0); // photos that left the list so far without having gone up (the same for a form that calls nfFlush)
+  const fails = useRef(0); // rounds of uploads so far that lost a photo or left one waiting (a form that waited for one does not send after it)
   async function pick(list: FileList | null) {
     if (!list?.length) return;
     // A one-photo picker takes a new photo once the last one is up (its input waits meanwhile): a photo that went up
@@ -150,7 +149,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
       // by the tile itself, into the list as it is now: a tile removed meanwhile stays removed, a newer pick stays
       const next = now.flatMap((i) => { const x = of(i); return !x ? [i] : x.url ? [{ ...i, url: x.url, file: undefined, up: false }] : x.why !== 'read' && retry ? [{ ...i, failed: true, up: false }] : []; });
       if (!lost.length) { if (uploading) set(next); return; }
-      fails.current += 1; if (lost.some((x) => x!.why === 'read' || !retry)) drops.current += 1;
+      fails.current += 1;
       tell(files.filter((_, k) => got[k]?.why === 'read' && now.includes(added[k])), lost.some((x) => x!.why === 'out') ? tRef.current(SIGNED_OUT) : lost.some((x) => x!.why === 'other') ? tRef.current(OTHER_NOW) : '',
         lost.some((x) => x!.why === 'send') ? tRef.current(retry ? 'A photo did not upload. It goes up again when you send, or you can remove it.' : 'The photo did not upload. Check the connection and try again.') : '');
       set(max === 1 && !next.length ? before : next);
@@ -198,12 +197,13 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
   useEffect(() => {
     const form = root.current?.closest('form') as (HTMLFormElement & { nfFlush?: () => Promise<void> }) | null; if (!form) return;
     form.nfFlush = async () => {
-      const had = drops.current;
+      const had = fails.current;
       // Until nothing waits: a photo picked or removed while this runs counts (the list is read again each round).
       for (;;) {
         while (jobs.current.size) await Promise.all([...jobs.current]);
-        // One that was on its way at the press could not be taken: the form does not go without it in silence (the message stands).
-        if (drops.current !== had) throw new Error('photo left out');
+        // One that was on its way at the press did not go up, or could not be taken: this press ends here and the message stands. (Not
+        // tried again at once: without a connection the form would stay locked twice as long. The next press tries it again.)
+        if (fails.current !== had) throw new Error('photo left out');
         const wait = itemsRef.current.filter((i) => i.file && !i.url);
         if (!wait.length) break;
         const got = await upload(wait.map((i) => i.file!));

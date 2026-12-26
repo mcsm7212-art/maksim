@@ -7,7 +7,7 @@ import { redirect } from 'next/navigation';
 import Said from '@/app/friends/Said';
 import { getMe } from '@/lib/auth';
 import { cut, howMany, moreHref } from '@/lib/more';
-import { read } from '@/lib/read';
+import { counted, read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, sentAt } from '@/lib/time';
@@ -50,9 +50,9 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
     waitRows('licenses', 'id, display_name, trade, custom_trade, license_no, license_auto', sp.licenses), lapsedRows(),
     waitRows('links', 'id, slug, display_name, trade, custom_trade, area, ext_links', sp.links),
     removedThings('all', sp.removed), journalLines(tr, sp.journal),
-    sb.from('pros').select('id', { count: 'exact', head: true }).eq('status', 'verified').eq('is_demo', false),
+    sb.from('pros').select('id', { count: 'exact', head: true }).eq('status', 'verified').eq('is_demo', false).then(counted),
     sb.from('cslb_imports').select('rows, data_date').not('done_at', 'is', null).order('id', { ascending: false }).limit(1).maybeSingle(), // (an upload that broke off is not the list of the site)
-    sb.from('lounge_posts').select('id', { count: 'exact', head: true }).eq('kind', 'idea').is('idea_status', null),
+    sb.from('lounge_posts').select('id', { count: 'exact', head: true }).eq('kind', 'idea').is('idea_status', null).then(counted),
     sb.from('trade_requests').select('name').order('created_at', { ascending: false }).limit(500),
     // who was refused or stopped: the ones who ask again first (a company that asks is among the companies waiting)
     sb.from('refusals').select(`id, reason, at, again_at, again_words, pro:pros(${PRO_COLS}), company:companies(${CO_COLS})`, { count: 'exact' }).or('again_at.is.null,pro_id.not.is.null')
@@ -124,8 +124,8 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
       </details></section>
 
       <section className="adm-q"><h2 className="h3">{tr('The site in numbers')}</h2>
-        <p className="sm">{tr('Checked pros on the site: {n}', { n: live.count ?? 0 })}</p>
-        <p className="sm"><Link className="tap" href="/lounge?kind=idea">{tr('Ideas for the site from pros')}</Link>: {tr('{n} waiting for your answer', { n: ideas.count ?? 0 })}</p>
+        <p className="sm">{tr('Checked pros on the site: {n}', { n: live })}</p>
+        <p className="sm"><Link className="tap" href="/lounge?kind=idea">{tr('Ideas for the site from pros')}</Link>: {tr('{n} waiting for your answer', { n: ideas })}</p>
         <p className="sm">{tr('Trades pros asked for')}: {names.size ? [...names].sort((a, b) => b[1] - a[1]).map(([n, k]) => (k > 1 ? `${n} (${k})` : n)).join(', ') : tr('No requests yet.')}</p>
       </section>
 

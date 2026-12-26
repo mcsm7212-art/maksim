@@ -8,6 +8,7 @@
 --   5. Bills from the start of the work on: a bill names the client in full, and a request is no reason to learn that name.
 --   7. What comes late, or twice, on a weak phone line: "running late" from an old page, the same request from two tabs, an older sum after
 --      the newer one. And the price the client was shown keeps the name of the pro it belongs to when the office sends another one.
+--   8. A photo of a record is a file its writer put into the storage of the site, never an address of another site.
 --   6. Smaller ones: a company stopped at the very moment of a request, the urgent extra after a move by the office, $0 quotes and
 --      bills, an answer to a report written over another one, the calendar read again from an old address, notes about photos in a
 --      chat, chats of closed accounts, emails that open the Team page, own jobs, and working hours saved in one step.
@@ -90,6 +91,59 @@ do $$ declare r record; begin
   end loop;
   perform set_config('nf.photos_answer', '', true);
 end $$;
+
+-- A photo of a record is a file its writer put into the storage of the site. The forms always looked at that, the database did not: past the
+-- forms a pro could write the address of another site, and the picture behind it could change after the administrator had compared it with
+-- an ID, or after a client had agreed to it; and that site would learn who looks. (A file in somebody else's folder is not the writer's
+-- either: its owner may delete it.) The page shows files of its own storage only (lib/photos.ts ourFile); the database does not know the
+-- name of that storage, so it asks for the place and for the folder.
+create or replace function public.own_photo(u text, who uuid) returns boolean
+language sql immutable set search_path = public as $$
+  select coalesce(u, '') = '' or coalesce(strpos(u, '..') = 0
+    and u ~ ('^(https?://[^/?#\\@]+/storage/v1/object/public/photos|/chat-photo|/closed-photo)/' || who || '/[A-Za-z0-9._-]+$'), false);
+$$;
+revoke all on function public.own_photo(text, uuid) from public, anon, authenticated;
+
+-- The arguments: the column with the writer ('' = whoever is signed in), then the columns with the photos. A photo that stood in the record
+-- already may stay, so that an old record can be corrected in other ways.
+create or replace function public.photos_own() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare n jsonb := to_jsonb(new); o jsonb; who uuid; c text; u text;
+begin
+  if auth.uid() is null then return new; end if; -- the work of the site itself
+  if tg_op = 'UPDATE' then o := to_jsonb(old); end if;
+  who := case when tg_argv[0] = '' then auth.uid() else (n ->> tg_argv[0])::uuid end;
+  for i in 1 .. tg_nargs - 1 loop
+    c := tg_argv[i];
+    continue when n -> c is not distinct from o -> c;
+    for u in select x from jsonb_array_elements_text(case when jsonb_typeof(n -> c) = 'array' then n -> c else jsonb_build_array(n -> c) end) x loop
+      if not public.own_photo(u, who) and not coalesce((o -> c) @> to_jsonb(u), false) then raise exception 'photo: not your own file'; end if;
+    end loop;
+  end loop;
+  return new;
+end;
+$$;
+revoke all on function public.photos_own() from public, anon, authenticated;
+drop trigger if exists b_own_files on public.pros;
+create trigger b_own_files before insert or update of photo_url, figure_url on public.pros for each row execute function public.photos_own('id', 'photo_url', 'figure_url');
+drop trigger if exists b_own_files on public.pro_photos;
+create trigger b_own_files before insert or update of url on public.pro_photos for each row execute function public.photos_own('pro_id', 'url');
+drop trigger if exists b_own_files on public.companies;
+create trigger b_own_files before insert or update of logo_url on public.companies for each row when (new.logo_url is not null) execute function public.photos_own('', 'logo_url');
+drop trigger if exists b_own_files on public.job_parts;
+create trigger b_own_files before insert or update of photo_url on public.job_parts for each row when (new.photo_url is not null) execute function public.photos_own('pro_id', 'photo_url');
+drop trigger if exists b_own_files on public.messages;
+create trigger b_own_files before insert or update of photo_url on public.messages for each row when (new.photo_url is not null) execute function public.photos_own('sender_id', 'photo_url');
+drop trigger if exists b_own_files on public.bookings;
+create trigger b_own_files before insert or update of photos on public.bookings for each row when (cardinality(new.photos) > 0) execute function public.photos_own('client_id', 'photos');
+drop trigger if exists b_own_files on public.posts;
+create trigger b_own_files before insert or update of photos on public.posts for each row when (cardinality(new.photos) > 0) execute function public.photos_own('pro_id', 'photos');
+drop trigger if exists b_own_files on public.lounge_posts;
+create trigger b_own_files before insert or update of photos on public.lounge_posts for each row when (cardinality(new.photos) > 0) execute function public.photos_own('pro_id', 'photos');
+drop trigger if exists b_own_files on public.questions;
+create trigger b_own_files before insert or update of photos on public.questions for each row when (cardinality(new.photos) > 0) execute function public.photos_own('user_id', 'photos');
+drop trigger if exists b_own_files on public.client_projects;
+create trigger b_own_files before insert or update of photos on public.client_projects for each row when (cardinality(new.photos) > 0) execute function public.photos_own('client_id', 'photos');
 
 create or replace function public.ask_job_photos(b_id uuid) returns void
 language plpgsql security definer set search_path = public as $$
@@ -1394,6 +1448,29 @@ begin
    where id = r and author_id = auth.uid() and objection is null and decision is null;
   if not found then raise exception 'thing: asked already'; end if;
   insert into public.notifications (user_id, body, link) select id, 'An author asks you to look again at a removed record.', '/admin#again' from public.profiles where role = 'admin';
+end;
+$$;
+
+-- (last text: 0094) A report that comes while the administrator removes the same record waits for the end of that step: it was closed with
+-- the others, and its writer was told a decision about words nobody had read. Then the record is gone, and the page says so.
+
+create or replace function public.report_before() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare t record;
+begin
+  new.status := 'open'; new.resolution := null;
+  if new.what = 'chat' then
+    new.copy := null; new.photos := '{}'; new.link := null;
+    if (select count(*) from public.user_reports r where r.reporter_id = new.reporter_id and r.status = 'open' and r.what = 'chat') >= 5 then raise exception 'report limit: 5 open'; end if;
+    return new;
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('nf_thing:' || new.what || ':' || new.thing_id, 0)); -- (remove_thing and keep_thing hold it too, 0112)
+  select * into t from public.thing(new.what, new.thing_id);
+  if t.author is null or t.hidden then raise exception 'report: not found'; end if;
+  if t.author = new.reporter_id then raise exception 'report: your own'; end if;
+  if (select count(*) from public.user_reports r where r.reporter_id = new.reporter_id and r.what <> 'chat' and r.created_at > now() - interval '1 day') >= 10 then raise exception 'report limit: 10 per day'; end if;
+  new.conversation_id := null; new.target_id := t.author; new.copy := t.body; new.photos := coalesce(t.photos, '{}'); new.link := t.link;
+  return new;
 end;
 $$;
 

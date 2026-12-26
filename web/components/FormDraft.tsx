@@ -52,8 +52,8 @@ const snap = (f: HTMLFormElement) => {
  * A field that shows up only later (the box "Send it to the admin for a manual check" appears after the license number
  * is checked) gets its draft value when it appears, and the draft keeps that value until then; so does a field that is
  * hidden for a while (the box goes away while a new number is checked and comes back).
- * Two tabs of the same form share one draft (the last change wins), but a save in one tab does not delete a part (own
- * services, photo, map...) that another tab changed.
+ * Two tabs of the same form share one draft (the last change wins), but a save in one tab does not delete what another tab
+ * typed or changed since (the fields, and the parts: own services, photo, map...).
  */
 export default function FormDraft({ form, id, done, again }: { form: RefObject<HTMLFormElement | null>; id: string; done?: unknown; again?: unknown }) {
   const t = useT(); const key = `nf_draft_${id}`;
@@ -64,10 +64,10 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
   const busy = useRef(false); const own = useRef(false); const touched = useRef(new Set<unknown>()); const run = useRef(0);
   // Draft fields not on screen yet when the draft was put back, and what was sent when Save was pressed.
   const late = useRef<Saved>({}); const sent = useRef<{ fields: Saved; parts: Record<string, string | null> } | null>(null);
-  // The parts of the draft as another tab of this form last wrote them (that tab may not have saved them yet).
+  // The draft and its parts as another tab of this form last wrote them (that tab may not have saved them yet).
   const other = useRef<Record<string, string | null>>({});
   useEffect(() => {
-    const seen = (e: StorageEvent) => { if (e.key?.startsWith(key + '_')) other.current[e.key.slice(key.length)] = e.newValue; };
+    const seen = (e: StorageEvent) => { if (e.key === key || e.key?.startsWith(key + '_')) other.current[e.key.slice(key.length)] = e.newValue; };
     window.addEventListener('storage', seen); return () => window.removeEventListener('storage', seen);
   }, [key]);
   const check = () => {
@@ -126,6 +126,8 @@ export default function FormDraft({ form, id, done, again }: { form: RefObject<H
         base.current = s.fields; const out: Saved = {};
         for (const [k, v] of Object.entries(snap(f))) if (s.fields[k] !== v) out[k] = v;
         try {
+          // (another tab wrote last: what it typed and this save did not send stays)
+          const theirs = unsent.getItem(key); if (theirs && other.current[''] === theirs) for (const [k, v] of Object.entries(JSON.parse(theirs) as Saved)) if (!(k in out) && s.fields[k] !== v) out[k] = v;
           if (Object.keys(out).length) unsent.setItem(key, JSON.stringify(out)); else unsent.removeItem(key);
           for (const p of PARTS) {
             const v = unsent.getItem(key + p);

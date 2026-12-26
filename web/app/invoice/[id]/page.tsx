@@ -12,12 +12,13 @@ import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dateLabel, dayWords, inlineSlot, momentDayWords, pacificToday } from '@/lib/time';
 import { claimsLicense, cslbNo } from '@/lib/claims';
-import { clientBill, dueDay, invoiceStatus, invoiceWords, KIND_LABEL, licenseWords, lineCents, nothingToPay, overdueDays, PAID_HOW, reminderPlan, type InvKind } from '@/lib/invoices';
+import { clientBill, dueDay, invoiceStatus, invoiceWords, KIND_LABEL, licenseWords, lineCents, madeOf, nothingToPay, overdueDays, PAID_HOW, reminderPlan, type InvKind } from '@/lib/invoices';
 import { usd } from '@/lib/money';
 import PrintButton from '@/components/PrintButton';
 import ConfirmStep from '@/components/ConfirmStep';
 import { startChat } from '@/app/messages/actions';
 import { clientPaid, markPaid, remindNow, sendInvoice, setAutoRemind, voidInvoice } from '../actions';
+import KeptBill from '../new/KeptBill';
 
 export async function generateMetadata() { return { title: makeT(await getLang())('Invoice') }; }
 const ERR: Record<string, string> = {
@@ -221,6 +222,8 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
             <button className="btn ghost sm">{tr(i.auto_remind === false ? 'Turn on automatic reminders' : 'Turn off automatic reminders')}</button></form>}
         </div>
       </div>}
+      {/* typed for this bill in this browser and not in it (a save without an answer): said before it is sent */}
+      {!isClient && <div className="noprint"><KeptBill uid={me.id} booking={i.booking_id} bill={madeOf(i)} /></div>}
       <div className="chips noprint" style={{ marginTop: 14 }}>
         <PrintButton label={tr('Print / save as PDF')} />
         {!isClient && i.status === 'draft' && <><Link className="btn ghost" href={`/invoice/new?edit=${i.id}`}>{tr('Edit')}</Link>
