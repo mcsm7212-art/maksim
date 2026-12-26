@@ -6,7 +6,7 @@ import { startTransition, useActionState, useEffect, useRef, useState } from 're
 import { useRouter } from 'next/navigation';
 import { createBooking } from './actions';
 import { askPlace, askSite } from '@/lib/ask-site';
-import type { Made } from '@/lib/book-made';
+import type { Made, Piece } from '@/lib/book-made';
 import { useLang, useT } from '@/components/I18n';
 import FormError from '@/components/FormError';
 import { LEGAL_VERSION } from '@/lib/legal-short';
@@ -94,7 +94,8 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const [going, setGoing] = useState(false); // from the press to its answer, also while the photos go up: nothing in the form changes
   useEffect(() => { if (!pending) { lock.current = false; setGoing(false); } }, [pending]);
   const [look, setLook] = useState(false), unsure = useRef(false); // looking whether the last send has made its order (below); the site could not say it yet
-  const [came, setCame] = useState<{ id: string; off: boolean } | null>(null); // that order, when it is done or days old: the form starts anew and says so
+  const [came, setCame] = useState<{ id: string; off: boolean; press: boolean } | null>(null); // that order, when it is done or days old: the form starts anew and says so
+  useEffect(() => { if (!came?.press) return; const n = ref.current?.querySelector<HTMLElement>('.came'); n?.scrollIntoView({ block: 'center', behavior: 'smooth' }); n?.focus({ preventScroll: true }); }, [came]); // (before anything new goes out)
   // The step of the code, as it is after a send. Kept in this tab beside the draft: the person goes to the mail program for the
   // code, and the phone may load the page again (the same on the other forms: components/GuestGate.tsx).
   const toCode = (x: Omit<SentCode, 'place'>) => { keepSent({ ...x, place: draftKey }); setCodeTo(x.email); setSends(x.n); setSentAt(x.at); setMany(false); setStep('code'); };
@@ -149,33 +150,39 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     const x = late.current; if (other || !x || !ref.current) return; late.current = ''; pickTime(ref.current, x);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [other]);
-  // A send of this form was tried, and maybe only its answer was lost: then the order it made opens, and this says true (its time is
-  // taken now, so the client would pick another one and wonder). Nothing is sent meanwhile, for some seconds at most. No answer to this
-  // either: the next press asks again, and then goes under the same key, by which the site finds the order.
-  // `d`: what the form said; `here`: the request of this link; `left`: the page was left meanwhile, an answer that comes then does nothing.
-  const findSent = async (f: HTMLFormElement, d: Record<string, string>, here: boolean, left: () => boolean): Promise<boolean> => {
-    if (here) { lock.current = true; setLook(true); setMsg(null); }
-    let shots: string[] | null = []; // the photos the form holds (not known when some wait here still, or did not come back)
-    try { const x = JSON.parse(sessionStorage.getItem(picsKey(draftKey)) ?? 'null') as { urls?: string[]; pics?: string[]; lost?: boolean } | null; if (x) shots = x.lost || x.pics?.length ? null : x.urls ?? []; } catch { shots = null; }
+  // A send of this form was tried, and maybe only its answer was lost: then the order it made opens (its time is taken now, so the
+  // client would pick another one and wonder). For some seconds at most nothing is sent and nothing in the form changes: what is
+  // compared is what is kept. No answer to this either: the next press asks again, and then goes under the same key, by which the
+  // site finds the order. True: the order was found, this press sends nothing.
+  // `d`: what the form said; `here`: the request of this link; `left`: the page was left meanwhile, an answer that comes then does
+  // nothing; `press`: the button asks (photos that wait here go up first).
+  const findSent = async (f: HTMLFormElement, d: Record<string, string>, here: boolean, left: () => boolean, press = false): Promise<boolean> => {
+    lock.current = true; setLook(true); setMsg(null); const free = () => { lock.current = false; setLook(false); };
+    if (press && !(await flushOk())) { free(); return true; }
+    const urls = () => new FormData(f).getAll('photo_url').map(String);
+    let shots: string[] | null = null; // the photos the form holds (null: not known, some wait here still or did not come back)
+    if (press) shots = f.querySelector('[data-lost]') ? null : urls();
+    else try { const x = JSON.parse(sessionStorage.getItem(picsKey(draftKey)) ?? 'null') as { urls?: string[]; pics?: string[]; lost?: boolean } | null; shots = !x ? [] : x.lost || x.pics?.length ? null : x.urls ?? []; } catch { /* storage off */ }
     const r = await askSite<{ made: Made | null }>('/api/order-of', { key: d._key, photos: shots, form: Object.fromEntries(KEEP.map((k) => [k, d[k] ?? ''])) }); if (left()) return true;
     const o = r?.made;
     if (o && here && o.state === 'here') {
-      // (what was typed while the site was asked counts too)
-      const now = typedNow(f), typed = ([['notes', 'words'], ['address', 'address'], ['phone', 'phone']] as const).filter(([k]) => now[k] !== (d[k] ?? '')).map(([, x]) => x);
-      const not = [...new Set([...o.not, ...typed])]; if (not.length) later(o.id, (k) => now[k] || (k === 't' ? d.t ?? '' : ''), new FormData(f).getAll('photo_url').map(String));
-      forget(); router.replace(madePage({ id: o.id, not })); return true;
+      if (!press) await flush().catch(() => {}); // (photos that wait here still go along)
+      if (o.not.length) later(o.id, (k) => d[k] ?? '', urls());
+      forget(); router.replace(madePage(o)); return true;
     }
-    // The order was called off, is done or days old, or was for another job: what is written here now is a new request. The
-    // words, the answers and the photos have gone with that order; only after it was called off they stay for the next one.
+    // The order was called off, is done or days old, or was for another job: what is written here now is a new request. The words,
+    // the answers and the photos that order holds have gone with it (only after it was called off they stay for the next one);
+    // what it does not hold is new, and stays.
     if (o && here) { key.current = newKey(); tried.current = false; }
     if (o && (!here || o.state !== 'off')) {
-      const box = f.querySelector<HTMLTextAreaElement>('textarea[name="notes"]');
-      if (box && d.notes && box.value === d.notes) { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(box, ''); box.dispatchEvent(new Event('input', { bubbles: true })); }
-      f.dispatchEvent(new CustomEvent('nf-answers', { detail: null })); f.dispatchEvent(new CustomEvent('reset', { detail: 'came' }));
+      const box = f.querySelector<HTMLTextAreaElement>('textarea[name="notes"]'), has = (p: Piece) => !o.not.includes(p);
+      if (has('words') && box && d.notes && box.value === d.notes) { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(box, ''); box.dispatchEvent(new Event('input', { bubbles: true })); }
+      if (has('words')) f.dispatchEvent(new CustomEvent('nf-answers', { detail: null }));
+      if (has('photos')) f.dispatchEvent(new CustomEvent('reset', { detail: 'came' }));
     }
-    if (o) { read(); saveDraft(); setCame({ id: o.id, off: o.state === 'off' }); }
-    if (here) { unsure.current = !r; if (!r) setMsg(t(LOST)); lock.current = false; setLook(false); }
-    return false;
+    if (o) { read(); saveDraft(); setCame({ id: o.id, off: o.state === 'off', press }); }
+    if (here) { unsure.current = !r; if (!r) setMsg(t(LOST)); }
+    free(); return Boolean(o);
   };
   // Restoring the draft takes two steps: the job first (it can switch the form: the choice of a job not in the list shows
   // city and ZIP instead of the address), then, once the form shows the right fields, everything else.
@@ -309,7 +316,8 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     const form = e.currentTarget; e.preventDefault();
     // (asked before the list of what is missing: the time chosen then is taken by that very request)
-    if (unsure.current && !lock.current && await findSent(form, { ...typedNow(form), _key: key.current ?? '' }, true, () => false)) return;
+    if (lock.current) return;
+    if (unsure.current && await findSent(form, { ...typedNow(form), _key: key.current ?? '' }, true, () => false, true)) return;
     const missing = check(); mark(missing);
     if (missing.length) { setMsg(null); setTries((n) => n + 1); return; }
     if (signed || !live) { await send(form); return; }
@@ -343,11 +351,12 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
 
   return (
     <form ref={ref} action={action} className="list" onChange={() => { read(); saveDraft(); }} onInput={() => { read(); saveDraft(); }} onSubmit={onSubmit} noValidate data-flush>
-      {came && <div className="note" role="status">{came.off ? t('The request you sent from this page before was declined or cancelled. What you send now is a new request.') : `✓ ${t('The request you sent from this page before has arrived. What you write here now is a new request.')}`} <Link href={`/orders/${came.id}`}>{t('Open that request')} →</Link></div>}
+      {look && <div className="again wait" role="status">{t('Checking whether your last request has arrived…')}</div>}
+      {came && <div className="note came" role="status" tabIndex={-1}>{came.off ? t('The request you sent from this page before was declined or cancelled. What you send now is a new request.') : `✓ ${t('The request you sent from this page before has arrived. What you write here now is a new request.')}`} <Link href={`/orders/${came.id}`}>{t('Open that request')} →</Link></div>}
       {Object.entries(hidden).map(([k, x]) => k !== 'as' && <input key={k} type="hidden" name={k} value={x} />)}
       <PageOf uid={hidden.as} />
       {/* nothing is changed from the press on (inert: the photos go up first, and fields that are switched off would not be read) */}
-      <fieldset className="bare" disabled={pending} inert={going}>
+      <fieldset className="bare" disabled={pending} inert={going || look}>
       {children}
       {other
         ? <div className="card step other-note"><b>🔎 {t('The pro looks at your job first')}</b>

@@ -5726,5 +5726,7 @@ const RU: Record<string, string> = {
 "Copied: paste it into the chat": "Скопировано: вставьте в чат",
 "Copy it for the chat": "Скопировать для чата",
 "This sum is not open any more: the client said no to it, or it was taken back in the chat. If you agree on it now, press the button again: it goes out as a new quote.": "Эта сумма больше не ждёт ответа: клиент отказался от неё или её отозвали в чате. Если теперь вы о ней договорились, нажмите кнопку ещё раз: она уйдёт новой сметой.",
+"Checking whether your last request has arrived…": "Проверяем, дошла ли ваша последняя заявка…",
+"The address and the phone are hidden until the visit is confirmed, so they are not copied. Write them in the chat after that, or cancel this request and send a new one.": "Адрес и телефон скрыты до подтверждения визита, поэтому не копируются. Напишите их в чате после подтверждения или отмените эту заявку и отправьте новую.",
 };
 export default RU;

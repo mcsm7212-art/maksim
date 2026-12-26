@@ -2940,4 +2940,6 @@ fieldset.bare{border:0;margin:0;padding:0;min-width:0;display:contents}
 /* photos added after a request had gone (components/LaterWords) */
 .later-pics{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .later-pics img{width:72px;height:72px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+/* the line "Checking whether your last request has arrived…" of the booking form: an answer that comes at once shows nothing */
+.again.wait{animation:pagein .2s .7s both}
 /* <<< lead */

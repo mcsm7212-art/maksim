@@ -1,3 +1,5 @@
+import { signedInUid } from './today-offline';
+
 /** Unsent texts kept in this browser: chat messages, quotes and profile forms (keys nf_msg_*, nf_quote_*, nf_draft_*), and
  * the list of a chat's quote sends of the last 2 minutes (nf_qsent_*: keys and fingerprints, no text). */
 export const DRAFT_KEY = /^nf_(draft|msg|quote|qsent)_/;
@@ -22,8 +24,14 @@ export function dropForeign(key: string): boolean {
 let page: string | null = null;
 export const pageUid = (): string | null => page;
 export const pageFor = (uid: string) => { page = uid; };
+/** Who is here now: the account of the site's sign-in cookie, else the one whose sign-in ran out here last. */
+const here = () => signedInUid() || draftOwner();
 /** Another account has signed in in this browser since this page was made: nothing is sent from it (components/OtherAccount covers it). */
-export const otherHere = (): boolean => { const now = draftOwner(); return Boolean(page && now) && page !== now; };
+export const otherHere = (): boolean => { const now = here(); return Boolean(page && now) && page !== now; };
+/** The account of this page has signed out since: the site took its cookie away and components/SignOut the mark (a sign-in that
+ *  only ran out leaves the mark; a browser that keeps no marks cannot tell, and nothing is said). Asked again when a page comes
+ *  back from the browser's history, or into view. */
+export const signedOut = (): boolean => { try { return Boolean(page) && !localStorage.getItem('nf_owner') && !signedInUid(); } catch { return false; } };
 /** Somebody has signed in: with a new page (components/DraftOwner), or in the middle of this one (a guest's code). What another
  *  account left unsent in this browser is forgotten, and the forms of a guest's page keep their drafts for this one from now on
  *  (not those of a page that was another account's until now: the words in them are still that person's). */

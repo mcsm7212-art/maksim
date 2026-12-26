@@ -1796,6 +1796,9 @@ begin
   if submit_key is null then raise exception 'not allowed'; end if;
   chat := public.open_job_chat(b_id); -- whose job it is, and whether its chat may open
   perform 1 from public.conversations c where c.id = chat for update; -- one quote at a time in a chat, as in send_quote
+  -- then the job and its quotes, in the order of every other step: a yes or a no the client gives at this moment comes before or after
+  perform 1 from public.bookings b where b.id = b_id for update;
+  perform 1 from public.quotes q where q.booking_id = b_id order by q.id for update;
   if exists (select 1 from public.quotes q where q.booking_id = b_id and q.submit_key is distinct from send_agreed_sum.submit_key
              and (q.status = 'accepted' or q.status = 'sent' and coalesce(q.valid_until, 'infinity') >= (now() at time zone 'America/Los_Angeles')::date
                   and (q.submit_key is null or q.submit_key <> all (coalesce(mine, '{}'))))) then

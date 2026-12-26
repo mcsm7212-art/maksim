@@ -77,6 +77,7 @@ export default async function Neighbors({ searchParams }: { searchParams: Promis
       <h1 className="pt">{tr('Neighbors')}</h1>
       <p className="mu soc-why">{tr('Ask the people next door whom they trust with their home, and tell them whom you do. You turn it on yourself; your full name, address and house number are never shown.')}</p>
       {sp.err === 'closed' && <p className="err" role="alert">{tr('This neighbor is no longer available for chat.')}</p>}
+      {sp.err === 'busy' && <p className="err" role="alert">{tr('You opened too many new chats today. Tomorrow you can open new ones. The chats you already have stay open.')}</p>}
       {sp.err === 'again' && <p className="err" role="alert">{tr('Could not save. Check the connection and try again.')}</p>}
       {sp.ok === 'on' && s.open && <p className="okmsg" role="status">{tr('Saved. Neighbors are on.')}</p>}
       {sp.ok === 'off' && !s.open && <p className="okmsg" role="status">{tr(seller ? 'Saved. Neighbors are off: nobody finds you here.' : 'Saved. Neighbors are off: nobody finds you here, and your questions and recommendations are not shown either.')}</p>}

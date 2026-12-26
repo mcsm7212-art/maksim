@@ -1520,3 +1520,36 @@ grep -q 'ERROR' "$T/w" "$T/x" && fail "one of the two sends failed: $(cat "$T/w"
 [ "$(q "select count(distinct c.id) || ',' || count(m.id) from public.conversations c join public.messages m on m.conversation_id = c.id and m.body = 'Two taps on one button' where c.client_id = '$UD' and c.pro_id = '$MIKE'")" = '1,1' ] || fail "the pro got the same request twice"
 grep -q '"same": true' "$T/o" || fail "the second send does not say that the words are there already: $(cat "$T/o")"
 echo "ok  the same request sent twice at the same moment is one request, and the second send says so (0109)"
+
+# 50) the pro presses "Send the sum" once more at the moment the client answers the first one: the same sum waits for the client's no
+# and says so; a corrected one waits for the client's yes and is refused. Before, the pro read "sent" about a sum the client had just
+# said no to, and another quote went out after the yes (0109)
+rm -f "${T:?}"/*.pid; q "delete from public.bookings where pro_id = '$MIKE' and starts_at > now() and status <> 'done';" >/dev/null 2>&1 || true
+q "delete from public.quotes where submit_key::text like '50000000-0000-0000-0000-0000000004f_';" >/dev/null
+sum50() { # $1 the day, $2 the key: a confirmed visit and its sum, sent once
+  B=$(q "set session_replication_role = replica; insert into public.bookings (client_id, pro_id, service_id, status, chosen_by, address, starts_at) values ('$UC', '$MIKE', 'faucet-replacement', 'confirmed', 'client', '50 Race St, San Mateo, CA 94401', $(at "$1" 8)) returning id;")
+  { as $MIKE; echo "select public.send_agreed_sum('$B', 'New faucet', 240, '$2');"; } | $P >/dev/null 2>"$T/w" || true
+  Q=$(q "select id from public.quotes where booking_id = '$B' and submit_key = '$2' and status = 'sent'")
+  [ -n "$B" ] && [ -n "$Q" ] || fail "could not make the visit and the sum for case 50: $(cat "$T/w")"
+}
+sum50 9 50000000-0000-0000-0000-0000000004fa
+{ me a; as $UC; echo "begin; select public.decline_quote('$Q', 'price'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $MIKE; echo "select public.send_agreed_sum('$B', 'New faucet', 240, '50000000-0000-0000-0000-0000000004fa');"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the same sum did not wait for the client's no:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the client's no failed: $(cat "$T/w")"
+grep -q 'sum answered' "$T/x" || fail "a sum the client has just said no to counts as sent: $(cat "$T/x")"
+rm -f "${T:?}"/*.pid
+sum50 10 50000000-0000-0000-0000-0000000004fb
+{ me a; as $UC; echo "begin; select public.accept_quote('$Q'); select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $MIKE; echo "select public.send_agreed_sum('$B', 'New faucet', 260, '50000000-0000-0000-0000-0000000004fc', array['50000000-0000-0000-0000-0000000004fb']::uuid[]);"; } | $P >/dev/null 2>"$T/x" &
+waited a b "the corrected sum did not wait for the client's yes:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" && fail "the client's yes failed: $(cat "$T/w")"
+grep -q 'quote changed' "$T/x" || fail "a corrected sum went out after the client's yes: $(cat "$T/x")"
+[ "$(q "select string_agg(to_char(total, 'FM999990') || ' ' || status, ', ' order by created_at) from public.quotes where booking_id = '$B'")" = '240 accepted' ] || fail "the accepted sum does not stand alone"
+echo "ok  the agreed sum is sent once more at the moment the client answers it: their no is heard, and after their yes no other sum goes out (0109)"

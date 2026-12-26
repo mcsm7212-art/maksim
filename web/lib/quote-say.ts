@@ -44,7 +44,8 @@ const sumError = (m: string) => (/sum answered/i.test(m) ? 'This sum is not open
 export async function agreedSum(sb: Awaited<ReturnType<typeof supabaseServer>>, id: string, sum: string, key: string, mine: string[] = []): Promise<{ error?: string; /** no answer: it may have gone */ lost?: boolean; sum?: number; chat?: string }> {
   if (![id, key].every((x) => /^[0-9a-f-]{36}$/i.test(String(x)))) return { error: 'Could not send. Please try again.' };
   const total = parseMoney(String(sum ?? '').trim().slice(0, 14)); if (!(total > 0) || total > 500000) return { error: 'Check the amounts: type them like 12.50.' };
-  const { data: b } = await sb.from('bookings').select(JOB_NAME_COLS).eq('id', id).maybeSingle(); if (!b) return { error: 'Could not send. Please try again.' };
+  const { data: b, error: e0 } = await sb.from('bookings').select(JOB_NAME_COLS).eq('id', id).maybeSingle(); if (e0 && !refused(e0.code)) return { error: LOST_PRESS, lost: true };
+  if (!b) return { error: 'Could not send. Please try again.' };
   const title = jobName(b as any, 'en', 'Job by agreement').slice(0, 80); // the pro's words or the catalog's, in English as every quote
   const { data: chat, error } = await sb.rpc('send_agreed_sum', { b_id: id, title, total, submit_key: key, mine: mine.slice(-20) });
   if (error && !refused(error.code)) return { error: LOST_PRESS, lost: true };

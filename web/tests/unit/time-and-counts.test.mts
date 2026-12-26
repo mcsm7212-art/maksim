@@ -1,7 +1,7 @@
 // Pacific times on the days the clocks change, and counts with the right word form.
 // Run from web/:  node --experimental-strip-types tests/unit/time-and-counts.test.mts
 import { amPm, atPacific, clockText, momentClock, momentText, pacificParts, sentAt, stampWords, visitStarts } from '../../lib/time.ts';
-import { FORMS, nForm } from '../../lib/i18n-base.ts';
+import { FORMS, nForm, tFrom } from '../../lib/i18n-base.ts';
 
 let bad = 0;
 const eq = (got: string, want: string, what: string) => { if (got !== want) { bad++; console.log(`FAIL ${what}: got "${got}", want "${want}"`); } };
@@ -50,6 +50,11 @@ for (const [got, want] of [[momentText(at, 'es'), '2:54\u00a0PM'], [stampWords(n
 eq(amPm('a las 6:54 a. m.'), 'a las 6:54\u00a0AM', 'a. m.'); eq(amPm('6:54 p.m. del lunes'), '6:54\u00a0PM del lunes', 'p.m.');
 eq(sentAt(at, 'en').slice(-7), '2:54\u00a0PM', 'en'); eq(clockText(9, 0), '9:00\u00a0AM', 'clockText'); eq(clockText(9, 0, 'ru'), '9:00', 'clockText ru');
 eq(amPm('from 6:54 PM to 7 PMs'), 'from 6:54\u00a0PM to 7 PMs', 'only a clock');
+
+// One o'clock is "la 1:00" in Spanish, every other hour "las 2:00": the article stands in the sentence, the time comes later.
+const es = tFrom({ 'at {t}': 'a las {t}', 'At {t}': 'Las {t}: llega', 'from {a} to {b}': 'de las {a} a las {b}' }, 'es');
+eq(es('at {t}', { t: '1:00\u00a0PM' }), 'a la 1:00\u00a0PM', 'one'); eq(es('at {t}', { t: '11:00\u00a0AM' }), 'a las 11:00\u00a0AM', 'eleven');
+eq(es('At {t}', { t: '1:30\u00a0PM' }), 'La 1:30\u00a0PM: llega', 'one, first word'); eq(es('from {a} to {b}', { a: '11:00\u00a0AM', b: '1:00\u00a0PM' }), 'de las 11:00\u00a0AM a la 1:00\u00a0PM', 'from eleven to one');
 
 console.log(bad ? `${bad} failed` : 'all right');
 process.exit(bad ? 1 : 0);

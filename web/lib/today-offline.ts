@@ -40,6 +40,8 @@ export function signedInUid(cookie: string = typeof document === 'undefined' ? '
     return typeof id === 'string' ? id : '';
   } catch { return ''; }
 }
+/** Is there a sign-in on this browser at all, also one whose cookie cannot be read? */
+export const hasSignIn = (cookie: string = typeof document === 'undefined' ? '' : document.cookie): boolean => /(?:^|;\s*)sb-[\w-]+-auth-token(?:\.\d+)?=/.test(cookie);
 function fromBase64Url(b: string): string {
   const s = b.replace(/-/g, '+').replace(/_/g, '/');
   const bin = atob(s + '==='.slice((s.length + 3) % 4));

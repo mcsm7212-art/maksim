@@ -24,6 +24,9 @@ const open = (f: Blob) => bitmap(f).catch(() => { throw new Unread(); });
 /** Whether this browser can open the file as a picture: asked at once where the upload itself waits for the sign-in. */
 export const canRead = (f: File): Promise<boolean> => (f.type.startsWith('image/') ? open(f).then((b) => { b.close(); return true; }, () => false) : Promise.resolve(false));
 
+/** In a dead spot the browser waits for many minutes, and the form with it: after this long an upload counts as failed. */
+const within = <T,>(p: Promise<T>, ms = 180_000) => new Promise<T>((ok, bad) => { const id = setTimeout(() => bad(new Error('no answer')), ms); p.then(ok, bad).finally(() => clearTimeout(id)); });
+
 /** Uploads file by file, in their order: one that cannot be read or sent does not hold the others back. */
 async function each(files: File[], one: (sb: Sb, uid: string, f: File) => Promise<string>): Promise<Up[]> {
   if (!isLive() || !files.length) return [];
@@ -33,7 +36,7 @@ async function each(files: File[], one: (sb: Sb, uid: string, f: File) => Promis
   if (notMine(user.id)) return files.map(() => ({ why: 'other' as const }));
   const out: Up[] = [];
   for (const f of files) {
-    try { if (!f.type.startsWith('image/')) throw new Unread(); out.push({ url: await one(sb, user.id, f) }); } catch (e) { out.push({ why: e instanceof Unread ? 'read' : 'send' }); }
+    try { if (!f.type.startsWith('image/')) throw new Unread(); out.push({ url: await within(one(sb, user.id, f)) }); } catch (e) { out.push({ why: e instanceof Unread ? 'read' : 'send' }); }
   }
   return out;
 }

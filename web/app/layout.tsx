@@ -73,9 +73,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <OfflinePage />
         <Header />
         <main className="wrap" id="main" tabIndex={-1}>{children}</main>
-        <Suspense><PressAgain /></Suspense>
+        <Suspense><PressAgain /><OtherAccount uid={me?.id ?? ''} /></Suspense>
         <Unseen />
-        <OtherAccount uid={me?.id ?? ''} />
         <footer className="ft pad"><div className="in" style={{ display: 'flex', gap: 18, flexWrap: 'wrap', justifyContent: 'space-between' }}>
           <span>© {new Date().getFullYear()} NovaFides Marketplace · Bay Area</span>
           {/* A real contact on every page: where to write if a pro did not come or something went wrong. */}

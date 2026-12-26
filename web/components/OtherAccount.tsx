@@ -1,31 +1,42 @@
 'use client';
-import { usePathname } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
-import { otherHere, pageUid } from '@/lib/drafts';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { onCameIn, otherHere, pageFor, signedOut } from '@/lib/drafts';
+import { hasSignal } from '@/lib/signal';
+import { signedInUid } from '@/lib/today-offline';
 import { useT } from './I18n';
 
 /** Somebody else has signed in in this browser, in another tab, since this page was made: its forms would send the words of the
  *  account of before under the new one, and those words are not for the next person's eyes. The whole page is covered until it is
  *  loaded again, or until that first account is back. The same page drawn again for the new account meanwhile stays covered: its
- *  forms still hold the old words (the server refuses them too: lib/signed-out otherNow). And after "Sign out" in one tab nobody
- *  reads the account's pages left open in the others. `uid`: whose page the server made last (after components/DraftOwner). */
+ *  forms still hold the old words (the server refuses them too: lib/signed-out otherNow). And after "Sign out" nobody reads the
+ *  account's pages left open in other tabs, or brought back by "Back". `uid`: whose page the server made last (after
+ *  components/DraftOwner). */
 export default function OtherAccount({ uid }: { uid: string }) {
-  const t = useT(), path = usePathname(); const [other, setOther] = useState(false), [mixed, setMixed] = useState(false), [out, setOut] = useState(false);
-  const made = useRef({ path, uid }), box = useRef<HTMLDialogElement>(null); const on = other || mixed || out;
+  const t = useT(), path = usePathname(), at = useSearchParams().toString(), router = useRouter();
+  const [other, setOther] = useState(false), [mixed, setMixed] = useState(false), [out, setOut] = useState(false); const on = other || mixed || out;
+  const made = useRef({ path, at, uid }), box = useRef<HTMLDialogElement>(null);
+  const see = useCallback(() => { setOther(otherHere()); setOut(signedOut()); }, []);
   useEffect(() => {
-    const see = (e?: Event) => {
-      setOther(otherHere()); if (!(e instanceof StorageEvent) || (e.key !== null && e.key !== 'nf_owner')) return;
-      setOut(!e.newValue && Boolean(pageUid())); // (components/SignOut takes the mark away; a sign-in that only ran out leaves it)
-    };
-    const back = () => { if (document.visibilityState === 'visible') see(); }; see();
-    window.addEventListener('storage', see); window.addEventListener('pageshow', see); window.addEventListener('focus', see); document.addEventListener('visibilitychange', back);
-    return () => { window.removeEventListener('storage', see); window.removeEventListener('pageshow', see); window.removeEventListener('focus', see); document.removeEventListener('visibilitychange', back); };
-  }, []);
+    const was = made.current, same = was.path === path; // (another page: the forms of the one before are gone)
+    if (uid) { if (same && was.uid && was.uid !== uid) setMixed(true); made.current = { path, at, uid }; see(); return; }
+    // The header around the page was made for a guest. What stands on the page is an account's all the same when it is drawn again
+    // after a sign-in ran out (the words in it are still that person's), or opened after somebody signed in, in another tab maybe
+    // (the server made it for them): it is guarded like one, and the header is made again.
+    const now = signedInUid(), fresh = !same || was.at !== at, whose = (same && was.uid) || (fresh ? now : '');
+    made.current = { path, at, uid: whose }; pageFor(whose); see();
+    if (!fresh || !now) return; let gone = false;
+    const id = setTimeout(() => { void hasSignal().then((ok) => { if (ok && !gone) router.refresh(); }); }, 1200);
+    return () => { gone = true; clearTimeout(id); };
+  }, [path, at, uid, router, see]);
   useEffect(() => {
-    const was = made.current;
-    if (was.path !== path) made.current = { path, uid }; // another page: the forms of the one before are gone
-    else if (uid && was.uid && uid !== was.uid) setMixed(true); else if (uid) made.current = { path, uid };
-  }, [path, uid]);
+    const back = () => { if (document.visibilityState === 'visible') see(); };
+    // (the word of another tab comes with the press of "Sign out" there, some moments before the site has answered it)
+    let ids: number[] = []; const said = () => { see(); ids.forEach(clearTimeout); ids = [1500, 6000].map((ms) => window.setTimeout(see, ms)); };
+    const off = onCameIn((x) => { if (!made.current.uid) made.current = { ...made.current, uid: x }; }); // a guest confirmed a code on this page
+    window.addEventListener('storage', said); window.addEventListener('pageshow', see); window.addEventListener('focus', see); document.addEventListener('visibilitychange', back);
+    return () => { off(); ids.forEach(clearTimeout); window.removeEventListener('storage', said); window.removeEventListener('pageshow', see); window.removeEventListener('focus', see); document.removeEventListener('visibilitychange', back); };
+  }, [see]);
   // Over everything, and nothing under it can be reached. (A browser without <dialog>: the styles alone cover the page.)
   const show = () => { try { if (box.current && !box.current.open) box.current.showModal(); } catch { box.current?.querySelector('button')?.focus(); } };
   useEffect(() => { if (on) show(); }, [on]);

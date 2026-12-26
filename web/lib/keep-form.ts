@@ -28,8 +28,10 @@ export function sendKeeping(e: React.FormEvent<HTMLFormElement>, run: (fd: FormD
   const go = () => { const fd = new FormData(form); if (by?.name) fd.append(by.name, by.value); startTransition(() => run(fd)); };
   if (!form.nfFlush) { go(); return; }
   // Photos still uploading, or waiting after a failed upload, go up first (a form with photos is marked data-flush).
-  // If they cannot, the photo picker says so and nothing is sent without them. One send at a time meanwhile.
+  // If they cannot, the photo picker says so and nothing is sent without them. One send at a time meanwhile, and nothing in
+  // the form changes: what goes out is what the person pressed the button on.
   if (form.dataset.sending) return;
-  form.dataset.sending = '1';
-  form.nfFlush().then(go, () => { /* the picker shows the message */ }).finally(() => { delete form.dataset.sending; });
+  form.dataset.sending = '1'; form.inert = true; const at = document.activeElement as HTMLElement | null;
+  const free = () => { delete form.dataset.sending; form.inert = false; }; // (before the send: from there on React says what is locked)
+  form.nfFlush().then(() => { free(); go(); }, () => { free(); at?.focus({ preventScroll: true }); /* the picker shows the message */ });
 }

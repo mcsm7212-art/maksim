@@ -63,9 +63,11 @@ export default function InvoiceForm({ uid, booking, id, rev, formKey, made, anot
   const typed = JSON.stringify([rows, rate, note, pay, dueIn]); const opened = useRef(typed); const [loaded, setLoaded] = useState(false); const [back, setBack] = useState(false);
   useEffect(() => {
     try {
+      // (a bill that is on the site by now, only the answer to its save was lost: what was typed for it is over)
+      for (const at of [`nf_draft_bill_${booking}`, `nf_draft_bill_${booking}_more`]) { const k = readKept(at, uid)?.key; if (k && made.includes(k)) forget(at); }
       const d = readKept(keep, uid);
-      // (that bill was saved, or the draft on the site was changed meanwhile: what was typed for it is over)
-      if (d && (id ? d.rev === rev0 : d.key && !made.includes(d.key))) {
+      // (the draft on the site was changed meanwhile: the words of before are not put over it)
+      if (d && (id ? d.rev === rev0 : d.key)) {
         setRows(d.rows); setRate(d.rate); setNote(d.note); setPay(d.pay); setDueIn(d.due); setSeen(d.seen); setFromDraft(false); if (!id) setKey0(d.key); setBack(true);
       }
     } catch { /* storage off */ }

@@ -45,7 +45,7 @@ export async function messageNeighbor(f: FormData) {
   if (unread) redirect('/neighbors?err=again');
   if (found) redirect(`/messages/${found.id}`);
   const { data, error } = await sb.from('conversations').insert({ client_id: me.id, peer_id: peer }).select('id').single();
-  if (error) redirect(`/neighbors?err=${error.code === '42501' || error.code === 'P0001' ? 'closed' : 'again'}`); // refused, or nobody answered
+  if (error) redirect(`/neighbors?err=${error.message.includes('too many new chats') ? 'busy' : error.code === '42501' || error.code === 'P0001' ? 'closed' : 'again'}`); // refused, or nobody answered
   redirect(`/messages/${data.id}`);
 }
 

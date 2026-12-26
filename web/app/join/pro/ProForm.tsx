@@ -230,7 +230,7 @@ export default function ProForm({ uid, invite, companyName, initial, prefill, on
 
   return (
     // A wrong price in a folded group: the group opens, so the browser can show its hint at the field (it cannot in a folded one).
-    <form ref={formRef} action={action} onSubmit={(e) => { sent.current = knownFromForm(new FormData(e.currentTarget)); sendKeeping(e, action); }} inert={pending} data-flush className="list" onInput={() => setTimeout(recheck, 0)} onChange={() => setTimeout(recheck, 0)}
+    <form ref={formRef} action={action} onSubmit={(e) => sendKeeping(e, (fd) => { sent.current = knownFromForm(fd); action(fd); })} inert={pending} data-flush className="list" onInput={() => setTimeout(recheck, 0)} onChange={() => setTimeout(recheck, 0)}
       onInvalidCapture={(e) => (e.target as HTMLElement).closest('details')?.setAttribute('open', '')}>
       <PageOf uid={uid} />
       <FormSteps form={formRef} fresh={!edit} />
