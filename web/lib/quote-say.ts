@@ -1,4 +1,5 @@
 import 'server-only';
+import { LOST_PRESS, refused } from './lost';
 import { parseMoney } from './money';
 import { JOB_NAME_COLS, jobName } from './job-name';
 import { jobStepError, orderSay } from './orders';
@@ -32,18 +33,20 @@ export function chatError(m: string): string {
 }
 
 /** Why the sum agreed in person did not go out: the chat could not open, or the quote was refused. */
-const sumError = (m: string) => (/quote changed/i.test(m) ? 'Another quote for this job is with the client already, or they have accepted one. Reload the page to see it.'
+const sumError = (m: string) => (/sum answered/i.test(m) ? 'This sum is not open any more: the client said no to it, or it was taken back in the chat. If you agree on it now, press the button again: it goes out as a new quote.'
+  : /quote changed/i.test(m) ? 'Another quote for this job is with the client already, or they have accepted one. Reload the page to see it.'
   : /not accepting|you blocked|not approved|company job|job is closed|not your job|account closed/i.test(m) ? chatError(m) : quoteError(m));
 
 /** "Start work" without an accepted quote: the sum the two agreed on in person goes to the client as a quote for this job, in the
  *  job's chat. Both have it in writing, and the client's one tap makes it the agreed price. One step in the database
  *  (send_agreed_sum, 0109). `key`: the same send twice is one quote; `mine`: the keys of the sums this page has sent, the only
  *  quotes a corrected sum takes the place of: one that came from the office or was accepted meanwhile stays. */
-export async function agreedSum(sb: Awaited<ReturnType<typeof supabaseServer>>, id: string, sum: string, key: string, mine: string[] = []): Promise<{ error?: string; sum?: number; chat?: string }> {
+export async function agreedSum(sb: Awaited<ReturnType<typeof supabaseServer>>, id: string, sum: string, key: string, mine: string[] = []): Promise<{ error?: string; /** no answer: it may have gone */ lost?: boolean; sum?: number; chat?: string }> {
   if (![id, key].every((x) => /^[0-9a-f-]{36}$/i.test(String(x)))) return { error: 'Could not send. Please try again.' };
   const total = parseMoney(String(sum ?? '').trim().slice(0, 14)); if (!(total > 0) || total > 500000) return { error: 'Check the amounts: type them like 12.50.' };
   const { data: b } = await sb.from('bookings').select(JOB_NAME_COLS).eq('id', id).maybeSingle(); if (!b) return { error: 'Could not send. Please try again.' };
   const title = jobName(b as any, 'en', 'Job by agreement').slice(0, 80); // the pro's words or the catalog's, in English as every quote
   const { data: chat, error } = await sb.rpc('send_agreed_sum', { b_id: id, title, total, submit_key: key, mine: mine.slice(-20) });
+  if (error && !refused(error.code)) return { error: LOST_PRESS, lost: true };
   return error || !chat ? { error: sumError(error?.message ?? '') } : { sum: total, chat };
 }

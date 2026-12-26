@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { DUE_DAYS, INV_KINDS, invoiceSums, licenseWords, lineCents, MAX_LINES, twoDecimals, type InvLine } from '@/lib/invoices';
 import { usd } from '@/lib/money';
-import { SIGNED_OUT } from '@/lib/signed-out';
+import { OTHER_NOW, otherNow, SIGNED_OUT } from '@/lib/signed-out';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { dealError } from '@/lib/text-rules';
@@ -43,6 +43,7 @@ function shownAgreed(f: FormData): { agreed?: number | null } {
 export async function saveInvoice(_p: InvoiceState, f: FormData): Promise<InvoiceState> {
   if (!isLive()) return { error: 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.' };
   const me = await getMe(); if (!me) return { error: SIGNED_OUT }; // no jump to the sign-in: the lines typed stay
+  if (otherNow(f, me.id)) return { error: OTHER_NOW }; // the lines and the way to pay are those of the account of before
   let raw: unknown;
   try { raw = JSON.parse(String(f.get('items') ?? '[]')); } catch { return { error: 'Add at least one line.' }; }
   if (!Array.isArray(raw)) return { error: 'Add at least one line.' };

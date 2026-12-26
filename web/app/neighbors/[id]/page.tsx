@@ -73,7 +73,7 @@ export default async function Ask({ params }: { params: Promise<{ id: string }> 
                   {r.mine && <ActionForm action={takeBack}><input type="hidden" name="rec" value={r.id} /><input type="hidden" name="back" value={page} /><button className="linkbtn xs mu" aria-label={`${tr('Take back')}: ${pro.name}`}>{tr('Take back')}</button></ActionForm>}
                 </div>))}
               {!me.pro && <div className="chips" style={{ marginTop: 10 }}>
-                <Link className="btn ghost sm" href={`/book?pro=${pro.slug}`}>{tr('Book {name}', { name: callName(pro.name) })}</Link>
+                {pro.open && <Link className="btn ghost sm" href={`/book?pro=${pro.slug}`}>{tr('Book {name}', { name: callName(pro.name) })}</Link>}
                 <form action={startChat}><input type="hidden" name="pro" value={pro.slug} /><button className="btn ghost sm" aria-label={`${tr('Message')}: ${pro.name}`}>{tr('Message')}</button></form>
               </div>}
             </div>

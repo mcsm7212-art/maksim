@@ -150,13 +150,14 @@ async function statsFor(ids: string[]) {
 
 /** What stands beside a pro's name in a short list (an answer to a question, a neighbor's recommendation): what they do and
  *  where, the license they work under and the reviews. `checked`: NovaFides checked the profile. */
-export type BriefPro = LicenseInfo & Score & { id: string; slug: string; name: string; trade: Trade; customTrade: string | null; photoUrl: string | null; accent: string; area: string; checked: boolean };
+export type BriefPro = LicenseInfo & Score & { id: string; slug: string; name: string; trade: Trade; customTrade: string | null; photoUrl: string | null; accent: string; area: string; checked: boolean; /** a client can ask them for a visit now (takesVisits) */ open: boolean };
 /** These pros, by id. One whose page is closed (stopped by the owner of the site) is not among them: no link, no mark. */
 export async function briefPros(ids: (string | null | undefined)[]): Promise<Map<string, BriefPro>> {
   const list = [...new Set(ids.filter((x): x is string => Boolean(x)))]; if (!isLive() || !list.length) return new Map();
-  const [rows, stats] = await Promise.all([(await supabaseServer()).from('pros').select('id, slug, status, display_name, trade, custom_trade, photo_url, accent, area, ' + LICENSE_COLS).in('id', list), statsFor(list)]);
+  const [rows, stats] = await Promise.all([(await supabaseServer()).from('pros').select('id, slug, status, display_name, trade, custom_trade, photo_url, accent, area, accepting, paused_until, is_demo, min_job, ' + LICENSE_COLS).in('id', list), statsFor(list)]);
   return new Map(((read<unknown>(rows) ?? []) as Row[]).map((p) => { const s = stats.get(p.id);
     return [p.id as string, { id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: ownTrade(p.custom_trade, licenseOf(p).license), photoUrl: p.photo_url, accent: p.accent ?? '#B57A50', area: clientArea(p), checked: p.status === 'verified',
+      open: takesVisits({ accepting: takesJobs(p), trade: p.trade, license: licenseOf(p).license, minJob: p.min_job != null ? Number(p.min_job) : null }),
       rating: s?.rating != null ? Number(s.rating) : null, reviewCount: Number(s?.reviews ?? 0), counted: Number(s?.counted ?? s?.reviews ?? 0), ...licenseOf(p) }]; }));
 }
 

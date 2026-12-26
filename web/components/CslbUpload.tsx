@@ -26,8 +26,9 @@ function parseChunk(text: string, final: boolean): { rows: string[][]; rest: str
   if (final) { const open = Boolean(f || row.length); if (open) { row.push(f); rows.push(row); } return { rows, rest: '', open }; }
   return { rows, rest: text.slice(start) };
 }
-/** What went wrong in words for the person. Any other error comes from reading the file: it is not the list or is broken. */
-class Say extends Error {}
+/** What went wrong in words for the person (`unsure`: nobody knows whether the last step was done, so nothing is said about the list). Any
+ *  other error comes from reading the file: it is not the list or is broken. */
+class Say extends Error { constructor(words: string, readonly unsure = false) { super(words); } }
 /** A date of the list as 2027-10-31; '': the cell is empty; null: it cannot be read (no such day, or written in another way). */
 const day = (v: string): string | null => {
   const s = v.trim(); if (!s) return '';
@@ -59,7 +60,7 @@ export default function CslbUpload() {
   const [ask, setAsk] = useState<{ n: string; m: string; yes: () => Promise<void> } | null>(null);
   const arrived = t('The licenses that arrived are updated, and nothing was taken out of the list.');
   /** `began`: lines of the file have left the browser. */
-  const failed = (e: unknown, began = true) => { setErr(`${e instanceof Say ? e.message : t('This file could not be read. Download the list again on the CSLB Data Portal and upload it here.')} ${began ? arrived : t('Nothing was changed in the list.')}`); setMsg(null); };
+  const failed = (e: unknown, began = true) => { setErr([e instanceof Say ? e.message : t('This file could not be read. Download the list again on the CSLB Data Portal and upload it here.'), e instanceof Say && e.unsure ? '' : began ? arrived : t('Nothing was changed in the list.')].filter(Boolean).join(' ')); setMsg(null); };
 
   async function run(file?: File) {
     if (!file) return; setErr(null); setAsk(null); setBusy(true); setMsg(t('Reading the file…'));
@@ -78,7 +79,8 @@ export default function CslbUpload() {
     /** The number of this upload: asked for when the first lines go, so a wrong file starts none. */
     const start = () => (number ??= (async () => { const { data, error } = await sb.rpc('cslb_start'); if (error || !data) throw await stopped(error); return Number(data); })());
     const flush = async () => {
-      if (!batch.length) return; const b = batch; batch = []; const imp = await start(); began = true;
+      if (!batch.length) return; const b = batch; batch = []; const imp = await start();
+      if (over) return; began = true; // (the file was refused while these lines waited for the number: they do not leave any more)
       const { error } = await sb.from('cslb_licenses').upsert(b.map((x) => ({ ...x, import_id: imp })), { onConflict: 'license_no' });
       if (error) throw await stopped(error);
       sent += b.length; if (!over) setMsg(t('Uploaded {n} licenses…', { n: sent.toLocaleString('en-US') })); // (not beside an error that is said already)
@@ -124,6 +126,8 @@ export default function CslbUpload() {
       if (less) throw new Say(t('Licenses in this file: {n}; in the last whole list: {m}. So it was not taken as the new list. Download the whole list on the CSLB Data Portal and upload it here.', { n, m }));
       if (error?.message.includes('lines were lost')) throw new Say(t('Some lines of the file did not arrive, so the new list is not complete. Upload the same file once more.'));
       if (error?.code === '42501' || /another upload|not allowed/.test(error?.message ?? '')) throw await stopped(error);
+      // (no code: the answer was lost on the way, and the step may have been done all the same)
+      if (error && !error.code) throw new Say(t('The list is uploaded, but the last step gave no answer: maybe the numbers of the pros are not compared with it yet. Check your connection and upload the same file once more.'), true);
       if (error) throw new Say(t('The list is uploaded, but the numbers of the pros were not compared with it. Upload the same file once more.'));
       setMsg([t('Done: {n} licenses uploaded (list of {d}). {k} pros checked again.', { n: many(end?.rows), d: dataDate ? dateLabel(`${dataDate}T12:00:00Z`, lang) : '—', k: many(end?.pros) }),
         end?.gone > 0 && t('Licenses that are not in the list any more: {n}.', { n: many(end.gone) }),

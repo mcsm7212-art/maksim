@@ -8,6 +8,7 @@ export interface CompanyInitial { name: string; trade: string; license: string; 
 import { uploadPhotos } from '@/lib/upload';
 import { OTHER_NOW, SIGNED_OUT } from '@/lib/signed-out';
 import FormDraft from '@/components/FormDraft';
+import PageOf from '@/components/PageOf';
 import { useT } from '@/components/I18n';
 import { sendKeeping } from '@/lib/keep-form';
 import { careful } from '@/lib/careful';
@@ -35,7 +36,7 @@ async function logoColor(file: File): Promise<string | null> {
 const kept = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const keep = (k: string, v: string | null) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* storage off */ } };
 
-export default function CompanyForm({ initial: I }: { initial?: CompanyInitial }) {
+export default function CompanyForm({ uid, initial: I }: { /** whose page this is */ uid?: string; initial?: CompanyInitial }) {
   const edit = Boolean(I); const tt = useT();
   const [state, action, pending] = useActionState(careful(edit ? updateCompany : registerCompany), undefined);
   const [accent, setAccent] = useState(I?.accent ?? '#2F7FE0');
@@ -67,7 +68,8 @@ export default function CompanyForm({ initial: I }: { initial?: CompanyInitial }
     el.value = ''; setBusy(false);
   }
   return (
-    <form ref={formRef} action={action} onSubmit={(e) => sendKeeping(e, action)} className="list co-form">
+    <form ref={formRef} action={action} onSubmit={(e) => sendKeeping(e, action)} inert={pending} className="list co-form">
+      <PageOf uid={uid} />
       <div className="card formcard">
         <h3 style={{ margin: 0 }}>{tt("Company")}</h3>
         <div className="row2">

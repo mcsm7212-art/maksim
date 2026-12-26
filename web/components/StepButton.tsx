@@ -5,11 +5,12 @@ import ActionForm from './ActionForm';
 import { useLang, useT } from './I18n';
 import { seenAll } from './useAnswer';
 import { openJobChat } from '@/app/orders/actions';
-import { newKey } from '@/lib/drafts';
+import { newKey, otherHere } from '@/lib/drafts';
 import { LOST_PRESS } from '@/lib/careful';
 import { ETA_MINUTES, LATE_MINUTES } from '@/lib/orders';
 import type { PriceAsk } from '@/lib/order-price';
 import { usd } from '@/lib/money';
+import { OTHER_NOW } from '@/lib/signed-out';
 import { stampWords } from '@/lib/time';
 
 /** Seconds a step waits for "Undo" before anything is sent (the client hears nothing about an undone step). */
@@ -19,13 +20,14 @@ type Step = 'on_the_way' | 'in_progress' | 'done';
 /** A moment as the client's note shows it ("Mon, Dec 21, 7:45 PM"): the same words as a time in a notification. */
 const stamp = (ms: number, lang: string) => stampWords(new Date(ms), lang);
 
-async function post(body: Record<string, unknown>, keepalive = false): Promise<{ ok?: boolean; error?: string; eta?: string | null; sum?: number }> {
+async function post(body: Record<string, unknown>, keepalive = false): Promise<{ ok?: boolean; error?: string; /** nobody knows whether it went through */ lost?: boolean; eta?: string | null; sum?: number }> {
+  if (otherHere()) return { error: OTHER_NOW };
   // On a weak line the answer may never come: after 20 seconds the button is given back.
   const stop = new AbortController(), late = keepalive ? undefined : setTimeout(() => stop.abort(), 20000);
   try {
     const r = await fetch('/api/job-step', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive, signal: stop.signal });
     const j = await r.json().catch(() => ({}));
-    return r.ok && !j.error ? { ok: true, eta: typeof j.eta === 'string' ? j.eta : null, sum: typeof j.sum === 'number' ? j.sum : undefined } : { error: j.error || 'Could not save. Check the connection and try again.' };
+    return r.ok && !j.error ? { ok: true, eta: typeof j.eta === 'string' ? j.eta : null, sum: typeof j.sum === 'number' ? j.sum : undefined } : { error: j.error || 'Could not save. Check the connection and try again.', lost: r.status >= 500 };
   } finally { clearTimeout(late); }
 }
 /** Why a press got no answer: without a connection nothing has left the phone; else it may have gone. A second press is safe: the
@@ -51,6 +53,7 @@ export default function StepButton({ id, to, label, me, seenPro, start: visit, s
   const t = useT(); const lang = useLang(); const router = useRouter();
   const [phase, setPhase] = useState<'idle' | 'pick' | 'price' | 'wait' | 'send' | 'sent'>('idle');
   const [mins, setMins] = useState<number>(30); const [left, setLeft] = useState(UNDO_S); const [err, setErr] = useState('');
+  const fail = useCallback((e: string) => { seenAll(); setErr(e); }, []); // (one error at a time: the line about an earlier press goes)
   const timer = useRef<ReturnType<typeof setInterval> | null>(null); const gone = useRef(false);
   // the sum agreed in person: sent once (its own key), then the step starts
   const [told, setTold] = useState(''); // the arrival time of the first press, when this one came after a lost answer
@@ -64,13 +67,13 @@ export default function StepButton({ id, to, label, me, seenPro, start: visit, s
     setPhase('send'); const on = navigator.onLine;
     try {
       const r = await post(body(), keepalive);
-      if (r.error) { gone.current = false; setErr(r.error); setPhase('idle'); return; }
+      if (r.error) { gone.current = false; fail(r.error); setPhase('idle'); return; }
       const at = to === 'on_the_way' && r.eta ? new Date(r.eta).getTime() : 0; if (at && Math.abs(at - Date.now() - mins * 60e3) > 3 * 60e3) setTold(stamp(at, lang));
       setPhase('sent'); seenAll(); router.refresh();
     } catch {
-      gone.current = false; setErr(noAnswer(on)); setPhase('idle');
+      gone.current = false; fail(noAnswer(on)); setPhase('idle');
     }
-  }, [body, router, to, mins, lang]);
+  }, [body, router, to, mins, lang, fail]);
 
   const start = () => {
     setErr(''); setLeft(UNDO_S); setPhase('wait'); gone.current = false;
@@ -94,8 +97,9 @@ export default function StepButton({ id, to, label, me, seenPro, start: visit, s
     const on = navigator.onLine;
     try {
       const r = await post({ kind: 'sum', id, sum, key: sumKey.current.key, mine: sumsSent.current });
-      if (r.error || !r.sum) setErr(r.error ?? 'Could not send. Please try again.'); else { setSumSent(r.sum); start(); }
-    } catch { setErr(noAnswer(on)); }
+      // refused: the next press is another send, also with the same sum (the client may have said no to the one of before)
+      if (r.error || !r.sum) { if (!r.lost) sumKey.current = { of: '', key: '' }; fail(r.error ?? 'Could not send. Please try again.'); } else { setSumSent(r.sum); start(); }
+    } catch { fail(noAnswer(on)); }
     setSumBusy(false);
   };
   // refused, or no answer: the sum is there to correct or to send again (the locked card let go of the focus)
@@ -153,7 +157,7 @@ export function LateButton({ id, base, start, pro, me, label }: { id: string; ba
   /** the office says whose visit runs late */ label?: string }) {
   const t = useT(); const lang = useLang(); const router = useRouter();
   const [open, setOpen] = useState(false); const [mins, setMins] = useState<number>(15);
-  const [state, setState] = useState<'idle' | 'send' | 'sent'>('idle'); const [err, setErr] = useState('');
+  const [state, setState] = useState<'idle' | 'send' | 'sent'>('idle'); const [err, setErr] = useState(''); const fail = (e: string) => { seenAll(); setErr(e); setState('idle'); };
   // the arrival time that went out: kept, as the page then reloads with it as the new base (Codex Part 7 review 1)
   const [sentEta, setSentEta] = useState('');
   const from = Math.max(base ? new Date(base).getTime() : Date.now(), Date.now());
@@ -163,10 +167,10 @@ export function LateButton({ id, base, start, pro, me, label }: { id: string; ba
     const shown = eta, on = navigator.onLine;
     try {
       const r = await post({ id, kind: 'late', minutes: mins, seen_start: start, seen_pro: pro });
-      if (r.error) { setErr(r.error); setState('idle'); return; }
+      if (r.error) { fail(r.error); return; }
       setSentEta(r.eta ? stamp(new Date(r.eta).getTime(), lang) : shown);
       setState('sent'); setOpen(false); seenAll(); router.refresh();
-    } catch { setErr(noAnswer(on)); setState('idle'); }
+    } catch { fail(noAnswer(on)); }
   };
   return (
     <div className="latebtn">

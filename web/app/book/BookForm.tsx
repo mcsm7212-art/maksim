@@ -16,6 +16,7 @@ import { sendError, verifyError } from '@/lib/code-msg';
 import { dropSent, keepSent, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
 import { keepFirstLang } from '@/lib/first-lang';
 import { careful, LOST } from '@/lib/careful';
+import { keepLater, madePage } from '@/lib/book-later';
 import { bookKey, cameIn, draftOwner, dropForeign, newKey, onCameIn, picsKey } from '@/lib/drafts';
 import PageOf from '@/components/PageOf';
 import Phrase from '@/components/Phrase';
@@ -41,9 +42,9 @@ const held = (f: HTMLFormElement, fd: FormData, k: string): string => {
  * Missing answers are listed above the send button (in the page's language, not the browser's), each one a link to
  * its field, and the list shrinks as they are filled in.
  */
-export default function BookForm({ hidden, children, when, where, whereOther, cta, ctaOther, summary, off: offAll, bookOff, guest, askName, lastPhone, lastAddress, keepsPhone, live }: {
+export default function BookForm({ hidden, children, when, where, whereOther, cta, ctaOther, summary, off = false, guest, askName, lastPhone, lastAddress, keepsPhone, live }: {
   hidden: Record<string, string>; children: React.ReactNode; when?: React.ReactNode; where: React.ReactNode; whereOther?: React.ReactNode;
-  cta: string; ctaOther?: string; summary: Summary; off?: boolean; bookOff?: boolean; guest?: boolean; askName?: boolean; /** the phone the signed-in client gave with their last visit, or the one of their account */ lastPhone?: string; /** the address filled in for "Book again" */ lastAddress?: string; /** the account has a phone */ keepsPhone?: boolean; live?: boolean;
+  cta: string; ctaOther?: string; summary: Summary; off?: boolean; guest?: boolean; askName?: boolean; /** the phone the signed-in client gave with their last visit, or the one of their account */ lastPhone?: string; /** the address filled in for "Book again" */ lastAddress?: string; /** the account has a phone */ keepsPhone?: boolean; live?: boolean;
 }) {
   // What was typed stays in this tab (below) until the request has really gone: only then is the draft forgotten.
   const draftKey = bookKey(hidden.pro ?? hidden.company ?? '', Boolean(hidden.estimate));
@@ -51,7 +52,13 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   // send the request twice. A form without a draft takes a new one (not the page's: Back shows the page of a request that has gone).
   const key = useRef(hidden.key); const tried = useRef(false), done = useRef(false); const router = useRouter();
   const forget = () => { done.current = true; try { sessionStorage.removeItem(draftKey); sessionStorage.removeItem(picsKey(draftKey)); } catch { /* storage off */ } };
-  const [state, action, pending] = useActionState(careful(createBooking, forget), undefined); const t = useT(); const lang = useLang();
+  const t = useT(); const lang = useLang();
+  // A request that had arrived already, and does not hold what the form says now: that is kept for its page (lib/book-later).
+  const later = (order: string, get: (k: string) => string, photos: string[]) => keepLater(order, owner.current, get('svc') === OTHER ? t('Not in the list: described by you') : summary.services[get('svc')]?.name ?? t('Described by you'), get, photos);
+  const [state, action, pending] = useActionState(careful(createBooking, (to, f) => {
+    const id = /^\/orders\/([0-9a-f-]{36})\?sent=was/.exec(to)?.[1]; if (id) later(id, (k) => String(f.get(k) ?? ''), f.getAll('photo_url').map(String));
+    forget();
+  }), undefined);
   const ref = useRef<HTMLFormElement>(null);
   const [v, setV] = useState<Record<string, string>>({});
   // read: the form was read at least once; from then on a time that is not ticked is no time (a day switched without
@@ -62,8 +69,6 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     if (errs.length) mark(check()); };
   const other = (v.svc ?? summary.svc) === OTHER && summary.mode === 'book';
   const mode = other ? 'estimate' : summary.mode;
-  // bookOff: a visit cannot be booked with this pro, but an estimate request (a chat) still can be sent.
-  const off = offAll || (bookOff && mode === 'book');
   const svc = summary.services[v.svc ?? summary.svc ?? ''];
   const where2 = mode === 'estimate' ? [v.city, v.zip].filter(Boolean).join(' ') : v.address;
   const whenTxt = mode === 'book' ? summary.slots[(readOnce ? v.t : summary.t) ?? ''] : mode === 'company' ? summary.days?.[v.day ?? ''] : null;
@@ -86,8 +91,9 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   const [codeTo, setCodeTo] = useState(''); // the email the code went to
   const [many, setMany] = useState(false); // too many codes were asked for: the last one can still be typed
   const lock = useRef(false); // one send or check at a time, also between fast taps
-  useEffect(() => { if (!pending) lock.current = false; }, [pending]);
-  const [look, setLook] = useState(false); // looking whether the last send has made its order (below)
+  const [going, setGoing] = useState(false); // from the press to its answer, also while the photos go up: nothing in the form changes
+  useEffect(() => { if (!pending) { lock.current = false; setGoing(false); } }, [pending]);
+  const [look, setLook] = useState(false), unsure = useRef(false); // looking whether the last send has made its order (below); the site could not say it yet
   const [came, setCame] = useState<{ id: string; off: boolean } | null>(null); // that order, when it is done or days old: the form starts anew and says so
   // The step of the code, as it is after a send. Kept in this tab beside the draft: the person goes to the mail program for the
   // code, and the phone may load the page again (the same on the other forms: components/GuestGate.tsx).
@@ -116,8 +122,9 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   // and so are the emptied fields the page had filled in.
   // `_sent`: this very request went out under its key, and no answer came. `_uid`: whose page this is (lib/drafts).
   const owner = useRef(''), late = useRef('');
-  const saveDraft = () => { const f = ref.current; if (!f || done.current) return; const fd = new FormData(f), there = (k: string) => Boolean(f.querySelector(`[name="${k}"]`));
-    const kept = Object.fromEntries(KEEP.map((k) => [k, held(f, fd, k) || (k === 't' ? late.current : '')]).filter(([k, x]) => x || ((k === 'svc' || PREFILL.includes(k)) && there(k))));
+  const typedNow = (f: HTMLFormElement): Record<string, string> => { const fd = new FormData(f); return Object.fromEntries(KEEP.map((k) => [k, held(f, fd, k) || (k === 't' ? late.current : '')])); };
+  const saveDraft = () => { const f = ref.current; if (!f || done.current) return; const there = (k: string) => Boolean(f.querySelector(`[name="${k}"]`));
+    const kept = Object.fromEntries(Object.entries(typedNow(f)).filter(([k, x]) => x || ((k === 'svc' || PREFILL.includes(k)) && there(k))));
     try { sessionStorage.setItem(draftKey, JSON.stringify({ ...kept, _uid: owner.current,
       _link: linkSvc(), _key: key.current, ...(tried.current ? { _sent: '1' } : {}), ...Object.fromEntries(PREFILL.filter(there).map((k) => [`_base_${k}`, prefilled(k)])),
       ...(linkTime() !== undefined ? { _base_t: linkTime() } : {}) })); } catch { /* storage off */ } };
@@ -142,37 +149,45 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     const x = late.current; if (other || !x || !ref.current) return; late.current = ''; pickTime(ref.current, x);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [other]);
+  // A send of this form was tried, and maybe only its answer was lost: then the order it made opens, and this says true (its time is
+  // taken now, so the client would pick another one and wonder). Nothing is sent meanwhile, for some seconds at most. No answer to this
+  // either: the next press asks again, and then goes under the same key, by which the site finds the order.
+  // `d`: what the form said; `here`: the request of this link; `left`: the page was left meanwhile, an answer that comes then does nothing.
+  const findSent = async (f: HTMLFormElement, d: Record<string, string>, here: boolean, left: () => boolean): Promise<boolean> => {
+    if (here) { lock.current = true; setLook(true); setMsg(null); }
+    let shots: string[] | null = []; // the photos the form holds (not known when some wait here still, or did not come back)
+    try { const x = JSON.parse(sessionStorage.getItem(picsKey(draftKey)) ?? 'null') as { urls?: string[]; pics?: string[]; lost?: boolean } | null; if (x) shots = x.lost || x.pics?.length ? null : x.urls ?? []; } catch { shots = null; }
+    const r = await askSite<{ made: Made | null }>('/api/order-of', { key: d._key, photos: shots, form: Object.fromEntries(KEEP.map((k) => [k, d[k] ?? ''])) }); if (left()) return true;
+    const o = r?.made;
+    if (o && here && o.state === 'here') {
+      // (what was typed while the site was asked counts too)
+      const now = typedNow(f), typed = ([['notes', 'words'], ['address', 'address'], ['phone', 'phone']] as const).filter(([k]) => now[k] !== (d[k] ?? '')).map(([, x]) => x);
+      const not = [...new Set([...o.not, ...typed])]; if (not.length) later(o.id, (k) => now[k] || (k === 't' ? d.t ?? '' : ''), new FormData(f).getAll('photo_url').map(String));
+      forget(); router.replace(madePage({ id: o.id, not })); return true;
+    }
+    // The order was called off, is done or days old, or was for another job: what is written here now is a new request. The
+    // words, the answers and the photos have gone with that order; only after it was called off they stay for the next one.
+    if (o && here) { key.current = newKey(); tried.current = false; }
+    if (o && (!here || o.state !== 'off')) {
+      const box = f.querySelector<HTMLTextAreaElement>('textarea[name="notes"]');
+      if (box && d.notes && box.value === d.notes) { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(box, ''); box.dispatchEvent(new Event('input', { bubbles: true })); }
+      f.dispatchEvent(new CustomEvent('nf-answers', { detail: null })); f.dispatchEvent(new CustomEvent('reset', { detail: 'came' }));
+    }
+    if (o) { read(); saveDraft(); setCame({ id: o.id, off: o.state === 'off' }); }
+    if (here) { unsure.current = !r; if (!r) setMsg(t(LOST)); lock.current = false; setLook(false); }
+    return false;
+  };
   // Restoring the draft takes two steps: the job first (it can switch the form: the choice of a job not in the list shows
   // city and ZIP instead of the address), then, once the form shows the right fields, everything else.
   const draft = useRef<Record<string, string> | null>(null); const [restore, setRestore] = useState(0);
   useEffect(() => {
-    const f = ref.current; if (!f) return; let left = false; // the page was left meanwhile: an answer that comes then does nothing
+    const f = ref.current; if (!f) return; let left = false;
     owner.current = draftOwner(); dropForeign(draftKey); // (what another account wrote here is forgotten)
     let d: Record<string, string> = {}; try { d = JSON.parse(sessionStorage.getItem(draftKey) ?? '{}'); } catch { /* none */ }
     if (!d || typeof d !== 'object') d = {};
-    // The same request goes on under its key; the job of another link is another request. Its send was tried, and maybe only the
-    // answer was lost: then the order it made opens (its time is taken now, so the client would pick another one and wonder).
-    // Nothing is sent meanwhile, for some seconds at most. No connection: the next press finds the order by the key.
+    // The same request goes on under its key; the job of another link is another request.
     const here = (d._link ?? '') === linkSvc(), old = here ? d._key : undefined; key.current = old || newKey(); tried.current = Boolean(old && d._sent);
-    if (d._key && d._sent) {
-      if (here) { lock.current = true; setLook(true); }
-      let shots: string[] | null = []; // the photos the form holds (not known when some wait here still, or did not come back)
-      try { const x = JSON.parse(sessionStorage.getItem(picsKey(draftKey)) ?? 'null') as { urls?: string[]; pics?: string[]; lost?: boolean } | null; if (x) shots = x.lost || x.pics?.length ? null : x.urls ?? []; } catch { shots = null; }
-      void askSite<{ made: Made | null }>('/api/order-of', { key: d._key, photos: shots, form: Object.fromEntries(KEEP.map((k) => [k, d[k] ?? ''])) }).then((r) => {
-        if (left) return;
-        const o = r?.made; if (o && here && o.state === 'here') { forget(); router.replace(`/orders/${o.id}?sent=${o.same ? '1' : 'was'}`); return; }
-        // The order was called off, is done or days old, or was for another job: what is written here now is a new request. The
-        // words, the answers and the photos have gone with that order; only after it was called off they stay for the next one.
-        if (o && here) { key.current = newKey(); tried.current = false; }
-        if (o && (!here || o.state !== 'off')) {
-          const box = f.querySelector<HTMLTextAreaElement>('textarea[name="notes"]');
-          if (box && d.notes && box.value === d.notes) { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(box, ''); box.dispatchEvent(new Event('input', { bubbles: true })); }
-          f.dispatchEvent(new CustomEvent('nf-answers', { detail: null })); f.dispatchEvent(new CustomEvent('reset', { detail: 'came' }));
-        }
-        if (o) { read(); saveDraft(); setCame({ id: o.id, off: o.state === 'off' }); }
-        if (here) { lock.current = false; setLook(false); }
-      });
-    }
+    if (d._key && d._sent) void findSent(f, d, here, () => left);
     const el = f.querySelector<HTMLSelectElement>('select[name="svc"]');
     // a new link's job wins over an older draft
     if (el && typeof d.svc === 'string' && (d._link ?? '') === linkSvc() && [...el.options].some((o) => o.value === d.svc) && el.value !== d.svc) {
@@ -236,8 +251,8 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     // Photos that did not come back after a reload are said here too, once: the request does not go without them in silence, and
     // never by itself (the guest's code step ends in this send).
     if (!told.current && form.querySelector('[data-lost]')) { told.current = true; setMsg(t('Not sent yet: there were photos here that did not come back with the page. Add them again, or press the button once more to send without them.')); return; }
-    lock.current = true; setMsg(null);
-    if (!(await flushOk())) { lock.current = false; return; }
+    lock.current = true; setMsg(null); setGoing(true);
+    if (!(await flushOk())) { lock.current = false; setGoing(false); return; }
     // The first press takes a key of its own: a tab somebody copied holds the same draft, and its request is another one.
     if (!tried.current) key.current = newKey();
     const fd = new FormData(form); fd.set('key', key.current); before.current = tried.current; tried.current = true; saveDraft();
@@ -293,6 +308,8 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   };
   const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     const form = e.currentTarget; e.preventDefault();
+    // (asked before the list of what is missing: the time chosen then is taken by that very request)
+    if (unsure.current && !lock.current && await findSent(form, { ...typedNow(form), _key: key.current ?? '' }, true, () => false)) return;
     const missing = check(); mark(missing);
     if (missing.length) { setMsg(null); setTries((n) => n + 1); return; }
     if (signed || !live) { await send(form); return; }
@@ -329,8 +346,8 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
       {came && <div className="note" role="status">{came.off ? t('The request you sent from this page before was declined or cancelled. What you send now is a new request.') : `✓ ${t('The request you sent from this page before has arrived. What you write here now is a new request.')}`} <Link href={`/orders/${came.id}`}>{t('Open that request')} →</Link></div>}
       {Object.entries(hidden).map(([k, x]) => k !== 'as' && <input key={k} type="hidden" name={k} value={x} />)}
       <PageOf uid={hidden.as} />
-      {/* nothing is changed while the request is on its way: what goes is what was read at the press, and the draft goes with it */}
-      <fieldset className="bare" disabled={pending}>
+      {/* nothing is changed from the press on (inert: the photos go up first, and fields that are switched off would not be read) */}
+      <fieldset className="bare" disabled={pending} inert={going}>
       {children}
       {other
         ? <div className="card step other-note"><b>🔎 {t('The pro looks at your job first')}</b>
@@ -392,7 +409,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
           ? <><button className="btn" disabled={busy || off}>{busy ? t('Sending…') : t('Get a code by email')}</button>
               {many && <button type="button" className="btn ghost" onClick={() => { setMsg(null); toCode({ email: (v.g_email ?? '').trim(), name: v.g_name, at: Date.now() - 60_000, n: 2 }); }}>{t('I have a code')}</button>}
               <span className="mu xs">{t('Nothing is sent yet: the request goes once you type the code from the email.')}</span></>
-          : <button className="btn" disabled={pending || busy || look || off}>{look ? t('Checking…') : pending || busy ? t('Sending…') : other ? ctaOther ?? cta : cta}</button>}
+          : <button className="btn" disabled={going || pending || busy || look || off}>{look ? t('Checking…') : going || pending || busy ? t('Sending…') : other ? ctaOther ?? cta : cta}</button>}
     </form>
   );
 }

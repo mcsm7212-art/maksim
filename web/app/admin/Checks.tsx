@@ -66,10 +66,11 @@ export function Who({ p, children }: { p: any; children: React.ReactNode }) {
   return <div className="adm-who"><input type="hidden" name="name" value={p.display_name} /><input type="hidden" name="face" value={faceOf(p)} />
     {[p.photo_url, p.figure_url].filter(Boolean).map((u: string) => <img key={u} src={u} alt="" />)}<div>{children}</div></div>;
 }
-/** The tick for the ID. (With another name or photo it is a new one: a tick made for the old photo does not stay.) */
+/** The tick for the ID. (With another name or photo, or a mark changed in another window, it is a new one: a tick made for the old photo
+ *  does not stay.) `now`: what the open page says about it (TeamBox). There a mark from before can be taken off without a photo too. */
 export function IdTick({ p, now, tr }: { p: any; now?: React.ReactNode; tr: T }) {
-  if (!faceOf(p)) return <span className="note sm">{tr('There is no photo on the page yet, so there is nothing to compare an ID with. When there is one, you can mark the ID on the page of the pro.')}</span>;
-  return <label className="rep-opt" key={`${p.display_name} ${faceOf(p)}`}><input type="checkbox" name="id_ok" defaultChecked={Boolean(p.id_verified)} /> <span>{tr('ID matches the name and the photo')}{now}</span></label>;
+  if (!faceOf(p) && !(now && p.id_verified)) return <span className="note sm">{tr(now ? 'There is no photo on the page yet, so there is nothing to compare an ID with.' : 'There is no photo on the page yet, so there is nothing to compare an ID with. When there is one, you can mark the ID on the page of the pro.')}</span>;
+  return <label className="rep-opt" key={`${p.id_verified} ${p.display_name} ${faceOf(p)}`}><input type="checkbox" name="id_ok" defaultChecked={Boolean(p.id_verified)} /> <span>{tr('ID matches the name and the photo')}{now}</span></label>;
 }
 /** Nobody asked again: the card is one line with the reason, and the check itself is folded. */
 const shut = (r?: Refused | null): r is Refused => Boolean(r && !r.again_at);

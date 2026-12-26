@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { addressArea, NO_TOWN } from '@/lib/address-area';
 import { getMe } from '@/lib/auth';
 import { CITIES } from '@/lib/areas';
+import { madePage } from '@/lib/book-later';
 import { filled, FORM_KEY, madeBy } from '@/lib/book-made';
 import { placeOf } from '@/lib/geo';
 import { licenseNeeded, marketMid, roundPrice, serviceById } from '@/lib/catalog';
@@ -14,15 +15,12 @@ import { officeBookable } from '@/lib/office';
 import { estimateBody } from '@/lib/request-frame';
 import { read } from '@/lib/read';
 import { sendRequest, WHY_SAY } from '@/lib/requests';
-import { LOST } from '@/lib/lost';
+import { LOST, refused } from '@/lib/lost';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { blockedSay } from '@/lib/things';
 
 export type BookState = { error?: string; demo?: boolean; /** the request this form has sent before: it was declined or cancelled since, so nothing went out now */ off?: string } | undefined;
-/** Did the database refuse in so many words? Without an answer of its own (a lost connection, a restart, a queue that is full) nobody
- *  knows whether the visit was written. */
-const refused = (code: string | undefined) => /^(?!08|57P|PGRST00)([0-9A-Z]{5}|PGRST\d+)$/.test(code ?? '');
 
 export async function createBooking(_prev: BookState, form: FormData): Promise<BookState> {
   const get = (k: string) => String(form.get(k) ?? '').trim();
@@ -56,7 +54,7 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   const photos = form.getAll('photo_url').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 6);
   // One send per form: a second tap, or a retry after a lost answer, finds the booking the first one made (whatever the
   // retry ran into: by then the time is the first booking's own, or too close).
-  // The page then says whether that one holds what the form says now. One that was called off since does not stand in the way of a new
+  // The page then says what the form says now and that one does not hold (lib/book-later). One that was called off since does not stand in the way of a new
   // request, but the client decides on that one: the form says so and takes a new key (nothing goes out a second time by itself).
   const key = FORM_KEY.test(get('key')) ? get('key') : null;
   const save = async (row: Record<string, unknown>): Promise<{ id: string; no?: undefined } | { id?: undefined; no: NonNullable<BookState> }> => {
@@ -64,7 +62,7 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
     if (data) return { id: data.id };
     const first = key ? await madeBy(sb, me.id, key, say, photos) : null;
     if (first?.state === 'off') return { no: { off: first.id } };
-    if (first) redirect(`/orders/${first.id}?sent=${first.same ? '1' : 'was'}`);
+    if (first) redirect(madePage(first));
     return { no: { error: first === undefined || !refused(error.code) ? LOST : nice(error.message) } };
   };
   const [refKind, refId] = get('ref').split(':');

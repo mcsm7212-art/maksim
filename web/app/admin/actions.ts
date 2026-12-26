@@ -166,14 +166,16 @@ const reviewName = async (sb: Sb, id: string) => {
 /** Whether the writer had used the one correction when the page was opened (reviews.updated_once): a review is not decided about by
  *  words that were corrected since. The card is drawn again with the new words, and what was typed stays. */
 const edited = (f: FormData) => (s(f, 'edited') ? s(f, 'edited') === '1' : null);
-const REWRITTEN = { error: 'The client has changed this review since you opened this page, and the new words stand above now. Read them, then press the button again: your words are still here.' };
+const REWRITTEN = 'The client has changed this review since you opened this page, and the new words stand above now. Read them, then press the button again.';
+const REWRITTEN_KEPT = 'The client has changed this review since you opened this page, and the new words stand above now. Read them, then press the button again: your words are still here.';
+const rewritten = (f: FormData): S => { revalidatePath('/admin'); return { error: words(f) ? REWRITTEN_KEPT : REWRITTEN }; };
 /** Hides a review with a reason. Hiding it and closing its reports are one step in the database: a report is never closed with its
  *  review still shown, nor a hidden review left in a queue; the log says only what was done (Codex Part 6 reviews 13, 14). */
 async function hide(sb: Sb, f: FormData, report: number | null, at: Queue): Promise<S> {
   if (!REVIEW_REASONS.includes(s(f, 'why'))) return { error: 'Pick a reason.' };
   if (s(f, 'why') === 'other' && words(f).length < 5) return { error: 'Write in a few words why.' };
   const { data, error } = await sb.rpc('admin_review_hide', { rid: s(f, 'review'), report, why: s(f, 'why'), words: words(f) || null, edited: edited(f) });
-  if (error?.message.includes('changed since')) { revalidatePath('/admin'); return REWRITTEN; }
+  if (error?.message.includes('changed since')) return rewritten(f);
   if (error) return { error: error.message.includes('no such review') ? 'It is not on the site any more.' : 'The review was not hidden, and nothing else was changed. Please try again.' };
   if (!data) return done('before', at);
 }
@@ -185,7 +187,7 @@ export async function decideReport(_p: S, f: FormData): Promise<S> {
   if (what === 'hide') { const no = await hide(sb, f, report, 'review-reports'); if (no) return no; }
   else if (what === 'keep') {
     const { data, error } = await sb.rpc('admin_review_keep', { report, words: words(f) || null, edited: edited(f) });
-    if (error?.message.includes('changed since')) { revalidatePath('/admin'); return REWRITTEN; }
+    if (error?.message.includes('changed since')) return rewritten(f);
     if (error) return NOT_SAVED; if (!data) return done('before', 'review-reports');
   } else return { error: 'Press one of the two buttons.' };
   await log(sb, what === 'hide' ? 'Review hidden after a report' : 'Review kept after a report', await reviewName(sb, s(f, 'review')), words(f));
@@ -200,7 +202,7 @@ export async function decideFlagged(_p: S, f: FormData): Promise<S> {
   if (what === 'hide') { const no = await hide(sb, f, null, 'patterns'); if (no) return no; }
   else if (what === 'count' || what === 'keep') {
     const { data, error: no } = await sb.rpc('admin_review_decide', { rid: s(f, 'review'), decision: what, edited: edited(f) });
-    if (no?.message.includes('changed since')) { revalidatePath('/admin'); return REWRITTEN; }
+    if (no?.message.includes('changed since')) return rewritten(f);
     if (no) return NOT_SAVED; if (!data) return done('before', 'patterns');
   }
   else return { error: 'Press one of the buttons.' };

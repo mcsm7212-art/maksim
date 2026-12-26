@@ -16,6 +16,7 @@ import JobWork from '@/components/JobWork';
 import StepButton, { LateButton } from '@/components/StepButton';
 import Stars from '@/components/Stars';
 import Figure from '@/components/Figure';
+import LaterWords from '@/components/LaterWords';
 import LicenseTag from '@/components/LicenseTag';
 import PrintButton from '@/components/PrintButton';
 import SaveButton from '@/components/SaveButton';
@@ -61,8 +62,8 @@ export async function generateMetadata() { return { title: makeT(await getLang()
 /** Before the visit is confirmed the pro sees only the area of the job: the database keeps the street from them. */
 const PRE = ['assigning', 'needs_time', 'requested'];
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export default async function Order({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ sent?: string; swap?: string; q?: string }> }) {
-  const { id } = await params; const { sent, swap, q } = await searchParams; const qErr = knownSay(q);
+export default async function Order({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ sent?: string; not?: string; swap?: string; q?: string }> }) {
+  const { id } = await params; const { sent, not, swap, q } = await searchParams; const qErr = knownSay(q);
   if (!isLive()) redirect('/orders');
   const me = await getMe(); if (!me) redirect(`/login?next=/orders/${id}`);
   const tr = await getT(); const lang = await getLang(); const sb = await supabaseServer();
@@ -262,6 +263,7 @@ export default async function Order({ params, searchParams }: { params: Promise<
       {sent && o.status === 'requested' && <NextSteps tr={tr} now={1} steps={['Request sent', 'The pro confirms the time', 'The pro comes; you agree on the price in a quote before work']} />}
       {/* The first send had arrived, only its answer had not; what the client changed before the next one is not in this order. */}
       {sent === 'was' && asClient && <div className="note" role="status" style={{ marginBottom: 12 }}>⚠ {tr('This request had already arrived the first time you pressed Send. What you changed in the form after that was not sent: check the time, the address, your words and the photos here. If something has to be different, write in the chat, or cancel this request and send a new one.')}</div>}
+      {sent === 'was' && asClient && not && <LaterWords order={id} not={String(not).split('.')} photos={(o.photos ?? []) as string[]} />}
       {sent && sent !== 'was' && ['requested', 'assigning'].includes(o.status) && <div className="note" style={{ marginBottom: 12 }}>✓ {tr(o.status === 'assigning' ? 'Request sent. The office picks a technician; you will see who is coming here.' : 'Request sent. This is not a confirmed visit yet: the pro confirms the time and you get a notification.')}</div>}
       {sent && sent !== 'was' && asClient && o.status === 'confirmed' && <div className="note" role="status" style={{ marginBottom: 12 }}>✓ {tr('Your request has arrived, and the visit is confirmed already.')}</div>}
       <h1 className="pt" style={{ marginBottom: 4 }}>{svc}</h1>

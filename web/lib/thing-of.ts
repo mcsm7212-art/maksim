@@ -1,4 +1,5 @@
 import 'server-only';
+import { noteHref } from './notes-seen';
 import { ourPhotos } from './photos';
 import { isLive } from './supabase/config';
 import { supabaseServer } from './supabase/server';
@@ -32,5 +33,5 @@ export async function thingOf(what: Thing, id: string): Promise<ThingView | null
     const name = seen ? seen.name : (await sb.rpc('public_name', { uid: r.user_id })).data;
     return row({ ...r, body: r.note }, { authorId: r.user_id ?? '', author: name ?? '', title: pro ? `👍 ${pro.display_name}` : null, link: r.ask_id ? `/neighbors/${r.ask_id}#r-${id}` : `/pro/${pro?.slug}#neighbors` });
   }
-  const r = await one('client_projects', 'body, photos, created_at, client_id, author_name'); return r && row(r, { authorId: r.client_id, author: r.author_name, link: `/client/${r.client_id}` });
+  const r = await one('client_projects', 'body, photos, created_at, client_id, author_name'); return r && row(r, { authorId: r.client_id, author: r.author_name, link: noteHref(`/client/${r.client_id}#p-${id}`) });
 }

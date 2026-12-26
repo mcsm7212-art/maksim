@@ -45,7 +45,7 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
     known: knownFromRows(p, svcs, hours), marks: { ...lic, unchecked: p.status === 'pending' }, reviews: Number(stats?.reviews ?? 0), minJob: p.min_job != null ? Number(p.min_job) : null, tripFee: p.trip_fee != null ? Number(p.trip_fee) : null,
     jobsDone: Number(stats?.jobs ?? 0), done: Object.fromEntries((svcs ?? []).map((x) => [x.service_id, Number(x.jobs_count ?? 0)])),
     name: p.display_name, businessName: p.business_name ?? null, nameClaims: claimsLicense(p.display_name), businessNameClaims: claimsLicense(p.business_name), inCompany: Boolean(p.company_id), companyName: me.companies.find((c) => c.id === p.company_id && c.status === 'verified')?.name, trade: p.trade, customTrade: p.custom_trade ?? null, years: p.years_exp ?? 0, area: p.area ?? '', licensed: Boolean(worksUnder), licenseWait: worksUnder ? undefined : p.company_id ? 'company' : lic.state === 'pending' ? 'check' : lic.state === 'expired' && !noNumber ? 'ended' : undefined, figure: p.figure_url ?? null, figureAccent: p.accent ?? null, baseLat: p.base_lat != null ? Number(p.base_lat) : null, baseLng: p.base_lng != null ? Number(p.base_lng) : null, radius: p.service_radius_mi ?? null, polygon: Array.isArray(p.service_polygon) ? p.service_polygon : null, languages: words(p.languages).join(', '), languageList: words(p.languages),
-    bio: p.bio ?? '', experience: p.experience ?? '', skills: words(p.skills).join(', '), skillList: words(p.skills), insured: Boolean(p.insurance_claimed),
+    bio: p.bio ?? '', experience: p.experience ?? '', skills: words(p.skills).join(', '), skillList: words(p.skills), insured: Boolean(p.insurance_claimed), idChecked: Boolean(p.id_verified),
     insuranceSeen: insuranceSeen(p) ? `${tr('Insurance')}: ${tr(INSURANCE[p.insurance_kind as InsuranceKind].seen)}${p.insurance_checked_at ? ` · ${dateLabel(p.insurance_checked_at, lang)}` : ''}` : null, uniform: p.uniform_color,
     photo: p.photo_url, tiers: p.tiers, custom: (own ?? []).map((c) => ({ name: c.name, price: c.price != null ? Number(c.price) : null, category: c.category ?? null })),
     services: Object.fromEntries((svcs ?? []).filter((x) => x.active || x.needs_approval).map((x) => [x.service_id, x.price != null ? Number(x.price) : null])),
@@ -84,7 +84,7 @@ export default async function EditProfile({ searchParams }: { searchParams: Prom
                   : `${tr('Handyman work: jobs under $1,000 total (labor and materials), with no permit, working alone. Bigger jobs need a CSLB license.')} ${tr('If you hold a CSLB license, write to support@novafides.pro: the trade on your page has to change first.')}`}</span>
           </div>
         : <LicenseBox number={p.license_no ?? null} status={p.license_status ?? 'none'} auto={p.license_auto ?? null} proName={p.display_name} cslb="https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/CheckLicense.aspx" />}</div>
-      <ProForm initial={initial} />
+      <ProForm uid={me.id} initial={initial} />
     </div></section>
   );
 }

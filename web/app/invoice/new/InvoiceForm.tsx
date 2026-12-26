@@ -1,6 +1,7 @@
 'use client';
 import { Fragment, useActionState, useEffect, useRef, useState } from 'react';
 import FormError from '@/components/FormError';
+import PageOf from '@/components/PageOf';
 import { useT } from '@/components/I18n';
 import { UndoBar, useUndo } from '@/components/Undo';
 import { saveInvoice } from '../actions';
@@ -13,18 +14,18 @@ import { careful } from '@/lib/careful';
 /** A line as typed: the quantity and the price stay text while typing ("12." is fine until the next key). */
 type Row = { kind: InvLine['kind']; description: string; qty: string; price: string };
 /** What is typed here and not on the site yet, kept in this browser as the quote form keeps its own: it comes back after a reload or
- *  a look at another page. With the lines go the agreed price they were written for, and the save key (a new bill) or the edit
- *  number (a draft) they belong to. */
-type Kept = { rows: Row[]; rate: string; note: string; pay: string; due: string; seen: number | null; key?: string; rev?: number };
-const readKept = (at: string): Kept | null => {
+ *  a look at another page. With the lines go the account that wrote them, the agreed price they were written for, and the save key
+ *  (a new bill) or the edit number (a draft) they belong to. */
+type Kept = { uid: string; rows: Row[]; rate: string; note: string; pay: string; due: string; seen: number | null; key?: string; rev?: number };
+const readKept = (at: string, uid: string): Kept | null => {
   const d = JSON.parse(localStorage.getItem(at) ?? 'null') as Kept | null;
-  return d && Array.isArray(d.rows) && d.rows.length > 0 && d.rows.length <= MAX_LINES && d.rows.every((r) => INV_KINDS.includes(r?.kind) && [r.description, r.qty, r.price].every((x) => typeof x === 'string'))
+  return d && d.uid === uid && Array.isArray(d.rows) && d.rows.length > 0 && d.rows.length <= MAX_LINES && d.rows.every((r) => INV_KINDS.includes(r?.kind) && [r.description, r.qty, r.price].every((x) => typeof x === 'string'))
     && [d.rate, d.note, d.pay, d.due].every((x) => typeof x === 'string') && (d.seen === null || typeof d.seen === 'number') ? d : null;
 };
 const forget = (at: string) => { try { localStorage.removeItem(at); } catch { /* storage off */ } };
 
-export default function InvoiceForm({ booking, id, rev, formKey, made, another, initial, tax, due, notes, payment, agreed, billedOther, written, licensed, rest }: {
-  booking: string; id?: string; formKey?: string; /** the save keys of the bills this job has already */ made: string[]; another?: boolean; initial: InvLine[]; tax: number; due: number; notes: string; payment: string;
+export default function InvoiceForm({ uid, booking, id, rev, formKey, made, another, initial, tax, due, notes, payment, agreed, billedOther, written, licensed, rest }: {
+  /** whose page this is */ uid: string; booking: string; id?: string; formKey?: string; /** the save keys of the bills this job has already */ made: string[]; another?: boolean; initial: InvLine[]; tax: number; due: number; notes: string; payment: string;
   /** The draft's edit number when the form was opened: a save after a change made elsewhere is refused. */
   rev?: number;
   /** The job's agreed price (from its accepted quote) and what other sent invoices of the job already billed (cents). */
@@ -36,7 +37,7 @@ export default function InvoiceForm({ booking, id, rev, formKey, made, another, 
 }) {
   const t = useT();
   const keep = `nf_draft_bill_${id ?? booking}${another ? '_more' : ''}`;
-  const [state, action, pending] = useActionState(careful(saveInvoice, () => forget(keep)), undefined);
+  const [state, action, pending] = useActionState(careful(saveInvoice, () => forget(keep)), undefined); const [sends, setSends] = useState(false);
   // The draft's edit number and the save key as they were when the form was opened: a refresh of the page (the theme
   // switch, a background update) brings newer ones but keeps the lines typed here, so a save still names the version
   // these lines came from and is refused when a teammate or another tab changed the draft meanwhile.
@@ -62,7 +63,7 @@ export default function InvoiceForm({ booking, id, rev, formKey, made, another, 
   const typed = JSON.stringify([rows, rate, note, pay, dueIn]); const opened = useRef(typed); const [loaded, setLoaded] = useState(false); const [back, setBack] = useState(false);
   useEffect(() => {
     try {
-      const d = readKept(keep);
+      const d = readKept(keep, uid);
       // (that bill was saved, or the draft on the site was changed meanwhile: what was typed for it is over)
       if (d && (id ? d.rev === rev0 : d.key && !made.includes(d.key))) {
         setRows(d.rows); setRate(d.rate); setNote(d.note); setPay(d.pay); setDueIn(d.due); setSeen(d.seen); setFromDraft(false); if (!id) setKey0(d.key); setBack(true);
@@ -74,7 +75,7 @@ export default function InvoiceForm({ booking, id, rev, formKey, made, another, 
   useEffect(() => {
     if (!loaded) return;
     if (typed === opened.current) { forget(keep); return; }
-    try { localStorage.setItem(keep, JSON.stringify({ rows, rate, note, pay, due: dueIn, seen, ...(id ? { rev: rev0 } : { key: key0 }) } satisfies Kept)); } catch { /* storage off */ }
+    try { localStorage.setItem(keep, JSON.stringify({ uid, rows, rate, note, pay, due: dueIn, seen, ...(id ? { rev: rev0 } : { key: key0 }) } satisfies Kept)); } catch { /* storage off */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typed, seen, loaded]);
   const set = (i: number, patch: Partial<Row>) => setRows(rows.map((l, k) => (k === i ? { ...l, ...patch } : l)));
@@ -124,12 +125,15 @@ export default function InvoiceForm({ booking, id, rev, formKey, made, another, 
   const jobSum = sums.total + rest.cents; const noLic = !licensed && sums.total > 0 && jobSum >= 100000;
   const noPay = !pay.trim() && sums.total > 0;
   return (
-    <form action={action} onSubmit={(e) => sendKeeping(e, action)} className="list">
+    <form action={action} onSubmit={(e) => { setSends((e.nativeEvent as SubmitEvent).submitter?.getAttribute('name') === 'send'); sendKeeping(e, action); }} className="list">
+      <PageOf uid={uid} />
       <input type="hidden" name="booking" value={booking} />
       {id && <input type="hidden" name="id" value={id} />}
       {id && rev0 != null && <input type="hidden" name="rev" value={rev0} />}
       {another && <input type="hidden" name="another" value="1" />}
       {key0 && <input type="hidden" name="key" value={key0} />}
+      {/* the lines on the page are the ones that went out: nothing is changed, brought back or begun anew until the answer is here */}
+      <fieldset className="bare" disabled={pending} aria-busy={pending || undefined}>
       {back && <div className="note xs draft-note" role="status">↺ {t('We kept what you typed before. It is not on the site yet: press “Save draft” or “Send to client”.')} <button type="button" className="linkbtn xs" onClick={() => { forget(keep); window.location.reload(); }}>{t('Start over')}</button></div>}
       {/* the agreed price the lines were written for: sending is refused when a quote accepted meanwhile changed it */}
       <input type="hidden" name="agreed" value={seen != null ? seen.toFixed(2) : ''} />
@@ -204,14 +208,15 @@ export default function InvoiceForm({ booking, id, rev, formKey, made, another, 
         <label className="f" id="inv-notes">{t('Notes for the client')}<textarea className="inp" name="notes" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder={t('Warranty, what was done, recommendations')} aria-invalid={sayWhy || undefined} aria-describedby={sayWhy ? 'why-help' : undefined} style={{ minHeight: 70 }} lang="en" /></label>
         {sayWhy && <span className="err xs" id="why-help" role="status" style={{ marginTop: -4 }}>{t('Say here why the bill is higher than the agreed price: without it the bill cannot be sent.')}</span>}
       </div>
+      </fieldset>
       {/* the refusal named a sum: said again below with the sum as it is now */}
       {state?.error && (state.vars ? !noLic && <div className="err" role="alert">{t(state.error, state.vars)}</div> : <FormError error={state.error} className="err" />)}
       {noLic && <div className="err sm" role="status">{t(licenseWords(jobSum, sums.tax > 0 || rest.tax), { sum: usd(jobSum / 100) })}</div>}
       {deal && <div className="err" role="alert">{t(DEAL_WHY[deal])}</div>}
       {why && <span className="err xs" role="status">{t(why)}</span>}
       <div className="chips">
-        <button className="btn" name="send" value="1" disabled={pending || Boolean(why) || Boolean(deal) || noLic || sayWhy}>{t('Send to client')}</button>
-        <button className="btn ghost" disabled={pending || Boolean(why) || Boolean(deal) || noLic}>{t('Save draft')}</button>
+        <button className="btn" name="send" value="1" disabled={pending || Boolean(why) || Boolean(deal) || noLic || sayWhy}>{t(pending && sends ? 'Sending…' : 'Send to client')}</button>
+        <button className="btn ghost" disabled={pending || Boolean(why) || Boolean(deal) || noLic}>{t(pending && !sends ? 'Saving…' : 'Save draft')}</button>
       </div>
       <span className="mu xs">{t('A sent invoice cannot be changed: to correct it, void it and send a new one.')}</span>
       <span className="mu xs">{t('NovaFides does not take payments. The client pays you directly; mark the invoice paid when the money arrives.')}</span>

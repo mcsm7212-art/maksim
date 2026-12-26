@@ -103,7 +103,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
       {head}
       {wait && <p className="note sm" role="status">{tr(b.status === 'cancelled' ? wait : 'The work has not started yet. You can change this draft now and send the bill once it has.')}{' '}<Link href={`/orders/${b.id}`}>{tr('Back to the job')}</Link></p>}
-      <InvoiceForm booking={b.id} id={inv?.id} rev={inv?.rev ?? undefined} formKey={inv ? undefined : randomUUID()} made={(jobInvs ?? []).flatMap((x: any) => x.submit_key ?? [])} another={!inv && others.length > 0} initial={initial}
+      <InvoiceForm uid={me.id} booking={b.id} id={inv?.id} rev={inv?.rev ?? undefined} formKey={inv ? undefined : randomUUID()} made={(jobInvs ?? []).flatMap((x: any) => x.submit_key ?? [])} another={!inv && others.length > 0} initial={initial}
         tax={Number(inv ? inv.tax_rate : last?.tax_rate ?? 0)} due={Number(inv?.due_days ?? 0)}
         notes={inv?.notes ?? ''} payment={inv ? inv.payment_instructions ?? '' : last?.payment_instructions ?? ''}
         agreed={agreed} billedOther={billedOther} written={written} licensed={licensed} rest={{ cents: restCents, tax: others.some((x: any) => Number(x.tax) > 0) }} />

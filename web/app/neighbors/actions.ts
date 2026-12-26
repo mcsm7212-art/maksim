@@ -41,10 +41,11 @@ export async function messageNeighbor(f: FormData) {
   if (!isLive()) redirect('/neighbors');
   const { me, sb } = await who();
   const peer = String(f.get('id'));
-  const { data: found } = await sb.from('conversations').select('id').or(`and(client_id.eq.${me.id},peer_id.eq.${peer}),and(client_id.eq.${peer},peer_id.eq.${me.id})`).maybeSingle();
+  const { data: found, error: unread } = await sb.from('conversations').select('id').or(`and(client_id.eq.${me.id},peer_id.eq.${peer}),and(client_id.eq.${peer},peer_id.eq.${me.id})`).maybeSingle();
+  if (unread) redirect('/neighbors?err=again');
   if (found) redirect(`/messages/${found.id}`);
   const { data, error } = await sb.from('conversations').insert({ client_id: me.id, peer_id: peer }).select('id').single();
-  if (error) redirect('/neighbors?err=closed');
+  if (error) redirect(`/neighbors?err=${error.code === '42501' || error.code === 'P0001' ? 'closed' : 'again'}`); // refused, or nobody answered
   redirect(`/messages/${data.id}`);
 }
 
@@ -92,8 +93,8 @@ export async function recommendTo(_p: S, f: FormData): Promise<S> {
   if (!isLive()) return { error: DEMO };
   const ask = String(f.get('ask') ?? ''); const me = await getMe(); if (!me) return { error: SIGNED_OUT }; const sb = await supabaseServer();
   const note = String(f.get('note') ?? '').trim().slice(0, 300); const bad = openTextError(note); if (bad) return { error: bad };
-  const { data: pro } = await sb.from('pros').select('id, slug').eq('slug', String(f.get('pro') ?? '')).maybeSingle();
-  if (!pro) return { error: 'Choose a pro.' };
+  const { data: pro, error: unread } = await sb.from('pros').select('id, slug').eq('slug', String(f.get('pro') ?? '')).maybeSingle();
+  if (unread) return { error: 'Could not send. Please try again.' }; if (!pro) return { error: 'Choose a pro.' };
   const { error } = await sb.from('neighbor_recs').insert({ user_id: me.id, ask_id: ask, pro_id: pro.id, note });
   if (error) return { error: refused(error) };
   revalidatePath('/neighbors', 'layout'); revalidatePath(`/pro/${pro.slug}`);

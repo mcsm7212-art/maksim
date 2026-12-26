@@ -82,7 +82,7 @@ export default async function Question({ params }: Props) {
                 {mineQ && <ActionForm action={markBest} className="vote-form"><input type="hidden" name="question" value={q.id} /><input type="hidden" name="id" value={a.id === q.bestId ? '' : a.id} />
                   <button className="btn ghost sm">{a.id === q.bestId ? tr('Unmark best') : `★ ${tr('Best answer')}`}</button></ActionForm>}
                 {a.pro && me?.id !== a.proId && <>
-                  <Link className="btn ghost sm" href={`/book?pro=${a.pro.slug}`}>{tr('Book {name}', { name: callName(a.name) })}</Link>
+                  {a.pro.open && <Link className="btn ghost sm" href={`/book?pro=${a.pro.slug}`}>{tr('Book {name}', { name: callName(a.name) })}</Link>}
                   {closed.has(a.proId) ? <NoMessages tr={tr} /> : <form action={startChat} data-nav><input type="hidden" name="pro" value={a.pro.slug} /><button className="btn ghost sm">{tr('Message')}</button></form>}
                 </>}
                 {me?.id === a.proId && <ConfirmStep act={deleteAnswer} fields={{ question: q.id, id: String(a.id) }} label={tr('Delete')} ask={tr('Delete this answer?')} note={tr('Its votes go too. This cannot be undone.')} yes={tr('Yes, delete')} className="btn ghost sm" />}

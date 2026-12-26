@@ -2896,19 +2896,6 @@ form:has(>.fsteps) :is(input,textarea,select,button,summary){scroll-margin-top:9
 @media (max-width:760px),(pointer:coarse){.fr-qr>summary::after,.fr-old>summary::after{content:"";flex:none;width:7px;height:7px;border-right:2px solid;border-bottom:2px solid;transform:translateY(-2px) rotate(45deg);opacity:.7}
 .fr-qr[open]>summary::after,.fr-old[open]>summary::after{transform:translateY(2px) rotate(225deg)}}
 /* <<< social */
-/* >>> lead */
-/* a part of a form that is only a group: it takes no room of its own (app/book/BookForm Part) */
-fieldset.bare{border:0;margin:0;padding:0;min-width:0;display:contents}
-/* a photo of the client's home they agreed to show: a small mark in its corner (order page) */
-.jobstrip a{position:relative}
-.pic-ok{position:absolute;right:5px;bottom:5px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#1F7A4D;color:#fff;font-size:13px;font-weight:700;line-height:1;box-shadow:0 0 0 2px rgba(255,255,255,.85)}
-/* folds inside a card (I want another technician, Move the visit to another time, Change your answer): lines that read as pressable */
-.card .notes-box:not(.card){margin:0;padding:0 14px;border:1px solid var(--line);border-radius:12px}
-.card .notes-box:not(.card)>summary{min-height:44px;display:flex;align-items:center;gap:8px}
-.card .notes-box:not(.card)>summary::after{content:'▾';color:var(--mu);margin-left:auto}
-.card .notes-box:not(.card)[open]{padding-bottom:14px}
-.card .notes-box:not(.card)[open]>summary::after{content:'▴'}
-/* <<< lead */
 /* >>> admin */
 /* the page of the owner of the site: one place for every queue (the notes lead there), cards with big buttons */
 .adm-q{margin-top:28px;scroll-margin-top:84px}
@@ -2932,4 +2919,25 @@ fieldset.bare{border:0;margin:0;padding:0;min-width:0;display:contents}
 .adm-none>li:target{color:var(--ink);box-shadow:-3px 0 0 var(--cu);padding-left:10px}
 .adm .admin-log>div{overflow-wrap:anywhere}
 .team-box{margin-top:18px;scroll-margin-top:84px}
+.team-box h2.h3{margin:0 0 2px}
 /* <<< admin */
+/* >>> lead */
+/* a part of a form that is only a group: it takes no room of its own (app/book/BookForm Part) */
+fieldset.bare{border:0;margin:0;padding:0;min-width:0;display:contents}
+/* a photo of the client's home they agreed to show: a small mark in its corner (order page) */
+.jobstrip a{position:relative}
+.pic-ok{position:absolute;right:5px;bottom:5px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#1F7A4D;color:#fff;font-size:13px;font-weight:700;line-height:1;box-shadow:0 0 0 2px rgba(255,255,255,.85)}
+/* folds inside a card (I want another technician, Move the visit to another time, Change your answer): lines that read as pressable */
+.card .notes-box:not(.card){margin:0;padding:0 14px;border:1px solid var(--line);border-radius:12px}
+.card .notes-box:not(.card)>summary{min-height:44px;display:flex;align-items:center;gap:8px}
+.card .notes-box:not(.card)>summary::after{content:'▾';color:var(--mu);margin-left:auto}
+.card .notes-box:not(.card)[open]{padding-bottom:14px}
+.card .notes-box:not(.card)[open]>summary::after{content:'▴'}
+/* the page of an account that is not here any more: covered whole until it is loaded again (components/OtherAccount) */
+.other-acct{position:fixed;inset:0;z-index:2000;display:grid;place-items:center;box-sizing:border-box;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;border:0;padding:20px;overflow:auto;background:var(--bg);color:var(--ink)}
+.other-acct::backdrop{background:var(--bg)}
+.other-acct .card{max-width:440px}
+/* photos added after a request had gone (components/LaterWords) */
+.later-pics{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.later-pics img{width:72px;height:72px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+/* <<< lead */

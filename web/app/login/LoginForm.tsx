@@ -6,6 +6,7 @@ import { useLang, useT } from '@/components/I18n';
 import { LEGAL_VERSION } from '@/lib/legal-short';
 import { dropSent, keepSent, keptSent, sentJustNow, tooManyCodes } from '@/lib/code-kept';
 import { keepFirstLang } from '@/lib/first-lang';
+import { pageUid } from '@/lib/drafts';
 import Phrase from '@/components/Phrase';
 
 const LAST = 'nf_last_email'; // this device remembers who signed in last, for "Continue as …"
@@ -90,6 +91,8 @@ export default function LoginForm({ next, live }: { next: string; live: boolean 
     dropSent();
     await sb.rpc('accept_terms', { v: LEGAL_VERSION });
     await keepFirstLang(sb, data.user, lang);
+    // This tab was another account's until now (its sign-in had ended): a new load, and nothing of its pages is left here.
+    if (pageUid() && pageUid() !== data.user?.id) { location.replace(next); return; }
     router.replace(next); router.refresh();
   }
   const left = Math.max(0, WAIT - Math.floor((now - sentAt) / 1000));

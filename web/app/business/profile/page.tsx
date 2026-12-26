@@ -27,7 +27,7 @@ export default async function EditCompany() {
     <section className="sec pad"><div className="in" style={{ maxWidth: 760 }}>
       <div className="eyebrow"><Link href="/business">{tr("Business")}</Link> {tr("· Company")}</div><h1 className="pt">{tr(owner ? 'Edit company page' : 'Company page')}</h1>
       <AskCheck kind="company" id={c.id} tr={tr} lang={lang} mayAsk={owner} number={c.license_no} here />
-      {owner ? <CompanyForm initial={{ name: c.name, trade: c.trade, license: c.license_no ?? '', city: c.city ?? '', since: c.since_year, warranty: c.warranty_months ?? 0, about: c.about ?? '', accent: c.accent, base: c.base_theme, logo: c.logo_url, status: c.status }} />
+      {owner ? <CompanyForm uid={me.id} initial={{ name: c.name, trade: c.trade, license: c.license_no ?? '', city: c.city ?? '', since: c.since_year, warranty: c.warranty_months ?? 0, about: c.about ?? '', accent: c.accent, base: c.base_theme, logo: c.logo_url, status: c.status }} />
         : <div className="card formcard">
           <p className="note sm" style={{ margin: 0 }}>{tr('Only the owner changes the company page. This is what stands on it now.')}</p>
           <dl className="inv-facts">{facts.map(([k, v]) => <div key={k}><dt>{tr(k)}</dt><dd>{v || <span className="mu">{tr('Not filled in yet')}</span>}</dd></div>)}</dl>

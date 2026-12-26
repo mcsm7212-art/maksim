@@ -12,6 +12,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { keepYes } from '@/lib/link-yes';
 import { ownPhotoUrl } from '@/lib/photos';
 import { readExtLinks } from '@/lib/ext-sites';
+import { OTHER_NOW, otherNow } from '@/lib/signed-out';
 import { knownFromForm, knownFromRows, MAX_SKILLS, mergeServices, wasOf } from '@/lib/profile-known';
 import { pacificParts } from '@/lib/time';
 import { HOURS_WRONG, mergeWeek, NO_DAY, saveWeek, weekOf } from '@/lib/week-hours';
@@ -177,6 +178,7 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
 
   const me = await getMe();
   if (!me) redirect('/login?next=/join/pro');
+  if (otherNow(f, me.id)) return { error: OTHER_NOW };
   if (me.pro) redirect('/account');
   const sb = await supabaseServer();
   const photo = str(f, 'photo_override', 500) || str(f, 'photo_url', 500);
@@ -223,6 +225,7 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
   if (!isLive()) return { demo: true };
   const me = await getMe();
   if (!me) redirect('/login?next=/account/profile');
+  if (otherNow(f, me.id)) return { error: OTHER_NOW }; // the words, prices and hours of this form are another pro's
   if (!me.pro) redirect('/join/pro');
   const sb = await supabaseServer();
   const [{ data: cur }, { data: svcs, error: e1 }, { data: hours, error: e2 }] = await Promise.all([
@@ -336,6 +339,7 @@ export async function registerCompany(_p: JoinState, f: FormData): Promise<JoinS
 
   const me = await getMe();
   if (!me) redirect('/login?next=/join/company');
+  if (otherNow(f, me.id)) return { error: OTHER_NOW };
   if (me.companies.some((c) => c.role !== 'technician')) redirect('/business');
   if (me.companies.length) return { error: 'You already work as a technician in a company team. One account works in one company.' };
   const sb = await supabaseServer();
@@ -360,6 +364,7 @@ export async function updateCompany(_p: JoinState, f: FormData): Promise<JoinSta
   if (!isLive()) return { demo: true };
   const me = await getMe();
   if (!me) redirect('/login?next=/business/profile');
+  if (otherNow(f, me.id)) return { error: OTHER_NOW };
   const co = me.companies.find((c) => c.role !== 'technician');
   if (!co) redirect('/join/company');
   // Only the owner changes the page: the database changes nothing for a manager, and says nothing about it.

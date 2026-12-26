@@ -14,6 +14,7 @@ import Phrase from '@/components/Phrase';
 import TradeRequest from '@/components/TradeRequest';
 import WeekHours from '@/components/WeekHours';
 import GroupAll from '@/components/GroupAll';
+import PageOf from '@/components/PageOf';
 import PhotoPicker from '@/components/PhotoPicker';
 import FigureField from '@/components/FigureField';
 import ProPreview, { type PreviewData } from '@/components/ProPreview';
@@ -42,6 +43,9 @@ const WAITS: Record<LicenseWait, { all: [string, string]; one: [string, string] 
   company: { all: ['⏳', 'The license of your company is not checked now. The jobs that need it stay saved, and clients see them once it is checked.'], one: ['⏳', 'Hidden until your company’s license is checked'] },
 };
 
+/** Under the name and over the photo, while NovaFides' mark for the ID stands: it goes with either of them (0112). */
+const ID_FITS = 'The “ID checked” mark is for this name and this photo. If you change one of them, the mark goes off until NovaFides checks your ID again.';
+
 /** Under a profile field: why the text cannot be saved, or that clients do not see an older text now. */
 function FieldNote({ err, hidden }: { err?: string; hidden?: boolean }) {
   const tt = useT();
@@ -64,11 +68,12 @@ export interface ProInitial {
   /** the marks at the top of the public page */ marks: LicenseInfo & { unchecked: boolean };
   /** how many public reviews the page has */ reviews: number; /** the pro's smallest job and visit fee ("My terms for clients") */ minJob?: number | null; tripFee?: number | null;
   /** jobs finished here: all of them, and by the job of the list */ jobsDone?: number; done?: Record<string, number>;
+  /** NovaFides compared this name and this photo with an ID: a change of one of them takes the mark off (0112) */ idChecked?: boolean;
   /** the pro's own word; `insuranceSeen`: NovaFides saw the paper (said in words, with the date), then there is no box */ insured: boolean; insuranceSeen?: string | null; licensed?: boolean; /** no license counts now, and this is why the jobs that need one wait */ licenseWait?: LicenseWait; custom?: { name: string; price: number | null; category?: string | null }[]; figure?: string | null; figureAccent?: string | null; baseLat?: number | null; baseLng?: number | null; radius?: number | null; polygon?: [number, number][] | null; uniform: string | null; photo: string | null; tiers: string[]; services: Record<string, number | null>; days: number[]; start: string; end: string; hours?: Record<number, { start: string; end: string }>;
 }
 
 
-export default function ProForm({ invite, companyName, initial, prefill, oneBusiness, friend }: { /** the colleague whose link brought the pro here */ friend?: { code: string; name: string }; invite?: string; companyName?: string; initial?: ProInitial; prefill?: { name?: string; trade?: string; area?: string; years?: number; nameClaims?: boolean }; oneBusiness?: boolean }) {
+export default function ProForm({ uid, invite, companyName, initial, prefill, oneBusiness, friend }: { /** whose page this is */ uid?: string; /** the colleague whose link brought the pro here */ friend?: { code: string; name: string }; invite?: string; companyName?: string; initial?: ProInitial; prefill?: { name?: string; trade?: string; area?: string; years?: number; nameClaims?: boolean }; oneBusiness?: boolean }) {
   const edit = Boolean(initial); const tt = useT(); const lang = useLang();
   const [state, action, pending] = useActionState(careful(edit ? updatePro : registerPro), undefined);
   // What this page last knew as saved (the hidden field `was`): what it opened with, then what a save sent, once it went
@@ -225,8 +230,9 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
 
   return (
     // A wrong price in a folded group: the group opens, so the browser can show its hint at the field (it cannot in a folded one).
-    <form ref={formRef} action={action} onSubmit={(e) => { sent.current = knownFromForm(new FormData(e.currentTarget)); sendKeeping(e, action); }} data-flush className="list" onInput={() => setTimeout(recheck, 0)} onChange={() => setTimeout(recheck, 0)}
+    <form ref={formRef} action={action} onSubmit={(e) => { sent.current = knownFromForm(new FormData(e.currentTarget)); sendKeeping(e, action); }} inert={pending} data-flush className="list" onInput={() => setTimeout(recheck, 0)} onChange={() => setTimeout(recheck, 0)}
       onInvalidCapture={(e) => (e.target as HTMLElement).closest('details')?.setAttribute('open', '')}>
+      <PageOf uid={uid} />
       <FormSteps form={formRef} fresh={!edit} />
       {known && <input type="hidden" name="was" value={JSON.stringify(known)} />}
       {invite && <input type="hidden" name="invite" value={invite} />}
@@ -238,7 +244,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
         <span className="mu xs">✎ {tt("Write your profile in English: most clients in the Bay Area read English.")}</span>
         {!edit && <div className="note xs">⏱ {tt('To create the profile you only need your name and trade. Photo, services, prices, map and work photos can be added now or later in your account.')}</div>}
         <div className="row2">
-          <label className="f">{tt("Name clients see")}<span className="fieldwrap"><input className="inp" name="name" required maxLength={60} defaultValue={name} onInput={(e) => setName(e.currentTarget.value)} placeholder="Mike Reyes" autoComplete="name" /></span>{claimName && <span className="err xs" role="alert">{tt(NAME_CLAIM_ERROR)}</span>}</label>
+          <label className="f">{tt("Name clients see")}<span className="fieldwrap"><input className="inp" name="name" required maxLength={60} defaultValue={name} onInput={(e) => setName(e.currentTarget.value)} placeholder="Mike Reyes" autoComplete="name" /></span>{claimName && <span className="err xs" role="alert">{tt(NAME_CLAIM_ERROR)}</span>}{I?.idChecked && <span className="mu xs">{tt(ID_FITS)}</span>}</label>
           {!invite && !I?.inCompany && <label className="f"><span>{tt('Business name')} <span className="mu xs">· {tt('optional')}</span></span><span className="fieldwrap"><input className="inp" name="business_name" maxLength={60} defaultValue={biz} onInput={(e) => setBiz(e.currentTarget.value)} placeholder="Bay Handy Services" autoComplete="organization" /><ClearBtn /></span>
             {claimBiz ? <span className="err xs" role="alert">{tt(CLAIM_ERROR)}</span> : bizHidden ? <span className="err xs" role="status">{tt('Clients do not see this business name now: it says “licensed” or “contractor”, and NovaFides has no checked license for you at the moment. Change the name, or have your license checked again.')}</span> : <span className="mu xs">{tt('If you work under a business name, clients see it on your page instead of “Independent”.')}</span>}</label>}
           <div className="f" style={{ gridColumn: '1/-1' }} role="radiogroup" aria-label={tt("Trade")}><span className="mu" style={{ display: 'block', fontSize: 13, marginBottom: 6 }}>{tt("Trade")}</span>
@@ -285,6 +291,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
 
       <div className="card formcard" data-step={tt('Photo and page color')} data-filled={photo || figure ? 'yes' : 'no'} style={{ scrollMarginTop: 150 }}>
         <h2 className="h3" style={{ margin: 0 }}>{tt("Photo and page color")}</h2>
+        {I?.idChecked && <span className="mu xs">{tt(ID_FITS)}</span>}
         <FigureField name={name} initialFigure={I?.figure ?? null} initialPhoto={I?.photo ?? null} accent={accent} draftKey={`nf_draft_${edit ? 'pro-edit' : 'pro-new'}_photo`}
           saved={state?.saved ? state : undefined} onAccent={(c) => setFigAccent(c)} onChange={({ figure: f, photo: p }) => { setFigure(f); setPhoto(p); if (!f) setFigAccent(null); }} bindMirror={(fn) => { mirrorFig.current = fn; }} onPreview={() => openPreview()} />
         <label className="f">{tt("Work-clothes color")}<span style={{ display: 'flex', gap: 10, alignItems: 'center' }}>

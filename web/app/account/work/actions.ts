@@ -119,7 +119,11 @@ export async function saveTerms(_p: S, f: FormData): Promise<S> {
   const deal = reviewDeal(reply); if (deal) return { error: DEAL_WHY[deal] };
   const n = Math.round(Number(String(f.get('min_job') ?? '').replace(/[^\d.]/g, '')) || 0);
   // California: without a CSLB license every job stays under $1,000, so a smallest job of $1,000 or more is not possible.
-  if (n >= 1000 && !(await sb.rpc('pro_works_licensed', { p: me.id })).data) return { error: minSet(licenseOf((await sb.from('pros').select(LICENSE_COLS).eq('id', me.id).maybeSingle()).data)) };
+  if (n >= 1000) {
+    const [{ data: may, error: e1 }, { data: lic, error: e2 }] = await Promise.all([sb.rpc('pro_works_licensed', { p: me.id }), sb.from('pros').select(LICENSE_COLS).eq('id', me.id).maybeSingle()]);
+    if (e1 || e2) return { error: 'Could not save. Try again.' }; // no answer does not mean "no license"
+    if (!may) return { error: minSet(licenseOf(lic)) };
+  }
   // An empty box is "not set" (clients are told to ask), 0 is "no visit fee": two answers, so the box is looked at first.
   const typed = String(f.get('trip_fee') ?? '').trim(); const visit = typed ? (/\d/.test(typed) ? parseMoney(typed) : NaN) : null;
   if (visit != null && !(visit >= 0 && visit <= 1000)) return { error: FEE_RANGE };

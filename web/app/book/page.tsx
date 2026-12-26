@@ -83,7 +83,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const wantedLic = Boolean(wanted && pro && !licensed && licenseNeeded(wanted, Math.max(wantedPrice ?? marketMid(wanted), pro.minJob ?? 0)));
   // A smallest job of $1,000 or more: every job with this pro needs a license (such a minimum cannot be saved without
   // one, but a license can lapse later).
-  const minLic = Boolean(pro && minBars(pro));
+  const minLic = Boolean(pro && !pro.isDemo && minBars(pro));
   const blocked = photoLic || wantedLic || minLic;
   const svc = blocked ? undefined : wanted;
   const lookFor = wanted ?? refSvc;

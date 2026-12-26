@@ -143,8 +143,8 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', guest
   return (
     <form ref={ref} action={action} className="list" onSubmit={onSubmit} onInput={() => { mark(); save(); }} onChange={() => { mark(); save(); }} data-flush data-ask>
       <PageOf uid={uid} />
-      {/* nothing is changed while the request is on its way: what goes is what was read at the press, and the draft goes with it */}
-      <fieldset className="bare" disabled={pending}>
+      {/* nothing is changed from the press on (inert: the photos go up first, and fields that are switched off would not be read) */}
+      <fieldset className="bare" disabled={pending} inert={flushing}>
       {photoFirst && photos(t('Add a photo to your request'))}
       <label className="f">{t('What needs doing?')}<textarea className="inp" name="text" required defaultValue={initial} onInput={(e) => { setWords(e.currentTarget.value); setGas(gasDanger(e.currentTarget.value)); }} placeholder={t('E.g. water stain on the ceiling under the upstairs bathroom, appeared last week.')} /></label>
       {gas && <GasAlert t={t} more />}

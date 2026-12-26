@@ -11,7 +11,6 @@ import { cameIn } from '@/lib/drafts';
 import GuestCode from './GuestCode';
 import Phrase from './Phrase';
 
-type NfForm = HTMLFormElement & { nfFlush?: () => Promise<void> };
 /**
  * Put inside any request form. A visitor who is not signed in fills the form as usual, then gives a name and an
  * email here, types the 6-digit code from the email, and the same form is sent. Nothing typed is lost and there is
@@ -30,7 +29,7 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
   const toCode = (x: Omit<SentCode, 'place'>) => { keepSent({ ...x, place: loginNext }); setEmail(x.email); setName(x.name ?? ''); setSends(x.n); setSentAt(x.at); setAgree(true); setMany(false); setStep('code'); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { const s = keptSent(loginNext); if (s) toCode(s); }, []);
-  const form = () => box.current?.closest('form') as NfForm | null;
+  const form = () => box.current?.closest('form') ?? null;
   // Safari before 15.4 has no :has(): the open gate also marks its form, so the form's own send button is hidden there too.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { const f = form(); if (!f || signed) return; f.setAttribute('data-guest-wait', ''); return () => f.removeAttribute('data-guest-wait'); }, [signed]);
@@ -63,7 +62,6 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
     dropSent(); if (data.user) cameIn(data.user.id); // the form, its draft and its photos are this account's from now on
     await sb.rpc('accept_terms', { v: LEGAL_VERSION });
     await keepFirstLang(sb, data.user, lang);
-    try { await form()?.nfFlush?.(); } catch { /* photos can be added later in the chat */ }
     lock.current = false; setSigned(true); setBusy(false);
     setTimeout(() => sendForm(form()), 150);
   };

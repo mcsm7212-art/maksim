@@ -21,7 +21,7 @@ export const generateMetadata = () => joinMeta('Create pro profile', '/join/pro'
 export default async function JoinPro({ searchParams }: { searchParams: Promise<{ invite?: string; biz?: string; by?: string; lost?: string; joined?: string; team?: string; mate?: string }> }) {
   const tr = await getT();
   const { invite: asked, biz, by, lost, joined, team, mate } = await searchParams;
-  let friend: { code: string; name: string } | undefined; // came by a colleague's link (0098)
+  let uid: string | undefined; let friend: { code: string; name: string } | undefined; // came by a colleague's link (0098)
   let invite: string | undefined;
   let problem: { text: string; company: string; manager?: boolean } | undefined;
   let companyName: string | undefined;
@@ -48,6 +48,7 @@ export default async function JoinPro({ searchParams }: { searchParams: Promise<
       );
     }
     if (me.pro) redirect(by ? `/join/by/${encodeURIComponent(by)}` : '/account');
+    uid = me.id;
     const from = by ? await proOfLink(by) : null; if (from) friend = { code: by!, name: from.name };
     if (me.name && !me.name.includes('@')) prefill = { name: me.name }; // the name given when signing in
     // The form joins a team only with a link that still works for this person; otherwise say why and sign up alone.
@@ -78,7 +79,7 @@ export default async function JoinPro({ searchParams }: { searchParams: Promise<
         {tr(problem.text, { company: problem.company })}{' '}
         {problem.manager ? <Link href={`/invite/${asked}`}>{tr('Open the invite')}</Link> : tr('You can still sign up below as an independent pro.')}
       </div>}
-      <ProForm invite={invite} companyName={companyName} prefill={prefill} oneBusiness={biz === '1'} friend={friend} />
+      <ProForm uid={uid} invite={invite} companyName={companyName} prefill={prefill} oneBusiness={biz === '1'} friend={friend} />
     </div></section>
   );
 }

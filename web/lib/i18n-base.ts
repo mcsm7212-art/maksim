@@ -17,6 +17,7 @@ export function tFrom(d: Record<string, string>, lang: Lang = 'en'): T {
       if (w.endsWith('.')) r = r.split(`{${k}}.`).join(w); // "27 дек." ends the sentence itself: never two periods
       r = r.split(`{${k}}`).join(w);
     }
+    if (v && lang === 'es') r = r.replace(/\b([Ll])as (?=1:\d\d\b)/g, '$1a '); // one o'clock is "la 1:00", every other hour "las 2:00"
     return r;
   };
   t.lang = lang;

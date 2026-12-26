@@ -1748,12 +1748,14 @@ grant execute on function public.job_running_late(uuid, int, uuid, timestamptz) 
 create or replace function public.send_request(p_pro uuid, words text, shots text[] default '{}', p_post uuid default null, p_photo uuid default null) returns jsonb
 language plpgsql security invoker set search_path = public as $$
 declare me uuid := auth.uid(); c uuid; again boolean; rest text[];
+  many constant text := E'\n👥 The client chose [0-9]+ pros to compare offers$'; -- the last line of a request to several: another number is not another request
 begin
   if me is null then raise exception 'not signed in'; end if;
   if p_pro = me then raise exception 'own chat: this is your own page'; end if;
   perform pg_advisory_xact_lock(hashtextextended('nf_request:' || me || ':' || p_pro, 0));
   select x.id into c from public.conversations x where x.client_id = me and x.pro_id = p_pro and x.company_id is null and x.peer_id is null;
-  again := exists (select 1 from public.messages m where m.conversation_id = c and m.sender_id = me and m.body = words and m.created_at >= now() - interval '1 day');
+  again := exists (select 1 from public.messages m where m.conversation_id = c and m.sender_id = me and m.created_at >= now() - interval '1 day'
+    and regexp_replace(m.body, many, '') = regexp_replace(words, many, ''));
   select coalesce(array_agg(u.url order by u.n), '{}') into rest from unnest(shots[1:6]) with ordinality u(url, n)
     where not exists (select 1 from public.messages m where m.conversation_id = c and m.sender_id = me and m.photo_url = u.url and m.created_at >= now() - interval '1 day');
   -- the note makes a chat between two pros a client's chat, with quotes (is_colleague_chat, 0093); a work or a post that is gone meanwhile
@@ -1785,6 +1787,8 @@ grant execute on function public.send_request(uuid, text, text[], uuid, uuid) to
 -- `mine`: the keys of the sums this page has sent before without hearing an answer: the newer sum takes the place of one that did arrive.
 -- Any other quote that stands (a sum of before that comes late, after the newer one; a quote sent from the chat meanwhile; one the client
 -- has accepted) is not touched, and this one is refused. One past its "valid until" day stands no more: nobody can accept it.
+-- The same send again after a lost answer finds its own quote; when the client has said no to it meanwhile, or the pro has taken it back,
+-- that is the answer: the page must not go on as if the sum had just gone out.
 create or replace function public.send_agreed_sum(b_id uuid, title text, total numeric, submit_key uuid, mine uuid[] default '{}') returns uuid
 language plpgsql security definer set search_path = public as $$
 declare chat uuid; job text := btrim(coalesce(send_agreed_sum.title, ''));
@@ -1796,6 +1800,9 @@ begin
              and (q.status = 'accepted' or q.status = 'sent' and coalesce(q.valid_until, 'infinity') >= (now() at time zone 'America/Los_Angeles')::date
                   and (q.submit_key is null or q.submit_key <> all (coalesce(mine, '{}'))))) then
     raise exception 'quote changed: another quote for this job stands now';
+  end if;
+  if exists (select 1 from public.quotes q where q.booking_id = b_id and q.submit_key = send_agreed_sum.submit_key and q.status not in ('sent', 'accepted')) then
+    raise exception 'sum answered: this quote is not open any more';
   end if;
   perform public.send_quote(conv => chat, title => job, lines => jsonb_build_array(jsonb_build_object('kind', 'labor', 'label', job, 'amount', send_agreed_sum.total)),
     booking => b_id, submit_key => send_agreed_sum.submit_key);
