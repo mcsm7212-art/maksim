@@ -7,9 +7,9 @@ import InviteShare from '@/components/InviteShare';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
-import { TRADE_KEYS, TRADES, type Trade } from '@/lib/catalog';
+import { TRADE_KEYS, TRADES, usd, type Trade } from '@/lib/catalog';
 import { TEAM_WAITS } from '@/lib/invites';
-import { dayNo, pauseOf, pauseWords, standsFrom } from '@/lib/office';
+import { BARS_COLS, dayNo, pauseOf, pauseWords, standsFrom, techBars } from '@/lib/office';
 import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -47,7 +47,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ e
   const dayA = atPacific(np.y, np.m, np.d, 0), dayB = atPacific(np.y, np.m, np.d + 1, 0);
   // (read strictly, lib/read.ts: a team never looks empty because the database did not answer)
   const [team, invites, staff, waiting, dayRows, priv] = await Promise.all([
-    sb.from('pros').select('id, display_name, slug, status, accepting, paused_until, online_until, online_area').eq('company_id', co.id).order('display_name').then(read),
+    sb.from('pros').select('id, display_name, slug, status, accepting, paused_until, online_until, online_area, ' + BARS_COLS).eq('company_id', co.id).order('display_name').then((r) => read<any[] | null>(r)),
     // unused links, the expired ones of the last 30 days too (marked, with a new link a tap away)
     sb.from('company_invites').select('code, role, email, expires_at, prefill, created_at, opened_at, created_by').eq('company_id', co.id).is('used_by', null)
       .gt('expires_at', new Date(now - 30 * 864e5).toISOString()).order('created_at', { ascending: false }).then(read),
@@ -113,7 +113,9 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ e
             {today.some((b) => b.status === 'in_progress') && <span className="xs"> · 🔧 {tr('working')}</span>}
             {pauseOf(t).paused && t.status !== 'suspended' && <span className="xs"> · ⏸ {pauseWords(pauseOf(t), tr)}</span>}
             {t.status === 'pending' ? <><br /><span className="xs">{tr('The office can give them visits after NovaFides has checked their ID.')}</span></>
-              : pauseOf(t).paused && t.status === 'verified' && <><br /><span className="xs">{tr('Clients cannot book them now. The office can still give them a visit.')}</span></>}
+              : t.status !== 'verified' ? null
+              : techBars(t) ? <><br /><span className="xs">⚠ {tr('Clients cannot book them now: their smallest job is {sum}, but they may take only jobs under $1,000. They change it in their account, in “My terms for clients”.', { sum: usd(Number(t.min_job)) })}</span></>
+              : pauseOf(t).paused && <><br /><span className="xs">{tr('Clients cannot book them now. The office can still give them a visit.')}</span></>}
             {(roleOf.get(t.id) ?? 'technician') === 'technician' && <><br /><span className="mu xs">{tr('Technician: their own visits and Today; the office decides about cancels')}</span></>}
             {removeBox(t.id, true)}
             {t.id === me.id && <details className="rm-member">

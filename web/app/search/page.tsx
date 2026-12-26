@@ -42,8 +42,9 @@ import { visionEnabled } from '@/lib/vision';
 
 type Params = Record<string, string | undefined>;
 type SP = Promise<Record<string, string | string[] | undefined>>;
-/** A link with a word twice (?f=lic&f=id) gives the first one, not a list the page cannot read. */
-const norm = (sp: Record<string, string | string[] | undefined>): Params => Object.fromEntries(Object.entries(sp).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
+/** A link with a word twice (?f=lic&f=id) gives the first one, not a list the page cannot read. No word is longer than the box
+ *  takes (300 signs): a text of thousands in the address would keep the server busy. */
+const norm = (sp: Record<string, string | string[] | undefined>): Params => Object.fromEntries(Object.entries(sp).map(([k, v]) => [k, (Array.isArray(v) ? v[0] : v)?.slice(0, 300)]));
 /** What the search is for: the job, the trade (chosen, or guessed from the words), and the words matched to jobs.
  *  "All" chosen on purpose (trade=all) shows every trade, with no guess. */
 function scopeOf(sp: Params) {

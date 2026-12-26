@@ -28,29 +28,12 @@ export type Sent = { conv: string; same: boolean; why?: undefined } | { conv?: u
  * The request itself is noted first (work_requests): it is what makes a chat between two pros a client chat, with quotes,
  * and not a chat of colleagues (database: is_colleague_chat, 0093).
  * The same words to the same pro within a day are one request: a second tap, or a send repeated after a lost answer, adds
- * only the photos that are not in the chat yet.
+ * only the photos that are not in the chat yet. One step in the database (send_request, 0109), so two sends at the same moment
+ * cannot both find nothing and both write.
  */
 export async function sendRequest(sb: SupabaseClient, clientId: string, proId: string, msg: string, photos: string[], ref?: { post?: string | null; photo?: string | null }): Promise<Sent> {
   if (clientId === proId) return { why: 'own' };
-  const find = () => sb.from('conversations').select('id').eq('client_id', clientId).eq('pro_id', proId).is('company_id', null).is('peer_id', null).maybeSingle();
-  let { data: conv } = await find();
-  const { data: mine } = conv ? await sb.from('messages').select('body, photo_url').eq('conversation_id', conv.id).eq('sender_id', clientId).gte('created_at', new Date(Date.now() - 864e5).toISOString()) : { data: null };
-  const same = Boolean(mine?.some((m) => m.body === msg)); const left = photos.slice(0, 6).filter((u) => !mine?.some((m) => m.photo_url === u));
-  if (!same) {
-    const { error } = await sb.from('work_requests').insert({ client_id: clientId, pro_id: proId, post_id: ref?.post ?? null, photo_id: ref?.photo ?? null, conversation_id: conv?.id ?? null });
-    if (error?.message.includes('blocked:')) return { why: whyNot(error.message) };
-  }
-  if (!conv) {
-    const { data, error } = await sb.from('conversations').insert({ client_id: clientId, pro_id: proId }).select('id').single();
-    if (error && error.code !== '23505') return { why: whyNot(error.message) };
-    conv = data ?? (await find()).data; // 23505: the chat was opened at the same moment in another tab
-  }
-  if (!conv) return { why: 'error' };
-  const rows = [...(same ? [] : [{ conversation_id: conv.id, sender_id: clientId, body: msg, photo_url: null as string | null }]),
-    ...left.map((u) => ({ conversation_id: conv!.id, sender_id: clientId, body: '', photo_url: u }))];
-  if (!rows.length) return { conv: conv.id, same: true };
-  const { error } = await sb.from('messages').insert(rows);
-  return error ? { why: whyNot(error.message) } : { conv: conv.id, same: false };
+  const { data, error } = await sb.rpc('send_request', { p_pro: proId, words: msg, shots: photos.slice(0, 6), p_post: ref?.post ?? null, p_photo: ref?.photo ?? null });
+  const got = data as { conv?: string; same?: boolean } | null;
+  return error || !got?.conv ? { why: whyNot(error?.message) } : { conv: got.conv, same: Boolean(got.same) };
 }
-/** The same when only the chat matters: its id, or null when nothing was sent. */
-export const requestToPro = async (...a: Parameters<typeof sendRequest>): Promise<string | null> => (await sendRequest(...a)).conv ?? null;

@@ -5,6 +5,7 @@ import type { Trade } from './catalog';
 import { callName } from './display-name';
 import { searchRanked, typoFix } from './find-jobs';
 import { nameFit, plainName, soundKey, wordFit } from './find-name';
+import { ownFit } from './find-own';
 import { confident, knows } from './search';
 import { nobodyFor, placeIn, whoAsked } from './who-asked';
 
@@ -58,6 +59,12 @@ export function holdsName(q: string, names: Named[]): boolean {
   const trade = VISITS.has(searchRanked(q, null, 1)[0]?.s.id), business = w.length > 1 && (trade || callName(q) === q.trim());
   return w.some((x) => /\p{L}/u.test(x) && (names.some((n) => nameFit(x, namesOf(n)) > 0) || (business && (trade || !knows(x)))) && !searchRanked(x, null, 1, true).length);
 }
+/** Whether a pro can be the one asked for by a surname and these words: when they name a trade or its work ("electrician
+ *  Martinez", "roofer Martinez"), only somebody of that trade is, by the list or in their own words. */
+export function ofTrade(words: string, n: Partial<Pick<Found, 'trade' | 'custom'>>): boolean {
+  const who = whoAsked(words), trade = who ? who.trade : searchRanked(words, null, 1)[0]?.s.trade;
+  return !trade || !n.trade || n.trade === trade || (n.trade === 'other' && ownFit(words, { trade: n.custom ?? null, jobs: [] }) !== undefined);
+}
 /** The place named among the words, and the words without it. */
 type Said = { loc: string; rest: string; maybe?: string };
 /**
@@ -65,12 +72,12 @@ type Said = { loc: string; rest: string; maybe?: string };
  * name of somebody found by these words (`names`): "San Mateo Plumbing" typed whole, or a part of it with no word beside
  * it that the name does not say ("roof repair San Mateo" is a job). `names` null: not known yet, so a place that stands
  * first, as in the name of a business, waits for them. So does a surname that is a town too: "plumber Martinez" is the
- * plumber called Martinez when there is one here, and a plumber in Martinez when there is none.
+ * plumber called Martinez when there is one here, and a plumber in Martinez when there is none (an electrician with that name is not).
  */
-export function placeSaid(q: string, names: (Named & { fit: number })[] | null = []): Said | null {
+export function placeSaid(q: string, names: (Named & Partial<Pick<Found, 'trade' | 'custom'>> & { fit: number })[] | null = []): Said | null {
   const at = placeIn(q); if (!at) return null; const more = plainName(at.rest).split(' ').filter(Boolean);
   const theirs = (n: Named) => namesOf(n).some((x) => { const own = plainName(x ?? '').split(' '); return more.every((w) => own.some((y) => wordFit(w, y) > 0)); });
-  const surname = (n: Named) => n.kind === 'pro' && nameFit(at.maybe!, [n.name]) >= 3;
+  const surname = (n: Named & Partial<Pick<Found, 'trade' | 'custom'>>) => n.kind === 'pro' && nameFit(at.maybe!, [n.name]) >= 3 && ofTrade(at.rest, n);
   return (names ? names.some((n) => n.fit === 4 || (n.fit === 3 && theirs(n)) || (at.maybe && surname(n))) : at.maybe || q.trim().endsWith(at.rest)) ? null : at;
 }
 /**

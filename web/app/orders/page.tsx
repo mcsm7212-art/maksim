@@ -35,7 +35,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const page = Math.min(1000, Math.max(0, Math.floor(Number((await searchParams).page) || 0)));
   const from = page * PAST_STEP;
   const own = ownOrders(me);
-  const COLS = 'id, client_id, client_name, pro_id, company_id, service_id, own_job, ref_photo_id, status, starts_at, hours, price_estimate, price_usual, price_whole, quote_id, client_confirmed_at, created_at, photo:pro_photos!bookings_ref_photo_id_fkey(title, price), pro:pros!bookings_pro_id_fkey(display_name, slug, photo_url, accent), company:companies(name, slug), quote:quotes!bookings_quote_fk(title), quotes!quotes_booking_id_fkey(status, valid_until)';
+  const COLS = 'id, client_id, client_name, pro_id, company_id, service_id, own_job, ref_photo_id, status, starts_at, hours, price_estimate, price_usual, price_whole, price_by, quote_id, client_confirmed_at, created_at, photo:pro_photos!bookings_ref_photo_id_fkey(title, price), pro:pros!bookings_pro_id_fkey(display_name, slug, photo_url, accent), company:companies(name, slug), quote:quotes!bookings_quote_fk(title), quotes!quotes_booking_id_fkey(status, valid_until)';
   // Open orders always load in full (an old open job never drops off behind a long history); the history shows the latest,
   // and older ones a tap away (one more row tells whether there are more).
   const openAll = async () => {
@@ -108,7 +108,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     const again = role === 'client' && ['done', 'cancelled'].includes(b.status) && step?.label !== 'Book again' ? bookAgainHref(b) : null;
     // The number only when somebody named it (a quote, or the pro's own price, said so); else one line on where the price
     // comes from, while the job is open.
-    const price = off ? null : namedPrice(b); const noPrice = off ? '' : noPriceWords(b, role, quoteWaits(b.quotes, today)); const unit = off ? null : ownUnit(b);
+    const price = off ? null : namedPrice(b); const noPrice = off ? '' : noPriceWords(b, role, quoteWaits(b.quotes, today)); const unit = off ? null : ownUnit(b), kind = priceKind(b);
     return (
       <div key={b.id} className={`card bk ocard${role === 'client' ? ' has-ava' : ''}`}>
         {role === 'client' && <span className="ocard-ava" aria-hidden><Figure name={who || '?'} accent={b.pro?.accent ?? '#B57A50'} photo={b.pro?.photo_url ?? null} /></span>}
@@ -119,7 +119,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
           {bills.map((v: any) => { const st = clientBill(v, today, lang, tr); return <span key={v.id} className="obill sm">🧾 {tr('Bill')} <span className="num">{usd(Number(v.total))}</span> <span className={`badge ${st.tone}`}>{st.tone === 'e' ? '⚠ ' : ''}{st.text}</span></span>; })}
           {role !== 'client' && b.status === 'requested' && ph.tone === 'act' && <><br /><span className="wait-badge xs">⏰ {tr('waiting {t}', { t: waitFor(b.asked_at, tr) })}</span>{role === 'pro' && !b.company_id && <span className="mu xs"> · {tr('sent only to you · free')}</span>}</>}</span>
         {(price != null || step || again) && <span className="ocard-end">
-          {price != null && <span className="ocard-sum"><b className="num" style={{ fontSize: 22 }}>{priceFrom(b) && !unit && <small className="mu sm">{tr('from')} </small>}{usdShort(price)}{unit && <small className="mu sm"> {tr(unit)}</small>}</b>{priceKind(b) === 'own' && <small className="mu xs">{tr(ownPriceWords(role, Boolean(b.company_id)))}</small>}</span>}
+          {price != null && <span className="ocard-sum"><b className="num" style={{ fontSize: 22 }}>{priceFrom(b) && !unit && <small className="mu sm">{tr('from')} </small>}{usdShort(price)}{unit && <small className="mu sm"> {tr(unit)}</small>}</b>{(kind === 'own' || kind === 'shown') && <small className="mu xs">{tr(ownPriceWords(role, Boolean(b.company_id), kind))}</small>}</span>}
           {(step || again) && <span className="ocard-btns">
             {step && <Link className={`btn sm${step.label === 'Book again' ? ' ghost' : ''}`} href={step.href}>{tr(step.label)}</Link>}
             {again && <Link className="btn ghost sm" href={again}>{tr('Book again')}</Link>}</span>}

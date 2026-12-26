@@ -1,5 +1,5 @@
 'use client';
-import { Fragment, useActionState, useEffect, useState } from 'react';
+import { Fragment, useActionState, useEffect, useRef, useState } from 'react';
 import FormError from '@/components/FormError';
 import { useT } from '@/components/I18n';
 import { UndoBar, useUndo } from '@/components/Undo';
@@ -12,9 +12,19 @@ import { careful } from '@/lib/careful';
 
 /** A line as typed: the quantity and the price stay text while typing ("12." is fine until the next key). */
 type Row = { kind: InvLine['kind']; description: string; qty: string; price: string };
+/** What is typed here and not on the site yet, kept in this browser as the quote form keeps its own: it comes back after a reload or
+ *  a look at another page. With the lines go the agreed price they were written for, and the save key (a new bill) or the edit
+ *  number (a draft) they belong to. */
+type Kept = { rows: Row[]; rate: string; note: string; pay: string; due: string; seen: number | null; key?: string; rev?: number };
+const readKept = (at: string): Kept | null => {
+  const d = JSON.parse(localStorage.getItem(at) ?? 'null') as Kept | null;
+  return d && Array.isArray(d.rows) && d.rows.length > 0 && d.rows.length <= MAX_LINES && d.rows.every((r) => INV_KINDS.includes(r?.kind) && [r.description, r.qty, r.price].every((x) => typeof x === 'string'))
+    && [d.rate, d.note, d.pay, d.due].every((x) => typeof x === 'string') && (d.seen === null || typeof d.seen === 'number') ? d : null;
+};
+const forget = (at: string) => { try { localStorage.removeItem(at); } catch { /* storage off */ } };
 
-export default function InvoiceForm({ booking, id, rev, formKey, another, initial, tax, due, notes, payment, agreed, billedOther, written, licensed, rest }: {
-  booking: string; id?: string; formKey?: string; another?: boolean; initial: InvLine[]; tax: number; due: number; notes: string; payment: string;
+export default function InvoiceForm({ booking, id, rev, formKey, made, another, initial, tax, due, notes, payment, agreed, billedOther, written, licensed, rest }: {
+  booking: string; id?: string; formKey?: string; /** the save keys of the bills this job has already */ made: string[]; another?: boolean; initial: InvLine[]; tax: number; due: number; notes: string; payment: string;
   /** The draft's edit number when the form was opened: a save after a change made elsewhere is refused. */
   rev?: number;
   /** The job's agreed price (from its accepted quote) and what other sent invoices of the job already billed (cents). */
@@ -25,11 +35,12 @@ export default function InvoiceForm({ booking, id, rev, formKey, another, initia
   licensed: boolean; rest: { cents: number; tax: boolean };
 }) {
   const t = useT();
-  const [state, action, pending] = useActionState(careful(saveInvoice), undefined);
+  const keep = `nf_draft_bill_${id ?? booking}${another ? '_more' : ''}`;
+  const [state, action, pending] = useActionState(careful(saveInvoice, () => forget(keep)), undefined);
   // The draft's edit number and the save key as they were when the form was opened: a refresh of the page (the theme
   // switch, a background update) brings newer ones but keeps the lines typed here, so a save still names the version
   // these lines came from and is refused when a teammate or another tab changed the draft meanwhile.
-  const [rev0] = useState(rev); const [key0] = useState(formKey);
+  const [rev0] = useState(rev); const [key0, setKey0] = useState(formKey);
   const changedHere = id != null && rev0 != null && rev != null && rev !== rev0;
   // The agreed price the pro saw and wrote the lines for goes with the save: the database refuses a send when the job's
   // price is another one now (a quote the client accepted meanwhile), and a saved draft keeps it. A draft opened again
@@ -46,7 +57,26 @@ export default function InvoiceForm({ booking, id, rev, formKey, another, initia
   // an empty line (another invoice for the job) starts without a price to type over
   const [rows, setRows] = useState<Row[]>(initial.map((l) => ({ kind: l.kind, description: l.description, qty: l.qty ? String(l.qty) : '', price: Number(l.price) || (id && l.description) ? Number(l.price).toFixed(2) : '' })));
   const [rate, setRate] = useState(String(tax || 0));
-  const [note, setNote] = useState(notes); const [pay, setPay] = useState(payment);
+  const [note, setNote] = useState(notes); const [pay, setPay] = useState(payment); const [dueIn, setDueIn] = useState(String(due));
+  // the form as it was opened: nothing is kept while it still says that
+  const typed = JSON.stringify([rows, rate, note, pay, dueIn]); const opened = useRef(typed); const [loaded, setLoaded] = useState(false); const [back, setBack] = useState(false);
+  useEffect(() => {
+    try {
+      const d = readKept(keep);
+      // (that bill was saved, or the draft on the site was changed meanwhile: what was typed for it is over)
+      if (d && (id ? d.rev === rev0 : d.key && !made.includes(d.key))) {
+        setRows(d.rows); setRate(d.rate); setNote(d.note); setPay(d.pay); setDueIn(d.due); setSeen(d.seen); setFromDraft(false); if (!id) setKey0(d.key); setBack(true);
+      }
+    } catch { /* storage off */ }
+    setLoaded(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!loaded) return;
+    if (typed === opened.current) { forget(keep); return; }
+    try { localStorage.setItem(keep, JSON.stringify({ rows, rate, note, pay, due: dueIn, seen, ...(id ? { rev: rev0 } : { key: key0 }) } satisfies Kept)); } catch { /* storage off */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typed, seen, loaded]);
   const set = (i: number, patch: Partial<Row>) => setRows(rows.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   const add = (kind: InvLine['kind'], description = '') => setRows([...rows, { kind, description, qty: '1', price: '' }]);
   // a removed line can be put back for 8 seconds (an empty one is simply gone)
@@ -100,6 +130,7 @@ export default function InvoiceForm({ booking, id, rev, formKey, another, initia
       {id && rev0 != null && <input type="hidden" name="rev" value={rev0} />}
       {another && <input type="hidden" name="another" value="1" />}
       {key0 && <input type="hidden" name="key" value={key0} />}
+      {back && <div className="note xs draft-note" role="status">↺ {t('We kept what you typed before. It is not on the site yet: press “Save draft” or “Send to client”.')} <button type="button" className="linkbtn xs" onClick={() => { forget(keep); window.location.reload(); }}>{t('Start over')}</button></div>}
       {/* the agreed price the lines were written for: sending is refused when a quote accepted meanwhile changed it */}
       <input type="hidden" name="agreed" value={seen != null ? seen.toFixed(2) : ''} />
       {changedHere && (
@@ -164,7 +195,7 @@ export default function InvoiceForm({ booking, id, rev, formKey, another, initia
       </div>
       <div className="card formcard">
         <label className="f" style={{ maxWidth: 320 }}>{t('When is it due?')}
-          <select className="inp" name="due" defaultValue={String(due)}>
+          <select className="inp" name="due" value={dueIn} onChange={(e) => setDueIn(e.target.value)}>
             {DUE_DAYS.map((d) => <option key={d} value={d}>{d ? t('{n} days after it is sent', { n: d }) : t('When the client gets it')}</option>)}
           </select>
         </label>

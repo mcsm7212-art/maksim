@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { cache } from 'react';
 import ActionForm from '@/components/ActionForm';
 import Ago from '@/components/Ago';
 import ConfirmStep from '@/components/ConfirmStep';
@@ -28,18 +29,22 @@ import { supabaseServer } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
 type Props = { params: Promise<{ id: string }> };
+/** First the person's notes that lead here, then the question with its answers, once for the tab's title and the page: an answer
+ *  written while the page opens keeps its note. */
+const load = cache(async (id: string) => {
+  const me = await getMe(), sb = me && await supabaseServer(), notes = sb ? await notesTo(sb, me.id, `/questions/${id}`) : [];
+  return { me, sb, notes, data: await getQuestion(id) };
+});
 
 /** The tab and a shared link say what was asked. */
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const data = await getQuestion((await params).id); if (!data) notFound();
+  const { data } = await load((await params).id); if (!data) notFound();
   const title = data.q.title, description = (data.q.body || data.answers[0]?.body || title).replace(/\s+/g, ' ').slice(0, 300);
   return { title, description, openGraph: { type: 'article', title, description, images: ['/og.png'] } };
 }
 
 export default async function Question({ params }: Props) {
-  const { id } = await params; const me = await getMe(), sb = me && await supabaseServer();
-  const notes = sb ? await notesTo(sb, me.id, `/questions/${id}`) : [];
-  const [data, tr, lang] = await Promise.all([getQuestion(id), getT(), getLang()]);
+  const { id } = await params; const [{ me, sb, notes, data }, tr, lang] = await Promise.all([load(id), getT(), getLang()]);
   if (sb) await notesSeen(sb, `/questions/${id}`, notes); // the notes that lead here are read, also when it is gone
   if (!data) notFound();
   const { q, answers } = data;

@@ -7,6 +7,7 @@ import { sendForm } from '@/lib/keep-form';
 import { sendError, verifyError } from '@/lib/code-msg';
 import { dropSent, keepSent, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
 import { keepFirstLang } from '@/lib/first-lang';
+import { cameIn } from '@/lib/drafts';
 import GuestCode from './GuestCode';
 import Phrase from './Phrase';
 
@@ -59,7 +60,7 @@ export default function GuestGate({ cta, loginNext }: { cta: string; loginNext: 
     lock.current = true; setBusy(true); setMsg(null); setInfo(null); const sb = supabaseBrowser();
     const { data, error } = await sb.auth.verifyOtp({ email: email.trim(), token: code, type: 'email' });
     if (error) { lock.current = false; setBusy(false); setMsg(verifyError(error.message, sentAt, sends, t)); return; }
-    dropSent();
+    dropSent(); if (data.user) cameIn(data.user.id); // the form, its draft and its photos are this account's from now on
     await sb.rpc('accept_terms', { v: LEGAL_VERSION });
     await keepFirstLang(sb, data.user, lang);
     try { await form()?.nfFlush?.(); } catch { /* photos can be added later in the chat */ }

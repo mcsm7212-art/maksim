@@ -48,6 +48,7 @@ for (const n of ['Max Solo', 'Tom Tech', 'Bay Test Plumbing', 'Test Harbor Plumb
 const keys: [string, string][] = [['leaking faucet', 'job faucet-replacement'], ['broken faucet', 'job faucet-replacement'], ['течёт кран', 'job faucet-replacement'], ['кран', 'job faucet-replacement'], ['clogged toilet', 'job clogged-toilet'],
   // A trade opens its whole list and work nobody here does gets an honest answer: both on the results page (lib/who-asked.ts).
   ['plumber', 'words plumber'], ['сантехник', 'words сантехник'], ['cheap plumber near me', 'words cheap plumber near me'], ['electrician', 'words electrician'], ['dishwasher not working', 'words dishwasher not working'], ['install dishwasher', 'job dishwasher-installation'],
+  ['large painting', 'job pictures-mirrors-and-art-hanging'], ['large painting job', 'job paint-touch-up-one-wall-or-room'], ['large painting projects', 'job paint-touch-up-one-wall-or-room'], ['large painting contractor', 'job paint-touch-up-one-wall-or-room'],
   ['jose pena', 'words jose pena'], ['max', 'words max'], ['plumber max', 'words plumber max'], ['сантехник максим', 'words сантехник максим'], ['max so', 'words max'], ['electr', 'words electr']];
 for (const [q, r] of keys) ok(`Enter on "${q}": ${r}`, enter(q) === r, enter(q));
 ok('a company name keeps its words also before the names have come', enter('alpha plumbing', []) === 'words alpha plumbing' && enter('сантехник максим', []) === 'words сантехник максим' && enter('garcia construction', []) === 'words garcia construction');
@@ -58,8 +59,10 @@ for (const [q, job, loc] of [['clogged toilet in San Mateo', 'clogged-toilet', '
   ok(`"${q}": ${job} in ${loc}`, enter(q, []) === `job ${job}` && placeSaid(q, [])?.loc === loc, `${enter(q, [])} ${JSON.stringify(placeSaid(q, []))}`);
 const town = { ...who('co', 'San Mateo Plumbing'), fit: 4 };
 ok('a company named after a town is a name, not a place', placeSaid('San Mateo Plumbing', [town]) === null && placeSaid('San Mateo Plumbing', null) === null);
-const sam = { kind: 'pro' as const, name: 'Sam Martinez', firm: null, fit: 3 };
-ok('a surname that is a town: the plumber called Martinez, when there is one', placeSaid('plumber Martinez', [sam as any]) === null && placeSaid('plumber Martinez', null) === null);
-ok('and a plumber in Martinez, when there is none', placeSaid('plumber Martinez', [])?.loc === 'Martinez' && placeSaid('plumber in Martinez', [sam as any])?.loc === 'Martinez');
+const sam = { ...who('pro', 'Sam Martinez'), fit: 3 }, ana = { ...who('pro', 'Ana Martinez'), trade: 'other' as const, custom: 'Roofing', fit: 3 };
+ok('a surname that is a town: the plumber called Martinez, when there is one', placeSaid('plumber Martinez', [sam]) === null && placeSaid('plumber Martinez', null) === null);
+ok('and a plumber in Martinez, when there is none', placeSaid('plumber Martinez', [])?.loc === 'Martinez' && placeSaid('plumber in Martinez', [sam])?.loc === 'Martinez');
+for (const q of ['electrician Martinez', 'roofer Martinez', 'handyman Martinez', 'electricista Martinez', 'электрик Мартинес']) ok(`"${q}": not the plumber with that name, but the town`, placeSaid(q, [sam])?.loc === 'Martinez', placeSaid(q, [sam]));
+ok('a trade in the own words of a pro', placeSaid('roofer Martinez', [sam, ana]) === null && placeSaid('electrician Martinez', [sam, ana])?.loc === 'Martinez');
 ok('and a job in that town keeps the place', placeSaid('roof repair san mateo', [{ ...town, fit: 3 }])?.loc === 'San Mateo');
 console.log(bad ? `${bad} FAILED` : 'all passed'); process.exit(bad ? 1 : 0);

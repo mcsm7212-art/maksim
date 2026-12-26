@@ -2,6 +2,8 @@
 -- Two windows, or a page left open, could undo a decision: a license confirmed in one and stopped in the other, an approval over a
 -- refusal, a review hidden for words its writer had already corrected. Every decision is one step here now: it takes the row, looks
 -- whether the question is still the one of the page, and changes the page, the jobs, the note and the journal together or not at all.
+-- (After part H: also about the name and the photo an ID was compared with, a newer request to look again, the reports that came since
+-- and a removed record; and the ID mark goes off by itself when the name or the photo is another one.)
 -- The CSLB list is replaced as a whole: a license that left the list leaves the site's copy too.
 
 -- 1. A page that was closed always has a way back ------------------------------------------------------------------------------
@@ -155,23 +157,53 @@ end;
 $$;
 
 -- 3. The check of a new page, or of one that was refused, in one step ----------------------------------------------------------
--- `num`: the license number on the card ('' = none); `seen`: the status it showed; `refused`: when the refusal on it was written.
--- 'before': decided in another window meanwhile. 'changed': another number stands there now. Then nothing is changed.
+-- What stood on the card against what stands there now. `seen`: the state of the page; `refused`: when the refusal on the card was written;
+-- `asked`: when the request to look again under it was sent, '' = none. (With `asked` an empty `refused` says that the card had no refusal;
+-- what a card does not say at all, null, is not compared.) 'asked': a newer request under the same refusal: its words are read first.
+-- 'before': decided in another window. Null: the question is still the one of the card.
+create or replace function public.card_moved(seen text, stands text, refused timestamptz, asked text, x public.refusals) returns text
+language sql stable set search_path = public as $$
+  select case when asked is not null and refused is not null and x.at is not distinct from refused and x.again_at is distinct from nullif(asked, '')::timestamptz then 'asked'
+    when seen is not null and stands is distinct from seen then 'before'
+    when (asked is not null or refused is not null) and x.at is distinct from refused then 'before' end;
+$$;
+revoke all on function public.card_moved(text, text, timestamptz, text, public.refusals) from public, anon, authenticated;
+
+-- The pictures clients see of a pro, as one text: the small one of the lists and the cut-out one of the page.
+create or replace function public.pro_face(photo text, figure text) returns text
+language sql immutable set search_path = public as $$ select btrim(coalesce(photo, '') || ' ' || coalesce(figure, '')) $$;
+revoke all on function public.pro_face(text, text) from public, anon, authenticated;
+
+-- A name with other capital letters, spaces or signs is the same name.
+create or replace function public.same_name(a text, b text) returns boolean
+language sql immutable set search_path = public as $$
+  select translate(lower(coalesce(a, '')), x.signs, '') = translate(lower(coalesce(b, '')), x.signs, '')
+    from (select E' \t\n\r\u00a0.,:;!?()[]{}<>"''`~@#%^&*+=_/|\\-’‘ʼ“”«»‐‑‒–—―−·•…' as signs) x;
+$$;
+revoke all on function public.same_name(text, text) from public, anon, authenticated;
+
+-- `num`: the license number on the card ('' = none); `seen`, `refused`, `asked`: see card_moved; `nm`, `face`: the name and the pictures on
+-- the card, which the ID was compared with (null: the card does not say).
+-- 'before', 'asked': see there. 'changed': another number stands there now; 'face-changed': another name or photo. Then nothing is changed.
 -- 'approved-no': the pro works, but the number was not confirmed and is taken off; 'approved-covered': the same, and the license of
 -- their company covers the jobs.
+drop function if exists public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text);
 create or replace function public.approve_check(p_kind text, who uuid, num text, seen text default null, refused timestamptz default null,
-  lic_ok boolean default false, id_ok boolean default false, ins text default null) returns text
+  lic_ok boolean default false, id_ok boolean default false, ins text default null, asked text default null, nm text default null, face text default null) returns text
 language plpgsql security definer set search_path = public as $$
-declare n text := btrim(coalesce(num, '')); p public.pros; c public.companies; shut timestamptz; ok boolean := coalesce(lic_ok, false) and btrim(coalesce(num, '')) <> ''; bad boolean; co text;
+declare n text := btrim(coalesce(num, '')); p public.pros; c public.companies; x public.refusals; moved text; ok boolean := coalesce(lic_ok, false) and btrim(coalesce(num, '')) <> ''; bad boolean; co text;
 begin
   if not public.is_admin() then raise exception 'not allowed'; end if;
   if ins is not null and ins not in ('liability', 'workers_comp', 'both') then raise exception 'insurance: pick the kind'; end if;
   if p_kind = 'pro' then
     select * into p from public.pros where id = who for no key update;
     if p.id is null then raise exception 'check: not found'; end if;
-    select r.at into shut from public.refusals r where r.pro_id = who;
-    if p.status = 'verified' or (seen is not null and seen <> p.status) or (refused is not null and refused is distinct from shut) then return 'before'; end if;
+    select r.* into x from public.refusals r where r.pro_id = who;
+    moved := public.card_moved(seen, p.status, refused, asked, x);
+    if moved is not null or p.status = 'verified' then return coalesce(moved, 'before'); end if;
     if coalesce(p.license_no, '') <> n then return 'changed'; end if;
+    if (nm is not null and not public.same_name(nm, p.display_name)) or (face is not null and face <> public.pro_face(p.photo_url, p.figure_url)) then return 'face-changed'; end if;
+    if id_ok and public.pro_face(p.photo_url, p.figure_url) = '' then raise exception 'id: no photo'; end if; -- nothing the ID could be compared with
     if ok and n !~ '^[0-9]{5,8}$' then raise exception 'license format: 5 to 8 digits'; end if;
     bad := n <> '' and not ok;
     update public.pros set status = 'verified', license_status = case when ok then 'verified' else 'none' end, license_checked_at = now(),
@@ -188,8 +220,9 @@ begin
   elsif p_kind = 'company' then
     select * into c from public.companies where id = who for no key update;
     if c.id is null then raise exception 'check: not found'; end if;
-    select r.at into shut from public.refusals r where r.company_id = who;
-    if c.status = 'verified' or (seen is not null and seen <> c.status) or (refused is not null and refused is distinct from shut) then return 'before'; end if;
+    select r.* into x from public.refusals r where r.company_id = who;
+    moved := public.card_moved(seen, c.status, refused, asked, x);
+    if moved is not null or c.status = 'verified' then return coalesce(moved, 'before'); end if;
     if coalesce(c.license_no, '') <> n then return 'changed'; end if;
     if n !~ '^[0-9]{5,8}$' then raise exception 'license format: 5 to 8 digits'; end if;
     update public.companies set status = 'verified' where id = who;
@@ -202,8 +235,52 @@ begin
   raise exception 'check: not found';
 end;
 $$;
-revoke all on function public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text) from public, anon;
-grant execute on function public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text) to authenticated;
+revoke all on function public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text, text, text, text) from public, anon;
+grant execute on function public.approve_check(text, uuid, text, text, timestamptz, boolean, boolean, text, text, text, text) to authenticated;
+
+-- (last text: 0109) "Do not approve", "Refuse again" and "Stop this page", by what stood on the card like an approval.
+drop function if exists public.refuse_check(text, uuid, text, text);
+create or replace function public.refuse_check(p_kind text, who uuid, why text, seen text default null, refused timestamptz default null, asked text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare t text := rtrim(btrim(coalesce(why, '')), '. '); was text; nm text; boss uuid; r jsonb; tail text; x public.refusals; moved text;
+begin
+  if not public.is_admin() then raise exception 'not allowed'; end if;
+  if char_length(t) < 3 then raise exception 'refusal: say why'; end if;
+  t := left(t, 500);
+  if p_kind = 'pro' then
+    select status, display_name into was, nm from public.pros where id = who for no key update;
+    select y.* into x from public.refusals y where y.pro_id = who;
+  elsif p_kind = 'company' then
+    select status, name, owner_id into was, nm, boss from public.companies where id = who for no key update;
+    select y.* into x from public.refusals y where y.company_id = who;
+  end if;
+  if was is null then raise exception 'refusal: not found'; end if;
+  moved := public.card_moved(seen, was, refused, asked, x);
+  if moved = 'asked' then raise exception 'refusal: asked again'; elsif moved is not null then raise exception 'refusal: decided meanwhile'; end if;
+  if p_kind = 'pro' then
+    update public.pros set status = 'suspended', online_until = null where id = who;
+    insert into public.refusals (pro_id, reason) values (who, t) on conflict (pro_id) do update set reason = excluded.reason, at = now(), again_at = null, again_words = null;
+    r := public.stop_visits(who, null);
+  else
+    update public.companies set status = 'suspended' where id = who;
+    insert into public.refusals (company_id, reason) values (who, t) on conflict (company_id) do update set reason = excluded.reason, at = now(), again_at = null, again_words = null;
+    r := public.stop_visits(null, who);
+  end if;
+  tail := case when (r ->> 'closed')::int > 0 then ' Your open visits are closed and their clients know.' else '' end;
+  perform public.notify(case when p_kind = 'pro' then who else boss end,
+    case when p_kind = 'pro' and was = 'verified' then format('NovaFides stopped your page: %s.', t)
+         when p_kind = 'pro' then format('Your profile was not approved: %s.', t)
+         when was = 'verified' then format('NovaFides stopped the page of your company: %s.', t)
+         else format('Your company was not approved: %s.', t) end || tail,
+    case when p_kind = 'pro' then '/pro' else '/business' end);
+  insert into public.admin_log (admin_id, action, target, note) values (auth.uid(),
+    case when p_kind = 'pro' then case when was = 'verified' then 'Pro stopped' else 'Pro not approved' end
+         else case when was = 'verified' then 'Company stopped' else 'Company not approved' end end, left(nm, 200), t);
+  return r;
+end;
+$$;
+revoke all on function public.refuse_check(text, uuid, text, text, timestamptz, text) from public, anon;
+grant execute on function public.refuse_check(text, uuid, text, text, timestamptz, text) to authenticated, service_role;
 
 -- 4. Reviews -------------------------------------------------------------------------------------------------------------------
 -- `edited`: whether the writer's one correction stood on the page (reviews.updated_once). False: decided already, nothing is changed.
@@ -224,7 +301,8 @@ begin
   end if;
   if edited is not null and edited is distinct from coalesce(rv.updated_once, false) then raise exception 'review: changed since'; end if;
   update public.reviews set hidden = true, hidden_reason = reason, weight_by_admin = weight_by_admin or needs_review, needs_review = false where id = rid;
-  for x in update public.review_reports set status = 'upheld', answer = t, decided_at = now() where review_id = rid and status = 'open' returning reporter_id loop
+  -- (words from the list of odd patterns are for the journal: the one who reported the review reads the note, not them)
+  for x in update public.review_reports set status = 'upheld', answer = case when report is not null then t end, decided_at = now() where review_id = rid and status = 'open' returning reporter_id loop
     perform public.notify(x.reporter_id, format('The review from %s that you reported is hidden now.', rv.author_name), public.review_place(rv, x.reporter_id));
   end loop;
   if rv.hidden then return true; end if; -- hidden before: its writer knows
@@ -241,6 +319,26 @@ end;
 $$;
 revoke all on function public.admin_review_hide(uuid, bigint, text, text, boolean) from public, anon;
 grant execute on function public.admin_review_hide(uuid, bigint, text, text, boolean) to authenticated;
+
+-- (last text: 0103) A report about a review that breaks no rule: the review stays, by the words that stood on the page.
+drop function if exists public.admin_review_keep(bigint, text);
+create or replace function public.admin_review_keep(report bigint, words text default null, edited boolean default null) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare q public.review_reports; rv public.reviews;
+begin
+  if not public.is_admin() then raise exception 'not allowed'; end if;
+  -- the review is held first, then its report, as in admin_review_hide
+  select r.* into rv from public.reviews r where r.id = (select x.review_id from public.review_reports x where x.id = report) for update;
+  select x.* into q from public.review_reports x where x.id = report for update;
+  if rv.id is null or q.id is null or q.status <> 'open' then return false; end if; -- decided already in another tab
+  if edited is not null and edited is distinct from coalesce(rv.updated_once, false) then raise exception 'review: changed since'; end if;
+  update public.review_reports set status = 'rejected', answer = nullif(left(btrim(coalesce(words, '')), 500), ''), decided_at = now() where id = report;
+  perform public.notify(q.reporter_id, format('We looked at the review from %s that you reported: it stays.', rv.author_name), public.review_place(rv, q.reporter_id));
+  return true;
+end;
+$$;
+revoke all on function public.admin_review_keep(bigint, text, boolean) from public, anon;
+grant execute on function public.admin_review_keep(bigint, text, boolean) to authenticated;
 
 drop function if exists public.admin_review_decide(uuid, text);
 create or replace function public.admin_review_decide(rid uuid, decision text, edited boolean default null) returns boolean
@@ -375,3 +473,227 @@ language sql stable security definer set search_path = public as $$
           or ((x.c ->> 'expires')::date < current_date and (x.c ->> 'expires')::date >= (x.seen at time zone 'America/Los_Angeles')::date))
    order by x.name, x.id;
 $$;
+
+-- 7. The marks of a page that is open: the ID and the insurance --------------------------------------------------------------------
+-- "ID checked" says that an administrator compared the name and the photo with a government ID. When the pro changes one of them, it is not
+-- true any more: the mark goes off, and the administrator compares again. (What the administrator or the database itself changes says
+-- nothing about the pro.) `id_changed_at`: since when, so that the pro reads why; it ends with the next check.
+alter table public.pros add column if not exists id_changed_at timestamptz;
+
+create or replace function public.pro_id_mark() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare place text := '/pro/' || new.slug || '#nf-team';
+begin
+  if auth.uid() is null or public.is_admin() then
+    if new.id_verified then new.id_changed_at := null; end if;
+    return new;
+  end if;
+  -- the pro writes neither the mark nor its dates
+  if tg_op = 'INSERT' then new.id_verified := false; new.id_checked_at := null; new.id_changed_at := null; return new; end if;
+  new.id_changed_at := old.id_changed_at;
+  if old.id_verified and (not public.same_name(new.display_name, old.display_name) or new.photo_url is distinct from old.photo_url
+     or (new.figure_url is not null and new.figure_url is distinct from old.figure_url)) then
+    new.id_verified := false; new.id_checked_at := null; new.id_changed_at := now();
+    if old.status = 'verified' then perform public.note_admins(format('%s changed the name or the photo after the ID check. Compare it again.', new.display_name), place); end if;
+  end if;
+  -- "NovaFides writes to you by email and says how to show the paper" (Today): the administrator has to hear about it
+  if old.status = 'verified' and new.insurance_claimed and not old.insurance_claimed and not new.insured then
+    perform public.note_admins(format('%s says now that they are insured. Ask for the paper, then mark it on the page.', new.display_name), place);
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.pro_id_mark() from public, anon, authenticated;
+-- (after pros_clean_words, which cleans the name, and pros_trust_fields, which holds the dates and the pro's own word: they run by the alphabet)
+drop trigger if exists pros_trust_id on public.pros;
+create trigger pros_trust_id before insert or update of display_name, photo_url, figure_url, id_verified, id_checked_at, id_changed_at, insured on public.pros for each row execute function public.pro_id_mark();
+
+-- (last text: 0064) The mark can go off in the pro's own change; it never goes on there.
+drop policy if exists pros_update_self on public.pros;
+create policy pros_update_self on public.pros for update using (id = auth.uid() or public.is_admin())
+  with check (
+    public.is_admin() or (
+      license_status = (select p.license_status from public.pros p where p.id = pros.id)
+      and (not id_verified or (select p.id_verified from public.pros p where p.id = pros.id))
+      and status = (select p.status from public.pros p where p.id = pros.id)
+      and company_id is not distinct from (select p.company_id from public.pros p where p.id = pros.id)
+    ));
+
+-- The two marks of a pro who is approved already (approve_check gives them only together with the page). `nm`, `face`: the name and the
+-- pictures the ID was compared with; `seen`: the marks that stood on the page ("id|both", "|" = none); `ins`: the kind of insurance on the
+-- paper, null: none. 'saved'; 'same': they stood there already; 'face-changed': another name or photo now; 'before': the marks were changed,
+-- or the page was stopped, in another window. The pro hears only about a mark that really changed.
+create or replace function public.admin_marks(who uuid, nm text, face text, seen text, id_ok boolean, ins text default null) returns text
+language plpgsql security definer set search_path = public as $$
+declare p public.pros; had text; idn boolean := coalesce(id_ok, false);
+begin
+  if not public.is_admin() then raise exception 'not allowed'; end if;
+  if ins is not null and ins not in ('liability', 'workers_comp', 'both') then raise exception 'insurance: pick the kind'; end if;
+  select * into p from public.pros where id = who and not coalesce(is_demo, false) for no key update;
+  if p.id is null then raise exception 'check: not found'; end if;
+  had := case when p.insured then p.insurance_kind end;
+  if p.status <> 'verified' then return 'before'; end if;
+  if not public.same_name(nm, p.display_name) or face is distinct from public.pro_face(p.photo_url, p.figure_url) then return 'face-changed'; end if; -- (then the ID mark went off too)
+  if seen is distinct from (case when p.id_verified then 'id' else '' end || '|' || coalesce(had, '')) then return 'before'; end if;
+  if idn = p.id_verified and ins is not distinct from had then return 'same'; end if;
+  if idn and not p.id_verified and face = '' then raise exception 'id: no photo'; end if; -- nothing the ID could be compared with
+  update public.pros set id_verified = idn, insured = ins is not null, insurance_kind = ins where id = who;
+  if idn <> p.id_verified then
+    if idn then perform public.notify(who, 'We checked your ID: your page says so now.', '/pro/' || p.slug || '#checked');
+    else perform public.notify(who, 'Your page does not say “ID checked” any more. NovaFides writes to you by email and says how to show your ID again.', '/account'); end if;
+    insert into public.admin_log (admin_id, action, target) values (auth.uid(), case when idn then 'ID mark given' else 'ID mark taken off' end, left(p.display_name, 200));
+  end if;
+  if ins is distinct from had then
+    if ins is not null then perform public.notify(who, 'We saw your insurance paper: your page names it now.', '/pro/' || p.slug || '#checked');
+    else perform public.notify(who, 'Your page does not name your insurance any more. NovaFides writes to you by email and says how to show a new paper.', '/account'); end if;
+    insert into public.admin_log (admin_id, action, target) values (auth.uid(), case ins when 'liability' then 'Insurance mark: general liability' when 'workers_comp' then 'Insurance mark: workers’ compensation'
+      when 'both' then 'Insurance mark: general liability and workers’ compensation' else 'Insurance mark taken off' end, left(p.display_name, 200));
+  end if;
+  return 'saved';
+end;
+$$;
+revoke all on function public.admin_marks(uuid, text, text, text, boolean, text) from public, anon;
+grant execute on function public.admin_marks(uuid, text, text, text, boolean, text) to authenticated;
+
+-- (last text: 0111) The new notes go by email too: to the administrator about the name or the photo, to the pro about a mark.
+create or replace function public.note_emailable(link text, body text) returns boolean
+language sql immutable set search_path = public as $$
+  select coalesce(link like '/messages/%' or link like '/orders/%' or link like '/invoice/%' or link like '/friends/job/%' or link like '/client/%'
+    or link in ('/admin', '/business', '/business#reviews', '/business#jobs', '/business#team', '/business/board', '/business/team', '/pro', '/account/reviews', '/account/projects', '/my-home#reminders',
+                '/account/profile#license', '/account/work#links', '/rules#limits')
+    or link like '/admin#%' or link like '/account/projects#p-%' or link like '/pro/%#nf-team' or link like '/pro/%#checked'
+    or (link = '/account' and public.note_kind(link, body) is null)
+    or link like '/friends?tab=friends%' or public.note_kind(link, body) = 'newpros' or body = 'New booking request.', false);
+$$;
+revoke all on function public.note_emailable(text, text) from public, anon, authenticated;
+
+-- 8. Reports and removed records, by what stood on the card ------------------------------------------------------------------------
+-- `seen`: the reports that stood on it (null: none did, the administrator removes what he sees). One that came since is read first; when
+-- none is open any more, another window has decided.
+create or replace function public.reports_still(w text, i text, seen bigint[]) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if seen is null then return; end if;
+  if not exists (select 1 from public.user_reports r where r.what = w and r.thing_id = i and r.status = 'open') then raise exception 'thing: decided meanwhile'; end if;
+  if exists (select 1 from public.user_reports r where r.what = w and r.thing_id = i and r.status = 'open' and r.id <> all (seen)) then raise exception 'thing: reported again'; end if;
+end;
+$$;
+revoke all on function public.reports_still(text, text, bigint[]) from public, anon, authenticated;
+
+-- (last text: 0094) `seen`: only these are closed (null: all of them).
+drop function if exists public.close_reports(text, text, boolean, text);
+create or replace function public.close_reports(w text, i text, removed boolean, note text, seen bigint[] default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare gone boolean := not removed and not exists (select 1 from public.thing(w, i)); -- its writer deleted it meanwhile
+begin
+  with done as (
+    update public.user_reports set status = 'closed', resolution = left(case when removed then 'Removed' when gone then 'Deleted by the writer' else 'Stays' end
+        || case when btrim(coalesce(note, '')) <> '' then ': ' || btrim(note) else '' end, 500)
+     where what = w and thing_id = i and status = 'open' and (seen is null or id = any (seen)) returning reporter_id, link)
+  insert into public.notifications (user_id, body, link)
+    select distinct on (reporter_id) reporter_id, case when removed then 'Thank you for your report. What you reported was removed.'
+      when gone then 'Thank you for your report. The writer deleted it before we looked.'
+      else 'We looked at your report. It does not break the rules, so it stays on the site. You can block this person.' end,
+      case when removed or gone then '/rules#community' else link end
+      from done where reporter_id is distinct from auth.uid();
+end;
+$$;
+revoke all on function public.close_reports(text, text, boolean, text, bigint[]) from public, anon, authenticated;
+
+-- (last text: 0101)
+drop function if exists public.remove_thing(text, text, text, text);
+create or replace function public.remove_thing(w text, i text, why text, words text default '', seen bigint[] default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare t record; r uuid; best boolean := false; name text := public.thing_name(w);
+begin
+  if not public.is_admin() then raise exception 'not allowed'; end if;
+  if why is null or why not in ('rude', 'spam', 'scam', 'unsafe', 'private', 'other') then raise exception 'thing: pick a reason'; end if;
+  if why = 'other' and char_length(btrim(coalesce(words, ''))) < 5 then raise exception 'thing: say why'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('nf_thing:' || w || ':' || i, 0));
+  perform public.reports_still(w, i, seen);
+  select * into t from public.thing(w, i);
+  if t.author is null then raise exception 'thing: not found'; end if;
+  if t.hidden then raise exception 'thing: removed already'; end if;
+  if w = 'answer' then update public.questions set best_answer_id = null where best_answer_id = i::bigint; best := found; end if;
+  perform public.hide_thing(w, i, true);
+  insert into public.removed_things (what, thing_id, author_id, link, body, photos, reason, words, was_best)
+    values (w, i, t.author, t.link, t.body, coalesce(t.photos, '{}'), why, left(btrim(coalesce(words, '')), 500), best) returning id into r;
+  perform public.close_reports(w, i, true, words); -- (all of them: it is gone for everybody)
+  if t.author is distinct from auth.uid() then perform public.notify(t.author, format('Your %s was removed. See why.', name), '/account/removed#r-' || r); end if;
+  insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), 'Removed: ' || name, left(public.public_name(t.author), 200), left(why || case when btrim(coalesce(words, '')) <> '' then ': ' || btrim(words) else '' end, 500));
+  return r;
+end;
+$$;
+revoke all on function public.remove_thing(text, text, text, text, bigint[]) from public, anon;
+grant execute on function public.remove_thing(text, text, text, text, bigint[]) to authenticated;
+
+-- (last text: 0094)
+drop function if exists public.keep_thing(text, text, text);
+create or replace function public.keep_thing(w text, i text, note text default '', seen bigint[] default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare who uuid;
+begin
+  if not public.is_admin() then raise exception 'not allowed'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('nf_thing:' || w || ':' || i, 0)); -- "remove" in another window waits, and finds no open report
+  perform public.reports_still(w, i, seen);
+  select target_id into who from public.user_reports where what = w and thing_id = i and status = 'open' limit 1;
+  if who is null then return; end if;
+  perform public.close_reports(w, i, false, note, seen);
+  insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), case when exists (select 1 from public.thing(w, i)) then 'Report closed: it stays' else 'Report closed: the writer deleted it' end,
+    left(public.public_name(who), 200), nullif(left(btrim(coalesce(note, '')), 500), ''));
+end;
+$$;
+revoke all on function public.keep_thing(text, text, text, bigint[]) from public, anon;
+grant execute on function public.keep_thing(text, text, text, bigint[]) to authenticated;
+
+-- (last text: 0101) `seen`: the decision the card showed ('none', 'stays', 'back'; null: the card does not say). Another one now: decided in
+-- another window, and an old page does not decide against it.
+drop function if exists public.decide_removed(uuid, boolean, text);
+create or replace function public.decide_removed(r uuid, back boolean, words text default '', seen text default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare x public.removed_things; t record; name text; url text := '/account/removed#r-' || r;
+begin
+  if not public.is_admin() then raise exception 'not allowed'; end if;
+  select * into x from public.removed_things where id = r for update;
+  if x.id is null then raise exception 'thing: not found'; end if;
+  if seen is not null and seen <> coalesce(x.decision, 'none') then raise exception 'thing: decided meanwhile'; end if;
+  if x.decision = 'back' then raise exception 'thing: not found'; end if;
+  name := public.thing_name(x.what);
+  if back then
+    select * into t from public.thing(x.what, x.thing_id);
+    if t.author is null then raise exception 'thing: not found'; end if;
+    url := t.link; -- where it stands now (a recommendation whose question was deleted stands on the pro's page)
+    if x.what = 'answer' and exists (select 1 from public.answers a join public.answers b on b.question_id = a.question_id and b.pro_id = a.pro_id and b.hidden_at is null
+      where a.id = x.thing_id::bigint and b.id <> a.id) then raise exception 'thing: another answer'; end if;
+    if x.what = 'rec' and exists (select 1 from public.neighbor_recs a join public.neighbor_recs b on b.ask_id is not distinct from a.ask_id and b.pro_id = a.pro_id and b.user_id = a.user_id and b.hidden_at is null
+      where a.id = x.thing_id::bigint and b.id <> a.id) then raise exception 'thing: recommended again'; end if;
+    perform public.hide_thing(x.what, x.thing_id, false);
+    if x.was_best then update public.questions set best_answer_id = x.thing_id::bigint where best_answer_id is null and id = (select question_id from public.answers where id = x.thing_id::bigint); end if;
+  end if;
+  update public.removed_things set decision = case when back then 'back' else 'stays' end, answer = left(btrim(coalesce(decide_removed.words, '')), 500), decided_at = now() where id = r;
+  perform public.notify(x.author_id, case when back then format('Your %s is back on the site.', name) else format('We looked again. Your %s stays removed.', name) end, url);
+  insert into public.admin_log (admin_id, action, target, note) values (auth.uid(), case when back then 'Put back: ' else 'Looked again, stays removed: ' end || name, left(public.public_name(x.author_id), 200), nullif(left(btrim(coalesce(words, '')), 500), ''));
+end;
+$$;
+revoke all on function public.decide_removed(uuid, boolean, text, text) from public, anon;
+grant execute on function public.decide_removed(uuid, boolean, text, text) to authenticated;
+
+-- 9. Links to a pro's own profiles on other sites ------------------------------------------------------------------------------------
+-- "These are theirs" and "Remove links" about the links that stood on the page (`links`), with the note and the journal in one step.
+-- False: they were decided about, or changed, or the page was stopped meanwhile, and nothing is changed.
+create or replace function public.links_answer(who uuid, links jsonb, ok boolean) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare p public.pros;
+begin
+  if not public.is_admin() then raise exception 'not allowed'; end if;
+  select * into p from public.pros where id = who for no key update;
+  if p.id is null or p.status = 'suspended' or p.ext_checked_at is not null or p.ext_links = '{}' or p.ext_links is distinct from links then return false; end if;
+  if ok then update public.pros set ext_checked_at = now() where id = who; else update public.pros set ext_links = '{}', ext_checked_at = null where id = who; end if;
+  perform public.notify(who, case when ok then 'We checked your profiles on other sites: your page says now that they belong to you.'
+    else 'We could not confirm that the review-site links are your profiles, so they were removed. Add the right ones in “Work & chat settings”.' end, '/account/work#links');
+  insert into public.admin_log (admin_id, action, target) values (auth.uid(), case when ok then 'Review-site links confirmed' else 'Review-site links removed' end, left(p.display_name, 200));
+  return true;
+end;
+$$;
+revoke all on function public.links_answer(uuid, jsonb, boolean) from public, anon;
+grant execute on function public.links_answer(uuid, jsonb, boolean) to authenticated;

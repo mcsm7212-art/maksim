@@ -13,24 +13,24 @@ const most = (rs: ThingReport[]): Reason | '' => {
 
 /** For the owner of the site, under a record: who reported it and why, "Remove" with a reason the writer will read, and
  *  "It stays". Nothing is erased: a removed record can be put back. `gone`: its writer deleted it before the owner looked,
- *  so there is nothing to remove: the reports are closed, and the people who sent them read just that (keep_thing, 0094). */
+ *  so there is nothing to remove: the reports are closed, and the people who sent them read just that (keep_thing, 0112). */
 export default function ModerateThing({ what, id, reports, back, gone, tr, lang }: { what: Thing; id: string; reports: ThingReport[]; back?: string; gone?: boolean; tr: T; lang: Lang }) {
+  // the reports the decision is about: one that comes later is read first (reports_still, 0112)
+  const seen = reports.length > 0 && <input type="hidden" name="seen" value={reports.map((r) => r.id).join(',')} />;
   return (
     <div className="mod">
       {reports.length > 0 && <ul className="mod-why sm">{reports.map((r) => (
         <li key={r.id}><b>{tr(reasonSay(r.kind))}</b> <span className="mu xs">· {r.name} · {dateLabel(r.at, lang)}</span>{r.words && <><br /><span className="rep-text">{r.words}</span></>}</li>))}</ul>}
       {gone && <p className="note sm" style={{ margin: 0 }}>{tr('The writer deleted it already. Close the report: the people who sent it get a note about that.')}</p>}
       {!gone && <ActionForm action={removeThing} className="list" keep>
-        <input type="hidden" name="what" value={what} /><input type="hidden" name="id" value={id} />{back && <input type="hidden" name="back" value={back} />}
-        {/* (decided in another window meanwhile: no report is open any more, and this page removes nothing) */}
-        {reports.length > 0 && <input type="hidden" name="open" value={reports.length} />}
+        <input type="hidden" name="what" value={what} /><input type="hidden" name="id" value={id} />{back && <input type="hidden" name="back" value={back} />}{seen}
         <label className="f">{tr('Why it is removed (the writer will see it)')}
           <select className="inp" name="why" defaultValue={most(reports)} required><option value="" disabled>{tr('Pick a reason')}</option>{REASONS.map((r) => <option key={r} value={r}>{tr(REASON_SAY[r])}</option>)}</select></label>
         <label className="f">{tr('Your words to the writer (optional)')}<textarea className="inp" name="words" maxLength={500} style={{ minHeight: 56 }} placeholder={tr('E.g. “Please post it again without the street address.”')} /></label>
         <button className="btn" style={{ alignSelf: 'flex-start' }}>{tr('Remove from the site')}</button>
       </ActionForm>}
       {reports.length > 0 && <ActionForm action={keepThing} className="chips">
-        <input type="hidden" name="what" value={what} /><input type="hidden" name="id" value={id} />{back && <input type="hidden" name="back" value={back} />}{gone && <input type="hidden" name="gone" value="1" />}
+        <input type="hidden" name="what" value={what} /><input type="hidden" name="id" value={id} />{back && <input type="hidden" name="back" value={back} />}{gone && <input type="hidden" name="gone" value="1" />}{seen}
         <button className="btn ghost wrapbtn">{tr(gone ? 'Close report' : 'It breaks no rule: leave it on the site')}</button></ActionForm>}
     </div>
   );

@@ -6,9 +6,12 @@ import { useT } from '@/components/I18n';
 import { useAnswer } from '@/components/useAnswer';
 import { sendKeeping } from '@/lib/keep-form';
 
-function Yes({ label, busy }: { label: string; busy: boolean }) {
+/** The question as long as its answer is on the way: nothing in it can be changed, and it cannot be closed ("Go back" would look
+ *  as if nothing had been done). `on`: told to the form, whose Escape key asks. */
+function Asked({ busy, on, children }: { busy: boolean; on: { current: boolean }; children: React.ReactNode }) {
   const { pending } = useFormStatus(); const off = pending || busy;
-  return <button className="btn sm" disabled={off} aria-busy={off || undefined}>{label}</button>;
+  useEffect(() => { on.current = off; return () => { on.current = false; }; }, [off, on]);
+  return <fieldset className="bare" disabled={off} aria-busy={off || undefined}>{children}</fieldset>;
 }
 
 type State = { error?: string; ok?: string } | undefined;
@@ -27,21 +30,24 @@ export default function ConfirmStep({ action, act, fields, label, who, ask, note
   /** whom it is about, for a screen reader: in a list of people the same word stands beside every name */
   who?: string;
 }) {
-  const t = useT(); const [open, setOpen] = useState(false); const q = useRef<HTMLElement>(null); const opener = useRef<HTMLButtonElement>(null); const was = useRef(false);
+  const t = useT(); const [open, setOpen] = useState(false); const q = useRef<HTMLElement>(null); const opener = useRef<HTMLButtonElement>(null); const was = useRef(false); const sending = useRef(false);
   const [state, run, pending] = useAnswer<State>(act ?? nothing);
   useEffect(() => { if (open) q.current?.focus(); else if (was.current) opener.current?.focus(); was.current = open; }, [open]);
-  useEffect(() => { if (state?.ok) setOpen(false); }, [state]);
+  // refused: the question stands there with the reason, and the focus is on it again (the locked buttons had let go of it)
+  useEffect(() => { if (state?.ok) setOpen(false); else if (state?.error) q.current?.focus(); }, [state]);
   if (!open) return (<>
     <button ref={opener} type="button" className={className} aria-label={who ? `${label}: ${who}` : undefined} onClick={() => setOpen(true)}>{label}</button>
     {state?.ok && state.ok !== 'ok' && <span className="okmsg sm" role="status">{t(state.ok)}</span>}</>);
   return (
-    <form action={act ? run : action} onSubmit={act ? (e) => sendKeeping(e, run) : undefined} className="confirmstep card" role="group" aria-label={label} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}>
+    <form action={act ? run : action} onSubmit={act ? (e) => sendKeeping(e, run) : undefined} className="confirmstep card" role="group" aria-label={label} onKeyDown={(e) => { if (e.key === 'Escape' && !sending.current) setOpen(false); }}>
       {Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
       <b ref={q} tabIndex={-1}>{ask}</b>
+      <Asked busy={pending} on={sending}>
       {note && <span className="mu sm">{note}</span>}
       {words && <label className="f">{words}{must ? <textarea className="inp" name="words" rows={3} minLength={5} maxLength={500} required /> : <input className="inp" name="words" maxLength={300} />}</label>}
       <FormError error={state?.error} />
-      <div className="chips"><Yes label={yes} busy={pending} /><button type="button" className="btn ghost sm" onClick={() => setOpen(false)}>{t('Go back')}</button></div>
+      <div className="chips"><button className="btn sm">{yes}</button><button type="button" className="btn ghost sm" onClick={() => setOpen(false)}>{t('Go back')}</button></div>
+      </Asked>
     </form>
   );
 }

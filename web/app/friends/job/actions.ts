@@ -14,11 +14,10 @@ const str = (f: FormData, k: string, max = 600) => String(f.get(k) ?? '').trim()
 const uuid = (s: string) => (/^[0-9a-f-]{36}$/.test(s) ? s : null);
 const DEMO = 'Demo mode: nothing was saved. Connect the database to accept real sign-ups.';
 
-/** The town of an address, as the colleague reads it before the answer: "12 Oak St, San Mateo, CA 94401" → "San Mateo" (the
+/** The town of an address, as the colleague reads it before the answer: "12 Oak St, San Mateo, CA 94401" → "San Mateo" (from the
  *  database's own rule for the area of an address, 0074; null: the address names no town). */
-async function townOf(sb: Awaited<ReturnType<typeof supabaseServer>>, address: string): Promise<string | null> {
-  const { data } = await sb.rpc('address_area', { a: address });
-  const t = String(data ?? '').split(',')[0].trim();
+function townOf(area: unknown): string | null {
+  const t = String(area ?? '').split(',')[0].trim();
   return t.length >= 2 && !/\d/.test(t) && !/^(ca|calif\.?|california|usa?)$/i.test(t) ? t.slice(0, 60) : null;
 }
 
@@ -42,9 +41,10 @@ export async function sendInvite(_p: S, f: FormData): Promise<S> {
   const bad = openTextError(task, pay); if (bad) return { error: bad };
   const sb = await supabaseServer(); let address = str(f, 'address', 200);
   // a visit of mine: its address is known, and only its town is told before the answer
-  if (visit) address = String((await sb.from('bookings').select('address').eq('id', visit).eq('pro_id', me.id).maybeSingle()).data?.address ?? '');
+  if (visit) { const { data: v, error: e1 } = await sb.from('bookings').select('address').eq('id', visit).eq('pro_id', me.id).maybeSingle(); if (e1) return { error: inviteRefusal(e1.message) }; address = String(v?.address ?? ''); }
+  const { data: area, error: e2 } = await sb.rpc('address_area', { a: address }); if (e2) return { error: inviteRefusal(e2.message) }; // (not read is not "no town")
   // (a visit's address was written by its client: if it names no town, the colleague still gets the invite)
-  const town = (await townOf(sb, address)) ?? beforeState(address) ?? (visit ? 'California' : null); if (!town) return { error: 'Write the address with the city, e.g. 12 Oak St, San Mateo.' };
+  const town = townOf(area) ?? beforeState(address) ?? (visit ? 'California' : null); if (!town) return { error: 'Write the address with the city, e.g. 12 Oak St, San Mateo.' };
   const { data, error } = await sb.rpc('invite_to_job', { who, starts: atPacific(+day[1], +day[2], +day[3], +at[1], +at[2]).toISOString(), hrs: hours, town, task, pay, addr: visit ? '' : address, tel, visit });
   if (error) return { error: inviteRefusal(error.message) };
   revalidatePath('/friends'); if (visit) revalidatePath(`/orders/${visit}`);
@@ -68,5 +68,5 @@ export async function closeInvite(f: FormData) {
   const id = uuid(str(f, 'id')); if (!id) return;
   const { error } = await (await supabaseServer()).rpc('close_job_invite', { i: id, words: str(f, 'words', 300) });
   revalidatePath(`/friends/job/${id}`); revalidatePath('/friends');
-  redirect(`/friends/job/${id}${error ? '?err=closed' : ''}`);
+  redirect(`/friends/job/${id}${error ? `?err=${error.message.startsWith('invite:') ? 'closed' : 'again'}` : ''}`);
 }

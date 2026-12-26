@@ -16,7 +16,8 @@ import { sendError, verifyError } from '@/lib/code-msg';
 import { dropSent, keepSent, keptSent, sentJustNow, tooManyCodes, type SentCode } from '@/lib/code-kept';
 import { keepFirstLang } from '@/lib/first-lang';
 import { careful, LOST } from '@/lib/careful';
-import { bookKey, draftOwner, dropForeign, newKey, picsKey } from '@/lib/drafts';
+import { bookKey, cameIn, draftOwner, dropForeign, newKey, onCameIn, picsKey } from '@/lib/drafts';
+import PageOf from '@/components/PageOf';
 import Phrase from '@/components/Phrase';
 
 // `price` of a job: only one the pro set themselves (page.tsx), else null.
@@ -120,6 +121,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     try { sessionStorage.setItem(draftKey, JSON.stringify({ ...kept, _uid: owner.current,
       _link: linkSvc(), _key: key.current, ...(tried.current ? { _sent: '1' } : {}), ...Object.fromEntries(PREFILL.filter(there).map((k) => [`_base_${k}`, prefilled(k)])),
       ...(linkTime() !== undefined ? { _base_t: linkTime() } : {}) })); } catch { /* storage off */ } };
+  useEffect(() => onCameIn((uid) => { owner.current = uid; saveDraft(); }), []); // eslint-disable-line react-hooks/exhaustive-deps -- a guest who confirmed a code here
   // The time: its day is opened first, then the time is ticked if the calendar still offers it. While the calendar is not asked
   // for ("My job is not in the list"), the time waits (`late`) until it is.
   const pickTime = (f: HTMLFormElement, x: string) => {
@@ -144,7 +146,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   // city and ZIP instead of the address), then, once the form shows the right fields, everything else.
   const draft = useRef<Record<string, string> | null>(null); const [restore, setRestore] = useState(0);
   useEffect(() => {
-    const f = ref.current; if (!f) return;
+    const f = ref.current; if (!f) return; let left = false; // the page was left meanwhile: an answer that comes then does nothing
     owner.current = draftOwner(); dropForeign(draftKey); // (what another account wrote here is forgotten)
     let d: Record<string, string> = {}; try { d = JSON.parse(sessionStorage.getItem(draftKey) ?? '{}'); } catch { /* none */ }
     if (!d || typeof d !== 'object') d = {};
@@ -154,9 +156,10 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     const here = (d._link ?? '') === linkSvc(), old = here ? d._key : undefined; key.current = old || newKey(); tried.current = Boolean(old && d._sent);
     if (d._key && d._sent) {
       if (here) { lock.current = true; setLook(true); }
-      let shots: number | undefined = 0; // how many photos the form holds (not known when some of them did not come back)
-      try { const x = JSON.parse(sessionStorage.getItem(picsKey(draftKey)) ?? 'null') as { urls?: string[]; pics?: string[]; lost?: boolean } | null; if (x) shots = x.lost ? undefined : (x.urls?.length ?? 0) + (x.pics?.length ?? 0); } catch { shots = undefined; }
+      let shots: string[] | null = []; // the photos the form holds (not known when some wait here still, or did not come back)
+      try { const x = JSON.parse(sessionStorage.getItem(picsKey(draftKey)) ?? 'null') as { urls?: string[]; pics?: string[]; lost?: boolean } | null; if (x) shots = x.lost || x.pics?.length ? null : x.urls ?? []; } catch { shots = null; }
       void askSite<{ made: Made | null }>('/api/order-of', { key: d._key, photos: shots, form: Object.fromEntries(KEEP.map((k) => [k, d[k] ?? ''])) }).then((r) => {
+        if (left) return;
         const o = r?.made; if (o && here && o.state === 'here') { forget(); router.replace(`/orders/${o.id}?sent=${o.same ? '1' : 'was'}`); return; }
         // The order was called off, is done or days old, or was for another job: what is written here now is a new request. The
         // words, the answers and the photos have gone with that order; only after it was called off they stay for the next one.
@@ -176,6 +179,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
       el.value = d.svc; el.dispatchEvent(new Event('change', { bubbles: true }));
     }
     draft.current = d; setRestore(1);
+    return () => { left = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
@@ -221,9 +225,9 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restore]);
   // A refusal from the server (the time was just taken, …) or a lost connection keeps the draft. After a refusal nothing has gone
-  // out with that press; when no answer came, nobody knows.
+  // out with that press; when no answer came, nobody knows. `off`: the request of before was called off, the next press sends a new one.
   const before = useRef(false);
-  useEffect(() => { if (state && state.error !== LOST) tried.current = before.current; if (state?.error) saveDraft();
+  useEffect(() => { if (state?.off) { key.current = newKey(); tried.current = false; } else if (state && state.error !== LOST) tried.current = before.current; if (state?.error || state?.off) saveDraft();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
   const told = useRef(false);
@@ -300,7 +304,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
     const sb = supabaseBrowser();
     const { data, error } = await sb.auth.verifyOtp({ email: codeTo, token: code, type: 'email' });
     if (error) { lock.current = false; setBusy(false); setMsg(verifyError(error.message, sentAt, sends, t)); return; }
-    dropSent();
+    dropSent(); if (data.user) cameIn(data.user.id); // the form, its draft and its photos are this account's from now on
     await sb.rpc('accept_terms', { v: LEGAL_VERSION });
     await keepFirstLang(sb, data.user, lang);
     lock.current = false; setSigned(true); setStep('form'); setBusy(false);
@@ -323,7 +327,10 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
   return (
     <form ref={ref} action={action} className="list" onChange={() => { read(); saveDraft(); }} onInput={() => { read(); saveDraft(); }} onSubmit={onSubmit} noValidate data-flush>
       {came && <div className="note" role="status">{came.off ? t('The request you sent from this page before was declined or cancelled. What you send now is a new request.') : `✓ ${t('The request you sent from this page before has arrived. What you write here now is a new request.')}`} <Link href={`/orders/${came.id}`}>{t('Open that request')} →</Link></div>}
-      {Object.entries(hidden).map(([k, x]) => <input key={k} type="hidden" name={k} value={x} />)}
+      {Object.entries(hidden).map(([k, x]) => k !== 'as' && <input key={k} type="hidden" name={k} value={x} />)}
+      <PageOf uid={hidden.as} />
+      {/* nothing is changed while the request is on its way: what goes is what was read at the press, and the draft goes with it */}
+      <fieldset className="bare" disabled={pending}>
       {children}
       {other
         ? <div className="card step other-note"><b>🔎 {t('The pro looks at your job first')}</b>
@@ -352,6 +359,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
         <label className="agree"><input type="checkbox" name="g_agree" value="1" />
           <span><Phrase text={t('I am 18 or older and agree to the {terms} and the {privacy}.')} parts={{ terms: <a href="/terms" target="_blank">{t('Terms of Use')}</a>, privacy: <a href="/privacy" target="_blank">{t('Privacy Policy')}</a> }} /></span></label>
       </div>}
+      </fieldset>
 
       <div className="card summary">
         <b>{t('Check your request')}</b>
@@ -374,6 +382,7 @@ export default function BookForm({ hidden, children, when, where, whereOther, ct
         <ul>{errs.map((m) => <li key={m.msg + m.sel}><a href="#" onClick={(e) => { e.preventDefault(); goTo(m.sel); }}>{t(m.msg)}</a></li>)}</ul>
       </div>}
       <FormError error={state?.error} className="err" />
+      {state?.off && !pending && <div className="note" role="alert">{t('The request you sent from this page before was declined or cancelled. What you send now is a new request.')} <Link href={`/orders/${state.off}`}>{t('Open that request')} →</Link></div>}
       {msg && step !== 'code' && <div className="err" role="alert">{msg}</div>}
       {state?.demo && <div className="note">{t('Demo mode: the request was not sent. When the database is connected, this creates a real booking.')}</div>}
       {step === 'code'

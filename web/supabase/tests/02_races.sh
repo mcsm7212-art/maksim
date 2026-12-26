@@ -1504,3 +1504,19 @@ grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine t
 grep -q 'ERROR' "$T/w" "$T/x" && fail "the request or the stop failed: $(cat "$T/w" "$T/x")"
 [ "$(q "select b.status || ',' || c.status from public.bookings b join public.companies c on c.id = b.company_id where b.id = '$B48'")" = 'cancelled,suspended' ] || fail "the request stayed open with a stopped company"
 echo "ok  a company is stopped at the moment a client asks it for a visit: the request is refused, or closed with the others (0109)"
+
+# 49) the same request sent twice at the same moment (two tabs, a second tap on a weak line): the second send waits for the first, finds
+# its words and adds nothing. Before, both found no chat and no words yet, and the pro read them twice (0109)
+rm -f "${T:?}"/*.pid
+q "delete from public.conversations where client_id = '$UD' and pro_id = '$MIKE' and company_id is null;" >/dev/null
+ask49() { echo "select public.send_request('$MIKE', 'Two taps on one button');"; }
+{ me a; as $UD; echo "begin;"; ask49; echo "select pg_sleep(3); commit;"; } | $P >/dev/null 2>"$T/w" &
+held a
+{ me b; mid a; as $UD; ask49; } | $P >"$T/o" 2>"$T/x" &
+waited a b "the second send did not wait for the first:" "$T/x"
+wait || true
+grep -q 'NO OVERLAP' "$T/x" && fail "the two sessions did not overlap (machine too slow?), so this case tested nothing"
+grep -q 'ERROR' "$T/w" "$T/x" && fail "one of the two sends failed: $(cat "$T/w" "$T/x")"
+[ "$(q "select count(distinct c.id) || ',' || count(m.id) from public.conversations c join public.messages m on m.conversation_id = c.id and m.body = 'Two taps on one button' where c.client_id = '$UD' and c.pro_id = '$MIKE'")" = '1,1' ] || fail "the pro got the same request twice"
+grep -q '"same": true' "$T/o" || fail "the second send does not say that the words are there already: $(cat "$T/o")"
+echo "ok  the same request sent twice at the same moment is one request, and the second send says so (0109)"

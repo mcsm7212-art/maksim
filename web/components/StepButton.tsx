@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import ActionForm from './ActionForm';
 import { useLang, useT } from './I18n';
+import { seenAll } from './useAnswer';
 import { openJobChat } from '@/app/orders/actions';
 import { newKey } from '@/lib/drafts';
 import { LOST_PRESS } from '@/lib/careful';
@@ -41,7 +42,8 @@ const noAnswer = (on: boolean) => (on ? LOST_PRESS : 'No connection: nothing was
  *  quote, so both have it in writing), or starts without one; before "Job done" the pro hears that a quote has no answer. */
 /** `seenPro`: the technician the page showed (the office's page): a step from a page that is out of date (the office gave
  *  the visit to someone else meanwhile) changes nothing. */
-export default function StepButton({ id, to, label, me, seenPro, small, priceAsk, office }: { id: string; to: Step; label: string; me: string; seenPro?: string | null;
+export default function StepButton({ id, to, label, me, seenPro, start: visit, small, priceAsk, office }: { id: string; to: Step; label: string; me: string; seenPro?: string | null;
+  /** the time of the visit on the page: "On my way" is for that one, not for a time set meanwhile */ start?: string | null;
   priceAsk?: PriceAsk | null;
   /** a second choice beside the big one ("I am already there: start work") */
   small?: boolean;
@@ -53,7 +55,8 @@ export default function StepButton({ id, to, label, me, seenPro, small, priceAsk
   // the sum agreed in person: sent once (its own key), then the step starts
   const [told, setTold] = useState(''); // the arrival time of the first press, when this one came after a lost answer
   const [sum, setSum] = useState(priceAsk?.sum ?? ''); const [sumBusy, setSumBusy] = useState(false); const [sumSent, setSumSent] = useState(0); const sumKey = useRef({ of: '', key: '' });
-  const body = useCallback(() => ({ id, to, eta: to === 'on_the_way' ? mins : null, ...(seenPro ? { seen_pro: seenPro } : {}) }), [id, to, mins, seenPro]);
+  const sumsSent = useRef<string[]>([]); const sumIn = useRef<HTMLInputElement>(null);
+  const body = useCallback(() => ({ id, to, eta: to === 'on_the_way' ? mins : null, ...(seenPro ? { seen_pro: seenPro } : {}), ...(to === 'on_the_way' && visit ? { seen_start: visit } : {}) }), [id, to, mins, seenPro, visit]);
 
   const send = useCallback(async (keepalive = false) => {
     if (gone.current) return; gone.current = true;
@@ -63,7 +66,7 @@ export default function StepButton({ id, to, label, me, seenPro, small, priceAsk
       const r = await post(body(), keepalive);
       if (r.error) { gone.current = false; setErr(r.error); setPhase('idle'); return; }
       const at = to === 'on_the_way' && r.eta ? new Date(r.eta).getTime() : 0; if (at && Math.abs(at - Date.now() - mins * 60e3) > 3 * 60e3) setTold(stamp(at, lang));
-      setPhase('sent'); router.refresh();
+      setPhase('sent'); seenAll(); router.refresh();
     } catch {
       gone.current = false; setErr(noAnswer(on)); setPhase('idle');
     }
@@ -87,14 +90,16 @@ export default function StepButton({ id, to, label, me, seenPro, small, priceAsk
   }, [phase, send]);
   const sendSum = async (e: React.FormEvent) => {
     e.preventDefault(); if (sumBusy) return; setSumBusy(true); setErr('');
-    if (sumKey.current.of !== sum) sumKey.current = { of: sum, key: newKey() };
+    if (sumKey.current.of !== sum) { sumKey.current = { of: sum, key: newKey() }; sumsSent.current.push(sumKey.current.key); }
     const on = navigator.onLine;
     try {
-      const r = await post({ kind: 'sum', id, sum, key: sumKey.current.key });
+      const r = await post({ kind: 'sum', id, sum, key: sumKey.current.key, mine: sumsSent.current });
       if (r.error || !r.sum) setErr(r.error ?? 'Could not send. Please try again.'); else { setSumSent(r.sum); start(); }
     } catch { setErr(noAnswer(on)); }
     setSumBusy(false);
   };
+  // refused, or no answer: the sum is there to correct or to send again (the locked card let go of the focus)
+  useEffect(() => { if (!sumBusy && err) sumIn.current?.focus(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [sumBusy]);
   const phaseRef = useRef(phase); const bodyRef = useRef(body);
   useEffect(() => { phaseRef.current = phase; bodyRef.current = body; });
   useEffect(() => () => {
@@ -109,18 +114,19 @@ export default function StepButton({ id, to, label, me, seenPro, small, priceAsk
   return (
     <div className="stepbtn">
       {phase === 'idle' && <button type="button" className={small ? 'btn ghost sm' : 'btn big-step'} onClick={() => (to === 'on_the_way' ? setPhase('pick') : priceAsk && !sumSent ? setPhase('price') : start())}>{label}</button>}
-      {phase === 'price' && priceAsk && <div className="card eta-pick" role="group" aria-label={priceAsk.head}>
+      {/* (while the sum is on its way nothing else on the card can be pressed: "start without a price" would leave the sum behind) */}
+      {phase === 'price' && priceAsk && <div className="card eta-pick" role="group" aria-label={priceAsk.head}><fieldset className="bare" disabled={sumBusy}>
         <b>{priceAsk.head}</b>
         <span className="sm">{priceAsk.text}</span>
         {priceAsk.sum !== undefined && <form className="agreed-sum" onSubmit={sendSum}>
           <label className="sm" htmlFor={`sum-${id}`}>{t('Agreed in person? Write the sum: it goes to the client as a quote, and one tap confirms it.')}</label>
-          <span className="chips"><span className="sum-in"><i aria-hidden>$</i><input className="inp" id={`sum-${id}`} inputMode="decimal" autoComplete="off" maxLength={12} required value={sum} onChange={(e) => setSum(e.target.value)} /></span>
-            <button className="btn" disabled={sumBusy}>{t(sumBusy ? 'Sending…' : 'Send the sum and start work')}</button></span></form>}
+          <span className="chips"><span className="sum-in"><i aria-hidden>$</i><input ref={sumIn} className="inp" id={`sum-${id}`} inputMode="decimal" autoComplete="off" maxLength={12} required value={sum} onChange={(e) => setSum(e.target.value)} /></span>
+            <button className="btn" aria-busy={sumBusy || undefined}>{t(sumBusy ? 'Sending…' : 'Send the sum and start work')}</button></span></form>}
         <div className="chips">
           <ActionForm action={openJobChat}><input type="hidden" name="id" value={id} /><button className={priceAsk.sum === undefined ? 'btn' : 'btn ghost sm'}>{priceAsk.go}</button></ActionForm>
           <button type="button" className="btn ghost sm" onClick={start}>{priceAsk.on}</button>
           <button type="button" className="btn ghost sm" onClick={() => setPhase('idle')}>{t('Go back')}</button></div>
-      </div>}
+      </fieldset></div>}
       {phase === 'pick' && <div className="card eta-pick" role="group" aria-label={t(office ? 'When does the technician arrive?' : 'When do you arrive?')}>
         <b>{t(office ? 'When does the technician arrive?' : 'When do you arrive?')}</b>
         <div className="chips">{ETA_MINUTES.map((m) => <button key={m} type="button" className={`chip${m === mins ? ' on' : ''}`} aria-pressed={m === mins} onClick={() => setMins(m)}>{t('{n} min', { n: m })}</button>)}</div>
@@ -142,7 +148,8 @@ export default function StepButton({ id, to, label, me, seenPro, small, priceAsk
 }
 
 /** "Running late": the pro picks how late, sees the new arrival time and the exact note, then sends it to the client. */
-export function LateButton({ id, base, me, label }: { id: string; base: string | null; me: string;
+export function LateButton({ id, base, start, pro, me, label }: { id: string; base: string | null; me: string;
+  /** the visit's time and technician on the page: a note about a visit that has changed meanwhile does not go out */ start: string | null; pro: string | null;
   /** the office says whose visit runs late */ label?: string }) {
   const t = useT(); const lang = useLang(); const router = useRouter();
   const [open, setOpen] = useState(false); const [mins, setMins] = useState<number>(15);
@@ -155,10 +162,10 @@ export function LateButton({ id, base, me, label }: { id: string; base: string |
     setState('send'); setErr('');
     const shown = eta, on = navigator.onLine;
     try {
-      const r = await post({ id, kind: 'late', minutes: mins });
+      const r = await post({ id, kind: 'late', minutes: mins, seen_start: start, seen_pro: pro });
       if (r.error) { setErr(r.error); setState('idle'); return; }
       setSentEta(r.eta ? stamp(new Date(r.eta).getTime(), lang) : shown);
-      setState('sent'); setOpen(false); router.refresh();
+      setState('sent'); setOpen(false); seenAll(); router.refresh();
     } catch { setErr(noAnswer(on)); setState('idle'); }
   };
   return (

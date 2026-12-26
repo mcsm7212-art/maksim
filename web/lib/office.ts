@@ -4,7 +4,9 @@ import { atPacific, inlineSlot, pacificParts, pacificToday, prefLabel, shortDay 
 import { FORMS, nForm, type Lang, type T } from './i18n-base';
 import { acceptingNow } from './data';
 import { miles, placeOf } from './geo';
+import { LICENSE_COLS, licenseOf } from './license-of';
 import { dayOfVisit, freeAt, underWay, visitsOn, type FreeState, type Taken } from './office-free';
+import { minBars } from './pro-price';
 import { read } from './read';
 import type { supabaseServer } from './supabase/server';
 import { lengthChoices, lengthWords, visitDays, visitEndMs } from './visit-length';
@@ -36,12 +38,16 @@ export type PlanTech = {
 
 const toMin = (hm: string) => { const [h, m] = String(hm).split(':').map(Number); return (h || 0) * 60 + (m || 0); };
 
+/** What `techBars` reads of a technician. */
+export const BARS_COLS = 'trade, min_job, ' + LICENSE_COLS;
+/** Whether a technician may take no job at all: their smallest job is $1,000 or more, and no license counts for them (minBars). */
+export const techBars = (p: any): boolean => minBars({ trade: p.trade, minJob: p.min_job != null ? Number(p.min_job) : null, license: licenseOf(p).license });
 /** Whether clients can ask this company for a visit now: NovaFides checked the company, and a checked technician of its team takes
- *  new jobs. The company page, the booking form and the chats with the office follow the same rule; with nobody bookable a client
- *  can still write to the office. */
+ *  new jobs and may take them. The company page, the booking form and the chats with the office follow the same rule; with nobody
+ *  bookable a client can still write to the office. */
 export async function officeBookable(sb: SB, companyId: string): Promise<boolean> {
-  return Boolean(read(await sb.from('pros').select('id, company:companies!inner(status)').eq('company_id', companyId).eq('company.status', 'verified')
-    .eq('status', 'verified').eq('is_demo', false).or(acceptingNow()).limit(1))?.length);
+  const open = read(await sb.from('pros').select(BARS_COLS).eq('company_id', companyId).eq('status', 'verified').eq('is_demo', false).or(acceptingNow())) as any[] | null;
+  return (open ?? []).some((p) => p.company?.status === 'verified' && !techBars(p));
 }
 
 /** Whether a pro stopped taking new jobs, and the day they come back when they named one (the rule of acceptingNow, for a row
@@ -225,10 +231,11 @@ export const assignWords = (tr: T) => ({
 /** The lengths the office can choose from, in words, with the one the visit has now. */
 export const lengthList = (hours: number | null | undefined, lang: Lang): [number, string][] => lengthChoices(hours).map((h) => [h, lengthWords(h, lang)]);
 
-/** Why clients can book nobody of a checked company (officeBookable said no), for its office: nobody joined, nobody is checked, or
- *  everybody stopped taking new jobs. */
-export const whyNobody = (techs: Pick<PlanTech, 'onTeam' | 'status'>[]): string => { const team = techs.filter((t) => t.onTeam && t.status !== 'suspended');
-  return !team.length ? 'Nobody can book you yet: invite a technician' : team.some((t) => t.status === 'verified') ? 'Nobody can book you now: your technicians are not taking new jobs' : 'Nobody can book you yet: NovaFides has not checked your technicians'; };
+/** Why clients can book nobody of a checked company (officeBookable said no), for its office: nobody joined, nobody is checked,
+ *  everybody stopped taking new jobs, or those who take them may take none (techBars). */
+export const whyNobody = (techs: Pick<PlanTech, 'onTeam' | 'status' | 'paused'>[]): string => { const team = techs.filter((t) => t.onTeam && t.status !== 'suspended'), checked = team.filter((t) => t.status === 'verified');
+  return !team.length ? 'Nobody can book you yet: invite a technician' : !checked.length ? 'Nobody can book you yet: NovaFides has not checked your technicians'
+    : checked.some((t) => !t.paused) ? 'Nobody can book you now: your technicians’ smallest job is $1,000 or more, but they may take only jobs under $1,000' : 'Nobody can book you now: your technicians are not taking new jobs'; };
 
 /** The day the client would like, counted from the day they asked (yesterday's "today" is a date by now), with the time they
  *  asked; a day that is over says so: the office agrees on another one. */

@@ -6,5 +6,5 @@ export const SIGNED_OUT = 'Your sign-in has ended. Sign in again, then try once 
  *  address and the photos of the account of before. */
 export const OTHER_NOW = 'Another account is signed in on this browser now. Load the page again before you send.';
 /** Was the page of this form made for another account than `uid`? Its hidden field `as` says for whom; a guest's page has none
- *  and belongs to whoever signs in next. */
+ *  until somebody confirms a code on it (components/GuestGate, app/book/BookForm), and belongs to that account from then on. */
 export const otherNow = (f: FormData, uid: string): boolean => Boolean(f.get('as')) && f.get('as') !== uid;

@@ -11,7 +11,7 @@ import LicenseNote, { type NotePro } from '@/components/LicenseNote';
 import FormError from '@/components/FormError';
 import { useLang, useT } from '@/components/I18n';
 import { hasSignal } from '@/lib/signal';
-import { SIGNED_OUT } from '@/lib/signed-out';
+import { OTHER_NOW, SIGNED_OUT } from '@/lib/signed-out';
 import { sendMessage } from '../actions';
 import { sentAt } from '@/lib/time';
 import QuoteCard, { type QuoteView } from '@/components/QuoteCard';
@@ -151,7 +151,7 @@ export default function Thread({ id, title, me, messages, booked, quotes = [], r
     setPhotos((cur) => [...cur, ...added].slice(0, MAX_PHOTOS));
     const names = (why: 'read' | 'send') => files.filter((_, i) => got[i]?.why === why).map((f) => f.name).join(', ');
     const unread = names('read'), lost = names('send');
-    setErr(got.some((x) => x?.why === 'out') ? SIGNED_OUT : [more, unread && t('We cannot open {names} as a photo here. Pick a JPG or PNG photo.', { names: unread }),
+    setErr(got.some((x) => x?.why === 'out') ? SIGNED_OUT : got.some((x) => x?.why === 'other') ? OTHER_NOW : [more, unread && t('We cannot open {names} as a photo here. Pick a JPG or PNG photo.', { names: unread }),
       lost && t('Not uploaded: {names}. Check the connection and add them again.', { names: lost })].filter(Boolean).join(' ') || null);
     setBusy(false);
   }

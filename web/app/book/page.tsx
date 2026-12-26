@@ -6,7 +6,7 @@ import { randomUUID } from 'crypto';
 import Figure from '@/components/Figure';
 import PhotoPicker from '@/components/PhotoPicker';
 import { atLeast, mayTake, ownOffered, priceFor, proPrice } from '@/components/ProCard';
-import { MIN_WHY, minBars } from '@/lib/pro-price';
+import { minBars, minWhy } from '@/lib/pro-price';
 import { CITIES } from '@/lib/areas';
 import { canTakeJob, licenseNeeded, marketMid, photoNeedsLicense, priceUnit, SERVICES, serviceById, usd, type Service } from '@/lib/catalog';
 import { GAS_SERVICES } from '@/lib/danger';
@@ -148,14 +148,15 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
   const options = [...svcOptions.map((s) => ({ id: s.id, name: optName(s) })), ...ownJobs.map((c) => ({ id: ownKey(c), name: c.name }))].map((o) => ({ ...o, price: price(o.id), per: per(o.id) }));
   const chosen = own ? ownKey(own) : svc?.id;
   const demo = pro?.isDemo;
-  const paused = Boolean(pro && !pro.isDemo && !pro.accepting && !estimate);
+  // No visit can be asked for now: the pro is paused, or there is no job they may take (`minLic`). An estimate can.
+  const paused = Boolean(pro && !pro.isDemo && !pro.accepting && !estimate), noVisit = paused || (minLic && !estimate);
   // What would be refused after the whole form is said before it: a pro this client blocked, the client's own page or
   // company, a company nobody of which can come now (the rule of its page: lib/office.ts). Then there is no form.
   const db = isLive() ? await supabaseServer() : null;
   const iBlocked = Boolean(db && meNow && pro && (await db.from('user_blocks').select('blocked_id').eq('user_id', meNow.id).eq('blocked_id', pro.id).maybeSingle()).data);
   const mine = Boolean(meNow && (pro ? meNow.id === pro.id || meNow.companies.some((c) => c.id === pro.company?.id) : meNow.companies.some((c) => c.id === company!.id)));
   const nobody = Boolean(db && company && !(await officeBookable(db, company.id)));
-  const noForm = paused || iBlocked || mine || nobody;
+  const noForm = noVisit || iBlocked || mine || nobody;
   const here = `/book?${new URLSearchParams(Object.entries(sp).filter((e): e is [string, string] => typeof e[1] === 'string'))}`;
 
   // The city or ZIP typed in the search comes along (in the link of the pro's card, else as remembered); a town outside the
@@ -212,14 +213,14 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
         <span><span className="mu xs">{tr('Like this job of {name}', { name: first })}</span><br />{refPost?.body ? <span className="sm">{refPost.body.slice(0, 160)}</span> : refPhoto?.title ? <b>{refPhoto.title}</b> : svc && <b>{svcName(svc, lang)}</b>}
           {refPhoto?.price != null && <><br /><b className="num refprice">{usd(refPhoto.price)}</b> <span className="mu xs">{tr('job price')}</span></>}</span>
       </div>}
-      {blocked && <div className="note lic-block" role="note" style={{ marginBottom: 16 }}>⚠ {tr(blockWhy === 'min' ? MIN_WHY : blockWhy === 'permit' ? 'This job needs a city permit, and with a permit California requires a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.' : blockWhy === 'usual' ? 'This kind of job usually costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.' : 'This job costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.', { name: first, sum: usd(pro?.minJob ?? 0) })}
+      {blocked && !(minLic && noVisit) && <div className="note lic-block" role="note" style={{ marginBottom: 16 }}>⚠ {tr(blockWhy === 'min' ? minWhy(pro!) : blockWhy === 'permit' ? 'This job needs a city permit, and with a permit California requires a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.' : blockWhy === 'usual' ? 'This kind of job usually costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.' : 'This job costs $1,000 or more (labor and materials), and in California that needs a CSLB contractor license. {name} has no license, so it cannot be booked with them. You can still ask them for a smaller job.', { name: first, sum: usd(pro?.minJob ?? 0) })}
         {lookFor ? <> <Link href={`/search?svc=${lookFor.id}`}>{tr(blockWhy === 'permit' ? 'Find a licensed pro for this job' : 'Find another pro for this job')} →</Link></> : pro && <> <Link href={`/search?trade=${pro.trade}`}>{tr('Find another pro for this job')} →</Link></>}</div>}
-      {/* Paused pro (bots: "no free day to pick"): say why the calendar is empty and offer the ways that still work. */}
-      {paused && <div className="card formcard paused-book" role="status" style={{ marginBottom: 16 }}>
-        <b>⏸ {tr('{name} is not taking new jobs right now, so there are no free times to book.', { name: first })}</b>
+      {/* No visit with this pro now (bots: "no free day to pick"): say why instead of an empty calendar, and offer the ways that still work. */}
+      {noVisit && <div className="card formcard paused-book" role="status" style={{ marginBottom: 16 }}>
+        <b>{minLic ? `⚠ ${tr(minWhy(pro!), { name: first, sum: usd(pro!.minJob!) })}` : `⏸ ${tr('{name} is not taking new jobs right now, so there are no free times to book.', { name: first })}`}</b>
         <div className="chips">
-          <Link className="btn sm wrapbtn" href={`/search?${new URLSearchParams(svc ? { svc: svc.id } : { trade: pro!.trade })}`}>{tr('Find another pro for this job')} →</Link>
-          <Link className="btn ghost sm wrapbtn" href={`/book?${new URLSearchParams({ pro: pro!.slug, estimate: '1', ...(svc ? { svc: svc.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}) })}`}>{tr('Ask for an estimate: they answer when they are back')}</Link>
+          <Link className="btn sm wrapbtn" href={`/search?${new URLSearchParams(lookFor ? { svc: lookFor.id } : { trade: pro!.trade })}`}>{tr('Find another pro for this job')} →</Link>
+          <Link className="btn ghost sm wrapbtn" href={`/book?${new URLSearchParams({ pro: pro!.slug, estimate: '1', ...(lookFor ? { svc: lookFor.id } : {}), ...(sp.ref ? { ref: sp.ref } : {}) })}`}>{tr(paused ? 'Ask for an estimate: they answer when they are back' : 'Ask for estimate')}</Link>
         </div>
       </div>}
       {offNow && asked && <div className="note" role="note" style={{ marginBottom: 16 }}>{tr('{name} does not offer “{job}” right now. Choose another job below, or find another pro for it.', { name: first, job: svcName(asked, lang) })} <Link href={`/search?svc=${asked.id}`}>{tr('Find another pro for this job')} →</Link></div>}
@@ -235,7 +236,7 @@ export default async function Book({ searchParams }: { searchParams: SP }) {
       </div>}
       {demo && <div className="note" style={{ marginBottom: 16 }}>🧪 {tr('This is an example profile: the form shows how it works, but sending is turned off. With a real pro, your request goes to them.')}</div>}
 
-      {!noForm && <BookForm off={Boolean(demo)} bookOff={minLic} cta={estimate ? tr('Send to {name}', { name: first }) : pro ? tr('Send booking request') : tr('Request a visit')}
+      {!noForm && <BookForm off={Boolean(demo)} cta={estimate ? tr('Send to {name}', { name: first }) : pro ? tr('Send booking request') : tr('Request a visit')}
         hidden={{ ...(pro ? { pro: pro.slug } : { company: company!.slug }), ...(estimate ? { estimate: '1' } : {}), ...(sp.ref && !blocked && (refPost || refPhoto) ? { ref: sp.ref } : {}), ...(meNow ? { as: meNow.id } : {}), key: randomUUID() }}
         summary={{ mode, to: name, office: pro?.company?.name, own: tr(ownPriceWords('client', Boolean(pro?.company))), svc: chosen, t: sp.t, trip: !pro ? tr('Set by the company') : pro.tripFee == null ? tr('Not set: ask before the visit') : pro.tripFee > 0 ? tr('{fee}, credited if you hire', { fee: usd(pro.tripFee) }) : tr('No visit fee.'),
           urgent: pro?.urgent && pro.urgentFee ? { fee: `+${usd(pro.urgentFee)}`, slots: days[0]?.slots.map((x) => x.iso) ?? [] } : undefined,

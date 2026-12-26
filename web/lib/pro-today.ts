@@ -5,10 +5,10 @@ import { supabaseServer } from './supabase/server';
 import { atPacific, pacificParts, pacificToday } from './time';
 import { overdueDays } from './invoices';
 import { lastAsked } from './asked-at';
-import { priceKind, quoteWaits } from './order-price';
+import { proPrice, quoteWaits } from './order-price';
 import { requestClosing, visitUnclosed } from './orders';
 import { dayOfVisit, visitDays } from './office-free';
-import { read } from './read';
+import { extra, read } from './read';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Waiting = { conversation_id: string; client_id: string; client_name: string | null; since: string; quiet: boolean };
@@ -19,7 +19,7 @@ export type TodayJob = { id: string; service_id: string | null; status: string; 
   /** nobody named a price for it yet (no quote accepted or waiting, no price of the pro's own): a quote is due before the work */
   unpriced: boolean;
   /** what the price of the job stands on, for the question before "Start work" (lib/order-price startAsk); `waits`: a quote is with the client */
-  price_estimate: number | null; price_usual: boolean | null; price_whole: boolean | null; quote_id: string | null; ref_photo_id: string | null; photo?: { price?: number | null } | null; own_job: string | null; waits: boolean;
+  price_estimate: number | null; price_usual: boolean | null; price_whole: boolean | null; pro_id: string; price_by: string | null; quote_id: string | null; ref_photo_id: string | null; photo?: { price?: number | null } | null; own_job: string | null; waits: boolean;
   /** the chat of the accepted quote, and since when the client has it */
   chat: string | null; agreed_at: string | null;
   /** a request: when the pro was last asked for an answer (sent, moved by the client, or its time picked) */
@@ -34,18 +34,20 @@ export const ownTitle = (b: any): string | null => b.quote?.title || b.photo?.ti
 
 /** A request inside a chat that waits: "call me back" or "I need an estimate", as it is stored (lib/request-frame). */
 export type ChatAsk = { body: string; call: boolean; at: string };
-/** What the waiting chats ask for, chat by chat: the newest request the pro has not answered since (with a message or a quote). */
+/** What the waiting chats ask for, chat by chat: the newest request the pro has not answered since (with a message or a quote). When
+ *  the database does not say what was asked or what was answered, the chat stands as a chat, never as a call already made. */
 async function chatAsks(uid: string, waiting: Waiting[]): Promise<Map<string, ChatAsk>> {
   const ids = waiting.slice(0, 100).map((w) => w.conversation_id); if (!ids.length) return new Map();
   const sb = await supabaseServer(); const CALL = '📞 Call-back request', EST = '📋 Estimate request';
-  const { data: asked } = await sb.from('messages').select('conversation_id, body, created_at').in('conversation_id', ids).neq('sender_id', uid)
-    .or(`body.like."${CALL}%",body.like."${EST}%"`).order('created_at', { ascending: false }).limit(300);
+  const asked = extra(await sb.from('messages').select('conversation_id, body, created_at').in('conversation_id', ids).neq('sender_id', uid)
+    .or(`body.like."${CALL}%",body.like."${EST}%"`).order('created_at', { ascending: false }).limit(300));
   const with_ = [...new Set((asked ?? []).map((m) => m.conversation_id as string))]; if (!with_.length) return new Map();
-  const [{ data: said }, { data: sent }] = await Promise.all([
-    sb.from('messages').select('conversation_id, created_at').in('conversation_id', with_).eq('sender_id', uid).not('auto', 'is', true).order('created_at', { ascending: false }).limit(1000),
-    sb.from('quotes').select('conversation_id, created_at').in('conversation_id', with_).order('created_at', { ascending: false }).limit(500),
+  const [said, sent] = await Promise.all([
+    sb.from('messages').select('conversation_id, created_at').in('conversation_id', with_).eq('sender_id', uid).not('auto', 'is', true).order('created_at', { ascending: false }).limit(1000).then(extra),
+    sb.from('quotes').select('conversation_id, created_at').in('conversation_id', with_).order('created_at', { ascending: false }).limit(500).then(extra),
   ]);
-  const last = new Map<string, number>(); for (const m of [...(said ?? []), ...(sent ?? [])]) last.set(m.conversation_id, Math.max(last.get(m.conversation_id) ?? 0, new Date(m.created_at).getTime()));
+  if (!said || !sent) return new Map();
+  const last = new Map<string, number>(); for (const m of [...said, ...sent]) last.set(m.conversation_id, Math.max(last.get(m.conversation_id) ?? 0, new Date(m.created_at).getTime()));
   const out = new Map<string, ChatAsk>();
   // the newest one of a chat; a call-back request goes before an estimate: somebody sits at the phone
   for (const m of asked ?? []) {
@@ -67,8 +69,7 @@ export const waitingChats = cache(async (): Promise<Waiting[]> => {
  *  each chat once (database: pro_chat_badge, 0082). */
 export const proChatBadge = cache(async (): Promise<number> => {
   if (!isLive()) return 0;
-  const { data } = await (await supabaseServer()).rpc('pro_chat_badge');
-  return Number(data ?? 0) || 0;
+  return Number(extra<unknown>(await (await supabaseServer()).rpc('pro_chat_badge')) ?? 0) || 0; // (a mark in the menu: without an answer there is none)
 });
 
 /** What a pro has ready for clients, counted once for Today and for "Your checks": the jobs they can be booked for (chosen ones of
@@ -76,15 +77,15 @@ export const proChatBadge = cache(async (): Promise<number> => {
  *  insurance, which is the pro's own word until NovaFides has seen the paper. */
 export const proReady = cache(async (uid: string) => {
   const sb = await supabaseServer(); const head = { count: 'exact', head: true } as const;
-  const [{ count: listed }, { count: own }, { count: photos }, { count: days }, { data: p }] = await Promise.all([
+  const [{ count: listed }, { count: own }, { count: photos }, { count: days }, paper] = await Promise.all([
     sb.from('pro_services').select('service_id', head).eq('pro_id', uid).or('active.eq.true,needs_approval.eq.true'),
     sb.from('pro_custom_services').select('id', head).eq('pro_id', uid).not('price', 'is', null),
     sb.from('pro_photos').select('id', head).eq('pro_id', uid).eq('kind', 'portfolio'),
     sb.from('availability_rules').select('id', head).eq('pro_id', uid),
     sb.from('pros').select('insured, insurance_kind, insurance_claimed, insurance_checked_at').eq('id', uid).maybeSingle(),
   ]);
-  // a count that could not be read is "ready": Today never asks for something that may be there already
-  return { jobs: (listed ?? 1) + (own ?? 0), photos: photos ?? 1, days: days ?? 1, insurance: (p ?? null) as { insured: boolean; insurance_kind: string | null; insurance_claimed: boolean; insurance_checked_at: string | null } | null };
+  // a count that could not be read is "ready": Today never asks for something that may be there already ("Insurance: not stated" is a word about the pro: read())
+  return { jobs: (listed ?? 1) + (own ?? 0), photos: photos ?? 1, days: days ?? 1, insurance: (read(paper) ?? null) as { insured: boolean; insurance_kind: string | null; insurance_claimed: boolean; insurance_checked_at: string | null } | null };
 });
 
 /** What the pro's Today needs, in one round of small queries: open jobs, waiting clients, money and reviews to answer. */
@@ -95,9 +96,9 @@ export async function proToday(uid: string) {
   const day2End = atPacific(n.y, n.m, n.d + 2, 0).getTime();
   const today = pacificToday();
   const since7 = new Date(Date.now() - 7 * 864e5).toISOString();
-  const [opened, waiting, { data: quotes }, billed, { data: revs }, { data: done }, { data: totals }, { data: mine }, { data: kept, error: keptErr }, { data: projects }] = await Promise.all([
+  const [opened, waiting, quoted, billed, rated, finished, summed, own, { data: kept, error: keptErr }, shared] = await Promise.all([
     // Every open job of the pro: requests, visits, the job under way (whatever day it started), agreed prices without a time.
-    sb.from('bookings').select('id, service_id, own_job, status, starts_at, hours, created_at, address, price_estimate, price_usual, price_whole, quote_id, ref_photo_id, eta_at, client_name, quote:quotes!bookings_quote_fk(title, conversation_id, decided_at), photo:pro_photos!bookings_ref_photo_id_fkey(title, price), quotes!quotes_booking_id_fkey(status, valid_until)')
+    sb.from('bookings').select('id, pro_id, service_id, own_job, status, starts_at, hours, created_at, address, price_estimate, price_usual, price_whole, price_by, quote_id, ref_photo_id, eta_at, client_name, quote:quotes!bookings_quote_fk(title, conversation_id, decided_at), photo:pro_photos!bookings_ref_photo_id_fkey(title, price), quotes!quotes_booking_id_fkey(status, valid_until)')
       .eq('pro_id', uid).in('status', ['needs_time', 'requested', 'confirmed', 'on_the_way', 'in_progress']).order('starts_at', { ascending: true, nullsFirst: false }).limit(200),
     waitingChats(),
     // Quotes the client has not answered yet (a quote past its "valid until" day can no longer be accepted).
@@ -126,14 +127,16 @@ export async function proToday(uid: string) {
     // projects of past clients that name this pro and wait for a yes or a no (/account/projects)
     sb.from('client_projects').select('id, author_name, created_at').eq('pro_id', uid).eq('status', 'pending').order('created_at').limit(50),
   ]);
-  const open = read<any[] | null>(opened), invs = read<any[] | null>(billed); // a database that does not answer never looks like a free day or “nothing owed”
+  // a database that does not answer never looks like a free day, “nothing owed”, “none marked paid” or “Nothing waits for you”
+  const open = read<any[] | null>(opened), invs = read<any[] | null>(billed), quotes = read<any[] | null>(quoted), revs = read<any[] | null>(rated), done = read<any[] | null>(finished),
+    totals = read<unknown>(summed), mine = read<Record<string, any> | null>(own), projects = read<{ id: string; author_name: string | null; created_at: string }[] | null>(shared);
   const asks = await chatAsks(uid, waiting);
   /** which day of the visit today is: 0 when the visit does not stand today */
   const dayNow = (b: { starts_at: string | null; hours: number | null }) => (b.starts_at ? dayOfVisit(b.starts_at, b.hours, n.y, n.m, n.d) : 0);
   const jobs: TodayJob[] = ((open ?? []) as any[]).map((b) => ({ id: b.id, service_id: b.service_id, status: b.status, starts_at: b.starts_at, hours: b.hours, created_at: b.created_at,
     ...(dayNow(b) > 1 && { day: { n: dayNow(b), of: visitDays(b.hours) } }),
-    address: b.address, title: ownTitle(b), own_job: b.own_job, client: b.client_name ?? null, eta_at: b.eta_at ?? null, unpriced: !priceKind(b) && !quoteWaits(b.quotes, today),
-    price_estimate: b.price_estimate, price_usual: b.price_usual, price_whole: b.price_whole, quote_id: b.quote_id, ref_photo_id: b.ref_photo_id, photo: b.photo ?? null, waits: quoteWaits(b.quotes, today), chat: b.quote?.conversation_id ?? null, agreed_at: b.quote?.decided_at ?? null }));
+    address: b.address, title: ownTitle(b), own_job: b.own_job, client: b.client_name ?? null, eta_at: b.eta_at ?? null, unpriced: proPrice(b) == null && !quoteWaits(b.quotes, today),
+    price_estimate: b.price_estimate, price_usual: b.price_usual, price_whole: b.price_whole, pro_id: b.pro_id, price_by: b.price_by ?? null, quote_id: b.quote_id, ref_photo_id: b.ref_photo_id, photo: b.photo ?? null, waits: quoteWaits(b.quotes, today), chat: b.quote?.conversation_id ?? null, agreed_at: b.quote?.decided_at ?? null }));
   const at = (j: TodayJob) => (j.starts_at ? new Date(j.starts_at).getTime() : Infinity);
   // Visits of a past day that nobody closed (0102): the pro says how each one went, the oldest first.
   const unclosed = jobs.filter((j) => visitUnclosed(j)).sort((a, b) => at(a) - at(b));
@@ -153,8 +156,8 @@ export async function proToday(uid: string) {
   const sum = (xs: { total: number | string }[]) => Math.round(xs.reduce((n, v) => n + Number(v.total) * 100, 0)) / 100;
   const tot = totals && typeof totals === 'object' ? (totals as { owed: number | string; owed_n: number; late?: number | string; late_n?: number; paid7: number | string; paid7_n: number }) : null;
   return {
-    me: String((mine as any)?.display_name ?? ''),
-    mine: (mine ?? {}) as Record<string, any>,
+    me: String(mine?.display_name ?? ''),
+    mine: mine ?? {},
     current,
     // today's other visits (the current one is shown on its own), the next visit after today
     visits: todayVisits.filter((j) => j.id !== current?.id),
@@ -169,8 +172,8 @@ export async function proToday(uid: string) {
     waiting: waiting.map((w) => ({ ...w, ask: asks.get(w.conversation_id) ?? null })),
     /** agreed prices that wait for the client to pick a time, the oldest first */
     toPick: jobs.filter((j) => j.status === 'needs_time').sort((a, b) => String(a.agreed_at ?? a.created_at).localeCompare(String(b.agreed_at ?? b.created_at))),
-    projects: ((projects ?? []) as { id: string; author_name: string | null; created_at: string }[]),
-    quotes: ((quotes ?? []) as any[]).filter((q) => !q.valid_until || q.valid_until >= today).map((q) => ({ ...q, total: Number(q.total) })),
+    projects: projects ?? [],
+    quotes: (quotes ?? []).filter((q) => !q.valid_until || q.valid_until >= today).map((q) => ({ ...q, total: Number(q.total) })),
     claimed: money.filter((v) => v.client_paid_at),
     overdue: money.filter((v) => !v.client_paid_at && v.late > 0).sort((a, b) => b.late - a.late),
     // the overdue sum and count from the database too (the list above stops at the oldest 1,000 unpaid)
@@ -179,9 +182,10 @@ export async function proToday(uid: string) {
     unpaid: money,
     owed: tot ? Number(tot.owed) : sum(money),
     owedCount: tot ? Number(tot.owed_n) : money.length,
-    paid7: { total: tot ? Number(tot.paid7) : 0, count: tot ? Number(tot.paid7_n) : 0 },
-    reviews: ((revs ?? []) as any[]).filter((r) => !(Array.isArray(r.review_replies) ? r.review_replies.length : r.review_replies)),
-    toInvoice: ((done ?? []) as any[]).filter((b) => !(b.invoices ?? []).some((v: any) => v.status !== 'void')),
+    /** null: the database did not say, and the card leaves the figure out */
+    paid7: tot && { total: Number(tot.paid7), count: Number(tot.paid7_n) },
+    reviews: (revs ?? []).filter((r) => !(Array.isArray(r.review_replies) ? r.review_replies.length : r.review_replies)),
+    toInvoice: (done ?? []).filter((b) => !(b.invoices ?? []).some((v: any) => v.status !== 'void')),
     // null when the query failed: then the list already on the phone stays as it is (an empty one would replace it)
     kept: keptErr || !kept ? null : (kept as any[]).filter((b) => !visitUnclosed(b)).map((b): KeptJob => ({ id: b.id, service_id: b.service_id, status: b.status, starts_at: b.starts_at, hours: b.hours ?? null, address: b.address,
       notes: b.notes ?? null, title: ownTitle(b), client: b.client?.full_name || b.client_name || null })),

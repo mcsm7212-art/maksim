@@ -198,11 +198,12 @@ export async function registerPro(_p: JoinState, f: FormData): Promise<JoinState
   const joined = Boolean(invite) && !joinErr;
   // Until the license is confirmed, jobs that need it wait for approval (hidden from clients). A technician works under
   // the company's license, but only once the company itself is verified (the database says which license counts).
-  const worksUnder = joined ? ((await sb.rpc('pro_license_no', { p: me.id })).data as string | null) : null;
+  // (without its answer no job is saved as "waiting" that nobody would open later: the next page asks for the jobs again)
+  const { data: worksUnder, error: unread } = joined ? await sb.rpc('pro_license_no', { p: me.id }) : { data: null, error: null };
   // Rarely refused (the form is checked before): the profile stays, and the next page names each part that was not saved and
   // leads to the place where the pro adds it again (app/join/pro/page.tsx).
   const lost = [
-    services.length && (await sb.from('pro_services').insert(services.map((s) => { const wait = !worksUnder && needsLicense(s); return { ...s, pro_id: me.id, active: !wait, needs_approval: wait }; }))).error && 'jobs',
+    services.length && (Boolean(unread) || (await sb.from('pro_services').insert(services.map((s) => { const wait = !worksUnder && needsLicense(s); return { ...s, pro_id: me.id, active: !wait, needs_approval: wait }; }))).error) && 'jobs',
     custom.length && (await saveCustom(sb, custom, trade)) && 'own',
     work.length && (await sb.from('pro_photos').insert(work.map((url) => ({ pro_id: me.id, url })))).error && 'photos',
     (await saveWeek(sb, me.id, week)) && 'hours',
@@ -249,8 +250,10 @@ export async function updatePro(_p: JoinState, f: FormData): Promise<JoinState> 
   const customEdited = f.get('custom_edit') === '1';
   const custom = customEdited ? customOf(f) : [];
   // The license the pro works under now: their own checked one, or their company's once the company is verified.
-  // An own number being checked, or a company being checked, lets license jobs be added; they wait until then.
-  const licOk = Boolean((await sb.rpc('pro_license_no', { p: me.id })).data);
+  // An own number being checked, or a company being checked, lets license jobs be added; they wait until then. (An unread
+  // answer is not "no license": it would hide the jobs of a licensed pro from clients.)
+  const { data: lic, error: e0 } = await sb.rpc('pro_license_no', { p: me.id }); if (e0) return { error: AGAIN };
+  const licOk = Boolean(lic);
   // A technician works under the company's name: the field is not in the form, and a saved business name stays.
   const biz = str(f, 'business_name', 60) || null, newBiz = touched('business_name') && !cur.company_id;
   if (newBiz && biz && biz.length < 3) return { error: 'A business name has at least 3 letters.' };

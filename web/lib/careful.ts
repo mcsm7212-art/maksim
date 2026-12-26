@@ -1,9 +1,7 @@
 import { unstable_isUnrecognizedActionError, unstable_rethrow } from 'next/navigation';
+import { LOST } from './lost';
 
-/** No answer came: the action may have done its work, or not. */
-export const LOST = 'The site did not answer, so this may not have been sent. Check your connection and press the button again: what you typed is still here.';
-/** The same for a press with nothing typed (a step of the visit, "Running late"): the second press does its work or changes nothing. */
-export const LOST_PRESS = 'The site did not answer, so this may not have gone through. Check your connection and press again: nothing goes out twice.';
+export { LOST, LOST_PRESS } from './lost';
 const NEWER = 'The site was updated while this page was open. Copy what you typed, reload the page and send it again.';
 
 /**

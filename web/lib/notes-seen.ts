@@ -15,6 +15,13 @@ export async function notesSeen(sb: Sb, link: string, notes: NoteTo[]): Promise<
   // that has counted one more since the page asked for it stays unread (0111)
   if (notes.length) await sb.rpc('mark_notes_read', { p_link: link, ids: notes.map((n) => n.id), counts: notes.map((n) => n.times) });
 }
+/** The two lists of clients' projects: the one a pro is asked about, and the author's own page. */
+const PROJECTS = /^(\/account\/projects|\/client\/[0-9a-f-]{36})(?:#p-([0-9a-f-]{36}))?$/;
+/** Such a page marks its notes itself, once the project stands there: a tap on the note leaves that to it. */
+export const marksItself = (link: string) => PROJECTS.test(link);
+/** The address that opens a note. A project is named in the query too (what stands after "#" never reaches the server), so its
+ *  page shows that one also when it stands further down than the list begins. */
+export const noteHref = (link: string) => link.replace(PROJECTS, (all, page, id) => (id ? `${page}?p=${id}#p-${id}` : all));
 /** A list that shows its records in parts: the notes about records that are not on the page yet ("…#p-<id>" in `later`) wait.
  *  A note without a place in its link is about the list itself: it waits until the whole list stands there. */
 export const notesShown = (notes: NoteTo[], later: Set<string>) => notes.filter((n) => { const id = n.link.split('#p-')[1]; return id ? !later.has(id) : !later.size; });

@@ -2,13 +2,14 @@ import { timingSafeEqual } from 'crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { isLang, makeT } from '@/lib/i18n-core';
 import { noteText } from '@/lib/notes';
+import { noteHref } from '@/lib/notes-seen';
 import { deliver, mailKey, mailSubject } from '@/lib/notify-send';
 import { SITE } from '@/lib/seo';
 
 export const runtime = 'nodejs';
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
 // A page of this site only (no other host, no "//" address).
-const safeLink = (l: unknown) => (typeof l === 'string' && /^\/(?!\/)[A-Za-z0-9/_#?=&.-]*$/.test(l) ? l : '/account');
+const safeLink = (l: unknown) => (typeof l === 'string' && /^\/(?!\/)[A-Za-z0-9/_#?=&.-]*$/.test(l) ? noteHref(l) : '/account');
 
 /**
  * The database calls this address when a notification that deserves an email appears.

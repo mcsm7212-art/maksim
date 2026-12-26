@@ -6,6 +6,8 @@
 --      calendar is said; and the helpers of the visit follow its length whoever changed it.
 --   4. A step from an old page: the page says which state it showed, and "decline" never cancels a visit that was confirmed meanwhile.
 --   5. Bills from the start of the work on: a bill names the client in full, and a request is no reason to learn that name.
+--   7. What comes late, or twice, on a weak phone line: "running late" from an old page, the same request from two tabs, an older sum after
+--      the newer one. And the price the client was shown keeps the name of the pro it belongs to when the office sends another one.
 --   6. Smaller ones: a company stopped at the very moment of a request, the urgent extra after a move by the office, $0 quotes and
 --      bills, an answer to a report written over another one, the calendar read again from an old address, notes about photos in a
 --      chat, chats of closed accounts, emails that open the Team page, own jobs, and working hours saved in one step.
@@ -140,8 +142,8 @@ begin
   -- job count (marking it done again added another job every time).
   if b.status in ('done', 'cancelled') then raise exception 'this job is closed'; end if;
   if seen_status is not null and seen_status <> b.status then raise exception 'step changed: the job is now %', b.status; end if;
-  -- a refusal answers the time the page showed: the one set meanwhile may suit
-  if new_status = 'cancelled' and seen_start is not null and b.starts_at is distinct from seen_start then raise exception 'time changed: another time stands there now'; end if;
+  -- a refusal, and the note of a pro on the way, answer the time the page showed: the one set meanwhile may suit, or be hours later
+  if new_status in ('cancelled', 'on_the_way') and seen_start is not null and b.starts_at is distinct from seen_start then raise exception 'time changed: another time stands there now'; end if;
   if b.status = 'needs_time' and new_status <> 'cancelled' then raise exception 'the client has not picked a time yet'; end if;
   client_acts := b.client_id = auth.uid() and not coalesce(b.pro_id = auth.uid() or (b.company_id is not null and public.is_company_staff(b.company_id)), false);
   -- A visit whose day has passed and that nobody closed (0102): the pro or the office marks it done without pressing "On my
@@ -1110,9 +1112,12 @@ $$;
 -- What the price of the pro is for stays on the job as well: true, the whole job (a work photo's price, a job of their own list, a job
 -- the list prices as one); false, an hour or one piece; null, nobody's price, or a job from before this column. The pages had to ask the
 -- photo, and it may say something else by then. And beside a price for an hour or a piece, the smallest job of the pro as it was then:
--- the client asked for the job under those terms (null: none was set, or the price is for the whole job).
+-- the client asked for the job under those terms (null: none was set, or a quote was accepted). `price_by`: the pro whose own price it is.
+-- The office of a company may send another technician, who has prices of their own: the number the client was shown stays, and nobody calls
+-- it the price of the new one.
 alter table public.bookings add column if not exists price_whole boolean;
 alter table public.bookings add column if not exists least_job numeric(10,2);
+alter table public.bookings add column if not exists price_by uuid;
 
 create or replace function public.booking_before_insert()
  RETURNS trigger
@@ -1125,7 +1130,7 @@ begin
   -- Only an office proposes another technician (office_assign); a new request never carries one.
   new.swap_proposed_pro := null;
   -- The visit fee and the extra for an urgent visit are the pro's own, read below, whatever the request carries (0102).
-  new.trip_fee := null; new.urgent_fee := null; new.price_whole := null; new.least_job := null;
+  new.trip_fee := null; new.urgent_fee := null; new.price_whole := null; new.least_job := null; new.price_by := null;
   -- Only accept_quote links a new booking to a quote (the client accepts it there, with its checks): a request
   -- cannot borrow an old, expired or still open quote to set its own price.
   if new.quote_id is not null and new.quote_id::text is distinct from current_setting('nf.accepting_quote', true) then
@@ -1177,8 +1182,7 @@ begin
     elsif own is not null then
       -- A price for an hour or for one piece stays what the pro set ("$80 per hour"): the smallest job is the least the whole
       -- job costs, it does not turn one hour into $300 (0102). The license rule below goes on counting the greater of the two.
-      est := greatest(own, coalesce(least_job, 0)); new.price_estimate := case when piece then own else est end; new.price_usual := false; new.price_whole := not coalesce(piece, false);
-      new.least_job := case when piece and least_job > 0 then least_job end;
+      est := greatest(own, coalesce(least_job, 0)); new.price_estimate := case when piece then own else est end; new.price_usual := false; new.price_whole := not coalesce(piece, false); new.price_by := new.pro_id;
     elsif new.own_job is not null then
       -- the pro set no price for this job of their own: there is no number to show, and the catalog has no usual one
       est := coalesce(least_job, 0); new.price_estimate := null; new.price_usual := false;
@@ -1187,6 +1191,7 @@ begin
       if est > coalesce(new.price_estimate, 0) then new.price_estimate := est; end if;
       new.price_usual := new.quote_id is null and new.service_id is not null;
     end if;
+    if new.quote_id is null and least_job > 0 then new.least_job := least_job; end if;
     if not public.pro_works_licensed(new.pro_id)
        and (public.job_needs_license(new.pro_id, new.service_id, case when new.quote_id is null then greatest(est, coalesce(least_job, 0)) else est end, new.ref_photo_id)
             or public.photo_needs_license(new.ref_photo_id)
@@ -1206,6 +1211,21 @@ begin
 end;
 $function$;
 
+-- (last text: 0067) The same at every later step: a license that runs out after the request. A price for an hour or a piece, and a
+-- request that names no job, were confirmed and started although the pro takes no job under $1,000 and has no license any more.
+
+create or replace function public.booking_job_needs_license(p_pro uuid, b public.bookings, p_skip uuid default null) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.booking_permit_job(b)
+      or public.job_needs_license(p_pro, b.service_id, b.price_estimate, null)
+      or (b.quote_id is null and coalesce(b.least_job, 0) >= 1000)
+      or (coalesce(b.ref_photo_license, false)
+          and not exists (select 1 from public.quotes q where q.id = b.quote_id and q.booking_id = b.id and q.client_id = b.client_id
+                            and q.status in ('sent', 'accepted') and q.total = b.price_estimate))
+      or coalesce((select sum(i.total) from public.invoices i
+                   where i.booking_id = b.id and i.status <> 'void' and i.id is distinct from p_skip), 0) >= 1000;
+$$;
+
 -- (last text: 0086) A price of $0 is none here too.
 
 create or replace function public.booking_price_floor(p_pro uuid, p_service text, p_photo uuid) returns numeric
@@ -1220,14 +1240,15 @@ language sql stable security definer set search_path = public as $$
     case when p_service is not null then coalesce((select pr.min_job from public.pros pr where pr.id = p_pro), 0) else 0 end);
 $$;
 
--- (last text: 0091) My clients: the price of one hour is not what the client paid for the job.
+-- (last text: 0091) My clients: the price of one hour is not what the client paid for the job, and neither is the price of the
+-- technician who was on the visit before.
 
 create or replace function public.pro_clients()
 returns table (client_id uuid, name text, jobs int, done int, last_day date, total numeric, note text, conv uuid)
 language sql stable security definer set search_path = public as $$
   select b.client_id, coalesce(nullif(p.full_name, ''), 'Client'), count(*)::int, count(*) filter (where b.status = 'done')::int,
     max((coalesce(b.starts_at, b.created_at) at time zone 'America/Los_Angeles')::date),
-    coalesce(sum(b.price_estimate) filter (where b.status = 'done' and (b.quote_id is not null or (not b.price_usual and b.price_whole is not false))), 0),
+    coalesce(sum(b.price_estimate) filter (where b.status = 'done' and (b.quote_id is not null or (not b.price_usual and b.price_whole is not false and coalesce(b.price_by, b.pro_id) = b.pro_id))), 0),
     coalesce((select n.note from public.pro_client_notes n where n.pro_id = auth.uid() and n.client_id = b.client_id), ''),
     (select c.id from public.conversations c where c.pro_id = auth.uid() and c.client_id = b.client_id and c.peer_id is null limit 1)
   from public.bookings b join public.profiles p on p.id = b.client_id
@@ -1671,3 +1692,115 @@ $$;
 
 revoke all on function public.mark_notes_read(text, bigint[]) from public, anon;
 grant execute on function public.mark_notes_read(text, bigint[]) to authenticated;
+
+-- 7. What comes late, or twice ----------------------------------------------------------------------------------------------------
+
+-- (last text: 0088) "Running late" says the technician and the time that stood on the page: a press that comes late on a weak line, or
+-- from an old page, never tells the client about the visit of somebody else, or about the time of before.
+drop function if exists public.job_running_late(uuid, int);
+
+create or replace function public.job_running_late(b_id uuid, minutes int, seen_pro uuid default null, seen_start timestamptz default null) returns timestamptz
+language plpgsql security definer set search_path = public as $$
+declare b public.bookings; eta timestamptz; who text;
+begin
+  select * into b from public.bookings where id = b_id for update;
+  if b.id is null or auth.uid() is null
+     or not coalesce(b.pro_id = auth.uid() or (b.company_id is not null and public.is_company_staff(b.company_id)), false) then
+    raise exception 'not allowed';
+  end if;
+  if b.status not in ('confirmed', 'on_the_way') then raise exception 'step changed: the job is now %', b.status; end if;
+  if minutes is null or minutes < 5 or minutes > 180 then raise exception 'bad arrival time'; end if;
+  if seen_pro is not null and b.pro_id is distinct from seen_pro then raise exception 'technician changed: another technician is on this visit now'; end if;
+  if seen_start is not null and b.starts_at is distinct from seen_start then raise exception 'time changed: another time stands there now'; end if;
+  -- five per visit time: each note keeps the visit time it was sent for, so a visit moved to another time (by the
+  -- client, the pro or a company office) starts counting again (Codex Part 7 review 2)
+  if (select count(*) from public.booking_events e where e.booking_id = b_id and e.type = 'late'
+        and (e.payload->>'for')::timestamptz is not distinct from b.starts_at) >= 5 then
+    raise exception 'too many late notes: write to the client in the chat';
+  end if;
+  if exists (select 1 from public.booking_events e where e.booking_id = b_id and e.type = 'late' and e.created_at > now() - interval '10 minutes') then
+    raise exception 'too soon: one late note in 10 minutes';
+  end if;
+  eta := greatest(coalesce(b.eta_at, b.starts_at, now()), now()) + make_interval(mins => minutes);
+  update public.bookings set eta_at = eta where id = b_id;
+  insert into public.booking_events (booking_id, actor_id, type, payload) values (b_id, auth.uid(), 'late', jsonb_build_object('minutes', minutes, 'eta', eta, 'for', b.starts_at));
+  who := case when b.pro_id is not null and auth.uid() = b.pro_id then public.public_name(b.pro_id)
+              else coalesce((select name from public.companies where id = b.company_id), public.public_name(auth.uid())) end;
+  perform public.notify(b.client_id, format('%s is running about %s min late: new arrival around %s.', who, minutes, public.pacific_stamp(eta)), '/orders/' || b_id);
+  -- The office of a company visit hears it too: its technician's lateness is the office's business.
+  if b.company_id is not null then
+    perform public.notify(m.profile_id, format('%s is running about %s min late for the visit at %s: new arrival around %s.',
+        coalesce(public.public_name(b.pro_id), 'The technician'), minutes, public.pacific_stamp(coalesce(b.starts_at, eta)), public.pacific_stamp(eta)), '/business/board')
+      from public.company_members m where m.company_id = b.company_id and m.role in ('owner', 'manager') and m.profile_id is distinct from auth.uid();
+  end if;
+  return eta;
+end;
+$$;
+
+revoke all on function public.job_running_late(uuid, int, uuid, timestamptz) from public, anon;
+grant execute on function public.job_running_late(uuid, int, uuid, timestamptz) to authenticated, service_role;
+
+-- A client's request to one pro (the estimate form, "Compare offers", "Call me back", the first message): the chat, the note that it is a
+-- client's request, and the words with their photos, in one step. The site did it in four, and two sends of the same words at the same
+-- moment (two tabs, a tap repeated on a weak line) both found nothing yet and both wrote. Now the second one waits and finds the first.
+-- The same words to the same pro within a day are one request: only photos that are not in the chat yet are added. The sender's own
+-- rights apply (security invoker), as when the site wrote the rows itself.
+create or replace function public.send_request(p_pro uuid, words text, shots text[] default '{}', p_post uuid default null, p_photo uuid default null) returns jsonb
+language plpgsql security invoker set search_path = public as $$
+declare me uuid := auth.uid(); c uuid; again boolean; rest text[];
+begin
+  if me is null then raise exception 'not signed in'; end if;
+  if p_pro = me then raise exception 'own chat: this is your own page'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('nf_request:' || me || ':' || p_pro, 0));
+  select x.id into c from public.conversations x where x.client_id = me and x.pro_id = p_pro and x.company_id is null and x.peer_id is null;
+  again := exists (select 1 from public.messages m where m.conversation_id = c and m.sender_id = me and m.body = words and m.created_at >= now() - interval '1 day');
+  select coalesce(array_agg(u.url order by u.n), '{}') into rest from unnest(shots[1:6]) with ordinality u(url, n)
+    where not exists (select 1 from public.messages m where m.conversation_id = c and m.sender_id = me and m.photo_url = u.url and m.created_at >= now() - interval '1 day');
+  -- the note makes a chat between two pros a client's chat, with quotes (is_colleague_chat, 0093); a work or a post that is gone meanwhile
+  -- does not stop the request, it goes without that link
+  if not again then
+    begin
+      insert into public.work_requests (client_id, pro_id, post_id, photo_id, conversation_id) values (me, p_pro, p_post, p_photo, c);
+    exception when foreign_key_violation then
+      insert into public.work_requests (client_id, pro_id, conversation_id) values (me, p_pro, c);
+    end;
+  end if;
+  if c is null then
+    insert into public.conversations (client_id, pro_id) values (me, p_pro) on conflict do nothing returning id into c;
+    if c is null then -- opened at the same moment by another button
+      select x.id into c from public.conversations x where x.client_id = me and x.pro_id = p_pro and x.company_id is null and x.peer_id is null;
+    end if;
+  end if;
+  if not again then insert into public.messages (conversation_id, sender_id, body) values (c, me, words); end if;
+  if cardinality(rest) > 0 then
+    insert into public.messages (conversation_id, sender_id, body, photo_url) select c, me, '', u.url from unnest(rest) with ordinality u(url, n) order by u.n;
+  end if;
+  return jsonb_build_object('conv', c, 'same', again and cardinality(rest) = 0);
+end;
+$$;
+revoke all on function public.send_request(uuid, text, text[], uuid, uuid) from public, anon;
+grant execute on function public.send_request(uuid, text, text[], uuid, uuid) to authenticated;
+
+-- "Start work" without an agreed price: the sum said in person goes to the client as a quote for this visit, in the chat of the job.
+-- `mine`: the keys of the sums this page has sent before without hearing an answer: the newer sum takes the place of one that did arrive.
+-- Any other quote that stands (a sum of before that comes late, after the newer one; a quote sent from the chat meanwhile; one the client
+-- has accepted) is not touched, and this one is refused. One past its "valid until" day stands no more: nobody can accept it.
+create or replace function public.send_agreed_sum(b_id uuid, title text, total numeric, submit_key uuid, mine uuid[] default '{}') returns uuid
+language plpgsql security definer set search_path = public as $$
+declare chat uuid; job text := btrim(coalesce(send_agreed_sum.title, ''));
+begin
+  if submit_key is null then raise exception 'not allowed'; end if;
+  chat := public.open_job_chat(b_id); -- whose job it is, and whether its chat may open
+  perform 1 from public.conversations c where c.id = chat for update; -- one quote at a time in a chat, as in send_quote
+  if exists (select 1 from public.quotes q where q.booking_id = b_id and q.submit_key is distinct from send_agreed_sum.submit_key
+             and (q.status = 'accepted' or q.status = 'sent' and coalesce(q.valid_until, 'infinity') >= (now() at time zone 'America/Los_Angeles')::date
+                  and (q.submit_key is null or q.submit_key <> all (coalesce(mine, '{}'))))) then
+    raise exception 'quote changed: another quote for this job stands now';
+  end if;
+  perform public.send_quote(conv => chat, title => job, lines => jsonb_build_array(jsonb_build_object('kind', 'labor', 'label', job, 'amount', send_agreed_sum.total)),
+    booking => b_id, submit_key => send_agreed_sum.submit_key);
+  return chat;
+end;
+$$;
+revoke all on function public.send_agreed_sum(uuid, text, numeric, uuid, uuid[]) from public, anon;
+grant execute on function public.send_agreed_sum(uuid, text, numeric, uuid, uuid[]) to authenticated;

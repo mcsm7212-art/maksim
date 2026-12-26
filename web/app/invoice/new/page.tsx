@@ -8,7 +8,7 @@ import { getLang, getT, titled } from '@/lib/i18n';
 import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
 import { quoteLines, type InvLine } from '@/lib/invoices';
 import { usd } from '@/lib/money';
-import { namedPrice, wholePrice } from '@/lib/order-price';
+import { proPrice, wholePrice } from '@/lib/order-price';
 import { found, read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -33,12 +33,12 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
     if (inv.status !== 'draft') redirect(`/invoice/${inv.id}`);
   }
   const bookingId = inv?.booking_id ?? sp.booking;
-  const b = found(await sb.from('bookings').select('id, status, client_id, pro_id, company_id, ' + JOB_NAME_COLS + ', price_estimate, price_usual, price_whole, quote_id, ref_photo_id, address, starts_at, client_name, client:profiles!bookings_client_id_fkey(full_name), jpro:pros!bookings_pro_id_fkey(trade, license_no, license_status), jco:companies(license_no, status)').eq('id', bookingId ?? '').maybeSingle()) as any;
+  const b = found(await sb.from('bookings').select('id, status, client_id, pro_id, company_id, ' + JOB_NAME_COLS + ', price_estimate, price_usual, price_whole, price_by, quote_id, ref_photo_id, address, starts_at, client_name, client:profiles!bookings_client_id_fkey(full_name), jpro:pros!bookings_pro_id_fkey(trade, license_no, license_status), jco:companies(license_no, status)').eq('id', bookingId ?? '').maybeSingle()) as any;
   // The bill is written by the pro on the job or the company's office. The client of the job (and anybody else who may read it)
   // goes to the order, where the bills stand.
   if (b.pro_id !== me.id && !me.companies.some((c) => c.id === b.company_id && c.role !== 'technician')) redirect(`/orders/${b.id}`);
   const [jobInvs, acc, last] = await Promise.all([
-    sb.from('invoices').select('id, number, status, total, subtotal, tax, created_at').eq('booking_id', b.id).neq('status', 'void').order('created_at', { ascending: false }).then(read),
+    sb.from('invoices').select('id, number, status, total, subtotal, tax, created_at, submit_key').eq('booking_id', b.id).order('created_at', { ascending: false }).then(read),
     // The job's price as agreed: the newest accepted quote (an accepted change replaces the earlier price and lines).
     sb.from('quotes').select('title, lines, total').eq('booking_id', b.id).eq('status', 'accepted').order('decided_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle().then(read),
     // How to pay and the tax rate come from this author's last invoice of the same side: the same company's jobs, or
@@ -47,7 +47,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
       : sb.from('invoices').select('payment_instructions, tax_rate').is('company_id', null))
       .eq('created_by', me.id).order('created_at', { ascending: false }).limit(1).maybeSingle().then(read),
   ]);
-  const others = (jobInvs ?? []).filter((x: any) => x.id !== inv?.id);
+  const others = (jobInvs ?? []).filter((x: any) => x.id !== inv?.id && x.status !== 'void');
   const title = jobName(acc ? { ...b, quote: acc } : b, lang, tr('Service visit'));
   const proWords = [acc?.title, b.quote?.title, b.photo?.title, b.own_job].some((x) => x?.trim() === title); // written by the pro, in English
   const client = b.client?.full_name || b.client_name || tr('Client');
@@ -83,11 +83,11 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
   // A new invoice starts from what was agreed: the accepted quote's lines, or without a quote one line with the name of the job
   // (as on the order; "Service visit" when it has none).
   // Another invoice for the same job is for separate work: it starts with one empty line (the agreed work is billed).
-  // Without a quote the line carries the pro's own price; a price nobody named (the usual one of the area, 0090) is not
-  // put into a bill: the pro types what the job costs. A price per hour or per piece waits for the pro to say how many (0: open).
+  // Without a quote the line carries the pro's own price; a price nobody named (the usual one of the area, 0090), or the one of
+  // the technician who was on the visit before, is not put into a bill: the pro types what the job costs. A price per hour or per piece waits for the pro to say how many (0: open).
   const fromQuote = (acc as any)?.lines?.length ? quoteLines((acc as any).lines) : [];
   const initial: InvLine[] = inv?.items ?? (others.length ? [{ kind: 'labor', description: '', qty: 1, price: 0 }]
-    : fromQuote.length ? fromQuote : [{ kind: 'labor', description: jobName(b, 'en', 'Service visit'), qty: namedPrice(b) != null && wholePrice(b) == null ? 0 : 1, price: namedPrice(b) ?? 0 }]);
+    : fromQuote.length ? fromQuote : [{ kind: 'labor', description: jobName(b, 'en', 'Service visit'), qty: proPrice(b) != null && wholePrice(b) == null ? 0 : 1, price: proPrice(b) ?? 0 }]);
   // The agreed price counts only when it came from an accepted quote (a request's "from" price is an estimate).
   const agreed = b.quote_id && b.price_estimate != null ? Number(b.price_estimate) : null;
   const billedOther = others.filter((x: any) => x.status === 'sent' || x.status === 'paid').reduce((s: number, x: any) => s + Math.round(Number(x.subtotal) * 100), 0);
@@ -103,7 +103,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
     <section className="sec pad"><div className="in" style={{ maxWidth: 820 }}>
       {head}
       {wait && <p className="note sm" role="status">{tr(b.status === 'cancelled' ? wait : 'The work has not started yet. You can change this draft now and send the bill once it has.')}{' '}<Link href={`/orders/${b.id}`}>{tr('Back to the job')}</Link></p>}
-      <InvoiceForm booking={b.id} id={inv?.id} rev={inv?.rev ?? undefined} formKey={inv ? undefined : randomUUID()} another={!inv && others.length > 0} initial={initial}
+      <InvoiceForm booking={b.id} id={inv?.id} rev={inv?.rev ?? undefined} formKey={inv ? undefined : randomUUID()} made={(jobInvs ?? []).flatMap((x: any) => x.submit_key ?? [])} another={!inv && others.length > 0} initial={initial}
         tax={Number(inv ? inv.tax_rate : last?.tax_rate ?? 0)} due={Number(inv?.due_days ?? 0)}
         notes={inv?.notes ?? ''} payment={inv ? inv.payment_instructions ?? '' : last?.payment_instructions ?? ''}
         agreed={agreed} billedOther={billedOther} written={written} licensed={licensed} rest={{ cents: restCents, tax: others.some((x: any) => Number(x.tax) > 0) }} />

@@ -5,8 +5,8 @@ import { flushSync } from 'react-dom';
 import { isLive } from '@/lib/supabase/config';
 import { canRead, shrink, uploadClosedPhotos, uploadEach, type Up } from '@/lib/upload';
 import { MEDIUM_PX } from '@/lib/photo-info';
-import { draftOwner, dropForeign } from '@/lib/drafts';
-import { SIGNED_OUT } from '@/lib/signed-out';
+import { draftOwner, dropForeign, onCameIn } from '@/lib/drafts';
+import { OTHER_NOW, SIGNED_OUT } from '@/lib/signed-out';
 import { sendForm } from '@/lib/keep-form';
 import { useT } from './I18n';
 import { UndoBar } from './Undo';
@@ -69,6 +69,8 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
     return () => { tabOn.current = false; }; // an upload that ends after the page was left writes nothing any more
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // (a guest who confirmed a code on this page: the photos are theirs from now on)
+  useEffect(() => onCameIn((uid) => { owner.current = uid; keepTab(); }), []); // eslint-disable-line react-hooks/exhaustive-deps
   // A tap on a photo removes it; "Undo" puts it back in its place for 8 seconds (a photo still uploading has no undo:
   // its upload may end while it is out of the list).
   const [undo, setUndo] = useState<{ it: (typeof items)[number]; at: number } | null>(null);
@@ -148,7 +150,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
       const next = now.flatMap((i) => { const x = of(i); return !x ? [i] : x.url ? [{ ...i, url: x.url, file: undefined, up: false }] : x.why !== 'read' && retry ? [{ ...i, failed: true, up: false }] : []; });
       if (!lost.length) { if (uploading) set(next); return; }
       fails.current += 1;
-      tell(files.filter((_, k) => got[k]?.why === 'read' && now.includes(added[k])), lost.some((x) => x!.why === 'out') ? tRef.current(SIGNED_OUT) : '',
+      tell(files.filter((_, k) => got[k]?.why === 'read' && now.includes(added[k])), lost.some((x) => x!.why === 'out') ? tRef.current(SIGNED_OUT) : lost.some((x) => x!.why === 'other') ? tRef.current(OTHER_NOW) : '',
         lost.some((x) => x!.why === 'send') ? tRef.current(retry ? 'A photo did not upload. It goes up again when you send, or you can remove it.' : 'The photo did not upload. Check the connection and try again.') : '');
       set(max === 1 && !next.length ? before : next);
     })();
@@ -203,7 +205,7 @@ export default function PhotoPicker({ name, max = 1, prefix, label, onChange, re
         set(itemsRef.current.map((i) => { const x = got[wait.indexOf(i)]; return !x ? i : x.url ? { ...i, url: x.url, file: undefined, failed: false, up: false } : { ...i, failed: true, up: false }; }));
         const bad = got.find((x) => x.why);
         if (bad || got.length < wait.length) {
-          setErr(tRef.current(bad?.why === 'out' ? SIGNED_OUT : max > 1 ? 'A photo did not upload. It goes up again when you send, or you can remove it.' : 'The photo did not upload. Check the connection and try again.'));
+          setErr(tRef.current(bad?.why === 'out' ? SIGNED_OUT : bad?.why === 'other' ? OTHER_NOW : max > 1 ? 'A photo did not upload. It goes up again when you send, or you can remove it.' : 'The photo did not upload. Check the connection and try again.'));
           throw new Error('photo upload failed');
         }
       }

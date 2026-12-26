@@ -78,9 +78,10 @@ export function jobStepError(m: string): string {
   if (/job is closed/i.test(m)) return 'This job is already closed.';
   if (/not picked a time/i.test(m)) return 'The client has not picked a time yet.';
   if (/assign a technician/i.test(m)) return 'Assign a technician to this job first.';
+  if (/another time stands there/i.test(m)) return 'This visit has another time now, so nothing was sent to the client. Reload the page to see it.';
   if (/time changed: reload/i.test(m)) return 'This page is out of date. Reload it, check the visit time and confirm again.';
   if (/time changed/i.test(m)) return 'The client moved this visit to another time. Check the new time above and confirm again.';
-  if (/too late to confirm/i.test(m)) return 'Less than an hour is left before the visit, so the request can no longer be confirmed. It closes by itself, and the client gets a notification.';
+  if (/too late to confirm/i.test(m)) return 'Less than an hour is left before the visit, so it can no longer be confirmed. The client gets a notification and can pick another time.';
   if (/technician unavailable/i.test(m)) return 'The visit cannot be confirmed: this profile is not approved now, so it takes no new visits. A company office can propose another technician to the client.';
   if (/step changed/i.test(m)) return 'This job has changed since the page was opened. Reload the page to see where it stands now.';
   if (/time has passed/i.test(m)) return 'The visit time has already passed, so it cannot be confirmed. The client can pick a new time.';
@@ -91,6 +92,7 @@ export function jobStepError(m: string): string {
   // the technician's chat with the client of a company visit (0103)
   if (/company job/i.test(m)) return 'The chat with the client opens here once the visit is confirmed. Until then the client writes to the office.';
   if (/account closed/i.test(m)) return 'This client closed the account, so nobody would read it.';
+  if (/not allowed|not your job/i.test(m)) return 'This visit is no longer yours. Reload the page to see it as it is now.';
   return 'Something went wrong. Please try again.';
 }
 

@@ -7,11 +7,12 @@ import { useT } from '@/components/I18n';
 import FormError from '@/components/FormError';
 import PhotoPicker from '@/components/PhotoPicker';
 import GuestGate from '@/components/GuestGate';
+import PageOf from '@/components/PageOf';
 import GasAlert from '@/components/GasAlert';
 import LicenseNote, { type NotePro } from '@/components/LicenseNote';
 import { gasDanger } from '@/lib/danger';
 import { careful } from '@/lib/careful';
-import { draftOwner, dropForeign, picsKey } from '@/lib/drafts';
+import { draftOwner, dropForeign, onCameIn, picsKey } from '@/lib/drafts';
 import { ASK_LETTERS } from './limits';
 
 /** Someone who can get the request. `note`: the public facts of a pro without a contractor license, else null. */
@@ -103,6 +104,7 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', guest
     window.addEventListener('pageshow', see); return () => window.removeEventListener('pageshow', see);
   }, []);
   useEffect(() => { if (state?.place) setSay(state.place); }, [state]);
+  useEffect(() => onCameIn((x) => { owner.current = x; save(); }), []); // eslint-disable-line react-hooks/exhaustive-deps -- a guest who confirmed a code here
 
   const [photoErr, setPhotoErr] = useState(false); const [flushing, setFlushing] = useState(false); const lock = useRef(false);
   useEffect(() => { if (!pending) lock.current = false; }, [pending]);
@@ -140,6 +142,9 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', guest
   const photos = (label: string) => <PhotoPicker key={other} name="photo_url" prefix="request" max={6} label={label} lazy={guest} tabKey={PICS} />;
   return (
     <form ref={ref} action={action} className="list" onSubmit={onSubmit} onInput={() => { mark(); save(); }} onChange={() => { mark(); save(); }} data-flush data-ask>
+      <PageOf uid={uid} />
+      {/* nothing is changed while the request is on its way: what goes is what was read at the press, and the draft goes with it */}
+      <fieldset className="bare" disabled={pending}>
       {photoFirst && photos(t('Add a photo to your request'))}
       <label className="f">{t('What needs doing?')}<textarea className="inp" name="text" required defaultValue={initial} onInput={(e) => { setWords(e.currentTarget.value); setGas(gasDanger(e.currentTarget.value)); }} placeholder={t('E.g. water stain on the ceiling under the upstairs bathroom, appeared last week.')} /></label>
       {gas && <GasAlert t={t} more />}
@@ -152,7 +157,6 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', guest
       {miss && <div className="err" role="alert">{t('Choose your city or enter a ZIP code.')}</div>}
       {say && <p className="note sm" role="status" style={{ margin: 0 }}>{say}</p>}
       <input type="hidden" name="place_said" value={say ?? ''} />
-      {uid && <input type="hidden" name="as" value={uid} />}
       <b ref={who}>{t('Choose who gets it (up to 3)')} ({picked.length}/3)</b>
       {none && !picked.length && <div className="err" role="alert">{t('Choose 1 to 3 pros.')}</div>}
       {why?.map((x) => <span key={x} className="mu sm">{x}</span>)}
@@ -167,6 +171,7 @@ export default function AskForm({ uid, trade, lines, cities, initial = '', guest
       <Disclaimer style={{ margin: 0 }} />
       {askName && !guest && <label className="f">{t('Your name for the pros')}<input className="inp" name="my_name" required minLength={2} maxLength={60} autoComplete="name" placeholder={t('First and last name')} /></label>}
       {guest && <GuestGate cta={t('Send to the chosen pros')} loginNext={next ?? '/ask'} />}
+      </fieldset>
       <FormError error={state?.error} className="err" />
       {state?.place && state.place === say && <div className="note" role="alert" style={{ margin: 0 }}>{say} {t('If the place is right, press the button again.')}</div>}
       {state?.demo && <div className="note">{t('Demo mode: nothing was sent.')}</div>}

@@ -112,7 +112,7 @@ export type FriendKind = 'friend' | 'incoming' | 'outgoing' | 'declined';
 /** `phone`: the number the pro shows to everyone, while they take calls (a number for clients only is not here: the site
  *  promises that only clients see it). */
 export type Friend = { id: string; slug: string; name: string; trade: string; customTrade: string | null; photoUrl: string | null; accent: string; area: string | null; online: boolean; phone: string | null; kind: FriendKind;
-  /** NovaFides checked the profile: only such a pro can be added to friends and invited to a job */ checked: boolean } & LicenseInfo;
+  /** NovaFides checked the profile: only such a pro can be added to friends and invited to a job */ checked: boolean; /** an example profile: nobody to write to */ demo: boolean } & LicenseInfo;
 /** Who is who for me, and since when (database: my_friends, 0098). Read once per page. */
 const friendRows = cache(async (): Promise<{ id: string; kind: FriendKind; since: string }[]> => {
   if (!isLive() || !(await getMe())) return []; // a guest has no friends, and the database lets nobody else ask
@@ -123,7 +123,7 @@ export async function friendKinds(): Promise<Map<string, FriendKind>> { return n
 /** Requests that wait for my answer, the oldest first (Today). */
 export async function friendAsks(): Promise<{ id: string; name: string; since: string }[]> {
   const asks = (await friendRows()).filter((r) => r.kind === 'incoming').sort((a, b) => a.since.localeCompare(b.since)); if (!asks.length) return [];
-  const { data } = await (await supabaseServer()).from('pros').select('id, display_name').in('id', asks.map((r) => r.id));
+  const data = read(await (await supabaseServer()).from('pros').select('id, display_name').in('id', asks.map((r) => r.id)));
   return asks.flatMap((r) => { const p = (data ?? []).find((x) => x.id === r.id); return p ? [{ id: r.id, name: p.display_name as string, since: r.since }] : []; });
 }
 /** Friends we have in common with these pros (database: pro_hints, 0098): how many, and the first two by name. A pro who is
@@ -131,13 +131,13 @@ export async function friendAsks(): Promise<{ id: string; name: string; since: s
 export type Hint = { common: number; names: string[] };
 export async function proHints(ids: string[]): Promise<Map<string, Hint>> {
   if (!isLive() || !ids.length) return new Map();
-  const { data } = await (await supabaseServer()).rpc('pro_hints', { ids: ids.slice(0, 100) });
+  const data = read<any[] | null>(await (await supabaseServer()).rpc('pro_hints', { ids: ids.slice(0, 100) })); // (without an answer a search would say "nobody")
   return new Map(((data ?? []) as any[]).map((r) => [r.pro_id as string, { common: r.common, names: r.names ?? [] }]));
 }
 /** My own link for a colleague who is not on the site yet, and how many came by it; null until my profile is checked. */
 export async function myProLink(): Promise<{ code: string; came: number } | null> {
   if (!isLive()) return null;
-  const { data } = await (await supabaseServer()).rpc('my_pro_link'); const r = (data as any[] | null)?.[0];
+  const r = extra<any[] | null>(await (await supabaseServer()).rpc('my_pro_link'))?.[0];
   return r ? { code: r.code, came: r.came } : null;
 }
 /** Whose link it is, as anyone sees that pro; null when the link does not work. */
@@ -152,7 +152,7 @@ export const FRIEND_COLS = 'id, slug, status, is_demo, display_name, trade, cust
 /** Calls are off while the pro is paused, unless they chose to take them then (the same rule as on their page). */
 const takesCalls = (p: any) => p.call_pause === false || p.accepting !== false || Boolean(p.paused_until && p.paused_until <= pacificToday());
 export const asFriend = (p: any, kind: FriendKind): Friend => ({ id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: ownTrade(p.custom_trade, licenseOf(p).license), photoUrl: p.photo_url, accent: p.accent ?? '#B57A50', area: p.area ?? null,
-  online: Boolean(p.online_until && new Date(p.online_until) > new Date()), phone: p.public_phone && takesCalls(p) ? p.public_phone : null, kind, checked: p.status === 'verified', ...licenseOf(p) });
+  online: Boolean(p.online_until && new Date(p.online_until) > new Date()), phone: p.public_phone && takesCalls(p) ? p.public_phone : null, kind, checked: p.status === 'verified', demo: Boolean(p.is_demo), ...licenseOf(p) });
 /** My pro friends (mutual), requests to me, my requests that are not answered yet, and the ones I declined. */
 export async function myFriends(): Promise<Friend[]> {
   const kinds = await friendKinds(); if (!kinds.size) return [];
@@ -182,25 +182,26 @@ export async function myPostCounts(uid: string): Promise<{ posts: number; friend
 /** Of these pros, the ones who take nothing from me as a colleague (their "Messages from other pros" setting): `mate`, no
  *  invites to a job; `chat`, the ones of them I cannot write to either. A client can always write: a pro I ordered work
  *  from, or who orders from me, reads me whatever the setting says (database: is_colleague_chat, 0093). The setting is
- *  about two checked pros only. */
+ *  about two checked pros only. When the database does not answer, nobody is called closed: the button stays, and the database
+ *  says no when it must. */
 export type Shut = { chat: Set<string>; mate: Set<string> };
 export async function closedToMe(ids: string[]): Promise<Shut> {
   const out = new Set<string>(), none: Shut = { chat: out, mate: out };
   if (!isLive() || !ids.length) return none;
   const me = await getMe(); if (!me?.pro || me.pro.status === 'pending') return none;
   const sb = await supabaseServer();
-  for (const id of ((await sb.rpc('chats_closed_to_me', { ids })).data ?? []) as string[]) out.add(id);
+  for (const id of extra<string[] | null>(await sb.rpc('chats_closed_to_me', { ids })) ?? []) out.add(id);
   if (!out.size) return none;
   const list = [...out], some = `(${list.join(',')})`;
-  const [{ data: chats }, { data: jobs }, { data: asks }] = await Promise.all([
+  const [chats, jobs, asks] = await Promise.all([
     sb.from('conversations').select('client_id, pro_id, between_pros').is('company_id', null).is('peer_id', null)
-      .or(`and(client_id.eq.${me.id},pro_id.in.${some}),and(pro_id.eq.${me.id},client_id.in.${some})`).order('last_message_at', { ascending: false }),
-    sb.from('bookings').select('pro_id').eq('client_id', me.id).in('pro_id', list),
-    sb.from('work_requests').select('pro_id').eq('client_id', me.id).in('pro_id', list),
+      .or(`and(client_id.eq.${me.id},pro_id.in.${some}),and(pro_id.eq.${me.id},client_id.in.${some})`).order('last_message_at', { ascending: false }).then(extra),
+    sb.from('bookings').select('pro_id').eq('client_id', me.id).in('pro_id', list).then(extra),
+    sb.from('work_requests').select('pro_id').eq('client_id', me.id).in('pro_id', list).then(extra),
   ]);
   const chat = new Set(list.filter((id) => {
     const c = ((chats ?? []) as any[]).find((x) => (x.client_id === me.id ? x.pro_id : x.client_id) === id); // the chat that opens
-    return c ? Boolean(c.between_pros) : ![...(jobs ?? []), ...(asks ?? [])].some((x) => x.pro_id === id);
+    return c ? Boolean(c.between_pros) : Boolean(chats && jobs && asks) && ![...jobs!, ...asks!].some((x) => x.pro_id === id);
   }));
   return { chat, mate: out };
 }
@@ -220,7 +221,8 @@ export async function knownPros(uid: string): Promise<KnownPro[]> {
   return [...seen.values()];
 }
 
-/** People I can send something to in a chat: pro friends and my "Pros I need" (as pro:slug), and neighbors I already talk to (as conv:id). */
+/** People I can send something to in a chat: pro friends and my "Pros I need" (as pro:slug; not the example profiles), and neighbors I
+ *  already talk to (as conv:id). */
 export type SendTarget = { key: string; name: string; group: 'friends' | 'helpers' | 'neighbors' };
 export async function sendTargets(skipProId?: string): Promise<SendTarget[]> {
   if (!isLive()) return [];
@@ -228,9 +230,9 @@ export async function sendTargets(skipProId?: string): Promise<SendTarget[]> {
   const sb = await supabaseServer();
   const out: SendTarget[] = [];
   if (me.pro) {
-    const friends = (await myFriends()).filter((f) => f.kind === 'friend' && f.id !== skipProId);
-    const h = read<any[] | null>(await sb.from('pro_helpers').select('helper:pros!pro_helpers_helper_id_fkey(id, slug, display_name)').eq('pro_id', me.id).limit(80));
-    const helpers = (h ?? []).map((r) => (Array.isArray(r.helper) ? r.helper[0] : r.helper)).filter((p) => p && p.id !== skipProId);
+    const friends = (await myFriends()).filter((f) => f.kind === 'friend' && !f.demo && f.id !== skipProId);
+    const h = read<any[] | null>(await sb.from('pro_helpers').select('helper:pros!pro_helpers_helper_id_fkey(id, slug, display_name, is_demo)').eq('pro_id', me.id).limit(80));
+    const helpers = (h ?? []).map((r) => (Array.isArray(r.helper) ? r.helper[0] : r.helper)).filter((p) => p && !p.is_demo && p.id !== skipProId);
     // Leave out pros who would refuse the message, so the list never offers a dead end.
     const { chat: closed } = await closedToMe([...friends.map((f) => f.id), ...helpers.map((p) => p.id)]);
     out.push(...friends.filter((f) => !closed.has(f.id)).map((f) => ({ key: `pro:${f.slug}`, name: f.name, group: 'friends' as const })));

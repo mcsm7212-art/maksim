@@ -40,9 +40,9 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
   if (!me.pro) redirect('/join/pro');
   const sb = await supabaseServer(); const checked = me.pro.status === 'verified';
   const slug = typeof sp.to === 'string' && /^[\w-]{1,80}$/.test(sp.to) ? sp.to : null;
-  const [may, all, target, { data: self }, prev] = await Promise.all([mayInvite(me.id), myFriends(),
+  const [may, all, target, self, prev] = await Promise.all([mayInvite(me.id), myFriends(),
     slug ? sb.from('pros').select(FRIEND_COLS).eq('slug', slug).maybeSingle().then((r) => read<any>(r)) : null,
-    sb.from('pros').select('public_phone').eq('id', me.id).maybeSingle(),
+    sb.from('pros').select('public_phone').eq('id', me.id).maybeSingle().then(read),
     uuid(sp.again) ? inviteById(sp.again!) : null]);
   const to = target && !target.is_demo && target.id !== me.id ? asFriend(target, 'outgoing') : null;
   const head = <><div className="eyebrow"><Link href="/friends?tab=friends">{tr('My pro friends')}</Link></div>
@@ -65,7 +65,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
     {chat && <div className="chips">{chat}</div>}
   </div>);
   if (may === 'office') {
-    const { data: co } = me.pro.company_id ? await sb.from('companies').select('slug, name').eq('id', me.pro.company_id).maybeSingle() : { data: null };
+    const co = me.pro.company_id ? read(await sb.from('companies').select('slug, name').eq('id', me.pro.company_id).maybeSingle()) : null;
     return page(<div className="card formcard">
       <p style={{ margin: 0 }}>{tr('You work under your company’s license, so its office decides who comes to its jobs. Write to the office what help you need and when.')}</p>
       <div className="chips">{co?.slug && <form action={startChat} data-nav><input type="hidden" name="company" value={co.slug} /><button className="btn sm">💬 {tr('Write to the office')}</button></form>}{chat}</div>
@@ -84,12 +84,12 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
   // My own confirmed visits (a company's visits are its office's to staff).
   const own = () => sb.from('bookings').select('id, starts_at, address, client_name, ' + JOB_NAME_COLS).eq('pro_id', me.id).is('company_id', null).in('status', ['confirmed', 'on_the_way', 'in_progress']);
   const now = pacificParts(new Date());
-  const [rows, one, { data: post }, { data: prof }] = await Promise.all([
+  const [rows, one, post, prof] = await Promise.all([
     own().gt('starts_at', new Date(Date.now() - 6 * 36e5).toISOString()).order('starts_at').limit(30).then((r) => read<any[] | null>(r)),
     // the visit this was opened from is read by itself: neither a long list nor a visit that began this morning hides it
     asked ? own().eq('id', asked).gte('starts_at', atPacific(now.y, now.m, now.d, 0).toISOString()).maybeSingle().then((r) => read<any>(r)) : null,
-    uuid(sp.post) ? sb.from('lounge_posts').select('body, city, need_on').eq('id', sp.post!).eq('pro_id', me.id).maybeSingle() : Promise.resolve({ data: null }),
-    sb.from('profiles').select('phone').eq('id', me.id).maybeSingle(),
+    uuid(sp.post) ? sb.from('lounge_posts').select('body, city, need_on').eq('id', sp.post!).eq('pro_id', me.id).maybeSingle().then(read) : null,
+    sb.from('profiles').select('phone').eq('id', me.id).maybeSingle().then(read),
   ]);
   const asVisit = (b: any) => ({ id: b.id as string, at: b.starts_at as string, address: String(b.address ?? ''), name: jobName(b, lang, tr('Estimate visit')),
     client: b.client_name ? shownName(String(b.client_name), tr) : '' });

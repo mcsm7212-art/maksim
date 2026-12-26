@@ -5,6 +5,7 @@ import { getMe } from '@/lib/auth';
 import { cardData } from '@/lib/card-data';
 import { getPro } from '@/lib/data';
 import { getLang, getT, titled } from '@/lib/i18n';
+import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 
@@ -18,7 +19,8 @@ export default async function PrintCards() {
   if (!me.pro) redirect('/account');
   const pro = await getPro(me.pro.slug);
   if (!pro) redirect('/account');
-  const { data: priv } = await (await supabaseServer()).from('pro_private').select('card_phone').eq('pro_id', me.id).maybeSingle();
+  // (never ten cards without the phone, or without the rest of the pro, because the database did not answer)
+  const priv = read(await (await supabaseServer()).from('pro_private').select('card_phone').eq('pro_id', me.id).maybeSingle());
   const d = await cardData(pro, priv?.card_phone ?? null, tr, await getLang());
   const ten = Array.from({ length: 10 });
   return (

@@ -107,7 +107,7 @@ export async function addTip(_p: S, f: FormData): Promise<S> {
   const url = typed ? webLink(typed) : null; if (typed && (!url || url.length > 300)) return { error: 'The link looks wrong. Copy it from the address bar.' };
   const sb = await supabaseServer();
   // the same tool, or the same store in the same town: one line gathers the votes
-  const { data: list } = await sb.from('pro_tips').select('pro_id, name, place').eq('kind', kind).limit(500);
+  const { data: list, error: unread } = await sb.from('pro_tips').select('pro_id, name, place').eq('kind', kind).limit(500); if (unread) return { error: NOT_SAVED };
   const twin = (list ?? []).filter((x) => same(x.name, name) && (kind === 'tool' || !place || !x.place || same(x.place, place)));
   if (twin.length) return { error: twin.some((x) => x.pro_id === me.id) ? 'You have added this one already: it is in the list below.' : 'This one is in the list already. Press 👍 beside it if you recommend it too.' };
   const { error } = await sb.from('pro_tips').insert({ kind, name, place, note, url });

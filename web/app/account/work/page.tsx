@@ -9,7 +9,7 @@ import { getMe } from '@/lib/auth';
 import { EXT_SITES } from '@/lib/ext-sites';
 import { getLang, getT, titled } from '@/lib/i18n';
 import { licenseOf } from '@/lib/license-of';
-import { minBars } from '@/lib/pro-price';
+import { minBars, minSet } from '@/lib/pro-price';
 import { read } from '@/lib/read';
 import { supabaseServer } from '@/lib/supabase/server';
 import { pacificDayPlus, pacificToday, shortDay } from '@/lib/time';
@@ -65,7 +65,7 @@ export default async function Work() {
           <textarea className="inp" name="auto_reply" maxLength={300} defaultValue={p.auto_reply ?? ''} placeholder={tr('e.g. Thanks for your message! I am on a job and will answer after 6pm.')} style={{ minHeight: 64 }} /></label>
         <span className="mu xs">{tr('Sent once when a client writes and you have not written in that chat for 12 hours. It is marked as an auto-reply and does not count as your reply time.')}</span>
         <label className="f">{tr('Smallest job I take, $ (optional)')}<input className="inp" name="min_job" type="number" min={1} max={100000} defaultValue={p.min_job ?? ''} placeholder="150" style={{ maxWidth: 160 }} aria-describedby={barred ? 'min-why' : undefined} /></label>
-        {barred && <span className="note sm" id="min-why">⚠ {tr('Clients cannot book you now.')} {tr('Without a checked CSLB license, every job must stay under $1,000, so your smallest job must be under $1,000 too.')}</span>}
+        {barred && <span className="note sm" id="min-why">⚠ {tr('Clients cannot book you now.')} {tr(minSet(licenseOf(p)))}</span>}
         <span className="mu xs">{tr('Clients see “Takes jobs from …” on your page, so nobody writes about a job that is too small for you.')}</span>
         {/* empty and 0 are two different answers: "ask before the visit" and "no visit fee" (0089) */}
         <label className="f">{tr('Visit fee, $ (optional)')}<input className="inp" name="trip_fee" inputMode="decimal" autoComplete="off" maxLength={10} defaultValue={p.trip_fee != null ? String(Number(p.trip_fee)) : ''} placeholder="95" style={{ maxWidth: 160 }} aria-describedby="fee-why" /></label>

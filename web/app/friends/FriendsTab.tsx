@@ -17,16 +17,17 @@ import JobInvites from './JobInvites';
 import Person from './Person';
 import Said from './Said';
 
-/** Write to a pro; a pro who takes no messages from other pros has a plain line instead of a button that leads nowhere. */
+/** Write to a pro; a pro who takes no messages from other pros has a plain line instead of a button that leads nowhere, an example
+ *  profile has none. */
 export function ChatButton({ f, closed, tr }: { f: Friend; closed: boolean; tr: T }) {
-  return closed ? <NoMessages tr={tr} />
+  return f.demo ? null : closed ? <NoMessages tr={tr} />
     : <form action={startChat} data-nav><input type="hidden" name="pro" value={f.slug} /><button className="btn ghost sm" aria-label={`${tr('Message')}: ${f.name}`}>💬 {tr('Message')}</button></form>;
 }
 
 /** What a pro does with a colleague from a list: write, call (a number shown to everyone, while they take calls), invite to
  *  a job (a checked pro who takes invites, and only when I may invite). */
 export function MateButtons({ f, shut, may, tr }: { f: Friend; shut: Shut; may: MayInvite | 'check'; tr: T }) {
-  return <>
+  return !f.demo && <>
     <ChatButton f={f} closed={shut.chat.has(f.id)} tr={tr} />
     {f.phone && <a className="btn ghost sm" href={`tel:${f.phone.replace(/[^\d+]/g, '')}`} aria-label={`${tr('Call')}: ${f.name}, ${f.phone}`}>📞 {tr('Call')}</a>}
     {may === 'yes' && f.checked && !shut.mate.has(f.id) && <Link className="btn ghost sm" href={`/friends/invite?to=${f.slug}`} aria-label={`${tr('Invite to a job')}: ${f.name}`}>🗓 {tr('Invite to a job')}</Link>}

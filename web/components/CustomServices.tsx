@@ -30,7 +30,9 @@ const listOf = (r: Row[], grouped?: boolean) => JSON.stringify(r.filter((x) => !
  * `grouped` (a pro with their own trade, which has no catalog): jobs are grouped in the pro's own categories.
  */
 export default function CustomServices({ initial, licensed, draftKey, grouped, waiting, noLicense, saved }: {
-  initial: { name: string; price: number | null; category?: string | null }[]; licensed: boolean; draftKey: string; grouped?: boolean; waiting?: boolean;
+  initial: { name: string; price: number | null; category?: string | null }[]; licensed: boolean; draftKey: string; grouped?: boolean;
+  /** Why a job that needs a license is saved and still hidden from clients, in words: under each such job. */
+  waiting?: string;
   /** A handyman: the form has no field for a license number, so none is asked for. */
   noLicense?: boolean;
   /** The form's answer after a save went through (a new object each time). */
@@ -90,7 +92,7 @@ export default function CustomServices({ initial, licensed, draftKey, grouped, w
         <button type="button" className="clear-btn cs-del" onClick={() => { tell(); set(items.filter((_, j) => j !== i)); }} title={t('Remove')} aria-label={t('Remove')}>✕</button>
         {(badText(r.name) || notEnglish(r.name)) && <small className="lic-msg">⚠ {t(badText(r.name) ? 'Please remove rude or offensive words. Clients see this text.' : ENGLISH_ONLY)}</small>}
         {bad.map((e) => <small key={e} className="lic-msg">⚠ {t(e)}</small>)}
-        {waiting && needs && <small className="wait-msg">⏳ {t('Waiting for the admin to approve your license')}</small>}
+        {waiting && needs && <small className="wait-msg" style={{ gridColumn: '1 / -1' }}>{waiting}</small>}
       </div>);
   };
   const addJob = (cid: number) => { if (items.length < MAX) { tell(); set([...items, { name: '', price: '', cid }]); } };

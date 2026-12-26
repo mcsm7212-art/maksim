@@ -13,7 +13,7 @@ import Icon from '@/components/Icon';
 import BackToResults from '@/components/BackToResults';
 import { inTurn, linesFor } from '@/components/LineCard';
 import { atLeast, lowestOffer, mayTake, ownOffered, proPrice } from '@/components/ProCard';
-import { MIN_OWN, MIN_WHY, minBars, takesVisits } from '@/lib/pro-price';
+import { minBars, minOwn, minWhy, takesVisits } from '@/lib/pro-price';
 import SkillPassport, { type SkillRow } from '@/components/SkillPassport';
 import Stars from '@/components/Stars';
 import { starText } from '@/lib/reviews';
@@ -59,6 +59,7 @@ import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { supabaseServer } from '@/lib/supabase/server';
 import { isLive } from '@/lib/supabase/config';
 import { FRIEND_SAY } from '@/lib/friend-say';
+import TeamBox from '@/app/admin/TeamBox';
 import { askedAfter, closedToMe, colleaguesOf, friendKinds, mySaves, postsOf, saveCount, sendTargets } from '@/lib/social';
 import { mayInvite } from '@/lib/job-invites';
 import { cut, howMany, moreHref } from '@/lib/more';
@@ -486,7 +487,8 @@ export default async function ProPage({ params, searchParams }: Props) {
           </ul>
           <span className="mu xs">{tr('A check confirms the item at that date. It is not a guarantee of future work; if something goes wrong, use “Report a problem” in the order.')}</span>
         </details>
-        {barred && !isOwner && <div className="note" style={{ marginTop: 16 }}>{tr(MIN_WHY, { name: first, sum: usd(pro.minJob!) })} <Link href={`/search?${selSvc ? `svc=${selSvc.id}` : `trade=${pro.trade}`}`}>{tr('Find another pro')} →</Link></div>}
+        {me?.role === 'admin' && <TeamBox kind="pro" id={pro.id} tr={tr} lang={lang} />}
+        {barred && !isOwner && <div className="note" style={{ marginTop: 16 }}>{tr(minWhy(pro), { name: first, sum: usd(pro.minJob!) })} <Link href={`/search?${selSvc ? `svc=${selSvc.id}` : `trade=${pro.trade}`}`}>{tr('Find another pro')} →</Link></div>}
         {!barred && !pro.accepting && !pro.isDemo && <div className="note" style={{ marginTop: 16 }}>{pro.pausedUntil ? tr('{name} is not taking new jobs right now: back on {date}. You can still send a message.', { name: first, date: shortDay(pro.pausedUntil, lang) }) : tr('{name} is not taking new jobs right now. You can still send a message.', { name: first })}</div>}
         {selSvc && <details className="card taskinfo">
           <summary>{tr(selPrice != null ? 'What the price for “{job}” means' : 'How you get the price for “{job}”', { job: svcName(selSvc, lang) })}</summary>
@@ -638,7 +640,8 @@ export default async function ProPage({ params, searchParams }: Props) {
           </ActionForm>
         </div>}
 
-        <div className="blk" id="prices">
+        {/* (not while there is no job this pro may take: their prices are set, only not offered, and the note above says why) */}
+        {!barred && <div className="blk" id="prices">
           <h2>{tr('Services and prices')}</h2>
           <p className="mu sm" style={{ margin: '4px 0 6px' }}>{tr(priced.length ? 'Prices on this page are the pro’s own. The exact price is agreed in a quote before work starts; sales tax on materials may be added.'
             : '{name} has not set prices yet. The exact price is agreed in a quote before work starts; sales tax on materials may be added.', { name: first })}{(priced.length > 0 || pro.tripFee != null) && ` ${feeLine}`}</p>
@@ -659,7 +662,7 @@ export default async function ProPage({ params, searchParams }: Props) {
                 {j.id || takes ? <Link {...to(j)}>{j.name}</Link> : j.name}{showJobs && j.done > 0 && <small className="mu" lang={lang}> ({tr('{n} done', { n: j.done })})</small>}</span>)}</p>}
             </div>;
           })}
-        </div>
+        </div>}
 
         <div className="blk">
           {/* None this week: the next one is shown. Two a day at most, the others are in the booking form. */}
@@ -668,7 +671,7 @@ export default async function ProPage({ params, searchParams }: Props) {
               {slots.map((t) => { const [d, h] = slotLabel(t, tr); return <Link key={t} className="slot" href={bookHref(t)} style={{ textDecoration: 'none' }}><b>{h}</b>{d}</Link>; })}
             </div>{free.length > slots.length && <Link className="sm tap" href={bookHref()}>{tr('More times')} →</Link>}</>
             : <p className="mu" style={{ marginTop: 0 }}>{pro.isDemo ? tr('This is an example profile: it has no open times.')
-              : barred ? tr(isOwner ? MIN_OWN : 'No open times: {name} cannot be booked right now.', { name: first, sum: usd(pro.minJob!) })
+              : barred ? tr(isOwner ? minOwn(pro) : 'No open times: {name} cannot be booked right now.', { name: first, sum: usd(pro.minJob!) })
               : !pro.accepting ? <>{tr('{name} is not taking new jobs right now, so there are no free times to book.', { name: first })}{!isOwner && <> <Link href={`/search?${selSvc ? `svc=${selSvc.id}` : `trade=${pro.trade}`}`}>{tr('Find another pro')} →</Link></>}</>
               : pro.busyUnknown ? tr('Open times could not be checked: ask the pro')
               : <>{tr('No open times in the next 14 days. Ask for an estimate: {name} can offer a time in the chat.', { name: first })} <Link href={estHref}>{tr('Ask for estimate')} →</Link></>}</p>}

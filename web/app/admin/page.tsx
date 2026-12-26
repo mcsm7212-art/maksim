@@ -19,6 +19,7 @@ export const generateMetadata = titled('Admin');
 export const dynamic = 'force-dynamic';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const STARS = 'overall, punctuality, workmanship, cleanliness, communication, pricing';
+const REFUSAL = 'refusal:refusals(reason, at, again_at, again_words)';
 /** One line of what a queue is about, where the name does not say it. */
 const HINT: Partial<Record<Queue, string>> = {
   reports: 'What people wrote where others read it, and chats. Remove only what breaks the rules; the writer sees your reason and may ask once to look again.',
@@ -45,7 +46,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
     openReports(sp.reports), removedThings('again', sp.again),
     waitRows('review-reports', `id, reason, details, created_at, reporter:profiles(full_name), review:reviews(id, body, ${STARS}, author_name, client_id, created_at, updated_once, pro:pros(display_name, slug))`, sp['review-reports']),
     waitRows('patterns', `id, client_id, author_name, body, ${STARS}, weight, weight_reason, created_at, updated_once, pro:pros(display_name, slug)`, sp.patterns),
-    waitRows('pros', PRO_COLS, sp.pros), waitRows('companies', `${CO_COLS}, refusal:refusals(reason, at, again_at, again_words)`, sp.companies),
+    waitRows('pros', `${PRO_COLS}, ${REFUSAL}`, sp.pros), waitRows('companies', `${CO_COLS}, ${REFUSAL}`, sp.companies),
     waitRows('licenses', 'id, display_name, trade, custom_trade, license_no, license_auto', sp.licenses), lapsedRows(),
     waitRows('links', 'id, slug, display_name, trade, custom_trade, area, ext_links', sp.links),
     removedThings('all', sp.removed), journalLines(tr, sp.journal),
@@ -76,7 +77,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
     again: { ...again, rows: <Again list={again.list} tr={tr} lang={lang} /> },
     'review-reports': { ...reports, rows: reports.list.map((r) => <ReviewReport key={r.id} r={r} author={folk.get(r.review?.client_id)} tr={tr} lang={lang} />) },
     patterns: { ...flagged, rows: flagged.list.map((r) => <Flagged key={r.id} r={r} history={history.filter((h) => h.client_id === r.client_id)} tr={tr} lang={lang} />) },
-    pros: { ...pros, rows: pros.list.map((p) => <ProCheck key={p.id} p={p} at="pros" visits={visits.get(p.id)} tr={tr} lang={lang} />) },
+    pros: { ...pros, rows: pros.list.map((p) => <ProCheck key={p.id} p={p} r={p.refusal} at="pros" visits={visits.get(p.id)} tr={tr} lang={lang} />) },
     companies: { ...cos, rows: cos.list.map((c) => <CompanyCheck key={c.id} c={c} r={c.refusal} at="companies" auto={autos.get(c.id)} visits={visits.get(c.id)} tr={tr} lang={lang} />) },
     refused: { ...refused, rows: refused.list.map((r) => (r.pro ? <ProCheck key={r.id} p={r.pro} r={r} at="refused" visits={visits.get(r.pro.id)} tr={tr} lang={lang} /> : <CompanyCheck key={r.id} c={r.company} r={r} at="refused" tr={tr} lang={lang} />)) },
     licenses: { ...licenses, rows: licenses.list.map((p) => <LicenseCheck key={p.id} p={p} covered={covered.get(p.id)} tr={tr} />) },

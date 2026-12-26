@@ -58,11 +58,11 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
   const news = incoming.length + invites.open.filter((v) => !v.mine && v.status === 'asked').length;
   const { list: shown, more } = cut(page, n);
   const asked = view === 'mine' ? await askedAfter(shown.map((p) => p.id)) : new Map<string, number>();
-  // Pros I need: my private list (any trade), with my note
+  // Pros I need: my private list (any trade), with my note. An example profile saved in the old days stands there too, to be taken off.
   const hRows = read(await sb.from('pro_helpers').select('helper_id, note, created_at').order('created_at'));
   const hIds = (hRows ?? []).map((h) => h.helper_id);
   const hPros = hIds.length ? read<any[] | null>(await sb.from('pros').select(FRIEND_COLS).in('id', hIds)) : [];
-  const helpers = (hRows ?? []).flatMap((h) => { const p = (hPros ?? []).find((x: any) => x.id === h.helper_id); return p && !p.is_demo ? [{ note: h.note as string, f: asFriend(p, 'outgoing') }] : []; });
+  const helpers = (hRows ?? []).flatMap((h) => { const p = (hPros ?? []).find((x: any) => x.id === h.helper_id); return p ? [{ note: h.note as string, f: asFriend(p, 'outgoing') }] : []; });
   const helperSet = new Set(hIds);
   // Pros to add: the ones asked for, or the closest who are not in my list yet; and friends in common with the ones who ask me.
   const q = { text: String(sp.find ?? '').trim().slice(0, 60), trade: String(sp.trade ?? '').slice(0, 60), city: String(sp.city ?? '').slice(0, 60) };
@@ -162,12 +162,12 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
             <b>{k} <span className="mu sm">({list.length})</span></b>
             {list.map(({ f, note }) => (
               <div key={f.id} className="fr-helper">
-                <Person f={f} tr={tr}>
+                <Person f={f} tr={tr} note={f.demo && note ? <span className="mu xs">{note}</span> : null}>
                   <MateButtons f={f} shut={shut} may={may} tr={tr} />
                   <ConfirmStep act={removeHelper} fields={{ id: f.id }} label={tr('Remove')} who={f.name} ask={tr('Remove {name} from this list?', { name: f.name })} note={tr('Your note about them goes too.')} yes={tr('Yes, remove')} className="linkbtn xs mu" />
                   {line(f.id, false)}
                 </Person>
-                <ActionForm action={saveHelperNote} className="fr-note" okText keep><input type="hidden" name="id" value={f.id} /><input className="inp" name="note" defaultValue={note} maxLength={200} placeholder={tr('My note: good with panels…')} aria-label={`${tr('My note')}: ${f.name}`} /><button className="btn ghost sm">{tr('Save')}</button></ActionForm>
+                {!f.demo && <ActionForm action={saveHelperNote} className="fr-note" okText keep><input type="hidden" name="id" value={f.id} /><input className="inp" name="note" defaultValue={note} maxLength={200} placeholder={tr('My note: good with panels…')} aria-label={`${tr('My note')}: ${f.name}`} /><button className="btn ghost sm">{tr('Save')}</button></ActionForm>}
               </div>))}
           </div>))}
         {!helpers.length && <div className="card empty">{tr('Your list is empty. Find a pro above and add them.')}</div>}

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { cache } from 'react';
 import PostCard from '@/components/PostCard';
 import RulesLine from '@/components/RulesLine';
 import { getMe } from '@/lib/auth';
@@ -12,10 +13,16 @@ import { supabaseServer } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
 type Props = { params: Promise<{ id: string }> };
+/** First the person's notes that lead here, then the post, once for the tab's title and the page: a comment written while the page
+ *  opens keeps its note. */
+const load = cache(async (id: string) => {
+  const me = await getMe(), sb = me && await supabaseServer(), notes = sb ? await notesTo(sb, me.id, `/feed/${id}`) : [];
+  return { me, sb, notes, p: await postById(id) };
+});
 
 /** The tab and a shared link: the first words of the post and its pro, with the first photo. */
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const p = await postById((await params).id); if (!p) notFound();
+  const { p } = await load((await params).id); if (!p) notFound();
   const line = p.body.trim().split('\n')[0], words = line.length > 60 ? `${line.slice(0, 60).replace(/\s+\S*$/, '')}…` : line;
   const title = `${words || (await getT())(POST_TAGS[p.tag])} · ${p.pro.name}`, description = (p.body.trim() || title).replace(/\s+/g, ' ').slice(0, 300);
   if (p.audience === 'friends') return { title, robots: { index: false } };
@@ -24,9 +31,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 /** One post with all its photos and comments. */
 export default async function PostPage({ params }: Props) {
-  const { id } = await params; const me = await getMe(), sb = me && await supabaseServer();
-  const notes = sb ? await notesTo(sb, me.id, `/feed/${id}`) : [];
-  const [p, tr, lang] = await Promise.all([postById(id), getT(), getLang()]);
+  const { id } = await params; const [{ me, sb, notes, p }, tr, lang] = await Promise.all([load(id), getT(), getLang()]);
   if (sb) await notesSeen(sb, `/feed/${id}`, notes); // the notes that lead here are read, also when it is gone
   if (!p) notFound();
   const friends = p.audience === 'friends', mine = p.pro.id === me?.id;

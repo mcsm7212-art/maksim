@@ -33,6 +33,15 @@ import { knownFromForm, MAX_SKILLS, NO_UNIFORM, type Known } from '@/lib/profile
 import type { LicenseInfo } from '@/lib/license-of';
 import { HOURS_WRONG, NO_DAY, weekOf } from '@/lib/week-hours';
 
+/** Why the jobs that need a license wait, saved and hidden from clients: the pro's number is being checked, their license has ended, or
+ *  the one of their company is not checked now. `all`: above the list, `one`: under each such job. */
+export type LicenseWait = 'check' | 'ended' | 'company';
+const WAITS: Record<LicenseWait, { all: [string, string]; one: [string, string] }> = {
+  check: { all: ['⏳', 'Your license is being checked. Jobs marked “waiting” are saved now and shown to clients after the admin approves your license.'], one: ['⏳', 'Waiting for the admin to approve your license'] },
+  ended: { all: ['⚠', 'Your license has ended: it is not active in the official CSLB list. The jobs that need it stay saved, but clients do not see them. Renew it with CSLB, then press “Check again” above.'], one: ['🔒', 'Hidden from clients: your license has ended'] },
+  company: { all: ['⏳', 'The license of your company is not checked now. The jobs that need it stay saved, and clients see them once it is checked.'], one: ['⏳', 'Hidden until your company’s license is checked'] },
+};
+
 /** Under a profile field: why the text cannot be saved, or that clients do not see an older text now. */
 function FieldNote({ err, hidden }: { err?: string; hidden?: boolean }) {
   const tt = useT();
@@ -55,7 +64,7 @@ export interface ProInitial {
   /** the marks at the top of the public page */ marks: LicenseInfo & { unchecked: boolean };
   /** how many public reviews the page has */ reviews: number; /** the pro's smallest job and visit fee ("My terms for clients") */ minJob?: number | null; tripFee?: number | null;
   /** jobs finished here: all of them, and by the job of the list */ jobsDone?: number; done?: Record<string, number>;
-  /** the pro's own word; `insuranceSeen`: NovaFides saw the paper (said in words, with the date), then there is no box */ insured: boolean; insuranceSeen?: string | null; licensed?: boolean; licensePending?: boolean; custom?: { name: string; price: number | null; category?: string | null }[]; figure?: string | null; figureAccent?: string | null; baseLat?: number | null; baseLng?: number | null; radius?: number | null; polygon?: [number, number][] | null; uniform: string | null; photo: string | null; tiers: string[]; services: Record<string, number | null>; days: number[]; start: string; end: string; hours?: Record<number, { start: string; end: string }>;
+  /** the pro's own word; `insuranceSeen`: NovaFides saw the paper (said in words, with the date), then there is no box */ insured: boolean; insuranceSeen?: string | null; licensed?: boolean; /** no license counts now, and this is why the jobs that need one wait */ licenseWait?: LicenseWait; custom?: { name: string; price: number | null; category?: string | null }[]; figure?: string | null; figureAccent?: string | null; baseLat?: number | null; baseLng?: number | null; radius?: number | null; polygon?: [number, number][] | null; uniform: string | null; photo: string | null; tiers: string[]; services: Record<string, number | null>; days: number[]; start: string; end: string; hours?: Record<number, { start: string; end: string }>;
 }
 
 
@@ -127,7 +136,8 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
   const claimBiz = !canClaim && biz.trim() !== (I?.businessName ?? '') && claimsAt(biz, I?.businessName ?? '', I?.businessNameClaims);
   // A saved business name that says "licensed" while there is no checked license (it expired): clients do not see it.
   const bizHidden = !canClaim && biz.trim() === (I?.businessName ?? '') && Boolean(I?.businessNameClaims);
-  const licWait = !licensed && (edit ? Boolean(I?.licensePending) : licValid && !nameBad && !skip);
+  const wait = licensed ? undefined : edit ? I?.licenseWait : licValid && !nameBad && !skip ? 'check' : undefined, licWait = Boolean(wait);
+  const waitSays = (k: 'all' | 'one') => (wait ? `${WAITS[wait][k][0]} ${tt(WAITS[wait][k][1])}` : undefined);
   const [prices, setPrices] = useState<Record<string, string>>({});
   const needsLic = (s: (typeof SERVICES)[number]) => licenseNeeded(s, Number(prices[s.id] ?? I?.services[s.id] ?? 0));
   const [figure, setFigure] = useState<string | null>(I?.figure ?? null);
@@ -303,7 +313,7 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
       <div className="card formcard" id="services" data-step={tt('Services and your prices')} data-counts="input[name^=svc_], input[name=custom_name]" style={{ scrollMarginTop: 150 }}>
         <h2 className="h3" style={{ margin: 0 }}>{tt("Services and your prices")}</h2>
         {trade !== 'other' && <span className="mu xs">{tt('Leave it empty and clients see “Price on request”. With a price you also appear in “Lowest price”.')} {tt('“Avg” is the usual Bay Area price: a hint for you, never shown as your price. “Recommended” is 5% under it, for new pros until they have reviews.')}</span>}
-        {licWait && <div className="note xs lic-note wait">⏳ {tt('Your license is being checked. Jobs marked “waiting” are saved now and shown to clients after the admin approves your license.')}</div>}
+        {licWait && <div className="note xs lic-note wait">{waitSays('all')}</div>}
         {!licensed && !licWait && <div className="note xs lic-note">🔒 {tt(trade === 'handyman' ? 'Jobs marked red need a CSLB license: your price is $1,000 or more (with materials), or the job needs a permit. Lower the price or choose only the other jobs.' : 'Jobs marked red need a CSLB license: your price is $1,000 or more (with materials), or the job needs a permit. Add your license number above, lower the price, or choose only the other jobs.')}</div>}
         {groups.map(([g, list]) => (
           // "Select all" sits beside the group heading, not inside it (a control inside the heading's tap area confuses screen readers)
@@ -315,14 +325,14 @@ export default function ProForm({ invite, companyName, initial, prefill, oneBusi
                 {/* The whole name is the tap target, not just the 18px box (bots: too small on a phone). */}
                 <label className="sv-pick"><input type="checkbox" name={`svc_${s.id}`} defaultChecked={Boolean(I && s.id in I.services)} aria-label={svcName(s, lang)} style={{ accentColor: 'var(--cu)', width: 18, height: 18 }} />
                 <span>{svcName(s, lang)}<br /><small>{tt('Avg')} {usd(marketMid(s))} · {tt('recommended')} {usd(roundPrice(marketMid(s) * 0.95))}{s.permit ? ` · ${tt('permit')}` : ''}</small>
-                  {!licensed && licWait && needsLic(s) && <small className="wait-msg">⏳ {tt('Waiting for the admin to approve your license')}</small>}
+                  {licWait && needsLic(s) && <small className="wait-msg">{waitSays('one')}</small>}
                   {!licensed && !licWait && needsLic(s) && <small className="lic-msg">🔒 {tt(s.permit ? 'Needs a CSLB license: this job needs a permit' : Number(prices[s.id] ?? I?.services[s.id] ?? 0) > 0 ? 'Needs a CSLB license: your price is $1,000 or more' : 'Needs a CSLB license: usually $1,000 or more')}</small>}</span></label>
                 <input className="inp" type="number" name={`price_${s.id}`} min={1} max={999999} defaultValue={I?.services[s.id] ?? undefined} placeholder="$" onInput={(e) => { const v = e.currentTarget.value; setPrices((c) => ({ ...c, [s.id]: v })); }} aria-label={`${svcName(s, lang)} ${tt('price')}`} />
               </div>
             ))}
           </details></div>
         ))}
-        <CustomServices key={trade === 'other' ? 'own' : 'std'} grouped={trade === 'other'} initial={I?.custom ?? []} licensed={licensed || licWait} waiting={licWait} noLicense={trade === 'handyman'} draftKey={`nf_draft_${edit ? 'pro-edit' : 'pro-new'}_custom`} saved={state?.saved ? state : undefined} />
+        <CustomServices key={trade === 'other' ? 'own' : 'std'} grouped={trade === 'other'} initial={I?.custom ?? []} licensed={licensed || licWait} waiting={waitSays('one')} noLicense={trade === 'handyman'} draftKey={`nf_draft_${edit ? 'pro-edit' : 'pro-new'}_custom`} saved={state?.saved ? state : undefined} />
       </div>
 
       <div className="card formcard" data-step={tt('Working hours')} style={{ scrollMarginTop: 150 }}>

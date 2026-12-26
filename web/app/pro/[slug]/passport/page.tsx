@@ -12,6 +12,7 @@ import { FORMS, nForm, nWord } from '@/lib/i18n-base';
 import { svcName } from '@/lib/i18n-core';
 import { jobWords } from '@/lib/job-name';
 import { JOBS_COUNTER_MIN, showStars } from '@/lib/levels';
+import { takesVisits } from '@/lib/pro-price';
 import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -82,7 +83,7 @@ export default async function PassportPage({ params, searchParams }: { params: P
       <div className="chips noprint" style={{ marginTop: 14 }}>
         <PrintButton label={`⬇ ${tr('Print or save as PDF')}`} /><ShareLink url={`/pro/${pro.slug}/passport`} title={tr('{name}: pro passport', { name: pro.name })} />
         <Link className="btn ghost sm" href={`/pro/${pro.slug}/jobs`}>📒 {tr('Job history')}</Link>
-        <Link className="btn sm" href={`/book?pro=${pro.slug}`}>{tr('Request a time')}</Link>
+        {(pro.isDemo || takesVisits(pro)) && <Link className="btn sm" href={`/book?pro=${pro.slug}`}>{tr('Request a time')}</Link>}
       </div>
     </div></section>
   );

@@ -1,5 +1,4 @@
 'use server';
-import { randomUUID } from 'node:crypto';
 import { OTHER_NOW, otherNow, SIGNED_OUT } from '@/lib/signed-out';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
@@ -13,12 +12,17 @@ import { saveFirstName } from '@/lib/first-name';
 import { ownPhotoUrl } from '@/lib/photos';
 import { officeBookable } from '@/lib/office';
 import { estimateBody } from '@/lib/request-frame';
-import { requestToPro } from '@/lib/requests';
+import { read } from '@/lib/read';
+import { sendRequest, WHY_SAY } from '@/lib/requests';
+import { LOST } from '@/lib/lost';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
 import { blockedSay } from '@/lib/things';
 
-export type BookState = { error?: string; demo?: boolean } | undefined;
+export type BookState = { error?: string; demo?: boolean; /** the request this form has sent before: it was declined or cancelled since, so nothing went out now */ off?: string } | undefined;
+/** Did the database refuse in so many words? Without an answer of its own (a lost connection, a restart, a queue that is full) nobody
+ *  knows whether the visit was written. */
+const refused = (code: string | undefined) => /^(?!08|57P|PGRST00)([0-9A-Z]{5}|PGRST\d+)$/.test(code ?? '');
 
 export async function createBooking(_prev: BookState, form: FormData): Promise<BookState> {
   const get = (k: string) => String(form.get(k) ?? '').trim();
@@ -52,65 +56,70 @@ export async function createBooking(_prev: BookState, form: FormData): Promise<B
   const photos = form.getAll('photo_url').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 6);
   // One send per form: a second tap, or a retry after a lost answer, finds the booking the first one made (whatever the
   // retry ran into: by then the time is the first booking's own, or too close).
-  // The page then says whether that one holds what the form says now; one that was called off does not stand in the way.
+  // The page then says whether that one holds what the form says now. One that was called off since does not stand in the way of a new
+  // request, but the client decides on that one: the form says so and takes a new key (nothing goes out a second time by itself).
   const key = FORM_KEY.test(get('key')) ? get('key') : null;
-  const save = async (row: Record<string, unknown>) => {
-    const put = (k: string | null) => sb.from('bookings').insert({ client_id: me.id, service_id: svc?.id ?? null, address, notes: notes || null, photos, ...row, ...(k ? { submit_key: k } : {}) }).select('id').single();
-    const r = await put(key); const first = r.error && key ? await madeBy(sb, me.id, key, say, photos.length) : null;
-    if (first && first.state !== 'off') redirect(`/orders/${first.id}?sent=${first.same ? '1' : 'was'}`);
-    return first ? put(randomUUID()) : r;
+  const save = async (row: Record<string, unknown>): Promise<{ id: string; no?: undefined } | { id?: undefined; no: NonNullable<BookState> }> => {
+    const { data, error } = await sb.from('bookings').insert({ client_id: me.id, service_id: svc?.id ?? null, address, notes: notes || null, photos, ...row, ...(key ? { submit_key: key } : {}) }).select('id').single();
+    if (data) return { id: data.id };
+    const first = key ? await madeBy(sb, me.id, key, say, photos) : null;
+    if (first?.state === 'off') return { no: { off: first.id } };
+    if (first) redirect(`/orders/${first.id}?sent=${first.same ? '1' : 'was'}`);
+    return { no: { error: first === undefined || !refused(error.code) ? LOST : nice(error.message) } };
   };
   const [refKind, refId] = get('ref').split(':');
   const ref = /^[0-9a-f-]{36}$/.test(refId ?? '') ? { post: refKind === 'post' ? refId : null, photo: refKind === 'photo' ? refId : null } : undefined;
 
   if (proSlug) {
-    const { data: pro } = await sb.from('pros').select('id, trade, min_job').eq('slug', proSlug).maybeSingle();
+    // (`read`: a database that does not answer is not "there is none"; the form says that no answer came, lib/careful)
+    const pro = read(await sb.from('pros').select('id, trade, min_job').eq('slug', proSlug).maybeSingle());
     if (!pro) return { error: 'This pro is not available.' };
     // One of the pro's own jobs, as it stands in the list now (the database reads its price the same way, 0105).
-    const own = ownName ? (await sb.from('pro_custom_services').select('name, price').eq('pro_id', pro.id).eq('needs_approval', false).eq('name', ownName).order('id').limit(1).maybeSingle()).data : null;
+    const own = ownName ? read(await sb.from('pro_custom_services').select('name, price').eq('pro_id', pro.id).eq('needs_approval', false).eq('name', ownName).order('id').limit(1).maybeSingle()) : null;
     if (ownName && !own) { revalidatePath('/book'); return { error: 'That job is not in the pro’s list any more. Choose another one, or describe the job.' }; }
     // "Ask for a job like this": the pro's own photo or post of this job, if the client started from one (for an
     // estimate too). Only while it is the same job: a client who started from a faucet photo and then chose a toilet
     // repair is not asking for the job in that photo any more.
-    const refRow = ref?.photo ? (await sb.from('pro_photos').select('id, service_id, price, permit').eq('id', ref.photo).eq('pro_id', pro.id).maybeSingle()).data : null;
+    const refRow = ref?.photo ? read(await sb.from('pro_photos').select('id, service_id, price, permit').eq('id', ref.photo).eq('pro_id', pro.id).maybeSingle()) : null;
     // A photo of a job the pro turned off no longer counts (the page does not offer it; the database drops it too).
-    const refOff = refRow?.service_id ? Boolean((await sb.from('pro_services').select('service_id').eq('pro_id', pro.id).eq('service_id', refRow.service_id).eq('active', false).maybeSingle()).data) : false;
+    const refOff = refRow?.service_id ? Boolean(read(await sb.from('pro_services').select('service_id').eq('pro_id', pro.id).eq('service_id', refRow.service_id).eq('active', false).maybeSingle())) : false;
     // A job that is not in the list is not the job of a photo that names a job from the list (a photo without a job stays).
     const refPhoto = refRow && !refOff && (other || own ? !refRow.service_id : !svc || refRow.service_id === svc.id) ? refRow : null;
-    const refPost = ref?.post ? (await sb.from('posts').select('id').eq('id', ref.post).eq('pro_id', pro.id).maybeSingle()).data : null;
+    const refPost = ref?.post ? read(await sb.from('posts').select('id').eq('id', ref.post).eq('pro_id', pro.id).maybeSingle()) : null;
     const refOk = refPhoto || refPost ? { post: refPost?.id ?? null, photo: refPhoto?.id ?? null } : undefined;
     if (estimate) {
       // An estimate is a conversation first: the pro answers or sends a quote in the chat.
-      const conv = await requestToPro(sb, me.id, pro.id, estimateBody({ svc: svc ?? (own ? { name: own.name } : null), other, area: [city, zip].filter(Boolean).join(' '), words: notes }), photos, refOk);
-      if (!conv) return { error: 'This pro does not take messages right now.' };
-      redirect(`/messages/${conv}?sent=estimate`);
+      const r = await sendRequest(sb, me.id, pro.id, estimateBody({ svc: svc ?? (own ? { name: own.name } : null), other, area: [city, zip].filter(Boolean).join(' '), words: notes }), photos, refOk);
+      if (r.why) return { error: WHY_SAY[r.why] };
+      redirect(`/messages/${r.conv}?sent=estimate${r.same ? '&same=1' : ''}`);
     }
     let price: number | null = own?.price != null ? Number(own.price) : null;
     if (svc && refPhoto?.service_id === svc.id && refPhoto.price != null) price = Number(refPhoto.price); // the price the pro showed for that job
     else if (svc) {
-      const { data: ps } = await sb.from('pro_services').select('price').eq('pro_id', pro.id).eq('service_id', svc.id).eq('active', true).maybeSingle();
+      const ps = read(await sb.from('pro_services').select('price').eq('pro_id', pro.id).eq('service_id', svc.id).eq('active', true).maybeSingle());
       price = ps?.price != null ? Number(ps.price) : roundPrice(marketMid(svc)); // the pro's own price exactly, as the page shows it
     }
     // California: without a CSLB license only jobs under $1,000 with no permit (the same rule as search and the booking page).
     // A license NovaFides checked: the pro's own, or the company's once the company is checked (same function as the database rule).
-    const licensed = Boolean((await sb.rpc('pro_works_licensed', { p: pro.id })).data);
+    const licensed = Boolean(read(await sb.rpc('pro_works_licensed', { p: pro.id })));
     // The pro's smallest job counts: a $250 job with a $1,200 minimum is a $1,200 job.
     // Without a job picked, the smallest job alone decides: a pro whose smallest job is $1,000 or more takes no job under it.
     const least = svc ? Math.max(price ?? marketMid(svc), Number(pro.min_job ?? 0)) : Math.max(price ?? 0, Number(pro.min_job ?? 0));
     if (!licensed && (svc ? licenseNeeded(svc, least) || (refPhoto?.service_id === svc.id && refPhoto.permit) : least >= 1000))
       return { error: 'This job needs a CSLB contractor license ($1,000 or more, or a permit). This pro has no license, so it cannot be booked with them.' };
-    const { data, error } = await save({ own_job: own?.name ?? null, pro_id: pro.id, chosen_by: 'client', status: 'requested', starts_at: t || null, price_estimate: svc ? least : null, ...(refPhoto ? { ref_photo_id: refPhoto.id } : {}) });
-    // the calendar of the page is read again, so a time somebody took meanwhile is no longer offered
-    if (error) { revalidatePath('/book'); return { error: nice(error.message) }; }
+    const { id, no } = await save({ own_job: own?.name ?? null, pro_id: pro.id, chosen_by: 'client', status: 'requested', starts_at: t || null, price_estimate: svc ? least : null, ...(refPhoto ? { ref_photo_id: refPhoto.id } : {}) });
+    // the calendar of the page is read again, so a time somebody took meanwhile is no longer offered (not while the database is
+    // silent: the page would not come, and the form would go with it)
+    if (no) { if (no.error !== LOST) revalidatePath('/book'); return no; }
     if (refOk) await sb.from('work_requests').insert({ client_id: me.id, pro_id: pro.id, post_id: refOk.post, photo_id: refOk.photo });
-    redirect(`/orders/${data.id}?sent=1`);
+    redirect(`/orders/${id}?sent=1`);
   }
-  const { data: co } = await sb.from('companies').select('id').eq('slug', companySlug).maybeSingle();
+  const co = read(await sb.from('companies').select('id').eq('slug', companySlug).maybeSingle());
   if (!co) return { error: 'This company is not available.' };
   if (!(await officeBookable(sb, co.id))) return { error: 'Nobody of this company can take a visit now. Write to its office instead.' };
-  const { data, error } = await save({ company_id: co.id, chosen_by: 'office', status: 'assigning', day_pref: dayPref, price_estimate: svc ? roundPrice(marketMid(svc)) : null });
-  if (error) return { error: nice(error.message) };
-  redirect(`/orders/${data.id}?sent=1`);
+  const { id, no } = await save({ company_id: co.id, chosen_by: 'office', status: 'assigning', day_pref: dayPref, price_estimate: svc ? roundPrice(marketMid(svc)) : null });
+  if (no) return no;
+  redirect(`/orders/${id}?sent=1`);
 }
 
 const nice = (m: string) => blockedSay(m) ?? (m.includes('bookings_no_double') || m.includes('bookings_no_overlap') || m.includes('time was just taken') ? 'That time was just taken. Please pick another.'

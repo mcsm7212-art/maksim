@@ -11,6 +11,7 @@ import { FORMS, nForm, nWord } from '@/lib/i18n-base';
 import { svcName } from '@/lib/i18n-core';
 import { jobWords } from '@/lib/job-name';
 import { howMany, moreHref } from '@/lib/more';
+import { takesVisits } from '@/lib/pro-price';
 import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -55,7 +56,7 @@ export default async function Jobs({ params, searchParams }: { params: Promise<{
         {!jobs.length && <div className="card empty">{tr(pro.isDemo ? 'This is an example profile: it has no real jobs.' : 'No finished jobs yet. The first ones appear here right after they are done.')}</div>}
       </div>
       <MoreLink href={moreHref(`/pro/${pro.slug}/jobs`, {}, n)} more={all.length > n} n={jobs.length} end={pro.jobs > all.length && all.length > 0 ? tr('The newest {n} are shown.', { n: all.length }) : null} />
-      <div className="chips" style={{ marginTop: 16 }}><Link className="btn" href={`/book?pro=${pro.slug}`}>{tr('Request a time')}</Link><Link className="btn ghost" href={`/pro/${pro.slug}`}>{tr('Profile')}</Link></div>
+      <div className="chips" style={{ marginTop: 16 }}>{(pro.isDemo || takesVisits(pro)) && <Link className="btn" href={`/book?pro=${pro.slug}`}>{tr('Request a time')}</Link>}<Link className="btn ghost" href={`/pro/${pro.slug}`}>{tr('Profile')}</Link></div>
     </div></section>
   );
 }

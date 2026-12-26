@@ -5,6 +5,7 @@ import { CITIES } from '@/lib/areas';
 import { placeOf } from '@/lib/geo';
 import { ownPhotoUrl } from '@/lib/photos';
 import { placeSay } from '@/lib/place-say';
+import { read } from '@/lib/read';
 import { estimateBody } from '@/lib/request-frame';
 import { sendRequest, WHY_SAY, type WhyNot } from '@/lib/requests';
 import { OTHER_NOW, otherNow, SIGNED_OUT } from '@/lib/signed-out';
@@ -37,7 +38,7 @@ export async function askEstimate(_p: AskState, f: FormData): Promise<AskState> 
   const sb = await supabaseServer();
   const nameErr = await saveFirstName(sb, me, f); if (nameErr) return { error: nameErr };
   const photos = f.getAll('photo_url').map(String).filter((u) => ownPhotoUrl(u, me.id)).slice(0, 6);
-  const { data: ids } = await sb.from('pros').select('id, slug').in('slug', pros).eq('is_demo', false);
+  const ids = read(await sb.from('pros').select('id, slug').in('slug', pros).eq('is_demo', false));
   // Each pro sees how many pros the client chose for the same request: nobody bids blind (said as chosen, not as
   // received: one of them may be gone by now and not get it).
   const body = estimateBody({ area: [city, zip].filter(Boolean).join(' '), words: text, chosen: pros.length });

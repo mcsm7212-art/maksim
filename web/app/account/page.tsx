@@ -55,7 +55,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
     me.pro ? sb.from('bookings').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).not('status', 'in', '(cancelled,done)').then(counted) : 0,
     me.pro ? sb.from('bookings').select('id', { count: 'exact', head: true }).eq('pro_id', me.id).eq('status', 'done').then(counted) : 0,
     sb.from('bookings').select('id', { count: 'exact', head: true }).eq('client_id', me.id).then(counted),
-    me.pro ? sb.from('pros').select('ext_links, accepting, paused_until, public_phone, call_from, online_until, online_area, online_radius_mi, online_live, service_radius_mi, area, status, license_status, urgent_ok, urgent_fee, trade, display_name, photo_url, bio, service_polygon, base_lat, license_no, license_auto, company_id, min_job, company:companies(license_no, status), id_verified, id_checked_at, license_checked_at, response_minutes, pro_services(count)').eq('id', me.id).maybeSingle().then(read) as Promise<any> : null as any,
+    me.pro ? sb.from('pros').select('ext_links, accepting, paused_until, public_phone, call_from, online_until, online_area, online_radius_mi, online_live, service_radius_mi, area, status, license_status, urgent_ok, urgent_fee, trade, display_name, photo_url, bio, service_polygon, base_lat, license_no, license_auto, company_id, min_job, company:companies(license_no, status), id_verified, id_checked_at, id_changed_at, license_checked_at, response_minutes, pro_services(count)').eq('id', me.id).maybeSingle().then(read) as Promise<any> : null as any,
     // the pro's rating as clients see it (weighted overall stars of published reviews)
     me.pro ? sb.from('pro_stats').select('rating, reviews, counted').eq('pro_id', me.id).maybeSingle().then((r) => read<any>(r)) : null,
   ]);
@@ -66,8 +66,8 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   // Photos: my portfolio (if pro); a client's job photos are on each order's page.
   const [portfolio, { data: olderRows }, act, toPay, taken] = await Promise.all([
     me.pro ? sb.from('pro_photos').select('id, url, caption, title, price, city, done_month, duration, warranty, permit, materials, service_id, created_at').eq('pro_id', me.id).eq('kind', 'portfolio').order('created_at', { ascending: false }).then(read) : [] as any[],
-    // my photos saved before the small and screen-size copies existed
-    me.pro ? sb.from('pro_photos').select('id, url').eq('pro_id', me.id).not('url', 'like', '%-hdm-%').limit(300) : Promise.resolve({ data: [] as any[] }),
+    // my photos saved before the small and screen-size copies existed (not the ones a client agreed to: their yes is for this very file, 0109)
+    me.pro ? sb.from('pro_photos').select('id, url').eq('pro_id', me.id).eq('agreed', false).not('url', 'like', '%-hdm-%').limit(300) : Promise.resolve({ data: [] as any[] }),
     // the hub's numbers: my orders that wait for me (a time to pick, a quote to answer, a job to confirm) and my bills to pay
     clientActCount(me.id),
     sb.from('invoices').select('id', { count: 'exact', head: true }).eq('client_id', me.id).eq('status', 'sent').is('client_paid_at', null).gt('total', 0).then(counted), // a bill of $0 asks for nothing

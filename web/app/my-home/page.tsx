@@ -31,7 +31,7 @@ export default async function MyHome() {
   const me = await getMe(); if (!me) redirect('/login?next=/my-home');
   const sb = await supabaseServer();
   const jobs = read(await sb.from('bookings')
-    .select('id, address, ref_photo_id, ' + JOB_NAME_COLS + ', company_id, starts_at, created_at, price_estimate, price_usual, price_whole, quote_id, client_confirmed_at, warranty_days, done_at, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url, accent, trade), company:companies(name, slug)')
+    .select('id, address, ref_photo_id, ' + JOB_NAME_COLS + ', company_id, pro_id, starts_at, created_at, price_estimate, price_usual, price_whole, price_by, quote_id, client_confirmed_at, warranty_days, done_at, pro:pros!bookings_pro_id_fkey(id, slug, display_name, photo_url, accent, trade), company:companies(name, slug)')
     .eq('client_id', me.id).eq('status', 'done').order('done_at', { ascending: false, nullsFirst: false }).limit(100));
   const ids = (jobs ?? []).map((j: any) => j.id as string);
   const empty = { data: [] as any[], error: null };
@@ -99,7 +99,7 @@ export default async function MyHome() {
           const warRemOn = Boolean(warOn && warRemDay && warRemDay > today && !(rems ?? []).some((r: any) => r.booking_id === j.id && r.due === warRemDay));
           const who = p?.display_name ?? j.company?.name ?? '';
           // the agreed price, or the pro's own price (said so); a price nobody named is not shown: what was paid is in the bills
-          const price = namedPrice(j), unit = ownUnit(j); const priceLine = price == null ? '' : ` · ${priceFrom(j) && !unit ? `${tr('from')} ` : ''}${usdShort(price)}${unit ? ` ${tr(unit)}` : ''}${priceKind(j) === 'own' ? ` (${tr(ownPriceWords('client', Boolean(j.company_id)))})` : ''}`;
+          const price = namedPrice(j), unit = ownUnit(j), kind = priceKind(j); const priceLine = price == null ? '' : ` · ${priceFrom(j) && !unit ? `${tr('from')} ` : ''}${usdShort(price)}${unit ? ` ${tr(unit)}` : ''}${kind === 'own' || kind === 'shown' ? ` (${tr(ownPriceWords('client', Boolean(j.company_id), kind))})` : ''}`;
           return (
             <article key={j.id} className="card homejob" style={{ ['--acc' as string]: p?.accent ?? '#B57A50' }}>
               <div className="homejob-head">

@@ -6,6 +6,7 @@ import { getMe } from '@/lib/auth';
 import { cardData } from '@/lib/card-data';
 import { getPro } from '@/lib/data';
 import { getLang, getT, titled } from '@/lib/i18n';
+import { read } from '@/lib/read';
 import { siteUrl } from '@/lib/site';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -23,7 +24,7 @@ export default async function CardPage() {
   const pro = await getPro(me.pro.slug);
   if (!pro) redirect('/account');
   const sb = await supabaseServer();
-  const { data: priv } = await sb.from('pro_private').select('card_phone').eq('pro_id', me.id).maybeSingle();
+  const priv = read(await sb.from('pro_private').select('card_phone').eq('pro_id', me.id).maybeSingle()); // (a phone that was not read is not "no phone")
   const d = await cardData(pro, priv?.card_phone ?? null, tr, await getLang());
   const site = await siteUrl();
   const url = `${site}/${pro.slug}`;

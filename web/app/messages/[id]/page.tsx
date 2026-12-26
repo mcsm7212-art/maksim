@@ -14,7 +14,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import Thread from './Thread';
 import QuoteForm from '@/components/QuoteForm';
 import type { NotePro } from '@/components/LicenseNote';
-import { perPiece, priceUnit, SERVICES, serviceById } from '@/lib/catalog';
+import { perPiece, priceUnit, SERVICES, serviceById, usd } from '@/lib/catalog';
 import { cslbNo } from '@/lib/claims';
 import { callName } from '@/lib/display-name';
 import { askedBeyond } from '@/lib/license-note';
@@ -25,9 +25,10 @@ import { momentDayWords, pacificToday, slotLabel, TZ } from '@/lib/time';
 import { quoteViews } from '@/lib/quote-views';
 import { JOB_NAME_COLS, jobName } from '@/lib/job-name';
 import { officeBookable } from '@/lib/office';
-import { namedPrice, noPriceWords, ownUnit, priceFrom, quoteWaits } from '@/lib/order-price';
+import { noPriceWords, ownUnit, priceFrom, proPrice, quoteWaits } from '@/lib/order-price';
 import { notesSeen, notesTo } from '@/lib/notes-seen';
 import { knownSay, orderPhrase, requestClosing, visitPassed } from '@/lib/orders';
+import { minBars, minWhy } from '@/lib/pro-price';
 import { read } from '@/lib/read';
 import { shownName } from '@/lib/shown-name';
 import { cache } from 'react';
@@ -67,8 +68,9 @@ async function noLicense(sb: Awaited<ReturnType<typeof supabaseServer>>, cc: any
   const data = read<any[] | null>(await sb.from('pros').select('display_name, trade, license_status, license_no, min_job, company:companies(status, license_no), pro_services(service_id, price, active)')
     .eq(cc.pro_id ? 'id' : 'company_id', cc.pro_id ?? cc.company_id).limit(1));
   const p = data?.[0] as any; if (!p) return null;
-  const license = (p.company?.status === 'verified' ? cslbNo(p.company.license_no) : null) ?? (p.license_status === 'verified' ? cslbNo(p.license_no) : null);
-  if (license && p.trade !== 'handyman') return null;
+  const firm = p.company?.status === 'verified' ? cslbNo(p.company.license_no) : null, license = firm ?? (p.license_status === 'verified' ? cslbNo(p.license_no) : null);
+  // (an office with a license may take every job, also when the one read here is the handyman of its team)
+  if (license && (p.trade !== 'handyman' || (firm && !cc.pro_id))) return null;
   // `talk`: most of what people write in a chat asks for no work ("the roof is fine"), unlike a request form.
   const facts = { name: cc.company?.name ?? callName(p.display_name), trade: p.trade, license, minJob: p.min_job != null ? Number(p.min_job) : null, talk: true,
     prices: Object.fromEntries((p.pro_services ?? []).filter((x: any) => x.active !== false && x.price != null).map((x: any) => [x.service_id, Number(x.price)])) };
@@ -108,7 +110,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     sb.from('bookings').select('id').eq('client_id', cc.client_id).in('status', ['confirmed', 'on_the_way', 'in_progress', 'done'])
       .or(between).limit(1),
     sb.from('quotes').select('*').eq('conversation_id', id).order('created_at'),
-    cc.peer_id || cc.between_pros ? Promise.resolve({ data: null }) : sb.from('bookings').select(`id, status, starts_at, hours, quote_id, price_estimate, price_usual, price_whole, ref_photo_id, ${JOB_NAME_COLS}`)
+    cc.peer_id || cc.between_pros ? Promise.resolve({ data: null }) : sb.from('bookings').select(`id, status, pro_id, starts_at, hours, quote_id, price_estimate, price_usual, price_whole, price_by, ref_photo_id, ${JOB_NAME_COLS}`)
       .eq('client_id', cc.client_id).or(between).not('status', 'in', '(done,cancelled)').order('starts_at', { nullsFirst: false }).limit(50),
   ]);
   const msgs = read(said), qs = read(offers), bk = read(agreed), visits = read<any[] | null>(open); // a database that does not answer never looks like an empty chat
@@ -137,7 +139,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   let quoteForm = null; let snippets: string[] = []; let prices: Record<string, number> = {}; let licensed = false;
   if (iAmPro && !shut) {
     const pr = read(await sb.from('pros').select('trade').eq('id', me.id).maybeSingle());
-    const open = read<any[] | null>(await sb.from('bookings').select(`id, starts_at, status, hours, quote_id, price_estimate, price_usual, price_whole, ref_photo_id, ${JOB_NAME_COLS}`).eq('pro_id', me.id).eq('client_id', cc.client_id).not('status', 'in', '(done,cancelled)').order('starts_at'));
+    const open = read<any[] | null>(await sb.from('bookings').select(`id, pro_id, starts_at, status, hours, quote_id, price_estimate, price_usual, price_whole, price_by, ref_photo_id, ${JOB_NAME_COLS}`).eq('pro_id', me.id).eq('client_id', cc.client_id).not('status', 'in', '(done,cancelled)').order('starts_at'));
     // The license the database checks for a quote (0078): a new job, the pro's own or current company's license for this
     // trade; a change quote, the license that covers that job (a job of a team the pro left keeps that team's license).
     const [works, jobLic] = await Promise.all([
@@ -152,7 +154,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
     const keyOf = new Map(((qs ?? []) as any[]).filter((q) => q.pro_id === me.id && q.submit_key).map((q) => [q.id as string, q.submit_key as string]));
     quoteForm = <QuoteForm conv={id} me={me.id} recent={quotes.map((q) => ({ id: q.id, title: q.title, at: q.at, key: keyOf.get(q.id) ?? null }))} licensed={licensed} job={typeof spx.job === 'string' ? spx.job : undefined}
       openQuotes={quotes.filter((q) => q.status === 'sent' && !q.bookingId).map((q) => ({ id: q.id, title: q.title, total: q.total, version: q.version, lines: q.lines, includes: q.includes, notes: q.notes, service: q.service ?? null, permit: q.permit ?? null, hours: q.hours ?? null, duration: q.duration ?? null, validUntil: q.validUntil ?? null }))} services={SERVICES.filter((s) => s.trade === pr?.trade).map((s) => ({ id: s.id, label: svcName(s, lang), name: s.name, price: prices[s.id] ?? null, unit: perPiece(s) ? priceUnit(s) : null }))}
-      jobs={(open ?? []).map((b: any) => ({ id: b.id, licensed: licOf[b.id] ?? false, agreed: Boolean(b.quote_id), svc: b.service_id, price: namedPrice(b), unit: priceFrom(b) ? ownUnit(b) ?? '' : null, name: jobName(b, 'en', ''), hours: b.hours, now: quotes.filter((q) => q.bookingId === b.id && (q.status === 'sent' || q.status === 'accepted')).pop() ?? null, label: `${jobName(b, lang, tr('Job'))}${b.starts_at ? ' · ' + new Date(b.starts_at).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric' }) : ''}` }))} />;
+      jobs={(open ?? []).map((b: any) => ({ id: b.id, licensed: licOf[b.id] ?? false, agreed: Boolean(b.quote_id), svc: b.service_id, price: proPrice(b), unit: priceFrom(b) ? ownUnit(b) ?? '' : null, name: jobName(b, 'en', ''), hours: b.hours, now: quotes.filter((q) => q.bookingId === b.id && (q.status === 'sent' || q.status === 'accepted')).pop() ?? null, label: `${jobName(b, lang, tr('Job'))}${b.starts_at ? ' · ' + new Date(b.starts_at).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'es' ? 'es-US' : 'en-US', { timeZone: TZ, month: 'short', day: 'numeric' }) : ''}` }))} />;
   }
   // "Pass the job": the latest suggestion in this chat, and the pro's own colleagues to pick from
   const isClientChat = Boolean(cc.pro_id && !cc.peer_id && !cc.company_id && !colleagueChat);
@@ -177,11 +179,11 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   const asked = beyond && !answered ? { ...beyond, job: svcName(serviceById(beyond.svc), lang) } : null;
   // The pro's or the company's page (none when the client can no longer see it, e.g. a profile that was taken down).
   // A colleague's page is a tap away for both of them; "Book" is for clients, and only where a visit can be asked for now
-  // (as on those pages): not with a pro who stopped taking new jobs, not with a company that has nobody to send, not with one's own office.
+  // (as on those pages): not with a pro who stopped taking new jobs or may take none, not with a company that has nobody to send, not with one's own office.
   const mate = colleagueChat ? (iAmClient ? cc.pro : cc.mate) : null;
-  const resting = iAmClient && cc.pro && !colleagueChat ? (await sb.rpc('pro_accepting', { p_id: cc.pro.id })).data === false : false;
+  const resting = iAmClient && cc.pro && !colleagueChat ? (await sb.rpc('pro_accepting', { p_id: cc.pro.id })).data === false : false, barred = Boolean(iAmClient && cc.pro && facts && minBars(facts));
   const target = colleagueChat ? (mate ? { page: `/pro/${mate.slug}`, book: null } : null)
-    : cc.peer_id || !iAmClient ? null : cc.pro ? { page: `/pro/${cc.pro.slug}`, book: resting ? null : `pro=${cc.pro.slug}` }
+    : cc.peer_id || !iAmClient ? null : cc.pro ? { page: `/pro/${cc.pro.slug}`, book: resting || barred ? null : `pro=${cc.pro.slug}` }
     : cc.company ? { page: `/company/${cc.company.slug}`, book: !ownOffice && (await officeBookable(sb, cc.company_id)) ? `company=${cc.company.slug}` : null } : null;
   // Two pros: the jobs they invited each other to, and a new invite.
   const [jobs, mayAsk] = mate?.id && me.pro?.status === 'verified' ? await Promise.all([invitesWith(mate.id), mayInvite(me.id)]) : [[], null];
@@ -204,6 +206,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
         : '{name} got your call-back request with your number and convenient time. You can also write here.', { name: first })}</div>
       <NextSteps tr={tr} now={1} steps={['Request sent', 'The pro calls you back', 'You agree on the price and the day']} /></>}
     {paused && spx.sent !== 'callback' && <div className="note" role="note">⏸ {tr('{name} is not taking new jobs right now and may not answer soon. You can still write.', { name: first })}</div>}
+    {barred && !visit && !paused && <div className="note" role="note">⚠ {tr(minWhy(facts!), { name: first, sum: usd(facts!.minJob!) })} {tr('You can still write.')}</div>}
     {reportSay && (report!.status === 'open' || Date.now() - Date.parse(report!.created_at) < 30 * 864e5) && <p className="mu sm chat-report" role="note" style={{ margin: 0 }}>{reportSay}</p>}
     {qErr && <p className="err" role="alert" style={{ margin: 0 }}>{tr(qErr)}</p>}
   </>;

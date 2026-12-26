@@ -6,6 +6,8 @@ type Answer = { error?: string } | undefined;
 /** What components/Unseen.tsx listens to. */
 export const UNSEEN = 'nf-unseen';
 const say = (error: string) => window.dispatchEvent(new CustomEvent(UNSEEN, { detail: error }));
+/** A later press has its answer on the page: the line about an earlier one goes. */
+export const seenAll = () => say('');
 
 /**
  * useActionState with `careful`, for a form that may be gone when its answer comes. "This visit has changed since you opened
@@ -14,7 +16,7 @@ const say = (error: string) => window.dispatchEvent(new CustomEvent(UNSEEN, { de
  */
 export function useAnswer<S extends Answer>(action: (p: S, f: FormData) => Promise<S>, at?: string) {
   const left = useRef(''), here = useRef(true);
-  const [state, run, pending] = useActionState<S, FormData>(careful(action, undefined, (r) => { const e = r?.error ?? ''; if (here.current) left.current = e; else if (e) say(e); }) as (p: Awaited<S>, f: FormData) => Promise<S>, undefined as Awaited<S>, at);
+  const [state, run, pending] = useActionState<S, FormData>(careful(action, undefined, (r) => { const e = r?.error ?? ''; if (here.current) { left.current = e; seenAll(); } else if (e) say(e); }) as (p: Awaited<S>, f: FormData) => Promise<S>, undefined as Awaited<S>, at);
   // (a good second under the form, and it has been seen)
   useEffect(() => { if (!state?.error) return; const t = setTimeout(() => { left.current = ''; }, 1200); return () => clearTimeout(t); }, [state]);
   useEffect(() => { here.current = true; return () => { here.current = false; if (left.current) say(left.current); left.current = ''; }; }, []);

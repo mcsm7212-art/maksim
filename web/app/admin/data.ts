@@ -72,22 +72,25 @@ export async function openVisits(pros: string[], cos: string[] = []): Promise<Ma
 }
 
 /** The people reports are about: their names, and the page a pro has (what "Stop this page" needs to say). */
-export type Person = { id: string; name: string; /** the page that can be stopped */ page?: { kind: 'pro' | 'company'; id: string; name: string; status: string; office: string | null; visits: Visits } };
+export type Person = { id: string; name: string; /** the page that can be stopped, with its refusal and the request to look again (when; empty: none) */ page?: { kind: 'pro' | 'company'; id: string; name: string; status: string; office: string | null; visits: Visits } & Stood };
+/** When a page was refused, and when the person asked to look again: what a decision is compared with (card_moved, 0112). */
+export type Stood = { refused: string; asked: string };
+export const stoodOf = (r?: { at: string; again_at: string | null } | null): Stood => ({ refused: r?.at ?? '', asked: r?.again_at ?? '' });
 export async function people(ids: (string | null | undefined)[]): Promise<Map<string, Person>> {
   const want = [...new Set(ids.filter((x): x is string => Boolean(x)))]; if (!want.length) return new Map();
   const sb = await supabaseServer();
   const [who, pros, visits] = await Promise.all([
-    sb.from('profiles').select('id, full_name').in('id', want), sb.from('pros').select('id, display_name, status, company:companies(name, status)').in('id', want), openVisits(want)]);
+    sb.from('profiles').select('id, full_name').in('id', want), sb.from('pros').select('id, display_name, status, company:companies(name, status), refusal:refusals(at, again_at)').in('id', want), openVisits(want)]);
   const pro = new Map(((read(pros) ?? []) as any[]).map((p) => [p.id as string, p]));
   return new Map(((read(who) ?? []) as any[]).map((x) => { const p = pro.get(x.id); return [x.id as string, { id: x.id, name: p?.display_name || x.full_name || '—',
-    page: p ? { kind: 'pro' as const, id: p.id, name: p.display_name, status: p.status, office: p.company?.status === 'verified' ? p.company.name : null, visits: visits.get(p.id)! } : undefined }]; }));
+    page: p ? { kind: 'pro' as const, id: p.id, name: p.display_name, status: p.status, office: p.company?.status === 'verified' ? p.company.name : null, visits: visits.get(p.id)!, ...stoodOf(p.refusal) } : undefined }]; }));
 }
 
 /** The same for companies: a report about the chat or the job of an office is about the company, and a warning goes to its owner. */
 export async function offices(ids: (string | null | undefined)[]): Promise<Map<string, Person>> {
   const want = [...new Set(ids.filter((x): x is string => Boolean(x)))]; if (!want.length) return new Map();
-  const [cos, visits] = await Promise.all([(await supabaseServer()).from('companies').select('id, name, status, owner_id').in('id', want), openVisits([], want)]);
-  return new Map(((read(cos) ?? []) as any[]).map((c) => [c.id as string, { id: c.owner_id, name: c.name, page: { kind: 'company' as const, id: c.id, name: c.name, status: c.status, office: null, visits: visits.get(c.id)! } }]));
+  const [cos, visits] = await Promise.all([(await supabaseServer()).from('companies').select('id, name, status, owner_id, refusal:refusals(at, again_at)').in('id', want), openVisits([], want)]);
+  return new Map(((read(cos) ?? []) as any[]).map((c) => [c.id as string, { id: c.owner_id, name: c.name, page: { kind: 'company' as const, id: c.id, name: c.name, status: c.status, office: null, visits: visits.get(c.id)!, ...stoodOf(c.refusal) } }]));
 }
 
 /** Whose license covers the jobs of a technician whose own number does not count: the checked company they work for. By the id of the pro. */
@@ -134,6 +137,7 @@ const DID = {
   'ended-covered': '{name}: this license does not count any more. The license of {company} covers the jobs, so they stay open.',
   'links-ok': '{name}: the links are confirmed.', 'links-off': '{name}: the links are removed.',
   changed: 'The license number changed while you were checking it, so nothing was confirmed. Check the new number on the CSLB site and decide again.', 'links-changed': '{name}: the links changed while you were looking at them, so nothing was changed. Look at the new ones.',
+  'face-changed': '{name}: the name or the photo is another one now, so nothing was changed. Compare it with the ID again, then decide.', asked: '{name}: there is a new request to look again, so nothing was changed. Read the new words, then decide.',
   hidden: 'The review is hidden. The one who wrote it and the one who reported it got a note.', kept: 'The review stays. The one who reported it got a note.', before: DECIDED,
   counted: 'The review counts in full now.', reduced: 'The review stays, and counts less in the rating.', 'hidden-own': 'The review is hidden. The one who wrote it got a note.',
   removed: 'It is removed. The writer got a note with your reason and may ask once to look again.', stays: 'It stays on the site. The reports are closed, and the people who sent them got a note.', gone: 'The reports are closed, and the people who sent them got a note.',
@@ -151,7 +155,7 @@ export async function didSay(sp: Record<string, string | undefined>, tr: T): Pro
     if (!name || (words.includes('{company}') && !company)) return null;
   }
   const num = (x?: string) => (/^\d{1,4}$/.test(x ?? '') ? Number(x) : 0); const n = num(sp.n), on = num(sp.on);
-  return { at, alarm: did === 'before' || did === 'changed' || did === 'links-changed', text: [tr(words, { name, company }),
+  return { at, alarm: ['before', 'changed', 'links-changed', 'face-changed', 'asked'].includes(did), text: [tr(words, { name, company }),
     n > 0 ? tr(office ? 'Open visits closed or given back to the office: {n}. The clients got a note.' : 'Open visits closed: {n}. The clients got a note.', { n }) : '',
     on > 0 ? tr('Under way right now: {n}. These visits go on.', { n: on }) : ''].filter(Boolean).join(' ') };
 }

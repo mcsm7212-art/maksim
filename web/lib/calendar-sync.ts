@@ -4,6 +4,7 @@ import { after } from 'next/server';
 import { busyBlocks, busyRanges } from './ics';
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from './supabase/config';
 import { supabaseServer } from './supabase/server';
+import { atPacific, pacificParts } from './time';
 
 // Calendar hosts we accept for importing busy times (the secret iCal addresses of Google, Apple and Outlook calendars).
 const HOSTS = [/^calendar\.google\.com$/, /^p\d+-caldav\.icloud\.com$/, /^p\d+-calendarws\.icloud\.com$/, /^outlook\.office365\.com$/, /^outlook\.live\.com$/];
@@ -68,10 +69,11 @@ export async function syncBusy(proId: string, url: string, as?: SupabaseClient):
   if (!safe) return fail('Use the secret iCal address from Google, Apple iCloud or Outlook calendar.');
   let ranges: { start: Date; end: Date }[];
   try {
-    const now = new Date(); const to = new Date(now.getTime() + 30 * 864e5);
-    // only the part inside the 30 days is kept (a vacation of months is 30 days of busy pieces, not hundreds)
+    const now = new Date(); const to = new Date(now.getTime() + 30 * 864e5); const p = pacificParts(now), since = atPacific(p.y, p.m, p.d - 1, 0).getTime();
+    // only the part inside the 30 days is kept (a vacation of months is 30 days of busy pieces, not hundreds). What goes on now keeps its
+    // beginning, at most from yesterday on: the pro's week does not say "from 9:17" of a time that began before.
     ranges = busyBlocks(busyRanges(await fetchIcs(safe), now, to)
-      .map((r) => ({ start: new Date(Math.max(r.start.getTime(), now.getTime())), end: new Date(Math.min(r.end.getTime(), to.getTime())) }))
+      .map((r) => ({ start: new Date(Math.max(r.start.getTime(), since)), end: new Date(Math.min(r.end.getTime(), to.getTime())) }))
       .filter((r) => r.end > r.start));
   } catch (e) { return fail(readError((e as Error).message)); }
   // never cut short (the last days would look free): too many, and the old busy times stay (Codex Part 7 review 2)

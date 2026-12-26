@@ -9,8 +9,9 @@ import { readXlsxRows } from '@/lib/xlsx-rows';
 
 type Row = { license_no: string; name: string; name2: string; city: string; status: string; status2: string; classes: string[]; expires: string | null; updated: string | null; import_id?: number };
 
-/** Splits CSV text into rows of fields (quotes and commas inside quotes handled). Keeps the unfinished tail. */
-function parseChunk(text: string, final: boolean): { rows: string[][]; rest: string } {
+/** Splits CSV text into rows of fields (quotes and commas inside quotes handled). Keeps the unfinished tail. `open`: the text ended, and its
+ *  last line has no line end. */
+function parseChunk(text: string, final: boolean): { rows: string[][]; rest: string; open?: boolean } {
   const rows: string[][] = []; let row: string[] = []; let f = ''; let q = false; let start = 0; let i = 0;
   for (; i < text.length; i++) {
     const c = text[i];
@@ -22,7 +23,7 @@ function parseChunk(text: string, final: boolean): { rows: string[][]; rest: str
       row.push(f); rows.push(row); row = []; f = ''; start = i + 1;
     } else f += c;
   }
-  if (final) { if (f || row.length) { row.push(f); rows.push(row); } return { rows, rest: '' }; }
+  if (final) { const open = Boolean(f || row.length); if (open) { row.push(f); rows.push(row); } return { rows, rest: '', open }; }
   return { rows, rest: text.slice(start) };
 }
 /** What went wrong in words for the person. Any other error comes from reading the file: it is not the list or is broken. */
@@ -48,24 +49,28 @@ const classes = (v: string) => [...new Set(v.toUpperCase().split(/[|,;/\s]+/).ma
  * only the needed columns are kept and sent to the database in batches. Every line carries the number of its upload (cslb_start, 0112):
  * the end of a whole upload (cslb_finish) takes out what the file does not have and checks every pro's number again. One that broke off
  * takes nothing out: the same file is simply uploaded once more. A file that is a little too short is asked about first: a download that
- * broke off would take real licenses out of the list.
+ * broke off would take real licenses out of the list. The lines that arrived by then are true lines of the official list, so they stay, and
+ * the page says so; a line that was cut in the middle never leaves the browser.
  */
 export default function CslbUpload() {
   const t = useT(); const lang = useLang(); const router = useRouter();
   const [msg, setMsg] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
   /** The file has fewer licenses than the last whole list: the two numbers, and what "Yes" does. */
   const [ask, setAsk] = useState<{ n: string; m: string; yes: () => Promise<void> } | null>(null);
-  const failed = (e: unknown) => { setErr(e instanceof Say ? e.message : t('This file could not be read. Download the list again on the CSLB Data Portal and upload it here.')); setMsg(null); };
+  const arrived = t('The licenses that arrived are updated, and nothing was taken out of the list.');
+  /** `began`: lines of the file have left the browser. */
+  const failed = (e: unknown, began = true) => { setErr(`${e instanceof Say ? e.message : t('This file could not be read. Download the list again on the CSLB Data Portal and upload it here.')} ${began ? arrived : t('Nothing was changed in the list.')}`); setMsg(null); };
 
   async function run(file?: File) {
     if (!file) return; setErr(null); setAsk(null); setBusy(true); setMsg(t('Reading the file…'));
     const sb = supabaseBrowser();
     let head: string[] | null = null; let idx: Record<string, number> = {}; let sent = 0; let dataDate: string | null = null; let dated = false; const kept: string[] = [];
     const soon = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10); // (a list from the future: a wrong date too)
-    let batch: Row[] = []; const jobs: Promise<void>[] = []; let over = false;
-    // The newest line waits until the next one has come: in a download that broke off the last line is a half one. (`even`: every line before
-    // it has all its columns; a file that leaves out the empty ones at the end says nothing by a short line.)
-    const csv = !/\.xlsx?$/i.test(file.name); let cols = 0; const tail: { line: string[] | null; even: boolean } = { line: null, even: true };
+    let batch: Row[] = []; const jobs: Promise<void>[] = []; let over = false, began = false;
+    // The newest line waits until the next one has come: in a download that broke off the last line is a half one. (`open`: it has no line
+    // end; `even`: every line before it has all its columns. A file that leaves out the empty ones at the end says nothing by a short line
+    // that has ended.)
+    const csv = !/\.xlsx?$/i.test(file.name); let cols = 0, open = false; const tail: { line: string[] | null; even: boolean } = { line: null, even: true };
     // (a line is refused by the rules of the table when a newer upload was started, or when the sign-in has ended)
     const stopped = async (e?: { code?: string; message?: string } | null) => new Say(t(e?.code !== '42501' && !/another upload|not allowed/.test(e?.message ?? '') ? 'The upload stopped. Check your connection and upload the same file again: nothing is counted twice.'
       : (await sb.auth.getUser()).data.user ? 'Another upload of the list was started after this one, maybe in another window, so this one was stopped. Wait until it ends. If nobody is uploading, upload the file once more.' : SIGNED_OUT));
@@ -73,7 +78,7 @@ export default function CslbUpload() {
     /** The number of this upload: asked for when the first lines go, so a wrong file starts none. */
     const start = () => (number ??= (async () => { const { data, error } = await sb.rpc('cslb_start'); if (error || !data) throw await stopped(error); return Number(data); })());
     const flush = async () => {
-      if (!batch.length) return; const b = batch; batch = []; const imp = await start();
+      if (!batch.length) return; const b = batch; batch = []; const imp = await start(); began = true;
       const { error } = await sb.from('cslb_licenses').upsert(b.map((x) => ({ ...x, import_id: imp })), { onConflict: 'license_no' });
       if (error) throw await stopped(error);
       sent += b.length; if (!over) setMsg(t('Uploaded {n} licenses…', { n: sent.toLocaleString('en-US') })); // (not beside an error that is said already)
@@ -83,8 +88,9 @@ export default function CslbUpload() {
       if (batch.length && !dated) throw new Say(t('This file has no expiration dates, so it does not show which licenses are active. Download the list again on the CSLB Data Portal and upload it here.'));
       const j = flush(); j.catch(() => {}); jobs.push(j); // (an error is said below, where the jobs are awaited)
     };
+    const noLicense = (r: string[]) => /\p{L}/u.test(r[idx.no] ?? ''); // (words under the list, "240000 rows")
     const add = (r: string[]) => {
-      const no = (r[idx.no] ?? '').replace(/\.0+$/, '').replace(/\D/g, '').replace(/^0+(?=\d)/, ''); if (!no) return;
+      if (noLicense(r)) return; const no = (r[idx.no] ?? '').replace(/\.0+$/, '').replace(/\D/g, '').replace(/^0+(?=\d)/, ''); if (!no) return;
       const g = (k: string, n = 120) => (idx[k] >= 0 ? (r[idx[k]] ?? '').trim().slice(0, n) : '');
       const upd = day(g('upd', 24)), exp = day(g('exp', 24)), odd = upd === null || upd > soon ? g('upd', 24) : exp === null ? g('exp', 24) : '';
       if (odd) { kept.push(no); if (kept.length > BAD_DATES) throw new Say(t('More than {n} lines of this file have a date that cannot be read, for example “{x}”, so the upload was stopped. Download the list again on the CSLB Data Portal and upload it here.', { n: BAD_DATES, x: odd })); return; }
@@ -132,17 +138,16 @@ export default function CslbUpload() {
       const reader = file.stream().pipeThrough(new TextDecoderStream()).getReader(); let rest = '';
       for (;;) {
         const { value, done } = await reader.read();
-        const { rows, rest: r } = parseChunk(rest + (value ?? ''), done); rest = r;
+        const { rows, rest: r, open: half } = parseChunk(rest + (value ?? ''), done); rest = r; open = Boolean(half);
         await take(rows); if (done) break;
       }
       }
-      const short = csv && tail.even && Boolean(tail.line) && tail.line!.length < cols, foot = short && /[^\d.\s]/.test(tail.line![idx.no] ?? ''); // (words under the list, "240000 rows", are no license and no half line)
-      if (short && !foot) throw new Say(t('This file is not whole: its last line is cut off. Nothing was taken out of the list. Download the list again on the CSLB Data Portal and upload it here.'));
-      if (tail.line && !foot) add(tail.line);
+      if (csv && tail.line && tail.line.length < cols && (tail.even || open) && !noLicense(tail.line)) throw new Say(t('This file is not whole: its last line is cut off. Download the list again on the CSLB Data Portal and upload it here.'));
+      if (tail.line) add(tail.line);
       send(); await Promise.all(jobs);
       if (!sent) throw new Say(t('No licenses were found in the file.'));
       await finish(false);
-    } catch (e) { over = true; failed(e); }
+    } catch (e) { over = true; failed(e, began); }
     await Promise.allSettled(jobs); // (a batch still under way does not run into the next file)
     setBusy(false);
   }
@@ -161,7 +166,7 @@ export default function CslbUpload() {
       {ask && <div className="confirmstep card" role="group" aria-label={t('Is this file whole?')}>
         <span role="alert"><b>{t('Is this file whole?')}</b><br /><span className="mu sm">{t('Licenses in this file: {n}; in the last whole list: {m}. In a month only about one line in a hundred changes, so the download may have broken off. If you are not sure, press “No” and download the list again.', { n: ask.n, m: ask.m })}</span></span>
         <div className="chips"><button type="button" className="btn sm" onClick={whole}>{t('Yes, it is whole')}</button>
-          <button type="button" className="btn ghost sm" onClick={() => { setAsk(null); setMsg(t('Nothing was taken out of the list. Download the whole list on the CSLB Data Portal and upload it here.')); }}>{t('No')}</button></div>
+          <button type="button" className="btn ghost sm" onClick={() => { setAsk(null); setMsg(`${arrived} ${t('Download the whole list on the CSLB Data Portal and upload it here.')}`); }}>{t('No')}</button></div>
       </div>}
     </div>
   );

@@ -7,7 +7,9 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { pacificDayPlus, pacificToday } from '@/lib/time';
 import { EXT_SITES } from '@/lib/ext-sites';
 import { getT } from '@/lib/i18n';
+import { LICENSE_COLS, licenseOf } from '@/lib/license-of';
 import { parseMoney } from '@/lib/money';
+import { minSet } from '@/lib/pro-price';
 import { wasOf } from '@/lib/profile-known';
 import { DEAL_WHY, dealError, reviewDeal } from '@/lib/text-rules';
 import { HOURS_WRONG, mergeWeek, NO_DAY, sameDay, saveWeek, weekFromRows, weekOf } from '@/lib/week-hours';
@@ -117,7 +119,7 @@ export async function saveTerms(_p: S, f: FormData): Promise<S> {
   const deal = reviewDeal(reply); if (deal) return { error: DEAL_WHY[deal] };
   const n = Math.round(Number(String(f.get('min_job') ?? '').replace(/[^\d.]/g, '')) || 0);
   // California: without a CSLB license every job stays under $1,000, so a smallest job of $1,000 or more is not possible.
-  if (n >= 1000 && !(await sb.rpc('pro_works_licensed', { p: me.id })).data) return { error: 'Without a checked CSLB license, every job must stay under $1,000, so your smallest job must be under $1,000 too.' };
+  if (n >= 1000 && !(await sb.rpc('pro_works_licensed', { p: me.id })).data) return { error: minSet(licenseOf((await sb.from('pros').select(LICENSE_COLS).eq('id', me.id).maybeSingle()).data)) };
   // An empty box is "not set" (clients are told to ask), 0 is "no visit fee": two answers, so the box is looked at first.
   const typed = String(f.get('trip_fee') ?? '').trim(); const visit = typed ? (/\d/.test(typed) ? parseMoney(typed) : NaN) : null;
   if (visit != null && !(visit >= 0 && visit <= 1000)) return { error: FEE_RANGE };

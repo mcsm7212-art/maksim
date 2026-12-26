@@ -12,8 +12,8 @@ export default function Person({ f, tr, children, note, id }: { f: Friend; tr: T
       <Link href={`/${f.slug}`} className="post-ava fr-ava" tabIndex={-1} aria-hidden><Figure name={f.name} accent={f.accent} photo={f.photoUrl} />{f.online && <i className="fr-on" />}</Link>
       <span className="fr-name"><span><Link className="tap" href={`/${f.slug}`}><b>{f.name}</b></Link>{f.online && <span className="xs fr-now"> · {tr('Online')}</span>}</span>
         <span className="mu xs">{tr(tradeLabel({ trade: f.trade as Trade, customTrade: f.customTrade }))}{f.area ? ` · ${f.area}` : ''}</span>
-        {!f.checked && <span className="mu xs">{tr('New · not checked yet')}</span>}
-        <LicenseTag license={f.license} state={f.state} company={f.company} tr={tr} className="lic-tag xs" plain />
+        {!f.checked && !f.demo && <span className="mu xs">{tr('New · not checked yet')}</span>}
+        {f.demo ? <span className="badge p" style={{ alignSelf: 'flex-start' }}>{tr('Demo profile')}</span> : <LicenseTag license={f.license} state={f.state} company={f.company} tr={tr} className="lic-tag xs" plain />}
         {note}</span>
       <span className="chips">{children}</span>
     </div>

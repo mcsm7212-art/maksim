@@ -6,6 +6,7 @@ import ConfirmButton from '@/components/ConfirmButton';
 import { getMe } from '@/lib/auth';
 import { busyIsOld, syncBusy } from '@/lib/calendar-sync';
 import { getLang, getT, titled } from '@/lib/i18n';
+import { busyBlocks } from '@/lib/ics';
 import { inviteEnd, myInvites } from '@/lib/job-invites';
 import { requestClosing } from '@/lib/orders';
 import { FORMS, nForm } from '@/lib/i18n-core';
@@ -14,7 +15,7 @@ import { jobName, JOB_NAME_COLS } from '@/lib/job-name';
 import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
-import { atPacific, dateLabel, inlineDay, pacificParts, slotLabel } from '@/lib/time';
+import { atPacific, dateLabel, inlineDay, inlineSlot, pacificParts, slotLabel } from '@/lib/time';
 import { visitDays } from '@/lib/visit-length';
 import { waitFor } from '@/lib/wait';
 import { makeFeedLink, saveBusyLink, syncNow } from './actions';
@@ -68,20 +69,29 @@ export default async function CalendarPage() {
       <span className="cal-w"><b>{name}</b>{first && ` · ${first}`}{j.address && <span className="mu xs"> · {String(j.address).split(',').slice(-2, -1)[0]?.trim() || j.address}</span>}</span>
       <span className={`badge ${tone}`}>{tr(state)}</span></Link> });
   }
+  // A time that goes over midnight stands on every day of the week it touches, "(continued)" after its first one; one that ends at midnight
+  // does not touch the next day.
+  const midnight = (d: number) => atPacific(n.y, n.m, n.d + d, 0).getTime();
+  const daysOf = (s: number, e: number) => [0, 1, 2, 3, 4, 5, 6].filter((d) => s < midnight(d + 1) && e > midnight(d));
+  /** When it ends, said on day d: "until 3:00 PM", "until 3:00 PM Wed 12/30"; at the midnight of a later day the last day it takes. */
+  const ends = (e: number, d: number) => { const iso = new Date(e).toISOString();
+    return e <= midnight(d + 1) ? tr('until {time}', { time: clock(iso) }) : e === midnight(dayOf(iso)) ? tr('last day: {day}', { day: inlineDay(new Date(e - 1).toISOString(), tr, lang) }) : tr('until {time}', { time: inlineSlot(iso, tr, lang) }); };
   // Jobs with a colleague: agreed ones, and invites that still wait for an answer (they take no time yet).
   for (const v of invites) {
-    const yes = v.status === 'yes'; const name = callName(v.name);
-    // (one that began last night and still goes on stands under today)
-    add(Math.max(0, dayOf(v.startsAt)), { key: `i${v.id}`, at: v.startsAt, node: <Link className={`cal-row ${yes ? 's-confirmed' : 's-requested'}`} href={`/friends/job/${v.id}`}>
-      <span className="cal-t num">{dayOf(v.startsAt) < 0 ? '…' : clock(v.startsAt)}</span>
-      <span className="cal-w"><b>🤝 {tr(v.mine ? 'Job with {name}' : 'Helping {name}', { name })}</b><span className="mu xs"> · {tr('until {time}', { time: clock(inviteEnd(v).toISOString()) })} · {v.city}</span></span>
-      <span className={`badge ${yes ? 'ok' : 'p'}`}>{tr(yes ? 'Agreed' : v.mine ? 'No answer yet' : 'Needs your answer')}</span></Link> });
+    const yes = v.status === 'yes'; const name = callName(v.name); const s = new Date(v.startsAt).getTime(), e = inviteEnd(v).getTime();
+    for (const d of daysOf(s, e)) { const on = s < midnight(d);
+      add(d, { key: `i${v.id}-${d}`, at: v.startsAt, node: <Link className={`cal-row ${yes ? 's-confirmed' : 's-requested'}`} href={`/friends/job/${v.id}`}>
+        <span className="cal-t num">{on ? '…' : clock(v.startsAt)}</span>
+        <span className="cal-w"><b>🤝 {tr(v.mine ? 'Job with {name}' : 'Helping {name}', { name })}</b>{on && ` ${tr('(continued)')}`}<span className="mu xs"> · {ends(e, d)} · {v.city}</span></span>
+        <span className={`badge ${yes ? 'ok' : 'p'}`}>{tr(yes ? 'Agreed' : v.mine ? 'No answer yet' : 'Needs your answer')}</span></Link> }); }
   }
-  for (const b of (busy ?? []) as any[]) {
-    const d0 = Math.max(0, dayOf(b.starts_at));
-    add(d0, { key: `b${b.starts_at}`, at: b.starts_at, node: <div className="cal-row cal-busy">
-      <span className="cal-t num">{dayOf(b.starts_at) < d0 ? '…' : clock(b.starts_at)}</span>
-      <span className="cal-w mu">{tr('Busy in your own calendar')} · {tr('until {time}', { time: dayOf(b.ends_at) === d0 ? clock(b.ends_at) : `${inlineDay(b.ends_at, tr, lang)} ${clock(b.ends_at)}` })}</span></div> });
+  // Busy times of their own calendar. A long one is kept in pieces of 14 days: they are one again here, and no end is said, as another piece may follow.
+  for (const b of busyBlocks(((busy ?? []) as any[]).map((x) => ({ start: new Date(x.starts_at), end: new Date(x.ends_at) })), Infinity)) {
+    const s = b.start.getTime(), e = b.end.getTime(), at = b.start.toISOString(), long = e - s >= 14 * 864e5;
+    for (const d of daysOf(s, e)) { const on = s < midnight(d), all = s <= midnight(d) && e >= midnight(d + 1);
+      add(d, { key: `b${s}-${d}`, at, node: <div className="cal-row cal-busy">
+        <span className="cal-t num">{all ? tr('All day') : on ? '…' : clock(at)}</span>
+        <span className="cal-w mu">{tr('Busy in your own calendar')}{on && ` ${tr('(continued)')}`}{!long && !(all && e === midnight(d + 1)) && ` · ${ends(e, d)}`}</span></div> }); }
   }
   const agreed = invites.filter((v) => v.status === 'yes' && !(v.mine && v.bookingId)).length;
   const visits = (jobs ?? []).length; const waiting = (jobs ?? []).filter((j: any) => j.status === 'requested' && !requestClosing(j)).length;

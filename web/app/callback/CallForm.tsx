@@ -3,7 +3,7 @@ import { useActionState, useEffect, useRef } from 'react';
 import FormError from '@/components/FormError';
 import { useT } from '@/components/I18n';
 import { careful } from '@/lib/careful';
-import { draftOwner, dropForeign } from '@/lib/drafts';
+import { draftOwner, dropForeign, onCameIn } from '@/lib/drafts';
 import { sendKeeping } from '@/lib/keep-form';
 import { ASK_LETTERS } from '../ask/limits';
 
@@ -38,6 +38,7 @@ export default function CallForm({ id, action, children }: { id: string; action:
       else if (typeof v === 'string' && v && !el.value) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); } // the notes under the field read it too
     }
     changed();
+    return onCameIn((uid) => { owner.current = uid; changed(); }); // a guest who confirmed a code here
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (

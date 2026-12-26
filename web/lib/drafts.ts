@@ -18,6 +18,26 @@ export function dropForeign(key: string): boolean {
     sessionStorage.removeItem(key); sessionStorage.removeItem(picsKey(key)); return true;
   } catch { return false; }
 }
+// Whose page stands in this tab: the account it was made for, '' for a guest, null while nobody has said it (components/DraftOwner).
+let page: string | null = null;
+export const pageUid = (): string | null => page;
+export const pageFor = (uid: string) => { page = uid; };
+/** Somebody has signed in: with a new page (components/DraftOwner), or in the middle of this one (a guest's code). What another
+ *  account left unsent in this browser is forgotten, and the forms of a guest's page keep their drafts for this one from now on
+ *  (not those of a page that was another account's until now: the words in them are still that person's). */
+export function cameIn(uid: string) {
+  const was = page; page = uid;
+  try {
+    const prev = localStorage.getItem('nf_owner');
+    if (prev && prev !== uid) { forgetDrafts(); document.cookie = 'nf_mode=; path=/; max-age=0'; }
+    if (prev !== uid) localStorage.setItem('nf_owner', uid);
+  } catch { /* storage off */ }
+  if (!was || was === uid) window.dispatchEvent(new CustomEvent('nf-owner', { detail: uid }));
+}
+/** For a form with a draft of its own: `f` runs when somebody signs in on its page. Gives back how to stop it. */
+export function onCameIn(f: (uid: string) => void): () => void {
+  const on = (e: Event) => f(String((e as CustomEvent).detail)); window.addEventListener('nf-owner', on); return () => window.removeEventListener('nf-owner', on);
+}
 /** A key for one send, a random UUID (also where crypto.randomUUID is missing: older iPhones, a page opened over plain http). */
 export const newKey = (): string => {
   try { return crypto.randomUUID(); } catch {

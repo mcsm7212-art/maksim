@@ -3,6 +3,7 @@ import { CITIES, fold, locCity } from './areas';
 import { TRADE_KEYS, type Trade } from './catalog';
 import { nameFit, plainName } from './find-name';
 import { ownFit } from './find-own';
+import { ofTrade } from './find-typing';
 import { covers, miles, placeOf, proPoint, type Place } from './geo';
 import type { T } from './i18n-base';
 import { licenseOf, ownTrade as tradeSaid } from './license-of';
@@ -55,9 +56,9 @@ const point = (name: string | null): Place | null => { const c = name ? CITIES.f
  */
 export async function findPros({ uid, q, skip, others, tr }: { uid: string; q: ProQuery; skip: Set<string>; others: boolean; tr: T }): Promise<ProSearch> {
   const sb = await supabaseServer();
-  const [rows, { data: mine }] = await Promise.all([
+  const [rows, mine] = await Promise.all([
     everyone(sb, uid),
-    sb.from('pros').select(COLS).eq('id', uid).maybeSingle(),
+    sb.from('pros').select(COLS).eq('id', uid).maybeSingle().then((r) => read<any>(r)),
   ]);
   // (a trade in one's own words counts here as their page shows it: not when it claims a license there is none of)
   const all = rows.map((p) => ({ p: { ...p, custom_trade: tradeSaid(p.custom_trade, licenseOf(p).license) }, at: placeOfRow(p) }));
@@ -65,8 +66,8 @@ export async function findPros({ uid, q, skip, others, tr }: { uid: string; q: P
   const me = mine ? proPoint(placeOfRow(mine)) : null;
 
   // what was asked, in words and in the lists; a choice in a list is stronger than the words
-  // ("plumber Martinez" is the colleague called Martinez when there is one, and a plumber in Martinez when there is none)
-  const text = q.text.trim().slice(0, 60), town = text ? placeIn(text)?.maybe : null, person = Boolean(town) && all.some(({ p }) => nameFit(town!, [p.display_name]) >= 3);
+  // ("plumber Martinez" is the colleague called Martinez when there is one of that trade, and a plumber in Martinez when there is none)
+  const text = q.text.trim().slice(0, 60), said = text ? placeIn(text) : null, person = Boolean(said?.maybe) && all.some(({ p }) => nameFit(said!.maybe!, [p.display_name]) >= 3 && ofTrade(said!.rest, { trade: p.trade, custom: p.custom_trade }));
   const who = text && !person ? whoAsked(text) : null;
   let rest = who ? '' : text, trade: Trade | null = who?.trade ?? null, city = q.city || (who?.loc ? locCity(who.loc) ?? who.loc : ''), ownTrade = q.trade.startsWith(OWN) ? q.trade.slice(OWN.length) : '';
   const at = rest && !person ? placeIn(rest) : null; if (at) { city ||= locCity(at.loc) ?? at.loc; rest = at.rest; }

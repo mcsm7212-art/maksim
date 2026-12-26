@@ -18,6 +18,7 @@ import { similarPicks } from '@/lib/discovery';
 import { clientArea, listPros, takesJobs } from '@/lib/data';
 import { LICENSE_COLS, licenseOf, ownTrade, type LicenseInfo } from '@/lib/license-of';
 import { getLoc } from '@/lib/loc';
+import { takesVisits } from '@/lib/pro-price';
 import { read } from '@/lib/read';
 import { isLive } from '@/lib/supabase/config';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -27,10 +28,10 @@ import { bookAgainHref } from '@/lib/orders';
 export const generateMetadata = titled('My pros');
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = { id: string; slug: string; name: string; trade: Trade; customTrade: string | null; photo: string | null; accent: string; area: string; status: 'saved' | 'hidden' | null;
-  lic: LicenseInfo; unchecked: boolean; demo: boolean; /** takes new jobs now */ open: boolean; /** by me */ blocked: boolean;
+  lic: LicenseInfo; unchecked: boolean; demo: boolean; /** a visit can be asked for now (takesVisits) */ open: boolean; /** by me */ blocked: boolean;
   // the last finished job, and where "Book again" sends it: through the company office when a company did the job
   lastJob?: { id: string; service: string | null; date: string; serviceId: string | null; tier: string; again: string | null; co: boolean }; jobs: number };
-const COLS = 'id, slug, status, is_demo, accepting, paused_until, display_name, trade, custom_trade, photo_url, accent, area, ' + LICENSE_COLS;
+const COLS = 'id, slug, status, is_demo, accepting, paused_until, min_job, display_name, trade, custom_trade, photo_url, accent, area, ' + LICENSE_COLS;
 
 export default async function MyPros() {
   const tr = await getT(); const lang = await getLang();
@@ -49,7 +50,7 @@ export default async function MyPros() {
   const blocked = new Set((blocks ?? []).map((b) => b.blocked_id as string));
   const rows = new Map<string, Row>();
   const add = (p: any) => { if (p && !rows.has(p.id)) rows.set(p.id, { id: p.id, slug: p.slug, name: p.display_name, trade: p.trade, customTrade: ownTrade(p.custom_trade, licenseOf(p).license), photo: p.photo_url, accent: p.accent ?? '#B57A50', area: clientArea(p), status: saves.get(p.id) ?? null,
-    lic: licenseOf(p), unchecked: p.status === 'pending' && !p.is_demo, demo: Boolean(p.is_demo), open: takesJobs(p), blocked: blocked.has(p.id), jobs: 0 }); };
+    lic: licenseOf(p), unchecked: p.status === 'pending' && !p.is_demo, demo: Boolean(p.is_demo), open: takesVisits({ accepting: takesJobs(p), trade: p.trade, license: licenseOf(p).license, minJob: p.min_job != null ? Number(p.min_job) : null }), blocked: blocked.has(p.id), jobs: 0 }); };
   (savedPros ?? []).forEach(add);
   for (const b of (bookings ?? []) as any[]) {
     add(b.pro); const r = rows.get(b.pro?.id); if (!r) continue;
@@ -84,7 +85,7 @@ export default async function MyPros() {
       </span>
       <span className="chips">
         {/* a company's job is booked again through that company; when it is not shown any more, there is no button. Nor for a
-            pro who is paused or whom I blocked: the form would only refuse at its end */}
+            pro who is paused, may take no job now or whom I blocked: the form would only refuse at its end */}
         {r.status !== 'hidden' && !r.blocked && (r.open || r.lastJob?.co) && (r.lastJob ? r.lastJob.again && <Link className="btn sm" href={r.lastJob.again}>{tr('Book again')}</Link>
           : <Link className="btn sm" href={`/book?${new URLSearchParams({ pro: r.slug })}`}>{tr('Book')}</Link>)}
         {r.blocked && <form action={blockPerson}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="on" value="0" /><input type="hidden" name="back" value="/my-pros" /><button className="btn ghost sm">{tr('Unblock')}</button></form>}

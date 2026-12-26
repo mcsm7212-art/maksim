@@ -6,6 +6,7 @@ import { registerCompany, updateCompany } from '../actions';
 /** `status`: a page that was not approved sends a new license number with "Ask for another check" (components/AskCheck). */
 export interface CompanyInitial { name: string; trade: string; license: string; city: string; since: number | null; warranty: number; about: string; accent: string; base: string; logo: string | null; status: string }
 import { uploadPhotos } from '@/lib/upload';
+import { OTHER_NOW, SIGNED_OUT } from '@/lib/signed-out';
 import FormDraft from '@/components/FormDraft';
 import { useT } from '@/components/I18n';
 import { sendKeeping } from '@/lib/keep-form';
@@ -43,7 +44,7 @@ export default function CompanyForm({ initial: I }: { initial?: CompanyInitial }
   const [trade, setTrade] = useState(I?.trade ?? 'plumbing');
   // the logo: null as it was saved, '' taken away, else the new picture
   const [logo, setLogo] = useState<string | null>(null);
-  const [logoErr, setLogoErr] = useState(false); const [busy, setBusy] = useState(false);
+  const [logoErr, setLogoErr] = useState(''); const [busy, setBusy] = useState(false);
   const picture = logo ?? I?.logo ?? '';
   const formRef = useRef<HTMLFormElement>(null);
   const draft = edit ? 'company-edit' : 'company-new', KEY = `nf_draft_${draft}`;
@@ -57,12 +58,12 @@ export default function CompanyForm({ initial: I }: { initial?: CompanyInitial }
   useEffect(() => { formRef.current?.dispatchEvent(new Event('change')); }, [accent]);
   async function pickLogo(el: HTMLInputElement) {
     const f = el.files?.[0]; if (!f || busy) return;
-    setLogoErr(false); setBusy(true);
+    setLogoErr(''); setBusy(true);
     try {
       const c = await logoColor(f), url = (await uploadPhotos([f], 'logo'))[0];
       if (c) setAccent(c);
       if (url) { setLogo(url); keep(`${KEY}_photo`, url); }
-    } catch { setLogoErr(true); }
+    } catch (e) { const m = (e as Error).message; setLogoErr(m === OTHER_NOW || m === SIGNED_OUT ? m : 'The logo was not saved. Choose a JPG, PNG or WebP picture, check the connection and try again.'); }
     el.value = ''; setBusy(false);
   }
   return (
@@ -90,9 +91,9 @@ export default function CompanyForm({ initial: I }: { initial?: CompanyInitial }
         <input type="hidden" name="logo_url" value={logo ?? ''} />
         {logo === '' && I?.logo && <input type="hidden" name="logo_removed" value="1" />}
         {busy && <span className="mu xs" role="status">{tt('Uploading…')}</span>}
-        {logoErr && <span className="err xs" role="alert">{tt('The logo was not saved. Choose a JPG, PNG or WebP picture, check the connection and try again.')}</span>}
+        {logoErr && <span className="err xs" role="alert">{tt(logoErr)}</span>}
         {picture && <span className="logo-now">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={picture} alt={tt('Your logo')} width={48} height={48} />
-          <button type="button" className="linkbtn xs" onClick={() => { setLogo(''); setLogoErr(false); keep(`${KEY}_photo`, I?.logo ? 'none' : null); }}>{tt('Remove the logo')}</button></span>}
+          <button type="button" className="linkbtn xs" onClick={() => { setLogo(''); setLogoErr(''); keep(`${KEY}_photo`, I?.logo ? 'none' : null); }}>{tt('Remove the logo')}</button></span>}
         <label className="f">{tt("Brand color")}<span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><input type="color" name="accent" value={accent} onChange={(e) => setAccent(e.target.value)} style={{ width: 52, height: 40, border: 0, background: 'none' }} /><span className="mu xs">{accent}</span></span></label>
         <div className="tbtn">{BASES.map(([v, l]) => <label key={v}><input type="radio" name="base" value={v} checked={base === v} onChange={() => setBase(v)} />{tt(l)}</label>)}</div>
         <span className="mu xs">{tt('Visitors with the dark theme see this background. With the light theme the page is always light.')}</span>

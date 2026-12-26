@@ -7,12 +7,14 @@ import StepButton, { LateButton } from './StepButton';
 import { serviceById } from '@/lib/catalog';
 import { FORMS, nForm, svcName, type Lang, type T } from '@/lib/i18n-core';
 import { HIDDEN_AMOUNT, usd, usdShort } from '@/lib/money';
-import { namedPrice, ownUnit, priceKind, stepAsk } from '@/lib/order-price';
+import { askedPrice, ownUnit, stepAsk } from '@/lib/order-price';
 import { lateWords } from '@/lib/invoices';
 import { inviteEnd, invitePlace, myInvites, type InviteWith } from '@/lib/job-invites';
 import { jobWords } from '@/lib/job-name';
+import { noteHref } from '@/lib/notes-seen';
 import { dayOfVisit, visitDays } from '@/lib/office-free';
 import { ownTitle, proReady, proToday, type KeptJob, type TodayJob } from '@/lib/pro-today';
+import { extra } from '@/lib/read';
 import { frameText, notesText } from '@/lib/request-frame';
 import { friendAsks } from '@/lib/social';
 import { inlineDay, pacificDayPlus, pacificToday, shortDay, slotLabel } from '@/lib/time';
@@ -75,7 +77,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
   /** the company a technician works for: its name and a way to reach its office stay on top of Today */
   team?: { id: string; slug: string; name: string } | null }) {
   const [d, ready, invites, asks, office] = await Promise.all([proToday(uid), proReady(uid), myInvites().then((x) => x.open), friendAsks(),
-    team ? supabaseServer().then((sb) => sb.from('company_private').select('office_phone').eq('company_id', team.id).maybeSingle()).then((r) => (r.data as any)?.office_phone ?? null) : Promise.resolve(null)]);
+    team ? supabaseServer().then((sb) => sb.from('company_private').select('office_phone').eq('company_id', team.id).maybeSingle()).then((r) => extra<any>(r)?.office_phone ?? null) : Promise.resolve(null)]);
   const officeTel = office ? String(office).replace(/[^\d+]/g, '') : '';
   const amt = (n: number) => (hide ? HIDDEN_AMOUNT : usd(n));
   const job = (j: { service_id: string | null; title?: string | null }) => jobWords(j.title ?? '', lang) || svcName(serviceById(j.service_id ?? ''), lang) || tr('Estimate visit');
@@ -137,7 +139,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
     { id: 'reviews', more: ['/account/reviews', 'All reviews'], lines: d.reviews.map((r: any) => ({ key: r.id, href: `/account/reviews#r-${r.id}`, kind: tr('Review'),
       text: <>{tr('Review from {name}', { name: first(r.author_name) || tr('a client') })}{r.overall ? ` · ${'★'.repeat(Math.round(r.overall))}` : ''}</>, note: tr('Reply…') })) },
     // a past client put a job of this pro on the site: it shows on the pro's page after a yes
-    { id: 'projects', more: ['/account/projects', 'Client projects'], lines: d.projects.map((x) => ({ key: x.id, href: `/account/projects#p-${x.id}`, kind: tr('Client project'),
+    { id: 'projects', more: ['/account/projects', 'Client projects'], lines: d.projects.map((x) => ({ key: x.id, href: noteHref(`/account/projects#p-${x.id}`), kind: tr('Client project'),
       text: <>{tr('{a} shared a project with your work. Was it your job?', { a: first(x.author_name) || tr('A client') })}</>, note: tr('waiting {t}', { t: waitFor(x.created_at, tr) }) })) },
     // the price is agreed and the client has not picked a time: nothing to do but remind them in the chat
     { id: 'pick', more: ['/orders', 'All requests'], lines: d.toPick.map((j) => ({ key: j.id, href: j.chat ? `/messages/${j.chat}` : `/orders/${j.id}`, kind: tr('Price agreed'),
@@ -203,7 +205,7 @@ export default async function ProToday({ uid, tr, lang, newPro, hide, team }: { 
         : <p className="sm do-empty">{tr('Nothing waits for you right now. New requests and messages show up here.')} <Link href="/account/calendar">{tr('See your visits')} →</Link></p>}
     </section>}
 
-    {(d.visits.length > 0 || jobsToday.length > 0 || (cur && d.next) || d.owedCount > 0 || d.paid7.count > 0) && <div className="today-side">
+    {(d.visits.length > 0 || jobsToday.length > 0 || (cur && d.next) || d.owedCount > 0 || Boolean(d.paid7?.count)) && <div className="today-side">
     {(d.visits.length > 0 || jobsToday.length > 0 || (cur && d.next)) && <section className="card today-visits" aria-labelledby="visits-h">
       {/* the number is the list under it: the job of the moment stands above, and is not counted here again */}
       <h2 id="visits-h" className="do-h">{d.visits.length + jobsToday.length > 0 ? <>{tr(d.currentToday ? 'More visits today' : 'Visits today')} <span className="mu sm">({d.visits.length + jobsToday.length})</span></> : tr(d.currentToday ? 'No more visits today' : 'No visits today')}</h2>
@@ -235,7 +237,7 @@ function NowJob({ j, tr, job, me }: { j: TodayJob; tr: T; job: string; me: strin
   };
   const [to, label, head] = step[j.status] ?? ['', '', ''];
   // before "Start work" on a job without an accepted quote, and "Job done" while a quote has no answer, the pro is asked once, as on the job's page
-  const own = priceKind(j) === 'own' ? namedPrice(j) : null, unit = ownUnit(j);
+  const own = askedPrice(j), unit = ownUnit(j);
   const ask = stepAsk(to, j, j.waits, own != null ? `${usdShort(own)}${unit ? ` ${tr(unit)}` : ''}` : null, tr);
   const started = j.status === 'in_progress' && !j.day && j.starts_at && new Date(j.starts_at).getTime() < Date.now() - 864e5;
   return (
@@ -247,13 +249,13 @@ function NowJob({ j, tr, job, me }: { j: TodayJob; tr: T; job: string; me: strin
       {/* the client was told that the price comes in a quote before the work: said here while there is still time to send it */}
       {j.unpriced && j.status !== 'in_progress' && <p className="mu sm" style={{ margin: 0 }}>{tr('No price agreed yet: send a quote.')}</p>}
       <div className="now-acts">
-        {to && <div className="now-step"><StepButton key={`${j.id}-${j.status}`} id={j.id} to={to as 'on_the_way' | 'in_progress' | 'done'} label={tr(label)} me={me} priceAsk={ask} /></div>}
+        {to && <div className="now-step"><StepButton key={`${j.id}-${j.status}`} id={j.id} to={to as 'on_the_way' | 'in_progress' | 'done'} label={tr(label)} me={me} start={j.starts_at} priceAsk={ask} /></div>}
         <Link className="btn ghost" href={`/orders/${j.id}`}>{tr('Open job')} →</Link>
       </div>
       {/* on the way there: the free maps link and "Running late" (not once the work has started) */}
       {j.status !== 'in_progress' && <div className="chips now-tools">
         {j.address && <a className="btn ghost sm" href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(j.address)}`} target="_blank" rel="noopener noreferrer">🗺 {tr('Directions')}</a>}
-        <LateButton key={`${j.id}-${j.starts_at}`} id={j.id} base={j.eta_at ?? j.starts_at} me={me} />
+        <LateButton key={`${j.id}-${j.starts_at}`} id={j.id} base={j.eta_at ?? j.starts_at} start={j.starts_at} pro={j.pro_id} me={me} />
       </div>}
     </section>
   );

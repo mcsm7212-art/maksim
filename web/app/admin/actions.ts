@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/lib/auth';
 import { cslbNo } from '@/lib/claims';
+import { INSURANCE } from '@/lib/insurance';
 import { safePath } from '@/lib/safe-path';
 import { SIGNED_OUT } from '@/lib/signed-out';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -35,14 +36,11 @@ function done(did: Did, at: Queue, more: Record<string, string | number | undefi
 /** The queue the form stands in (a pro can wait among the new ones or among the ones that were refused). */
 const queueOf = (f: FormData, or: Queue): Queue => { const at = s(f, 'at'); return isQueue(at) ? at : or; };
 
-/** Moderation journal: what was decided, about whom, and why. (Licenses, approvals, refusals, warnings, removals and chat reports are
- *  written there by the database itself, in the same step as the decision and the note to the person.) */
+/** Moderation journal: what was decided, about whom, and why. (Everything but the reviews is written there by the database itself, in the
+ *  same step as the decision and the note to the person.) */
 async function log(sb: Sb, action: string, target: string, note?: string) {
   await sb.from('admin_log').insert({ action, target: target.slice(0, 200), note: note?.trim().slice(0, 500) || null });
 }
-const proName = async (sb: Sb, id: string) => ((await sb.from('pros').select('display_name').eq('id', id).maybeSingle()).data?.display_name as string | undefined) ?? id;
-const notePro = (sb: Sb, uid: string, msg: string, link?: string) => sb.rpc('admin_notify', { uid, msg, ...(link ? { link } : {}) });
-const LINKS = '/account/work#links';
 
 /** Nothing was changed by the press: the pro sent another number meanwhile, or this one does not wait any more (it was decided, or the
  *  page was stopped, in another window). */
@@ -78,46 +76,36 @@ export async function licenseEnded(_p: S, f: FormData): Promise<S> {
   return done(!gone ? 'active' : kind === 'company' ? 'ended-co' : data?.company ? 'ended-covered' : 'ended', 'lapsed', { kind, who: id, n: data?.closed, on: data?.under_way });
 }
 
-/** Nothing was changed by the press: decided (or the page was stopped) in another window, or the pro changed the links meanwhile. */
-const linksMoved = async (sb: Sb, id: string) => {
+/** "Profiles on other sites": the admin opened the links and decides about the ones shown on the page (the hidden "links" field). The
+ *  answer, the note to the pro and the journal are one step of the database (links_answer, 0112): it changes nothing when the pro has
+ *  other links now, or these were decided about, or the page was stopped, in another window. */
+async function answerLinks(f: FormData, ok: boolean): Promise<S> {
+  const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id');
+  let links: unknown = null; try { links = JSON.parse(s(f, 'links')); } catch { /* (no links in the form: they are not the ones of the pro) */ }
+  const { data, error } = await sb.rpc('links_answer', { who: id, links, ok });
+  if (error) return NOT_SAVED; if (data) return done(ok ? 'links-ok' : 'links-off', 'links', { who: id });
   const { data: now } = await sb.from('pros').select('ext_links, ext_checked_at, status').eq('id', id).maybeSingle();
   return done(now && now.status !== 'suspended' && !now.ext_checked_at && Object.keys(now.ext_links ?? {}).length ? 'links-changed' : 'before', 'links', { who: id });
-};
-// "Profiles on other sites": the admin opened the links and decides about the ones shown on the page (the hidden "links" field).
-export async function extOk(_p: S, f: FormData): Promise<S> {
-  const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id');
-  const { data, error } = await sb.from('pros').update({ ext_checked_at: new Date().toISOString() }).eq('id', id).neq('status', 'suspended').eq('ext_links', s(f, 'links')).is('ext_checked_at', null).select('id');
-  if (error) return NOT_SAVED; if (!data?.length) return linksMoved(sb, id);
-  await notePro(sb, id, 'We checked your profiles on other sites: your page says now that they belong to you.', LINKS);
-  await log(sb, 'Review-site links confirmed', await proName(sb, id));
-  return done('links-ok', 'links', { who: id });
 }
-export async function extRemove(_p: S, f: FormData): Promise<S> {
-  const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id');
-  const { data, error } = await sb.from('pros').update({ ext_links: {}, ext_checked_at: null }).eq('id', id).neq('status', 'suspended').eq('ext_links', s(f, 'links')).is('ext_checked_at', null).select('id');
-  if (error) return NOT_SAVED; if (!data?.length) return linksMoved(sb, id);
-  await notePro(sb, id, 'We could not confirm that the review-site links are your profiles, so they were removed. Add the right ones in “Work & chat settings”.', LINKS);
-  await log(sb, 'Review-site links removed', await proName(sb, id));
-  return done('links-off', 'links', { who: id });
-}
+export async function extOk(_p: S, f: FormData): Promise<S> { return answerLinks(f, true); }
+export async function extRemove(_p: S, f: FormData): Promise<S> { return answerLinks(f, false); }
 
-/** Decided in another window meanwhile: the card showed (`was`) another state than the one of now, or (`refused`, empty: none) another
- *  refusal: a pro refused again stays closed, and a company that asks again waits like a new one, so the state alone says nothing. An old
- *  page never undoes a decision, in either direction. */
-const movedOn = (f: FormData, now: string, refusedAt?: string | null) => (Boolean(s(f, 'was')) && s(f, 'was') !== now) || (f.has('refused') && s(f, 'refused') !== (refusedAt ?? ''));
-/** The refusal that stands now: when it was written, and when the person asked to look again. */
-const refusal = async (sb: Sb, kind: 'pro' | 'company', id: string) => {
-  const { data, error } = await sb.from('refusals').select('at, again_at').eq(kind === 'company' ? 'company_id' : 'pro_id', id).maybeSingle();
-  return { silent: Boolean(error), at: data?.at as string | undefined, again: data?.again_at as string | null | undefined };
-};
+/** What stood on the card beside its question: the state of the page, when it was refused, and when the person asked to look again
+ *  (empty: neither). The database compares them with the ones of now while it holds the page (card_moved, 0112): a pro refused again stays
+ *  closed, and a company that asks again waits like a new one, so the state alone says nothing. An old page never undoes a decision, in
+ *  either direction, and a newer request is read before it is answered. */
+const stood = (f: FormData) => ({ seen: s(f, 'was') || null, refused: s(f, 'refused') || null, asked: s(f, 'asked') });
+// "ID checked" says that a photo was compared with an ID (the database asks for one too)
+const NO_PHOTO = { error: 'There is no photo on the page, so there is nothing to compare the ID with. Nothing was saved.' };
 /** An approval: the page, the boxes, the jobs a license opens, the note and the journal are one step of the database (approve_check,
- *  0112). It approves what stood on the card: when the number, the state or the refusal is another one now, nothing is changed. */
-async function approve(sb: Sb, f: FormData, kind: 'pro' | 'company', saw: { lic_ok?: boolean; id_ok?: boolean; ins?: string | null } = {}): Promise<S> {
+ *  0112). It approves what stood on the card: when the number, the state, the refusal, the request, or the name or the photo the ID was
+ *  compared with is another one now, nothing is changed, and the line under the heading says what is new. */
+async function approve(sb: Sb, f: FormData, kind: 'pro' | 'company', saw: { lic_ok?: boolean; id_ok?: boolean; ins?: string | null; nm?: string; face?: string } = {}): Promise<S> {
   const id = s(f, 'id'), at = queueOf(f, kind === 'company' ? 'companies' : 'pros');
-  if (!s(f, 'refused')) { const shut = await refusal(sb, kind, id); if (shut.silent) return NOT_SAVED; if (shut.at) return done('before', at); } // (no refusal on the card: it is older than the one that stands now)
-  const { data, error } = await sb.rpc('approve_check', { p_kind: kind, who: id, num: s(f, 'lic'), seen: s(f, 'was') || null, refused: s(f, 'refused') || null, ...saw });
-  if (error) return error.message.includes('not found') ? GONE : NOT_SAVED;
-  return done(data === 'before' || data === 'changed' || data === 'approved-no' || data === 'approved-covered' ? data : kind === 'company' ? 'approved-co' : 'approved', at, { kind, who: id });
+  const { data, error } = await sb.rpc('approve_check', { p_kind: kind, who: id, num: s(f, 'lic'), ...stood(f), ...saw });
+  if (error) return error.message.includes('not found') ? GONE : error.message.includes('no photo') ? NO_PHOTO : NOT_SAVED;
+  // (a company that asks again waits among the new ones)
+  return done(data === 'approved' && kind === 'company' ? 'approved-co' : data as Did, data === 'asked' && kind === 'company' ? 'companies' : at, { kind, who: id });
 }
 /** A new pro, or one whose page was refused or stopped, is checked: the page is open, without the "not checked yet" label. */
 export async function approvePro(_p: S, f: FormData): Promise<S> {
@@ -126,8 +114,8 @@ export async function approvePro(_p: S, f: FormData): Promise<S> {
   // The kind of insurance the admin saw goes with "Insurance seen": the page names it (California), so insurance is not
   // confirmed without one.
   const kind = s(f, 'insurance_kind'), insured = Boolean(f.get('insured_ok'));
-  if (insured && !['liability', 'workers_comp', 'both'].includes(kind)) return { error: 'Choose the kind of insurance you saw: the pro page names it. Nothing was saved.' };
-  return approve(sb, f, 'pro', { lic_ok: licOk, id_ok: Boolean(f.get('id_ok')), ins: insured ? kind : null });
+  if (insured && !Object.hasOwn(INSURANCE, kind)) return { error: 'Choose the kind of insurance you saw: the pro page names it. Nothing was saved.' };
+  return approve(sb, f, 'pro', { lic_ok: licOk, id_ok: Boolean(f.get('id_ok')), ins: insured ? kind : null, nm: s(f, 'name'), face: s(f, 'face') });
 }
 /** A company: its license covers its technicians, so the jobs that waited for one are open. */
 export async function approveCompany(_p: S, f: FormData): Promise<S> {
@@ -137,18 +125,27 @@ export async function approveCompany(_p: S, f: FormData): Promise<S> {
   if (!cslbNo(s(f, 'lic'))) return { error: 'This is not a CSLB license number (it has 5 to 8 digits), so the company was not approved. Ask the company for its license number.' };
   return approve(sb, f, 'company');
 }
-/** "Do not approve", "Refuse again" and "Stop this page", for a pro and for a company: one step of the database (refuse_check, 0103)
+/** "Do not approve", "Refuse again" and "Stop this page", for a pro and for a company: one step of the database (refuse_check, 0112)
  *  closes the page and its open visits, tells the person the reason and the clients that the visit is closed, and writes the journal. */
 export async function refusePage(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const id = s(f, 'id'), kind = s(f, 'kind') === 'company' ? 'company' : 'pro', at = queueOf(f, kind === 'company' ? 'companies' : 'pros');
-  // approved in another window: an old page does not stop it. Refused there, and nobody has asked to look again since: the person is not told twice
-  const [{ data: now, error: quiet }, shut] = await Promise.all([sb.from(kind === 'company' ? 'companies' : 'pros').select('status').eq('id', id).maybeSingle(), refusal(sb, kind, id)]);
-  if (quiet || shut.silent) return NOT_SAVED;
-  if ((now && movedOn(f, now.status, shut.at)) || (shut.at && !shut.again)) return done('before', at);
-  const { data, error } = await sb.rpc('refuse_check', { p_kind: kind, who: id, why: words(f), seen: s(f, 'was') || null }); // (`seen`: 0109, the same question asked under the lock)
+  const { data, error } = await sb.rpc('refuse_check', { p_kind: kind, who: id, why: words(f), ...stood(f) });
   if (error?.message.includes('decided meanwhile')) return done('before', at);
+  // (the card is drawn again with the new request, and what was typed stays)
+  if (error?.message.includes('asked again')) { revalidatePath('/admin'); return { error: 'There is a new request to look again since you opened this page: it stands on the card now. Read it, then press the button again: your words are still here.' }; }
   if (error) return error.message.includes('say why') ? { error: 'Write in a few words why.' } : error.message.includes('not found') ? GONE : NOT_SAVED;
   return done('stopped', at, { kind, who: id, n: data?.closed, on: data?.under_way });
+}
+/** "For the NovaFides team" on the page of a pro (TeamBox): the marks of a page that is open already, for the name and the photo that stand
+ *  in the box. The marks, the note to the pro and the journal are one step of the database (admin_marks, 0112). */
+export async function saveMarks(_p: S, f: FormData): Promise<S> {
+  const sb = await admin(); if (!sb) return OUT; const kind = s(f, 'insurance_kind');
+  const { data, error } = await sb.rpc('admin_marks', { who: s(f, 'id'), nm: s(f, 'name'), face: s(f, 'face'), seen: s(f, 'seen'), id_ok: Boolean(f.get('id_ok')), ins: Object.hasOwn(INSURANCE, kind) ? kind : null });
+  if (error) return error.message.includes('no photo') ? NO_PHOTO : error.message.includes('not found') ? GONE : NOT_SAVED;
+  revalidatePath('/pro/[slug]', 'page'); // the page as it is now: the marks clients read, and what the box compares
+  return data === 'face-changed' ? { error: 'The name or the photo is another one now, so nothing was saved. Compare it with the ID again.' }
+    : data === 'before' ? { error: 'The marks were changed, or the page was stopped, in another window, so nothing was saved. Look at what stands here now.' }
+    : { ok: data === 'same' ? 'The page has these marks already. Nothing was changed.' : 'Saved. The page says it now, and the pro got a note.' };
 }
 /** A warning with its reason (database: admin_warn, 0103): the person reads it in Notifications, the journal keeps it. */
 export async function warnPerson(_p: S, f: FormData): Promise<S> {
@@ -187,7 +184,8 @@ export async function decideReport(_p: S, f: FormData): Promise<S> {
   if (!report) return done('before', 'review-reports');
   if (what === 'hide') { const no = await hide(sb, f, report, 'review-reports'); if (no) return no; }
   else if (what === 'keep') {
-    const { data, error } = await sb.rpc('admin_review_keep', { report, words: words(f) || null });
+    const { data, error } = await sb.rpc('admin_review_keep', { report, words: words(f) || null, edited: edited(f) });
+    if (error?.message.includes('changed since')) { revalidatePath('/admin'); return REWRITTEN; }
     if (error) return NOT_SAVED; if (!data) return done('before', 'review-reports');
   } else return { error: 'Press one of the two buttons.' };
   await log(sb, what === 'hide' ? 'Review hidden after a report' : 'Review kept after a report', await reviewName(sb, s(f, 'review')), words(f));
@@ -233,18 +231,24 @@ const thingError = (m: string) => m.includes('pick a reason') ? 'Pick a reason.'
 /** The pages that show records people write. */
 const refreshOpen = () => { for (const x of ['/admin', '/feed', '/questions', '/lounge', '/neighbors']) revalidatePath(x, x === '/admin' ? undefined : 'layout'); };
 
-/** How many reports on the record of the form are open now; null: the database did not answer. */
-const stillOpen = async (sb: Sb, f: FormData): Promise<number | null> => { const { count, error } = await sb.from('user_reports').select('id', { count: 'exact', head: true }).eq('what', s(f, 'what')).eq('thing_id', s(f, 'id')).eq('status', 'open'); return error ? null : count ?? 0; };
-/** The card showed reports and none is open any more: decided in another window, one way or the other. */
-const reportsDecided = (f: FormData): never => { if (s(f, 'back')) redirect(`${safePath(s(f, 'back'), '/admin')}?done=before`); return done('before', 'reports'); };
+/** The reports that stood on the card, for the database to compare (reports_still, 0112); null: none did, the owner removes what he sees. */
+const reportsOf = (f: FormData) => (s(f, 'seen') ? s(f, 'seen').split(',').map(Number) : null);
+const REPORTED = 'Somebody else has reported it since you opened this page, and the new report stands above now. Read it, then press the button again.';
+const REPORTED_KEPT = 'Somebody else has reported it since you opened this page, and the new report stands above now. Read it, then press the button again: your words are still here.';
+/** Nothing was changed: none of the reports is open any more (decided in another window, one way or the other), or there is a new one: it is
+ *  read first (the card is drawn again, and what was typed stays). */
+const reportsMoved = (f: FormData, why: string): S => {
+  const back = s(f, 'back') && safePath(s(f, 'back'), '/admin');
+  if (why.includes('decided meanwhile')) { if (back) redirect(`${back}?done=before`); return done('before', 'reports'); }
+  if (why.includes('reported again')) { revalidatePath(back || '/admin'); return { error: words(f) ? REPORTED_KEPT : REPORTED }; }
+};
 
-/** Remove a record with a reason (database: remove_thing, 0094): hidden from everybody, its open reports are closed, the
+/** Remove a record with a reason (database: remove_thing, 0112): hidden from everybody, its open reports are closed, the
  *  writer gets a note with the reason, and the journal its line. Nothing is erased. */
 export async function removeThing(_p: S, f: FormData): Promise<S> {
-  const sb = await admin(); if (!sb) return OUT; const what = s(f, 'what'), id = s(f, 'id');
-  if (s(f, 'open')) { const n = await stillOpen(sb, f); if (n === null) return NOT_SAVED; if (!n) return reportsDecided(f); } // (without a report the owner removes what he sees)
-  const { error } = await sb.rpc('remove_thing', { w: what, i: id, why: s(f, 'why') || null, words: words(f) });
-  if (error) return { error: thingError(error.message) };
+  const sb = await admin(); if (!sb) return OUT;
+  const { error } = await sb.rpc('remove_thing', { w: s(f, 'what'), i: s(f, 'id'), why: s(f, 'why') || null, words: words(f), seen: reportsOf(f) });
+  if (error) return reportsMoved(f, error.message) ?? { error: thingError(error.message) };
   refreshOpen();
   if (s(f, 'back')) redirect(`${safePath(s(f, 'back'), '/admin')}?done=removed`);
   return done('removed', 'reports');
@@ -252,17 +256,17 @@ export async function removeThing(_p: S, f: FormData): Promise<S> {
 /** It breaks no rule: the reports on it are closed, the people who sent them get a note, the record stays. */
 export async function keepThing(_p: S, f: FormData): Promise<S> {
   const sb = await admin(); if (!sb) return OUT; const back = s(f, 'back') && safePath(s(f, 'back'), '/admin');
-  const n = await stillOpen(sb, f); if (n === null) return NOT_SAVED; if (!n) return reportsDecided(f);
-  if ((await sb.rpc('keep_thing', { w: s(f, 'what'), i: s(f, 'id'), note: words(f) })).error) return NOT_SAVED;
+  const { error } = await sb.rpc('keep_thing', { w: s(f, 'what'), i: s(f, 'id'), note: words(f), seen: reportsOf(f) });
+  if (error) return reportsMoved(f, error.message) ?? NOT_SAVED;
   if (back) { revalidatePath('/admin'); redirect(`${back}?done=kept`); }
   return done(s(f, 'gone') ? 'gone' : 'stays', 'reports');
 }
 /** The second look at a removed record: back on the site, or it stays removed; the writer reads the answer. */
 async function decideRemoved(f: FormData, back: boolean): Promise<S> {
   const sb = await admin(); if (!sb) return OUT;
-  const { data: now } = await sb.from('removed_things').select('decision').eq('id', s(f, 'id')).maybeSingle();
-  if (now && (movedOn(f, now.decision ?? 'none') || now.decision === 'back' || (now.decision && !back))) return done('before', 'again'); // (`was`: the decision the card showed)
-  const { error } = await sb.rpc('decide_removed', { r: s(f, 'id'), back, words: words(f) });
+  // (`was`: the decision the card showed. Another one stands there now: decided in another window)
+  const { error } = await sb.rpc('decide_removed', { r: s(f, 'id'), back, words: words(f), seen: s(f, 'was') || null });
+  if (error?.message.includes('decided meanwhile')) return done('before', 'again');
   if (error) return { error: thingError(error.message) };
   refreshOpen();
   return done(back ? 'back' : 'stays-removed', 'again');

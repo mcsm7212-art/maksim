@@ -160,7 +160,7 @@ export async function switchToCopies(id: string, from: string, to: string) {
   if (!me.pro || !ownPhotoUrl(from, me.id) || !ownPhotoUrl(to, me.id) || !a || !b || a[1] !== b[1] || a[2] !== b[2] || dir(from) !== dir(to)) return { error: 'Not this photo.' };
   const there = await fetch(to, { method: 'HEAD', cache: 'no-store' }).then((r) => r.ok, () => false);
   if (!there) return { error: 'The new file is not there yet.' };
-  const { data, error } = await sb.from('pro_photos').update({ url: to }).eq('id', id).eq('pro_id', me.id).eq('url', from).select('id');
+  const { data, error } = await sb.from('pro_photos').update({ url: to }).eq('id', id).eq('pro_id', me.id).eq('url', from).eq('agreed', false).select('id'); // (an agreed photo of a client's home keeps its file)
   if (error) return { error: AGAIN };
   if (!data?.length) return { error: 'Not this photo.' };
   revalidatePath('/account'); revalidatePath(`/pro/${me.pro.slug}`); revalidatePath(`/${me.pro.slug}`); revalidatePath('/');

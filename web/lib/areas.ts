@@ -36,12 +36,22 @@ Berkeley=berkley,berkely|Alameda=alemeda|Pleasanton=pleasenton,pleasonton,plesan
 export const rightName = (typed: string): string | null => { const t = fold(typed).replace(/[^a-z]+/g, ' ').trim(); return ALSO.find(([w]) => w === t)?.[1] ?? null; };
 /** Every way the towns are written here, for the reader of whole sentences (lib/who-asked.ts). */
 export const CITY_WORDS: { name: string; words: string; short: boolean }[] = [...CITIES.map((c) => ({ name: c.name, words: c.name, short: false })), ...RU.map(([words, name]) => ({ name, words, short: false })), ...[...Object.entries(SHORT), ...ALSO].map(([words, name]) => ({ name, words, short: true }))];
-// "$5/sf", "cost per sf", "3 dollars a sf", "how much a sf", "cost for 1 sf": a square foot, by the words before it ("by the SF zoo"
-// and "2 grifos por SF" are the city).
-const PER_FOOT = /(?:(?:^|[^a-zа-я])(?:per|cada|за)|(?:pric|cost|charg|rate|pay|paid|bill|quote|\$|\d)[^,.;]*[^a-z]by the|(?:preci|cost|cuest|cobr|\$\s*\d+|\d\s*(?:\$|dolares|pesos|usd))[^,.;]*[^a-z]por|(?:\d|price|cost|rate|precio|costo|цена)\s*\/|\d\s*(?:\$|dollars?|bucks|cents?|usd|dolares)?\s*(?:a|an|each|the|el)|(?:how much(?: (?:is|for))?|price|cost|rate)\s+(?:a|an|each)|(?:how much|pric|cost|charg|rate|quote)[^,.;]*[^a-z0-9]\d)\s*$/;
-/** "Paint 800 sf", "$5 per sf" are a size and "Apt 12 SF", "24/7 SF" the city: the sizes become spaces, every other letter stays in its place. */
-export const noSizes = (t: string) => t.replace(/(^|[^\d.,/#])(?!9\d{4}\b)(\d(?:[\d.,]*\d|[\d.,]*\s?k)\s*-?\s*s\.?\s?f)\b/g, (m, a: string, b: string, at: number, all: string) => (/(?:^|[^a-z])(?:apt|apartment|unit|suite|ste|no|number)[^a-z0-9]*$/.test(all.slice(0, at + a.length)) ? m : a + ' '.repeat(b.length)))
-  .replace(/s\.?\s?f(?![a-zа-я0-9])/g, (m, at: number, all: string) => (PER_FOOT.test(all.slice(0, at)) || (/[^a-z]by the\s*$/.test(all.slice(0, at)) && !/^\s*[a-zа-я]/.test(all.slice(at + m.length))) ? ' '.repeat(m.length) : m));
+/** The last 60 signs before a place in a text: enough for every rule here and in lib/who-asked.ts, and a text ten times as long is
+ *  read in ten times the time, not in a thousand times. */
+export const upTo = (t: string, at: number) => t.slice(Math.max(0, at - 60), at);
+// "$5/sf", "5 USD/sf", "cost per sf", "$12 a sf", "3-5 dollars sf", "precio por sf": a square foot, by the words before it.
+const MONEY = '(?:\\$|usd|dollars?|bucks|cents?|dolares|pesos)';
+const PER_FOOT = new RegExp(`(?:(?:^|[^a-zа-я])(?:per|cada|за)|(?:\\d|${MONEY}|price|cost|rate|precio|costo|цена)\\s*/|(?:\\$\\s*\\d[\\d.,]*|\\d\\s*${MONEY})\\s*(?:a|an|each|the|el)|\\$\\s*\\d|(?:^|\\D)\\d\\d?\\s*${MONEY}|(?:preci|cost|cuest|cobr|\\$\\s*\\d|\\d\\s*${MONEY})[^,.;]*[^a-z]por)\\s*$`);
+// "How much a sf for flooring", "cost for 1 sf", "drywall by the sf": a square foot too, unless a word of a job, a person or a
+// building follows ("how much is a SF plumber", "cost to replace 2 SF toilets", "by the SF zoo" are the city).
+const A_FOOT = /(?:(?:how much(?: (?:is|for))?|price|cost|rate|\d)\s+(?:a|an|each|the|el)|(?:how much|pric|cost|charg|rate|quote)[^,.;]*[^a-z0-9]\d|(?:^|[^a-z])by the)\s*$/;
+const NO_NOUN = /^\s*(?:$|[^\sa-zа-я]|(?:for|to|in|of|on|or|and|at|with|is|if|para|de|en)(?![a-z])|floor|tile|paint)/;
+// Numbers before "SF" that are no size of anything: a flat ("apt 12 SF"), an hour ("tomorrow at 10 SF", but "10 by 12 sf"), a phone
+// number ("415 555 1234 SF"), a price at most ("under 50 dollars SF").
+const NO_SIZE = /(?:^|[^a-z])(?:apt|apartment|unit|suite|ste|no|number)[^a-z0-9]*\d[\d.,]*[\s+-]*$|(?:^|[^\d\s]\s+)(?:at|after|by|before|las|в|после|до|к)\s+(?:\d|1[0-2])(?::\d\d)?[\s-]*$|\d{3}[^a-z\d]{1,3}\d{3}[^a-z\d]{1,3}\d{4}[\s-]*$|\d{8}\s*$|(?:^|[^a-z])(?:under|below|up to|less than|hasta|menos de)\s+\d[\d.,]*\s*(?:usd|dollars?|bucks|dolares|pesos)\s*$/;
+/** "Paint 800 sf", "1/2 sf", "$5 per sf" are a size and "24/7 SF" the city: the sizes become spaces, every other letter stays in its place. */
+export const noSizes = (t: string) => t.replace(/(^|[^\d.,/#])(?!9\d{4}\b)((?:\d(?:[\d.,]*\d|[\d.,]*\s?k)|[13]\/[248])\s*(?:[+-]\s*)?)(s\.?\s?f)\b/g, (m, a: string, n: string, sf: string, at: number, all: string) => (NO_SIZE.test(upTo(all, at + a.length + n.length)) ? m : a + ' '.repeat(n.length + sf.length)))
+  .replace(/s\.?\s?f(?![a-zа-я0-9])/g, (m, at: number, all: string) => { const w = upTo(all, at), end = at + m.length; return !NO_SIZE.test(w) && (PER_FOOT.test(w) || (A_FOOT.test(w) && NO_NOUN.test(all.slice(end, end + 60)))) ? ' '.repeat(m.length) : m; });
 // The cities and their other spellings, the longer first.
 const WRITTEN: [string, string][] = [...CITIES.map((c): [string, string] => [c.name.toLowerCase(), c.name]), ...ALSO.filter(([w, name]) => w !== 's f' && CITIES.some((c) => c.name === name))].sort((a, b) => b[0].length - a[0].length);
 /** The Bay Area city named in free text, and the words that name it ("в Сан-Матео" → San Mateo, "сан матео"). */

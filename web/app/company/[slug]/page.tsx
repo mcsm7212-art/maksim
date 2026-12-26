@@ -14,12 +14,13 @@ import { canTakeJob, priceUnit, serviceById, SERVICES, TRADES, usd } from '@/lib
 import { getMe } from '@/lib/auth';
 import { getCompany, listPros, movedTo, openSlots, withBusy } from '@/lib/data';
 import { startChat } from '@/app/messages/actions';
+import TeamBox from '@/app/admin/TeamBox';
 import { getLang } from '@/lib/i18n';
 import { FORMS, makeT, nForm, svcName } from '@/lib/i18n-core';
 import { showStars, STARS_MIN } from '@/lib/levels';
 import { getLoc } from '@/lib/loc';
 import { signInAgain } from '@/lib/again';
-import { officeBookable, whyNobody } from '@/lib/office';
+import { officeBookable, pauseOf, whyNobody } from '@/lib/office';
 import { thumbOf } from '@/lib/photo-info';
 import { read } from '@/lib/read';
 import { refusalOf } from '@/lib/refusal';
@@ -99,7 +100,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   // New requests go only to technicians taking new jobs (the team list and the rating keep everyone checked).
   const bookable = takes && !closed ? team.filter((p) => takesVisits(p) && !p.isDemo) : [];
   // Its own office reads why nobody can be booked, with the way to the team.
-  const nobody = staff && !closed && !bookable.length && sb ? whyNobody((read(await sb.from('pros').select('status').eq('company_id', c.id)) ?? []).map((p) => ({ onTeam: true, status: p.status as string }))) : null;
+  const nobody = staff && !closed && !bookable.length && sb ? whyNobody((read(await sb.from('pros').select('status, accepting, paused_until').eq('company_id', c.id)) ?? []).map((p) => ({ onTeam: true, status: p.status as string, ...pauseOf(p) }))) : null;
   /** The technician has the job in their list and may take it (a job that needs a license only with one). */
   const does = (p: Pro, id: string) => p.services.some((s) => s.id === id) && mayTake(p, id);
   // The job the client came with (?svc=…, from the results or a link). Only a one-person business works without a
@@ -266,6 +267,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
             {chat}
           </>}
         </div>
+        {me?.role === 'admin' && <TeamBox kind="company" id={c.id} tr={tr} lang={lang} />}
 
         {team.length > 0 && !seen.length && <div className="sec" id="team" style={{ paddingBottom: 0 }}>
           <h2>{tr('Team')}</h2><p className="mu">{tr('The technicians are not shown here while they are not taking new jobs.')}</p>

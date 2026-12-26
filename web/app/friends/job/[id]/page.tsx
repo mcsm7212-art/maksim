@@ -72,6 +72,7 @@ export default async function InviteView({ params, searchParams }: { params: Pro
       {['no', 'withdrawn', 'cancelled'].includes(v.status) && <DropKept id={v.id} />}
       {sp.sent && asked && mine && <p className="okmsg sm" role="status">✓ {tr('Sent. You get a notification when {name} answers.', { name: first })}</p>}
       {sp.err === 'closed' && <p className="err sm" role="alert">{tr('This invite is closed already, or its time has passed.')}</p>}
+      {sp.err === 'again' && <p className="err sm" role="alert">{tr('Could not save. Check the connection and try again.')}</p>}
       <div className="card formcard">
         <span><span className={`badge ${st.tone}`}>{st.text}</span></span>
         {v.moved && asked && <p className="note sm" style={{ margin: 0 }}>🗓 {tr(mine ? 'The visit moved, so {name} is asked about the new time.' : 'The visit moved. This is the new time: can you still come?', { name: first })}</p>}

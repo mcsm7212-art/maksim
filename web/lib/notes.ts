@@ -19,6 +19,9 @@ const LEN = /^(\d+) (hour|day)s?$/;
 const L = '(\\d+ (?:hour|day)s?)';
 
 const PATTERNS: [RegExp, string][] = [
+  // To the administrator, about the marks on the page of a pro (0112).
+  [/^(.+) changed the name or the photo after the ID check\. Compare it again\.$/, '{a} changed the name or the photo after the ID check. Compare it again.'],
+  [/^(.+) says now that they are insured\. Ask for the paper, then mark it on the page\.$/, '{a} says now that they are insured. Ask for the paper, then mark it on the page.'],
   // How long a visit takes (0104).
   [new RegExp(`^The job with (.+) takes ${L} by your quote, but your next visit starts at ${S}\\. Move one of the two visits\\.$`), 'The job with {a} takes {b} by your quote, but your next visit starts at {c}. Move one of the two visits.'],
   [new RegExp(`^The job with (.+) takes ${L} by the quote of (.+), but their next visit starts at ${S}\\. Move one of the two visits\\.$`), 'The job with {a} takes {b} by the quote of {c}, but their next visit starts at {d}. Move one of the two visits.'],

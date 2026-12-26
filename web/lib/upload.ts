@@ -2,7 +2,8 @@
 import { supabaseBrowser } from './supabase/client';
 import { isLive } from './supabase/config';
 import { FULL_PX, MEDIUM_PX, THUMB_PX, fitSize, needsMedium } from './photo-info';
-import { SIGNED_OUT } from './signed-out';
+import { pageUid } from './drafts';
+import { OTHER_NOW, SIGNED_OUT } from './signed-out';
 
 // A saved photo file never changes (each upload gets its own name), so browsers may keep it for a year.
 const KEEP = '31536000';
@@ -11,10 +12,13 @@ type Sb = ReturnType<typeof supabaseBrowser>;
 const bitmap = (src: Blob) => createImageBitmap(src, { imageOrientation: 'from-image' }).catch(() => createImageBitmap(src));
 
 /** What became of one file: its address, or why it did not go up. read: this browser cannot open it as a picture (a damaged
- *  file, a HEIC photo on a computer); send: the connection or the storage; out: nobody is signed in by now. */
-export type Up = { url: string; why?: undefined } | { url?: undefined; why: 'read' | 'send' | 'out' };
+ *  file, a HEIC photo on a computer); send: the connection or the storage; out: nobody is signed in by now; other: somebody else
+ *  is, in another tab, and a photo of this page never goes into their folder. */
+export type Up = { url: string; why?: undefined } | { url?: undefined; why: 'read' | 'send' | 'out' | 'other' };
 /** The same in words, for a form with one photo (keys of the dictionary: never the browser's own English error). */
-const SAY = { read: 'Could not read this photo. Try another one.', send: 'The photo did not upload. Check the connection and try again.', out: SIGNED_OUT };
+const SAY = { read: 'Could not read this photo. Try another one.', send: 'The photo did not upload. Check the connection and try again.', out: SIGNED_OUT, other: OTHER_NOW };
+/** Is the page of this tab the page of another account than the one signed in now? */
+const notMine = (uid: string) => Boolean(pageUid()) && pageUid() !== uid;
 class Unread extends Error {}
 const open = (f: Blob) => bitmap(f).catch(() => { throw new Unread(); });
 /** Whether this browser can open the file as a picture: asked at once where the upload itself waits for the sign-in. */
@@ -26,6 +30,7 @@ async function each(files: File[], one: (sb: Sb, uid: string, f: File) => Promis
   const sb = supabaseBrowser();
   const { data: { user }, error: e0 } = await sb.auth.getUser();
   if (!user) { const why = e0?.name === 'AuthRetryableFetchError' ? 'send' as const : 'out' as const; return files.map(() => ({ why })); } // no line is not "signed out"
+  if (notMine(user.id)) return files.map(() => ({ why: 'other' as const }));
   const out: Up[] = [];
   for (const f of files) {
     try { if (!f.type.startsWith('image/')) throw new Unread(); out.push({ url: await one(sb, user.id, f) }); } catch (e) { out.push({ why: e instanceof Unread ? 'read' : 'send' }); }
@@ -95,7 +100,7 @@ export const uploadClosedPhotos = (files: File[], prefix: string) => uploadPriva
  *  The old file stays where it is. Returns the new address, or null when it can't be done now (tried next time). */
 export async function addCopies(url: string): Promise<string | null> {
   const sb = supabaseBrowser();
-  const { data: { user } } = await sb.auth.getUser(); if (!user) return null;
+  const { data: { user } } = await sb.auth.getUser(); if (!user || notMine(user.id)) return null;
   const own = sb.storage.from('photos').getPublicUrl(`${user.id}/x`).data.publicUrl.slice(0, -1);
   if (!url.startsWith(own)) return null; // only photos in the pro's own folder
   const m = url.slice(own.length).match(/^([a-z]+)(?:-hd)?-(\d{12,14}-[a-z0-9]+)\.jpg$/); if (!m) return null;
@@ -112,7 +117,7 @@ export async function addCopies(url: string): Promise<string | null> {
 export async function uploadBlob(blob: Blob, prefix: string, ext = 'webp'): Promise<string> {
   const sb = supabaseBrowser();
   const { data: { user } } = await sb.auth.getUser();
-  if (!user) throw new Error(SIGNED_OUT);
+  if (!user) throw new Error(SIGNED_OUT); if (notMine(user.id)) throw new Error(OTHER_NOW);
   const path = `${user.id}/${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
   const { error } = await sb.storage.from('photos').upload(path, blob, { contentType: blob.type || `image/${ext}` });
   if (error) throw new Error(SAY.send);

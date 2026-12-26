@@ -76,7 +76,8 @@ export default async function ProChecks({ row, slug, photos, doneJobs, tr, lang,
       <b>{tr('Your checks')}</b> <span className="mu xs">{tr(BY_HAND)}</span>
       <ul className="chk-steps">
         <li className="y">{tr('Email: confirmed')}</li>
-        <li className={row.id_verified ? 'y' : 'w'}>{row.id_verified ? <>{tr('ID: checked')}{date(row.id_checked_at)}</> : tr('ID: not checked yet. NovaFides writes to you by email and says how to show it.')}</li>
+        <li className={row.id_verified ? 'y' : 'w'}>{row.id_verified ? <>{tr('ID: checked')}{date(row.id_checked_at)}</> : tr(row.id_changed_at ? 'ID: not checked now, because you changed your name or your photo after the check. NovaFides writes to you by email and says how to show it again.'
+          : 'ID: not checked yet. NovaFides writes to you by email and says how to show it.')}</li>
         {showLicense && (lic === 'verified'
           ? <li className="y">{tr('CSLB license #{n}: checked', { n: row.license_no ?? '' })}{date(row.license_checked_at)}</li>
           : lic === 'pending'
